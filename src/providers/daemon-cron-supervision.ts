@@ -12,13 +12,6 @@ export interface CronProcessIdentity {
   startTime: string
 }
 
-/** The process a stop found: `startTime` null when it could not be read. */
-export interface StoppedProcess {
-  bootId?: string
-  pid: number
-  startTime: string | null
-}
-
 export type CronSupervisionState =
   | 'watching'
   | 'restarting'
@@ -33,11 +26,6 @@ export interface CronSupervisionRecord {
   stopRequestId?: string
   /** When `stopRequestId` was recorded here (this host's clock); absent on records from before 2026-12-16. */
   stopRecordedAt?: number
-  /**
-   * What `stop` found when it was carried out here: the session's process then, or null when none ran.
-   * It names its stop, so one an older build left behind under a newer stop is never read for that one.
-   */
-  stopFound?: { stop: string; process: StoppedProcess | null }
   enabled: boolean
   state: CronSupervisionState
   launch: CronLaunchSpec | null
@@ -61,31 +49,6 @@ export type CronRecoveryDecision =
 
 export const CRON_RECOVERY_WINDOW_MS = 6 * 60 * 60 * 1000
 export const CRON_RECOVERY_BACKOFF_MS = [5_000, 30_000, 120_000] as const
-
-/** How far a start time read from the OS may be off (whole seconds, and the boot time's own rounding). */
-const OS_START_SLACK_MS = 2_000
-
-/**
- * Whether the process that runs now was started after the stop `record` holds, so that stop, asked
- * again, is not about it. By identity where the stop kept what it found. Else (a stop recorded by an
- * older build, or one cut off before it looked) by time on this host's clock: `startedAt` is when this
- * daemon spawned it (`exact`), or what the OS says. Only a process that cannot be newer is the stop's:
- * one whose start cannot be told is left running, since ending it may lose work asked for after the stop.
- */
-export function startedAfterStop(
-  record: CronSupervisionRecord,
-  now: StoppedProcess & { startedAt: number | null; exact: boolean },
-): boolean {
-  const found = record.stopFound?.stop === record.stopRequestId ? record.stopFound?.process : undefined
-  if (found === null) return true
-  if (found) {
-    if (found.pid !== now.pid || (found.bootId && now.bootId && found.bootId !== now.bootId)) return true
-    if (found.startTime && now.startTime) return found.startTime !== now.startTime
-  }
-  const stoppedAt = record.stopRecordedAt
-  if (stoppedAt === undefined || now.startedAt === null) return true
-  return now.exact ? now.startedAt > stoppedAt : now.startedAt + OS_START_SLACK_MS >= stoppedAt
-}
 
 export function createCronSupervision(
   sid: string,

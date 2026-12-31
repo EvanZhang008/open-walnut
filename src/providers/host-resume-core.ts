@@ -37,7 +37,21 @@ export interface ResumeRecord {
   /** The Walnut data dir and task the spawn was for, when the server said. */
   home?: string
   task?: string
+  /** The last stop carried out on it here (StopMark). */
+  stop?: StopMark
   at: number
+}
+
+/**
+ * A stop carried out on a session here, by its id, and what it found running: null when nothing was,
+ * absent when it could not be told. Kept in the record, so the same stop asked again, also of a
+ * restarted daemon, is known from new work (daemon-session-stop.ts).
+ */
+export interface StopMark {
+  id: string
+  /** This host's clock. */
+  at: number
+  found?: { pid: number; startTime: string | null; bootId?: string } | null
 }
 
 export interface HostResumeDeps {
@@ -64,6 +78,9 @@ export interface HostResume {
   originOf(sid: string): { home?: string; task?: string } | null
   /** Drop records nothing touched for half a year, and the command of those untouched for 30 days, never a running session's. How many went. */
   prune(): Promise<number>
+  /** Keep the stop about to be carried out; the first time a stop looked stands. No record of the session: not kept. */
+  noteStop(sid: string, mark: StopMark): void
+  stopOf(sid: string): StopMark | null
   /** The argv that resumes `sid` in `mode`, built from the last spawn's argv. */
   resumeArgs(args: readonly string[], sid: string, mode?: string): string[]
   /** The argv with a chosen mode named in it, so a resume keeps that mode. */
@@ -112,6 +129,7 @@ export function createHostResume(deps: HostResumeDeps): HostResume {
     // that is the proof resumeForTrigger reads for a backfilled journal line.
     const named = typeof rec.home === 'string' && rec.home !== ''
     const prev = named ? null : originOf(sid)
+    const stop = stopOf(sid)
     const home = named ? rec.home : prev?.home
     const task = typeof rec.task === 'string' && rec.task ? rec.task : prev?.task
     const body: ResumeRecord = {
@@ -122,6 +140,7 @@ export function createHostResume(deps: HostResumeDeps): HostResume {
       ...(typeof rec.mode === 'string' && rec.mode ? { mode: rec.mode } : {}),
       ...(home ? { home } : {}),
       ...(task ? { task } : {}),
+      ...(stop ? { stop } : {}),
       at: deps.now(),
     }
     let text = JSON.stringify(body)
@@ -167,6 +186,22 @@ export function createHostResume(deps: HostResumeDeps): HostResume {
     const rec = read(sid)
     if (!rec || !within(rec, KEEP_MS)) return null
     return { ...(rec.home ? { home: rec.home } : {}), ...(rec.task ? { task: rec.task } : {}) }
+  }
+
+  function stopOf(sid: string): StopMark | null {
+    const stop = read(sid)?.stop
+    if (!stop || typeof stop.id !== 'string' || typeof stop.at !== 'number') return null
+    const f = stop.found
+    const known = f === null || (!!f && typeof f.pid === 'number' && (f.startTime === null || typeof f.startTime === 'string'))
+    return { id: stop.id, at: stop.at, ...(known ? { found: f } : {}) }
+  }
+
+  function noteStop(sid: string, mark: StopMark): void {
+    const rec = read(sid)
+    if (!rec || rec.stop?.id === mark.id) return
+    try { put(fileOf(sid), JSON.stringify({ ...rec, stop: mark })) } catch (err) {
+      deps.log('warn', 'host resume: could not keep the stop of a session', { sid, stopRequestId: mark.id, error: (err as Error).message })
+    }
   }
 
   /** The record without its command, its time kept: the age goes on from the last real touch. */
@@ -239,5 +274,5 @@ export function createHostResume(deps: HostResumeDeps): HostResume {
     return args
   }
 
-  return { remember, recall, originOf, prune, resumeArgs, pinMode }
+  return { remember, recall, originOf, prune, noteStop, stopOf, resumeArgs, pinMode }
 }

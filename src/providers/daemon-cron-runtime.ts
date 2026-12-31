@@ -6,7 +6,7 @@ import { CronSupervisionStore } from './daemon-cron-store.js'
 import { createCronObserver, supportsCronRestore } from './daemon-cron-observer.js'
 import { cliEnvTrue, findCronTranscript, probeCronProcess, readCronBootId, readCronCliConfig, readCronCliVersion, type CronHostUse } from './daemon-cron-host.js'
 import { readCronTranscript } from './daemon-cron-transcript.js'
-import { buildCronResumeArgs, createCronSupervision, type CronLaunchSpec, type CronProcessIdentity, type CronSupervisionRecord, type StoppedProcess } from './daemon-cron-supervision.js'
+import { buildCronResumeArgs, createCronSupervision, type CronLaunchSpec, type CronProcessIdentity, type CronSupervisionRecord } from './daemon-cron-supervision.js'
 
 export { DaemonSessionGate, readCronBootId, readCronCliConfig }
 export { processStartedAtMs } from './daemon-cron-host.js'
@@ -177,7 +177,6 @@ export async function createDaemonCronRuntime(options: CronRuntimeOptions) {
       await controller.disable(sid, stopRequestId)
       if (stopRequestId && pendingStops.get(sid) === stopRequestId) pendingStops.delete(sid)
     },
-    noteStopFound: (sid: string, stopRequestId: string, process: StoppedProcess | null) => controller.noteStopFound(sid, stopRequestId, process),
     enable: (sid: string, stopFence?: unknown) => controller.enable(sid, stopFence),
     pause: () => {
       if (stopped || pauseToken) throw new Error('Cron recovery is already stopping')

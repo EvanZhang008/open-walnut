@@ -7449,7 +7449,7 @@ const { cmdAttach, cmdLineFate, cmdSend, sendSessionMessage, cmdSendRaw, cmdAppe
 // ── Stop session (daemon-session-stop.ts) ──
 // What is defined further down in the body is asked on use.
 const sessionStop = createDaemonSessionStop({ SERVICE_MODE, SESSION_IDLE_WARNING_MS: () => SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS: () => SESSION_IDLE_KILL_MS,
-  sessions, cliArgvFiles, cronRuntime: () => cronRuntime, daemonBootId: () => daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds,
+  sessions, cliArgvFiles, cronRuntime: () => cronRuntime, hostResume, daemonBootId: () => daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds,
   walnutOfHome, servedStopRefusal, isProcessGroupAlive, killProcessGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable,
   leftoverGroup,
   acpRuntimeOwner, acp: { heldBy: (sid) => acp.heldBy(sid), acpStop: (sid, opts) => acp.acpStop(sid, opts) },

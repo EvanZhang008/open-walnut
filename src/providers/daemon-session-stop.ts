@@ -11,7 +11,7 @@
  */
 import fs from 'node:fs'
 import { argvNamesSession, clearTurnRetryStreak } from './daemon-core.js'
-import { startedAfterStop } from './daemon-cron-supervision.js'
+import type { StopMark, createHostResume } from './host-resume-core.js'
 import { LEFTOVER_STOP_BUDGET_MS, cliStartMs, hostBootTimeSec, leftoverOf, parsePgid, type createDaemonLeftoverGroup } from './daemon-leftover-group.js'
 import type { createCliArgvFiles } from './cli-argv-files-core.js'
 import type { SessionData, SessionGate, DaemonCronRuntime } from './daemon-session-types.js'
@@ -28,6 +28,8 @@ export interface DaemonSessionStopDeps<W extends object> extends DaemonReplies<W
   cliArgvFiles: Pick<ReturnType<typeof createCliArgvFiles>, 'spawnedForms'>
   /** The runtime's cron runtime, once Main made it. */
   cronRuntime: () => DaemonCronRuntime | null
+  /** The last stop of each session here, kept in its resume record (host-resume-core.ts). */
+  hostResume: Pick<ReturnType<typeof createHostResume>, 'noteStop' | 'stopOf'>
   /** This boot's id, once known. */
   daemonBootId: () => string | undefined
   sessionStartGate: SessionGate
@@ -68,8 +70,33 @@ interface StopAnswerTo {
   error: (error: string, data?: Record<string, unknown>) => void
 }
 
+/** How far a start time read from the OS may be off (whole seconds, and the boot time's own rounding). */
+const OS_START_SLACK_MS = 2_000
+
+/** A stop this host carried out before: when, on its own clock, and what it found (StopMark). */
+export interface StopDone { at: number | undefined; found?: StopMark['found'] }
+
+/** A session's process now. `startedAt`: when this daemon spawned it (`exact`), else what the OS says; null when neither tells. */
+export interface ProcessNow { pid: number; startTime: string | null; bootId?: string; startedAt: number | null; exact: boolean }
+
+/**
+ * Whether the process that runs now was started after `stop`, so that stop, asked again, is not about it.
+ * By identity where the stop kept what it found, else by time. Only a process that cannot be newer is the
+ * stop's: one whose start cannot be told is left running, since ending it may lose work asked for since.
+ */
+export function startedAfterStop(stop: StopDone, now: ProcessNow): boolean {
+  const { found } = stop
+  if (found === null) return true
+  if (found) {
+    if (found.pid !== now.pid || (found.bootId && now.bootId && found.bootId !== now.bootId)) return true
+    if (found.startTime && now.startTime) return found.startTime !== now.startTime
+  }
+  if (stop.at === undefined || now.startedAt === null) return true
+  return now.exact ? now.startedAt > stop.at : now.startedAt + OS_START_SLACK_MS >= stop.at
+}
+
 export function createDaemonSessionStop<W extends object>(deps: DaemonSessionStopDeps<W>) {
-  const { SERVICE_MODE, SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, sessions, cliArgvFiles, cronRuntime, daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds, walnutOfHome, acpRuntimeOwner, acp, servedStopRefusal, isProcessGroupAlive, killProcessGroup, leftoverGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable, deriveSessionProtection, hasRecentSchedulerFiring, cancelTurnRetry, wsId, setTimeout, logMsg, sendOk: sendOkFrame, sendError: sendErrorFrame } = deps
+  const { SERVICE_MODE, SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, sessions, cliArgvFiles, cronRuntime, hostResume, daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds, walnutOfHome, acpRuntimeOwner, acp, servedStopRefusal, isProcessGroupAlive, killProcessGroup, leftoverGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable, deriveSessionProtection, hasRecentSchedulerFiring, cancelTurnRetry, wsId, setTimeout, logMsg, sendOk: sendOkFrame, sendError: sendErrorFrame } = deps
 
   // The answers of a stop the daemon asked itself (stopInHandedOverHome), by its stand-in socket; every other goes out.
   const ownAnswers = new WeakMap<object, StopAnswerTo>()
@@ -162,16 +189,17 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     // made here): it ends what ran when it was asked, once. Judged inside the gate, so a start queued
     // before it lands first and counts. What was started since is not this stop's: nothing changes then,
     // neither the stop version (a start waiting behind would be superseded) nor supervision nor the fence.
-    if (stopId && cronRuntime()?.get(sid)?.stopRequestId === stopId) {
+    const done = stopId ? stopDoneHere(sid, stopId) : null
+    if (stopId && done) {
       return sessionStartGate.run(sid, async () => {
-        const since = await sinceThatStop(sid)
+        const since = await sinceThatStop(sid, done)
         if (since) {
           logMsg('info', 'cmdStop: this stop was carried out here before; what was started since is left alone', { sid, stopRequestId: stopId, ...since })
           return sendOk(ws, id, { stopped: true, noop: true, reason: 'stop_already_done', ...since })
         }
         sessionStopVersions.set(sid, (sessionStopVersions.get(sid) ?? 0) + 1)
-        await cronRuntime()!.disable(sid, stopId)
-        await noteStopFound(sid, stopId)
+        await cronRuntime()?.disable(sid, stopId)
+        noteStopFound(sid, stopId)
         return stopSessionProcess(ws, id, sid, {}, arrivedAt)
       })
     }
@@ -179,38 +207,42 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     sessionStopVersions.set(sid, (sessionStopVersions.get(sid) ?? 0) + 1)
     if (cronRuntime() && cmd.reason !== 'maintenance') await cronRuntime()!.disable(sid, stopId)
     return sessionStartGate.run(sid, async () => {
-      if (stopId) await noteStopFound(sid, stopId)
+      if (stopId) noteStopFound(sid, stopId)
       return stopSessionProcess(ws, id, sid, {}, arrivedAt)
     })
   }
 
   /**
-   * Beside the fence of the stop about to be carried out: the process it found, by which the same stop
-   * asked again knows its own (sinceThatStop). Not noted when something runs that the registry does not
-   * hold. Never fails the stop: without it, that stop is judged by its time.
+   * The stop `stopId` as this host kept it when it carried it out: in the session's resume record, else
+   * (an older build did) by the fence of its supervision, which only a service keeps. Null: never here.
    */
-  async function noteStopFound(sid: string, stopRequestId: string): Promise<void> {
+  function stopDoneHere(sid: string, stopId: string): StopDone | null {
+    const mark = hostResume.stopOf(sid)
+    if (mark?.id === stopId) return mark
+    const fence = cronRuntime()?.get(sid)
+    return fence?.stopRequestId === stopId ? { at: fence.stopRecordedAt } : null
+  }
+
+  /** The stop about to be carried out and the process it found, by which it knows its own when asked again. */
+  function noteStopFound(sid: string, stopId: string): void {
     const session = sessions.get(sid)
-    if (!session?.pid && holdsLiveProcess(sid)) return
     const found = session?.pid ? { pid: session.pid, startTime: session.startTime, ...(session.bootId ? { bootId: session.bootId } : {}) } : null
-    try { await cronRuntime()?.noteStopFound(sid, stopRequestId, found) } catch (error) {
-      logMsg('warn', 'cmdStop: what this stop found could not be noted; asked again it is judged by its time', { sid, stopRequestId, error: String(error) })
-    }
+    // Something runs that the registry does not hold: what it is cannot be told, so it goes by time.
+    hostResume.noteStop(sid, { id: stopId, at: Date.now(), ...(found || !holdsLiveProcess(sid) ? { found } : {}) })
   }
 
   /**
-   * What became of `sid` since the stop its fence names was carried out here, or null when that stop may
+   * What became of `sid` since `stop` was carried out here, or null when that stop may
    * still have to end something (its first try failed, or what runs is not in the registry).
    * `running`: a process started since is at work now.
    */
-  async function sinceThatStop(sid: string): Promise<{ running: boolean; pid?: number } | null> {
+  async function sinceThatStop(sid: string, stop: StopDone): Promise<{ running: boolean; pid?: number } | null> {
     const session = sessions.get(sid)
     if (session?.state !== 'running' && !holdsLiveProcess(sid)) return { running: false }
-    const record = cronRuntime()?.get(sid)
-    if (!session?.pid || !record) return null
+    if (!session?.pid) return null
     const exact = typeof session.spawnTs === 'number'
     const startedAt = cliStartMs(session.spawnTs, session.startTime, exact ? null : await hostBootTimeSec())
-    if (!startedAfterStop(record, { pid: session.pid, startTime: session.startTime, bootId: session.bootId, startedAt, exact })) return null
+    if (!startedAfterStop(stop, { pid: session.pid, startTime: session.startTime, bootId: session.bootId, startedAt, exact })) return null
     const running = session.state === 'running' && holdsLiveProcess(sid)
     return running ? { running, pid: session.pid } : { running }
   }

@@ -9,7 +9,6 @@ import {
   type CronProcessIdentity,
   type CronRecoveryEvidence,
   type CronSupervisionRecord,
-  type StoppedProcess,
 } from './daemon-cron-supervision.js'
 
 export class DaemonSessionGate {
@@ -81,13 +80,6 @@ export class CronSupervisionController {
       ...(stopRequestId ? { stopRequestId, stopRecordedAt: this.now() } : {}),
     }))
     if (record) this.deps.changed(record)
-  }
-
-  /** What stop `stopRequestId` found when it was carried out; the first time it looked stands. */
-  async noteStopFound(sid: string, stopRequestId: string, process: StoppedProcess | null): Promise<void> {
-    await this.deps.store.update(sid, (current) => (
-      current?.stopRequestId === stopRequestId && current.stopFound?.stop !== stopRequestId
-        ? { ...current, stopFound: { stop: stopRequestId, process } } : null))
   }
 
   async enable(sid: string, stopFence?: unknown): Promise<void> {
