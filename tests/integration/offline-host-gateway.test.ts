@@ -157,6 +157,14 @@ function gateway(sock: string, sid: string, name: string, args: Record<string, u
   })
 }
 
+/** The host has seen its server go: it answers a read from its own copy. */
+async function serverGone(d: Daemon): Promise<void> {
+  await vi.waitFor(async () => {
+    const r = await gateway(d.sock, A, 'task_get', { id: TASK_B })
+    expect(r.ok && r.result.offline).toBe(true)
+  }, { timeout: 10_000 })
+}
+
 function inboxOf(dir: string, sid: string): Array<{ content: string }> {
   try {
     return fs.readFileSync(path.join(dir, `${sid}.inbox.jsonl`), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
@@ -205,7 +213,7 @@ describe.skipIf(!BUN)('offline host on the real standalone daemon', () => {
     const pushed = await cmd(ws, { cmd: 'host.slice', slice: slice() })
     expect(pushed.ok, JSON.stringify(pushed)).toBe(true)
     ws.close()
-    await new Promise((r) => setTimeout(r, 300))
+    await serverGone(d)
   }, 60_000)
 
   afterAll(() => { if (d) stopDaemon(d) })
@@ -495,7 +503,7 @@ describe.skipIf(!BUN)('same-host messages while the server answers, on the real 
 
   it('once the server has gone, a row it already took is still never reported from here', async () => {
     server.close()
-    await new Promise((r) => setTimeout(r, 300))
+    await serverGone(d)
     // Offline now: a message is still delivered, and B's next turn end says
     // nothing about the request the server took.
     const before = finishedTurns(B)
@@ -522,7 +530,7 @@ describe.skipIf(!BUN)('same-host messages while the server answers, on the real 
     const online = await gateway(d.sock, A, 'task_send', { to: TASK_B, text: 'After the move, server here', expect_reply: false })
     expect(online.ok && online.result.fromHub).toBe(true)
     server.close()
-    await new Promise((r) => setTimeout(r, 300))
+    await serverGone(d)
     // Its server gone: never written to the CLI that still runs here (this bare server drains no held call, so it is refused).
     const gone = await gateway(d.sock, A, 'task_send', { to: TASK_B, text: 'After the move, server gone', expect_reply: false })
     expect(gone.ok, JSON.stringify(gone)).toBe(false)
