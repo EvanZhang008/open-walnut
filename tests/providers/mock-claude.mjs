@@ -896,6 +896,10 @@ function computeMessageParts() {
     persistTurnsHere = true;
     words = words.replace(/\s*MOCK_PERSIST_TURNS\s*/, ' ').trim();
   }
+  // MOCK_CLAUDE_READ_NOTES=1: a note of another session (a task's first words from the session that made
+  // it) whose words are a snapshot mode runs that mode, so its CLI stays up as a real one does.
+  const noted = process.env.MOCK_CLAUDE_READ_NOTES === '1' ? /^<walnut-message kind="peer-note"[^>]*>\s*(snapshot-[^\n]+)\s*<\/walnut-message>/.exec(words) : null;
+  if (noted) words = noted[1];
   effectiveMessage = words;
   const slowMatch = words.match(/^slow:(\d+|gate)\s+(.*)/);
   slowGated = slowMatch?.[1] === 'gate';
