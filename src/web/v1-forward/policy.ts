@@ -191,13 +191,13 @@ export const HELD_FOR_MAC: Readonly<Record<string, { family: HeldFamily } | { no
 }
 
 /** The held family a call belongs to (beside task writes, isTaskCopyWrite), or null. `rel` is under /api/v1. */
-export function heldCallOf(method: string, rel: string): { family: 'inbox' } | { family: 'session-patch'; sessionId: string } | { family: 'approvals'; askId?: string } | null {
+export function heldCallOf(method: string, rel: string): { family: 'inbox' } | { family: 'session-patch'; sessionId: string } | { family: 'approvals'; approvalId?: string } | null {
   const key = ruleKey(rel)
   if (/^\/human-inbox(\/|$)/.test(key)) return { family: 'inbox' }
   const read = ['GET', 'HEAD'].includes(method.toUpperCase())
   if (read && /^\/approvals\/?$/.test(key)) return { family: 'approvals' }
-  const askId = macAskAnswerOf(method, rel) ?? (read ? macAskAnswerOf('POST', `${rel}/answer`) : null)
-  if (askId) return { family: 'approvals', askId }
+  const approvalId = macAskAnswerOf(method, rel) ?? (read ? macAskAnswerOf('POST', `${rel}/answer`) : null)
+  if (approvalId) return { family: 'approvals', approvalId }
   const session = /^\/sessions\/([^/]+)$/i.exec(rel)
   if (session && method.toUpperCase() === 'PATCH') {
     try { return { family: 'session-patch', sessionId: decodeURIComponent(session[1]) } } catch { return null }

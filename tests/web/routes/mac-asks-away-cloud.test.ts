@@ -174,9 +174,11 @@ describe('an ask of the Mac\'s, the Mac away', () => {
     const before = Date.now()
     const yes = await tap(rec, 'approve')
     expect(yes.status, yes.text).toBe(200)
-    expect(yes.body).toMatchObject({ waitsForMac: true, approval: { id: rec.id, status: 'approved', answer: { decision: 'approve', mode: 'tap', device: { name: 'my-phone', kind: 'iphone' } } } })
+    expect(yes.body).toMatchObject({ waitsForMac: true, approval: { id: rec.id, status: 'approved', waitsForMac: true, answer: { decision: 'approve', mode: 'tap', device: { name: 'my-phone. It runs when your Mac is back', kind: 'iphone' } } } })
+    // What the installed app writes of it (ios-native ApprovalSheet endLine: "Approved on <device>").
+    expect(`Approved on ${yes.body.approval.answer.device.name}`).toBe('Approved on my-phone. It runs when your Mac is back')
     expect(answersKept()).toHaveLength(1)
-    expect(answersKept()[0]).toMatchObject({ askId: rec.id, decision: 'approve', digest: rec.digest, device: { name: 'my-phone', kind: 'iphone' } })
+    expect(answersKept()[0]).toMatchObject({ approvalId: rec.id, decision: 'approve', digest: rec.digest, device: { name: 'my-phone', kind: 'iphone' } })
     expect(answersKept()[0]!.madeAt).toBeGreaterThanOrEqual(before)
 
     // A second and a third press: told it is approved, and nothing more is kept.
@@ -217,7 +219,8 @@ describe('an ask of the Mac\'s, the Mac away', () => {
     expect((await tap(rec, 'maybe')).status).toBe(400)
     expect(answersKept()).toEqual([])
     expect((await tap(rec, 'deny')).body.approval.status).toBe('denied')
-    expect(answersKept()[0]).toMatchObject({ askId: rec.id, decision: 'deny' })
+    expect(answersKept()[0]).toMatchObject({ approvalId: rec.id, decision: 'deny' })
+    expect((await read(rec.id)).body.approval.answer.device.name, 'a no runs nothing, now or later').toBe('my-phone')
   })
 
   it('a yes that needs the master password stays the Mac\'s to take; a no is kept', async () => {
@@ -270,7 +273,7 @@ describe('an ask of the Mac\'s, the Mac away', () => {
     mac.on = false
     await round()
     expect((await read(rec.id)).status).toBe(503)
-    expect((await drainCompanionJournal(NEW_MAC)).records.map((r) => [r.kind, r.askId])).toEqual([['approval-answer', rec.id]])
+    expect((await drainCompanionJournal(NEW_MAC)).records.map((r) => [r.kind, r.approvalId])).toEqual([['approval-answer', rec.id]])
   })
 
   it('the answer the Mac took shows until the copy says what the ask is now', async () => {
@@ -281,7 +284,9 @@ describe('an ask of the Mac\'s, the Mac away', () => {
     const { records } = await drainCompanionJournal(NEW_MAC)
     await ackCompanionJournal(records.map((r) => r.seq))
     expect(answersKept()).toEqual([])
-    expect((await read(rec.id)).body.approval.status, 'never open again between the ack and the next round').toBe('approved')
+    const taken = (await read(rec.id)).body.approval
+    expect(taken.status, 'never open again between the ack and the next round').toBe('approved')
+    expect([taken.waitsForMac, taken.answer.device.name], 'the Mac has it: it waits for nothing').toEqual([undefined, 'my-phone'])
     // The Mac's round after it: the ask waits no more, so it left the copy.
     mac.asks = [{ ...rec, status: 'approved' }]
     await round()
@@ -289,7 +294,7 @@ describe('an ask of the Mac\'s, the Mac away', () => {
     // A Mac that could not record it still says the ask waits: he can answer it again.
     mac.asks = [rec]
     await round()
-    macAskAnswersAcked([{ askId: rec.id, decision: 'approve', digest: rec.digest, device: { name: 'my-phone', kind: 'iphone' }, madeAt: 1 }], Date.now() - 5_000)
+    macAskAnswersAcked([{ approvalId: rec.id, decision: 'approve', digest: rec.digest, device: { name: 'my-phone', kind: 'iphone' }, madeAt: 1 }], Date.now() - 5_000)
     expect((await read(rec.id)).body.approval.status).toBe('pending')
   })
 
@@ -319,7 +324,7 @@ describe('the same step asked again on the companion meanwhile', () => {
     expect(yes.body.approval).toMatchObject({ id: rec.id, status: 'approved' })
     expect(await getApproval(y.id)).toMatchObject({ status: 'approved', answer: { decision: 'approve', device: { name: 'my-phone', kind: 'iphone' } } })
     // The Mac hears it for its own ask too: a command that never heard of the new one waits on that (one use of the two: supersedes.ts).
-    expect(answersKept().map((a) => [a.askId, a.decision])).toEqual([[rec.id, 'approve']])
+    expect(answersKept().map((a) => [a.approvalId, a.decision])).toEqual([[rec.id, 'approve']])
     expect((await read(rec.id)).body.approval.status).toBe('approved')
     expect((await tap(rec, 'approve')).body.code).toBe('already_approved')
   })
@@ -330,7 +335,7 @@ describe('the same step asked again on the companion meanwhile', () => {
     await round()
     const y = (await askedAgain(rec, supersedesProofOf(token))).approval
     expect((await tap(y, 'approve')).status).toBe(200)
-    expect(answersKept().map((a) => [a.askId, a.decision, a.digest])).toEqual([[rec.id, 'approve', rec.digest]])
+    expect(answersKept().map((a) => [a.approvalId, a.decision, a.digest])).toEqual([[rec.id, 'approve', rec.digest]])
   })
 
   it('its command waits on the new one: his answer is that ask\'s alone, and nothing waits for the Mac', async () => {
@@ -414,6 +419,6 @@ describe('the same step asked again on the companion meanwhile', () => {
     expect((await list()).sort()).toEqual([rec.id, y.id].sort())
     expect((await tap(rec, 'approve')).status).toBe(200)
     expect((await getApproval(y.id))?.status).toBe('pending')
-    expect(answersKept().map((a) => a.askId)).toEqual([rec.id])
+    expect(answersKept().map((a) => a.approvalId)).toEqual([rec.id])
   })
 })

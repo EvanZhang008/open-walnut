@@ -125,6 +125,7 @@ const COMPUTED: Record<string, { covers: boolean; why: string }> = {
   'src/core/plugins/plugin-mcp.ts [MCP_STATUS_EVENT]': { covers: false, why: 'mcp:status-changed (mcp-servers/types.ts)' },
   'src/core/plugins/server-api.ts [SERVICE_CHANGED_EVENT]': { covers: false, why: 'plugin:service-changed (service-registry.ts)' },
   'src/core/plugins/server-api.ts names': { covers: true, why: 'a plugin\'s events.on prefixes: any event, session:error included' },
+  'src/core/replication/kinds/open-asks.ts [APPROVAL_CHANGED]': { covers: false, why: 'approval:changed (approvals/store.ts)' },
   'src/core/routines/wake-events.ts interest': { covers: true, why: 'the events routines wake on: a routine may name session:error' },
   'src/core/sessions/history-held-before-click.ts HISTORY_CHANGE_EVENTS': { covers: true, why: 'what changes a chat\'s history (host-history-inflight.ts), a failed turn included' },
   'src/core/triage/collect.ts interest': { covers: false, why: 'plugin:slack:messages-received (triage/types.ts TRIAGE_WAKE_EVENTS)' },

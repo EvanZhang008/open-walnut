@@ -485,11 +485,20 @@ phone: Approve ─► companion ─► its journal, `approval-answer` ─► the
   the first answer stands, and a later press reads "already approved". The route answers
   200, with `waitsForMac: true` unless the step was asked again there and goes on at once. The person check of the route comes first, as everywhere. An
   approval that needs the Passwords master password is refused there (401): only the Mac checks it.
+- **The screens say that nothing ran yet.** While his yes waits for the Mac, the ask reads
+  `waitsForMac: true` there and the web says "Approved. It runs when your Mac is back". The installed
+  phone app writes "Approved on <device>" and no more, so the companion puts those words behind the
+  phone's name in that view (`RUNS_WHEN_BACK`); the record for the Mac keeps the plain name. A press
+  on the notification itself opens no screen, so it says nothing: that needs a new app.
 - **On the Mac** (`src/core/offline-merge/apply-approval-answer.ts`) it is recorded by the store's own
   rules: the digest he saw, first answer wins, an ask that ended meanwhile stays ended. `answer.at` is
   when the Mac recorded it, so every limit on using a yes (the store's, a browser step's, a script's
   own check of the record) counts from the moment something could use it. When he tapped is
   `answer.tappedAt`. A host's journal can never carry an answer.
+- **A yes that lets nothing run is told him**, in the letter of that drain: the ask's time ran out,
+  it was withdrawn, it is not the request he saw (it then still waits for him), or he had denied it on
+  the Mac before. Not when the step was asked again as another ask, which has his answer or waits for
+  it. The letter names the ask; the log and the drain's ledger do not.
 - **Until the Mac took it**, the approvals list and that ask are still answered by the companion after
   the Mac is back (`HELD_FOR_MAC`, `src/web/v1-forward/policy.ts`): the Mac would show it waiting.
 - **Nobody waits on it there.** A wait, consume or withdrawal of the Mac's id stays 503 on the

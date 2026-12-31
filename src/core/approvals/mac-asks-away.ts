@@ -36,17 +36,17 @@ import { isTerminal, type ApprovalAnswer, type ApprovalRecord, type ApprovalView
 export const MAC_ASK_ANSWER_KIND = 'approval-answer'
 
 /** One answer as the journal carries it. */
-export interface MacAskAnswer { askId: string; decision: AnswerInput['decision']; digest: string; device: AnswerInput['device']; madeAt: number }
+export interface MacAskAnswer { approvalId: string; decision: AnswerInput['decision']; digest: string; device: AnswerInput['device']; madeAt: number }
 
 /** Answers the leader took, shown until a round of the copy from after that says what the ask is now. */
 const taken = new Map<string, { answer: MacAskAnswer; at: number }>()
 
 const answersWaiting = (): MacAskAnswer[] => companionJournalRecords()
-  .filter((r) => r.kind === MAC_ASK_ANSWER_KIND && typeof r.askId === 'string') as unknown as MacAskAnswer[]
+  .filter((r) => r.kind === MAC_ASK_ANSWER_KIND && typeof r.approvalId === 'string') as unknown as MacAskAnswer[]
 
 /** The leader acked these records (companion-journal.ts ackCompanionJournal). */
 export function macAskAnswersAcked(records: readonly Record<string, unknown>[], now = Date.now()): void {
-  for (const r of records) if (typeof r.askId === 'string') taken.set(r.askId, { answer: r as unknown as MacAskAnswer, at: now })
+  for (const r of records) if (typeof r.approvalId === 'string') taken.set(r.approvalId, { answer: r as unknown as MacAskAnswer, at: now })
 }
 
 /** The ask asked again on this box for `row`'s, its claim proven, that still stands for the step; the newest. */
@@ -55,6 +55,16 @@ function askedAgainHere(row: OpenAskRow, led: readonly ApprovalRecord[]): Approv
     && claimProblemOf(row.ask, row.proofs, { id: y.supersedes, proof: y.supersedesProof }, y) === null).at(-1)
 }
 
+/**
+ * What an answered ask says on the phone while its command waits for the leader. The installed app
+ * writes "Approved on <device>" and nothing else, which reads as done: so the words go behind the
+ * device's name, in this view only (the record kept for the leader has the plain name). Any other
+ * screen reads `waitsForMac`.
+ */
+export const RUNS_WHEN_BACK = 'It runs when your Mac is back'
+const shownWaiting = (a: ApprovalAnswer): ApprovalAnswer => (a.decision === 'approve' && a.device.kind === 'iphone'
+  ? { ...a, device: { ...a.device, name: `${a.device.name}. ${RUNS_WHEN_BACK}` } } : a)
+
 interface Kept { view: ApprovalView; again?: ApprovalRecord }
 
 /** Every ask of the leader's this box can show now, with what became of it here. */
@@ -62,14 +72,22 @@ async function kept(): Promise<Kept[]> {
   const { rows, heardAt } = await openAsksHere()
   for (const [id, t] of taken) if (heardAt > t.at || !rows.some((r) => r.ask.id === id)) taken.delete(id)
   if (!rows.length) return []
-  const answers = new Map<string, MacAskAnswer>([...[...taken].map(([id, t]) => [id, t.answer] as const), ...answersWaiting().map((a) => [a.askId, a] as const)])
+  const waiting = new Map(answersWaiting().map((a) => [a.approvalId, a] as const))
+  const answers = new Map<string, MacAskAnswer>([...[...taken].map(([id, t]) => [id, t.answer] as const), ...waiting])
   const led = await asksAsStored()
   const now = Date.now()
   return rows.map((row) => {
     const a = answers.get(row.ask.id)
     const again = askedAgainHere(row, led)
     const answer: ApprovalAnswer | undefined = a ? { decision: a.decision, at: new Date(a.madeAt).toISOString(), mode: 'tap', device: a.device } : again?.answer
-    if (answer) return { view: { ...row.ask, status: answer.decision === 'approve' ? 'approved' : 'denied', answer }, ...(again ? { again } : {}) }
+    if (answer) {
+      // Asked again here, its command may go on by that ask at once: only without one does his answer wait for the leader.
+      const waits = !again && waiting.has(row.ask.id)
+      return {
+        view: { ...row.ask, status: answer.decision === 'approve' ? 'approved' : 'denied', answer: waits ? shownWaiting(answer) : answer, ...(waits ? { waitsForMac: true as const } : {}) },
+        ...(again ? { again } : {}),
+      }
+    }
     if (Date.parse(row.ask.expiresAt) <= now) return { view: { ...row.ask, status: 'expired' } }
     return { view: row.ask, ...(again ? { again } : {}) }
   })
@@ -99,7 +117,7 @@ function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
 /** His answer to the leader's ask, kept for it. Null: this leader does not take one (an older one). Each accepted answer has an id of its own: the leader could have given an earlier one up. */
 function keepForLeader(view: ApprovalView, input: Pick<AnswerInput, 'decision' | 'device'>): AppendResult | null {
   const madeAt = Date.now()
-  const r = appendForMac({ kind: 'approval-answer', askId: view.id, decision: input.decision, digest: view.digest, device: input.device, madeAt }, { opId: `aa-${view.id}-${madeAt}`, coalesce: false, limit: true })
+  const r = appendForMac({ kind: 'approval-answer', approvalId: view.id, decision: input.decision, digest: view.digest, device: input.device, madeAt }, { opId: `aa-${view.id}-${madeAt}`, coalesce: false, limit: true })
   if (r?.ok) log.web.info('approvals: the person\'s answer to an ask of the leader\'s is kept for it', { approvalId: view.id, decision: input.decision, device: input.device.name, seq: r.seq })
   else if (r) log.web.error('approvals: an answer to an ask of the leader\'s could not be kept', { approvalId: view.id, code: r.code, why: r.why, error: r.message })
   return r
@@ -113,7 +131,7 @@ function keepForLeader(view: ApprovalView, input: Pick<AnswerInput, 'decision' |
  * a new step, and he is asked.
  */
 async function answerToCarry(claim: SupersedesClaim, by: Omit<SupersedingAsk, 'id' | 'detail'>, detail: string | undefined): Promise<Pick<AnswerInput, 'decision' | 'device' | 'tappedAt'> | undefined> {
-  const a = answersWaiting().find((x) => x.askId === claim.id)
+  const a = answersWaiting().find((x) => x.approvalId === claim.id)
   if (!a) return undefined
   const row = (await openAsksHere()).rows.find((r) => r.ask.id === claim.id)
   if (!row || claimProblemOf(row.ask, row.proofs, claim, { ...by, id: '' }, detail)) return undefined
@@ -135,7 +153,7 @@ export function askWithHisAnswer<T>(claim: SupersedesClaim, by: Omit<Superseding
 export function askedAgainAnswered(againId: string): Promise<void> {
   return oneAtATime(async () => {
     const y = (await asksAsStored()).find((a) => a.id === againId)
-    if (!y?.supersedes || !y.answer || y.askerWaitedAt || answersWaiting().some((a) => a.askId === y.supersedes)) return
+    if (!y?.supersedes || !y.answer || y.askerWaitedAt || answersWaiting().some((a) => a.approvalId === y.supersedes)) return
     const ask = (await kept()).find((k) => k.again?.id === againId)
     if (ask) keepForLeader(ask.view, y.answer)
   }).catch((err) => { log.web.warn('approvals: an answer was not kept for the leader\'s ask of the same step', { approvalId: againId, error: err instanceof Error ? err.message : String(err) }) })

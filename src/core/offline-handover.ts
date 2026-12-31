@@ -1225,7 +1225,7 @@ async function applyTaken(
     // A Board write made on the host is a Board conflict (its text kept in the letter); a held one
     // (holdWrite: the host never applied it) is a session's own call refused, told to that session.
     const hostBoard = (record.kind as string) === 'board' || (record.kind === 'op' && record.op.startsWith('board_') && record.held !== true);
-    if (err instanceof RefusedWrite && await letter(hostBoard ? 'board' : 'refused', reason, await heldByUnknown(record) ? CALLER_NOT_KNOWN : undefined, { leavesRunning: err.leavesRunning })) {
+    if (err instanceof RefusedWrite && await letter(hostBoard ? 'board' : 'refused', err.forPerson ?? reason, await heldByUnknown(record) ? CALLER_NOT_KNOWN : undefined, { leavesRunning: err.leavesRunning })) {
       // The server's own answer to the write, the one the same call made online gets:
       // lettered (on disk first) and acked at once, and the session that made it is told.
       batch.result.failed++;

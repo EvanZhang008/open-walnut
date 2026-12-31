@@ -63,3 +63,12 @@ describe('AskedAgainLine', () => {
     expect(html(createElement(AskedAgainLine, { a: approval(), waiting: true, onOpen }))).toBe('');
   });
 });
+
+describe('the word under an answered ask', () => {
+  it('says a yes that waits for the Mac has run nothing yet, and only while it waits', async () => {
+    const { settledWord } = await import('../../web/src/components/approvals/ApprovalPrompts')
+    expect(settledWord(approval({ waitsForMac: true }))).toBe('Approved. It runs when your Mac is back')
+    expect(settledWord(approval())).toBe('Approved')
+    expect(settledWord(approval({ status: 'denied', waitsForMac: true }))).toBe('Denied')
+  })
+})

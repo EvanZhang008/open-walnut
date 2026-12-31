@@ -23,8 +23,11 @@ export class RefusedWrite extends Error {
    * right to its task): the letter names it, and nothing asks it to end (offline-handover.ts).
    */
   readonly leavesRunning?: true;
-  constructor(message?: string, opts: { leavesRunning?: boolean } = {}) {
+  /** The same reason for the letter, where it names something the log must not hold (an approval's own words). */
+  readonly forPerson?: string;
+  constructor(message?: string, opts: { leavesRunning?: boolean; forPerson?: string } = {}) {
     super(message);
+    if (opts.forPerson) this.forPerson = opts.forPerson;
     if (opts.leavesRunning) this.leavesRunning = true;
   }
 }

@@ -102,6 +102,7 @@ function shortRequester(a: Approval): string {
 }
 
 export function settledWord(a: Approval): string {
+  if (a.status === 'approved' && a.waitsForMac) return 'Approved. It runs when your Mac is back';
   return a.status === 'approved' ? 'Approved' : a.status === 'denied' ? 'Denied' : a.status === 'expired' ? 'Expired' : 'Withdrawn';
 }
 

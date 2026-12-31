@@ -249,6 +249,7 @@ export const HOST_VIEW_FIELDS: Readonly<Record<keyof ApprovalView, ToHost>> = {
   supersedes: 'the earlier ask its command asked again for: the command sent that id itself, and waits on this ask alone',
   askerWaitedAt: BOOKKEEPING,
   askedAgainAs: 'set only on an ask of the leader\'s own, which is never read as a host view',
+  waitsForMac: 'set only on an ask of the leader\'s own, shown to the person on the companion; it is never read as a host view',
   deniedElsewhere: true, earlierStands: true,
 }
 

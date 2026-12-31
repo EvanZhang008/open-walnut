@@ -26,7 +26,7 @@ import { useMinuteValue } from '@/utils/minute-clock';
 import type { Task } from '@open-walnut/core';
 import { ACTION_KIND_LABELS, withoutLeftToo, type ActionItem, type ActionKind } from '@open-walnut/user-status';
 import { apiPut } from '@/api/client';
-import { ApprovalButtons } from '@/components/approvals/ApprovalPrompts';
+import { ApprovalButtons, settledWord } from '@/components/approvals/ApprovalPrompts';
 import { openApproval, useApproval, useApprovals } from '@/components/approvals/approvals-store';
 import { approvalAskWords } from '@/components/approvals/approval-context';
 import type { Approval } from '@/api/approvals';
@@ -103,9 +103,9 @@ function ApprovalAnswer({ item, task, onDone }: { item: ActionItem; task: Task; 
   const was = useRef(a?.status);
   useEffect(() => {
     const now = a?.status;
-    if (was.current === 'pending' && (now === 'approved' || now === 'denied')) onDone?.(now === 'approved' ? 'Approved' : 'Denied');
+    if (was.current === 'pending' && (now === 'approved' || now === 'denied')) onDone?.(settledWord(a!));
     was.current = now;
-  }, [a?.status, onDone]);
+  }, [a, onDone]);
   const words = <ApprovalReply sessionId={item.sessionId ?? resolveTaskSessionId(task)} summary={item.summary} />;
   // The store has not read it yet (or it just ended): its dialog has it.
   if (!a || a.status !== 'pending') {

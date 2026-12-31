@@ -188,6 +188,11 @@ export interface ApprovalRecord {
    */
   askedAgainAs?: string
   /**
+   * In a view only, never stored: on the cloud companion, an ask of the leader's he answered while it
+   * is away. Nothing goes on by the answer until the leader is back (mac-asks-away.ts).
+   */
+  waitsForMac?: true
+  /**
    * Withdrawn because the person denied the same step as the other ask of its command
    * (supersedes.ts; `supersededBy` names that ask): the leader's own ask, when he denied the ask
    * asked again for it, which nobody waited on; and that ask asked again, when he denied the
