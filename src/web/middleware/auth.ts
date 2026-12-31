@@ -35,6 +35,7 @@ import { HELPER_SCOPE_REFUSAL, helperCallAllowed, isHelperCallToken, isSelfCallT
 import { log } from '../../logging/index.js'
 import { isHostReplica } from '../../core/server-role.js'
 import { cookieCredential } from './device-cookie.js'
+import { stampCredential, type Credential } from './credential-class.js'
 
 // Paths (relative to the /api mount) that stay public in cloud mode:
 // - /v1/setup/*: first-boot claim flow — must work before any token exists.
@@ -93,11 +94,11 @@ export { DEVICE_COOKIE, cookieCredential } from './device-cookie.js'
  * kind 'machine' = daemon bridge credential — valid ONLY for the /bridge WS
  * upgrade; every other consumer must reject it.
  */
-export async function validateBearerCredential(token: string): Promise<{ name: string; kind: 'device' | 'api_key' | 'machine'; bridgeScope?: 'status-only'; console?: string } | null> {
+export async function validateBearerCredential(token: string): Promise<Credential | null> {
   // A host replica checks the Mac's device copy only (replica/auth.ts): no API key, no machine token.
   if (isHostReplica()) return (await import('../../replica/auth.js')).verifyReplicaToken(token)
   const device = await verifyDeviceToken(token)
-  if (device) return { name: device.name, kind: device.kind === 'machine' ? 'machine' : 'device', ...(device.bridgeScope ? { bridgeScope: device.bridgeScope } : {}), ...(device.console ? { console: device.console } : {}) }
+  if (device) return { name: device.name, kind: device.kind === 'machine' ? 'machine' : 'device', ...(device.bridgeScope ? { bridgeScope: device.bridgeScope } : {}), ...(device.console ? { console: device.console } : {}), ...(device.ownerServer ? { ownerServer: true } : {}) }
   const keyName = await validateApiKey(token)
   if (keyName) return { name: keyName, kind: 'api_key' }
   return null
@@ -142,6 +143,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
       try {
         const cred = await validateBearerCredential(bearer)
         if (cred) {
+          stampCredential(req, cred)
           ;(req as Request & { apiKeyName?: string }).apiKeyName = cred.name
           ;(req as Request & { deviceName?: string }).deviceName = cred.kind === 'device' ? cred.name : undefined
     ;(req as Request & { deviceConsole?: string }).deviceConsole = cred.kind === 'device' ? cred.console : undefined
@@ -193,6 +195,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
       res.status(401).json({ error: 'Invalid or revoked token', code: 'token_refused' })
       return
     }
+    stampCredential(req, cred)
     ;(req as Request & { apiKeyName?: string }).apiKeyName = cred.name
     ;(req as Request & { deviceName?: string }).deviceName = cred.kind === 'device' ? cred.name : undefined
     ;(req as Request & { deviceConsole?: string }).deviceConsole = cred.kind === 'device' ? cred.console : undefined
@@ -244,6 +247,7 @@ async function cloudAuthMiddleware(req: Request, res: Response, next: NextFuncti
       res.status(401).json({ error: 'Invalid or revoked token' })
       return
     }
+    stampCredential(req, cred)
     ;(req as Request & { apiKeyName?: string; deviceName?: string }).apiKeyName = cred.name
     ;(req as Request & { deviceName?: string }).deviceName = cred.kind === 'device' ? cred.name : undefined
     ;(req as Request & { deviceConsole?: string }).deviceConsole = cred.kind === 'device' ? cred.console : undefined

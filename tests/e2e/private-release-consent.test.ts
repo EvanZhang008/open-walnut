@@ -116,6 +116,27 @@ describe('a private task keeps its mark', () => {
     expect((await getTask(own.id)).source).toBe(PLUGIN);
   });
 
+  it('from off this machine: his own paired device sends it out, an API key does not', async () => {
+    const { createDevice } = await import('../../src/core/device-auth.js');
+    const { updateConfig } = await import('../../src/core/config-manager.js');
+    const before = localProofMode();
+    setLocalProofModeForTest('enforce');
+    try {
+      const phone = (await createDevice('test-phone')).token;
+      const key = 'wlnt_sk_release_consent_test';
+      await updateConfig({ api_keys: [{ name: 'script', key, created_at: '2026-01-01T00:00:00.000Z' }] });
+      const own = await task('Greenhouse nine', true);
+      const from = (token: string) => fetch(`${root}/api/v1/tasks/${own.id}/sync-to-project`, {
+        method: 'POST', body: JSON.stringify({ user_words: ASKED }),
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, 'x-forwarded-for': '203.0.113.9' },
+      }).then((r) => r.status);
+      expect(await from(key)).toBe(403);
+      await expectStillPrivate(own.id, 'Greenhouse nine');
+      expect(await from(phone)).toBe(200);
+      expect((await getTask(own.id)).source).toBe(PLUGIN);
+    } finally { setLocalProofModeForTest(before); }
+  });
+
   it('a script that names no session is not the person', async () => {
     const own = await task('Greenhouse three', true);
     const before = localProofMode();

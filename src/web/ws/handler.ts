@@ -27,6 +27,7 @@ import { sendClientOf, withSendClient, type SendClient } from '../../core/sessio
 import { ownLoopback } from '../middleware/send-client.js'
 import { asPersonCall } from '../../core/session-channel/person-call.js'
 import { isPersonCaller } from '../routes/person-caller.js'
+import { stampCredential, type Credential } from '../middleware/credential-class.js'
 import { withRpcCaller } from './rpc-caller.js'
 import { hostAnswerCode, hostAnswerHost, rpcErrorLevel } from './rpc-error-level.js'
 import { authenticateFeatureNode, upgradeFeatureNode, startFeatureNodes, closeFeatureNodes } from './feature-node-runtime.js'
@@ -485,7 +486,7 @@ function registerWindowState(): void {
  * toward the per-IP auth rate limit. Returns the validated credential (caller
  * enforces per-path kind rules) or null on failure.
  */
-async function verifyCloudUpgrade(url: URL, request: IncomingMessage): Promise<{ name: string; kind: 'device' | 'api_key' | 'machine'; bridgeScope?: 'status-only'; stillValid: () => Promise<boolean> } | null> {
+async function verifyCloudUpgrade(url: URL, request: IncomingMessage): Promise<(Credential & { stillValid: () => Promise<boolean> }) | null> {
   // Rate-limit key: behind the local reverse proxy every socket peer is
   // loopback, so the first X-Forwarded-For hop is used (one abusive client
   // can't exhaust the shared budget for everyone); only when the actual peer
@@ -577,6 +578,7 @@ async function verifyPrimaryUpgrade(url: URL, request: IncomingMessage): Promise
     log.ws.warn('ws upgrade refused: invalid credential', { ip, machine: cred?.kind === 'machine', unreadable: token === null })
     return 401
   }
+  stampCredential(request, cred)
   if (cred.kind === 'device') {
     (request as DeviceUpgrade).walnutDevice = cred.name
     const { accessTokenUntil } = await import('../../core/device-auth.js')
@@ -767,6 +769,7 @@ export function attachWss(server: HttpServer): WebSocketServer {
           socket.destroy()
           return
         }
+        stampCredential(request, cred)
         wss!.handleUpgrade(request, socket, head, (ws) => {
           wss!.emit('connection', ws, request)
         })

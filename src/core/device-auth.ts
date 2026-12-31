@@ -23,7 +23,7 @@
 import { isCompanion } from './server-role.js'
 import { log } from '../logging/index.js'
 import {
-  DeviceChangeRefused, apiKeyDecision, deviceChangeDecision, liveOwnerOf, machineTargetRefusal, notADeviceRefusal, ownerRecord,
+  DeviceChangeRefused, apiKeyDecision, deviceChangeDecision, hasOwnerRights, liveOwnerOf, machineTargetRefusal, notADeviceRefusal, ownerRecord,
   ownsMachineCredentials, proofClaim, type DeviceActor,
 } from './device-actor.js'
 import { resetClaimForTesting } from './device-claim.js'
@@ -65,13 +65,17 @@ export interface DeviceInfo {
 const LAST_USED_WRITE_THROTTLE_MS = 60_000
 // Per-device throttle for lastUsedAt disk writes.
 const lastUsedWriteAt = new Map<string, number>()
+
+/** Whether this server keeps its own pairing registry, with its own recorded owner (device-actor.ts `pairsHere`). */
+const pairsHere = (): boolean => isCompanion()
+
 /** Token hashes whose first-use write is under way (verifyDeviceToken): a burst of first requests writes once. */
 const firstUseWrites = new Set<string>()
 
 /** The proof a caller presented makes it the owner (device-actor.ts proofClaim): record that first. */
 function applyProof(auth: LockedAuth, by: DeviceActor, proof: string | undefined): void {
   // An owner is a companion's notion: on the Mac the rules stay those of the builds before.
-  if (!isCompanion() || !proof || !('token' in by)) return
+  if (!pairsHere() || !proof || !('token' in by)) return
   const claim = proofClaim(auth, recordForToken(auth.devices, by.token), proof)
   if (claim) ownByProof(auth, claim)
 }
@@ -168,9 +172,9 @@ export async function createDeviceAs(
       throw new Error(`Device "${name}" already exists`)
     }
     if (opts.kind === 'machine' && !('local' in opts.by)) {
-      throw new DeviceChangeRefused(403, 'device_change_refused', machineTargetRefusal(name, isCompanion()))
+      throw new DeviceChangeRefused(403, 'device_change_refused', machineTargetRefusal(name, pairsHere()))
     }
-    const decision = deviceChangeDecision(auth, opts.by, 'create', name, isCompanion())
+    const decision = deviceChangeDecision(auth, opts.by, 'create', name, pairsHere())
     if (!decision.ok) throw decision.refusal
     const { record, token } = freshRecord(name, opts.kind)
     auth.devices.push(record)
@@ -199,7 +203,7 @@ export async function rotateDevice(
   const out = await updateAuth(async (auth) => {
     applyProof(auth, opts.by, opts.proof)
     const target = auth.devices.find((d) => d.name === name)
-    const decision = deviceChangeDecision(auth, opts.by, target ? 'rotate' : 'create', name, isCompanion())
+    const decision = deviceChangeDecision(auth, opts.by, target ? 'rotate' : 'create', name, pairsHere())
     if (!decision.ok) throw decision.refusal
     if (target?.kind === 'machine') throw new DeviceChangeRefused(400, 'not_a_device', notADeviceRefusal(name))
     const fresh = freshRecord(name)
@@ -240,9 +244,10 @@ export async function rotateDevice(
  * On success, updates the device's lastUsedAt — throttled to at most one disk
  * write per device per minute.
  */
-export async function verifyDeviceToken(token: string, opts: { touch?: boolean } = {}): Promise<{ name: string; kind?: 'machine'; bridgeScope?: 'status-only'; console?: string } | null> {
+export async function verifyDeviceToken(token: string, opts: { touch?: boolean } = {}): Promise<{ name: string; kind?: 'machine'; bridgeScope?: 'status-only'; console?: string; ownerServer?: true } | null> {
   if (!token || typeof token !== 'string') return null
-  const { devices, revoked } = await readRegistryAndRevoked()
+  const registry = await readRegistryAndRevoked()
+  const { devices, revoked } = registry
   const matched = recordForToken(devices, token)
   if (!matched) return null
   // A token revoked here never authenticates again, even if a record of it came back.
@@ -290,7 +295,9 @@ export async function verifyDeviceToken(token: string, opts: { touch?: boolean }
   if (matched.kind) return { name: matched.name, kind: matched.kind, ...(matched.bridgeScope === 'status-only' ? { bridgeScope: matched.bridgeScope } : {}) }
   // The old leader's console (DeviceRecord.console): the machine it is the window of.
   const consoleOf = typeof matched.console?.machine === 'string' ? matched.console.machine : null
-  return consoleOf ? { name: matched.name, console: consoleOf } : { name: matched.name }
+  // The leader's own server here, a program (web/middleware/credential-class.ts): decided on the records, never a name.
+  const ownerServer = hasOwnerRights(registry, matched, pairsHere())
+  return { name: matched.name, ...(consoleOf ? { console: consoleOf } : {}), ...(ownerServer ? { ownerServer: true } : {}) }
 }
 
 /**
@@ -425,7 +432,7 @@ export async function revokeDevice(name: string, opts: RevokeOptions = {}): Prom
 export async function revokePairingAs(name: string, opts: { by: DeviceActor; proof?: string }): Promise<DeviceRevokeOutcome> {
   return revokeWith(name, {}, (auth) => {
     applyProof(auth, opts.by, opts.proof)
-    const decision = deviceChangeDecision(auth, opts.by, 'revoke', name, isCompanion())
+    const decision = deviceChangeDecision(auth, opts.by, 'revoke', name, pairsHere())
     if (!decision.ok) throw decision.refusal
   })
 }
@@ -494,7 +501,7 @@ export async function setDeviceKind(name: string, kind: 'phone' | 'computer'): P
  */
 export async function apiKeyMaker(by: DeviceActor): Promise<{ deviceId?: string }> {
   return updateAuth((auth) => {
-    const decision = apiKeyDecision(auth, by, isCompanion())
+    const decision = apiKeyDecision(auth, by, pairsHere())
     if (!decision.ok) throw decision.refusal
     return { persist: false, result: decision.deviceId ? { deviceId: decision.deviceId } : {} }
   })

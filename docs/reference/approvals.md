@@ -303,7 +303,9 @@ What this guards: an agent or a script answering through Walnut's tools (its ses
 `walnut tools call` are refused), and an answer you did not give. Known limit, the same as every
 person-only route: an answer is a click in Walnut's own screens, so a program running as you on
 this computer that calls the console's route directly without Walnut's session headers can answer
-too, and so can a holder of a paired device's token. A Git gate that runs a `walnut` found on
+too, and so can a holder of a paired device's token (an API key and the token the leader's own
+server syncs with are read as a program's: `src/web/middleware/credential-class.ts`; a device paired
+with one of them, and the token of a second computer's server, count as a person's). A Git gate that runs a `walnut` found on
 `PATH` trusts that program.
 
 ## API

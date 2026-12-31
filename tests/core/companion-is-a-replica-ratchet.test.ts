@@ -53,7 +53,7 @@ const ROWS: Array<[string, number, string]> = [
   ['src/core/control-queue.ts', 2, QUEUE],
   ['src/core/conversations.ts', 3, COPY],
   ['src/core/device-adoption.ts', 2, PAIR],
-  ['src/core/device-auth.ts', 6, PAIR],
+  ['src/core/device-auth.ts', 1, PAIR],
   ['src/core/diagnostics/host-probes.ts', 4, BRANCH],
   ['src/core/diagnostics/local-probes.ts', 1, BRANCH],
   ['src/core/diagnostics/probes.ts', 1, BRANCH],
