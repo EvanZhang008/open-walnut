@@ -1,14 +1,14 @@
 /* The first thread above a chat (experiment top_thread, components/org/TopThread.tsx): the Threads
    view's own card under one quiet bar ("1 / 16", the arrows, Hide), or one line while hidden.
    The whole top (the strip's items and this card) takes at most half of what he sees between the
-   panel's header and its composer (2026-11-20: the top was crowding out the rest of the panel; SessionActionStrip useTopRoom HALF, measured as either moves), and a third
+   panel's header and its composer (so the top never crowds out the rest of the panel; SessionActionStrip useTopRoom HALF, measured as either moves), and a third
    of the panel's body while that holds it: --session-top-room, the body's own share before the first
    measure. It never scrolls as a whole (the reply box's @ and / lists open over the chat below it).
    What gives way, in this order: the card's long words (its summary, its unread answers, its open
    conversation), each scrolling in its own block down to a floor of about three lines (floorWords, set
    inline as min-height), then two, with the strip folded; then its options, which scroll in their block
    (actions/top-give-way.ts); then the rows a plain card has not. Less room still folds more away (the
-   levels below). The stepper, the card's question (or its title, where that is the question), the field for his own answer and its keys
+   levels below). The stepper, the card's question (or its title, where that is the question), the field for the user's own answer and its keys
    stay in sight, outside every block that scrolls, and the card keeps its height while he scrolls or
    types. The strip's items keep at most about 30% of the room (they scroll as one block beyond it).
    A boxed card's rows a plain one has not (the line that opens it whole, its chips, a title on two
@@ -27,24 +27,24 @@
 .session-top[data-held] > .top-thread { flex: none; }
 .session-top > .action-needed.is-strip {
   margin: 0; flex: 0 0.2 auto; overflow-y: auto; overscroll-behavior: contain;
-  /* About one item always shows: a letter waiting on him never folds to nothing. */
+  /* About one item always shows: a letter waiting on the user never folds to nothing. */
   min-height: min(40px, calc(var(--session-top-room, 120px) * 0.3));
 }
 .session-top > .action-needed.is-strip:has(+ .top-thread:not(.is-hidden)) { max-height: calc(var(--session-top-room, 100vh) * 0.3); }
 /* Alone (no thread card after it, or only the top's one line), the strip is what gives way, all of it:
    a shrink factor under 1 gives back only that part of what overflows (flex's rule for a sum under
-   one), and at 0.2 it ran 34px out of the top over the chat's first line (2026-11-27, a 390 px phone). */
+   one), and at 0.2 it would run out of the top over the chat's first line on a narrow phone. */
 .session-top > .action-needed.is-strip:not(:has(+ .top-thread:not(.is-hidden))) { flex-shrink: 1; }
 .top-thread { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 0 1 auto; min-height: 0; }
-/* Hidden to its one line, the top never shrinks under the strip's items: squeezed, the line drew
-   over the chat below it and the top's fit swung as it did, so the thread flickered (2026-11-22, on a
-   session with an ask in its strip). The strip's items scroll instead. */
+/* Hidden to its one line, the top never shrinks under the strip's items: squeezed, the line would draw
+   over the chat below it and the top's fit would swing with it, so the thread would flicker when the
+   strip holds an ask. The strip's items scroll instead. */
 .session-top > .top-thread.is-hidden { flex: none; }
 .top-thread-bar { flex: none; }
 .top-thread-list { flex: 0 1 auto; min-height: 0; }
 .top-thread-list > .org-thread { flex: 0 1 auto; min-height: 0; }
-/* A row that only offers "+ Task" is left to the whole card (Show all): on every compact card it took the
-   answer's lines (2026-12-23; thread-compact-fit.spec.ts). A thread with tasks keeps its row. */
+/* A row that only offers "+ Task" is left to the whole card (Show all): on a compact card it would take the
+   answer's lines (thread-compact-fit.spec.ts). A thread with tasks keeps its row. */
 .top-thread-list .org-thread-tasks[data-none] { display: none; }
 /* Rows with nothing to read take none of the words' room (2026-12-28: a long answer opened here had 68 px of 338 on a phone, 82 of
    357 at 1568 px): a head with no headline has no empty line for one (the room of a line that left at his press stays, data-room);
@@ -59,7 +59,7 @@
 .session-top[data-whole] .top-thread-list > .org-thread > .org-thread-id { display: none; }
 /* Every row of the card keeps its height; only the blocks below shrink, and each scrolls what it
    no longer shows. A row that shrank without its own scroll would draw its words over the row
-   under it (2026-11-23: a held ask's summary over the "Conversation" line), and the room's fit
+   under it (a held ask's summary over the "Conversation" line), and the room's fit
    (useTopRoom) never sees an overlap inside the card. A held ask's rows are the card's own
    (org-threads.css, display: contents). Guard: top-thread-one-ask.spec.ts, text-overlap-check.ts. */
 .top-thread-list > .org-thread > *, .top-thread-list .org-thread-held-ask > * { flex: none; }
@@ -71,10 +71,10 @@
    at their height plus the summary's floor of lines (SessionActionStrip floorWords measures it), and
    the summary scrolls inside itself, within part of the room at most. Never below that floor: the
    card is a size container (ask-card.css), so rows running out of it would not count in the top's
-   fit and would draw over the chat. With no floor measured the card keeps its whole height, as
-   before. While it always kept it, a long summary ran past the top by a few pixels and the next
-   level that fits (lean) hides the summary altogether (2026-11-30, a 1280 x 800 window: a decision
-   of a task below showed its question and its choices and none of what the choice is about). */
+   fit and would draw over the chat. With no floor measured the card keeps its whole height.
+   If it always kept it, a long summary could run past the top by a few pixels and the next
+   level that fits (lean) would hide the summary altogether: a decision of a task below would show
+   its question and its choices and none of what the choice is about. */
 .session-top:is([data-room="full"], [data-room="snug"]) .top-thread-list .org-thread .ask-card:has(> .ask-card-detail) { flex: 0 1 auto; min-height: var(--ask-card-floor, auto); }
 /* Its other rows keep their height. Said for every such card, with no :has() before the rows: a card
    with no summary never shrinks, so nothing changes there, and a :has() before a compound that names
@@ -95,8 +95,8 @@
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list :is(.org-thread-unread, .org-thread-conversation),
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list > .org-thread > :not(.ask-card, .org-thread-follow, .org-thread-held-ask, .org-thread-head, .org-thread-actions, .org-thread-entries, .org-thread-summary, .org-thread-boxes-ground),
 /* Its id (ThreadIdMark, the developer switch) takes a line of its own under the head: the first thing to
-   give way, from snug down, so that line never costs the card's words their room (2026-11-30, a
-   1280 x 800 window: with the id shown, an open conversation fell to lean and was hidden). */
+   give way, from snug down, so that line never costs the card's words their room (else, with
+   the id shown, an open conversation could fall to lean and be hidden). */
 .session-top[data-room="snug"] .top-thread-list > .org-thread > .org-thread-id,
 /* A thread card's answer row (ask-card.css) keeps only its box there: not its Acknowledge or Reopen. */
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-actions > :is(.btn, .org-thread-closed, .org-thread-foot-ack),
@@ -109,7 +109,7 @@
 /* The key to a card opened whole says what it opens: its choices where the room hides them, else all of it. */
 .session-top:is([data-room="min"], [data-room="box"]) .top-thread-whole[data-choices] > .top-thread-whole-all,
 .session-top:not([data-room="min"], [data-room="box"]) .top-thread-whole > .top-thread-whole-choices,
-/* Show all for a thread waiting on him whose words are whole: only where its choices are hidden (min, box). */
+/* Show all for a thread waiting on the user whose words are whole: only where its choices are hidden (min, box). */
 .session-top:not([data-room="min"], [data-room="box"]) .top-thread-whole[data-folded-only],
 /* Box, and lean at its tightest (data-tight, SessionActionStrip ROOM_LEVELS): the title goes too, where the card draws the question under it (data-asks); else the title is the question. */
 .session-top:is([data-room="box"], [data-tight])[data-asks] .top-thread-list .org-thread-head { display: none; }
@@ -128,7 +128,7 @@
 .session-top[data-earlier] .top-thread-list .org-thread-box.is-decision > .org-thread-decision-words { overflow-y: auto; overscroll-behavior: contain; }
 /* Lean: the TLDR (threads_conversation_status, org-threads.css) stays, right under the title line, no
    empty row between, ONE line cut with an ellipsis (the cards elsewhere draw it whole and wrapping; the
-   lean room has room for one line: review r1 of 2026-12-18, P4); on a card of a task below its title
+   lean room has room for one line); on a card of a task below its title
    and TLDR keep a line each above its question. */
 .session-top[data-room="lean"] .top-thread-list .org-thread-head > .org-thread-tldr { display: block; grid-row: 2; }
 .session-top[data-room="lean"] .top-thread-list .org-thread.is-popped .ask-card > .ask-card-question > :is(.org-thread-head-name, .org-thread-tldr) { display: block; }
@@ -180,8 +180,8 @@
   flex: none; max-height: none; overflow: visible; -webkit-mask-image: none; mask-image: none;
 }
 /* Everything folded to its line (the strip's, the top's): the lines take what they need, a line each,
-   never a share smaller than them (2026-11-27, a phone with its keyboard up: a third of a few lines was
-   less than two lines, and the second ran over the chat, which then took its taps). */
+   never a share smaller than them (on a phone with its keyboard up, a third of a few lines can be
+   less than two lines, and the second would run over the chat, which would then take its taps). */
 .session-top:not(:has(> :not(.is-hidden))) { max-height: none; }
 /* Min and box keep the bar whole, its arrows, its key to the choices and its ×: he pages on, answers and
    folds the card however little room is left (2026-11-27 and 2026-12-15 kept the last two in the
@@ -200,7 +200,7 @@
 .top-thread-bar > :is(.is-strip-key, .is-asked-key) { flex: 0 1 auto; min-width: 0; }
 :is(.is-strip-key, .is-asked-key) > .top-thread-elsewhere-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top-thread-left { margin-left: 4px; }
-/* What he just chose, on one line: the top went on to the next thread, and this goes back. */
+/* The choice just made, on one line: the top went on to the next thread, and this goes back. */
 .top-thread-answered { margin-left: 8px; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Show all: the card's words are cut off, it opens whole in the Threads view (TopThread.tsx). */
 .top-thread-whole { all: unset; cursor: pointer; margin-left: 8px; padding: 2px 6px; border-radius: var(--radius-full); color: var(--accent); font-weight: 500; }
@@ -211,8 +211,8 @@
 .top-thread-elsewhere { margin-left: 8px; display: inline-flex; align-items: center; gap: 4px; }
 /* A block of words with more below its end fades out there, never a line cut in half. The fade
    never starts above the end of the block's first line (1.5em, the line of its 1.5 line height), so
-   a short block's first line reads at full contrast; a block of two lines or more fades as before
-   (2026-12-03, review: a 2.4em fade over a block of one line washed it out). Ratchet:
+   a short block's first line reads at full contrast; a block of two lines or more fades over 2.4em
+   where it has the room (that fade over a block of one line would wash it out). Ratchet:
    tests/e2e/browser/top-word-fade.ts. */
 .top-thread-list [data-clipped="true"] {
   -webkit-mask-image: linear-gradient(to bottom, #000 max(calc(100% - 2.4em), 1.5em), transparent);

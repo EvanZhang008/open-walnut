@@ -362,7 +362,7 @@
 .ext-home-dock-chip { flex: none; max-width: 132px; }
 .ext-home-dock-chip .ext-chip-fav { width: 12px; height: 12px; background: none; color: inherit; }
 .ext-home-dock-chip .ext-chip-fav svg { width: 11px; height: 11px; }
-/* Grown: the full composer; its controls get room in a 400 px popup (review round 5, Sol #4). */
+/* Grown: the full composer; its controls get room in a 400 px popup. */
 .ext-home-composer.is-grown .chat-input-controls { gap: 4px; padding-right: 2px; }
 /* Beside the side bar (the row about 330 px) "Save as task" is its glyph alone, its words in the
    tooltip: Act in this tab keeps its words and the send arrow its room. */

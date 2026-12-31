@@ -1,8 +1,8 @@
 /* Status sections of the home task panel (StatusSections.tsx): Watching, Needs you,
    Working, Waiting, Not started (Flat), Completed. A heading is a thin divider row, "Waiting (13) ---- >",
-   grey, the open one tinted (chosen 2026-10-30 from ten looks, for its plainness).
+   grey, the open one tinted, kept plain so the rows stand out.
    Every section has one, Needs you included, with the section's own mark
-   before its name (2026-10-31: headless Needs you rows read as Watching's).
+   before its name (without a heading, Needs you rows would read as Watching's).
    Each row is two lines: a small line with the project, its tags and the time, then
    the title alone (the tags stay on the small line, never beside the title), and a
    Waiting row's sentence of what it waits on a third line under it. */
@@ -11,7 +11,7 @@
 .status-section-heading-icon svg { width: 12px; height: 12px; display: block; }
 .status-section-needs .status-section-heading-icon { color: var(--error); }
 /* The divider heading (NavigationHeading `divider`): a status section's, and a tier's
-   in By project (since 2026-10-31 the regular Focus tier too, so all tiers share the
+   in By project (the regular Focus tier too, so all tiers share the
    divider look). Past home-navigation.css's .navigation-heading.todo-pinned-header and
    .home-navigation-scroll .todo-pinned-sublabel. */
 .home-navigation-scroll .navigation-heading.navigation-heading-divider { margin: 0; }
@@ -39,8 +39,8 @@
 .home-navigation-scroll .status-section-card.status-card-two-line { min-height: 44px; padding-top: 4px; padding-bottom: 4px; }
 .status-card-body { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 1px; }
 .status-card-body > .todo-pinned-title { line-height: 18px; }
-/* The meta line wraps onto a second line rather than cut what it links (2026-11-22: a Waiting row's
-   "Worker <its leader>" lost the leader's name beside the project and the wake time); a row whose
+/* The meta line wraps onto a second line rather than cut what it links (a Waiting row's
+   "Worker <its leader>" keeps the leader's name beside the project and the wake time); a row whose
    parts fit keeps one line, and only a part longer than a whole line is cut (truncation-peek.ts). */
 .status-card-meta { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; row-gap: 1px; min-width: 0; min-height: 15px; font-size: var(--font-size-xs); line-height: 15px; color: var(--fg-muted); white-space: nowrap; }
 .status-card-project { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -58,7 +58,7 @@
 /* A floor, so a wake time beside it never squeezes the reason to nothing. */
 .status-card-reason { flex: 0 4 auto; min-width: min(8ch, 30%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
 /* Flat: the wait sentence is its own third line under the title, with the whole width
-   (until 2026-11-02 it sat on the top line, where it was cut and pushed the wake time off). */
+   (on the top line it would be cut and push the wake time off). */
 .status-card-body > .status-card-reason.status-card-wait-line { min-width: 0; font-size: var(--font-size-sm); line-height: 15px; }
 .status-section-card:not(.status-card-two-line) > .status-card-reason { flex: 0 2 auto; max-width: 45%; font-size: var(--font-size-xs); margin-left: 6px; min-width: 0; }
 /* A project's fold in a narrow panel: the title keeps a floor, the wait sentence gives way first. */
@@ -166,12 +166,12 @@
 .status-section-card.is-limit-flash { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); border-radius: var(--radius-sm); transition: box-shadow 0.3s; }
 
 /* A limit row's line (limit-row.tsx LimitLine), the same in every view: "[Auto-continue off]
-   resets 5:44 AM", why in its tag, then the reset, one line like every needs line. It is a grid,
+   resets 9:00 AM", why in its tag, then the reset, one line like every needs line. It is a grid,
    so its narrowest width is one CSS can say (min-content): three columns, the "·" a line of
    words puts before it (a ::before), the tag, the words.
    Words that say a time (.limit-line-time) are never cut (the standard's "Text that does not
-   fit"; 2026-12-04: past midnight the reset reads "tomorrow 1:16 AM", the line was longer than
-   its row, and its end, the time, was cut). Their column is as wide as they are, the tag's goes
+   fit"): a reset on the next day reads "tomorrow 9:00 AM", which can make the line longer than
+   its row, and the time is at its end. Their column is as wide as they are, the tag's goes
    down to its first letters, and the line is never narrower than those two, so what stands
    beside it in the row gives way next. Any other words ("Continue it when you want") give way
    themselves, and the tag stays whole. */

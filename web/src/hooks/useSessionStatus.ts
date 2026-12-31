@@ -30,9 +30,8 @@ export function useSessionStatus(
 /**
  * One thing a view reads from a session's status (its process status, say), redrawing it only
  * when that changes. Every status write is a new snapshot (a new revision and time), so a view
- * that keeps the whole snapshot draws again for each; the chat beside a running session drew its
- * whole history for every one (2026-11-25, task ab0143cd). `select` must return a primitive or a
- * value it keeps.
+ * that keeps the whole snapshot draws again for each; a chat beside a running session would draw
+ * its whole history for every one. `select` must return a primitive or a value it keeps.
  */
 export function useSessionStatusOf<T>(
   sessionId: string | null | undefined,
@@ -139,9 +138,9 @@ export function useResolvedSessionRecord<T extends SessionRecord | null>(record:
 }
 
 /** Live task-circle class: subscribes the circle to the session-status store
- *  so error/waiting/running surface in task lists in real time (2026-08-14:
- *  every unfinished Satellite task rendered the same calm blue). Falls back
- *  to the task's REST enrichment snapshot when the store has nothing yet. */
+ *  so error/waiting/running surface in task lists in real time (without it,
+ *  every unfinished task renders the same calm blue). Falls back to the
+ *  task's REST enrichment snapshot when the store has nothing yet. */
 export function useTaskCircle(task: Task): string {
   const status = useSessionStatus(resolveTaskSessionId(task));
   // Re-read when Walnut's idle compaction starts or ends (taskCircleClass reads it).

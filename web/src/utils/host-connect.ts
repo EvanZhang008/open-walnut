@@ -120,8 +120,7 @@ export function hostIndicatorStatus(
  * One line of text for a host, in every surface's voice: the phase sentence while
  * connecting, the cause when it failed, plain words otherwise.
  *
- * Never returns an empty string: a blank status line reads as a rendering bug
- * (the "not responding at 0.55 opacity" report is the same class of miss). And
+ * Never returns an empty string: a blank status line reads as a rendering bug. And
  * "unknown" is reserved for a server that answered without this host: while the
  * first read is still in flight the honest word is "checking", not "unknown".
  */
@@ -155,8 +154,8 @@ export function connectNote(status: HostStatus | undefined, steps: HostConnectSt
 /**
  * Why a host that is reconnecting is not back yet, in words: the headline of its last failure
  * kind, else that failure's own summary (shownFailureSummary, never the raw text). Undefined while
- * nothing failed yet. 2026-11-11 review: the found-host card read "Reconnecting to demo-devbox,
- * 0 of 7 steps complete, Connecting for 8m 10s" while the server knew "Connection refused".
+ * nothing failed yet. A card that shows only the step count and the elapsed time hides a cause
+ * the server already knows, such as "Connection refused".
  */
 export function reconnectReasonOf(status: HostStatus | undefined): string | undefined {
   if (!status || status.connected) return undefined;

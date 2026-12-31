@@ -1,5 +1,5 @@
 /**
- * Browser control, the side bar's third entry (design C, 2026-11-07). Its main job is to show that
+ * Browser control, the side bar's third entry. Its main job is to show that
  * Walnut can do this, with settings second: what Walnut agents do in this browser, shown first,
  * then its few settings.
  *
@@ -10,7 +10,7 @@
  *   new site (Walnut's site setting, PUT /api/v1/browser/settings), and Stop all.
  *
  * The state is the extension's relay word (ext-relay-model.ts), the same one the header's pill, its
- * panel and the strip read: none of them can say something else (review round 5, Sol #2).
+ * panel and the strip read: one source, so none of them can say something else.
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { Task } from '@open-walnut/core';

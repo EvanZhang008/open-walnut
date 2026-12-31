@@ -1,9 +1,9 @@
-/* Phone review fixes, round 3: the pages a phone's drawer opens (Calendar,
-   Routines, plugin pages). Phone layout only; the desktop never matches. */
+/* Phone layout rules for the pages a phone's drawer opens (Calendar,
+   Routines, plugin pages). The desktop never matches. */
 
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   /* N2-18: overlapping meetings share the day column four ways (about 78 px
-     each), which cuts a one-line title to "Seed li...". On a phone a narrow timed
+     each), which cuts a one-line title to its first few letters. On a phone a narrow timed
      chip wraps its title over the whole lines its height holds
      (--cal-chip-lines, set by TimeGrid) and gives its location line to the
      title; a tap opens the full details. Wide chips keep one line. */

@@ -5,14 +5,13 @@ import { hasBlinkSign, renderingEngine, type RenderingEngine } from './webkit-en
  *
  * Echo cancellation is OFF on purpose. In WebKit (the Mac app, Safari) it makes
  * the capture run through Apple's voice processing unit, which builds an
- * aggregate audio device out of the input and the output device. With Bluetooth
- * headphones as the input (2026-11-01: AirPods as the Mac's default input) that
- * build fails and is retried while the headphones switch profile: the Mac app's
- * GPU process logged "Unable to build a valid aggregate after 10 tries" at the
- * start of each recording that came up seconds late, so the first words were
- * never captured and the level read silence while the user talked. Dictation
- * plays nothing back while it records, so there is no echo to cancel; without
- * it WebKit opens the plain input unit, and no browser ducks the user's music.
+ * aggregate audio device out of the input and the output device. With a
+ * Bluetooth headset as the input that build can fail and be retried while the
+ * headset switches profile (the GPU process logs "Unable to build a valid
+ * aggregate"). The recording then starts late, so the first words are never
+ * captured and the level reads silence during speech. Dictation plays nothing
+ * back while it records, so there is no echo to cancel; without it WebKit opens
+ * the plain input unit, and no browser ducks other audio that is playing.
  * Noise suppression and gain control are left at the browser's default (Chrome
  * keeps both; WebKit's came with the voice processing unit, so it hands over
  * the raw mic, which the speech model takes as it is).
@@ -26,9 +25,8 @@ export const DICTATION_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
 /**
  * What voice mode's mic asks the browser for. Voice mode does play while it
  * listens: the answer read aloud reaches the mic, and through a laptop's own
- * speakers it arrives as loud as the person does (2026-12-21, Chrome on a Mac:
- * the mic read the answer at 1.0 to 1.4 times the output's own level on every
- * answer, so talking over it was heard only close to the mic or in a pause).
+ * speakers it can arrive as loud as the person does, so without cancellation
+ * talking over it is heard only close to the mic or in a pause.
  * A Chromium browser cancels what it plays itself out of the mic in its own
  * audio processing, with no audio device rebuilt, so there it is asked for,
  * with the noise suppression and gain control that come with it (a voice from

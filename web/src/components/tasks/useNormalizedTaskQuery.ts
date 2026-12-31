@@ -5,9 +5,8 @@
  * `now` is read again when the query changes, when the task list changes, and when the minute clock
  * moves a task across a relative window's edge (timeWindowKey), never once a minute for the whole
  * view (minute-clock.ts). The task list counts: a task updated after the clock's last tick is inside
- * "the last 24 hours" only for a window that ends now, not at that tick (2026-11-24 review of task
- * ab0143cd: with the list left out, such a task dropped out of the view until another task crossed
- * the window's edge).
+ * "the last 24 hours" only for a window that ends now, not at that tick. With the list left out, such
+ * a task drops out of the view until another task crosses the window's edge.
  */
 import { useMemo } from 'react';
 import type { Task } from '@open-walnut/core';

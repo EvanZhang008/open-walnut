@@ -288,13 +288,13 @@ export function mentionKeyAction(e: { key: string; shiftKey?: boolean; isComposi
 export interface MentionCardFacts {
   /** 'CEO', 'VP', 'Task', 'Email' or 'Bot by email'. */
   kind: string;
-  /** Its place in the topic and what it does: "Host · Leads Walnut", "Member · robin@x.org". */
+  /** Its place in the topic and what it does: "Host · Leads Seed List", "Member · alice@example.com". */
   line: string;
   /** It has a chat in Walnut to open (a task or an Org node). */
   opens: boolean;
 }
 
-/** `leads`: an Org node's projects ("Leads Walnut, Walnut-Idea"); `phase`: a task's phase. */
+/** `leads`: an Org node's projects ("Leads Seed List, Lighthouse Model"); `phase`: a task's phase. */
 export function mentionCardFacts(m: Pick<TopicMember, 'name' | 'ref' | 'role' | 'status' | 'pendingTurn'>, about: { leads?: string; phase?: string } = {}): MentionCardFacts {
   const label = memberStatusLabel(m);
   const status = label === 'Member' ? 'In this topic' : label;

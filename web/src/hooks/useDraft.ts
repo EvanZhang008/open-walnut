@@ -48,7 +48,7 @@ function draftElements(key: string): Element[] {
  * `followElsewhere: false` takes a draft typed in another window or device only when the box
  * mounts (or moves to another key), never while it is on screen: for a box the hook cannot see
  * the focus of (a plugin's editor carries no `data-draft-key`), so a change elsewhere never
- * replaces the words under the user's hands (2026-11-02, a practice plugin open in two tabs).
+ * replaces the words being typed (for example, when the same plugin is open in two tabs).
  */
 export function useDraft(key: string | null | undefined, opts: { baseline?: string; followElsewhere?: boolean } = {}): DraftHandle {
   const followElsewhere = opts.followElsewhere ?? true;

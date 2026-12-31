@@ -53,13 +53,12 @@ const BOARD_ID_KINDS: IdLinkKinds = ['letter'];
  * GFM `del` retuned to require DOUBLE tildes — shared by EVERY renderer here.
  *
  * marked's default del tokenizer treats a SINGLE `~` as a strikethrough opener,
- * so two unrelated approximate numbers in one paragraph ("watching ~550K objects
- * … cache (~20 min rebuild)") pair up and strike out everything between them —
- * including the `<strong>` runs, which is exactly how a real incident write-up
- * rendered in the Files preview (2026-07-28). Agent-written technical prose is
- * full of `~N` approximations, so this is the common case, not an edge case.
+ * so two unrelated approximate numbers in one paragraph ("sorting ~100 seeds
+ * … watering (~10 min per bed)") pair up and strike out everything between them,
+ * including the `<strong>` runs. Agent-written technical prose is full of `~N`
+ * approximations, so this is the common case, not an edge case.
  *
- * The notes renderer fixed this locally in 2026-07-19, but `marked.use()` mutates
+ * A fix local to the notes renderer is not enough: `marked.use()` mutates
  * the GLOBAL singleton that the chat / file-preview / diff / context paths all
  * parse through, so the fix has to live at that level too. GitHub itself only
  * strikes on `~~`, so this is GFM-correct, not a local dialect.
@@ -1085,9 +1084,9 @@ function blockCodeRanges(text: string): [number, number][] {
     // marked lets a fence interrupt a paragraph only when a newline FOLLOWS the
     // fence line, so a closing ``` on the last line, right under prose, stays in
     // the paragraph: there it closes a code span opened mid-line
-    // (`did u find it?```go` + `// /abs/x.go:31-34` + "```", the 2026-10-27
-    // report). Read as a fence here, the span was unprotected and the path link
-    // injected into it came out as escaped `<a class=…>` text.
+    // (`some prose:```go` + `// /abs/x.go:1-4` + "```"). Read as a fence here,
+    // the span would be unprotected and the path link injected into it would
+    // come out as escaped `<a class=…>` text.
     const continuesPara = prevPara && !listOpen && lineEnd === text.length;
     if (open && !continuesPara && indent <= listIndent + 3 && !(open[1]![0] === '`' && open[2]!.includes('`'))) {
       if (indentStart !== null) { ranges.push([indentStart, indentEnd]); indentStart = null; }

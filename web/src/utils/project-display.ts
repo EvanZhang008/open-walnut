@@ -39,7 +39,7 @@ export function sessionDisplayName(title: string, owner?: SessionOwner | null): 
 }
 
 /** A note's reference to a task: "<project> / <task>", or the task alone where the two read the
- *  same (an ask's placeholder, "Quick question · Mentor", once and not twice). */
+ *  same (an ask's placeholder, "Quick question · Seed list", once and not twice). */
 export function taskReferenceLabel(task: { title: string; project?: string; org_role?: string; org_name?: string }): string {
   const title = orgDisplayTitle(task);
   if (isInboxProject(task.project)) return title;

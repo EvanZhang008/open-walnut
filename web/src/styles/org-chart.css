@@ -11,7 +11,7 @@
   flex-direction: column;
   /* The window's width (the VP cards fill as many columns as fit: a width cap cut a column at
      1512px), and the chart's height: a short chart is a short sheet, centred, and the tree scrolls
-     inside once the sheet reaches the window's height (2026-11-22 audit). */
+     inside once the sheet reaches the window's height. */
   flex: 1;
   align-self: center;
   min-width: 0;
@@ -109,7 +109,7 @@
 .org-sheet .org-state-dot { border-color: var(--bg-elevated, var(--card-bg)); }
 .oc-card-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .oc-card-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 650; font-size: var(--font-size-md); }
-/* A name is read whole: it wraps, never cut off (2026-11-06, the user: "just show the name"). */
+/* A name is read whole: it wraps, never cut off. */
 .oc-card-title { min-width: 0; overflow-wrap: anywhere; }
 .oc-card-btn > .oc-card-title { flex: 0 1 auto; font-weight: 650; font-size: var(--font-size-md); line-height: 1.3; }
 .oc-card-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
@@ -118,7 +118,7 @@
 .oc-card-main > .oc-card-title { font-weight: 650; font-size: var(--font-size-md); line-height: 1.3; }
 .oc-card-headline > .oc-card-title { flex: 0 1 auto; font-weight: 650; font-size: var(--font-size-md); line-height: 1.3; }
 /* Under a name: what it is doing (its newest working task's title, a router's latest line). Read whole:
-   .wn-title wraps it (2026-11-21, the UI audit: "Text Sen…" at 1024). */
+   .wn-title wraps it, since a narrow window would cut it to a few letters. */
 .oc-doing { color: var(--fg-muted); font-size: var(--font-size-sm); line-height: 1.4; }
 /* After a name, on its line: how many it has (.wn-fixed: never cut; a long name moves it under). */
 .oc-now {

@@ -8584,7 +8584,7 @@ body.walnut-dragging {
 .todo-section-tab[aria-selected='true'] .todo-section-tab-label,
 /* A short bar (All + Pinned by default) has room to name every tab, and a bar of two
    bare icons would not say what it is. A shown name is never hard-cut: the cap only bounds
-   the reveal (a long list name, "Virtual Teammate", fits whole), and a name the strip still
+   the reveal (a long list name, "Library Returns", fits whole), and a name the strip still
    squeezes ends in an ellipsis, its whole name in the tab's title. */
 .todo-section-tabs.is-roomy .todo-section-tab-label {
   max-width: 200px;

@@ -1,19 +1,19 @@
-/* Phone layout, review round 4 (R3-01 .. R3-10). Every rule sits behind the
+/* Phone layout fixes. Every rule sits behind the
    phone query; the desktop layout does not change. */
 
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  /* R3-02 / C80: the home list holds still by its own rules (rows wait for the
+  /* The home list holds still by its own rules (rows wait for the
      first task list, a restore puts back the exact offset). Chromium's scroll
-     anchoring moved the restored offset when a row off screen changed height;
+     anchoring moves the restored offset when a row off screen changes height;
      iOS Safari has no anchoring, so the phone behaves the same in both. */
   .app-shell-navigation .home-navigation-scroll {
     overflow-anchor: none;
   }
   /* The desktop rows skip layout off screen (content-visibility) and rely on
      scroll anchoring to absorb the estimate; WebKit has no anchoring, so on a
-     phone an off-screen row drawn at its real two-line height pushed a row
-     that scrollIntoView had just brought up back out of view, and a tap
-     landed on nothing. A phone list is paged ("Show more"), so rows render. */
+     phone an off-screen row drawn at its real two-line height can push a row
+     that scrollIntoView brings up back out of view, and a tap then
+     lands on nothing. A phone list is paged ("Show more"), so rows render. */
   .app-shell-navigation .todo-panel .todo-panel-item {
     content-visibility: visible;
     contain-intrinsic-size: none;
@@ -187,7 +187,7 @@
   /* The name each button already carries for a screen reader, shown. */
   .app-shell-navigation .mail-app .mail-reader-actions .mail-round-btn[data-label]::after {
     content: attr(data-label);
-    /* A two-word name ("Talk to CEO") takes two lines rather than run into its neighbour. */
+    /* A name of several words ("Water the beds") takes two lines rather than run into its neighbour. */
     white-space: normal;
     text-align: center;
   }

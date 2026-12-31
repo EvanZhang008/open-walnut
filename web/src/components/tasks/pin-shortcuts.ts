@@ -30,7 +30,7 @@ const NOT_ON_FIRST_LEVEL = { has: (id: string): boolean => isRetiredTier(id) || 
 export const DEFAULT_PIN_SHORTCUTS: readonly string[] = FIRST_LEVEL_BUILTIN_TIERS;
 
 /** The choices the first level offers: every tier handed in except the retired ids (Parked);
- *  custom and plugin tiers (a Virtual Teammate tier, say) stay as they are given. */
+ *  custom and plugin tiers (a Library Returns tier, say) stay as they are given. */
 export function firstLevelPinChoices<T extends { value: string }>(choices: readonly T[]): T[] {
   return choices.filter((c) => !NOT_ON_FIRST_LEVEL.has(c.value));
 }

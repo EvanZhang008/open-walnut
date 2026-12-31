@@ -6,22 +6,21 @@
  * costs, and what the Mac app keeps:
  *
  * - No inherited property. `visibility: hidden` (and `pointer-events`, `inert`, `opacity` in
- *   WebKit) on the wrapper gave each of Home's 17,000 elements a new computed style, a style recalc
- *   of the whole page on every switch, both ways: on the user's page 650 to 750 ms in Chromium and
- *   800 to 1,100 ms in WebKit on a dev host (2026-12-10, page-switch-budget.spec.ts), the 573 to
- *   812 ms "slow commit" his Mac logged on every return to Home. So the wrapper keeps the size it
+ *   WebKit) on the wrapper gives every element of Home a new computed style, a style recalc of the
+ *   whole page on every switch, both ways. On a page with many thousands of elements that is a slow
+ *   commit in Chromium and in WebKit (page-switch-budget.spec.ts). So the wrapper keeps the size it
  *   had and takes no room (useHiddenHome), and a transform moves it, fixed boxes too, far up and
- *   left of the window: nothing of it is painted, hit or in view. (Measured too: clip-path is as
+ *   left of the window: nothing of it is painted, hit or in view. (The alternatives: clip-path is as
  *   cheap but leaves it in view for an IntersectionObserver; opacity and content-visibility restyle
  *   the whole page in WebKit; display: none rebuilds it on return.)
  * - Every box in it measures what it is. A chat that grows while Home is away keeps its reader's
  *   place by its rows' places in its box, and a toolbar fits its buttons by their widths; drawn at
- *   no size (scale(0)) every box measured 0, and such code wrote wrong places and fits while away
- *   (2026-12-11: a reader 331 px off, on another row).
+ *   no size (scale(0)) every box measures 0, and such code writes wrong places and fits while away,
+ *   which leaves the reader on another row.
  * - Its scroll boxes stay what they are. In the macOS app WebKit makes a scroll box a
- *   scrolling-tree node only while its `visibility` is visible, so hiding Home by visibility took
- *   down the node of every Home scroll box on each visit to another page and built a new one on the
- *   way back; a box the reader had scrolled by wheel left its node behind for good each time, with
+ *   scrolling-tree node only while its `visibility` is visible, so hiding Home by visibility takes
+ *   down the node of every Home scroll box on each visit to another page and builds a new one on the
+ *   way back; a box the reader has scrolled by wheel leaves its node behind for good each time, with
  *   its layers and tiles (utils/wheel-scrolled.ts). Moved, every box stays the same element, a
  *   scroll container at its own size and place, visible to the engine.
  *
@@ -31,7 +30,7 @@
  * layer leaves with it (useHiddenHome). A check that must not count hidden Home as shown reads the
  * class (`insideAwayHome`), never its computed visibility, which reads `visible`
  * (tests/web/home-away-kept-scrollers.test.ts); Walnut's page find does (page-find.ts). Not done:
- * a browser's own find, from its menu, still counts Home's words, as with the experiment's opacity.
+ * a browser's own find, from its menu, still counts Home's words, as it would with opacity.
  */
 import { tabStops } from '@/hooks/useDialogFocus';
 

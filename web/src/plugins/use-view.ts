@@ -3,12 +3,11 @@
  * the tab it is on, the item it shows), kept by Walnut the way every Walnut view is
  * (utils/view-memory.ts): in localStorage, mirrored to the server's ui-prefs, so it comes back
  * after the plugin reloads, the page reloads, the user visits another page, or the app restarts.
- * 2026-11-02, the user, on a practice plugin that lost its open panes: "can we make it default
- * feature in walnut no matter where include plugin, remember the state ... a generic walnut
- * thing not only to this plugin".
+ * Remembering view state is a generic Walnut feature, available to every plugin wherever it is
+ * shown, so no plugin has to build its own storage to keep its open panes.
  *
  * Kept under `open-walnut-view:plugin.<plugin id>.<name>`; `options.id` keeps one per item (a
- * problem, a document) under `<name>.of`, the last VIEW_IDS_MAX written. A stored value the plugin no longer takes
+ * seed list, a document) under `<name>.of`, the last VIEW_IDS_MAX written. A stored value the plugin no longer takes
  * (another type than `initial`'s, or one `options.accept` refuses) reads as `initial`; `accept` is
  * asked when the stored value changes, so keep it a check of the value's shape.
  * `walnut-plugin validate` warns on a view choice a plugin's web code keeps in plain `useState`.
