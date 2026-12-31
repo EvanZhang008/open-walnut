@@ -131,7 +131,8 @@ let socket: WebSocket | undefined
 let send: Send
 test.beforeAll(async () => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-place-kept-'))
-  browser = spawn(chromium.executablePath(), ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--window-size=2504,1363', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  // Four chats outgrow a test pod's 64 MB of shared memory, and the page dies: Playwright's own launch keeps them in files too.
+  browser = spawn(chromium.executablePath(), ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--window-size=2504,1363', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
   const url = await new Promise<string>((resolve, reject) => {
     let out = ''
     const t = setTimeout(() => reject(new Error(`Chromium did not start: ${out.slice(-500)}`)), 30_000)
