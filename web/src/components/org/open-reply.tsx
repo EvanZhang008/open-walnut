@@ -29,6 +29,9 @@ const PLAIN = '.reply-open-plain';
 /** The plain box the focus was put back on (restOn): it opens at his next key, not at that focus. */
 let resting: Element | null = null;
 
+/** `el` has the focus for that alone. */
+export const isResting = (el: Element): boolean => el === resting;
+
 /** After Escape: the focus on the plain box of `row`, which stays plain. */
 export function restOn(row: Element | null): void {
   const plain = row?.querySelector<HTMLElement>(PLAIN) ?? null;

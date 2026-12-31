@@ -153,24 +153,13 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.title === BENCH)?.state).not.toBe('needs')
   })
 
-  test('one that goes out takes two presses, waits, and Undo sends nothing', async ({ page, request }) => {
+  test('one that goes out goes at one press, waits, and Undo sends nothing', async ({ page, request }) => {
     await open(page, w)
     for (let i = 0; i < 6 && !(await thing(page).getByText('garden fair').count()); i++) { await at(page, 'one-card-next').click(); await framesDrawn(page, 4) }
     await expect(thing(page)).toContainText('garden fair')
-    const was = await thing(page).getAttribute('data-thing'), box = await options(page).first().boundingBox()
+    const was = await thing(page).getAttribute('data-thing')
     await options(page).first().click()
-    await expect(at(page, 'org-answer-option-again')).toBeVisible()
-    await still(page, '3-armed', w)
-    expect(await options(page).first().boundingBox(), 'nothing moves at the first press').toEqual(box)
-    await expect(thing(page)).toHaveAttribute('data-thing', was!)
-    await at(page, 'one-card-pos').click()
-    await expect(at(page, 'org-answer-option-again')).toHaveCount(0)
-    await options(page).first().click()
-    await expect(at(page, 'org-answer-option-again')).toBeVisible()
-    // A double click is one press: the second one counts once half a second passed.
-    const now = () => page.evaluate(() => performance.now()), armed = await now()
-    await expect.poll(now).toBeGreaterThan(armed + 550)
-    await options(page).first().click()
+    await expect(thing(page)).not.toHaveAttribute('data-thing', was!)
     await expect(at(page, 'one-card-goes')).toBeVisible()
     await still(page, '4-goes', w)
     await at(page, 'one-card-back').click()
@@ -308,16 +297,12 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(thing(page)).toContainText('The smith can come on Friday')
 
     // One that goes out, and the page is loaded again before it went.
-    const now = () => page.evaluate(() => performance.now())
-    const twice = async () => {
+    const goesOut = async () => {
       await go('garden fair')
-      await options(page).first().click()
-      const armed = await now()
-      await expect.poll(now).toBeGreaterThan(armed + 550)
       await options(page).first().click()
       await expect(at(page, 'one-card-goes')).toBeVisible()
     }
-    await twice()
+    await goesOut()
     // A slow host loads the page for longer than the wait: it is made longer first.
     await page.evaluate(() => { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i)!, v = localStorage.getItem(k)!; if (v.includes('"hold"') && v.includes('"after"')) localStorage.setItem(k, JSON.stringify({ ...JSON.parse(v), after: new Date(Date.now() + 90_000).toISOString() })) } })
     await page.reload()
@@ -327,7 +312,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(thing(page)).toContainText('garden fair')
     expect((await threadsOf(request, w)).find((t) => t.title === FAIR)?.state).toBe('needs')
     // The List and back keeps that Undo; and what he writes right after it is sent.
-    await twice()
+    await goesOut()
     await at(page, 'org-threads-view-list').click()
     await at(page, 'org-threads-view-card').click()
     await expect(at(page, 'one-card-goes'), 'a look at the List keeps the Undo').toBeVisible()
@@ -364,10 +349,10 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(page.locator(`[data-testid="one-card-list"][data-thing="${barrel}"]`)).toHaveCount(0)
     await expect(at(page, 'one-card-did')).toContainText(/The barrel.*(Sent|Replied)/)
     await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.title === 'The barrel')!.messages.map((m) => m.text)).toContain('Water the beds with it')
-    // Another pick on one that went out goes out too: two presses, and its own wait.
+    // Another pick on one that went out goes out too, with its own wait.
     await nodeOpens(request, lead, { title: 'The notice', text: 'The notice for the neighbours is written.', state: 'needs', options: [{ id: 'a', label: 'Hand it out' }, { id: 'b', label: 'Keep it' }], user_kind: 'outward', user_kind_why: 'It goes to the neighbours' })
     await go('The notice')
-    const press = async (n: 0 | 1) => { await options(page).nth(n).click(); await expect(at(page, 'org-answer-option-again')).toBeVisible(); const armed = await now(); await expect.poll(now).toBeGreaterThan(armed + 550); await options(page).nth(n).click(); await expect(at(page, 'one-card-goes')).toBeVisible() }
+    const press = async (n: 0 | 1) => { await options(page).nth(n).click(); await expect(at(page, 'one-card-goes')).toBeVisible() }
     await press(1)
     await expect(at(page, 'one-card-goes'), 'it went').toHaveCount(0, { timeout: 30_000 })
     await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.title === 'The notice')?.state).not.toBe('needs')
@@ -406,18 +391,15 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
       await go(MAIL)
       // A whole thread stands at its question, whose own first line is in sight under the pinned names.
       if (way === 'thread') await expect.poll(() => inPane(page, thing(page).getByText('The note tells the street about the wall.'))).toBe(true)
-      expect(await inPane(page, options(page).first()), 'they are below').toBe(false)
-      await expect(at(page, 'one-card-below')).toContainText('Choices below')
+      // Its choices stay at the foot, and the words go on under them: one press is the answer, and Undo the way back.
+      await expect.poll(() => inPane(page, options(page).last())).toBe(true)
+      await expect(at(page, 'one-card-below')).toContainText('More below')
       await still(page, `h-below-${way}`, w)
       await page.keyboard.press('1')
-      await expect(at(page, 'org-answer-option-again'), 'the first press only shows them').toHaveCount(0)
-      await expect.poll(() => inPane(page, options(page).last())).toBe(true)
-      await expect(at(page, 'one-card-below')).toHaveCount(0)
-      await still(page, `i-seen-${way}`, w)
-      await page.keyboard.press('1')
-      await expect(at(page, 'org-answer-option-again')).toBeVisible()
-      await page.keyboard.press('Escape')
-      await expect(at(page, 'org-answer-option-again')).toHaveCount(0)
+      await expect(at(page, 'one-card-goes')).toBeVisible()
+      await page.keyboard.press('z')
+      await go(MAIL)
+      await expect(options(page).first()).toBeEnabled()
     }
 
     // The older of two open questions: its own line and the way on, and the numbers are the other's then.
@@ -573,5 +555,88 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
       if (ground.at === 'sticky') expect(ground.ground).not.toMatch(/, 0\)$|transparent/)
       if (n === 0) await still(page, 't-back-long', w)
     }
+  })
+
+  test('by the keyboard alone: 0 writes, Enter sends or acknowledges, a number picks, and he comes back to the card he was on', async ({ page, request }) => {
+    const lead = leads.get(w)!.id, body = at(page, 'one-card-body')
+    const ask = (title: string, text: string, labels: string[], kind = 'user_own') => nodeOpens(request, lead, { title, text, state: 'needs', options: labels.map((label, n) => ({ id: `k${n}`, label })), user_kind: kind, user_kind_why: 'The test plays a decision only the user makes' })
+    const bench = await ask('The key bench', 'The bench wants a colour.', ['Red paint', 'Blue paint'])
+    await ask('The key fair', 'The fair asks for a table.', ['Take a table', 'Take none'], 'outward')
+    const gate = await ask('The key gate', 'The gate wants oil.', ['Oil it', 'Leave it'])
+    const go = (title: string) => expect(async () => { if (!(await thing(page).getByText(title, { exact: true }).count())) { await page.keyboard.press('ArrowRight'); await framesDrawn(page, 4) } expect(await thing(page).getByText(title, { exact: true }).count()).toBeGreaterThan(0) }, `the card of ${title}`).toPass({ timeout: 60_000 })
+    const stateOf = async (title: string) => (await threadsOf(request, w)).find((t) => t.title === title)!
+    await open(page, w, bench)
+    await expect(body, 'the keys are the card\u2019s from the start').toBeFocused()
+    await go('The key bench')
+    await expect(thing(page).locator('[data-cap="enter"]'), 'Enter is named on the one key it presses').toHaveCount(1)
+    await expect(thing(page).locator('[data-cap="enter"]')).toHaveText('Acknowledge')
+    await expect(thing(page).locator('[data-cap="0"]')).toHaveCount(1)
+    await expect(thing(page).locator('[data-picks] .org-answer-option-n').first()).toBeVisible()
+    await still(page, 'u-keys', w)
+    // Enter closes the question and picks nothing; Z takes it back. A fast row of Enters closes that one alone, never the next, which he has not read.
+    await page.keyboard.press('Enter')
+    for (let i = 0; i < 6; i++) await page.keyboard.press('Enter', { delay: 90 })
+    await expect(at(page, 'one-card-did')).toContainText('The key bench \u00b7 Acknowledged')
+    await expect(thing(page).locator('[data-cap="enter"]')).toHaveCount(1)
+    // An answer the row read on the next card is taken back first.
+    await expect(async () => { if (!(await thing(page).getByText('The key bench', { exact: true }).count())) await page.keyboard.press('z'); await expect(thing(page).getByText('The key bench', { exact: true })).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 20_000 })
+    // His own words: what he types is words, Esc brings him out with them kept, and no Enter closes the question over them.
+    await page.keyboard.press('0')
+    const field = thing(page).getByRole('textbox', { name: 'Reply to this decision' }).first()
+    await expect(field).toBeFocused()
+    await expect(field, 'the key itself is no word of his').toHaveValue('')
+    await still(page, 'u-writes', w)
+    await page.keyboard.type('Is 1 coat enough')
+    await expect(field).toHaveValue('Is 1 coat enough')
+    await page.keyboard.press('Escape')
+    await expect(body).toBeFocused()
+    await expect(field).toHaveValue('Is 1 coat enough')
+    await expect.poll(async () => { await page.keyboard.press('Enter'); return field.evaluate((el) => el === document.activeElement) }).toBe(true)
+    expect((await stateOf('The key bench')).state, 'nothing went yet').toBe('needs')
+    await page.keyboard.press('Enter')
+    await expect(at(page, 'one-card-did')).toContainText(/The key bench.*(Sent|Replied)/)
+    await expect.poll(async () => (await stateOf('The key bench')).messages.map((m) => m.text).join('\n')).toContain('Is 1 coat enough')
+    await expect(body, 'and the keys are the next card\u2019s').toBeFocused()
+    // An answer that came after a question, in one box with it: Enter reads that answer, and the question under it is still his at once.
+    await go('The key gate')
+    await nodeSays(request, lead, gate, { state: 'answered', reply: 'The oil is in the shed.' })
+    await expect(thing(page)).toContainText('The oil is in the shed.')
+    await framesDrawn(page, 60)
+    await expect(thing(page).getByRole('button', { name: 'Acknowledge', exact: true })).toHaveCount(2)
+    await page.keyboard.press('Enter')
+    await expect(at(page, 'one-card-did')).toContainText('The key gate \u00b7 Acknowledged')
+    await expect(thing(page).getByText('The key gate', { exact: true })).toBeVisible()
+    await expect(options(page).first(), 'he answered no question').toBeEnabled()
+    await expect(thing(page).locator('[data-cap="enter"]')).toHaveText('Acknowledge')
+    // An empty Reply that Esc closes gives the keys back too: the number after it is a pick, no word.
+    await go('The key gate')
+    await thing(page).locator('.reply-open-plain').last().click()
+    await expect(body).not.toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(body).toBeFocused()
+    // One that goes out: one number, and Z within its wait.
+    await go('The key fair')
+    await page.keyboard.press('1')
+    await expect(at(page, 'one-card-goes')).toBeVisible()
+    await page.keyboard.press('z')
+    await expect(thing(page).getByText('The key fair', { exact: true })).toBeVisible()
+    expect((await stateOf('The key fair')).state).toBe('needs')
+    // The focus nowhere: the keys act all the same.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await go('The key gate')
+    // He comes back to the card he was on: from the List, from another tab, after a reload; and to the first once it is gone.
+    const back = async () => { if (!(await thing(page).count())) await at(page, 'org-threads-view-card').click(); await expect(thing(page).getByText('The key gate', { exact: true })).toBeVisible({ timeout: 60_000 }) }
+    if (w !== 390) {
+      await at(page, 'org-top-task').click()
+      await expect(thing(page)).toHaveCount(0)
+      await at(page, 'org-top-threads').click()
+      await back()
+    }
+    await page.reload()
+    await back()
+    await still(page, 'u-back', w)
+    await page.keyboard.press('2')
+    await expect(at(page, 'one-card-did')).toContainText('Chose Leave it')
+    await expect.poll(async () => (await stateOf('The key gate')).state).not.toBe('needs')
   })
 })

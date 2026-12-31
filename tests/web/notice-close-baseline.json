@@ -100,7 +100,7 @@
   "web/src/components/org/ThreadOrganizePrompt.tsx": 1,
   "web/src/components/org/ThreadOrganizeRun.tsx": 2,
   "web/src/components/org/ThreadSweepBar.tsx": 1,
-  "web/src/components/org/ask-options.tsx": 2,
+  "web/src/components/org/ask-options.tsx": 1,
   "web/src/components/org/decision-ack-key.tsx": 1,
   "web/src/components/org/light-options.tsx": 1,
   "web/src/components/org/main-quick-menus.tsx": 2,

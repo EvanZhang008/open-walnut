@@ -2819,17 +2819,23 @@ List.
 - **The way back**: the foot names what he did last. Back shows it with his pick marked, to change; Undo takes
   back an Acknowledge, or an answer that has not gone yet, also after his next press and after a reload. A part
   of the thread on show has its own line there, each with its Undo, also after the last part of it.
-- **Keys**: 1 to 9 pick an option (one he came back to too), Enter reads one answer, never one whose end he has
-  not seen: that comes in sight first (`nextReadOf`). A number of an option he does not see only brings it in sight,
+- **Keys** (`one-card-keys.ts` `cardKeysOf`, the one reader for what a key does and for the cap drawn on what it
+  presses): 1 to 9 pick an option of the question he looks at (one he came back to too), Enter presses Acknowledge, 0
+  goes to the field for his own words, where Enter sends and Esc brings him out with them kept; the arrows step, Z takes
+  back. They act with the focus on the view or nowhere, and are drawn faint while he writes. Enter reads one answer at a
+  time, never one whose end he has not seen: that comes in sight first. With nothing left to read it closes the question,
+  which picks nothing, and goes to the words he began there before that. A number of an option he does not see only brings it in sight,
   and "Choices below" stands over the foot while the options are further down, "More below" while the words
   over a key or over choices that stay at the foot go on. Choices stay there only under their own question (`pinUnderWords`). Words that came on what is on show are
   shown before an option of it, or a key that reads all of it, takes a press.
+- **His place** (`card-at`, kept per node with the view, `view-memory.ts`): he comes back to the card he was on from the List,
+  another page and a reload; to another thing of its thread where that one is done with, else to the first.
 - **Two ways**: one Request (the first time), or one whole thread; the pick is kept with the view. A whole thread
   that asks him comes at its question.
-- **Two presses** (`press-twice.ts`): an option of a decision served with `leavesHere`
+- **What goes out waits** (`held-press.ts`): every option answers at one press. One of a decision served with `leavesHere`
   (`src/core/org/leaves-here-served.ts`: it goes out to people, spends, opens an access, deletes in the
-  cloud or cannot be taken back) is marked by the first press and answers at the second. Its write then
-  waits 10 seconds in the browser (`kept-writes.ts` `holdPress`), and Undo in the foot sends nothing. Another
+  cloud or cannot be taken back) then waits 10 seconds in the browser (`kept-writes.ts` `holdPress`), and Undo in
+  the foot sends nothing: a slip is taken back, never asked about first. Another
   pick on one that went is the same (`RepickPlace.goesOut`). The hold is that one press's: words he sends on
   the thread meanwhile go, whatever he takes back.
 - **Words he began** stay on their card as a draft. On any thread that left the line they stand in the

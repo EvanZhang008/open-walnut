@@ -141,6 +141,15 @@ const CONTROLS = 'a[href], button, input, select, textarea, summary, [contentedi
 const STAY_LIVE = `.thread-ack-stay-label, [data-ack-stay-box] [data-needs-him], ${STAY_LIVE_SELECTOR}`;
 const isLive = (el: Element): boolean => !!el.closest(STAY_LIVE) && !el.closest(STAY_QUIET_SELECTOR) && !replyOff(el);
 /**
+ * A question that waits on him inside a box whose words he acknowledged (a Request draws it in the box of the answer that came after
+ * it): his press read those words and answered no question, so its choices stay his to press (2026-12-31: they were off for the
+ * whole minute, with nothing else on the card to do). Its own label turns them off once he answered it.
+ */
+const asksStill = (el: Element, card: HTMLElement): boolean => {
+  const asked = card.matches('.org-thread-box') ? el.closest('[data-decision-box]') : null;
+  return !!asked && asked !== card && card.contains(asked) && !asked.matches('[data-ack-stay-box]') && !replyOff(el);
+};
+/**
  * A reply place of a card another's write took (gone-stay.ts): off, the card's one key takes it back first. On a
  * card he acknowledged it stays usable (the task owner, 2026-12-18), and so does a field he is writing in.
  */
@@ -156,7 +165,7 @@ const replyOff = (el: Element): boolean => {
  */
 function quietControls(card: HTMLElement): () => void {
   type Was = { tab: string | null; off: string | null };
-  const was = new Map<HTMLElement, Was>();
+  const was = new Map<HTMLElement, Was>(), live = (el: Element): boolean => isLive(el) || asksStill(el, card);
   const back = (el: HTMLElement, w: Was) => {
     if (w.tab === null) el.removeAttribute('tabindex'); else el.setAttribute('tabindex', w.tab);
     if (w.off === null) el.removeAttribute('aria-disabled'); else el.setAttribute('aria-disabled', w.off);
@@ -165,7 +174,7 @@ function quietControls(card: HTMLElement): () => void {
     for (const el of Array.from(card.querySelectorAll<HTMLElement>(CONTROLS))) {
       // One that turns live during the stay (another option of what he picked) works from then on.
       const w = was.get(el);
-      if (isLive(el)) { if (w) { was.delete(el); back(el, w); } continue; }
+      if (live(el)) { if (w) { was.delete(el); back(el, w); } continue; }
       if (!w) was.set(el, { tab: el.getAttribute('tabindex'), off: el.getAttribute('aria-disabled') });
       // Written only when it differs: a key React drew again in place with its own props is quieted
       // again, and this write is no change the watch below hears twice.
@@ -173,7 +182,7 @@ function quietControls(card: HTMLElement): () => void {
       // aria-disabled passes to every focusable inside it (ARIA), so a quiet key holding a live one (his
       // bubble, a link in his words) is not marked: the link would read as off. It still takes no focus
       // and its own click is refused below.
-      const holdsLive = Array.from(el.querySelectorAll(CONTROLS)).some(isLive);
+      const holdsLive = Array.from(el.querySelectorAll(CONTROLS)).some(live);
       if (!holdsLive && el.getAttribute('aria-disabled') !== 'true') el.setAttribute('aria-disabled', 'true');
     }
   };
@@ -187,7 +196,7 @@ function quietControls(card: HTMLElement): () => void {
     // Judged by the control the click lands on, the nearest: a link in his words inside a bubble
     // that shows the message takes the click, the bubble around it does not.
     const control = e.target instanceof Element ? e.target.closest(CONTROLS) : null;
-    if (!control || isLive(control)) return;
+    if (!control || live(control)) return;
     e.preventDefault();
     e.stopPropagation();
   };

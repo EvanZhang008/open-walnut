@@ -29,7 +29,7 @@ import { pickPlaceOn, usePickChange } from './pick-change';
 import { flat, type CardBox } from './thread-card-boxes-model';
 import { LIGHT_CHOICES, LightOptionsPlace, useOwnAnswerField } from './light-options';
 import { useLightCard } from './light-card';
-import { GaveContext } from './press-twice';
+import { GaveContext } from './held-press';
 import { ACK_WORD, choseWord, REPLIED_WORD } from './stay-words';
 import { questionKey } from './one-card-still';
 import { forgetBegun, hadTo, noteBegun } from './words-begun';

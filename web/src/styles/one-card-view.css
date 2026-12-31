@@ -40,11 +40,8 @@
 .one-card-left-name > b, .one-card-left-name > .one-card-left-said { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .one-card-did-changed { flex: none; color: var(--error); }
 .one-card-unheard audio { height: 32px; max-width: 100%; }
-/* The first of two presses (org/press-twice.ts): said on the option's outline, where "Your pick" stands, so no row moves. */
-.org-answer-options [data-armed] { position: relative; outline: 2px solid var(--fg); outline-offset: -1px; }
-.org-answer-options .org-answer-option-again.org-answer-option-again { position: absolute; top: -9px; right: 10px; padding: 0 6px; border-radius: var(--radius-sm); background: var(--fg) !important; color: var(--bg) !important; font-size: var(--font-size-xs); font-weight: 500; line-height: 18px; }
-/* His choices stay in sight at the foot of the pane (data-pins, ask-options.tsx), the words fading out over them. Not those that go
-   out, which have no such mark: he comes to them past every word. In a short pane only a few of them stay, or they would cover the words. */
+/* His choices stay in sight at the foot of the pane (data-pins, ask-options.tsx), the words fading out over them. In a short pane
+   only a few of them stay, or they would cover the words. */
 .one-card-list .org-thread-box-choices[data-pins='any']:not([data-far]) { position: sticky; bottom: 0; z-index: 1; background: var(--item-ground, var(--bg)); --pin-fade: ''; }
 @container one-card (min-height: 420px) {
   .one-card-list .org-thread-box-choices[data-pins]:not([data-far]) { position: sticky; bottom: 0; z-index: 1; background: var(--item-ground, var(--bg)); --pin-fade: ''; }
@@ -86,3 +83,31 @@
 .one-card .org-thread-tasks[data-none], .one-card .thread-ack-stay-key.is-clear { display: none; }
 /* The card's last row pins nothing here: it stood over the choices. */
 .one-card .org-thread.is-keys-below { --row-pin: static; --keys-foot: 0px !important; --pin-room: 0px !important; }
+/* What each key does now (one-card-keys.ts): a cap on the control it presses, in the key cap's look (overlay-family.css). Faint while the
+   keys are not the card's. Only where there are keys. Every option has the room of its number, those the numbers pick now show it. */
+@media not all and (pointer: coarse) {
+  .one-card .org-answer-options .org-answer-option-n.org-answer-option-n {
+    display: inline-block; order: -1; flex: none; box-sizing: border-box; min-width: 18px; margin-block: -1px; padding: 0 4px; border: 1px solid currentColor; border-radius: var(--radius-xs);
+    font-size: var(--font-size-xs); font-weight: 500; line-height: 16px; text-align: center; opacity: 0.75; visibility: hidden;
+  }
+  .one-card .org-answer-options[data-picks] .org-answer-option-n.org-answer-option-n { visibility: visible; }
+  .one-card .org-answer-option-n::before { content: attr(data-n); }
+  .one-card [data-cap]::after {
+    display: inline-block; box-sizing: border-box; min-width: 18px; margin-inline-start: 6px; padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radius-xs);
+    background: transparent; color: var(--fg-muted); font-size: var(--font-size-xs); font-weight: 500; line-height: 16px; text-align: center; text-decoration: none;
+  }
+  .one-card [data-cap='enter']::after { content: '\21B5'; content: '\21B5' / ''; }
+  .one-card [data-cap='0']::after { content: '0'; content: '0' / ''; }
+  .one-card [data-cap='z']::after { content: 'Z'; content: 'Z' / ''; }
+  /* In the field itself, before its own keys, while it is empty; as he writes there, the key that brings him out. */
+  .one-card :is(.reply-composer, .reply-open-plain.wn-input)[data-cap] { position: relative; }
+  .one-card .reply-open-plain.wn-input[data-cap]::after { position: absolute; top: calc(50% - 9px); right: 10px; margin: 0; }
+  .one-card .reply-composer[data-cap]:not([data-written])::after { position: absolute; top: calc(50% - 9px); right: 84px; margin: 0; pointer-events: none; }
+  @media (max-width: 768px) { .one-card .reply-composer[data-cap]:not([data-written])::after { right: 96px; } }
+  .one-card .reply-composer[data-cap]:not([data-written]):focus-within::after { content: 'Esc'; content: 'Esc' / ''; }
+  .one-card .reply-composer[data-cap]:has(textarea:not(:placeholder-shown)):not([data-written])::after { display: none; }
+  .one-card:not([data-keys]) [data-cap]:not(.reply-composer:focus-within)::after, .one-card:not([data-keys]) .org-answer-options .org-answer-option-n.org-answer-option-n, .one-card[data-on-key] [data-cap='enter']::after { opacity: 0.4; }
+  /* On the lighter card his own answer is a numbered row. */
+  .one-card .thread-light .light-choices .org-answer-words[data-cap]:not(:focus-within)::after { display: none; }
+}
+.one-card .thread-light .light-options ~ .org-answer-words.org-answer-words::before, .one-card .thread-light .light-options ~ * .org-answer-words.org-answer-words::before { content: '0'; }

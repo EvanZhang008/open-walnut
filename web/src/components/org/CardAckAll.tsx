@@ -19,7 +19,7 @@ import type { CardLeave } from './useLeaveCard';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 import { useAckStaysFor } from './ack-stay-store';
 import { LiveRoom } from './card-live-words';
-import { PressTwiceContext } from './press-twice';
+import { InCardView } from './held-press';
 import { cardBoxStatus, doneBox } from './conversation-status';
 import { useConversations } from './ConversationStatus';
 import { useKeysBelow } from './keys-below';
@@ -65,7 +65,7 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   onAck: (patch: OrgThreadPatch) => void;
 }) {
   // In the Card view nothing is louder than the choice, so this key is a plain one there.
-  const loud = !useContext(PressTwiceContext);
+  const loud = !useContext(InCardView);
   const drawing = useDrawingOf(t.id);
   const opts = { compact, decides };
   const below = useKeysBelow();

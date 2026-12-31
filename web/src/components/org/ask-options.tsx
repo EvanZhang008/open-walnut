@@ -8,7 +8,7 @@ import { AnswerFieldsContext, pressOption } from './answer-fields';
 import { DecidedPick } from './card-field-slot';
 import { AnswerCard } from './answer-card';
 import { LightOption, useLightOptions } from './light-options';
-import { usePressTwice } from './press-twice';
+import { useHeldPress } from './held-press';
 import '@/styles/inline-answer.css';
 import '@/components/common/option-label.css';
 
@@ -35,11 +35,11 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   chosen?: string;
   /** Once he picked: another one is still his to press (core/org/thread-repick.ts), on its greyed card too. */
   onChange?: (value: string) => void;
-  /** The thread that other one is on, where it may leave this machine as the first did: two presses in the Card view too. */
+  /** The thread that other one is on, where it may leave this machine as the first did: it waits in the Card view too. */
   changeOut?: string;
   /** The one he pressed that did not go: said on its row's outline, so no option moves, and in sight on a card greyed by his pick (2026-12-27: it stood hidden, in 18 px of its own). */
   failed?: string | null;
-  /** The question they answer, where it is not the card's own (AnswerCard): one whose answer leaves this machine takes two presses in the Card view (press-twice.ts). */
+  /** The question they answer, where it is not the card's own (AnswerCard): one whose answer leaves this machine waits there in the Card view, with an Undo (held-press.ts). */
   of?: { id: string; leavesHere?: true | undefined };
 }) {
   const oneCard = useExperimental('threads_one_card');
@@ -48,18 +48,18 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   const decided = useContext(DecidedPick);
   const chosen = given ?? (decided && !alone ? options.find((o) => o.label === decided.pick)?.value ?? '' : undefined);
   const change = chosen === undefined ? undefined : onChange;
-  const card = useContext(AnswerCard), twice = usePressTwice(alone ? null : change && changeOut ? { id: changeOut, leavesHere: true } : of ?? card, options.map((o) => o.value).join('\n'));
-  // Drawn at the foot of that view, in a short pane only a few of them; never those that go out (styles/one-card-view.css).
-  const pins = !twice.here || twice.on || alone ? undefined : options.length > 3 ? 'tall' : 'any';
+  const card = useContext(AnswerCard), held = useHeldPress(alone ? null : change && changeOut ? { id: changeOut, leavesHere: true } : of ?? card);
+  // Drawn at the foot of that view, in a short pane only a few of them (styles/one-card-view.css).
+  const pins = !held.here || alone ? undefined : options.length > 3 ? 'tall' : 'any';
   // A label that carries its own "(Recommended)" shows without it and is the recommended one,
   // unless the caller named another (option-label.ts; its value, the answer, stays as it is).
   const shown = options.map((o) => { const words = shownOptionLabel(o.label); return { ...o, text: words.text, marked: words.recommended }; });
   // With threads_one_card off the buttons read as before it: their labels as written.
   const best = recommended ?? (oneCard ? shown.find((o) => o.marked)?.value : undefined);
   const ordered = oneCard && best ? [...shown.filter((o) => o.value === best), ...shown.filter((o) => o.value !== best)] : shown;
-  // The Threads sweep (threads_sweep): each option holds the room of the number that presses it, shown
+  // The Threads sweep (threads_sweep) and the Card view: each option holds the room of the number that presses it, shown
   // only on the card that has the sweep's focus (styles/thread-sweep.css); empty, so the label stays the button's text.
-  const sweep = useExperimental('threads_sweep');
+  const sweep = useExperimental('threads_sweep') || held.here;
   // His pick says "Your pick" in its row. Where that takes the row a line more, on its outline instead: nothing moves at his press (ask-card.css).
   const mine = useRef<HTMLButtonElement>(null);
   // On the lighter card they are the rows of light-options.tsx: the same keys, drawn otherwise. His own answer is one of
@@ -76,13 +76,13 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   // On the part of the card that holds them, which is what stays in sight: a `:has()` for it looked through all of that part.
   const row = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const part = !alone && twice.here && row.current?.closest('.org-thread-box-choices');
+    const part = !alone && held.here && row.current?.closest('.org-thread-box-choices');
     if (!part) return undefined;
     if (pins) part.setAttribute('data-pins', pins);
     // The words he types beside them go with the one he picks (on the lighter card it goes alone).
     if (!light) part.setAttribute('data-takes-words', '');
     return () => { part.removeAttribute('data-pins'); part.removeAttribute('data-takes-words'); };
-  }, [pins, light, alone, twice.here]);
+  }, [pins, light, alone, held.here]);
   return (
     <div className={`org-answer-options${light ? ' light-options' : ''}`} ref={row} data-testid={testId}>
       {ordered.map((o, i) => (
@@ -99,9 +99,8 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
           {...(change ? STAY_LIVE : disabled || chosen !== undefined ? { disabled: true } : {})}
           {...(chosen !== undefined ? { 'aria-pressed': o.value === chosen, ...(o.value === chosen ? { 'data-chosen': 'true' } : {}) } : {})}
           {...(o.value === failed ? { 'data-not-sent': 'true' } : {})}
-          {...(o.value === twice.armed ? { 'data-armed': '' } : {})}
-          onClick={() => (change ? o.value !== chosen && twice.press(o.value, () => change(o.value)) : twice.press(o.value, () => pressOption(alone || light ? null : fields, (words, images) => onPick(o.value, words, images))))}
-        >{light ? <LightOption n={i + 1} label={oneCard ? o.text : o.label} detail={o.title} recommended={oneCard && o.value === best} chosen={o.value === chosen} failed={o.value === failed} /> : <>{sweep && <span className="org-answer-option-n" data-n={i + 1} aria-hidden="true" />}{oneCard ? o.text : o.label}{o.value === chosen && <span className="org-answer-option-mine" aria-hidden="true" />}{o.value === failed && <span className="org-answer-option-failed" role="alert" data-testid="org-thread-ask-failed">Not sent. Try again.</span>}</>}{o.value === twice.armed && <span className="org-answer-option-again" role="status" data-testid="org-answer-option-again">Press again to send</span>}</button>
+          onClick={() => (change ? o.value !== chosen && held.press(() => change(o.value)) : held.press(() => pressOption(alone || light ? null : fields, (words, images) => onPick(o.value, words, images))))}
+        >{light ? <LightOption n={i + 1} label={oneCard ? o.text : o.label} detail={o.title} recommended={oneCard && o.value === best} chosen={o.value === chosen} failed={o.value === failed} /> : <>{sweep && <span className="org-answer-option-n" data-n={i + 1} aria-hidden="true" />}{oneCard ? o.text : o.label}{o.value === chosen && <span className="org-answer-option-mine" aria-hidden="true" />}{o.value === failed && <span className="org-answer-option-failed" role="alert" data-testid="org-thread-ask-failed">Not sent. Try again.</span>}</>}</button>
       ))}
     </div>
   );
