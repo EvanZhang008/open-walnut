@@ -2770,15 +2770,7 @@ export class DaemonConnection {
           })
         }
       } catch (err) {
-        const error = err instanceof Error ? err.message : String(err)
-        // The link closed while the push was out: nothing failed on the daemon, and
-        // the reconnect pushes again (setConnected), so this is not a warning.
-        if (!this._connected || this._destroyed) {
-          log.session.info('DaemonConnection: bridge config push dropped, the link closed (pushed again on reconnect)', { host: this.hostKey, error })
-          return
-        }
-        log.session.warn('DaemonConnection: bridge config push failed', { host: this.hostKey, ...linkFailureFields(err) })
-        this.bridgePushFailed(off)
+        if (this.pushFailed('bridge config', err)) this.bridgePushFailed(off)
       } finally {
         this.bridgePushInFlight = false
         if (this.bridgePushAgain) { this.bridgePushAgain = false; if (this.connected) this.pushBridgeConfig() }
@@ -2843,9 +2835,7 @@ export class DaemonConnection {
               changed: (reply as Record<string, unknown>).changed === true,
             })
           } catch (err) {
-            log.session.warn('DaemonConnection: daemon hooks push failed', {
-              host: this.hostKey, ...linkFailureFields(err),
-            })
+            this.pushFailed('daemon hooks', err)
           }
         } while (this.hooksPushRerun)
       } finally {
@@ -2991,9 +2981,7 @@ export class DaemonConnection {
           if (step === 'stop' && !(this.triggersPushRerun && this._connected)) return
         } while (this.triggersPushRerun)
       } catch (err) {
-        log.session.warn('DaemonConnection: triggers push failed', {
-          host: this.hostKey, ...linkFailureFields(err),
-        })
+        this.pushFailed('triggers', err)
       } finally {
         this.triggersPushInFlight = false
         this.triggersPushDone = null
@@ -3466,9 +3454,7 @@ export class DaemonConnection {
           }
         }
       } catch (err) {
-        log.session.warn('DaemonConnection: host slice push failed', {
-          host: this.hostKey, ...linkFailureFields(err),
-        })
+        this.pushFailed('host slice', err)
         // Pushes ride task changes; a quiet board would otherwise leave the
         // daemon answering offline (its journal untaken) while we are connected.
         if (!this.hostSliceRetryTimer && !this._destroyed) {
@@ -10916,6 +10902,20 @@ export class DaemonConnection {
   }
 
   // ── Private: Reconnection ──
+
+  /**
+   * A push of what this host keeps for Walnut failed. True when the host is at fault. With the link closed
+   * meanwhile (a pod that stops, a Walnut update there) nothing failed on the host and the reconnect
+   * pushes again (setConnected), so that is no warning: the loss itself is judged where it is counted.
+   */
+  private pushFailed(what: 'bridge config' | 'daemon hooks' | 'triggers' | 'host slice', err: unknown): boolean {
+    if (!this._connected || this._destroyed) {
+      log.session.info(`DaemonConnection: ${what} push dropped, the link closed (pushed again on reconnect)`, { host: this.hostKey, ...linkFailureFields(err) })
+      return false
+    }
+    log.session.warn(`DaemonConnection: ${what} push failed`, { host: this.hostKey, ...linkFailureFields(err) })
+    return true
+  }
 
   /** `judged` hears why the loss was planned, or null for one nobody planned. */
   private handleConnectionLost(judged?: (planned: LinkLossNotCounted | 'let-go' | null) => void): void {

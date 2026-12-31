@@ -7,6 +7,8 @@
  * Real layer: a real DaemonConnection over a real WebSocket to MockDaemon; only the bridge-config
  * derivation (cloud remote + token mint) is mocked. The backoff is shortened for the test.
  */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { MockDaemon } from '../helpers/mock-daemon.js'
 import { DaemonConnection, setPooledConnectionForTest } from '../../src/providers/daemon-connection.js'
@@ -129,6 +131,25 @@ describe('DaemonConnection bridge push retry', () => {
     expect(info.mock.calls.map((c) => c[0])).toContain('DaemonConnection: bridge config push dropped, the link closed (pushed again on reconnect)')
     expect(inner(conn).bridgeRetry.pending).toBe(false)
     expect(configures()).toBe(0)
+  })
+
+  // 2026-12-31: pods swapping their Walnut server or going away, 31 "daemon hooks push failed" warns an hour.
+  it('every push this link repeats on reconnect follows that rule; one that fails on a live link still warns', async () => {
+    const src = readFileSync(join(__dirname, '../../src/providers/daemon-connection.ts'), 'utf8')
+    const pushes = [...src.matchAll(/this\.pushFailed\('([\w ]+)', err\)/g)].map((m) => m[1]!)
+    expect(pushes.sort()).toEqual(['bridge config', 'daemon hooks', 'host slice', 'triggers'])
+    conn = new DaemonConnection('push-link-closed', TARGET)
+    await conn.connectDirect(`ws://127.0.0.1:${daemon.port}`)
+    const failed = (what: string) => (conn as unknown as { pushFailed(w: string, e: unknown): boolean }).pushFailed(what, new Error('refused'))
+    const warn = vi.spyOn(log.session, 'warn')
+    for (const what of pushes) {
+      expect(failed(what)).toBe(true)
+      expect(warn.mock.calls.map((c) => c[0])).toContain(`DaemonConnection: ${what} push failed`)
+    }
+    conn.disconnect()
+    warn.mockClear()
+    for (const what of pushes) expect(failed(what)).toBe(false)
+    expect(warn).not.toHaveBeenCalled()
   })
 
   it('a deliberate skip (the leader switch\'s hold of this machine\'s own bridge) schedules nothing', async () => {
