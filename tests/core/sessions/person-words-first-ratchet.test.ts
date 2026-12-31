@@ -2,11 +2,11 @@
  * Ratchet: no Walnut notice leads a person's words, and no turn that took them ends on the
  * agent-ack line alone (src/core/sessions/person-words-first.ts, ack-on-person.ts).
  *
- * 2026-12-03: a status notice rode in front of the user's words from his phone, and the lead
- * answered only the agent-ack line, twice. Every path that puts a notice and his words in one line
- * is listed here, read from the source, so a new one fails until it is placed:
+ * A notice in front of a person's words can make the model answer the notice with only the
+ * agent-ack line and leave the words unanswered. Every path that puts a notice and a person's words
+ * in one line is listed here, read from the source, so a new one fails until it is placed:
  *   - each note sendMessageToSession reads (`await pending...(`, `waitNoteFor(`) is in `notes`
- *     (after his words) or in `leads` with its reason below;
+ *     (after the person's words) or in `leads` with its reason below;
  *   - the line is built by composeLine with `personFirst: hisWords` (hisWords = sentByPerson, the one rule);
  *   - markProcessing orders a fresh line's rows with personRowsFirst;
  *   - the Stop hook runs ackOnPersonAtStop and the server starts the turn-end watch.
@@ -45,7 +45,7 @@ describe('no notice leads a person\'s words', () => {
     const notes = listOf(body, 'notes')
     const leads = listOf(body, 'leads')
     expect(leads.sort()).toEqual(Object.keys(LEADS_HIS_WORDS).sort())
-    // Only the App's AI-only briefs lead; its notes of what changed ride after his words.
+    // Only the App's AI-only briefs lead; its notes of what changed ride after the person's words.
     expect(body).toMatch(/const leads = \[appState\?\.briefs, switchContext\?\.text\]/)
     expect(notes).toContain('appState')
     const unplaced = read.filter((n) => !notes.includes(n) && !leads.includes(n))
@@ -105,7 +105,7 @@ describe('no turn that took his words ends on the agent-ack line alone', () => {
     expect(route).toMatch(/ack: \(\) => ackOnPersonAtStop\(sid\)/)
     expect(route).toMatch(/const reason = \[[^\]]*ack\?\.reason/)
     expect(fs.readFileSync('src/web/server.ts', 'utf8')).toMatch(/startAckOnPersonWatch\(\)/)
-    // His row is known to the brake the moment it is stored.
+    // A person's row is known to the brake the moment it is stored.
     expect(sendBody()).toMatch(/if \(msg\.sentBy === 'person'\) notePersonRow\(msg\.id, message\)/)
   })
 

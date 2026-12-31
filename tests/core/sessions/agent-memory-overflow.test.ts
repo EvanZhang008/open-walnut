@@ -1,7 +1,7 @@
 /**
- * A MEMORY.md an older Walnut let grow, whose kept lines alone pass the limit (2026-12-11 review: a
- * lead's 19,464-character file held 6,185 characters of lines Walnut keeps, so every rewrite came back
- * over the limit and every write was refused, every turn). The rules (sessions/agent-memory.ts
+ * A MEMORY.md an older Walnut let grow, whose kept lines alone pass the limit. Walnut puts those lines
+ * back into every rewrite, so without a way out each rewrite is over the limit and each write is
+ * refused, every turn. The rules (sessions/agent-memory.ts
  * fitAgentMemory): a replace that leaves it shorter lands; kept lines past half the limit move word for
  * word to from-the-user.md (moveOverflow); the ask stops asking to shrink a file over only by kept lines.
  */
@@ -64,7 +64,7 @@ function linesOf(total: number, make: (i: number) => string): string[] {
 const keptChars = (text: string) => text.split('\n').filter((l) => l !== MOVED_POINTER && !l.startsWith('#') && isAnothersLine(l)).reduce((n, l) => n + l.length + 1, 0)
 const keptLines = (text: string) => text.split('\n').filter((l) => l !== MOVED_POINTER && !l.startsWith('#') && isAnothersLine(l))
 
-/** The real shape: 19,464 characters, 6,185 of them kept lines (another's entries and the user's words). */
+/** An oversized file: 19,464 characters, 6,185 of them kept lines (another's entries and the user's words). */
 function realShape(): { text: string; kept: string[] } {
   const kept = linesOf(6_185, (i) => (i % 3 === 2
     ? `- 2026-11-20 (by the user): "keep release notes in the doc, number ${i}, and ask before any change to the plan"`

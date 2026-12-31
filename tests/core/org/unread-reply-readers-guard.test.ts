@@ -1,25 +1,25 @@
 /**
- * Guard (threads_reply_is_card, 2026-12-03: a reply with words for him under a working or waiting
- * line was holding words, so every reader kept its card out of his sight): "a reply for him he has
- * not read" is ONE predicate (thread-answer-facts.ts unreadReplyOf, answerForHim; thread-view.ts
- * hasUnreadReply, unreadReplyAbove), and every reader that decides whether a card is in his sight,
+ * Guard (threads_reply_is_card: a reply with words for the user under a working or waiting line
+ * must not count as holding words, or every reader hides its card): "an unread reply for the user"
+ * is ONE predicate (thread-answer-facts.ts unreadReplyOf, answerForHim; thread-view.ts
+ * hasUnreadReply, unreadReplyAbove), and every reader that decides whether a card is in sight,
  * counted, or has an Acknowledge asks it.
  *
  * Read from the source, never from a list of today's callers alone:
  *  1. Every function in the thread code that reads the holding fact (isInterim, heldOpen, the answer's
- *     own `.interim`, hasOwnAnswer; threads_holding_ack, 2026-12-08: words he can read under a
- *     holding line are readableWords, the predicate answerForHim reads) is found
+ *     own `.interim`, hasOwnAnswer; threads_holding_ack: readable words under a holding line
+ *     are readableWords, the predicate answerForHim reads) is found
  *     by the function it is in. Each either asks the predicate in that function, or is listed below
- *     with why its decision is not "is this in his sight" (the node still owes the answer, the
+ *     with why its decision is not "is this card in sight" (the node still owes the answer, the
  *     writer, a snooze's end, the drawing of a held row whose key asks it). A new one fails here
  *     until it is one or the other.
  *  2. The readers that decide sight, the count, the group and the keys are named, and each asks it.
  *  3. Every function on the server or the web that decides where a card is drawn or what word it
  *     reads (the group's word or dot, the Acknowledged gate, a task's thread state, v1 `shown` and
  *     `counted`) is found by what it reads, and asks the predicate itself or through a function that
- *     does (found the same way, to a fixed point), or is listed with why (review r1, S4: the Board
- *     chip and the Acknowledged gate decided without it). The Acknowledged gate must ask it directly:
- *     a card that reads its word from the rule can still draw nothing under it (review r1, S1).
+ *     does (found the same way, to a fixed point), or is listed with why. This includes the Board
+ *     chip and the Acknowledged gate. The Acknowledged gate must ask it directly:
+ *     a card that reads its word from the rule can still draw nothing under it.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'

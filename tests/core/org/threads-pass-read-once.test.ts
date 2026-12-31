@@ -4,10 +4,10 @@
  * file at most once, and every node's stat is sent before the first comes back (one wait for the
  * thread pool, not one per node).
  *
- * 2026-12-15, a copy of his data (195 nodes): of the about 126 trips to the thread pool the server
- * made during one loaded read of Main's Threads, about 110 were not the read's own. By caller, most
- * were these passes: the follow pass read every node about three times (the quoted marks, the
- * leads, the Known threads), and each of the others read every node once, one stat after another.
+ * Why: a read of Main's Threads shares the thread pool with these passes, so every extra stat makes
+ * that read wait. Without a shared scope the follow pass reads every node about three times (the
+ * quoted marks, the leads, the Known threads), and each of the others reads every node once, one
+ * stat after another.
  *
  * What's real: the threads store on the database, threads-sync.ts, the task store, the passes, a
  * search index file. Mocked: the constants (a temp home). Spied: every fs/promises call (counted,

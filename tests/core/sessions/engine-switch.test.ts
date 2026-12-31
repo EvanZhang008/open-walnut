@@ -1157,15 +1157,15 @@ describe('engine switch inside a task', () => {
     expect(await getSessionByClaudeId(pi)).toMatchObject({ taskId, archive_reason: 'engine_switched:claude', supersededBy: sid });
   });
 
-  // 2026-11-24: three messages reached a Pi session whose every turn failed; the switches after it
-  // ran no turn, so nobody answered them for nine hours.
+  // Messages sent to a session whose every turn failed are still owed an answer. A switch that ran
+  // no turn would leave them unanswered, so the switch itself starts one.
   it('a switch with no message from a session whose last turn failed answers the user\'s words at once', async () => {
     const { taskId, sid } = await taskOn('claude');
     const pi = (await requestEngineSwitch({ taskId, engine: 'pi', message: 'On Pi.', source: 'ui' })).sessionId!;
     edges.history[pi] = [
       { role: 'user', text: 'On Pi.', timestamp: '2026-10-20T11:00:00Z', hints: [{ kind: 'engine-switch', text: 'carried: the magic word is PELICAN' }] },
       { role: 'system', systemVariant: 'error', text: 'protocol: ACP provider protocol operation failed', timestamp: '2026-10-20T11:00:01Z' },
-      { role: 'user', text: 'this is crazy', timestamp: '2026-10-20T11:01:00Z' },
+      { role: 'user', text: 'water the beds', timestamp: '2026-10-20T11:01:00Z' },
       { role: 'system', systemVariant: 'error', text: 'protocol: ACP provider protocol operation failed', timestamp: '2026-10-20T11:01:01Z' },
     ];
     await updateSessionRecord(pi, { process_status: 'error', status_reason: 'api_error', messageCount: 2 } as never);
@@ -1173,7 +1173,7 @@ describe('engine switch inside a task', () => {
     expect(back).toMatchObject({ state: 'done', sessionId: sid, resumed: true });
     const row = (await getStore()).queues[sid]?.at(-1)?.message ?? '';
     expect(row).toContain('got no answer');
-    expect(row).toContain('"this is crazy"');
+    expect(row).toContain('"water the beds"');
     // Walnut's line, never the user's own words: no person authority for what it quotes.
     expect(transcriptSentBy({ role: 'user', text: parseHinted(row).text })).toBe('agent');
   });
@@ -1181,11 +1181,11 @@ describe('engine switch inside a task', () => {
   it('a person\'s pick over a turn the switch cuts answers the question that turn never answered', async () => {
     const { taskId, sid } = await taskOn('claude', { status: 'running' });
     edges.history[sid] = [...HISTORY,
-      { role: 'user', text: 'did u finish it', timestamp: '2026-10-20T12:00:00Z' },
+      { role: 'user', text: 'is the shed painted', timestamp: '2026-10-20T12:00:00Z' },
       { role: 'assistant', text: '', timestamp: '2026-10-20T12:00:05Z', tools: [{ name: 'Bash', input: { command: 'git log -1' }, result: 'abc' }] },
     ];
     await mutateStore((st) => {
-      st.queues[sid] = [{ id: 'qm-p', sessionId: sid, message: 'did u finish it', status: 'processing', enqueuedAt: new Date().toISOString() } as never];
+      st.queues[sid] = [{ id: 'qm-p', sessionId: sid, message: 'is the shed painted', status: 'processing', enqueuedAt: new Date().toISOString() } as never];
     }, false, true);
     bus.subscribe('test-interrupt-owed', async (e) => {
       if (e.name !== EventNames.SESSION_INTERRUPT) return;
@@ -1197,7 +1197,7 @@ describe('engine switch inside a task', () => {
       const res = await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' });
       expect(res.state).toBe('done');
       const start = edges.starts.at(-1)!;
-      expect(String(start.message)).toContain('"did u finish it');
+      expect(String(start.message)).toContain('"is the shed painted');
       expect(start.idle).toBeUndefined();
     } finally {
       bus.unsubscribe('test-interrupt-owed');
@@ -1218,9 +1218,9 @@ describe('engine switch inside a task', () => {
 
   it('owed words whose own turn failed again on the next engine are owed on the switch after it', async () => {
     const { owedLine, unansweredPersonWords } = await import('../../../src/core/sessions/engine-switch-context.js');
-    const line = await owedLine('this is "crazy" <ok>', true);
+    const line = await owedLine('water the "beds" <ok>', true);
     const failedAgain = [{ role: 'user', text: line, timestamp: 'a' }, { role: 'system', systemVariant: 'error', text: 'failed', timestamp: 'b' }];
-    expect(await unansweredPersonWords(failedAgain as never)).toBe('this is "crazy" <ok>');
+    expect(await unansweredPersonWords(failedAgain as never)).toBe('water the "beds" <ok>');
     // Answered on that engine: nothing is owed any more.
     expect(await unansweredPersonWords([...failedAgain, { role: 'assistant', text: 'done', timestamp: 'c' }] as never)).toBeUndefined();
   });

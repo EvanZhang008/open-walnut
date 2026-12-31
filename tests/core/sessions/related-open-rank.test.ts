@@ -235,8 +235,8 @@ describe('a task the new brief names by id', () => {
 })
 
 describe('boilerplate counts the open tasks only', () => {
-  it('a user quote the new brief shares with two open tasks is a match', () => {
-    const quote = 'The user said: the photo picker crashes when the app resumes from the background.'
+  it('a sentence the new brief shares with two open tasks is a match', () => {
+    const quote = 'The symptom: the photo picker crashes when the app resumes from the background.'
     const open = [...productBoard(),
       { id: 'q-1', title: 'Photo picker crash on resume', description: quote, project: 'app', phase: 'TODO' },
       { id: 'q-2', title: 'Crash report triage', description: `Collect the reports. ${quote}`, project: 'app', phase: 'TODO' }]

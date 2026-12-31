@@ -1,11 +1,11 @@
 /**
- * Every Needs you a failure makes says whether the failure is the user's kind (2026-11-09, the CEO
- * for the user: two sessions failed on ECONNRESET, Walnut's own retries failed too, and both read
- * Needs you with "Retry it or open it": retrying what an agent broke was never his decision).
+ * Every Needs you a failure makes says whether the failure is the user's kind. A session that fails
+ * on a network error (ECONNRESET), and whose automatic retries fail too, must not read Needs you
+ * with "Retry it or open it": retrying what an agent broke is not a decision for the user.
  *
  * A status with `source: 'error'` is a failure shown as Needs you. Each place in src/ that makes one
  * is listed here with why it may reach the user. The rule for all but the user's own terminal is
- * `failureOf` in user-status.ts: his kind (credentials, a sign-in, a permission, spending) or no
+ * `failureOf` in user-status.ts: the user's kind (credentials, a sign-in, a permission, spending) or no
  * node above the task, else the task waits on its lead, its VP or Main. A new place fails here
  * until it is routed through `failureOf` or listed with its reason.
  */

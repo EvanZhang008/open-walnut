@@ -384,7 +384,7 @@ describe('resolveAutoContinueConfig', () => {
   const KEYS = ['WALNUT_AUTO_CONTINUE_ENABLED', 'WALNUT_AUTO_CONTINUE_DELAY_MS', 'WALNUT_AUTO_CONTINUE_MAX_PER_HOUR', 'WALNUT_AUTO_CONTINUE_WINDOW_MS']
   beforeEach(() => { for (const k of KEYS) delete process.env[k] })
 
-  // 2026-11-09, the CEO for the user: retry once, then the node above the task retries it.
+  // The session retries once by itself; after that, the node above the task retries it.
   it('defaults: enabled, 3-min delay, one retry an hour', () => {
     const cfg = resolveAutoContinueConfig()
     expect(cfg).toEqual({ enabled: true, delayMs: 180_000, maxPerHour: 1, windowMs: 3_600_000 })

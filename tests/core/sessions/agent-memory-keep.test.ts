@@ -1,13 +1,13 @@
 /**
  * What a whole rewrite of an agent's own MEMORY.md leaves out (src/core/sessions/agent-memory-keep.ts).
- * 2026-11-29, the org reflection: two VPs compacting their files dropped rules other agents had given
- * them, silently, and repeated the mistakes the rules were for.
+ * An agent that compacts its file must not silently drop rules other agents gave it: without them it
+ * repeats the mistakes the rules are for.
  */
 import { describe, it, expect } from 'vitest'
 import { isAnothersLine, keepGuarded, KEPT_HEADING, stillLeft, writerTag } from '../../../src/core/sessions/agent-memory-keep.js'
 
-const RULE = '  - Housekeeping alarms get agent-ack. So do reports that ask nothing of him: a subtask result I handled, an audit he already read.'
-const SO_DO = 'So do reports that ask nothing of him: a subtask result I handled, an audit he already read.'
+const RULE = '  - Greenhouse chimes get paper-tag. So do reports that ask nothing of Bob: a subtask result I handled, an audit Bob already read.'
+const SO_DO = 'So do reports that ask nothing of Bob: a subtask result I handled, an audit Bob already read.'
 const AUDIT = '- One audit = one message: the final report, never one per finding.'
 
 // A lead's file as they grow: a few sections, long lines, a table and a code block (about 3,500 characters).
@@ -37,8 +37,8 @@ function bigFile(extra: string[]): string {
 
 describe('a rewrite of MEMORY.md', () => {
   it('names a sentence it rewrote away, not one it kept in other words', () => {
-    // The 11-27 shape: the line kept its first sentence and lost the second.
-    expect(keepGuarded(RULE, '  - Housekeeping alarms (watches, status changes) get agent-ack.').dropped).toEqual([SO_DO])
+    // The line keeps its first sentence and loses the second.
+    expect(keepGuarded(RULE, '  - Greenhouse chimes (misters, status changes) get paper-tag.').dropped).toEqual([SO_DO])
     expect(keepGuarded(RULE, RULE.toUpperCase()).dropped).toEqual([])
     // Two lines merged into one, said shorter: kept.
     expect(keepGuarded('- The supplier answers by Friday.\n- The supplier is Acme Corp in Ohio.', '- Supplier Acme Corp (Ohio) answers by Friday.').dropped).toEqual([])
@@ -50,12 +50,12 @@ describe('a rewrite of MEMORY.md', () => {
     expect(keepGuarded('# A heading of many words here\n|---|---|\n```\nconst x = one two three\n```', '').dropped).toEqual([])
   })
 
-  // 2026-11-29 review: shared filler pairs and clause tails let a dropped rule count as kept.
+  // Shared filler pairs and clause tails must not let a dropped rule count as kept.
   it('a short rule beside a kept line on the same subject, or a clause after ";", is still named', () => {
     expect(keepGuarded('- Audit reports go to the thread as one message. Audit reports never go to the inbox.', '- Audit reports go to the thread as one message.').dropped)
       .toEqual(['Audit reports never go to the inbox.'])
-    expect(keepGuarded('- So do reports that ask nothing of him.', '- Reports go to the board; nothing that is routine goes to the user.').dropped).toHaveLength(1)
-    expect(keepGuarded('- Housekeeping alarms get agent-ack; reports asking nothing get it too.', '- Housekeeping alarms get agent-ack.').dropped)
+    expect(keepGuarded('- So do reports that ask nothing of Bob.', '- Reports go to the board; nothing that is routine goes to the user.').dropped).toHaveLength(1)
+    expect(keepGuarded('- Greenhouse chimes get paper-tag; reports asking nothing get it too.', '- Greenhouse chimes get paper-tag.').dropped)
       .toEqual(['reports asking nothing get it too.'])
     expect(keepGuarded('- Send one digest for the whole team today. 2 audits on one day go in one message.', '- Send one digest for the whole team today.').dropped)
       .toEqual(['2 audits on one day go in one message.'])
@@ -74,7 +74,7 @@ describe('a rewrite of MEMORY.md', () => {
     const before = bigFile([RULE, AUDIT])
     expect(before.length).toBeGreaterThan(3000)
     // The compaction: drops the 20 compost notes for one line, keeps the first sentence of RULE, loses AUDIT.
-    const after = bigFile(['  - Housekeeping alarms get agent-ack.'])
+    const after = bigFile(['  - Greenhouse chimes get paper-tag.'])
       .split('\n').filter((l) => !l.startsWith('- Note ')).concat('- Compost bins 0 to 19 were turned and logged; see the sheet.').join('\n')
     const left = keepGuarded(before, after).dropped
     expect(left).toContain(SO_DO)
@@ -115,7 +115,7 @@ describe('a rewrite of MEMORY.md', () => {
     const k = keepGuarded(`# Notes\n${other}\n${RULE}\n- The supplier answers by Friday.`, '# Notes\n- The supplier answers by Friday.')
     expect(k.text).toBe(`# Notes\n- The supplier answers by Friday.\n\n${KEPT_HEADING}\n${other}`)
     expect(k.kept).toEqual([other])
-    expect(k.dropped.join('\n')).toContain('So do reports that ask nothing of him')
+    expect(k.dropped.join('\n')).toContain('So do reports that ask nothing of Bob')
     // Kept again on the next rewrite, under the same heading, never twice.
     const again = keepGuarded(k.text, '# Notes\n- The supplier answered.')
     expect(again.text.split(KEPT_HEADING)).toHaveLength(2)

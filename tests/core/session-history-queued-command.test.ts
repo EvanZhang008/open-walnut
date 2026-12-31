@@ -5,9 +5,9 @@
  * with cancel_queued also logs `remove`, but with no attachment. Only that
  * second kind was never part of the conversation.
  *
- * Regression pinned here (inc-1790637095180): every `remove` was read as a
- * drop, so a mid-turn send vanished from history and its "Delivered" bubble
- * stayed below the later turns, as if it were the newest message.
+ * Rule pinned here: a `remove` alone must not be read as a drop. Otherwise a
+ * mid-turn send vanishes from history and its "Delivered" bubble stays below
+ * the later turns, as if it were the newest message.
  * Line shapes are the CLI 2.1.280 transcript's, neutral text.
  */
 import { describe, it, expect } from 'vitest';
@@ -50,12 +50,12 @@ function timeline(lines: unknown[]): string[] {
     .map((m) => (m.role === 'assistant' && !m.text && m.tools?.length ? `${m.role}:[tool]` : `${m.role}:${m.text}`));
 }
 
-const A = 'Cut the migration section entirely.';
-const B = 'Code is the source of truth, not the docs.';
-const C = 'Now remove the paragraph about two copies.';
+const A = 'Sort the garden seed list by name.';
+const B = 'Put the herbs first, then the flowers.';
+const C = 'Now add a line about watering the beds.';
 
 describe('mid-turn sends the CLI consumed as queued_command attachments', () => {
-  it('shows the message at its place in the turn, across a mid-turn compaction (incident shape)', () => {
+  it('shows the message at its place in the turn, across a mid-turn compaction', () => {
     const lines = [
       enqueue(A, 0), dequeue(0),
       user('uA', null, A, 1),
@@ -180,9 +180,9 @@ describe('mid-turn sends the CLI consumed as queued_command attachments', () => 
     expect(rows.filter((t) => t?.includes('task-notification'))).toHaveLength(0);
   });
 
-  // CLI 2.1.284 shapes, read from the VP's chat on 2026-11-03: the picture line's remove has NO
-  // text either (reason absorbed_mid_turn); only its attachment holds the blocks. All 26 such sends
-  // in that chat had no row at all.
+  // CLI 2.1.284 shapes: the picture line's remove has NO text either (reason absorbed_mid_turn);
+  // only its attachment holds the blocks, so the row must come from the attachment or the send
+  // has no row at all.
   const textlessRemove = (s: number) => ({ type: 'queue-operation', operation: 'remove', timestamp: T(s), sessionId: 's', reason: 'absorbed_mid_turn' })
 
   it('a picture line whose enqueue and remove both have no text shows once at its attachment', () => {

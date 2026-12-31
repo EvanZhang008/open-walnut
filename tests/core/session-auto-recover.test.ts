@@ -3,8 +3,8 @@
  * which lost sessions are resumed, in what order, under which caps, and what
  * happens to the task's phase meanwhile.
  *
- * 2026-10-26: the Mac rebooted with 42 sessions on it. Twelve had work in
- * flight and all twelve were handed back as NEED_ACTION; none was resumed.
+ * A host reboot can lose many sessions at once. Those with work in flight must
+ * be resumed, not all handed back as NEED_ACTION.
  *
  * Fully offline: clock, timers, records, tasks, the daemon's fold, the load
  * average and the send are injected, so the state machine runs deterministically
@@ -618,9 +618,9 @@ describe('resume queue', () => {
     expect(restartResumeKey('b')).not.toBe(key)
   })
 
-  // 2026-10-26: the user's login on the Mac ended; for hours the session daemon
-  // could not start ("port file not created within 30s"). A resume then puts its
-  // message back in the queue and reports delivery_failed; the record is not touched.
+  // When the login session on a Mac host ends, the session daemon may be unable to
+  // start ("port file not created within 30s"). A resume then puts its message
+  // back in the queue and reports delivery_failed; the record is not touched.
   const DAEMON_DOWN = 'Local daemon failed to start — port file not created within 30s, and the Walnut Sessions host (pid 44765) is still running'
   function hostCannotTake(w: World): void {
     w.onSend = (sid) => {

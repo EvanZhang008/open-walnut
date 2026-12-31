@@ -8,11 +8,11 @@
  * change it knows of reads again: its own write of config.yaml or of a node's file, an outside edit
  * of config.yaml the watcher announced; and a bad config.yaml (an editor mid-save) is not kept.
  *
- * 2026-12-15, his data: one read of Main's Threads stat'd its few nodes' files about 25 times quiet
- * and 48 under load and opened config.yaml 9 to 12 times, each a trip to the thread pool; on a
- * loaded host each way back waited for a CPU again, about 1.1 s of a 1.3 s read. A first fix made
- * the stat a statSync on the loop thread: about 5 us warm, but the same kind of call took hundreds
- * of ms on the Mac after a wake.
+ * Why once: without the scope, one read of a node's Threads stats the same few files and opens
+ * config.yaml many times over, each a trip to the thread pool; on a loaded host each way back waits
+ * for a CPU again, and those waits become most of the read's time. Why not a statSync on the loop
+ * thread: it is fast when warm, but the same kind of call can block the loop for a long time when
+ * the disk is slow to answer, such as after the machine wakes from sleep.
  *
  * What's real: the threads store on the database, threads-sync.ts, the task store, the node view,
  * the Threads routes, the config reader, the status sync. Mocked: the constants (a temp home).

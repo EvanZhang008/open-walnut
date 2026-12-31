@@ -1,9 +1,9 @@
 /**
  * A task's own Needs you ask is one of the places a decision is put before the user, so every other
- * place a new ask can go is checked against it too (2026-11-30: a task asked for a sign-in code on its
- * Needs you, then sent a decision letter for the same code in other words; the tree check left the
- * writer's own ask out, and the user read it twice). Each outlet of refuseSameAsk is listed here with
- * how it meets the task's own ask, so a new outlet fails until someone says.
+ * place a new ask can go is checked against it too: a tree check that leaves the writer's own ask out
+ * lets a decision letter repeat it in other words, and one decision shows twice. Each outlet of
+ * refuseSameAsk is listed here with how it meets the task's own ask, so a new outlet fails until its
+ * handling is stated.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -12,7 +12,7 @@ import { ownShownAsk } from '../../src/core/same-ask-tree.js'
 import { askKey } from '../../src/core/same-ask.js'
 
 const src = (f: string) => fs.readFileSync(path.resolve(__dirname, '../../src', f), 'utf8')
-const NOW = Date.parse('2026-11-30T17:14:00Z')
+const NOW = Date.parse('2026-11-30T12:00:00Z')
 const at = (min: number) => new Date(NOW + min * 60_000).toISOString()
 
 describe('every outlet of a new ask meets the task\'s own Needs you ask', () => {
@@ -37,8 +37,8 @@ describe('every outlet of a new ask meets the task\'s own Needs you ask', () => 
   })
 
   it('reads the ask the task shows now, or the report the sync has not derived yet', () => {
-    const report = { state: 'needs' as const, ask: 'Send me the six-digit code', at: at(0) }
-    expect(ownShownAsk({ phase: 'NEED_ACTION', status: 'todo', user_status: { state: 'needs', source: 'session', ask: 'Send me the code', at: at(-5) } } as never)).toBe('Send me the code')
+    const report = { state: 'needs' as const, ask: 'Send me the spring seed list', at: at(0) }
+    expect(ownShownAsk({ phase: 'NEED_ACTION', status: 'todo', user_status: { state: 'needs', source: 'session', ask: 'Send me the seed list', at: at(-5) } } as never)).toBe('Send me the seed list')
     expect(ownShownAsk({ phase: 'NEED_ACTION', status: 'todo', user_status: { state: 'working', at: at(-5) }, status_report: report } as never)).toBe(report.ask)
     // Shown elsewhere (folded, answered above) or snoozed: it reads Waiting, nothing of its own on his list.
     expect(ownShownAsk({ phase: 'NEED_ACTION', status: 'todo', user_status: { state: 'waiting', kind: 'task', at: at(0) }, status_report: report } as never)).toBeNull()
@@ -48,12 +48,12 @@ describe('every outlet of a new ask meets the task\'s own Needs you ask', () => 
     const working = { state: 'working' as const, at: report.at }
     expect(ownShownAsk({ phase: 'IN_PROGRESS', status: 'in_progress', user_status: working, status_report: report } as never)).toBe(report.ask)
     expect(ownShownAsk({ phase: 'IN_PROGRESS', status: 'in_progress', user_status: working, status_report: report } as never, { personAt: at(1) })).toBeNull()
-    const answer = { key: askKey(report.ask), ask: report.ask, text: 'Skip the code today', by: 'lead', byTitle: 'Lead', at: at(1) }
+    const answer = { key: askKey(report.ask), ask: report.ask, text: 'Skip the list today', by: 'lead', byTitle: 'Lead', at: at(1) }
     expect(ownShownAsk({ phase: 'IN_PROGRESS', status: 'in_progress', user_status: working, status_report: report, ask_answered: answer } as never, { nowMs: NOW + 120_000 })).toBeNull()
     // Main, a VP or a lead never reads Needs you for its own ask: it sends its decision letters.
     expect(ownShownAsk({ phase: 'IN_PROGRESS', status: 'in_progress', org_role: 'lead', user_status: working, status_report: report } as never)).toBeNull()
     // A letter or a Board choice is Walnut's record, checked on its own path; a finished task asks nothing.
     expect(ownShownAsk({ phase: 'NEED_ACTION', status: 'todo', user_status: { state: 'needs', source: 'letter', ask: 'Pick one', at: at(0) } } as never)).toBeNull()
-    expect(ownShownAsk({ phase: 'COMPLETE', status: 'done', user_status: { state: 'needs', source: 'session', ask: 'Send me the code' } } as never)).toBeNull()
+    expect(ownShownAsk({ phase: 'COMPLETE', status: 'done', user_status: { state: 'needs', source: 'session', ask: 'Send me the seed list' } } as never)).toBeNull()
   })
 })

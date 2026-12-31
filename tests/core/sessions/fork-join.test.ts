@@ -1,7 +1,7 @@
 /**
  * A fork's ancestors and its own rows are joined by one rule (src/core/sessions/fork-join.ts).
  *
- * The shapes here are the ones real forks have (read from the rows of 70 forks, 2026-12-23):
+ * The shapes here are the ones the CLI gives a fork:
  * the fork's transcript opens with the queue line of its first message, then the copy the CLI
  * made of what it resumed (from the source's last compaction on, without the source's queue
  * lines and without replies its chain dropped), then the fork's own rows; the source goes on
@@ -89,10 +89,10 @@ describe('a fork with nothing of its sources in its own rows', () => {
     expect(joined(stretch, [row('queue-first', 105), row('queue-second', 106)])).toEqual({ ids: ['x3', 'queue-first', 'queue-second'], boundary: 1 })
   })
 
-  it('a copy that begins with messages of the user\'s is the copy still: only the sends above the first older row were queued above it', () => {
-    // 2026-12-24: every leading message of the user's counted as a line queued above the copy, so a copy
-    // that began with one (the source's first prompt, a message taken mid-turn) lent its place to the
-    // row after it, and the clock read the queued line's time: a row the source wrote later was shown.
+  it('a copy that begins with user-role messages is the copy still: only the sends above the first older row were queued above it', () => {
+    // A leading user-role message is not always a line queued above the copy: the copy itself can begin
+    // with one (the source's first prompt, a message taken mid-turn). Counting it as queued would give its
+    // place to the row after it and set the clock to the queued line's time, showing a later source row.
     const stretch = [row('x3', 4.7), row('u5', 200)]
     const taken = row('d3', 4.5, { role: 'user', said: 'taken mid-turn' })
     expect(joined(stretch, [row('queue-first', 105), taken, row('a9', 110)])).toEqual({ ids: ['queue-first', 'd3', 'a9'], boundary: undefined, earlier: true })

@@ -2,14 +2,12 @@
  * The session message queue never loses a write, never writes for nothing, and nobody holds
  * its file lock across other work.
  *
- * Until 2026-11-09 messages stayed queued in every session with no warning, and an older message
- * could stay queued after a newer one was delivered. A Codex session's
- * delivery loop wrote the queue file 20 to 50 times a second for 40 minutes, almost all writes
- * that changed nothing; every other session's queue write timed out on the file lock after one
- * 10 s round; a timed-out write went to the in-memory cache only, and the next write read the
- * file without it and replaced the cache, so an older message vanished while a newer one was
- * delivered. The snapshot hand-back guard also held the same lock across a task hand-back,
- * whose hooks queue messages: a write waiting on a lock its own caller held.
+ * All sessions share one queue file and one lock. A delivery loop that writes when nothing
+ * changed keeps the lock busy, so queue writes of other sessions time out on it. A timed-out
+ * write kept only in the in-memory cache is lost when the next write reads the file without it
+ * and replaces the cache: an older message vanishes while a newer one is delivered. The
+ * snapshot hand-back guard must not hold the lock across a task hand-back, whose hooks queue
+ * messages: that write would wait on a lock its own caller holds.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
@@ -71,12 +69,11 @@ describe('the queue file is written only for a change, and every change reaches 
     expect(writes.count).toBe(afterPick)
   })
 
-  // A queued message must survive a restart or a crash (2026-11-23). A row only the
-  // cache held (flushed about 2 s later) was lost by a crash in that window while its sender had
-  // been told it was queued.
+  // A queued message must survive a restart or a crash. A row that only the cache holds until a
+  // later flush is lost by a crash in that window, although its sender was told it is queued.
   it('an enqueue whose write fails is written again before its sender hears "queued", never kept in memory only', async () => {
     writes.fail = 1
-    const row = await enqueueMessage('s1', 'so do u agree that we put it inside the plugin')
+    const row = await enqueueMessage('s1', 'water the beds after the seed list is sorted')
     expect(pendingReplayCount()).toBe(0)
     expect(onDisk().s1.map((m) => m.id)).toEqual([row.id])
   })
@@ -102,13 +99,13 @@ describe('the queue file is written only for a change, and every change reaches 
   })
 
   it('an older held change is never overtaken by a newer write: both land, in order', async () => {
-    const older = await enqueueMessage('s1', 'so do u agree that we put it inside the plugin')
+    const older = await enqueueMessage('s1', 'water the beds after the seed list is sorted')
     writes.fail = 1
-    await editMessage('s1', older.id, 'so do u agree that we put it inside the plugin?')
+    await editMessage('s1', older.id, 'water the beds after the seed list is sorted?')
     expect(pendingReplayCount()).toBe(1)
-    const newer = await enqueueMessage('s1', 'So do u know why they duplicate in the first place?')
+    const newer = await enqueueMessage('s1', 'Which shelf labels go on the returns box?')
     expect(pendingReplayCount()).toBe(0)
-    expect(onDisk().s1.map((m) => [m.id, m.message])).toEqual([[older.id, 'so do u agree that we put it inside the plugin?'], [newer.id, 'So do u know why they duplicate in the first place?']])
+    expect(onDisk().s1.map((m) => [m.id, m.message])).toEqual([[older.id, 'water the beds after the seed list is sorted?'], [newer.id, 'Which shelf labels go on the returns box?']])
     // A fresh process reads both, and the older goes first.
     resetCache()
     expect((await markNextProcessing('s1')).map((m) => m.id)).toEqual([older.id])

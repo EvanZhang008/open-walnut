@@ -1,11 +1,11 @@
 /**
- * Two prompt rules from the 2026-10-29 org reflection (src/core/sessions/session-context.ts):
+ * Prompt rules for messages between tasks and to the user (src/core/sessions/session-context.ts):
  *   - Main's and every lead's chat is read by the user whoever started the turn, so it is written
- *     in the user's reply language; messages to other tasks stay English (leads had answered
- *     Walnut notices in English there).
+ *     in the user's reply language, also when a Walnut notice started the turn; messages to
+ *     other tasks are in that language too.
  *   - A task answering another task's request sends its result only to that task, and letters
- *     the user only when the user asked it for a letter or report (finished work reached the
- *     user twice, a worker's letter and Main's chat a minute apart).
+ *     the user only when the user asked it for a letter or report (otherwise finished work
+ *     reaches the user twice, in a worker's letter and in Main's chat).
  * Both ride the default instructions, so a running session hears them through the instruction notice.
  */
 import { describe, it, expect, vi } from 'vitest'
@@ -19,7 +19,7 @@ import { instructionNoticeFor } from '../../../src/core/sessions/instruction-not
 describe('the org messaging rules ride the default instructions', () => {
   it('Main and a lead write their chat in the user\'s language; a worker is not told so', () => {
     expect(ORG_REPLY_LANGUAGE_LINE).toMatch(/whoever started the turn/)
-    // 2026-11-16: what it sends other tasks follows the user's language too, never "stays in English".
+    // Messages to other tasks follow the user's language too, so the line must not name a fixed one.
     expect(ORG_REPLY_LANGUAGE_LINE).toMatch(/What you send to other tasks \(task_send, org_send, a reply\) is in it too/)
     expect(ORG_REPLY_LANGUAGE_LINE).not.toMatch(/English/)
     expect(defaultInstructions({ org_role: 'main', project: 'Main' })).toContain(ORG_REPLY_LANGUAGE_LINE.trim())
@@ -35,8 +35,8 @@ describe('the org messaging rules ride the default instructions', () => {
     }
   })
 
-  // 2026-10-30 org review: a lead passed a result to Main, wrote the whole summary in its own chat,
-  // and Main posted it again; the user read the same news twice.
+  // If a lead passes a result to Main and also writes the whole summary in its own chat,
+  // the user reads the same news twice, because Main posts it as well.
   it('news reaches the user once: a lead that passed a result up says one line, Main tells the user', () => {
     expect(LEAD_NEWS_ONCE_LINE).toMatch(/end your own turn with one line saying what you passed and to whom/)
     expect(LEAD_NEWS_ONCE_LINE).toMatch(/Tell the user directly only what only you know and they must act on/)
@@ -50,8 +50,8 @@ describe('the org messaging rules ride the default instructions', () => {
     expect(defaultInstructions({ project: 'Walnut' })).not.toMatch(/News reaches the user once/)
   })
 
-  // 2026-10-30 org review: one snooze bug showed on three screens and went to the three tasks
-  // that built them, before the user asked for its cause to be fixed.
+  // A fault with one cause can show on several screens; giving it to each screen's builder
+  // splits the work and leaves the cause unfixed.
   it('one fault in several places is one deliverable: Main and a lead give it to the task that owns the cause', () => {
     expect(ONE_CAUSE_LINE).toMatch(/One fault that shows in several places is one deliverable, its cause/)
     expect(ONE_CAUSE_LINE).toMatch(/not to each screen's builder/)

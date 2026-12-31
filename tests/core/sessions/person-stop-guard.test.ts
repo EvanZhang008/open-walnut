@@ -1,8 +1,8 @@
 /**
  * Nothing but a person's word starts work in a session a person stopped (src/core/sessions/person-stop.ts).
- * On 2026-12-27 each engine was woken about four minutes after the user's Stop by a reminder nobody had
- * told about the Stop; a fix in that reminder alone would have left every other wake as it was. So the
- * class is enumerated from the source here, and a new way of waking a session fails until it is held:
+ * Any automatic send, such as a reminder, can wake a stopped session if it does not check the stop, and
+ * a check in one sender alone leaves every other wake open. So the class is enumerated from the source
+ * here, and a new way of waking a session fails until it is held:
  *   1. every send source named in src/ is sent for real into a stopped session: nothing goes out, unless
  *      the source is on the short list of a person's own words;
  *   2. the CLI gets a queued row only from the two hand-out functions, and both ask the stop;
@@ -94,7 +94,7 @@ afterEach(async () => {
 });
 
 describe('every way of waking a session a person stopped', () => {
-  it('the scan finds the sends, the one that woke both sessions among them', () => {
+  it('the scan finds the sends, the automatic reminders and retries among them', () => {
     const found = sendSources();
     expect(found.length).toBeGreaterThan(200);
     for (const s of ['nothing-wakes', 'background-work-ended', 'peer', 'auto-recover', 'held-notes', 'delivery-retry', 'ui']) expect(found, s).toContain(s);

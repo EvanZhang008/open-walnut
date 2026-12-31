@@ -2,10 +2,10 @@
  * A range of a host-judged transcript that lies inside the file is answered from the copy this
  * leader keeps, with no call to the host (src/core/sessions/host-history-final-range.ts), and an
  * older page planned from a size probe the host answered moments ago asks nothing of its own
- * (src/core/session-history-pages.ts). 2026-12-11, a 1 GB session behind the user's relay: each older
- * page asked its host 3 to 5 times, every answer already kept here (`same`), 250 to 450 ms an ask:
- * 1.2 to 1.5 s a page. After a leader restart a page asked 13 times, ran out of its time budget, and
- * showed 13 rows where the next try showed 237.
+ * (src/core/session-history-pages.ts). Each ask is a full round trip, slow behind a relay, so asking
+ * again for what is already kept here (answered `same`) makes every older page of a large session slow.
+ * After a leader restart, too many asks can use up a page's time budget, and the page then shows only
+ * part of its rows.
  *
  * A copy holding a row a later line still changes: host-history-held-row-frozen.test.ts.
  *

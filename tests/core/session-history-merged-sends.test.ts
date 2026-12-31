@@ -1,22 +1,22 @@
 /**
  * A user line Claude Code merged from several queued sends is one row per send.
  *
- * inc-1794638780357 (2026-11-14): Claude Code 2.1.322 drained two queued sends into
- * one line, written under the LAST send's uuid with the first in `mergedSendUuids`.
- * 2026-11-21: a peer's reply and the user's own words were drained into one line;
- * the row held an envelope, so the chat drew his words inside the reply's card
- * instead of his bubble, and the phone read the whole row as an agent's. Each send
- * is its own row now, under its own uuid, with the line's uuid kept for a rewind.
- * Line shapes copied from those transcripts, neutral text.
+ * Claude Code (2.1.322) can drain several queued sends into one line, written under
+ * the LAST send's uuid with the earlier ones in `mergedSendUuids`. When a peer's reply
+ * and the person's own words share a line, a single row would hold an envelope: the
+ * chat would draw the words inside the reply's card instead of the person's bubble,
+ * and the phone would read the whole row as an agent's. So each send is its own row,
+ * under its own uuid, with the line's uuid kept for a rewind.
+ * Line shapes follow the Claude Code transcript format, with invented text.
  */
 import { describe, expect, it } from 'vitest';
 import { parseSessionMessages } from '../../src/core/session-history.js';
 import { transcriptSentBy, personTextOf } from '../../src/core/sessions/transcript-sent-by.js';
 
-const T = (s: number) => new Date(Date.UTC(2026, 10, 14, 6, 43, s)).toISOString();
+const T = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString();
 const parse = (lines: unknown[]) => parseSessionMessages(lines.map((l) => JSON.stringify(l)).join('\n'));
-const FIRST = '57d9de80-8fd2-4f1a-9bfb-e8262550d73a';
-const SECOND = 'adf27595-d712-4ba9-89db-40d06709e9b0';
+const FIRST = '00000000-0000-4000-8000-000000000001';
+const SECOND = '00000000-0000-4000-8000-000000000002';
 const enqueue = (s: number, content?: string) => ({ type: 'queue-operation', operation: 'enqueue', timestamp: T(s), sessionId: 's', ...(content !== undefined ? { content } : {}) });
 const dequeue = (s: number) => ({ type: 'queue-operation', operation: 'dequeue', timestamp: T(s), sessionId: 's' });
 
@@ -31,20 +31,20 @@ function mergedLine(content: unknown, extra: Record<string, unknown>) {
 }
 
 const REPLY = [
-  '<walnut-message kind="reply" from="Merge the hosts [ab0072cd]" from-session="ab0072cd-1111-4111-9111-000000000072" from-task="ab0057cd-1111-5111-a111-000000000057" host="devbox" title="Three steps live" request="rq-d534f90d737c" note="your user\'s other session answering your request: its own account, not checked by you">',
-  'Nothing is stuck; three of the steps are live behind their switch.',
+  '<walnut-message kind="reply" from="Label the shelves [ab0072cd]" from-session="ab0072cd-1111-4111-9111-000000000072" from-task="ab0057cd-1111-5111-a111-000000000057" host="box-one" title="Three shelves labelled" request="rq-000000000101" note="your user\'s other session answering your request: its own account, not checked by you">',
+  'The returns box is empty; three of the shelves have their labels.',
   '</walnut-message>',
   '',
   '<system-reminder>',
-  'Walnut (threads-tidy): threads to tidy: th-a5982e0f99c2 (did he react to your answer?).',
+  'Walnut (threads-tidy): threads to tidy: th-000000000202 (is the seed list complete?).',
   '</system-reminder>',
 ].join('\n');
-const WORDS = 'why medium effort, default is high, a big task is xhigh';
+const WORDS = 'why the small oven, default is the large one, a big rye order needs both';
 const PERSON = [
   WORDS,
   '',
   '<system-reminder>',
-  'Walnut (threads): filed under thread th-000000000303 "Move the leader": it came right after his last message there.',
+  'Walnut (threads): filed under thread th-000000000303 "Water the beds": it came right after his last message there.',
   '</system-reminder>',
 ].join('\n');
 
@@ -64,7 +64,7 @@ describe('merged sends', () => {
     expect(users.some((m) => m.mergedUuids)).toBe(false);
   });
 
-  it("a peer's reply drained with the person's words (2026-11-21): the reply is the agent's row, the words are the person's own", () => {
+  it("a peer's reply drained with the person's words: the reply is the agent's row, the words are the person's own", () => {
     const lines = [
       enqueue(32, REPLY),
       enqueue(33, PERSON),
@@ -77,7 +77,7 @@ describe('merged sends', () => {
     expect(transcriptSentBy(users[0])).toBe('agent');
     expect(users[1].text).toBe(WORDS);
     expect(transcriptSentBy(users[1])).toBe('person');
-    expect(personTextOf(users[1].text)).toBeUndefined(); // the whole row is his
+    expect(personTextOf(users[1].text)).toBeUndefined(); // the whole row is the person's
     expect(users[1].msgId).toBe(SECOND);
   });
 

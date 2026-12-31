@@ -1,8 +1,8 @@
 /**
  * One send, however often a client asks for it (src/core/sessions/send-once.ts).
  *
- * 2026-11-22: a quick bar message that never reached Walnut (it was restarting) is sent again by
- * the bar itself once Walnut answers, as a chat bubble already is. The client cannot tell whether
+ * A quick bar message that never reached Walnut (for example during a restart) is sent again by
+ * the bar itself once Walnut answers, as a chat bubble is. The client cannot tell whether
  * the first try reached the server, so every try carries the same user line uuid, and the server
  * must keep one copy: the same send twice at once runs one after the other; an answer this process
  * gave is given again (a start, too, runs once); after a restart the queue row or the line the CLI
@@ -35,7 +35,7 @@ import { SEND_ANSWER_KEPT_MS, oneSendAtATime, resetSendOnce, sameSendSettled, se
 
 const SID = 'ffffffff-1111-4222-8333-444444444444'
 const UUID = '2d0e9f8a-3b4c-4d5e-9f0a-1b2c3d4e5f60'
-const TEXT = 'so for this one, why it just keep showing'
+const TEXT = 'water the beds and then repaint the shed'
 
 let sends: BusEvent[] = []
 

@@ -2,13 +2,12 @@
  * GUARD: the words a person sends are always a row of their own that reads as theirs,
  * whatever Claude Code stored them beside.
  *
- * Until 2026-11-21 a person's words could render as someone else's: a peer's reply
- * and the person's message were queued while a turn ran, and Claude Code drained both into
- * one stored line. The row held an envelope, so the chat drew the person's words as plain
- * text inside the reply's card (no bubble) and the phone read the row as an
- * agent's. Earlier fixes covered one member each: Walnut's notes in front of the
- * words (history-walnut-riders.ts), notes after them (splitTrailingRiders), a
- * message hint (projectUserText). The class is "a stored user line that holds the
+ * When a peer's reply and the person's message are both queued while a turn runs, Claude
+ * Code drains both into one stored line. Read as one row, that line holds an envelope, so
+ * the chat would draw the person's words as plain text inside the reply's card (no bubble)
+ * and the phone would read the row as an agent's. Single members have their own handling:
+ * Walnut's notes in front of the words (history-walnut-riders.ts), notes after them
+ * (splitTrailingRiders), a message hint (projectUserText). The class is "a stored user line that holds the
  * person's words AND something that is not theirs"; its members are every kind of
  * non-person send (enumerated from the envelope parser's own lists below) times
  * every way a line comes to hold two sends.
@@ -34,14 +33,14 @@ import { splitRiders } from '../../src/lib/history-walnut-riders.js';
 const ROOT = path.resolve(__dirname, '../..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-const WORDS = 'why medium effort, default is high';
-const HINT = '<system-reminder>\nWalnut (threads): filed under thread th-000000000303 "Move the leader".\n</system-reminder>';
+const WORDS = 'which seeds go first, beans or peas';
+const HINT = '<system-reminder>\nWalnut (threads): filed under thread th-000000000303 "Water the beds".\n</system-reminder>';
 
 /** One send of each kind a person's words can be stored beside. */
 const SAMPLES: Record<string, string> = {
-  reply: '<walnut-message kind="reply" from="Merge the hosts [ab0072cd]" from-session="ab0072cd-1111-4111-9111-000000000072" from-task="ab0057cd-1111-5111-a111-000000000057" title="Three steps live" request="rq-d534f90d737c" note="your user\'s other session answering your request">\nNothing is stuck.\n</walnut-message>',
-  'peer-note': '<walnut-message kind="peer-note" from="Walnut VP [ab0029cd]" from-session="ab0029cd-1111-4111-a111-000000000029" from-task="mab116cd-a116" title="A request" note="from another of your user\'s own sessions">\nPlease look at the chat order.\n</walnut-message>',
-  notification: '<walnut-message kind="notification" from="Walnut" about="Mac memory [ab0013cd]" about-session="ab0013cd-1111-4111-8111-000000000013" outcome="completed" note="automated Walnut status notice">\nYour subtask finished.\n</walnut-message>',
+  reply: '<walnut-message kind="reply" from="Repaint the shed [ab0072cd]" from-session="ab0072cd-1111-4111-9111-000000000072" from-task="ab0057cd-1111-5111-a111-000000000057" title="Three boards painted" request="rq-000000000001" note="your user\'s other session answering your request">\nNothing is stuck.\n</walnut-message>',
+  'peer-note': '<walnut-message kind="peer-note" from="Seed list [ab0029cd]" from-session="ab0029cd-1111-4111-a111-000000000029" from-task="mab116cd-a116" title="A request" note="from another of your user\'s own sessions">\nPlease look at the rye order.\n</walnut-message>',
+  notification: '<walnut-message kind="notification" from="Walnut" about="Shelf labels [ab0013cd]" about-session="ab0013cd-1111-4111-8111-000000000013" outcome="completed" note="automated Walnut status notice">\nYour subtask finished.\n</walnut-message>',
   // The legacy trailer a reply request rode in before the tag (still in older transcripts).
   'reply-request': [
     '[Reply requested \u2014 rq-0a1b2c3d4e5f] The sender asked Walnut to route your answer back.',
@@ -50,7 +49,7 @@ const SAMPLES: Record<string, string> = {
     'Keep the reply self-contained: outcome, key facts/paths, and anything the sender must act on.',
   ].join('\n'),
   topic: '<walnut-message kind="topic" from="Topic: release [a1b2c3d4]" note="lines posted to a topic you are in">\nThe build is green.\n</walnut-message>',
-  trigger: '<walnut-message kind="trigger" from="Walnut: re-check" note="do your letters to the user still need him">\nCheck the letters.\n</walnut-message>',
+  trigger: '<walnut-message kind="trigger" from="Walnut: re-check" note="do the beds still need water">\nCheck the beds.\n</walnut-message>',
   'app-state': '<walnut-message kind="app-state" from="Walnut" app="board" note="the app\'s state">\nThe board has 3 cards.\n</walnut-message>',
   'teammate-message': '<teammate-message teammate_id="researcher" summary="found it">\nThe file is in src.\n</teammate-message>',
   'cross-session-message': '<cross-session-message from="fixture-96 [310819]" from-session="ab0040cd-0000-4000-8000-000000000000">\nhello from another session\n</cross-session-message>',
@@ -77,9 +76,9 @@ describe('every non-person send has a sample', () => {
   });
 });
 
-const T = (s: number) => new Date(Date.UTC(2026, 10, 21, 20, 49, s)).toISOString();
-const LINE = 'f3bf1943-3045-4c1f-a5ae-78b635d7d3ed';
-const OTHER = '87782fa1-2e16-44b3-b239-788c63f0b0b6';
+const T = (s: number) => new Date(Date.UTC(2026, 0, 1, 12, 0, s)).toISOString();
+const LINE = '00000000-0000-4000-8000-000000000001';
+const OTHER = '00000000-0000-4000-8000-000000000002';
 const enqueue = (s: number, content?: string) => ({ type: 'queue-operation', operation: 'enqueue', timestamp: T(s), sessionId: 's', ...(content !== undefined ? { content } : {}) });
 const dequeue = (s: number) => ({ type: 'queue-operation', operation: 'dequeue', timestamp: T(s), sessionId: 's' });
 const userLine = (content: unknown, uuid: string, extra: Record<string, unknown> = {}) => ({
@@ -87,7 +86,7 @@ const userLine = (content: unknown, uuid: string, extra: Record<string, unknown>
   message: { role: 'user', content }, ...extra,
 });
 const turn = { type: 'assistant', uuid: 'a0', timestamp: T(30), message: { id: 'msg-0', role: 'assistant', content: [{ type: 'text', text: 'working on it' }] } };
-const answer = { type: 'assistant', uuid: 'a1', timestamp: T(45), message: { id: 'msg-1', role: 'assistant', content: [{ type: 'text', text: 'here is why' }] } };
+const answer = { type: 'assistant', uuid: 'a1', timestamp: T(45), message: { id: 'msg-1', role: 'assistant', content: [{ type: 'text', text: 'beans go first' }] } };
 const IMAGE = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } };
 const PICTURE_WORDS = `${WORDS}\n\n[Images attached — use the Read tool to view them]\n- /tmp/open-walnut/images/1-a.png`;
 
@@ -103,7 +102,7 @@ const PERSON_SENDS: Record<string, { text: string; words: string; picture?: true
 type Lines = unknown[];
 /** Every way one stored line comes to hold the person's send beside another. */
 const SHAPES: Record<string, (other: string, mine: { text: string; picture?: true }) => Lines | null> = {
-  // Both queued while a turn ran, drained at its end into one line (the 2026-11-21 report).
+  // Both queued while a turn ran, drained at its end into one line.
   'drained, other first': (other, mine) => mine.picture
     ? [turn, enqueue(32, other), enqueue(33), dequeue(41), dequeue(41),
       userLine([{ type: 'text', text: other }, IMAGE, { type: 'text', text: mine.text }], LINE, { mergedSendUuids: [OTHER] }), answer]

@@ -587,7 +587,7 @@ describe('the MEMORY.md route and the task lists', () => {
     await freshMemory(lead.id, '# Garden\n- one')
   })
 
-  // 2026-11-29, the org reflection: compacting MEMORY.md dropped rules other agents had given the VP, silently.
+  // Compacting MEMORY.md must not silently drop rules that other agents or the user added to it.
   it('a rewrite keeps another\'s line and the user\'s unless confirmed, and says back every sentence it left out', async () => {
     ownCallers.set('worker-own-sid', worker.id)
     ownCallers.set('lead-own-sid', lead.id)

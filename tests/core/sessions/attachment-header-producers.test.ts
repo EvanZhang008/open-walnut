@@ -2,10 +2,10 @@
  * Every attachment header Walnut writes is read back off the queue card
  * (lib/attachment-headers.ts, sessions/queue-row-view.ts).
  *
- * 2026-11-06, the user's phone: a picture showed in the queue card as
- * "[Images attached — use the Read tool to view them]" and a path, the text the
- * CLI is given, instead of the picture. The class: every place that writes such a
- * header. Each one is listed below with its role, found by scanning src/ for the
+ * A queue card must show the picture itself, never the text the CLI is given
+ * ("[Images attached" and so on, then a path). That holds only if the display can
+ * read back the header from every place that writes one.
+ * Each one is listed below with its role, found by scanning src/ for the
  * header's words, constants and builders; a file that starts writing or naming a
  * header and is not listed fails, and every builder's output goes through the
  * queue display, which must leave no header text and name every path.
@@ -42,7 +42,7 @@ const ALSO = ['web/src', 'packages']
 const KNOWN: Record<string, 'defines' | 'builds' | 'calls' | 'reads'> = {
   'lib/attachment-headers.ts': 'defines',
   'core/sessions/cloud-images.ts': 'builds', // withImagePaths
-  'core/org/thread-reply.ts': 'calls', // his reply on a thread below, sent to its owner with its pictures' header
+  'core/org/thread-reply.ts': 'calls', // a reply on a thread below, sent to its owner with its pictures' header
   'core/sessions/session-uploads.ts': 'builds', // withFilePaths (the phone writes the same text itself)
   'core/answer-pictures.ts': 'builds', // picturesHeader (letter answers, Board threads, prompt answers)
   'web/routes/session-chat.ts': 'calls', // the web's WS send: attachmentHeaderBlock('images', …)
@@ -77,8 +77,8 @@ const KNOWN: Record<string, 'defines' | 'builds' | 'calls' | 'reads'> = {
 }
 
 // `Images\|Files` and `Video \(stills`: a hand-written parser's regex names the header that way
-// (2026-11-20: three parsers of their own knew only pictures and files, so a recorded video's
-// stills were not copied to a session's host and its words showed as the person's).
+// (a separate parser that knows only pictures and files leaves a recorded video's stills
+// uncopied to a session's host and shows its narration as typed words).
 const NAMES = /IMAGES_ATTACHED_LINE|FILES_ATTACHED_LINE|(?:Images|Files) attached|Images\|Files|Video (?:stills|narration)|Video \(stills|The user attached|attachmentHeaderBlock\(|imageContextBlock\(|buildSessionImageContext\(|withImagePaths\(|withAnswerImagePaths\(|withFilePaths\(|videoClipBlocks\(/
 
 function srcFiles(dir: string, out: string[] = []): string[] {
@@ -159,7 +159,7 @@ describe('every builder\'s text reads back as the typed words plus its attachmen
     // An older companion's wording of the header still names the pictures.
     expect(sentWords('[Images attached, use the Read tool to view them]\n- /i/a.png\n\nhi')).toEqual({ words: 'hi', attached: true })
     expect(sentWords('Release it')).toEqual({ words: 'Release it', attached: false })
-    // Header words he typed himself are his words.
+    // Header words typed mid-message stay typed words.
     expect(sentWords(`see this: ${IMAGES_ATTACHED_LINE}`)).toEqual({ words: `see this: ${IMAGES_ATTACHED_LINE}`, attached: false })
   })
 

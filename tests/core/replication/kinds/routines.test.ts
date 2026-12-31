@@ -430,7 +430,7 @@ describe('a routine with something secret-shaped in it never reaches a host', ()
   const TOKEN = 'acmePlantedTok0123456789abcdefXYZ'
   function planted(): Record<string, unknown>[] {
     const jobs = Array.from({ length: 8 }, (_, i) => job(i))
-    jobs[2] = job(2, { check: { run: `curl -s -H "Authorization: Bearer ${TOKEN}" https://api.example.com/acme`, host: 'marina-box' } })
+    jobs[2] = job(2, { check: { run: `curl -s -H "Authorization: Bearer ${TOKEN}" https://api.example.com/acme`, host: 'box-one' } })
     jobs[5] = job(5, { executor: { type: 'claude-code', config: { instructions: 'go', api_key: 'whatever-it-holds' } } })
     return jobs
   }

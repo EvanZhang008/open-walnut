@@ -1,18 +1,17 @@
 /**
- * applySessionPhase integration tests for the 2026-08-03/04/05 status-mismatch
- * fixes that need real task + session records:
+ * applySessionPhase integration tests for the status-mismatch rules that need
+ * real task + session records:
  *
  *  1. session:turn-start — the CLI's session_state_changed{running} pulls a
  *     task flipped to NEED_ACTION back to IN_PROGRESS (queued-send
- *     race, incidents ab0033cd + ab0134cd).
- *  2. triage-sync retired — it used to push NEED_ACTION → WAIT on a debounce
- *     after every turn. Retired 2026-08-17, and WAIT itself removed 2026-08-18;
- *     the trigger stays parseable and must be a no-op in every shape.
+ *     race).
+ *  2. triage-sync is retired and the WAIT phase it debounced into no longer
+ *     exists; the trigger stays parseable and must be a no-op in every shape.
  *  3. session:result stale-result gate — a SESSION_RESULT whose turnGen is
  *     older than the live session's current turnGen belongs to a superseded
- *     turn and must not flip NEED_ACTION (incident ab0152cd, 2026-08-05).
+ *     turn and must not flip NEED_ACTION.
  *  4. read/unread marker — the phase write also carries task.unread, so a
- *     handed-back task can never be observed without its dot (2026-08-09).
+ *     handed-back task can never be observed without its dot.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -390,8 +389,8 @@ describe('applySessionPhase: read/unread marker rides the phase write', () => {
   })
 
   it('permission request (awaiting-human) → NEED_ACTION + UNREAD (agent blocked on a human)', async () => {
-    // 2026-08-18 user call: permission / AskUserQuestion / plan approval all
-    // mean the agent is done until a human acts — same red row as a result.
+    // Permission / AskUserQuestion / plan approval all block the agent until a
+    // human acts, so they get the same red row as a result.
     const taskId = await taskInPhase('IN_PROGRESS')
     const res = await applySessionPhase(taskId, 'session:awaiting-human', 'test', { sessionId: 'sid-p' })
     expect(res.changed).toBe(true)

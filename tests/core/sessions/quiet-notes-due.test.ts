@@ -2,8 +2,8 @@
  * What the cold hold's lap (cold-hold.ts sweepColdHolds) does with held notes that asked for no
  * reply: src/core/sessions/held-notices-sweep.ts deliverDueQuietNotes. A session's wake=false note
  * and a script's no-reply note go on their own once the oldest held for a target waited 15 minutes
- * or 10 wait (hold-limits.ts QUIET_NOTE_BATCH; 2026-12-11, the user; from 12-08 to 12-11 they never
- * did); Walnut's own and a sender's tell never do; a batched notice (PartMeta.batch,
+ * or 10 wait (hold-limits.ts QUIET_NOTE_BATCH), so a note cannot stay held without limit;
+ * Walnut's own and a sender's tell never do; a batched notice (PartMeta.batch,
  * org/direction-notice.ts) goes by its own rule, and what else waits rides with it.
  * tests/core/sessions/quiet-notes-never-alone.test.ts is the class guard. Pinned here:
  *  - an idle target's notes go at 15 minutes in ONE quiet message, not a minute before; its next
@@ -443,7 +443,7 @@ describe('held notes that asked for no reply, past the max hold', () => {
     await unreachable();
     snoozed.set('t-target', new Date(Date.now() + 5 * 24 * 60 * MIN).toISOString().slice(0, 10));
     const t0 = Date.now() - 2 * MIN;
-    await taskNote('qm-long', t0, 'Reflection: three updates were written in English.');
+    await taskNote('qm-long', t0, 'Reflection: three seed trays were labelled in pencil.');
     const warn = vi.spyOn(log.session, 'warn');
     const longWaits = () => warn.mock.calls.filter((c) => String(c[0]).startsWith('held quiet notes still not delivered'));
     const lap = async (hours: number) => { await sweepColdHolds(t0 + hours * 60 * MIN); };
@@ -462,7 +462,7 @@ describe('held notes that asked for no reply, past the max hold', () => {
     expect(sends).toEqual([]);
     // Still held, never lost: the next message to it carries the note.
     const row = await sendMessageToSession(TARGET, 'start again', { source: 'ui' });
-    expect(row.message).toContain('three updates were written in English');
+    expect(row.message).toContain('three seed trays were labelled in pencil');
     warn.mockRestore();
   });
 

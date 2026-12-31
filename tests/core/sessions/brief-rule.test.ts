@@ -102,8 +102,8 @@ describe('the team and its lists', () => {
     task({ id: 'm2', title: 'Below that', project: 'Library', parent_task_id: 'm1' }),
     task({ id: 'in', title: 'An Inbox task', project: '' }),
     // A plugin's own task is no one's team (Task.plugin_only), also below Main.
-    task({ id: 'p1', title: 'Practice partner', project: 'Garden', plugin_only: 'practice', phase_changed_at: at(9) }),
-    task({ id: 'p2', title: 'Practice below Main', project: 'Library', parent_task_id: 'main', plugin_only: 'practice' }),
+    task({ id: 'p1', title: 'Boat race helper', project: 'Garden', plugin_only: 'boat-race', phase_changed_at: at(9) }),
+    task({ id: 'p2', title: 'Boat race below Main', project: 'Library', parent_task_id: 'main', plugin_only: 'boat-race' }),
   ]
   it('a lead\'s team is its projects and every task below it; Main\'s is the leads and every task below Main', () => {
     expect(briefTeam(lead, all).map((t) => t.id).sort()).toEqual(['g1', 'g2', 'old', 's1', 'x1'])

@@ -276,15 +276,15 @@ describe('parseSessionMessages — Pattern A/B mid-turn dedup', () => {
     expect(parseSessionMessages('')).toEqual([]);
   });
 
-  // ── Batched twin (inc-1784349380504): queue drained into ONE '\n'-joined prompt ──
+  // ── Batched twin: queue drained into ONE '\n'-joined prompt ──
   // When ≥2 sends are queued at turn start, the CLI logs a SINGLE user line whose
   // content is the '\n'-join of the queued messages. Neither message alone matches,
   // so without the merged pass each enqueue re-emits as Pattern B AND the joined
   // line renders → everything in the batch shows twice.
   describe('batched twin (queue drained into one prompt)', () => {
     it('two queued sends drained into one joined user line → each shows ONCE, as its own row', () => {
-      const msgA = '我想的有两个方法第一个是能在Plugin里面paste一个configuration';
-      const msgB = '而且我们可以借鉴Cloud Code的Plugin他们是怎么做的呢';
+      const msgA = '花园的种子清单有两种排法第一种是在Markdown里面按月份写一个table';
+      const msgB = '另外图书馆的Shelf Label可以参考纸船比赛的编号方式吗';
       const jsonl = build(
         userStr('start'),
         assistantText('long answer streaming...', 'a1'),

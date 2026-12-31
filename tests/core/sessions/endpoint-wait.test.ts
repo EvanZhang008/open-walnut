@@ -129,13 +129,13 @@ describe('the endpoint wait', () => {
     expect(triesAt[2]! - triesAt[1]!).toBeGreaterThanOrEqual(60)
     expect(r.gaveUp).toHaveLength(1)
     expect(r.gaveUp[0]).toMatch(/kept dropping mid-request .*Check the network there, then Retry the session/)
-    // Its lead's to retry (2026-11-09), the user's only with no one above the task.
+    // The retry belongs to the task's lead, and to the user only when no one is above the task.
     expect(statusOf(r.rec)).toMatchObject({ state: 'waiting', kind: 'lead', waitingOn: expect.stringContaining('Walnut stopped waiting for its model endpoint') })
     expect(statusOf(r.rec, false)).toMatchObject({ state: 'needs', source: 'error' })
   })
 
   it('a drop after a long refusal still waits its clock from the drop, never at once', async () => {
-    // Review 2026-11-08: the clock ran from the wait's start, so three tries came seconds apart.
+    // The clock runs from the drop: counted from the wait's start, three tries would come seconds apart.
     let up = false
     const r = rig({ probe: () => ({ kind: 'probed', url: 'http://127.0.0.1:8402', probed: 'http://127.0.0.1:8402', reachable: up, ...(up ? {} : { error: 'ECONNREFUSED' }) }) })
     await r.result({ isError: true, result: 'API Error: Connection refused' })
@@ -321,7 +321,7 @@ describe('the endpoint wait', () => {
     expect(r.gaveUp).toHaveLength(1)
     expect(r.gaveUp[0]).toMatch(/model endpoint http:\/\/127\.0\.0\.1:8402 on this (Mac|machine) has not answered since 2026-11-03 14:00 UTC/)
     expect(r.sent).toEqual([])
-    // A gave-up wait is its lead's to retry (2026-11-09), the user's only with no one above the task.
+    // Retrying a gave-up wait belongs to the task's lead, and to the user only when no one is above the task.
     const lead = statusOf(r.rec)
     expect(lead).toMatchObject({ state: 'waiting', kind: 'lead' })
     expect(lead.waitingOn).toContain('Walnut stopped waiting for its model endpoint')

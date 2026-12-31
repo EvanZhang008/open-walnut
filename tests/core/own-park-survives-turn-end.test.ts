@@ -111,9 +111,9 @@ describe('a park of its own survives the turn end', () => {
   })
 })
 
-// 2026-11-19, the user's lead: a task moved out of Waiting onto its own test-results watch still
-// read "Waiting on: A watch: Mac queue results of ..." everywhere. A watch of its own work is that
-// work going on: Working, in every phase, unless its report asks the user or waits on someone else.
+// A task that watches the results of its own test run must not read "Waiting on: A watch: ...",
+// because nobody else holds it up. A watch of its own work is that work going on: Working, in every
+// phase, unless its report asks the user or waits on someone else.
 describe('a watch of its own work reads Working, never "A watch" to wait on', () => {
   const T = Date.now()
   const stale: StatusReport = { state: 'working', at: iso(T - 3_600_000), now: 'Waiting for the main test rerun' }

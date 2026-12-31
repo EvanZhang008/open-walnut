@@ -1,9 +1,9 @@
 /**
- * Guard: a write of a task's own MEMORY.md never loses a line (2026-12-11: after the limit went to 6,000,
- * leads' rewrites left out about 165 and 120 of their own rule lines; Walnut put back only the kept ones
- * and listed the rest, capped, in the file's header, so they were gone from disk).
+ * Guard: a write of a task's own MEMORY.md never loses a line. A rewrite to fit the limit can leave out many
+ * of a lead's own rule lines; putting back only the kept ones and listing the rest, capped, in the file's
+ * header would lose them from disk.
  *
- * The class, not the case: for random files and for real shaped ones (many short rule lines, kept lines,
+ * Covers the whole class: for random files and for typical shapes (many short rule lines, kept lines,
  * code fences, tables, headings, a pointer already there, a file over the limit), every append and replace
  * (confirm_drop on and off) through the one rule (agent-memory.ts fitAgentMemory) and the one write
  * (artifacts/node-memory.ts changeNodeMemory) leaves every non-empty line it had in the new MEMORY.md, in
@@ -96,7 +96,7 @@ function lost(before: string, ...places: string[]): string[] {
   return nonEmpty(before).filter((l) => !there.has(l))
 }
 
-/** The real shapes: the VP's file of many short rule lines with kept lines, and an older one over the limit. */
+/** Typical shapes: many short rule lines, rules with kept lines over the limit, and a pointer already there. */
 function realShapes(): Array<{ name: string; text: string }> {
   const rules = Array.from({ length: 190 }, (_, i) => `- ${VERBS[i % VERBS.length]} the ${TOPICS[i % TOPICS.length]}, rule ${i}.`)
   const kept = Array.from({ length: 40 }, (_, i) => (i % 2

@@ -1,7 +1,7 @@
 /**
  * The always-loaded prompt stays within its caps (src/core/sessions/prompt-blocks.ts).
- * The caps are enforced in code because the prompt had grown too long: on 2026-11-12 Main carried
- * 90.7 KB on every request, a lead about 31 KB.
+ * The caps are enforced in code because the prompt grows too long without them: uncapped, Main
+ * carries 90.7 KB on every request, a lead about 31 KB.
  *
  * Fails when:
  * - a block of a composed prompt (Main, a lead, a worker, an ask, on a realistic full load, also
@@ -9,8 +9,8 @@
  *   over its cap, or a whole prompt over its role's budget;
  * - a named rule (an exported *_RULE / *_LINE constant of the session context, or one it imports:
  *   the thread rules, the charter, where work lives, the routing rules) is missing from a prompt it
- *   belongs to, or ends up in a memory folder file (2026-11-12 review: a head cut moved "one place
- *   per update" and the proof-in-place rule out of Main's and every lead's prompt);
+ *   belongs to, or ends up in a memory folder file (a head cut can move "one place per update"
+ *   and the proof-in-place rule out of Main's and every lead's prompt);
  * - a block other than a `list` block is cut;
  * - a composer adds a block with no registry entry, a registry entry is added by no composer, or
  *   a composer puts text in the prompt outside a block; the spawn joins the parts any way but the
@@ -121,10 +121,10 @@ describe('every block of a composed prompt is within its cap, every prompt withi
 
   it('is far below the prompts measured before the caps', async () => {
     const [main, ask] = await Promise.all([composeRolePrompt('main'), composeRolePrompt('ask')])
-    // +3,000: the charter grew by its rules (2026-11-17 the user's own yes, 2026-11-20 ask once and
-    // read where the answer would be, 2026-11-21 the scope rule); the per-role budgets (PROMPT_BUDGETS) stay the ceiling.
+    // The allowance covers the charter's rules (explicit user approval, ask once and read where the
+    // answer would be, the scope rule); the per-role budgets (PROMPT_BUDGETS) stay the ceiling.
     expect(main.chars).toBeLessThan(90_745 / 2 + 4_800)
-    // +300 (2026-11-21): the charter's relay rule, the same in every role (delegate-words.ts).
+    // +300: the charter's relay rule, the same in every role (delegate-words.ts).
     expect(ask.chars).toBeLessThan(66_030 / 2 + 300)
   })
 })

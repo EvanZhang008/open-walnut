@@ -2176,7 +2176,7 @@ describe('applySnapshot repeated terminal handback', () => {
   })
 })
 
-// ── detachedBgCount projection (user decision 2026-08-28, inc-1787893885321):
+// ── detachedBgCount projection:
 // a live run_in_background command means the session is RUNNING even though
 // the CLI's turn settled around it. Absent field (pre-field daemon) = idle. ──
 describe('projectProcessStatus — detached background work', () => {
@@ -2234,7 +2234,7 @@ describe('projectProcessStatus — detached background work', () => {
   })
 })
 
-// ── wakeupAt projection (user decision 2026-09-01, inc-1788284320937): a
+// ── wakeupAt projection: a
 // session that ended its turn ONLY to be re-invoked by its own ScheduleWakeup
 // timer is still on the job. Clock-driven: the same bytes project 'running'
 // while armed and 'idle' once the fire time (plus grace) passed. ──

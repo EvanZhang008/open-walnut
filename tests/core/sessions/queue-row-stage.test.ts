@@ -1,10 +1,10 @@
 /**
  * The queue card's stage of a row: waiting, written, taken (sessions/queue-row-view.ts).
  *
- * 2026-11-06, the user's phone: a message sat as "Delivering…" for 27 s, though
- * the CLI had read it 12 s after it was written; the row stays queued after the
- * CLI took its line, until the model answers (line-answer-v1). The queue read
- * now says how far each row got, from the runner's own word on the line.
+ * A row stays queued after the CLI took its line, until the model answers
+ * (line-answer-v1), so "queued" alone would show "Delivering…" for a message the
+ * CLI has already read. The queue read therefore says how far each row got, from
+ * the runner's own word on the line.
  *
  * What's real: SessionRunner (injectMidTurn), ClaudeCodeSession (writeMessage,
  * the stream handler), the disk queue, getSessionQueuePayload. Mocked: the

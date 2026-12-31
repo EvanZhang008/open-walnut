@@ -2,9 +2,9 @@
  * Edit and Delete of a queued message answer a state, never throw
  * (src/core/sessions/queued-change.ts, src/web/routes/session-chat.ts).
  *
- * 2026-11-09, the user pressed Delete on a bubble the session had already taken
- * and got `RPC handler error for "session:delete-queued": Message not deletable
- * (already processing or not found).` as a red toast: the WS handler logs every
+ * Deleting a message the session has already taken is a normal race, not a
+ * failure. A throw would surface as `RPC handler error for
+ * "session:delete-queued": ...` in a red toast: the WS handler logs every
  * thrown error as an error, and the console shows those as toasts.
  */
 import { describe, it, expect } from 'vitest'

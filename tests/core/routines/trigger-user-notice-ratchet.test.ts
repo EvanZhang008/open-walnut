@@ -1,8 +1,8 @@
 /**
- * A task's trigger never notifies the user (2026-11-02, the user: the trigger of a
- * completed task lost its check script and Walnut sent him an English letter,
- * "Trigger ... stopped after 5 failed checks"; trouble of a trigger goes to the task
- * that owns it or that task's lead, src/core/routines/trigger-health.ts).
+ * A task's trigger never notifies the user. Trouble of a trigger, such as a stop after
+ * repeated failed checks, goes to the task that owns it or that task's lead
+ * (src/core/routines/trigger-health.ts), because they can act on it and the user did
+ * not set the trigger up.
  *
  * A source ratchet over the whole routines and cron code: every call that puts
  * something in front of the user (a bell, a letter, a phone push) is listed here with
@@ -35,7 +35,7 @@ const ALLOWED: Record<string, { count: number; why: string }> = {
     count: 1, why: 'a routine the user wrote, refused by the host gate; its run has no task to tell yet',
   },
   'src/core/routines/executors/session.ts': {
-    count: 1, why: 'a routine the user made himself (no check), with no task of its own to tell: a trigger never takes this path (userRoutine)',
+    count: 1, why: 'a routine the user made directly (no check), with no task of its own to tell: a trigger never takes this path (userRoutine)',
   },
   'src/core/routines/missed-runs.ts': {
     count: 1, why: 'a missed run of a routine nobody owns (no session made it, not a session routine): the user made it',

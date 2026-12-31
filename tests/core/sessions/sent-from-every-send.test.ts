@@ -2,8 +2,8 @@
  * Guard: every way a person's words reach a session says which app they came from (the `sent-from`
  * hint, src/core/sessions/sent-from.ts).
  *
- * 2026-12-20: an agent handed the user's voice-mode questions to the web's voice work; only a server
- * log showed later that he had used the iPhone app, so the web shipped first. This file fails when:
+ * Without the hint, an agent cannot tell which app a voice-mode question is about, and may change the
+ * web app when the words came from the iPhone app. This file fails when:
  *   - a person's source (send-sent-by.ts PERSON_SEND_SOURCES, PERSON_ONLY_SOURCES, PERSON_START_SOURCES)
  *     reaches a session without the block, whether its path ran the hint pipeline or not (the queue's
  *     net, session-message-queue.ts, and a start's hints, hint-send.ts prepareStartHints);
@@ -40,7 +40,7 @@ beforeEach(async () => {
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   resetCache()
   _resetSessionTrackerForTesting()
-  await createSessionRecord(SID, 't-sent-from', 'Acme', '/tmp')
+  await createSessionRecord(SID, 't-sent-from', 'Northwind', '/tmp')
 })
 
 afterEach(async () => {

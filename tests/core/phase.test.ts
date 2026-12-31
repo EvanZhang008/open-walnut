@@ -230,7 +230,7 @@ describe('readMarkerForPhase', () => {
   });
 });
 
-// WAITING (2026-09-30): a status the user or the AI sets to park a task until
+// WAITING: a status set explicitly (by hand or by the AI) to park a task until
 // something happens. Nothing automatic moves it except a NEW TURN (a message,
 // a trigger fire) or a prompt for the human; the end of the turn that set it,
 // an error, and the reconciler leave it alone.
@@ -269,10 +269,10 @@ describe('WAITING in the session machine', () => {
 });
 
 // A message delivered to a task's session is the ONE session event allowed to
-// reopen a finished task (2026-09-23 user call). Marking a task done kills its
+// reopen a finished task. Marking a task done kills its
 // CLI, so a later message can only be a human or a peer deliberately handing
 // it more work — and then "completed" on the board would be a lie.
-describe('sessionInputPhase (reopens COMPLETE, 2026-09-23)', () => {
+describe('sessionInputPhase (reopens COMPLETE)', () => {
   // The hand-back phase by construction (what an ended turn lands on), so this
   // file does not pin its spelling.
   const HANDBACK = sessionErrorPhase('IN_PROGRESS')!;

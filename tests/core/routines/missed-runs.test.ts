@@ -1,21 +1,22 @@
 /**
  * A missed routine run is told to the routine's owner once (src/core/routines/missed-runs.ts).
- * 2026-11-08: the daily org reflection did not run and nobody heard.
+ * Without the notice, a run that never started would go unseen.
  */
 import { describe, it, expect, vi } from 'vitest'
 import { noticeMissedRunsOnce, missedRunNotice, slotLabel, type MissedRunDeps } from '../../../src/core/routines/missed-runs.js'
 import type { CronJob } from '../../../src/core/cron/types.js'
 
 const HOUR = 3_600_000
-const SLOT = Date.UTC(2026, 10, 8, 16, 0, 0)
+const SLOT = Date.UTC(2026, 0, 12, 16, 0, 0)
 /** The routine's own zone is named only when it is not the server's own. */
-const SERVER_IS_LA = Intl.DateTimeFormat().resolvedOptions().timeZone === 'America/Los_Angeles'
+const ROUTINE_ZONE = 'Europe/London'
+const SERVER_IN_ROUTINE_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone === ROUTINE_ZONE
 
 function job(over: Partial<CronJob> = {}): CronJob {
   return {
-    id: 'mvmrfw2l-4dad', name: 'Org reflection', enabled: true, createdAtMs: SLOT - 10 * 24 * HOUR, updatedAtMs: 0,
+    id: 'test0000-0001', name: 'Water the beds', enabled: true, createdAtMs: SLOT - 10 * 24 * HOUR, updatedAtMs: 0,
     sessionTarget: 'isolated', wakeMode: 'now', payload: { kind: 'agentTurn', message: 'x' },
-    schedule: { kind: 'cron', expr: '0 8 * * *', tz: 'America/Los_Angeles' },
+    schedule: { kind: 'cron', expr: '0 16 * * *', tz: ROUTINE_ZONE },
     executor: { type: 'claude-code', config: { instructions: 'x', cwd: '/x' } },
     state: {
       runLogSinceMs: SLOT - HOUR,
@@ -91,17 +92,17 @@ describe('telling a missed run', () => {
   it('a slot reads as a date and a 12-hour clock: no zone in the server\'s own, the zone named in another', () => {
     const own = { schedule: { kind: 'cron', expr: '0 8 * * *' } } as CronJob
     expect(slotLabel(own, SLOT)).toMatch(/^[A-Z][a-z]{2} \d{1,2}, (\d{4}, )?\d{1,2}:\d{2} [AP]M$/)
-    expect(slotLabel(job(), SLOT)).toMatch(SERVER_IS_LA ? /^Nov 8, (2026, )?8:00 AM$/ : /^Nov 8, (2026, )?8:00 AM PST$/)
-    expect(slotLabel({ schedule: { kind: 'cron', expr: '0 8 * * *', tz: 'Asia/Tokyo' } } as CronJob, SLOT)).toMatch(/^Nov 9, (2026, )?1:00 AM (GMT\+9|JST)$/)
+    expect(slotLabel(job(), SLOT)).toMatch(SERVER_IN_ROUTINE_ZONE ? /^Jan 12, (2026, )?4:00 PM$/ : /^Jan 12, (2026, )?4:00 PM GMT$/)
+    expect(slotLabel({ schedule: { kind: 'cron', expr: '0 8 * * *', tz: 'Asia/Tokyo' } } as CronJob, SLOT)).toMatch(/^Jan 13, (2026, )?1:00 AM (GMT\+9|JST)$/)
   })
 
   it('says what was missed, why, and how to run it now or set it aside', () => {
     const text = missedRunNotice(job(), [{ slotMs: SLOT, reason: 'Not started: no room' }], 'owner')
-    expect(text).toContain('Your routine "Org reflection" (mvmrfw2l-4dad) missed a run')
-    expect(text).toMatch(new RegExp(`Nov 8, (2026, )?8:00 AM${SERVER_IS_LA ? '' : ' PST'}`))
+    expect(text).toContain('Your routine "Water the beds" (test0000-0001) missed a run')
+    expect(text).toMatch(new RegExp(`Jan 12, (2026, )?4:00 PM${SERVER_IN_ROUTINE_ZONE ? '' : ' GMT'}`))
     expect(text).toContain('Not started: no room')
-    expect(text).toContain(`"path":"/api/routines/mvmrfw2l-4dad/run","body":{"catchUpMs":${SLOT}}`)
-    expect(text).toContain(`"path":"/api/routines/mvmrfw2l-4dad/missed/dismiss","body":{"slotMs":${SLOT}}`)
+    expect(text).toContain(`"path":"/api/routines/test0000-0001/run","body":{"catchUpMs":${SLOT}}`)
+    expect(text).toContain(`"path":"/api/routines/test0000-0001/missed/dismiss","body":{"slotMs":${SLOT}}`)
   })
 })
 
@@ -113,7 +114,7 @@ describe('the notice reads as sentences', () => {
   })
 })
 
-describe('the owner chain is read from the routine as it is now (review 2026-11-10)', () => {
+describe('the owner chain is read from the routine as it is now', () => {
   const tellsOnly = (reachable: string[]) => vi.fn(async (input: { taskId: string }) => reachable.includes(input.taskId))
 
   it('an owner that cannot be told falls to the task it delivers into, then Main', async () => {

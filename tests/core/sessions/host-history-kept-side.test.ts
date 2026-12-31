@@ -3,9 +3,9 @@
  * read whose copy on disk does not load in time still asks the host with that copy's version, so the
  * host answers `same` or what was added, not the whole answer.
  *
- * 2026-12-12 on the user's Mac, after a wake with the loop held for seconds: three reads waited the
- * 1 s a copy's load gets (DISK_LOAD_MS), asked with no version, and the host answered whole: 958 KB
- * (readSessionHistoryTail), 621 KB and 9.8 MB in two pages (readSessionHistory), each with its copy
+ * When the event loop is held for seconds (after a machine wakes, for example), a copy's load can
+ * outlast the 1 s it gets (DISK_LOAD_MS). A read that then asks with no version makes the host answer
+ * whole, up to several MB, for readSessionHistoryTail and readSessionHistory alike, though the copy is
  * on disk ("host history read asked without its copy on disk: the load was not done in time").
  *
  * Both ends are real in one process, joined by a caller that carries each call as JSON and counts

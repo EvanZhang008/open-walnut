@@ -118,9 +118,9 @@ describe('decidePlacement (the rule table)', () => {
   })
 })
 
-// 2026-10-14 and 2026-10-15: a leader guessed a project from its repo's name and
-// filed its subtask outside the team. A worker files in a project that sends tasks to an outside
-// service only with the user's own words for it; any other project is its call (2026-12-23).
+// A project guessed from a repo's name can file a subtask outside the team. So a worker
+// files in a project that sends tasks to an outside service only with the user's own words
+// for it; any other project is the worker's call.
 describe('projectElsewhereRefusal (a project that syncs outside needs the user\'s words)', () => {
   const elsewhere = (req: Parameters<typeof projectElsewhereRefusal>[0], caller: CallerPlacement) => projectElsewhereRefusal(req, caller, () => true)
   it('lets a project that stays on this computer through with no words', async () => {

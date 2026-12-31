@@ -241,7 +241,6 @@ describe('a never-rewound session is served byte-for-byte (the P0-A regressions)
     expect(texts).toEqual(unfiltered(t));
     expect(texts).toContain('Found bug #1 visually');
     expect(texts).toContain('Root cause found in the logs. Let me confirm the config.');
-    expect(texts).toContain('it still happened did you fix it');
     expect(texts.some((x) => x.startsWith('API error:'))).toBe(true);
   });
 

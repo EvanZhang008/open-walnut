@@ -2,8 +2,8 @@
  * Every write of the plugin API goes through `write.run` under its own name (plugin-write-forward.ts
  * createPluginWriter), so it is one implementation (plugin-walnut-writes.ts PLUGIN_WRITES), run on this server or
  * on the leader for a placed backend, and it asks the switch stop's gate (lib/leader-clocks.ts) under its own name.
- * Found by review (2026-11-29): before the writes moved into PLUGIN_WRITES, `tasks.keepInPlugin` asked the gate as
- * `tasks.update` and its own check sat inside an error branch, so a keep during a leader switch's stop wrote on.
+ * A write that asks the gate under another method's name, or checks it only inside an error branch, can write on
+ * during a leader switch's stop; `tasks.keepInPlugin` must therefore ask as itself, not as `tasks.update`.
  *
  * The source half enumerates the methods from the code (the task API's methods, the public TaskService type, the
  * write table's entries) and fails on a new one that writes another way. The runtime half stops the leader's clocks
@@ -188,8 +188,8 @@ beforeEach(async () => {
   setPluginBackendAnswers({ elsewhere: (id) => (id === PLUGIN ? 'runs on old-box' : null), heldOn: (id) => (id === PLUGIN ? HOST.hostKey : null) })
   writeForwardTuning.retryDelayMs = 0
   const api = pluginApi()
-  taskId = (await addTask({ title: 'Acme invoice', project: 'Acme' })).task.id
-  folderId = (await api.tasks.createFolder({ label: 'Invoices', project: 'Acme' })).id
+  taskId = (await addTask({ title: 'Repaint the shed', project: 'Acme' })).task.id
+  folderId = (await api.tasks.createFolder({ label: 'Garden', project: 'Acme' })).id
 })
 
 afterEach(async () => {
@@ -220,7 +220,7 @@ async function expectStopHolds(api: Api): Promise<void> {
   leaderEnv()
   expect(JSON.stringify(await listTasks())).toBe(before)
   expect(JSON.stringify(await api.tasks.folders())).toBe(foldersBefore)
-  expect((await getTask(taskId)).title).toBe('Acme invoice')
+  expect((await getTask(taskId)).title).toBe('Repaint the shed')
 }
 
 describe('a leader switch\'s stop, at run time', () => {

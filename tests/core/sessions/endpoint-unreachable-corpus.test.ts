@@ -1,14 +1,13 @@
 /**
- * Every turn error text Walnut knows, with the way it must be handled (2026-11-03: the Mac's model
- * proxy went down, eight sessions ended on "API Error: Connection refused — a firewall or proxy may be
- * blocking it (ECONNREFUSED)", and the daemon's classifier read "refused" as a model refusal, so no
- * layer retried and every task read Needs you).
+ * Every turn error text Walnut knows, with the way it must be handled. A refused connection
+ * (ECONNREFUSED, for example when a model proxy is down) must not be classified as a model refusal
+ * because of the word "refused": then no layer would retry and the task would read Needs you.
  *
  *   wait       the endpoint was never reached: the endpoint wait probes it and continues once it
  *              answers (sessions/endpoint-wait.ts); the task waits on its machine
- *   drop       the connection to the endpoint dropped mid-request (2026-11-08): the endpoint wait
+ *   drop       the connection to the endpoint dropped mid-request: the endpoint wait
  *              too, trying again on a widening clock; the task waits on its machine
- *   outdated   the machine's Claude Code is too old for its model (2026-12-22): the endpoint wait
+ *   outdated   the machine's Claude Code is too old for its model: the endpoint wait
  *              looks for the update and then restarts the session on it; no retry changes it
  *   retry      reached and failed in passing (timeouts, 5xx, overload): the daemon's turn retry and
  *              session-auto-continue
@@ -31,10 +30,10 @@ import { matchesRetryExhaustion } from '../../../src/core/session-auto-continue.
 
 type Handling = 'wait' | 'drop' | 'outdated' | 'retry' | 'terminal'
 
-/** Real texts first (where seen), then the shapes each pattern exists for. Names and ids neutral. */
+/** Error texts by how they are handled, covering the shapes each pattern exists for. */
 const CORPUS: Array<[string, Handling]> = [
   // The endpoint was never reached.
-  ['API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)', 'wait'], // 2026-11-03, 8 sessions
+  ['API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)', 'wait'], // "refused" here is the connection, not the model
   ['API Error: connect ECONNREFUSED 127.0.0.1:8402', 'wait'],
   ['API Error: Connection error.', 'wait'],
   ['API Error: getaddrinfo ENOTFOUND bedrock-runtime.us-west-2.amazonaws.com', 'wait'],
@@ -66,8 +65,8 @@ const CORPUS: Array<[string, Handling]> = [
   ['API Error: Internal Server Error', 'retry'],
   ['API Error: connect ETIMEDOUT 10.0.0.5:443', 'retry'],
   // The connection dropped mid-request.
-  ['API Error: Connection dropped (ECONNRESET)', 'drop'], // 2026-11-08, three sessions on one Mac, 11 times
-  ['ECONNRESET: The socket connection was closed unexpectedly', 'drop'], // the CLI's debug log, same day
+  ['API Error: Connection dropped (ECONNRESET)', 'drop'], // the turn's error text
+  ['ECONNRESET: The socket connection was closed unexpectedly', 'drop'], // the CLI's debug log form
   ['API Error: Connection reset by peer', 'drop'],
   ['API Error: Connection closed unexpectedly', 'drop'],
   ['API Error: read ECONNRESET', 'drop'],
@@ -79,10 +78,10 @@ const CORPUS: Array<[string, Handling]> = [
   ['API Error: Premature close', 'retry'],
   ['API Error: terminated', 'retry'],
   // Claude Code itself is too old for the model.
-  ["API Error: 400 bedrock: Claude Code 2.1.322 does not support this model; version 2.1.323 or newer is required. Run 'claude update', or update the Claude desktop app, then try again.", 'outdated'], // 2026-12-22, 32 sessions of one Mac
+  ["API Error: 400 bedrock: Claude Code 2.1.322 does not support this model; version 2.1.323 or newer is required. Run 'claude update', or update the Claude desktop app, then try again.", 'outdated'], // with the provider prefix and update hint
   ['API Error: 400 Claude Code 2.1.252 does not support this model; version 2.1.255 or newer is required.', 'outdated'],
   // An answer a retry cannot change.
-  ["API Error: Fable 5 can't help with this. Start a new session to continue.", 'terminal'], // real
+  ["API Error: Example Model can't help with this. Start a new session to continue with the seed list.", 'terminal'], // a model refusal
   // The subscription's usage limit: the usage-limit wait continues it at the reset (sessions/usage-limit-wait.ts).
   ["You've hit your session limit \u00b7 resets 3pm (America/Los_Angeles)", 'terminal'], // Claude Code
   ["You've hit your usage limit. Upgrade to Pro or try again at 3:05 PM.", 'terminal'], // Codex
@@ -108,7 +107,7 @@ const CORPUS: Array<[string, Handling]> = [
   ['API Error: ECANCELED', 'terminal'],
   // An auth failure that also mentions a dead connection is still an auth failure: never waited on.
   ['API Error: 401 Unauthorized (fetch failed)', 'terminal'],
-  // A credential fetch the network broke (2026-11-19, the Mac offline): retried, never the user's.
+  // A credential fetch that fails on the network (DNS lookup, offline host) is transient: retried, no sign-in needed.
   ['API Error: 502 could not fetch AWS credentials for managed-profile: CredentialRetrievalError: dispatch failure: io error: error trying to connect: dns error: failed to lookup address information: nodename nor servname provided, or not known', 'retry'],
   ['API Error: 502 could not fetch AWS credentials for managed-profile: CredentialRetrievalError: Get "https://sign-in.example.test/token": dial tcp: lookup sign-in.example.test: no such host', 'retry'],
   // The same fetch refused by the service stays terminal.

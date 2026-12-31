@@ -1,8 +1,8 @@
 /**
  * An ask a session wrote itself with task_report_set stays its ask when its turn ends still asking
- * (src/core/sessions/own-ask-write.ts). 2026-11-23 and 11-24: a task put the full English message
- * the user was to approve into ask_more and read it back; the turn's status answer was stored over
- * it, a Chinese summary, and the card asked him to approve words that were not the message.
+ * (src/core/sessions/own-ask-write.ts). ask_more can hold the exact text to approve; if the turn's
+ * status answer, a summary that may be in another language, were stored over it, the card would ask
+ * for approval of words that are not that text.
  *
  * The class: every report a turn end stores (the status question, the summary with status lines)
  * goes through saveStatusAnswer, which keeps the own write; the ratchet below fails when another
@@ -115,9 +115,9 @@ describe('an ask the session wrote itself survives its turn end', () => {
     expect(r.ask_by_self).toBeUndefined()
   })
 
-  // 2026-11-26: he answered the ask; the session replied and ended "needs you" for him to read the
-  // reply, asking nothing. The answered question came back on his card with its options.
-  it('he answered it, and the turn that replies asks nothing: the ask is over, its options and mark gone', async () => {
+  // A turn that replies to an answered ask can end "needs you" only so the reply gets read, asking
+  // nothing. The answered question and its options must not come back on the card.
+  it('the ask is answered, and the turn that replies asks nothing: the ask is over, its options and mark gone', async () => {
     const end = Date.now() - 30_000
     await ownWriteInTurn(end)
     await applyStatusAnswer(id, SID, summary(end), end)

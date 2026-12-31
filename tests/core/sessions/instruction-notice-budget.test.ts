@@ -1,10 +1,10 @@
 /**
- * The budget of a changed-instructions notice (2026-11-20, the org reflection: 65 notices, about
- * 600K characters, in one night across 94 tasks).
+ * The budget of a changed-instructions notice: without one, repeated notices across many tasks
+ * add up to a large amount of text that the sessions already hold.
  *
  * Three members of one class, each pinned for every line and block the instructions have:
- * - a notice is never mostly what the session already holds: a long line reworded (the Threads
- *   rules were one 6 KB line, sent whole four times that night for one sentence each) is told as the
+ * - a notice is never mostly what the session already holds: a long line reworded (a rule block
+ *   can be one line of several KB, too long to send whole for one sentence) is told as the
  *   sentences that changed in it. Every long line of every role's instructions is enumerated from
  *   the source, so a new one is covered the day it is added;
  * - a session gets at most one notice in NOTICE_GAP_MS on one prompt and boundary, whatever changed
@@ -288,7 +288,7 @@ describe('one notice per session in the gap, whatever changed', () => {
     const sid = await seed(task);
     const seen: string[] = [await line(sid, 'First')];
     expect(seen[0]).toContain(NOTICE);
-    // 20 minutes on, a USER.md save: the user's own words wait only USER_WORDS_GAP_MS (2026-12-10).
+    // A USER.md save 20 minutes on: a profile change waits only USER_WORDS_GAP_MS, not the full NOTICE_GAP_MS.
     await later(sid, 20 * 60_000);
     await writeUser(['A rule the user gave while the session ran.']);
     const profile = await line(sid, 'After the profile save');

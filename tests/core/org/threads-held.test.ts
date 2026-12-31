@@ -76,10 +76,10 @@ describe('the inventory text', () => {
   })
 
   /**
-   * 2026-12-24: he asked why a thread was "answered" when he had acknowledged nothing. The list called it so by the
-   * node's own state, and the node repeated it to him. It says what his page says, by the page's judge.
+   * A thread the user has not acknowledged is not "answered", whatever the node's own state says: the node repeats
+   * the list's word to the user, so the list must say what the user's page says, by the page's judge.
    */
-  it('a thread the node called answered stands by what he read of it, and one a task holds by who works', () => {
+  it('a thread the node called answered stands by what the user read of it, and one a task holds by who works', () => {
     const said = (n: number, acted: boolean) => asked(n, [{ id: `rp-${hex(n)}`, name: 'A1', kind: 'answer', from: 'summary', text: 'In late winter.', at: at(40), filedAt: at(40), by: ME, ...(acted ? { acted: { how: 'ack', at: at(30) } } : {}) }])
     const threads = [
       thread(1, said(1, false)),

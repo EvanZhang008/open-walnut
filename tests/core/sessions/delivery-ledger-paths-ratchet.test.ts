@@ -2,10 +2,10 @@
  * Every way a message gets into a session leaves its row in the delivery ledger
  * (src/core/sessions/delivery-ledger.ts).
  *
- * 2026-11-24 daily audit: two of the user's messages that reached their task had no row (each was
- * a task's first message, carried by the session's start, which never was a queue row), a raw
- * enqueue (a send held behind a permission prompt, a letter's answer) emitted no event the ledger
- * read, and a Threads reply its task read there stayed `queued` for 20 hours.
+ * The queue's events alone are not enough: a task's first message is carried by the session's start
+ * and never is a queue row, a raw enqueue (a send held behind a permission prompt, a letter's
+ * answer) emits no event the ledger reads, and a Threads reply its task reads there must not stay
+ * `queued`.
  *
  * The ways in, enumerated from the source, each recorded where it cannot be skipped:
  *  - a queue row: minted only by enqueueMessage (the one `nextEnqueueSeq()` call), which records it;
@@ -97,16 +97,16 @@ describe('every way into a session records its row in the delivery ledger', () =
     }
   })
 
-  // 2026-11-30: a thread_list of one thread marked his reply on another thread read and withdrew its
-  // row; the session never saw it. A read now only marks it seen: the row goes, the ledger reads it
-  // as the CLI reads it.
+  // A thread_list of one thread must not mark a reply on another thread read and withdraw its row, or
+  // the session never sees it. A read only marks it seen: the row goes, the ledger reads it as the
+  // CLI reads it.
   it('a Threads reply its task read there keeps its row and is never recorded read by the pull', () => {
     const reply = read('src/core/org/thread-reply.ts')
     const start = reply.indexOf('export async function repliesSeenByOwner(')
     const body = reply.slice(start, reply.indexOf('\n}\n', start))
     expect(body).not.toMatch(/recordDelivery|takeBack|deleteMessage|state: 'delivered'/)
     // A reply settled by another of its rows still takes back every newer row it went under, on the
-    // host too (2026-11-25), asked again at the sweep while that host cannot be asked.
+    // host too, asked again at the sweep while that host cannot be asked.
     const spent = reply.slice(reply.indexOf('async function takeBackSpent('))
     expect(spent).toMatch(/const \{ asked \} = await takeBackRow\(qm, sid\);\s*if \(!asked\) unasked\.add\(qm\)/)
     const rows = read('src/core/org/thread-reply-rows.ts')

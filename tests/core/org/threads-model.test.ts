@@ -114,7 +114,7 @@ describe('filing the user\'s messages', () => {
 
 describe('the node keeps a thread current', () => {
   it('title, ask, state, reply and tasks', () => {
-    const f0 = file('long voice message about the org page being a mess')
+    const f0 = file('long message about the shelf labels in the village library')
     const id = f0.threads[0].id
     const { thread } = updateThread(f0, id, {
       title: 'Org: a Threads tab', ask: 'One thread per request', state: 'working', reply: 'Handed to **Threads**', tasks: ['t-1', 't-1', 'bad id!'],

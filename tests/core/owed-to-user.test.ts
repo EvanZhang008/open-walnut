@@ -1,7 +1,7 @@
 /**
- * A task is not closed while it still holds something for the user (src/core/sessions/owed-to-user.ts;
- * 2026-11-02: a task closed with its own Progress still saying the user had to resubmit a form by the
- * next day, and Main told the user it was done).
+ * A task is not closed while it still holds something for the user (src/core/sessions/owed-to-user.ts).
+ * Closing one whose own Progress still names a step for the user hides that step, and Main then
+ * reports the task as done.
  *
  * The pure reads, and two ratchets: every kind of Needs you the one status gives is named in
  * OWED_STATUS_SOURCES, and every session-reachable close goes through the gate.

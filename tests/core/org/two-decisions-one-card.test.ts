@@ -1,10 +1,10 @@
 /**
  * A card that asks two decisions, however they came together, draws each with its question and its choices, and a task that waits on
- * either is told his answer to that one. 2026-12-27, a tester with made-up cards: he merged two cards that each asked one; the
- * older question was drawn nowhere until he had answered the newer, and as he answered it, in its own field, the task that waited
- * on it was told nothing and said it waited on the other. Two causes: what the decision's box leaves out was read only while the
- * thread is not in needs (web kept-question.ts besideBox), and an answer typed or pressed in a question's own box was read as words
- * about a box (thread-picked.ts answeredInBox). Through the real store, on both backends. Invented garden data in a temp home.
+ * either is told the answer to that one. When two cards that each ask one are merged, the older question must be drawn beside the
+ * newer, not only after the newer is answered, and an answer given in its own field must reach the task that waits on it. So what
+ * the decision's box leaves out is read also while the thread is in needs (web kept-question.ts besideBox), and an answer typed or
+ * pressed in a question's own box is read as the answer to that question, not as words about a box (thread-picked.ts
+ * answeredInBox). Through the real store, on both backends. Invented garden data in a temp home.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'

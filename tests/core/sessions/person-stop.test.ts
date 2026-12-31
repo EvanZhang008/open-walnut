@@ -1,7 +1,7 @@
 /**
- * A person's Stop keeps the session stopped until a person speaks to it (src/core/sessions/person-stop.ts;
- * 2026-12-27: on a clean install both a Claude Code and a Codex session the user had stopped were woken
- * about four minutes later by Walnut's own "nothing will wake this session" note, and went on working).
+ * A person's Stop keeps the session stopped until a person speaks to it (src/core/sessions/person-stop.ts).
+ * This holds for Claude Code and Codex sessions alike: Walnut's own automatic messages, such as the
+ * "nothing will wake this session" note, must not wake a stopped session, or it would go on working.
  * The real queue file, session store and bus; the runner itself is not started.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';

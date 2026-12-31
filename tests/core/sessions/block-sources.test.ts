@@ -2,9 +2,8 @@
  * Every versioned block of the default instructions has a kind and a source (block-sources.ts), so
  * none is told gone where its source was not read.
  *
- * 2026-11-24 the user's profile and the Threads rules, 2026-11-25 "Language for other people"
- * (v9c7fc7a0): a block added after the first fix had no kind yet, was named by where it sat, and a
- * host replica with no copy of the setting told two sessions it was gone. The guard for the class:
+ * A block with no kind is named by where it sits, so a host replica with no copy of its setting
+ * would tell a session that the block is gone while it still applies. The guard for the class:
  * every place that writes a versioned block is listed here with the kinds it writes, a new one fails
  * until it is, every kind it writes parses as that kind, and every kind names its source.
  */
@@ -78,14 +77,14 @@ describe('a session told a block was gone while it had no kind hears it still ap
     const outward = outwardLanguageLine({ language: 'English', tools: [], commands: [] } as never)
     const current = parseInstructions(`## A\n\n${outward}`)
     const block = current.blocks.get('outward-language')!
-    // What the night's notice recorded: the block named by where it sat, told gone.
+    // What a gone notice records for a block with no kind: named by where it sat, told gone.
     const views = { '#0': { version: block.version, words: [], gone: true as const } }
     const due = dueChanges(current, current, new Set(), views)!
     expect(renderDue(due)).toContain(`An earlier notice said this part of your instructions (${block.version}) was gone. It was not: it still applies`)
     const after = viewsAfter(views, due)
     expect(after['outward-language']?.restoredAt).toBeTruthy()
     expect(dueChanges(current, current, new Set(), after)).toBeNull()
-    // Told by the restatement of the first fix (no restoredAt), the mark left under "#0": answered too.
+    // Told by a restatement that records no restoredAt, the mark left under "#0": answered too.
     const { restoredAt: _r, ...plain } = after['outward-language']!
     expect(dueChanges(current, current, new Set(), { ...views, 'outward-language': plain })).toBeNull()
   })

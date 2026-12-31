@@ -1,6 +1,6 @@
 /**
- * Ratchet: every code path that writes WAITING goes through the park gate (since 2026-10-30;
- * src/core/sessions/outside-wait.ts). A task parks only on a wait outside Walnut and the user,
+ * Ratchet: every code path that writes WAITING goes through the park gate
+ * (src/core/sessions/outside-wait.ts). A task parks only on a wait outside Walnut and the user,
  * such as a running pipeline, a Slack reply or a CR approval; a wait on the user's input, review
  * or decision is Needs you.
  *
@@ -31,11 +31,11 @@ function code(text: string): string {
 
 /**
  * `answered`: how the site keeps a turn that answered the user's message off WAITING, which is for
- * external waits only (since 2026-10-31; tests/core/answered-turn-stays-needs.test.ts), and the
+ * external waits only (tests/core/answered-turn-stays-needs.test.ts), and the
  * code that does it. A new site names its own, or is not a park after a turn.
  */
 /**
- * `chosen`: whose choice the park is, and the code that keeps it that (decided 2026-11-18: a task is
+ * `chosen`: whose choice the park is, and the code that keeps it that (a task is
  * Waiting only when it is blocked on an external event and has itself chosen to park). Every site
  * is the task's own explicit choice (its call, its turn's report), a person's or its lead's
  * deliberate one, or Walnut bringing back a park the task had set before. Walnut never makes one.
@@ -207,7 +207,7 @@ describe('the gates', () => {
   it('a named wait is outside only when it is not the user', () => {
     expect(reportNamesOutsideWait({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'the PR review' }, {})).toBe(true)
     expect(reportNamesOutsideWait({ state: 'waiting', waiting_kind: 'other', waiting_on: 'the PR review' }, {})).toBe(false)
-    // With no lead above it, `lead` names another task's lead (2026-12-25), but not an ask it gave no kind of the user's own.
+    // With no lead above it, `lead` names another task's lead, so it is outside; with `kindless_ask` the wait is on the user, so it is not.
     expect(reportNamesOutsideWait({ state: 'waiting', waiting_kind: 'lead' }, {})).toBe(true)
     expect(reportNamesOutsideWait({ state: 'waiting', waiting_kind: 'lead', kindless_ask: true }, {})).toBe(false)
     expect(reportNamesOutsideWait({ state: 'waiting', waiting_kind: 'lead' }, { parent_task_id: 'l' })).toBe(true)

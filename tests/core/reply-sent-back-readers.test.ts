@@ -1,8 +1,8 @@
 /**
  * A reply the turn-end reply-language check sent back is taken out of the live chat
  * (src/core/sessions/reply-sent-back.ts): the stream buffer drops it, and `session:reply-sent-back`
- * tells every open chat to stop drawing it. 2026-12-02, CEO for the user: when the reply is held,
- * he sees nothing of it.
+ * tells every open chat to stop drawing it. A held reply must never be visible in a chat, not even
+ * in part.
  *
  * Class guard: every source file that reads a session's live reply text (it names the
  * `session:text-delta` event) is listed here, as a chat that hides a sent-back reply and how, as no
@@ -68,9 +68,9 @@ describe('every reader of a live reply is placed for a sent-back reply (guard)',
     expect(files, 'a new reader of live reply text: hide a sent-back reply (session:reply-sent-back) if it draws a chat, then list it').toEqual(Object.keys(READERS).sort())
   })
 
-  // Review 2026-12-02: the companion's bridge sent a host's deltas to the phone as they came, and the
-  // scan above never saw it (it names no session:text-delta). Every source of the phone's text-delta
-  // frames holds them, or relays frames a hold already let go.
+  // The scan above cannot see a sender that names no session:text-delta, such as the companion's bridge,
+  // which streams a host's deltas to the phone. So every source of the phone's text-delta frames is
+  // listed here: it holds them, or relays frames a hold already let go.
   it('every file that sends the phone text-delta frames holds them (guard)', () => {
     const SENDERS: Record<string, string> = {
       'src/web/session-event-sse.ts': 'holds (LiveReplyHold)',
@@ -113,7 +113,7 @@ describe('every reader of a live reply is placed for a sent-back reply (guard)',
       expect(read(f), f).toMatch(/new LiveReplyHold\(\)/)
       expect(read(f), f).toMatch(/\.sentBack\(/)
     }
-    // 2026-12-02: a progress line in another language (words a tool call follows) never goes out either:
+    // A progress line in another language (words a tool call follows) never goes out either:
     // each of these views lets held words go before a tool through toolStarts, never a bare flush.
     for (const f of ['src/web/session-event-sse.ts', 'src/web/routes/lane-turn-sse.ts', 'src/web/routes/chat.ts', 'src/web/routes/quick-main-follow.ts', 'web/src/voice/voice-answer.ts']) {
       expect(read(f), f).toMatch(/\.(?:toolStarts|stepEnds)\((?:liveHoldScript|replyHoldScript)\(\)\)/)
@@ -127,7 +127,7 @@ describe('every reader of a live reply is placed for a sent-back reply (guard)',
     expect(read('web/src/voice/voice-answer.ts')).toContain('this.releaseHeld(this.turn, true)')
     // A subagent's lane (the one renderer of a lane, live and saved) leaves them out too.
     expect(read('web/src/components/sessions/LaneTimeline.tsx')).toContain('laneHistoryParts(withoutSentBackRows(messages as SessionHistoryMessage[], NO_IDS, holdScript))')
-    // An agent's history read (task_history) keeps them: a review of the night's progress lines reads them there.
+    // An agent's history read (task_history) keeps them: an agent that checks progress lines needs the original text.
     expect(read('src/web/routes/api-v1.ts')).toContain("if (!Array.isArray(rows) || !script || req.get('x-walnut-caller-sid')) { send(body, rich, pageable); return }")
     // The web chat and a lane draw them translated once here (stream/step-translate.ts).
     expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toContain('withTranslatedSteps(streamBlocks, holdScript)')

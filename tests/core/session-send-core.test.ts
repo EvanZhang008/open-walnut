@@ -1982,8 +1982,8 @@ describe('performSessionSend — input validation', () => {
 });
 
 describe('a worker waiting on a question: its leader is not held behind it', () => {
-  // 2026-10-05: a worker asked the user a question; its leader's two messages,
-  // carrying the user's answer, were parked behind that prompt.
+  // A leader's message may carry the answer to the worker's open question, so
+  // parking it behind that prompt would leave the worker waiting on it.
   const LEADER = 'sess-lead-q1';
   const WORKER = 'sess-work-q1';
   const PEER = 'sess-peer-q1';
