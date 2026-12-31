@@ -22,7 +22,7 @@ import { inHostTerms } from '../../core/hosts/host-display-name.js'
 import { CloudImageError, type SessionImage } from '../../core/sessions/cloud-images.js'
 import { MAC_PROBE_AFTER_MS, macCannotTake, macGoneMeanwhile, type MacSigns } from '../../core/leader/mac-heard.js'
 import { cutToldByLeader, voiceCutWire } from '../../core/sessions/voice-cut.js'
-import { standInWire } from '../../core/sessions/relayed-asker.js'
+import type { RelayedStandIn } from '../../core/sessions/relayed-asker.js'
 import type { HostAnswer, OperatedSession } from '../../core/session-channel/companion-host-ops.js'
 import { dictationWire } from '../../core/stt/dictation-ids.js'
 import { log } from '../../logging/index.js'
@@ -101,6 +101,8 @@ const sendsInFlight = new Map<string, Promise<void>>()
 /** What a send route heard of its sender (cloudSend). */
 export interface SendHeard {
   threadId?: string; person?: boolean
+  /** The test run or automated browser that sent it, when one did (core/sessions/relayed-asker.ts). */
+  standIn?: RelayedStandIn
   /** The app the person sent it from, as the `sent-from` hint's argument (core/sessions/sent-from.ts): rides every hop to the leader, which an older one ignores. */
   sentFrom?: string
   /** The phone's recordings it was dictated in (core/stt/dictation-ids.ts), to the leader the same way. */
@@ -189,6 +191,7 @@ async function cloudSendOnce(
   heard: SendHeard,
 ): Promise<void> {
   const { threadId, person, threadBox, threadPress, sentFrom } = heard
+  const asked = heard.standIn ? { standIn: heard.standIn } : {}
   const from = person ? { ...(sentFrom ? { sentFrom } : {}), ...dictationWire(heard) } : {}
   // The box rides as the wire's two fields (session-chat.ts threadRe, threadReAt).
   const box: BoxWire & PressWire = threadId ? { ...boxWire(threadBox), ...pressWire(threadPress) } : pressWire(threadPress)
@@ -230,7 +233,7 @@ async function cloudSendOnce(
   }
   const queue = await import('../../core/send-queue.js')
   // A held send keeps its thread on its row (send-queue.ts), so the sweep's relay names it too.
-  const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName, ...(threadId ? { threadId } : {}), ...box, person: person === true, ...from, ...standInWire() }
+  const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName, ...(threadId ? { threadId } : {}), ...box, person: person === true, ...from, ...asked }
   // A held answer names the hop the message actually waits on (send-queue.ts heldFor).
   const held = async (): Promise<Record<string, unknown>> => ({
     messageId, queued: true,
@@ -376,7 +379,7 @@ async function cloudSendOnce(
     // and whether the person sent it: only then do his words answer the decision it holds (org/follow-up-answer.ts).
     // When he sent it rides too: a Mac that slept on it reads it hours later, and what he did since stands.
     const relayPromise = bridgeRequest(host, 'session.message', {
-      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...box, person: person === true, ...(person ? { sentAt: acceptedAt } : {}), ...from, ...standInWire(), ...voiceCutWire(sessionId, messageId),
+      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...box, person: person === true, ...(person ? { sentAt: acceptedAt } : {}), ...from, ...asked, ...voiceCutWire(sessionId, messageId),
     }, 50_000).then((r) => {
       if ((r as { ok?: unknown }).ok === true) cutToldByLeader(sessionId, messageId, text)
       return r
@@ -657,7 +660,7 @@ async function queueOnHost(
   const { sendViaHost } = await import('../../core/session-channel/companion-host-ops.js')
   const queue = await import('../../core/send-queue.js')
   const card = { person: o.person, threadId: o.threadId, ...boxWire(o.threadBox), ...pressWire(o.threadPress) }
-  const a = await sendViaHost(t, { text, card, ...standInWire(), messageId, images, timeoutMs: Math.max(1_000, o.answerBy - Date.now()) })
+  const a = await sendViaHost(t, { text, card, ...(o.standIn ? { standIn: o.standIn } : {}), messageId, images, timeoutMs: Math.max(1_000, o.answerBy - Date.now()) })
   if (a.status === 202) {
     await queue.markSendOutcome(sessionId, messageId, 'relayed')
     // Queued on the host, which files nothing (a follower): a person's words are saved for the leader's Threads.

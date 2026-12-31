@@ -1202,7 +1202,7 @@ export async function rewriteFrozenRows(sessionId: string, rows: ReadonlyArray<{
  * Returns false if message not found or already processing.
  */
 export async function editMessage(
-  sessionId: string, messageId: string, newText: string, opts?: { onlyUnsent?: boolean },
+  sessionId: string, messageId: string, newText: string, opts?: { onlyUnsent?: boolean; /** The caller is not the person: the new words name their sender. */ byAgent?: boolean },
 ): Promise<boolean> {
   let stored: string | undefined;
   let repaired: SentDictation | undefined;
@@ -1213,6 +1213,7 @@ export async function editMessage(
   const { ambientStandIn } = await import('./sessions/stand-in-client.js');
   const automated = ambientStandIn();
   if (automated) newText = frameAsWalnut(newText, automated.source, automated.label);
+  else if (opts?.byAgent) newText = frameAsWalnut(newText, 'api-agent');
   const ok = await mutateStore((s) => {
     const queue = s.queues[sessionId];
     if (!queue) return false;

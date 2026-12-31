@@ -126,7 +126,7 @@ describe('POST /sessions on a REPLICA', () => {
     const [host, cmd, payload, timeout] = bridgeRequestMock.mock.calls[0];
     expect(host).toBe('__local__');
     expect(cmd).toBe('session.launch');
-    expect(payload).toEqual({ action: 'launch', params: goodBody });
+    expect(payload).toEqual({ action: 'launch', params: { ...goodBody, person: true } });
     expect(timeout).toBe(30_000);
   });
 

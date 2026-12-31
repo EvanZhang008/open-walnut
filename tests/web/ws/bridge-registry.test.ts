@@ -32,6 +32,8 @@ let server: HttpServer
 let port: number
 let machineToken: string
 let deviceToken: string
+/** The leader's own server: the companion's owner, and a program (middleware/credential-class.ts). */
+let ownerToken: string
 
 const SID = 'bridge-test-session-01'
 /** Credential-shaped fixture for the masking assertion (not a real key). */
@@ -182,7 +184,8 @@ beforeAll(async () => {
   if (!addr || typeof addr === 'string') throw new Error('no port')
   port = addr.port
   ;({ token: deviceToken } = await createDevice('phone'))
-  await setCompanionOwner('phone')
+  ;({ token: ownerToken } = await createDevice('mac'))
+  await setCompanionOwner('mac')
   ;({ token: machineToken } = await createDevice(`bridge-${HOST}`, { kind: 'machine' }))
 
   // Session projection file: the cloud endpoints look up session→host here.
@@ -235,7 +238,7 @@ describe('machine token scoping', () => {
 })
 
 describe('outbound host status and revocation', () => {
-  const headers = () => ({ Authorization: `Bearer ${deviceToken}` })
+  const headers = () => ({ Authorization: `Bearer ${ownerToken}` })
 
   it('persists the owner-minted status-only scope and denies broader bridge traffic', async () => {
     const host = 'scoped-peer'

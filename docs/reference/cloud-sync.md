@@ -625,8 +625,9 @@ Mac server ──wss /daemon-tunnel (machine token)──▶ Caddy ──▶ rep
   companion says whose it is (`src/core/sessions/relayed-asker.ts`): the words of anyone but the user go
   in an envelope that names the sender, which any daemon or older leader carries as it is, and a test run
   or a browser under automation is named beside them (`standIn`), so the leader makes a test object of
-  its task and reads its sends as an agent's. A relayed stop, retry, interrupt or permission answer says
-  `person`. An older companion says nothing, and its words read as his, as before.
+  its task and reads its sends as an agent's. Every relayed message, launch, stop, retry, interrupt and
+  permission answer says `person`, true or false, and the leader goes by it. An older companion says it
+  only when true or not at all: then the leader reads the words, and unframed ones are his, as before.
 - **The replica answers for its own sessions itself.** Every `/api/v1` call about a
   `__cloud__` session (its detail, transcript, history, controls, stop and the rest)
   is answered on the replica, the Mac up or away: the Mac holds no such session.

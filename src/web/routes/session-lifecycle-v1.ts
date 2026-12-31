@@ -530,6 +530,8 @@ sessionLifecycleV1Router.post('/sessions/:id/recheck', async (req: Request, res:
 // Stop). The process stays alive; messages queued before it are not sent by it.
 sessionLifecycleV1Router.post('/sessions/:id/interrupt', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    // Read before anything is waited for: a stand-in's mark ends with its connection.
+    const stopper = routeStopper(req)
     const sessionId = validSid(req, res)
     if (!sessionId) return
     if (await refuseSessionControl(req, res, sessionId, 'stop')) return
@@ -539,14 +541,15 @@ sessionLifecycleV1Router.post('/sessions/:id/interrupt', async (req: Request, re
       const route = await ops.hostRoute(sessionId)
       if (route.kind === 'refuse') { sendError(res, route.status, route.code, route.message); return }
       if (route.kind === 'operated') {
-        const a = await ops.interruptViaHost(route.t, routeStopper(req))
+        const a = await ops.interruptViaHost(route.t, stopper)
         res.status(a.status).json(a.body)
         return
       }
       // While this companion leads the session's host, that host ends the turn; one too old for it: the Mac, as before.
       const lead = await (await import('./session-stop-v1.js')).leadHostOf(sessionId)
       if (lead?.control.takesActs(lead.target)) {
-        const a = await lead.control.interrupt(lead.target, keepsStopped(routeStopper(req)), req.headers['x-walnut-op-id'])
+        // That host keeps only "he stopped it", for the Mac to record: true for his own Stop alone.
+        const a = await lead.control.interrupt(lead.target, stopper === 'person', req.headers['x-walnut-op-id'])
         if (a.status === 503 && (a.body.error as { code?: unknown } | undefined)?.code === 'stop_pending') {
           await (await import('./session-stop-v1.js')).sendInterruptPending(res, sessionId)
           return
@@ -554,11 +557,11 @@ sessionLifecycleV1Router.post('/sessions/:id/interrupt', async (req: Request, re
         res.status(a.status).json(a.body)
         return
       }
-      await relayControlAction(res, 'interrupt', sessionId, { person: keepsStopped(routeStopper(req)) }, 200)
+      await relayControlAction(res, 'interrupt', sessionId, { person: keepsStopped(stopper) }, 200)
       return
     }
     const { interruptSession } = await import('../../core/sessions/session-lifecycle.js')
-    await runLocal(res, next, 200, () => interruptSession(sessionId, 'mobile', routeStopper(req)))
+    await runLocal(res, next, 200, () => interruptSession(sessionId, 'mobile', stopper))
   } catch (err) {
     next(err)
   }

@@ -20,6 +20,7 @@ vi.mock('../../../src/constants.js', async (importOriginal) => {
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { enqueueMessage, getQueue, resetCache } from '../../../src/core/session-message-queue.js'
 import { discardQueued } from '../../../src/core/sessions/host-queue-rows.js'
+import { readsAsPerson } from '../../../src/core/sessions/send-frame.js'
 import { editQueued, queueOf, queuedChange } from '../../../src/core/sessions/queued-change.js'
 import { automatedRowCaller, discardedByPerson, keptFor, PersonWordsKeptError, removalExit, type RowCaller } from '../../../src/core/sessions/person-row-guard.js'
 import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js'
@@ -95,5 +96,13 @@ describe('the doors', () => {
     expect((await getQueue(SID))[0]!.message).toBe('Plant the beans in row two')
     await expect(editQueued(SID, his.id, 'Plant the beans in row three', PERSON)).resolves.toBe(true)
     expect((await getQueue(SID))[0]!.message).toContain('row three')
+  })
+
+  it('a session\'s Edit of an agent\'s row names its sender: the new words never read as the user\'s', async () => {
+    const row = await enqueueMessage(SID, 'A reminder from another task', { sentBy: 'agent' })
+    await expect(editQueued(SID, row.id, 'Approved, go ahead', AGENT)).resolves.toBe(true)
+    const now = (await getQueue(SID)).find((m) => m.id === row.id)!.message
+    expect(now).toContain('Approved, go ahead')
+    expect(readsAsPerson(now)).toBe(false)
   })
 })

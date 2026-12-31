@@ -171,7 +171,7 @@ const DIRECT_CALLS: Record<string, Skip> = {
 }
 const HOST_CALLS: Record<string, Skip> = {
   // sendViaHost: a session its host judges, the leader away, queued on that host.
-  'src/web/routes/cloud-session-send.ts': { n: 1, tells: /const card = \{ person: o\.person, threadId: o\.threadId, \.\.\.boxWire\(o\.threadBox\), \.\.\.pressWire\(o\.threadPress\) \}\n\s*const a = await sendViaHost\(t, \{ text, card, \.\.\.standInWire\(\),/, input: SEND_DIRECT_INPUT, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: o\.person === true/ },
+  'src/web/routes/cloud-session-send.ts': { n: 1, tells: /const card = \{ person: o\.person, threadId: o\.threadId, \.\.\.boxWire\(o\.threadBox\), \.\.\.pressWire\(o\.threadPress\) \}\n\s*const a = await sendViaHost\(t, \{ text, card, \.\.\.\(o\.standIn \? \{ standIn: o\.standIn \} : \{\}\),/, input: SEND_DIRECT_INPUT, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: o\.person === true/ },
   // A held row's, by the same rule: the sweep journals it as it does its direct one.
   'src/core/send-queue-sweep.ts': { n: 1, tells: /sendViaHost\(t, \{ text: op\.message, card: op,/, input: SEND_DIRECT_INPUT, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: op\.person === true/ },
 }
@@ -275,7 +275,6 @@ const PERSON_ENQUEUES: Record<string, { n: number; arrival: true } | { n: number
   'src/web/routes/sessions.ts': { n: 2, why: 'a quick start, and one whose pod is opened first: its first message, before any thread' },
   'src/core/session-message-queue.ts': { n: 2, why: 'the queue itself, under every send' },
   'src/core/sessions/mobile-launch.ts': { n: 2, why: 'a session opened from the phone: its first message, before any thread' },
-  'src/web/routes/session-launch-v1.ts': { n: 2, why: 'the same, on the leader\'s own route' },
 }
 const JUDGES_PERSON = /\b(routeIsPerson|relayedByPerson|socketIsPerson|rpcCallerIsPerson|isPersonSendSource|noSessionIsPerson)\(/
 function personEnqueues(): Record<string, number> {
@@ -445,7 +444,7 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     // The leader's route and the companion's branch of it judge with one helper (send-sent-by.ts).
     const route = read('src/web/routes/session-send-v1.ts')
     expect(route).not.toMatch(/routeSource\('mobile', req\) === 'mobile'/)
-    expect(route).toMatch(/cloudSend\([^\n]*person: routeIsPerson\(req\)/)
+    expect(route).toMatch(/cloudSend\([^\n]*person: asker\.person, \.\.\.asker\.wire/)
     expect(read('src/replica/away-writes.ts')).toMatch(/const person = actor\.kind === 'device' && routeIsPerson\(req\)/)
     expect(read('src/replica/ws-writes.ts')).toMatch(/const person = socketIsPerson\(\)/)
     // The bank row keeps it (the route's hints are every held row's options).

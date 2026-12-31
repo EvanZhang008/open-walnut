@@ -20,7 +20,7 @@ import { requestSentFrom, sendInputOf, sentFromArg } from '../../core/sessions/s
 import { withImagePaths, type SessionImage } from '../../core/sessions/cloud-images.js'
 import { cloudSend } from './cloud-session-send.js'
 import { sendError } from './cloud-send-words.js'
-import { frameForRelay } from './relay-framing.js'
+import { frameForRelay, relayAskerOf } from './relay-framing.js'
 import { MAX_SESSION_IMAGES, checkImagePayloads, compressImagesInMemory, fitsImageSaveLimits, isImageAttachError, savePicturesToDisk } from './images.js'
 import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
@@ -57,6 +57,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
   // Where this send's time went, logged when it ends, refused or failed too (core/sessions/send-steps.ts).
   let clock: import('../../core/sessions/send-steps.js').SendSteps | undefined
   try {
+    const asker = relayAskerOf(req, 'mobile')
     const sessionId = String(req.params.id ?? '')
     if (!SID_RE.test(sessionId)) {
       sendError(res, 400, 'bad_request', 'Invalid session id')
@@ -201,8 +202,8 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       // where it is when it adds its own hints (hint-format.ts splitHinted).
       // The app it was sent from rides beside the words, never in them: an older leader ignores the field.
       // Pictures alone have no words to frame, and a bare picture line reads as the user's: anyone else's says what it is.
-      const words = await frameForRelay(text || routeIsPerson(req) ? text : 'See the attached pictures.', 'mobile', req)
-      await cloudSend(res, sessionId, voice ? applyVoiceReply(words) : words, images, clientMessageId, { threadId: namedThread, person: routeIsPerson(req), ...(namedBox ? { threadBox: namedBox } : {}), ...((namedPress ?? holdBox) ? { threadPress: namedPress ?? holdBox } : {}), ...(sentFrom ? { sentFrom: sentFromArg(sentFrom) } : {}), ...(dictation ? { dictationIds: dictation.ids } : {}) })
+      const words = await frameForRelay(text.trim() || asker.person ? text : 'See the attached pictures.', asker)
+      await cloudSend(res, sessionId, voice ? applyVoiceReply(words) : words, images, clientMessageId, { threadId: namedThread, person: asker.person, ...asker.wire, ...(namedBox ? { threadBox: namedBox } : {}), ...((namedPress ?? holdBox) ? { threadPress: namedPress ?? holdBox } : {}), ...(sentFrom ? { sentFrom: sentFromArg(sentFrom) } : {}), ...(dictation ? { dictationIds: dictation.ids } : {}) })
       return
     }
 

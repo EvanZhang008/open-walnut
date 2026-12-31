@@ -135,7 +135,7 @@ describe('never the daemon\'s direct send (M2)', () => {
 
   it('pictures alone from a script say whose they are: a bare picture line reads as the person\'s', async () => {
     const png = { data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', mediaType: 'image/png' }
-    expect((await send({ messageId: 'qm-mobile-b3', images: [png] }).set('x-walnut-caller-kind', 'automation')).status).toBe(202)
+    expect((await send({ text: ' ', messageId: 'qm-mobile-b3', images: [png] }).set('x-walnut-caller-kind', 'automation')).status).toBe(202)
     expect((await send({ messageId: 'qm-mobile-b4', images: [png] })).status).toBe(202)
     expect(k.sends.map((s) => s.text)).toEqual([expect.stringMatching(/^<walnut-message kind="peer-note" from="automation: [^]*See the attached pictures\.\n<\/walnut-message>$/), ''])
     expect(k.cards).toEqual([expect.objectContaining({ person: false }), expect.objectContaining({ person: true })])

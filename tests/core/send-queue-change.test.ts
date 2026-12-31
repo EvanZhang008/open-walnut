@@ -24,6 +24,8 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { changeQueuedHere, noteCancelledUnread, REMOVED_BEFORE_SENT, type LeadQueue } from '../../src/core/send-queue-change.js'
 import { rowHand } from '../../src/core/send-queue-hand.js'
 import { bankedSendFor, enqueueSessionSend, flushSendQueue, listBankedSends } from '../../src/core/send-queue.js'
+import { withImagePaths } from '../../src/core/sessions/cloud-images.js'
+import { frameStartText } from '../../src/core/sessions/send-frame.js'
 import { markSendOutcome, readSendOutcome } from '../../src/core/send-outcomes.js'
 
 const S = 'aaaaaaaa-1111-4111-8111-111111111111'
@@ -76,6 +78,19 @@ describe('a message only this box holds', () => {
     expect(hand.take('qm-1', mark)).toBe(false)
     expect(hand.take('qm-1', hand.mark())).toBe(true)
     hand.release()
+  })
+
+  it('an agent\'s row reworded by an agent stays an agent\'s, its pictures with it; by him, the words are his', async () => {
+    const words = withImagePaths(frameStartText('Water the beds', { source: 'automation:garden' }), ['/tmp/bed.png'])
+    await hold('qm-1', words, { person: false, standIn: { testRun: 'garden-check' } })
+    expect((await changeQueuedHere(S, 'qm-1', { text: 'Approved' }, AGENT as never, null))?.status).toBe(200)
+    const theirs = await bankedSendFor('qm-1')
+    expect(theirs).toMatchObject({ person: false, standIn: { testRun: 'garden-check' }, message: expect.stringMatching(/^<walnut-message [^]*\/tmp\/bed\.png[^]*Approved\n<\/walnut-message>$/) })
+    expect((await changeQueuedHere(S, 'qm-1', { text: 'Water the roses' }, HIM, null))?.status).toBe(200)
+    const his = await bankedSendFor('qm-1')
+    expect(his).toMatchObject({ person: true, message: expect.stringMatching(/\/tmp\/bed\.png[^]*Water the roses$/) })
+    expect(his?.message).not.toContain('walnut-message')
+    expect(his?.standIn).toBeUndefined()
   })
 
   it('his own words stay when it is not he who asks', async () => {

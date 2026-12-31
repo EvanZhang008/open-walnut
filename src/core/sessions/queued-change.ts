@@ -49,10 +49,10 @@ export function queueOf(sessionId: string): () => Promise<ReadonlyArray<{ id: st
  */
 export async function editQueued(sessionId: string, messageId: string, text: string, caller: RowCaller): Promise<boolean> {
   const { editMessage, getQueue } = await import('../session-message-queue.js');
-  const { keptFor, PersonWordsKeptError } = await import('./person-row-guard.js');
+  const { callerIsPerson, keptFor, PersonWordsKeptError } = await import('./person-row-guard.js');
   const kept = keptFor((await getQueue(sessionId)).find((m) => m.id === messageId), caller, 'edit');
   if (kept) throw new PersonWordsKeptError(kept);
-  return editMessage(sessionId, messageId, text);
+  return editMessage(sessionId, messageId, text, { byAgent: !callerIsPerson(caller) });
 }
 
 function messageOf(err: unknown): string {

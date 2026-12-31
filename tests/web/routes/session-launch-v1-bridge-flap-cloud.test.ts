@@ -109,7 +109,7 @@ describe('POST /sessions when the primary bridge just dropped (flap)', () => {
     expect(bridgeRequestMock).toHaveBeenCalledTimes(2)
     // The retry carries the SAME relay payload, not a mutated one.
     expect(bridgeRequestMock.mock.calls[1]).toEqual(bridgeRequestMock.mock.calls[0])
-    expect(bridgeRequestMock.mock.calls[1][2]).toEqual({ action: 'launch', params: BODY })
+    expect(bridgeRequestMock.mock.calls[1][2]).toEqual({ action: 'launch', params: { ...BODY, person: true } })
   })
 
   it('seeds id to host on the RETRIED launch, exactly like a first-try launch', async () => {

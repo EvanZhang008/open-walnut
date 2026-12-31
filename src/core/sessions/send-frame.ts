@@ -21,6 +21,7 @@ import { buildPeerWrapper } from '../peers/peer-wrapper.js';
 import { jobAppSender } from '../plugins/plugin-caller.js';
 import { buildWalnutMessage, buildWalnutNote } from '../peers/walnut-message-tag.js';
 import { hintBlocksIn } from '../hints/hint-format.js';
+import { upstreamPersonBlocks } from './upstream-blocks.js';
 import { ambientStandIn } from './stand-in-client.js';
 import { isPersonSource } from './send-sent-by.js';
 import { walnutCommandFor } from './walnut-commands.js';
@@ -43,9 +44,14 @@ export function readsAsPerson(text: string): boolean {
   return isHistoryUserTurn({ role: 'user', text });
 }
 
-/** readsAsPerson of the words alone: Walnut's hint blocks stand outside them, framed or not. */
+/**
+ * readsAsPerson of the words alone, past the blocks a sender's own Walnut composes beside them
+ * (upstream-blocks.ts, byte for byte). Any other block is the sender's own typing: taken for one of
+ * Walnut's, it would carry an agent's "approved" past its envelope.
+ */
 export function wordsReadAsPerson(text: string): boolean {
-  return readsAsPerson(hintBlocksIn(text).reduce((rest, b) => rest.replace(b, ''), text));
+  const composed = new Set(upstreamPersonBlocks());
+  return readsAsPerson(hintBlocksIn(text).filter((b) => composed.has(b)).reduce((rest, b) => rest.replace(b, ''), text));
 }
 
 /**

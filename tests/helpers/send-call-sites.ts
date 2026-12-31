@@ -120,7 +120,7 @@ function splitTop(expr: string, op: string): [string, string] | null {
 /**
  * Every value a sender expression can take, or null when it cannot be read from the text: a string
  * literal, a constant of src/, both branches of a `?:`, both sides of `??` or `||`, and a route's
- * `routeSource('x', ...)` / `startRouteSource('x', ...)` (its own source, or `api-agent` for a session).
+ * `routeSource('x', ...)` / `startRouteSource('x', ...)`, or a relay's `relayedSourceOf('x', ...)` (its own source, or `api-agent` for a session).
  */
 export function resolveSource(expr: string, consts: Map<string, Set<string>>): string[] | null {
   const e = expr.replace(/\s+as\s+const$/, '').trim();
@@ -142,7 +142,7 @@ export function resolveSource(expr: string, consts: Map<string, Set<string>>): s
     const b = resolveSource(sides[1], consts);
     return a && b ? [...new Set([...a, ...b])] : null;
   }
-  const route = e.match(/^(?:routeSource|startRouteSource)\(\s*'([^']+)'/);
+  const route = e.match(/^(?:routeSource|startRouteSource|relayedSourceOf)\(\s*'([^']+)'/);
   if (route) return [route[1], 'api-agent'];
   if (/^[A-Z][A-Z0-9_]*$/.test(e) && consts.has(e)) return [...consts.get(e)!];
   return null;

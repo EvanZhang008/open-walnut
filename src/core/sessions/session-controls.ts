@@ -1483,7 +1483,9 @@ async function runControlRelay(action: string, sessionId: unknown, params: unkno
       }
       case 'interrupt': {
         const { interruptSession } = await import('./session-lifecycle.js');
-        result = await interruptSession(sessionId, 'mobile-control-bridge', p.person !== false ? 'person' : 'agent') as unknown as Record<string, unknown>;
+        result = await interruptSession(sessionId, 'mobile-control-bridge',
+          // A stand-in's Stop is its own: named his, nothing the check sends next would end it.
+          ambientStandIn() ? 'stand-in' : p.person !== false ? 'person' : 'agent') as unknown as Record<string, unknown>;
         break;
       }
       case 'permission': {

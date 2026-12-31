@@ -16,6 +16,8 @@ const ROOT = path.resolve(import.meta.dirname, '../../..')
 const RELAYS = ['session.message', 'session.launch', 'session.control']
 /** A relay that is no request's: Walnut's own copy of a recording, made by a timer. */
 const NO_REQUEST = new Set(['src/core/stt/voice-archive-replication.ts'])
+/** How a frame or a call names the stand-in behind it. */
+const CARRIES = /\.\.\.(?:asked|asker\.wire|standIn(?:Wire\(\)|OfWire\()|\(o\.standIn \?)/
 /** The routes' ways to a session.control. */
 const CONTROL_CALLS = new Set(['relayControlAction', 'driveControlRelay', 'callPrimaryControl'])
 
@@ -54,8 +56,8 @@ describe('a relay to the leader carries who asked', () => {
       .filter((c) => c.arguments.some((a) => RELAYS.includes(literal(a) ?? '')))
       .map((c) => ({ rel, text: rel.endsWith('session-launch-v1.ts') ? sf.getText() : around(c) })))
     expect(relays.length).toBeGreaterThanOrEqual(5)
-    const silent = relays.filter((r) => !NO_REQUEST.has(r.rel) && !/\.\.\.standIn(Wire\(\)|OfWire\()/.test(r.text)).map((r) => r.rel)
-    expect(silent, 'spread standInWire() (a request\'s) or standInOfWire(row) (a banked one\'s) into the frame').toEqual([])
+    const silent = relays.filter((r) => !NO_REQUEST.has(r.rel) && !CARRIES.test(r.text)).map((r) => r.rel)
+    expect(silent, 'spread the stand-in the route read first (relayAskerOf), standInWire() (a request\'s) or standInOfWire(row) (a banked one\'s) into the frame').toEqual([])
   })
 
   it('every relayed message and launch carries the verdict, over any the request\'s body names', () => {
@@ -65,18 +67,31 @@ describe('a relay to the leader carries who asked', () => {
     expect(relays.length).toBeGreaterThanOrEqual(3)
     expect(relays.filter((r) => !/\bperson\b/.test(r.text)).map((r) => r.rel), 'send person: true or false, never only true').toEqual([])
     const launch = sources.find((s) => s.rel.endsWith('session-launch-v1.ts'))!.sf.getText()
-    expect(launch).toMatch(/\.\.\.req\.body, message, person: routeIsPerson\(req\), standIn: undefined, \.\.\.standInWire\(\)/)
+    expect(launch).toMatch(/\.\.\.req\.body, message, person: asker\.person, standIn: undefined, \.\.\.asker\.wire/)
     // A mark passed on only when true reads, further on, as none came: the leader would guess again.
     const passed = ['src/core/send-queue.ts', 'src/core/send-queue-sweep.ts', 'src/providers/daemon-bridge-relays.ts', 'src/web/routes/cloud-session-send.ts']
       .filter((f) => /\{ person: true/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')))
     expect(passed).toEqual([])
   })
 
+  it('a route reads who asks before it waits for anything: a stand-in\'s mark ends with its connection', () => {
+    for (const [file, read] of [['session-send-v1', 'relayAskerOf(req'], ['session-launch-v1', 'relayAskerOf(req'], ['session-lifecycle-v1', 'const stopper = routeStopper(req)']] as const) {
+      const text = fs.readFileSync(path.join(ROOT, `src/web/routes/${file}.ts`), 'utf8')
+      const at = text.indexOf(read)
+      expect(at, file).toBeGreaterThan(0)
+      expect(text.slice(text.lastIndexOf('Router.post(', at), at), file).not.toContain('await ')
+    }
+  })
+
+  it('a stand-in\'s Stop is its own on the leader: named his, its next message would not end it', () => {
+    expect(fs.readFileSync(path.join(ROOT, 'src/core/sessions/session-controls.ts'), 'utf8')).toMatch(/interruptSession\(sessionId, 'mobile-control-bridge',[^;]*ambientStandIn\(\) \? 'stand-in'/)
+  })
+
   it('a queue on another host is told whose words it takes', () => {
     const untold = files(path.join(ROOT, 'src')).filter((f) => fs.readFileSync(f, 'utf8').includes('sendViaHost('))
       .map((f) => ({ rel: path.relative(ROOT, f), sf: parse(f) }))
       .flatMap(({ rel, sf }) => calls(sf, (n) => n === 'sendViaHost')
-        .filter((c) => !/\bcard\b/.test(c.getText()) || !/\.\.\.standIn(Wire\(\)|OfWire\()/.test(c.getText())).map(() => rel))
+        .filter((c) => !/\bcard\b/.test(c.getText()) || !CARRIES.test(c.getText())).map(() => rel))
     expect(untold).toEqual([])
   })
 

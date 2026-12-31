@@ -519,7 +519,7 @@ export async function handleLaunchRelayRequest(
       const input = validateMobileLaunchBody(params);
       const { asRelayedStandIn, relayedByPerson, relayedSourceOf } = await import('./relayed-asker.js');
       const { person, standIn } = (params ?? {}) as { person?: unknown; standIn?: unknown };
-      // Anyone but the user launches as the same call on this Mac's own route: capped as an outside caller.
+      // Anyone but the user is capped as an outside caller: no session id that came across the bridge is proven here.
       const result = await asRelayedStandIn({ standIn }, () => performMobileLaunch(
         input, relayedSourceOf('mobile-launch-bridge', input.message, person),
         relayedByPerson(input.message, person) ? {} : { callerUnproven: true },

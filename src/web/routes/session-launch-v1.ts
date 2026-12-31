@@ -65,9 +65,8 @@ import {
 } from '../../core/sessions/mobile-launch.js'
 import { CWD_MISSING_CODE, QuickStartError } from '../../core/sessions/quick-start.js'
 import { log } from '../../logging/index.js'
-import { routeIsPerson, startRouteSource } from '../../core/sessions/send-sent-by.js'
-import { standInWire } from '../../core/sessions/relayed-asker.js'
-import { frameForRelay } from './relay-framing.js'
+import { startRouteSource } from '../../core/sessions/send-sent-by.js'
+import { frameForRelay, relayAskerOf } from './relay-framing.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { callerSidOrOutside } from './changed-by.js'
@@ -409,6 +408,7 @@ sessionLaunchV1Router.get('/sessions/launch-mode', async (req: Request, res: Res
 // record is pre-seeded before the spawn).
 sessionLaunchV1Router.post('/sessions', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const asker = relayAskerOf(req, 'mobile-launch-bridge')
     // Shape validation runs HERE on both boxes: on cloud it fast-fails junk
     // without a bridge round trip (the primary re-validates anyway — the
     // relay crosses a semi-trusted box, so its checks are the real gate).
@@ -470,9 +470,9 @@ sessionLaunchV1Router.post('/sessions', async (req: Request, res: Response, next
         }
         return
       }
-      const message = await frameForRelay(input.message, 'mobile-launch-bridge', req)
+      const message = await frameForRelay(input.message, asker)
       // The envelope crosses older bridges too: no new protocol field is needed to keep its author.
-      await relayLaunchAction(res, 'launch', { ...req.body, message, person: routeIsPerson(req), standIn: undefined, ...standInWire() }, 201)
+      await relayLaunchAction(res, 'launch', { ...req.body, message, person: asker.person, standIn: undefined, ...asker.wire }, 201)
       return
     }
 

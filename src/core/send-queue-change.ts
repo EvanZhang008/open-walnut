@@ -52,6 +52,20 @@ export async function changeQueuedHere(sessionId: string, messageId: string, cha
   return answer;
 }
 
+/**
+ * A held row's new words, and whose they are: his own from now on where he rewrote an agent's row, else
+ * named as an agent's again. The pictures an agent's envelope holds (cloud-images.ts withImagePaths) stay.
+ */
+async function rewordedHeld(row: QueuedSessionSend, text: string, byPerson: boolean): Promise<Partial<QueuedSessionSend>> {
+  const { rewordedRow } = await import('./sessions/queue-edit-frame.js');
+  const { frameAsWalnut, wordsReadAsPerson } = await import('./sessions/send-frame.js');
+  // An edit that kept the envelope kept whose words they are.
+  if (row.person !== false || !wordsReadAsPerson(text)) return { message: rewordedRow(row.message, text) };
+  const inside = /<walnut-message\b[^>]*>\n?([\s\S]*)<\/walnut-message>/.exec(row.message)?.[1];
+  const message = rewordedRow(inside ?? row.message, text);
+  return byPerson ? { message, person: true, standIn: undefined } : { message: frameAsWalnut(message, 'api-agent') };
+}
+
 async function changeHeld(row: QueuedSessionSend, change: QueueChange, caller: RowCaller, host: LeadQueue | null): Promise<HostControlAnswer | null> {
   const { sessionId, messageId } = row;
   const kept = keptFor({ sentBy: row.person ? 'person' : undefined }, caller, 'remove' in change ? 'remove' : 'edit');
@@ -79,11 +93,7 @@ async function changeHeld(row: QueuedSessionSend, change: QueueChange, caller: R
       await fsp.rm(file, { force: true });
       if (row.heldImages?.length) await (await import('./sessions/cloud-images.js')).removeHeldImages(row.opId, row.heldImages.length);
     } else {
-      const { rewordedRow } = await import('./sessions/queue-edit-frame.js');
-      const { frameAsWalnut } = await import('./sessions/send-frame.js');
-      const reworded = rewordedRow(row.message, change.text);
-      // New words for a row that is not the person's name their sender again: the edit takes the old envelope with it.
-      await writeJsonFile(file, { ...row, message: row.person === false ? frameAsWalnut(reworded, 'api-agent') : reworded }, { durable: true });
+      await writeJsonFile(file, { ...row, ...await rewordedHeld(row, change.text, callerIsPerson(caller)) }, { durable: true });
     }
     log.session.info('send-queue: a held send was changed by its person', { opId: row.opId, sessionId, messageId, change: 'remove' in change ? 'removed' : 'edited', elsewhere });
     return { status: 200, body: { ok: true, viaCompanion: true } };
