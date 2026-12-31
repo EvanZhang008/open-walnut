@@ -219,9 +219,9 @@ describe('leadLines: what sits above every Approve', () => {
   it('a summary that says the same as the request line does not say it twice', () => {
     expect(leadLines(approval({ what: 'Publish?', context: { summary: 'Publish?' } }))).toEqual({ text: 'Publish?' });
   });
-  it('the Action needed card says the words once, never again when they repeat a line above', () => {
+  it('the Action needed card says the request in words whole, whatever the line above says', () => {
     const same = approval({ what: 'Let "Notes" click "Send" on mail.example.test?', singleUse: false, detailRole: 'summary', detail: 'Let "Notes" click "Send" on mail.example.test.', context: undefined });
-    expect(approvalAskWords(same, { summary: same.what })).toEqual({ question: same.what });
+    expect(approvalAskWords(same, { summary: same.what })).toEqual({ question: same.what, detail: same.detail });
   });
   it('the Action needed card says the item\'s own words until the store holds the approval', () => {
     expect(approvalAskWords(undefined, { summary: 'Push commit 0a1b2c3', detail: 'more' })).toEqual({ question: 'Push commit 0a1b2c3', detail: 'more' });

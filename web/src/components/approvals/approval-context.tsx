@@ -130,16 +130,12 @@ export function leadLines(a: Approval): { text: string; why?: string; request?: 
 /**
  * An approval's words on a task's Action needed card (ActionNeeded.tsx), where Approve and Deny sit
  * beside them: the lead as its question, and under it the asker's why or the request's own line,
- * then the request in words, whole. Until the store holds the approval, the item's own words.
+ * then the request in words, whole: each field as the asker wrote it. Until the store holds the approval, the item's own words.
  */
 export function approvalAskWords(a: Approval | undefined, item: { summary: string; detail?: string }): { question: string; detail?: string } {
   if (!a) return { question: item.summary, ...(item.detail ? { detail: item.detail } : {}) };
   const lead = leadLines(a);
-  const same = (x: string) => x.replace(/\s+/g, ' ').replace(/[\s.。!！?？]+$/g, '').trim();
-  // The words once: never again when they say what a line above says.
-  const words = wordsOf(a);
-  const said = words && ![lead.text, lead.request ?? ''].some((x) => same(x) === same(words)) ? words : undefined;
-  const under = [lead.why, lead.request, said].filter((x): x is string => !!x?.trim());
+  const under = [lead.why, lead.request, wordsOf(a)].filter((x): x is string => !!x?.trim());
   return { question: lead.text, ...(under.length ? { detail: under.join('\n') } : {}) };
 }
 
