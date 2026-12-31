@@ -370,6 +370,12 @@ describe('the place kept as the page leaves is what he sees then', () => {
     await pass(200)
   }
   const leaves = () => window.dispatchEvent(new window.Event('pagehide'))
+  /** The page hidden or shown, as a browser tells it (visibilityState, then visibilitychange). */
+  const hidden = (yes: boolean) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (yes ? 'hidden' : 'visible') })
+    document.dispatchEvent(new window.Event('visibilitychange'))
+  }
+  afterEach(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }) })
 
   it('his line kept under a row that grew after his last scroll: that row\'s new top', async () => {
     const { c, landing } = await landed()
@@ -432,6 +438,35 @@ describe('the place kept as the page leaves is what he sees then', () => {
     c.box.dispatchEvent(new window.Event('scroll'))
     leaves()
     expect(getPlace('s', '')!.atBottom).toBe(true)
+  })
+
+  it('a chat that followed its end as the page was hidden keeps its end through what it drew hidden', async () => {
+    const { c, isAtBottom } = await landed()
+    await pass(1700)
+    await scrolls(c, 99_999)
+    isAtBottom.current = true
+    hidden(true)
+    expect(getPlace('s', '')!.atBottom).toBe(true)
+    // Hidden, a reply came in with no frame to follow it, and the chat no longer takes itself for at its end.
+    c.state.late = 380
+    isAtBottom.current = false
+    leaves()
+    expect(getPlace('s', '')!.atBottom).toBe(true)
+    // Shown again, what it shows as it goes is his.
+    hidden(false)
+    leaves()
+    expect(getPlace('s', '')!).toMatchObject({ atBottom: false, rows: [{ id: 'd' }] })
+  })
+
+  it('a page reloaded as he reads it keeps what it shows then', async () => {
+    const { c, isAtBottom } = await landed()
+    await pass(1700)
+    await scrolls(c, 99_999)
+    isAtBottom.current = true
+    c.state.late = 380
+    isAtBottom.current = false
+    leaves()
+    expect(getPlace('s', '')!).toMatchObject({ atBottom: false, rows: [{ id: 'd' }] })
   })
 
   it('a box he did not scroll leaves the place as it is: another box of the same page may have it', async () => {
@@ -551,5 +586,54 @@ describe('the one watch of the rows', () => {
     expect(seen.has(box)).toBe(true)
     end()
     expect(seen.size).toBe(0)
+  })
+
+  it('is one observer of each kind for everyone watching one box, and tells each what it asked for', async () => {
+    const made: Array<{ cb: (entries: unknown[]) => void; due: Set<Element>; els: Set<Element> }> = []
+    vi.stubGlobal('ResizeObserver', class {
+      me: (typeof made)[number]
+      constructor(cb: (entries: unknown[]) => void) { this.me = { cb, due: new Set(), els: new Set() }; made.push(this.me) }
+      observe(e: Element) { this.me.els.add(e); this.me.due.add(e) }
+      unobserve(e: Element) { this.me.els.delete(e); this.me.due.delete(e) }
+      disconnect() { this.me.els.clear(); this.me.due.clear() }
+    })
+    vi.stubGlobal('MutationObserver', window.MutationObserver)
+    // A layout: what each observer watches anew is told of, at the box's one size.
+    const layout = () => {
+      for (const o of made) {
+        if (!o.due.size) continue
+        const entries = [...o.due].map((target) => ({ target, contentRect: { width: 600, height: 800 } }))
+        o.due.clear()
+        o.cb(entries)
+      }
+    }
+    const row = () => { const r = document.createElement('div'); r.setAttribute('data-message-id', 'r'); return r }
+    const box = document.createElement('div')
+    const gone = row()
+    box.append(row(), gone)
+    document.body.appendChild(box)
+    const anchor = vi.fn(), hold = vi.fn()
+    const anchorEnd = watchRows(box, anchor)
+    layout()
+    expect(anchor).toHaveBeenCalledTimes(1)
+    const holdEnd = watchRows(box, hold, true)
+    expect(made).toHaveLength(1)
+    layout()
+    expect(hold, 'told once of the rows as they are').toHaveBeenCalledTimes(1)
+    expect(anchor, 'and the box watched anew for it is no news to the others').toHaveBeenCalledTimes(1)
+    gone.remove()
+    await Promise.resolve()
+    layout()
+    expect(hold, 'a row that only went').toHaveBeenCalledTimes(2)
+    expect(anchor).toHaveBeenCalledTimes(1)
+    box.append(row())
+    await Promise.resolve()
+    layout()
+    expect([anchor.mock.calls.length, hold.mock.calls.length], 'a row that came').toEqual([2, 3])
+    holdEnd()
+    expect(made[0]!.els.size, 'the other still watches').toBe(3)
+    anchorEnd()
+    expect(made[0]!.els.size).toBe(0)
+    box.remove()
   })
 })

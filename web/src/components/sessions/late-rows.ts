@@ -22,21 +22,72 @@ export const NO_FRAME_MS = 1_000;
  */
 export const LIVE_ROW_CLASS = 'session-live-row';
 
+/** One who is told of a box's rows (`watchRows`). `fresh`: told once of the rows as they are, as a new observer would be. */
+interface RowsWatch { changed: (entries: ResizeObserverEntry[]) => void; gone: boolean; fresh: boolean }
+
+/** The watch of a box's rows that everyone of the box shares. */
+interface BoxRows { watches: Set<RowsWatch>; end: () => void; rewatchBox: () => void; boxWas: string | null }
+
+const boxRows = new WeakMap<HTMLElement, BoxRows>();
+
 /**
  * Tells `changed` when a row of `box` comes or changes size, or the room the box keeps over and under its
- * rows does. `gone`: also when one only goes (a commit's own hold hears of that by itself). Returns the end.
+ * rows does, and once of the rows as they are, at the next layout. `gone`: also when one only goes (a
+ * commit's own hold hears of that by itself). Returns the end.
+ *
+ * Everyone watching one box shares one observer of each kind: the reader anchor watches its chat for as
+ * long as it is drawn, and while it loads the hold of a kept place and the end pin watch it too. Three
+ * observers of the same rows had the browser call three callbacks a frame, each with its own microtask
+ * checkpoint, and observe every row that came three times (2026-12-30: some 90 calls more in each open
+ * of a chat at its end).
  */
 export function watchRows(box: HTMLElement, changed: (entries: ResizeObserverEntry[]) => void, gone = false): () => void {
   if (typeof ResizeObserver === 'undefined') return () => {};
-  const sizes = new ResizeObserver(changed);
+  const me: RowsWatch = { changed, gone, fresh: true };
+  let shared = boxRows.get(box);
+  if (shared) shared.rewatchBox();
+  else boxRows.set(box, shared = watchBoxRows(box));
+  shared.watches.add(me);
+  const of = shared;
+  return () => {
+    if (!of.watches.delete(me) || of.watches.size > 0) return;
+    of.end();
+    if (boxRows.get(box) === of) boxRows.delete(box);
+  };
+}
+
+/** The box's size as its observer tells it (none told: news), against which an entry for it alone is the box watched anew. */
+const boxSize = (e: ResizeObserverEntry): string | null => (e.contentRect ? `${e.contentRect.width}x${e.contentRect.height}` : null);
+
+function watchBoxRows(box: HTMLElement): BoxRows {
+  const shared: BoxRows = { watches: new Set(), end: () => {}, rewatchBox: () => {}, boxWas: null };
+  // The box watched anew is always told of, at the next layout: who joins hears of the rows as they are,
+  // and who hears of rows that went hears of it.
+  let rewatched = false;
+  const rewatchBox = () => { rewatched = true; sizes.unobserve(box); sizes.observe(box); };
+  const sizes = new ResizeObserver((entries) => {
+    const all = entries ?? [];
+    const own = all.find((e) => e.target === box);
+    const size = own ? boxSize(own) : null;
+    const boxNews = !!own && (size === null || size !== shared.boxWas);
+    if (own) shared.boxWas = size;
+    // Only the box, told of because it was watched anew: news only to who asked for it.
+    const echo = rewatched && !!own && all.length === 1 && !boxNews;
+    rewatched = false;
+    for (const w of [...shared.watches]) {
+      const fresh = w.fresh;
+      w.fresh = false;
+      if (!echo || w.gone || fresh) w.changed(all);
+    }
+  });
   const rows = typeof MutationObserver === 'undefined' ? null : new MutationObserver((records) => {
     let left = false;
     for (const r of records) {
       for (const n of r.removedNodes) if (n instanceof Element) { unwatch(n); left = true; }
       for (const n of r.addedNodes) if (n instanceof Element) watch(n);
     }
-    // A row that went has no size to tell of: the box watched anew is always told of.
-    if (gone && left) { sizes.unobserve(box); sizes.observe(box); }
+    // A row that went has no size to tell of.
+    if (left && [...shared.watches].some((w) => w.gone)) rewatchBox();
   });
   /** Watch a row's size; a live row's wrapper, with no box of its own, is watched by its children,
    *  those it has and those it gets. */
@@ -61,5 +112,7 @@ export function watchRows(box: HTMLElement, changed: (entries: ResizeObserverEnt
   // gets taller when a thread's card loads, and every row moves down with no row changing size
   // (this can come well after the first draw, as after a reload).
   sizes.observe(box);
-  return () => { sizes.disconnect(); rows?.disconnect(); };
+  shared.rewatchBox = rewatchBox;
+  shared.end = () => { sizes.disconnect(); rows?.disconnect(); };
+  return shared;
 }

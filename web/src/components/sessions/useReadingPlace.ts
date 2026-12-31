@@ -419,14 +419,20 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       // A phone hides a page before it throws it away and seldom says pagehide, and a hidden
       // page's timers stop: hidden is a leave too.
       // And what he sees as he goes is where this window comes back to, where this box keeps the place:
-      // his scroll may be old by now.
+      // his scroll may be old by now. What he saw last, that is: a page already hidden (a reload behind
+      // another tab) shows him nothing, and what it drew since without a frame to follow its end is no
+      // place of his (2026-12-30: 2 chats of 24 came back 384 px over their end, and followed it no more).
+      let seenLeft = false;
       const leave = () => {
         const key = keyRef.current;
         if (recordTimer.current !== undefined && !moved.current) record();
-        if (key !== null && getPlace(argsRef.current.sessionId, key)?.box === boxId) record(true);
+        if (!seenLeft && key !== null && getPlace(argsRef.current.sessionId, key)?.box === boxId) record(true);
         flushPlaces();
       };
-      const onHidden = () => { if (document.visibilityState === 'hidden') leave(); };
+      const onHidden = () => {
+        if (document.visibilityState === 'hidden') leave();
+        seenLeft = document.visibilityState === 'hidden';
+      };
       window.addEventListener('pagehide', leave);
       document.addEventListener('visibilitychange', onHidden);
       el.addEventListener('scroll', onScroll, { passive: true });
