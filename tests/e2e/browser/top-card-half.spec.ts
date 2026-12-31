@@ -838,6 +838,8 @@ for (const size of ['short', 'phone'] as const) test(`${size === 'short' ? '1280
     console.log(`[top-half] low ${size} ${id}: ${l.height}/${l.seen} ${l.room} opts ${l.whole}+${l.cut} words ${l.words}`)
     expect.soft(l.height, id).toBeLessThanOrEqual(l.seen / 2 + 1)
     expect.soft(l.faults, id).toEqual([])
+    const cuts = await cutSaysSo(top, `${size} ${id}`)
+    if (id === LONG_ASK && size === 'phone') expect(cuts, 'a long question is cut on a phone').toBeGreaterThan(0)
     const field = top.locator('textarea').last()
     await typeLines(page, field)
     await settled(panel)
@@ -885,6 +887,7 @@ for (const size of ['short', 'phone'] as const) test(`${size === 'short' ? '1280
     console.log(`[top-half] off ${size} ${name}: ${l.height}/${l.seen} ${l.room} words ${l.words}`)
     expect.soft(l.height, name).toBeLessThanOrEqual(l.seen / 2 + 1)
     expect.soft(l.faults, name).toEqual([])
+    await cutSaysSo(room, `off ${size} ${name}`)
     await allReached(room.getByTestId('thread-ask-card'), 5, `off ${size} ${name}`)
   }
   // The words he is asked, to the last one: a title is cut at 120 characters, so the question stands on a line of its own.
@@ -1163,6 +1166,23 @@ for (const light of [false, true]) for (const [size, kind] of [['wide', 'off'], 
     await request.post(`/api/v1/human-inbox/${letterId}/archive`, { data: { archived: true } })
   }
 })
+
+/** A question held to a few lines ends in an ellipsis where it is cut, at its own right end and in its own height, and in none at its last line. */
+async function cutSaysSo(top: Locator, name: string): Promise<number> {
+  const read = (end: boolean) => top.locator('.org-thread-title, .org-thread-decision-question, .ask-card-question').evaluateAll((qs, toEnd) => qs.filter((q) => q.getClientRects().length && /auto|scroll/.test(getComputedStyle(q).overflowY) && q.scrollHeight > q.clientHeight + 1).map((q) => {
+    q.scrollTop = toEnd ? q.scrollHeight : 0
+    q.dispatchEvent(new Event('scroll'))
+    const cs = getComputedStyle(q, '::after')
+    return { says: cs.content, height: q.getBoundingClientRect().height, lines: q.clientHeight / parseFloat(getComputedStyle(q).lineHeight) }
+  }), end)
+  const cut = await read(false)
+  expect.soft(cut.map((c) => c.says), `${name}: a cut question says there is more`).toEqual(cut.map(() => '"\u2026"'))
+  for (const c of cut) expect.soft(Math.abs(c.lines - Math.round(c.lines)), `${name}: cut between two lines`).toBeLessThan(0.1)
+  const ends = await read(true)
+  expect.soft(ends.map((c) => [c.says, c.height]), `${name}: at its last line it says none, as tall`).toEqual(cut.map((c) => ['none', c.height]))
+  await read(false)
+  return cut.length
+}
 
 /** Each card once with its Acknowledge and once with his choice; with Threads on the choice itself is the walk of the other cards here. */
 const PRESSED = [

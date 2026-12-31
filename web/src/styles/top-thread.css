@@ -221,12 +221,19 @@
   -webkit-mask-image: linear-gradient(to bottom, #000 max(calc(100% - 2.4em), 1.5em), transparent);
   mask-image: linear-gradient(to bottom, #000 max(calc(100% - 2.4em), 1.5em), transparent);
 }
-/* Two lines of them, or a question held to a few: a fade of a few px, so the last line still reads. */
-.session-top:is([data-tight="2"], [data-room="min"]) .top-thread-list [data-clipped="true"],
-:is(.top-thread-list, .top-row-float) [data-asked-more] {
+/* Two lines of them: a fade of a few px, so the last line still reads. */
+.session-top:is([data-tight="2"], [data-room="min"]) .top-thread-list [data-clipped="true"] {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 8px), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 8px), transparent);
 }
+/* A question held to a few lines says there is more of it: an ellipsis over the end of the last line in sight, on the ground it
+   stands on, gone at its last line (markAsked, actions/top-give-way.ts). It takes no height, and stays there as he scrolls. */
+:is(.top-thread-list, .top-row-float) [data-asked-more]::after {
+  content: '\2026'; display: block; position: sticky; bottom: 0; width: fit-content; height: 1lh; margin: calc(-1lh - var(--timeline-gap, 0px)) 0 0 auto; padding-left: 16px;
+  background: linear-gradient(to right, transparent, var(--asked-ground, var(--card-bg)) 12px); pointer-events: none;
+}
+:is(.top-thread-list, .top-row-float) .org-thread.is-boxed [data-asked-more].org-thread-title { --asked-ground: var(--thread-ground); }
+:is(.top-thread-list, .top-row-float) :is([data-ack-stay], [data-ack-stay-box]) [data-asked-more] { --asked-ground: var(--ack-stay-ground); }
 /* The options end in the middle of one, about 20 px of a one-line row: a shorter fade, so what that row says still reads. */
 :is(.top-thread-list, .top-row-float) .org-answer-options[data-clipped="true"] {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
