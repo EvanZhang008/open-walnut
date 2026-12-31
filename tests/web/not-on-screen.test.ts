@@ -456,10 +456,11 @@ const asks = (n: number, ago: number) => ({ ...reply(n, WHY, ago), kind: 'ask', 
 const DECIDES = (ago: number) => ({ state: 'needs', ask: ASK, askId: 'stakes', needsAt: at(ago), options: OPTS })
 const option = (label = 'Larch') => [...host.querySelectorAll('button')].filter((b) => said(b).endsWith(label)).at(-1)
 /** His press, and what the page draws of it before the server has answered. */
-const pick = async (): Promise<() => Promise<void>> => {
+const pick = async (label?: string): Promise<() => Promise<void>> => {
   let open = () => {}
+  const sent = went.length
   gate = new Promise((r) => { open = r })
-  await act(async () => { (option() as HTMLElement).click(); await vi.waitFor(() => { if (!went.length) throw new Error('nothing was sent') }, { timeout: 20_000 }) })
+  await act(async () => { (option(label) as HTMLElement).click(); await vi.waitFor(() => { if (went.length === sent) throw new Error('nothing was sent') }, { timeout: 20_000 }) })
   await settle()
   return async () => { await act(async () => { open(); while (writes.length) await writes.shift() }); await draw() }
 }
@@ -480,6 +481,13 @@ for (const [look, set] of Object.entries(LOOKS)) for (const where of ['list', 'b
     await answered()
     expect(await unread(), 'the question he answered is over, though one before it was not on his screen').toEqual([PLUM])
     expect(own1(PLUM), 'and after').toBeTruthy()
+    // Another option as his pick reads no more than the first did, on the page and on the server.
+    const changed = await pick('Oak')
+    expect([went.length, [...drewNot(went[1]!.box?.drewTo)]]).toEqual([2, [`rp-${round}000000000a2`]])
+    expect(own1(PLUM), 'its own key as he changes his pick').toBeTruthy()
+    await changed()
+    expect(await unread()).toEqual([PLUM])
+    expect(own1(PLUM), 'and after that').toBeTruthy()
   })
 }
 

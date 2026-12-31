@@ -31,8 +31,9 @@ import type { ApprovalPress } from '@/components/approvals/ApprovalPrompts';
 export type WordsSent = boolean | { ok: boolean; saved?: OrgThread; why?: string };
 
 export interface CardLeave {
-  /** His words went from the card: it leaves now, `send` is the write. Resolves whether it was taken. `drewTo`: how far the card went for him, as the send says it (box-ref.ts). */
-  words: (how: Extract<LeaveHow, 'follow-up' | 'reply' | 'choice'>, words: string, send: () => Promise<WordsSent>, pictures?: number, drewTo?: string) => Promise<boolean>;
+  /** His words went from the card: it leaves now, `send` is the write. Resolves whether it was taken. `drewTo`: how far the card went for him, as the send says it (box-ref.ts).
+   * His answer to the decision has to name it: the card greys what that answer reads, and with none all of its Request (2026-12-31, another pick). */
+  words: <H extends Extract<LeaveHow, 'follow-up' | 'reply' | 'choice'>>(how: H, words: string, send: () => Promise<WordsSent>, ...with_: H extends 'follow-up' ? [pictures?: number, drewTo?: string] : [pictures: number, drewTo: string | undefined]) => Promise<boolean>;
   /**
    * Acknowledge, Snooze (and every other patch of the card's own controls); `box`: the box whose own
    * Acknowledge sent it; `saved`: told the thread as the server answered (what a press's Undo names).
@@ -84,7 +85,7 @@ interface LeaveCardParts { state: OrgThreadsState; threadId: string; owner?: str
 /** What useLeaveCard hands a card. Built here, so it holds these parts and no render of the card. */
 function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: LeaveCardParts): CardLeave {
   return {
-    words: async (how, words, send, pictures, drewTo) => {
+    words: async (how, words, send, ...[pictures, drewTo]) => {
       // His own close (threads_close_motion, leave-motion.ts): never held for a card under the pointer.
       const undo = noteOwnLeave(threadId, motion);
       const settle = on ? state.leave!(threadId, how, words, card, pictures, drewTo) : null;

@@ -735,6 +735,8 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   its place while he looks (`ack-stay-place.ts` stayUnread), and a line he opened keeps the message till he shuts it. The
   second is the options themselves (`decided-parts.tsx`), pressable in the line the decision folds to and on the card he
   picked on; the picks before the last are no messages of the card (`thread-repick.ts` changedPicks).
+  Another pick reads no more than the first did: what was never on his screen stays his to read, on the page as on the server
+  (`useLeaveCard.ts` `words` asks every pick and reply for `drewTo`; `tests/e2e/browser/thread-pick-changed-unseen.spec.ts`).
   A reply to words of his that have no number (his typed answer to a decision) is filed under the Request and stands in their answer slot
   (`answerFiled`): the status list names both boxes for it (`thread-status5.ts` inSlotOf), so a press by either name leaves on the page what it
   leaves on the server (`tests/core/org/press-by-his-words.test.ts`).
