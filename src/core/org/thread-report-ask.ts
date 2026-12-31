@@ -49,7 +49,7 @@ import { askedElsewhere, askNotPlaced, holdsKept, askScopeOf, closeEndedAskThrea
 
 export { repliedSinceAsk };
 import { askThreadsNow, threadsOnNow } from './keeps-threads.js';
-import { personsReply } from './thread-answer-facts.js';
+import { hisOwnMessage, personsReply } from './thread-answer-facts.js';
 import { heldOn } from './held-ask-view.js';
 import { saidUnder, sayOnPlace, saysElse } from './report-said.js';
 import { COMPLETE_CLOSE_WHY } from './thread-complete-close.js';
@@ -250,11 +250,14 @@ const askedAtBy = (r: StatusReport): string => r.own_write_at ?? r.at;
 /**
  * The card where his act on the question `ask` stands on its own message that asks it (an option, his Acknowledge, any words he wrote to it
  * there, words the agent said answer it), not taken back, and the task has not asked it anew since: it is over by that record, whether or not
- * the agent's reply stands there yet, so its place there stays as it is. Taken off until that reply came, it was placed again as asked
- * after his answer, and the card asked him once more. Pure.
+ * the agent's reply stands there yet, so a place it has there stays as it is. Taken off until that reply came, it was placed again as asked
+ * after his answer, and the card asked him once more. Found by the question's id on its message, never by the place: the card lets the
+ * place go once it takes the question off the report, or closes, and a pass that had read the task before that would find no answer and
+ * put the question up again on a new card. A press an agent or a test run sent is stored as an
+ * act too, but its message is not his own: it ends nothing. Pure.
  */
-const overByHisAct = (threads: readonly OrgThread[], ask: TaskAsk): OrgThread | undefined => (!ask.reported ? undefined : threads.find((t) => t.reportAsk?.id === ask.id && !t.closed && !t.movedTo
-  && repliesOn(t).some((r) => r.kind === 'ask' && r.askId === ask.id && decisionSettled(r) && hisOwnAct(r.acted?.how) && r.acted!.at > ask.reported!)));
+const overByHisAct = (threads: readonly OrgThread[], ask: TaskAsk): OrgThread | undefined => (!ask.reported ? undefined : threads.find((t) => !t.movedTo
+  && repliesOn(t).some((r) => r.kind === 'ask' && r.askId === ask.id && decisionSettled(r) && hisOwnAct(r.acted?.how) && r.acted!.at > ask.reported! && !t.messages.some((m) => m.at === r.acted!.at && !hisOwnMessage(m)))));
 
 /** Whether the question report `r` of `taskId` asks him is over by his act on its card (overByHisAct), so nothing of it is his to decide. */
 export async function reportAskAnswered(taskId: string, r: StatusReport): Promise<boolean> {

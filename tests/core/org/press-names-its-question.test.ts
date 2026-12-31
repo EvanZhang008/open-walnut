@@ -15,6 +15,7 @@ vi.mock('@/utils/server-sends', () => ({ serverSaid: () => true, serverSays: asy
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
+import { setAskThreads } from '../../../src/core/org/keeps-threads.js'
 import { boxOfWire, boxWire, pressOfWire, pressWire } from '../../../src/core/org/box-ref.js'
 import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
 import { keepAskOnThread, withHeldAsk } from '../../../src/core/org/thread-report-ask.js'
@@ -22,7 +23,7 @@ import { replyOnThread } from '../../../src/core/org/thread-reply.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { statusItemsOf } from '../../../src/core/org/thread-status5.js'
-import { fileThreadMessage, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
+import { fileThreadMessage, openNodeThread, patchThread, placeTaskAsk, readThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { setTaskReport } from '../../../src/core/sessions/report-set.js'
 import { addTask, getTask, updateTaskRaw } from '../../../src/core/task-manager.js'
@@ -87,7 +88,7 @@ describe.each([['files', false, true], ['the database', true, true], ['the datab
     await updateTaskRaw(id, () => ({ threads_on: true, session_id: SID, phase: 'IN_PROGRESS', status: 'in_progress' } as Any), { push: false })
     T = (await fileThreadMessage(id, { text: 'Which wood for the fence?', via: 'chat', at: new Date().toISOString() } as Any)).thread.id
   })
-  afterEach(async () => { setAnswerBeforeAsk(false); closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+  afterEach(async () => { setAnswerBeforeAsk(false); setAskThreads(false); closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
   it.each(Object.keys(WAYS).flatMap((w) => Object.keys(PRESSES).map((p) => [w, p] as const)))('%s: he presses on the question before the next one (%s): it is his answer to the one he saw, and the next one waits', async (way, press) => {
     await WAYS[way]![0](); const [seen] = await asking(); await WAYS[way]![1]()
@@ -115,6 +116,18 @@ describe.each([['files', false, true], ['the database', true, true], ['the datab
     if (how === PRESSED[0]) expect(asks(t).filter((a: Any) => a[0] === ASK)).toEqual([[ASK, 'choice', 'Oak']])
     expect((await asking()).map((x: Any) => [x.ask, x.options.map((o: Any) => o.label)])).toEqual([[NEXT, OPTIONS]])
     await quiet()
+  })
+
+  // His answer and the task's reply take the question off the report: a pass that read the task before them must not ask it once more, on a new card.
+  it.each([['with ask_threads', true], ['without', false]] as const)('%s, a pass that read the task before his answer and writes after the task\'s reply asks him nothing', async (_way, on) => {
+    setAskThreads(on); await patchThread(id, T, { close: 'dropped' } as Any, 'human')
+    T = (await openNodeThread(id, { title: 'The garden', text: 'The garden came up this morning.', reply: 'Looking at it.', from: 'task', state: 'answered' } as Any, `task:${id}` as Any)).id
+    await report(); const [seen] = await asking(), before = structuredClone(await task()); expect(seen.id).toBe(T)
+    await onPage(seen, 'Oak', { pick: 'Oak' }); await later(); await patchThread(id, T, { state: 'answered', reply: 'Oak it is.' } as Any, `task:${id}` as Any)
+    await placeTaskAsk(id, null); const was = JSON.stringify(await stored())
+    await keepAskOnThread(before)
+    expect((await stored()).map((t) => [t.id, t.reportAsk?.id])).toEqual((JSON.parse(was) as Any[]).map((t) => [t.id, undefined]))
+    expect(await asking()).toEqual([])
   })
 
   it('the question he answers says what its first report said under it, and no later one', async () => {
