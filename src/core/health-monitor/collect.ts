@@ -17,6 +17,7 @@
 import fsp from 'node:fs/promises'
 import { addObserveTap } from '../observability/metrics.js'
 import { setLogLevelTap } from '../../logging/subsystem.js'
+import { POD_WAIT_METRIC } from '../pods/pod-wait-metric.js'
 import { seriesKeyOf } from './evaluate.js'
 import { signatureKey } from './signature.js'
 import { USAGE_COUNTERS } from '../usage-watch/counters.js'
@@ -49,7 +50,7 @@ const COUNTERS = new Set(['host.link.lost', HOST_BUSY_METRIC, HOST_BUSY_PACED_ME
 /** Registry latencies kept as a minute max, under the health key their labels map to. */
 function maxKeyOf(name: string, labels: Record<string, string> | undefined): string | null {
   if (name === 'eventloop.delay.max') return 'eventloop.delay.max'
-  if (name === STALL_OWN_METRIC || name === STALL_MACHINE_METRIC) return name
+  if (name === STALL_OWN_METRIC || name === STALL_MACHINE_METRIC || name === POD_WAIT_METRIC) return name
   if (name === 'session.delivery') {
     const p = labels?.path
     if (labels?.cause === 'machine') {

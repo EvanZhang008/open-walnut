@@ -218,6 +218,9 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
     if (chatTurn.length) await (await import('./thread-chat-first.js')).settleChatFirst(input, file.threads, reads, chatTurn, (ids) => writeMarks(input.taskId, ids, new Map()));
   } catch (err) {
     log.task.warn('one matter: threads Walnut opened for his messages were not settled', { taskId: input.taskId, error: err instanceof Error ? err.message : String(err) });
+  } finally {
+    // Said once the lines are written: his words they put on a card, with the Request each is in.
+    await (await import('./thread-chat-first.js')).tellPlaced(input);
   }
 }
 

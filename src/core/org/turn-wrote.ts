@@ -64,6 +64,7 @@ export const TURN_WRITE_DOORS: Readonly<Record<string, string>> = {
   'POST /tasks/:id/threads/:thread/move': 'quiet: thread_move hands the thread on, its summary and state unchanged',
   'POST /tasks/:id/threads/:thread/undo': 'quiet: an Undo of a merge, a split or a move puts the threads back as they were, no summary or state of a turn',
   'POST /tasks/:id/threads/:thread/shown': 'quiet: marks his own replies as shown to the session, no words of the node\'s and nothing he sees',
+  'POST /tasks/:id/threads/:thread/request-count': 'quiet: counts what a placing of his messages would make, writes nothing',
   'POST /org/threads-compact/run': 'quiet: thread_compact sets how his unread replies show (a Compact record or its Undo memory), no summary or state',
   'POST /org/threads-compact/undo': 'quiet: his Undo of a combined reply, no summary or state',
   'POST /tasks/:id/thread-parents': 'quiet: thread_parent groups threads, no summary or state',

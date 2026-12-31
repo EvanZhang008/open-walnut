@@ -54,6 +54,7 @@ vi.mock('../../../src/core/sessions/host-work.js', () => ({ hostWorkOf: async ()
 
 const { driveOpen, driveWake, wakeForHost, sweepPods, sleepPod, backendWithRoom } = await import('../../../src/core/pods/manager.js')
 const { setPodsTransportForTest } = await import('../../../src/core/pods/client.js')
+const { __resetHostLinkLedgerForTest, notePodWaiting, podWaitIntervals } = await import('../../../src/providers/host-link-ledger.js')
 const { forgetPolled } = await import('../../../src/core/pods/status.js')
 const { monthReached, monthTogether, noteMonth, resetMonthForTest, tellMonth } = await import('../../../src/core/pods/spend.js')
 
@@ -275,6 +276,41 @@ describe('waking', () => {
     cluster.capabilities = ['recover']; cluster.pods.get('pod-t1')!.state = 'crashed'
     await sweepPods(); await driveWake('t1')
     expect(podOf().state).toBe('awake')
+  })
+})
+
+describe('how long a message waits for its pod', () => {
+  const waited = () => podWaitIntervals('pod-t1', 0, Date.now() + 1_000)
+  const openEnd = () => { const now = Date.now(); return podWaitIntervals('pod-t1', 0, now + 60_000, now + 60_000).at(-1)?.end === now + 60_000 }
+  beforeEach(() => { __resetHostLinkLedgerForTest(); put({ state: 'asleep', ready_at: 'T' }); w.rows.set('pod-t1', { on: false }); cluster.pods.set('pod-t1', { name: 'pod-t1', taskId: 't1', state: 'asleep', keptGb: 40 }) })
+  it('starts when the message is held and ends when the pod is awake', async () => {
+    expect(await wakeForHost('pod-t1', 'm')).toBe(true)
+    expect(openEnd()).toBe(true)
+    await driveWake('t1')
+    expect(podOf().state).toBe('awake')
+    expect(openEnd()).toBe(false)
+  })
+  it('goes on over a wake whose link never came, though its row is on and the next message is not held', async () => {
+    expect(await wakeForHost('pod-t1', 'm')).toBe(true)
+    await driveWake('t1')
+    // As that wake leaves it: the row on, the wake still wanted.
+    put({ state: 'wanted', wants: 'wake', ready_at: 'T' }); w.rows.set('pod-t1', { on: true })
+    __resetHostLinkLedgerForTest(); notePodWaiting('pod-t1', Date.now() - 5_000)
+    expect(await wakeForHost('pod-t1', 'm')).toBe(false)
+    expect(openEnd()).toBe(true)
+    put({ state: 'awake', ready_at: 'T' })
+    expect(await wakeForHost('pod-t1', 'm')).toBe(false)
+    expect(openEnd()).toBe(false)
+  })
+  it('covers a crash, whose row stays on, until it is brought back', async () => {
+    put({ state: 'awake', ready_at: 'T' }); w.rows.set('pod-t1', { on: true })
+    cluster.capabilities = ['recover']; cluster.pods.get('pod-t1')!.state = 'crashed'
+    const recover = vi.spyOn(cluster, 'recover').mockImplementation(async (n) => { await new Promise((r) => setTimeout(r, 30)); expect(openEnd()).toBe(true); cluster.pods.get(n)!.state = 'awake' })
+    await sweepPods()
+    await driveWake('t1')
+    expect(recover).toHaveBeenCalled()
+    expect(waited()).toHaveLength(1)
+    expect(openEnd()).toBe(false)
   })
 })
 

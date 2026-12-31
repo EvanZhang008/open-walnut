@@ -151,29 +151,62 @@ export const CHAT_LEFT_MAX = 4;
 export const CHAT_LEFT_WORDS = 40;
 
 /** A message of his as the reminder names it. */
-export type Said = { req?: number; text: string };
+export type Said = { req?: number; text: string; id?: string; /** A line of the turn named it, so the agent chose its place. */ named?: true; /** The Request it is in now. */ request?: { no?: number; title: string } };
 
 /** At most CHAT_LEFT_MAX of `msgs`, by number and their first words, and how many more. */
-function saidOf(msgs: readonly Said[]): string {
-  const said = msgs.slice(0, CHAT_LEFT_MAX).map((m) => {
+export function saidOf(msgs: readonly Said[], max = CHAT_LEFT_MAX): string {
+  const said = msgs.slice(0, max).map((m) => {
     // A line to the session, never a card's words: cut at a code-point boundary, not by the store's cut (thread-answer-max.ts clipTo).
     const flat = m.text.replace(/\s+/g, ' ').trim();
     const words = flat.length <= CHAT_LEFT_WORDS ? flat : `${flat.slice(0, cutEnd(flat, CHAT_LEFT_WORDS - 1))}…`;
-    return `${m.req !== undefined ? `#${m.req} ` : ''}${JSON.stringify(words)}`;
+    return `${m.req !== undefined ? `#${m.req} ` : ''}${JSON.stringify(words)}${m.request ? ` in Request ${m.request.no === undefined ? '' : `#${m.request.no} `}${JSON.stringify(m.request.title)}` : ''}`;
   });
-  return `${said.join('; ')}${msgs.length > CHAT_LEFT_MAX ? ` and ${msgs.length - CHAT_LEFT_MAX} more` : ''}`;
+  return `${said.join('; ')}${msgs.length > max ? ` and ${msgs.length - max} more` : ''}`;
 }
 
 /**
  * The reminder a turn end rides on the session's next message, once (design 2.5): which of his
  * messages it put on a thread no line of theirs named (`put`, by thread), and which it left on no
  * thread (`left`), by number and words, with the one door to track one later. Walnut opens nothing.
+ * `several`: the turn held more than one message of his, so one no line named may be another matter than the card it
+ * went on (2026-12-30: two matters in one turn, both filed on the one card it wrote): the calls that put it right are said.
  * '' for none. Pure.
  */
-export function chatLeftLine(left: readonly Said[], put: ReadonlyMap<string, readonly Said[]> = new Map()): string {
-  const parts = [...put].filter(([, msgs]) => msgs.length).map(([id, msgs]) => `Put on ${id}: ${saidOf(msgs)}.`);
+export function chatLeftLine(left: readonly Said[], put: ReadonlyMap<string, readonly Said[]> = new Map(), several = false): string {
+  const parts = [...put].filter(([, msgs]) => msgs.length).map(([id, msgs]) => `Put on ${id}: ${saidOf(msgs)}.${several ? putRight(id, msgs.find((m) => !m.named)) : ''}`);
   if (left.length) parts.push(`On no thread, kept as chat: ${saidOf(left)}. To track one: thread_file with his words.`);
   return parts.length ? `- ${parts.join(' ')}` : '';
+}
+
+/** The calls that move a message Walnut placed on card `on` by itself: to a Request of its own there, or to another card. '' for none such. Pure. */
+function putRight(on: string, m: Said | undefined): string {
+  if (!m?.id) return '';
+  const own = JSON.stringify({ id: on, request: { title: '...', messages: [m.req === undefined ? m.id : `#${m.req}`] } });
+  return ` No line of yours named it. Another matter: thread_update ${own}, or on another card: thread_split ${JSON.stringify({ id: on, message: m.id, merge_into: 'th-...' })}.`;
+}
+
+/** `put` with the Request each message is in now, once the turn's lines are written, and whether the turn held more than one message of his. */
+async function placedNow(input: ForNowTurn, put: ReadonlyMap<string, readonly Said[]>, left = 0): Promise<{ put: Map<string, Said[]>; several: boolean }> {
+  const [store, { requestsOn }] = await Promise.all([import('./threads-store.js'), import('./request-place.js')]);
+  const { threads } = await store.readThreads(input.taskId), { after, upTo, sid } = input.turn;
+  const now = new Map([...put].map(([id, msgs]) => {
+    const t = threads.find((x) => x.id === id), all = t ? requestsOn(t) : [];
+    return [id, msgs.map((m) => { const r = m.id ? all.find((x) => x.ids.includes(m.id!)) : undefined; return r ? { ...m, request: { ...(r.no === undefined ? {} : { no: r.no }), title: r.title ?? t!.title } } : m; })] as const;
+  }));
+  const mine = new Set([...put.values()].flat().map((m) => m.id));
+  if (after) for (const t of threads) for (const m of t.messages) if (m.sid === sid && m.at > after && m.at <= upTo) mine.add(m.id);
+  return { put: now, several: mine.size + left > 1 };
+}
+
+/** What this end put on threads before its lines were written, said again with the Request each message is in since (the settle had nothing more to tell). Never throws. */
+export async function tellPlaced(input: ForNowTurn): Promise<void> {
+  if (!input.put?.size) return;
+  try {
+    const { put, several } = await placedNow(input, input.put);
+    (await import('../sessions/status-riding.js')).rideLine(input.sessionId, chatLeftKey(input.sessionId, input.turn.upTo), chatLeftLine([], put, several));
+  } catch (err) {
+    log.task.warn('one matter: where his words went was not told', { taskId: input.taskId, error: err instanceof Error ? err.message : String(err) });
+  }
 }
 
 /** A thread still as a turn end may remove it: chat only, open, his chat messages alone (`ids`, as read), nothing of the node's on it, nothing joined or hung under it. Pure. */
@@ -186,8 +219,8 @@ export function stillChat(threads: readonly OrgThread[], t: OrgThread, ids: read
 }
 
 /** His messages of `t` the reminder names: their number (#n) and words. Pure. */
-const saidIn = (t: OrgThread): Said[] =>
-  t.messages.map((m: ThreadMessage) => ({ ...(m.req !== undefined && !m.reqNode ? { req: m.req } : {}), text: m.text }));
+const saidIn = (t: OrgThread, lines: readonly CardTag[] = []): Said[] =>
+  t.messages.map((m: ThreadMessage) => ({ ...(m.req !== undefined && !m.reqNode ? { req: m.req } : {}), text: m.text, id: m.id, ...(lines.some((c) => namesHisLine(c, t)) ? { named: true as const } : {}) }));
 
 /** The riding key of one turn end's reminder: one per end, so it rides once. */
 export const chatLeftKey = (sid: string, upTo: string): string => `chat-left:${sid}:${upTo}`;
@@ -220,7 +253,7 @@ export async function joinBeforeLines(input: ForNowTurn, stored: readonly OrgThr
       if (place?.how !== 'join' || unreadByTurn(t, input.turn) || otherTurns(t, input.turn) || (!decided && joinsAfter(lines, place.into, t))) continue;
       if (!(await joinTurn(input, t, place.into, !decided, !!opens?.has(place.into)))) continue;
       any = true;
-      put.set(place.into, [...(put.get(place.into) ?? []), ...saidIn(t)]);
+      put.set(place.into, [...(put.get(place.into) ?? []), ...saidIn(t, lines)]);
       log.task.info('one matter: placed', { taskId: input.taskId, provisional: t.id, stopRan: input.stopRan, chatFirst: true, by: 'session', how: 'turn', first: true, kept: place.into });
     }
     // Told now; the settle says it again under the same key when it has more to tell.
@@ -244,6 +277,7 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
     if (!hadWords(input)) { for (const t of marked) row(t.id, { by: 'none', how: 'next_end', kept: t.id }); return; }
     const { leftBehind, otherTurns, ownRead, unreadByTurn } = await import('./thread-for-now.js');
     const places = placeTurn(threads, placementLines({ threads: [...threads] }, reads), marked);
+    const lines = placementLines({ threads: [...threads] }, reads);
     const opened: string[] = [];
     const chat: OrgThread[] = [];
     const put = new Map<string, Said[]>(input.put ?? []);
@@ -264,7 +298,7 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
       else if (place.how === 'join') {
         if (await joinTurn(input, t, place.into)) {
           row(t.id, { by: 'session', how: 'turn', kept: place.into });
-          put.set(place.into, [...(put.get(place.into) ?? []), ...saidIn(t)]);
+          put.set(place.into, [...(put.get(place.into) ?? []), ...saidIn(t, lines)]);
         // The store refused it (the way rule, a decision waiting on him...): it stays chat with the reminder, never a card
         // Walnut made by itself (2026-12-19; it made one here since 2026-12-17 QA). The session opens one with thread_create.
         } else { row(t.id, { by: 'none', how: 'join_refused', kept: t.id }); chat.push(t); }
@@ -272,7 +306,9 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
     }
     if (opened.length) await clear(opened);
     const gone = chat.length ? await leaveAsChat(input, chat, row) : [];
-    const line = chatLeftLine(gone.flatMap(saidIn), put);
+    const said = gone.flatMap((t) => saidIn(t)), at = await placedNow(input, put, said.length);
+    const line = chatLeftLine(said, at.put, at.several);
+    delete input.put; // told here, with the rest
     if (!line) return;
     const { rideLine } = await import('../sessions/status-riding.js');
     rideLine(input.sessionId, chatLeftKey(input.sessionId, input.turn.upTo), line);

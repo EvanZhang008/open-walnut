@@ -179,6 +179,33 @@ export function flushHostLinkLedger(now?: number): Promise<void> {
   return saving
 }
 
+/**
+ * A task's pod that is not ready while a message waits for it (core/pods/manager.ts): asleep and
+ * being woken, opened for the first time or again, or restoring what was kept. Its link may be up
+ * already while it restores, so this is kept apart from the link's own outages, under a key of its
+ * own in the same ledger, on disk and read back at boot like them.
+ *
+ * 2026-12-30, the send.resume alarm at 2,576 s: a message reached a pod that had gone to sleep 35 s
+ * before; two wakes timed out after 15 minutes each, a new pod was opened and restored, and the
+ * resume that followed took 2 s. The pod's own start is not the resume path's.
+ */
+const podKey = (host: string) => `pod-wait:${host}`
+
+/** A message waits for the pod `host` from `at` (ms): a second call while it waits keeps the first start. */
+export function notePodWaiting(host: string, at: number = Date.now()): void {
+  if (host) noteHostLinkDown(podKey(host), at)
+}
+
+/** The pod `host` is ready at `at` (ms): its held messages go now. */
+export function notePodReady(host: string, at: number = Date.now()): void {
+  if (host) noteHostLinkUp(podKey(host), at)
+}
+
+/** The parts of `[from, to]` (wall clock, ms) a message waited for the pod `host` to be ready. */
+export function podWaitIntervals(host: string, from: number, to: number, now: number = Date.now()): DownInterval[] {
+  return host ? linkDownIntervals(podKey(host), from, to, now) : []
+}
+
 /** Tests: forget every host's intervals and stop keeping the file. */
 export function __resetHostLinkLedgerForTest(): void {
   closed.clear()

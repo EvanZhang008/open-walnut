@@ -22,6 +22,7 @@ import { DELIVERY_STUCK_METRIC, STUCK_LOG_LINE } from '../sessions/delivery-stuc
 import { HOST_BUSY_METRIC } from '../hosts/busy-count.js'
 import { HOST_SHELL_BROKEN_METRIC } from '../hosts/shell-broken-count.js'
 import { LINKS_CUT_METRIC } from '../hosts/links-cut-count.js'
+import { POD_WAIT_METRIC } from '../pods/pod-wait-metric.js'
 
 /**
  * The stalls the event-loop monitor logs. The probe line is the event the two stall
@@ -190,6 +191,16 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     metric: 'send.delivery.resume.machine', kind: 'gauge', stat: 'max', periodMin: 30, comparison: '>', threshold: 120_000,
     evaluationPeriods: 2, datapointsToAlarm: 2, missing: 'notBreaching',
     unit: 'ms', action: { then: 'none' },
+  },
+  {
+    // 15 minutes is one whole wake (core/pods/manager.ts OPEN_DEADLINE_MS). Measured 2026-12-30: wakes
+    // took 3 to 142 s and new pods 64 to 277 s but for two (499 and 630 s), while the message that rang send.resume waited 34 minutes for its pod.
+    id: 'pods.slow_wake',
+    title: 'Messages wait long for a task\'s pod',
+    description: 'The longest wait of a delivered message for its task\'s pod to be ready (woken, opened, or made again), in each 30 minutes. The log line "message delivered" with podWaitMs names the session; the lines that start with "pods:" for its pod say why: a wake that failed and was tried again, a pod made again, or no free place under the cap (then raise the cap or let pods sleep sooner; nothing is broken). The message was delivered once the pod was ready; the resume itself is counted by send.resume.',
+    metric: POD_WAIT_METRIC, kind: 'gauge', stat: 'max', periodMin: 30, comparison: '>', threshold: 15 * 60_000,
+    evaluationPeriods: 1, datapointsToAlarm: 1, missing: 'notBreaching',
+    unit: 'ms', action: { then: 'fix-task' },
   },
   {
     // 2026-12-11: a note to a stopped task waited 230 hours, its sender told once on day one and

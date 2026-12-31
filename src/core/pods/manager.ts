@@ -7,6 +7,7 @@
  * Nothing here waits in a start or a send: a start that needs its pod waits in the start queue
  * (start.ts), a message waits in its session's queue, and both go on once the pod is linked.
  */
+import { notePodReady, notePodWaiting } from '../../providers/host-link-ledger.js'
 import { log } from '../../logging/index.js'
 import { awakeBetween } from '../../lib/sleep-ledger.js'
 import { clause, errClause } from '../../utils/format.js'
@@ -346,6 +347,7 @@ async function openNow(taskId: string): Promise<void> {
     ...(copy.setup ? { note: `${copy.note ? `${copy.note} ` : ''}Its setup command failed (exit ${copy.setup}); the output is in setup.log beside the copy.` } : {}),
   })
   asks.delete(taskId)
+  notePodReady(pod.name)
   await sendPending(pod.name)
   void unlistPodInPlugins(pod.name).catch(() => false)
   log.session.info('pods: ready', { taskId, pod: pod.name, seconds: Math.round((Date.now() - t0) / 1000), sha: copy.sha })
@@ -405,6 +407,17 @@ async function waitForClaude(taskId: string, name: string, until: number): Promi
  */
 export async function wakeForHost(host: string | undefined, why: string): Promise<boolean> {
   if (!host || !/^pod-/.test(host)) return false
+  const held = await wakeOrOpenForHost(host, why)
+  // A message waits until the pod is ready: that wait is the pod's, not the delivery's
+  // (host-link-ledger.ts notePodWaiting). Not held with nothing under way: it takes messages now,
+  // however it got there (found awake, a delete called off), and the wait ends here at the latest.
+  // Not held while a wake is under way (its row is on, its link did not come): it still waits.
+  if (held) notePodWaiting(host)
+  else if (!(await taskOfPod(host))?.pod?.wants) notePodReady(host)
+  return held
+}
+
+async function wakeOrOpenForHost(host: string, why: string): Promise<boolean> {
   const { getConfig } = await import('../config-manager.js')
   const config = await getConfig()
   const row = config.hosts?.[host]
@@ -459,6 +472,7 @@ async function wakeNow(taskId: string): Promise<void> {
   // The model proxy's own service may need a moment after a new start.
   await waitForClaude(taskId, pod.name, Date.now() + 90_000).catch((err: unknown) => log.session.info('pods: woken, and Claude Code did not check out yet', { pod: pod.name, error: String(err) }))
   await say(taskId, { state: 'awake', wants: undefined, message: undefined })
+  notePodReady(pod.name)
   quiet.set(pod.name, Date.now())
   log.session.info('pods: awake', { taskId, pod: pod.name })
   await sendPending(pod.name)
@@ -682,7 +696,7 @@ async function sweepOne(b: PodBackendConfig, was: Task, status: PodsStatus, live
   if (pod.wants === 'wake') { void driveWake(task.id); return }
   // It failed to open and could not be dropped then: nothing ran in it, and it holds a place.
   if (pod.state === 'failed' && !pod.ready_at) { await (await import('./closing.js')).dropUnusedPod(b, pod.name); return }
-  if (view.state === 'crashed') { await say(task.id, { wants: 'wake', state: 'crashed', message: 'Its pod was lost; Walnut brings back its last saved state.' }); void driveWake(task.id); return }
+  if (view.state === 'crashed') { notePodWaiting(pod.name); await say(task.id, { wants: 'wake', state: 'crashed', message: 'Its pod was lost; Walnut brings back its last saved state.' }); void driveWake(task.id); return }
   if (view.state === 'asleep' || view.state === 'sleeping') {
     await setPodRowOn(pod.name, false)
     if (pod.state !== view.state) await say(task.id, { state: view.state, message: undefined })

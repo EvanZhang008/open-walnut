@@ -375,6 +375,15 @@ const CASES: Record<string, () => Promise<void>> = {
     expect(r.status, JSON.stringify(r.json)).toBe(200)
     expect(r.json.thread.id).toBe(gone.y)
   },
+  'POST /tasks/:id/threads/:thread/request-count': async () => {
+    // Counts the thread where it lives, and writes on neither record.
+    const f = await fixture()
+    await requestResponseOn(() => yUntouched(f, async () => {
+      const r = await api<{ before: { requests: number }; after: { requests: number } }>('POST', `/tasks/${ids.vp}/threads/${f.x}/request-count`, { request: { title: 'Fill the trays', messages: [f.messages[0]!.id] } }, SIDS.vp)
+      expect(r.status, JSON.stringify(r.json)).toBe(200)
+      expect(r.json.after.requests).toBe(r.json.before.requests + 1)
+    }))
+  },
   'POST /tasks/:id/threads/:thread/shown': async () => {
     // Every message of his is still on its way, on each record that holds it: only a node's own record takes the mark.
     const onItsWay = async () => { for (const node of [ids.vp, ids.trays]) await writeThreadsFor(node, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, delivery: { state: 'pending' as const, at: iso(20_000) } })) })) }, out: undefined })) }

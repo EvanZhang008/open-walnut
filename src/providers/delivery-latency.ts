@@ -52,6 +52,8 @@ export interface OutOfPathWaits {
   /** No server of this Walnut ran (sleep-ledger.ts serverDownIntervals). */
   serverDown?: (from: number, to: number) => Interval[]
   linkDown?: (from: number, to: number) => Interval[]
+  /** The session's host is a pod that was not ready, asleep or starting (host-link-ledger.ts podWaitIntervals). */
+  podWait?: (from: number, to: number) => Interval[]
 }
 
 /**
@@ -110,8 +112,13 @@ export interface DeliveryLatency {
   darkWakeMs?: number
   /** The time no server ran left out of it (none of it asleep or in a dark wake). */
   serverDownMs?: number
-  /** The host link's downtime left out of it (none of it asleep or in a dark wake). */
+  /** The host link's downtime left out of it (none of it asleep, in a dark wake, or while its pod was not ready). */
   linkDownMs?: number
+  /**
+   * The longest a row of the batch waited for its pod to be ready (none of it asleep or without a
+   * server): the longest, not `messageId`'s own, for held rows go together and tie on `deliveryMs`.
+   */
+  podWaitMs?: number
   /** The row's time held out of delivery left out of it (none of it asleep or link down). */
   heldMs?: number
   /** The part of `deliveryMs` the machine starved this server (none of it left out above). */
@@ -128,6 +135,7 @@ export function outOfPathBetween(waits: OutOfPathWaits, from: number, to: number
     ...(waits.darkWake ? waits.darkWake(from, to) : []),
     ...(waits.serverDown ? waits.serverDown(from, to) : []),
     ...(waits.linkDown ? waits.linkDown(from, to) : []),
+    ...(waits.podWait ? waits.podWait(from, to) : []),
   ]))
 }
 
@@ -171,6 +179,7 @@ export function deliveryLatency(
   const end = writtenEarlier ? (typeof known!.writtenAt === 'number' && Number.isFinite(known!.writtenAt) ? known!.writtenAt : null) : now
   if (end === null) return { writtenEarlier: true }
   let best: DeliveryLatency | null = null
+  let longestPodWait = 0
   for (const r of rows) {
     const enq = Date.parse(r.enqueuedAt)
     if (Number.isNaN(enq)) continue
@@ -183,6 +192,7 @@ export function deliveryLatency(
     const sleep = [...asleep, ...dark]
     const noServer = wall > 0 && waits.serverDown ? waits.serverDown(enq, to) : []
     const down = wall > 0 && waits.linkDown ? waits.linkDown(enq, to) : []
+    const pod = wall > 0 && waits.podWait ? waits.podWait(enq, to) : []
     const held = wall > 0 ? clip(r.heldSpans, enq, to) : []
     // Sleep, no server, a down link and a hold overlap (a Mac asleep drops its links, a
     // restart drops them all, a move waits for its host): the union is left out once,
@@ -191,16 +201,21 @@ export function deliveryLatency(
     const slept = Math.min(wall, unionMs(sleep))
     const darkWake = slept - sleptOnly
     const sleptOrNoServer = Math.min(wall, unionMs([...sleep, ...noServer]))
-    const sleptOrDown = Math.min(wall, unionMs([...sleep, ...noServer, ...down]))
-    const out = Math.min(wall, unionMs([...sleep, ...noServer, ...down, ...held]))
+    // The pod before the link: a pod that is not ready often has its link down too, and that is the
+    // pod's own wait (its alarm would not ring for the minute the link's outage left over).
+    const sleptOrPod = Math.min(wall, unionMs([...sleep, ...noServer, ...pod]))
+    const hostAway = Math.min(wall, unionMs([...sleep, ...noServer, ...down, ...pod]))
+    const out = Math.min(wall, unionMs([...sleep, ...noServer, ...down, ...pod, ...held]))
     const serverDown = sleptOrNoServer - slept
-    const linkDown = sleptOrDown - sleptOrNoServer
-    const heldOut = out - sleptOrDown
+    const podWait = sleptOrPod - sleptOrNoServer
+    const linkDown = hostAway - sleptOrPod
+    longestPodWait = Math.max(longestPodWait, podWait)
+    const heldOut = out - hostAway
     const ms = Math.max(0, wall - out)
     // The machine's share: starved time the parts left out above did not already cover.
     const starvedIn = wall > 0 ? starvedSpans(enq, to) : []
     const starved = starvedIn.length
-      ? Math.min(ms, Math.max(0, Math.min(wall, unionMs([...sleep, ...noServer, ...down, ...held, ...starvedIn])) - out))
+      ? Math.min(ms, Math.max(0, Math.min(wall, unionMs([...sleep, ...noServer, ...down, ...pod, ...held, ...starvedIn])) - out))
       : 0
     if (!best || ms >= best.deliveryMs!) {
       best = {
@@ -217,6 +232,7 @@ export function deliveryLatency(
     }
   }
   if (!best) return writtenEarlier ? { writtenEarlier: true } : { deliveryMs: 0 }
+  if (longestPodWait > 0) best.podWaitMs = Math.round(longestPodWait)
   return writtenEarlier ? { ...best, writtenEarlier: true } : best
 }
 

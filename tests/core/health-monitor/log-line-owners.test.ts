@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url'
 import { BUILTIN_ALARMS, logLineOwners } from '../../../src/core/health-monitor/alarms.js'
 import { healthSeriesNamesOf, RESUME_MACHINE_METRIC } from '../../../src/core/health-monitor/collect.js'
 import { LINKS_CUT_METRIC } from '../../../src/core/hosts/links-cut-count.js'
+import { POD_WAIT_METRIC } from '../../../src/core/pods/pod-wait-metric.js'
 import { LINK_LOST_METRIC } from '../../../src/providers/link-lost-metric.js'
 import { HOST_BUSY_METRIC } from '../../../src/core/hosts/busy-count.js'
 import { HOST_SHELL_BROKEN_METRIC } from '../../../src/core/hosts/shell-broken-count.js'
@@ -64,6 +65,7 @@ const CONSTANTS: Record<string, string> = {
   HOST_SHELL_BROKEN_METRIC,
   DELIVERY_STUCK_METRIC,
   STUCK_LOG_LINE,
+  POD_WAIT_METRIC,
 }
 
 function srcFiles(dir: string, out: string[] = []): string[] {

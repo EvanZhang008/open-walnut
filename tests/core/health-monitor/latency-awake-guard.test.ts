@@ -54,6 +54,11 @@ const AWAKE_ONLY: Record<string, { file: string; marker: RegExp; why: string }> 
     marker: /resumeMachineShare\(\{[^}]*deliveryMs: lat\.deliveryMs/,
     why: 'the machine share is cut from the same awake, link-up wait',
   },
+  'send.delivery.pod': {
+    file: 'src/providers/delivery-latency.ts',
+    marker: /const podWait = sleptOrPod - sleptOrNoServer\n/,
+    why: 'the pod\'s share is only what sleep and no server did not already cover',
+  },
 }
 
 describe('millisecond health alarms leave sleep out', () => {

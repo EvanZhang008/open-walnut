@@ -95,6 +95,8 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
     expect(c.state, 'the node\'s line state stays').toBe('answered')
     const line = riding()
     expect(line).toContain(`- Put on ${compost}: #2 "also fix the tomato label"; #3 "and the acme order".`)
+    // Two in one turn, neither named by the line: one may be another matter, so the calls that put it right are told.
+    expect(line).toContain(`Another matter: thread_update {"id":"${compost}","request":{"title":"...","messages":["#2"]}}, or on another card: thread_split {"id":"${compost}","message":"tm-`)
     expect(riding(), 'once').toBe('')
     // The normal case owes no line for them: the reply that ended read them, and its line on compost came after (reply-card-stop.ts owedMessage).
     expect(owedMessage(c, SID, Date.parse(at(52)), turn.upTo)).toBeNull()
@@ -104,7 +106,7 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
     // Turn 1 (minute 0 to 20 here): his question, opened by the node's titled line on the offered id.
     const { taskId, compost } = await node([])
     // Turn 2: his follow-up question, chat only, and the reply's one line on compost.
-    const r = fileMessage((await readThreads(taskId)), { text: 'What if my heap is only one metre wide?', via: 'chat', sid: SID, at: at(40), asksLines: true })
+    const r = fileMessage((await readThreads(taskId)), { text: 'And a narrow heap?', via: 'chat', sid: SID, at: at(40), asksLines: true })
     expect(r.thread.chatOnly).toBe(at(40))
     await writeThreadsFor(taskId, () => ({ file: r.file, out: undefined }))
     await end(taskId, `Still every week or two.\n\n<walnut-card thread="${compost}" state="answered" summary="A one metre heap: turn every week or two."/>`)
@@ -112,7 +114,9 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
     expect(threadIdNow(file, r.thread.id), 'joined, not removed as chat').toBe(compost)
     expect(file.threads.find((t) => t.id === compost)!.state).toBe('answered')
     expect(rows(taskId)).toContainEqual(expect.objectContaining({ provisional: r.thread.id, chatFirst: true, how: 'turn', kept: compost }))
-    expect(riding()).toContain(`- Put on ${compost}: #2 "What if my heap is only one metre wide?".`)
+    const one = riding()
+    expect(one).toContain(`- Put on ${compost}: #2 "And a narrow heap?".`)
+    expect(one).not.toContain('Another matter')
   })
 
   it('the turn\'s one line with words after it (threads_reply_is_card), or held by the Stop check alone: it joins, never chat', async () => {

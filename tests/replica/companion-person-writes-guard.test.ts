@@ -57,6 +57,7 @@ const TABLE: Record<string, Row> = {
   'PATCH /tasks/:id/threads/:thread': { offline: 'leader', why: 'threads are kept on the Mac only, the companion holds no copy' },
   'POST /tasks/:id/threads/:thread/split': { offline: 'leader', why: 'threads are kept on the Mac only, the companion holds no copy' },
   'POST /tasks/:id/threads/:thread/shown': { offline: 'agent' },
+  'POST /tasks/:id/threads/:thread/request-count': { offline: 'agent' },
   'POST /tasks/:id/threads/:thread/undo': { offline: 'leader', why: 'threads are kept on the Mac only, the companion holds no copy' },
   'POST /tasks/:id/threads/:thread/move': { offline: 'leader', why: 'threads are kept on the Mac only, the companion holds no copy' },
   'PUT /tasks/:id/threads/:thread/follow-ups/:messageId': { offline: 'leader', why: 'the older way to name a Follow up\'s thread (for a daemon that drops the send\'s own threadId); a held send keeps its thread on its row' },

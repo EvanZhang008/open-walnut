@@ -44,6 +44,7 @@ import { newestOfChain } from './thread-requests-said.js';
 import { stillAsks } from './ask-alike.js';
 import { answeredAsk, spokeOf } from './same-question.js';
 import { boxInputOn } from './box-input-switch.js';
+import { looseNews, looseWords, noteLooseTold } from './request-loose.js';
 import { requestNote, type RequestNote } from './request-place.js';
 import { requestResponseNow } from './request-response-switch.js';
 import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
@@ -382,7 +383,7 @@ export async function prepareThreadCapture(input: {
     open: open.map((t) => ({ id: t.id, title: t.title, state: t.state, ...(snoozedNow(t, nowMs) ? { snoozedUntil: t.snoozed!.until } : {}), ...(watchedNow(t) ? { watchedBy: t.watched!.by } : {}) })),
     closed: closed.map((t) => ({ id: t.id, title: t.title, how: t.closed!.how, by: t.closed!.by })),
     ...(planned.thread.titled ? {} : { untitled: true }), ...(said ? { said } : {}),
-    ...(requestResponseNow() && !planned.created ? { requests: requestNote(planned.thread, planned.message as never) } : {}),
+    ...(requestResponseNow() && !planned.created ? { requests: looseNews(task.id, planned.thread.id, requestNote(planned.thread, planned.message as never)) } : {}),
     ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
     ...(waits ? { waits: waits.id } : {}),
     ...(about ? { box: about } : {}),
@@ -414,6 +415,7 @@ export async function prepareThreadCapture(input: {
             await deliverMovedFollowUp({ node: filed.node, threadId: filed.thread.id, title: filed.thread.title, message: input.message, key: draft.key!, from: task.id, filed: true });
           }
         }
+        if (told) noteLooseTold(task.id, planned.thread.id, hint.requests);
         if (told) await store.noteClosesTold(task.id, closed.map((t) => t.id));
       } catch (err) {
         log.session.warn('org threads: message not filed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });
@@ -560,7 +562,7 @@ export function boxWords(b: NonNullable<ThreadHintState['box']>): string {
  * title in that line; a new thread beside open ones may be one of them, which is the line's merge.
  */
 function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitled' | 'open' | 'requests'>): string {
-  return `${s.requests ? requestWords(s.requests, !!s.untitled) : ''}${lineWords(s)}`;
+  return `${s.requests ? `${requestWords(s.requests, !!s.untitled)}${looseWords(s.threadId, s.requests)}` : ''}${lineWords(s)}`;
 }
 /** Which Request his message is taken for, so the agent speaks up only where it is another. A long card names the last few and where the rest are. */
 function requestWords({ now, others, more }: RequestNote, untitled: boolean): string {

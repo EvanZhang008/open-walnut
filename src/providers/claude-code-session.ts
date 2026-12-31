@@ -251,7 +251,9 @@ import { hardStopTokens } from '../core/sessions/context-full.js'
 import { setRunnerLaunchReader } from '../core/sessions/running-prompt.js'
 import { deliveryLatency, deliverySeries, outOfPathBetween, REAL_WAITS, resumeMachineShare, type KnownLineFate, type OutOfPathWaits } from './delivery-latency.js'
 import { memoryPressureSeenSince } from '../core/memory-pressure.js'
-import { linkDownIntervals, loadHostLinkLedger } from './host-link-ledger.js'
+import { linkDownIntervals, loadHostLinkLedger, podWaitIntervals } from './host-link-ledger.js'
+import { POD_WAIT_METRIC } from '../core/pods/pod-wait-metric.js'
+import { observe } from '../core/observability/metrics.js'
 import { joinAppendedPrompt, joinCallerAndContext } from '../core/sessions/prompt-blocks.js'
 import {
   openTurn,
@@ -18702,7 +18704,7 @@ export class SessionRunner {
     const target = session ?? this.findByClaudeId(sessionId)
     const hostKey = target?.host || '__local__'
     const now = Date.now()
-    const waits: OutOfPathWaits = { ...REAL_WAITS, linkDown: (from, to) => linkDownIntervals(hostKey, from, to, now) }
+    const waits: OutOfPathWaits = { ...REAL_WAITS, linkDown: (from, to) => linkDownIntervals(hostKey, from, to, now), podWait: (from, to) => podWaitIntervals(hostKey, from, to, now) }
     const lat = deliveryLatency(msgs, now, known, waits)
     const enqueuedAtMs = Math.min(...msgs.map((m) => Date.parse(m.enqueuedAt)).filter((t) => !Number.isNaN(t)), now)
     // A row that arrived before its path was up (a start, this server's attach, the host link) waited on that.
@@ -18736,11 +18738,14 @@ export class SessionRunner {
       ...(lat.darkWakeMs !== undefined ? { darkWakeMs: lat.darkWakeMs } : {}),
       ...(lat.serverDownMs !== undefined ? { serverDownMs: lat.serverDownMs } : {}),
       ...(lat.linkDownMs !== undefined ? { linkDownMs: lat.linkDownMs } : {}),
+      ...(lat.podWaitMs !== undefined ? { podWaitMs: lat.podWaitMs } : {}),
       ...(lat.heldMs !== undefined ? { heldMs: lat.heldMs } : {}),
       ...(lat.starvedMs !== undefined ? { starvedMs: lat.starvedMs } : {}),
       ...(machineMs > 0 ? { machineMs } : {}),
       ...(lat.writtenEarlier ? { writtenEarlier: true, fate: known?.fate } : {}),
     })
+    // The pod's share is no part of deliveryMs, so it has a metric and an alarm of its own.
+    if (lat.podWaitMs !== undefined) observe(POD_WAIT_METRIC, lat.podWaitMs)
     if (lat.deliveryMs === undefined) return
     // Stash on the target session instance for its next per-turn wide event
     // (forensic observability). The result handler that reads these lives on

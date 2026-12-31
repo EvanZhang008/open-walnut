@@ -147,6 +147,10 @@ describe('one question asked three times', () => {
     expect(again.thread.requests!.at(-1)!.title).toBe('Depth in the lower bed')
     expect((await served(id)).requests!.at(-1)!.title).toBe('Depth in the lower bed')
     expect((await patch({ in: '#6', title: 'Bulb depth in clay' })).status).toBe(200)
+    // Messages put in a Request by a call are counted first, with nothing written.
+    const stands = await stored(id), dry = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}/request-count`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ request: { in: '#2', messages: ['#6'] } }) })
+    expect([dry.status, await dry.json()]).toEqual([200, expect.objectContaining({ before: expect.objectContaining({ requests: 4 }), after: expect.objectContaining({ requests: 3 }) })])
+    expect(await stored(id)).toEqual(stands)
     for (const [bad, why] of [[{ in: '#6' }, '#6 is given no title'], [[{ in: '#5', title: 'Pots' }, { in: '#99', title: 'x' }], '#99 is no message of his']] as const) {
       const no = await patch(bad, { latest: 'Never written' })
       expect([no.status, no.body]).toEqual([400, expect.stringContaining(`request: ${why}`)])

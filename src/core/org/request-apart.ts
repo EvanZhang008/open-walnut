@@ -23,20 +23,32 @@ export function withinThread(t: OrgThread, id: string, how: Within): OrgThread {
   if (!key) throw new ThreadError('no_message', 404, `${id} is no question of his on ${t.id}.`);
   const own = e.msgs.flatMap((m, i) => (keyIn(m) === key ? [{ m, i }] : []));
   if (how === 'back') {
-    const was = own.find(({ m }) => m.apartFrom);
-    if (was && !own.some(({ m }) => m.sameAs) && e.msgs.some((m) => m.id === was.m.apartFrom)) e.setMessage(was.i, { sameAs: was.m.apartFrom, apartFrom: undefined });
+    const was = own.find(({ m }) => m.apartFrom), to = was?.m.apartFrom, at = to && (headsOf(e.msgs).get(to) ?? to);
+    // Where it was may stand in its own Request now (put there since): back would join the two to each other.
+    if (was && !own.some(({ m }) => m.sameAs || m.id === at) && e.msgs.some((m) => m.id === to)) e.setMessage(was.i, { sameAs: to, apartFrom: undefined });
     return e.t;
   }
-  const joined = own.find(({ m }) => m.sameAs);
-  if (!joined) {
-    if (headsOf(e.msgs).has(id)) throw new ThreadError('first_request', 409, `${id} asked it first: take the later one out instead.`);
-    return t;
-  }
-  const to = joined.m.sameAs!;
+  if (joinedIn(own)) return takenOut(t, id);
+  if (headsOf(e.msgs).has(id)) throw new ThreadError('first_request', 409, `${id} asked it first: take the later one out instead.`);
+  return t;
+}
+
+const joinedIn = (own: ReadonlyArray<{ m: Msg; i: number }>): { m: Msg; i: number } | undefined => own.find(({ m }) => m.sameAs);
+
+/**
+ * `t` with message `id`, which a pointer put in another's Request, out of it with every line of its request number. `his`: he took it
+ * out, so where it was is kept for "back" and nothing placed later moves it; what an agent took out keeps nothing, so it can move it again. Pure.
+ */
+export function takenOut(t: OrgThread, id: string, his = true): OrgThread {
+  const e = new Edit(t), key = keyIn(e.msgs.find((m) => m.id === id) ?? ({} as Msg)), own = key ? e.msgs.flatMap((m, i) => (keyIn(m) === key ? [{ m, i }] : [])) : [];
+  const joined = own.filter(({ m }) => m.sameAs);
+  if (!joined.length) return t;
+  // The last pointer of a request number speaks for it (headsOf).
+  const last = joined[joined.length - 1]!, to = last.m.sameAs!;
   // One joined through it stays with the question it is asked again of, not with this one.
   const ids = new Set(own.map(({ m }) => m.id));
   e.msgs.forEach((m, i) => { if (m.sameAs && ids.has(m.sameAs) && !ids.has(m.id)) e.setMessage(i, { sameAs: to }); });
-  e.setMessage(joined.i, { sameAs: undefined, apartFrom: to });
+  for (const j of joined) e.setMessage(j.i, j === last && his ? { sameAs: undefined, apartFrom: to } : { sameAs: undefined });
   return e.t;
 }
 

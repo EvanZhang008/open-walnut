@@ -1554,6 +1554,13 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   thread takes it and stays closed. No title, or a number that is no message of his there: `400 bad_input`, nothing of the call written, the message holds the call
   that works; `409 bad_input` while the experiment is off. On a message it is `asks` and `asksAbout`; a Request with no `asks` on any
   message is drawn as his words, with no number.
+  `messages: ["#12", "tm-..."]` (additive, 2026-12-30), 1 to 50 of his messages there: they go in the Request `in` is in, and `title` may be
+  left out; with no `in`, in a new one with that `title`, headed by the oldest of them. Only their place is written: no words, number, time,
+  read mark, decision or count moves. `400 bad_input` and nothing written where one of them is given two places, holds a titled Request with
+  others in it, or stands where the user put it himself. `POST /api/v1/tasks/:id/threads/:thread/request-count { request }` (additive,
+  2026-12-30) takes the same and writes nothing: `200 { task_id, before, after }`,
+  each `{ loose, requests, to_decide, to_read, unanswered }`: his messages in no Request, the Requests, the messages still his to decide or read,
+  and his that wait for an answer.
 - Older threads to today's shape (additive, 2026-12-24): `POST /api/v1/org/threads-one-shape`, asked for by hand, never made
   by the server itself (`core/org/thread-one-shape-run.ts`). `{ dry_run: true }` answers the numbers and writes nothing;
   `{ dry_run_at, nodes? }` writes, `dry_run_at` being the `at` of a dry run of the last 30 minutes (`409 dry_run_first`

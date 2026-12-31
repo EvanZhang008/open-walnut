@@ -15,6 +15,7 @@
  * it and, where it does, which no-action alarm counts it.
  */
 import { afterEach, describe, expect, it } from 'vitest'
+import { POD_WAIT_METRIC } from '../../../src/core/pods/pod-wait-metric.js'
 import { BUILTIN_ALARMS } from '../../../src/core/health-monitor/alarms.js'
 import { LIVE_MACHINE_METRIC, MinuteCollector, RESUME_MACHINE_METRIC } from '../../../src/core/health-monitor/collect.js'
 import { STALL_MACHINE_METRIC, STALL_OWN_METRIC } from '../../../src/core/stall-cause.js'
@@ -124,6 +125,7 @@ const MACHINE_SHARE: Record<string, { machineMetric: string } | { none: string }
   'send.delivery.resume': { machineMetric: RESUME_MACHINE_METRIC },
   // 2026-12-12: a live send's queue write waited 8 to 22 s on a machine woken from hibernation and starved.
   'send.delivery.live': { machineMetric: LIVE_MACHINE_METRIC },
+  [POD_WAIT_METRIC]: { none: 'the pod starts in its cluster, and this machine\'s sleep and time without a server are left out of it' },
 }
 
 describe('fix-task latency alarms count the machine apart', () => {

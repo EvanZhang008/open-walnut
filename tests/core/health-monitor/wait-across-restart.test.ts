@@ -39,6 +39,7 @@ const SURVIVES_RESTART: Record<string, { ledger: string; loader: string; site: t
   darkWake: { ledger: 'src/lib/sleep-ledger.ts', loader: 'loadSleepLedger', site: SERVER },
   serverDown: { ledger: 'src/lib/sleep-ledger.ts', loader: 'loadSleepLedger', site: SERVER },
   linkDown: { ledger: 'src/providers/host-link-ledger.ts', loader: 'loadHostLinkLedger', site: RECOVERY },
+  podWait: { ledger: 'src/providers/host-link-ledger.ts', loader: 'loadHostLinkLedger', site: RECOVERY },
 }
 
 describe('every out-of-path wait survives a restart', () => {

@@ -56,10 +56,10 @@ export function requestNamed(t: OrgThread, n: number): PlacedRequest | undefined
 /** His message has its place: he typed it in a box or took it apart himself, an agent titled or placed it, or it asks nothing. Pure. */
 export const hasPlace = (m: Msg): boolean => !askedKey(m) || !!(m.sameAs || m.followsTo || m.asks || m.re || m.replyTo || m.onQuestion || m.apartFrom || (m as { asksNothing?: unknown }).asksNothing);
 
-/** `t` with his message `id` in Request `to`; itself where it is there, or where it heads that Request. Pure. */
+/** `t` with his message `id` in Request `to`; itself where it is there, or where he took it, or a line of its request number, out of that Request. Pure. */
 export function withPlace(t: OrgThread, id: string, to: PlacedRequest): OrgThread {
-  const e = new Edit(t), i = e.msgs.findIndex((m) => m.id === id), m = e.msgs[i];
-  if (!m || to.ids.includes(id) || m.apartFrom === to.head) return t;
+  const e = new Edit(t), i = e.msgs.findIndex((m) => m.id === id), m = e.msgs[i], key = askedKey(m);
+  if (!m || to.ids.includes(id) || e.msgs.some((x) => (x === m || (key && askedKey(x) === key)) && x.apartFrom === to.head)) return t;
   // Not a question asked again (`asksAgain`): only the place.
   e.setMessage(i, { sameAs: to.head, asksAgain: [] });
   return e.t;
@@ -113,13 +113,21 @@ export function requestLines(file: Pick<ThreadsFile, 'threads'>, lines: readonly
   return (c) => read(c, threadIdNow(file, c.thread));
 }
 
+/** His messages on `t` that are in no titled Request, oldest first: those the agent has written something after, for the rest are of the turn that answers them. Pure. */
+export function looseOn(t: OrgThread): Msg[] {
+  const held = new Set(requestsOn(t).flatMap((r) => r.ids)), all = [t.opener as { replies?: unknown } | undefined, ...t.messages as readonly Msg[]];
+  const wrote = all.flatMap((h) => validReplies(h?.replies)).filter((r) => (r as { by?: string }).by !== 'human').reduce((a, r) => (r.at > a ? r.at : a), (t.messages as readonly Msg[]).reduce((a, m) => (m.answer && m.answer.at > a ? m.answer.at : a), t.reply_by === 'human' ? '' : t.replyAt ?? ''));
+  return (t.messages as readonly Msg[]).filter((m) => askedKey(m) && !held.has(m.id) && !(m as { asksNothing?: unknown }).asksNothing && !(m as ThreadMessage).delivery?.withdrawn && m.at < wrote);
+}
+
 /** At most this many of the other Requests a note names; the rest are in thread_get. */
 export const OTHERS_MAX = 5;
 /** What the note on his message `m` says of the Requests of `t`: the one it is taken for (`now`; none: the thread has none), and the others by what was said last, those with a number to name them by. */
-export interface RequestNote { now?: { no?: number; title: string }; others: Array<{ no: number; title: string }>; more: number }
+export interface RequestNote { now?: { no?: number; title: string }; others: Array<{ no: number; title: string }>; more: number; /** His older messages there in no Request. */ loose?: Array<{ id: string; no?: number; text: string }> }
 export function requestNote(t: OrgThread, m: Msg): RequestNote {
   const all = requestsOn(t), now = (hasPlace(m) && all.find((r) => r.ids.includes(m.id))) || goingOn(t, m);
   const called = (r: PlacedRequest): string => r.title ?? t.title;
   const others = all.filter((r) => r.head !== now?.head && r.no !== undefined).map((r) => ({ no: r.no!, title: called(r), at: lastSaid(t, r) })).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-  return { ...(now ? { now: { ...(now.no === undefined ? {} : { no: now.no }), title: called(now) } } : {}), others: others.slice(0, OTHERS_MAX).map(({ no, title }) => ({ no, title })), more: Math.max(0, others.length - OTHERS_MAX) };
+  const loose = looseOn(t).filter((x) => x.id !== m.id).map((x) => ({ id: x.id, ...(x.req !== undefined && !x.reqNode ? { no: x.req } : {}), text: x.text }));
+  return { ...(loose.length ? { loose } : {}), ...(now ? { now: { ...(now.no === undefined ? {} : { no: now.no }), title: called(now) } } : {}), others: others.slice(0, OTHERS_MAX).map(({ no, title }) => ({ no, title })), more: Math.max(0, others.length - OTHERS_MAX) };
 }

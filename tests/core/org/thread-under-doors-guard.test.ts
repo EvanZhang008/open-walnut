@@ -55,6 +55,7 @@ const PERFORMERS: Record<string, string> = {
 }
 
 const WORDS: Record<string, string> = {
+  'src/core/org/thread-chat-first.ts putRight': 'a split\'s own call: one message Walnut put on a card goes to the card it is of, no matter is read',
   'src/core/org/thread-followup-joins.ts keptUnderWords': 'told after a line\'s under= was written as a branch (threads_followup_joins kept it under because the reply gives the parent its own words): it names the branch it left and offers merge_into as the next step, never another under',
   'src/core/org/thread-agent-files-switch.ts joinWords': 'the one form of a join each door that knows the layers names (cardLineWords, proposalWords): the call; the door says the branch beside it',
   'src/core/org/reply-card-told.ts LINE_TOLD_TEXTS.merge': KNOWS,
