@@ -7,14 +7,16 @@
  * panel) goes through `markdownKeepingSource` instead: tiptap-markdown does not
  * round-trip byte for byte, so the raw serializer output rewrites lines nobody
  * touched (`|---|` becomes `| --- |`, `#` becomes `\#`, blank lines go). See
- * keepUntouchedSource for the merge, and tests/web/markdown-save-keeps-source.test.ts
+ * source-blocks.ts for how, and tests/web/markdown-save-keeps-source.test.ts
  * for the guard that keeps every saving surface on this path.
  */
 import { createDocument, type Editor } from '@tiptap/core';
-import type { Node as Doc } from '@tiptap/pm/model';
+import type { Fragment, Node as Doc } from '@tiptap/pm/model';
 import { normalizeForEditor } from './notes-content-preprocess';
 import { entityRefsToMarkdownLinks } from '@/utils/markdown';
 import { keepUntouchedSource } from '@/utils/markdown-keep-source';
+import { log } from '@/utils/log';
+import { sameDocument, sourceAroundEdits, sourceWithEdits, wordsShown, type Markdown } from './source-blocks';
 import { settleRawText } from './unsaved-words';
 
 /** The document `body` loads as: the parse setContent runs. */
@@ -27,70 +29,122 @@ export function loadDocument(ed: Editor, body: string): Doc {
 /** The Markdown the editor would make of `body` with nobody touching it: the same
  *  parse setContent runs, then the serializer. */
 export function serializeUntouched(ed: Editor, body: string): string {
-  return ed.storage.markdown.serializer.serialize(loadDocument(ed, body)) as string;
+  return spell(ed, loadDocument(ed, body));
 }
 
+const spell = (ed: Editor, content: Doc | Fragment): string => ed.storage.markdown.serializer.serialize(content) as string;
+
 interface KeepCache {
-  /** serializeUntouched(seed), computed once per seed: the merge base. */
+  /** serializeUntouched(seed), computed once per seed. */
   seed: string;
   untouched: string | null;
-  /** The last body handed out and what it became, so a save and the draft or
-   *  no-op check around it do not merge the same text twice. */
-  body?: string;
+  /** The last document saved and what it became, so a save and the draft or
+   *  no-op check around it do not build the same text twice. */
+  doc?: Doc;
   text?: string;
 }
 const caches = new WeakMap<Editor, KeepCache>();
+/**
+ * The document each editor's last text stands for: what a seed loads as, or, for a
+ * text a save made, the document it was made from. That one still has what a load
+ * drops (two spaces in a row, a space last), so the next save does not take it for
+ * an edit.
+ */
+const loaded = new WeakMap<Editor, { body: string; doc: Doc }>();
+
+function documentOf(ed: Editor, body: string): Doc {
+  const known = loaded.get(ed);
+  if (known?.body === body) return known.doc;
+  const doc = loadDocument(ed, body);
+  loaded.set(ed, { body, doc });
+  return doc;
+}
+
+function cacheOf(ed: Editor, seed: string): KeepCache {
+  let c = caches.get(ed);
+  if (!c || c.seed !== seed) caches.set(ed, c = { seed, untouched: null });
+  return c;
+}
 
 /** serializeUntouched(ed, seed), cached per editor and seed; null when it throws. */
 export function untouchedMarkdown(ed: Editor, seed: string): string | null {
-  let c = caches.get(ed);
-  if (!c || c.seed !== seed) {
-    let untouched: string | null = null;
-    try { untouched = serializeUntouched(ed, seed); } catch { /* no merge base */ }
-    c = { seed, untouched };
-    caches.set(ed, c);
-  }
+  const c = cacheOf(ed, seed);
+  try { c.untouched ??= spell(ed, documentOf(ed, seed)); } catch { /* not readable */ }
   return c.untouched;
 }
 
 /**
- * `body` (the editor's Markdown, default: read it now) with every line the user
- * did not edit put back to `seed`'s bytes, where `seed` is the body the editor
- * was loaded from (the bytes on disk, frontmatter split off). No seed: `body` as
- * it is.
+ * The editor's Markdown with every block the user did not edit in `seed`'s bytes,
+ * where `seed` is the body the editor was loaded from (the bytes on disk,
+ * frontmatter split off). No seed: the editor's own spelling.
  *
- * The kept text is used only when the editor loads it as the same document as
- * `body`: it loads and serializes to `body` itself, or both load and serialize to
- * the same text (loading also collapses runs of spaces, which typing can leave in
- * `body`). The first alone holds where the serializer's output does not load back
- * as itself, which a table cell's bold once caused for a whole note (2026-11-09).
- * Anything else writes `body`, the editor's own spelling, which is always a
- * correct save. Not "renders to the same HTML": the serializer is lossy (inline
- * code ending in a space loses the space after it), so the file's own bytes can
- * render better than the editor's spelling, and that check threw the whole merge
- * away (2026-11-07, a 153-line note).
+ * Built block by block from the document itself (source-blocks.ts), so the answer
+ * never turns on whether a whole text reads back as another one. It did until
+ * 2026-12-31: a merge by lines was used only when it loaded and serialized to the
+ * editor's text, or to what that text loads and serializes to. Neither holds in a
+ * note the serializer spells differently each time (a list next to a list of
+ * another kind) while the person has two spaces in a row or a space last, which a
+ * load drops: the whole note was then written in the editor's spelling, without
+ * its comments and tags.
  */
-export function markdownKeepingSource(ed: Editor, seed: string | null | undefined, body?: string): string {
-  if (body === undefined) settleRawText(ed);
-  const current = body ?? (ed.storage.markdown.getMarkdown() as string);
-  if (seed == null) return current;
-  const untouched = untouchedMarkdown(ed, seed);
-  const c = caches.get(ed)!;
-  if (c.body === current) return c.text!;
-  let text = current;
-  if (untouched != null) {
-    try {
-      const kept = keepUntouchedSource(seed, untouched, current);
-      if (kept === current) text = kept;
-      else {
-        const loaded = serializeUntouched(ed, kept);
-        if (loaded === current || loaded === serializeUntouched(ed, current)) text = kept;
-      }
-    } catch { /* the editor's spelling is always a correct save */ }
-  }
-  c.body = current;
+export function markdownKeepingSource(ed: Editor, seed: string | null | undefined): string {
+  settleRawText(ed);
+  const spelled = (): string => ed.storage.markdown.getMarkdown() as string;
+  if (seed == null) return spelled();
+  const c = cacheOf(ed, seed);
+  const doc = ed.state.doc;
+  if (c.doc === doc) return c.text!;
+  const text = built(ed, seed, doc) ?? mergedByLines(ed, seed, spelled());
+  c.doc = doc;
   c.text = text;
+  loaded.set(ed, { body: text, doc });
   return text;
+}
+
+/**
+ * The first text that reads as every word shown, once and in order, or as the
+ * editor's own spelling reads (some words no Markdown of the serializer's reads back
+ * as). Null when none does: a text not shown to be right is never saved, because
+ * lost or doubled words are worse than a respelled line.
+ */
+function built(ed: Editor, seed: string, doc: Doc): string | null {
+  const reads = (text: string): string => wordsShown(loadDocument(ed, text));
+  const words = wordsShown(doc);
+  const tried: Array<{ text: string; words: string }> = [];
+  const failed: string[] = [];
+  for (const build of [sourceWithEdits, sourceAroundEdits]) {
+    try {
+      const text = build(markdownOf(ed), seed, documentOf(ed, seed), doc);
+      tried.push({ text, words: reads(text) });
+      if (tried[tried.length - 1]!.words === words) return text;
+    } catch (err) { failed.push(`${build.name}: ${String(err)}`); }
+  }
+  const own = tried.length ? reads(spell(ed, doc)) : '';
+  const right = tried.find((t) => t.words === own);
+  if (!right) log.warn('notes', 'an edit could not be put into the source: saved by lines', { failed });
+  return right?.text ?? null;
+}
+
+function markdownOf(ed: Editor): Markdown {
+  return {
+    load: (body) => loadDocument(ed, body),
+    spell: (content) => spell(ed, content),
+    tokens: (body) => {
+      const count = (text: string): number => text.split(/\r\n|\r|\n/).length;
+      const read = entityRefsToMarkdownLinks(body);
+      // A reference written over two lines is a link on one: the lines have to be the source's.
+      return ed.storage.markdown.parser.md.parse(normalizeForEditor(count(read) === count(body) ? read : body), {});
+    },
+  };
+}
+
+/** For a source whose blocks cannot be told: the merge by lines, when it loads as what the editor shows. */
+function mergedByLines(ed: Editor, seed: string, current: string): string {
+  try {
+    const kept = keepUntouchedSource(seed, untouchedMarkdown(ed, seed) ?? current, current);
+    if (kept === current || sameDocument(loadDocument(ed, kept), loadDocument(ed, current))) return kept;
+  } catch { /* the editor's spelling has every word */ }
+  return current;
 }
 
 /** `content` loads as the document whose Markdown is `currentMd`: an external

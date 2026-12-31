@@ -22,8 +22,8 @@ declare module '@tiptap/core' {
       getMarkdown(): string;
       options: Record<string, unknown>;
       /** Markdown to the HTML setContent loads (FileMarkdownEditor's untouched spelling). */
-      parser: { parse(content: string, options?: { inline?: boolean }): string };
-      serializer: { serialize(doc: import('@tiptap/pm/model').Node): string };
+      parser: { parse(content: string, options?: { inline?: boolean }): string; /** markdown-it, with every rule the editor added once it has parsed. */ md: { parse(content: string, env: object): import('./source-blocks').Token[] } };
+      serializer: { serialize(content: import('@tiptap/pm/model').Node | import('@tiptap/pm/model').Fragment): string };
     };
     /**
      * WikiEmbedNode's own storage (wiki-embed-node.ts). `notePath` is the vault

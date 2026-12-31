@@ -15,8 +15,10 @@
  * the user changed come from `ours`. Where both touch the same lines (the user typed
  * into a table row the serializer also rewrote), the user's version wins.
  *
- * The caller still checks that the result means the same document as `current`
- * (see FileMarkdownEditor) and falls back to `current` when it does not.
+ * A line diff may pair up the wrong one of two blank lines, and the result then has a
+ * paragraph twice or a deleted one back, so the caller checks that it means the same
+ * document as `current`. An editor's save works block by block instead
+ * (components/notes/source-blocks.ts) and comes here only when it cannot.
  */
 import { threeWayMerge } from '@open-walnut/three-way-merge';
 

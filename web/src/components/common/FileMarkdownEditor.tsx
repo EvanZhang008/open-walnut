@@ -14,7 +14,7 @@
  *    off before the editor sees the body and re-prepended VERBATIM at save time
  *    (same splitFrontmatter/joinFrontmatter as Notes — metadata is never edited
  *    or re-serialized). The body keeps the file's own bytes on every line the
- *    user did not edit (keepUntouchedSource): the serializer's spelling reaches
+ *    user did not edit (markdownKeepingSource): the serializer's spelling reaches
  *    disk only where the user typed.
  *  - `onDirtyChange(true)` on the first genuine user edit. NotesEditor.onDirty
  *    fires only for real edits (programmatic content syncs are guarded), so the
@@ -119,7 +119,7 @@ export const FileMarkdownEditor = forwardRef<FileSourceEditorHandle, FileMarkdow
           : seedRef.current.body;
         // 程序装入后尚未编辑的正文保留原始字节，避免格式化被当成保存期间的新输入。
         if (appliedRef.current?.body === body) return appliedRef.current.text;
-        return joinFrontmatter(seedRef.current.frontmatter, ed && !ed.isDestroyed ? markdownKeepingSource(ed, seedRef.current.body, body) : body);
+        return joinFrontmatter(seedRef.current.frontmatter, ed && !ed.isDestroyed ? markdownKeepingSource(ed, seedRef.current.body) : body);
       },
       getBase: () => baseRef.current,
       /** See FileSourceEditorHandle.setBase — base moves, document does not. */

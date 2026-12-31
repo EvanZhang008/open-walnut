@@ -31,7 +31,8 @@ export function normalizeForEditor(md: string): string {
   if (!md.includes('[ ]') && !md.includes('[x]') && !md.includes('[X]')) return md;
   return md
     .split('\n')
-    .map((line) => (ORPHAN_CHECKBOX_RE.test(line) ? line + ' ' + ZWSP : line))
+    // Before the `\r` of a CRLF note: after it, the filler would be a line of its own.
+    .map((line) => (ORPHAN_CHECKBOX_RE.test(line) ? line.replace(/\r?$/, (end) => ` ${ZWSP}${end}`) : line))
     .join('\n');
 }
 

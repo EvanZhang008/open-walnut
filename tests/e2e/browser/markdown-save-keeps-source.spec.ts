@@ -12,7 +12,8 @@
  * field, a memory file on /memory): open a document the serializer would rewrite,
  * check that an untouched open writes nothing, then type at the end of one paragraph
  * with real keys and read the bytes back from the server. They must equal the
- * original with ONLY that line changed.
+ * original with ONLY that line changed. The rule for every way of writing Markdown is held
+ * without a browser by tests/web/notes-roundtrip/save-keeps-source.test.ts.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { isolateUiPrefs, openScratchpad } from './todo-panel-helpers'
@@ -125,6 +126,72 @@ test('a vault note on /notes keeps its own bytes', async ({ page }) => {
     await fetch(`${API}/api/notes-v2/folder/${encodeURIComponent(folder)}`, { method: 'DELETE' }).catch(() => {})
   }
 })
+
+/** Beside a list right above a checklist (which the serializer spells differently each time), everything
+ *  the editor has no node for or spells its own way. */
+const UNSTEADY = [
+  LINE,
+  '',
+  '<!-- a  comment to keep -->',
+  '',
+  'Words <span style="color:red">in red</span>, `code   with  spaces` and __bold__.',
+  '',
+  '<details>',
+  '<summary>More</summary>',
+  '',
+  'Inside.',
+  '',
+  '</details>',
+  '',
+  '| Name   | Count |',
+  '|:-------|------:|',
+  '| Kettle |     2 |',
+  '',
+  '* star',
+  '* second star',
+  '- [ ] box',
+  '',
+  'wrapped by',
+  'hand',
+  '',
+].join('\n')
+
+for (const [ends, eol] of [['LF', '\n'], ['CRLF', '\r\n']] as const) {
+  test(`a vault note with a list right above a checklist (${ends}) changes on the line typed on only, spaces in a row and a space last included`, async ({ page }) => {
+    const name = `Unsteady ${ends} ${Date.now()}${Math.random().toString(36).slice(2, 6)}`
+    const url = `${API}/api/notes-v2/content/${encodeURIComponent(`${name}.md`)}`
+    const read = async () => {
+      const res = await fetch(url)
+      expect(res.ok, `GET ${name}: ${res.status}`).toBe(true)
+      return ((await res.json()) as { content: string }).content
+    }
+    const body = UNSTEADY.replace(/\n/g, eol)
+    try {
+      const put = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: body }) })
+      expect(put.ok, `seed ${name}: ${put.status}`).toBe(true)
+      const original = await read()
+      expect(original, 'the seed reached the server').toContain(body)
+
+      await page.goto('/')
+      await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
+      await page.locator('.notes-tree-file:not(.notes-bookmark-row)', { hasText: name }).click()
+      const editor = page.locator('.notes-editor-pane .notes-editor-content .tiptap')
+      await expect(editor).toContainText('Inside.', { timeout: 20_000 })
+      await editor.locator('p', { hasText: LINE }).first().click()
+      await page.keyboard.press('End')
+      let typed = ''
+      // Each is saved before the next: one space, a space last, two in a row across a save, two at once.
+      for (const words of [' one two', ' three ', ' four', ' five  six']) {
+        await page.keyboard.type(words)
+        typed += words
+        await expect.poll(read, { timeout: 15_000, intervals: [250] }).toBe(original.replace(LINE, LINE + typed))
+      }
+      await page.screenshot({ path: `${SHOTS}/unsteady-${ends}-${test.info().project.name}.png` })
+    } finally {
+      await fetch(url, { method: 'DELETE' }).catch(() => {})
+    }
+  })
+}
 
 /** What a note can end in: the editor keeps an empty line after each, and adds it at the first focus. */
 const LAST_BLOCKS: Array<[string, string, string]> = [
