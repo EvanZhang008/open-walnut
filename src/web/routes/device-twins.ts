@@ -28,10 +28,20 @@ import { getCloudPairingEndpointAsync } from '../../core/pairing-targets.js'
 import { wellFormedRoutes, type DeviceRoute } from '../../core/devices/routes.js'
 import { callPrimaryControl } from './v1-control-relay.js'
 import { callerHeaders } from '../../lib/caller-name.js'
+import { withDeadline } from '../../lib/with-deadline.js'
 
 const SERVER_RELAY_SID = '__server__'
 const CLOUD_ADOPT_TIMEOUT_MS = 15_000
 const PRIMARY_ADOPT_TIMEOUT_MS = 10_000
+/**
+ * How long a phone that asks for its routes waits for the primary. Our own number, no protocol asks
+ * for it: in real use one ask took 9,090 ms while it still waited up to 10 s, and we want the whole
+ * route under 2 s. A primary that takes longer (a healthy one can, on the first ask after its start,
+ * when its Tailscale CLI is slow: core/tailnet.ts PEEK_WAIT_MS, twice) leaves its routes out of this
+ * answer. The call goes on for PRIMARY_ADOPT_TIMEOUT_MS, and an ask within PRIMARY_ADOPTION_TTL_MS
+ * of the primary's answer gets them. To change the wait, change it here.
+ */
+const PRIMARY_ANSWER_WAIT_MS = 1_500
 /** A companion's id does not change, and its copy of a pairing stays until revoked. */
 const CLOUD_ADOPTION_TTL_MS = 10 * 60_000
 /** The primary answers its LAN/tailnet routes too, and those move (DHCP, a tailnet going down). */
@@ -246,6 +256,10 @@ function twinRemovalDone(body: { revoked?: unknown; refused?: unknown }): boolea
  * Make `record`'s token work on the primary too, and return the primary's
  * direct routes (LAN, tailnet) plus its Tailscale state. Empty when the bridge
  * is down, the primary predates the action, or `record` is the Mac itself.
+ *
+ * Waits PRIMARY_ANSWER_WAIT_MS at most. The call goes on behind the answer: it is
+ * what makes the token work on the primary, and what it brings is in the cache for
+ * a phone that asks again within PRIMARY_ADOPTION_TTL_MS.
  */
 export async function adoptOnPrimary(record: DeviceRecord): Promise<PrimaryAnswer> {
   const hash = record.tokenHash
@@ -256,7 +270,7 @@ export async function adoptOnPrimary(record: DeviceRecord): Promise<PrimaryAnswe
   if (self && hasOwnerRights(reg, self, isCompanion())) return NO_PRIMARY_ANSWER
   const hit = primaryTwins.get(hash)
   if (hit && Date.now() < hit.expiresAt) return hit.answer
-  return dedupe(hash, async (): Promise<PrimaryAnswer> => {
+  const asked = dedupe(hash, async (): Promise<PrimaryAnswer> => {
     if (isTombstoned(hash)) return NO_PRIMARY_ANSWER
     const outcome = await callPrimaryControl('server.devices.adopt', SERVER_RELAY_SID, {
       ...adoptBody(record), tokenHash: hash,
@@ -276,12 +290,14 @@ export async function adoptOnPrimary(record: DeviceRecord): Promise<PrimaryAnswe
     primaryTwins.set(hash, { answer, expiresAt: Date.now() + PRIMARY_ADOPTION_TTL_MS })
     return answer
   })
+  return withDeadline(asked, primaryAnswerWaitMs, () => NO_PRIMARY_ANSWER)
 }
 
 // ── Revoke ──────────────────────────────────────────────────────────────────
 
 const retryTimers = new Set<NodeJS.Timeout>()
 let removeRetryMs = REMOVE_RETRY_MS
+let primaryAnswerWaitMs = PRIMARY_ANSWER_WAIT_MS
 
 /**
  * Remove the other box's copy, and keep trying while it is unreachable: until
@@ -337,11 +353,17 @@ export async function removeTwinOnce(tokenHash: string): Promise<boolean> {
   }
 }
 
+/** Tests: wait for the adoptions still on their way, the ones behind an answer included. */
+export async function _settleAdoptionsForTesting(): Promise<void> {
+  await Promise.allSettled([...inFlight.values()])
+}
+
 /** Test seam: forget every cached twin, in-flight call, tombstone, retry and warning clock. */
-export function _resetDeviceTwinsForTesting(opts: { retryMs?: number } = {}): void {
+export function _resetDeviceTwinsForTesting(opts: { retryMs?: number; answerWaitMs?: number } = {}): void {
   for (const t of retryTimers) clearTimeout(t)
   retryTimers.clear()
   removeRetryMs = opts.retryMs ?? REMOVE_RETRY_MS
+  primaryAnswerWaitMs = opts.answerWaitMs ?? PRIMARY_ANSWER_WAIT_MS
   cloudTwins.clear()
   primaryTwins.clear()
   inFlight.clear()

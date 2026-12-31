@@ -6,9 +6,10 @@
  *  - GET /api/v1/routes as a phone paired HERE: the companion's own route plus
  *    the primary's LAN and tailnet routes, from `server.devices.adopt` over the
  *    bridge (the bridge is the one thing faked);
+ *    a primary that is slow, asleep or away does not hold the phone's answer;
  *  - a revoke here relays `server.devices.revoke-by-hash`, so the primary's copy goes too.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest'
 import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -27,9 +28,10 @@ vi.mock('../../../src/web/ws/bridge-registry.js', async (importOriginal) => {
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { startServer, stopServer } from '../../../src/web/server.js'
 import { _resetDeviceAuthForTesting } from '../../../src/core/device-auth.js'
-import { _resetDeviceTwinsForTesting, adoptOnPrimary, revokeAdoptionTwin } from '../../../src/web/routes/device-twins.js'
+import { _resetDeviceTwinsForTesting, _settleAdoptionsForTesting, adoptOnPrimary, revokeAdoptionTwin } from '../../../src/web/routes/device-twins.js'
 import { _resetAuthRateLimitForTesting } from '../../../src/web/middleware/auth-rate-limit.js'
 import { BridgeOfflineError } from '../../../src/web/ws/bridge-registry.js'
+import { log } from '../../../src/logging/index.js'
 import { handleDevicesRelayAction } from '../../../src/core/devices/relay.js'
 
 const sha = (t: string) => crypto.createHash('sha256').update(t, 'utf-8').digest('hex')
@@ -79,6 +81,9 @@ async function waitFor(check: () => boolean, ms = 5_000): Promise<void> {
   }
 }
 
+/** For every case that is not about a slow primary: its answer never races the route's wait. */
+const NO_RUSH_MS = 60_000
+
 const PRIMARY_ROUTES = [
   { kind: 'lan', origin: 'http://192.168.1.20:3456', label: 'This network (Wi-Fi)', instance: PRIMARY_ID },
   { kind: 'tailnet', origin: 'http://100.101.102.103:3456', label: 'Tailscale (anywhere this machine is on)', instance: PRIMARY_ID },
@@ -99,7 +104,7 @@ beforeEach(async () => {
   await seed()
   bridgeRequestMock.mockReset()
   bridgeRequestMock.mockResolvedValue({ ok: true, result: { removed: 0 } })
-  _resetDeviceTwinsForTesting()
+  _resetDeviceTwinsForTesting({ answerWaitMs: NO_RUSH_MS })
   _resetAuthRateLimitForTesting()
 })
 
@@ -176,12 +181,13 @@ describe('GET /api/v1/routes on the companion', () => {
     expect(frames('server.devices.adopt')).toHaveLength(1)
   })
 
-  it('bridge offline or a primary that predates the action: just this box\'s route, still 200', async () => {
+  it('bridge offline, a primary that predates the action or one that refuses: just this box\'s route, still 200', async () => {
     for (const fail of [
       () => bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('__local__')),
       () => bridgeRequestMock.mockResolvedValue({ ok: false, error: 'Unknown control action: server.devices.adopt', errorKind: 'bad_request' }),
+      () => bridgeRequestMock.mockResolvedValue({ ok: false, error: 'this pairing was revoked here', errorKind: 'bad_request' }),
     ]) {
-      _resetDeviceTwinsForTesting()
+      _resetDeviceTwinsForTesting({ answerWaitMs: NO_RUSH_MS })
       fail()
       const r = await call('GET', '/api/v1/routes', T.phone)
       expect(r.status).toBe(200)
@@ -194,6 +200,84 @@ describe('GET /api/v1/routes on the companion', () => {
     bridgeRequestMock.mockResolvedValue({ ok: true, result: { name: 'mac-primary', adopted: false, instance: PRIMARY_ID, routes: PRIMARY_ROUTES } })
     expect((await call('GET', '/api/v1/routes', T.mac)).body.device).toBe('mac-primary')
     expect((await call('GET', '/api/v1/routes')).status).toBe(401)
+  })
+})
+
+describe('GET /api/v1/routes on the companion while the primary is slow', () => {
+  type Reply = { ok: boolean; result: Rec }
+  /** The adopt calls the fake primary holds, oldest first; each is answered by hand. */
+  let held: Array<{ answer: (r: Reply) => void; fail: (err: Error) => void }> = []
+  const adopted: Reply = { ok: true, result: { name: 'my-phone', adopted: true, instance: PRIMARY_ID, routes: PRIMARY_ROUTES, tailscale: { installed: true, running: true } } }
+  const askRoutes = async () => {
+    const r = await call('GET', '/api/v1/routes', T.phone)
+    expect(r.status).toBe(200)
+    return { kinds: r.body.routes.map((x: { kind: string }) => x.kind) as string[], tailscale: r.body.tailscale }
+  }
+  const CLOUD_ONLY = { kinds: ['cloud'], tailscale: undefined }
+  const ALL = { kinds: ['lan', 'tailnet', 'cloud'], tailscale: { installed: true, running: true } }
+  /** The primary has been asked `n` times. A busy machine may send the frame after the short wait. */
+  const askedPrimary = (n: number) => vi.waitFor(() => expect(held).toHaveLength(n), { timeout: 5_000 })
+
+  beforeEach(() => {
+    held = []
+    _resetDeviceTwinsForTesting({ answerWaitMs: 20 })
+    bridgeRequestMock.mockImplementation((_a: string, _c: string, frame: { action: string }) => (
+      frame.action === 'server.devices.adopt'
+        ? new Promise((resolve, reject) => { held.push({ answer: resolve, fail: reject }) })
+        : Promise.resolve({ ok: true, result: { name: 'my-phone', revoked: true } })
+    ))
+  })
+  afterEach(() => {
+    for (const h of held) h.fail(new Error('test over'))
+    vi.useRealTimers()
+  })
+
+  it('answers this box\'s route while the primary still has not; one call at a time for a pairing', async () => {
+    // The primary never answers in this test: getting an answer at all is not waiting for it.
+    expect(await askRoutes()).toEqual(CLOUD_ONLY)
+    await askedPrimary(1)
+    expect(await askRoutes()).toEqual(CLOUD_ONLY)
+    expect(held).toHaveLength(1)
+  })
+
+  it('the call goes on behind the answer: the next ask has what it brought, and an old answer is never given', async () => {
+    expect(await askRoutes()).toEqual(CLOUD_ONLY)
+    await askedPrimary(1)
+    held[0].answer(adopted)
+    await _settleAdoptionsForTesting()
+    expect(await askRoutes()).toEqual(ALL)
+    expect(held).toHaveLength(1)
+    // Past the minute an answer counts as new (only Date moves), the primary slow again.
+    vi.setSystemTime(Date.now() + 61_000)
+    expect(await askRoutes()).toEqual(CLOUD_ONLY)
+    await askedPrimary(2)
+  })
+
+  it('calls that fail behind the answer warn once per window, not once per ask', async () => {
+    const warn = vi.spyOn(log.web, 'warn')
+    try {
+      for (let n = 1; n <= 3; n++) {
+        await askRoutes()
+        await askedPrimary(n)
+        held[n - 1].fail(new Error('no answer'))
+        await _settleAdoptionsForTesting()
+      }
+      expect(warn.mock.calls.filter(([m]) => String(m).includes('did not adopt a pairing'))).toHaveLength(1)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('a pairing revoked after its ask was answered: the late adoption is taken back and not kept', async () => {
+    const record = await find('my-phone') as unknown as import('../../../src/core/device-auth.js').DeviceRecord
+    expect(await askRoutes()).toEqual(CLOUD_ONLY)
+    await askedPrimary(1)
+    expect((await call('DELETE', '/api/devices/my-phone', T.phone)).status).toBe(200)
+    expect(frames('server.devices.revoke-by-hash')).toHaveLength(0) // waits for the adoption on its way
+    held[0].answer(adopted)
+    await waitFor(() => frames('server.devices.revoke-by-hash').length > 0)
+    await _settleAdoptionsForTesting()
+    expect(await adoptOnPrimary(record)).toEqual({ routes: [], tailscale: null })
   })
 })
 

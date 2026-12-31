@@ -9,7 +9,8 @@
  *  - PRIMARY: its LAN and tailnet routes, plus the cloud route once the
  *    companion adopted the caller's pairing;
  *  - REPLICA: its own (cloud) route, plus the primary's LAN and tailnet routes
- *    once the primary adopted it over the bridge.
+ *    once the primary adopted it over the bridge. It waits for the primary only
+ *    briefly: a slow one leaves this box's own route.
  * A caller without a device (an API key, the loopback console) gets the routes
  * that need no adoption. Every failure on the far side leaves only that route
  * out; the answer is still 200.

@@ -73,7 +73,9 @@ it calls `GET /api/v1/routes`, and the box it reached copies the pairing's sha25
 hash (never the token) into the other box's registry before listing that box's
 routes. The machine does this through its own cloud credential
 (`POST /api/devices/adopt`); the companion does it over the bridge
-(`server.devices.adopt`). Removing or re-pairing a device on either box removes the
+(`server.devices.adopt`), and waits for the machine 1.5 seconds at most: after that
+the phone gets the companion's own route alone, and keeps the direct routes it
+already knows. Removing or re-pairing a device on either box removes the
 copy on the other one.
 
 A phone that paired with the companion before this feature existed needs no new
