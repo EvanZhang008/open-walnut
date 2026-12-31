@@ -40,7 +40,7 @@ import { homeWritesStopped } from '../lib/leader-clocks.js';
 import { registerHostHandOffWait } from './host-handoff-wait.js';
 import { getSessionByClaudeIdSync } from './session-tracker.js';
 import { noteDrainEnded, runAskedStarts } from './offline-merge/asked-starts.js';
-import { companionConfigured, companionEmptyAsOf, companionWaitWords, mark, noteCompanionRead, readCompanionSoon } from './offline-merge/companion-read.js';
+import { companionConfigured, companionEmptyAsOf, companionReplacedSince, companionWaitWords, mark, noteCompanionRead, readCompanionSoon } from './offline-merge/companion-read.js';
 import { heldCloseTask, isHeldClose, replayHeldClose } from './offline-merge/held-close.js';
 import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
 
@@ -486,7 +486,7 @@ async function drainRounds(
       noteCompanionWrites(reply.writes);
       // And which of them it still holds something open of: named with the experiment off until it ended.
       noteCompanionHolds(reply.holds);
-      if (batch.kinds.includes('task-create')) noteCompanionRead(asked, records.length > 0 || onlyLeft, reply.taskQueue);
+      if (batch.kinds.includes('task-create')) noteCompanionRead(asked, records.length > 0 || onlyLeft, reply.taskQueue, reply.journalId);
       if (onlyLeft) return false;
       const named = await drainedV2Kinds(conn.hostKey);
       // The ending round brought something written meanwhile: taken from a round that names every kind.
@@ -1242,7 +1242,7 @@ async function applyTaken(
       const notYetAll = (before?.notYetAll ?? 0) + (err.notYet ? 1 : 0);
       const early = err.notYet === true && notYet <= notYetTries && notYetAll <= notYetTotal;
       const since = fail?.since ?? mark();
-      const over = byCompanion && !onItsWay && emptyAsOf > since;
+      const over = byCompanion && !onItsWay && emptyAsOf > since && !companionReplacedSince(record.at + batch.offset);
       const free = unbounded ? !over : early;
       return waitApart(batch, record, { key, retryKey, count: free ? fail?.count ?? 0 : count, notYet, notYetAll, free, over, since, unbounded, tell: byCompanion && !onItsWay && !early, reason: over ? `${reason}, and your cloud companion has handed over all it recorded` : reason, taskId, callerSid, opName, letter, ...(err.callerOnly ? { callerOnly: err.callerOnly } : {}), ...(err.untilDone ? { untilDone: err.untilDone, told: fail?.told } : {}) });
     }
@@ -1379,9 +1379,9 @@ async function tellOfWait(batch: Batch, record: OfflineRecord, st: Pick<TakeStat
   const key = { hostKey: host, home: WALNUT_HOME, opId: `waits:${recordOpId(record) ?? record.seq}`, rev: 1 };
   if (lookupJournaled(key)) return true;
   const sid = taskRunSession(record as { kind?: unknown });
-  if (!(await st.letter('waiting', `session ${sid} on ${host} works for a task (${st.taskId}) that has not reached ${thisMachine()}: ${companionWaitWords()}. The session goes on there, and what it does is kept there until its task is here`))) return false;
+  if (!(await st.letter('waiting', `session ${sid} on ${host} works for a task (${st.taskId}) that has not reached ${thisMachine()}: ${companionWaitWords(record.at + batch.offset)}. The session goes on there, and what it does is kept there until its task is here`))) return false;
   recordApplied(key, { outcome: 'applied', source: 'drain', detail: 'told that it waits' });
-  log.session.warn('offline handover: a session the host started waits for its task; the user\'s letter says so', { host, seq: record.seq, sessionId: sid, taskId: st.taskId, for: companionWaitWords() });
+  log.session.warn('offline handover: a session the host started waits for its task; the user\'s letter says so', { host, seq: record.seq, sessionId: sid, taskId: st.taskId, for: companionWaitWords(record.at + batch.offset) });
   return true;
 }
 

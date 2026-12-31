@@ -10,15 +10,55 @@
  *
  * A read is placed by when it was asked for, on a count of its own (`mark`), never by a wall clock. In
  * memory: after a restart a waiting record and the read it needs both start again.
+ *
+ * And by whom: a companion set up anew answers with a journal of its own, which says nothing of what the
+ * one before it held. Each read names its journal (`journalId`, core/companion-journal.ts), and which one
+ * was read last, and since when, is kept in the ledger, so a restart does not forget it. A session
+ * whose record is older than the first read of another companion is not ended by that one's empty answer.
  */
 
+import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
+import { COMPANION_HANDOVER_HOST } from '../companion-journal-drain.js';
+import { lookupJournaled, recordApplied } from './ledger.js';
 
 let marks = 0;
 /** When the last read that found both empty was asked for. */
 let emptyAsked = 0;
 /** What the last read that did not end the waits met. */
 let short: 'records' | 'queue' | 'older' | null = null;
+
+/** The companion read last: its journal, and since when it answers in another one's place (null: no other is known). */
+interface Read { id: string; replacedAt: number | null }
+let last: Read | null = null;
+const READ_KEY = { hostKey: COMPANION_HANDOVER_HOST, home: WALNUT_HOME, opId: 'companion-journal-read', rev: 1 };
+/** The ledger forgets a row after weeks: the companion's is written again well before. */
+const WRITE_AGAIN_MS = 24 * 60 * 60_000;
+let writtenAt = 0;
+
+function lastRead(): Read | null {
+  if (last) return last;
+  try {
+    const row = JSON.parse(lookupJournaled(READ_KEY)?.detail ?? 'null') as Partial<Read> | null;
+    if (typeof row?.id === 'string') last = { id: row.id, replacedAt: typeof row.replacedAt === 'number' ? row.replacedAt : null };
+  } catch { /* not a row of ours */ }
+  return last;
+}
+
+function noteWhichCompanion(id: string, now = Date.now()): void {
+  const before = lastRead();
+  if (before?.id === id && now - writtenAt < WRITE_AGAIN_MS) return;
+  if (before && before.id !== id) log.session.warn('offline handover: another companion answers now than the one read before; what that one held is not known', {});
+  last = before?.id === id ? before : { id, replacedAt: before ? now : null };
+  writtenAt = now;
+  recordApplied(READ_KEY, { outcome: 'noop', source: 'drain', detail: JSON.stringify(last) }, now);
+}
+
+/** Whether another companion than the one read now may have recorded what was made `at`: this one's empty answer says nothing of it. */
+export function companionReplacedSince(at: number): boolean {
+  const replacedAt = lastRead()?.replacedAt;
+  return typeof replacedAt === 'number' && at < replacedAt;
+}
 
 /** Now, on this module's count: what is marked later is greater. */
 export function mark(): number {
@@ -32,17 +72,20 @@ export function companionEmptyAsOf(): number {
 
 /**
  * One read of the companion's journal for every kind it writes, asked at `asked`: `records`, whether it
- * brought any or left some there; `taskQueue`, the companion's word for its queue.
+ * brought any or left some there; `taskQueue`, the companion's word for its queue; `journalId`, which journal
+ * it is (absent: an older companion, which does not say).
  */
-export function noteCompanionRead(asked: number, records: boolean, taskQueue: unknown): void {
+export function noteCompanionRead(asked: number, records: boolean, taskQueue: unknown, journalId?: unknown): void {
+  if (typeof journalId === 'string' && journalId) noteWhichCompanion(journalId);
   if (records) short = 'records';
   else if (typeof taskQueue !== 'number') short = 'older';
   else if (taskQueue > 0) short = 'queue';
   else { short = null; emptyAsked = Math.max(emptyAsked, asked); }
 }
 
-/** What a session that waits for its task waits for, in the letter's words. */
-export function companionWaitWords(): string {
+/** What a session whose record was made `at` waits for, in the letter's words. */
+export function companionWaitWords(at: number): string {
+  if (companionReplacedSince(at)) return 'your cloud companion was set up anew since, and what the one before it still held may not come';
   switch (short) {
     case 'older': return 'your cloud companion runs an older version that does not say whether every task it recorded was handed over; update it';
     case 'queue': case 'records': return 'your cloud companion still holds changes that were not handed over yet';
@@ -82,4 +125,6 @@ export function _setCompanionForTesting(c: Companion | null): void {
   companion = c ?? real;
   emptyAsked = 0;
   short = null;
+  last = null;
+  writtenAt = 0;
 }

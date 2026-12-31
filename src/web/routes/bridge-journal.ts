@@ -5,7 +5,7 @@
  * answers, with its reply shapes, so the Mac's handover (core/offline-handover.ts)
  * runs unchanged over it:
  *
- *   {cmd:'offline.drain', params:{home, kinds, after?}}  -> {ok, records, more, now, writes, taskQueue}
+ *   {cmd:'offline.drain', params:{home, kinds, after?}}  -> {ok, records, more, now, writes, taskQueue, journalId}
  *   {cmd:'offline.ack',   params:{home, seqs, now}} -> {ok, remaining, ignored?}
  *   {cmd:'offline.blob',  params:{sha, offset}}  -> {ok, sha, offset, size, data, done}
  *

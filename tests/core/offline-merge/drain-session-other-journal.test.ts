@@ -63,7 +63,7 @@ const fieldsRec = (taskId: string, note: string, by: string, base = '') => ({
  * companion's word for its task queue. `batch`: how many records one read hands out. `after: false`: a
  * host of an older build, which answers from its journal's start whatever is asked.
  */
-function journal(hostKey: string, records: Array<Record<string, unknown>>, o: { taskQueue?: number; batch?: number; after?: false } = {}) {
+function journal(hostKey: string, records: Array<Record<string, unknown>>, o: { taskQueue?: number; journalId?: string; batch?: number; after?: false } = {}) {
   const pending = [...records]
   const rescued: string[] = []
   const waits: number[][] = []
@@ -76,7 +76,7 @@ function journal(hostKey: string, records: Array<Record<string, unknown>>, o: { 
         if (cmd === 'offline.drain') {
           const all = pending.filter((r) => (!Array.isArray(p?.kinds) || (p.kinds as string[]).includes(String(r.kind))) && (o.after === false || Number(r.seq) > Number(p?.after ?? 0)))
           const records = all.slice(0, o.batch ?? 200)
-          return { ok: true, records, more: all.length > records.length, now: Date.now(), ...(o.taskQueue !== undefined ? { taskQueue: o.taskQueue } : {}) }
+          return { ok: true, records, more: all.length > records.length, now: Date.now(), ...(o.taskQueue !== undefined ? { taskQueue: o.taskQueue } : {}), ...(o.journalId ? { journalId: o.journalId } : {}) }
         }
         if (cmd === 'offline.ack' && Array.isArray(p?.waits)) waits.push(p.waits as number[])
         if (cmd === 'offline.ack') for (const s of (p?.seqs as number[]) ?? []) { const i = pending.findIndex((r) => r.seq === s); if (i !== -1) pending.splice(i, 1) }
@@ -461,5 +461,47 @@ describe('a session record that is never waited for', () => {
     expect(await getTask(rec!.taskId)).toMatchObject({ title: 'Quay moved', description: 'Moved here' })
     expect((await getTask(id)).description).toBeFalsy()
     expect(stopped(s)).toEqual([])
+  })
+})
+
+// Last: which companion was read is kept in the ledger, so the cases after it would wait on it too.
+describe('a companion set up anew', () => {
+  const HOST = 'newdev'
+  const again = async (box: ReturnType<typeof journal>, times: number) => { for (let i = 0; i < times; i++) await drain(box) }
+  beforeEach(() => {
+    _setCompanionForTesting({ configured: async () => true, read: async () => undefined })
+    _setHandoverBackoffForTesting([1, 1], { notYetTries: 0, notYetWaitsMs: [0] })
+  })
+
+  it('a companion set up anew answers with an empty journal: that ends no session whose record is older, also after a restart, and the letter says so', async () => {
+    const old = sid(), oldId = minted(), rec = runRec(old, oldId, HOST)
+    const box = journal(HOST, [rec])
+    await drain(journal(COMPANION, [], { taskQueue: 0, journalId: `first-${HOST}` }))
+    const anew = () => journal(COMPANION, [], { taskQueue: 0, journalId: `second-${HOST}` })
+    await again(box, 6)
+    await drain(anew())
+    await again(box, 3)
+    // This server restarts: the read before it is still known to be another companion's.
+    _resetOfflineHandoverForTesting()
+    _setHandoverBackoffForTesting([1, 1], { notYetTries: 0, notYetWaitsMs: [0] })
+    _setCompanionForTesting({ configured: async () => true, read: async () => undefined })
+    await again(box, 6)
+    await drain(anew())
+    await again(box, 3)
+    expect(box.pending).toHaveLength(1)
+    expect(stopped(old)).toEqual([])
+    expect(entriesOf(rec.opId).map((e) => e.kind)).toEqual(['waiting'])
+    // A session of the new companion's own time is judged by its word, as before.
+    const s = sid()
+    const later = journal(HOST, [runRec(s, minted(), HOST, { at: Date.now() + 1_000 })])
+    await again(later, 6)
+    await drain(anew())
+    await again(later, 3)
+    expect(later.pending).toEqual([])
+    await vi.waitFor(() => expect(stopped(s)).toHaveLength(1))
+    // The task comes after all (the companion before is back): the older one is taken over.
+    await drain(journal(COMPANION, [createRec(oldId, 'Quay kept')], { taskQueue: 0, journalId: `first-${HOST}` }))
+    await again(box, 3)
+    expect(await getSessionByClaudeId(old)).toMatchObject({ taskId: oldId })
   })
 })

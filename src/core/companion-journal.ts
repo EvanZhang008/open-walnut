@@ -42,6 +42,7 @@ import { WALNUT_HOME } from '../constants.js'
 import { log } from '../logging/index.js'
 import { createOfflineJournal, type AppendOpts, type AppendResult, type JournalRecord, type OfflineJournal } from '../providers/offline-journal-core.js'
 import { writeJsonFile } from '../utils/fs.js'
+import { noteDiskWrite } from './observability/disk-writes.js'
 import { followerKind } from './server-role.js'
 import type { NoteFrom } from './sessions/kept-session-patch.js'
 import { COMPANION_FIELDS_KIND, CREATES_SAY_NOT_LOCAL } from './offline-merge/companion-task-fields.js'
@@ -55,6 +56,24 @@ export const COMPANION_DRAIN_BATCH = 200
 
 export const companionJournalDir = (): string => path.join(WALNUT_HOME, 'cache', 'journal')
 const drainsFile = (): string => path.join(companionJournalDir(), 'drains.json')
+const idFile = (): string => path.join(companionJournalDir(), 'journal-id.txt')
+
+/**
+ * Which journal this is, made with it and kept beside it: a companion set up anew has another, so the Mac
+ * never takes its empty journal for the word of the one before (offline-merge/companion-read.ts).
+ */
+async function journalId(): Promise<string | undefined> {
+  const read = () => fs.promises.readFile(idFile(), 'utf8').then((t) => t.trim() || undefined, () => undefined)
+  const have = await read()
+  if (have) return have
+  try {
+    // `wx`: two drains at once keep one id.
+    const id = crypto.randomUUID()
+    await fs.promises.writeFile(idFile(), id, { flag: 'wx', mode: 0o600 })
+    noteDiskWrite(idFile(), id.length)
+  } catch { /* written meanwhile, or not writable: read again */ }
+  return read()
+}
 
 const onCompanion = (): boolean => followerKind() === 'companion'
 
@@ -679,8 +698,9 @@ export function startCompanionJournalDue(): { stop: () => void } {
  * `holds`: those of them the Mac is still owed something of (kindsStillHeld), read after the batch
  * was taken, so a record of this very batch counts until it is acked. `taskQueue`: how many task writes
  * the Mac has not taken from the task queue (offline-merge/companion-read.ts). `after`: the records past that seq alone.
+ * `journalId`: which journal this is (journalId above).
  */
-export async function drainCompanionJournal(kinds: string[] | null, after?: number): Promise<{ ok: boolean; records: JournalRecord[]; more: boolean; now: number; writes: string[]; holds: string[]; taskQueue?: number; error?: string; why?: string }> {
+export async function drainCompanionJournal(kinds: string[] | null, after?: number): Promise<{ ok: boolean; records: JournalRecord[]; more: boolean; now: number; journalId?: string; writes: string[]; holds: string[]; taskQueue?: number; error?: string; why?: string }> {
   if (kinds) {
     const next = [...new Set(kinds)].sort()
     const have = [...readDrains()].sort()
@@ -702,7 +722,8 @@ export async function drainCompanionJournal(kinds: string[] | null, after?: numb
   const holds = await kindsStillHeld()
   if (out.error) return { ok: false, ...out, writes, holds }
   if (out.records.length) log.session.info('companion journal: drained', { records: out.records.length, more: out.more, firstSeq: out.records[0].seq, lastSeq: out.records[out.records.length - 1].seq })
-  return { ok: true, ...out, writes, holds, ...(taskQueue !== undefined ? { taskQueue } : {}) }
+  const id = await journalId()
+  return { ok: true, ...out, writes, holds, ...(taskQueue !== undefined ? { taskQueue } : {}), ...(id ? { journalId: id } : {}) }
 }
 
 /** `macNow`: the Mac's clock after it applied them (the handover sends it with the ack). */
