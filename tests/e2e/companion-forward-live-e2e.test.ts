@@ -85,7 +85,8 @@ function gitEnv(): NodeJS.ProcessEnv {
 let base = ''
 let procs: LiveProcs | null = null
 let unhookTerm: (() => void) | null = null
-const tokens = { phone: '', local: '' }
+// The Mac's server signs in with its own token: what comes with it is a program's (credential-class.ts), never the person's phone.
+const tokens = { phone: '', mac: '', local: '' }
 const companion: LiveServer = blankServer('companion')
 const primary: LiveServer = blankServer('primary')
 
@@ -170,6 +171,7 @@ async function startCompanion(): Promise<void> {
   const now = new Date().toISOString()
   await fsp.writeFile(path.join(companion.data, 'auth.json'), JSON.stringify({ devices: [
     { name: 'phone', tokenHash: sha256(tokens.phone), createdAt: now },
+    { name: 'mac', tokenHash: sha256(tokens.mac), createdAt: now },
     { name: 'bridge-local', tokenHash: sha256(tokens.local), createdAt: now, kind: 'machine' },
   ] }), { mode: 0o600 })
   await bootServer(companion, 'companion', true, serverEnv(companion, {
@@ -203,7 +205,7 @@ async function startPrimary(): Promise<void> {
   await layWire()
   await prepareServer(primary, base, 'primary')
   execFileSync('git', ['init', '-q', primary.data], { env: gitEnv() })
-  execFileSync('git', ['-C', primary.data, 'remote', 'add', 'cloud', `http://mac:${tokens.phone}@127.0.0.1:${wire.port}/git/data.git`], { env: gitEnv() })
+  execFileSync('git', ['-C', primary.data, 'remote', 'add', 'cloud', `http://mac:${tokens.mac}@127.0.0.1:${wire.port}/git/data.git`], { env: gitEnv() })
   await fsp.mkdir(path.join(primary.data, 'sync'), { recursive: true })
   await fsp.writeFile(path.join(primary.data, 'sync', 'bridge-tokens.json'), JSON.stringify({ 'bridge-local': tokens.local }), { mode: 0o600 })
   await fsp.writeFile(path.join(primary.data, 'config.yaml'), 'version: 1\nuser:\n  name: Tester\ndefaults:\n  priority: none\n  platform: local\nprovider:\n  type: claude-code\n')
@@ -257,6 +259,7 @@ describe.skipIf(!liveWallsAvailable())('one request path on the companion (real 
     procs = new LiveProcs(realProcTable(), base)
     unhookTerm = resumeOnTerm(procs)
     tokens.phone = newToken()
+    tokens.mac = newToken()
     tokens.local = newToken()
     await startCompanion()
     await startPrimary()
