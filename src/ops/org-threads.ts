@@ -94,7 +94,7 @@ const ASK_INPUT = {
   user_kind_about: z.string().max(200).optional().describe('What those words were about (a task, CR, ticket or post)'),
 }
 /** Every thread op that hands a thread to the user while its task asks him something else (thread-supersede.ts). */
-const SUPERSEDES_ARG = z.array(z.string().regex(/^(th|lt|ask)-[\w-]{4,40}$/)).max(12).optional().describe('The asks (th-, lt-, ask-) it replaces: yours, or a card that names your task')
+const SUPERSEDES_ARG = z.array(z.string().regex(/^(th|lt|ask)-[\w-]{4,40}$/)).max(12).optional().describe('Asks (th-, lt-, ask-) it replaces: yours, or a card naming your task')
 const SEPARATE_REASON_ARG = z.string().max(300).optional().describe('Why it stands apart from an open thread it would join')
 const CREATE_SEPARATE_REASON_ARG = z.string().max(300).optional().describe('Optional: why it is apart from the other open ones, kept on it')
 
