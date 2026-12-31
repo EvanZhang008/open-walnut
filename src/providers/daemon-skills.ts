@@ -254,7 +254,7 @@ export function createDaemonSkills<W>(deps: DaemonSkillsDeps) {
         wrote.push(file)
         try { fs.rmdirSync(canonicalDir) } catch { /* something else is in it: it stays */ }
       } catch (err) {
-        // Not held, so the next connect sends the push again.
+        // Not held and not `applied`, so the next connect sends the push again.
         canonicalFailed = true
         logMsg('warn', 'skills.sync: a retired skill stayed', { name, error: (err as Error).message })
       }
@@ -308,7 +308,7 @@ export function createDaemonSkills<W>(deps: DaemonSkillsDeps) {
     }
     if (wrote.length > 0) logMsg('info', 'walnut skills distributed', { skills: entries.map((e) => e.name), wrote })
     if (probeHeld) return ok({ held: true, wrote })
-    return ok({ applied: true, changed: wrote.length > 0, wrote })
+    return ok({ applied: !canonicalFailed, changed: wrote.length > 0, wrote })
   }
 
 

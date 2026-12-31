@@ -2819,30 +2819,33 @@ export class DaemonConnection {
       try {
         do {
           this.hooksPushRerun = false
-          const [{ compileDaemonHooks }, { getConfig }] = await Promise.all([
-            import('../core/hooks/daemon-hooks.js'),
-            import('../core/config-manager.js'),
-          ])
-          const config = compileDaemonHooks(await getConfig())
-          if (config.hash === this.lastHooksPushHash) continue
-          // `home`: the daemon keeps one rule set per Walnut (walnut-scope-v1); an older one ignores it.
-          const reply = await this.send('hooks.configure', { home: WALNUT_HOME, config: config as unknown as Record<string, unknown> })
-          if (reply.ok !== true) {
-            log.session.warn('DaemonConnection: daemon hooks push rejected', {
-              host: this.hostKey, error: typeof reply.error === 'string' ? reply.error : undefined,
+          // A push that failed is no reason to drop the change that came during it: caught in here.
+          try {
+            const [{ compileDaemonHooks }, { getConfig }] = await Promise.all([
+              import('../core/hooks/daemon-hooks.js'),
+              import('../core/config-manager.js'),
+            ])
+            const config = compileDaemonHooks(await getConfig())
+            if (config.hash === this.lastHooksPushHash) continue
+            // `home`: the daemon keeps one rule set per Walnut (walnut-scope-v1); an older one ignores it.
+            const reply = await this.send('hooks.configure', { home: WALNUT_HOME, config: config as unknown as Record<string, unknown> })
+            if (reply.ok !== true) {
+              log.session.warn('DaemonConnection: daemon hooks push rejected', {
+                host: this.hostKey, error: typeof reply.error === 'string' ? reply.error : undefined,
+              })
+              continue
+            }
+            this.lastHooksPushHash = config.hash
+            log.session.info('DaemonConnection: daemon hooks pushed', {
+              host: this.hostKey, hash: config.hash, hooks: config.hooks.length,
+              changed: (reply as Record<string, unknown>).changed === true,
             })
-            continue
+          } catch (err) {
+            log.session.warn('DaemonConnection: daemon hooks push failed', {
+              host: this.hostKey, ...linkFailureFields(err),
+            })
           }
-          this.lastHooksPushHash = config.hash
-          log.session.info('DaemonConnection: daemon hooks pushed', {
-            host: this.hostKey, hash: config.hash, hooks: config.hooks.length,
-            changed: (reply as Record<string, unknown>).changed === true,
-          })
         } while (this.hooksPushRerun)
-      } catch (err) {
-        log.session.warn('DaemonConnection: daemon hooks push failed', {
-          host: this.hostKey, ...linkFailureFields(err),
-        })
       } finally {
         this.hooksPushInFlight = false
       }
@@ -2875,47 +2878,55 @@ export class DaemonConnection {
       try {
         do {
           this.skillSyncRerun = false
-          const { buildSkillSyncPayload } = await import('../core/skill-sync.js')
-          const payload = await buildSkillSyncPayload((capability) => this.hasCapability(capability))
-          if (!payload || payload.hash === this.lastSkillSyncHash) continue
-          // This server restarted (or the daemon did): ask before sending about 360 KB on the new
-          // link (push-probe-v1; 2026-11-12, each deploy sent them again and the relay ended it).
-          if (this.lastSkillSyncHash === null && this.hasCapability('push-probe-v1')) {
-            const instance = this._daemonInstanceId
-            const probe = await this.send('skills.sync', { probe: true, hash: payload.hash }).catch(() => null)
-            if (probe?.ok === true && probe.held === true && instance === this._daemonInstanceId) {
-              this.lastSkillSyncHash = payload.hash
-              // `skipped`: a service set's daemon, which leaves the account's skill places to the default service.
-              log.session.info('DaemonConnection: walnut skills already held, not sent', { host: this.hostKey, hash: payload.hash, ...(typeof probe.skipped === 'string' ? { skipped: probe.skipped } : {}) })
+          // A push that failed is no reason to drop the change that came during it: caught in here.
+          try {
+            const { buildSkillSyncPayload } = await import('../core/skill-sync.js')
+            const payload = await buildSkillSyncPayload((capability) => this.hasCapability(capability))
+            if (!payload || payload.hash === this.lastSkillSyncHash) continue
+            // This server restarted (or the daemon did): ask before sending about 360 KB on the new
+            // link (push-probe-v1; 2026-11-12, each deploy sent them again and the relay ended it).
+            if (this.lastSkillSyncHash === null && this.hasCapability('push-probe-v1')) {
+              const instance = this._daemonInstanceId
+              const probe = await this.send('skills.sync', { probe: true, hash: payload.hash }).catch(() => null)
+              if (probe?.ok === true && probe.held === true && instance === this._daemonInstanceId) {
+                this.lastSkillSyncHash = payload.hash
+                // `skipped`: a service set's daemon, which leaves the account's skill places to the default service.
+                log.session.info('DaemonConnection: walnut skills already held, not sent', { host: this.hostKey, hash: payload.hash, ...(typeof probe.skipped === 'string' ? { skipped: probe.skipped } : {}) })
+                continue
+              }
+            }
+            const reply = await this.send('skills.sync', {
+              hash: payload.hash,
+              // `skill` rides along for a daemon that predates the multi-skill
+              // payload: it reads that field alone and still gets `walnut`.
+              skill: payload.skill,
+              skills: payload.skills,
+              retired: payload.retired,
+            })
+            if (reply.ok !== true) {
+              log.session.warn('DaemonConnection: skill sync rejected', {
+                host: this.hostKey, error: typeof reply.error === 'string' ? reply.error : undefined,
+              })
               continue
             }
-          }
-          const reply = await this.send('skills.sync', {
-            hash: payload.hash,
-            // `skill` rides along for a daemon that predates the multi-skill
-            // payload: it reads that field alone and still gets `walnut`.
-            skill: payload.skill,
-            skills: payload.skills,
-            retired: payload.retired,
-          })
-          if (reply.ok !== true) {
-            log.session.warn('DaemonConnection: skill sync rejected', {
-              host: this.hostKey, error: typeof reply.error === 'string' ? reply.error : undefined,
+            // A copy it could not write or take off (its log says which): not held, so the next connect sends it again.
+            if (reply.applied === false) {
+              log.session.warn('DaemonConnection: skill sync left something undone on the host', { host: this.hostKey, hash: payload.hash })
+              continue
+            }
+            this.lastSkillSyncHash = payload.hash
+            log.session.info('DaemonConnection: walnut skills synced', {
+              host: this.hostKey, hash: payload.hash, skills: payload.skills.map((s) => s.name),
+              changed: (reply as Record<string, unknown>).changed === true,
+              wrote: (reply as Record<string, unknown>).wrote,
+              skipped: (reply as Record<string, unknown>).skipped,
             })
-            continue
+          } catch (err) {
+            log.session.warn('DaemonConnection: skill sync failed', {
+              host: this.hostKey, error: err instanceof Error ? err.message : String(err),
+            })
           }
-          this.lastSkillSyncHash = payload.hash
-          log.session.info('DaemonConnection: walnut skills synced', {
-            host: this.hostKey, hash: payload.hash, skills: payload.skills.map((s) => s.name),
-            changed: (reply as Record<string, unknown>).changed === true,
-            wrote: (reply as Record<string, unknown>).wrote,
-            skipped: (reply as Record<string, unknown>).skipped,
-          })
         } while (this.skillSyncRerun)
-      } catch (err) {
-        log.session.warn('DaemonConnection: skill sync failed', {
-          host: this.hostKey, error: err instanceof Error ? err.message : String(err),
-        })
       } finally {
         this.skillSyncInFlight = false
       }

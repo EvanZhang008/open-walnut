@@ -53,7 +53,7 @@ describe('withReadOnlyBanner', () => {
 
 // ── the daemon's cmdSkillsSync, actually run against a temp HOME ──
 
-type Reply = { ok?: boolean; changed?: boolean; skipped?: string; wrote?: string[]; error?: string }
+type Reply = { ok?: boolean; applied?: boolean; changed?: boolean; skipped?: string; wrote?: string[]; error?: string }
 
 const DAEMON = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-standalone.ts'), 'utf-8')
 const SKILLS_MODULE = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-skills.ts'), 'utf-8')
@@ -416,6 +416,15 @@ describe('the daemon\'s cmdSkillsSync (multiple skills in one payload)', () => {
     expect(run(without).changed).toBe(false)
     expect(fs.readFileSync(path.join(linkFor('walnut-trigger'), 'SKILL.md'), 'utf-8')).toBe('# Mine\n')
     expect(fs.readFileSync(path.join(dirFor('walnut-trigger'), 'SKILL.md'), 'utf-8')).toBe('# Mine\n')
+  })
+
+  it.skipIf(process.getuid?.() === 0)('says a retired skill it could not take off is not done, and takes it off at the next push', () => {
+    run({ hash: 'r1', skills: [{ name: 'walnut', skill: SKILL }, { name: 'walnut-trigger', skill: TRIGGER_SKILL }] })
+    const without = { hash: 'r2', skills: [{ name: 'walnut', skill: SKILL }], retired: ['walnut-trigger'] }
+    fs.chmodSync(dirFor('walnut-trigger'), 0o500)
+    try { expect(run(without)).toMatchObject({ ok: true, applied: false }) } finally { fs.chmodSync(dirFor('walnut-trigger'), 0o700) }
+    expect(run(without)).toMatchObject({ ok: true, applied: true, changed: true })
+    expect(fs.existsSync(dirFor('walnut-trigger'))).toBe(false)
   })
 
   it('re-push of the same two entries is a no-op (changed:false)', () => {
