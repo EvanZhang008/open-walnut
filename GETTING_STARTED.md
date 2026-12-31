@@ -313,7 +313,7 @@ engines:
 
 Qwen Code asks before it runs a command; answer in the session panel, or add `--yolo` to let it run them.
 
-Tested with OpenCode 1.19.5 and 2.2.5, Goose 1.57.0, Codex 0.166.0 and Qwen Code 0.26.5, on Ollama 0.32.14 (an M4 Pro Mac with 48 GB) and 0.40.13 (Linux). Check an engine's version with its `--version`.
+Tested with OpenCode 1.19.5 and 2.2.5, Goose 1.57.0, Codex 0.166.0 and Qwen Code 0.26.5, on Ollama 0.32.14 (macOS on Apple silicon) and 0.40.13 (Linux). Check an engine's version with its `--version`.
 
 Walnut gives every engine its session instructions (role, team rules, task directory): Codex as developer instructions, the others on the first message of each conversation. On every engine but Codex it lists only its most used tools, plus `tool_help` and `tool_call`, which reach every other one (`session.acp_walnut_tools: all` lists them all).
 

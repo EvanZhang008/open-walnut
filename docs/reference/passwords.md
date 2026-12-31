@@ -562,7 +562,7 @@ sites on `*.example.test`, the attacks above included), `tests/e2e/browser/exten
 Code: `packages/browser-extension/src/` (`passkey-page.ts` in the page's own world, `passkey-bridge.ts`,
 `bg-passkey.ts`, `passkey-wire.ts`, the window `passkey.ts`), `src/web/routes/vault-passkeys-v1.ts`,
 `src/core/vault/passkey-approval.ts`, `passkey-confirm-keys.ts`, `passkey-store.ts`, `passkey.ts`.
-On by default (the user's choice, 2026-11-21: no switch to find first): the extension's Settings,
+On by default, so passkeys work with no switch to find first: the extension's Settings,
 "Save and use passkeys", turns it off; only an explicit off is kept. While off, no script of it runs in
 any page and sites get the browser's own passkey dialog, as before.
 
@@ -758,8 +758,8 @@ is on, so with it on they last across a restart and with it off a restart ends t
 
 **Only the person approves.** An approval that gives an agent a vault item is answered like every
 approval (`docs/reference/approvals.md`): a person's tap on any device they are signed in on, never
-a session's call. Before 2026-11-21 it also needed a device key's signature or Passwords unlocked
-in the window that approved; the user asked for one tap on any signed-in device, so both are gone.
+a session's call. One tap is enough: it needs neither a device key's signature nor Passwords unlocked
+in the window that approves, so an ask can be answered from whichever signed-in device is at hand.
 Known limit, as for every approval: a process on this computer that calls the answer route
 without Walnut's session headers passes as the person.
 

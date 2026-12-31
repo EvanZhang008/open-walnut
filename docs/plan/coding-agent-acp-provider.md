@@ -178,7 +178,7 @@ handshake is needed in the in-process model.
    opt-in plus a CI-exercised conformance fixture, with no scheduled default
    flip (a future default change is a new decision on then-current evidence).
 
-### Revision note (2026-07-18)
+### Revision note
 
 An earlier revision of this plan specified a **detached** worker (setsid, Unix
 socket, daemon adoption) so that in-flight turns survive daemon replacement.
@@ -187,8 +187,8 @@ ACP clients run adapters in-process and recover from client restarts purely via
 persisted session id + lazy `session/load` — a complete, proven recovery loop;
 (b) the crash-recovery machinery is required in both models (a detached worker's
 crash needs the identical cold path), so detach only ADDS the socket/registry/
-adopt/handshake layer for one scenario; (c) the owner accepted turn-interruption
-on daemon deploy as a fair trade for the removed complexity. The detach seam is
+adopt/handshake layer for one scenario; (c) interrupting a turn on daemon deploy
+is an acceptable cost for the removed complexity. The detach seam is
 preserved (worker = separate process, RPC transport swappable).
 
 ## Why not the other options

@@ -42,8 +42,8 @@ or commit other agents' files. A deploy guard that refuses names what to fix. Pu
 internal URLs, credentials or internal processes. Internal plugins go in `~/.open-walnut/plugins/`
 (never committed). **When in doubt, leave it out.** **Never the maintainer's words or life**: a
 comment, doc, test, prompt or commit message states the requirement and why in neutral words, never
-quoted, translated or retold as his: his chats are private. **Invent every example**: your task and
-the data you debug hold his real mail, companies and events; none goes in, the bug's own
+quoted, translated or retold as his: his chats are private. **Make up every example, tests too**: never
+a name, place, date, company or matter of his from your task or its data, the bug's
 included. Every path to GitHub runs the leak gate: reword what it names; nothing skips it (no
 `--no-verify`, no `core.hooksPath`). (`scripts/leak-scan/README.md`)
 

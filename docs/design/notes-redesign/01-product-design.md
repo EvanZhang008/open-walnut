@@ -80,7 +80,7 @@ From any screen the user invokes a quick switcher, types a few characters of a n
 | Semantic engine for memory | `src/core/memory-search.ts` + `qmd-store.ts` | ✅ reuse for notes |
 | **Notes semantic store + recursive watcher** | `getNotesStore()` in `qmd-store.ts`; `qmd-watcher.ts` already watches `NOTES_DIR` and runs `update()`+`embed()` on every `.md` change; `memoryNotesSearch` already has `note_*` source weights | ✅ **largely wired already** — the gap is UI exposure, not the index |
 
-### What's missing — the P0 gap (the user's asks map here)
+### What's missing: the P0 gap
 - **Insert-block slash menu** (headings, table, quote, code, divider, callout, todo, bullet, etc.) — today's slash menu only does task search.
 - **Tables** — no table extension installed; needs full Notion-style create + cell edit + tab navigation + add/remove row/column.
 - **Tags / labels** — no tag node/mark, no tag autocomplete, no tag index, no tag browse view.
@@ -100,9 +100,9 @@ From any screen the user invokes a quick switcher, types a few characters of a n
 
 ---
 
-## 5. Search Model — BOTH, Together (explicit per user)
+## 5. Search Model: Both Modes, Together
 
-The user wants **both** search modes working **together**, not as an either/or toggle buried in settings.
+Notes search runs **both** modes **together**, not as an either/or toggle buried in settings, because each mode finds notes the other misses.
 
 ```
                 ┌──────────────── Notes Search ────────────────┐
@@ -122,7 +122,7 @@ The user wants **both** search modes working **together**, not as an either/or t
 - **Semantic:** meaning-based recall for vague/half-remembered phrasing — reuse the same engine that already powers memory and that **already indexes the notes vault**. The work is to **surface** it in the notes search UI and blend it with string results.
 - **Blending:** a single result list, de-duplicated by note, where each hit shows *why* it matched (exact text hit vs. related-by-meaning) so the user trusts the ranking. Exact matches should never be buried beneath fuzzy ones.
 
-> This directly satisfies: "BOTH must work together — embedded/semantic search AND string/substring search."
+> **Requirement:** every notes query uses semantic (embedding) search and string/substring search together.
 
 ---
 
@@ -141,7 +141,7 @@ The user wants **both** search modes working **together**, not as an either/or t
 8. **Editing-quality bar (cross-cutting, P0):** no data loss, no save/sync flicker, byte-clean Markdown output (no spurious blank lines or stray escapes), cursor/scroll preserved across external syncs, large-note typing stays smooth.
 
 ### P1 — Next
-- **Stable note identity + incremental link/backlink index** (root-cause fix for rename + O(n) backlinks). *Rationale for P1 not P0: the editing surface is the user's #1 priority; identity/index is the durability backbone we land right after the editor feels right. May be pulled into P0 if rename breakage blocks power-users in testing.*
+- **Stable note identity + incremental link/backlink index** (root-cause fix for rename + O(n) backlinks). *Rationale for P1 not P0: the editing surface is the #1 priority of this design; identity/index is the durability backbone we land right after the editor feels right. May be pulled into P0 if rename breakage blocks power-users in testing.*
 - **Quick switcher / quick capture** for notes (fuzzy title jump + inline new-note + capture-from-anywhere).
 - **Tag browse + index + rename/merge** — the **tag index** (backed by the structural sidecar), clickable chips that open a dedicated **tag-browse view** listing notes by tag, and consistent tag rename/merge as index ops (not vault find-replace). *This is the P1 half of feature #4: the v1 chip + autocomplete are P0; making tags clickable/browsable/renamable lands here, with identity/index.*
 - **Frontmatter / properties** — structured note metadata (e.g. tags, status, dates) editable in a properties area, stored as YAML frontmatter.
@@ -149,7 +149,7 @@ The user wants **both** search modes working **together**, not as an either/or t
 - **Search UX polish** — filters (by tag/folder/date), result previews, recent/most-relevant ordering, keyboard-driven result navigation.
 - **Nested/path-aware tags** and tag suggestions.
 
-### Explicit NON-GOALS (now) — per user, "not too important for now"
+### Explicit NON-GOALS (now): outside the editing and search focus of v1
 - ❌ **Canvas / whiteboard** (freeform spatial canvas)
 - ❌ **Graph view** (force-directed link graph)
 - ❌ **Real-time multiplayer / collaborative editing** (presence, cursors, CRDT/OT sync)

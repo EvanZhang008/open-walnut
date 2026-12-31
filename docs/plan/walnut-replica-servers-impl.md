@@ -1,18 +1,18 @@
 # Replica servers: implementation plan
 
-Status: implementation plan (2026-10-13, revision 2 on 2026-10-14 folding in the review: per-record ack,
+Status: implementation plan (revision 2, which covers: per-record ack,
 new v2 kind names, coalescing by append, journal location and lock, leader door, drain failure policy,
 op ids, conflict log, build order; see 14b for what was changed or rejected), owner: replica architect.
 Design: `docs/plan/walnut-replica-servers.md`. Related: `docs/plan/walnut-servers-everywhere.md`,
 `docs/plan/walnut-control-plane.md`, `docs/plan/daemon-first-hosts.md`.
-Tree read: private clone at `1fe1fd194`. All `path:line` citations refer to that tree.
+All `path:line` citations refer to the tree this plan was written against.
 
 ## 0. What this plan changes in the design (read first)
 
 | # | Design says | Fact | Plan decision |
 |---|---|---|---|
 | C1 | host server holds "tasks (exact)" (`docs/plan/walnut-replica-servers.md:21`) | task copy posts only to the companion (`src/core/replication/task-replica.ts:59-62`); the store refuses off `CLOUD_MODE` (`src/core/replication/task-replica-store.ts:163,233`) | WP3 sends the task copy to every replica target and gates the store on `isFollower()` |
-| C2 | "Mac asleep, the phone writes a note: Needs your Mac" (`:215`, `:240`) | user requirement 2: notes must work and auto-resolve | notes ARE writable while away when the host holds the note's base (WP11, section 5) |
+| C2 | "Mac asleep, the phone writes a note: Needs your Mac" (`:215`, `:240`) | requirement 2: notes must work and auto-resolve | notes ARE writable while away when the host holds the note's base (WP11, section 5) |
 | C3 | stage 5 retires the companion's own queues | six working queues with their own ledgers (`src/core/task-queue.ts:1-70`, `src/core/send-queue.ts:1-82`, `src/core/cloud-chat-outbox.ts:1-51`) | kept. The companion moves to the stream forward and the boot policy only (WP13); retiring queues adds risk and no user value |
 | C4 | presence: "leader heard within 30 s" | three windows today: follower writes 30 s (`src/providers/daemon-standalone.ts:3342-3345`), gateway skips the primary at 3 beats = 45 s (`:2883`), takeover 60 s (`:2879`) | one window `LEADER_QUIET_MS` (default 30 s, env `WALNUT_LEADER_QUIET_MS`) read by the daemon for follower writes AND gateway routing for a home that has a follower, and by the replica (WP2, WP7) |
 | C5 | "the replica reads that same copy" for notes | follower socket has no `replica.*` read (`src/providers/daemon-standalone.ts:792-809`) | new owner-scoped follower reads `replica.list`, `replica.read`, `replica.readMany` (WP6); no second vault on the host |
@@ -1487,12 +1487,12 @@ D25 Inbox bodies are not copied by default; a per-host choice turns copying on.
 
 Q1 The live dev box check (section 13) runs an isolated daemon on the dev box and needs
 `WALNUT_EPHEMERAL_REMOTE_HOSTS=1` plus the new `WALNUT_EPHEMERAL_REPLICA_HOST` opt-in on the Mac. The prod
-daemon is not touched, but the check uses the dev box's CPU and a tunnel. The user picks a time when no
+daemon is not touched, but the check uses the dev box's CPU and a tunnel. Run it when no
 important session runs on that dev box. Everything before it (WP1 to WP14 tests) runs with no access to
 the dev box.
 Q2 Requirement 1 after a host REBOOT with the Mac asleep needs the daemon as a systemd user service with
-linger. Enabling linger on a managed or shared dev box may need the user's (or an admin's) consent. The
-plan offers it and defaults it on for hosts with the replica; the user confirms that default.
+linger. Enabling linger may need administrator rights, depending on the host's policy. The
+plan offers it and defaults it on for hosts with the replica; that default needs confirmation before release.
 Q3 Copying inbox bodies to a dev box: the plan defaults to index only (bodies on demand while the Mac
-answers), so away the phone sees letter titles but not bodies. The user may prefer bodies copied by
-default on a host they own.
+answers), so away the phone sees letter titles but not bodies. Open choice: copy bodies by
+default on a host the user owns.

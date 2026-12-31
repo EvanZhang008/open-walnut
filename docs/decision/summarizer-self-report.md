@@ -85,7 +85,8 @@ session record (`overview`, `recap`, with timestamps), never on the task, and a
 report fires minutes after the turn when nothing else refetches the record.
 
 Both fields follow `config.agent.language`, the same setting the diff captions
-use (added 2026-09-18 after a `language: zh` user got English tips). The note
+use, so the tip appears in the configured language (`language: zh` gives
+Chinese tips). The note
 does not: it is a search surface and a hand-off document for a fresh AI, and
 plugin content rules validate it, so its English contract stands. The prompt
 adds the language directive only when the setting is set and is not English,

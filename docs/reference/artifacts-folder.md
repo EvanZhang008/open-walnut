@@ -2,9 +2,9 @@
 
 One place per task for everything it makes and keeps, apart from the user's own notes
 (`src/core/artifacts/`). Skills, memory, drawings and other output of a task or project belong in
-this one folder, and each session has an assigned location in it. Since 2026-11-20 it is the only
-location: existing data is migrated and nothing writes the places it replaced. Its first name, for
-one day, was `knowledge/`.
+this one folder, and each session has an assigned location in it. It is the only
+location: existing data is migrated and nothing writes the places it replaced. Its first name
+was `knowledge/`.
 
 ```
 WALNUT_HOME/artifacts/
@@ -13,7 +13,7 @@ WALNUT_HOME/artifacts/
   nodes/<taskId>/notes/*.md               its memory folder (Walnut's moved prompt blocks, its own notes)
   nodes/<taskId>/MEMORY.md                its MEMORY.md (node-memory.ts)
   nodes/<taskId>/guidance.md              the team guidance its reflection writes
-  nodes/<taskId>/reflections/<date>-his-words.md  what he wrote to its team that day
+  nodes/<taskId>/reflections/<date>-his-words.md  what the user wrote to its team that day
   nodes/<taskId>/drawings/                its drawings (drawingsDirOf)
   shared/notes/*.md, shared/drawings/     what belongs to no one task
   .moved.json, .backup/<stamp>/           the move's record and the whole of what it started from
@@ -75,7 +75,7 @@ The vault's root is the tree from then on (`notesRoot()`), so the Notes page sho
   backup into the tree. A check that fails moves nothing; a vault that is a link (to a synced
   folder) is left where it is.
 - **Names clash** (any case, as APFS): the later file gets " 2" (a drawing's files together), a skill
-  folder "-2". The real vault had none.
+  folder "-2".
 - **Nothing is rewritten inside a note.** Every old path still opens: `movedNotePath`
   (`src/core/notes/note-path-moves.ts`, the record's exact entries, then its folder rules) is asked
   by every resolver of a note path, the path-form links of the index, and the web client, which gets
@@ -95,8 +95,8 @@ The vault's root is the tree from then on (`notesRoot()`), so the Notes page sho
   `.walnut-links`), one per folder that moved whole (`notes/walnut` to `projects/Walnut/notes`), one
   per file where a folder split. A script, routine prompt, skill or memory that names
   `~/.open-walnut/notes/...` reads and writes the same file as before, on this machine or through a
-  synced copy, with nothing rewritten (2026-11-20: the first live move broke a trigger that read
-  `notes/walnut/reviews`). Made at every start and after a project rename; taken out before the way
+  synced copy, with nothing rewritten, so a trigger that reads an old path keeps
+  working. Made at every start and after a project rename; taken out before the way
   back. A real file written there beside the links is taken in at the next start. An Obsidian vault
   on the whole home gets `notes/` in its "Excluded files" while the links stand, so it does not list
   every note twice (only an entry it added is taken out, at the way back and the next start). Where a
@@ -134,7 +134,7 @@ or write of what they hold and at every boot (`migrate.ts`):
   release wrote again beside it is merged file by file (the later wins, the other is kept) and moved
   to the backups
 - `knowledge/` then stays a link to `artifacts/` (relative; a junction on Windows), so a path an
-  earlier message named (the reflection's nightly note of 2026-11-20 03:45 did) still opens; nothing
+  earlier message named (a reflection's nightly note, for example) still opens; nothing
   of Walnut's writes through it, and nothing Walnut gives a session names the old places
   (`tests/core/artifacts/legacy-places-ratchet.test.ts`)
 
@@ -165,7 +165,7 @@ side (what it replaces stays in the backups). A note or a skill the older releas
 roll back comes back on the way forward. A read that fails for any reason but a missing file
 refuses the write rather than reading fewer skills or an empty memory.
 
-**`left-out.md` after going back to the release before it (2026-12-11).** A node's memory folder may
+**`left-out.md` after going back to the release before it.** A node's memory folder may
 hold `left-out.md` (every line a rewrite of its MEMORY.md left out, word for word, appended by Walnut
 only) and, past 256 KB, its earlier parts `left-out.part-<date>.md`. The release before this file does not
 know them: it lists them as the agent's own notes (counted in its 20 notes, and editable and deletable
@@ -176,7 +176,7 @@ the promise does not hold while it runs: what a rewrite leaves out there is not 
 may change or delete what `left-out.md` held. Coming forward again, Walnut appends to the file as it
 finds it and puts its line back at the next rewrite that leaves a line out.
 
-**Credentials in these files (predates them, 2026-12-11).** `left-out.md`, `from-the-user.md` and their
+**Credentials in these files (predates them).** `left-out.md`, `from-the-user.md` and their
 earlier parts hold MEMORY.md's lines as they were written, masked or not, and are only appended to: no
 masked store covers them, so a credential a mask rule of the day missed stays there unmasked when a
 later rule would mask it in MEMORY.md (`src/core/credential-originals.ts`).

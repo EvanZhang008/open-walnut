@@ -297,8 +297,8 @@ use for `/` and `[[`). Existing tags rank first; a new tag can be created inline
 ```
 
 - Pure off-the-shelf `BubbleMenu`; buttons just call existing marks/commands (`toggleBold`, etc.).
-  No new serialization. This is the lowest-effort, highest-felt-quality addition — Marco's "inline
-  styling without leaving the keyboard," and it also exposes commands keyboard users hit with
+  No new serialization. This is the lowest-effort, highest-felt-quality addition: it puts inline
+  styling next to the selected text, and it also exposes commands keyboard users hit with
   shortcuts.
 
 ---

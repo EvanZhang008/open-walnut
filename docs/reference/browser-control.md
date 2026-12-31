@@ -194,8 +194,8 @@ extension's Settings, reached from the key's popover in the side panel or the to
   asks you over the picture, "The agent asks you to sign in to example.com yourself", with **Take
   over to sign in**; you sign in in the tab and press **Done**, and the agent carries on
   (`src/core/browser-control/sign-in-ask.ts`). The ask also rings you, since the tab is behind
-  your window and the view shows only to someone looking at that task (2026-12-03: a step asked
-  of the user with nothing in front of him): one approval reaches you wherever Walnut is open (the
+  your window and the view shows only to someone looking at that task, so without a
+  ring the ask could go unseen: one approval reaches you wherever Walnut is open (the
   card, the system notification, the phone), whatever the Approvals switch says, naming the tab's
   own site (the address Walnut read from the browser, never one the agent gives; none read, none
   named) and, last and marked as the agent's own words, its line as one plain line. **Approve**
@@ -215,8 +215,8 @@ extension's Settings, reached from the key's popover in the side panel or the to
   (WebAuthn: Touch ID on a Mac) is given by your own hands, and the browser puts its prompt on
   the tab that asked, in that tab's window. In an agent's tab behind your window nothing shows in
   front of you: Chromium refuses a new passkey at once ("the page does not have focus"), and a
-  sign-in's dialog stays unopened while the tab is hidden, or opens in the window behind yours
-  (2026-12-03: a task told the user to press Touch ID, and no prompt had shown).
+  sign-in's dialog stays unopened while the tab is hidden, or opens in the window behind yours,
+  so an agent that only says "press Touch ID" would point at a prompt you cannot see.
   So in every tab an agent holds, a page's passkey request first asks the extension
   (`packages/browser-extension/src/agent-passkey-page.ts`, put into each page before every step
   and as it starts loading, from the tab's first page on; a page whose script asks before the
@@ -343,8 +343,9 @@ extension's Settings, reached from the key's popover in the side panel or the to
   page makes in its very first script waits for the relay and is asked again as the relay arrives,
   and the watch takes the hold over as it lands. The watch writes the note again right before
   every step of the agent's (`beforeStep` in `agent.ts`), so a reload or a move that a step makes
-  finds it seconds old. This is the path that matters most: your passkey step ran out, you said
-  you are at your computer, and the agent loads the page again while you wait.
+  finds it seconds old. This is the path that matters most: after a
+  passkey step times out, the retry is a reload of the same page, made while a person waits to
+  confirm it.
   - What is guaranteed: a navigation or a reload that the agent's step makes to a page of the
     same origin (scheme, host and port) as the page the step ran in.
   - Still a race, and recorded as above: a site's first load in a tab, a move to another origin of
@@ -438,10 +439,10 @@ extension's Settings, reached from the key's popover in the side panel or the to
   (`agent-window-own.ts`): the moment it holds a page of yours (a New Tab you typed into, a link
   from another app that Chrome put there, a tab you dragged in), Walnut gives it up, closes its
   own "Walnut agent window" page there, and moves its agents' tabs to a new agent window behind
-  yours; your tabs stay as they are. 2026-11-17: the agent window had become the user's main
-  window, and every agent step switched his front tab to an agent's tab or that page while he was
-  in another app (a check of "the window is focused" is false then), so it kept appearing in front
-  of him. `tests/core/browser-control/extension-agent-window-own.test.ts`.
+  yours; your tabs stay as they are. A focus check alone is not enough: while you are in another
+  app, "the window is focused" is false even for a window you use, so each agent step would switch
+  its front tab to an agent's tab or that page.
+  `tests/core/browser-control/extension-agent-window-own.test.ts`.
 - **Out of a screen share** (experiment `agent_window_hides_while_sharing`, Settings, Experimental).
   Sharing Chrome as an application shares every Chrome window on screen, the agent window behind
   yours too. With the switch on, while the Mac shares or records its screen the browser on that

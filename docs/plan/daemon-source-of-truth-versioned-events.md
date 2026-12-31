@@ -2,18 +2,18 @@
 
 > Design for making session/task state **reliable by construction** — modeled on the Kubernetes
 > apiserver/etcd/informer pattern. Supersedes the earlier mtime-heuristic reconcile.
-> Status: **IMPLEMENTED** (Layers 0–2, 2026-06-28). L0 derive-from-set + L1 versioned events
+> Status: **IMPLEMENTED** (Layers 0–2). L0 derive-from-set + L1 versioned events
 > (daemon stamps `v` = byte offset; RSM skips `v ≤ lastSeenV`) + L2 daemon-authoritative task
-> state (`getState` RPC) with Walnut PULL reconcile. typecheck clean; 58 new/changed tests green
+> state (`getState` RPC) with Walnut PULL reconcile. typecheck clean; new/changed tests green
 > + adversarial-verified (disabling version-skip → L1-2/3/4 red; disabling adopt → L2 heal red);
-> daemon binary rebuilt. Uncommitted. Pre-existing unrelated failure: the session-io export chain
+> daemon binary rebuilt. Pre-existing unrelated failure: the session-io export chain
 > (`buildRemoteCommand`/`RemoteIO`/`transferImagesForRemoteSession`) — absent in src/ on HEAD too.
 
 ---
 
 ## Executive Summary
 
-- **Problem.** A session "finished but stayed Running forever." Root cause: Walnut keeps task state
+- **Problem.** A session can finish and still show Running forever. Root cause: Walnut keeps task state
   as a **local in-memory tally** of an event stream that can duplicate, reorder, or **drop** events.
   When a terminal event was lost (or arrived out of order), the local view desynced and never
   recovered. We already fixed the *accumulator* bug (Layer 0, derive-from-set), but the deeper
@@ -38,7 +38,7 @@
 
 ## 1. The Kubernetes mapping (the whole design in one table)
 
-The user's instinct is exactly the k8s **informer** pattern. The mapping is faithful and it is the
+This design follows the k8s **informer** pattern. The mapping is faithful and it is the
 right model:
 
 | Kubernetes | Walnut (this design) | Status today |
@@ -279,14 +279,14 @@ observe is closed.**
 
 ## 7. Phasing (simplicity is a goal — smallest correct increments)
 
-- **Layer 0 — derive-from-set. ✅ DONE.** Already fixes the actual incident. Must be left intact.
+- **Layer 0 — derive-from-set. ✅ DONE.** Already fixes the stuck Running state. Must be left intact.
 - **Layer 1 — versioned events.** Daemon stamps `v` (byte offset) on each forwarded line; Walnut
   `lastSeenV` skip; remove 3 dedup layers. *~15 LOC each in both daemon files + RSM.* Smallest
   shippable; makes ordering benign forever; no schema/persistence work.
 - **Layer 2 — daemon as task-state source of truth.** Daemon parses `task_*` → materializes &
   persists `SessionState`; new `getState(sid)` RPC; Walnut reconciles via PULL on health-tick /
-  turn-looks-done; **deletes the half-done mtime reconcile remnants** (§8). This is the user's full
-  vision and the real cure for transport loss.
+  turn-looks-done; **deletes the half-done mtime reconcile remnants** (§8). This is the complete
+  design and the real cure for transport loss.
 - **Layer 3 (optional/observability).** `recentTransitions` ring buffer surfaced in the UI /
   `walnut-logs.sh`; frontend reads `getState` directly for a always-accurate Running badge.
 

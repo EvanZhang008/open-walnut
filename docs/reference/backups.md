@@ -71,10 +71,10 @@ account only you can open.
 
 ## The format, and why
 
-A real data home measured about 7.3 GB in 22,600 files (notes with videos, a 1 GB usage
-database, plugin data); another, 10 GB in 33,500 files. A zip of all of it every day would
-upload the whole home every day and keep tens of GB of history, past every free tier, and a
-zip cut short by a restart is lost whole. So the backup is incremental and deduplicated,
+A data home can grow to many GB in tens of thousands of files (attachments, the usage
+database, plugin data). A zip of all of it every day would upload the whole home every day
+and keep a full copy per day of history, past every free tier, and a zip cut short by a
+restart is lost whole. So the backup is incremental and deduplicated,
 in either kind:
 
 - Files are cut into content-defined chunks (about 512 KB on average; files up to 1 MB are

@@ -393,10 +393,10 @@ or after 6 hours, said once, when the daemon read the process and what it read d
 
 ## A session's walnut call reaches only its own Walnut's server
 
-**A session's `walnut` call reaches only its own Walnut's server** (`src/providers/gateway-identity-core.ts`,
-2026-11-10: on a host shared by two people's Walnuts, one person's link dropped three
-times in ten minutes and the gateway's fallback to "any server socket that names no Walnut" sent
-that person's sessions' calls to the other person's bulk socket, which never names one). A socket
+**A session's `walnut` call reaches only its own Walnut's server** (`src/providers/gateway-identity-core.ts`).
+A host can serve more than one Walnut. When one Walnut's link drops, a fallback to "any server
+socket that names no Walnut" would send its sessions' calls to another Walnut's bulk socket, which
+never names one. A socket
 speaks for the Walnut it is bound to (`leader.configure`, `host.slice`), else for the Walnut of a
 bound socket of the same server run (the hello's `run`, which the bulk channel sends too). A session
 is pinned to the Walnut its copy, its spawn or the spawn journal names (`gatewayOwnerHome`), and its

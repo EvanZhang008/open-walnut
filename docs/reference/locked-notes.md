@@ -94,8 +94,8 @@ One random 32-byte key seals every locked note. It is a Passwords item, a secure
 The vault lives on this computer only (`docs/reference/passwords.md`, "Where it lives"), while a
 locked note's ciphertext goes wherever the data folder syncs. So the key and the master password
 hint are also kept in the data folder, in `locked-notes-key-backup.json`
-(`src/core/vault/locked-notes-key-backup.ts`; the user's pick, 2026-11-25: back up the key and the
-hint). It holds what the phone is given of the vault, for the key items only: the vault's id, its
+(`src/core/vault/locked-notes-key-backup.ts`), so synced ciphertext can still be opened when the
+vault is lost. It holds what the phone is given of the vault, for the key items only: the vault's id, its
 KDF settings, `aukSalt`, the password wrap and each key item sealed as stored, plus the hint in
 plain text. Unlike `vault.json`, this file leaves the machine with the data folder (its git
 history, the sync hub, the companion), so the hint does too. No machine wrap, no recovery wrap, no

@@ -2,7 +2,7 @@
 
 How a change reaches the server on :3456, how that deploy protects production, and how to verify a change on a throwaway server instead of production. The short rules are in the root `AGENTS.md` under "Production Server Safety".
 
-_Moved from the root `AGENTS.md` on 2026-11-11; the root file keeps a one-line summary of each rule._
+_The root `AGENTS.md` keeps a one-line summary of each rule._
 
 ## Done means live on prod: how a deploy goes out
 
@@ -15,10 +15,10 @@ almost always holds other agents' uncommitted work, so deploy the commit, not th
 it as this checkout: the compiled walnut file for this Mac (plus the Linux files host servers
 take, from the same build), run directly with no node. Once it serves, the dist of that build is
 copied into this checkout's `dist/`, because the local `walnut` CLI runs the op registry
-(descriptions, schemas, outcomes) from there (`scripts/publish-serve-root-dist.mjs`; 2026-10-05:
-sessions read op text two deploys old). It skips the deploy (exit 0, no restart) when production
+(descriptions, schemas, outcomes) from there (`scripts/publish-serve-root-dist.mjs`);
+without the copy, sessions read op text from an older deploy. It skips the deploy (exit 0, no restart) when production
 already serves that commit or a later one containing it from a clean build, because every restart
-costs open windows seconds of timeouts (2026-10-28: up to 76 a day); `WALNUT_DEVPROD_FORCE=1`
+costs open windows seconds of timeouts; `WALNUT_DEVPROD_FORCE=1`
 deploys anyway. A commit that changes nothing production runs since the code it runs (tests, docs,
 the iOS app, CI) restarts nothing, and one that changes only the web app (`web/`) restarts nothing
 either: the queue's runner builds it at once, outside the gap, and swaps it under the running server
@@ -149,24 +149,24 @@ objects. Deleting a test task removes its session records too, and the primary's
 Still delete what you made when you are done, and never touch the user's own objects from a test
 run: the marker covers what you create, not what you edit. Its preference writes (the synced
 layout in ui-prefs, favorites, project order, the mail Grouped switch, a push choice) are kept
-apart (`src/core/test-run-prefs.ts`, 2026-10-31: a hidden task panel in the user's synced prefs
-left every fresh browser on an empty Home): only its own changes, in memory under its label, laid
+apart (`src/core/test-run-prefs.ts`; a task panel hidden by a test in the synced prefs would
+leave every fresh browser on an empty Home): only its own changes, in memory under its label, laid
 over the user's live values in its reads, gone 30 minutes after its last write; an automated
 browser's label names its browser context (`webdriver-<id>`), so a fresh browser opens on the
 user's layout. `tests/core/test-run-prefs-gate.test.ts` lists every preference write route and
 fails on one that does not go through it. What a plugin does outside Walnut (the person's Mac,
 an outside account, its own timers) no copy holds, so a plugin op reads `walnut.testRun?.()`, the
-request's label, carried through the companion's op relay too, and refuses such a change (2026-11-02:
-a test browser's Rhythm focus block quieted the user's Walnut and phone and turned the Mac's Do Not
-Disturb on; Rhythm now refuses every write op in a test run); the same gate test fails on a plugin
+request's label, carried through the companion's op relay too, and refuses such a change (a Rhythm
+focus block started by a test browser would quiet the real Walnut and phone and turn on the Mac's
+Do Not Disturb, so Rhythm refuses every write op in a test run); the same gate test fails on a plugin
 that takes the person's quiet hold or runs Shortcuts, AppleScript or `open` without reading it.
 Throwaway servers (ephemeral, the test
 runner, a data home in a temp or task dir) ignore the header; `WALNUT_TEST_RUN_MARK=1` (and `WALNUT_TEST_RUN_GUARD=1` for the refusal) turns it on
 there, as `tests/e2e/test-run-objects.test.ts` does.
 
 **A test run does not use the person's speech engine** (`src/web/middleware/stt-test-run.ts`;
-2026-12-27: a voice test rig sent 1,324 clips in six hours to the user's own Walnut, and the engine
-he talks through read them all). On the user's own install every request of a test run under
+a voice test rig can send clips in bulk, and on a real install they would all go through the engine
+that live speech depends on). On the user's own install every request of a test run under
 `/api/stt`, `/api/v1/stt` and `/api/audio` that is not a read answers 409 `test_run`. A test keeps
 its clips and reads them afterwards (`scripts/voice/real-page`, `--stt defer`), or runs against a
 throwaway Walnut on a machine where the person's engine does not run (a dev host), started with
@@ -203,9 +203,9 @@ later as that stand-in's own source, never as a task's send, which would reopen 
 while it is held: a stand-in's edit makes the row its own, anyone else's edit takes that mark off.
 
 **A browser under automation is never the user** (`src/core/sessions/automated-client.ts`;
-2026-11-16: a task recording a proof video drove headless Chromium on the user's own Walnut and
-typed into another task's composer twice; both rows read `sentBy: "person"`, and the "the user is
-using this task" guard then held that task's completion). On the user's own install, a request or
+text that automation types into a task's composer would otherwise be recorded as `sentBy: "person"`,
+and the "the user is using this task" guard would then hold that task's completion). On the user's
+own install, a request or
 socket call from a window with `navigator.webdriver` (the web app adds `x-walnut-automated:
 webdriver` to its `/api/` calls and `?automated=webdriver` to its socket) or with a `HeadlessChrome/`
 user agent runs in the automated-client scope: every person source reads as an agent's, its text is
@@ -876,9 +876,9 @@ summaries, placement: `purpose: 'background'` on the call). Those turns hold at 
 adapter's three `claude` slots, and a turn a person waits on goes ahead of every queued one,
 except that one queued 10 s or longer may take a freed slot while no other background turn runs
 (never with a single slot: `withSlot` in `src/model/providers/adapter-claude-cli.ts`): with one queue for both, a turn
-queued behind three utility-band ones took 5.7 s instead of 2.9 s (load ~375). Every `claude -p`
+queued behind three utility-band ones takes about twice as long on a loaded machine. Every `claude -p`
 Walnut starts outside a session is the local daemon's child (capability `oneshot-v1`,
-`src/providers/oneshot-core.ts` + `oneshot-client.ts`; user rule 2026-10-26): micro-Claude and its
+`src/providers/oneshot-core.ts` + `oneshot-client.ts`): micro-Claude and its
 warm pool (AI search, the direct route of `ai.run`), inline subagents, and those adapter turns.
 So with the clamp on they all run in the daemon's band, the turns a person waits on included (a
 clamped daemon cannot start a child above it); the slot gate above still lets those go first, and

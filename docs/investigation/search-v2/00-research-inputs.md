@@ -2,9 +2,9 @@
 
 Digest of three deep-research passes (2026-08-18): a dependency/requirements inventory of the QMD integration as it was then, a market scan of embedded hybrid-search options (with live benchmarks on this Mac), and an architecture design with a prototype validated on the real data. This file is the input for the design/plan session, so read the numbers as measurements taken on that date, not as today's code. Two things it names are gone: QMD itself (search runs on `src/lib/hybrid-search/`) and the in-process agent loop, so `src/agent/loop.ts` and its skill prefetch no longer exist. Benchmark scratch scripts referenced at the bottom.
 
-## The failure that started this
+## The failure this design addresses
 
-Query `tray seed planter scheduler` could not find task "Garden scheduler skips the second seed of a tray" (its note is full of `XYZSeedPlanter`, a camelCase component name). Three confirmed root causes, all in the QMD layer:
+A query must find a document that holds some of its words only inside a camelCase identifier. Invented example: query `water beds planter` must find task "Water the beds" whose note contains `XYZSeedPlanter`, a camelCase component name. QMD misses this shape. Three confirmed root causes, all in the QMD layer:
 
 1. Tokenizer: FTS5 `tokenize='porter unicode61'` (node_modules/@tobilu/qmd/dist/store.js:659). `XYZSeedPlanter` indexes as the single porter-stemmed token `xyzseedplant`; a contiguous CJK run indexes as one token. Query token `planter` compiles to prefix match `"planter"*` and can never hit either.
 2. AND annihilation: query terms are AND-joined prefix matches (store.js:2201-2216). One missing term returns 0 rows for the whole keyword lane, and ranking silently degrades to vector-only.
@@ -89,7 +89,7 @@ Known tuning item: a few long transcripts still scored high with cov=0 in the pr
 
 ## Eval harness (build FIRST, week 1)
 
-tests/search-golden.yaml, ~30 queries with assertions: must_include (recall), top1_any/top1_kind (precision), must_rank_above (relative order), must_exclude (junk regression), min_coverage, max_latency_ms. Seed with known hard cases: the garden scheduler case above, the case described in the search.ts:349-357 comments, timeout 自动重试 case (memory-search.ts:98-123), identifier/CJK/mixed/paraphrase families. Runner `npm run search:eval`: build index from live DBs into temp (~15 s), run queries, report recall@10 / MRR / top1 / latency, write baseline JSON, fail CI on regression, `--explain <query>` prints term expansion and every score component.
+tests/search-golden.yaml, ~30 queries with assertions: must_include (recall), top1_any/top1_kind (precision), must_rank_above (relative order), must_exclude (junk regression), min_coverage, max_latency_ms. Seed with known hard cases: the camelCase identifier case above, the case described in the search.ts:349-357 comments, timeout 自动重试 case (memory-search.ts:98-123), identifier/CJK/mixed/paraphrase families. Runner `npm run search:eval`: build index from live DBs into temp (~15 s), run queries, report recall@10 / MRR / top1 / latency, write baseline JSON, fail CI on regression, `--explain <query>` prints term expansion and every score component.
 
 ## Open design questions for the plan session
 

@@ -1,11 +1,10 @@
 # One service on every host
 
-Status: decided (2026-11-18); all four phases are to be built, and none is complete yet (2026-12-08). Phases
-1 and 2 are on by default. Phase 3 runs in production on the Mac and on five hosts as one service each, and
-still waits for the Mac's first reboot. Phase 4 is partly done. An edit of 2026-11-19 that marked phases
-2 to 4 "not built, by decision" was never the owner's decision and was taken back on 2026-11-21, when the
-owner also said the end state plainly: no separate daemon, everything in the service. The order of work and
-what differs from the first text are under [Phases](#phases). Builds on
+Status: decided; all four phases are to be built, and none is complete yet. Phases 1 and 2 are on by
+default. Phase 3 runs as one service per host, on macOS and on Linux, and still needs a check across a macOS
+reboot. Phase 4 is partly done. The end state has no separate daemon: everything is in the service, so each
+host has one program to start, update and watch. The order of work and what differs from the first text are
+under [Phases](#phases). Builds on
 [servers everywhere](./walnut-servers-everywhere.md), [replica servers](./walnut-replica-servers.md),
 [daemon-first hosts](./daemon-first-hosts.md), [the single file](./walnut-single-binary.md) and
 [daemon boot start](../reference/daemon-boot-start.md).

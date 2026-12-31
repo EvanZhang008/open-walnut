@@ -1795,7 +1795,7 @@ breaking changes).
 - A More key drawn by hand is the family's icon key
 - The day's judge calls open by the hour, so a busy morning no longer spends the evening's
 - A stopped session holding only a batch says it rides the next message, not that it starts in 15 minutes
-- A lost line quoting the user is asked back whole, his dev rule frees a dev run, an edit dropping several steps of a rule is refused
+- A lost line quoting the user is asked back whole, a saved rule about dev runs frees a dev run, an edit dropping several steps of a rule is refused
 - The direction batch is listed with the held kinds and batches, and reads a session's host through execHostOf
 - Held parts with a message id are bounded in bytes; a stopped leader hears of direction now
 - A leader between turns hears of direction to its workers in one batch, not one wake each
