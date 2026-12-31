@@ -18,6 +18,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, startNode } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
+import { openEndField } from './thread-end-field'
 import { call, undoMerge } from './threads-hold-changes'
 import { pastePicture } from './paste-picture'
 import { pinPageFlags } from './page-flags'
@@ -102,9 +103,9 @@ async function shot(page: Page, x: string, name: string): Promise<void> {
   }
   await page.setViewportSize({ width: V.width, height: V.height })
 }
-/** Types in the card's own field, and leaves it. */
+/** Types in the field at the card's end. */
 async function typeOnCard(page: Page, x: string, words: string): Promise<Locator> {
-  const field = (await openCard(page, x)).locator('textarea').last()
+  const field = await openEndField(await openCard(page, x))
   await field.fill(words)
   await saved(page, words)
   return field
@@ -204,21 +205,18 @@ test('5. another window with his caret in the words keeps them', async ({ page, 
   await expect.poll(() => shows(other, id('d2')), { timeout: 30_000 }).toEqual(['Buy wire and nails'])
 })
 
-test('6. threads the agent opened: his words, a Reply and a picture alone are all on the kept card, and on their own again after the Undo', async ({ page, request }) => {
+test('6. threads the agent opened: his words on two cards and a picture alone are all on the kept card, and on their own again after the Undo', async ({ page, request }) => {
   const a = await opened(request, 'Barrel level', 'The barrel is half full.'), b = await opened(request, 'Barrel lid', 'The lid is tight.')
-  const c = await opened(request, 'Barrel tap', 'The tap drips.')
+  const c = await opened(request, 'Barrel tap', 'The tap drips.'), d = await opened(request, 'Barrel stand', 'The stand wants paint.')
   await open(page, a)
-  const card = await openCard(page, a)
-  await typeOnCard(page, a, 'Fill it on Sunday')
-  await card.getByTestId('org-thread-box-reply').first().click()
-  await card.getByTestId('org-thread-box-reply-field').locator('textarea').fill('Paint the shed')
-  await saved(page, 'Paint the shed')
-  await card.getByTestId('org-thread-box-reply-field').locator('textarea').blur()
-  const tap = (await openCard(page, c)).locator('textarea').last()
+  await (await typeOnCard(page, a, 'Fill it on Sunday')).blur()
+  await (await typeOnCard(page, d, 'Paint the shed')).blur()
+  const tap = await openEndField(await openCard(page, c))
   await pastePicture(tap)
   await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('walnut.attachments:draft:thread-follow:')).length)).toBe(1)
   await tap.blur()
   await merge(request, a, b)
+  await merge(request, d, b)
   await merge(request, c, b)
   const all = async () => (await shows(page, b)).sort()
   const picture = page.locator(cardSel(b)).locator('.org-thread-follow img')
@@ -275,11 +273,11 @@ test('8. words at a card\'s end stand on the white of its own field, and stay in
   await (await typeOnCard(page, a, 'Plant one more')).blur()
   await merge(request, a, b)
   await merge(request, c, b)
-  const kept = page.locator(cardSel(b)), left = kept.locator('.org-thread-box-reply textarea')
+  // The three posts are one Request there, with one plain Reply: his words wait in a field of their own under it, on the card's grey.
+  const kept = page.locator(cardSel(b)), left = kept.locator('.org-thread-follow textarea')
   await openCard(page, b)
   await expect(left).toHaveValue('Plant one more', { timeout: 30_000 })
-  const fill = (el: Element) => getComputedStyle(el.closest('.wn-input')!).backgroundColor
-  expect(await left.evaluate(fill)).toBe(await kept.locator('.is-card-field textarea').evaluate(fill))
+  expect(await left.evaluate((el) => getComputedStyle(el.closest('.wn-input')!).backgroundColor)).toBe(await kept.locator('[data-request]').first().evaluate((el) => getComputedStyle(el).backgroundColor))
   // The first post is a Request of its own (e6cb507dd2, 2026-12-29), so the key that reads them all is its key.
   await kept.getByRole('button', { name: /^Acknowledge all/ }).first().click()
   await expect(kept).toHaveAttribute('data-ack-stay', '')
@@ -296,7 +294,7 @@ for (const width of [1568, 390]) test(`9. the last word before a reload is kept,
     await page.setViewportSize({ width, height: width === 390 ? 844 : V.height })
     await framesDrawn(page, 10)
     if (width === 390) { await page.getByTestId('org-rail-fullscreen').click(); await framesDrawn(page, 10) }
-    const field = (await openCard(page, x)).locator('textarea').last()
+    const field = await openEndField(await openCard(page, x))
     await field.click()
     await page.keyboard.type('Oil the')
     await saved(page, 'Oil the')

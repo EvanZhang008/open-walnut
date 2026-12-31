@@ -20,6 +20,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { preparePage, resting } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
+import { openEndField } from './thread-end-field'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { THREAD_FLAGS as FLAGS, THREAD_OFF as OFF } from './threads-switches'
 
@@ -31,8 +32,9 @@ const KINDS = ['done', 'unread'] as const
 const WALKS = KINDS.flatMap((kind) => [1, 2].flatMap((above) => [1440, 390].map((width) => ({ kind, above, width, name: `${kind} card, ${above} above, ${width} wide` }))))
 
 const CARDS = '[data-testid="org-thread"]:not([data-copy])'
-const FIELD = 'textarea[data-testid="org-thread-follow-input"], [data-testid="org-thread-follow-input"] textarea'
-const SEND = '[data-testid="org-thread-follow-send"]'
+// The field at the card's end, its own or its one Request's (thread-end-field.ts), and that field's Send.
+const FIELD = ['org-thread-follow-input', 'org-thread-box-follow-input'].flatMap((id) => [`textarea[data-testid="${id}"]`, `[data-testid="${id}"] textarea`]).join(', ')
+const SEND = '[data-testid="org-thread-follow-send"], [data-testid="org-thread-box-follow-send"]'
 const ACK = '[data-testid="org-thread-ack"], [data-testid="org-thread-ack-every"], [data-testid="org-thread-entry-ack"]'
 const LINE = 'Is the bed ready for sowing'
 const AT_ONCE = 'now'
@@ -113,7 +115,7 @@ async function open(page: Page, name: string, width: number): Promise<void> {
     await expect(card).toBeVisible({ timeout: 30_000 })
     const show = card.getByTestId('org-thread-show')
     if (await show.count()) await show.first().click()
-    await expect(card.locator(FIELD).first()).toBeVisible({ timeout: 15_000 })
+    await expect(card.getByTestId('org-thread-box-reply').or(card.locator(FIELD)).first()).toBeVisible({ timeout: 15_000 })
   }
   await resting(page, rail)
 }
@@ -152,14 +154,13 @@ for (const walk of WALKS) {
     await open(page, walk.name, walk.width)
     const id = walks.get(walk.name)!.ids.at(-1)!
     const card = page.locator(`${CARDS}[data-thread-id="${id}"]`).first()
-    const field = card.locator(FIELD).first()
     await card.evaluate((c) => c.scrollIntoView({ block: 'center' }))
     if (walk.kind === 'done') {
       // His Acknowledge greys the card in place, read; its field stays his to write in.
       await card.locator(ACK).first().click()
       await expect(card).toHaveAttribute('data-ack-stay', /.*/, { timeout: 15_000 })
-      await expect(field).toBeVisible()
     }
+    const field = await openEndField(card)
     await field.click()
     await page.keyboard.type(LINE)
     await expect(field).toHaveValue(LINE)
