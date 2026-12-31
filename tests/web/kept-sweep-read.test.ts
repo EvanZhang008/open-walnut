@@ -41,10 +41,6 @@ const BY: Partial<Record<keyof typeof sw, T>> = {
   // An answer a later reply corrected: history, with the reply as the card.
   nothing: { ...get(corrected()), id: 'by-nothing' } as unknown as T,
   replaced: { ...get(corrected()), id: 'by-replaced' } as unknown as T,
-  // The decision's words said under two messages of his: with the box read by his choice, the older one is an answer to read.
-  choice: row('by-choice', { state: 'needs', ask: 'Gas or electric?', askId: 'q1', needsAt: T2, messages: [
-    { id: 'tm-1', at: T0, text: 'Heat the greenhouse', via: 'chat', readsNothing: true, answer: { text: 'Both heaters fit.', at: T1, part: true } },
-    { id: 'tm-2', at: T1, text: 'Heat the shed too', via: 'chat', readsNothing: true, answer: { text: 'Both heaters fit.', at: T2, part: true } }] }),
   // The question asked as a message of its own: each message drawn by itself, the answer beside it is no part of the decision.
   each: row('by-each', { state: 'needs', askId: 'q1', needsAt: T2, messages: [
     { id: 'tm-1', at: T0, text: 'Heat the greenhouse', via: 'chat', readsNothing: true, answer: { text: 'Both heaters fit.', at: T1, part: true }, replies: [{ id: 'rp-1', name: 'A1', kind: 'ask', askId: 'q1', text: 'Gas or electric?', at: T2 }] }] }),
@@ -53,8 +49,13 @@ const BY: Partial<Record<keyof typeof sw, T>> = {
   held: row('by-held', { state: 'working', known: { through: 'tm-1', at: T0, by: 'node' }, messages: [
     { id: 'tm-1', at: '2026-12-05T09:00:00.000Z', text: 'Where do the tomatoes go?', via: 'chat', readsNothing: true, answer: { text: LONG, at: '2026-12-05T09:01:00.000Z', part: true, interim: true } }] }),
 }
-/** Handed in to files the reading reaches, and read for a thread's group and status alone: no part of what a kept one is of. */
-const NOT_BY = ['status', 'byTask'] as const
+/**
+ * Handed in to files the reading reaches, and no part of what a kept one is of: `status` and `byTask` are read for a thread's
+ * group and status alone; `choice` (threads_choice_reads_box) for its group and for the boxes the page draws, since the count
+ * takes the decision's own box from the one pick whatever the switch says (thread-sweep.ts decisionOwn). The key of a kept
+ * reading holds it all the same (kept-sweep-read.ts), so a count that goes by it again is never a stale one.
+ */
+const NOT_BY = ['choice', 'status', 'byTask'] as const
 
 /** A third of the shapes, some with messages that join it, each at its own time. */
 const rows = (): T[] => {
