@@ -22,6 +22,8 @@
  *   -  a restart of walnut.service keeps A
  *   B  file A's box code installs file B (the file runs the shim as bun)
  *   C  a build that never serves is given up; B keeps running
+ *   D  a build that passes its smoke boot and dies on the box's own data: its launcher
+ *      starts it twice, gives it up and starts B again, with no step on the box or the Mac
  *   -  setup.sh again: the unit runs the new launcher on bun; B keeps running
  *
  * Opt in: WALNUT_OLD_BOX_E2E=1, with the inputs run.sh prepares (run that):
@@ -121,6 +123,7 @@ describe.skipIf(!ON)('a companion box from before the compiled file moves to it 
   let fileA: NonNullable<typeof h.build>
   let fileB: NonNullable<typeof h.build>
   let fileC: NonNullable<typeof h.build>
+  let fileD: NonNullable<typeof h.build>
 
   async function status(): Promise<BoxBuildStatus | null> {
     try {
@@ -224,6 +227,12 @@ describe.skipIf(!ON)('a companion box from before the compiled file moves to it 
     const cFile = path.join(inDir, 'walnut-c')
     fs.writeFileSync(cFile, '#!/bin/sh\nif [ "$1" = --version ]; then echo 0.0.0; exit 0; fi\necho "build C does not serve" >&2\nexit 7\n', { mode: 0o755 })
     fileC = { id: `${fileB.version}-e2ec00001`, version: fileB.version, commit: 'e2ec00001', file: cFile }
+
+    // D is B, except that it ends at once when it starts on the box's own data dir. The smoke boot has a
+    // home of its own, so D passes it: what a build broken by real data alone does.
+    const dFile = path.join(inDir, 'walnut-d')
+    fs.writeFileSync(dFile, `#!/bin/sh\nif [ "$1" = web ] && [ "$OPEN_WALNUT_HOME" = /var/lib/walnut/.open-walnut ]; then echo "build D does not start on this box" >&2; exit 7; fi\nexec ${R}/app/${fileB.id}/walnut "$@"\n`, { mode: 0o755 })
+    fileD = { id: `${fileB.version}-e2ed00002`, version: fileB.version, commit: 'e2ed00002', file: dFile }
 
     await must(['build', '-q', '-t', IMAGE, '-f', path.join(BOX_DIR, 'Dockerfile'), BOX_DIR], 900_000)
     // --init: a real init as pid 1 reaps what the daemons leave, as systemd's would.
@@ -329,6 +338,24 @@ describe.skipIf(!ON)('a companion box from before the compiled file moves to it 
     await keep('4-c-given-up')
   }, 1_200_000)
 
+  it('a build that passes its smoke boot and does not start on the box goes back to B by itself', async () => {
+    await _resetCompanionBuildForTesting()
+    h.build = fileD
+    const from = Date.now()
+    await tickCompanionBuild('retry')
+    const view = companionBuildView()
+    expect(view.state, `${JSON.stringify(view)}\n${(await boxLog()).slice(-6000)}`).toBe('failed')
+    const s = await waitFor('the box serves B again', (x) => x.running.id === fileB.id && x.trial === null, 120_000)
+    expect(s.current).toBe(fileB.id)
+    expect(s.running).toMatchObject({ id: fileB.id, base: false, trial: false })
+    expect(s.failed.map((f) => f.id)).toContain(fileD.id)
+    // It was really started, twice, and never became the current one.
+    const log = await boxLog()
+    expect(log.split('build D does not start on this box').length - 1).toBe(2)
+    expect(log).not.toContain(`running current build ${fileD.id}`)
+    await keep(`5-d-went-back-in-${Math.round((Date.now() - from) / 1000)}s`)
+  }, 1_200_000)
+
   it.skipIf(!process.env.WALNUT_OLD_BOX_BUN)('after setup.sh runs again (bun, the new launcher), the box keeps running the file', async () => {
     // What setup.sh and ensure-harness.sh of this checkout do to the unit: bun in
     // ExecStart, the launcher from the new code tree.
@@ -347,6 +374,6 @@ describe.skipIf(!ON)('a companion box from before the compiled file moves to it 
     expect(shim!.args).toBe(`/usr/local/bin/bun ${R}/app/${fileB.id}/dist/cli.js web --port 3456`)
     expect(file!.args).toBe(`${R}/app/${fileB.id}/walnut web --port 3456`)
     expect(await boxLog()).toContain(`running current build ${fileB.id}`)
-    await keep('5-new-launcher-on-bun')
+    await keep('6-new-launcher-on-bun')
   }, 600_000)
 })
