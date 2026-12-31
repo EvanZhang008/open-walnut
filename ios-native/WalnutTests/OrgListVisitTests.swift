@@ -49,6 +49,8 @@ final class OrgListVisitTests: XCTestCase {
     /// The list's own look-up: a message in a card that is an empty space, one folded in a line, one gone.
     func testTheListFindsAMessageInsideAnEmptySpaceAndInAFoldedLine() {
         let list = OrgCardWindow(), visits = (0..<4).map { _ in OrgCardWindow.Visit() }
+        // The list holds a view weakly, as the page's own views do: they stay until every look-up is done.
+        defer { withExtendedLifetime(visits) {} }
         list.opens = true
         for (i, id) in ["th-1", "th-2", "th-3"].enumerated() {
             let slot = list.slot(id, thread: id, shows: 0, view: visits[i])

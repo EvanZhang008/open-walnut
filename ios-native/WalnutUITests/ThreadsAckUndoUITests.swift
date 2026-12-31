@@ -238,6 +238,8 @@ final class ThreadsAckUndoUITests: XCTestCase {
         again.tap()
         XCTAssertTrue(poll(5) { (try? self.moment())?.undos == 1 }, "no Undo key after the second Acknowledge")
         state.refuse(true)
+        // An Undo takes no press for its first half second: a double tap is one press.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
         inside(card, "org.thread.ackUndo").firstMatch.tap()
         XCTAssertTrue(poll(5) { (try? self.moment())?.refused == "Too late to undo." }, "the card does not say it is too late: \(String(describing: try? moment().refused))")
         let late = try moment()
