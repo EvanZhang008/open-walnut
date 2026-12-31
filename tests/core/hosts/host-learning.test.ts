@@ -53,11 +53,18 @@ async function sessions(...rows: Array<[number, string | undefined, string?]>): 
 }
 const reply = (text: string) => ({ content: [{ type: 'text', text }], stopReason: 'end_turn' });
 
+/** The machines in config.yaml. */
+async function machines(...names: string[]): Promise<void> {
+  const { updateConfig } = await import('../../../src/core/config-manager.js');
+  await updateConfig({ hosts: Object.fromEntries(names.map((n) => [n, { hostname: `${n}.invalid` }])) } as never);
+}
+
 beforeEach(async () => {
   closeDb();
   _resetSessionTrackerForTesting();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
   await fsp.mkdir(WALNUT_HOME, { recursive: true });
+  await machines('devbox', 'other');
   sendMessageMock.mockReset();
   sendMessageMock.mockResolvedValue(reply('{"summary":"Builds and tests the marina service."}'));
   process.env.WALNUT_HOST_LEARNING_DEBOUNCE_MS = '0';
@@ -238,6 +245,47 @@ describe('maybeLearnHost', () => {
     // The next pass gets its answer and stores it.
     expect(await maybeLearnHost('devbox')).toBe(true);
     warn.mockRestore(); info.mockRestore();
+  });
+
+  it('a removed machine is never described: its sessions outlive it, its profile file stays deleted', async () => {
+    const { existsSync } = await import('node:fs');
+    const file = (h: string) => `${WALNUT_HOME}/hosts/${h}.json`;
+    await sessions([1, 'devbox'], [2, 'pod-gone'], [3, undefined]);
+    expect(await runHostLearningCatchUp()).toBe(2);
+    expect(sendMessageMock).toHaveBeenCalledTimes(2);
+    expect(existsSync(file('pod-gone'))).toBe(false);
+    expect(existsSync(file('devbox'))).toBe(true);
+    // Removed while the model writes: the answer is dropped.
+    await session(4, 'other');
+    sendMessageMock.mockImplementationOnce(async () => { await machines('devbox'); return reply('{"summary":"x"}'); });
+    expect(await maybeLearnHost('other')).toBe(false);
+    expect(existsSync(file('other'))).toBe(false);
+  });
+
+  it('guard: every file that writes a host profile is known not to bring a removed machine back', async () => {
+    // A write creates the file when it is gone. A new writer checks that the host still has its row
+    // (a job that takes its hosts from history does), or is named here with why it cannot outlive it.
+    const writers: Record<string, string> = {
+      'core/hosts/host-profile.ts': 'the store itself',
+      'core/hosts/host-learning.ts': 'asks stillAHost before the model call and before the write',
+      'core/hosts/fleet.ts': 'walks the rows of config.yaml, and writes only what a machine that answered said',
+      'core/hosts/same-daemon-record.ts': 'a connected host, told by its own hello',
+      'core/plugins/plugin-hosts.ts': 'a connected host',
+      'core/pods/host.ts': 'describes a pod as it joins, learns one only while podRowThere',
+      'core/sessions/start-placement.ts': 'the host a session starts on',
+      'core/transfer/workspace.ts': 'the two hosts of a running move',
+      'providers/daemon-connection.ts': 'the host whose link came up',
+      'web/routes/transfer-v1.ts': 'one host a person or an agent names in a request, never a job over many',
+    };
+    const path = await import('node:path');
+    const root = path.resolve(__dirname, '../../../src');
+    const found: string[] = [];
+    for (const f of await fsp.readdir(root, { recursive: true })) {
+      if (!/\.tsx?$/.test(f)) continue;
+      const code = await fsp.readFile(path.join(root, f), 'utf-8');
+      if (/\b(updateHostProfile|recordProbedFacts|recordHostConnected|recordRepoPath|recordReach)\(/.test(code)) found.push(f);
+    }
+    expect(found.sort()).toEqual(Object.keys(writers).sort());
   });
 
   it('the catch-up pass learns every host that has sessions', async () => {

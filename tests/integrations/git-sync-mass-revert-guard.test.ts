@@ -347,6 +347,23 @@ describe('resurrection check is independent of the mass threshold', () => {
     expect(getSyncGuardState().safeMode).toBe(false);
   });
 
+  it('pods closed and opened again are no revert signal; other files beside them still are', async () => {
+    initSync();
+    const n = RESURRECTION_TRIP_COUNT + 5;
+    await withDeletedUpstreamLayout(n);
+    await fsp.mkdir(path.join(tmpDir, 'hosts'), { recursive: true });
+    for (let i = 0; i < n; i++) await fsp.writeFile(path.join(tmpDir, 'hosts', `pod-${i}.json`), '{}\n');
+    run('git add -A && git commit -q -m "pods open"', tmpDir);
+    run('git rm -rq hosts && git commit -q -m "pods closed"', tmpDir);
+    resetTrackedCountCacheForTest();
+    const pods = Array.from({ length: n }, (_, i) => `?? hosts/pod-${i}.json`);
+
+    expect((await assessCommitSafety(pods)).ok).toBe(true);
+    expect(getSyncGuardState().safeMode).toBe(false);
+    const old = Array.from({ length: n }, (_, i) => `?? notes/old-layout/f${i}.md`);
+    expect((await assessCommitSafety([...pods, ...old])).ok).toBe(false);
+  });
+
   it('never runs the history scan below RESURRECTION_TRIP_COUNT dirty lines', async () => {
     initSync();
     await withDeletedUpstreamLayout(RESURRECTION_TRIP_COUNT + 5);

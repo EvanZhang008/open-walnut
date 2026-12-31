@@ -10,12 +10,12 @@ vi.mock('../../../src/core/config-store.js', () => ({
     return r.result
   },
 }))
-const net = vi.hoisted(() => ({ steps: [] as string[], endFails: false, syncError: '', joins: false }))
+const net = vi.hoisted(() => ({ steps: [] as string[], endFails: false, syncError: '', joins: false, during: null as null | (() => Promise<void>) }))
 vi.mock('../../../src/core/net/net-invites.js', () => ({ endInvite: async (id: string) => { net.steps.push(`end ${id}`); if (net.endFails) throw new Error('no answer'); return 'ended' } }))
 vi.mock('../../../src/core/net/net-mac.js', () => ({
   // A machine that joined a moment ago gets its row from the sync.
   syncNet: async () => { net.steps.push('sync'); if (net.joins) (doc.now.hosts as Record<string, unknown>)['pod-a'] = { transport: 'net', endpoint: 'e1' }; return net.syncError ? { error: net.syncError } : {} },
-  removeMachine: async (n: string) => { net.steps.push(`remove ${n}`); delete (doc.now.hosts as Record<string, unknown>)[n] },
+  removeMachine: async (n: string) => { net.steps.push(`remove ${n}`); await net.during?.(); delete (doc.now.hosts as Record<string, unknown>)[n] },
 }))
 vi.mock('../../../src/core/config-manager.js', async (orig) => ({ ...await orig<object>(), getConfig: async () => doc.now }))
 const link = vi.hoisted(() => ({ has: [] as string[], needs: [] as string[] }))
@@ -91,6 +91,24 @@ describe('what a pod is, before it joins', () => {
     expect((await readHostProfile(name)).probed).toBeUndefined()
     await describePod(name)
     expect((await readHostProfile(name)).probed!.os.release).toBe('')
+  })
+})
+
+describe('its profile, as its host is removed', () => {
+  it('is gone though a background job wrote it while the row was going; a pod opening again meanwhile keeps its own', async () => {
+    const { describePod, expectPod, removePodHost } = await import('../../../src/core/pods/host.js')
+    const { readHostProfile, updateHostProfile } = await import('../../../src/core/hosts/host-profile.js')
+    const name = `pod-late-${process.pid}`
+    try {
+      doc.now = { hosts: { [name]: { enabled: true } } }
+      net.during = async () => { await updateHostProfile(name, (p) => { p.learned = { summary: 'x', sessionCount: 1, at: 'x' } }) }
+      await removePodHost(name)
+      expect((await readHostProfile(name)).learned).toBeUndefined()
+      doc.now = { hosts: { [name]: { enabled: true } } }
+      net.during = async () => { expectPod(name, { backend: 'one', task: 'a' }); await describePod(name) }
+      await removePodHost(name)
+      expect((await readHostProfile(name)).probed).toMatchObject({ arch: 'x64' })
+    } finally { net.during = null; await removePodHost(name) }
   })
 })
 

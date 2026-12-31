@@ -12,6 +12,10 @@
  * whatever the events missed.
  *
  * ALWAYS full regeneration (the previous summary is context, never appended to).
+ * ONLY a host that is still one of the machines: the hosts come from the session
+ * records, which outlive a removed machine (a task's pod), and a description
+ * written for one brings its deleted profile file back.
+ *
  * STORAGE: `learned` on the host profile (hosts/<alias>.json). Read by Walnut
  * itself (Settings, host_profile_get); never put into a session's prompt.
  */
@@ -124,6 +128,13 @@ export async function generateHostSummary(
   }
 }
 
+/** Is `host` this machine or a row of config.yaml now. */
+async function stillAHost(host: string): Promise<boolean> {
+  if (host === LOCAL_HOST) return true;
+  const { getConfig } = await import('../config-manager.js');
+  return Object.hasOwn((await getConfig()).hosts ?? {}, host);
+}
+
 let queueTail: Promise<unknown> = Promise.resolve();
 const pending = new Map<string, ReturnType<typeof setTimeout>>();
 let catchUpTimer: ReturnType<typeof setTimeout> | undefined;
@@ -132,6 +143,7 @@ let catchUpTimer: ReturnType<typeof setTimeout> | undefined;
 export async function maybeLearnHost(host: string, opts: { force?: boolean } = {}): Promise<boolean> {
   // A debounced refresh writes hosts/<alias>.json (leader data): none in a leader switch's stop (lib/leader-clocks.ts).
   if (homeWritesStopped()) return false;
+  if (!await stillAHost(host)) return false;
   const { hostSessionOverviewCount, hostSessionsWithOverview } = await import('../session-tracker.js');
   // The count alone decides; the lines are read only for a regeneration (every recap asks, and
   // each read parses the payloads of the host's rows).
@@ -147,6 +159,8 @@ export async function maybeLearnHost(host: string, opts: { force?: boolean } = {
   const label = host === LOCAL_HOST ? thisMachine() : hostDisplayName(host, row?.label);
   const summary = await generateHostSummary(host, found, { label });
   if (!summary) return false;
+  // Asked again after the model call: the machine can be removed while it runs.
+  if (!await stillAHost(host)) return false;
   await updateHostProfile(host, (p) => {
     p.learned = { summary, sessionCount: found.count, at: new Date().toISOString() };
   });

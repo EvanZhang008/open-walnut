@@ -2503,6 +2503,14 @@ function porcelainPath(line: string): string {
 }
 
 /**
+ * The profile file of a task's pod (hosts/host-profile.ts). A pod takes its task's id as its name, so
+ * one that is closed and opened again has its file deleted and written again within minutes, dozens
+ * at once when a team's pods wake. Walnut writes it whole from the machine, so it says nothing of a
+ * stale worktree.
+ */
+const POD_PROFILE_PATH = /^hosts\/pod-[^/]+\.json$/;
+
+/**
  * Resurrection heuristic: untracked dirty paths that upstream's recent history
  * deleted (or renamed away — `--no-renames` splits renames into D+A). A stale
  * worktree snapshotted after upstream reorganized shows up as exactly this:
@@ -2520,7 +2528,7 @@ async function countResurrections(
   );
   if (!deletedLog) return { resurrected: 0, untracked: untracked.length, sample: [] };
   const deleted = new Set(deletedLog.split('\n').map((s) => s.trim()).filter(Boolean));
-  const hits = untracked.filter((p) => deleted.has(p));
+  const hits = untracked.filter((p) => deleted.has(p) && !POD_PROFILE_PATH.test(p));
   return { resurrected: hits.length, untracked: untracked.length, sample: hits.slice(0, 10) };
 }
 

@@ -312,8 +312,11 @@ export async function removePodHost(name: string): Promise<void> {
   joining.delete(name)
   await unlistPodInPlugins(name).catch(() => false)
   await (await import('../hosts/hub-port-grants.js')).dropHubGrantsOfHost(name).catch(() => 0)
-  await (await import('../hosts/host-profile.js')).forgetHostProfile(name).catch(() => {})
-  if (!await podRowThere(name)) return
-  const { removeMachine } = await import('../net/net-mac.js')
-  await removeMachine(name)
+  try {
+    if (await podRowThere(name)) await (await import('../net/net-mac.js')).removeMachine(name)
+  } finally {
+    // Last: while its row stands, a background writer may still write the profile (host-learning.ts).
+    // Not for a pod already opening again under this name: the new one is described by now (expectPod).
+    if (!joining.has(name)) await (await import('../hosts/host-profile.js')).forgetHostProfile(name).catch(() => {})
+  }
 }
