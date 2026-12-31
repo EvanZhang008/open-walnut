@@ -6,6 +6,7 @@
 import type { OrgThread } from '@/api/org-threads';
 import type { LeaveHow } from './thread-left';
 import { isDecisionAck } from '../../../../src/core/org/decision-ack';
+import { optionWithin } from '../../../../src/core/org/thread-repick';
 
 /** The one message of an option and his words. */
 export const optionWithWords = (label: string, words: string): string => (words.trim() ? `${label}\n\n${words.trim()}` : label);
@@ -16,13 +17,13 @@ export function optionAndWords(said: string): { label: string; words: string } {
   return i < 0 ? { label: said, words: '' } : { label: said.slice(0, i), words: said.slice(i + 2) };
 }
 
-/** What his answer was, whichever way the decision was asked (the task's own options, a decision letter's, a Board choice's): the option he picked (`pick`, its label in `text`; a click, or an answer whose words are one of the card's options) with the words of his own that went with it, or his words alone. Pure. */
-export function pressSaid(row: Pick<OrgThread, 'options' | 'letter' | 'choice'>, how: LeaveHow, said?: string): { text: string; pick?: true; words?: string } {
+/** What his answer was, whichever way the decision was asked (the task's own options, a decision letter's, a Board choice's): the option he picked (`pick`, its label in `text`) with the words of his own that went with it, or his words alone. `pressed`: he pressed it, or ticked those `said` joins; else a label he typed whole is his choice, as the server keeps it (optionWithin). Said otherwise, the card would read "Replied" till it is drawn anew and "Chose" after. Pure. */
+export function pressSaid(row: Pick<OrgThread, 'options' | 'letter' | 'choice'>, how: LeaveHow, said?: string, pressed = how === 'choice'): { text: string; pick?: true; words?: string } {
   const text = said?.trim() ?? '';
   // His Acknowledge of the question picks nothing and says nothing of his own.
   if (isDecisionAck(text)) return { text: '' };
-  const { label, words } = optionAndWords(text);
+  if (pressed) { const { label, words } = optionAndWords(text); return { text: label, pick: true, ...(words ? { words } : {}) }; }
   const labels = [...(row.options ?? []), ...(row.letter?.options ?? []), ...(row.choice?.options ?? [])].map((o) => o.label);
-  if (how !== 'choice' && !(how === 'answer' && labels.includes(label))) return { text };
-  return { text: label, pick: true, ...(words ? { words } : {}) };
+  const named = how === 'answer' || how === 'reply' ? optionWithin(text, labels) : undefined;
+  return named === undefined ? { text } : { text: named, pick: true };
 }

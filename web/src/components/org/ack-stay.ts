@@ -357,10 +357,10 @@ export function elseWaits(m: AckStays, id: string, acks: readonly { id: string; 
  * What a card greyed by his choice says: "Chose <label>" for an option he clicked (an answer whose
  * words are one of the card's options too), else "Replied" for words he typed. Pure.
  */
-export function choiceWord(row: OrgThread, how: LeaveHow, words?: string): string {
+export function choiceWord(row: OrgThread, how: LeaveHow, words?: string, pressed?: boolean): string {
   if (isDecisionAck(words)) return ACK_WORD;
   // A pick says its option, whatever words of his own went with it.
-  const said = pressSaid(row, how, words);
+  const said = pressSaid(row, how, words, pressed);
   return said.pick ? choseWord(said.text) : REPLIED_WORD;
 }
 

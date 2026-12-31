@@ -16,11 +16,16 @@ describe('what his answer was (pressSaid)', () => {
   it('tells the option he clicked from the words of his own that went with it', () => {
     expect(pressSaid(asked, 'choice', 'Sunday')).toEqual({ text: 'Sunday', pick: true })
     expect(pressSaid(asked, 'choice', `${BOTH}\n\nand warm`)).toEqual({ text: 'Sunday', pick: true, words: 'once it is dry\n\nand warm' })
-    expect(pressSaid(asked, 'answer', BOTH)).toEqual({ text: 'Sunday', pick: true, words: 'once it is dry' })
+    // Typed, a label with a line under it is his own sentence; named as pressed, or alone, it is the option.
+    expect(pressSaid(asked, 'answer', BOTH)).toEqual({ text: BOTH })
+    expect(pressSaid(asked, 'answer', BOTH, true)).toEqual({ text: 'Sunday', pick: true, words: 'once it is dry' })
+    expect(pressSaid(asked, 'answer', 'sunday')).toEqual({ text: 'Sunday', pick: true })
+    expect(pressSaid(asked, 'answer', 'Sunday, Monday')).toEqual({ text: 'Sunday, Monday' })
+    expect(pressSaid(asked, 'answer', 'Sunday, Monday', true)).toEqual({ text: 'Sunday, Monday', pick: true })
     expect(pressSaid(asked, 'reply', 'Monday\n\nor later')).toEqual({ text: 'Monday\n\nor later' })
     expect(pressSaid(asked, 'answer', 'Monday')).toEqual({ text: 'Monday' })
     // The options are the task's own, a letter's or a Board choice's: each is his pick (2026-12-25, a letter said "Replied").
-    for (const held of ['letter', 'choice']) expect(pressSaid({ [held]: { options: [{ id: 'a', value: 'a', label: 'Sunday' }] } } as never, 'answer', BOTH), held).toEqual({ text: 'Sunday', pick: true, words: 'once it is dry' })
+    for (const held of ['letter', 'choice']) expect(pressSaid({ [held]: { options: [{ id: 'a', value: 'a', label: 'Sunday' }] } } as never, 'answer', 'Sunday'), held).toEqual({ text: 'Sunday', pick: true })
   })
 })
 describe('an option with words of his own', () => {

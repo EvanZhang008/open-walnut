@@ -5,6 +5,7 @@ import { RECOMMENDED_WORD, shownOptionLabel } from '@/components/common/option-l
 import { useExperimental } from '@/hooks/useExperimental';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { AnswerFieldsContext, pressOption } from './answer-fields';
+import { eachOption } from '../../../../src/core/org/thread-repick';
 import { DecidedPick } from './card-field-slot';
 import { AnswerCard } from './answer-card';
 import { LightOption, useLightOptions } from './light-options';
@@ -46,6 +47,9 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   // Of a decision he answered, from his press on (thread-decided.ts), every kind alike: none takes a press, the one he picked marked.
   const decided = useContext(DecidedPick);
   const chosen = given ?? (decided && !alone ? options.find((o) => o.label === decided.pick)?.value ?? '' : undefined);
+  // He may have ticked several: each is his.
+  const said = given ?? (alone ? undefined : decided?.pick), each = said ? eachOption(said, options.map((o) => o.label)) : [];
+  const isMine = (value: string): boolean => value === chosen || options.some((o) => o.value === value && each.includes(o.label));
   const change = chosen === undefined ? undefined : onChange;
   const card = useContext(AnswerCard), held = useHeldPress(alone ? null : change && changeOut ? { id: changeOut, leavesHere: true } : of ?? card);
   // Drawn at the foot of that view, in a short pane only a few of them (styles/one-card-view.css).
@@ -87,19 +91,19 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
       {ordered.map((o, i) => (
         <button
           key={o.value}
-          ref={o.value === chosen && !light ? mine : undefined}
+          ref={isMine(o.value) && !light ? mine : undefined}
           type="button"
-          className={light ? `light-option${o.value === chosen ? ' is-picked' : ''}` : `btn btn-sm${o.value === best ? ' btn-primary' : ''}`}
+          className={light ? `light-option${isMine(o.value) ? ' is-picked' : ''}` : `btn btn-sm${o.value === best ? ' btn-primary' : ''}`}
           data-testid="org-answer-option"
           data-value={o.value}
           {...(oneCard && o.value === best ? { 'data-recommended': 'true' } : {})}
           {...(o.title || o.value === best ? { 'aria-description': o.title ?? RECOMMENDED_WORD } : {})}
           {...(oneCard && o.title && !light ? { title: o.title, 'data-detail': o.title } : {})}
           {...(change ? STAY_LIVE : disabled || chosen !== undefined ? { disabled: true } : {})}
-          {...(chosen !== undefined ? { 'aria-pressed': o.value === chosen, ...(o.value === chosen ? { 'data-chosen': 'true' } : {}) } : {})}
+          {...(chosen !== undefined ? { 'aria-pressed': isMine(o.value), ...(isMine(o.value) ? { 'data-chosen': 'true' } : {}) } : {})}
           {...(o.value === failed ? { 'data-not-sent': 'true' } : {})}
           onClick={() => (change ? o.value !== chosen && held.press(() => change(o.value)) : held.press(() => pressOption(alone || light ? null : fields, (words, images) => onPick(o.value, words, images))))}
-        >{light ? <LightOption n={i + 1} label={oneCard ? o.text : o.label} detail={o.title} recommended={oneCard && o.value === best} chosen={o.value === chosen} failed={o.value === failed} /> : <>{sweep && <span className="org-answer-option-n" data-n={i + 1} aria-hidden="true" />}{oneCard ? o.text : o.label}{o.value === chosen && <span className="org-answer-option-mine" aria-hidden="true" />}{o.value === failed && <span className="org-answer-option-failed" role="alert" data-testid="org-thread-ask-failed">Not sent. Try again.</span>}</>}</button>
+        >{light ? <LightOption n={i + 1} label={oneCard ? o.text : o.label} detail={o.title} recommended={oneCard && o.value === best} chosen={isMine(o.value)} failed={o.value === failed} /> : <>{sweep && <span className="org-answer-option-n" data-n={i + 1} aria-hidden="true" />}{oneCard ? o.text : o.label}{isMine(o.value) && <span className="org-answer-option-mine" aria-hidden="true" />}{o.value === failed && <span className="org-answer-option-failed" role="alert" data-testid="org-thread-ask-failed">Not sent. Try again.</span>}</>}</button>
       ))}
     </div>
   );

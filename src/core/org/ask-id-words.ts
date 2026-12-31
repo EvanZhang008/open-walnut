@@ -257,6 +257,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-pressed.ts#pressOf': { how: 'own', why: 'the question his filed message names on the same card, for the words that tell its press' },
   'src/core/org/thread-requests-write.ts#answerOf': { how: 'own', why: 'the question the card asked, so words of his that name another are no answer to it' },
   'src/core/org/thread-requests-write.ts#askNamedBy': { how: 'own', why: 'an open ask of the same card, which his message may say it does not answer' },
+  'web/src/components/org/KeptAnswer.tsx#KeptAnswer': { how: 'carries', why: 'the id of the kept question its own field draws, sent with his press or words there' },
   'web/src/components/org/thread-card-answer.tsx#useThreadChoice': { how: 'carries', why: 'the id of the question his card draws, sent with his press' },
   'src/core/org/thread-requests-write.ts#placeReactions': { how: 'other', why: 'his answer finds the request of the same card that asked it' },
   'src/core/org/thread-capture.ts#closesNothing': { how: 'own', why: 'whether the question his Acknowledge names was over on the same card before it came' },

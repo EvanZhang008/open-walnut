@@ -101,7 +101,7 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   const stands = decidedStands(useAckStaysList(), useContext(ThreadCardId)) && !!stay;
   if (!kind && !stands) return null;
   // How his words go from here where the place gives no Reply of its own (a chat card): another option goes the same way.
-  const own = reply || !onFollowUp ? null : { owner, ...sendsFrom(leave, t, (text, images, box) => onFollowUp(t.id, text, images, box)) };
+  const own = reply || !onFollowUp ? null : { owner, ...sendsFrom(leave, t, (text, images, box, press) => onFollowUp(t.id, text, images, box, undefined, undefined, press)) };
   return (
     <ChangePickContext.Provider value={own?.pick ?? null}><div className="org-thread thread-decision-only" data-testid="thread-decision-only" {...(greyed ? STAY_GREYED : {})}>
       <CardDecisionBoxes kind={kind} t={t} owner={owner} boxes={boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state}

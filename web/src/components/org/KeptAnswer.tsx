@@ -17,7 +17,7 @@ import { DecidedPick, StandReadyContext, type DecidedWith } from './card-field-s
 import { decisionOf } from './card-field-target';
 import { answerTakenBack, gaveHere, keptQuestionOf } from './kept-question';
 import { StayInRow } from './message-keys';
-import { optionWithWords } from './option-words';
+import { optionWithWords, pressSaid } from './option-words';
 import { askedIn } from './request-each';
 import { ownPart } from './request-runs';
 import { HeldField } from './stay-said';
@@ -72,14 +72,18 @@ function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to
   const send = async (text: string, images?: ImageAttachment[], pick?: string, words = text): Promise<boolean> => {
     // Another answer takes the place of an Acknowledge that has not gone yet.
     if (!isDecisionAck(text)) undoAck(ackKey);
-    const acks = isDecisionAck(text), typed = acks ? undefined : typedIn({ text: words, pictures: images?.length ?? 0 });
-    const now = { past: false, typed, ...(pick ? { pick } : {}), ...(acks ? { acked: true as const } : {}) };
+    // Typed words that are an option are his choice of it from his send on, as the server keeps them.
+    const acks = isDecisionAck(text), said = pick || acks ? undefined : pressSaid(t, 'reply', text), chosen = pick ?? (said?.pick ? said.text : undefined);
+    const typed = acks ? undefined : typedIn({ text: said?.pick ? said.words ?? '' : words, pictures: images?.length ?? 0 });
+    const now = { past: false, typed, ...(chosen ? { pick: chosen } : {}), ...(acks ? { acked: true as const } : {}) };
     setGave({ ...now, out: true });
-    told?.(live.id, questionKey(t), { word: acks ? ACK_WORD : pick ? choseWord(pick) : REPLIED_WORD, ...(acks ? { grace: ackKey } : {}) });
+    told?.(live.id, questionKey(t), { word: acks ? ACK_WORD : chosen ? choseWord(chosen) : REPLIED_WORD, ...(acks ? { grace: ackKey } : {}) });
     onGave(true);
     let ok = false;
     // Words of his own read what stood before him as he began them, a press what stands now (words-begun.ts).
-    const drewTo = hadTo(t, pick || acks ? undefined : draft), go = () => to.answer({ ...box, ...(drewTo ? { drewTo } : {}) }, text, images);
+    const drewTo = hadTo(t, pick || acks ? undefined : draft);
+    // It says which question and what he pressed there: typed, the same words would be a reply once a line of his stands under them.
+    const go = () => to.answer({ ...box, ...(drewTo ? { drewTo } : {}) }, text, images, t.askId ? { ask: t.askId, ...(pick === undefined ? {} : { pick }) } : undefined);
     try { const r = acks ? await afterGrace(ackKey, go) : await go(); ok = r === true; if (acks && !ok && r !== UNDONE) setWhy('Not sent. Try again.'); if (ok && !acks) forgetBegun(draft); return ok; } finally { if (ok) setGave({ ...now, typed: typed && { ...typed, accepted: true } }); else { setGave(undefined); onGave(false); told?.(live.id, questionKey(t), null); standReady?.(null); } }
   };
   const typed = withOption(fields, (text, images) => send(text, images));

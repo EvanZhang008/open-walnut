@@ -27,6 +27,10 @@ import { storedPick } from '../../../src/core/org/thread-ask-choices.js'
 import { setTaskReport } from '../../../src/core/sessions/report-set.js'
 import { addTask, getTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { reportAsksLineEnds } from '../../../src/core/sessions/report-asks-now.js'
+import { choiceWord } from '../../../web/src/components/org/ack-stay.js'
+import { decidedOn } from '../../../web/src/components/org/request-decided.js'
+import { endedWord } from '../../../web/src/components/org/decision-ended.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { askAnswerText, askFormFrom } from '../../../src/core/user-status.js'
 
 type Any = any
@@ -61,7 +65,10 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const cap = await prepareThreadCapture({ task: await task(), message, inChat: true, key: `qm-${n += 1}`, sid: SID, reportAsks: await reportAsksLineEnds(await task()), threadId: card.id, ...(press ? { press } : {}) } as Any)
     const hint = hintWithPress(cap, pressedOnAsk((await task()).user_status, message, press))
     await cap!.commit({ told: true })
-    return { told: hint ? threadHintText(hint) : '', ...await kept(card.id) }
+    const after = await kept(card.id), served = { ...after.t, status5: status5Of(after.t, Date.now()) }, decided = decidedOn(served, ASK, { from: 0 })
+    // What the card says from his send on, and once it is drawn anew from what is stored.
+    const says = [choiceWord(card, card.heldAsk ? 'answer' : 'reply', words, o.pick !== undefined), decided && endedWord(decided.ended)], marked = decided?.chose?.pick
+    return { told: hint ? threadHintText(hint) : '', says, marked, ...after }
   }
   const kept = async (cid: string) => {
     const t = (await stored()).find((x) => x.id === cid), r = [t.opener, ...t.messages].flatMap((m: Any) => m?.replies ?? []).filter((x: Any) => x.kind === 'ask').at(-1), { at: _at, ...act } = r.acted
@@ -83,7 +90,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   describe.each(REPORTS)('%s', (way) => {
     beforeEach(async () => { await WAYS[way]!() })
     it('two ticked and sent are his choice of both, told once', async () => {
-      const { told, act, label } = await send(BOTH, { quotes: true, pick: BOTH })
+      const { told, act, label, says, marked } = await send(BOTH, { quotes: true, pick: BOTH })
+      expect([says, marked]).toEqual([[`Chose ${BOTH}`, `Replied (Chose ${BOTH})`], BOTH])
       expect(told).toContain('The user pressed these buttons on the question you wrote; they did not type them.')
       expect(told).not.toContain(NONE)
       expect([act, label]).toEqual([EACH, BOTH])
@@ -111,7 +119,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   describe.each(ALL)('%s', (way) => {
     beforeEach(async () => { await WAYS[way]!() })
     it.each(['The oak', 'the oak'])('typed, a label (%s) is that choice, and the agent is told he typed it', async (words) => {
-      const { told, act, label } = await send(words, { quotes: true })
+      const { told, act, label, says, marked } = await send(words, { quotes: true })
+      expect([says, marked]).toEqual([['Chose The oak', 'Replied (Chose The oak)'], 'The oak'])
       expect(told).toContain(`The user typed "${words}"; Walnut read it as the button "The oak".`)
       expect(told).not.toMatch(/did not type|no option chosen/)
       expect([act.how, act.pick.label, label]).toEqual(['choice', 'The oak', 'The oak'])
@@ -134,7 +143,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
 
   it.each(['single on his thread', 'single on a card of Walnut', 'own'])('%s, which takes one: two labels typed are his sentence, and stay his words', async (way) => {
     await WAYS[way]!()
-    const { told, act, m } = await send('The oak, The pine', { quotes: true })
+    const { told, act, m, says } = await send('The oak, The pine', { quotes: true })
+    expect(says).toEqual(['Replied', 'Replied'])
     expect(told).toContain(NONE)
     expect(told).not.toMatch(/button|option on/)
     expect([act, m.text]).toEqual([{ how: 'reply', ended: true }, expect.stringContaining('The oak, The pine')])

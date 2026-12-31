@@ -131,7 +131,7 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toC
   const leave = useLeaveCard(state, t.id);
   const inputOn = useExperimental('threads_box_input') && !!onFollowUp;
   // On a closed thread too: his words there open it again and read the message he wrote them on (box-reply-ref.ts).
-  const reply: BoxReplyTo | null = inputOn ? { owner, stays: true, stood: (s, on) => onStood(t.id, s, on), ...sendsFrom(leave, t, (text, images, box) => onFollowUp!(t.id, text, images, box)) } : null;
+  const reply: BoxReplyTo | null = inputOn ? { owner, stays: true, stood: (s, on) => onStood(t.id, s, on), ...sendsFrom(leave, t, (text, images, box, press) => onFollowUp!(t.id, text, images, box, undefined, undefined, press)) } : null;
   // Every box of its Request, drawn as the card draws one; a read one waits for nothing: its time alone at its foot.
   const boxes = useMemo(() => ({ decision: null, open: boxesIn(c).filter((x) => x.kind !== 'decision').map((x) => (c.read ? { ...x, waits: false as const } : x)), earlier: [] }), [c]);
   // A decision stands in its Request, also where that holds nothing else.

@@ -42,7 +42,7 @@ export interface OrgThreadsState {
    * his sight now, on every surface of the node; settle it with the write's outcome (a failure brings
    * it back with `why`). The one way in is useLeaveCard.ts.
    */
-  leave?: (threadId: string, how: LeaveHow, words?: string, card?: string, pictures?: number, drewTo?: string) => LeaveSettle;
+  leave?: (threadId: string, how: LeaveHow, words?: string, card?: string, pictures?: number, drewTo?: string, pressed?: boolean) => LeaveSettle;
   /**
    * Only a list that holds its cards (useAckStay.tsx): his choice `how` on this thread's decision (a
    * choice, a reply, an answer; `words`: what he chose or typed, `pictures`: how many went with them) greys
@@ -50,7 +50,7 @@ export interface OrgThreadsState {
    * went; none or false: it did not, the card is back), or undefined when nothing is held. useLeaveCard.ts
    * calls it with threads_leave_at_once off; with it on, the list's `leave` holds the card itself.
    */
-  hold?: (threadId: string, how: LeaveHow, words?: string, pictures?: number, drewTo?: string) => ((ok?: boolean, why?: string) => void) | undefined;
+  hold?: (threadId: string, how: LeaveHow, words?: string, pictures?: number, drewTo?: string, pressed?: boolean) => ((ok?: boolean, why?: string) => void) | undefined;
   /**
    * Only a list that holds every press (useAckStay.tsx `every`: the Threads list and the new Threads
    * screen's old cards): his answer to the approval `approvalId` drawn on this thread's card greys the

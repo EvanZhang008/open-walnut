@@ -186,7 +186,7 @@ interface FormProps {
   /** The answer goes now: the row goes with it (the page answers the click before the server
    *  does); settle it with the server's answer. `said` is what the answer says (a pick's label, the
    *  words), for a card that keeps it in sight once answered (actions/ask-pages.ts). */
-  onSend: (said?: string, drewTo?: string) => AnswerSettle;
+  onSend: (said?: string, drewTo?: string, /** `said` is what he pressed or ticked, not words he typed. */ pressed?: boolean) => AnswerSettle;
 }
 
 function LetterAnswer({ alert, failure, greys, onSend, onWords }: FormProps & { onWords: () => void }) {
@@ -368,11 +368,11 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
   const failed = alert.kind === 'error' || alert.source === 'error';
   if (!sessionId) return <div className="org-answer-note">It has no session to answer. Open it to start one.</div>;
   const reply = (text: string, images?: ImageAttachment[], said?: string, pick?: string): Promise<boolean> => {
-    const go = (settle: AnswerSettle) => void send(sessionId, text, images, threadId ? { threadId, ...(alert.itemId ? { threadPress: { ask: alert.itemId, ...(pick === undefined ? {} : { pick }), ...(isDecisionAck(text) ? { saw: questionSaid(summary, (alert.form?.options ?? []).map((o) => o.label)) } : {}) } } : {}) } : alert.hold ? { threadPress: { ask: alert.hold } } : undefined).catch(() => false).then((ok) => {
+    const go = (settle: AnswerSettle) => void send(sessionId, text, images, threadId ? { threadId, ...(alert.itemId ? { threadPress: { ask: alert.itemId, ...(pick === undefined ? {} : { pick }), ...(isDecisionAck(text) ? { saw: questionSaid(summary, (alert.form?.options ?? []).map((o) => o.label)) } : {}) } } : {}) } : alert.hold ? { threadPress: { ask: alert.hold, ...(pick === undefined ? {} : { pick }) } } : pick !== undefined && alert.itemId ? { threadPress: { ask: alert.itemId, pick } } : undefined).catch(() => false).then((ok) => {
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape, sessionId, ok, images: images?.length ?? 0 });
       settle(ok ? undefined : { message: 'Not sent. Try again.' });
     });
-    return ack.send(isDecisionAck(text), go, () => onSend(said));
+    return ack.send(isDecisionAck(text), go, () => onSend(said, undefined, pick !== undefined));
   };
   const retry = () => {
     const settle = onSend('Retry');
@@ -425,7 +425,7 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
             className="btn btn-sm btn-primary"
             data-testid="org-answer-send-picked"
             disabled={!picked.size}
-            onClick={() => pressOption(fields, (words, images) => reply(answerMessage(alert.form, summary, { picked: options.filter((o) => picked.has(o.id)).map((o) => o.id), words }), images, options.filter((o) => picked.has(o.id)).map((o) => o.label).join(', ')))}
+            onClick={() => { const on = options.filter((o) => picked.has(o.id)), said = on.map((o) => o.label).join(', '); pressOption(fields, (words, images) => reply(answerMessage(alert.form, summary, { picked: on.map((o) => o.id), words }), images, said, said)); }}
           >Send{picked.size ? ` ${picked.size}` : ''}</button>
         </div>
       )}
@@ -442,7 +442,7 @@ export function OrgInlineAnswer({ alert, task, summary, onAnswer, failure, sessi
   alert: OrgAlertView;
   task: Task | undefined;
   summary: string;
-  onAnswer: (taskId: string, said?: string, drewTo?: string) => AnswerSettle;
+  onAnswer: (taskId: string, said?: string, drewTo?: string, pressed?: boolean) => AnswerSettle;
   failure?: AnswerFailure;
   /** The session that asks (an Action needed item's own), else the task's. */
   sessionId?: string;
@@ -459,7 +459,7 @@ export function OrgInlineAnswer({ alert, task, summary, onAnswer, failure, sessi
   const fields = useAnswerFields();
   const sessionId = askingSession ?? (task ? resolveTaskSessionId(task) : null);
   const shape = wordsOnly ? 'text' : inlineShape(alert);
-  const send = (said?: string, drewTo?: string): AnswerSettle => onAnswer(alert.taskId, said, drewTo);
+  const send = (said?: string, drewTo?: string, pressed?: boolean): AnswerSettle => onAnswer(alert.taskId, said, drewTo, pressed);
   // A live prompt answers through its own card, which says when it was taken.
   const promptDone = () => { onAnswer(alert.taskId)(); };
   return (

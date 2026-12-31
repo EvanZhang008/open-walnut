@@ -416,7 +416,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // what he chose, drawn from the row as the list shows it now (stayChose). Its settle takes the write's
   // answer: one that did not go puts the stay back; until it comes, his Clear all waits for the card (`pressOut`).
   const picksOut = useRef<PickOut<Stay | undefined>[]>([]);
-  const hold = useLeanCallback((threadId: string, how: LeaveHow, words?: string, pictures = 0, drewTo?: string): ((ok?: boolean, why?: string) => void) | undefined => {
+  const hold = useLeanCallback((threadId: string, how: LeaveHow, words?: string, pictures = 0, drewTo?: string, pressed?: boolean): ((ok?: boolean, why?: string) => void) | undefined => {
     // His Follow up that names no box of the card, on a list that holds every press: see `owed`.
     const followUp = every && how === 'follow-up';
     if (!holdsChoice(how) && !followUp) return undefined;
@@ -454,11 +454,11 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const askId = how === 'choice' ? asAsked(row).askId : undefined;
     const mine: PickOut<Stay | undefined> = { was: latest.current.stays.get(threadId), ...(askId ? { asks: `${threadId}\n${askId}` } : {}) };
     picksOut.current.push(mine);
-    const word = choiceWord(row, how, words);
+    const word = choiceWord(row, how, words, pressed);
     // What he sent, drawn where the field was from his send on (stay-sent.ts): his words, or the option he clicked marked.
     // With the decision box greyed alone too, whatever holds the question: else the field stood empty and greyed, his
     // words nowhere on the card till the page was drawn anew (2026-12-29, a letter's).
-    const said = pressSaid(row, how, words);
+    const said = pressSaid(row, how, words, pressed);
     const sent = holdsChoice(how) && !setAside && (words?.trim() || pictures) ? { ...said, pictures } : null;
     setPressed((h) => { const next = stayChose(h.m, row, Date.now(), word, owed, words ?? '', [...(drawnNow?.filter(readBy) ?? []), ...(owed ? each : [])], drewTo); return { key: h.key, m: sent ? withSent(next, threadId, sent) : next }; });
     const end = pressOut(threadId);
@@ -506,8 +506,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
 
   // threads_leave_at_once: the store's mark draws the thread as the server files it on every other
   // surface at once; this list holds the card of his choice, never takes it away (no `card` passed on).
-  const leave = useLeanCallback((threadId: string, how: LeaveHow, words?: string, card?: string, pictures?: number, drewTo?: string): LeaveSettle => {
-    const undo = hold(threadId, how, words, pictures, drewTo);
+  const leave = useLeanCallback((threadId: string, how: LeaveHow, words?: string, card?: string, pictures?: number, drewTo?: string, pressed?: boolean): LeaveSettle => {
+    const undo = hold(threadId, how, words, pictures, drewTo, pressed);
     const settle = given.leave!(threadId, how, words, undo ? undefined : card, pictures, drewTo);
     return (ok, saved, why) => { undo?.(ok, why); settle(ok, saved, why); };
   }, [given.leave, hold]);

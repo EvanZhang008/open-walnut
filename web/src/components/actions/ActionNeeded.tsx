@@ -146,7 +146,7 @@ export interface AskCardParts {
 }
 
 export interface AskCardProps {
-  task: Task; item: ActionItem; onAnswer?: (id: string, said?: string) => AnswerSettle; failure?: AnswerFailure;
+  task: Task; item: ActionItem; onAnswer?: (id: string, said?: string, drewTo?: string, pressed?: boolean) => AnswerSettle; failure?: AnswerFailure;
   /** Answered from here: its words stay, its answer is the line that says what was said. */
   answered?: AnsweredAsk;
   /** The block's "‹ 1/3 ›", beside Snooze. */
@@ -242,7 +242,7 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
     );
   } else if (!until) {
     answer = ANSWERS[item.kind] === 'approval' ? <ApprovalAnswer item={item} task={task} onDone={(said) => { onAnswer(item.id, said); }} /> : (
-      <OrgInlineAnswer alert={alertOfItem(task, item)} task={task} summary={item.summary} onAnswer={(_task, said) => onAnswer(item.id, said)} failure={failure} {...(item.sessionId ? { sessionId: item.sessionId } : {})} {...(threadId ? { threadId } : {})} {...(greys ? { greys } : {})} />
+      <OrgInlineAnswer alert={alertOfItem(task, item)} task={task} summary={item.summary} onAnswer={(_task, said, drewTo, pressed) => onAnswer(item.id, said, drewTo, pressed)} failure={failure} {...(item.sessionId ? { sessionId: item.sessionId } : {})} {...(threadId ? { threadId } : {})} {...(greys ? { greys } : {})} />
     );
   }
   // A live prompt's own card says its question: the card would say it twice.

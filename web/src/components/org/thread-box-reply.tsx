@@ -58,6 +58,7 @@ import { filedAs, saidInPlace, sentNow, settle, type SentInPlace } from './sent-
 import { FollowUp } from './thread-card-answer';
 import { boxRefOf, replyBoxOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import type { ThreadBox } from './thread-follow-up-send';
+import type { PressRef } from '../../../../src/core/org/box-ref';
 import type { CardLeave } from './useLeaveCard';
 import { asBegun, forgetBegun, hadTo, moveBegun, noteBegun, type AsBegun } from './words-begun';
 
@@ -70,7 +71,7 @@ export interface BoxReplyTo {
   /** Another option of a decision he made, sent to that decision's own box (decided-parts.tsx): the card stays as it is. */
   pick: (at: ThreadBox, label: string, stands: string | undefined) => Promise<boolean>;
   /** His answer to a question the thread keeps open, named by itself (KeptAnswer.tsx). */
-  answer: (box: ThreadBox, text: string, images?: ImageAttachment[]) => Promise<boolean>;
+  answer: (box: ThreadBox, text: string, images?: ImageAttachment[], press?: PressRef) => Promise<boolean>;
   /** The words sent from a Reply that a box of the card says now (sent-in-place.ts). Left out: boxes drawn apart, each message its own item, so filed words are said there. */
   said?: ReadonlySet<SentInPlace>;
   /** The words stay where he wrote them for as long as the box is drawn, also once an item of their own says them (the Time view: "see below" left a blank the field's height). */
@@ -96,13 +97,13 @@ export function replyFromBox(leave: CardLeave, t: OrgThread, b: Box & AsBegun, t
 }
 
 /** Every way his words go from a box of the card `t`; `post` sends them, with what they name. */
-export const sendsFrom = (leave: CardLeave, t: OrgThread, post: (text: string, images?: ImageAttachment[], box?: ThreadBox) => Promise<boolean>): Pick<BoxReplyTo, 'send' | 'pick' | 'answer'> => ({
+export const sendsFrom = (leave: CardLeave, t: OrgThread, post: (text: string, images?: ImageAttachment[], box?: ThreadBox, press?: PressRef) => Promise<boolean>): Pick<BoxReplyTo, 'send' | 'pick' | 'answer'> => ({
   send: (b, text, images) => replyFromBox(leave, t, b, text, (box) => post(text, images, box)),
   pick: (at, label, stands) => sendPick(`${t.id}\n${at.re}\n${at.replies?.join(' ') ?? ''}`, label, stands, () => post(label, undefined, { ...at, drewTo: hadTo(t) })),
-  answer: (box, text, images) => {
+  answer: (box, text, images, press) => {
     // The page draws what the send names: the question by its name, and how far the card went for him.
     const drewTo = box.drewTo ?? hadTo(t);
-    return leave.boxWords({ re: box.re, ...(box.replies ? { replies: box.replies } : {}), ...(drewTo ? { drewTo } : {}), answers: true, seen: null }, text, () => post(text, images, { ...box, drewTo }));
+    return leave.boxWords({ re: box.re, ...(box.replies ? { replies: box.replies } : {}), ...(drewTo ? { drewTo } : {}), answers: true, seen: null }, text, () => post(text, images, { ...box, drewTo }, press));
   },
 });
 

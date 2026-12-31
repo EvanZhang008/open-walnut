@@ -62,7 +62,7 @@ function choseOn(r: ThreadReply, beside: readonly ThreadReply[], t: OrgThread, u
     const key = [...his, ...near].map(named).find(Boolean);
     return options.find((c) => keyOf(c) === key);
   };
-  const pick = kept ? options.find((c) => !!c.id && c.id === kept.id) ?? options.find((c) => c.label === kept.label) : item || messages.some((m) => m.quoted && m.at === act?.at) ? undefined : byWords();
+  const pick = kept ? options.find((c) => !!c.id && c.id === kept.id) ?? options.find((c) => c.label === kept.label) ?? (kept.each ? { label: kept.label } : undefined) : item || messages.some((m) => m.quoted && m.at === act?.at) ? undefined : byWords();
   const change = pick && same.map((x) => repickAt(t as RepickThread, x, under)).find(Boolean);
   return { options, ...(pick ? { pick: pick.label } : {}), ...(change ? { change } : {}) };
 }

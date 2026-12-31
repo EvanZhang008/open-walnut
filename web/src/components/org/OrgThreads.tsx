@@ -269,7 +269,7 @@ const META_DOT = <span className="org-thread-meta-dot">{' \u00b7 '}</span>;
 
 /** What takes his Reply from any box of the card `t`. Built here, so it holds these parts and no render of the card. */
 const boxReplyOf = ({ owner, said, standing, stays, leave, t, onFollowUp }: { owner: BoxReplyTo['owner']; said: BoxReplyTo['said']; standing: BoxReplyTo['standing']; stays: boolean; leave: CardLeave; t: OrgThread; onFollowUp: NonNullable<Props['onFollowUp']> }): BoxReplyTo =>
-  ({ owner, said, standing, ...(stays ? { stays: true as const } : {}), ...sendsFrom(leave, t, (text, images, box) => onFollowUp(t.id, text, images, box)) });
+  ({ owner, said, standing, ...(stays ? { stays: true as const } : {}), ...sendsFrom(leave, t, (text, images, box, press) => onFollowUp(t.id, text, images, box, undefined, undefined, press)) });
 
 function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused, listed, onReadWhole, copy, foldable, askSlot, compact, foldPlace, inList }: {
   t: OrgThread; all: readonly OrgThread[]; shared: ReadonlySet<string>; tasks: readonly Task[];
@@ -644,7 +644,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         <div className="org-thread-held-ask" data-testid="org-thread-held-ask" data-ask-id={held.id}>
           {/* Its status a step behind (no item yet): the question in the agent's own rendering until it comes. */}
           {heldItem && owner
-            ? <AskCard task={owner} item={heldItem} threadId={t.id} {...(heldWords?.questionInTitle ? { questionAbove: true } : {})} background={heldWords?.detail ?? null} onAnswer={(id, said) => { const gone = leave.answer(said); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; }} {...(askSlot?.tools ? { tools: askSlot.tools } : {})} />
+            ? <AskCard task={owner} item={heldItem} threadId={t.id} {...(heldWords?.questionInTitle ? { questionAbove: true } : {})} background={heldWords?.detail ?? null} onAnswer={(id, said, _drewTo, pressed) => { const gone = leave.answer(said, undefined, pressed); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; }} {...(askSlot?.tools ? { tools: askSlot.tools } : {})} />
             : <CardWords testId="org-thread-held-question"><AgentText text={heldText} compact shortLinks {...threadSummarySource(t)} /></CardWords>}
         </div>
       )}
