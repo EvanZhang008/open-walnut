@@ -17,6 +17,7 @@ import { Checkbox, DisclosureChevron } from '@/components/controls';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ListMoreRow } from '@/components/common/ListMoreRow';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
+import { useHeldState } from '@/hooks/held-state';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { keepAt, placeInList, type Place as StoodAt } from '@/hooks/scroll-jump';
@@ -211,8 +212,13 @@ function keyWords({ choice, tree }: ThreadPlaces): string {
   return [...place, ...kind].join(', ') || 'Filter';
 }
 
+interface Stands { x: number; y: number; bottom: number; right: number; align: 'start' | 'right' }
+/** The held one while the key did not move: a new object would place the popover anew. */
+const sameStand = (was: Stands | null, now: Stands | null): Stands | null =>
+  was && now && was.align === now.align && (['x', 'y', 'bottom', 'right'] as const).every((k) => Math.abs(was[k] - now[k]) < 0.5) ? was : now;
+
 /** The key's box, and the side the popover hangs from: its left edge where it begins its line, else its right one. */
-function standsAt(key: HTMLElement | null) {
+function standsAt(key: HTMLElement | null): Stands | null {
   const line = key?.closest('.thread-list-bar')?.getBoundingClientRect(), k = key?.getBoundingClientRect();
   return k && line ? { x: k.left, y: k.top, bottom: k.bottom, right: k.right, align: k.left - line.left < 12 ? 'start' as const : 'right' as const } : null;
 }
@@ -224,7 +230,7 @@ export function PlacesKey({ node, p, seat, onPlaces }: { node: string; p: Thread
   const phone = usePhoneLayout();
   const close = (back: boolean) => { setOpen(false); if (back) key.current?.focus({ preventScroll: true }); };
   // Where the key stood as it was pressed: a longer name moves the key, and the popover stays under his pointer.
-  const [at, setAt] = useState<{ x: number; y: number; bottom: number; right: number; align: 'start' | 'right' } | null>(null);
+  const [at, , setAt] = useHeldState<Stands | null>(null, sameStand);
   const press = () => { setAt(standsAt(holder.current)); setOpen(!open); };
   // A new size of the window lays the bar out again, some of it a render or two later: the key is read again each frame until it settled.
   useEffect(() => {
@@ -232,14 +238,13 @@ export function PlacesKey({ node, p, seat, onPlaces }: { node: string; p: Thread
     let frame = 0, until = 0;
     const read = () => {
       frame = 0;
-      const now = standsAt(holder.current);
-      setAt((was) => (was && now && Math.abs(was.x - now.x) < 0.5 && Math.abs(was.y - now.y) < 0.5 && was.align === now.align ? was : now));
+      setAt(standsAt(holder.current));
       if (performance.now() < until) frame = requestAnimationFrame(read);
     };
     const again = () => { until = performance.now() + RESIZE_SETTLE_MS; if (!frame) frame = requestAnimationFrame(read); };
     window.addEventListener('resize', again);
     return () => { window.removeEventListener('resize', again); if (frame) cancelAnimationFrame(frame); };
-  }, [open]);
+  }, [open, setAt]);
   const placement = useMenuPlacement(open && !seat.column, holder, box, { anchorPoint: at, align: at?.align, minHeight: 240 });
   useOverlayLayer({ open: open && !seat.column, refs: [box, holder], onClose: (reason) => close(reason === 'escape') });
   const showing = open && !seat.column;
