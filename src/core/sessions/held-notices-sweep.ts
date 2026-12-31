@@ -784,13 +784,16 @@ async function deliverQuiet(sid: string, rec: SessionRecord, quiet: boolean, due
     import('../session-message-queue.js'), import('../peers/walnut-message-tag.js'), import('./quiet-turn.js'),
   ]);
   if (quiet) await listenQuietEnds();
+  // This row is composed here, past the hint pipeline: its fixed words go short by the same record (hints/standing-lines.ts).
+  const standing = await (await import('../hints/standing-lines.js')).standingFor(sid);
   // Read again after the awaits, before the take empties the hold: why it goes now. `pick`: what
   // must have fallen due for this send (a stopped session is started for its quiet notes only).
   const due = batchDue(sid, pick);
   if (!due || due.at > dueBy) return 'none';
   const notes = await pendingHeldNotices(sid);
   if (!notes) return 'none';
-  const body = `${notes.text}\n\n${buildWalnutNote(deliveryNote(due.why, due.at > Date.now() && dueBy === Infinity))}`;
+  const text = standing.swap(notes.text);
+  const body = `${text ? `${text}\n\n` : ''}${buildWalnutNote(deliveryNote(due.why, due.at > Date.now() && dueBy === Infinity))}`;
   const rowId = quiet ? `${qt.HELD_NOTES_ROW_PREFIX}${randomUUID()}` : undefined;
   try {
     if (rowId) qt.beginQuietTurn(sid, 'held-notes', HELD_NOTES_SOURCE, Date.now(), rowId);
@@ -802,6 +805,7 @@ async function deliverQuiet(sid: string, rec: SessionRecord, quiet: boolean, due
     });
     // Off the file before the lap goes on: a crash after the row is stored never sends them twice.
     await notes.markTold(row.id);
+    if (row.status !== 'parked') await standing.told(row.message);
     // One line a delivery, so a rule can be read off the log and tuned (quiet notes: 15 min / 10; direction notices: 15 min / 10).
     log.session.info('held quiet notes delivered on their own: a batch fell due', {
       sessionId: sid, why: due.why, notes: due.notes, parts: due.parts, bytes: body.length, quiet: !!rowId, started: rec.process_status !== 'idle',

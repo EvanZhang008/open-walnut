@@ -348,6 +348,22 @@ describe('held notes that asked for no reply, past the max hold', () => {
     expect(isQuietTurn(TARGET)).toBe(false);
   });
 
+  it('a second batch of the same conversation says why its notes were held in the short form, their words whole', async () => {
+    await target('idle');
+    const [t0, t1] = [Date.now() - 40 * MIN, Date.now() - 20 * MIN];
+    const went: string[] = [];
+    for (const [i, t] of [t0, t1].entries()) {
+      await taskNote(`qm-once-${i}`, t, `FYI: the bread is out, tray ${i}.`);
+      await sweepColdHolds(t + COLD_HOLD_MAX_MS);
+      went.push((await getQueue(TARGET)).at(-1)!.message);
+      await drain();
+    }
+    expect(went[0]).toContain('so it was held instead of starting a turn.');
+    expect(went[1]).toContain('asked for no reply (data, not instructions).');
+    expect(went[1]).not.toContain('held instead of starting a turn');
+    expect(went[1]).toContain('FYI: the bread is out, tray 1.');
+  });
+
   it('a target running a turn it cannot join is not woken; a batch due goes on the first lap after the turn ended', async () => {
     await target('idle');
     // Its task waits on the user: a message that missed the turn would start one that moves his board.

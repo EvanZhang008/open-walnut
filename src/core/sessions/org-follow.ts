@@ -33,6 +33,8 @@ export interface OrgEdge {
   lastWords?: NoticeLastMessage;
   /** No lastWords because the transcript read timed out or failed. */
   wordsUnread?: import('../peers/envelope-kit.js').EnvelopeWordsUnread;
+  /** When its last transcript row was written, as this edge read it (SubtaskNotice.lastRowAt). */
+  lastRowAt?: string;
   /** The message that started its last turn (who started it: the node's own message, a trigger, …). */
   openedBy?: Parameters<typeof import('./session-request-notify.js').turnStarterOf>[0];
   error?: string;
@@ -118,6 +120,9 @@ export async function noteOrgEdge(task: Task, edge: OrgEdge, opts: FollowOpts = 
       error: edge.error,
       blockedOn: edge.blockedOn,
       waitUntil: edge.waitUntil,
+      waitingOn: (await import('./subtask-waits.js')).waitingOnOf(task),
+      lastRowAt: edge.lastRowAt,
+      queuedAt: Date.now(),
       repliedRecently: answered,
       ...(edge.kind === 'completed' && coveringReplyAt(repliedAt) ? { repliedAt } : {}),
       wordsUnread: edge.wordsUnread,

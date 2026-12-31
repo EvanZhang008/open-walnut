@@ -14,6 +14,7 @@
 import type { SessionHintState, SessionRecord } from '../types.js';
 import { heldStatement } from '../sessions/hook-statement.js';
 import { withoutReadBack } from '../sessions/words-told.js';
+import { forgetNoticeContent, noticeContentOnce, type ContentOnce } from '../sessions/notice-content-once.js';
 
 /** Messages after which a line is whole again: a net for a conversation that moved far from it. */
 export const STANDING_FULL_EVERY = 20;
@@ -33,8 +34,24 @@ export function standingLine(key: string, full: string, short: string, every = S
   if (!lines.some((l) => l.full === full)) lines.push({ key, full, short, every });
 }
 
+/** Where a text holds a standing part whole, and what stands for it there ('' drops it). */
+export interface PartSpan { start: number; end: number; short: string }
+interface StandingPart { key: string; find: (text: string) => PartSpan[] }
+const parts: StandingPart[] = [];
+
+/**
+ * Fixed words that are no line of their own: an attribute of an envelope's tag, a sentence that closes
+ * a line, a command list whose ids differ (hints/envelope-once.ts registers them). `find` answers
+ * every place `text` holds them whole, in order, and none for the short form. The same record and rules as a line,
+ * except that a message holding it several times says it whole in the first place only.
+ */
+export function standingPart(key: string, find: (text: string) => PartSpan[]): void {
+  if (!/^[a-z][a-z0-9-]{0,40}$/.test(key)) throw new Error(`standing part ${key}: not a key`);
+  if (!parts.some((p) => p.key === key)) parts.push({ key, find });
+}
+
 /** The registered keys (tests, the "What it reads" view). */
-export const standingLineKeys = (): string[] => [...new Set(lines.map((l) => l.key))];
+export const standingLineKeys = (): string[] => [...new Set([...lines, ...parts].map((l) => l.key))];
 
 type LineRecord = Pick<SessionRecord, 'hintState' | 'lastCompactUuid' | 'lastCompactAt' | 'inPlaceRewinds'>;
 
@@ -63,11 +80,12 @@ export interface StandingSwap {
 
 /**
  * `message` with each registered sentence the conversation already holds replaced by its short
- * form. With no record (a session not known yet) nothing is swapped. Pure given the registry.
+ * form. With no record (a session not known yet) nothing is swapped. `saidWhole`: the kinds another
+ * note of the same message says whole already (parts only). Pure given the registry.
  */
-export function swapStandingLines(message: string, record: LineRecord | null | undefined): StandingSwap {
+export function swapStandingLines(message: string, record: LineRecord | null | undefined, saidWhole?: Readonly<Record<string, string>>): StandingSwap {
   const told: Record<string, string> = {};
-  if (!record || !lines.some((l) => hasLine(message, l.full))) return { text: message, told };
+  if (!record) return { text: message, told };
   let text = message;
   const whole = new Set<string>();
   for (const l of lines) {
@@ -76,12 +94,20 @@ export function swapStandingLines(message: string, record: LineRecord | null | u
     if (holdsWhole(record, kind, wholeIn(record), l.every) && !whole.has(l.key)) text = swapLines(text, l.full, l.short);
     else { whole.add(l.key); told[kind] = wholeIn(record); }
   }
+  for (const p of parts) {
+    const spans = p.find(text);
+    if (!spans.length) continue;
+    const kind = KEY_PREFIX + p.key;
+    const held = holdsWhole(record, kind, wholeIn(record), STANDING_FULL_EVERY) || saidWhole?.[kind] !== undefined;
+    if (!held) told[kind] = wholeIn(record);
+    for (const s of (held ? spans : spans.slice(1)).reverse()) text = text.slice(0, s.start) + s.short + text.slice(s.end);
+  }
   return { text, told };
 }
 
 /** The swap for the notes that ride one message into `sessionId` (session-message-queue.ts). */
 export interface StandingRiders {
-  /** `text` with the sentences the conversation holds in their short form. */
+  /** `text` with what the conversation holds in its short form; '' when its notices tell nothing new (notice-content-once.ts). */
   swap(text: string): string;
   /** Record the sentences `carrier` (the row as stored) carries whole. Never throws. */
   told(carrier: string): Promise<void>;
@@ -93,23 +119,30 @@ export interface StandingRiders {
  * a record that cannot be read leaves every sentence whole.
  */
 export async function standingFor(sessionId: string): Promise<StandingRiders> {
-  const none: StandingRiders = { swap: (t) => t, told: async () => {} };
-  if (!lines.length) return none;
+  const none: StandingRiders = { swap: (t) => noticeContentOnce(sessionId, null, t).text, told: async () => {} };
   try {
+    await import('./envelope-once.js');
     // What a session was told is the leader's to keep (session-row-owner.ts): a replica's copy can lag.
     if ((await import('../server-role.js')).role() !== 'leader') return none;
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const record = await getSessionByClaudeId(sessionId);
     if (!record) return none;
     const whole: Record<string, string> = {};
+    const contents: ContentOnce[] = [];
     return {
       swap(text) {
-        const s = swapStandingLines(text, record);
+        const once = noticeContentOnce(sessionId, record, text);
+        contents.push(once);
+        const s = swapStandingLines(once.text, record, whole);
         Object.assign(whole, s.told);
         return s.text;
       },
       async told(carrier) {
-        const kinds = Object.keys(whole).filter((kind) => lines.some((l) => KEY_PREFIX + l.key === kind && hasLine(carrier, l.full)));
+        // The row is stored by now: a record that cannot be kept must not fail its send.
+        if (!carrier) return;
+        for (const once of contents) once.told(carrier);
+        const kinds = Object.keys(whole).filter((kind) => lines.some((l) => KEY_PREFIX + l.key === kind && hasLine(carrier, l.full))
+          || parts.some((p) => KEY_PREFIX + p.key === kind && p.find(carrier).length > 0));
         if (!kinds.length) return;
         const { advanceHintState, writeHintState } = await import('./hint-send.js');
         await writeHintState(sessionId, (cur) => ({
@@ -169,9 +202,11 @@ export const isStandingLineKind = (kind: string): boolean => kind.startsWith(KEY
  * A queued row was removed, edited or cancelled before the session read it: a sentence only it
  * carried whole was never read, so the next notice says it whole. Which row carried it is not
  * kept, so every line is forgotten, and so are a list given whole once (the thread list) and the list of his
- * messages read back whole: the cost is one whole sentence, one whole list and one whole readback. Never throws.
+ * messages read back whole: the cost is one whole sentence, one whole list and one whole readback. What a
+ * notice told of each subtask goes the same way (notice-content-once.ts). Never throws.
  */
 export async function forgetStandingLines(sessionId: string): Promise<void> {
+  forgetNoticeContent(sessionId);
   try {
     const { writeHintState } = await import('./hint-send.js');
     await writeHintState(sessionId, (cur) => {

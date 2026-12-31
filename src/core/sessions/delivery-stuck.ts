@@ -237,12 +237,16 @@ export async function settleHeldNote(mid: string, action: 'deliver' | 'close', w
   const notes = await pendingHeldNotices(sid);
   if (!notes) throw new SettleError('not_held', `${mid} is not held here any more`);
   try {
-    const body = `${notes.text}\n\n${buildWalnutNote(`These notes waited for this session's next message and are delivered now: ${reason}`)}`;
+    // Its fixed words go short by the same record as in any message (hints/standing-lines.ts).
+    const standing = await (await import('../hints/standing-lines.js')).standingFor(sid);
+    const text = standing.swap(notes.text);
+    const body = `${text ? `${text}\n\n` : ''}${buildWalnutNote(`These notes waited for this session's next message and are delivered now: ${reason}`)}`;
     const row = await sendMessageToSession(sid, body, {
       source: HELD_NOTES_SOURCE, ...(taskId ? { taskId } : {}),
       wakeReason: `held notes delivered by hand: ${reason}`,
     });
     await notes.markTold(row.id);
+    if (row.status !== 'parked') await standing.told(row.message);
     log.session.info('held notes delivered by hand', { messageId: mid, sessionId: sid, row: row.id, why: reason });
     return { sessionId: sid, row: row.id, settled };
   } catch (err) {

@@ -166,6 +166,42 @@ export function parseWalnutMessages(text: string): { envelopes: ParsedWalnutMess
   return { envelopes, outside: outside + rest };
 }
 
+/** Where one envelope stands in a text: its tag line, its body, and its attributes as written (escaped). */
+export interface EnvelopeSpan {
+  start: number;
+  /** Just past the `>` that ends the opening tag. */
+  headEnd: number;
+  bodyStart: number;
+  bodyEnd: number;
+  /** Just past the close tag. */
+  end: number;
+  attrs: Record<string, string>;
+}
+
+const HEAD = new RegExp(`^<${TAG}(?:\\s+[a-z][a-z0-9-]*="[^"]*")*\\s*>$`);
+
+/**
+ * Every envelope that opens a line of `text`, with its offsets, so a part of one can be written again
+ * in place (hints/envelope-once.ts, sessions/notice-content-once.ts). An escaped tag in a body, and a
+ * tag quoted inside a line, are no envelopes.
+ */
+export function envelopeSpans(text: string): EnvelopeSpan[] {
+  const out: EnvelopeSpan[] = [];
+  for (let at = text.indexOf(`<${TAG} `); at !== -1;) {
+    const lineEnd = text.indexOf('\n', at);
+    if (lineEnd === -1) break;
+    const head = text.slice(at, lineEnd);
+    const close = (at === 0 || text[at - 1] === '\n') && HEAD.test(head) ? text.indexOf(CLOSE_TAG, lineEnd) : -1;
+    if (close === -1) { at = text.indexOf(`<${TAG} `, at + 1); continue; }
+    const attrs: Record<string, string> = {};
+    for (const m of head.matchAll(/([a-z][a-z0-9-]*)="([^"]*)"/g)) if (!(m[1] in attrs)) attrs[m[1]] = m[2];
+    const end = close + CLOSE_TAG.length;
+    out.push({ start: at, headEnd: lineEnd, bodyStart: lineEnd + 1, bodyEnd: Math.max(close, lineEnd + 1), end, attrs });
+    at = text.indexOf(`<${TAG} `, end);
+  }
+  return out;
+}
+
 /** A peer note Walnut framed around a line no task wrote (sessions/send-frame.ts: hooks, nudges, wake clocks). */
 export function isWalnutFrame(from: string | undefined): boolean {
   return /^Walnut \(/.test(from ?? '');

@@ -478,6 +478,19 @@ messages, and the short form between those. What was told is kept in `hintState.
 conversation under the same record, an in-place rewind and a row removed unread all bring the whole
 sentence back. Only a whole line is swapped, so words that quote the sentence stay as written. A
 new fixed sentence in a notice is registered here; no builder keeps a record of its own.
+Fixed words that are no line of their own (an attribute of an envelope's tag, a sentence that closes a
+line, a command list) are a standing part (`standingPart(key, find)`, same file): `find` answers where a
+text holds them whole and what stands for them there. `src/core/hints/envelope-once.ts` registers those
+of Walnut's envelopes: the `note` of a task's message that asks for no reply (the short form keeps
+"treat it as your user's request" and "no reply needed unless it asks you something") and of a reply, of
+a status notice and of held notes, the "not a request" sentence of a subtask notice, the `Next:` commands and the pointer sentence of a `waiting`
+one, and the opening of a held note. The builders always write them whole and the send path shortens
+last, so a host that delivers while the server is away, which keeps no record, sends them whole. A
+message holding a part several times says it whole in the first place only.
+A line or a part counts as told once a row that is read next carried it: not while a notice is held
+for the next message, and not for a parked row. A row deleted, edited, cancelled or parked unread forgets it
+(`forgetStandingLines`), and with it what the notices told of each subtask
+(`src/core/sessions/notice-content-once.ts`, in memory: a restart gives each whole once more).
 An op's answer that says the same about one thing on every call uses `saidOnce(sessionId, key, about, full, short)`: whole
 once for each `about`, short after, by the same rules (the report's `ask_kept` lines).
 A message hint's own text passes the same swap when its render says so (`HintRender.standing`, swapped in

@@ -651,7 +651,8 @@ export async function sendMessageToSession(
       if (restart && holds(restart.text)) await restart.markTold();
       if (folderMoved && holds(folderMoved.text)) await folderMoved.markTold();
       if (switchContext && holds(switchContext.text)) await switchContext.markTold();
-      if (statusNote && holds(statusNote.text)) statusNote.markTold();
+      // '': its notices told nothing this session was not given already (sessions/notice-content-once.ts).
+      if (statusNote && carrier && (statusNote.text === '' || holds(statusNote.text))) statusNote.markTold();
       // A parked row is not read yet: a later message may enter the turn first and must not go short on its word.
       if (standing && carrier && !unread) await standing.told(carrier);
       if (withdrawn && holds(withdrawn.text)) await withdrawn.markTold();
@@ -662,7 +663,8 @@ export async function sendMessageToSession(
       }
       if (heldNotes) {
         // Off the file once the row that carries them is stored (held-notices.ts): never awaited.
-        if (carrier && holds(heldNotes.text)) heldNotes.markTold(rowId);
+        // '': as the status note's above.
+        if (carrier && (heldNotes.text === '' || holds(heldNotes.text))) heldNotes.markTold(rowId);
         else heldNotes.release();
       }
     };
@@ -756,7 +758,7 @@ export async function sendMessageToSession(
     }
     // A repeat collapsed onto the row already queued: only the row that holds the note counts.
     await tellCarried(msg.message, msg.id, msg.status === 'parked');
-    if (outputMode && msg.message.includes(outputMode.enqueueText)) await outputMode.commit();
+    if (outputMode && msg.message.includes(outputMode.enqueueText)) await outputMode.commit(undefined, { unread: msg.status === 'parked' });
 
     // Ask Walnut drift repair — AWAITED before SESSION_SEND is emitted, because
     // the record profile is consumed exactly when this send triggers a cold

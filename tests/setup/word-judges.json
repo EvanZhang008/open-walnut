@@ -124,6 +124,8 @@
     "src/core/sessions/host-connect-hint.ts#WALNUT_SENTENCES words",
     "src/core/sessions/instruction-text-cache.ts#hashOf floor",
     "src/core/sessions/place-notice.ts#placeFromPrompt words",
+    "src/core/hints/envelope-once.ts#SUBTASK words",
+    "src/core/sessions/quiet-note-words.ts#QUIET_INTRO_WHY words",
     "src/core/sessions/report-asks-now.ts#endedByLine same",
     "src/core/sessions/session-error-owner.ts#USER_ERROR_PATTERNS words",
     "src/core/sessions/undelivered-requests.ts#isHeldElsewhereReason words",

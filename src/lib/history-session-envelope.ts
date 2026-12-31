@@ -617,8 +617,9 @@ function parseWalnutTag(text: string, at: number): ParseAt | 'broken' {
   const nl = body.indexOf('\n');
   const statusLine = trigger ? (attrs.note ?? '') : nl < 0 ? body : body.slice(0, nl);
   const nextAt = nl < 0 ? -1 : body.lastIndexOf('\n\nNext:\n');
-  const followUp = notify ? findCommand(nl < 0 ? '' : body.slice(nextAt > nl ? nextAt : nl + 1)) : undefined;
   const quote = notify && nl >= 0 ? parseNoticeQuote(body.slice(nl + 1, nextAt > nl ? nextAt : undefined)) : [];
+  // A notice in its short form (core/hints/envelope-once.ts) has a quote and no `Next:`: a command in it is the target's.
+  const followUp = notify && nl >= 0 && (nextAt > nl || !quote.length) ? findCommand(body.slice(nextAt > nl ? nextAt : nl + 1)) : undefined;
   // A notice that quotes nothing still says something after its outcome (a digest's lines).
   const detail = notify && nl >= 0 && quote.length === 0 ? body.slice(nl + 1, nextAt > nl ? nextAt : undefined).trim() : '';
 

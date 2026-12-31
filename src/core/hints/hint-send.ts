@@ -30,6 +30,8 @@ import { effectiveHints, hintApplies, needsTaskForAudience, type EffectiveHint, 
 import { dueReasons } from './hint-schedule.js';
 import { HOOK_RACE_MS, heldStatement, hookStatementVoid } from '../sessions/hook-statement.js';
 import { swapStandingLines } from './standing-lines.js';
+import './envelope-once.js';
+import { noticeContentOnce } from '../sessions/notice-content-once.js';
 import { readBackNote } from '../sessions/words-told.js';
 import { ROLE_RULES_HINT, USER_WORDS_HINT } from './hint-origin.js';
 import { withAskSent } from '../sessions/ask-unanswered.js';
@@ -550,7 +552,7 @@ export interface PreparedHintedSend {
   hints: CarriedHint[];
   /** Record the send. Call ONLY after the text is safely queued. Never throws.
    *  `intoSessionId`: the session the text went to when it had no record yet. */
-  commit(intoSessionId?: string): Promise<void>;
+  commit(intoSessionId?: string, how?: { /** The row is parked: its fixed sentences are not told yet. */ unread?: boolean }): Promise<void>;
 }
 
 export interface HintSendOptions {
@@ -717,7 +719,12 @@ async function hintedSendInScope(
     // A message composed upstream (the companion's voice hint) keeps those blocks.
     const upstream = opts.upstreamBlocks?.length ? splitHinted(message, opts.upstreamBlocks) : null;
     // A notice's fixed sentence this conversation already holds goes as its short form (standing-lines.ts).
-    const standing = swapStandingLines(upstream ? upstream.text : message, opts.sentBy === 'person' ? null : record);
+    const given = upstream ? upstream.text : message;
+    // What its notices tell of a subtask and this conversation was given already goes as a pointer (notice-content-once.ts).
+    const once = noticeContentOnce(sessionId, opts.sentBy === 'person' ? null : record, given);
+    // A send must have words: one whose notices are all told already goes with them whole. Such a notice
+    // rides another message (sessions/wake-policy.ts rowRides), so it is dropped there, not here.
+    const standing = swapStandingLines(once.text.trim() ? once.text : noticeContentOnce(sessionId, null, given).text, opts.sentBy === 'person' ? null : record);
     const words = standing.text;
     const requested = sentFromRequested(opts.requested, opts.sentBy === 'person' ? (opts.sentFrom !== undefined ? opts.sentFrom : requestSentFrom()) : null, upstream?.kinds);
     const usersWords = opts.sentBy === 'person' && opts.threads !== false;
@@ -770,8 +777,11 @@ async function hintedSendInScope(
       changed: enqueueText !== message,
       hints: [...plan.carried, ...(upstream ? parseHinted(message).hints : [])],
       ...(rowId && (thread || userAsk) ? { rowId } : {}),
-      async commit(intoSessionId?: string): Promise<void> {
+      async commit(intoSessionId?: string, how?: { unread?: boolean }): Promise<void> {
         const sid = intoSessionId ?? sessionId;
+        // A parked row is read after what comes meanwhile: nothing goes short on its word.
+        const said = how?.unread ? {} : standing.told;
+        if (!how?.unread && sid === sessionId) once.told(enqueueText);
         const at = now();
         // Told with this message: the cut is not kept for another one, whatever the record's write does.
         if (voiceCut && plan.told['voice-interrupted'] === voiceCut.id) settleVoiceCut(voiceCut.sessionId, voiceCut.id);
@@ -790,7 +800,7 @@ async function hintedSendInScope(
         const ask = plan.carried.find((h) => h.kind === 'question' && h.arg);
         const askName = ask ? /<walnut-ask thread="[^"]*"(?: name="([^"]*)")?>/.exec(ask.text)?.[1] ?? '' : '';
         await writeHintState(sid, (cur) => ({
-          hintState: advanceHintState(cur.hintState, cur, { ...plan.told, ...standing.told }, { now: at, ...(userWords?.readBack && sid === sessionId ? { readBack: userWords.readBack } : {}) }),
+          hintState: advanceHintState(cur.hintState, cur, { ...plan.told, ...said }, { now: at, ...(userWords?.readBack && sid === sessionId ? { readBack: userWords.readBack } : {}) }),
           ...(ask?.arg ? { asksSent: withAskSent(cur.asksSent, { thread: ask.arg, name: askName, words: body, at }) } : {}),
           // Kept for a rollback: the release before the registry reads its rich edge here.
           ...(plan.told['rich-output'] ? { output_mode_injected: plan.told['rich-output'] === 'rich' ? 'rich' : 'markdown' } : {}),

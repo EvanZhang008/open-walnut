@@ -26,6 +26,7 @@ const WORK: Record<string, string> = {
   'core/sessions/session-request-notify.ts': 'whether a request\'s target still works, before "ended without a reply"',
   'core/sessions/status-push.ts': 'the line a follower or an asker hears of a move: both',
   'core/sessions/subtask-batch.ts': 'whether a parent\'s subtasks have settled; the line names the question',
+  'core/sessions/subtask-waits.ts': 'what a parked subtask waits on, as its lead hears it',
   'core/sessions/task-watch.ts': 'the line a watcher reads: both',
   'ops/task-answers.ts': 'the short status an agent reads in a tool\'s answer: both',
 }

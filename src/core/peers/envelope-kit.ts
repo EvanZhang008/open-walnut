@@ -109,6 +109,10 @@ export interface SubtaskNoticeInput {
   blockedOn?: string;
   /** ISO time the child's WAITING ends on its own (a `waiting` notice). */
   waitUntil?: string;
+  /** What the child waits on, by its status: said on a `waiting` notice of a turn that was only an agent-ack. */
+  waitingOn?: string;
+  /** Which turn of the child this is of (sessions/notice-content-once.ts turnMark). */
+  turn?: string;
   /** The child answered a request of the parent's a moment ago: no quote, say so. */
   repliedRecently?: boolean;
   /** When that answer reached the parent (ISO): a `completed` notice is then one line naming it. */
@@ -119,11 +123,24 @@ export interface SubtaskNoticeInput {
   wordsUnread?: EnvelopeWordsUnread;
 }
 
+/** The fixed words of the envelopes, which a reader needs whole once (core/hints/envelope-once.ts). */
+export interface EnvelopeFixedText {
+  noteSession: string;
+  noteSessionNoReply: string;
+  noteReply: string;
+  noteNotification: string;
+  /** Closes the state line of a subtask notice. */
+  notARequest: string;
+  /** On that line, when a quote follows and no actions do. */
+  quotedBelow: string;
+}
+
 export type EnvelopeAttrs = Partial<Record<string, string | undefined>>;
 
 export interface EnvelopeKit {
   ATTR_ORDER: readonly string[];
   NOTICE_LAST_MESSAGE_MAX: number;
+  FIXED_TEXT: EnvelopeFixedText;
   escapeAttr(value: string): string;
   escapeBody(body: string): string;
   cutEnd(text: string, index: number): number;
@@ -170,6 +187,8 @@ export function createEnvelopeKit(): EnvelopeKit {
     'request', 'asked', 'outcome', 'closed-by', 'anonymous', 'app', 'note',
     // Words said aloud (sessions/voice-aside.ts): the message they answer, and the one whose words they stand for, which were never said.
     'answers', 'instead',
+    // Which turn of the task a status notice is of: read and taken out by the send path (sessions/notice-content-once.ts).
+    'turn',
     // A body for the model only: every view a person reads shows the fold (lib/ai-only-envelope.ts).
     'ai-only',
   ] as const;
@@ -206,6 +225,8 @@ export function createEnvelopeKit(): EnvelopeKit {
   /** A reply's words are its sender's own account: the note says so, or a receiver may pass them on as checked fact. */
   const NOTE_REPLY = "your user's other session answering your request: its own account, not checked by you";
   const NOTE_NOTIFICATION = 'automated Walnut status notice';
+  const NOT_A_REQUEST = ' A status notice, not a request: nothing waits on an answer.';
+  const QUOTED_BELOW = ' Its last message is quoted below.';
   /** How much of the target's last message a notice quotes. */
   const NOTICE_LAST_MESSAGE_MAX = 4_000;
   const OUTCOME_LINES: Record<EnvelopeOutcome, string> = {
@@ -590,8 +611,10 @@ export function createEnvelopeKit(): EnvelopeKit {
       });
     }
     const said = Boolean(input.lastMessage?.text.trim());
-    const did = Boolean(input.lastMessage?.actions?.length);
-    const last = !input.repliedRecently && (said || did) ? input.lastMessage : undefined;
+    // A park lists no tool calls: they are how it got there, and its words or its wait are the news.
+    const did = kind !== 'waiting' && Boolean(input.lastMessage?.actions?.length);
+    const last = !input.repliedRecently && (said || did)
+      ? kind === 'waiting' ? { ...input.lastMessage!, actions: undefined } : input.lastMessage : undefined;
     // No quote and no recent reply: say which. A read that timed out (a loaded host, 2026-10-01)
     // or failed is not a turn that wrote nothing (2026-11-09: 8 of 10 VP notices to Main read
     // "could not be read in time (or it wrote none)", most over a turn that was only an agent-ack).
@@ -603,7 +626,7 @@ export function createEnvelopeKit(): EnvelopeKit {
           : ' Its last turn wrote no message.';
     const pointer = !last ? (input.repliedRecently ? '' : unread)
       : said && did ? ' Its last message and the actions after it are quoted below.'
-      : said ? ' Its last message is quoted below.'
+      : said ? QUOTED_BELOW
       : ' It wrote no message; its last actions are listed below.';
     const replied = input.repliedRecently ? ' Its reply to your request already reached you.' : '';
     const error = (input.error ?? '').replace(/\s+/g, ' ').trim();
@@ -624,6 +647,22 @@ export function createEnvelopeKit(): EnvelopeKit {
         + `can answer. A message from you waits until they do. Tell the user if it matters, or carry on.${pointer}`
       : kind === 'waiting' ? `${who} set itself to WAITING (parked until ${input.waitUntil ? `${input.waitUntil} or until ` : ''}something happens on it).${pointer}`
       : `${who} stopped without completing its task; its last turn was started by ${input.startedBy ?? 'the user'}. It is waiting for input.${replied}${pointer}`;
+    const attrs = {
+      from: 'Walnut',
+      about: sessionHandle(child.title, child.sessionId),
+      'about-session': child.sessionId,
+      'about-task': child.taskId,
+      outcome: kind,
+      ...closed,
+      note: NOTE_NOTIFICATION,
+      turn: input.turn,
+    };
+    // Parked by a turn that said nothing: one line, until when and on what.
+    if (kind === 'waiting' && !last && input.lastMessage?.ack) {
+      const on = (input.waitingOn ?? '').replace(/\s+/g, ' ').trim().replace(/\.$/, '');
+      const what = on.length > 200 ? `${on.slice(0, cutEnd(on, 199))}…` : on;
+      return buildWalnutMessage({ kind: 'notification', attrs, body: `${lead}${what ? ` Waiting on: ${what}.` : ''}` });
+    }
     const next = [
       `  walnut tools call task_get '{"id":"${child.taskId}"}'          # its task state`,
       // The record is worth reading unless its reply already carried the content.
@@ -638,17 +677,9 @@ export function createEnvelopeKit(): EnvelopeKit {
     ];
     return buildWalnutMessage({
       kind: 'notification',
-      attrs: {
-        from: 'Walnut',
-        about: sessionHandle(child.title, child.sessionId),
-        'about-session': child.sessionId,
-        'about-task': child.taskId,
-        outcome: kind,
-        ...closed,
-        note: NOTE_NOTIFICATION,
-      },
+      attrs,
       body: [
-        `${lead} A status notice, not a request: nothing waits on an answer.`,
+        `${lead}${NOT_A_REQUEST}`,
         ...(last ? [quoteLastMessage(last, 'completed')] : []),
         `Next:\n${next.join('\n')}`,
       ].join('\n\n'),
@@ -719,6 +750,10 @@ export function createEnvelopeKit(): EnvelopeKit {
   return {
     ATTR_ORDER,
     NOTICE_LAST_MESSAGE_MAX,
+    FIXED_TEXT: {
+      noteSession: NOTE_SESSION, noteSessionNoReply: NOTE_SESSION_NO_REPLY, noteReply: NOTE_REPLY, noteNotification: NOTE_NOTIFICATION,
+      notARequest: NOT_A_REQUEST, quotedBelow: QUOTED_BELOW,
+    },
     escapeAttr,
     escapeBody,
     cutEnd,

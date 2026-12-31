@@ -2814,6 +2814,7 @@ export const sessionRequestWatchHook: SessionHookDefinition = {
         // A message that never reached it: the cause, never an older turn's words.
         lastWords: edgeWords,
         wordsUnread,
+        lastRowAt: undelivered ? undefined : lastTurn?.lastRowAt,
         openedBy: undelivered ? undefined : lastTurn?.openedBy,
         error: edgeKind === 'error' ? (undelivered ? undelivered.reason : 'error' in payload && !isPhaseEdge ? String((payload as { error?: unknown }).error ?? '') : record?.errorMessage) : undefined,
         blockedOn: edgeKind === 'blocked' ? record?.pendingPermission?.toolName : undefined,

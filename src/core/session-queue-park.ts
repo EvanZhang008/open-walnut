@@ -66,12 +66,25 @@ function logParked(rows: QueuedMessage[], reason: string): void {
  */
 export type ParkCause = string | { reason: string; waitsFor?: string; code?: string };
 
+/**
+ * A parked row may never be read, or only long after: what it was counted as telling its conversation
+ * (hints/standing-lines.ts, sessions/notice-content-once.ts) counts no more, so the next notice is whole.
+ * Before the store write, never after it: a caller reports the failure as soon as its rows are parked.
+ */
+async function forgetTold(rows: readonly QueuedMessage[]): Promise<void> {
+  for (const sessionId of new Set(rows.map((m) => m.sessionId))) {
+    await (await import('./hints/standing-lines.js')).forgetStandingLines(sessionId);
+    (await import('./org/reply-card-again.js')).forgetRefusalsTold(sessionId);
+  }
+}
+
 export async function parkMessages(messages: QueuedMessage[], cause: ParkCause, strict = false): Promise<number> {
   if (messages.length === 0) return 0;
   // A batch is one session's. A gone folder Walnut brings back by itself is a wait, not a failure.
   const reason = await folderParkReason(messages[0].sessionId, typeof cause === 'string' ? cause : cause.reason);
   const waitsFor = typeof cause === 'string' ? undefined : cause.waitsFor;
   const code = typeof cause === 'string' ? undefined : cause.code;
+  await forgetTold(messages);
   const parkedAt = new Date().toISOString();
   const parked = await mutateStore((s) => {
     const done: QueuedMessage[] = [];
@@ -112,6 +125,7 @@ export async function parkIfQueued(
   opts?: { freshLine?: boolean; transcribed?: boolean; onlyPending?: boolean },
 ): Promise<QueuedMessage[]> {
   if (messages.length === 0) return [];
+  await forgetTold(messages);
   const parkedAt = new Date().toISOString();
   const parked = await mutateStore((s) => {
     const done: QueuedMessage[] = [];
@@ -161,7 +175,9 @@ export async function parkStalePending(maxAgeMs = MAX_PENDING_AGE_MS): Promise<Q
   // Cheap fresh read first. This runs on every boot AND every daemon reconnect,
   // and the answer is almost always "nothing stale": no file lock, no rewrite.
   const peek = await readQueueFileFresh();
-  if (!Object.values(peek.queues).some((msgs) => msgs.some(isStale))) return [];
+  const stale = Object.values(peek.queues).flatMap((msgs) => msgs.filter(isStale));
+  if (!stale.length) return [];
+  await forgetTold(stale);
 
   const reason = `undelivered for over ${Math.round(maxAgeMs / 86_400_000)} days`;
   const parkedAt = new Date().toISOString();

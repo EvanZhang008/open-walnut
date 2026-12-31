@@ -41,6 +41,10 @@
  *    envelopes (the web card renders each), and while the parent is busy a
  *    newer `stopped` / `blocked` / `waiting` notice for the same child replaces
  *    the pending one instead of stacking (a stable coalescing key per child and kind).
+ *
+ * The notices are built whole. What the parent's conversation has already (a fixed sentence, how-to
+ * commands, a park's last message, the same park) is taken out as the message is composed
+ * (hints/envelope-once.ts, notice-content-once.ts); what a park waits on: subtask-waits.ts.
  */
 
 import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';
@@ -58,6 +62,8 @@ import { addToEnvelopeBody, parseWalnutMessage } from '../peers/walnut-message-t
 // The edges worth a new turn for a parent whose own turn is over (completed, error) are the wake policy's.
 import { noticeWakes } from './wake-policy.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { withWaitingOn } from './subtask-waits.js';
+import { noticeContentOnce, turnMark } from './notice-content-once.js';
 
 const kit = createEnvelopeKit();
 
@@ -94,6 +100,8 @@ export interface SubtaskNotice {
   error?: string;
   blockedOn?: string;
   waitUntil?: string;
+  /** waiting: what it waits on, by its status when the notice goes (subtask-waits.ts). */
+  waitingOn?: string;
   repliedRecently?: boolean;
   /** completed: when the child's answer reached the parent (ISO, session-requests.ts lastReplyAt).
    *  The notice is then one line pointing at that reply, and it wakes no idle parent. */
@@ -302,6 +310,8 @@ export function buildSubtaskNoticeText(n: SubtaskNotice): string {
     error: n.error,
     blockedOn: n.blockedOn,
     waitUntil: n.waitUntil,
+    waitingOn: n.waitingOn,
+    turn: turnMark(n.lastRowAt, n.queuedAt),
     repliedRecently: n.repliedRecently,
     ...(n.kind === 'completed' && n.byPerson ? { byPerson: true } : {}),
     ...(n.kind === 'completed' && n.repliedAt ? { repliedAt: n.repliedAt } : {}),
@@ -624,7 +634,7 @@ async function flush(parentSid: string): Promise<void> {
       });
       return;
     }
-    notices = await withoutUndoneStops(notices, getSessionByClaudeId);
+    notices = await withWaitingOn(await withoutUndoneStops(notices, getSessionByClaudeId));
     if (notices.length === 0) return;
     const batch = await import('./subtask-batch.js');
     // Not mid-turn: wake it once, when its team settles (see subtask-batch.ts and the header).
@@ -754,7 +764,7 @@ async function deliverNotices(target: SessionRecord, raw: SubtaskNotice[]): Prom
   if (key) {
     const { editMessage } = await import('../session-message-queue.js');
     const row = await queuedEventRow(parentSid, key);
-    if (row && await editMessage(parentSid, row.id, text, { onlyUnsent: true })) {
+    if (row && await editMessage(parentSid, row.id, noticeContentOnce(parentSid, null, text).text, { onlyUnsent: true })) {
       log.session.info('subtask notice replaced a pending one', { parentSid, messageId: row.id, kind: notices[0].kind });
       return;
     }

@@ -230,6 +230,27 @@ describe('the wording of each kind', () => {
     expect(open.body).toContain('(parked until something happens on it).');
   });
 
+  it('waiting: carries no tool calls, beside its words or alone', () => {
+    const said = parseWalnutMessage(buildSubtaskNoticeText(notice({ kind: 'waiting', lastWords: { text: 'The oven warms up.', actions: ['Bash: mix the dough'] } })))!;
+    expect(said.body).toContain('The oven warms up.');
+    expect(said.body).toContain(' Its last message is quoted below. ');
+    expect(said.body).not.toContain('mix the dough');
+    const did = parseWalnutMessage(buildSubtaskNoticeText(notice({ kind: 'waiting', lastWords: { text: '', actions: ['Bash: mix the dough'] } })))!;
+    expect(did.body).toContain(' Its last turn wrote no message. ');
+    expect(did.body).not.toMatch(/mix the dough|tool calls|listed below/);
+    // A stop still lists them: its result may be in the calls.
+    expect(buildSubtaskNoticeText(notice({ lastWords: { text: '', actions: ['Bash: mix the dough'] } }))).toContain('mix the dough');
+  });
+
+  it('waiting by a turn that was only an agent-ack: one line, until when and on what', () => {
+    const env = parseWalnutMessage(buildSubtaskNoticeText(notice({
+      kind: 'waiting', waitUntil: '2026-10-02T09:00:00.000Z', waitingOn: 'the flour\ndelivery.', lastWords: { text: '', ack: true, actions: ['task_update'] },
+    })))!;
+    expect(env.attrs).toMatchObject({ outcome: 'waiting', 'about-task': 'child-a' });
+    expect(env.body).toBe('Your subtask "Build the page" (child-a) set itself to WAITING (parked until 2026-10-02T09:00:00.000Z or until something happens on it). '
+      + 'Its last turn ended with only the agent-ack line (no news). Waiting on: the flour delivery.');
+  });
+
   it('a title is flattened and capped, and a body cannot forge a second envelope', () => {
     const title = `Line one\nline two ${'very '.repeat(40)}long`;
     const env = parseWalnutMessage(buildSubtaskNoticeText(notice({
@@ -275,6 +296,19 @@ describe('who started the last turn', () => {
 });
 
 describe('delivery to the parent', () => {
+  it('a park by an agent-ack turn is one line that says what the work waits on, each time', async () => {
+    const ack = notice({ kind: 'waiting', lastWords: { text: '', ack: true } });
+    getTask.mockImplementation(async (id: string) => (id === parent.id ? parent : { ...storedChild(id), user_status: { state: 'waiting', kind: 'other', waitingOn: 'the flour delivery' } }));
+    await queueSubtaskNotice(ack);
+    await flushSubtaskNotices();
+    expect(delivered().text).toContain('Waiting on: the flour delivery.\n</walnut-message>');
+    // The user's open question is not what the work waits on.
+    getTask.mockImplementation(async (id: string) => (id === parent.id ? parent : { ...storedChild(id), user_status: { state: 'needs', ask: 'Which oven?', work: { state: 'waiting', kind: 'other', waitingOn: 'the yeast' } } }));
+    await queueSubtaskNotice(ack);
+    await flushSubtaskNotices();
+    expect(delivered(1).text).toContain('Waiting on: the yeast.');
+  });
+
   it('a stop whose turn was only an agent-ack sends nothing (2026-11-09 org reflection)', async () => {
     await queueSubtaskNotice(notice({ lastWords: { text: '', ack: true } }));
     await vi.advanceTimersByTimeAsync(COALESCE_MS + 10);
@@ -888,6 +922,19 @@ describe('what is left of the team (2026-10-28: count what is open, wake an idle
     expect(text).toContain('(a) completed its task');
     expect(text).not.toContain('(b) stopped');
     expect(text).toContain('Still open: 1 of your subtasks: "B" (b, Waiting: Its lead, to read the latest turn).');
+  });
+
+  it('a park by an agent-ack turn of the last working subtask lets them go too', async () => {
+    sessions = [rec(PARENT_SID, { process_status: 'idle' })];
+    getChildTasks.mockResolvedValue([child('a', 'COMPLETE'), child('b', 'IN_PROGRESS', { state: 'working' })]);
+    await queueSubtaskNotice(completed('a'));
+    await flushNow();
+    expect(sendMessageToSession).not.toHaveBeenCalled();
+    getChildTasks.mockResolvedValue([child('a', 'COMPLETE'), child('b', 'WAITING', { state: 'waiting', kind: 'other', waitingOn: 'the flour delivery' })]);
+    await queueSubtaskNotice(notice({ child: { id: 'b', title: 'B' }, kind: 'waiting', lastWords: { text: '', ack: true } }));
+    await flushNow();
+    expect(sendMessageToSession).toHaveBeenCalledTimes(1);
+    expect(delivered().text).toContain('(a) completed its task');
   });
 
   it('a subtask parked for good (a standing routine) never keeps its leader from hearing', async () => {
