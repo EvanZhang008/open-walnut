@@ -934,7 +934,7 @@ async function lostPod(taskId: string, name: string): Promise<void> {
   const { endedWithPod, sessionsAtWork } = await import('./sessions-back.js')
   const working = pod?.back?.working ?? await sessionsAtWork(name)
   await endedWithPod(taskId, working, copy || kept ? undefined : 'Its pod was lost while it worked, and nothing of it was kept.')
-  await say(taskId, { state: 'closed', wants: undefined, ...(working.length && copy && !kept && !pod?.back ? { back: { at: now(), to: 'copy' as const, working } } : {}), message: kept ? 'Its pod is gone from the cluster. Its conversations and files are kept here.' : copy && pod?.back?.to === 'copy' ? `Its pod was lost, and its copy of ${copy.at} is newer than its last snapshot. A message makes it again from that copy.` : copy ? `Its pod was lost with its disk. A message makes it again from the copy of ${copy.at}.` : 'Its pod is gone from the cluster, and its disk with it.' })
+  await say(taskId, { state: 'closed', wants: undefined, ...(working.length && copy && !kept && !pod?.back ? { back: { at: now(), to: 'copy' as const, working } } : {}), message: kept ? 'Its pod is gone from the cluster. Its conversations and files are kept here.' : copy && pod?.back?.to === 'copy' && pod.back.snapshot ? `Its pod was lost, and its copy of ${copy.at} is newer than its last snapshot. A message makes it again from that copy.` : copy ? `Its pod was lost with its disk. A message makes it again from the copy of ${copy.at}.` : 'Its pod is gone from the cluster, and its disk with it.' })
   await removePodHost(name).catch((err: unknown) => log.session.warn('pods: the host of a lost pod could not be removed; the next pass tries again', { pod: name, error: String(err) }))
   if ((copy || kept) && ((working.length && !kept) || await hasPending(name))) await wakeForHost(name, working.length ? 'its session was at work as its pod was lost' : 'a message waits, and its pod was lost')
 }
@@ -942,6 +942,13 @@ async function lostPod(taskId: string, name: string): Promise<void> {
 /** Its cluster still lists it and says it is lost. With a copy outside, the remains go and a message makes it again; without one it says so, and nothing is deleted. */
 async function lostForGood(b: PodBackendConfig, taskId: string, pod: TaskPod, message?: string): Promise<void> {
   if (pod.bucket) {
+    // Said first, and kept in its record: clearing a silent machine's pod takes minutes, and may be begun again.
+    if (!pod.back) {
+      const { endedWithPod, sessionsAtWork } = await import('./sessions-back.js')
+      const working = await sessionsAtWork(pod.name)
+      await say(taskId, { state: 'crashed', message: 'Its machine was lost. What is left of its pod is cleared away, then it is made again from its copy.', ...(working.length ? { back: { at: now(), to: 'copy' as const, working } } : {}) })
+      await endedWithPod(taskId, working)
+    }
     await (await import('./closing.js')).dropLostPod(b, pod.name)
     await lostPod(taskId, pod.name)
   } else if (pod.state !== 'failed') {

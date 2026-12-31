@@ -30,6 +30,8 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   /** Workers on a machine without power, and whether Kubernetes has told each to end. */
   const dead = new Map<string, boolean>()
   const busyWith = new Set<string>()
+  /** Its machine stays silent after its worker was given up: so many asks hang before the cluster has dropped it. */
+  const silentNode = { asks: 0 }
   /** Workers that end as they should. */
   const ending = new Set<string>()
   let silentSince = '2029-12-31T23:00:00Z'
@@ -52,6 +54,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
       busyWith.add(name)
       await new Promise<void>((_r, no) => stop?.addEventListener('abort', () => { busyWith.delete(name); no(new Error('The operation was aborted')) }))
     }
+    if ((verb === 'revert' || verb === 'delete') && silentNode.asks-- > 0) await new Promise<void>((_r, no) => stop?.addEventListener('abort', () => no(new Error('The operation was aborted'))))
     if (kind === 'egress-policy') { expect(JSON.parse(input ?? '')).toMatchObject({ rules: [{ any: 1 }] }); return '' }
     if (kind === 'tag') { if (verb === 'create') tags.set(name, new Date(clock.t).toISOString()); else tags.delete(name); return '' }
     const a = actors.get(name)
@@ -100,6 +103,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
     ...(opts.scaling ? { workers: new Workers({ namespace: 'tasks', pool: 'tasks', spare: 1, downAfterMinutes: 5 }, kube, () => {}, () => clock.t) } : {}),
     ate, atespace: 'tasks', template: 'task-1', egressRules: [{ any: 1 }], snapshotGb: 2, saveEveryMs: opts.saveEveryMs ?? 15 * MIN, firstSaveMs: opts.firstSaveMs ?? 5 * MIN,
     notes: { load: async (k) => notes.get(k) ?? null, save: async (k, t) => { if (noteFails.key === k && noteFails.left-- > 0) throw new Error('no answer'); notes.set(k, t) } }, log: () => {}, now: () => clock.t, pause: async (ms) => { await onPause?.(ms); clock.t += ms; opts.paused?.(clock.t) },
+    answerMs: 5,
     ...(opts.quiet ? { askQuiet: opts.quiet } : {}),
     sendInvite: async (_actor, invite) => { invites.push(invite); return opts.invited !== true },
   })
@@ -107,7 +111,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   const one = async () => (await driver.list())[0]
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)) }
   const stored = () => { for (const a of actors.values()) for (const x of a.snaps ?? []) x.durableSnapshot = { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }
-  return { dead, ending, silent: (since: number) => { silentSince = new Date(since).toISOString() }, driver, start, pool, tags, stored, watchPause: (f: (ms: number) => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v }, justGone: (n: number) => { gone = n }, failNotes: (key: string, left: number) => { Object.assign(noteFails, { key, left }) }, unreadable: (why: string, left = Infinity) => { unread = { why, left } } }
+  return { silentNode, dead, ending, silent: (since: number) => { silentSince = new Date(since).toISOString() }, driver, start, pool, tags, stored, watchPause: (f: (ms: number) => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v }, justGone: (n: number) => { gone = n }, failNotes: (key: string, left: number) => { Object.assign(noteFails, { key, left }) }, unreadable: (why: string, left = Infinity) => { unread = { why, left } } }
 }
 const NAME = 'pod-abc-123'
 const OWN = '0a1b2c3d'
@@ -226,6 +230,22 @@ describe('the Substrate backend', () => {
       await f.driver.recover(NAME); await f.settle()
       expect((await f.one())?.state).toBe('awake')
     }
+  })
+
+  it('goes on with a pod of a silent machine once the cluster has dropped that, asked in short tries', async () => {
+    const f = fake()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_CRASHED', stored: true }); f.silentNode.asks = 3
+    await f.driver.recover(NAME)
+    await expect.poll(async () => (await f.one())?.state).toBe('awake')
+    expect(f.calls.filter((c) => c.startsWith('revert'))).toHaveLength(4)
+    f.actors.set('pod-lost', { state: 'ACTOR_STATE_CRASHED' }); f.silentNode.asks = 1
+    await f.driver.close('pod-lost')
+    expect(f.actors.has('pod-lost')).toBe(false)
+    expect(f.calls.filter((c) => c === 'delete actor pod-lost')).toHaveLength(2)
+    // One whose slow delete was carried out though nobody waited for its end.
+    f.actors.set('pod-slow', { state: 'ACTOR_STATE_SUSPENDED' }); f.silentNode.asks = 1
+    const closed = f.driver.close('pod-slow'); await f.settle(); f.actors.delete('pod-slow')
+    await closed
   })
 
   it('a machine silent for a moment, and a worker that ends as it should, keep their pod', async () => {

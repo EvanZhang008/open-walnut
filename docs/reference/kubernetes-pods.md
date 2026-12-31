@@ -411,6 +411,10 @@ What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an acto
   minutes, with `ContainersReady` still on (a worker that ends as it should has both off), is on a dead machine.
   What is still asked of that machine is ended, the pod is taken out of the pool (its label
   `ate.dev/worker-pool`), and Substrate says within seconds that the task's pod was lost;
+- Substrate goes back to a snapshot, or deletes a pod, only after it told the pod's last machine, and a silent
+  one lets that call hang. Each try ends after a minute and is made again until the cluster has dropped the
+  machine, about 10 minutes after it went silent. So a silent machine costs its task about 11 minutes, and a
+  machine that lost its power 2 to 6;
 - `recover` takes a crashed pod back to its last stored snapshot (the leader asks for it by itself),
   after up to 5 minutes for one still uploading.
   One lost before its first save is `lost`: its template's snapshot would bring back an empty pod. So is

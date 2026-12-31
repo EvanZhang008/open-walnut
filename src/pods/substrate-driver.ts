@@ -35,6 +35,8 @@ export interface SubstrateOptions {
   keepOldMs?: number
   /** The first save of a new pod: until it, a lost worker takes everything. */
   firstSaveMs: number
+  /** For tests: how long a machine may take to hear that a pod of it ends. */
+  answerMs?: number
   /** The number of workers follows the awake pods. Without it, there are as many as someone set. */
   workers?: Pick<Workers, 'settle' | 'leaveDead'>
   log(line: string): void
@@ -87,9 +89,15 @@ const SNAPSHOT_GONE = 'Its snapshot is no longer in object storage, so its clust
 /** What an actor's crash says when object storage has not got its snapshot, or a file of it. No other failed read says so. */
 const NOT_STORED_RE = /no usable local copy and no uploaded copy|object-store plugin fetch of \S+ failed \(NotFound\)/
 
-/** A revert that ends what ran on a machine, and that has just gone: Substrate finds out within a minute or two. */
-const JUST_GONE_RE = /no atelet pod found on node|while connecting to atelet/
-const JUST_GONE_MS = 3 * 60_000
+/**
+ * A revert and a delete first tell the machine to end what ran there, also when that is long lost. One that is
+ * gone or silent does not hear it, and a silent one lets the call hang: asked again until the cluster has
+ * dropped that machine (about 10 minutes after it went silent), and Substrate goes on without it.
+ */
+const NO_ANSWER = 'its machine did not answer'
+const JUST_GONE_RE = new RegExp(`no atelet pod found on node|while connecting to atelet|${NO_ANSWER}`)
+const JUST_GONE_MS = 14 * 60_000
+const ANSWER_MS = 60_000
 /** The newest snapshot was only on a machine, and that is gone: nothing is still on its way. */
 const MACHINE_GONE_RE = /node holding the actor's .*(no longer exists|is unknown)|actor has no local snapshot/
 
@@ -527,10 +535,16 @@ export class SubstrateDriver implements PodDriver {
   }
 
   /** A change its machine takes part in. A silent machine never answers, so `leaveDead` ends the asking. */
-  private async onMachine(name: string, args: string[]): Promise<void> {
+  private async onMachine(name: string, args: string[], limitMs?: number): Promise<void> {
     const stop = new AbortController()
     this.asking.set(name, stop)
-    try { await this.o.ate(args, undefined, stop.signal) } finally { if (this.asking.get(name) === stop) this.asking.delete(name) }
+    const timer = limitMs ? setTimeout(() => stop.abort(), limitMs) : undefined
+    try { await this.o.ate(args, undefined, stop.signal) } catch (err) {
+      throw stop.signal.aborted ? new Error(NO_ANSWER) : err
+    } finally {
+      clearTimeout(timer)
+      if (this.asking.get(name) === stop) this.asking.delete(name)
+    }
   }
 
   /**
@@ -682,9 +696,15 @@ export class SubstrateDriver implements PodDriver {
     }
   }
 
-  private async toLastStored(name: string): Promise<void> {
-    for (const until = this.now() + JUST_GONE_MS; ;) {
-      try { await this.onMachine(name, ['revert', 'actor', name, '-a', this.o.atespace]); return } catch (err) {
+  private toLastStored(name: string): Promise<void> { return this.untilHeard(name, 'revert') }
+
+  /** Each try goes on where the one before it ended, so a slow one is not cut short for good. */
+  private async untilHeard(name: string, verb: 'revert' | 'delete'): Promise<void> {
+    const until = this.now() + JUST_GONE_MS
+    for (let tries = 1; ; tries++) {
+      try { await this.onMachine(name, [verb, 'actor', name, '-a', this.o.atespace], this.o.answerMs ?? ANSWER_MS); return } catch (err) {
+        // The try before was carried out after all.
+        if (verb === 'delete' && tries > 1 && /not ?found/i.test(message(err)) && !JUST_GONE_RE.test(message(err))) return
         if (!JUST_GONE_RE.test(message(err)) || this.now() >= until) throw err
         await this.pause(5_000)
       }
@@ -698,7 +718,7 @@ export class SubstrateDriver implements PodDriver {
   }
 
   private async remove(name: string): Promise<void> {
-    await this.onMachine(name, ['delete', 'actor', name, '-a', this.o.atespace])
+    await this.untilHeard(name, 'delete')
     this.saveDue.delete(name)
   }
 
