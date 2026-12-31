@@ -72,9 +72,9 @@ export const SEED_HEAD = `git -C "$HOME/repos/$1" rev-parse -q --verify HEAD 2>/
 
 /**
  * On a pod. $1 repository name, $2 its URL, $3 the commit to work from ('' : the remote's default
- * branch), $4 a pack with it ('' : none), $5 the task's folder, $6 its branch, $7 a setup command.
+ * branch), $4 a pack with it ('' : none), $5 the task's folder, $6 its branch.
  * Idempotent: a copy already there is kept as it is, and one still at work (asked twice, its answer lost
- * with the link) is waited for: `.copying` is held by this shell alone. Prints `cwd=`, `sha=` and `setup=<exit code>`.
+ * with the link) is waited for: `.copying` is held by this shell alone. Prints `cwd=` and `sha=`.
  */
 export const MAKE_COPY = `
 set -eu
@@ -106,12 +106,32 @@ fi
 copy "$@" 9>&-
 echo "cwd=$dest"
 echo "sha=$(git -C "$dest" rev-parse HEAD)"
-if [ -n "$7" ] && [ ! -e "$5/.setup-done" ]; then
-  code=0; (cd "$dest" && bash -lc "$7") > "$5/setup.log" 2>&1 9>&- || code=$?
-  if [ "$code" = 0 ]; then touch "$5/.setup-done"; fi
-  echo "setup=$code"
-fi
 `
+
+/** Where a copy's setup keeps its output and, once it ended, its exit code. */
+export const SETUP_DIR = '.git/walnut-setup'
+const SETUP_MAX_S = 600
+
+/**
+ * On a pod. $1 the copy, $2 its setup command, which goes on after this ends: an install takes longer
+ * than all the rest of an open, and a session reads and plans before it runs anything. Asked again, one
+ * at work or ended is left alone, and one that was cut off (its lock is free, it never ended) runs again.
+ */
+export const START_SETUP = `
+set -eu
+cd "$1"; mkdir -p ${SETUP_DIR}
+limit=''; if command -v timeout >/dev/null; then limit='timeout ${SETUP_MAX_S}'; fi
+# A session of its own where there is setsid: this shell's group may be ended with this shell.
+$(command -v setsid || true) sh -c '
+  exec 8>"$2/lock"; if command -v flock >/dev/null; then flock -n 8 || exit 0; fi
+  [ ! -e "$2/ended" ] || exit 0
+  code=0; $3 bash -lc "$1" > "$2/log" 2>&1 || code=$?
+  echo "$code" > "$2/code"; mv "$2/code" "$2/ended"
+' sh "$2" ${SETUP_DIR} "$limit" > /dev/null 2>&1 < /dev/null &
+`
+
+/** In the copy: until its setup ended, or has had its time. At once where none runs. */
+export const SETUP_WAIT = `for i in $(seq ${SETUP_MAX_S}); do [ -d ${SETUP_DIR} ] && [ ! -e ${SETUP_DIR}/ended ] || break; sleep 1; done`
 
 export { WHAT_RUNS } from '../../providers/pod-what-runs.js'
 

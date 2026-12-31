@@ -258,7 +258,7 @@ root through `sudo`.
            - name: marina
              url: https://github.com/acme/marina
              source: { host: devbox, path: /src/marina, ref: refs/heads/main }
-             setup: npm ci
+             setup: npm ci   # goes on beside the session, which is told how to wait for it
              instructions: Hand your commits back with ...
 
    and turn the experiment on.

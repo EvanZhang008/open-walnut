@@ -27,6 +27,7 @@ vi.mock('../../../src/core/pods/manager.js', () => ({
 }))
 
 const { askAgain, SourceAwayError, podStart, PodNotReadyError, podPromptLines, podChoiceFor } = await import('../../../src/core/pods/start.js')
+const { SETUP_WAIT } = await import('../../../src/core/pods/scripts.js')
 
 const task = (o: Partial<Task> = {}) => ({ id: 't-1', title: 'Fix the dock list', description: '', phase: 'TODO', project: 'Marina', ...o }) as Task
 const ask = (o: Record<string, unknown> = {}) => ({ taskIdPrefix: 't-1', source: 'task-start', ...o }) as never
@@ -34,7 +35,7 @@ const pod = (o: object = {}) => ({ backend: 'one', name: 'pod-t-1', state: 'open
 
 beforeEach(() => {
   state.placeHost = 'devbox'
-  state.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl' }], repos: [{ name: 'marina', url: 'git@git.example:acme/marina', instructions: 'Send a bundle.' }] } } satisfies Partial<Config>
+  state.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl' }], repos: [{ name: 'marina', url: 'git@git.example:acme/marina', setup: 'npm ci', instructions: 'Send a bundle.' }] } } satisfies Partial<Config>
   state.origin = 'https://git.example/acme/marina.git'
   state.room = { backend: { id: 'one', host: 'ctl' } }
   state.opened = []; state.pod = null; state.before = null; state.place = undefined
@@ -125,7 +126,8 @@ describe('what a session in a pod is told', () => {
     // What its first message once opened with, in front of the person's own words.
     expect(said).toContain('Your working copy is /home/w/t/marina')
     expect(said).toContain('/a/brief.md is /home/w/t/brought/brief.md')
-    expect(Buffer.byteLength(said)).toBeLessThan(950)
+    expect(said).toContain(SETUP_WAIT)
+    expect(Buffer.byteLength(said)).toBeLessThan(1250)
   })
 })
 

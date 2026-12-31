@@ -76,7 +76,7 @@ export interface PodRepoConfig {
   url: string
   /** Where the newest commits come from when the remote does not have them: a checkout on another host and a ref there. */
   source?: { host: string; path: string; ref: string }
-  /** Run in the task's new copy before its session starts, such as an install (at most 10 minutes). */
+  /** Run in the task's new copy while its session starts, such as an install; the session is told how to wait for its end. */
   setup?: string
   /** Lines every session in such a pod is told: how to hand its commits back, what is not there. */
   instructions?: string

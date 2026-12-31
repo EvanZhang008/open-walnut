@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { DROP_PACK, linesOf, MAKE_COPY, PICK_BASE, SEED_HEAD, WHAT_RUNS } from '../../../src/core/pods/scripts.js'
+import { DROP_PACK, linesOf, MAKE_COPY, PICK_BASE, SEED_HEAD, SETUP_DIR, SETUP_WAIT, START_SETUP, WHAT_RUNS } from '../../../src/core/pods/scripts.js'
 
 let root: string
 let src: string
@@ -29,6 +29,9 @@ beforeEach(() => {
   execFileSync('git', ['clone', '-q', `file://${src}`, path.join(home, 'repos', 'marina')], { env: ENV })
 })
 
+/** What a session is told to do before it runs anything; the setup's exit code. */
+const setupEnd = (cwd: string) => { execFileSync('/bin/sh', ['-c', SETUP_WAIT], { cwd }); return fs.readFileSync(path.join(cwd, SETUP_DIR, 'ended'), 'utf8').trim() }
+
 /** What makeCopy does over the links, on one machine. */
 function copy(ref: string, from = src, setup = ''): Record<string, string> {
   const have = sh(SEED_HEAD, ['marina']).trim()
@@ -36,7 +39,9 @@ function copy(ref: string, from = src, setup = ''): Record<string, string> {
   const task = path.join(home, 'tasks', 't1')
   let pack = ''
   if (picked.pack) { fs.mkdirSync(task, { recursive: true }); pack = path.join(task, 'base.pack'); fs.copyFileSync(picked.pack, pack); sh(DROP_PACK, [picked.pack]); expect(fs.existsSync(picked.pack)).toBe(false) }
-  return { ...linesOf(sh(MAKE_COPY, ['marina', 'https://git.example/marina', picked.sha, pack, task, 'walnut/t1', setup])), picked: picked.sha }
+  const made = linesOf(sh(MAKE_COPY, ['marina', 'https://git.example/marina', picked.sha, pack, task, 'walnut/t1']))
+  if (setup) sh(START_SETUP, [made.cwd, setup])
+  return { ...made, picked: picked.sha }
 }
 
 describe('a pod\'s working copy', () => {
@@ -79,27 +84,50 @@ describe('a pod\'s working copy', () => {
 
   it('a copy that is there keeps the task\'s own work, and setup runs once', () => {
     const r = copy('main', src, 'echo run >> ../ran')
-    expect(r.setup).toBe('0')
+    expect(setupEnd(r.cwd)).toBe('0')
     fs.writeFileSync(path.join(r.cwd, 'one'), 'changed'); commit(src, 'newer')
     const again = copy('main', src, 'echo run >> ../ran')
     expect(again.sha).toBe(r.sha)
+    expect(setupEnd(r.cwd)).toBe('0')
     expect(fs.readFileSync(path.join(r.cwd, 'one'), 'utf8')).toBe('changed')
     expect(fs.readFileSync(path.join(path.dirname(r.cwd), 'ran'), 'utf8')).toBe('run\n')
   })
 
   it('asked again while the first is still at work (its answer was lost with the link), it waits for that one', async () => {
     const task = path.join(home, 'tasks', 't2')
-    const args = ['marina', 'https://git.example/marina', git(src, 'rev-parse', 'main'), '', task, 'walnut/t2', 'sleep 1; echo run >> ../ran']
+    const args = ['marina', 'https://git.example/marina', git(src, 'rev-parse', 'main'), '', task, 'walnut/t2']
     const one = () => new Promise<Record<string, string>>((ok, no) => execFile('/bin/sh', ['-c', MAKE_COPY, 'sh', ...args], { encoding: 'utf8', env: { ...ENV, HOME: home } }, (e, out) => (e ? no(e) : ok(linesOf(out)))))
     const all = await Promise.all([one(), one(), one()])
     expect(new Set(all.map((r) => r.sha)).size).toBe(1)
     expect(git(all[0].cwd, 'status', '--porcelain')).toBe('')
-    expect(fs.readFileSync(path.join(task, 'ran'), 'utf8')).toBe('run\n')
+  })
+
+  it('the copy is ready while its setup goes on, and with none there is nothing to wait for', () => {
+    const r = copy('main', src, 'while [ ! -e ../go ]; do sleep 0.1; done')
+    expect(fs.existsSync(path.join(r.cwd, SETUP_DIR, 'ended'))).toBe(false)
+    fs.writeFileSync(path.join(r.cwd, '..', 'go'), '')
+    expect(setupEnd(r.cwd)).toBe('0')
+    fs.rmSync(path.join(r.cwd, SETUP_DIR), { recursive: true })
+    execFileSync('/bin/sh', ['-c', SETUP_WAIT], { cwd: r.cwd, timeout: 900 })
+  })
+
+  it('a setup at work is not begun a second time, and one that was cut off runs again', () => {
+    const slow = 'echo run >> ../ran; while [ ! -e ../go ]; do sleep 0.1; done'
+    const r = copy('main', src, slow); const ran = path.join(r.cwd, '..', 'ran')
+    copy('main', src, slow)
+    fs.writeFileSync(path.join(r.cwd, '..', 'go'), '')
+    expect(setupEnd(r.cwd)).toBe('0')
+    expect(fs.readFileSync(ran, 'utf8')).toBe('run\n')
+    fs.rmSync(path.join(r.cwd, SETUP_DIR, 'ended')) // As a machine that went under it leaves the folder.
+    copy('main', src, slow)
+    expect(setupEnd(r.cwd)).toBe('0')
+    expect(fs.readFileSync(ran, 'utf8')).toBe('run\nrun\n')
   })
 
   it('a setup that fails says its code and leaves the copy usable', () => {
-    const r = copy('main', src, 'exit 7')
-    expect(r.setup).toBe('7')
+    const r = copy('main', src, 'echo no such package; exit 7')
+    expect(setupEnd(r.cwd)).toBe('7')
+    expect(fs.readFileSync(path.join(r.cwd, SETUP_DIR, 'log'), 'utf8')).toBe('no such package\n')
     expect(git(r.cwd, 'status', '--porcelain')).toBe('')
   })
 

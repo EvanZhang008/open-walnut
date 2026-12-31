@@ -14,7 +14,7 @@ const w = vi.hoisted(() => ({
   rows: new Map<string, { on: boolean }>(),
   joins: true, runs: [] as string[] | null, sessions: [] as Array<Record<string, unknown>>, pending: [] as string[],
   work: { alive: false, working: false, inTurn: false, outliving: [] as string[] } as object | null,
-  beingClosed: false, copied: [] as object[], keptFiles: 2, away: 0, told: [] as string[], dropped: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0, refused: [] as Error[],
+  beingClosed: false, copied: [] as object[], keptFiles: 2, away: 0, told: [] as string[], dropped: [] as string[], setup: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0, refused: [] as Error[],
   steps: [] as string[], dropFails: '', freeFails: false, unread: false,
 }))
 vi.mock('../../../src/lib/sleep-ledger.js', async (orig) => ({ ...await orig<object>(), awakeBetween: (from: number, to: number) => Math.max(0, to - from - w.slept) }))
@@ -31,7 +31,8 @@ vi.mock('../../../src/core/pods/host.js', () => ({
   freePodName: async (n: string, invites: Array<{ id: string }>, gone: boolean) => { if (w.freeFails) throw new Error('its invite could not be called back'); w.steps.push(`free ${invites.length} ${gone}`); w.rows.delete(n) },
   setPodRowOn: async (n: string, on: boolean) => { const r = w.rows.get(n); if (r) r.on = on },
   removePodHost: async (n: string) => { w.rows.delete(n) },
-  makeCopy: async () => { if (w.copyFails) throw new Error('Its copy of marina could not be made: disk full'); return { cwd: '/home/w/t/marina', sha: 'abc' } },
+  makeCopy: async (i: { setupLater?: boolean }) => { if (w.copyFails) throw new Error('Its copy of marina could not be made: disk full'); if (!i.setupLater) w.setup.push('with the copy'); return { cwd: '/home/w/t/marina', sha: 'abc' } },
+  startSetup: async () => { w.setup.push(`after ${w.restored.length} restored`) },
 }))
 vi.mock('../../../src/core/net/net-invites.js', () => ({ makeInvite: async () => { const no = w.refused.shift(); if (no) throw no; return { id: 'i', expiresAt: Date.now() + 600_000, link: 'https://join.example/x', command: '' } } }))
 vi.mock('../../../src/core/net/net-mac.js', () => ({ syncNet: async () => ({}) }))
@@ -83,7 +84,7 @@ const put = (pod: object, id = 't1') => w.tasks.set(id, { id, title: id, phase: 
 beforeEach(() => {
   fs.rmSync(KEPT, { force: true }); resetKeptBackendsForTest()
   cluster = new Cluster(); second = new Cluster(); second.backend = 'two'; forgetPolled('one'); forgetPolled('two')
-  Object.assign(w, { joins: true, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0, refused: [], steps: [], dropFails: '', freeFails: false, unread: false })
+  Object.assign(w, { joins: true, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], setup: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0, refused: [], steps: [], dropFails: '', freeFails: false, unread: false })
   w.tasks.clear(); w.rows.clear()
   w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }] } }
   const [c1, c2] = [cluster, second].map((x) => new PodController(x, { maxAwake: 1, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.1 }))
@@ -209,6 +210,7 @@ describe('a message to a task whose pod was deleted', () => {
     expect(await wakeForHost('pod-t1', 'm')).toBe(true)
     await driveOpen('t1')
     expect(w.restored).toEqual(['pod-t1'])
+    expect(w.setup).toEqual(['after 1 restored'])
     expect(podOf()).toMatchObject({ state: 'awake', ready_at: expect.any(String), saved })
     expect(podOf().again).toBeUndefined()
     expect(w.sent).toEqual(['s'])

@@ -25,7 +25,7 @@ import { patience, patienceSignal, type Patience } from './patience.js'
 import { isTestPod } from './test-pod-name.js'
 import { keepMonths, monthReached, monthTogether, tellMonth } from './spend.js'
 import { forgetPolled, polledStatus, pollView, statusOf, WAKE_POLL_MS } from './status.js'
-import { bringFiles, claudeNotReady, connectPod, describePod, expectPod, learnPod, makeCopy, markPodRow, podRowThere, removePodHost, setPodRowOn, unlistPodInPlugins, whatRunsIn, type CopyPlace } from './host.js'
+import { bringFiles, claudeNotReady, connectPod, describePod, expectPod, learnPod, makeCopy, markPodRow, podRowThere, removePodHost, setPodRowOn, startSetup, unlistPodInPlugins, whatRunsIn, type CopyPlace } from './host.js'
 
 export { removePodHost }
 
@@ -413,7 +413,7 @@ async function openNow(taskId: string): Promise<void> {
   const relays = patienceSignal(commits, 'it took too long over this machine\'s own link')
   // Both have ended before anything else happens: a copy still under way would go on in the pod another cluster opens under this name.
   const [made, claude] = await Promise.allSettled([
-    overLinks(b, pod.name, setup, by, () => makeCopy({ pod: pod.name, taskId, repo: ask.repo, ...(ask.from ? { from: ask.from } : {}), signal: relays.signal, sourceBack: () => !patience(0, t0).over() })).then((c) => { copied = true; return c }),
+    overLinks(b, pod.name, setup, by, () => makeCopy({ pod: pod.name, taskId, repo: ask.repo, ...(ask.from ? { from: ask.from } : {}), signal: relays.signal, sourceBack: () => !patience(0, t0).over(), setupLater: !!pod.again })).then((c) => { copied = true; return c }),
     waitForClaude(taskId, pod.name, ready, async () => { if (!await linkUp(b, pod.name, ready, by) && !await by.wanted()) throw new Error('Nobody waits for this pod any more') }, async () => { if (copied) await say(taskId, { state: 'opening', message: `Its copy of ${ask.repo.name} is ready; waiting for Claude Code in it.` }) }).catch((err: unknown) => { relays.stop('its pod is not used'); throw err }),
   ]).finally(() => relays.clear())
   if (claude.status === 'rejected') throw claude.reason
@@ -430,6 +430,7 @@ async function openNow(taskId: string): Promise<void> {
       const missing = await overLinks(b, pod.name, setup, by, () => restoreCopy(b, pod.name, copy.cwd, pod.bucket!))
       copy.note = `This pod was made again from the copy of ${pod.bucket.at}: the one before was lost with its disk.${missing ? ` Not in it: ${clause(missing)}.` : ''}`
     }
+    await overLinks(b, pod.name, setup, by, () => startSetup(pod.name, copy.cwd, ask.repo))
     log.session.info('pods: what was kept is back', { taskId, pod: pod.name, files, fromBucket: !files && !!pod.bucket })
   }
   if (ask.from && ask.paths?.length) await say(taskId, { state: 'opening', message: 'Copying the files its task names.' })
@@ -441,7 +442,6 @@ async function openNow(taskId: string): Promise<void> {
   await say(taskId, {
     state: 'awake', message: undefined, wants: undefined, again: undefined, invites: undefined, ready_at: now(), cwd: copy.cwd,
     ...(brought.length ? { brought } : {}), ...(copy.note ? { note: copy.note } : {}),
-    ...(copy.setup ? { note: `${copy.note ? `${copy.note} ` : ''}Its setup command failed (exit ${copy.setup}); the output is in setup.log beside the copy.` } : {}),
   })
   asks.delete(taskId)
   notePodReady(pod.name)

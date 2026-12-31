@@ -14,6 +14,7 @@ import { podNameFor } from '../../pods/protocol.js'
 import { backendLabel, openingBackends, podBackend, podRepo, podsOn } from './config.js'
 import { leftOf } from './another-cluster.js'
 import { backendWithRoom, driveOpen, editTaskPod, type OpenAsk } from './manager.js'
+import { SETUP_DIR, SETUP_WAIT } from './scripts.js'
 import type { PodRepoConfig } from './types.js'
 
 /** `host: 'pod:<backend>'` in a start asks for a pod by name; `pod:` alone, for any. */
@@ -145,9 +146,10 @@ export async function podStart(task: Task, params: SessionStartParams, engine: S
 }
 
 /** Where its working copy is, and what was made ready in it. In the prompt, never in the message: that one is the person's words. */
-function placeWords(id: string, p: NonNullable<Task['pod']>): string {
+function placeWords(id: string, p: NonNullable<Task['pod']>, setup: boolean): string {
   if (!p.cwd) return ''
   const lines = [`Your working copy is ${p.cwd} (branch walnut/${id}; its own commits are \`git config walnut.base\`..HEAD); work there.`]
+  if (setup) lines.push(`Its packages may still be installing: before the first build, test or run there, do \`${SETUP_WAIT}\`, then read ${SETUP_DIR}/ended (its exit code; none: cut off, install them yourself) and log beside it.`)
   if (p.note) lines.push(p.note)
   if (p.brought?.length) lines.push(`Files this task names were copied here: ${p.brought.map((f) => `${f.from} is ${f.to}`).join('; ')}.`)
   return `${lines.join(' ')} `
@@ -162,7 +164,7 @@ export async function podPromptLines(task: Pick<Task, 'id' | 'pod'>, host: strin
   const repo: PodRepoConfig | undefined = (config.pods?.repos ?? []).find((r) => r.name === name)
   return `This machine is a pod of this task's own in a Kubernetes cluster: install anything (sudo needs no password); there is no Docker, no Mac, and no cloud or cluster credentials. `
     + `It sleeps when nothing has run for a while and wakes on the next message: your home stays; /tmp, running programs and what was installed outside your home (apt, /etc) do not. `
-    + placeWords(task.id, task.pod)
+    + placeWords(task.id, task.pod, !!repo?.setup)
     + `Other machines' files are reached with host_exec and host_copy. ${repo?.instructions?.trim() ?? ''}\n\n`
 }
 

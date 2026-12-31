@@ -36,6 +36,7 @@ vi.mock('../../../src/core/pods/host.js', () => ({
   podRowThere: async (n: string) => { if (!w.rows.has(n)) { step('join'); w.rows.set(n, true) } return true },
   connectPod: async (n: string) => { step('link'); w.linked = w.linkable && w.rows.get(n) === true && [...one.pods.values(), ...two.pods.values()].some((p) => p.name === n && p.state === 'awake'); return w.linked },
   claudeNotReady: async () => { step('claude'); if (w.claudeWaits > 0) { w.claudeWaits--; return 'not signed in' } return w.linked ? null : 'no answer' },
+  startSetup: async () => { need() },
   makeCopy: async () => { need(); step('copy'); need(); return { cwd: '/home/w/t/marina', sha: 'abc' } },
   bringFiles: async () => { need(); step('files'); need(); return { brought: [{ from: '/a', to: '/b' }], missing: ['/too/big'] } },
   freePodName: async (n: string) => { w.rows.delete(n) }, removePodHost: async (n: string) => { w.rows.delete(n) },

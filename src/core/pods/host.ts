@@ -8,7 +8,7 @@ import type { Config } from '../types.js'
 import type { PodRepoConfig } from './types.js'
 import { linkIsDown } from '../transfer/link-wait.js'
 import { patience } from './patience.js'
-import { DROP_PACK, linesOf, MAKE_COPY, PICK_BASE, SEED_HEAD, WHAT_RUNS } from './scripts.js'
+import { DROP_PACK, linesOf, MAKE_COPY, PICK_BASE, SEED_HEAD, START_SETUP, WHAT_RUNS } from './scripts.js'
 
 /** Pods on their way in, by the name they join with: the row's mark (net-rows.ts asks). */
 const joining = new Map<string, { backend: string; task: string }>()
@@ -159,9 +159,10 @@ async function withPick<T>(p: { host: string; path: string; ref: string }, have:
  * folder the start would have used, or the repository's configured source. The commits the image's
  * checkout lacks travel as one pack. Safe to run again: a link lost under it is thrown as what it is, for
  * the caller to do so. `signal`: no more time for that pack. `sourceBack`: this machine was away itself a
- * moment ago, so a source it cannot reach is about to be back.
+ * moment ago, so a source it cannot reach is about to be back. `setupLater`: the caller calls startSetup
+ * itself, once it has put back what the copy held.
  */
-export async function makeCopy(input: { pod: string; taskId: string; repo: PodRepoConfig; from?: CopyPlace; signal?: AbortSignal; sourceBack?: () => boolean }): Promise<{ cwd: string; sha: string; setup?: number; note?: string }> {
+export async function makeCopy(input: { pod: string; taskId: string; repo: PodRepoConfig; from?: CopyPlace; signal?: AbortSignal; sourceBack?: () => boolean; setupLater?: boolean }): Promise<{ cwd: string; sha: string; note?: string }> {
   const { pod, repo, taskId } = input
   const { ensureTaskDirOnHost } = await import('../sessions/task-dir-place.js')
   const made = await ensureTaskDirOnHost(taskId, pod)
@@ -199,10 +200,18 @@ export async function makeCopy(input: { pod: string; taskId: string; repo: PodRe
     }
   }
   if (!sha && places.length) note = `The newest commits could not be read from ${places.map((p) => p.host).join(' or ')}${full.length ? ` (${full.join('; ')})` : ''}, so this copy starts from the remote's main.`
-  const r = await run(pod, MAKE_COPY, [repo.name, repo.url, sha, pack, made.path, `walnut/${taskId}`, repo.setup ?? ''], 600_000)
+  const r = await run(pod, MAKE_COPY, [repo.name, repo.url, sha, pack, made.path, `walnut/${taskId}`], 600_000)
   const out = linesOf(r.stdout)
   if (r.code !== 0 || !out.cwd) throw new Error(`Its copy of ${repo.name} could not be made: ${(r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ').slice(0, 300) || `exit ${r.code}`}`)
-  return { cwd: out.cwd, sha: out.sha, ...(out.setup !== undefined ? { setup: Number(out.setup) } : {}), ...(note ? { note } : {}) }
+  if (!input.setupLater) await startSetup(pod, out.cwd, repo)
+  return { cwd: out.cwd, sha: out.sha, ...(note ? { note } : {}) }
+}
+
+/** The repository's setup command, begun in its copy and left to go on. */
+export async function startSetup(pod: string, cwd: string, repo: PodRepoConfig): Promise<void> {
+  if (!repo.setup) return
+  const r = await run(pod, START_SETUP, [cwd, repo.setup], 30_000)
+  if (r.code !== 0) throw new Error(`The setup of ${repo.name} could not start: ${r.stderr.trim().slice(-300) || `exit ${r.code}`}`)
 }
 
 /** Files a task names that are not in its repository: copied in, so a brief written elsewhere can be read. `missing`: there, and not copied. Safe to run again. */
