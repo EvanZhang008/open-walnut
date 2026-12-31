@@ -27,6 +27,7 @@ const UNRELATED_EPOCHS: Record<string, string> = {
   'src/core/cron/trigger-audit.ts': 'trigger state epoch',
   'src/core/host-server/manager.ts': 'host server start epoch',
   'src/core/leader/backup-gateway.ts': 'leader epoch',
+  'src/core/leader/backup-leader.ts': 'leader epoch',
   'src/core/leader/permit/client.ts': 'permit epoch',
   'src/core/leader/permit/rules.ts': 'permit epoch',
   'src/core/leader/permit/store.ts': 'permit epoch',

@@ -712,10 +712,10 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/stream-lean-tail-core.ts',
   // markers.find (the delivery-marker lookup): imported by the binary,
   // hand-inlined in the source twin.
-  'src/providers/marker-find-core.ts',
   'src/providers/engine-direct.ts',
   'src/providers/engine-direct-capability.ts',
   'src/providers/acp-permission-option.ts',
+  'src/providers/marker-find-core.ts',
   // logs.tail (replica-logs-v1, WP14): same import-or-inline rule.
   'src/providers/replica-logs-core.ts',
   // Workspace transfer (fs.writePart, transfer.*) and host.facts: same import-or-inline rule.
