@@ -21,6 +21,14 @@ import type { Server as HttpServer } from 'node:http'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-start-queue'))
+// `lagoon` is a machine nobody reaches: the server's own rounds dial each host of its settings over ssh about 90 s in.
+vi.mock('../../../src/providers/daemon-connection.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/providers/daemon-connection.js')>()
+  return { ...real, getDaemonConnection: async (host: string, target: never) => {
+    if (host === 'lagoon') throw new Error('lagoon is not reachable in this test')
+    return real.getDaemonConnection(host, target)
+  } }
+})
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
