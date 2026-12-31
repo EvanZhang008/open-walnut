@@ -486,9 +486,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     entered = enteredNeeds(cur, res.file);
     // A decision id names the decision only while the thread asks it (thread-popup-rules.ts): the write that puts one up names its id
     // again, also the one the card had before; and a card its own session puts before him has one (card-decision.ts).
-    const file = giveOwnCardsDecisions(cur, underItsId(cur, keepThreadDecisions(cur, res.file), opts.decision));
+    const file = giveOwnCardsDecisions(cur, underItsId(cur, keepThreadDecisions(cur, res.file, undefined, opts.decides), opts.decision));
     // A decision waiting on him gets its id, so a reply names the ask it answers (thread-popup.ts).
-    return back(threadsPopUpNow() ? stampAskIds(cur, file) : file);
+    return back(threadsPopUpNow() ? stampAskIds(cur, file, opts.decides) : file);
   };
   const file = threadsFile(taskId);
   let fileWritten = false;

@@ -8,6 +8,7 @@ import { experimentalEnabled } from '../experimental.js';
 import { plainLabels } from '../../lib/card-question.js';
 import { switchesMoved } from '../switch-epoch.js';
 import { isDecisionId, mintAskId, pointsElsewhere, oneDecision } from '../ask-decision.js';
+import type { Decides } from './held-over.js';
 import { threadAskText } from './thread-task-ask.js';
 import { cardSays } from './thread-said.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
@@ -29,18 +30,19 @@ export async function threadsPopUpOn(): Promise<boolean> {
 }
 
 /**
- * A thread still in needs asks him another question now. One whose newer write names no `ask` is
- * judged by its choices alone: a summary's first line is no stable question. Else it is the same
- * question only while its content words are (oneDecision): buttons such as "Approve" and "Not now" fit
- * any question, and his press under the old one must never approve the new (2026-12-24). A question
- * worded anew costs him a second look; the other way costs his consent.
+ * A thread still in needs asks him another question now. The writer says so (`said`: thread_update's decision), unless the card
+ * points at other links or item numbers now: what he approves is another thing then, "same" said or not. With no word, one whose
+ * newer write names no `ask` is judged by its choices alone (a summary's first line is no stable question), and else it is the
+ * same question only while its content words are (oneDecision): buttons such as "Approve" and "Not now" fit any question, and his
+ * press under the old one must never approve the new. A question worded anew costs him a second look; the other way his consent.
  */
-function asksAnother(prev: OrgThread, t: OrgThread): boolean {
+function asksAnother(prev: OrgThread, t: OrgThread, said?: 'same' | 'new'): boolean {
+  const about = (x: OrgThread) => `${x.ask ?? ''}\n${cardSays(x)?.text ?? ''}`;
+  if (t.ask?.trim() && pointsElsewhere(about(prev), about(t))) return true;
+  if (said) return said === 'new';
   const labels = (x: OrgThread) => plainLabels((x.options ?? []).map((o) => o.label)).sort().join('\n');
   if ((!prev.ask?.trim() || !t.ask?.trim()) && prev.options?.length && t.options?.length && labels(prev) !== labels(t)) return true;
   if (!t.ask?.trim()) return false;
-  const about = (x: OrgThread) => `${x.ask ?? ''}\n${cardSays(x)?.text ?? ''}`;
-  if (pointsElsewhere(about(prev), about(t))) return true;
   const was = threadAskText(prev)?.trim();
   const now = t.ask.trim();
   return was !== now && !oneDecision({ ask: was }, { ask: now });
@@ -51,7 +53,7 @@ function asksAnother(prev: OrgThread, t: OrgThread): boolean {
  * its ask keeps its words (2026-11-09, one decision shows once), and gets a new one when another
  * question takes its place: his press on the old one is never read as an answer to the new. Pure but for the random ids.
  */
-export function stampAskIds(before: ThreadsFile, after: ThreadsFile): ThreadsFile {
+export function stampAskIds(before: ThreadsFile, after: ThreadsFile, decides?: Decides): ThreadsFile {
   const was = new Map(before.threads.map((t) => [t.id, t] as const));
   let changed = false;
   const threads = after.threads.map((t) => {
@@ -63,7 +65,7 @@ export function stampAskIds(before: ThreadsFile, after: ThreadsFile): ThreadsFil
     // Its thread is back (a merge or a move taken back): the same decision, by the id his answer names.
     if (t.askId && (prev?.mergedInto || prev?.movedTo)) return t;
     // A thread that came in with its record (a move) keeps the id it carries.
-    const entered = prev ? !!prev.closed || prev.state !== 'needs' || (t.askId === prev.askId && !isDecisionId(t.askId) && asksAnother(prev, t)) : !t.askId;
+    const entered = prev ? !!prev.closed || prev.state !== 'needs' || (t.askId === prev.askId && !isDecisionId(t.askId) && asksAnother(prev, t, decides?.get(t.id))) : !t.askId;
     const id = (entered ? undefined : prev?.askId ?? t.askId) ?? `ak-${crypto.randomBytes(5).toString('hex')}`;
     if (id === t.askId) return t;
     changed = true;
@@ -86,7 +88,7 @@ export function stampAskIds(before: ThreadsFile, after: ThreadsFile): ThreadsFil
  *    2026-11-25, N1: the fence height kept its id after the thread asked the gate colour).
  * Pure but for the new id.
  */
-export function keepThreadDecisions(before: ThreadsFile, after: ThreadsFile, mint: () => string = mintAskId): ThreadsFile {
+export function keepThreadDecisions(before: ThreadsFile, after: ThreadsFile, mint: () => string = mintAskId, decides?: Decides): ThreadsFile {
   const was = new Map(before.threads.map((t) => [t.id, t] as const));
   let changed = false;
   const threads = after.threads.map((t) => {
@@ -94,7 +96,7 @@ export function keepThreadDecisions(before: ThreadsFile, after: ThreadsFile, min
     if (!prev || t.closed || t.state !== 'needs' || !isDecisionId(t.askId) || t.askId !== prev.askId) return t;
     const stayed = !prev.closed && prev.state === 'needs';
     if (stayed) {
-      if (!asksAnother(prev, t)) return t;
+      if (!asksAnother(prev, t, decides?.get(t.id))) return t;
       changed = true;
       return { ...t, askId: mint() };
     }

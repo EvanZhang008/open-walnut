@@ -199,7 +199,7 @@ export function needsPatch(t: DecisionThread, line: CardTag, op?: TurnBound): Th
     ...(c.latest ? { latest: c.latest } : {}),
     ...(c.options?.length && !kept && !again?.options ? { options: withDetails(c, !another && theseChoices(stored.map((o) => o.label), c) ? stored : []) } : another && !c.options?.length && stored.length ? { options: [] } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
-    ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision ? { decision: c.decision } : inWords ? { decision: 'same' as const } : {}),
+    ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision === 'new' || saysSame(t, c) ? { decision: c.decision } : inWords ? { decision: 'same' as const } : {}),
     ...(title ? { title: cut(title, THREAD_TITLE_MAX) } : {}),
   };
 }
