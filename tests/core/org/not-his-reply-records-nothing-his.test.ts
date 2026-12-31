@@ -3,9 +3,9 @@
  * a card waiting on his decision, and a lead's reply on a card, each wrote the card `by: 'human'` and
  * recorded his reaction; threads-model.ts fileMessage read every follow-up as his). The reply route
  * files an agent's, an automation's or a test run's reply with its writer (thread-reply.ts
- * `delivery.by`): it moves the card as any reply does (an agent may do what he does: its answer in
- * his place settles the decision, tests/core/org/thread-choice-no-request.test.ts), written by that
- * writer, with no reaction or read of his. On a closed card such a reply is refused (nothing would
+ * `delivery.by`): on a card waiting on his decision it ends nothing of it, so the card goes on asking
+ * him (an agent's words end his decision only as his own words, tests/core/org/thread-choice-no-request.test.ts),
+ * written by that writer, with no reaction or read of his. On a closed card such a reply is refused (nothing would
  * deliver it there; only his reply reopens a card). A test run's words are an agent's on threads
  * (core/org/thread-caller.ts, 2026-12-15: a press carrying x-walnut-test-run was filed as his).
  * Invented garden data.
@@ -37,9 +37,9 @@ const reply = (by?: 'agent' | `task:${string}`, closed = false) => fileMessage(w
 
 describe('a reply that is not his on a card waiting on his decision', () => {
   for (const by of ['agent', 'task:t-lead'] as const) {
-    it(`${by}: moves the card as a reply does, written by ${by}, nothing of his recorded`, () => {
+    it(`${by}: the card goes on asking him, written by ${by}, nothing of his recorded`, () => {
       const { thread, message } = reply(by)
-      expect(thread.state).toBe('working')
+      expect(thread.state).toBe('needs')
       expect(thread.by).toBe(by)
       expect(thread.reactedAt).toBeUndefined()
       expect(message.readsNothing).toBe(true)

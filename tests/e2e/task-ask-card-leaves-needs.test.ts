@@ -141,6 +141,13 @@ async function expectAskedAgain(id: string, request: string, askId: string, ask:
   }, { timeout: 8000 })
 }
 
+/** An agent's press ended nothing: the card still asks the decision, the one place it waits on him, and the task's report asks nothing. */
+async function expectStillAsks(id: string, card: string, askId: string, what: string): Promise<void> {
+  await expectNotAskedAgain(id, what)
+  expect(await waiting(id), what).toEqual([card])
+  expect(await stored(id, card), what).toMatchObject({ state: 'needs', askId })
+}
+
 /** Still asked nowhere of the task's own: the report asks nothing, nothing of the task waits on him for it. */
 async function expectNotAskedAgain(id: string, what: string): Promise<void> {
   await deriveSettled(id)
@@ -282,31 +289,30 @@ describe('a card the task replaced, and presses that are not his', () => {
     await vi.waitFor(async () => expect((await getTask(id)).status_report?.ask).toBe(ask), { timeout: 8000 })
   })
 
-  it('a press from a browser under automation on the card: no answer of his, so the decision is asked again on the task', async () => {
+  it('a press from a browser under automation on the card: no answer of his, so the card goes on asking him', async () => {
     const sid = 'askback-robot-14'
     const id = await taskWithSession('Leek beds 14', sid)
-    const { request, askId, ask } = await questionOnHisRequest('14', id, sid, 'fennel')
+    const { askId, ask } = await questionOnHisRequest('14', id, sid, 'fennel')
     const card = await cardTakesIt(id, sid, '14', 'fennel', ask, askId)
     const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-automated': 'webdriver' }, body: JSON.stringify({ text: 'South bed', thread: card, ask_id: askId }) })
     const body = await res.json() as { delivery?: { by?: string } }
     expect(res.status, JSON.stringify(body)).toBeLessThan(300)
-    // Filed as an agent's (routes/changed-by.ts); the model still moves the card out of needs (threads-model.ts fileMessage).
+    // Filed as an agent's (routes/changed-by.ts): an agent's words end nothing of his decision (threads-model.ts besideAgent).
     expect(body.delivery?.by).toBe('agent')
-    console.log(`after the automated press the card reads ${(await stored(id, card))?.state}`)
-    await expectAskedAgain(id, request, askId, ask, 'automated press')
+    await expectStillAsks(id, card, askId, 'automated press')
   })
 
-  it('a press with the test-run header on the card is a test run\'s, never his (thread-caller.ts): no answer of his, so the decision is asked again on the task', async () => {
+  it('a press with the test-run header on the card is a test run\'s, never his (thread-caller.ts): no answer of his, so the card goes on asking him', async () => {
     const sid = 'askback-testrun-15'
     const id = await taskWithSession('Leek beds 15', sid)
-    const { request, askId, ask } = await questionOnHisRequest('15', id, sid, 'parsnips')
+    const { askId, ask } = await questionOnHisRequest('15', id, sid, 'parsnips')
     const card = await cardTakesIt(id, sid, '15', 'parsnips', ask, askId)
     const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-test-run': 'askback-probe' }, body: JSON.stringify({ text: 'South bed', thread: card, ask_id: askId }) })
     const body = await res.json() as { delivery?: { by?: string } }
     expect(res.status, JSON.stringify(body)).toBeLessThan(300)
     // A test run's words are an agent's at the writer doors (org/thread-caller.ts resolveThreadCaller, 2026-12-15).
     expect(body.delivery?.by).toBe('agent')
-    await expectAskedAgain(id, request, askId, ask, 'test-run press')
+    await expectStillAsks(id, card, askId, 'test-run press')
   })
 })
 
