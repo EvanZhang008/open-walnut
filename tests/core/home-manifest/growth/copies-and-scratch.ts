@@ -23,6 +23,7 @@ export const COPIES_AND_SCRATCH: GrowthTable = {
   'cache.transcript-export-memo': capped('src/core/transcript-export-memo.ts', 'UNCHANGED_TAIL_REWRITE_MS', 'only the tails saved in the last 10 minutes are written'),
   'cache.transcript-archive-heads': capped('src/core/transcript-export-memo.ts', 'MEMO_MAX', 'one row per stopped session, the newest 20,000'),
   'cache.attachment-hashes': capped('src/core/attachment-replica.ts', 'walkAttachments', 'one row per picture or file in the notes; a walk drops the row of a file that is gone'),
+  'cache.sync-exit-clean': capped('src/core/private-tasks/sync-exit-mask.ts', 'EXIT_CACHE_ENTRIES', 'the list is the cache in memory, whose oldest keys go past 50,000 (about 1 MB)'),
   'cache.projections': capped('src/core/session-projection.ts', 'PROJECTION_BYTE_BUDGET', 'two files, each cut to a byte budget (task-projection.ts has the same for the tasks)'),
   'cache.transcripts': open('one file per session ever exported (its transcript tail, session-projection.ts); a stopped session keeps its file and nothing removes one. Where the engine purged the transcript this tail is the last copy, so a limit must check for that'),
   'cache.session-changes': capped('src/core/home-limits.ts', 'limitSessionChanges', 'each sweep round removes a list nobody opened for 180 days and, past 512 MB, the least recently used'),

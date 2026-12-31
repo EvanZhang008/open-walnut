@@ -86,6 +86,7 @@ const CACHE_ENTRIES: readonly HomeEntry[] = [
   rebuild('cache.transcript-export-memo', 'cache/transcript-export-memo.json', 'file', 'What each saved transcript tail was built from (its host key and row); lost, the next sweep rebuilds every alive tail once'),
   rebuild('cache.transcript-archive-heads', 'cache/transcript-archive-heads.json', 'file', 'When each stopped session\'s saved transcript was exported, by its file\'s stamp; lost, the next sweep reads every saved copy once'),
   rebuild('cache.attachment-hashes', 'cache/attachment-hashes.json', 'file', 'File hashes of the notes\' pictures and files the attachments copy sends; lost, it hashes them all once'),
+  rebuild('cache.sync-exit-clean', 'cache/sync-exit-clean.json', 'file', 'The texts a task sync\'s mask left alone, by hash; lost, the first sync after a restart checks every text again'),
   rebuild('cache.projections', 'cache/projections', 'dir', 'Session and task list snapshots'),
   rebuild('cache.transcripts', 'cache/transcripts', 'dir', 'Transcript tails'),
   rebuild('cache.session-changes', 'cache/session-changes', 'dir', 'File change snapshots per session'),

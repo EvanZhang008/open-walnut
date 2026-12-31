@@ -227,6 +227,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/cache/transcript-export-memo.json` | rebuildable | no | What each saved transcript tail was built from (its host key and row); lost, the next sweep rebuilds every alive tail once |
 | `~/.open-walnut/cache/transcript-archive-heads.json` | rebuildable | no | When each stopped session's saved transcript was exported, by its file's stamp; lost, the next sweep reads every saved copy once |
 | `~/.open-walnut/cache/attachment-hashes.json` | rebuildable | no | File hashes of the notes' pictures and files the attachments copy sends; lost, it hashes them all once |
+| `~/.open-walnut/cache/sync-exit-clean.json` | rebuildable | no | The texts a task sync's mask left alone, by hash; lost, the first sync after a restart checks every text again |
 | `~/.open-walnut/cache/projections/` | rebuildable | no | Session and task list snapshots |
 | `~/.open-walnut/cache/transcripts/` | rebuildable | no | Transcript tails |
 | `~/.open-walnut/cache/session-changes/` | rebuildable | no | File change snapshots per session |
