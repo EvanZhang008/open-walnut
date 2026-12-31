@@ -13,13 +13,24 @@
  * background transfer protocol yields (delay based, like LEDBAT): every `intervalMs` each host link
  * is pinged; its quickest of its last QUIET_WINDOW_LOOKS answers is its quiet round trip, and what a ping
  * takes beyond that is queue. While the queue stays under the allowance the pace grows (doubling
- * at first, gently after the first slow-down); past twice the allowance it halves. A look waits
- * only for the links that answered in this upload (before any did, for every link up): one that
- * never answers never holds it open. A link that answered and then goes silent or down halves the
- * pace for LOST_LOOKS_MAX looks; one dialling again keeps the upload paced for up to DOWN_LOOKS_MAX
- * looks (the upload's queue may be why it dropped, and its reconnect needs the room). A look that
- * has not answered within `lateFactor` times (the slowest waited link's quiet round trip plus the
- * allowance) slows down at once, before its answer comes. With no host link up there is nothing to
+ * at first, gently after the first slow-down); past twice the allowance it halves.
+ *
+ * The queue is one, so it holds up the links together: the pace slows only when at least half of the
+ * links looked at are held up (queued, silent or down), and grows as soon as more than half answered
+ * quietly, waiting for no other. A few links slow on their own are their hosts' trouble (a machine at
+ * full CPU, one asleep or restarting). Half and not all: with two links nothing says whose trouble it
+ * is, and the upload yields. A link as quick as a LAN's (LAN_QUIET_MS) says nothing of the uplink past
+ * the router, so it has no say beside others (which leaves one troubled far host among them the only
+ * say). 2026-12-31: with dozens of hosts linked, any one of them late halved the pace of every upload,
+ * to 8 KB/s; a copy of 200 KB took 100 s, held its place all that time, and the small copies behind it
+ * were refused (429).
+ *
+ * A look waits only for the links that answered in this upload (before any did, for every link up): one
+ * that never answers never holds it open. A link that answered and then goes silent or down counts as
+ * held up for LOST_LOOKS_MAX looks; one dialling again keeps the upload paced for up to DOWN_LOOKS_MAX
+ * looks (the upload's queue may be why it dropped, and its reconnect needs the room). A look half of
+ * the links have not answered within `lateFactor` times (the middle one of their quiet round trips plus
+ * the allowance) slows down at once, before the answers come. With no host link up there is nothing to
  * yield to and the bytes go unpaced, as before.
  *
  * Every SSH upload of this process shares one controller and one pacer (sharedUploadYield): two
@@ -53,9 +64,9 @@ export interface YieldRules {
   /** Growth per quiet look before the first slow-down, and after it. */
   rampFactor: number
   growFactor: number
-  /** Slow-down per look that found a link's frames queued over twice the allowance, or a link lost. */
+  /** Slow-down per look that found half of the links or more with their frames queued over twice the allowance, or lost. */
   backoffFactor: number
-  /** A look not answered within this many times (slowest quiet round trip + allowance) slows down before its answer. */
+  /** A look half of the links have not answered within this many times (their middle quiet round trip + allowance) slows down before the answers. */
   lateFactor: number
   /** The burst the pacer allows: this many ms of the pace. */
   burstMs: number
@@ -81,8 +92,25 @@ export const DOWN_LOOKS_MAX = 30
 /** A link's quiet round trip is the quickest of this many of its last answers (about two minutes of looks). */
 export const QUIET_WINDOW_LOOKS = 60
 
+/** A quiet round trip under this is a host on this Mac's own network: most likely its frames never cross the uplink. */
+export const LAN_QUIET_MS = 10
+
 /** The slice one write hands to ssh's stdin: the pacer's unit. */
 export const UPLOAD_SLICE_BYTES = 16 * 1024
+
+/** Links a slow-down names in the log. */
+const NAMED_MAX = 5
+
+interface KnownLink {
+  /** Its last QUIET_WINDOW_LOOKS round trips, and the quickest of them. */
+  recent: number[]
+  quietMs: number
+  /** Looks in a row it has been silent or down. */
+  lost: number
+  /** The latest look whose ping it answered, and the look its last loss was counted at. */
+  answeredLook: number
+  lostLook: number
+}
 
 export interface UploadYield {
   /** Shared by every connection of the uploads using it: their bytes together keep the pace. */
@@ -109,10 +137,9 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
   const pacer = createUploadPacer(limitsOf(rate))
   let stopped = false
   let slowed = false
-  /** Each link's quickest round trip in this upload: the ones that answered, so the ones whose loss counts. */
-  const quiet = new Map<string, number>()
-  /** Looks in a row each answered link has been silent or down. */
-  const lost = new Map<string, number>()
+  /** The links that answered in this upload, so the ones whose loss counts. */
+  const known = new Map<string, KnownLink>()
+  let lookNo = 0
   let wake: (() => void) | null = null
 
   const set = (next: number | null, why: string) => {
@@ -133,83 +160,104 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
   let firstDone: () => void = () => {}
   const firstLook = new Promise<void>((resolve) => { firstDone = resolve })
 
-  /** Each link's last QUIET_WINDOW_LOOKS answers. */
-  const recent = new Map<string, number[]>()
-  /** A link's quiet round trip: the quickest of its recent answers (a path that got slower for good is the new quiet, not queue). */
-  const noteQuiet = (link: string, ms: number) => {
-    const seenMs = recent.get(link) ?? []
-    seenMs.push(ms)
-    if (seenMs.length > QUIET_WINDOW_LOOKS) seenMs.shift()
-    recent.set(link, seenMs)
-    quiet.set(link, Math.min(...seenMs))
+  /** An answer to the ping of look `asked`. The quickest recent one is the link's quiet round trip (a path that got slower for good is the new quiet, not queue). */
+  const noteAnswer = (link: string, ms: number, asked: number): KnownLink => {
+    const k = known.get(link) ?? { recent: [], quietMs: ms, lost: 0, answeredLook: asked, lostLook: -1 }
+    k.recent.push(ms)
+    if (k.recent.length > QUIET_WINDOW_LOOKS) k.recent.shift()
+    k.quietMs = Math.min(...k.recent)
+    k.lost = 0
+    k.answeredLook = Math.max(k.answeredLook, asked)
+    known.set(link, k)
+    return k
   }
-  const forget = (link: string) => { quiet.delete(link); lost.delete(link); recent.delete(link) }
+  /**
+   * No answer to the ping of look `asked`: true while the link counts as held up. Silent for long is a
+   * stuck host, down for long is dialling for good: neither is this upload's queue. Pings overlap (a
+   * silent one runs seconds past its look) and fail together when a socket closes: one loss a look, and
+   * none from before the link's last answer.
+   */
+  const noteLost = (link: string, got: 'silent' | 'down', asked: number): boolean => {
+    const k = known.get(link)
+    if (!k) return false
+    if (asked > k.answeredLook && k.lostLook !== lookNo) {
+      k.lost++
+      k.lostLook = lookNo
+      if (k.lost > (got === 'silent' ? LOST_LOOKS_MAX : DOWN_LOOKS_MAX)) { known.delete(link); return false }
+    }
+    return k.lost <= LOST_LOOKS_MAX
+  }
 
   const look = async (): Promise<void> => {
+    const asked = ++lookNo
     let seen: ReadonlyMap<string, LinkLook>
     try { seen = opts.probe() } catch { seen = new Map() }
     // A link gone from the pool (its host removed) has nothing left to protect.
-    for (const link of [...quiet.keys()]) if (!seen.has(link)) forget(link)
-    // The look waits for the links that answered in this upload (before any did, for every link
-    // up): one that never answered, or answers only at its deadline, never holds it open or late.
-    const firstAnswers = quiet.size === 0
-    const waiting: Array<[string, Promise<LinkAnswer>]> = []
+    for (const link of [...known.keys()]) if (!seen.has(link)) known.delete(link)
+    const firstAnswers = known.size === 0
+    const waiting = new Map<string, Promise<LinkAnswer>>()
+    /** The links with a say at this look, and what each showed so far (null: not answered yet; 'between': queued between once and twice the allowance). */
+    const say = new Map<string, 'quick' | 'between' | 'held up' | null>()
     let present = false
     for (const [link, got] of seen) {
       if (got === 'held') { present = true; continue }
-      if (got === 'down') continue
-      present = true
-      if (firstAnswers || quiet.has(link)) waiting.push([link, got])
-      // Recorded when it comes: a link that answers is weighed from the next look on.
-      else void got.then((v) => { if (!stopped && typeof v === 'number') noteQuiet(link, v) }, () => {})
-    }
-    let slowest = -1
-    for (const [link] of waiting) slowest = Math.max(slowest, quiet.get(link) ?? -1)
-    let late = false
-    // Late against the slowest waited link's quiet round trip: before any answer there is none (a far link may take seconds).
-    const lateTimer = slowest >= 0 ? setTimeout(() => {
-      late = true
-      if (rate !== null) slowDown('a look at the host links is late')
-    }, rules.lateFactor * (slowest + rules.allowanceMinMs)) : null
-    ;(lateTimer as { unref?: () => void } | null)?.unref?.()
-    let answers: Array<[string, LinkAnswer]>
-    try {
-      answers = await Promise.all(waiting.map(async ([link, p]): Promise<[string, LinkAnswer]> => [link, await p.catch((): LinkAnswer => 'down')]))
-    } finally { if (lateTimer) clearTimeout(lateTimer) }
-    if (stopped) return
-    const states = new Map<string, LinkAnswer | 'down'>(answers)
-    for (const [link, got] of seen) if (got === 'down' && quiet.has(link)) states.set(link, 'down')
-    let answered = false
-    let missing = false
-    let worst = 0
-    for (const [link, got] of states) {
-      if (typeof got === 'number') {
-        answered = true
-        lost.delete(link)
-        noteQuiet(link, got)
-        const q = quiet.get(link)!
-        worst = Math.max(worst, (got - q) / Math.max(rules.allowanceMinMs, q))
+      if (got === 'down') {
+        if (noteLost(link, 'down', asked)) say.set(link, 'held up')
+        // Dialling again: it needs the room, kept paced for it.
+        if (known.has(link)) present = true
         continue
       }
-      // Only a link that answered in this upload slows it: one silent or down before it is not its doing.
-      if (!quiet.has(link)) continue
-      const n = (lost.get(link) ?? 0) + 1
-      lost.set(link, n)
-      // Silent that long on a link that is up: a stuck host. Down that long: dialling for good. Not this upload's queue.
-      if (n > (got === 'silent' ? LOST_LOOKS_MAX : DOWN_LOOKS_MAX)) { forget(link); continue }
-      // A link dialling again needs the room: kept paced for it, slowed only for its first looks.
       present = true
-      if (n <= LOST_LOOKS_MAX) missing = true
+      // The look waits for the links that answered in this upload (before any did, for every link up).
+      if (firstAnswers || known.has(link)) { waiting.set(link, got); say.set(link, null) }
+      // Recorded when it comes: a link that answers is weighed from the next look on.
+      else void got.then((v) => { if (!stopped && typeof v === 'number') noteAnswer(link, v, asked) }, () => {})
     }
+    const onLan = (link: string) => (known.get(link)?.quietMs ?? Infinity) < LAN_QUIET_MS
+    if ([...say.keys()].some((link) => !onLan(link))) for (const link of [...say.keys()]) if (onLan(link)) say.delete(link)
+    const those = (...what: unknown[]) => [...say].filter(([, v]) => what.includes(v)).map(([link]) => link)
+    const mostQuick = () => 2 * those('quick').length > say.size
+    const halfHeldUp = (held: string[]) => held.length > 0 && 2 * held.length >= say.size
+    const slowFor = (held: string[], what: string) => slowDown(`${held.length} of ${say.size} host links ${what}: ${held.slice(0, NAMED_MAX).join(', ')}`)
+    const quietTrips = [...say.keys()].flatMap((link) => known.get(link)?.quietMs ?? []).sort((a, b) => a - b)
+    let late = false
+    await new Promise<void>((resolve) => {
+      // Before any answer there is no round trip to be late against (a far link may take seconds).
+      const lateTimer = quietTrips.length > 0 ? setTimeout(() => {
+        const held = those('held up', null)
+        if (stopped || rate === null || !halfHeldUp(held)) return
+        late = true
+        slowFor(held, 'are late')
+      }, rules.lateFactor * (quietTrips[Math.floor(quietTrips.length / 2)] + rules.allowanceMinMs)) : null
+      ;(lateTimer as { unref?: () => void } | null)?.unref?.()
+      const settle = () => { if (lateTimer) clearTimeout(lateTimer); resolve() }
+      const all = [...waiting].map(async ([link, p]) => {
+        const got = await p.catch((): LinkAnswer => 'down')
+        if (stopped) return
+        // An answer after the look was settled still counts for its link.
+        let shows: 'quick' | 'between' | 'held up' | undefined
+        if (typeof got === 'number') {
+          const q = noteAnswer(link, got, asked).quietMs
+          const over = (got - q) / Math.max(rules.allowanceMinMs, q)
+          shows = over > 2 ? 'held up' : over > 1 ? 'between' : 'quick'
+        } else if (noteLost(link, got, asked)) shows = 'held up'
+        if (!say.has(link)) return
+        if (shows) say.set(link, shows)
+        else say.delete(link)
+        if (mostQuick() || halfHeldUp(those('held up'))) settle()
+      })
+      void Promise.all(all).then(settle)
+    })
+    if (stopped) return
     // No host link to yield to (none in the pool, none up, none lost in this upload).
     if (!present) { set(null, 'no host link is up'); return }
     // Unpaced until now: a link came up, start low again.
     if (rate === null) { set(rules.startBytesPerSec, 'a host link is up'); return }
     // A late look already slowed down for this queue.
     if (late) return
-    if (missing) slowDown('a host link that answered went quiet')
-    else if (worst > 2) slowDown('a host link\'s frames are queued')
-    else if (answered && worst <= 1) set(rate * (slowed ? rules.growFactor : rules.rampFactor), 'the host links are quiet')
+    const held = those('held up')
+    if (mostQuick()) set(rate * (slowed ? rules.growFactor : rules.rampFactor), 'the host links are quiet')
+    else if (halfHeldUp(held)) slowFor(held, 'are held up')
   }
 
   void (async () => {

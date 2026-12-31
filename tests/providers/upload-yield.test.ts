@@ -13,7 +13,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PassThrough } from 'node:stream'
-import { DOWN_LOOKS_MAX, LOST_LOOKS_MAX, QUIET_WINDOW_LOOKS, sharedUploadYield, startUploadYield, UPLOAD_SLICE_BYTES, YIELD_RULES, type LinkAnswer, type LinkLook, type LinkProbe } from '../../src/providers/upload-yield.js'
+import { DOWN_LOOKS_MAX, LAN_QUIET_MS, LOST_LOOKS_MAX, QUIET_WINDOW_LOOKS, sharedUploadYield, startUploadYield, UPLOAD_SLICE_BYTES, YIELD_RULES, type LinkAnswer, type LinkLook, type LinkProbe } from '../../src/providers/upload-yield.js'
 import { ownTimeDeadline, writePaced } from '../../src/providers/paced-stdin.js'
 import { createUploadPacer } from '../../src/lib/upload-pacer.js'
 
@@ -47,7 +47,7 @@ const RUN_MS = 10 * 60_000
  * links whose quiet round trips are `bases` (each frame of each waits behind the same queue).
  * `paced` false: every slice goes as soon as the model takes it, as a single unpaced stream did.
  */
-async function run(capacity: number, opts: { paced?: boolean; bases?: Record<string, number> } = {}) {
+async function run(capacity: number, opts: { paced?: boolean; bases?: Record<string, number>; beside?: () => Record<string, LinkLook> } = {}) {
   const paced = opts.paced ?? true
   const bases = opts.bases ?? { devbox: BASE_MS }
   const link = uplink(capacity)
@@ -57,7 +57,7 @@ async function run(capacity: number, opts: { paced?: boolean; bases?: Record<str
   // Each link's ping waits behind the queue there is when it is sent, and comes back after its round trip.
   const probe: LinkProbe = () => {
     const wait = link.waitMs()
-    return new Map(Object.entries(bases).map(([name, base]): [string, LinkLook] => [name, after(base + wait, base + wait)]))
+    return new Map([...Object.entries(bases).map(([name, base]): [string, LinkLook] => [name, after(base + wait, base + wait)]), ...Object.entries(opts.beside?.() ?? {})])
   }
   const flow = startUploadYield({ probe })
   let stopped = false
@@ -168,6 +168,72 @@ describe('an upload yields the uplink to the host links', () => {
       expect(flow.rate).toBe(YIELD_RULES.startBytesPerSec * YIELD_RULES.rampFactor ** (1 + i))
     }
     flow.stop()
+  })
+
+  /**
+   * One uplink queue holds up the links together, so what one host of several does alone is not the
+   * upload's queue. Each case is a way one link misbehaves beside links that answer quickly: a new state of a
+   * link (LinkAnswer, LinkLook) belongs here too.
+   */
+  describe('one host in trouble slows no upload to the others', () => {
+    let n = 0
+    const cases: Record<string, () => LinkLook> = {
+      'a machine at full CPU answers seconds late': () => after(3_000, 3_000),
+      'a link that swings between quick and slow': () => (n++ % 3 === 0 ? after(40, 40) : after(4_500, 4_500)),
+      'a link that answers now and then, else is silent': () => (n++ % 4 === 0 ? after(40, 40) : after(5_000, 'silent')),
+      'a link that drops and comes back again and again': () => (n++ % 2 === 0 ? after(40, 40) : 'down'),
+      'a link refused at once': () => (n++ % 2 === 0 ? after(40, 40) : Promise.resolve('down')),
+      'a link whose state says nothing': () => 'held',
+    }
+    for (const [name, look] of Object.entries(cases)) {
+      it(name, async () => {
+        n = 0
+        // Quick once, so its loss would count.
+        let first = true
+        const beside = () => { const l = first ? after(40, 40) : look(); first = false; return { troubled: l } }
+        const paced = await run(4 * 1024 * 1024, { bases: { devbox: BASE_MS, near: 20 }, beside })
+        expect(paced.usedShare).toBeGreaterThan(0.5)
+        // The queue the upload does make still holds it back.
+        expect(paced.worstFrameMs).toBeLessThan(frameBound()) // wall-clock-ok: fake timers, the bound is the controller's own rule
+      }, 60_000)
+    }
+
+    /** Quick at the first look, then late together: what the pace does within `withinMs` of the second look. */
+    const lateTogether = async (links: Record<string, { first: number; then: number }>, withinMs: number) => {
+      const why: string[] = []
+      let quick = true
+      const flow = startUploadYield({
+        probe: () => new Map(Object.entries(links).map(([l, v]): [string, LinkLook] => { const ms = quick ? v.first : v.then; return [l, after(ms, ms)] })),
+        onChange: (c) => { why.push(c.why) },
+      })
+      await vi.advanceTimersByTimeAsync(Math.max(...Object.values(links).map((v) => v.first)))
+      await flow.firstLook
+      const before = flow.rate!
+      quick = false
+      await vi.advanceTimersByTimeAsync(YIELD_RULES.intervalMs + withinMs)
+      const share = flow.rate! / before
+      flow.stop()
+      return { share, why: why.at(-1) }
+    }
+    const lateBound = (quietMs: number) => YIELD_RULES.lateFactor * (quietMs + YIELD_RULES.allowanceMinMs) + 1
+
+    it('links late together are the uplink: the pace halves, and the log names them', async () => {
+      const got = await lateTogether({ a: { first: 50, then: 4_000 }, b: { first: 50, then: 4_000 }, c: { first: 50, then: 50 } }, lateBound(50))
+      expect(got.share).toBe(YIELD_RULES.backoffFactor)
+      expect(got.why).toBe('2 of 3 host links are late: a, b')
+    })
+
+    it('hosts on the LAN answer quickly past a full uplink: most of the links or not, they do not hide it', async () => {
+      const lan = { first: LAN_QUIET_MS / 2, then: LAN_QUIET_MS / 2 }
+      const got = await lateTogether({ desk: lan, shelf: lan, far: { first: 50, then: 4_000 } }, lateBound(50))
+      expect(got.share).toBe(YIELD_RULES.backoffFactor)
+    })
+
+    it('one host whose quickest answer takes seconds does not put off the slow-down the others call for', async () => {
+      const near = { first: 40, then: 4_000 }
+      const got = await lateTogether({ a: near, b: near, c: near, busy: { first: 8_000, then: 8_000 } }, lateBound(40))
+      expect(got.share).toBe(YIELD_RULES.backoffFactor)
+    })
   })
 
   it('a path that got slower for good (another network) becomes the new quiet: the pace is not pinned to its floor', async () => {
