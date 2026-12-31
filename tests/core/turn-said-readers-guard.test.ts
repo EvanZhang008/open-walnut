@@ -52,7 +52,7 @@ const QUESTION: Record<string, readonly string[]> = {
   'the user\'s screens: a task with a question open reads Needs you there': [
     'core/action-needed.ts', 'core/board-status-facts.ts', 'core/human-inbox/item-status.ts', 'core/org/morning-report.ts', 'core/org/node-view-compute.ts',
     'core/org/team-news.ts', 'core/org/reflection/day-words.ts', 'core/sessions/brief.ts', 'core/sessions/brief-fresh.ts', 'core/sessions/brief-source.ts', 'core/task-lines.ts', 'core/worker-status.ts', 'core/task-deliverable.ts',
-    'core/sessions/related-open-tasks.ts', 'core/sessions/voice-state.ts', 'web/routes/quick-people.ts',
+    'core/sessions/related-open-tasks.ts', 'core/sessions/voice-state.ts', 'web/routes/quick-people.ts', 'core/leader/stopped-turns.ts',
   ],
   'a task that asks the user is not parked, closed or passed over: an open ask needs an answer, so it reads Needs you, never Waiting': [
     'core/sessions/report-phase.ts', 'core/user-ask-park.ts', 'core/status-consistency.ts', 'core/routines/run-close.ts', 'core/sessions/held-for-user.ts', 'core/sessions/held-notices-sweep.ts',
