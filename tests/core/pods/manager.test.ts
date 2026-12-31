@@ -7,6 +7,7 @@ import type { DriverPod, PodDriver } from '../../../src/pods/driver.js'
 import { PodsError } from '../../../src/pods/protocol.js'
 import type { Task } from '../../../src/core/types.js'
 import { NetError } from '../../../src/core/net/net-error.js'
+import { timersArmed } from '../../helpers/wall-clock-cures.js'
 
 const w = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
@@ -60,7 +61,7 @@ vi.mock('../../../src/core/sessions/host-work.js', () => ({ hostWorkOf: async ()
 const { driveOpen, driveWake, wakeForHost, sweepPods, sleepPod, backendWithRoom } = await import('../../../src/core/pods/manager.js')
 const { setPodsTransportForTest } = await import('../../../src/core/pods/client.js')
 const { __resetHostLinkLedgerForTest, notePodWaiting, podWaitIntervals } = await import('../../../src/providers/host-link-ledger.js')
-const { forgetPolled } = await import('../../../src/core/pods/status.js')
+const { forgetPolled, WAKE_POLL_MS } = await import('../../../src/core/pods/status.js')
 const { podsConfig, resetKeptBackendsForTest } = await import('../../../src/core/pods/kept-backends.js')
 const KEPT = path.join((await import('../../../src/constants.js')).WALNUT_HOME, 'local', 'pods', 'backends.json')
 const { monthReached, monthTogether, noteMonth, resetMonthForTest, tellMonth } = await import('../../../src/core/pods/spend.js')
@@ -248,15 +249,23 @@ describe('waking', () => {
     expect(w.rows.get('pod-t1')!.on).toBe(true)
     expect(await wakeForHost('pod-t1', 'm')).toBe(false)
   })
-  it('is linked within moments of the cluster having it up, not at the end of a read others share', async () => {
-    let up = 0
-    vi.spyOn(cluster, 'wake').mockImplementation(async (n) => {
-      cluster.pods.get(n)!.state = 'waking'
-      setTimeout(() => { cluster.pods.get(n)!.state = 'awake'; up = Date.now() }, 2_200)
+  it('is linked at the first look after the cluster has it up, not at the end of a read others share', async () => {
+    vi.spyOn(cluster, 'wake').mockImplementation(async (n) => { cluster.pods.get(n)!.state = 'waking' })
+    // It is up the moment a look was told that it still wakes: only a new read says so.
+    let up = false
+    const real = PodController.prototype.status
+    const status = vi.spyOn(PodController.prototype, 'status').mockImplementation(async function (this: PodController, idle?: unknown) {
+      const told = await real.call(this, idle)
+      if (told.pods.some((p) => p.state === 'waking')) { cluster.pods.get('pod-t1')!.state = 'awake'; up = true }
+      return told
     })
-    await wakeForHost('pod-t1', 'm'); await driveWake('t1')
-    expect(podOf().state).toBe('awake')
-    expect(Date.now() - up).toBeLessThan(2_500)
+    try {
+      const { delays } = await timersArmed(async () => { await wakeForHost('pod-t1', 'm'); await driveWake('t1') }, { from: () => up })
+      expect(podOf().state).toBe('awake')
+      // The wait before that new read, and one more where the timer rang just before the kept answer was too old. An answer kept
+      // as long as an open keeps it is read again at each of six waits.
+      expect(delays.filter((ms) => ms === WAKE_POLL_MS).length).toBeLessThanOrEqual(2)
+    } finally { status.mockRestore() }
   }, 15_000)
   it('an ordinary host is never held', async () => { expect(await wakeForHost('devbox', 'm')).toBe(false); expect(await wakeForHost(undefined, 'm')).toBe(false) })
   it('at the cap it waits, says so, and the sweep wakes it once a place is free', async () => {
