@@ -17,6 +17,7 @@ import { datedCarryLine, foldLine, initialFoldState, liveCronJobs, streamBirthMs
 import { createStreamCompact, type StreamCompactOptions } from './stream-compact-core.js'
 import { createStreamCopies } from './stream-copies-core.js'
 import { DEDUPE_SCAN_BYTES, eachInBatches } from './daemon-core.js'
+import { cliTranscriptDays } from './transcript-retention.js'
 import { sharedLoopBudget } from './loop-budget.js'
 import { createStreamFold } from './stream-fold-core.js'
 import { firstInOrder } from './fs-find-core.js'
@@ -86,6 +87,8 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
   const COPIES_RETRY_MS = 6 * 60 * 60_000
   /** How long daemon-standalone.ts keeps a stream file nobody writes (STREAM_RETENTION_MS). */
   const STREAM_KEPT_DAYS = 90
+  /** A subagent's transcript is older than its session's stream by as long as the session ran on. */
+  const TRANSCRIPT_MARGIN_DAYS = 90
   let copiesLogged = ''
   /** Rested files that could not be looked at, by when to try again. */
   const notNow = new Map<string, number>()
@@ -154,24 +157,16 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
     }
   }
 
-  /** The days the CLI keeps a transcript it no longer writes (its own setting; 30 when it is not set), null when the setting cannot be read. */
-  async function transcriptDays(): Promise<number | null> {
-    try {
-      const days = (JSON.parse(await fs.promises.readFile(path.join(CLAUDE_CONFIG_HOME, 'settings.json'), 'utf-8')) as { cleanupPeriodDays?: unknown }).cleanupPeriodDays
-      return typeof days === 'number' && days >= 0 ? days : 30
-    } catch (err) { return (err as NodeJS.ErrnoException).code === 'ENOENT' ? 30 : null }
-  }
-
   /**
    * The rested streams' looks at their copies, the largest file first and COPIES_LOOK_BYTES a sweep,
    * then one line with what the dir holds, whenever that changed.
    */
   async function dropRestedCopies(names: readonly string[]): Promise<void> {
     const now = Date.now()
-    const keptDays = await transcriptDays()
+    const keptDays = await cliTranscriptDays(fs.promises, CLAUDE_CONFIG_HOME)
     // A transcript the CLI removes before the stream's own retention ends is no record to leave the
     // stream's words to: those hosts only count.
-    const countOnly = COPIES_MODE === 'count' || keptDays === null || keptDays < STREAM_KEPT_DAYS
+    const countOnly = COPIES_MODE === 'count' || keptDays === null || keptDays < STREAM_KEPT_DAYS + TRANSCRIPT_MARGIN_DAYS
     const total = {
       files: 0, bytes: 0, smallFiles: 0, smallBytes: 0, busyFiles: 0, busyBytes: 0, restedFiles: 0, restedBytes: 0, restedDayBytes: 0,
       copyBytes: 0, copyDayBytes: 0, waitingFiles: 0, waitingBytes: 0, uncomparedFiles: 0, uncomparedBytes: 0,
@@ -201,6 +196,8 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
         st = await fs.promises.stat(c.jsonlPath).catch(() => null)
         if (!st) continue
         waits = streamCompact.copiesDue(c.jsonlPath, st, countOnly)
+        // Looked at and still due (an error, a swap refused, a mark that did not land): the others get their turn first.
+        if (waits && streamWriterGone(c.sid)) notNow.set(c.sid, Date.now() + COPIES_RETRY_MS)
       }
       const copyBytes = streamCompact.copyBytesCounted(c.jsonlPath, st) ?? 0
       const day = now - st.mtimeMs >= 24 * 60 * 60_000

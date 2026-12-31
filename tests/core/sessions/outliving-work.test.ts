@@ -54,6 +54,7 @@ const NOT_OUTLIVING: Record<string, string> = {
   exitCode: 'how the process ended',
   streamEpoch: 'the stream file identity',
   rewrittenFrom: 'a stream compaction marker',
+  rewrittenEarlier: 'the markers before that one',
   cronUntil: 'the expiry of the cronActive arm (the loop source is cronActive)',
   cronJobs: 'each live cron job\'s end, behind cronUntil (the loop source is cronActive)',
 }

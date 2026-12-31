@@ -507,6 +507,7 @@ SOURCES=(
   src/providers/desktop-update-core.ts
   src/providers/stream-compact-core.ts
   src/providers/stream-copies-core.ts
+  src/providers/transcript-retention.ts
   src/providers/stream-fold-core.ts
   src/providers/oneshot-core.ts
   src/providers/user-line-images-core.ts

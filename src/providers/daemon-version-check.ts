@@ -717,6 +717,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/stream-compact-core.ts',
   // The stream's messages its transcript holds (stream-copies-core.ts): same rule.
   'src/providers/stream-copies-core.ts',
+  // How long the CLI keeps the transcripts those copies are left to: same rule.
+  'src/providers/transcript-retention.ts',
   // Async stream fold and rotation on resume (stream-fold-core.ts): same rule.
   'src/providers/stream-fold-core.ts',
   // One-shot claude runs (oneshot-v1): same import-or-inline rule.

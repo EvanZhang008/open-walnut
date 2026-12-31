@@ -32,7 +32,7 @@ export interface StreamCopiesDeps {
   budget?: { over(): boolean; yieldTurn(): Promise<void> }
 }
 
-/** A message line over this stays: its parse and digest would hold the loop (about 20 ms a MB). */
+/** A message line over this stays: its digest would hold the loop. The fold still parses a user line of any length, as it does in every fold of the file. */
 const MAX_PARSE_BYTES = 1024 * 1024
 /** What the task state reads (daemon-session-fold.ts TASK_LINE_MARKER). */
 const TASK_MARK = Buffer.from('"task_')
