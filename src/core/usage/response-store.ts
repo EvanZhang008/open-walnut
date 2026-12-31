@@ -318,7 +318,7 @@ export class ResponseUsageStore {
   /** This store's own connection as a reader (tests, and when no worker can be started); one beside it, read only, for the archive's view. */
   ownReader(): UsageReader {
     const view = this.archive.viewSql();
-    if (this.wholeReader && this.wholeView !== view[0]) { this.wholeReader.close(); this.wholeReader = undefined; }
+    if (view.length && this.wholeReader && this.wholeView !== view[0]) { this.wholeReader.close(); this.wholeReader = undefined; }
     if (view.length && !this.wholeReader) {
       const db = new Database(this.dbPath, { readonly: true });
       try { for (const sql of view) db.exec(sql); } catch (err) { db.close(); throw err; }

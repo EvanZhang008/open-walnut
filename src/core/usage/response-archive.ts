@@ -135,8 +135,8 @@ export class ResponseArchive {
   /** Looks again (each usage pass does): true when every row that counts from the archive is there to read. */
   async whole(again = false): Promise<boolean> {
     if (this.lastN() === 0) return true;
-    if (again && !this.looking) this.state = undefined;
-    if (this.state !== undefined) return this.state;
+    // While it looks again, what it last knew stands: a page read going on beside a pass keeps its view.
+    if (!again && this.state !== undefined) return this.state;
     return this.looking ??= this.look().finally(() => { this.looking = undefined; });
   }
   private async look(): Promise<boolean> {
@@ -190,12 +190,19 @@ export class ResponseArchive {
   private handleId = '';
   /** Another file was put at the archive's path: the connection is to the one that went. */
   private letGoOfReplaced(): void { if (this.handle && this.fileId() !== this.handleId) this.close(); }
-  /** Every commit of the archive is on the disk once this ends. */
-  async onDisk(): Promise<void> {
-    for (const file of [`${this.file!}-wal`, this.file!]) {
-      const handle = await fs.promises.open(file, 'r+');
-      try { await handle.sync(); } finally { await handle.close(); }
-    }
+  /**
+   * Notes that the copies up to `upTo` are being moved, in usage.sqlite first: a move cut short is told by it from a
+   * usage.sqlite that was wiped, and goes on (checkArchive). Both files are on the disk once this ends.
+   */
+  async moving(upTo: number): Promise<void> {
+    this.set('moving', upTo);
+    await onDisk(this.main.name);
+    this.note(upTo);
+    await onDisk(this.file!);
+  }
+  /** The copies a move that was cut short has yet to move. */
+  cutShort(): { last: number; at: number } | null {
+    return this.behind() && Number(this.get('moving') ?? 0) === this.own('last_n') ? { last: this.own('last_n'), at: this.own('copied_at') } : null;
   }
 
   /** True when this response counts from the archive. An archived one is final: read again (an old transcript in a full read), it is not stored again. */
@@ -338,7 +345,7 @@ export class ResponseArchive {
 
   /**
    * How far the archive counts by its own note, so it stands on its own beside a usage.sqlite that was wiped or put back.
-   * Written before a move, for the whole of it: one cut short is then finished by `takeUpAgain`.
+   * Written before a move, for the whole of it (`moving`).
    */
   note(upTo = this.lastN()): void { if (this.own('last_n') !== upTo) this.setOwn('last_n', upTo); }
   /** usage.sqlite counts less from the archive than the archive's note says. */
@@ -356,6 +363,14 @@ export class ResponseArchive {
   }
 
   close(): void { this.handle?.close(); this.handle = null; }
+}
+
+/** Every commit of this database is on the disk once this ends; the wait is off the loop. */
+async function onDisk(file: string): Promise<void> {
+  for (const one of [`${file}-wal`, file]) {
+    const handle = await fs.promises.open(one, 'r+');
+    try { await handle.sync(); } finally { await handle.close(); }
+  }
 }
 
 /** The one rule for "this response is that archived one": one machine's response wherever it lies, or the same session and day under another name of the machine. */

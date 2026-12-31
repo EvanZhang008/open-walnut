@@ -76,13 +76,15 @@ async function copy(store: ResponseUsageStore, now: number, opts: ArchiveRoundOp
     const last = unpackDay(day);
     if (last < to) to = last;
   }
-  const read = db.prepare(`SELECT rowid, ${RESPONSE_COLUMNS.join(', ')} FROM response_usage WHERE (date, rowid) > (?, ?) AND date <= ? ORDER BY date, rowid LIMIT ${PAGE}`);
+  // One day after the other: `date = ?` finds its place in the date index at once, however many rows the day has.
+  const read = db.prepare(`SELECT rowid, ${RESPONSE_COLUMNS.join(', ')} FROM response_usage WHERE date = ? AND rowid > ? ORDER BY rowid LIMIT ${PAGE}`);
+  const nextDay = db.prepare('SELECT MIN(date) date FROM response_usage WHERE date > ?');
   const contexts = new Map<string, number>();
-  let copied = 0;
-  for (let at = { date: '', rowid: 0 }; copied < (opts.rows ?? ROUND_ROWS);) {
-    const page = read.all(at.date, at.rowid, to) as (ResponseRow & { rowid: number })[];
-    if (!page.length) break;
-    at = page.at(-1)!;
+  let copied = 0, after = 0;
+  for (let day = (nextDay.get('') as { date: string | null }).date; day !== null && day <= to && copied < (opts.rows ?? ROUND_ROWS);) {
+    const page = read.all(day, after) as (ResponseRow & { rowid: number })[];
+    if (!page.length) { day = (nextDay.get(day) as { date: string | null }).date; after = 0; continue; }
+    after = page.at(-1)!.rowid;
     const rows = page.filter(r => packDay(r.date) !== null); // a date of no known form stays
     if (rows.length && !copied) archive.copyDone(0); // under way: cut short, it is made again
     if (rows.length) archive.append(rows, contexts);
@@ -116,9 +118,20 @@ async function move(store: ResponseUsageStore, waiting: { last: number; at: numb
   const off = differ(before.rows, before.sums);
   if (off) { rollup.redoSums(); return `${off} by its responses and by the page's sums; they are built again`; }
 
-  archive.note(last);
-  await archive.onDisk();
-  for (let going = true; going && archive.lastN() < last;) {
+  await archive.moving(last);
+  await takeAll(store, waiting);
+  round.moved = archive.lastN() - first;
+  if (!await archive.whole(true)) return 'the archive cannot be read whole after the move';
+  const after = await archive.totals(from, to);
+  const changed = differ(before.rows, after.rows) ?? differ(after.rows, after.sums);
+  if (changed) return `${changed} after the move`;
+  return archive.lastN() < last ? 'an original changed while the others moved' : undefined;
+}
+
+/** Moves the waiting copies a page at a time, until one is not what its original is. */
+async function takeAll(store: ResponseUsageStore, waiting: { last: number; at: number }): Promise<void> {
+  const { archive, rollup } = store;
+  for (let going = true; going && archive.lastN() < waiting.last;) {
     // Alone with the sums: a rebuild in the middle of it would read a row in both files, or in none.
     going = await rollup.exclusive(async () => {
       if (!rollup.isReady()) return false;
@@ -127,12 +140,6 @@ async function move(store: ResponseUsageStore, waiting: { last: number; at: numb
     });
     await setImmediate();
   }
-  round.moved = archive.lastN() - first;
-  if (!await archive.whole(true)) return 'the archive cannot be read whole after the move';
-  const after = await archive.totals(from, to);
-  const changed = differ(before.rows, after.rows) ?? differ(after.rows, after.sums);
-  if (changed) return `${changed} after the move`;
-  return archive.lastN() < last ? 'an original changed while the others moved' : undefined;
 }
 
 /** The first day two lists of totals differ on, in words. */
@@ -150,6 +157,12 @@ export async function checkArchive(store: ResponseUsageStore): Promise<void> {
   const { archive, rollup, database: db } = store;
   if (!archive.file) return;
   try {
+    const cut = archive.cutShort();
+    if (cut && await archive.whole(true)) {
+      await takeAll(store, cut);
+      archive.note(); // what it could not move is copied again
+      log.usage.info('usage archive: a move that was cut short went on', { archived: archive.lastN(), left: cut.last - archive.lastN() });
+    }
     if (await archive.takeUpAgain()) {
       log.usage.warn('usage archive: usage.sqlite had lost its archived days; they count again', { through: archive.through() });
       rollup.redoSums();

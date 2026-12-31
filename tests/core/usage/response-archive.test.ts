@@ -359,6 +359,49 @@ describe('archive of old responses', () => {
     await same(fresh, twin);
   });
 
+  it('a move cut off by a restart goes on at the next pass, and no number moves on the way', async () => {
+    const { s, twin } = await pair();
+    const many = Array.from({ length: 150 }, (_, i) => record(`m${i}`, `2026-08-03T12:00:00.${String(i).padStart(3, '0')}Z`));
+    for (const one of [s, twin]) {
+      await one.importHost('box', evidence(many), owners);
+      // One response stored twice before there was an archive, which counts twice.
+      one.database.exec(`INSERT INTO response_usage SELECT 'again', host, response_id, '2026-12-30T02:00:00.000Z', '2026-12-30', source, model, session_id, task_id, project, title, agent_id,
+        input_tokens, output_tokens, cache_read_tokens, cache_write_5m, cache_write_1h, estimate_usd, verification, pricing_version, cache_creation_tokens FROM response_usage WHERE response_id = 'msg_c1'`);
+      one.rollup.redoSums(); await one.rollup.backfill();
+    }
+    await round(s);
+    const taken = s.archive.take.bind(s.archive);
+    let takes = 0;
+    s.archive.take = (limit, waiting) => { if (++takes > 1) throw new Error('the server stops here'); return taken(limit, waiting); };
+    await expect(round(s, { now: NOW + DAY })).rejects.toThrow('stops here');
+    closeStore(s);
+    const again = storeAt('usage');
+    again.rollup.setThresholds([200_000]);
+    expect(again.archive.lastN()).toBe(50);
+    await same(again, twin);
+    // One of those left changed since: it is not moved, and nothing after it.
+    for (const one of [again, twin]) one.database.exec("UPDATE response_usage SET estimate_usd = 9 WHERE response_id = 'msg_m120'");
+    await check(again);
+    expect(again.archive.lastN()).toBeGreaterThan(50);
+    expect(again.archive.lastN()).toBeLessThan(157);
+    await same(again, twin);
+    await round(again, { now: NOW + 2 * DAY }); await round(again, { now: NOW + 3 * DAY }); await round(again, { now: NOW + 4 * DAY });
+    expect(again.archive.lastN()).toBe(157);
+    await check(again);
+    await same(again, twin);
+  });
+
+  it('an overview read beside a pass keeps its view of the archive', async () => {
+    const { s, twin } = await pair();
+    await archived(s);
+    const own = s.ownReader(), views: number[] = [];
+    let pass: Promise<void> | undefined;
+    const o = await s.getOverview({}, 100, { reader: () => ({ get: own.get, all: async (sql, args) => { pass ??= check(s); views.push(s.archive.viewSql().length); return own.all(sql, args); } }) });
+    await pass;
+    expect(o.summary).toEqual((await twin.getOverview({})).summary);
+    expect(new Set(views)).toEqual(new Set([2]));
+  });
+
   it('a waiting copy whose original went is kept, and nothing more is moved', async () => {
     const { s } = await pair();
     await round(s);
