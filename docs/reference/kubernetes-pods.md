@@ -593,6 +593,18 @@ cut, not finished (`src/core/sessions/unheard-failed-turn.ts`):
 - an error only the user can clear (a sign-in, a refusal), a turn someone stopped and one that finished stay as
   they are; one whose words cannot be read is tried once. Not covered: Codex and the other ACP engines, whose journal does not hold the error's words.
 
+Walnut may learn that the process is gone from a write the machine refuses, before it has read anything else
+of it. The refusal can carry exit code 0: the clean end of the older turn the machine went back to. So a
+process found gone in a turn whose result was not read never ends it as finished
+(`claude-code-session.ts` `_completeTurnOnIdle`, `processDied`), on any host:
+
+- the delivery ledger says `turn_failed`. The turn's real end, should it be read after all, still makes it `turn_ok`;
+- when the host was out of contact in the last ten minutes (Walnut's own number, `LOST_HOST_WINDOW_MS`),
+  restart recovery takes the turn on before its end is said, so its task is not handed back, and it goes
+  on whether a message waits or not. A stream shorter than what was already read is an earlier state, whose
+  last turn says nothing of this one; one that shows this turn finished hands the task back;
+- when the host was there all along, the process died by itself, and the task goes back to its owner.
+
 Not covered: a session its own host runs (the experiment `host_runs_sessions`), whose queue is in the pod.
 
 How a pod comes back after its machine is lost has four more numbers, all Walnut's own:
