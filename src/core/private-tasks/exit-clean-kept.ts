@@ -35,8 +35,9 @@ export function cleanHeldFor(exitRule: string): string {
 /** The keys an earlier run kept for the rule this process runs, oldest first. */
 export async function readCleanKeys(exitRule: string): Promise<string[]> {
   try {
+    const ruleId = cleanHeldFor(exitRule);
     const kept = await readJsonFile<{ rule?: unknown; clean?: unknown }>(keptFile(), {});
-    if (!kept || kept.rule !== cleanHeldFor(exitRule) || typeof kept.clean !== 'string') return [];
+    if (!kept || kept.rule !== ruleId || typeof kept.clean !== 'string') return [];
     return kept.clean.split(' ').filter((key) => KEY_RE.test(key));
   } catch (err) {
     log.task.warn('sync exit: the kept list of clean texts could not be read, the rule runs over each once', { error: String(err) });
