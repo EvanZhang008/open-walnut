@@ -264,7 +264,7 @@ stdout:  {"fire": true, "items": [{"id": "PR-123#c9", "title": "..."}], "input":
   (among its first 2,000 items) is never delivered twice, and one it stopped
   reporting is forgotten after 30 days. Something that changed gets a new id. In `input`, a line about an already-delivered item is dropped when it
   holds the item's `id` or its `title` (24+ characters, a leading `[tag]` aside),
-  so write each item's line with its id or its title in it.
+  so write each item's line with its id in it.
 - **`idle` (optional).** `"idle": true` says nothing of what the trigger watches
   is in flight now: no build, run or request of the task's own is still going,
   and nothing waits to be read. A `watches:"own"` trigger reads as your work

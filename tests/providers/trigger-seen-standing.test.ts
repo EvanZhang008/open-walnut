@@ -16,7 +16,7 @@ import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   parseCheckStdout, decideCheck, applyCheckOutcome, emptyHostState, inputForNewItems, pruneSeen,
-  SEEN_TTL_MS, SEEN_MAX, SEEN_TITLE_MATCH_MIN, MAX_FIRES_PER_DAY_DEFAULT, CHECK_ITEMS_CAP,
+  SEEN_TTL_MS, SEEN_MAX, MAX_FIRES_PER_DAY_DEFAULT, CHECK_ITEMS_CAP,
   type TriggerDef, type TriggerHostState, type CheckDecision,
 } from '../../src/providers/trigger-check-core.js';
 
@@ -133,73 +133,33 @@ describe('an id the script keeps reporting stays seen', () => {
   });
 });
 
-describe('a line about a seen item leaves the input, by its id or its title', () => {
-  // The shape of the 2026-11-16 fire, in invented names: the script lists every event it saw this
-  // run as "[event] <short id> <title> ...", one new change and three standing clears it had
-  // reported days before (seen items).
-  const newChange = { id: 'change|web-app|build|linux|5d8173204c', title: '[change] web-app nightly build on linux failed: unit tests, lint step' };
-  const clears = [
-    { id: 'clear|docs-site|link-check|main|cffb664e95@2026-11-10T20:08:13+00:00', title: '[clear] docs-site link check on main: 3 broken links in the guide' },
-    { id: 'clear|mobile|build|ios|bd2e267f8d@2026-10-21T14:17:30+00:00', title: '[clear] mobile nightly build on ios failed: signing step timed out' },
-    { id: 'clear|mobile|build|android|f120cfd924@2026-10-28T01:29:17+00:00', title: '[clear] mobile nightly build on android failed: emulator did not boot' },
+describe('a line about a seen item leaves the input, by its id alone', () => {
+  const water = { id: 'bed|north|water', title: '[dry] north bed needs water' };
+  const seen = [
+    { id: 'bed|south|weeds', title: '[weeds] south bed has weeds by the path' },
+    { id: 'shed|roof|leak', title: '[leak] shed roof drips over the workbench' },
   ];
-  const input = [
-    'Owner this week: someone; ask them first',
-    '[change] 7278c1 web-app nightly build on linux failed: unit tests, lint step | since 11-15 17:42',
-    '[clear] 201921 docs-site link check on main: 3 broken links in the guide',
-    '[clear] 22b719 mobile nightly build on ios failed: signing step timed out',
-    '  last note: waiting on the owner',
-    '[clear] 0babf2 mobile nightly build on android failed: emulator did not boot',
-    'Detail: track.py show <id>',
-  ].join('\n');
 
-  it('the fire for one new change carries its line and the script\'s own words, none of the three old clears', () => {
+  it('the fire carries the new item\'s line and the script\'s own words, not the lines of the seen ids', () => {
     const state = emptyHostState(NOW);
-    for (const c of clears) state.seen[c.id] = NOW - 5 * DAY;
-    const { decision, fire } = run(state, { fire: true, items: [newChange, ...clears], input }, NOW);
-    expect(decision).toMatchObject({ kind: 'fire' });
-    expect(fire?.items.map((i) => i.id)).toEqual([newChange.id]);
-    expect(fire?.input).toBe([
-      'Owner this week: someone; ask them first',
-      '[change] 7278c1 web-app nightly build on linux failed: unit tests, lint step | since 11-15 17:42',
-      'Detail: track.py show <id>',
-    ].join('\n'));
+    for (const s of seen) state.seen[s.id] = NOW - 5 * DAY;
+    const input = [
+      'Tools are in the shed', `${water.id} north bed needs water`, `${seen[0]!.id} south bed has weeds by the path`,
+      '  last note: pulled half of them', `${seen[1]!.id} shed roof drips`, 'Detail: beds.py show <id>',
+    ].join('\n');
+    const { fire } = run(state, { fire: true, items: [water, ...seen], input }, NOW);
+    expect(fire?.items.map((i) => i.id)).toEqual([water.id]);
+    expect(fire?.input).toBe(['Tools are in the shed', `${water.id} north bed needs water`, 'Detail: beds.py show <id>'].join('\n'));
   });
 
-  it('a line naming a new item stays even when it also holds an old item\'s title', () => {
-    const old = { id: 'open|x|1', title: '[open] web-app nightly build on linux failed' };
-    const fresh = { id: 'open|x|2', title: '[open] web-app nightly build on linux failed again: lint' };
-    const text = '[open] aa11 web-app nightly build on linux failed again: lint';
-    expect(inputForNewItems(text, [fresh], [old])).toBe(text);
-    // The same title on a new and an old item: the line is the new one's.
-    expect(inputForNewItems('[open] 1 ' + old.title.slice(7), [{ ...fresh, title: old.title }], [old])).toBe('[open] 1 ' + old.title.slice(7));
+  it('a new item worded like a seen one keeps its line', () => {
+    const line = 'south bed has weeds by the path';
+    expect(inputForNewItems(line, [{ id: 'bed|south|weeds|2', title: '[weeds] south bed has weeds by the path' }], seen)).toBe(line);
   });
 
-  // 2026-11-16 review: a new item named in its line only by a short title, or by its title cut
-  // short, lost that line to an old item whose title the line also held.
-  it('a new item named by a short title, or by its title cut short, keeps its line', () => {
-    const old = { id: 'blocked|app|beta|1', title: '[blocked] web-app release blocked at the beta stage' };
-    const line = '[blocked] a1 web-app release blocked at the beta stage: rollback failed';
-    expect(inputForNewItems(line, [{ id: 'n1', title: 'rollback failed' }], [old])).toBe(line);
-    const cut = '- b2 web-app release blocked at the beta stage: integration te...';
-    expect(inputForNewItems(cut, [{ id: 'n2', title: '[blocked] web-app release blocked at the beta stage: integration tests failed' }], [old])).toBe(cut);
-    // The old item's own line still goes.
-    expect(inputForNewItems(`${line}\n[blocked] c3 web-app release blocked at the beta stage`, [{ id: 'n3', title: 'rollback failed' }], [old]))
-      .toBe(line);
-  });
-
-  it('a short title is no proof a line is about it; an item with no title is matched by id only', () => {
-    const short = { id: 'k1', title: '[ok] build ok' };
-    expect('build ok'.length).toBeLessThan(SEEN_TITLE_MATCH_MIN);
-    expect(inputForNewItems('main: build ok\nnew-one ready', [{ id: 'new-one' }], [short])).toBe('main: build ok\nnew-one ready');
-    expect(inputForNewItems('a line about something else entirely', [{ id: 'n' }], [{ id: 'old-item-1' }])).toBe('a line about something else entirely');
-    // A title that is not a string is ignored, not thrown on.
-    expect(inputForNewItems('x', [{ id: 'n' }], [{ id: 'old-item-2', title: 42 as unknown as string }])).toBe('x');
-  });
-
-  it('a title with no tag matches too, and only whole: a line holding part of it stays', () => {
-    const old = { id: 'o-1', title: 'Nightly backup of the photo library finished' };
-    expect(inputForNewItems(`${old.title} at 03:00\nnew: n-1`, [{ id: 'n-1' }], [old])).toBe('new: n-1');
-    expect(inputForNewItems('Nightly backup of the photo library started', [{ id: 'n-1' }], [old])).toBe('Nightly backup of the photo library started');
+  it('a line naming a new id stays beside a seen one; a short seen id proves nothing', () => {
+    expect(inputForNewItems(`${water.id} after ${seen[0]!.id}`, [water], seen)).toBe(`${water.id} after ${seen[0]!.id}`);
+    expect(inputForNewItems('12 beds in all', [water], [{ id: '12' }])).toBe('12 beds in all');
+    expect(inputForNewItems(seen[0]!.id, [water], seen)).toBeUndefined();
   });
 });

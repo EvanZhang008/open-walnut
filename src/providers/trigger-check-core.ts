@@ -842,12 +842,6 @@ export function boundedWarnings(warnings: readonly string[]): string[] {
 
 /** The shortest seen item id that marks an input line as already told (inputForNewItems). */
 export const SEEN_ID_MATCH_MIN = 6;
-/**
- * The shortest item title (its leading "[tag]" aside) that marks an input line as about that
- * item: long enough that it is the item's own words, not a phrase any line may hold.
- */
-export const SEEN_TITLE_MATCH_MIN = 24;
-
 /** Does `line` name `id` as a whole token (not inside a longer id)? */
 function namesId(line: string, id: string): boolean {
   if (!id) return false;
@@ -862,59 +856,22 @@ function namesId(line: string, id: string): boolean {
 }
 
 /**
- * The words of an item's title a line about it carries: the title without one leading
- * "[tag]", since a script often writes its own line as "[tag] <its short id> <title>".
- * Too short to be the item's own words: none.
- */
-function titleWords(item: TriggerItem, min: number): string | undefined {
-  if (typeof item.title !== 'string') return undefined;
-  const words = item.title.replace(/^\s*\[[^\]\n]{1,40}\]\s*/, '').trim();
-  return words.length >= min ? words : undefined;
-}
-
-interface ItemNames { id?: string; title?: string }
-
-function namesOf(items: readonly TriggerItem[], minId: number, minTitle: number): ItemNames[] {
-  return items.map((it) => {
-    const title = titleWords(it, minTitle);
-    return { ...(it.id && it.id.length >= minId ? { id: it.id } : {}), ...(title ? { title } : {}) };
-  });
-}
-
-function namesItem(line: string, n: ItemNames): boolean {
-  return (!!n.id && namesId(line, n.id)) || (!!n.title && line.includes(n.title));
-}
-
-/**
- * A fire's `input` without what an earlier fire already told. A script may print every item it
- * still sees, so a fire for one new item would also carry the ones delivered before. The daemon
- * already drops seen items from `items`; without this, the script's own words about them would go
- * out again in full.
- * A line naming an item the session was already given, and no new one, is dropped, with the
- * indented lines under it; a line naming no item (the script's own words) stays. Nothing left: no
- * input. A line names an item by its id (SEEN_ID_MATCH_MIN chars or more) or by its title
- * (titleWords): a script may write an item's line as "[open] <short id> <title>", never the
- * item's full id, and matching on the id alone would let items already reported come back in the
- * text of every fire and read as delivered again.
+ * A fire's `input` without the lines an earlier fire already told: one that names a seen item by its
+ * id and no new item's is dropped, with the indented lines under it. Every other line stays, a seen
+ * item's title in it or not: a new item may be worded like an old one, and only `items` says which
+ * are new. Nothing left: no input.
  */
 export function inputForNewItems(input: string, newItems: readonly TriggerItem[], seenItems: readonly TriggerItem[]): string | undefined {
   const freshIds = new Set(newItems.map((it) => it.id));
-  // Keeping a line is the safe side, so a new item claims its line on less: any id, and a title
-  // of SEEN_ID_MATCH_MIN chars. Only a longer seen id or title drops a line ("12" is too likely to
-  // be some other number in the text).
-  const fresh = namesOf(newItems, 1, SEEN_ID_MATCH_MIN);
-  const freshTitles = fresh.flatMap((n) => (n.title ? [n.title] : []));
-  const seen = namesOf(seenItems.filter((it) => !freshIds.has(it.id)), SEEN_ID_MATCH_MIN, SEEN_TITLE_MATCH_MIN)
-    // An old title inside a new one ("X blocked" and "X blocked: rollback failed") is no proof:
-    // the line may be the new item's, its title cut short by the script.
-    .map((n) => (n.title && freshTitles.some((t) => t.includes(n.title!)) ? { ...n, title: undefined } : n))
-    .filter((n) => n.id || n.title);
-  if (seen.length === 0) return input;
+  // A new item claims its line by any id; a seen one only by a longer one ("12" is too likely to be
+  // some other number in the text).
+  const seenIds = seenItems.map((it) => it.id).filter((id) => id && id.length >= SEEN_ID_MATCH_MIN && !freshIds.has(id));
+  if (seenIds.length === 0) return input;
   const kept: string[] = [];
   let dropping = false;
   for (const line of input.split('\n')) {
-    const isNew = fresh.some((n) => namesItem(line, n));
-    const isOld = !isNew && seen.some((n) => namesItem(line, n));
+    const isNew = [...freshIds].some((id) => namesId(line, id));
+    const isOld = !isNew && seenIds.some((id) => namesId(line, id));
     if (isOld) { dropping = true; continue; }
     // An indented line under a dropped one belongs to it ("  read it: ..."), unless it names a new item.
     if (dropping && !isNew && /^\s+\S/.test(line)) continue;
