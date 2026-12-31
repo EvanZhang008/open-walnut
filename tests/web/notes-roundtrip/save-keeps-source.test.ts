@@ -10,7 +10,7 @@
  * was, is in save-never-worse.test.ts.
  */
 import './dom-setup';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Editor } from '@tiptap/core';
 import { Fragment, type Node as Doc } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
@@ -29,6 +29,12 @@ const built = (ed: Editor, seed: string): string | null => builtByBlocks(ed, see
 
 /** As many random notes as run in a few seconds. The seed of a failure is in its message. */
 const CASES = 800;
+
+/**
+ * These tests compute for a long time and never wait, so the worker would not hear the runner for the whole file, and a
+ * reply that waits a minute there is an error of the run. After each test the worker takes what came in.
+ */
+afterEach(() => new Promise<void>((done) => { setImmediate(() => setTimeout(done, 0)); }));
 const FIRST_SEED = 1;
 
 const extensions = [...buildNotesExtensions().map((e) => (e.name === 'taskItem' ? EmptyAwareTaskItem.configure({ nested: true }) : e)), ListAutoJoin];

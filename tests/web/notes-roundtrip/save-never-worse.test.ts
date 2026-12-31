@@ -8,7 +8,7 @@
  */
 import './dom-setup';
 import { diffArrays } from 'diff';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Editor } from '@tiptap/core';
 import type { Node as Doc } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
@@ -22,6 +22,12 @@ import type { Token } from '@/components/notes/source-blocks';
 import { keepUntouchedSource } from '@/utils/markdown-keep-source';
 
 const CASES = 800;
+
+/**
+ * These tests compute for a long time and never wait, so the worker would not hear the runner for the whole file, and a
+ * reply that waits a minute there is an error of the run. After each test the worker takes what came in.
+ */
+afterEach(() => new Promise<void>((done) => { setImmediate(() => setTimeout(done, 0)); }));
 const FIRST_SEED = 1;
 
 /** Everything a document shows, but for what Markdown cannot say: runs of spaces, empty paragraphs, which of two lists of one kind an item is in, blank lines between items. Written apart from the check the save itself makes. */
