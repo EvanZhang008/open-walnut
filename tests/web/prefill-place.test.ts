@@ -46,25 +46,6 @@ describe('placePrefill', () => {
     expect(placePrefill('restore', 'stake the dahlias today', 'stake the dahlias').text).toBe('stake the dahlias today\n\nstake the dahlias');
   });
 
-  it('withdraw takes out the words a Stop gave back, that paragraph alone, wherever it stands', () => {
-    expect(placePrefill('withdraw', 'The north bed', 'The north bed')).toEqual({ text: '', caret: 'end' });
-    expect(placePrefill('withdraw', '\n The north bed \n', 'The north bed').text).toBe('');
-    expect(placePrefill('withdraw', 'The north bed\n\nand oil the hinge', 'The north bed').text).toBe('and oil the hinge');
-    expect(placePrefill('withdraw', 'oil the hinge\n\nThe north bed', 'The north bed').text).toBe('oil the hinge');
-    expect(placePrefill('withdraw', 'one\n\nThe north bed\n\ntwo', 'The north bed').text).toBe('one\n\ntwo');
-    // Words of several paragraphs, as he wrote them.
-    expect(placePrefill('withdraw', 'one\n\nThe north bed\n\nIt is dry\n\ntwo', 'The north bed\n\nIt is dry').text).toBe('one\n\ntwo');
-    // Two answers given back alike: the one he gave again goes, the other stays.
-    expect(placePrefill('withdraw', 'Yes\n\nYes', 'Yes').text).toBe('Yes');
-  });
-
-  it('withdraw leaves what he made his own: words he went on from, and a sentence that only holds them', () => {
-    for (const typed of ['The north bed, and dig it today', 'Not The north bed', 'The north bed\nand the hinge', 'The north bedding', 'something else', '']) {
-      expect(placePrefill('withdraw', typed, 'The north bed').text, typed).toBe(typed);
-    }
-    expect(placePrefill('withdraw', 'typed', '  ').text).toBe('typed');
-  });
-
   it('a block from beside the chat lands after a sentence already begun: a code selection as a terminal block', () => {
     expect(placePrefill('attach', 'why is this slow', 'About src/x.ts:10 `foo`: ')).toEqual({ text: 'why is this slow\n\nAbout src/x.ts:10 `foo`: ', caret: 'end' });
     expect(placePrefill('attach', '', 'About src/x.ts:10 `foo`: ')).toEqual({ text: 'About src/x.ts:10 `foo`: ', caret: 'end' });

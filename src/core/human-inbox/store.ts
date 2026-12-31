@@ -1987,17 +1987,20 @@ const wentAs = (t: ThreadEntry, rows: readonly string[]): boolean => t.from === 
 
 /**
  * He took back what went as `rows` before the task read it: each letter turn they carried is one that never went, and an option
- * picked in it is no answer any more, so the letter asks him again (open-decision.ts). The letters that changed, as they are now.
+ * picked in it is no answer any more, so the letter asks him again (open-decision.ts). The letters that changed, as they are now;
+ * `picked`: the rows that had carried an option.
  */
-export async function takeBackLetterTurns(rows: readonly string[]): Promise<LetterRecord[]> {
+export async function takeBackLetterTurns(rows: readonly string[]): Promise<Array<LetterRecord & { picked: string[] }>> {
   const its = (l: LetterRecord): boolean => l.thread.some((t) => wentAs(t, rows));
   if (!rows.length || !(await readStore()).letters.some(its)) return [];
   const at = Date.now();
   return withWriteLock(() => withStore((store) => store.letters.filter(its).map((letter) => {
+    const picked: string[] = [];
     for (const t of letter.thread) {
       if (!wentAs(t, rows)) continue;
       t.delivery = { status: 'failed', at, reason: TAKEN_BACK, ...(t.delivery?.sessionId ? { sessionId: t.delivery.sessionId } : {}), ...(t.delivery?.row ? { row: t.delivery.row } : {}) };
       if (letter.answered && !letter.answered.by && letter.answered.at === t.at) {
+        if (t.delivery.row) picked.push(t.delivery.row);
         // A task's answer in his place, which its sender has, is not his to lose with his own.
         if (letter.answered.was) letter.answered = letter.answered.was;
         else delete letter.answered;
@@ -2005,7 +2008,7 @@ export async function takeBackLetterTurns(rows: readonly string[]): Promise<Lett
       // Put in the archive as answered: it asks from the inbox again.
       if (letter.archived && !letter.settled && (letter.archivedAt ?? 0) >= t.at) setArchivedFlag(letter, false);
     }
-    return { ...letter };
+    return { ...letter, picked };
   })));
 }
 

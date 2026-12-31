@@ -61,7 +61,7 @@ export function reportAfterReopen(report: StatusReport | null | undefined, compl
   delete next.handed_ask;
   delete next.state;
   const memory = memoryOf(report);
-  if (memory) next.last_ask = memory;
+  if (memory) next.last_ask = memory.over ? memory : { ...memory, since: nowIso };
   return next;
 }
 

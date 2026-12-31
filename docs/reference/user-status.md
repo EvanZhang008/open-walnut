@@ -92,7 +92,7 @@ afterwards whether a card was his to decide, or how it reads.
   and by that row it comes off them (`src/core/sessions/item-taken-back.ts`): the letter or the choice waits on him again, its card asks
   under the same decision id with its options, a close is refused as before, and a task closed on that answer is open again. A second pick
   taken back leaves the one before it. The composer gets back only the words he typed, and loses them
-  again once he answers that thing anywhere else (`src/core/sessions/given-back.ts`, `web/src/hooks/useGivenBack.ts`): one press of Enter
+  again once he answers that thing anywhere else (`src/core/sessions/given-back.ts`, `web/src/hooks/useGivenBack.ts`; the words belong to a draft, so they leave it whichever page of the session is open): one press of Enter
   must not send what he decided against. A new kind of thing a card holds says there how its
   answer comes off, or the type check refuses it.
 - **A letter or a Board choice is asked at its own place while that shows it** (`user-status-sync.ts` `heldForHim`, the one

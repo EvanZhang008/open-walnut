@@ -12,7 +12,7 @@
 import { bus, EventNames } from '../event-bus.js';
 import { rowsHeTookBack } from './person-row-guard.js';
 import type { HeldKind } from '../org/held-marks.js';
-import { saysGivenBack } from './given-back.js';
+import { heardTakenBack, saysGivenBack } from './given-back.js';
 import { log } from '../../logging/index.js';
 
 /** Rows he took back whose item did not say yet which row its answer went as: whoever writes that asks takenBackMeanwhile next. The newest ones. */
@@ -36,9 +36,14 @@ const BACK: Record<HeldKind, (rows: readonly string[], sessionId?: string) => Pr
 export async function lettersTakenBack(rows: readonly string[], byHim = true): Promise<void> {
   try {
     const { takeBackLetterTurns } = await import('../human-inbox/store.js');
-    const { awaitsUserDecision } = await import('../human-inbox/open-decision.js');
+    const { awaitsUserDecision, wordsSettle } = await import('../human-inbox/open-decision.js');
     for (const l of await takeBackLetterTurns(rows)) {
-      for (const t of l.thread) if (t.delivery?.row) { early.delete(t.delivery.row); if (byHim && rows.includes(t.delivery.row)) saysGivenBack(t.delivery.row, [{ kind: 'letter', id: l.id }]); }
+      for (const t of l.thread) {
+        if (!t.delivery?.row) continue;
+        early.delete(t.delivery.row);
+        // Words to a letter that only a pick settles were a note beside it, no answer.
+        if (byHim && rows.includes(t.delivery.row) && (wordsSettle(l) || l.picked.includes(t.delivery.row))) saysGivenBack(t.delivery.row, [{ kind: 'letter', id: l.id }]);
+      }
       log.session.info('a letter\'s answer was taken back before the task read it, so the letter asks again', { letterId: l.id });
       // Its card is opened again on this event (human-inbox/letter-threads.ts), and an open page reads the letter again (useHumanInbox.ts).
       bus.emit('human-inbox:state', { letterId: l.id, field: 'read', value: !!l.read }, ['web-ui'], { source: 'human-inbox' });
@@ -77,6 +82,7 @@ export function startItemsTakenBack(): { stop: () => void } {
   bus.subscribe(name, (event) => {
     const rows = rowsHeTookBack(event);
     if (!rows.length) return;
+    heardTakenBack(rows);
     for (const r of rows) early.add(r);
     for (const r of early) { if (early.size <= EARLY_MAX) break; early.delete(r); }
     void answersTakenBack(rows, (event.data as { sessionId?: string }).sessionId);

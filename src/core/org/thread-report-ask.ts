@@ -311,7 +311,7 @@ async function askAgainIfTakenBack(task: AskingTask): Promise<boolean> {
     const here = r.last_ask?.id === id && !r.ask ? r.last_ask.over?.asked : undefined;
     if (!here) return null;
     const { last_ask, ...rest } = r, { over: _ended, ...asked } = last_ask!;
-    return carried ? { ...rest, last_ask: asked } : besideQuestion(rest, here);
+    return carried ? { ...rest, last_ask: { ...asked, since: new Date().toISOString() } } : besideQuestion(rest, here);
   });
   if (!changed) return false;
   log.task.info('task ask: he took back what ended it, the report asks it again', { taskId: task.id, threadId: asks!.t.id });

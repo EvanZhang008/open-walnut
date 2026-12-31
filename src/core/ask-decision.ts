@@ -31,9 +31,10 @@ export const ASK_MEMORY_MS = 7 * 24 * 60 * 60_000;
  * A decision no report asks now is still remembered: a week from when it ended, not from when it was first asked. A question
  * that waited on him for more than a week was forgotten by the first report after his answer, so taking that answer back, or
  * opening its closed card (kept a week from its close, threads-model.ts CLOSED_KEEP_MS), asked him nothing. One that still
- * waits is on the report itself (open-ask-kept.ts) and has no such limit.
+ * waits is on the report itself (open-ask-kept.ts) and has no such limit; one a card asks in its place counts from when it left
+ * the report (`since`).
  */
-export const stillRemembered = (m: Pick<AskMemory, 'at' | 'over'>, nowMs: number): boolean => nowMs - Date.parse(m.over?.at ?? m.at) <= ASK_MEMORY_MS;
+export const stillRemembered = (m: Pick<AskMemory, 'at' | 'over' | 'since'>, nowMs: number): boolean => nowMs - Date.parse(m.over?.at ?? m.since ?? m.at) <= ASK_MEMORY_MS;
 
 /** Under this share of shared content words, an ask the session did not say was the same is a new
  *  decision: the rewordings of 2026-11-08 shared 38% to 100%. */
@@ -54,6 +55,8 @@ export interface AskMemory {
   legacy?: string;
   /** How it ended, once no report asks it any more (open-ask-kept.ts). */
   over?: AskOver;
+  /** When it left the report with no such end: a card asks it again, or its task was opened again. */
+  since?: string;
 }
 
 /** How a question to him ended: why, by whom (a task that said so with close_why; none: Walnut's own reading), and when. */

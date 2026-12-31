@@ -54,7 +54,7 @@ import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { openOwed } from '../../src/core/peers/structured-reply.js'
 import { getQueue, markNextProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
-import { answeredSince, type AnswerTo } from '../../src/core/sessions/given-back.js'
+import { answeredElsewhereSince, type AnswerTo } from '../../src/core/sessions/given-back.js'
 import { boxWire } from '../../src/core/org/box-ref.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
 
@@ -362,9 +362,9 @@ describe('the box of one held thing', () => {
     bus.unsubscribe('test-held-given-back')
     const to = said[0]!.to.find((x) => x.kind === 'held')!
     expect([said[0]!.row, to]).toEqual([row, { kind: 'held', task: mint.id, id: expect.any(String) }])
-    expect(await answeredSince(to, Date.parse(said[0]!.at))).toBe(false)
+    expect(await answeredElsewhereSince(to, Date.parse(said[0]!.at))).toBe(false)
     await inBox(mint, NETTING, 'Borrowed instead.')
-    await vi.waitFor(async () => expect(await answeredSince(to, Date.parse(said[0]!.at))).toBe(true), SOON)
+    await vi.waitFor(async () => expect(await answeredElsewhereSince(to, Date.parse(said[0]!.at))).toBe(true), SOON)
   })
 })
 

@@ -323,6 +323,15 @@ describe('the words he took back, once he answers the same thing elsewhere', () 
     await vi.waitFor(async () => expect(await answered(w, q.to, said.at)).toBe(true), SOON)
     expect(await answered(w, q.to, new Date(Date.now() + 60_000).toISOString()), 'and not of one given before').toBe(false)
   })
+  it('a note of his on a letter that only a pick settles is no answer to it', async () => {
+    const w = await node('Elder'), since = new Date(Date.now() - 60_000).toISOString()
+    const l = await sendLetter({ subject: 'Approve the elder order', type: 'action_required', markdown: 'A or B?', actions: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], sender: { sessionId: w.sid, taskId: w.id, pluginId: 'acme' }, userKind: 'user_own', userKindWhy: 'The spec plays a decision only the user makes' } as never)
+    const r = await call('POST', `/api/v1/human-inbox/${l.id}/human-reply`, { text: 'Which grower is it?' })
+    expect(r.status, r.text.slice(0, 300)).toBeLessThan(300)
+    expect(await answered(w, { kind: 'letter', id: l.id }, since)).toBe(false)
+    await answerLetter(l.id, { actionId: 'a' })
+    expect(await answered(w, { kind: 'letter', id: l.id }, since)).toBe(true)
+  })
   it('a line he typed in the chat had answered nothing by name: his box is told of nothing, and the words stay his', async () => {
     const w = await node('Rowan'), said: unknown[] = [], name = 'test-given-back-none'
     bus.subscribe(name, (e) => { if (e.name === EventNames.SESSION_ANSWER_GIVEN_BACK) said.push(e.data) }, { global: true })

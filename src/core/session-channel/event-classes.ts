@@ -57,6 +57,8 @@ export const SESSION_EVENT_CLASS: Readonly<Record<string, ChannelClass>> = {
   'session:settings-applied': 'fact',
   'session:controls-changed': 'fact',
   'session:recap-updated': 'leader',
+  // What an answer he took back was to: told from the letters, Boards and threads, which the leader alone writes.
+  'session:answer-given-back': 'leader',
   'session:turn-settled': 'fact',
   'session:retry-over': 'fact',
   'session:reply-sent-back': 'leader',

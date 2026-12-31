@@ -21,17 +21,13 @@
  *               paragraph, by the one rule of a send that came back
  *               (draft-send-news.ts refusedInFront), the caret at the end of the box
  *
- *   withdraw    words a Stop gave back whose question he answered elsewhere since: that
- *               paragraph goes, exactly as it was given back, and nothing else he typed;
- *               one he changed since is his own and stays
- *
- * Only 'replace' throws typed words away (and 'withdraw' the ones it names). A session's composer never gets it
+ * Only 'replace' throws typed words away. A session's composer never gets it
  * (tests/web/prefill-place.test.ts): a rewind's text or a code selection must not
  * replace a half-typed sentence.
  */
 import { refusedInFront } from '@/utils/draft-send-news';
 
-export type PrefillMode = 'replace' | 'keep-draft' | 'append' | 'stack' | 'attach' | 'restore' | 'handed-back' | 'withdraw';
+export type PrefillMode = 'replace' | 'keep-draft' | 'append' | 'stack' | 'attach' | 'restore' | 'handed-back';
 
 export interface PlacedPrefill {
   text: string;
@@ -45,18 +41,6 @@ const FENCED = /^(```|~~~)[^\n]*\n[\s\S]*?(^\1[^\n]*$|(?![\s\S]))/gm;
 
 function holdsQuote(text: string): boolean {
   return HOLDS_QUOTE.test(text.replace(FENCED, ''));
-}
-
-/** `typed` without the paragraph `gone`, or as it was when it holds none exactly so. */
-function without(typed: string, gone: string): string {
-  const words = gone.trim();
-  if (!words) return typed;
-  if (typed.trim() === words) return '';
-  for (let at = typed.indexOf(words); at >= 0; at = typed.indexOf(words, at + 1)) {
-    const before = typed.slice(0, at), after = typed.slice(at + words.length);
-    if ((!before.trim() || /\n\s*\n\s*$/.test(before)) && (!after.trim() || /^\s*\n\s*\n/.test(after))) return before.trim() ? `${before.trimEnd()}${after.trim() ? `\n\n${after.trimStart()}` : ''}` : after.trimStart();
-  }
-  return typed;
 }
 
 export function placePrefill(mode: PrefillMode, typed: string, prefill: string): PlacedPrefill {
@@ -74,7 +58,6 @@ export function placePrefill(mode: PrefillMode, typed: string, prefill: string):
     const alone = !head.trim() || head.trim() === prefill.trim();
     return { text: alone ? prefill : `${head}\n\n${prefill}`, caret: 'end' };
   }
-  if (mode === 'withdraw') return { text: without(typed, prefill), caret: 'end' };
   if (mode === 'handed-back') return { text: refusedInFront(prefill, typed), caret: 'end' };
   if (mode === 'stack' && holdsQuote(typed)) {
     return { text: `${typed.replace(/\s+$/, '')}\n\n${prefill}`, caret: 'end' };

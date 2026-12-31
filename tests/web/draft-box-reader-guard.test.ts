@@ -50,6 +50,7 @@ const RAW_READS: Record<string, Record<string, { calls: number; why: Why }>> = {
   'utils/draft-mirror.ts': { META_KEY: { calls: 1, why: 'store' } },
   'components/chat/ChatInput.tsx': { key: { calls: 3, why: 'compare' }, 'n.key': { calls: 1, why: 'compare' }, sentKey: { calls: 1, why: 'compare' } },
   'hooks/useDraft.ts': { kk: { calls: 3, why: 'compare' }, key: { calls: 1, why: 'claim' } },
+  'hooks/useGivenBack.ts': { 'listKey(sessionId)': { calls: 1, why: 'record' } },
   'hooks/useThreadStack.ts': {
     'composerDraftKey(sessionId, d.pageKey, argsRef.current.tree)': { calls: 1, why: 'check' },
     'composerDraftKey(sid, pageKey, t)': { calls: 1, why: 'check' },

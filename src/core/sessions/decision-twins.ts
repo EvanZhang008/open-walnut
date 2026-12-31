@@ -288,7 +288,7 @@ async function reportAsksAgain(task: Task, gone: readonly TakenThere[]): Promise
   const { changeReportAsk } = await import('./report-set.js');
   const id = task.status_report!.last_ask!.id;
   if ((await readThreads(task.id)).threads.some((t) => [t.opener, ...t.messages].some((h) => ((h as { replies?: Array<{ askId?: string }> } | undefined)?.replies ?? []).some((r) => r?.askId === id)))) {
-    await changeReportAsk(task.id, (r) => { if (!its(r)) return null; const { over: _answered, ...asked } = r.last_ask!; return { ...r, last_ask: asked }; });
+    await changeReportAsk(task.id, (r) => { if (!its(r)) return null; const { over: _answered, ...asked } = r.last_ask!; return { ...r, last_ask: { ...asked, since: new Date().toISOString() } }; });
     return;
   }
   await changeReportAsk(task.id, (r) => {

@@ -1,6 +1,7 @@
 /** When the question a task's report asks him is over, and what the next report keeps of it (src/core/open-ask-kept.ts). Pure. */
 import { describe, expect, it } from 'vitest'
-import { ASK_OVER, askDecisionQuestion, stampSaidDecision } from '../../src/core/ask-decision.js'
+import { ASK_OVER, askDecisionQuestion, memoryOf, stampAskDecision, stampSaidDecision } from '../../src/core/ask-decision.js'
+import { reportAfterReopen } from '../../src/core/org/ask-taken-report.js'
 import { askStamped, leavesQuestion, withOpenQuestion, type AskFacts } from '../../src/core/open-ask-kept.js'
 import { ASK_FIELDS, workReportOf } from '../../src/core/turn-said.js'
 import { deriveUserStatus, type StatusReport } from '../../src/core/user-status.js'
@@ -89,6 +90,15 @@ describe('a report that asks nothing', () => {
     let stored = askStamped(r.report, waited, r)
     for (const day of [20, 21, 26]) stored = stampSaidDecision(plain({ at: D(day, 5) }), stored)
     expect(stored.last_ask).toMatchObject({ id: 'ask-garden01', at: D(1), over: { why: ASK_OVER.card, at: D(20) } })
+    expect(stampSaidDecision(plain({ at: D(28) }), stored)).not.toHaveProperty('last_ask')
+  })
+  it.each([
+    ['he took the answer back, and a card asks it in the report\'s place', (): StatusReport => ({ ...plain({ at: D(20) }), last_ask: { ...memoryOf(asks({ at: D(1) }))!, since: D(20) } })],
+    ['its task was closed on it and is opened again', (): StatusReport => reportAfterReopen(asks({ at: D(1) }), D(18), D(20))!],
+  ])('a question weeks old that left the report with no end said (%s) keeps its id for a week from then', (_how, left) => {
+    let stored = left()
+    for (const day of [21, 26]) stored = stampSaidDecision(plain({ at: D(day) }), stored)
+    expect(stampAskDecision(asks({ at: D(26, 5), ask_id: undefined }), stored, { id: 'ask-garden01' })).toMatchObject({ ask_id: 'ask-garden01' })
     expect(stampSaidDecision(plain({ at: D(28) }), stored)).not.toHaveProperty('last_ask')
   })
 
