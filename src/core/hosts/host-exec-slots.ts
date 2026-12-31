@@ -15,10 +15,15 @@
  * check can carry a whole queue of work to a host, and if it shared these 4 with its task's own
  * session, the session's long runs and the queue's own would refuse the queue's short polls
  * (host.busy{cap=task}).
+ *
+ * On a pod they are counted on that pod alone (callerScope), and so are its waits: a pod is one task's or
+ * one test run's machine, with a size of its own, so runs on it take nothing from the next one. 2026-12-31:
+ * one trigger carried every land check of a dev host to test pods, and with 4 on all pods together the
+ * fifth check found a free pod it could not use. A loop still ends at 4 on each pod.
  */
 export const MAX_RUNNING_PER_TASK = 4
 /**
- * One caller's waits at once, on all hosts together, apart from its 4 for work: a wait never holds
+ * One caller's waits at once, on all hosts together (on a pod: on that pod), apart from its 4 for work: a wait never holds
  * nor waits for a place of a run that works. If both shared the 4, a caller's short polls would be
  * refused behind its own four long runs, and a task following four test runs would be refused a
  * fifth follower. 8 leaves room for normal use and still bounds a loop that starts them.
@@ -28,12 +33,17 @@ export const MAX_RUNNING_PER_HOST = 8
 /**
  * The same on a cloud machine that stays on, or a pod: nobody sits at it, and most runs there only follow
  * a long job that has a queue of its own. 2026-12-31: with 8, such runs held a dev host for half an hour
- * while 34 calls waited. This one only stops a runaway; what one caller may run at once stays 4.
+ * while 34 calls waited. This one only stops a runaway; what one caller may run at once stays MAX_RUNNING_PER_TASK.
  */
 export const MAX_RUNNING_PER_CLOUD_HOST = 64
 /** The hosts read as such a machine (host-exec.ts takeSlot reads it as each call comes). */
 const cloudHosts = new Set<string>()
 export function noteCloudHost(host: string, is: boolean): void { if (is) cloudHosts.add(host); else cloudHosts.delete(host) }
+/** The hosts read as pods, noted beside (and as each run Walnut finds again is counted). */
+const podHosts = new Set<string>()
+export function notePodHost(host: string, is: boolean): void { if (is) podHosts.add(host); else podHosts.delete(host) }
+/** Where a caller's own places are counted together: a pod's name, or '' for every other host. */
+export const callerScope = (host: string): string => (podHosts.has(host) ? host : '')
 export const maxRunningOn = (host: string): number => (cloudHosts.has(host) ? MAX_RUNNING_PER_CLOUD_HOST : MAX_RUNNING_PER_HOST)
 /** Runs that only wait, on one host at once: wide, but a server brake all the same (the flag is the caller's word). */
 export const MAX_WAITING_PER_HOST = 32
@@ -213,13 +223,13 @@ export function ownerSaid(caller: { sid: string; taskId: string }): string {
   return owner === caller.taskId ? 'This task' : `This trigger's check (${owner}, acting for task ${caller.taskId})`
 }
 
-/** One caller's places, on every host: for work (waitOnly false) or for waits (true). */
-export const ofOwner = (owner: string, waitOnly = false) => (r: Slot) => r.owner === owner && r.waitOnly === waitOnly
+/** One caller's places counted with those on `host` (callerScope): for work (waitOnly false) or for waits (true). */
+const ofOwner = (owner: string, host: string, waitOnly = false) => (r: Slot) => r.owner === owner && r.waitOnly === waitOnly && callerScope(r.host) === callerScope(host)
 /** The places that count toward a host's cap for work (waitOnly false) or for waits (true). */
 export const onHost = (host: string, waitOnly = false) => (r: Slot) => r.host === host && r.waitOnly === waitOnly
 
 export type Cap = 'task' | 'task-waits' | 'host' | 'host-waits'
-/** Whether `cap` is a caller's own (on every host), not a host's. */
+/** Whether `cap` is a caller's own (callerScope), not a host's. */
 export const isCallerCap = (cap: Cap): boolean => cap === 'task' || cap === 'task-waits'
 /** Whether `cap` counts waits, not work. */
 const isWaitCap = (cap: Cap): boolean => cap === 'task-waits' || cap === 'host-waits'
@@ -227,12 +237,12 @@ const isWaitCap = (cap: Cap): boolean => cap === 'task-waits' || cap === 'host-w
 /** Whether a run is beside its caller's (or its host's) cap now: a quick run's place beside ends at besideUntil. */
 const besideNow = (r: Slot, mark: 'besideTask' | 'besideHost', now: number) => r[mark] === true && (r.besideUntil === undefined || r.besideUntil > now)
 /** A cap's own places, apart from the places beside it (MAX_CALLS_BESIDE_PER_TASK). */
-const inTaskCap = (owner: string, waitOnly: boolean) => (r: Slot, now: number) => ofOwner(owner, waitOnly)(r) && !besideNow(r, 'besideTask', now)
+const inTaskCap = (owner: string, host: string, waitOnly: boolean) => (r: Slot, now: number) => ofOwner(owner, host, waitOnly)(r) && !besideNow(r, 'besideTask', now)
 const inHostCap = (host: string, waitOnly: boolean) => (r: Slot, now: number) => onHost(host, waitOnly)(r) && !besideNow(r, 'besideHost', now)
 
 /** The places that fill `cap` (its own places, not the ones beside it): whose ends free a place in it (host-exec-line.ts). */
 export function inCapOf(cap: Cap, owner: string, host: string): (r: Slot, now: number) => boolean {
-  return isCallerCap(cap) ? inTaskCap(owner, isWaitCap(cap)) : inHostCap(host, isWaitCap(cap))
+  return isCallerCap(cap) ? inTaskCap(owner, host, isWaitCap(cap)) : inHostCap(host, isWaitCap(cap))
 }
 
 /** How many runs `cap` holds before it is full. */
@@ -277,7 +287,7 @@ export function ownPace(cap: Cap, waitOnly: boolean, short: boolean, quick: bool
 /** The longest deadline a run beside a cap may have: a foreground run's default, so a place beside frees within it. */
 export const BESIDE_MAX_MS = 2 * 60_000
 
-const besideTaskOf = (owner: string) => (r: Slot, now: number) => ofOwner(owner)(r) && besideNow(r, 'besideTask', now)
+const besideTaskOf = (owner: string, host: string) => (r: Slot, now: number) => ofOwner(owner, host)(r) && besideNow(r, 'besideTask', now)
 const besideHostOf = (host: string) => (r: Slot, now: number) => onHost(host)(r) && besideNow(r, 'besideHost', now)
 
 /**
@@ -310,7 +320,7 @@ export function placeFor(owner: string, host: string, waitOnly: boolean, short: 
     if (!short && inIt + besideAll >= cap + most) return null
     return countRunning((r, now) => inCap(r, now) && r.inCall === true) < cap ? true : null
   }
-  const besideTask = at(inTaskCap(owner, false), besideTaskOf(owner), MAX_RUNNING_PER_TASK, MAX_CALLS_BESIDE_PER_TASK, 0)
+  const besideTask = at(inTaskCap(owner, host, false), besideTaskOf(owner, host), MAX_RUNNING_PER_TASK, MAX_CALLS_BESIDE_PER_TASK, 0)
   if (besideTask === null) return 'task'
   const besideHost = at(inHostCap(host, false), besideHostOf(host), maxRunningOn(host), MAX_CALLS_BESIDE_PER_HOST, countRunning((r, now) => besideHostOf(host)(r, now) && r.owner === owner))
   if (besideHost === null) return 'host'
@@ -327,14 +337,14 @@ export const besideMarks = (p: Place) => ({
 /** What a refusal of a short run at a full cap adds when the places beside it are taken too. */
 export function besideSaid(cap: 'task' | 'host', owner: string, host: string): string {
   const [taken, most] = cap === 'task'
-    ? [countRunning(besideTaskOf(owner)), MAX_CALLS_BESIDE_PER_TASK]
+    ? [countRunning(besideTaskOf(owner, host)), MAX_CALLS_BESIDE_PER_TASK]
     : [countRunning(besideHostOf(host)), MAX_CALLS_BESIDE_PER_HOST]
   return taken >= most ? ` and ${most} short ones beside them` : ''
 }
 
 /** The places a refresh at that cap asks the hosts about. */
 export function capPlaces(cap: Cap, owner: string, host: string): (r: Slot) => boolean {
-  return isCallerCap(cap) ? ofOwner(owner, isWaitCap(cap)) : onHost(host, isWaitCap(cap))
+  return isCallerCap(cap) ? ofOwner(owner, host, isWaitCap(cap)) : onHost(host, isWaitCap(cap))
 }
 
 /**

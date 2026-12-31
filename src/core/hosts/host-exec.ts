@@ -12,7 +12,7 @@
  *     sent, so a revoke or the host's hard stop during the wait for a slot or the dial starts
  *     nothing; a call naming its grant (`grant_id`) runs under that grant only, and never makes
  *     a grant or asks the user;
- *   - at most 4 runs at once per task and 8 per host (64 on a cloud machine that stays on, or a pod), a run that only waits (resumable) in
+ *   - at most 4 runs at once per task (on a pod, 4 on each) and 8 per host (64 on a cloud machine that stays on, or a pod), a run that only waits (resumable) in
  *     places of its own, 8 per task and 32 per host (host-exec-slots.ts); a call at a cap waits in a line for a
  *     slot (takeSlot, host-exec-line.ts), so a burst from parallel agents runs in the order it
  *     came, and one refused is told when its turn comes (retry_after_ms);
@@ -71,7 +71,7 @@ export { HostExecError, callerOf, hostAwayError, hostLostError, hostName, sameMa
 export { assertStillGranted, grantFor, isOwnHost }
 
 // The places the caps count (host-exec-slots.ts): a run that only waits takes none of its host's.
-import { maxRunningOn, noteCloudHost, MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, MAX_WAITING_PER_TASK, BESIDE_MAX_MS, besideMarks, besideSaid, capPlaces, ownPace, type Place, holdersOf, holdersSaid, ownerSaid, placeOwner, lookGeneration, noteSeen, refreshHostOnce, release, resetRefreshesForTest, running, sendBegins, adoptRun, confirmPlace, wakeWaiters, type Slot } from './host-exec-slots.js'
+import { callerScope, maxRunningOn, noteCloudHost, notePodHost, MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, MAX_WAITING_PER_TASK, BESIDE_MAX_MS, besideMarks, besideSaid, capPlaces, ownPace, type Place, holdersOf, holdersSaid, ownerSaid, placeOwner, lookGeneration, noteSeen, refreshHostOnce, release, resetRefreshesForTest, running, sendBegins, adoptRun, confirmPlace, wakeWaiters, type Slot } from './host-exec-slots.js'
 // The calls waiting at a full cap, served in the order they came (host-exec-line.ts).
 import { resetLineForTest, waitInLine, type LineAnswer } from './host-exec-line.js'
 export { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST }
@@ -501,11 +501,23 @@ async function refreshRunning(pred: (r: Slot) => boolean, within: number): Promi
   })))
 }
 
-/** A machine nobody sits at: one in a cloud that stays on, or a pod. A desktop left on for a week stays on too, and is a person's. */
-async function isCloudHost(host: string): Promise<boolean> {
+/**
+ * Reads what kind of machine a host is, for its places: a pod, or another nobody sits at (one in a cloud
+ * that stays on; a desktop left on for a week stays on too, and is a person's). Not known now: it stays
+ * what it was last read as.
+ */
+async function noteHostKind(host: string): Promise<void> {
+  try {
+    const kind = await hostKind(host)
+    notePodHost(host, kind === 'pod')
+    noteCloudHost(host, kind !== 'person')
+  } catch { /* as last read */ }
+}
+
+async function hostKind(host: string): Promise<'pod' | 'cloud' | 'person'> {
   const [{ hostStaysOn, readHostCapabilities }, { isPodHost }, { getConfig }] = await Promise.all([import('./capability-reader.js'), import('../pods/rows.js'), import('../config-manager.js')])
-  if (isPodHost(host, (await getConfig()).hosts ?? {})) return true
-  return await hostStaysOn(host) && ((await readHostCapabilities(host))?.tags.includes('cloud') ?? false)
+  if (isPodHost(host, (await getConfig()).hosts ?? {})) return 'pod'
+  return await hostStaysOn(host) && ((await readHostCapabilities(host))?.tags.includes('cloud') ?? false) ? 'cloud' : 'person'
 }
 
 /**
@@ -521,8 +533,7 @@ async function isCloudHost(host: string): Promise<boolean> {
  */
 async function takeSlot(caller: Caller, host: string, jobId: string, since: number, waitOnly: boolean, background: boolean, short: boolean, quick: boolean, runMs: number, line: ExecCall, recheck: () => Promise<unknown>): Promise<{ ms: number; place: Place }> {
   const t0 = Date.now()
-  // Not known now: its size stays what it was last read as.
-  await isCloudHost(host).then((is) => noteCloudHost(host, is), () => {})
+  await noteHostKind(host)
   // A refresh may use at most half of what is left, so the run itself still fits.
   const share = () => Math.min(DIAL_MS + LIST_MS, (budgetLeft(caller, since) - START_MIN_LEFT_MS) / 2)
   // A foreground run keeps half of what is left for its own output; a background run only needs
@@ -582,12 +593,13 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
     ...(holders.length > 12 ? { moreHolders: holders.length - 12 } : {}),
   })
   const again = retrySaid(firstRetryMs, retryAfterMs, got.retryCapped)
+  const together = callerScope(host) ? 'on one pod' : 'on all hosts together'
   if (full === 'task') {
     const beside = short || quick ? besideSaid('task', owner, host) : ''
     const how = holdersSaid(holders, caller.taskId, 8, owner) || ' Wait for one (host_exec_read) or stop one (host_exec_stop), then run it again.'
-    throw new HostExecError(`${ownerSaid(caller)} already runs ${MAX_RUNNING_PER_TASK} host_exec commands${beside}, the most it may run at once on all hosts together, ${late}.${how}${again}`, 429, 'busy', data)
+    throw new HostExecError(`${ownerSaid(caller)} already runs ${MAX_RUNNING_PER_TASK} host_exec commands${beside}, the most it may run at once ${together}, ${late}.${how}${again}`, 429, 'busy', data)
   }
-  if (full === 'task-waits') throw new HostExecError(`${ownerSaid(caller)} already runs ${MAX_WAITING_PER_TASK} host_exec commands that only wait (resumable), the most it may run at once on all hosts together, ${late}.${holdersSaid(holders, caller.taskId, 8, owner)}${again}`, 429, 'busy', data)
+  if (full === 'task-waits') throw new HostExecError(`${ownerSaid(caller)} already runs ${MAX_WAITING_PER_TASK} host_exec commands that only wait (resumable), the most it may run at once ${together}, ${late}.${holdersSaid(holders, caller.taskId, 8, owner)}${again}`, 429, 'busy', data)
   if (full === 'host-waits') throw new HostExecError(`${await hostName(host)} already runs ${MAX_WAITING_PER_HOST} host_exec commands that only wait (resumable), the most it runs at once for all tasks, ${late}.${holdersSaid(holders, caller.taskId, 8, owner)}${again}`, 429, 'busy', data)
   const beside = short || quick ? besideSaid('host', owner, host) : ''
   throw new HostExecError(`${await hostName(host)} already runs ${maxRunningOn(host)} host_exec commands${beside}, the most it runs at once for all tasks, ${late}.${holdersSaid(holders, caller.taskId, 8, owner)}${again}`, 429, 'busy', data)
@@ -1130,7 +1142,10 @@ async function sameJob(caller: Caller, host: string, jobId: string, t0: number, 
     throw daemonError(reply, 'the host could not read the job')
   }
   // Still running: it holds a slot here too (a call with the same id at once, or the server restarted).
-  if (reply.running === true) adoptRun(jobId, { taskId: caller.taskId, owner: placeOwner(caller), host, until: Date.now() + BACKGROUND_MAX_MS + REPLY_MARGIN_MS, at: 0, waitOnly: reply.resumable === true, ...(typeof reply.ms === 'number' ? { startedAt: Date.now() - reply.ms } : {}) })
+  if (reply.running === true) {
+    adoptRun(jobId, { taskId: caller.taskId, owner: placeOwner(caller), host, until: Date.now() + BACKGROUND_MAX_MS + REPLY_MARGIN_MS, at: 0, waitOnly: reply.resumable === true, ...(typeof reply.ms === 'number' ? { startedAt: Date.now() - reply.ms } : {}) })
+    await noteHostKind(host)
+  }
   log.session.info('host exec: the same job id again, answered with its run', { taskId: caller.taskId, host, jobId })
   const out = { ...await jobAnswer(host, jobId, reply), sameJob: true, ...(other !== undefined ? { sameJobCommand: (await redact(other)).text } : {}) }
   return waitedFor ? { ...out, waitedFor: await waits.shownWait(reply, out, waitedFor, waits.readAtOf(conn, host, caller, jobId, t0)) } : out

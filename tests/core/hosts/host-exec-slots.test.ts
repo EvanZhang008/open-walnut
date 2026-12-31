@@ -4,7 +4,7 @@
  * for a result could fill a host's places, and calls with real work would be refused as busy.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BESIDE_MAX_MS, MAX_CALLS_BESIDE_PER_HOST, MAX_CALLS_BESIDE_PER_TASK, MAX_RUNNING_PER_CLOUD_HOST, MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, MAX_WAITING_PER_TASK, besideSaid, capReached, placeFor, countRunning, noteCloudHost, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, placeOwner, TEST_RUN_PREFIX, TRIGGER_CALLER_SID, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
+import { BESIDE_MAX_MS, MAX_CALLS_BESIDE_PER_HOST, MAX_CALLS_BESIDE_PER_TASK, MAX_RUNNING_PER_CLOUD_HOST, MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, MAX_WAITING_PER_TASK, besideSaid, capPlaces, capReached, placeFor, countRunning, noteCloudHost, notePodHost, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, placeOwner, TEST_RUN_PREFIX, TRIGGER_CALLER_SID, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
 
 function take(id: string, taskId: string, host: string, waitOnly: boolean, until = Date.now() + 60_000, owner = taskId): void {
   const slot: Slot = { taskId, owner, host, until, at: 0, waitOnly }
@@ -34,6 +34,33 @@ describe('host_exec places', () => {
       expect(placeFor('t-new', 'cloud', false, false)).toBe('host')
     } finally { noteCloudHost('cloud', false) }
     expect(capReached('t-new', 'cloud', false)).toBe('host')
+  })
+
+  it('one caller\'s runs on a pod take none of its places on the next pod or on any other host, and still end at 4 on each', () => {
+    const pods = Array.from({ length: 40 }, (_, i) => `pod-check-${i}`)
+    pods.forEach((p) => notePodHost(p, true))
+    try {
+      // One run and one wait on each, all by one caller, over 40 pods.
+      for (const p of pods) {
+        expect(placeFor('lands', p, false, false)).toMatchObject({ full: null })
+        expect(placeFor('lands', p, true, false)).toMatchObject({ full: null })
+        take(`r-${p}`, 'lands', p, false)
+        take(`w-${p}`, 'lands', p, true)
+      }
+      // They leave its places on machines that are no pod alone, and those leave the pods' alone.
+      for (let i = 0; i < MAX_RUNNING_PER_TASK; i++) {
+        expect(capReached('lands', 'big', false)).toBeNull()
+        take(`b${i}`, 'lands', i % 2 ? 'big' : 'other', false)
+      }
+      expect(capReached('lands', 'big', false)).toBe('task')
+      expect(placeFor('lands', pods[0], false, false)).toMatchObject({ full: null })
+      // On one pod it ends at 4, short ones beside it at 2, and the refusal names that pod's runs alone.
+      for (let i = 1; i < MAX_RUNNING_PER_TASK; i++) take(`more${i}`, 'lands', pods[0], false)
+      expect(placeFor('lands', pods[0], false, false)).toBe('task')
+      expect(placeFor('lands', pods[0], false, true)).toMatchObject({ besideTask: true })
+      expect(new Set(holdersOf(capPlaces('task', 'lands', pods[0]), '').map((h) => h.host))).toEqual(new Set([pods[0]]))
+      expect(placeFor('lands', pods[1], false, false)).toMatchObject({ full: null })
+    } finally { pods.forEach((p) => notePodHost(p, false)) }
   })
 
   it('waits never fill their host: work starts beside any number of them', () => {

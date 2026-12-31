@@ -26,7 +26,7 @@ vi.mock('../../../src/core/hosts/link.js', () => ({
 vi.mock('../../../src/core/hosts/host-display-name.js', () => ({ hostDisplayNameFor: (h: string) => h }))
 vi.mock('../../../src/core/sessions/session-send-core.js', () => ({ resolveCaller: async () => ({ kind: 'session', record: { taskId: 't-line', claudeSessionId: 's-line', host: 'devbox' } }) }))
 vi.mock('../../../src/core/task-manager.js', () => ({ getTask: async () => ({ title: 'Line calls' }) }))
-vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ hosts: { macbox: {}, devbox: {} } }) }))
+vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ hosts: { macbox: {}, devbox: {}, 'pod-check-1': { pod: {} } } }) }))
 vi.mock('../../../src/core/hosts/joined-twins.js', () => ({ joinedAliasOf: () => () => null, foundTwinAliasOf: () => () => null }))
 vi.mock('../../../src/core/hosts/host-exec-prompts.js', () => ({ promptRefusal: async () => null }))
 vi.mock('../../../src/core/hosts/host-exec-jobs.js', () => ({ startedRun: () => undefined, noteStarted: async () => {} }))
@@ -52,6 +52,19 @@ afterEach(async () => {
 })
 
 describe('host_exec calls in the line', () => {
+  it('a call to a pod runs at once while its caller\'s four places are taken on other hosts', async () => {
+    fillTaskCap()
+    const onPod = execOnHost({ host: 'pod-check-1', command: 'echo pod' }, 's-line')
+    const onMac = execOnHost({ host: 'macbox', command: 'echo mac' }, 's-line').then(() => null, (e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await onPod).toMatchObject({ running: false, exitCode: 0 })
+    expect(stand.runs).toHaveLength(1)
+    // The other hosts' limit still holds.
+    await vi.advanceTimersByTimeAsync(180_000)
+    expect(await onMac).toMatchObject({ status: 429, code: 'busy' })
+    expect(stand.runs).toHaveLength(1)
+  })
+
   it('a call whose caller left while it waited never runs, and its place goes to no one', async () => {
     fillTaskCap()
     const gone = new AbortController()
