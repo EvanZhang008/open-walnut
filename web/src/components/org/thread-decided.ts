@@ -24,7 +24,7 @@ import { DECISION_BOX, answersDecision, type Stay } from './ack-stay';
 import type { AckStaysStore } from './ack-stay-store';
 import { besideDecided } from './beside-decided';
 import { besidePick } from './decision-answer';
-import { answerTakenBack, asAsked, asksHim } from './kept-question';
+import { answerTakenBack, asAsked, asksHim, questionNameOf } from './kept-question';
 import { eachOf } from './request-each';
 import { without } from './request-more-answers';
 import { ownPart } from './request-runs';
@@ -74,12 +74,26 @@ export const asksAnew = (s: Stay | undefined, t: OrgThread): boolean => answersD
 export const decidedStands = (store: AckStaysStore, card: string | undefined): boolean => !!card && !!KEPT.get(store)?.get(card)?.length;
 
 
-/** The questions `row` keeps that nothing ended. */
-const openAsks = (row: OrgThread): ThreadReply[] => [row.opener, ...(row.messages ?? [])].flatMap((m) => ((m as { replies?: ThreadReply[] } | undefined)?.replies ?? []).filter((r) => r.kind === 'ask' && !r.acted));
+/** Every question `row` keeps. */
+const asksIn = (row: OrgThread): ThreadReply[] => [row.opener, ...(row.messages ?? [])].flatMap((m) => ((m as { replies?: ThreadReply[] } | undefined)?.replies ?? []).filter((r) => r.kind === 'ask'));
+/** Those that nothing ended. */
+const openAsks = (row: OrgThread): ThreadReply[] => asksIn(row).filter((r) => !r.acted);
 /** The question of the picture `d`, as the thread kept it at his press. */
 const askedThen = (d: Decided): ThreadReply[] => openAsks(d.row);
 /** The ids the server says its status by. */
 export const asksOf = (d: Decided): string[] => askedThen(d).flatMap((r) => r.id ?? []);
+
+/** The ids his answer to the picture `d` names its question by. */
+const idsOf = (d: Decided): (string | undefined)[] => [asAsked(d.row).askId, d.row.ask_id, d.row.heldAsk?.id];
+/**
+ * The reply of `t` that keeps the question of the picture `d`, by name, where the thread had none at his press. Put again in the same words a question
+ * has the same id: the first one filed since is his, a later one is another question.
+ */
+function askedAs(d: Decided, t: OrgThread): string | undefined {
+  const had = new Set(asksIn(d.row).map(questionNameOf)), ids = idsOf(d);
+  const its = asksIn(t).filter((r) => !!r.askId && ids.includes(r.askId) && !had.has(questionNameOf(r))).sort((a, b) => a.at.localeCompare(b.at))[0];
+  return its && questionNameOf(its);
+}
 
 /** The moment of the newest words on the thread `t`: what is said after it is news. */
 const newestIn = (t: OrgThread): string => [t.updatedAt, t.replyAt, t.needsAt].filter((x): x is string => !!x).sort().pop() ?? '\uffff';
@@ -97,8 +111,8 @@ const wordsOf = (b: Box): string[] => [b.text, ...(b.more ?? []).map((r) => r.te
 
 /** His message `m` is the answer the picture `d` says he gave: the option he picked, marked there, and what he typed, whole. One with pictures says more. */
 function answerIn(d: Decided, m: OrgThreadMessage): boolean {
-  const id = answeredAsk(m), then = asAsked(d.row);
-  if (!id || ![then.askId, d.row.ask_id, d.row.heldAsk?.id].includes(id) || m.images?.length || !(d.pick || d.typed)) return false;
+  const id = answeredAsk(m);
+  if (!id || !idsOf(d).includes(id) || m.images?.length || !(d.pick || d.typed)) return false;
   return flat(besidePick(m.text, d.pick)) === flat(d.typed ? ownWords(d.typed) : '');
 }
 
@@ -113,7 +127,8 @@ function lessPicture(d: Decided, b: Box, t: OrgThread): Box | null {
   if (b.kind === 'decision') return b;
   // The question itself by its name, whatever the thread says of it by now: by its words and its time it stood a second time, under "Replied",
   // once either had changed since his press. The words beside it have no name.
-  const again = (w: { text?: string; at?: string; askOf?: string }): boolean => (!!w.askOf && w.askOf === d.box.askOf) || !!w.text?.trim() && !(w.at && w.at > d.until) && !d.said.has(flat(ownPart(w.text))) && saysIt(d, w.text);
+  // A task's own question (its status report's) is no reply of the thread at his press: by the id it was asked by, once the thread keeps it (askedAs).
+  const name = d.box.askOf ?? askedAs(d, t), again = (w: { text?: string; at?: string; askOf?: string }): boolean => (!!w.askOf && w.askOf === name) || !!w.text?.trim() && !(w.at && w.at > d.until) && !d.said.has(flat(ownPart(w.text))) && saysIt(d, w.text);
   const more = b.more?.filter((r) => !again(r)), his = b.messages.filter((m) => answerIn(d, m)).map((m) => m.id);
   const was = d.bare.get(b.key), own = !b.live && again(b);
   // The card of his answer, and of what came on it, is the question's (decision-answer.ts), which is the picture now: they stand under that, never in the Request over it.

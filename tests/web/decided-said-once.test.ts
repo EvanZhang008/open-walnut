@@ -111,6 +111,32 @@ describe('the question he answered is on the card once while he looks', () => {
     expect(came!.b).toMatchObject({ text: REPLY, inDecision: ['tm-1'] })
     expect(came!.b.card).toBeUndefined()
   })
+  // The question of the task's own status report: on the card as he presses, and a message of the thread only once his answer is in.
+  it.each([false, true])('a question the thread had no message of at his press: still once as his answer and the reply come in (typed: %s)', (typed) => {
+    const s = store(), whole = row('apart', 'asked', { typed }) as unknown as Record<string, any>, { needsAt: _none, ...rest } = whole
+    const asked = { ...rest, updatedAt: at(0), replyAt: undefined, heldAsk: { id: 'ask-1', ask: Q, more: WHY, was: 'working', at: at(19) }, opener: { ...whole.opener, replies: whole.opener.replies.filter((r: { kind: string }) => r.kind !== 'ask') } } as unknown as OrgThread
+    const parts = { question: Q, description: WHY }, stay = { row: asked, base: '', filed: true, done: false, whole: true, boxes: new Set(), said: true, ...(typed ? { word: 'Replied', sent: { text: TYPED, pictures: 0 } } : { word: 'Chose South bed', sent: { text: 'South bed', pictures: 0, pick: true } }) } as unknown as Stay
+    let before: LastDrawn = { placed: boxesInTimeOrder(boxesOf(asked)).map((b) => ({ place: b.key, b })), parts }
+    expect(before.placed.some((x) => x.b.kind === 'decision'), 'the question waits for him').toBe(true)
+    for (const step of ['answered', 'replied'] as const) {
+      const t = row('apart', step, { typed }), boxes = boxesOf(t), placed = placeDecided(s, 'card-1', t, stay, boxesInTimeOrder(boxes), parts, before), earlier = besidePictures(placed, boxes.earlier, t)
+      before = { placed, earlier, parts }
+      const all = [...placed.map((x) => x.b), ...earlier]
+      expect(all.flatMap((b) => [b, ...(b.more ?? [])]).filter((x) => x.decided || x.chose || x.askOf === 'rp-2').map((x) => ('kind' in x ? x.kind : 'more')), `${step}: nowhere but in the box he pressed in`).toEqual([])
+      expect(placed.filter((x) => x.decided), `${step}: which stands`).toHaveLength(1)
+      expect(all.flatMap((b) => [b, ...(b.more ?? [])]).filter((x) => x.text?.includes(REPLY)), `${step}: and the reply`).toHaveLength(step === 'replied' ? 1 : 0)
+    }
+  })
+  it('put again in the same words and answered elsewhere while the box stands: that one is another question, and stands too', () => {
+    const s = store(), whole = row('apart', 'asked') as unknown as Record<string, any>
+    const asked = { ...whole, updatedAt: at(0), replyAt: undefined, needsAt: undefined, opener: { ...whole.opener, replies: whole.opener.replies.filter((r: { kind: string }) => r.kind !== 'ask') } } as unknown as OrgThread
+    const stay = { row: asked, base: '', filed: true, done: false, whole: true, boxes: new Set(), said: true, word: 'Chose South bed', sent: { text: 'South bed', pictures: 0, pick: true } } as unknown as Stay
+    const box = (id: string, m: number) => ({ key: id, ackId: id, kind: 'update', messages: [], text: WHY, at: at(m), ack: null, askOf: id }) as const
+    const t = row('apart', 'replied') as unknown as Record<string, any>, first = t.opener.replies.find((r: { kind: string }) => r.kind === 'ask')
+    const twice = { ...t, opener: { ...t.opener, replies: [...t.opener.replies, { ...first, id: 'rp-9', at: at(45) }] } } as unknown as OrgThread
+    const before: LastDrawn = { placed: [{ place: 'decision', b: { key: 'decision', ackId: 'description', kind: 'decision', messages: [], at: at(20), ack: null } }], parts: { question: Q, description: WHY } }
+    expect(placeDecided(s, 'card-1', twice, stay, [box('rp-2', 20), box('rp-9', 45)], before.parts, before).map((x) => x.b.key)).toEqual(['decision', 'rp-9'])
+  })
   it('the same words said again after his press are news', () => {
     const s = store(), asked = row('longer', 'asked'), parts = { question: Q, description: asked.reply! }, before: LastDrawn = { placed: boxesInTimeOrder(boxesOf(asked)).map((b) => ({ place: b.key, b })), parts }
     const stay = { row: asked, base: '', filed: true, done: false, whole: true, boxes: new Set(), said: true, word: 'Chose South bed', sent: { text: 'South bed', pictures: 0, pick: true } } as unknown as Stay
