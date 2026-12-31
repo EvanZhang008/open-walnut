@@ -65,7 +65,7 @@ const NO_CONVERSATIONS: Record<string, string> = {
   'cache.idle-stop-declined': 'idle stops', 'cache.delivery-ledger': 'delivery steps, no text', 'cache.loaded-tools': 'tool names',
   'cache.cloud-chat-lanes': 'catch-up marks', 'cache.search-replica': 'copy state', 'cache.task-replica': 'copy state',
   'cache.task-replica-leader': 'a leader id', 'cache.host-replica': 'copy manifests', 'cache.history-archive-due': 'a date',
-  'cache.slash-palette': 'command lists', 'cache.session-costs': 'costs', 'cache.history-dead-sets': 'line numbers',
+  'cache.slash-palette': 'command lists', 'cache.session-costs': 'costs', 'cache.history-dead-sets': 'line numbers', 'cache.sync-exit-clean': 'lengths and hashes of task notes, no text',
   'cache.host-history-bases': 'row hashes', 'cache.transcript-export-memo': 'export keys', 'cache.transcript-archive-heads': 'stamps',
   'cache.session-changes': 'file snapshots', 'cache.diff-summaries': 'diff summaries', 'local.drafts': 'unsent drafts',
   'local.led-asks': 'approvals', 'local.push-test': 'a test push request and its result: times and counts',
