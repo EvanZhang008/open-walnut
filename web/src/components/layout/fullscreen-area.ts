@@ -45,6 +45,8 @@ export interface FullscreenArea {
    * keepAcrossRoutes): it still reads the edge, but nothing on screen is full screen.
    */
   retain(onScreen?: boolean): () => void;
+  /** Ends a slide of the page area still going, so its boxes are read where they stay. */
+  settle(): void;
   /** A sheet that reads the edge is drawn. */
   inUse(): boolean;
   /** A sheet is full screen on screen now (not only drawn behind an away page). */
@@ -80,6 +82,7 @@ export function createFullscreenArea(write: (value: string) => void): Fullscreen
       if (readers > 0) publish(true);
       return () => { if (read === next) { read = null; settle = undefined; } };
     },
+    settle() { settle?.(); },
     moved() { if (readers > 0) publish(false); },
     retain(onScreen = true) {
       readers += 1;

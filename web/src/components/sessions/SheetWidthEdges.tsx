@@ -257,8 +257,9 @@ export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefO
     // STILL_FRAMES frames. Never every frame for as long as the sheet is open: that read forced a
     // full style and layout of the page at every frame while the page's animations ran (2026-12-10,
     // the Mac app's page on Org: a quarter of its main thread; tests/e2e/browser/idle-frame-loops.spec.ts).
+    // First measured by the frame `wake` asks for below, the one that draws the sheet: read here,
+    // right after the width's write, it laid the whole page out once more inside the press.
     const measure = () => setRange(rangeOf(panel));
-    measure();
     let seen = '';
     let frame = 0;
     let still = 0;

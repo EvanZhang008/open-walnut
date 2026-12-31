@@ -48,6 +48,8 @@ export interface WindowEndArgs {
   setTruncationOffset: Dispatch<SetStateAction<number>>;
   /** The scroll-to-bottom arrow's way to the live end (End and Cmd/Ctrl+Down go there too). */
   onLiveEnd: () => void;
+  /** That trip cut the rows above: whoever asked for them (the review column) asks no more. */
+  onEndTaken: () => void;
   /** The row of the reader's line while a change of the box's size waits for the line anchor
    *  (useLineAnchor `keptRow`); none: the row at the box's top. */
   keptRow?: () => string | null;
@@ -120,6 +122,8 @@ export function useWindowEnd(a: WindowEndArgs) {
   const belowNudgedAt = useRef(-1);
   const onLiveEnd = useRef(a.onLiveEnd);
   onLiveEnd.current = a.onLiveEnd;
+  const onEndTaken = useRef(a.onEndTaken);
+  onEndTaken.current = a.onEndTaken;
 
   /**
    * A jump or a restore: the window reaches back to row `from` and moves to row `at`, which it
@@ -261,7 +265,7 @@ export function useWindowEnd(a: WindowEndArgs) {
 
   return {
     on, nudge, below, focus, endAnchor, domRows, boxScrolling, lastScrollAt: a.lastScrollAt, quietMs: a.quietMs, setNudge, setTruncationOffset, containerRef, ignoreScrollUntil,
-    isAtBottom, nudgeAsked, nearSeen, endAsked, endSeen, belowNudgedAt, endTaken,
+    isAtBottom, nudgeAsked, nearSeen, endAsked, endSeen, belowNudgedAt, endTaken, onEndTaken,
     showRows, toLiveEnd, askBelow, focusReached, reset, setShown, boundFor, took,
   };
 }
@@ -277,7 +281,7 @@ export type WindowEnd = ReturnType<typeof useWindowEnd>;
 export function useWindowEndCommit(end: WindowEnd, events: WindowEvents, onToEnd: () => void): void {
   const {
     domRows, focus, boxScrolling, setTruncationOffset, containerRef, ignoreScrollUntil, lastScrollAt, quietMs, setNudge,
-    endAnchor, below, nudgeAsked, nearSeen, endAsked, endSeen, isAtBottom, belowNudgedAt, nudge, focusReached, endTaken,
+    endAnchor, below, nudgeAsked, nearSeen, endAsked, endSeen, isAtBottom, belowNudgedAt, nudge, focusReached, endTaken, onEndTaken,
   } = end;
   useLayoutEffect(() => {
     domRows.current = events.rows;
@@ -287,7 +291,7 @@ export function useWindowEndCommit(end: WindowEnd, events: WindowEvents, onToEnd
     endSeen.current = events.endAt;
     nudgeAsked.current = false;
     if (events.cutAbove) setTruncationOffset((t) => Math.min(t, events.fromStart));
-    if (events.toEnd && events.cutAbove) endTaken.current = true;
+    if (events.toEnd && events.cutAbove) { endTaken.current = true; onEndTaken.current(); }
     if (events.toEnd) {
       focus.current = null;
       onToEnd();

@@ -17,6 +17,7 @@ const { useWindowEnd, useWindowEndCommit } = await import('../../web/src/compone
 const ROWS = Array.from({ length: 40 }, (_, i) => ({ role: 'user' as const, text: `row ${i}`, timestamp: '', msgId: `m${i}` }))
 let renders = 0
 let nudges: number[] = []
+let endsTaken = 0
 let api: ReturnType<typeof useWindowEnd> | null = null
 
 /** A restore that asks for row 5 on every pass, as tryRestore does while its row is not found. */
@@ -27,7 +28,7 @@ function Harness({ on, restore = true }: { on: boolean; restore?: boolean }) {
   const isAtBottom = useRef(false)
   const lastScrollAt = useRef(0)
   const ignoreScrollUntil = useRef(0)
-  const end = useWindowEnd({ sessionId: 's1', on, containerRef, isAtBottom, lastScrollAt, ignoreScrollUntil, quietMs: 150, setTruncationOffset, onLiveEnd: () => {} })
+  const end = useWindowEnd({ sessionId: 's1', on, containerRef, isAtBottom, lastScrollAt, ignoreScrollUntil, quietMs: 150, setTruncationOffset, onLiveEnd: () => {}, onEndTaken: () => { endsTaken++ } })
   end.setShown(ROWS)
   api = end
   nudges.push(end.nudge)
@@ -102,7 +103,7 @@ function PassHarness({ box = false }: { box?: boolean }) {
   const isAtBottom = useRef(false)
   const lastScrollAt = useRef(0)
   const ignoreScrollUntil = useRef(0)
-  const end = useWindowEnd({ sessionId: 's1', on: true, containerRef, isAtBottom, lastScrollAt, ignoreScrollUntil, quietMs: 150, setTruncationOffset, onLiveEnd: () => {} })
+  const end = useWindowEnd({ sessionId: 's1', on: true, containerRef, isAtBottom, lastScrollAt, ignoreScrollUntil, quietMs: 150, setTruncationOffset, onLiveEnd: () => {}, onEndTaken: () => { endsTaken++ } })
   end.setShown(ROWS)
   api = end
   const events = useMemo(() => {
@@ -183,17 +184,19 @@ describe('the review column after a trip to the live end', () => {
   it('stands down until the reader widens the window again (2026-12-08 review: it widened straight back, two passes a press)', async () => {
     await act(async () => { root!.render(createElement(StrictMode, null, createElement(PassHarness))) })
     expect(api!.endTaken.current).toBe(false)
+    const before = endsTaken
     await act(async () => { api!.toLiveEnd() })
     expect(api!.endTaken.current, 'the trip cut the rows above').toBe(true)
+    expect(endsTaken, 'and the review column asks for its rows no more').toBeGreaterThan(before)
     await act(async () => { api!.showRows(3, 3) })
     expect(api!.endTaken.current, 'a jump widens the window again').toBe(false)
     // The review column's reach back reads it first (SessionChatHistory.tsx), and the presses of
     // "Load earlier turns" clear it.
     const fs = await import('node:fs')
     const src = fs.readFileSync(new URL('../../web/src/components/sessions/SessionChatHistory.tsx', import.meta.url), 'utf8')
-    const at = src.indexOf("if (!review.on) { reviewFetchedFor.current = null; return; }")
+    const at = src.indexOf("if (!reviewOpen) { reviewFetchedFor.current = null; ")
     expect(at).toBeGreaterThan(0)
-    expect(src.slice(at, at + 400)).toContain('if (windowEnd.endTaken.current) return;')
+    expect(src.slice(at, at + 440)).toContain('if (windowEnd.endTaken.current) return;')
     expect(src.split('windowEnd.endTaken.current = false;').length - 1, 'both Load earlier buttons').toBe(2)
   })
 })

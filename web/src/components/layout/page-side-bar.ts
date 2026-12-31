@@ -15,6 +15,7 @@
  */
 import { useCallback } from 'react';
 import { insideAwayHome } from '@/utils/home-away';
+import { boxAhead } from './boxes-ahead';
 import { besidePanes } from './full-screen-side-bars';
 import { shownText, storedView, usePageViewOf, viewKey, writeView } from '@/utils/view-memory';
 
@@ -81,7 +82,7 @@ function besideEdge(): number | null {
  * sliver; the rail then puts back the one it just brought out (besideFits).
  */
 export function pageAreaLeft(main: Element): number {
-  const pageLeft = main.getBoundingClientRect().left;
+  const pageLeft = boxAhead(main).left;
   const edge = besideEdge();
   const left = edge !== null && window.innerWidth - edge >= FULLSCREEN_AREA_MIN ? Math.max(pageLeft, edge) : pageLeft;
   return Math.max(0, Math.round(left));

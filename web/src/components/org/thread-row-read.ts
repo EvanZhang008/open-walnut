@@ -16,7 +16,7 @@ import { partsIn, standsNow, type PlaceRow } from './view-place-parts';
 const CARD_ROWS = 'li.org-thread[data-thread-id]:not([data-copy]):not(.is-merged), li.org-thread-folded[data-thread-id]:not([data-copy])';
 /** The task below a row's record is from (a thread moved down keeps a pointer here under the same id). */
 export const ownerOfRow = (el: Element): string | undefined => el.getAttribute('data-owner') ?? undefined;
-const cardRowsOf = (root: Element): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(CARD_ROWS)).filter((el) => el.closest('[data-testid="org-threads"]') === root);
+export const cardRowsOf = (root: Element): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(CARD_ROWS)).filter((el) => el.closest('[data-testid="org-threads"]') === root);
 
 /** The items of Time by conversation (ThreadTimeList.tsx), in the order drawn: each named by its own id. */
 const itemRowsOf = (root: Element): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>('.thread-time-item[data-group]'));

@@ -1000,6 +1000,11 @@ test.describe('asks on turns that are not loaded', () => {
     }
     // The reader stays where they were: that row is still on screen.
     await expect(history.locator(`[data-message-id="${newestId}"]`).first()).toBeInViewport()
+    // Out of full screen and in again at once, the rows of the older asks still kept: every card is back.
+    await leaveFullscreen(page)
+    await expect(sidebarCards(panel)).toHaveCount(0)
+    await panel.getByRole('button', { name: 'Expand session to full screen' }).click()
+    await expect(sidebarCards(panel)).toHaveCount(3, { timeout: 20_000 })
 
     // A picture sent from a card's box, read back from the transcript after a
     // reload: its bubble shows the picture and the words, never Walnut's
@@ -1013,8 +1018,16 @@ test.describe('asks on turns that are not loaded', () => {
     await expect(recent.locator('[data-testid="thread-card-pictures"] img')).toHaveCount(1)
     await clickInPlace(page, recent.locator('textarea.thread-card-input'))
     await page.keyboard.type('What is in this picture?')
+    // They scrolled since the column opened: what comes in now leaves the line they read where it is.
+    const read = await history.evaluate((el) => {
+      const top = el.getBoundingClientRect().top
+      const row = [...el.querySelectorAll<HTMLElement>('[data-message-id]')].find((r) => r.getBoundingClientRect().bottom > top + 80)!
+      return { id: row.dataset.messageId!, y: row.getBoundingClientRect().top }
+    })
     await page.keyboard.press('Enter')
     await expect(recent.locator('.thread-review-body')).toContainText('processed your message', { timeout: 30_000 })
+    const after = await history.locator(`[data-message-id="${read.id}"]`).first().evaluate((r) => r.getBoundingClientRect().top)
+    expect(Math.abs(after - read.y), 'the line read (px)').toBeLessThanOrEqual(2)
     // Out of full screen before the load (the kept full screen is not what this checks).
     await leaveFullscreen(page)
     await page.reload()

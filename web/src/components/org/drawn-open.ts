@@ -103,6 +103,8 @@ export function drawsOther(id: string): boolean {
   const d = drawn.get(id);
   return !!d && (!!d.shown || !!d.outlived || !!d.first && (!!d.first.held.open || !!d.first.behind));
 }
+/** The threads whose card a new drawing makes another one: how tall one stands now says nothing of it. */
+export const drawnOtherwise = (): Set<string> => new Set([...drawn.keys()].filter(drawsOther).map(threadOf));
 /** The next draw of card `id` starts a drawing: the pictures of what he did in the last one are over. */
 export const endsDrawing = (id: string): boolean => !drawn.get(id)?.first;
 /** Whether the picture of his press `row` is over in the drawing that stands. */

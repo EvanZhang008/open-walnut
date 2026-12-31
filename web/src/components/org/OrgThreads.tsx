@@ -773,7 +773,7 @@ function ThreadSoon({ t, listed, now, owner, shared }: { t: OrgThread; listed: b
   const stand = useStandIn(cardKey(t.id));
   // The group its card reads, as ThreadCard and PoppedThreadCard read it.
   const { group } = threadBadge(t, listed, now, useAtWork(), backingNode(owner), t.owner ? undefined : shared);
-  return <li className="org-thread is-soon" data-testid="org-thread-soon" data-thread-id={t.id} data-group={group} ref={stand.ref} onPointerDown={stand.onPointerDown}><span className="org-thread-head" data-peek-row=""><span className="org-thread-title">{t.title}</span></span></li>;
+  return <li className="org-thread is-soon" data-testid="org-thread-soon" data-thread-id={t.id} data-group={group} ref={stand.ref} style={stand.style} onPointerDown={stand.onPointerDown}><span className="org-thread-head" data-peek-row=""><span className="org-thread-title">{t.title}</span></span></li>;
 }
 
 /** One thread of his list as every surface draws it: a thread of a task below is the ask card

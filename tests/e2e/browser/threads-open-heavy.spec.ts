@@ -15,8 +15,10 @@
  *     title (or who asked, on the new screen) until they draw; a few frames later every card is.
  *
  * Making, styling and laying out every card in the click's frame makes its cost grow with the list.
- * So web/src/components/org/cards-soon.tsx draws the first six cards in the click's frame and three
- * a frame after.
+ * So web/src/components/org/cards-soon.tsx draws the first cards in the click's frame (six at most)
+ * and the rest after, a few a frame at most and none while the reader scrolls or presses. A switch
+ * between the view's own List and Time is held to the same rule, and to the 300 ms a switch may take:
+ * the first visit to Time once drew every card in its click.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
@@ -29,6 +31,7 @@ import { TEST_PORT, call, removeMade, taskWithThreads } from './threads-view-sea
 import { holdServerFlags } from './server-flags'
 import { nodeSays } from './thread-reply-card-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { TIME_FLAGS, TIME_SERVER_ON } from './thread-time-helpers'
 
 test.use({ viewport: { width: 1600, height: 900 } })
 test.describe.configure({ mode: 'serial' })
@@ -242,6 +245,93 @@ test('a link to a card deep in the list, pressed while the cards draw: the cards
     // From its first frame in view to the end it stands at the top, never pushed down and back: a jump
     // must not stop short of the top and then move once the cards below it draw.
     expect(moved, `the card stands at the top of the view in every frame: ${facts}`).toBe(0)
+  } finally {
+    await release(request)
+  }
+})
+
+test('a switch between List and Time draws the screen in the click and the rest after it, and what is read never moves while they come', async ({ page, request, browserName }) => {
+  test.skip(browserName !== 'chromium', 'the CPU budget is judged in Chromium only')
+  await pinPageFlags(page, [...TIME_FLAGS, 'threads_request_response', 'threads_conversation_status', 'threads_time_view', 'threads_cards_tree', 'threads_layers'])
+  const release = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, { ...TIME_SERVER_ON, threads_request_response: true })
+  try {
+    const panel = await openHeavyHome(page)
+    const chip = panel.getByTestId('session-threads-chip')
+    const pane = panel.getByTestId('session-threads-pane')
+    const paneSel = `${REAL_PANEL}[data-session-id="${lead.sid}"] [data-testid="session-threads-pane"]`
+    await expect(chip).toBeVisible({ timeout: 30_000 })
+    await chip.click()
+    const cards = pane.locator('[data-testid="org-thread"]:not([data-copy])')
+    await expect.poll(() => cards.count(), { timeout: 60_000 }).toBeGreaterThan(31)
+    await expect(pane.locator(SOON)).toHaveCount(0, { timeout: 60_000 })
+    const reference = await referenceDrawMs(page, (await cpuClock(page, browserName))!)
+    const budget = longTaskBudget(300, reference)
+    // Time first, never seen in this list: no place of it is kept, and it draws no more for that.
+    const told: Array<Opened & { to: string; cards: number }> = []
+    for (const to of ['time', 'list', 'time', 'list'] as const) {
+      const seen = await openCounted(pane.getByTestId(`org-threads-view-${to}`), paneSel)
+      told.push({ to, ...seen, cards: await cards.count() })
+      await expect(pane.locator(SOON)).toHaveCount(0, { timeout: 60_000 })
+      await page.waitForTimeout(400)
+    }
+    const facts = JSON.stringify({ told, reference, budget })
+    console.log('THREADS SWITCH ' + facts)
+    for (const s of told) {
+      expect(s.soon, `the click draws the screen's cards, the rest wait: ${facts}`).toBeGreaterThan(OPEN / 2)
+      expect(s.cpu, `the click's work before its first frame, ms of CPU (budget ${budget}): ${facts}`).toBeLessThanOrEqual(budget)
+    }
+
+    // Back to the List, and scrolled down at once while its cards still come: the row read then stands
+    // still in every frame until the last one is drawn, those above it included.
+    await pane.getByTestId('org-threads-view-time').click()
+    await expect(pane.locator(SOON)).toHaveCount(0, { timeout: 60_000 })
+    await pane.getByTestId('org-threads-view-list').click()
+    const box = (await pane.locator('.session-threads-body').boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 900)
+    const still = await page.evaluate((sel) => new Promise<{ id: string; tops: number[]; waited: number }>((done) => {
+      const root = document.querySelector<HTMLElement>(`${sel} .session-threads-body`)!
+      const rows = () => [...root.querySelectorAll<HTMLElement>('[data-testid="org-thread"][data-thread-id]:not([data-copy]), [data-testid="org-thread-soon"]')]
+      const soon = () => root.querySelectorAll('[data-testid="org-thread-soon"]').length
+      const after = (cb: () => void) => { const c = new MessageChannel(); c.port1.onmessage = () => cb(); c.port2.postMessage(0) }
+      let last = -1
+      let quiet = 0
+      // The wheel's own scroll is over once the box stood for ten frames.
+      const settle = () => {
+        quiet = root.scrollTop === last ? quiet + 1 : 0
+        last = root.scrollTop
+        if (quiet < 10) { requestAnimationFrame(settle); return }
+        const top = root.getBoundingClientRect().top
+        const read = rows().find((r) => r.getBoundingClientRect().bottom > top + 60)!
+        const id = read.dataset.threadId!
+        const waited = soon()
+        const tops: number[] = []
+        const look = () => {
+          const r = rows().find((x) => x.dataset.threadId === id)
+          tops.push(r ? Math.round((r.getBoundingClientRect().top - top) * 10) / 10 : NaN)
+          if (soon() === 0 || tops.length > 6_000) done({ id, tops, waited })
+          else requestAnimationFrame(() => after(look))
+        }
+        look()
+      }
+      requestAnimationFrame(settle)
+    }), paneSel)
+    const moved = still.tops.filter((y) => !(Math.abs(y - still.tops[0]!) <= 1))
+    console.log('THREADS STILL ' + JSON.stringify({ frames: still.tops.length, waited: still.waited, first: still.tops[0], last: still.tops.at(-1), moved: moved.length }))
+    expect(still.waited, 'cards were still to come when the scroll stopped').toBeGreaterThan(0)
+    expect(moved, `the row read stands still while the cards around it draw: ${JSON.stringify(still.tops.slice(0, 40))}`).toEqual([])
+
+    // He writes in a card far down the list and goes on writing as he presses Time: every key lands in
+    // that card's field there, though the cards around it are still to come.
+    await expect(pane.locator(SOON)).toHaveCount(0, { timeout: 60_000 })
+    const far = cards.nth(12)
+    const id = (await far.getAttribute('data-thread-id'))!
+    await far.locator('[data-testid="org-thread-reply-key"], textarea').first().click({ timeout: 15_000 })
+    await page.keyboard.type('Half a')
+    await pane.getByTestId('org-threads-view-time').click()
+    expect(await pane.locator(SOON).count(), 'most cards are still to come').toBeGreaterThan(OPEN / 2)
+    await page.keyboard.type(' sentence, then the rest', { delay: 60 })
+    await expect(pane.locator(`[data-thread-id="${id}"] textarea`).first()).toHaveValue('Half a sentence, then the rest')
   } finally {
     await release(request)
   }

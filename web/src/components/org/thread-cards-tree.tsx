@@ -38,6 +38,7 @@
  * sweep) shows the list first (`toList`), so the card it asks for is there to show. A list with no
  * task of its own has no card a row could bring into view: no switch there.
  */
+import { traceInteraction } from '@/utils/interaction-timer';
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -53,9 +54,11 @@ import { TimeWayMenu } from './TimeWayMenu';
 import { PLACED_ATTR } from './leave-scroll';
 import { afterScrollOf } from './scrolled-at-rest';
 import { enteringNow, inFamilies, parentsHere, restoredTop, rowCard, type Entering, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
-import { KEEPS_WRITING } from '@/utils/composer-caret-keep';
+import { KEEPS_WRITING, boxWritten } from '@/utils/composer-caret-keep';
+import { drawnOtherwise } from './drawn-open';
+import { useKeysBelow } from './keys-below';
 import { dropPlace, keepPlace, listKeyOf, placesOf } from './thread-place-store';
-import { READ_BY, ownerOfRow, partStands, partsRead, rowRead } from './thread-row-read';
+import { READ_BY, cardRowsOf, ownerOfRow, partStands, partsRead, rowRead } from './thread-row-read';
 import { CARD_HEAD, askThreadFocus, endThreadFocus, threadFocusAsk, whileSettling } from './thread-focus';
 import { BAR_ROW } from './thread-list-bar-model';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
@@ -146,6 +149,15 @@ export function focusCardWhenDrawn(root: Element | null, card: RowCard): void {
 
 /** How far the list's own top stands from the top of the box it scrolls in, in px (negative once it is scrolled): a view's place, as he sees it. */
 const listTopIn = (box: Element, list: Element | null): number => (list ? list.getBoundingClientRect().top - box.getBoundingClientRect().top : 0);
+
+/** How tall each card of the list `root` is, by its key in the list's store: 0 (not known) for one that comes back otherwise than it stands now (its line again). Not one that is a title yet. */
+const cardHeights = (root: Element): Array<[string, number]> => {
+  const others = drawnOtherwise();
+  return cardRowsOf(root).flatMap((el): Array<[string, number]> => {
+    const id = el.dataset.threadId!;
+    return el.matches(STAND_IN) ? [] : [[cardKey(id), others.has(id) ? 0 : el.getBoundingClientRect().height]];
+  });
+};
 
 /** The Tree's row that took him away: its record, and the row pressed. */
 interface RowLeft { id: string; owner?: string; key: Element | null }
@@ -337,6 +349,8 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   const [picked, setPicked] = useState<{ node: string; id: string; owner?: string } | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const cards = useSoon();
+  // One rule folds a card in every view with it; without it Time folds cards the List draws open.
+  const below = useKeysBelow();
   // The place of the view he is in, read from the page (null: none shows). It reads boxes, so it runs
   // only where the page is laid out: in his press (`go`), or after a frame's layout (`note`).
   // `row`: the Tree's row that took him away.
@@ -393,14 +407,20 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     if (!forCard) endThreadFocus(owner);
     // The List, or Time by thread, comes back at a card (cards-soon.tsx reopen): the one asked for (its ask names it), or
     // by the switch the card he left at.
-    // With no card saved (he left it at its start, or the card is not known) it comes back as a new list.
-    const left = forCard ? null : placesOf(list)[to];
-    if (asCards(to) && (forCard || left)) cards?.reopen(left?.row ? cardKey(left.row.from ?? left.row.id) : undefined, !!left && !left.row);
+    // With no card saved (he never was in it, he left it at its start, or the card is not known) it comes back as a new
+    // list: with no reopen, a view he came to for the first time drew every card another one had drawn in the frame of his press.
+    // So does a view of no cards: the ones the view he leaves still had to draw are none of it.
+    const left = forCard ? undefined : placesOf(list)[to]?.row, width = root.current?.clientWidth ?? 0;
+    const box = boxWritten(), writes = box && root.current ? cardRowsOf(root.current).find((el) => el.contains(box))?.dataset.threadId : undefined;
+    if (asCards(shown) && root.current) cards?.keepHeights(shown, width, cardHeights(root.current));
+    cards?.reopen(left && asCards(to) ? cardKey(left.from ?? left.id) : undefined, !forCard && !left, left?.offset ?? 0, { view: to, width, others: below, ...(left ? { reads: cardKey(left.id) } : {}), ...(writes ? { writes: cardKey(writes) } : {}) });
     if (row && tree) setPicked({ node, id: row.id, ...(row.owner ? { owner: row.owner } : {}) });
-  }, [shown, node, owner, list, cards, readPlace]);
+  }, [shown, node, owner, list, cards, below, readPlace]);
   const go = useLeanCallback<Go>((to, row, forCard) => {
     const at = to === 'time' ? `time-${way}` as const : to;
     if (at === shown) return;
+    // Named in the log, so his own switches can be read there (utils/click-latency.ts).
+    traceInteraction(`threads-view:${to}`);
     leaveFor(at, row, forCard);
     setView(to);
   }, [shown, way, leaveFor, setView]);

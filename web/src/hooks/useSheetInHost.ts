@@ -26,6 +26,7 @@
  */
 import { useLayoutEffect, type RefObject } from 'react';
 import { SIDE_BAR_LAYOUT_EVENT } from '@/components/layout/page-side-bar';
+import { boxAhead, viewportAhead } from '@/components/layout/boxes-ahead';
 
 export const SHEET_HOST_SELECTOR = '.main-content-row';
 /** The mark the component renders on its sheet with the full-screen class (see above). */
@@ -42,11 +43,10 @@ function boxesBetween(sheet: HTMLElement, host: Element): HTMLElement[] {
 }
 
 function place(sheet: HTMLElement, host: Element): void {
-  const r = host.getBoundingClientRect();
-  // The box position: fixed is laid out in: the viewport without its scroll bars.
-  const vw = document.documentElement.clientWidth;
-  const vh = document.documentElement.clientHeight;
-  const values = [r.top, vw - r.right, vh - r.bottom, r.left];
+  // Read by the press that opened the sheet, before the commit (boxes-ahead.ts); from the next frame on, now.
+  const r = boxAhead(host);
+  const { width, height } = viewportAhead();
+  const values = [r.top, width - r.right, height - r.bottom, r.left];
   VARS.forEach((name, i) => {
     const v = `${Math.round(values[i])}px`;
     if (sheet.style.getPropertyValue(name) !== v) sheet.style.setProperty(name, v);

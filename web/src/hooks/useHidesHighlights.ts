@@ -6,7 +6,7 @@
  * next words it renders).
  */
 import { useLayoutEffect, useRef } from 'react';
-import { refreshHighlightVisibility } from '@/utils/highlight-visibility';
+import { refreshHighlightVisibilityAfterCommit } from '@/utils/highlight-visibility';
 
 export function useHidesHighlights(hidden: boolean): void {
   const first = useRef(true);
@@ -15,6 +15,6 @@ export function useHidesHighlights(hidden: boolean): void {
     first.current = false;
     // Shown at mount: nothing it holds was ever filtered.
     if (mount && !hidden) return;
-    refreshHighlightVisibility();
+    refreshHighlightVisibilityAfterCommit();
   }, [hidden]);
 }

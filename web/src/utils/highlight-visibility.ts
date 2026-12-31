@@ -111,3 +111,15 @@ export function refreshHighlightVisibility(): void {
     target[REFRESH]?.();
   }
 }
+
+let asked = false;
+/**
+ * The same, once for all that turn in one commit: each check reads the style of every marked word, and a
+ * list of cards that each hide a line as they mount read them once a card (Threads, a change of its view).
+ * After the commit and before its paint, so nothing is painted with the old marks.
+ */
+export function refreshHighlightVisibilityAfterCommit(): void {
+  if (asked) return;
+  asked = true;
+  queueMicrotask(() => { asked = false; refreshHighlightVisibility(); });
+}

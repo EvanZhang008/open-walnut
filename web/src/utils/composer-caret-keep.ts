@@ -229,6 +229,8 @@ export const FINGER_KEEPS = { 'data-finger-keeps-caret': '' } as const;
 const FINGER_KEEPS_AT = '[data-finger-keeps-caret]';
 /** A key that shows what he writes on in another view (the threads' List, Tree, Time): the box drawn there under the same draft takes the caret back. */
 export const KEEPS_WRITING = { 'data-keeps-writing': '' } as const;
+/** The box he writes in, as he presses such a key: the view he goes to draws the card it is in at once, or the keys until then go nowhere. */
+export const boxWritten = (): HTMLTextAreaElement | null => (typed && typed.box.isConnected && clock() - typed.at <= KEEP_MS ? typed.box : null);
 /** What a press inside a frame is for, when it is not the frame's empty part. */
 const CONTROL = 'button, a, input, textarea, select, label, summary, [role], [tabindex], [draggable="true"], [contenteditable="true"], img, .wn-overlay';
 /** Words drawn in the frame (why a file did not go, the quote he answers): a press there selects them. */

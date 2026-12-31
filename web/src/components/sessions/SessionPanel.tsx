@@ -4761,6 +4761,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             sessionCwd={session?.cwd}
             sessionHost={session?.host}
             machineAway={podLineSaysWhy}
+            fullscreen={shownFullscreen}
             chatLane={!!session?.lane?.startsWith('chat:')}
             earlierSessionsTaskId={(session?.engineSwitch || session?.resumedBySwitch) && session.taskId ? session.taskId : undefined}
             onOpenEarlierSession={onSessionClick}

@@ -529,6 +529,8 @@ interface SessionChatHistoryProps {
   workingText?: string;
   /** Its pod's machine does not answer or is lost: no line says that it works (PodWakingLine.tsx usePodLineSaysWhy). */
   machineAway?: boolean;
+  /** The panel around it is full screen itself (not one inside another full screen sheet). */
+  fullscreen?: boolean;
 }
 
 /** The message a row draws (its words), or the row when it is the message. */
@@ -738,6 +740,15 @@ const FOLLOW_TRIM_MIN_SLACK = 40;
  *  its first row and came whole, forty rows at once (2026-12-28: 30 batches against 12). */
 const WINDOW_FIRST_ROWS = 40;
 const WINDOW_STEP_ROWS = 24;
+/** How long the rows the review column reached back for stay after it closes on a reader above the
+ *  end: full screen left and taken again at once draws none of them twice. */
+const REVIEW_ROWS_KEPT_MS = 2_000;
+/** Rows only the review column needs: the wait before their first step, longer than the press that
+ *  opened the column takes to settle. From then on they come a step a frame, as any row owed. */
+const REVIEW_AFTER_PRESS_MS = 600;
+/** Rows of such a step: every step lays the whole chat and its cards out again, so a long chat drawn
+ *  WINDOW_STEP_ROWS at a time took ten seconds to bring its last card, in one pass under two. */
+const REVIEW_STEP_ROWS = 4 * WINDOW_STEP_ROWS;
 /** A row that draws inside a run of rows (the rule the history parts merge tool calls by). */
 const isRunRow = (m: SessionHistoryMessage) => isToolOnlyMessage(m) || isThinkingOnlyMessage(m);
 /** The id of the newest row that has one. */
@@ -846,7 +857,7 @@ export const SessionChatHistory = memo(function SessionChatHistoryShell(props: S
   return <SessionChatHistoryView key={props.remountKey} {...props} kept={props.kept ?? own} />;
 });
 
-const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages: sentMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, onAnswerShown, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, machineAway, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
+const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages: sentMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, onAnswerShown, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, machineAway, fullscreen, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
   countRender('SessionChatHistory');
   // When this draw began, for a click's clickChatRender and clickChatCommit (chat-draw-clock.ts):
   // ChatDrawFirst, ChatDrawLast (its first and last children) and the layout effect before the
@@ -939,6 +950,15 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
 
   // ── Message truncation — render only the tail to keep DOM count low ──
   const [truncationOffset, setTruncationOffset] = useState(0);
+  // The row the open review column needs the window to reach back to (reachBack below), by its id, so
+  // new rows at the end ask nothing again. The window owes those rows as any nobody pressed for, and
+  // draws them a step at a time with the page free between, once the press has settled (REVIEW_AFTER_PRESS_MS). Drawn in one pass with
+  // full screen, the whole way back to the first question held the page for seconds on a long chat.
+  // A new object asks for a new pass: the column opened again while its rows were still kept.
+  const [reviewFrom, setReviewFrom] = useState<{ id: string } | null>(null);
+  const reviewAskedAt = useRef(0);
+  // Whether this opening of the column asked: once each, so rows no step can draw are not asked for in a circle.
+  const reviewAsked = useRef(false);
   // Counts the passes that may grow the window by a step (render-window.ts `growth`); the rows
   // still owed after a pass are drawn by the next tick, one a frame.
   const [windowGrowth, setWindowGrowth] = useState(0);
@@ -1761,6 +1781,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const windowEnd = useWindowEnd({
     sessionId, on: windowBoundOn, containerRef, isAtBottom, lastScrollAt, ignoreScrollUntil,
     quietMs: STEP_SCROLL_QUIET_MS, setTruncationOffset, onLiveEnd: () => { if (isShown(shownSignal)) goLiveEnd.current(); },
+    onEndTaken: () => setReviewFrom(null),
     // Read in a pass, after the line anchor below is made (one object for the component's life).
     keptRow: () => lineAnchor.keptRow(),
   });
@@ -1849,6 +1870,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     clearPromptRefetchRetries();
     setEditingId(null);
     setTruncationOffset(0);
+    setReviewFrom(null);
     pendingBottomDistance.current = null;
     renderWindowStart.current = null;
     renderWindowAnchor.current = null;
@@ -3907,18 +3929,22 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const tailLiveRef = useRef(tailLive);
   tailLiveRef.current = tailLive;
   useEffect(() => { if (tailLive && windowEnd.below.current > 0) windowEnd.setNudge((n) => n + 1); }, [tailLive]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { historyParts, hiddenCount, heldRows, rowsBelow, windowEvents } = useMemo(() => {
+  const { historyParts, hiddenCount, heldRows, heldForReview, rowsBelow, windowEvents } = useMemo(() => {
     const ids = partIdentity;
     const keyOf = rowThreadKeyRef.current;
     const rawLimit = truncationOffset;
     const turnLimit = historyTurnWindowLimit(messages, INITIAL_HISTORY_TURNS,
       mainLineWindow ? (i) => onMainLine(keyOf, messages[i], questionIds) : undefined);
-    const limit = Math.max(rawLimit, turnLimit);
+    const asked = Math.max(rawLimit, turnLimit);
+    // The column closed: no more rows for it, though those drawn stay a moment (below).
+    const reviewAt = reviewFrom !== null && reviewHoldsWindow.current ? indexOfRowId(messages, reviewFrom.id) : -1;
+    const limit = reviewAt >= 0 ? Math.max(asked, messages.length - reviewAt) : asked;
     // A reader following the live end sees none of the rows above the default
     // tail, so the window may drop them (a column left open on a busy session kept
     // every row it ever drew). Not while anything holds an older row on purpose:
     // the question pages, a jump in flight, the review pane, a text selection.
-    const follows = isAtBottom.current && !stackMode && !pendingJump.current && !reviewHoldsWindow.current
+    const reviewHolds = reviewHoldsWindow.current || reviewFrom !== null;
+    const follows = isAtBottom.current && !stackMode && !pendingJump.current && !reviewHolds
       && !readingPlace.held.current && !selectionInside(containerRef.current);
     // Rows nobody asked for open a step a pass: a fresh view's first draw and each windowGrowth
     // tick; any other pass (the full read landing, a live row) adds none above the rows drawn.
@@ -3930,7 +3956,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const box = containerRef.current;
     const bound = windowEnd.boundFor({
       bounded: !follows, messages, turnLimit, resolvedSkips,
-      keepAbove: stackMode || reviewHoldsWindow.current, tailLive: tailLiveRef.current, runRow: isRunRow,
+      keepAbove: stackMode || reviewHolds, tailLive: tailLiveRef.current, runRow: isRunRow,
     });
     const window = computeRenderWindow(
       messages,
@@ -3948,7 +3974,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           return offscreen === true;
         },
       } : undefined,
-      { rows: stepping ? WINDOW_STEP_ROWS : 0, first: WINDOW_FIRST_ROWS, mustShow: rawLimit },
+      { rows: !stepping ? 0 : reviewAt >= 0 ? REVIEW_STEP_ROWS : WINDOW_STEP_ROWS, first: WINDOW_FIRST_ROWS, mustShow: rawLimit },
       bound,
     );
     if (window.trimmed) renderWindowTrimmed.current = true;
@@ -4110,10 +4136,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       part.asideIds = part.members.filter(({ m }) => !pieces.has(m)).map(({ m }) => m.msgId);
       part.memberMsgs = ids.list('run', part.memberMsgs);
     }
-    return { historyParts: parts, hiddenCount: visibleStart, heldRows: window.held, rowsBelow: messages.length - visibleEnd, windowEvents };
+    return { historyParts: parts, hiddenCount: visibleStart, heldRows: window.held, heldForReview: window.held > 0 && reviewAt >= 0 && visibleStart > reviewAt, rowsBelow: messages.length - visibleEnd, windowEvents };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- rowThreadKeyRef: see above; windowAnchors stands for it
     // eslint-disable-next-line react-hooks/exhaustive-deps -- trimCheck and windowNudge ask for one more pass
-  }, [messages, truncationOffset, olderPageSeq, forkBoundaryIndex, gapAt, resolvedSkips, windowBoundOn, mainLineWindow, windowAnchors, questionIds, partIdentity, windowGrowth, sessionId, trimCheck, windowNudge]);
+  }, [messages, truncationOffset, reviewFrom, olderPageSeq, forkBoundaryIndex, gapAt, resolvedSkips, windowBoundOn, mainLineWindow, windowAnchors, questionIds, partIdentity, windowGrowth, sessionId, trimCheck, windowNudge]);
   // What `Show N earlier` counts: on the root page only root rows (N9), since
   // the rows of questions above it render on their own pages.
   const hiddenOnPage = useMemo(() => {
@@ -4193,7 +4219,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // reads the box, which there lays the whole of Home out again.
   // Back on show it goes on where it stopped.
   useEffect(() => {
-    if (heldRows <= 0 || olderWanted !== true) return;
+    // Out of the reader's reach only the rows down from the review column's first question are drawn:
+    // each has a card to bring, and none of it holds up the press that opened the column.
+    const forReview = olderWanted !== true && heldForReview;
+    if (heldRows <= 0 || (olderWanted !== true && !forReview)) return;
     return whileShown(shownSignal, () => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const key = `${sessionId}:${windowGrowth}`;
@@ -4210,10 +4239,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         startTransition(() => setWindowGrowth((n) => n + 1));
         return true;
       };
-      let release = takeGrowthTurn(growthOwner, key, step);
+      let release = () => {};
+      const ask = () => { release = takeGrowthTurn(growthOwner, key, step); };
+      // By the clock, not anew each time this effect runs: a row coming in every moment held it off for good.
+      if (forReview) timer = setTimeout(ask, reviewAskedAt.current + REVIEW_AFTER_PRESS_MS - performance.now()); else ask();
       return () => { if (timer) clearTimeout(timer); release(); };
     });
-  }, [historyParts, heldRows, olderWanted, sessionId, windowGrowth, windowBoundOn, shownSignal, growthOwner]);
+  }, [historyParts, heldRows, heldForReview, olderWanted, sessionId, windowGrowth, windowBoundOn, shownSignal, growthOwner]);
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -5546,7 +5578,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     renderBody: renderReviewBody, bodySig: reviewBodySig,
     canAsk: threadsApi.canAsk, draftKeyOf: reviewDraftKeyOf, sendToQuestion: sendFromReview,
   });
-  reviewHoldsWindow.current = review.on;
+  // Leaving full screen closes the column, told by the panel in the very draw that takes the sheet's
+  // class off: the column itself reads that class once it is off (useReviewSidebar.ts), a draw later.
+  const wasFullscreen = useRef(false);
+  if (fullscreen || !review.on) wasFullscreen.current = !!fullscreen;
+  const reviewOpen = review.on && !(wasFullscreen.current && !fullscreen);
+  reviewHoldsWindow.current = reviewOpen;
   reviewShownRef.current = review.on;
   // The review column has a card for each question beside its passage in the
   // timeline, so a passage above the rendered window had no card (2026-11-09:
@@ -5558,10 +5595,21 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const metaForReview = threadsApi.metaIndex;
   /** The reach back as this commit has it: run by the line anchor once it is done with the box's size. */
   const reviewReach = useRef<() => void>(() => {});
+  // The rows it reached back for go with the column under a reader at the end: they see none of
+  // them, and kept, they made the press that leaves full screen lay out and paint the whole chat
+  // again. Asked for in this very draw, so the page never gets one with them at the new width.
+  // A reader above keeps them, and their place; they are let go of once the column stayed closed a moment.
+  const reviewRowsOver = !reviewOpen && reviewFrom !== null;
+  if (reviewRowsOver && isAtBottom.current) setReviewFrom(null);
+  useEffect(() => {
+    if (!reviewRowsOver) return;
+    const drop = setTimeout(() => setReviewFrom(null), REVIEW_ROWS_KEPT_MS);
+    return () => clearTimeout(drop);
+  }, [reviewRowsOver]);
   const runReviewReach = useRef(() => reviewReach.current()).current;
   useEffect(() => {
-    reviewReach.current = review.on ? reachBack : () => {};
-    if (!review.on) { reviewFetchedFor.current = null; return; }
+    reviewReach.current = reviewOpen ? reachBack : () => {};
+    if (!reviewOpen) { reviewFetchedFor.current = null; reviewAsked.current = false; return; }
     function reachBack(): void {
       // The reader went to the live end, which drew the tail only (useWindowEnd.ts `endTaken`): no
       // reach back undoes it. A press or a jump widens the window again, and this reaches back then.
@@ -5581,18 +5629,21 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         if (earliest < 0 || i < earliest) earliest = i;
       }
       // Where the reader is stays put; one following the live end keeps following.
-      const keepPlace = () => {
+      const stillAtEnd = () => {
         const el = containerRef.current;
-        if (!el) return;
-        if (el.scrollHeight - el.scrollTop - el.clientHeight > 2) isAtBottom.current = false;
-        holdPlace();
+        if (el && el.scrollHeight - el.scrollTop - el.clientHeight > 2) isAtBottom.current = false;
       };
-      if (earliest >= 0 && earliest < hiddenCount && messages.length - earliest > truncationOffset) {
+      const keepPlace = () => { stillAtEnd(); holdPlace(); };
+      const from = earliest >= 0 ? messages[earliest].msgId ?? messages[earliest].walnutMessageId ?? null : null;
+      if (from !== null && (from !== reviewFrom?.id || !reviewAsked.current) && earliest < hiddenCount && messages.length - earliest > truncationOffset) {
         log.info('threads', 'review column: the window reaches back to the earliest question', {
           sessionId, rows: messages.length - earliest, hidden: hiddenCount,
         });
-        keepPlace();
-        setTruncationOffset(messages.length - earliest);
+        // No hold of the reader's place: this pass opens no row, and each step takes the place itself.
+        stillAtEnd();
+        reviewAskedAt.current = performance.now();
+        reviewAsked.current = true;
+        setReviewFrom({ id: from });
       }
       if (unfetched && (olderHidden > 0 || olderWindowed) && !phase2Pending && reviewFetchedFor.current !== sessionId) {
         reviewFetchedFor.current = sessionId;
@@ -5612,7 +5663,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (windowEnd.endTaken.current || anchorsForReview.length === 0) return;
     lineAnchor.settled(runReviewReach);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- lineAnchor and runReviewReach are one object each for the component's life
-  }, [review.on, messages, anchorsForReview, metaForReview, hiddenCount, truncationOffset, olderHidden, olderWindowed, phase2Pending, loadFullHistory, sessionId]);
+  }, [reviewOpen, messages, anchorsForReview, metaForReview, hiddenCount, truncationOffset, reviewFrom, olderHidden, olderWindowed, phase2Pending, loadFullHistory, sessionId]);
   const markTips = useThreadMarks({
     sessionId, panelKey: quotePanelKey, enabled: stackMode || convMode, containerRef, specs: markSpecs,
     renderNonce: `${messages.length}:${truncationOffset}:${windowNudge}:${currentKey}`,

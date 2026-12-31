@@ -4,13 +4,13 @@
  * 1,600 ms to its first frame in the Mac app, every card made before anything showed.
  */
 import { describe, expect, it } from 'vitest'
-import { createSoon } from '../../web/src/components/org/cards-soon'
+import { AT_WORK_MS, createPace, createSoon } from '../../web/src/components/org/cards-soon'
 
 /** Frames run by hand. */
 function frames() {
-  const queue: Array<() => void> = []
+  const queue: Array<() => unknown> = []
   return {
-    frame: (cb: () => void) => { queue.push(cb); return () => { const i = queue.indexOf(cb); if (i >= 0) queue.splice(i, 1) } },
+    frame: (cb: () => unknown) => { queue.push(cb); return () => { const i = queue.indexOf(cb); if (i >= 0) queue.splice(i, 1) } },
     run: () => { const cb = queue.shift(); cb?.(); return !!cb },
     size: () => queue.length,
   }
@@ -266,5 +266,114 @@ describe('cards soon', () => {
     soon.reopen(undefined, true)
     const after = keys.map((k) => soon.take(k))
     expect(after.map((p) => soon.drawn(p))).toEqual([true, true, false, false])
+  })
+
+  it('cards out of sight wait while he is at work, and come outward from the card he is at, never from the top of the list', () => {
+    const f = frames()
+    let share = 0
+    const soon = createSoon(f.frame, 2, 2, { share: () => share, room: () => Infinity })
+    const keys = Array.from({ length: 12 }, (_, i) => `c${i}`)
+    keys.forEach((k) => soon.take(k))
+    soon.committed()
+    soon.reopen('c6')
+    const places = keys.map((k) => soon.take(k))
+    soon.committed()
+    soon.start()
+    const drawn = () => places.flatMap((p, i) => (soon.drawn(p) ? [i] : []))
+    expect(drawn()).toEqual([6, 7, 8])
+    f.run(); f.run()
+    expect(drawn(), 'he scrolls: nothing out of sight draws').toEqual([6, 7, 8])
+    expect(f.size(), 'and the frames go on, for when he stops').toBe(1)
+    // What he scrolls to draws all the same.
+    soon.want(places[10]!)
+    f.run()
+    expect(drawn()).toEqual([6, 7, 8, 10])
+    share = 1
+    const order: number[] = []
+    for (let was = drawn(); f.run(); was = drawn()) order.push(...drawn().filter((i) => !was.includes(i)))
+    expect(order, 'below him first, then upward').toEqual([9, 11, 5, 4, 3, 2, 1, 0])
+  })
+
+  it('a step that held the frame leaves the next one free and draws one card after it; cheap ones draw more', () => {
+    let now = 1_000
+    const pace = createPace(() => now)
+    expect(pace.share()).toBe(1)
+    pace.ran(5); pace.ran(5); pace.ran(5); pace.ran(5)
+    expect(pace.share(), 'never more than a frame\'s share').toBe(3)
+    pace.ran(80)
+    expect([pace.share(), pace.share()]).toEqual([0, 1])
+    pace.his()
+    now += AT_WORK_MS - 1
+    expect(pace.share()).toBe(0)
+    now += 1
+    expect(pace.share()).toBe(1)
+  })
+
+  it('the card read draws in the press, however tall the one above it that the view\'s top cuts', () => {
+    const f = frames()
+    const soon = createSoon(f.frame, 6, 3, { share: () => 1, room: () => 900 })
+    const keys = Array.from({ length: 8 }, (_, i) => `c${i}`)
+    keys.forEach((k) => soon.take(k))
+    soon.committed()
+    soon.keepHeights('list', 400, keys.map((k) => [k, k === 'c2' ? 2000 : 500]))
+    // The last 300 px of c2 show, and he reads c3 under it.
+    soon.reopen('c2', false, 300, { view: 'list', width: 400, reads: 'c3' })
+    expect(keys.map((k) => soon.drawn(soon.take(k)))).toEqual([false, false, true, true, true, false, false, false])
+  })
+
+  it('the card he writes in draws in the press, wherever it stands', () => {
+    const f = frames()
+    const soon = createSoon(f.frame, 2, 1)
+    const keys = Array.from({ length: 9 }, (_, i) => `c${i}`)
+    keys.forEach((k) => soon.take(k))
+    soon.committed()
+    soon.reopen(undefined, true, 0, { view: 'time-thread', width: 400, writes: 'c7' })
+    expect(keys.filter((k) => soon.drawn(soon.take(k)))).toEqual(['c0', 'c1', 'c7'])
+    soon.committed()
+    soon.reopen('c4', false, 0, { view: 'list', width: 400, writes: 'c1' })
+    expect(keys.filter((k) => soon.drawn(soon.take(k)))).toEqual(['c1', 'c4', 'c5'])
+  })
+
+  it('only a step that drew a card says what one costs', () => {
+    const f = frames()
+    const drew: boolean[] = []
+    let share = 1
+    const soon = createSoon((cb) => f.frame(() => { drew.push(cb()) }), 1, 2, { share: () => share, room: () => Infinity })
+    ;['a', 'b', 'c'].forEach((k) => soon.take(k))
+    soon.committed()
+    soon.start()
+    f.run()
+    share = 0
+    f.run(); f.run()
+    share = 2
+    f.run()
+    expect(drew).toEqual([true, false, false, true])
+  })
+
+  it('a view he comes back to draws at once only the cards that fill the window, by the heights they had, and holds the room of the rest', () => {
+    const f = frames()
+    const soon = createSoon(f.frame, 6, 3, { share: () => 1, room: () => 900 })
+    const keys = Array.from({ length: 8 }, (_, i) => `c${i}`)
+    keys.forEach((k) => soon.take(k))
+    soon.committed()
+    soon.keepHeights('list', 400, keys.map((k) => [k, 500]))
+    soon.reopen(undefined, true, 0, { view: 'list', width: 400 })
+    const back = keys.map((k) => soon.take(k))
+    expect(back.map((p) => soon.drawn(p)), 'two cards of 500 fill 900').toEqual([true, true, false, false, false, false, false, false])
+    expect(soon.heightOf('c5')).toBe(500)
+    soon.committed()
+    // Left again with most cards still titles: only the two drawn are read, and one of them comes back otherwise.
+    soon.keepHeights('list', 400, [['c0', 300], ['c1', 0]])
+    soon.reopen(undefined, true, 0, { view: 'list', width: 400 })
+    expect(['c0', 'c1', 'c5'].map((k) => soon.heightOf(k)), 'the titles keep what was known of them').toEqual([300, undefined, 500])
+    // Another view has heights of its own; this one's are told of it only where one rule folds both.
+    soon.reopen(undefined, true, 0, { view: 'time-thread', width: 400 })
+    expect(soon.heightOf('c5')).toBeUndefined()
+    soon.reopen(undefined, true, 0, { view: 'time-thread', width: 400, others: true })
+    expect(soon.heightOf('c5')).toBe(500)
+    // Another width breaks its lines elsewhere: the heights say nothing there.
+    soon.reopen(undefined, true, 0, { view: 'list', width: 300, others: true })
+    expect(soon.heightOf('c5')).toBeUndefined()
+    expect(keys.map((k) => soon.take(k)).filter((p) => soon.drawn(p)).length).toBe(6)
   })
 })

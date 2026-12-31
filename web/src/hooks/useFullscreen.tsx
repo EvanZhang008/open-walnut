@@ -13,7 +13,8 @@ import { escapeWasConsumedByOthers } from '@/utils/escape-beep-guard';
 import { fileCardOpenInFullscreen, selectionToolbarOpen } from '@/utils/file-card-escape';
 import { log } from '@/utils/log';
 import { usePhoneLayout } from './usePhoneLayout';
-import { useFullscreenArea } from '@/components/layout/fullscreen-area';
+import { fullscreenArea, useFullscreenArea } from '@/components/layout/fullscreen-area';
+import { readBoxesAhead } from '@/components/layout/boxes-ahead';
 import {
   bindFullscreen, claimFullscreen, clearFullscreen, detachFullscreen, fullscreenHeldBy,
   keepsAcrossRoutes, newFullscreenId, releaseFullscreen, sheetPlace, subscribeFullscreen,
@@ -214,6 +215,9 @@ export function useFullscreen(options: UseFullscreenOptions = {}) {
     // The page it is on now, as last committed: a move to another page made by the same click
     // lands in the same commit as full screen, and is a move away like any later one.
     if (leavesOnRoute && pathNow) enteredOn.current = inHomePage && !isShown(shownSignal) ? AWAY_PAGE : pathNow.current;
+    // The boxes the sheet is placed from, read while the page is laid out: the commit reads none.
+    fullscreenArea.settle();
+    readBoxesAhead();
     if (tab) claimFullscreen(id, place); else setOwnFlag(true);
   }, [tab, id, place, leavesOnRoute, pathNow, inHomePage, shownSignal]);
   // Only the sheet that is full screen can leave it: a panel resetting itself

@@ -6,7 +6,7 @@
  * looped widen/cut until React's update depth limit, and a click in the user messages list
  * jumped nowhere).
  *
- * The scan lists each widening call (`setTruncationOffset(<not 0>)`, `showRows(` / `showRow(`, the
+ * The scan lists each widening call (`setTruncationOffset(<not 0>)`, `setReviewFrom(<not null>)`, `showRows(` / `showRow(`, the
  * moves of the window to a row) and needs `isAtBottom.current = false` in the 14 lines before it,
  * or a reason below.
  */
@@ -24,7 +24,7 @@ const EXEMPT: Record<string, string> = {
   'setTruncationOffset((t) => (count > t ? count : t))': 'the showRows definition; each caller leaves the live end',
   'setTruncationOffset((t) => Math.min(t, events.fromStart))': 'useWindowEnd.ts: lowers the request to the rows drawn after a cut above; never widens',
   'setTruncationOffset(messages.length - start + added)': 'an older page landing: reached after Load earlier or a jump (both leave the live end) or a reading-place restore (held)',
-  'setTruncationOffset(messages.length - earliest)': 'the review pane holds the window (reviewHoldsWindow excludes the follow cut)',
+  'setReviewFrom({ id: from })': 'the review pane holds the window (reviewHoldsWindow excludes the follow cut)',
 }
 /** A jump's one way to take the box: it leaves the live end (asserted below). */
 const LEAVES_THE_END = /\btakeBoxForJump\(el\)/
@@ -44,7 +44,7 @@ describe('render window widenings', () => {
     for (const file of fs.readdirSync(DIR).filter((f) => /\.(ts|tsx)$/.test(f))) {
       const lines = fs.readFileSync(path.join(DIR, file), 'utf8').split('\n')
       lines.forEach((line, i) => {
-        const widens = (/setTruncationOffset\(/.test(line) && !/setTruncationOffset\(0\)/.test(line)) || /\bshowRows?\(/.test(line)
+        const widens = (/\bset(?:TruncationOffset\((?!0\))|ReviewFrom\((?!null\)))/.test(line)) || /\bshowRows?\(/.test(line)
         if (!widens || /^\s*(\/\/|\*)/.test(line) || /showRows?\??:|const showRows|showRow: /.test(line)) return
         sites++
         const before = lines.slice(Math.max(0, i - 14), i + 1).join('\n')
