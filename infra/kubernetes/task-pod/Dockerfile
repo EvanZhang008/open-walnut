@@ -45,18 +45,21 @@ RUN npx -y "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chromium webki
 
 # The seed's home is the user's: Walnut and Claude Code installed there, the repositories
 # (build context `seed`, may be empty) checked out in ~/repos with their packages installed.
-COPY --from=seed --chown=walnut:walnut / /opt/walnut-seed/in/
 RUN mkdir -p /opt/walnut-seed/home && chown walnut:walnut /opt/walnut-seed /opt/walnut-seed/home
 USER walnut
 ENV HOME=/opt/walnut-seed/home
-RUN curl -fsSL https://claude.ai/install.sh | bash
-RUN set -e; mkdir -p "$HOME/repos"; \
-    for b in /opt/walnut-seed/in/*.git; do \
+ARG CLAUDE_VERSION=latest
+RUN curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_VERSION"
+# Mounted, not copied: a copy would stay in the image a second time. Git serves another user's
+# repository only when told to, here for this step alone.
+RUN --mount=type=bind,from=seed,target=/mnt/seed set -e; mkdir -p "$HOME/repos"; \
+    export GIT_CONFIG_GLOBAL=/tmp/seed.gitconfig; git config --global safe.directory '*'; \
+    for b in /mnt/seed/*.git; do \
       [ -d "$b" ] || continue; n="$(basename "$b" .git)"; d="$HOME/repos/$n"; \
       git clone -q "file://$b" "$d"; cd "$d"; \
-      if [ -s "/opt/walnut-seed/in/$n.origin" ]; then git remote set-url origin "$(cat "/opt/walnut-seed/in/$n.origin")"; fi; \
+      if [ -s "/mnt/seed/$n.origin" ]; then git remote set-url origin "$(cat "/mnt/seed/$n.origin")"; fi; \
       if [ -f bun.lock ]; then bun install --frozen-lockfile; [ ! -f web/bun.lock ] || (cd web && bun install --frozen-lockfile); fi; \
-    done; rm -rf /opt/walnut-seed/in/*
+    done; rm -f "$GIT_CONFIG_GLOBAL"
 USER root
 ENV HOME=/root
 # The installers write the seed's own path into links; a new home needs them relative.
