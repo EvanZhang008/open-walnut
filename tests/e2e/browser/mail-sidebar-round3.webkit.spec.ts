@@ -104,9 +104,11 @@ test('N11: Tab reaches the smart rows, their chevrons and the collapse row in We
 
   // The ring, under a REAL keyboard focus: walk back to the group's first row and measure it there, so
   // this cannot pass on a programmatic `focus()` that `:focus-visible` would not have matched.
+  // Backwards from the account head just below it: forwards, the walk goes round the whole page first,
+  // and how many stops that has is no business of this test.
   await page.locator('.mail-account-head').first().click()
   for (let press = 0; press < 80; press += 1) {
-    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
     if (await focused(page) === 'mail-smart-row:inbox:__smart_inbox__') break
   }
   expect(await focused(page), 'the walk landed on the row being measured')
