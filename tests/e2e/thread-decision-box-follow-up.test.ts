@@ -50,8 +50,7 @@ import { getQueue, markNextProcessing, removeProcessed, type QueuedMessage } fro
 import { filedUnderNow } from '../helpers/reply-card-flow.js'
 import { parseHinted } from '../../src/core/hints/hint-format.js'
 import { oneCardNow } from '../../src/core/org/one-card.js'
-import { cardView, exchangesOf } from '../../src/core/org/thread-view.js'
-import { heldReplyHost } from '../../src/core/org/thread-reply-view.js'
+import { cardView } from '../../src/core/org/thread-view.js'
 import { heldDecisionOf } from '../../web/src/components/org/thread-decision-words.js'
 import { boxesOfCard, replyBoxOf, storedOfHeld, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model.js'
 import { filesUnderOf, sendTargetOf } from '../../web/src/components/org/card-field-target.js'
@@ -206,13 +205,16 @@ describe('a card holding its task\'s ask with two follow-ups of his', () => {
   it('the list read and the one-thread read draw it all as boxes: the read answer behind Earlier, the unread one with its field, the summary never flat', async () => {
     for (const t of [await listed(id), await readOne(id)]) {
       expect(t.state).toBe('needs')
-      expect(t.heldAsk).toMatchObject({ ask: ASK, reply: TOMATO })
-      // The summary is the first follow-up's answer: drawn in its box alone (behind Earlier), never under the ask.
-      expect(heldReplyHost(t as never, exchangesOf(t as never))?.messages.map((m) => m.id)).toEqual([q1])
+      // The summary is the first follow-up's answer, said before the task asked: no part of the question (held-ask-view.ts
+      // saidBefore), and drawn in its own box alone (behind Earlier).
+      expect(t.heldAsk?.ask).toBe(ASK)
+      expect(t.heldAsk!.reply).toBeUndefined()
+      expect(t.reply).toBe(ASK)
       const b = drawnBoxes(t)
       expect(b.decision).toBeNull()
       expect(b.open.map((x) => [x.kind, x.ackId])).toEqual([['answer', q2]])
-      expect(b.earlier.map((x) => x.key)).toEqual([q1])
+      expect(b.earlier.map((x) => [x.key, x.text])).toEqual([[q1, TOMATO]])
+      expect(b.open.map((x) => x.text).join('\n')).not.toContain(TOMATO)
       expect(replyBoxOf(b)?.ackId).toBe(q2)
     }
   }, 30_000)
