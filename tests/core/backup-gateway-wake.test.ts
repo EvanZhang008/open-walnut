@@ -9,6 +9,10 @@ import type { BackupLeader } from '../../src/core/leader/backup-leader.js'
 
 const on = vi.hoisted(() => ({ experiment: true }))
 vi.mock('../../src/core/replica-takeover.js', () => ({ leaderExperimentOn: async () => on.experiment }))
+/** The sessions their own host runs and judges, as the primary last said (session-channel/host-judged-direct.ts). */
+const judged = vi.hoisted(() => ({ sessions: [] as Array<{ id: string; host: string; judge: 'host' }> }))
+vi.mock('../../src/core/session-channel/companion-listener.js', () => ({ claimedBy: async () => null }))
+vi.mock('../../src/core/session-projection.js', () => ({ readSessionProjection: async () => ({ sessions: judged.sessions }) }))
 import { startsStoppedSessions } from '../../src/core/leader/companion-own-server.js'
 
 const CALLER = 'aaaaaaaa-1111-4111-8111-111111111111'
@@ -16,14 +20,14 @@ const LIVE = 'bbbbbbbb-0000-4000-8000-000000000001'
 const OLD = 'bbbbbbbb-0000-4000-8000-000000000002'
 const CURRENT = 'bbbbbbbb-0000-4000-8000-000000000003'
 
-async function ask(args: Record<string, unknown>, o: { starts?: BackupGatewayDeps['startsStoppedOn']; answer?: Record<string, unknown>; payload?: Record<string, unknown>; capability?: string } = {}) {
+async function ask(args: Record<string, unknown>, o: { starts?: BackupGatewayDeps['startsStoppedOn']; answer?: Record<string, unknown>; payload?: Record<string, unknown>; capability?: string; answerInMs?: number } = {}) {
   const delivers: Array<Record<string, any>> = []
   const answers: Array<Record<string, any>> = []
   const gw = createBackupGateway({
     leader: { leadFor: () => ({ walnutId: 'w1', epoch: 2 }), lostHost: () => {} } as unknown as BackupLeader,
-    request: async (host, cmd, params) => {
+    request: async (host, cmd, params, timeoutMs) => {
       if (cmd === 'gateway-result') { answers.push(params); return { ok: true } }
-      delivers.push({ host, ...(params.delivery as Record<string, unknown>) })
+      delivers.push({ host, timeoutMs, ...(params.delivery as Record<string, unknown>) })
       return o.answer ?? { ok: true, result: { resumed: true } }
     },
     sessions: async () => [
@@ -35,7 +39,7 @@ async function ask(args: Record<string, unknown>, o: { starts?: BackupGatewayDep
     executeOp: async () => ({ ok: true, result: {} }),
     ...(o.starts ? { startsStoppedOn: o.starts } : {}),
   })
-  await gw.handle('devbox', { relayId: 1, capability: o.capability ?? 'tools.call', callerSid: CALLER, payload: o.payload ?? { name: 'task_send', args: { text: 'Go on', ...args } }, walnutId: 'w1', epoch: 2 })
+  await gw.handle('devbox', { relayId: 1, capability: o.capability ?? 'tools.call', callerSid: CALLER, payload: o.payload ?? { name: 'task_send', args: { text: 'Go on', ...args } }, walnutId: 'w1', epoch: 2, ...(o.answerInMs ? { answerInMs: o.answerInMs } : {}) })
   return { delivers, answer: answers[0]! }
 }
 const yes = async () => true
@@ -69,6 +73,22 @@ describe('a message to a stopped session elsewhere', () => {
   it('a session this box shows running keeps its own id, with the word to start it if it stopped since', async () => {
     expect((await ask({ to: 'mtasklive-0002' }, { starts: yes })).delivers).toEqual([expect.objectContaining({ to: LIVE, start: true })])
     expect((await ask({ to: 'mtasklive-0002' })).delivers[0]).not.toHaveProperty('start')
+  })
+
+  it('a session its own host judges is never started behind it, named by its task or by its id', async () => {
+    judged.sessions = [{ id: CURRENT, host: 'oldbox', judge: 'host' }]
+    try {
+      for (const to of ['mtaskstop-0003', CURRENT]) {
+        const r = await ask({ to }, { starts: yes })
+        expect(r.delivers).toEqual([])
+        expect(r.answer).toMatchObject({ errorCode: 'hub_unreachable', detail: { why: 'target_host_judged' } })
+      }
+    } finally { judged.sessions = [] }
+  })
+
+  it('a delivery that may start its session is waited for as long as its caller waits', async () => {
+    expect((await ask({ to: 'mtaskstop-0003' }, { starts: yes, answerInMs: 40_000 })).delivers[0]!.timeoutMs).toBe(39_500)
+    expect((await ask({ to: 'mtasklive-0002' }, { answerInMs: 40_000 })).delivers[0]!.timeoutMs).toBe(15_000)
   })
 
   it('a relayed answer may start its asker, a relayed notice may not', async () => {

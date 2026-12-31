@@ -43,7 +43,7 @@ import { log } from '../../logging/index.js'
 import { matchIdRef } from '../../lib/id-ref.js'
 import type { BackupLeader } from './backup-leader.js'
 import { DaemonFrameTooLargeError, tooLargeGatewayReply } from '../../providers/daemon-frame-cap.js'
-import { gatewayErrorReplyFields, isExternalCallerSid } from '../../providers/gateway-core.js'
+import { gatewayErrorReplyFields, gatewayHubTimeoutMs, isExternalCallerSid } from '../../providers/gateway-core.js'
 import { agentSurfaceOf, type AnswerSurface } from '../../ops/answer.js'
 import { isCallId, messageIdOfCall } from '../../lib/op-call-id.js'
 import { keptStartAnswer } from './start-kept.js'
@@ -203,6 +203,13 @@ export function ownCloseNotTakenWords(op: string, taskId: string): string {
 }
 
 const DELIVER_TIMEOUT_MS = 15_000
+/** The longest wait for a delivery that may start its session first. */
+const START_TIMEOUT_MAX_MS = 60_000
+/** A session is started before its message is written, which a big one needs longer for: all the time its caller still waits. */
+function startTimeoutMs(frame: GatewayRequestFrame): number {
+  const left = (typeof frame.answerInMs === 'number' && frame.answerInMs > 0 ? frame.answerInMs : gatewayHubTimeoutMs()) - ANSWER_MARGIN_MS
+  return Math.max(DELIVER_TIMEOUT_MS, Math.min(START_TIMEOUT_MAX_MS, left))
+}
 
 /**
  * What a message to another host's session may carry that this box does not deliver: each needs the
@@ -304,21 +311,22 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     return lead
   }
 
-  async function deliver(targetAlias: string, delivery: Record<string, unknown>): Promise<Outcome> {
+  /** `sid`: the session the delivery goes to, when `delivery.to` names its task (its host then picks). */
+  async function deliver(targetAlias: string, delivery: Record<string, unknown>, frame: GatewayRequestFrame, sid?: string): Promise<Outcome> {
     const lead = deps.leader.leadFor(targetAlias)
     if (!lead) {
       return notTaken('target_host_unreachable', `the host ${targetAlias === '__local__' ? 'of the Walnut server' : targetAlias} is not reachable while the Walnut server is away`, undefined, targetAlias)
     }
     // A session its host judges takes its messages through that host, never leader.deliver behind it
     // (session-channel/host-judged-direct.ts): the sender is told to retry, nothing is lost.
-    const toSid = typeof delivery.to === 'string' ? delivery.to : typeof delivery.toSid === 'string' ? delivery.toSid : ''
+    const toSid = sid ?? (typeof delivery.to === 'string' ? delivery.to : typeof delivery.toSid === 'string' ? delivery.toSid : '')
     const { directToDaemonAllowed } = await import('../session-channel/host-judged-direct.js')
     if (toSid && !(await directToDaemonAllowed(toSid, 'leader.deliver'))) {
       return notTaken('target_host_judged', 'that session is run by its own host, which is not reachable through the cloud companion right now; retry in a minute')
     }
     let reply: Record<string, unknown>
     try {
-      reply = await deps.request(targetAlias, 'leader.deliver', { walnutId: lead.walnutId, epoch: lead.epoch, delivery }, DELIVER_TIMEOUT_MS)
+      reply = await deps.request(targetAlias, 'leader.deliver', { walnutId: lead.walnutId, epoch: lead.epoch, delivery }, delivery.start === true ? startTimeoutMs(frame) : DELIVER_TIMEOUT_MS)
     } catch (err) {
       // Sent, then no answer (its time ran out, or the link closed while it waited): it may be there.
       const { BridgeTimeoutError, BridgeLostError } = await import('../../web/ws/bridge-registry.js')
@@ -405,7 +413,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       // The caller's call id names the message when it gave none: a retry is written once.
       ...(typeof args.messageId === 'string' ? { messageId: args.messageId }
         : isCallId(asRecord(frame.payload).callId) ? { messageId: messageIdOfCall(asRecord(frame.payload).callId as string) } : {}),
-    })
+    }, frame, target.id)
     if (!r.ok) return r
     const res = r.result
     const name = targetTitle ?? target.task_title ?? target.title ?? target.id
@@ -536,7 +544,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
         ...(typeof payload.requestId === 'string' ? { requestId: payload.requestId } : {}),
         ...(payload.reply === true ? { reply: true } : {}),
         ...(typeof payload.fromSessionId === 'string' ? { fromSessionId: payload.fromSessionId } : {}),
-      })
+      }, frame)
     }
     if (frame.capability !== 'tools.call') return needsPrimary('capability', `"${String(frame.capability)}"`)
     const name = typeof payload.name === 'string' ? payload.name : ''
