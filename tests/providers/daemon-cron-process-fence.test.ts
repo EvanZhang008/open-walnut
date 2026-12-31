@@ -770,6 +770,7 @@ function buildGateHarness(): GateHarness {
     // What a stop found, by which the same stop asked again knows its own: daemon-stop-once.test.ts.
     stopDoneHere: () => null,
     noteStopFound: () => {},
+    engines: { engineOf: () => null },
     stopSessionProcess: async (_ws: unknown, id: number, sid: string) => {
       stops.push(sid)
       replies.push({ id, ok: true, data: { stopped: true } })

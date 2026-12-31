@@ -87,6 +87,8 @@ export interface OwnerConnection {
   readonly connected: boolean
   hasCapability(cap: string): boolean
   send(command: string, args: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>>
+  /** Whether what the host journaled while this server was away is taken (daemon-connection.ts). */
+  journalTaken?(boundMs: number): Promise<boolean>
 }
 
 export interface OwnerStopDeps {

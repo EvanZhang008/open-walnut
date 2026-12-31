@@ -20,7 +20,9 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
-const { ownerStops, connected, answer } = vi.hoisted(() => ({
+const { ownerStops, connected, answer, journal } = vi.hoisted(() => ({
+  /** Whether the host's journal of the time away is taken, when it keeps one (daemon-connection.ts journalTaken). */
+  journal: { taken: undefined as undefined | ((boundMs: number) => Promise<boolean>) },
   ownerStops: [] as Array<{ sid: string; host?: string; why: string }>,
   connected: new Set<string>(),
   answer: { outcome: 'stopped' as 'stopped' | 'unreachable' | 'unknown' | 'refused' },
@@ -28,7 +30,7 @@ const { ownerStops, connected, answer } = vi.hoisted(() => ({
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-task-complete-stop-restart'))
 vi.mock('../../../src/core/sessions/owner-stop.js', () => ({
-  ownerConnection: async (host: string) => ({ connected: connected.has(host) }),
+  ownerConnection: async (host: string) => ({ connected: connected.has(host), ...(journal.taken ? { journalTaken: journal.taken } : {}) }),
   stopThroughOwner: async (row: { claudeSessionId: string; host?: string }, _reason: string, why: string) => {
     const host = row.host || '__local__'
     if (!connected.has(host)) return 'unreachable'
@@ -71,6 +73,10 @@ import { flushTaskCompleteStops, TASK_COMPLETE_STOP_UNDELIVERED_MAX_MS } from '.
 import { loadTurnRetriers } from '../../../src/core/sessions/turn-run.js'
 import '../../../src/providers/claude-code-session.js'
 import '../../../src/core/session-queue-store.js'
+import { _setCompanionForTesting } from '../../../src/core/offline-merge/companion-read.js'
+import { noteDrainEnded } from '../../../src/core/offline-merge/asked-starts.js'
+import { COMPANION_HANDOVER_HOST } from '../../../src/core/companion-journal-drain.js'
+import { personMessageDelivered } from '../../../src/core/sessions/person-delivery.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 
 const PID = 2 ** 22 + 7
@@ -84,6 +90,17 @@ async function taskWithSession(sid: string, status: 'running' | 'idle') {
   await createSessionRecord(sid, task.id, 'proj', undefined, { pid: PID, host: HOST })
   await updateSessionRecord(sid, { process_status: status })
   await linkSession(task.id, sid)
+  return task
+}
+
+/** A task completed while its host was away: its session's stop is owed to that host, which is back now. */
+async function owedStop(sid: string) {
+  const task = await taskWithSession(sid, 'idle')
+  connected.delete(HOST)
+  await completeTask(task.id)
+  await settle()
+  expect((await getSessionByClaudeId(sid))?.taskCompleteStop).toMatchObject({ state: 'undelivered' })
+  connected.add(HOST)
   return task
 }
 
@@ -122,6 +139,9 @@ beforeEach(async () => {
   connected.clear()
   connected.add('__local__').add(HOST)
   answer.outcome = 'stopped'
+  journal.taken = undefined
+  _setCompanionForTesting(null)
+  noteDrainEnded([HOST, COMPANION_HANDOVER_HOST], false)
   signals = []
   announced = []
   bus.subscribe('test-announced', (event) => {
@@ -350,5 +370,62 @@ describe('ratchet: no decided stop drops what its owner answered', () => {
     }
     expect(calls).toBeGreaterThanOrEqual(8)
     expect(dropped, 'a stop whose outcome is dropped loses "host not connected" (task-complete-stop.ts)').toEqual([])
+  })
+})
+
+describe('a stop owed for a completed task, its session given new work while this server was away', () => {
+  /** The person's message to the session, as the drain of the journal that has it applies it. */
+  const wrote = (taskId: string, sid = 'owed') => personMessageDelivered({ sessionId: sid, taskId, at: Date.now() + 60_000, via: 'offline-handover', messageId: 'qm-away', reached: 'cli' })
+  const marker = async (sid = 'owed') => (await getSessionByClaudeId(sid))?.taskCompleteStop
+
+  it('is not sent: the host\'s journal is read first, and the task it reopened owes none', async () => {
+    const task = await owedStop('owed')
+    journal.taken = async () => { await wrote(task.id); return true }
+    expect(await flushTaskCompleteStops(HOST)).toBe(0)
+    await settle()
+    expect(ownerStops).toEqual([])
+    expect(await marker()).toBeUndefined()
+    expect((await getSessionByClaudeId('owed'))?.process_status).toBe('idle')
+  })
+
+  it('is not sent either when only the companion\'s journal has the message', async () => {
+    const task = await owedStop('owed')
+    journal.taken = async () => true
+    _setCompanionForTesting({ configured: async () => true, read: async () => { await wrote(task.id); return {} } })
+    expect(await flushTaskCompleteStops(HOST)).toBe(0)
+    await settle()
+    expect(ownerStops).toEqual([])
+    expect(await marker()).toBeUndefined()
+  })
+
+  it.each([
+    ['the host\'s journal is not taken in time', async () => { journal.taken = async () => false }],
+    ['the host\'s journal cannot be read', async () => { journal.taken = async () => { throw new Error('tunnel closed') } }],
+    ['the companion does not answer', async () => { _setCompanionForTesting({ configured: async () => true, read: async () => null }) }],
+    ['a record of its task waits on the host', async (taskId: string) => { noteDrainEnded([HOST], true, [taskId]) }],
+    ['a record of its task waits on the companion', async (taskId: string) => { noteDrainEnded([COMPANION_HANDOVER_HOST], true, [taskId]) }],
+  ])('stays owed while %s, neither sent nor dropped, and goes at a later connect', async (_name, unread) => {
+    const task = await owedStop('owed')
+    await unread(task.id)
+    expect(await flushTaskCompleteStops(HOST)).toBe(0)
+    await settle()
+    expect(ownerStops).toEqual([])
+    expect(await marker()).toMatchObject({ state: 'undelivered' })
+    journal.taken = async () => true
+    _setCompanionForTesting(null)
+    noteDrainEnded([HOST, COMPANION_HANDOVER_HOST], false)
+    expect(await flushTaskCompleteStops(HOST)).toBe(1)
+    await settle()
+    expect(ownerStops.map((s) => s.sid)).toEqual(['owed'])
+    expect(await marker()).toBeUndefined()
+  })
+
+  it('is sent with nothing written meanwhile; a record that waits for another task holds none', async () => {
+    await owedStop('owed')
+    journal.taken = async () => true
+    noteDrainEnded([HOST], true, ['orchard-0001'])
+    expect(await flushTaskCompleteStops(HOST)).toBe(1)
+    await settle()
+    expect(ownerStops.map((s) => s.sid)).toEqual(['owed'])
   })
 })

@@ -16,7 +16,8 @@
  *  - 'undelivered': its host's daemon was not connected, or the stop failed on the way. A
  *    record not yet written stopped keeps its state and pid (it is alive as far as anyone
  *    knows); the stop is sent when the host connects (flushTaskCompleteStops, from the
- *    daemon pool's host-connected callback). After TASK_COMPLETE_STOP_UNDELIVERED_MAX_MS
+ *    daemon pool's host-connected callback), once what was done to its task while this
+ *    server was away is known here (awayWorkRead). After TASK_COMPLETE_STOP_UNDELIVERED_MAX_MS
  *    the next completion pass records it stopped without the host, as before; the host's
  *    own idle reaper ends a CLI nobody stopped.
  * A task reopened meanwhile drops the marker: its session goes on.
@@ -139,21 +140,61 @@ export async function resumeTaskCompleteStops(): Promise<number> {
   return n;
 }
 
+/** How long a flush waits for the journals of the time away. Nobody waits for the flush. */
+const AWAY_READ_MS = 60_000;
+
+/**
+ * What was done on `host` while this server was away is known here, so a task that reads complete was not
+ * given new work since: the host's own journal is taken, and the companion's, which keeps the messages a
+ * phone sent through it. False: one of them could not be read in time. Every other server judges its own
+ * rows by its leader's word (stillComplete) and reads no companion.
+ */
+async function awayWorkRead(host: string): Promise<boolean> {
+  const { ownerConnection } = await import('./owner-stop.js');
+  const conn = await ownerConnection(host).catch(() => null);
+  if (conn?.journalTaken && !await conn.journalTaken(AWAY_READ_MS).catch(() => false)) return false;
+  if ((await import('../server-role.js')).isFollower()) return true;
+  const [{ companionConfigured, readCompanionNow }, { within }] = await Promise.all([
+    import('../offline-merge/companion-read.js'), import('../session-channel/host-judged-lines.js')]);
+  return !await companionConfigured() || !!await within(readCompanionNow(), AWAY_READ_MS);
+}
+
+/** Whether a record of the time away that may be of `taskId` is still to be read: one its drain left where it was. */
+async function awayWorkLeft(host: string, taskId: string): Promise<boolean> {
+  const [{ journalLeft }, { COMPANION_HANDOVER_HOST }] = await Promise.all([
+    import('../offline-merge/asked-starts.js'), import('../companion-journal-drain.js')]);
+  return await journalLeft(host, taskId) || await journalLeft(COMPANION_HANDOVER_HOST, taskId);
+}
+
 /**
  * A host connected: each stop its completed tasks could not send it goes now. A session
  * still recorded alive goes through completeTaskSessions (it marks it stopped, then asks
  * the daemon); one that completed its own task waits for its turn's end first, asking the
  * daemon (the record may be older than the turn); one already recorded stopped, whose
- * stop failed on the way, is asked again directly.
+ * stop failed on the way, is asked again directly. A person may have given a session new work
+ * while this server was away, which reopens its task: that is read first (awayWorkRead), and only
+ * then is each task asked whether the stop is still owed. Not read: every stop stays owed, for the
+ * host's next connect.
  */
 export async function flushTaskCompleteStops(hostKey: string): Promise<number> {
   const { listTaskCompleteStops, completeTaskSessions } = await import('../session-tracker.js');
   const { judgedHereRecords } = await import('./judge-of.js');
-  let sent = 0;
   // Kept (src/lib/kept-work.ts): no caller awaits a flush. Only the read: each stop waits on the host.
-  for (const rec of judgedHereRecords(await keepStoreWork(listTaskCompleteStops({ state: 'undelivered', host: hostKey })))) {
+  const owed = async (): Promise<SessionRecord[]> => judgedHereRecords(await keepStoreWork(listTaskCompleteStops({ state: 'undelivered', host: hostKey })));
+  const before = await owed();
+  if (before.length === 0) return 0;
+  if (!await awayWorkRead(hostKey)) {
+    log.session.warn('task complete stop: what was done while this server was away could not be read; the stops stay owed', { host: hostKey, count: before.length });
+    return 0;
+  }
+  let sent = 0;
+  for (const rec of await owed()) {
     const sid = rec.claudeSessionId;
     try {
+      if (rec.taskId && await awayWorkLeft(hostKey, rec.taskId)) {
+        log.session.info('task complete stop: a record of the time away that may be of its task still waits; the stop stays owed', { sessionId: sid, taskId: rec.taskId, host: hostKey });
+        continue;
+      }
       if (!await taskStillComplete(rec)) { await clearTaskCompleteStop(sid, 'undelivered'); continue; }
       sent++;
       if (rec.taskCompleteStop?.actor) {

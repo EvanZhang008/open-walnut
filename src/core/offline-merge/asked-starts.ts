@@ -194,8 +194,8 @@ async function ranElsewhere(taskId: string): Promise<boolean> {
   return false;
 }
 
-/** The journal `host` runs a drain now, or its last one left a record that may be of this start's task. */
-async function journalLeft(host: string, taskId: string): Promise<boolean> {
+/** The journal `host` runs a drain now, or its last one left a record that may be of this task. */
+export async function journalLeft(host: string, taskId: string): Promise<boolean> {
   const { handoverRunningFor } = await import('../offline-handover.js');
   const left = drainsLeftRecords.get(host);
   return (left !== undefined && (left === null || left.has(taskId))) || handoverRunningFor(host);

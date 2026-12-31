@@ -110,6 +110,11 @@ export function companionConfigured(): Promise<boolean> {
   return companion.configured().catch(() => true);
 }
 
+/** Read the companion's journal now and wait for it; false when it could not be read (companion-journal-drain.ts). */
+export function readCompanionNow(): Promise<boolean> {
+  return companion.read().then((result) => !!result, () => false);
+}
+
 let reading = false;
 /** Read the companion's journal now, beside the caller: a waiting record needs a read asked for after it came. */
 export function readCompanionSoon(): void {

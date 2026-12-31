@@ -3250,22 +3250,11 @@ export class DaemonConnection {
           // A test's end cancelled the round before it began, or the link was destroyed: no read, no
           // push, and none of what follows the rounds (the leader's configure, the replica) either.
           if (!read.pending() || this._destroyed) { this.hostSlicePushRerun = false; return }
-          const [{ runOfflineHandover }, { buildChangedHostSlice, ensureHostSliceSync, hostSliceJson }] = await Promise.all([
-            import('../core/offline-handover.js'),
-            import('../core/host-slice.js'),
-          ])
+          const { buildChangedHostSlice, ensureHostSliceSync, hostSliceJson } = await import('../core/host-slice.js')
           ensureHostSliceSync()
-          if (this.offlineDrainDue) {
-            this.offlineDrainDue = false
-            try {
-              // Kept (src/lib/kept-work.ts): the handover reads and writes the stores (the journal's
-              // records), and a test's end waits it out before the store goes.
-              await keepStoreWork(runOfflineHandover(await this.handoverConnection()))
-            } catch (err) {
-              this.offlineDrainDue = true
-              throw err
-            }
-          }
+          // Kept (src/lib/kept-work.ts): the handover reads and writes the stores (the journal's
+          // records), and a test's end waits it out before the store goes.
+          if (this.offlineDrainDue) await this.takeDueJournal(keepStoreWork)
           const { keeper, aliases } = await this.daemonNames()
           // Null: the daemon holds the last copy built for these names, and nothing it reads moved
           // since (host-slice.ts buildChangedHostSlice). Most rounds of task churn end here.
@@ -5154,26 +5143,50 @@ export class DaemonConnection {
     }
   }
 
+  /** The due drain this link started, until it is over: it is on its way before the handover counts it as running. */
+  private takingJournal: Promise<import('../core/offline-handover.js').HandoverResult> | null = null
+
+  /** Take what the host journaled, once; one that failed is due again. `hold` gets the handover itself, not what comes before it. */
+  private takeDueJournal(hold: <T>(handover: Promise<T>) => Promise<T> = (handover) => handover): Promise<import('../core/offline-handover.js').HandoverResult> {
+    this.offlineDrainDue = false
+    const job = (async () => hold((await import('../core/offline-handover.js')).runOfflineHandover(await this.handoverConnection())))()
+    this.takingJournal = job
+    const over = (failed: boolean) => {
+      if (failed) this.offlineDrainDue = true
+      if (this.takingJournal === job) this.takingJournal = null
+    }
+    job.then(() => over(false), () => over(true))
+    return job
+  }
+
+  /**
+   * Whether what this host journaled while this server was away is taken, waited for at most `boundMs`. True with
+   * nothing for this server to take: the host keeps no journal, or this link takes none of it (pushHostSlice).
+   */
+  async journalTaken(boundMs: number): Promise<boolean> {
+    return this.pushesNoLeaderState || await this.drainBeforeAnswering(boundMs)
+  }
+
   /**
    * Wait until the host's journal is taken: join a running drain (one that began
    * before the nudge may finish without the new record, so check again after
    * it), or run the due one. Bounded; a failed drain stays due for the next push.
+   * False: it is not taken (the drain failed, or did not end in time).
    */
-  private async drainBeforeAnswering(): Promise<void> {
+  private async drainBeforeAnswering(boundMs = DaemonConnection.DRAIN_BEFORE_ANSWER_MS): Promise<boolean> {
     // Only a daemon that keeps a journal (the same gate as pushHostSlice).
-    if (this.isReadOnlyRemote || !this.hasCapability('offline-host-v1')) return
-    const { runOfflineHandover, runningHandover } = await import('../core/offline-handover.js')
-    const deadline = Date.now() + DaemonConnection.DRAIN_BEFORE_ANSWER_MS
+    if (this.isReadOnlyRemote || !this.hasCapability('offline-host-v1')) return true
+    const { runningHandover } = await import('../core/offline-handover.js')
+    const deadline = Date.now() + boundMs
+    let taken = true
     while (Date.now() < deadline) {
-      let job = runningHandover(this.journalName())
-      if (!job && !this.offlineDrainDue) return
+      let job: Promise<unknown> | undefined = this.takingJournal ?? runningHandover(this.journalName())
+      if (!job && !this.offlineDrainDue) return taken
       let failed = false
       if (!job) {
-        this.offlineDrainDue = false
-        job = runOfflineHandover(await this.handoverConnection())
+        job = this.takeDueJournal()
         job.then(() => this.pushHostSlice(), (err) => {
           failed = true
-          this.offlineDrainDue = true
           log.session.warn('DaemonConnection: journal drain before a relayed call failed', {
             host: this.hostKey, error: err instanceof Error ? err.message : String(err),
           })
@@ -5181,11 +5194,12 @@ export class DaemonConnection {
       }
       let timer: ReturnType<typeof setTimeout> | undefined
       await Promise.race([
-        job.then(() => undefined, () => undefined),
+        job.then(() => { taken = true }, () => { taken = false }),
         new Promise<void>((r) => { timer = setTimeout(r, Math.max(0, deadline - Date.now())); timer.unref?.() }),
       ]).finally(() => clearTimeout(timer))
-      if (failed) return
+      if (failed) return false
     }
+    return false
   }
 
   private async handleGatewayRequest(event: DaemonEvent): Promise<void> {
@@ -5234,7 +5248,7 @@ export class DaemonConnection {
       // them; its nudge reaches us before this request (one socket, in order).
       // Take the journal first, so a request id it names is already ours.
       before: async () => {
-        if (this.offlineDrainDue || (await import('../core/offline-handover.js')).runningHandover(this.journalName())) await this.drainBeforeAnswering()
+        if (this.offlineDrainDue || this.takingJournal || (await import('../core/offline-handover.js')).runningHandover(this.journalName())) await this.drainBeforeAnswering()
       },
       // answerBy only when the host said how long its caller waits (callerWaitsMs): an older daemon's
       // relay is never judged late, as before.
