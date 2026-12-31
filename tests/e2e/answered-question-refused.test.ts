@@ -271,10 +271,24 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     }
   })
 
-  it('he types words of his own on the card, and the task does not mark them: it may ask again', async () => {
-    const w = await node('Garden'); await answered(w, HOWS[2])
-    const all = [await puts(w), await puts(w)].map((r) => r.status)
-    expect([all.at(-1), await needsYou(w)]).toEqual([200, [said(TREE.ask, TREE.picks)]])
+  it.each(Object.keys(WHEN).flatMap((when) => Object.keys(AGAIN).map((what) => [when, what] as const)))('he types words of his own on the card; %s; its report puts it again (%s): told once what he wrote, with no word on what they decide, and then it goes through', async (when, what) => {
+    const w = await node('Garden'); await answered(w, HOWS[2]); await WHEN[when]!(w)
+    const waited = await needsYou(w), more = await AGAIN[what]!(w), no = await puts(w, more)
+    expect(no.status, no.text.slice(0, 300)).toBe(409)
+    expect(no.text).toContain(`and wrote: \\"${TYPED}\\"`); expect(no.text).toContain('or ask again if it still needs them')
+    for (const words of ['already answered', 'he chose', 'refused each time']) expect(no.text).not.toContain(words)
+    expect(await needsYou(w), 'nothing is put on him yet').toEqual(waited)
+    for (let i = 0; i < 2; i++) expect((await puts(w, more)).status).toBe(200)
+    expect(await needsYou(w)).toHaveLength(1)
+  })
+
+  it.each([['a later turn', true], ['the turn it asked in', false]] as const)('he types words of his own on the card; the end of %s asks it again: told once what he wrote, and kept, it waits on him', async (_turn, later) => {
+    const w = await node('Garden'); await answered(w, HOWS[2]); if (later) await setAWhileAgo(w)
+    const heard = await turnTold(w, atEnd(), atEnd()); await settled(w)
+    expect(heard.length).toBe(2); expect(heard[1]).toContain(`wrote: "${TYPED}"`)
+    expect(await needsYou(w)).toEqual([said(TREE.ask, TREE.picks)])
+    expect((await turnTold(w, atEnd(), atEnd())).length, 'told of it already').toBe(1); await settled(w)
+    expect(await needsYou(w)).toEqual([said(TREE.ask, TREE.picks)])
   })
 
   it.each(STANDS)('he %s; the turn\'s end asks it again: told his answer once, and it is not put on him at that end or the next', async (how) => {

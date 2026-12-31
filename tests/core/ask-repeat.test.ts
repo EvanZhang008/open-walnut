@@ -98,11 +98,12 @@ describe('a write names the decision he answered', () => {
     expect(namesAnswered({ id: 'ASK-11AA22', said: true }, answer({ decision: 'ask-11aa22' }))).toBe(true)
   })
 
-  it('with no id, by the very same words on the writer\'s own card, once his answer stands', () => {
+  it('with no id, by the very same words on the writer\'s own card that he answered or wrote back to', () => {
     const again = { words: ` ${ASK.toUpperCase()}` }
     expect(namesAnswered(again, answer({ own: true, pick: 'Wait for the rain' }))).toBe(true)
     expect(namesAnswered(again, answer({ own: true, marked: true, certain: false }))).toBe(true)
-    for (const over of [{ pick: 'Wait for the rain' }, { own: true as const }, { own: true as const, pick: 'Wait for the rain', ask: `${ASK} Or on Friday?` }]) expect(namesAnswered(again, answer(over))).toBe(false)
+    expect(namesAnswered(again, answer({ own: true })), 'words of his nobody marked').toBe(true)
+    for (const over of [{ pick: 'Wait for the rain' }, { own: true as const, acked: true as const }, { own: true as const, pick: 'Wait for the rain', ask: `${ASK} Or on Friday?` }]) expect(namesAnswered(again, answer(over))).toBe(false)
   })
 
   it.each<[string, { id?: string | null; said?: boolean }, Partial<HisAnswer>]>([
@@ -157,15 +158,12 @@ describe('the privacy rule, on the lookup\'s inputs', () => {
   it('an answer on the writer\'s own Threads needs no such rule, and says it is its own', () => {
     const all = [answer({ node: 'w', threadId: 'th-00000a', tasks: ['w'], pick: 'Wait for the rain', options: ['Water now', 'Wait for the rain'] }), answer({ node: 'node-a', threadId: 'th-00000b' })]
     expect(answersFor(task('w'), all, byId(task('w'), task('node-a')), PROJECTS).map((a) => [a.threadId, a.own])).toEqual([['th-00000a', true], ['th-00000b', undefined]])
-    // Words of his that pick nothing, written to the writer: not held against its own next ask, and still told to a task that writes for it.
-    const CHOICES = ['Water now', 'Wait for the rain']
-    const words = [answer({ node: 'w', threadId: 'th-00000d', tasks: ['w'], options: CHOICES }), answer({ node: 'node-a', threadId: 'th-00000b' })]
-    expect(answersFor(task('w'), words, byId(task('w'), task('node-a')), PROJECTS).map((a) => a.threadId)).toEqual(['th-00000b'])
-    expect(answersFor(task('w'), words, byId(task('w'), task('node-a')), PROJECTS, 'node-a').map((a) => [a.threadId, a.own])).toEqual([['th-00000d', true], ['th-00000b', undefined]])
-    // Not while the writer has not answered them; nor words under a question that offered no choices: those are his answer.
-    for (const held of [{ options: CHOICES, unanswered: true as const }, { options: [] }, {}]) {
-      expect(answersFor(task('w'), [answer({ node: 'w', threadId: 'th-00000e', tasks: ['w'], ...held })], byId(task('w')), PROJECTS).map((a) => a.own)).toEqual([true])
-    }
+    // Words of his that pick nothing, written to the writer: told to it too, answered or not.
+    const CHOICES = ['Water now', 'Wait for the rain'], mine = (over: Partial<HisAnswer>) => answer({ node: 'w', threadId: 'th-00000d', tasks: ['w'], ...over })
+    for (const over of [{ options: CHOICES }, { options: CHOICES, unanswered: true as const }, { options: [] }, {}]) expect(answersFor(task('w'), [mine(over)], byId(task('w')), PROJECTS).map((a) => a.own)).toEqual([true])
+    // His Acknowledge said nothing: told to a task that writes for it alone.
+    expect(answersFor(task('w'), [mine({ options: CHOICES, acked: true })], byId(task('w')), PROJECTS)).toEqual([])
+    expect(answersFor(task('w'), [mine({ options: CHOICES, acked: true })], byId(task('w'), task('node-a')), PROJECTS, 'node-a').map((a) => a.own)).toEqual([true])
     // The privacy rule still runs on another's; the shared list is never marked.
     expect(answersFor(task('w'), all, byId(task('w'), task('node-a', { router_area_id: 'home' } as never)), PROJECTS).map((a) => a.threadId)).toEqual(['th-00000a'])
     expect(all.some((a) => a.own)).toBe(false)
@@ -181,7 +179,7 @@ describe('the line', () => {
   const answerOf = answer
   it('names his choice alone: the option, or what he typed without the frame a card sends it in (2026-12-27)', () => {
     const framed = (choice: string) => `Answer to "${ASK}": ${choice}`
-    for (const [a, said] of [[answer({ chose: framed('Leave them'), pick: 'Leave them' }), 'he chose "Leave them"'], [answer({ chose: framed('Only the south row') }), 'he wrote "Only the south row"']] as const) {
+    for (const [a, said] of [[answer({ chose: framed('Leave them'), pick: 'Leave them' }), 'he chose "Leave them"'], [answer({ chose: framed('Only the south row') }), 'wrote: "Only the south row"']] as const) {
       const line = repeatLine(a, 'Vegetable garden lead')
       expect(line).toContain(said)
       expect(line).not.toContain('Answer to')
@@ -191,18 +189,19 @@ describe('the line', () => {
 
   // 2026-12-27: a reply typed under a question that only put off the decision was told as `he chose`; and a condition under a
   // choice was cut off at 80 characters.
-  it('words of his that pick no choice are what he wrote, with what to do when they decide nothing; a long condition stays whole', () => {
-    const line = repeatLine(answer({ chose: 'wait, let me think about it first' }), 'Vegetable garden lead')
-    expect(line).toContain('he wrote "wait, let me think about it first"')
-    expect(line).not.toContain('he chose')
-    expect(line).not.toContain('act on his choice')
-    expect(line).toContain('if it decides nothing (he asked to wait, or asked back), ask it.')
+  it('words of his that pick no choice are quoted, with no word on what they decide; a long condition stays whole', () => {
+    const wait = answer({ chose: 'wait, let me think about it first' }), at = `${ago(20).slice(5, 16).replace('T', ' ')} UTC`
+    const line = repeatLine(wait, 'Vegetable garden lead', true, undefined, ASK, 'sent again as it is, it goes through')
+    expect(line).toBe(`The user was asked this on card ${wait.threadId} of ${wait.node} at ${at} and wrote: "wait, let me think about it first". Act on that, or ask again if it still needs them: sent again as it is, it goes through.`)
+    expect(Buffer.byteLength(line)).toBeLessThanOrEqual(250)
+    // Asked in other words, the card's question is named; long words are cut, with the call that reads them whole.
+    expect(repeatLine(wait, 'Vegetable garden lead', true, undefined, 'Water the beds today?')).toContain(`was asked "${ASK}" on card`)
+    expect(repeatLine(answer({ chose: 'by hand '.repeat(60) }), 'Vegetable garden lead')).toContain(`..." (whole: thread_get {"id":"${wait.threadId}"`)
+    expect(repeatLine(answer({ chose: 'Acknowledged', acked: true }), 'Vegetable garden lead')).toContain('and acknowledged it with no choice. Act on that')
     console.info(`REFUSAL typed ${Buffer.byteLength(line)} bytes: ${line}`)
     const condition = `Wait for the rain\nbut only if the forecast still says rain at six, and ${'water the two beds by the wall by hand '.repeat(3)}first`
     const whole = repeatLine(answer({ chose: condition, pick: 'Wait for the rain' }), 'Vegetable garden lead')
     expect(whole).toContain('by hand first"')
-    // Told by ids alone, nothing of his words is said, so nothing is said about acting on them.
-    expect(repeatLine(answer({ chose: 'wait' }), 'Vegetable garden lead', false)).toContain('act on his choice')
   })
   it('a card closed on his words: its reader is told them and judges, one who may not be told them learns where they are, and a close with no words says he answered nothing', () => {
     const shut = answer({ chose: 'The late sowing. And close this card', closed: true }), line = repeatLine(shut, 'Vegetable garden lead')
@@ -236,7 +235,9 @@ describe('the line', () => {
   it('for a reader that may not be told the words: the ids and the call that reads them, nothing else', () => {
     const node = '5f0c2a8e-1111-4222-8333-444455556666'
     const line = repeatLine(answer({ node }), 'Vegetable garden lead', false)
-    expect(line).toContain(`The user already answered this on the card th-a1b2c3 of the task ${node} at ${ago(20).slice(5, 16).replace('T', ' ')} UTC (thread_get {"id":"th-a1b2c3","task":"${node}"} reads it). If yours is that decision, do not ask it again`)
+    expect(line).toBe(`The user was asked this on card th-a1b2c3 of ${node} at ${ago(20).slice(5, 16).replace('T', ' ')} UTC and wrote back (thread_get {"id":"th-a1b2c3","task":"${node}"} reads it). Act on that, or ask again if it still needs them.`)
+    const picked = repeatLine(answer({ node, pick: 'Wait for the rain' }), 'Vegetable garden lead', false)
+    expect(picked).toContain(`The user already answered this on the card th-a1b2c3 of the task ${node}`); expect(picked).not.toContain('Wait for the rain')
     for (const w of [ASK, 'Tomato beds watering', 'Wait for the rain', 'Vegetable garden lead']) expect(line).not.toContain(w)
     expect(Buffer.byteLength(line)).toBeLessThanOrEqual(640)
   })

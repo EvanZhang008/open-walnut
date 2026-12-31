@@ -276,7 +276,7 @@ describe('another team names the decision he answered', () => {
     const old = await report(await taskWithSession('Lily pads', 'Lilies', await teamOf('Lilies')), first, ['Patch it this week', 'Drain the pond first'], answered)
     expect(old.status, old.text).toBe(409)
     // That card listed no such choice, so these are words he wrote, not a choice he took.
-    expect(old.text).toContain(`asked \\"${first}\\", he wrote \\"Patch it this week\\"`)
+    expect(old.text).toContain('and wrote: \\"Patch it this week\\"')
     const now = await report(await taskWithSession('Water lilies', 'Lotus', await teamOf('Lotus')), reworded, ['Keep patching the old one', 'Buy a new liner now'], asksNow)
     expect(now.status, now.text).toBe(200)
     expect(now.text).not.toMatch(/he (?:chose|wrote) /)

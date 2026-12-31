@@ -287,7 +287,7 @@ describe('a turn ends naming a decision he answered in another team', () => {
     const side = w.answer([line, WORKING])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(side).toHaveBeenCalledTimes(2)
-    expect(side.mock.calls[1][0] as string).toContain('on the card "Old pear tree"')
+    expect(side.mock.calls[1][0] as string).toContain('asked this on card th-feed0102 of ')
     const after = (await getTask(w.id)).status_report
     expect([after?.ask ?? '', after?.last_ask?.over?.why]).toEqual(['', 'You answered it on the card "Old pear tree".'])
   })

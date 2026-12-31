@@ -493,7 +493,7 @@ describe('words of his that pick nothing', () => {
     const other = await node('Barrows')
     const first = await reportAsks(other, D, { ask_id: askId })
     refused(first, WORDS)
-    expect(JSON.parse(first.text).error.message).toContain(`he wrote "${WORDS}"`)
+    expect(JSON.parse(first.text).error.message).toContain(`wrote: "${WORDS}"`)
     went(await reportAsks(other, D, { ask_id: askId }))
   })
 })
@@ -575,7 +575,7 @@ describe('what he answered a private task, told to another task that writes abou
     const r = await reportAsks(t.w, D, { ask_id: t.askId }, await node('Rose list'))
     expect(r.status, r.text).toBe(409)
     const { message } = (JSON.parse(r.text) as { error: { message: string } }).error
-    expect(message).toContain(`on the card ${t.id} of the task ${t.w.id}`)
+    expect(message).toContain(`on card ${t.id} of ${t.w.id}`)
     expect(message).toContain(`(thread_get {"id":"${t.id}","task":"${t.w.id}"} reads it)`)
     for (const word of [WORDS, 'Rose gate', D.ask]) expect(r.text).not.toContain(word)
   })

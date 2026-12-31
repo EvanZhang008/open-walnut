@@ -22,8 +22,8 @@
  * that card. What is no answer of his (asked again since, he asked back, taken back) is said there; one its
  * task asks him anew, on another of its cards or in its report, is void while that waits (stillStands).
  * Not read, because no record holds it: an answer he typed in the task's own chat. A reply in free words that
- * picks none of the choices settles nothing for the task it was written to: once that task has replied,
- * it may ask again unrefused (answersFor).
+ * picks none of the choices settles nothing: the task it was written to is told those words once, and the same
+ * write again goes through (answersFor).
  *
  * The op doors (refuseSameAsk: a report, a letter, a Board choice) refuse such a write (409
  * `same_ask`) naming where he answered, the question that card asked and what he chose. One with `same_ask_reason`
@@ -106,6 +106,8 @@ export interface HisAnswer {
   pick?: string;
   /** A reply in free words that picks none of the choices, which the card's task has not answered yet (org/thread-return.ts endedUnanswered). */
   unanswered?: true;
+  /** He acknowledged the question and said nothing on it (his-answers.ts picksNone). */
+  acked?: true;
   /** Words of his own that the agent said answer the question (his-answers.ts AnsweredAsk.marked). */
   marked?: true;
   /** He closed the card and answered nothing (his-answers.ts closedAsksOn): the question is over, and there is no choice to act on. Read for a write that asks it alone. */
@@ -190,20 +192,21 @@ export function privacyAllows(writer: Task, a: Pick<HisAnswer, 'tasks'>, byId: R
 /**
  * The answers `writer` may be told of: each on its own Threads, marked `own`, and another's only where the
  * privacy rule allows (privacyAllows). `reader`: the task that writes the ask, when it
- * writes it for `writer`. Words of his that pick none of the choices never count against the task he wrote them to when it
- * asks itself, once it answered them: what it asks after is a new ask (his-answers.ts picksNone). Pure.
+ * writes it for `writer`. Words of his that pick none of the choices are told to the task he wrote them to as well, once, also after it answered
+ * them: else the question stands before him again under his own words, as if he had said nothing. Whether they decide it is the task's to judge.
+ * His Acknowledge of a question says nothing on it, so the task that asked is told none. Pure.
  */
 export function answersFor(writer: Task, answers: readonly HisAnswer[], byId: ReadonlyMap<string, Task>, projects: Projects, reader = writer.id): HisAnswer[] {
-  const own = (a: HisAnswer): HisAnswer[] => (reader === writer.id && picksNone(a) && !a.unanswered ? [] : [{ ...a, own: true }]);
+  const own = (a: HisAnswer): HisAnswer[] => (reader === writer.id && a.acked ? [] : [{ ...a, own: true }]);
   return answers.flatMap((a): HisAnswer[] => (a.node === writer.id ? own(a) : privacyAllows(writer, a, byId, projects) ? [a] : []));
 }
 
 /**
  * `d` names for certain the decision he answered in `a`: its writer's own word, and an id the card held for certain. With no id, the
- * writer's own question in the very same words, once his answer to it stands. Pure.
+ * writer's own question in the very same words, which he answered or wrote back to. Pure.
  */
-export function namesAnswered(d: NamedDecision, a: Pick<HisAnswer, 'decision' | 'certain' | 'ask' | 'own' | 'pick' | 'marked' | 'closed'>): boolean {
-  if (d.words) return !!a.own && answerStands(a) && askedInWords(a.ask, d.words);
+export function namesAnswered(d: NamedDecision, a: Pick<HisAnswer, 'decision' | 'certain' | 'ask' | 'own' | 'acked'>): boolean {
+  if (d.words) return !!a.own && !a.acked && askedInWords(a.ask, d.words);
   if (!d.id || !d.said || !a.certain || !a.decision) return false;
   return d.id === a.decision || (/^ask-/i.test(a.decision) && d.id.toLowerCase() === a.decision.toLowerCase());
 }
@@ -234,9 +237,9 @@ const STANDS_AT_END = 'Kept as it is, it is not shown. A term of it changed sinc
 
 /**
  * The line that says where he answered, what he chose, and what to do. `told` false: its reader may not be told the words, so it names the
- * place by ids and the call that reads it. `ways`: his answer stands (answerStands), and how the writer goes on. Pure.
+ * place by ids and the call that reads it. `sent`: the question of the write that is told; `goes`: how it goes through all the same. `ways`: his answer stands (answerStands), and how the writer goes on. Pure.
  */
-export function repeatLine(a: HisAnswer, nodeTitle: string, told = true, ways?: string): string {
+export function repeatLine(a: HisAnswer, nodeTitle: string, told = true, ways?: string, sent?: string | null, goes?: string): string {
   const card = told ? `the card "${clip(a.title, 60)}" of ${clip(nodeTitle, 40)} (${a.node})` : `the card ${a.threadId} of ${taskNamed('', a.node)}`, where = `on ${card}`;
   // Words of his own that pick no choice are told as what he wrote, never as a choice (a reply that only postpones
   // the decision must not read as `he chose`), and whole enough to keep a condition put under a choice.
@@ -244,11 +247,15 @@ export function repeatLine(a: HisAnswer, nodeTitle: string, told = true, ways?: 
   // Closed on words of his: they may answer it too, or ask something, so its reader is told them and judges.
   if (a.closed && a.chose) return `The user asked to close ${card} at ${a.at.slice(5, 16).replace('T', ' ')} UTC${told ? `, which asked "${clip(a.ask, LINE_ASK_MAX)}". He wrote: "${clip(a.chose, HIS_WORDS_MAX)}"` : ` in words of his own (${readsPlace(placeOf(a, ''))} reads them)`}. That ends the question: act on what his words say of it, and on nothing they do not say. ${ways ?? ''}`.trim();
   if (a.closed) return `The user closed ${card} at ${a.at.slice(5, 16).replace('T', ' ')} UTC without answering${told ? ` its question "${clip(a.ask, LINE_ASK_MAX)}"` : ` (${readsPlace(placeOf(a, ''))} reads it)`}. That ends it: go on without his answer. ${ways ?? ''}`.trim();
+  // Words of his that nobody marked as the answer may put the question off, or ask something: quoted, with no word on what they decide. The
+  // card's question is named only where the write asks it in other words (`sent`).
+  if (typed && !ways) {
+    const his = hisChoice(a).replace(/\s+/g, ' ').trim(), at = `${a.at.slice(5, 16).replace('T', ' ')} UTC`, reads = readsPlace(placeOf(a, '')), as = told && !(sent && askedInWords(a.ask, sent)) ? `"${clip(a.ask, LINE_ASK_MAX)}"` : 'this';
+    return `The user was asked ${as} on card ${a.threadId} of ${a.node} at ${at} and ${a.acked ? 'acknowledged it with no choice' : `wrote${told ? `: "${his.length > HIS_WORDS_MAX ? `${his.slice(0, HIS_WORDS_MAX)}..." (whole: ${reads})` : `${his}"`}` : ` back (${reads} reads it)`}`}. Act on that, or ask again if it still needs them${goes ? `: ${goes}` : ''}.`;
+  }
   return `The user already answered this ${where} at ${a.at.slice(5, 16).replace('T', ' ')} UTC${told ? `: asked "${clip(a.ask, LINE_ASK_MAX)}", ${typed ? 'he wrote' : 'he chose'} "${clip(hisChoice(a), HIS_WORDS_MAX)}"` : ` (${readsPlace(placeOf(a, ''))} reads it)`}. `
-    + (ways ? `Act on it, only for what that card asked. ${ways}` : `${typed && told
-      ? 'If that decides yours, do not ask it again: act on it, only for what that card asked; if it decides nothing (he asked to wait, or asked back), ask it. '
-      : 'If yours is that decision, do not ask it again: act on his choice, only for what that card asked. '}`
-    + 'If yours is another step, a later occurrence of it, or one needing his own yes (outward, in his name, spending, credentials, permissions, deleting data, no undo), ask it and say how it differs.');
+    + (ways ? `Act on it, only for what that card asked. ${ways}` : 'If yours is that decision, do not ask it again: act on his choice, only for what that card asked. '
+    + 'If yours is another step, a later occurrence of it, or one needing his own yes (outward, in his name, spending, credentials, permissions, deleting data, no undo), ask it and say how it differs.' + (goes ? ` ${goes[0]!.toUpperCase()}${goes.slice(1)}.` : ''));
 }
 
 /** The once-only key of a writer and an answer: one he gave later to the same question is told anew. */
@@ -365,7 +372,7 @@ export async function refuseRepeat(
   await followHisPick(taskId, answer, true);
   log.task.info('ask-repeat: refused, he answered it already', { taskId, node: answer.node, threadId: answer.threadId, what, stands });
   // The lookup asked what `taskId` may be told; another task that reads this is asked for itself.
-  throw await repeatRefusal(found, what, readerId, everything, stands ? null : 'Sent again as it is, it goes through.', readerId === taskId);
+  throw await repeatRefusal(found, what, readerId, everything, stands ? null : 'sent again as it is, it goes through', decision?.words, readerId === taskId);
 }
 
 /** The write says which term changed (`same_ask_reason`) and goes through: its decision is another one than he answered, so another pick of his there is none of its news. Never throws. */
@@ -374,10 +381,10 @@ export async function askedOnPurpose(taskId: string, decision: DoorDecision, eve
   if (found) await followHisPick(taskId, found.answer, false);
 }
 
-/** The refusal that says where he answered, with his words only where `readerId` may be told them (`told`: that is known already); `goes`: how the write goes through all the same, null when his answer stands. */
-async function repeatRefusal({ answer, nodeTitle }: AnsweredFound, what: AskOutlet, readerId: string | undefined, everything: readonly Task[], goes: string | null, told = false): Promise<SameAskError> {
+/** The refusal that says where he answered, with his words only where `readerId` may be told them (`told`: that is known already); `goes`: how the write goes through all the same, null when his answer stands; `sent`: the question it asks. */
+async function repeatRefusal({ answer, nodeTitle }: AnsweredFound, what: AskOutlet, readerId: string | undefined, everything: readonly Task[], goes: string | null, sent: string | null | undefined, told = false): Promise<SameAskError> {
   const may = told || await (await import('./same-ask-tree.js')).toldTo(readerId, everything)({ taskId: answer.node, lists: answer.tasks }), place = placeOf(answer, nodeTitle);
-  return new SameAskError(`${outletVerb(what)}: ${repeatLine(answer, nodeTitle, may, goes === null ? STANDS : undefined)}${goes === null ? '' : ` ${goes}`}`, may ? place : askByIds(place));
+  return new SameAskError(`${outletVerb(what)}: ${repeatLine(answer, nodeTitle, may, goes === null ? STANDS : undefined, sent, goes ?? undefined)}`, may ? place : askByIds(place));
 }
 
 /** The writer was told what he chose on that card (`holds`), and hears another pick of his there (sessions/pick-follow.ts); or its ask went through all the same: its decision is another one. Never throws. */
@@ -406,7 +413,7 @@ async function heardBefore(taskId: string, a: HisAnswer): Promise<boolean> {
 function repeatAskRetry(prompt: string, line: string, firstLines: string, stands: boolean): string {
   const lines = firstLines.split('\n').filter((l) => /^\s*FOR_USER_[A-Z_]+:/.test(l)).join('\n').slice(0, 4_000);
   return `${prompt}\n\nYour FOR_USER_ASK is not shown to the user yet. ${line} Answer every line again, the same as before except `
-    + `the ask: leave it out (with the state that is true without it) when that covers it${stands ? '' : ', or keep it when it is another decision (kept, it is shown)'}.${lines ? `\nYour answer was:\n${lines}` : ''}`;
+    + `the ask: leave it out (with the state that is true without it) when that covers it${stands ? '' : ', or keep it (kept, it is shown)'}.${lines ? `\nYour answer was:\n${lines}` : ''}`;
 }
 
 /**
@@ -471,7 +478,7 @@ export async function answeredOnNamed(taskId: string, r: StatusReport, prev: Sta
 
 /** The report door's word on a question that names a card he answered (answeredOnNamed), to the task that writes the report. Throws the SameAskError. */
 export async function refuseAnsweredOnNamed(found: AnsweredFound, readerId: string | undefined): Promise<never> {
-  throw await repeatRefusal(found, 'report', readerId, await (await import('./task-manager.js')).taskStoreSnapshot(), 'To ask it all the same, leave out same_as.');
+  throw await repeatRefusal(found, 'report', readerId, await (await import('./task-manager.js')).taskStoreSnapshot(), 'to ask it all the same, leave out same_as', null);
 }
 
 /** Whether `card` is one of the task's own cards, by the id it has now; undefined: its Threads could not be read. */
@@ -530,7 +537,7 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
       return null;
     }
     spend(key);
-    const line = repeatLine(answer, found.nodeTitle, true, stands ? STANDS_AT_END : undefined);
+    const line = repeatLine(answer, found.nodeTitle, true, stands ? STANDS_AT_END : undefined, r.ask);
     const again = (await opts.ask(repeatAskRetry(opts.prompt, line, opts.answer, stands)).catch(() => '')).trim();
     // A turn started while it was asked: nothing is stored and nothing is spent, that turn's own end is asked.
     if (opts.turnRunning?.()) {

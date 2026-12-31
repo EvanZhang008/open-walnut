@@ -220,7 +220,7 @@ async function saveStatusAnswer(
   taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn; bound?: TurnBound; asked?: string },
 ): Promise<boolean> {
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
-  const { withTakenCarried } = await import('../org/ask-taken-report.js');
+  const { askTakenOf, withTakenCarried } = await import('../org/ask-taken-report.js');
   // A finished task reads Done whatever its session said, and a write to a COMPLETE row would
   // announce it as completed again (updateTaskRaw names the event by phase).
   const current = await getTask(taskId).catch(() => null);
@@ -268,7 +268,9 @@ async function saveStatusAnswer(
   const { ownWriteOfTurn, keepOwnTurnWrite, cardForOwnAsk } = await import('./own-ask-write.js');
   const { askSnoozeCarried } = await import('../action-needed.js');
   // But one that asks him what he answered on its card since says where the turn stood before his answer: the turn's own words say it now.
-  if (ownWriteOfTurn(prev, sessionId, bound, turnEndedMs) && !(prev.state === 'needs' && await (await import('../org/thread-report-ask.js')).reportAskAnswered(taskId, prev))) {
+  // So it is once that question was taken off it: kept, a question the turn asks again would be dropped with it and never shown.
+  const askGone = prev?.state === 'needs' && !prev.ask?.trim() && !!prev.last_ask && !askTakenOf(prev) && !!settled.ask?.trim();
+  if (ownWriteOfTurn(prev, sessionId, bound, turnEndedMs) && !askGone && !(prev.state === 'needs' && await (await import('../org/thread-report-ask.js')).reportAskAnswered(taskId, prev))) {
     log.session.info('status answer kept the session\'s own write of this turn', { taskId, sessionId, state: prev.state, answerState: settled.state });
     report = stamp(keepOwnTurnWrite(prev, settled));
     // But for the card it says asks that very ask already: it waits there.
