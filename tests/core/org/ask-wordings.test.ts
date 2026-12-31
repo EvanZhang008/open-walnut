@@ -1,7 +1,6 @@
 /**
  * A question that waits is ONE message (src/core/org/ask-wordings.ts): explained anew, by any door, the same message says the new words,
- * and what it said before is kept in its list, never a message, never served to a page, found by search. The step `older_wordings`
- * (thread-older-wordings.ts) brings those stored before into the same shape and back. On both stores. Invented garden data.
+ * and what it said before is kept in its list, never a message, never served to a page, found by search. On both stores. Invented garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -18,9 +17,6 @@ import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js
 import { threadToDocs } from '../../../src/core/search/thread-docs.js'
 import { addTask } from '../../../src/core/task-manager.js'
 import { earlierAsksOf } from '../../../src/core/org/ask-earlier.js'
-import { countsOnly } from '../../../src/core/org/thread-one-shape-counts.js'
-import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-shape-run.js'
-import { seesOf } from '../../../src/core/org/thread-step-check.js'
 import { sayOnPlace } from '../../../src/core/org/report-said.js'
 import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
@@ -34,7 +30,6 @@ type Raw = Record<string, any>
 const ASK = 'Which bed gets the beans?', OPTIONS = [{ label: 'North' }, { label: 'South' }]
 const ONE = 'The north bed is dug and dry.', TWO = 'Rain came in the night, so the north bed is wet now.', THREE = 'Both beds are dry again since noon.'
 const KIND = { user_kind: 'user_own', user_kind_why: 'it is his garden and he picks where things grow' }
-const step = 'older_wordings' as const
 
 let N = ''
 const stored = async (): Promise<Raw[]> => JSON.parse(JSON.stringify((await storedThreads(N)).stored)).threads
@@ -268,84 +263,5 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await splitBack(N, into, id, 'human')
     expect(asks(await one(id)).map((r) => [r.id, r.text, r.wordings])).toEqual(before.map((r) => [r.id, r.text, r.wordings]))
     expect(JSON.stringify(await one(into))).not.toContain(ONE)
-  })
-
-  // As a card was stored before: each older wording a message of its own, beside the question.
-  const at = (min: number) => new Date(Date.parse('2026-12-20T08:00:00.000Z') + min * 60_000).toISOString()
-  const th = (n: number) => `th-${String(n).padStart(12, '0')}`, rp = (n: number) => `rp-${String(n).padStart(12, '0')}`
-  const LEGACY = (min: number) => ({ acted: { at: at(min), how: 'legacy' } })
-  const asked = (n: number, more: Raw = {}): Raw => ({ name: 'A1', id: rp(n), n: 1, at: at(1), filedAt: at(1), kind: 'ask', from: 'ask', text: THREE, ask: ASK, askId: `ask-bed${n}`, options: ['North', 'South'], placed: true, ...more })
-  const under = (n: number, i: number, text: string, more: Raw = {}): Raw => ({ name: `A${i}`, id: rp(n + i), n: i, at: at(i), filedAt: at(i + 1), kind: 'update', from: 'summary', text, noAnswer: true, placed: true, stoodUnder: `ask-bed${n}`, ...LEGACY(i + 1), ...more })
-  const old = (n: number, its: Raw[], more: Raw = {}): Raw => ({
-    id: th(n), title: `Bed ${n}`, state: 'needs', ask: ASK, askId: `ask-bed${n}`, options: OPTIONS, needsAt: at(1), reply: THREE, replyAt: at(1), reply_by: `task:${N}`, by: `task:${N}`, tno: n, nextN: 99, createdAt: at(0), updatedAt: at(60), ...KIND,
-    messages: [{ id: `tm-${String(n).padStart(12, '0')}`, n: 90, at: at(0), text: 'Sow the beans.', via: 'chat', by: 'human', delivery: { state: 'delivered' }, seen: at(0), req: n, round: 'A', replies: its }], ...more,
-  })
-  const wait = { acted: undefined }
-  const cards = () => [
-    old(100, [asked(100), under(100, 2, ONE, { filedAt: at(1), at: at(0) }), under(100, 3, TWO), under(100, 4, THREE)]),
-    // Asked again with the older asking read, and with other choices then.
-    old(200, [asked(200, { name: 'A1', id: rp(209), text: ONE, options: ['North'], ...LEGACY(5) }), asked(200, { name: 'A2', n: 2, at: at(5), filedAt: at(5), replaces: 'A1' })]),
-    // What he acted on, what he marked unread himself, what no message asks.
-    old(300, [asked(300), under(300, 2, ONE, { acted: { at: at(9), how: 'ack', by: 'human' } }), under(300, 3, TWO, { unread: { at: at(9), by: 'human' } })]),
-    old(400, [asked(400), under(400, 2, ONE, { stoodUnder: 'ask-gone' })]),
-    old(500, [asked(500)]),
-    // Three askings that all wait, two left open, and an explanation he has not read. The first is all he was told under his message.
-    old(600, [asked(600, { name: 'A1', id: rp(609), text: ONE, keptOpen: at(3), undecided: true }), asked(600, { name: 'A2', id: rp(608), n: 2, at: at(3), filedAt: at(3), text: TWO, keptOpen: at(4), undecided: true }), under(600, 3, 'The south bed is sandy.', { ...wait, at: at(5), stoodUnder: undefined, explains: 'ask-bed600', noAnswer: undefined }), asked(600, { name: 'A4', n: 4, at: at(9), filedAt: at(9) })]),
-    // An answer of the agent he has not read, which the newest words do not hold.
-    old(700, [asked(700, { name: 'A1', id: rp(709), text: 'The spade is in the shed. The north bed is dug.', from: 'answer' }), asked(700, { name: 'A2', n: 2, at: at(5), filedAt: at(5) })]),
-    // He wrote between the two askings: the decision's box opens the first.
-    old(800, [], { messages: [
-      { id: 'tm-000000000800', n: 90, at: at(0), text: 'Sow the beans.', via: 'chat', by: 'human', delivery: { state: 'delivered' }, seen: at(0), req: 800, round: 'A', replies: [asked(800, { name: 'A1', id: rp(809), text: ONE, ...LEGACY(5) })] },
-      { id: 'tm-000000000801', n: 91, at: at(3), text: 'Is the spade back?', via: 'chat', by: 'human', delivery: { state: 'delivered' }, seen: at(3), req: 801, round: 'A', replies: [asked(800, { name: 'A1', at: at(5), filedAt: at(5) })] },
-    ] }),
-    // The older asking had details at its choices, and a short line of its own.
-    old(900, [asked(900, { name: 'A1', id: rp(909), text: ONE, tldr: 'Dug and dry.', choices: [{ label: 'North', detail: 'It has the sun till noon.' }, { label: 'South' }], ...LEGACY(5) }), asked(900, { name: 'A2', n: 2, at: at(5), filedAt: at(5), choices: [{ label: 'North' }, { label: 'South' }] })]),
-    // A report said it after the question, and he has not read it.
-    old(1000, [asked(1000, { at: at(40), filedAt: at(40) }), under(1000, 45, ONE, wait)]),
-  ]
-  const seen = async () => Object.fromEntries((await readThreads(N)).threads.map((t) => { const s = seesOf(t, Date.now()); return [t.id, [s.thread, s.unread, s.waits, s.closed]] }))
-
-  const back = async (name: 'waiting_wordings' | 'older_wordings', written: string) => { const dry = await takeOneShapeBack('all', { step: name, dryRun: true, written }); await takeOneShapeBack('all', { step: name, dryRunAt: dry.at, written }) }
-  const listOf = async (n: number) => replies(await one(th(n))).map((r) => [r.id, r.wordings?.map((w: Raw) => w.text)])
-
-  it('first those alone that wait for him: beside the first words he was told the newest is all that waits on the card, and all of it goes back', async () => {
-    await put(cards())
-    const before = await stored(), dry = await runOneShape({ dryRun: true, step: 'waiting_wordings' })
-    expect(await stored(), 'a dry run writes nothing').toEqual(before)
-    expect([dry.steps, dry.not_adding_up]).toMatchObject([['waiting_wordings'], { count: 0, first: [] }])
-    expect(dry.older_wordings).toMatchObject({ moved: { messages: 2, threads: 1, questions: 1, unread: 1, asks: 1 }, stays: { messages: 2, why: { newer_words: 1, an_answer: 1 } } })
-    expect(dry.older_wordings!.by_thread.first[0]).toMatchObject({ thread: th(600), moved: 2, unread: 1, asks: 1 })
-    const wrote = await runOneShape({ dryRunAt: dry.at, step: 'waiting_wordings' })
-    expect(await listOf(600)).toEqual([[rp(609), undefined], [rp(600), [TWO, 'The south bed is sandy.']]])
-    expect([await word(th(600), rp(600)), (await seen())[th(600)]!.slice(0, 2)]).toEqual(['decide', ['decide', 0]])
-    for (const n of [100, 200, 300, 400, 500, 700, 800, 900, 1000]) expect(replies(await one(th(n)))).toEqual(replies(before.find((t) => t.id === th(n))!))
-    await back('waiting_wordings', wrote.at)
-    expect(await stored()).toEqual(before)
-  })
-
-  it('then the ones he is through with: named what stays, nothing he sees is otherwise, and all of it goes back', async () => {
-    await put(cards()); const first = await runOneShape({ dryRun: true, step: 'waiting_wordings' }); await runOneShape({ dryRunAt: first.at, step: 'waiting_wordings' })
-    const before = await stored(), saw = await seen(), dry = await runOneShape({ dryRun: true, step })
-    expect(dry.not_adding_up).toMatchObject({ count: 0, first: [] })
-    expect(dry.older_wordings).toMatchObject({ moved: { messages: 5, threads: 3, questions: 3, unread: 0, asks: 0, characters: 3 * ONE.length + TWO.length + THREE.length }, stays: { messages: 7, why: { newer_words: 1, his_act: 2, no_question: 1, an_answer: 2, shown_earlier: 1 } } })
-    const wrote = await runOneShape({ dryRunAt: dry.at, step })
-    expect(wrote.older_wordings).toEqual(dry.older_wordings)
-    expect(await listOf(100)).toEqual([[rp(100), [ONE, TWO]]])
-    expect(replies(await one(th(900))).map((r) => [r.id, r.wordings])).toEqual([[rp(900), [{ text: ONE, at: at(1), tldr: 'Dug and dry.', choices: [{ label: 'North', detail: 'It has the sun till noon.' }, { label: 'South' }] }]]])
-    expect(replies(await one(th(200))).map((r) => [r.id, r.replaces, r.wordings])).toEqual([[rp(200), undefined, [{ text: ONE, at: at(1), options: ['North'] }]]])
-    for (const n of [300, 400, 500, 700, 800, 1000]) expect(replies(await one(th(n)))).toEqual(replies(before.find((t) => t.id === th(n))!))
-    expect(await seen()).toEqual(saw)
-    expect((await runOneShape({ dryRun: true, step })).older_wordings!.moved.messages, 'nothing again').toBe(0)
-    await back(step, wrote.at)
-    expect(await stored()).toEqual(before)
-  })
-
-  it('in counts alone, for a task nobody opens, both in one run', async () => {
-    await put(cards())
-    const dry = await countsOnly({ tasks: [N] }) as Raw
-    expect(dry).toMatchObject({ ok: true })
-    expect(dry.counts.older_wordings).toMatchObject({ made: 7, threads: 4, unread: 1, asks: 1, left: { newer_words: 1, his_act: 2, no_question: 1, an_answer: 2, shown_earlier: 1 } })
-    expect(await countsOnly({ tasks: [N], dryRunAt: dry.at })).toMatchObject({ ok: true, counts: dry.counts })
-    expect([await listOf(100), await listOf(600)].map((x) => x.length)).toEqual([1, 2])
   })
 })

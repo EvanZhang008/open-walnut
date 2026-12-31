@@ -30,7 +30,7 @@ import { untitledCounts, untitledOn, type Untitled, type UntitledCounts } from '
 import { storedThreads, threadTaskIds } from './threads-store.js';
 
 export const HERE = COUNTED_DIR;
-const STEPS = ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'message_ids', 'last_word_id', 'older_wordings'] as const;
+const STEPS = ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'message_ids', 'last_word_id'] as const;
 /**
  * `his_words`: his messages, in their order, to the letter. `words`: the lines of all else a card says, each once, as a step may keep a text in
  * a second place. `unread`: those he is given of what he has not read, each once too, but for those a decision that waits says: one text counted
@@ -91,8 +91,6 @@ export interface Counts {
   old_texts: { made: number; numbered: number; decisions: number; left: number }; copies_joined: { made: number; left: number };
   asks_filed: { made: number; left: number }; merges_said: { made: number; characters: number; marked: number; left: number };
   message_ids: { made: number; left: number; /** Messages still without an id: the next ordinary write of their card gives them one. */ unnamed: number };
-  /** What questions said before (thread-older-wordings.ts): `made`, with those he had not read (`unread`) and that still asked him (`asks`) among them; `left`, by why. */
-  older_wordings: { made: number; threads: number; characters: number; unread: number; asks: number; left: Record<string, number> };
   /** `made`: cards that get the id of the message their words are, on open and closed ones; `named`: those that had it; `left`: those no one message says, `his` those on the user's own words. */
   last_word_id: { made: number; named: number; left: number; his: number };
 }
@@ -103,7 +101,6 @@ export type CountsAnswer = { counts_only: true } & (
   | { ok: true; restored: true } | { ok: false; failed: Failed; /** None when nothing had been written. */ taken_back?: boolean; written_on?: number });
 const no = (failed: Failed, back?: Back): CountsAnswer => ({ counts_only: true, ok: false, failed, ...(back ? { taken_back: back.whole, written_on: back.written_on } : {}) });
 
-const wordingsOf = ({ moved, stays }: NonNullable<ShapeReport['older_wordings']>): Counts['older_wordings'] => ({ made: moved.messages, threads: moved.threads, characters: moved.characters, unread: moved.unread, asks: moved.asks, left: stays.why });
 const lastOf = ({ put, stay }: NonNullable<ShapeReport['last_word_id']>): Counts['last_word_id'] => {
   const n = (x: { open: number; closed: number }): number => x.open + x.closed;
   return { made: n(put.same) + n(put.other_time), named: n(stay.named), left: n(stay.none) + n(stay.gone), his: n(stay.his) };
@@ -116,7 +113,6 @@ const countsOf = (r: ShapeReport, tasks: number): Counts => ({
   asks_filed: { made: r.asks!.put.count, left: r.asks!.left.count },
   merges_said: { made: r.merges!.written.count, characters: r.merges!.characters, marked: r.merges!.marked.count, left: r.merges!.left.count },
   message_ids: { made: r.ids!.copies, left: r.ids!.left.count, unnamed: r.ids!.unnamed },
-  older_wordings: wordingsOf(r.older_wordings!),
   last_word_id: lastOf(r.last_word_id!),
 });
 interface ByWordsCount { count: number; /** Those of them on open cards. */ open: number }

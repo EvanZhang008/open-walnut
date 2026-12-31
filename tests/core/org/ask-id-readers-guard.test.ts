@@ -63,7 +63,6 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/report-said.ts#worded': 3,
   // The card's own question before the write and after it.
   'src/core/org/report-said.ts#settleReport': 2,
-  'src/core/org/thread-older-wordings.ts#olderOn': 2,
   'src/core/org/thread-one-shape-once.ts#saidOnce': 2,
   'src/core/org/thread-one-shape-steps.ts#askedTime': 2,
   'src/core/org/split-ask-id.ts#splitAskId': 2,

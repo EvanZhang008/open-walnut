@@ -69,17 +69,12 @@
  *                                                kept local stays (`left`, kept_local), and one with several waiting (several). By name alone
  *     { step: "last_word_id", dry_run: true }    the message each card's last word is; then with dry_run_at each card stores its id.
  *                                                Counts too the cards whose id and words no longer agree. By name alone
- *     { step: "waiting_wordings", dry_run: true }  what a question said before, stored as messages beside it, of those alone he has
- *                                                not read or that still ask him, told by the decision's id; then with dry_run_at each
- *                                                is in the list of the question's newest message, which waits alone. By name alone
- *     { step: "older_wordings", dry_run: true }  the same of all of them, the ones he is through with too. Both: `older_wordings`
- *                                                counts messages, cards and characters, and names what stays with why
  *     { step: "question_words", dry_run: true }  the waiting questions whose message lacks words their card shows; then with dry_run_at each message has them.
  *     { step: "in_request", dry_run: true }      the Requests of each card as its page draws them; then with dry_run_at each is a record on the card
  *                                                (after a way back, of any step, it runs again before anything reads the records)
  *                                                and each message holds the id of the one it is in. By name alone, again when there are more
  *     { counts_only: true, tasks: [ids], dry_run: true }   for tasks nobody but the server may open: old_texts, copies_joined,
- *                                                asks_filed, merges_said, message_ids, last_word_id and older_wordings in one run, answered in counts alone, never an id;
+ *                                                asks_filed, merges_said, message_ids and last_word_id in one run, answered in counts alone, never an id;
  *                                                then with dry_run_at in place of dry_run. When a card's words, what is unread,
  *                                                waits for his choice, is closed or put aside is not the same after it, or the
  *                                                counts are not the dry run's, all of it is taken back: { ok: false, failed,

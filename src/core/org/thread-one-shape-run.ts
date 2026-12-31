@@ -150,13 +150,6 @@ export interface NotAdding extends ShapeFault { node: string; thread?: string }
 interface Listed<T> { count: number; first: T[]; more: number }
 const listed = <T,>(xs: readonly T[]): Listed<T> => ({ count: xs.length, first: xs.slice(0, LISTED), more: Math.max(0, xs.length - LISTED) });
 
-/** How many messages, on how many threads and of how many questions, and their length; `unread` and `asks`: those of them he has not read, and that still ask him. */
-interface WordingsCount { messages: number; threads: number; questions?: number; characters: number; unread: number; asks: number }
-interface WordingsReport {
-  moved: WordingsCount; stays: WordingsCount & { why: Record<string, number> }; found: Record<string, number>;
-  /** The cards with one he has not read or that still asks him, then the others; each that stays by its id, with why. */
-  by_thread: Listed<ThreadRef & { moved: number; unread: number; asks: number; characters: number; stays: Array<{ reply: string; was: string; why: string }> }>;
-}
 export interface ShapeReport {
   dry_run: boolean; at: string; ms: number; backup: string; steps: string[];
   nodes: { all: number; to_write: number; written: number; done_before: number; refused: number; skipped: number };
@@ -241,8 +234,6 @@ export interface ShapeReport {
   /** Cards whose waiting decision `ask_ids` gave an id, and those that stay with none, with why. */
   ask_ids?: { given: Listed<ThreadRef & { ask_id: string; was?: string }>; left: Listed<ThreadRef & { why: NonNullable<AskIdGiven['left']> }> };
   last_word_id?: LastReport;
-  /** What questions said before, stored as messages of their own (thread-older-wordings.ts), of `waiting_wordings` and `older_wordings`: `moved` into the list of their question's message, and what `stays`. */
-  older_wordings?: WordingsReport;
   question_words?: QuestionWordsReport;
   in_request?: RecordsReport;
   /** What this run was given to leave out: how many it named, and how many tasks and threads were passed by. */
@@ -624,7 +615,6 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (asked.includes('decision_pairs')) out.decision_pairs = pairsReportOf(threads);
   if (asked.includes('message_ids')) out.ids = idsOf(threads);
   if (asked.includes('ask_ids')) out.ask_ids = askIdsOf(threads);
-  if (asked.includes('older_wordings') || asked.includes('waiting_wordings')) out.older_wordings = wordingsReportOf(threads);
   if (asked.includes('last_word_id')) out.last_word_id = lastReportOf(threads);
   if (asked.includes('question_words')) out.question_words = questionWordsReportOf(threads);
   if (asked.includes('in_request')) out.in_request = recordsReportOf(threads);
@@ -727,24 +717,6 @@ async function keptLocalNode(node: string): Promise<boolean> {
     seen.add(t.id);
   }
   return false;
-}
-
-/** `rows`, those that are `first` before the others, and none of these left out of the list. */
-function allOfFirst<T>(rows: readonly T[], first: (x: T) => boolean): Listed<T> {
-  const its = rows.filter(first), all = [...its, ...rows.filter((x) => !first(x))], shown = all.slice(0, Math.max(its.length, 50));
-  return { count: rows.length, first: shown, more: rows.length - shown.length };
-}
-/** What the questions of these threads said before: how many, on how many cards, and by the card. */
-function wordingsReportOf(threads: Worked['made']): WordingsReport {
-  const its = threads.flatMap(({ at, is }) => (is.wordings && (is.wordings.done.length || is.wordings.stays.length) ? [{ at, w: is.wordings }] : []));
-  type One = { was: string; characters: number };
-  const of = (xs: readonly One[], w: string): number => xs.filter((x) => x.was === w).length, length = (xs: readonly One[]): number => xs.reduce((n, x) => n + x.characters, 0);
-  const count = (k: 'done' | 'stays'): WordingsCount => { const all = its.flatMap(({ w }): readonly One[] => w[k]); return { messages: all.length, threads: its.filter(({ w }) => w[k].length).length, characters: length(all), unread: of(all, 'unread'), asks: of(all, 'asks') }; };
-  const rows = its.map(({ at, w }) => ({ ...at, moved: w.done.length, unread: of(w.done, 'unread'), asks: of(w.done, 'asks'), characters: length(w.done), stays: w.stays.map(({ reply, was, why }) => ({ reply, was, why })) }));
-  return {
-    moved: { ...count('done'), questions: new Set(its.flatMap(({ w }) => w.done.map((x) => x.question))).size }, stays: { ...count('stays'), why: whyOf(its.flatMap(({ w }) => w.stays)) },
-    found: countOf(its.flatMap(({ w }) => [...w.done, ...w.stays]).map((x) => x.found)), by_thread: allOfFirst(rows, (x) => x.unread + x.asks > 0),
-  };
 }
 
 /** What `merges_said` wrote on these threads. */
