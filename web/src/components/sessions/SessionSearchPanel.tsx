@@ -48,7 +48,7 @@ export function warmSessionSearch(): void {
 }
 
 export function SessionSearchPanel({ open, onClose, onOpenSession }: SessionSearchPanelProps) {
-  // A search hit is named by its owning task once the label store knows it (CEO, Quick question).
+  // A search hit is named by its owning task once the label store knows that task's title.
   const labels = useLabelReader();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SessionRecord[]>(() => lastRecent ?? []);

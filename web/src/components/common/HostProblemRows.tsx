@@ -128,7 +128,7 @@ export function rowActionsFor(all: HostActionId[], canFix: boolean,
 /** The row's buttons, in spec order; the secondary Open Settings is quieter and last. */
 function ActionButtons({ ids, actions, alias, name, fixFailed, onOpenSettings, onLock }: {
   ids: HostActionId[]; actions: HostActions; alias: string; fixFailed?: boolean;
-  /** The host(s) the buttons act on: the group's name, so a screen reader hears 'Key box, Retry' (N3-16). */
+  /** The host(s) the buttons act on: the group's name, so a screen reader hears 'box-one, Retry'. */
   name?: string;
   onOpenSettings: (alias?: string) => void; onLock: () => void;
 }) {

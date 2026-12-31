@@ -2,12 +2,11 @@
  * Where a CLICKED path lives: the one lookup every surface that opens a path
  * from text goes through (GET /api/files/locate).
  *
- * A session on one host now regularly names a file on another: a Mac handoff,
- * a video recorded on the Mac, a task directory that exists on both. The old
- * click looked only on the session's host, the listing healed to the nearest
- * existing folder, and for a Mac path on a Linux box that folder was `/`
- * (2026-11-01: a clouddev session's link to an MP4 in the Mac's task directory
- * opened the whole filesystem root of clouddev).
+ * A session on one host can name a file on another: a handoff between hosts, a
+ * file that was only written on the Mac, a task directory that exists on both.
+ * Looking only on the session's host is not enough: the listing heals to the
+ * nearest existing folder, and for a Mac path on a Linux box that folder is `/`,
+ * so the click would open the whole filesystem root of the wrong host.
  *
  * Order, cheapest and most literal first:
  *  1. The exact path, on every host at once (one stat each, bounded by

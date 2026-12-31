@@ -1,9 +1,9 @@
 /**
- * A card whose title or Description he is writing (thread-words-edit.tsx) stays where it is, as it is:
+ * A card whose title or Description is being edited (thread-words-edit.tsx) stays where it is, as it is:
  * its row is kept as it was when the field opened, whatever comes for it meanwhile, and its own news is
  * drawn when the last field on it closes. One store for the page: each open field is one hold on its
  * card. A list takes the held rows once, before it splits them into its lists (heldRows), and keeps the
- * card's group where that reads more than the row, as his tasks at work do (holdWritten).
+ * card's group where the grouping depends on more than the row itself (holdWritten).
  */
 import { useLayoutEffect, useSyncExternalStore } from 'react';
 import type { OrgThread } from '@/api/org-threads';
@@ -32,7 +32,7 @@ export function useWordsHeld(t: OrgThread): void {
 
 /** The rows held now. */
 export const useHeldRows = (): Holds => useSyncExternalStore(subscribe, () => holds);
-/** Whether he writes words of thread `id` now. */
+/** Whether words of thread `id` are being edited now. */
 export const useWordsWritten = (id: string | undefined): boolean => useSyncExternalStore(subscribe, () => holds.some((h) => h.id === id));
 
 /** One card: a thread moved to a task below is drawn twice under one id, here and as that task's. */
@@ -41,7 +41,7 @@ const sameCard = (a: OrgThread, b: OrgThread) => a.id === b.id && a.owner?.task_
 /**
  * `rows` with each held one as it was, but for its title and Description, which are as saved. One this
  * list drew last (`drawn`) that is no longer in `rows` stays too: a card of a task below leaves the
- * list once it is not for him. `rows` itself with none held. Pure.
+ * list once it no longer needs the user. `rows` itself with none held. Pure.
  */
 export function heldRows(rows: OrgThread[] | null, held: Holds, drawn: readonly OrgThread[] | null): OrgThread[] | null {
   if (!rows || !held.length) return rows;

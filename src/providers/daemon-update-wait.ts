@@ -1,11 +1,11 @@
 /**
  * A host's daemon update that waits, on either update path: the host network's
  * (NetDaemonUpdater, daemon-net-update.ts: its 'postponed', 'skipped' and 'held' phases) and SSH's
- * (DaemonConnection's postponeUpgrade and keepSharedDaemon). Before this, a host whose update
- * waited for hours ("waiting: service.handover: active ACP workers or relay requests must finish
- * first", or kept as shared because another Walnut uses it) said so only in the log.
+ * (DaemonConnection's postponeUpgrade and keepSharedDaemon). A host whose update
+ * waits for long ("waiting: service.handover: active ACP workers or relay requests must finish
+ * first", or kept as shared because another Walnut uses it) must say so outside the log too.
  *
- * Now each wait is one record (kind, what it waits for, since when, for which build), worded by ONE
+ * Each wait is one record (kind, what it waits for, since when, for which build), worded by ONE
  * sentence builder: the host's status shows it as a plain note (host-status.ts foldDaemonUpdate,
  * Settings' grey info lines), and a wait that is long reaches Walnut Health once
  * (core/hosts/daemon-update-wait-health.ts): a postponed update still waiting past the overdue
@@ -149,10 +149,10 @@ export const BEHIND_HEALTH_MS = 24 * 3600_000
 /**
  * A link this young to a machine that sleeps may be one a dark wake holds: macOS wakes a closed,
  * sleeping laptop for a few seconds (Power Nap, maintenance) and the link to it dies some tens of
- * seconds after it sleeps again. 2026-12-14, a home laptop on battery: pmset "DarkWake from
- * Deep Idle ... 2 secs" every 10 to 17 min, each link up 30 to 90 s; both update uploads were cut
- * with the link, and the wait reached Walnut Health though nothing was wrong. macOS grants a
- * maintenance wake 180 s at most; a link past this has a machine that is really awake.
+ * seconds after it sleeps again. On a laptop on battery such wakes (pmset: "DarkWake from Deep Idle")
+ * can repeat every several minutes. An upload started on such a link is cut with it, and the wait
+ * would reach Walnut Health though nothing is wrong. macOS grants a maintenance wake 180 s at most;
+ * a link past this has a machine that is really awake.
  */
 export const DARK_WAKE_LINK_MS = 4 * 60_000
 

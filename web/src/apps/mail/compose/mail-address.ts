@@ -42,7 +42,7 @@ let sequence = 0;
  * repair by hand.
  *
  * Whitespace separates only inside a fragment that carries no display name (no `<` and no quote) and
- * holds more than one `@`: without that guard `Keeper Reports <keeper@example.invalid>` becomes
+ * holds more than one `@`: without that guard `Village Library <library@example.com>` becomes
  * three broken chips, and with it a pasted column of bare addresses becomes one chip each.
  */
 export function splitAddressText(text: string): string[] {

@@ -66,7 +66,7 @@ defineOp({
   title: 'Name a place (home, office, gym)',
   description:
     'Give a place the user\'s own name, once: every visit within radius_m (default 150 m) of it then reads with that '
-    + 'label in places_visits and time_timeline ("office 9:20-18:05" instead of an address). Point it at a visit '
+    + 'label in places_visits and time_timeline ("library 10:00-11:00" instead of an address). Point it at a visit '
     + '(`visit_id` from places_visits) or at text in a visit\'s place name or address (`place`). `kind` is home, office, '
     + 'gym, school, shop, food, outdoors or other (a label named like a kind gets that kind). `remove:true` deletes the '
     + 'label. Only for a name the user gave or confirmed: ask "is the place at 1 Main St your office?" rather than guessing. '

@@ -551,9 +551,8 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
           cut it (org-page.css), so they keep their own wrap instead of the rule's actions group. */}
       <header className="org-detail-head" data-fit-header="">
         {onBack && <button type="button" className="btn btn-icon btn-sm org-back" onClick={onBack} aria-label="Back to the org">{ICON_CHEVRON_LEFT}</button>}
-        {/* No state mark on the avatar, and the projects it leads and its last move only on hover
-            (2026-11-22/23, the user: "no fucking the ! mark", "why we need Leads Walnut, Walnut-Idea
-            · moved just now???"). */}
+        {/* No state mark on the avatar, and the projects it leads and its last move only on hover,
+            so the head stays short. */}
         <OrgAvatar row={row} size={40} plain />
         <div className="org-detail-who">
           <NodeTitle title={title} leads={leads} lastAt={row.lastAt} />

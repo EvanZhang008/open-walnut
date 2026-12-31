@@ -1,8 +1,8 @@
 import { apiGet, apiPost, apiPut, apiDelete } from './client';
 import { DISPLAY_RETIRED_PIN_TIERS, OFFERED_PIN_TIER_POLICY, displayPinTier } from '@open-walnut/core';
 
-/** Built-in tiers the board draws and offers. Custom tiers (a plugin's, such as a
- *  Virtual Teammate's, included) are ids of the form `ct_<8 chars>`. */
+/** Built-in tiers the board draws and offers. Custom tiers (a plugin's
+ *  included) are ids of the form `ct_<8 chars>`. */
 export type BuiltinTier = 'focus' | 'satellite';
 export const BUILTIN_TIERS: readonly BuiltinTier[] = ['focus', 'satellite'];
 

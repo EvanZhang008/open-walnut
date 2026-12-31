@@ -164,7 +164,7 @@ export function TagsSection() {
         ? `${plural(row.tags, 'tag')}, on ${plural(row.uses, 'task')}`
         : plural(row.uses, 'task');
     const rule = compiled.ruleFor(row.probe);
-    // What the pill opens (a link rule), e.g. "Opens tracker.example.com (Virtual Teammate)."
+    // What the pill opens (a link rule), e.g. "Opens tracker.example.com (Library Returns)."
     const link = compiled.linkRuleFor(row.probe);
     const href = link?.link ? compiled.linkFor(row.probe) : undefined;
     const inherited = link?.source === 'user' && link.link === '' ? inheritedLink(links, link.pattern, row.probe) : undefined;

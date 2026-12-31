@@ -153,8 +153,8 @@ function ProviderCard({ provider: p, tint, save }: {
         label={<span className="tp-name"><PluginIcon name={p.name} iconUrl={p.icon_url} tint={tint} />{p.name}</span>}
         help={summaryOf(p, on, words.length, ai.value)}
         // No htmlFor: the name is the card's title, not the switch's label. As a <label> a click
-        // on the name or icon flipped the check (2026-11-02: To Do's check went on unmeant and nine
-        // tasks were kept out of it). The switch carries its own aria-label.
+        // on the name or icon would flip the check by accident and keep tasks from syncing. The
+        // switch carries its own aria-label.
         error={check.error}
         data-testid={id('head')}
         control={<ToggleSwitch id={id('check')} aria-label={`Check tasks before they sync to ${p.name}`} checked={on} busy={check.busy} onChange={check.set} />}

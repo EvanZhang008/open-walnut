@@ -201,12 +201,10 @@ export function FilterBar({ controller: c }: FilterBarProps) {
   // in-flow height changes (the scroll box sits below it). The box that scrolls the list
   // is looked up only then, in this commit: the read of the row's height has laid the page
   // out already (or, as the row goes, the correction's own scroll read would), so it costs
-  // nothing more. It used to be read in the render, where it made
-  // the browser lay the page out mid-render on every draw of the bar (2026-11-16, task
-  // ab0143cd: 150 ms of a boot task on a 4x slower CPU), then in an effect after every
-  // commit, where it laid the whole page out before the frame did, once for every
-  // task:updated push on Home (2026-12-14, the user's page weight:
-  // tests/e2e/browser/home-task-push-reads.ts). The list's ref is a stable callback
+  // nothing more. Read in the render, it would make the browser lay the page out mid-render
+  // on every draw of the bar; read in an effect after every commit, it would lay the whole
+  // page out before the frame does, once for every task:updated push on Home
+  // (tests/e2e/browser/home-task-push-reads.ts). The list's ref is a stable callback
   // (TodoPanel's setListScrollEl), so it is set here on every commit but the first, which
   // has no height to change from. Hidden, nothing is measured: a change made meanwhile is
   // corrected in the commit that shows it.

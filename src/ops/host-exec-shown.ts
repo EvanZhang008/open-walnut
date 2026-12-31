@@ -1,10 +1,9 @@
 /**
  * host-exec-shown.ts: how much of a command's output an agent reads (the answer policy, answer.ts).
  *
- * 2026-11-21, seven days of calls: the server sends up to the last 256 KB of a run's output, so
- * host_exec answered up to 141,000 characters and 32 of its answers were cut by the agent's own
- * harness; 27% of host_exec_read calls repeated the previous call's exact arguments within 30
- * minutes, polling a job that had printed nothing new. So an agent reads:
+ * The server sends up to the last 256 KB of a run's output, more than an agent's own harness lets
+ * through uncut, and an agent that polls a quiet job with the same arguments would read the same
+ * output again each time. So an agent reads:
  *   - the first lines and the tail of the output (the end of a build or a test log is what
  *     matters), told how much was left out, where the whole log is, and the exact read for it;
  *   - from an offset it chose: what follows it, up to the same size, and the offset that goes on;
@@ -104,8 +103,8 @@ function charAtLogBytes(s: string, bytes: number): number {
  * offset asked was shown already and is left out here, so each read goes on where the last one
  * stopped, inside a long line too. The offset that goes on is at least one byte on (when the host has
  * more) and never past the host's own end of its window: hidden credential lines and bytes that were
- * not UTF-8 make the text's length differ from the log's. 2026-11-24: a 256 KB xcodebuild command
- * line gave the same offset 7,700 times to an iOS fleet script, two reads a second for an hour.
+ * not UTF-8 make the text's length differ from the log's. Without that, a single line longer than the
+ * window would give the same offset on every read, and a caller that follows it would never finish.
  */
 export function fromAskedOffset(out: string, asked: number, hostFrom: number, hostNext: unknown, budget: number, surface: AnswerSurface): { start: number; body: string; shown: string; nextOffset: number } {
   const back = asked > hostFrom ? charAtLogBytes(out, asked - hostFrom) : 0
@@ -134,8 +133,8 @@ function nothingNew(b: Record<string, unknown>, args: Record<string, unknown>): 
   const atEnd = typeof args.offset === 'number' && b.output === ''
   if (!repeat && !atEnd) return null
   // The read goes on where this one ended (nextOffset): never at the log's size, which may count
-  // bytes still on their way into the log, nor at 0 (2026-12-15: an answer built from a detached
-  // run's outputBytes 0 sent its reader back to the log's start). The size is only said.
+  // bytes still on their way into the log, nor at 0 (a detached run's outputBytes can be 0,
+  // which would send the reader back to the log's start). The size is only said.
   const end = typeof b.nextOffset === 'number' ? b.nextOffset : typeof b.outputBytes === 'number' ? b.outputBytes : typeof args.offset === 'number' ? args.offset : 0
   const size = Math.max(end, typeof b.outputBytes === 'number' ? b.outputBytes : 0)
   const since = repeat && typeof repeat.sinceMs === 'number' ? ` since your last read ${secs(repeat.sinceMs)} ago (the log is at ${size} bytes)` : ` after offset ${end}`

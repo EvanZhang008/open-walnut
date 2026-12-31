@@ -1248,7 +1248,7 @@ show inline after the open ones, other completed hits that show the query fold i
   the shortcut chips (by default Focus and Satellite; they never wrap, they scroll sideways, a
   long name ends in an ellipsis with the full name in its title), then More. Parked and an Unpin
   button are offered nowhere there: clicking the lit tier unpins. Every other tier (custom and
-  plugin ones such as a Virtual Teammate's) sits in More's portalled flyout
+  plugin ones, a "Library Returns" say) sits in More's portalled flyout
   (`.task-kebab-project-flyout`, one portal, its own Escape), the current one marked there and a
   dot on More when it is hidden; the flyout's Customize view switches each tier on or off the
   row (`usePageView('task-menu', 'pin-shortcuts')`, model `pin-shortcuts.ts`). Draft and batch

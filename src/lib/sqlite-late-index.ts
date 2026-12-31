@@ -1,16 +1,16 @@
 /**
  * Indexes a database gets after it was opened, built on a worker thread.
  *
- * A covering index added to an existing table is built from every row of it: on the Mac's
- * search index that read 305 MB (22 s on a cold disk, 0.2 s warm) and on its usage ledger
- * 31 MB scattered over 2.2 GB (2.3 s cold), all inside the CREATE INDEX that holds the write
- * lock (2026-11-25). Run at open, it held the event loop and every writer for that long on
- * the first start after an upgrade. So a table that already has rows gets its index later,
+ * A covering index added to an existing table is built from every row of it: on a large
+ * database that can read hundreds of MB, or pages scattered over a file of several GB, which
+ * takes many seconds on a cold disk and well under one when warm, all inside the CREATE INDEX
+ * that holds the write lock. Run at open, it would hold the event loop and every writer for that
+ * long on the first start after an upgrade. So a table that already has rows gets its index later,
  * on a worker: the worker first reads the rows the index needs with a plain read (in WAL it
  * blocks no writer), so the CREATE INDEX that follows holds the lock only for its warm build.
- * That build is still the sort and the write of the whole index: 0.2 s for the search index's
- * first late index above (2026-11-25), about 10 s for ident_doc_field on a 3.2 GB index with 2 M ident rows
- * (clouddev, 2026-12-15). A write on another connection meanwhile waits for the lock as long as
+ * That build is still the sort and the write of the whole index: under a second for a small
+ * one, several seconds for one over millions of rows (ident_doc_field, on the search index's
+ * identifier table). A write on another connection meanwhile waits for the lock as long as
  * that connection's busy timeout says, on its own thread, and then fails. The search index's
  * connection waits not at all, for a transaction's BEGIN and for a single statement
  * (beginBusyTimeoutMs in sqlite.ts): its callers take the write again, at the latest once the
@@ -34,7 +34,7 @@ export interface LateIndex {
    * A read of the columns the index holds, run before the build to bring their pages in. It reads
    * the table as the build does: `FROM <table> NOT INDEXED`. Left to the planner, a read another
    * index covers never touches the table, and the build then reads it cold inside its write lock
-   * (idx_notes_recent's first warm, answered from idx_notes_sync: 2026-12-15, caught in review).
+   * (a warm for idx_notes_recent can be answered from idx_notes_sync alone).
    * On a WITHOUT ROWID table SQLite still takes a partial index whose WHERE the read repeats, so
    * such a read writes the term another way (`+seq = 0`). What proves a warm is its plan, with
    * every index of the table built: tests/core/sqlite-covering-reads.test.ts reads it for each

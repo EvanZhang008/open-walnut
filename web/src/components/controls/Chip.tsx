@@ -39,8 +39,8 @@ export function Chip({ pressed, count, leading, trailing, className, children, r
     >
       {leading}
       <span className="wn-chip-label">{children}</span>
-      {/* The space keeps the count its own word in the chip's text and accessible name ("Sev 1 2",
-          never "Sev 12"); a flex row draws no space-only text, so nothing moves on screen. */}
+      {/* The space keeps the count its own word in the chip's text and accessible name ("Shelf 1 2",
+          never "Shelf 12"); a flex row draws no space-only text, so nothing moves on screen. */}
       {count !== undefined && count !== null && count !== false && <>{' '}<span className="wn-chip-count">{count}</span></>}
       {trailing}
     </button>

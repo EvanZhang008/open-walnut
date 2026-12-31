@@ -1,7 +1,6 @@
 /**
- * The one × of every card and notice (2026-11-22, the user, of a card he could not get rid of: "why
- * there is no x so that i cna close"; the standing rule: every card or notice in front of him has a
- * visible close). NoticeCard draws it at the end of its title row; a banner, an ask card or a line
+ * The one × of every card and notice: each one on screen needs a visible close, so that none is
+ * impossible to dismiss. NoticeCard draws it at the end of its title row; a banner, an ask card or a line
  * of its own puts this same button where its title row ends. The family's quiet icon square
  * (buttons.css), never a button of its own, drawing the one close icon of every dialog too (ICON_CLOSE:
  * an icon, so the ×'s glyph never joins the notice's text). tests/web/notice-close-guard.test.ts holds every card
@@ -17,7 +16,7 @@ export function NoticeClose({ onClose, label = 'Dismiss', title, testId, classNa
   /** What it says to a screen reader (no hover title: a row's words keep the only tooltip): what closing does when that is not plain
    *  ("Hide this banner", "Hide: the request stays in the notification center"). */
   label?: string;
-  /** A hover title, only where several closes stand in one list and each says which row it takes (a host row's "Dismiss Net box"). */
+  /** A hover title, only where several closes stand in one list and each says which row it takes (a host row's "Dismiss box-one"). */
   title?: string;
   testId?: string;
   className?: string;

@@ -1,17 +1,17 @@
 /**
  * Stored typos: the common spellings of the words a person mistyped in text a caller stores beside
  * it, the index-time twin of the query side's spellingFixes (query.ts). A query fixes its own typos;
- * it cannot fix a stored one, so a correctly spelled search missed the word as it was typed
- * (2026-11-19: "permission" never found the task the person had written "permisison" in). Only a
+ * it cannot fix a stored one, so a correctly spelled search would miss the word as it was typed
+ * ("lighthouse" would never find a task that says "lighthosue"). Only a
  * word the index barely holds is checked, newest first, and only a word one edit away
  * (transpositions included) that is TYPO_MIN_GAIN times as common counts as its fix.
  *
  * Every read of the vocabulary runs on a worker thread (src/lib/sqlite-read-worker.ts), on a
  * connection of its own, in two reads (the counts, then the neighbours of the rare words), each its
  * own snapshot: a word's own count and its ~600 one-edit neighbours are lookups across
- * every FTS segment, and on the loop thread they held every route (2026-12-12 on the Mac, a 1.44 GB
- * index: one count of 16 common words 1,494 ms, the neighbours of a few typos 616 ms, 2.6 s of the
- * day's stalls). A word's own count is bounded too: whether it is in more than STORED_TYPO_MAX_DF
+ * every FTS segment, and on the loop thread they would hold every route (on an index of 1 GB or
+ * more, one count of common words or the neighbours of a few typos can take a second or so).
+ * A word's own count is bounded too: whether it is in more than STORED_TYPO_MAX_DF
  * docs is all the rule asks, and an exact count walks a common word's whole posting list.
  * The verdicts (a fix or none) are kept in memory and in the index's spelling_fix table for an hour
  * (a verdict judged again and found the same is written back once, at the index's close), and so is the count of a rare word the call did not reach (past STORED_TYPO_MAX_WORDS): the next
@@ -26,8 +26,8 @@ import type { LogFn } from './index.js';
 import { editsOne, ftsQuote, TYPO_MIN_FIX_DF, TYPO_MIN_GAIN, TYPO_MIN_WORD, VOCAB_CHUNK, VOCAB_DDL, VOCAB_TABLE } from './query.js';
 
 /** At or under this doc count a word in stored text is checked for a fix. Not the query side's 2:
- *  agents quote a person's typo back in their own transcripts ("permisison" sat in 34 docs on
- *  2026-11-19), while its fix must still be TYPO_MIN_GAIN times as common. */
+ *  agents quote a typo back in their own transcripts, so one typo ("lighthosue") can sit in dozens
+ *  of docs, while its fix must still be TYPO_MIN_GAIN times as common. */
 const STORED_TYPO_MAX_DF = 100;
 /** Rare words of one text looked at, newest first (each costs a vocabulary lookup of ~600 edits). */
 const STORED_TYPO_MAX_WORDS = 48;

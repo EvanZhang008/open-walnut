@@ -2,14 +2,14 @@
  * CopyableId — a task/session id rendered as a reference, not a headline.
  *
  * Why it exists: an agent, a log line or a session message names a task by id
- * ("mtjpcnzl-d230"), and until the detail view showed one there was no way to
- * tell which card that was. Two ways to get the id out, because both are used:
+ * ("abcd0000-0000"), and without the id in the detail view there is no way to
+ * tell which card that is. Two ways to get the id out, because both are used:
  * a click copies it (and, via `user-select: all`, visibly selects it as the
  * confirmation that something happened), and the text stays real selectable
  * text so Cmd+C and drag-select still work for pasting into a terminal.
  *
  * With `onOpen` the id is a link instead (a thread's id: the click jumps to that thread
- * and does not copy, since 2026-11-30): the same chip, the text still real selectable text so
+ * and does not copy): the same chip, the text still real selectable text so
  * Cmd+C copies it, and nothing says "Copied". `openOff` is a link with nowhere to go (its title says why).
  *
  * Colors come from theme vars only — no pinned background/foreground pair.

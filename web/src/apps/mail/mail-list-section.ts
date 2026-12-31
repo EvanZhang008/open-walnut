@@ -30,9 +30,9 @@ export interface Section {
   /**
    * The one word that says, ON SCREEN, what the count is.
    *
-   * `ALL INBOXES 62,972` is the sum of both inboxes as the provider declares them, while the cache this
-   * list pages holds a 180 day window of about four thousand: Load older ended at a few percent of the
-   * number in the header, and the only thing that said so was a title attribute, which never renders.
+   * `ALL INBOXES 1,000` is the sum of every inbox as the provider declares it, while the cache this
+   * list pages holds only a retention window: Load older can end well short of the number in the
+   * header, and a title attribute alone does not say so, because it is not visible on screen.
    */
   countWord: string;
 }
@@ -41,10 +41,9 @@ export interface Section {
  * The folder header: which mailbox this column is, how big it is, and how much unread mail it holds.
  *
  * BOTH numbers are the MAILBOX ROW's, which is the same row the folder badge on the left is drawn
- * from, so the three figures a person sees for one folder cannot disagree. They used to be page
- * arithmetic, and the result was the report this header exists to answer: a folder row reading
- * "Inbox 99+" beside a header reading "INBOX 50" and "5 unread", none of which described the same
- * thing.
+ * from, so the three figures shown for one folder cannot disagree. Page arithmetic would break that:
+ * a folder row could read "Inbox 99+" beside a header reading "INBOX 20" and "2 unread", none of
+ * which describe the same thing.
  *
  * The fallback to the loaded rows is for the FIRST PAINT, before any mailbox list has landed, and it
  * says so in a title rather than passing a page count off as the folder's size. The count falls back
@@ -65,11 +64,11 @@ export function sectionOf(
   const { draftsView, smart, filtering } = view;
   if (draftsView) {
     // Both halves, so the header counts the rows below it: with a server section the local count alone
-    // would repeat "Written here" one line further up and describe a third of the list.
+    // would repeat "Written here" one line further up and describe only part of the list.
     //
     // The server half is the PAGE THIS VIEW HOLDS, not the folder size the mailbox row declares. That
-    // size counts drafts outside the cache's retention window, which no section here can list: it is how
-    // a header read 51 over a view whose sections added up to 8. The sidebar badge is the first section
+    // size counts drafts outside the cache's retention window, which no section here can list, so the
+    // header would exceed the sum of the sections below it. The sidebar badge is the first section
     // (see `draftsRowCount`), this is every row under the header, and both are countable on screen.
     const written = smart
       ? draftsTotalCount(snapshot.drafts, snapshot.accounts)

@@ -18,8 +18,8 @@
  * is not the person's (a trigger's own instructions, an older delivery's footer),
  * and it is pinned to the notes session-message-queue.ts actually prepends by
  * tests/web/walnut-riders-producers.test.ts, which also checks the iOS copy: a
- * note added there without its outcome here drew the person's words inside the
- * note's card (2026-10-29, the status push). It is a display grouping, not an
+ * note added there without its outcome here would draw the person's words inside
+ * the note's card. It is a display grouping, not an
  * authorization: a person who pastes one gets a card, exactly as with every other
  * envelope (see history-session-envelope.ts).
  *
@@ -60,10 +60,10 @@ const TAG_CLOSE = '\n</walnut-message>';
 export const RIDER_NOTICE_OUTCOMES: readonly string[] = [
   'moved', 'folder-moved', 'restarted', 'org-update', 'status', 'waiting', 'handed-over', 'timeout', 'task-routing-policy', 'answer-withdrawn',
   // The status push also carries the notices of the tasks a node follows (status-riding.ts
-  // renderItems, org-follow.ts): one per SubtaskNoticeKind. 2026-11-10: they were not on the
-  // list, so five of them in front of the user's message drew open above his words.
+  // renderItems, org-follow.ts): one per SubtaskNoticeKind. An outcome missing from this list
+  // makes its notice draw open above the person's words.
   'completed', 'error', 'stopped', 'blocked',
-  // Notes that asked for no reply, held for the next message (sessions/quiet-notes.ts, 2026-11-12),
+  // Notes that asked for no reply, held for the next message (sessions/quiet-notes.ts),
   // and the notice to their sender that one was dropped unread, or still waits past its max hold
   // (sessions/held-notices-sweep.ts TELL_OUTCOME).
   'quiet-notes', 'note-dropped', 'note-held',
@@ -130,8 +130,8 @@ export function splitLeadingRiders(text: string): RiderSplit | null {
  * Walnut's notes that came AFTER the person's words in one stored line: the queue
  * hands the CLI the rows waiting for it as one line, in the order they came, so a
  * person's message followed by status notices before the session took it reads
- * `${words}\n\n${notice}\n\n${notice}` (2026-11-11, the VP's chat: three "System,
- * about" cards stood open under the person's words, which lost their bubble). The
+ * `${words}\n\n${notice}\n\n${notice}`. Unsplit, the notices would draw as open
+ * "System, about" cards under the person's words, which would lose their bubble. The
  * same closed list and the same care: the run must reach the end of the text, each
  * rider a complete tag, and words must stay in front; else `null`.
  */

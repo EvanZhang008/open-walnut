@@ -193,8 +193,8 @@ export function nameTaskIn(text: string, r: Routine): string {
 
 /**
  * The last error in the person's words: the task's title instead of its id, and the
- * way out when the task it delivers into is finished. "target task mw20xlw0-fcd9 is
- * complete; ..." named nothing a person could find.
+ * way out when the task it delivers into is finished. The server's line has the form
+ * "target task <id> is complete; ...", and a bare id names nothing a person can find.
  */
 export function routineError(r: Routine): { text: string; next: string | null; past?: true } | null {
   const raw = r.state.lastError?.trim();

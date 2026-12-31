@@ -16,7 +16,7 @@
  *          tokens that don't split contribute nothing to `sub`.
  *
  * Splitting boundaries: lower→Upper, letter↔digit, UPPER→Upperlower (so
- * `AcmeEventOperator` splits after `Acme`, not after `AcmeEvent`), and every
+ * `AcmeSeedOperator` splits after `Acme`, not after `AcmeSeed`), and every
  * separator character. No stemming, ever.
  *
  * Bump TOKENIZER_VERSION on ANY behavior change — the db layer stores it and

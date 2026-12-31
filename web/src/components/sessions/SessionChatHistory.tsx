@@ -3245,7 +3245,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       // next growth (seen by the content observer, or the 2Hz tick) starts them again. A frame loop
       // for the whole turn read scrollHeight at every frame of a turn that wrote nothing for minutes
       // (a tool running), forcing a style and layout of the page per frame per streaming column
-      // (2026-12-10, the Mac app's page on Org; tests/e2e/browser/idle-frame-loops.spec.ts).
+      // (tests/e2e/browser/idle-frame-loops.spec.ts).
       let raf = 0;
       let still = 0;
       const loop = () => {

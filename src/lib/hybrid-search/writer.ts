@@ -17,10 +17,10 @@
  *      when its passage moved (vector-slots.ts), and rows that stay as they
  *      are (same seq, vector and key) are not written (writeVecRows).
  *
- * Steps 4 and 5 write only what changes (2026-12-15): deleting a session's
+ * Steps 4 and 5 write only what changes: deleting a session's
  * commit SHAs and vector rows to write them again read a random page a row
  * (each SHA on its own leaf of the ident key, each vector on its own overflow
- * page), up to 735 ms on the event loop after a wake. The rows left are the
+ * page), which can block the event loop after a wake. The rows left are the
  * rows the delete-all protocol left (tests/lib/hybrid-search-diff-writes.test.ts).
  * Step 2 keeps the row at its size, so a line added to a long note writes the
  * pages behind it and not the row (doc-row.ts); step 1 leaves the old version
@@ -69,7 +69,7 @@ export interface Doc {
   /** Exact-match identifiers (ids, ticket numbers, SHAs, URLs). */
   identifiers?: string[];
   /** Names found only by a query word equal to one, never by a prefix of it (the file names a
-   *  session touched: a prefix scan would let "lanternhub" find every `lanternhub-*.md`). */
+   *  session touched: a prefix scan would let "seedlist" find every `seedlist-*.md`). */
   names?: string[];
 }
 

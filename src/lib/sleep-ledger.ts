@@ -4,8 +4,8 @@
  *
  * A latency measured as `Date.now() - startedAt` counts system sleep: a Mac
  * that sends a message in a few seconds of dark wake and goes back to sleep
- * for seven minutes reads a seven-minute "slow delivery" (2026-11-10, the
- * send.delivery health alarm: 467 s, of which 421 s were sleep).
+ * for several minutes reads as a "slow delivery" of several minutes and trips
+ * the send.delivery health alarm, though nearly all of the wait was sleep.
  *
  * The monotonic clock (process.hrtime) does not advance while the machine is
  * suspended under Bun on macOS and on Linux, while the wall clock does, so the
@@ -16,11 +16,11 @@
  * Where the monotonic clock counts sleep too (Node on Apple Silicon), nothing
  * is recorded and every wait reads as it did before.
  *
- * 2026-11-21, the send.resume alarm at 1,633 s and 1,238 s: two messages were
- * queued in dark wakes at 07:33 and 07:40 UTC, a deploy stopped the server in
- * the next dark wake, and the new server only started when the lid opened at
- * 08:00. The new process knew nothing of the sleep the old one saw, nor of the
- * twenty minutes no server ran, so the whole wait read as the resume path's.
+ * A wait can also span a server restart: a message is queued in a dark wake,
+ * the server stops, and the new one only starts once the machine is fully
+ * awake. A new process knows nothing of the sleep the old one saw, nor of the
+ * time no server ran, so without a record the whole wait would count against
+ * the resume path (the send.resume alarm).
  * Two rules close that, the way host-link-ledger.ts keeps a link's outages:
  *
  *  - The sleep intervals are kept on disk (cache/, never synced) and read back

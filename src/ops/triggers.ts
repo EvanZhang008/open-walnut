@@ -245,7 +245,7 @@ defineOp({
     'The ready-made triggers the user\'s plugins offer (e.g. "New message in a Slack channel", "New mail"): id, '
     + 'title, the params each needs, and the default interval. Check this BEFORE writing a check script: a '
     + 'template works without a script and is armed with trigger_create {template, params, prompt?}. '
-    + 'Pass `template` + `param` (+ `query`) to list the choices for one param (the channels matching "oncall"). '
+    + 'Pass `template` + `param` (+ `query`) to list the choices for one param (the channels matching "garden"). '
     + 'When nothing fits, write a check script as the walnut-trigger skill describes.',
   input: {
     template: z.string().optional().describe('With `param`: the template whose choices to list'),

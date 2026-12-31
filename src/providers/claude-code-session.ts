@@ -8516,7 +8516,7 @@ export class ClaudeCodeSession {
     // revive, so archive it like the other two conversation-lost paths do.
     // Without this a lane-bound record wedges its conversation forever:
     // getSessionByLane keeps returning the corpse and every send replays the
-    // same doomed resume (observed 2026-08-15, mentor lane).
+    // same doomed resume.
     //
     // The archive rides its OWN patch, deliberately separate from the status
     // write below: that one carries the ('system','daemon_reported_exit')

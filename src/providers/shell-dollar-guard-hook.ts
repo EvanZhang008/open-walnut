@@ -3,11 +3,11 @@
  * shell would change before Walnut sees it: a `$` and a digit inside double quotes,
  * unquoted, or in a heredoc whose delimiter is not quoted.
  *
- * Why (2026-10-30): a lead passed its reply to `walnut tools call` with the JSON in
- * double quotes, and the shell expanded "$14" and "$52" as positional parameters, so
- * Main read "$14.99" as ".99" (zsh) and bash would have made it "4.99" ("$1" then "4").
- * Nothing reported it. The command the session typed is the one place the damage is
- * certain: in the text that arrives, ".99" may be a cut price or a ratio.
+ * Why: when the JSON for `walnut tools call` is in double quotes, the shell expands a
+ * `$` and its digits as a positional parameter, so "$10.00" arrives as ".00" (zsh reads
+ * "$10") or "0.00" (bash reads "$1" then "0"), and nothing reports it. The command the
+ * session typed is the one place the damage is certain: in the text that arrives, ".00"
+ * may be a cut value or meant as written.
  *
  * It reads only that command, and only one that runs `walnut` (a path such as
  * `open-walnut/` or a tool such as `walnut-dev` is not that); a `${1}` the session
@@ -20,7 +20,7 @@ import { TMP_PATH_AWK, shQuoteAwk } from './tmp-path-awk.js'
 const DOLLAR_AWK = TMP_PATH_AWK + String.raw`
 function hit(s) {
   found = s
-  printf "%s", jesc("Walnut refused this command: the shell would expand " s " before walnut reads it, so a text like \"$14.99\" arrives as \".99\" or \"4.99\" and nobody is told. " \
+  printf "%s", jesc("Walnut refused this command: the shell would expand " s " before walnut reads it, so a text like \"$10.00\" arrives as \".00\" or \"0.00\" and nobody is told. " \
     "Put the JSON in single quotes, or send it on stdin from a quoted heredoc (walnut tools call <op> - <<'EOF' ... EOF), which the shell leaves alone. " \
     "A positional parameter you mean to expand is written braced, as $" "{1}.")
 }

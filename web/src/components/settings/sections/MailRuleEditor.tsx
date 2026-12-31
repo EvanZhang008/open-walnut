@@ -62,7 +62,7 @@ import { ICON_CLOSE, ICON_PLUS } from '@/components/common/Icons';
 
 export const PREVIEW_DEBOUNCE_MS = 400;
 const PLACEHOLDERS: Partial<Record<ConditionField, string>> = {
-  from: 'issues@*, Survey Desk',
+  from: 'seeds@*, Garden Club',
   fromContains: 'github.com',
   subject: 'invoice',
   subjectRe: 'invoice #\\d+',

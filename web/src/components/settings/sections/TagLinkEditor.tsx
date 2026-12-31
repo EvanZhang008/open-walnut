@@ -30,7 +30,7 @@ export interface TagLinkEditorProps {
   onClose: () => void;
 }
 
-/** A link rule as the editor names it: "Virtual Teammate's link", "your ticket: link". */
+/** A link rule as the editor names it: "Tracker's link", "your ticket: link". */
 export function linkOwner(rule: TagLinkRule): string {
   if (rule.source === 'plugin') return `${rule.pluginName ?? rule.pluginId ?? 'a plugin'}'s link`;
   return `your ${rule.pattern.replace(/\*$/, '')} link`;

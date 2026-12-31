@@ -6,7 +6,7 @@ This directory is written as a standalone library. It imports nothing outside `n
 
 ## Why it exists
 
-Off-the-shelf engines do not match `operator` against `AcmeEventOperator`, or `自动重试` against a longer CJK run, without server sidecars or dead bindings. The fix is owning tokenization in application code, symmetrically at index and query time. Once you accept that, the engine choice collapses to "cheapest thing that stores your tokens and gives you BM25": SQLite FTS5.
+Off-the-shelf engines do not match `operator` against `AcmeSeedOperator`, or `自动重试` against a longer CJK run, without server sidecars or dead bindings. The fix is owning tokenization in application code, symmetrically at index and query time. Once you accept that, the engine choice collapses to "cheapest thing that stores your tokens and gives you BM25": SQLite FTS5.
 
 ## Design
 
@@ -50,7 +50,7 @@ index.upsert({
   kind: 'task',
   ref: 't-42',
   title: 'Calendar reconciler drops the second event of a kind',
-  note: 'The AcmeEventOperator cache keys by kind alone…',
+  note: 'The AcmeSeedOperator cache keys by kind alone…',
   updatedAt: Date.now(),
   identifiers: ['t-42', 'CR-100001'],
 });

@@ -1,6 +1,6 @@
 /**
  * The absolute file path shape agents write in prose (`/repo/src/x.ts:42`,
- * `~/notes/H1 2026 Overview.md`), as regex SOURCES.
+ * `~/notes/Shelf 12 Labels.md`), as regex SOURCES.
  *
  * Moved verbatim from web/src/utils/markdown.ts, which imports them back, so the
  * browser's markdown passes and the server's letter body linker
@@ -9,7 +9,7 @@
  * `new RegExp(SRC, flags)` per use; never share a global regex.
  */
 
-// ── Path segments that may contain SPACES (e.g. notes: "H1 2026 Overview.md") ──
+// ── Path segments that may contain SPACES (e.g. notes: "Shelf 12 Labels.md") ──
 // A segment is word-chunks joined by single spaces (CJK chars allowed — note
 // filenames are often Chinese). Space-joined chunks are only trusted when:
 //  - the whole match is anchored by a final `.ext`, AND
@@ -27,10 +27,10 @@
 export const PATH_CH = '[\\w@.+\\-\\u2013\\u2014\\u4e00-\\u9fff\\u3040-\\u30ff]';
 export const PATH_SEG = `${PATH_CH}+`;
 // Chunk words after a space must be DOT-FREE. With dots allowed, backtracking
-// order bites: a chunk greedily eats "Overview.md", the terminal `\.ext` fails,
+// order bites: a chunk greedily eats "Labels.md", the terminal `\.ext` fails,
 // and the engine tries ADDING chunks before shrinking the current one — so the
 // match runs past the real filename to the next `.ext` in following prose
-// ("…Overview.md and Other Notes.md" became one link). Dot-free chunks stop at
+// ("…Labels.md and Other Notes.md" became one link). Dot-free chunks stop at
 // the dot, so the terminal `.ext` is checked at every chunk boundary first.
 export const CHUNK_CH = '[\\w@+\\-\\u2013\\u2014\\u4e00-\\u9fff\\u3040-\\u30ff]';
 export const TITLE_CONNECTOR = '(?:to|of|in|on|at|for|and|or|the|an?|with|without|vs|via|from|by|as|per|re)';
@@ -61,7 +61,7 @@ export const ABS_START_CODE = `${ABS_START}(?<!\\w:)`;
  */
 export const POS_SUFFIX_SRC = '(#L\\d+[-\\u2013]L?\\d+(?![\\w-])|#L?\\d+(?![\\w-])|:\\d+[-\\u2013]\\d+|:\\d+:\\d+|:L\\d+|:\\d+|\\(\\d+,[ \\t]*\\d+\\)|\\(\\d+\\))?';
 
-/** Absolute FILE path source, spaces allowed: /dir/My Dir/H1 2026 File.md(:line).
+/** Absolute FILE path source, spaces allowed: /dir/My Dir/Shelf 12 File.md(:line).
  * The leaf is an ORDERED alternation `(?:PATH_SEG|PATH_SEG_SP)`: the space-free
  * alternative is exhausted (including greedy-shrink) BEFORE any space-chunk
  * expansion is tried, so "renamed /a/b/c.md to Other Steps.md" stops at `c.md`.

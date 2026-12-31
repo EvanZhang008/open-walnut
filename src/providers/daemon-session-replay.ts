@@ -5,9 +5,9 @@
  * A piece goes only while the client's socket holds under REPLAY_BUFFERED_MAX bytes it has not
  * written yet (Bun's buffer and the daemon's own drain queue), so a replay never puts megabytes
  * ahead of the frames sent after it: the answers to the link's other commands, its events, its
- * pongs. The file is read in pieces too, off the event loop. 2026-12-10: after a reconnect a
- * session's replay (up to 8 MB) went into the session socket at once, and every command and pong
- * of that host waited behind all of it on a thin link.
+ * pongs. The file is read in pieces too, off the event loop. Sent all at once after a
+ * reconnect, a session's replay (up to 8 MB) would make every command and pong of that host wait
+ * behind all of it on a thin link.
  *
  * Order stays what the client relies on: every replayed line, then the attach's answer (its
  * `currentOffset` is where the replay ended, which the client takes as its cursor: a later line
@@ -19,8 +19,8 @@
  *
  * What else tells that client the session ended waits behind those held events too (afterHeld):
  * its `session_state` broadcast, and the answer to a `status` that finds the process gone. Told
- * first, the client judged the death before the lines it was still owed, the CLI's last result
- * among them: the turn ended with no answer and its line went back to the queue (2026-12-12, a
+ * first, the client would judge the death before the lines it is still owed, the CLI's last result
+ * among them: the turn would end with no answer and its line go back to the queue (for example, a
  * server's liveness probe under load).
  */
 import fs from 'node:fs'
@@ -200,8 +200,8 @@ export function createSessionReplay<W extends { readyState: number }>(deps: Sess
           // request is recovered out-of-band via `pendingCtrl` (returned on attach),
           // NOT via replay — so dropping all control lines here loses nothing.
           // Prefix match: '"control_request"' misses control_request_progress
-          // (heartbeats for in-flight side_question requests, inc-1786165723472)
-          // and any future control_* variant — the whole family is plumbing.
+          // (heartbeats for in-flight side_question requests)
+          // and any future control_* variant: the whole family is plumbing.
           if (isControlLine(line)) continue
           try { sendEvent(ws, 'jsonl', { sid, line, v }) } catch {}
         }

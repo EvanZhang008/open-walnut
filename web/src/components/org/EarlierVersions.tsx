@@ -1,8 +1,8 @@
 /**
  * What a decision said before it was put again, under its words: one quiet line that opens the earlier versions whole, in their
- * place (2026-12-28: a letter waited for his yes, he asked something else, and the choices then stood under "Yes, it is back." with
- * nothing that led to the letter). Which versions there are: src/core/org/ask-earlier.ts, the phone's `askEarlier` too. It sits with
- * the words, so it shows wherever they do. The page's one unread dot stands on it while one answered him and he read none of it;
+ * place. A decision put again can carry only a short reply as its words, so without this line nothing beside the choices would lead
+ * to the full text they are about. Which versions there are: src/core/org/ask-earlier.ts, the phone's `askEarlier` too. It sits with
+ * the words, so it shows wherever they do. The page's one unread dot stands on it while a version that answered the user is unread;
  * opening it reads nothing, as Load earlier does.
  */
 import { useId, useState } from 'react';

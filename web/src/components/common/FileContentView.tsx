@@ -499,12 +499,11 @@ export function FileContentView({
    * earlier — a token from generation N+1 must never be sent with text from
    * generation N.
    *
-   * The 2026-09-05 incident: the pane read a remote design doc, advancing the lock
-   * to the bytes it had just read, while an older copy still sat in the buffer.
-   * The auto-write took the text from one and the token from the other, so the
-   * server's optimistic lock — which re-reads and re-hashes the real file — had no
-   * way to tell it apart from a legitimate save, and a stale 28 KB copy replaced a
-   * 40 KB file four times. Nothing else in this file may assume the lock and the
+   * Why: a read can advance the lock to the bytes it just fetched while an older
+   * copy still sits in the buffer. A write that takes the text from one and the
+   * token from the other looks like a legitimate save to the server's optimistic
+   * lock, which only re-reads and re-hashes the real file, so stale text would
+   * replace newer content. Nothing else in this file may assume the lock and the
    * buffer are in step; this counter is what makes a divergence detectable.
    */
   const bufferGenRef = useRef(0);

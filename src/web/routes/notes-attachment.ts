@@ -15,10 +15,10 @@
  *      `![](img.png)`, `![](../shared/img.png)` (never out of the vault). For an
  *      embed this step comes right after step 1: an embed naming a vault path
  *      means that path first.
- *   1. Exact vault-relative path       `![[Areas/x/_attachment/Foo.png]]`
+ *   1. Exact vault-relative path       `![[Shelf/x/_attachment/Foo.png]]`
  *   2. Same, after stripping a legacy `Notion/` vault root that no longer exists
- *   3. LONGEST MATCHING PATH SUFFIX    `![[Notion/Areas/Garden/_attachment/Untitled 5.png]]`
- *      → the file whose vault path ends with `Garden/_attachment/Untitled 5.png`,
+ *   3. LONGEST MATCHING PATH SUFFIX    `![[Notion/Shelf/Seed list/_attachment/Untitled 5.png]]`
+ *      → the file whose vault path ends with `Seed list/_attachment/Untitled 5.png`,
  *      else `_attachment/Untitled 5.png`, else the bare `Untitled 5.png`.
  *   4. Ambiguity tiebreak: prefer the candidate physically NEAREST the embedding
  *      note (longest shared directory prefix with `noteDir`), then a hit inside

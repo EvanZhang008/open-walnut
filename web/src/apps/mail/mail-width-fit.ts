@@ -46,7 +46,7 @@ function leftRight(value: string): [number, number] {
   return [px(parts[3] ?? right), px(right)];
 }
 
-/** The border width in a `border` shorthand (`1px solid #308bbf`). */
+/** The border width in a `border` shorthand (`1px solid #336699`). */
 function borderWidth(value: string): number {
   return px(value.trim().split(/\s+/).find((t) => /px$/i.test(t)));
 }
@@ -146,7 +146,7 @@ function round(n: number): string {
  * The frame's text wraps with `overflow-wrap: break-word`, which breaks a word only when it would
  * overflow its line but never lets a table shrink below its longest word. `anywhere` does shrink
  * tables, and so cuts every short word in a narrow cell: 32px icon cells, holding the alt text of
- * images not loaded, would read "Lante / rn", "Seedl / ing". The runs that must still let their
+ * images not loaded, would read "Gard / en", "Bake / ry". The runs that must still let their
  * table narrow are long ones (a long link, a generated token): each run of LONG_RUN or more visible characters gets a
  * `<wbr>` after its URL punctuation and after every BREAK_EVERY characters with none.
  *

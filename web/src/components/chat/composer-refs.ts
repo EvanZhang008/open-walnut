@@ -19,9 +19,9 @@
  *   inlineRefs(text, table)   → { body, table }   tags → tokens (text → box)
  *   composeRefs(body, table)  → string            tokens → tags (box → message)
  *
- * History: from 2026-09-10 to 2026-10-02 a reference was a chip in a strip ABOVE
- * the textarea and the message was composed "tags first, then prose". The user
- * asked for the reference to be in the box itself, with the words (2026-10-02).
+ * A reference belongs in the box itself, with the words, not in a strip of chips
+ * above the textarea: composing "tags first, then prose" would lose the place in
+ * the sentence where each reference was put.
  *
  * PURE MODULE: no React, no DOM. It has to load in a bare node test.
  */
@@ -48,7 +48,7 @@ function refKey(tag: string): string | null {
 
 /** The text a token shows for a tag: its label (its id when unlabeled), with
  *  the characters the token syntax reserves replaced and whitespace collapsed. A
- *  source row names its source first (`@[Slack · Bob Stone]`, `@[Notes · Plan]`),
+ *  source row names its source first (`@[Slack · Bob]`, `@[Notes · Seed list]`),
  *  so the box says what each reference is. */
 function tokenLabel(tag: string): string {
   const m = extractEntityRefs(tag)[0];
@@ -130,8 +130,8 @@ export function inlineRefs(text: string, existing: RefTable = new Map()): Inline
 
 /**
  * The draft kept for a box: its text to the letter, with each known token swapped back for its tag. Tokens the
- * table does not know are the user's text and stay as typed. Only blanks are no draft. (2026-12-26: it was kept
- * trimmed, so a box drawn again as he paused after a space lost it: "the door " + "today" read "the doortoday".)
+ * table does not know are the user's text and stay as typed. Only blanks are no draft. It is not
+ * trimmed: a box drawn again after a typed space must keep that space, or "the beds " + "today" reads "the bedstoday".
  */
 export function composeDraft(body: string, table: RefTable): string {
   if (!body.trim()) return '';
