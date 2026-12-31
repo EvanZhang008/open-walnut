@@ -264,10 +264,10 @@ test('a refusal brings his words back on a white card and leaves his focus and h
   await white('MO_SECOND is the shed open now?')
   await stillThere(page, composer, 'MO_COMPOSER one', ' two')
   await composer.fill('')
-  // Into a row he opened again on the same card: both his texts stay, the refused words first.
+  // Into the same card's field, which stands there empty after the send: both his texts stay, the refused words first.
   await replyFrom(page, moss, 'MO_THIRD where is the shed key?', { ms: 4_000, refuse: REFUSED })
-  await expect(rowOf(moss)).toBeHidden()
-  await keyOf(moss).click()
+  await expect(fieldOf(moss)).toHaveValue('')
+  await fieldOf(moss).click()
   await expect(fieldOf(moss)).toBeFocused()
   await page.keyboard.type('MO_NEW under the pot')
   await stillOnItsWay(moss)

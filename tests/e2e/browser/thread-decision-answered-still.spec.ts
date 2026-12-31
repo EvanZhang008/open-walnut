@@ -389,21 +389,22 @@ const boxAck = (c: Locator, id: string) => c.locator(`[data-testid="org-thread-e
 const head = (c: Locator) => c.locator('[data-testid="org-thread-state"]').first()
 
 /** From now on, after each frame is painted: how high the card is and where its field stands, each time either is more than a pixel off. */
-/** `grows`: his line comes in as a message of the card, so the card may get taller; its field stands all the same. */
-async function watchFoot(page: Page, id: string, grows = false): Promise<() => Promise<string[]>> {
+/** `at`: the part of the card whose Reply he writes in (none: the last one of the card); its field keeps its end on the screen, a field of more lines gets shorter from above. `grows`: his line comes in as a message of the card, so the card may get taller; its field stands all the same. */
+async function watchFoot(page: Page, id: string, at: string, grows = false): Promise<() => Promise<string[]>> {
   await readsPaint(page)
-  await page.evaluate(({ id, grows }) => {
+  await page.evaluate(({ id, at, grows }) => {
     const card = () => document.querySelector(`.main-page-session-column [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
     const w = window as never as PaintReader & { foot: string[] }, t0 = performance.now()
     let was: { high: number; field: number } | null = null
     w.foot = []
-    w.onPaint(() => [card(), card()?.querySelector('.ask-card > .ask-card-answer .chat-input-box') ?? card()?.querySelector('[data-testid="org-thread-box-reply"] .chat-input-box')], ([c, f]) => {
-      const is = { high: c?.height ?? 0, field: f?.top ?? 0 }
+    const row = () => Array.from(card()?.querySelectorAll(`${at} [data-testid="org-thread-box-reply"]`) ?? []).at(-1)
+    w.onPaint(() => [card(), row()], ([c, f]) => {
+      const is = { high: c?.height ?? 0, field: f?.bottom ?? 0 }
       was ??= is
       if (!is.field && !w.foot.length) w.foot.push('no field on the card')
       if (((!grows && Math.abs(is.high - was.high) > 1) || Math.abs(is.field - was.field) > 1) && w.foot.length < 20) w.foot.push(`${Math.round(performance.now() - t0)} ms: card ${was.high.toFixed(1)} to ${is.high.toFixed(1)} high, field at ${was.field.toFixed(1)} to ${is.field.toFixed(1)}`)
     })
-  }, { id, grows })
+  }, { id, at, grows })
   return () => page.evaluate(() => (window as never as { foot: string[] }).foot)
 }
 
@@ -449,7 +450,7 @@ for (const width of WIDTHS) {
     await inMiddle(page, field)
     await field.click()
     await field.fill(`slow:1500 ${said}`)
-    const top = await field.evaluate((el) => el.getBoundingClientRect().top)
+    const end = () => field.evaluate((el) => el.getBoundingClientRect().bottom), stood = await end()
     // The server has filed his line and its list says so, and the answer to his send is still on its way: the card stands all that while.
     let letGo: () => void = () => {}
     const looked = new Promise<void>((done) => { letGo = done })
@@ -460,7 +461,7 @@ for (const width of WIDTHS) {
       await route.fulfill({ response })
     })
     await afterRest(page)
-    const moved = await watchFoot(page, id, true)
+    const moved = await watchFoot(page, id, act === 'after' ? '[data-decision-box]' : '', true)
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await filed(request, task.below, id)).messages.some((x) => x.text.includes(said)), { timeout: 30_000 }).toBe(true)
     await framesDrawn(page, 90)
@@ -481,7 +482,7 @@ for (const width of WIDTHS) {
     // From the card's end a message of the card at once, in the Request the server files it in (foot-sent.ts); from a decision's Reply in its field's place (thread-box-reply.tsx).
     await expect(act === 'after' ? decision.getByTestId('org-thread-box-reply-sent').filter({ hasText: said }) : c.locator('.org-request-said').filter({ hasText: said }), 'his line is on the card').toHaveCount(1)
     if (act === 'after') { await expect(c.getByText(said).filter({ visible: true }), 'once').toHaveCount(1); await expect(decision.locator('[data-chosen]'), 'and so is the option he picked').toHaveText(DAYS[1]!); return }
-    expect(Math.abs((await field.evaluate((el) => el.getBoundingClientRect().top)) - top), 'the field stands where it stood, his line over it').toBeLessThanOrEqual(1)
+    expect(Math.abs((await end()) - stood), 'the field\'s end stands where it stood, his line over it').toBeLessThanOrEqual(1)
     await framesDrawn(page, 120)
     expect(await moved(), 'nor did its field move in any frame till his line was filed').toEqual([])
   })
