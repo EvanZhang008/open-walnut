@@ -141,6 +141,7 @@ const KNOWN: KnownHide[] = [
   k('Markdown/ThreadLinkFacts.swift', 'since $0', 'a thread id no thread has is drawn as text for 30 s, then may link again; a lookup memory, nothing on screen leaves'),
   k('Markdown/ThreadLinkFacts.swift', 'self.missing[id] = nil', 'the same 30 s lookup memory running out: the id links again, nothing on screen leaves'),
   k('Core/OrgNodeLink.swift', 'since since', BUDGET),
+  k('Core/DictatedTakes.swift', 'since $0.at', 'a take the server no longer keeps is not named with a send; nothing shown goes', 2),
   k('Core/SendAttemptIds.swift', 'since $0.value.at', 'a retry\'s message id is forgotten after a week; nothing shown goes'),
   k('Core/RouteSelector.swift', 'since last', AGAIN),
   k('Core/VoiceArchiveChecks.swift', 'since $0', AGAIN),

@@ -147,9 +147,9 @@ describe('learning from edited dictations', () => {
 
   describe('the phone', () => {
     const take = (id: string, text: string, surface?: string) => noteDictation(text, Date.now() - 1000, { kind: 'archive', id }, surface);
-    const phoneSends = async (sessionId: string, message: string, more: object = {}, source = 'mobile') => {
-      bus.emit(EventNames.SESSION_MESSAGE_QUEUED, { sessionId, message, source, sentBy: 'person', messageId: `m-${Math.random()}`, ...more } as never, ['*'], { source: 'test' });
-      await new Promise((r) => setTimeout(r, 50));
+    /** The listener reads which takes a send has inside the emit; only what it learns is written later. */
+    const phoneSends = (sessionId: string, message: string, source = 'mobile'): void => {
+      bus.emit(EventNames.SESSION_MESSAGE_QUEUED, { sessionId, message, source, sentBy: 'person', messageId: `m-${Math.random()}` } as never, ['*'], { source: 'test' });
     };
     const pairs = async (): Promise<unknown[]> => JSON.parse(await readFile(join(home.dir, 'local', 'stt-learned-corrections.json'), 'utf8').catch(() => '{"pairs":[]}')).pairs;
 
@@ -161,22 +161,21 @@ describe('learning from edited dictations', () => {
     it('an app that names none: every take since its last send there is read, but not one said into another session\'s box', async () => {
       await startLearningFromSends();
       take('p-1', 'water the garden bell tonight', 'session:s-2');
-      await phoneSends('s-1', 'water the garden bed tonight');
-      expect(await pairs()).toEqual([]);
+      phoneSends('s-1', 'water the garden bed tonight');
       take('p-2', 'weed the garden bell tonight', 'session:s-1');
       take('p-3', 'and feed the birds');
-      // Said before that send, and after it: only the second is the next one's.
       expect(phoneTakesFor('s-1', Date.now())).not.toContain('p-1');
-      await phoneSends('s-2', 'water the garden bed tonight', {}, 'ui');
-      expect(await pairs()).toEqual([]);
-      await phoneSends('s-2', 'water the garden bed tonight');
-      expect(await pairs()).toMatchObject([{ heard: 'bell', term: 'bed', count: 1 }]);
+      phoneSends('s-2', 'water the garden bed tonight', 'ui');
+      expect(phoneTakesFor('s-2')).toEqual(['p-1', 'p-3']);
+      phoneSends('s-2', 'water the garden bed tonight');
+      // Learned by the last send alone: the count is one.
+      await vi.waitFor(async () => expect(await pairs()).toMatchObject([{ heard: 'bell', term: 'bed', count: 1 }]));
     });
 
     it('its takes from before its last send there are that send\'s, not this one\'s', async () => {
       await startLearningFromSends();
       take('p-1', 'water the garden bell tonight', 'session:s-1');
-      await phoneSends('s-1', 'something else altogether');
+      phoneSends('s-1', 'something else altogether');
       expect(phoneTakesFor('s-1')).toEqual([]);
       noteDictation('rake the garden bell first', Date.now() + 5, { kind: 'archive', id: 'p-2' }, 'session:s-1');
       expect(phoneTakesFor('s-1', Date.now() + 10)).toEqual(['p-2']);

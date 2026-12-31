@@ -308,7 +308,7 @@ describe('a task with a question on a card and another in its report', () => {
     expect(read).toMatch(/ended the (?:question you had waiting on him|decision that waited there)/)
     expect(read).toContain(reportAsk!.id)
     await turnWithNoReport(w)
-    await vi.waitFor(async () => expect((await seen(w, card)).state).not.toBe('needs'), SOON)
+    await over(w, card)
     expect((await statusOf(w))?.state).not.toBe('needs')
   })
 
