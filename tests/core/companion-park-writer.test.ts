@@ -222,7 +222,10 @@ describe('every way a task write is forwarded carries its writer', () => {
 
   it('the companion journal records a person\'s write as theirs, and never folds it into another writer\'s', () => {
     const journals = srcFiles().filter((f) => /\bjournalTaskFields\(\{/.test(code(read(f))))
-    expect(journals).toEqual(['src/core/task-queue.ts'])
+    // The other takes over what a session's own process manager kept: a session's write, always with its id, never a person's.
+    expect(journals.sort()).toEqual(['src/core/leader/own-machine-writes.ts', 'src/core/task-queue.ts'])
+    expect(read('src/core/leader/own-machine-writes.ts')).toMatch(/journalTaskFields\(\{[^\n]*made: \{[^\n]*sid: w\.sid \}/)
+    expect(read('src/core/leader/own-machine-writes.ts')).toContain("typeof w.sid === 'string' && !!w.sid")
     expect(read('src/core/task-queue.ts')).toMatch(/journalTaskFields\(\{[^\n]*personWrote\(op\.by\)/)
     expect(read('src/core/companion-journal.ts')).toMatch(/\.\.\.\(input\.person \? \{ person: true \} : \{\}\)/)
     expect(read('src/providers/offline-journal-core.ts')).toMatch(/\(last\.person === true\) !== \(body\.person === true\)\) return \{ kind: 'none' \}/)
