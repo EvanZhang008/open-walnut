@@ -1,9 +1,8 @@
 /**
  * A worker's AskUserQuestion reaches its leader, never the user's screen
  * (src/core/sessions/worker-question.ts, hooked in ClaudeCodeSession's
- * can_use_tool branch). 2026-10-05: a worker asked the user "which of these
- * should I do?" right after its leader relayed the user's go, and sat waiting
- * for an hour.
+ * can_use_tool branch). The leader holds the context to answer, and a prompt on
+ * a worker's own session can go unseen, which leaves the worker blocked.
  *
  * What's real: ClaudeCodeSession's stream handling and its control_response.
  * What's stubbed: the routing decision (its own tests live in

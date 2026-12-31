@@ -1,9 +1,9 @@
 /**
  * "Only unread" answered by the DATABASE, over the whole mailbox rather than over the loaded page.
  *
- * The console's unread chip started life as a client-side pass over the fifty rows a page holds, so a
- * real mailbox showed "4 unread" under a folder row reading "Inbox 99+" and clicking it produced those
- * four. `GET /messages?unread=1` is the answer, and what is graded here is every way that filter can
+ * A client-side pass over the fifty rows a page holds finds only the unread mail on that page, so the
+ * console's unread chip would disagree with the count on the folder row.
+ * `GET /messages?unread=1` is the answer, and what is graded here is every way that filter can
  * be wrong:
  *
  * - It covers mail the caller has never loaded. The same mailbox, unfiltered, holds a small fraction
@@ -743,8 +743,8 @@ describe('the unread filter asks the provider first', () => {
    * The ingest half of the refresh can only ADD: a message read on a phone LEAVES the provider's unread
    * answer, and an absence writes nothing. On a provider whose poll walks newest-first down to a
    * watermark, nothing else can correct it either, because a conversation already below the line is
-   * never listed again. Measured on a real account on 2026-09-21: the folder badge said 4 unread and the
-   * console listed 12, eight of them read hours earlier.
+   * never listed again. Without this, the console goes on listing messages as unread that the folder
+   * badge has already stopped counting.
    */
   it('marks read what a complete answer did not name, and pages without them', async () => {
     const fixture = marks();
@@ -1186,8 +1186,8 @@ describe('the poll loop checks unread mail by itself', () => {
 /**
  * Mail read (or marked unread) on another device, on a provider whose poll never lists a quiet folder
  * again and which can say which of the cache's rows are unread (IMAP's `UID SEARCH UNSEEN UID <set>`,
- * contract 1.13.0). 2026-11-11: two mails read in Gmail a day earlier still showed unread in
- * All Inboxes, the folder's own count already 0, because the IMAP provider had no way at all to say so.
+ * contract 1.13.0). Without that answer, a message read in another client stays unread in All Inboxes
+ * while the folder's own count is already 0, because nothing else tells the cache it was read.
  */
 describe('a provider that answers the read state of cached rows', () => {
   const RECONCILED = 'plugin:mail:unread-reconciled';

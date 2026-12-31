@@ -1,11 +1,10 @@
 /**
- * Class guard (2026-12-11, Walnut Health "Background errors keep happening"): a deploy restarted
- * the server while a dev host's update wrote its runner script (update.sh), the link closed, and
- * the plain Error that write threw was logged as "host network daemon update failed" although
- * nothing had changed on the host. Every step of an update before its runner is launched must
- * throw DaemonUpdateStageError (or NetUpdateHeldError, a hold), so stageCutByLink and the SSH path's
- * stage postponement see a dropped link there as a retry. A new pre-launch throw of another kind
- * fails here until it is one of them.
+ * Class guard: a server restart can close the link while an update writes its runner script
+ * (update.sh) to a host. A plain Error from that write would be logged as "host network daemon
+ * update failed" although nothing has changed on the host. Every step of an update before its
+ * runner is launched must throw DaemonUpdateStageError (or NetUpdateHeldError, a hold), so
+ * stageCutByLink and the SSH path's stage postponement see a dropped link there as a retry. A new
+ * pre-launch throw of another kind fails here until it is one of them.
  */
 import fs from 'node:fs'
 import path from 'node:path'

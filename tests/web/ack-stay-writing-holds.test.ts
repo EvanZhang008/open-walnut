@@ -1,11 +1,11 @@
 /**
- * A greyed card he is writing in stays past its minute (experiment threads_ack_stays;
- * web/src/components/org/stay-minute.ts, stay-writing.ts; 2026-12-18 review r2, finding 2). After his
- * Acknowledge or Follow up the greyed card keeps a usable reply field (the task owner, 2026-12-18). Before:
- * at the end the card left for its group while he typed in it, his focus dropped to the page. Now
- * while its field has the focus and the card is in view, or it holds words not sent, it stays, wherever else he presses (2026-12-30: words not
- * sent are never folded away from him); his leaving the field empty lets it go, its minute never started
- * again. A card he is not writing in leaves at its end. Real React on a DOM; frames run by hand. Invented garden data.
+ * A greyed card the user is writing in stays past its minute (experiment threads_ack_stays;
+ * web/src/components/org/stay-minute.ts, stay-writing.ts). After an Acknowledge or Follow up the greyed
+ * card keeps a usable reply field: if it left for its group during typing, the focus would drop to the page.
+ * While its field has the focus and the card is in view, or it holds words not sent, it stays, wherever
+ * else the user presses (words not sent are never folded away); leaving the field empty lets it go, its
+ * minute never started again. A card nobody is writing in leaves at its end. Real React on a DOM; frames
+ * run by hand. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -48,10 +48,10 @@ function List({ given }: { given: State }) {
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 const given = stateOf([PEAR, PLUM])
 const draw = () => act(async () => { root!.render(h(List, { given })) })
-/** His Follow up on the card: on a list that holds every press it greys whole in place (useAckStay hold). */
+/** A Follow up on the card: on a list that holds every press it greys whole in place (useAckStay hold). */
 const followUp = async (id: string) => {
   await act(async () => { out!.state.hold!(id, 'follow-up', 'Did the frost get the buds?')?.(true) })
-  // The list hears of it once the frame of his press is painted (ack-stay-store.tsx press).
+  // The list hears of it once the frame of the press is painted (ack-stay-store.tsx press).
   await run(() => { flush(); vi.advanceTimersByTime(0) })
 }
 const minuteEnds = () => act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
@@ -75,9 +75,9 @@ let cardTop = 0
 /** Where the focus is (this DOM keeps none of its own). */
 let focused: Element | null = null
 const fire = (el: Element, type: string) => run(() => { const W = el.ownerDocument.defaultView as unknown as { Event: typeof Event }; el.dispatchEvent(new W.Event(type, { bubbles: true })) })
-/** His press: its start, its end, then the frame after it. */
+/** A press: its start, its end, then the frame after it. */
 const pressOn = async (el: Element) => { await fire(el, 'pointerdown'); await fire(el, 'pointerup'); await run(flush) }
-/** He leaves the field: the focus goes to the page, then the frame after it. */
+/** The user leaves the field: the focus goes to the page, then the frame after it. */
 const blurFrom = async (el: Element) => { focused = null; await fire(el, 'focusout'); await run(flush) }
 const words = (f: HTMLTextAreaElement, text: string) => { f.textContent = text; if ('value' in f) { try { f.value = text } catch { /* a DOM without value */ } } }
 
@@ -110,7 +110,7 @@ afterEach(async () => {
   vi.useRealTimers()
 })
 
-describe('the field he is writing in, read off the page', () => {
+describe('the field the user is writing in, read off the page', () => {
   it('a card is written in when its field has the focus or words not sent; a copy of it never counts', () => {
     const c = cardsOf(PEAR.id, PLUM.id)
     expect([...cardsWriting([PEAR.id, PLUM.id])]).toEqual([])
@@ -127,8 +127,8 @@ describe('the field he is writing in, read off the page', () => {
   })
 })
 
-describe('a greyed card he is writing in stays past its minute', () => {
-  it('words in its field: the other card goes and this one stays greyed, whatever he presses in it or elsewhere; the words gone, it goes as he leaves it', async () => {
+describe('a greyed card the user is writing in stays past its minute', () => {
+  it('words in its field: the other card goes and this one stays greyed, whatever is pressed in it or elsewhere; the words gone, it goes when the field is left', async () => {
     const c = cardsOf(PEAR.id, PLUM.id)
     await draw()
     await followUp(PEAR.id)
@@ -138,7 +138,7 @@ describe('a greyed card he is writing in stays past its minute', () => {
     await minuteEnds()
     expect(cardGreyed(out!.greyed, PEAR.id), 'he is writing in it: still greyed in place').toBe(true)
     expect(cardGreyed(out!.greyed, PLUM.id), 'the other one left at its end').toBe(false)
-    // He goes on in it: a press and a key inside the card.
+    // Writing goes on in it: a press and a key inside the card.
     await pressOn(c[PEAR.id]!.field)
     await fire(c[PEAR.id]!.field, 'keyup')
     await blurFrom(c[PEAR.id]!.field)
@@ -151,7 +151,7 @@ describe('a greyed card he is writing in stays past its minute', () => {
     expect(out!.greyed.stays.size).toBe(0)
   })
 
-  it('the focus in its empty field: kept past its minute; his leaving the field empty lets it go', async () => {
+  it('the focus in its empty field: kept past its minute; leaving the field empty lets it go', async () => {
     const c = cardsOf(PEAR.id)
     await draw()
     await followUp(PEAR.id)
@@ -175,7 +175,7 @@ describe('a greyed card he is writing in stays past its minute', () => {
     expect(cardGreyed(out!.greyed, PLUM.id), 'words not sent: kept').toBe(true)
   })
 
-  it('his send from it is a new press: its own stay and minute, then it leaves at that end', async () => {
+  it('a send from it is a new press: its own stay and minute, then it leaves at that end', async () => {
     const c = cardsOf(PEAR.id)
     await draw()
     await followUp(PEAR.id)
@@ -192,7 +192,7 @@ describe('a greyed card he is writing in stays past its minute', () => {
     expect(cardGreyed(out!.greyed, PEAR.id), 'it leaves at that end').toBe(false)
   })
 
-  it('a card he is not writing in leaves at its end', async () => {
+  it('a card the user is not writing in leaves at its end', async () => {
     cardsOf(PEAR.id)
     await draw()
     await followUp(PEAR.id)

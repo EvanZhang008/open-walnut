@@ -1,9 +1,9 @@
 /**
  * A link failure is told apart from the work's own error by a tag the pool puts
  * on it where it raises it (providers/link-failure.ts), never by its words. The
- * request path reads the tag: a read that began disconnected and whose dial
- * failed at once answered the dial's raw text as a 500 (gate review,
- * 2026-10-05), because the words matched no pattern and the pool had moved on.
+ * request path reads the tag: when a read begins disconnected and its dial
+ * fails at once, the words match no pattern and the pool has moved on, so
+ * without the tag the dial's raw text would be answered as a 500.
  *
  * No ssh: connect() is stubbed and the socket is a fake object.
  */
@@ -100,7 +100,7 @@ describe('the pool tags every link failure where it raises it', () => {
     expect(linkFailureKind(err)).toBe('no-answer')
   })
 
-  it('a deadline that passes with nothing at all from the host is a quiet link (2026-12-16 hotspot: server.configure)', async () => {
+  it('a deadline that passes with nothing at all from the host is a quiet link (server.configure on a slow network)', async () => {
     vi.useFakeTimers()
     conn = upWithSilentSocket()
     const pending = conn.send('server.configure', { home: '/h', spec: null }, 50).catch((e) => e)

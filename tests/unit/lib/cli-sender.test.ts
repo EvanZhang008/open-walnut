@@ -1,6 +1,6 @@
 /**
  * Who stands behind a `walnut tools call` made outside every session (src/lib/cli-sender.ts).
- * 2026-10-28: a LaunchAgent's task_send notes read as the user talking to four tasks.
+ * A background job (a LaunchAgent, say) must be labelled as a script, or its task_send notes read as a person talking.
  */
 import { describe, expect, it } from 'vitest'
 import { cliAutomationSender, cliOpCaller, senderLabel } from '../../../src/lib/cli-sender.js'

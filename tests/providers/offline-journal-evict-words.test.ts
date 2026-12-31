@@ -1,7 +1,7 @@
 /**
- * The journal's word bound keeps the newest (offline-journal-core.ts evictOldestWords; the second
- * review of the companion's direct sends: past the bound the newest send, most often his last Follow
- * up, was the one not kept). Past `keep`, the oldest waiting record of the kinds loses its words: its
+ * The journal's word bound keeps the newest (offline-journal-core.ts evictOldestWords): a send made
+ * past the bound must still be kept, so room is made by evicting older words, not by refusing the
+ * newest. Past `keep`, the oldest waiting record of the kinds loses its words: its
  * fields go under its own seq (the rest drains in its place) or the whole record goes; never a record
  * of another kind, never one a drain handed out; and what it did holds when the file is read again
  * and after a compaction.

@@ -211,7 +211,7 @@ export const SOUND_CASES: Array<[string, boolean]> = [
   [`WALNUT_INPUT_REASON=drive_own_window python3 -c 'import pyautogui, os\nos.system("say hi")'`, true],
   [`WALNUT_INPUT_REASON=drive_own_window python3 -c 'import pyautogui, subprocess; subprocess.run(["afplay","x"])'`, true],
   // Text that only names the tools.
-  ['echo "never use say or afplay on his Mac"', false],
+  ['echo "never use say or afplay on a shared Mac"', false],
   ['grep -rn "afplay\\|say " src', false],
   ["grep -n 'set volume' notes.md", false],
   ['which say afplay', false],
@@ -368,10 +368,10 @@ export const INPUT_CASES: Array<[string, boolean]> = [
   [`node -e 'await page.click("#ok"); await page.keyboard.type("hi")'`, false],
   ['xcrun simctl io booted screenshot s.png', false],
   ['grep -rn "cliclick\\|xdotool" src', false],
-  ['echo "never run cliclick on his Mac"', false],
+  ['echo "never run cliclick on a shared Mac"', false],
   ['brew info cliclick', false],
   ['git commit -m "refuse cliclick and System Events keystrokes"', false],
-  // 2026-12-02: three tasks drove a Mac and its iPhone Mirroring window; none of these was seen as input.
+  // Accessibility actions, focus changes and agent-desktop drive a window without keystrokes; they count as input too.
   [`osascript -e 'tell application "System Events" to tell process "iPhone Mirroring" to perform action "AXPress" of button "Connect" of group 1 of window 1'`, true],
   [`osascript -e 'tell application "System Events" to set value of text field 1 of window 1 of process "Notes" to "hi"'`, true],
   [`osascript -e 'tell application "System Events" to set frontmost of process "iPhone Mirroring" to true'`, true],

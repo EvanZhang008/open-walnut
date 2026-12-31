@@ -1345,11 +1345,10 @@ describe('a test that reads the Errors rail count or the bell', () => {
 describe('a test that loads a page again after it opened full screen or a split view', () => {
   // Full screen and a session panel's split view (Board, Files, Changed, Terminal, ...) come back
   // after a reload or another visit as they were left (hooks/fullscreen-owner.ts,
-  // components/sessions/panel-view.ts; 2026-11-02, the user asked for it), and a split view opens
-  // in full screen on a wide window. Tests written before it loaded Home again expecting the old
-  // reset, and the panel back in full screen took the click meant for a task row (2026-11-02:
-  // board-kanban-controls C80, board-kanban-lanes-edit C18, board-kanban-prompt C34). Such a test
-  // leaves full screen first (`leaveFullscreen` in draft-helpers.ts, which closes the split too),
+  // components/sessions/panel-view.ts), and a split view opens in full screen on a wide window.
+  // A test that loads Home again and expects a reset fails: the panel comes back in full screen
+  // and takes the click meant for a task row (the board-kanban-controls, board-kanban-lanes-edit
+  // and board-kanban-prompt specs do such loads). Such a test leaves full screen first (`leaveFullscreen` in draft-helpers.ts, which closes the split too),
   // unless what it checks after the load is the kept view itself (KEEPS below, with why).
   // A click on a split view's chip or on Full screen; a line that sees a split view open.
   const OPEN_CLICK = /session-board-chip|session-action-chip(?!-)|session-header-tool(?!-)|data-header-id="?(?:changed|files|terminal|board)\b|getByRole\('button', \{ name: ['"](?:Changed|Files|Terminal|Board)['"]|Expand session to full screen|session-menu-(?:changed|files|terminal|board|fullscreen)\b/

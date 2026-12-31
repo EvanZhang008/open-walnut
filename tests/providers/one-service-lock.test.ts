@@ -72,7 +72,7 @@ describe.skipIf(!BUN)('one Walnut service per machine and daemon dir', () => {
   it('the host shape: a service runtime says so in its banner and hello, names its pid, writes no launcher mark of its own, and a second service on its dirs is refused with why', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'one-service-host-'))
     roots.push(root)
-    const env = holderEnv(root, { serviceHome: '/leader/home' })
+    const env = holderEnv(root, { serviceHome: '/box-one/home' })
     const launcher = env.WALNUT_LAUNCHER_DIR!
     const dir = env.WALNUT_DAEMON_DIR!
     const holder = await startHolder(env)
@@ -92,7 +92,7 @@ describe.skipIf(!BUN)('one Walnut service per machine and daemon dir', () => {
     let stopped = false
     const second = ensureInProcessDaemon({
       dir, readPort: () => doorPort(dir), alive: async () => true,
-      stopProgram: async () => { stopped = true }, env: async () => env, service: { home: '/leader/home' },
+      stopProgram: async () => { stopped = true }, env: async () => env, service: { home: '/box-one/home' },
     })
     await expect(second).rejects.toBeInstanceOf(AnotherServiceError)
     await expect(second).rejects.toThrow(new RegExp(`^Another Walnut service \\(pid ${holder.pid}, data dir [^)]+\\) already runs the sessions of ${dir}`))
@@ -108,20 +108,20 @@ describe.skipIf(!BUN)('one Walnut service per machine and daemon dir', () => {
     expect(await anotherServiceHolds('/x', read)).toEqual({ pid: 4242, service: true })
     const second = ensureInProcessDaemon({
       dir: '/x', readPort: () => 5555, alive: async () => true, stopProgram: async () => { throw new Error('never stopped') },
-      env: async () => ({}), otherService: () => anotherServiceHolds('/x', read), service: { home: '/leader' },
+      env: async () => ({}), otherService: () => anotherServiceHolds('/x', read), service: { home: '/box-one' },
     })
     await expect(second).rejects.toBeInstanceOf(AnotherServiceError)
   })
 
-  // The leader's own computer (task brief, 2026-11-25): with in_process_daemon on by default, a second
-  // server under the same account that meets the first's daemon dir refuses to boot (server.ts). The
-  // words say which server runs (pid, port, data dir) and the three ways on.
+  // With in_process_daemon on by default, a second server under the same account that meets the
+  // first's daemon dir refuses to boot (server.ts). The words must say which server runs (pid, port,
+  // data dir) and the three ways on, so the refusal can be acted on.
   it('the refusal names the running server by pid, port and data dir, and says what to do', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'one-service-words-'))
     roots.push(root)
     const home = path.join(root, '.open-walnut')
     fs.mkdirSync(home)
-    fs.writeFileSync(path.join(home, 'server.lock.json'), JSON.stringify({ pid: 4242, port: 3456, startedAt: '2026-11-25T00:00:00.000Z' }))
+    fs.writeFileSync(path.join(home, 'server.lock.json'), JSON.stringify({ pid: 4242, port: 3456, startedAt: '2000-01-01T00:00:00.000Z' }))
     const read = async () => ({ uid: 1, dir: '/tmp/open-walnut', pid: 4242, instanceId: 'd-x', wsPort: null, inProcess: true as const, home })
     const other = await anotherServiceHolds('/tmp/open-walnut', read)
     expect(other).toEqual({ pid: 4242, home, port: 3456 })
@@ -138,7 +138,7 @@ describe.skipIf(!BUN)('one Walnut service per machine and daemon dir', () => {
     expect(new AnotherServiceError('/d', { pid: 9, service: true }).message).toMatch(/^Another Walnut service \(pid 9\)/)
   })
 
-  // Review round 2 (N1): the boot removes its own launchd job only when the holder is ANOTHER data dir's
+  // The boot removes its own launchd job only when the holder is ANOTHER data dir's
   // server (final while it lives); the same data dir, or a banner naming none, is a handover still draining.
   it('only a holder of another data dir is a lasting refusal', () => {
     expect(anotherHome('/u/a/.open-walnut', '/u/b/.open-walnut')).toBe(true)
@@ -148,7 +148,7 @@ describe.skipIf(!BUN)('one Walnut service per machine and daemon dir', () => {
     expect(anotherHome(null, '/u/a/.open-walnut')).toBe(false)
   })
 
-  // Review of the default flip: a refusal under a launchd KeepAlive job would loop as a held instance lock did.
+  // A refusal under a launchd KeepAlive job would loop, as a held instance lock does, unless the job is removed.
   it('the server\'s boot removes its own launchd job on this refusal only for another data dir\'s holder', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../src/web/server.ts'), 'utf8')
     const at = src.indexOf('const refusal = new AnotherServiceError(')

@@ -2,10 +2,10 @@
  * One HTTP call to Walnut never asks its route to hold past what the HTTP client itself allows
  * (src/ops/executor.ts CLIENT_HOLD_MAX_MS).
  *
- * 2026-12-03: a session's `walnut tools call host_exec_read` with wait_ms 600000 sent an answer-by
- * 11 minutes out, so the route held the read; Bun's fetch cut the request at 360 140 ms on its own
- * clock and the call was counted hub_timeout with "timed out after 660000ms". Through a host's
- * gateway the same read answers "keeps running" after about 10 s, because the gateway's deadline
+ * Without the cap, a `walnut tools call host_exec_read` with wait_ms 600000 sends an answer-by
+ * 11 minutes out, so the route holds the read; Bun's fetch cuts the request at 360 s on its own
+ * clock and the call is counted hub_timeout, with a message that names the longer deadline. Through
+ * a host's gateway the same read answers "keeps running" early, because the gateway's deadline
  * is short. The cap makes every direct call do the same before the client's limit.
  *
  * The same for a call through a host's gateway, against its caller's own wait (the MCP server's 60 s):
@@ -42,7 +42,7 @@ const WORK_BOUND: Record<string, { why: string; cap?: true }> = {
   mcp_tools: { why: 'the MCP server list itself, held to 300 s', cap: true },
   // bw's sync and export, 120 s and 180 s (src/core/vault/sources/bitwarden/run.ts).
   password_sync_bitwarden: { why: 'a Bitwarden sync and export', cap: true },
-  // The user's rule (2026-11-06, task-v1.ts AGENT_START_ANSWER_MS): an agent's start answers once its session is up.
+  // An agent's start answers once its session is up (task-v1.ts AGENT_START_ANSWER_MS), so a failed start is seen by its caller.
   // Known residual: that hold is 110 s against the MCP server's 60 s wait, so a slow start through a
   // host's gateway ends hub_timeout and its client reads the answer with op_result (lost-call-follow.ts).
   task_create: { why: 'a start answers once its session is up or failed, never left to come up unseen' },
@@ -117,8 +117,8 @@ describe('the client hold cap', () => {
   })
 
   /**
-   * 2026-12-04: a hold asked for past its caller's wait (task_move's wait_ms up to 180 s against the
-   * MCP server's 60 s) ended hub_timeout by construction. Each op that may wait past the shortest
+   * A hold asked for past its caller's wait (task_move's wait_ms up to 180 s against the MCP
+   * server's 60 s) ends hub_timeout by construction. Each op that may wait past the shortest
    * client wait either ends its holds at the caller's deadline (holdsToAnswerBy), takes a wait_ms the
    * executor cuts to what its caller waits (ops/hold-clamp.ts), or is work listed above.
    */

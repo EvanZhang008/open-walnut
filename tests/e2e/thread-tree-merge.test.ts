@@ -1,11 +1,11 @@
 /**
- * Threads of one task tree join, on a real server (2026-11-23, the user's real data: a task with
- * Threads on, under a VP, with subtasks that keep their own Threads, had several threads about one
- * issue and its agent could not join them):
+ * Threads of one task tree join, on a real server. A task with Threads on, under a VP, can have
+ * subtasks that keep their own Threads, so several threads about one subject can sit on different
+ * tasks of the tree, and the task's agent must be able to join them:
  *
  *   1. merge_into a thread on a task below or above the caller's (src/core/org/thread-tree-merge.ts):
  *      the caller's thread moves to the task holding the target and is merged there, one
- *      outside the tree too (2026-12-21); a merge the target would refuse moves nothing;
+ *      outside the tree too; a merge the target would refuse moves nothing;
  *   2. thread_move to a task that keeps its own Threads lands on that task, not on its VP
  *      (thread-follow.ts moveTargetOf), and moving it back works; a task without Threads still
  *      sends it to its team's node;

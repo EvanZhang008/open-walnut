@@ -50,7 +50,7 @@ afterEach(() => {
 describe('host-local routing policy from the receiving host slice', () => {
   it('the first same-host delivery carries the rule once, journaled as told; workers never get it', async () => {
     const f = fixture();
-    const sent = await local(f.host, workerSid, { to: 'main-task', text: 'User asked for independent descriptions', expect_reply: false });
+    const sent = await local(f.host, workerSid, { to: 'main-task', text: 'The seed list needs separate shelf labels', expect_reply: false });
     expect(sent?.ok).toBe(true);
     expect(f.writes[0].text.startsWith(policy)).toBe(true);
     // The next deliveries to the same session, whoever sends them, do not repeat it.

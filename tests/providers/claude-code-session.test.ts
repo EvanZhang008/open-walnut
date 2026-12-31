@@ -3217,9 +3217,9 @@ describe('ClaudeCodeSession payload reads (context usage / usage / version)', ()
       expect(win(session, 250_000)).toBe(1_000_000);
     });
 
-    // 2026-11-06, the user's Mac app: "Context 324.4K / 200K (162%)" on Opus 5.5. Its record held a
-    // 200K guess, an attach restored it as the CLI's own reading, and the picker's panel asked for the
-    // window with no tokens, so nothing could correct it until the running turn ended.
+    // A stored window can be a guess (200K). If an attach restores it as the CLI's own reading and the
+    // picker's panel asks for the window with no tokens, nothing can correct it until the running turn
+    // ends, and the panel shows more than 100% of the context in use.
     it('the panel window is lifted by the CLI effective window and the tokens seen, never a stored guess', () => {
       const { session } = makeSessionWithStubTransport();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -3351,8 +3351,8 @@ describe('ClaudeCodeSession payload reads (context usage / usage / version)', ()
     });
 
     it('a model switch lands on the new MODEL\'s window, not a 5x-wrong guess', () => {
-      // The 2026-08-23 complaint: switching models replayed a whole discovery
-      // ladder. Now the host+model cache answers for the new model immediately.
+      // A model switch must not replay the whole discovery ladder: the host+model
+      // cache answers for the new model immediately.
       const { session } = makeSessionWithStubTransport();
       rememberModelWindow(null, 'gpt-5.6-sol', 1_000_000);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -7,7 +7,7 @@
  * onto the previous one and can hang a second branch off any named uuid via
  * `from()` — exactly the shape an in-place rewind writes: `--resume <sid>
  * --resume-session-at <uuid>` with no `--fork-session` appends the new branch to
- * the SAME file, parented at the rewind point (live-verified 2026-08-30).
+ * the SAME file, parented at the rewind point.
  *
  * Timestamps advance one second per line in file order, so the official leaf
  * rule (latest `Date.parse(timestamp)`, sessionStorage.ts:2046) selects the
@@ -170,25 +170,25 @@ export function apiErrorEofForkFixture(): TranscriptFixture {
   return transcript()
     .user('u1', 'why is the deploy stuck', { at: T(1) })
     .attachment('at1', { at: T(2) })
-    // The real turn: everything the human actually read.
-    .from('at1').assistant('a1', 'Found bug #1 visually', { at: T(3) })
-    .assistant('a2', 'Root cause found in the logs. Let me confirm the config.', { at: T(4) })
+    // The real turn: every row that must stay visible.
+    .from('at1').assistant('a1', 'Found tray #1 unlabelled', { at: T(3) })
+    .assistant('a2', 'The oven timer is set too short. Let me confirm the rye order.', { at: T(4) })
     .user('u2', 'confirm it then', { at: T(5) })
-    .assistant('a3', 'Confirmed: the config was stale.', { at: T(6) })
+    .assistant('a3', 'Confirmed: the rye order was old.', { at: T(6) })
     // …then, at EOF, the api_error re-parented onto the PRE-TURN attachment with
     // a timestamp from when the failure happened, not when it was written.
     .system('err', 'api_error', { parent: 'at1', at: T(2), error: { message: 'overloaded_error' } })
     .system('hook', 'stop_hook_summary', { parent: 'err', at: T(20) })
-    .from('hook').user('u3', 'it still happened did you fix it', { at: T(21) });
+    .from('hook').user('u3', 'oven still beeps did you reset it', { at: T(21) });
 }
 
 /**
- * INNOCENT FORK #2 — a mid-turn slash command. The human typed `/model` 2.5s
- * after sending a message, so the CLI hung the command's caveat + invocation
- * lines off the PRE-TURN attachment rather than off the turn that was already
+ * INNOCENT FORK #2: a mid-turn slash command. When `/model` is entered shortly
+ * after a message is sent, the CLI hangs the command's caveat + invocation
+ * lines off the PRE-TURN attachment rather than off the turn that is already
  * streaming. Those lines carry the newest timestamps in the file, so the official
- * leaf lands on the command stub and the entire real turn is off-chain (measured:
- * 210 rendered rows -> 72 on a never-rewound session).
+ * leaf lands on the command stub and the entire real turn is off-chain, which
+ * would hide most rendered rows of a never-rewound session.
  */
 export function midTurnCommandForkFixture(): TranscriptFixture {
   const T = (sec: number) => new Date(Date.UTC(2026, 7, 30, 0, 0, sec)).toISOString();

@@ -1,13 +1,13 @@
 /**
- * Who hears about a trigger whose check is in trouble, through the real server
- * (2026-10-09: a check failed five times in a row over one over-long item id, the
- * trigger was stopped, and nobody noticed for 20 hours).
+ * Who hears about a trigger whose check is in trouble, through the real server.
+ * Repeated check failures (one over-long item id is enough) stop a trigger, and a
+ * stop that reaches no session would go unnoticed.
  *
  * The daemon's reports are handed to the real sink (what the socket handler does);
  * the session notices are asserted where they land, the mock daemon's writes and
- * spawns for the target task's session (or its lead's). The user hears none of it
- * (2026-11-02, the user: a completed task's stopped trigger wrote him a letter):
- * no bell and no letter is asserted in their stores.
+ * spawns for the target task's session (or its lead's). The user hears none of it,
+ * not even when the stopped trigger belongs to a completed task, because the
+ * sessions handle it: no bell and no letter is asserted in their stores.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { untilSessionSettled } from '../helpers/session-settled.js'
@@ -365,7 +365,7 @@ describe('who hears when the owner cannot', () => {
     expect(after.some((t) => t.includes('network down again'))).toBe(true)
   })
 
-  it('a completed task\'s trigger is paused; resumed by hand, its stop goes to the lead, never to the user (the 2026-11-02 report)', async () => {
+  it('a completed task\'s trigger is paused; resumed by hand, its stop goes to the lead, never to the user', async () => {
     const leadId = await newTask('closed watch lead')
     await newSession(leadId, 'th-session-closed-lead', 'idle')
     const taskId = await newSubtask('closed watch target', leadId)

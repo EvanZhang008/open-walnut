@@ -2,17 +2,16 @@
  * A CLI that ended with nothing in flight is not a crash, and what it printed before its last
  * finished turn is not its cause.
  *
- * 2026-12-12, a dev host: two tasks' sessions read Error "Session process exited with code -1 —
- * tput: terminal attributes: No such device or address" after their turns ended. Both CLIs had
- * been adopted by a later daemon (no exit code seen: -1) and ended on a SIGTERM no Walnut stop
- * sent. The reap's clean-exit check read only the stream's last line, and Claude Code ends every
- * turn with `command_lifecycle` and `session_state_changed` lines after its result, so no real
- * turn end counted. The stderr quoted was the user's shell start-up noise, hours old.
+ * A CLI adopted by a later daemon has no visible exit code (it reads as -1), and it can end on a
+ * SIGTERM that no Walnut stop sent. Such a session must not read as Error after its turn ended.
+ * The stream's last line alone cannot decide this: Claude Code ends every turn with
+ * `command_lifecycle` and `session_state_changed` lines after its result, so a check of that line
+ * misses the turn end. Old stderr, such as shell start-up noise, must not be quoted as the cause.
  *
- * The reap now judges a death by the daemon's fold (daemon-fold.ts settledTurnEnd), the reading
+ * The reap judges a death by the daemon's fold (daemon-fold.ts settledTurnEnd), the reading
  * the snapshot and the status use. A turn that left work running (a backgrounded command, a
- * cron, a wakeup) is NOT a clean end: its CLI dying took that work with it (review, same day:
- * 377 result→idle points in one real stream had a backgrounded task still running).
+ * cron, a wakeup) is NOT a clean end: its CLI dying took that work with it, and a stream
+ * can go from result to idle while a backgrounded task is still running.
  *
  * MACHINE SAFETY: nothing is signalled; every kill primitive is an injected spy and
  * `process.kill` is asserted never called.
@@ -51,7 +50,7 @@ const fold = (lines: string[]): FoldState => foldLines(text(lines))
 const settled = (lines: string[], extra: { fromOffset?: number; pendingCtrl?: unknown } = {}) =>
   settledTurnEnd(fold(lines), { fromOffset: extra.fromOffset ?? 0, pendingCtrl: extra.pendingCtrl ?? null, nowMs: NOW })
 
-/** A turn that backgrounded a command (the ab0053cd shape): it ends in result and idle while the command runs. */
+/** A turn that backgrounded a command: it ends in result and idle while the command runs. */
 const BG_STARTED = j({ type: 'system', subtype: 'task_started', task_id: 'b1', tool_use_id: 'toolu_bg', is_backgrounded: true, task_type: 'local_bash', session_id: SID })
 const BG_DONE = j({ type: 'system', subtype: 'task_notification', task_id: 'b1', tool_use_id: 'toolu_bg', status: 'completed', session_id: SID })
 const CRON_CREATE = j({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_cron', name: 'CronCreate', input: { cron: '*/5 * * * *' } }] } })

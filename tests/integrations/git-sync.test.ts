@@ -627,7 +627,7 @@ describe('auth.json is never synced (data-repo gitignore)', () => {
 
   it('an install with the old unanchored cache/ line gets it re-anchored, and nothing else it wrote changes', async () => {
     initSync();
-    // The 2026-08-10 template line, among lines the user wrote around it.
+    // The old template's unanchored `cache/` line, surrounded by custom lines that must stay unchanged.
     const before = 'images/\n# mine\nmy-cache/\ncache/\nbuild/cache/\n';
     await fsp.writeFile(path.join(tmpDir, '.gitignore'), before, 'utf-8');
     execSync('git commit -qam "template-era gitignore"', { cwd: tmpDir });

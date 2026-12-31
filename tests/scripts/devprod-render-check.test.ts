@@ -1,10 +1,10 @@
 /**
- * scripts/devprod-render-check.mjs — the first-paint gate dev-prod.sh runs
+ * scripts/devprod-render-check.mjs: the first-paint gate dev-prod.sh runs
  * against its isolated smoke server before killing production.
  *
- * 2026-09-02: a dist built from a half-edited component served /api/config fine
- * and crashed on the first render of `/` in every browser. The smoke boot only
- * probed /api/config, so the deploy went through. This pins the three verdicts
+ * A dist built from a half-edited component can serve /api/config fine and
+ * still crash on the first render of `/` in every browser, so probing
+ * /api/config alone is not enough to allow a deploy. This pins the three verdicts
  * the script must keep distinct, because dev-prod.sh maps them to three
  * different actions (proceed / abort with prod untouched / warn-and-proceed):
  *
@@ -288,7 +288,7 @@ describe.skipIf(!hasChromium)('devprod-render-check.mjs verdicts', () => {
     expect(strict.code).toBe(1);
   });
 
-  // 2026-12-14: the live check, run against production with the user's data, sent PUT /api/ui-prefs.
+  // The check can run against a live server with real data, and a page may send PUT /api/ui-prefs on load, so writes must be blocked.
   it('the check never writes to the server it checks: a page\'s own PUT and POST never arrive', async () => {
     const from = hits.length;
     const r = await run(`${base}/writes`);

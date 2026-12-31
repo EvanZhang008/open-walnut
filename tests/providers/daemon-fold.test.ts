@@ -1297,9 +1297,9 @@ describe('property — batch foldLines matches foldSessionTail verdict (3000 see
   })
 })
 
-// ── detachedBgCount (run_in_background commands; user decision 2026-08-28,
-// inc-1787893885321: a live detached command means the session is RUNNING,
-// not idle — the projection maps count>0 to 'running') ──
+// ── detachedBgCount (run_in_background commands: a live detached command
+// means the session is RUNNING, not idle, so the projection maps count>0 to
+// 'running') ──
 
 function detached(s: FoldState): number {
   return assembleSnapshot({ foldState: s, pendingCtrl: null, dead: false, pid: 1, exitCode: null }).detachedBgCount ?? -1
@@ -1467,9 +1467,9 @@ describe('foldLine — is_backgrounded arrives TOP-LEVEL on task_started (local_
   })
 })
 
-// ── wakeupAt (ScheduleWakeup; user decision 2026-09-01, inc-1788284320937: a
-// self-managed watch loop that ends its turn only to be re-invoked by the timer
-// is still WORKING, so the projection maps an armed wakeup to 'running') ──
+// ── wakeupAt (ScheduleWakeup: a self-managed watch loop that ends its turn
+// only to be re-invoked by the timer is still WORKING, so the projection maps
+// an armed wakeup to 'running') ──
 
 function snapOf(s: FoldState): ReturnType<typeof assembleSnapshot> {
   return assembleSnapshot({ foldState: s, pendingCtrl: null, dead: false, pid: 1, exitCode: null })

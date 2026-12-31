@@ -42,7 +42,7 @@ import { allFilingsSettled } from '../../src/core/org/thread-filings.js'
 
 const WORKER_SID = '66666666-7777-4888-9999-000000000001'
 const LEAD_SID = '66666666-7777-4888-9999-000000000002'
-const QUESTION = 'Why does the QR code say "Can\'t scan it"? I only want one link, with the code in it.'
+const QUESTION = 'Why does the shelf label say "Bird\'s nest"? The sample label has one line, with the shelf number in it.'
 let base = ''
 let workerId = ''
 let leadId = ''
@@ -118,7 +118,7 @@ describe('the user asks a task owes', () => {
     const q = await owedQuestionFor(workerId)
     expect(q.listed).toHaveLength(1)
     expect(q.block).toContain(`[${q.listed[0]}]`)
-    expect(q.block).toContain('Can\'t scan it')
+    expect(q.block).toContain('Bird\'s nest')
     expect(await applyOwedAnswer(workerId, q.listed, `FOR_USER_STATE: working\nFOR_USER_OWED: ${q.listed[0]}`)).toEqual([])
     expect(openAsks(await readUserAsks(workerId))[0].owedAt).toBeTruthy()
     // A status with no verdict line judges nothing.
@@ -149,7 +149,7 @@ describe('the user asks a task owes', () => {
     await updateSessionRecord(WORKER_SID, { lastCompactAt: ago(10) })
     const first = await stopHook(WORKER_SID)
     expect(first?.reason).toContain('the user still waits for your answer')
-    expect(first?.reason).toContain('Can\'t scan it')
+    expect(first?.reason).toContain('Bird\'s nest')
     expect(first?.owedUser).toHaveLength(1)
     expect((await stopHook(WORKER_SID))?.owedUser).toHaveLength(1)
     expect(await stopHook(WORKER_SID)).toBeNull()
@@ -160,7 +160,7 @@ describe('the user asks a task owes', () => {
     const text = await teamSnapshotText((await lead(leadId))!)
     expect(text).toContain('Owes the user an answer')
     expect(text).toContain('"Shelf label link"')
-    expect(text).toContain('Can\'t scan it')
+    expect(text).toContain('Bird\'s nest')
   })
 
   it('a session that owes it an hour with no turn running is woken once', { timeout: 60_000 }, async () => {
@@ -187,7 +187,7 @@ describe('the user asks a task owes', () => {
     const text = (await res.json() as { text: string }).text
     expect(text.startsWith('The user\'s messages in this task that you have not answered yet')).toBe(true)
     const recent = text.indexOf('What the user said in this task, in his own words, whole')
-    expect(recent).toBeGreaterThan(text.indexOf('Can\'t scan it'))
+    expect(recent).toBeGreaterThan(text.indexOf('Bird\'s nest'))
     expect(text.indexOf('which version of the agent should the report name?')).toBeGreaterThan(recent)
   })
 

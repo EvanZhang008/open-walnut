@@ -35,7 +35,7 @@ describe('parseQuietWindow', () => {
     ['text before it', `x ${WINDOW}`],
     ['trailing junk on a second line', `${WINDOW}\nnote`],
     ['an id under 8 characters', WINDOW.replace(/0a1b2c3d:/, '0a1b2c:')],
-    ['an id that is not hex', WINDOW.replace(/opened by 0a1b2c3d/, 'opened by evan-xyz')],
+    ['an id that is not hex', WINDOW.replace(/opened by 0a1b2c3d/, 'opened by task-xyz')],
     ['an empty why', WINDOW.replace(/: leader rehearsal 0a1b2c3d$/, ': ')],
   ])('refuses %s', (_n, line) => { expect(parseQuietWindow(line)).toBeNull() })
 })
@@ -66,10 +66,10 @@ describe('judgeMacGate: a hold file that is a quiet window', () => {
   const refuses: Array<[string, string | null, { quietBy?: string; nowMs?: number }, RegExp]> = [
     ['another task\'s window', WINDOW.replace(/0a1b2c3d/g, 'ffffffff'), { quietBy: TASK }, /opened by another task \(ffffffff; this run's is 0a1b2c3d\)/],
     ['an expired window', WINDOW, { quietBy: TASK, nowMs: AT_END + 60_000 }, /ended at 2026-12-07 20:00Z/],
-    ['a hold the person wrote by hand', 'Evan: hold the Mac', { quietBy: TASK }, /hold exists: Evan: hold the Mac$/],
+    ['a hold written by hand', 'manual hold', { quietBy: TASK }, /hold exists: manual hold$/],
     ['a window edited: a bad date', WINDOW.replace('2026-12-07', '2026-13-07'), { quietBy: TASK }, /starts like a quiet window but cannot be read/],
     ['a window edited: no "opened by"', 'walnut-cloud quiet window until 2026-12-07 20:00Z: leader rehearsal', { quietBy: TASK }, /cannot be read/],
-    ['a window with a line added after it (gate.sh prints the first line only; holdlines counts them)', `${WINDOW}\nEvan: and also keep off`, { quietBy: TASK }, /the hold file has 2 lines/],
+    ['a window with a line added after it (gate.sh prints the first line only; holdlines counts them)', `${WINDOW}\nsecond hold line`, { quietBy: TASK }, /the hold file has 2 lines/],
     ['a window edited: an id under 8 characters', WINDOW.replace(/0a1b2c3d:/, '0a1b2c:'), { quietBy: TASK }, /cannot be read/],
     ['a valid window when the plan names no task (an old plan)', WINDOW, {}, /names no task of its own/],
     ['a valid window when the task id is not an id', WINDOW, { quietBy: 'rehearsal' }, /names no task of its own/],
@@ -84,7 +84,7 @@ describe('judgeMacGate: a hold file that is a quiet window', () => {
   it('an unreadable clock is never inside a window', () => {
     expect(judge(WINDOW, { quietBy: TASK, nowMs: NaN }).refuse.join(' ')).toMatch(/gate's clock: unreadable/)
   })
-  // Review 2026-12-07: Number('') is 0, so an empty or missing now_ms read as a clock at 1970 and an expired window as open.
+  // Number('') is 0, so an empty or missing now_ms must not be read as a clock at 1970, which would make an expired window look open.
   it.each([
     ['empty', (t: string) => t.replace(/@@ now_ms\n\d+/, '@@ now_ms\n')],
     ['missing', (t: string) => t.replace(/@@ now_ms\n\d+\n?/, '')],

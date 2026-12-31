@@ -1,7 +1,7 @@
 /**
- * The default is no letter (2026-10-05): the user's inbox had filled with
- * "Waiting:" receipts and FYIs that asked nothing of them. The ops a model reads
- * say so, and parking a task offers no letter field at all.
+ * The default is no letter: "Waiting:" receipts and FYIs that ask nothing of the
+ * reader bury the letters that need an answer. The ops a model reads say so, and
+ * parking a task offers no letter field at all.
  */
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'

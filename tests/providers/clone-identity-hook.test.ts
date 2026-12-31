@@ -226,12 +226,12 @@ for (const shell of SHELLS) {
 
     it('a name with a quote, a backslash, non-ASCII letters or control characters is copied exactly and yields valid JSON', () => {
       const root = dir('quote')
-      const name = "Renée O'Brien \\ \"Q\" \r\u001b[1m"
-      const src = source(root, 'src', { name, email: 'renee@example.test' })
+      const name = "Alicé O'Walnut \\ \"Q\" \r\u001b[1m"
+      const src = source(root, 'src', { name, email: 'alice@example.test' })
       const r = bash(shell, `git clone '${src}' "dst"`, root, () => git(root, 'clone', '-q', src, 'dst'))
       expect(cfg(path.join(root, 'dst'), 'user.name', '--local')).toBe(cfg(src, 'user.name'))
-      expect(cfg(src, 'user.name')).toContain("Renée O'Brien \\ \"Q\"")
-      expect(r.note).toContain("Renée O'Brien \\ \"Q\"")
+      expect(cfg(src, 'user.name')).toContain("Alicé O'Walnut \\ \"Q\"")
+      expect(r.note).toContain("Alicé O'Walnut \\ \"Q\"")
     })
 
     it('an inherited GIT_DIR never redirects the write, and a run with no clone is silent', () => {

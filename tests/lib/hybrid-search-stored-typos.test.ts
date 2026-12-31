@@ -1,9 +1,9 @@
 /**
  * Stored typos: the right spellings of the words a person mistyped in text a caller stores
- * (2026-11-19: a task written "permisison" was missed by a search for "permission"). The query
+ * (a task written "permisison" is otherwise missed by a search for "permission"). The query
  * side fixes only its own typos, so the index names the fix for the caller to store beside it.
  * Its vocabulary reads run on a worker thread (src/lib/hybrid-search/stored-typos.ts): on the loop
- * they held every route for up to 1.5 s a call on a large index (2026-12-12).
+ * they would hold every route for the length of the read, which is long on a large index.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
@@ -236,8 +236,8 @@ describe('stored typos', () => {
     // Nothing of it was kept: the next call reads again and names the fix.
     expect((await index.spellingCorrections(text)).fixes).toEqual(['quorvane']);
   });
-  // 2026-12-19: every task he wrote in, updated past its verdicts' hour, wrote all its words' rows
-  // back unchanged (74 rows, 124 KB of WAL a task). A verdict found the same waits for the close.
+  // A text checked again past its verdicts' hour must not write all its words' rows back unchanged:
+  // that only grows the WAL. A verdict found the same waits for the close.
   describe('a verdict looked at again past its hour', () => {
     const text = 'the quorvade step and the permisson for ledger';
     const rowsOf = (index: SearchIndex) => index.db.prepare('SELECT word, fix, rare, at FROM spelling_fix ORDER BY word').all() as Array<{ word: string; at: number }>;

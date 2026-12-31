@@ -3,10 +3,10 @@
  * never acked, all in the same instant. Through the real server: the sink, the
  * cron store, the session executor, the message queue and the mock daemon.
  *
- * What prod did with seven replayed fires of one Slack trigger (2026-09-21): seven
- * concurrent deliveries, each of which found the task's only session in
- * `error / remote_unreachable`, treated that as terminal, and started its own
- * session. Seven agents then ran the same Slack sweep, each posting replies.
+ * The failure this guards against: replayed fires of one trigger become
+ * concurrent deliveries, each of which finds the task's only session in
+ * `error / remote_unreachable`, treats that as terminal, and starts its own
+ * session. Several agents then do the same work, each posting replies.
  *
  * The contract pinned here:
  *  - a burst is delivered ONCE, as one envelope carrying every fire's items, and
@@ -425,7 +425,7 @@ describe('the retry count of a batch', () => {
   // joins continues it (several unacked fires restarting each other's count kept every try at
   // once and the lead never heard). Past the fast tries the server keeps the fires itself and
   // acks them: the daemon's list of unacked fires is capped (PENDING_FIRES_MAX) and would drop
-  // the oldest (2026-11-23, the user: no message is ever lost).
+  // the oldest, while every message has to be delivered.
   it('continues when a new fire joins, and past the fast tries the server keeps the fires and acks them', async () => {
     mode = 'throw'; sends.length = 0
     await deliverNow([1, 2], true)

@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { buildSearchSessionMessage } from '@/components/tasks/agent-search-session';
 import type { AgentSearchPayload } from '@/api/agentSearch';
 
-const QUERY = 'resume session walnut always show resume instead of working';
+const QUERY = 'garden seed list always show tulips instead of beans';
 
 const row = (n: number, extra: Partial<AgentSearchPayload['results'][number]> = {}) => ({
   taskId: `task-${n}`,
@@ -33,20 +33,20 @@ describe('buildSearchSessionMessage', () => {
   });
 
   it('collapses whitespace in the query so the title line stays one line', () => {
-    const msg = buildSearchSessionMessage('  resume\n\n session   walnut ');
-    expect(msg.split('\n')[0]).toBe('Find everything about: resume session walnut');
+    const msg = buildSearchSessionMessage('  garden\n\n seed   list ');
+    expect(msg.split('\n')[0]).toBe('Find everything about: garden seed list');
   });
 
   it('keeps quotes and non-ASCII in the query verbatim', () => {
-    const q = 'why does "Resuming session" show 恢复按钮';
+    const q = 'where does "Garden shed" keep 种子清单';
     expect(buildSearchSessionMessage(q).split('\n')[0]).toBe(`Find everything about: ${q}`);
   });
 
   it('seeds a finished search: one line per row with project, phase, id and clipped evidence', () => {
     const found: AgentSearchPayload = {
-      summary: '  The resume button work lives in two tasks.  ',
+      summary: '  The seed list work lives in two tasks.  ',
       results: [
-        row(1, { project: 'Walnut', phase: 'NEED_ACTION', evidence: 'the composer Stop killed the CLI' }),
+        row(1, { project: 'Walnut', phase: 'NEED_ACTION', evidence: 'the oven timer rang too early' }),
         row(2, { project: '', phase: undefined, evidence: 'x'.repeat(400) }),
       ],
       model: 'haiku',
@@ -54,13 +54,13 @@ describe('buildSearchSessionMessage', () => {
     };
     const msg = buildSearchSessionMessage(QUERY, found);
     expect(msg).toMatch(/quick AI search already found these; start from them and go deeper:/);
-    expect(msg).toContain('- Task number 1 (Walnut · NEED_ACTION), task task-1: “the composer Stop killed the CLI”');
+    expect(msg).toContain('- Task number 1 (Walnut · NEED_ACTION), task task-1: “the oven timer rang too early”');
     // No project → Inbox; no phase → just the project; long evidence clipped with an ellipsis.
     const line2 = msg.split('\n').find((l) => l.includes('task task-2'))!;
     expect(line2.startsWith('- Task number 2 (Inbox), task task-2: “')).toBe(true);
     expect(line2.length).toBeLessThan(230);
     expect(line2.endsWith('…”')).toBe(true);
-    expect(msg).toContain('That quick search summed it up as “The resume button work lives in two tasks.” — verify it.');
+    expect(msg).toContain('That quick search summed it up as “The seed list work lives in two tasks.” — verify it.');
   });
 
   it('caps the seeded rows and says how many more there were', () => {

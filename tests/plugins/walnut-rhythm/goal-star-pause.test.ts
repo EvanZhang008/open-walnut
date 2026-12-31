@@ -1,8 +1,7 @@
 /**
- * Three things the person asked for in the running block (2026-11-10): a goal for the
- * block, starred sounds on top of the music list, and pausing the block's music without
- * stopping the block. Each on a fake host and a fake clock; no real process runs and no
- * sound plays.
+ * Three features of the running block: a goal for the block, starred sounds on top of
+ * the music list, and pausing the block's music without stopping the block. Each on a
+ * fake host and a fake clock, so no real process runs and no sound plays.
  */
 import { describe, expect, it } from 'vitest'
 import type { RunResult, Runner } from '../../../plugin-store/walnut-rhythm/src/server/exec'

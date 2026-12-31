@@ -1,6 +1,6 @@
 /**
  * A test run's write is never held on its host for the Mac (core/test-run.ts): the record has no label, so
- * the Mac's replay would make an ordinary one on the user's own Walnut (read 2026-12-28).
+ * the Mac's replay would make an ordinary, unlabeled record in the production Walnut.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -54,7 +54,7 @@ describe("a test run's write on a host whose Mac is away", () => {
   })
 
   it('the real process manager gives its host every rule the test factory fills in', () => {
-    // 2026-12-28: testRunLabel had a default in createOfflineHost alone, so these tests passed and a real host read the label another way.
+    // A default that exists in createOfflineHost alone (such as testRunLabel) lets these tests pass while a real host reads the label another way.
     const core = fs.readFileSync('src/providers/offline-host-core.ts', 'utf8')
     const filled = [...core.slice(core.indexOf('export function createOfflineHost(')).matchAll(/^ {4}(\w+): deps\.\1 \?\?/gm)].map((m) => m[1]!).filter((k) => k !== 'journal')
     expect(filled).toEqual(expect.arrayContaining(['hostActs', 'testRunLabel']))

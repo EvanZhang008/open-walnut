@@ -70,10 +70,10 @@ describe('every op that takes prose is classed for the user\'s words (guard)', (
     expect(opUserText('note_write', { content: 'x' })).toBeNull()
   })
 
-  // 2026-11-23: a lead's thread_update with a Chinese summary was refused for its English
-  // user_kind_why, a line Walnut checks and never shows him (user-kind-letter.ts drops it).
+  // user_kind_why is a line Walnut checks and never shows (user-kind-letter.ts drops it), so its
+  // language must not get a write refused whose shown words are in the user's language.
   it('never reads user_kind_why, which the user never sees', () => {
-    const why = 'Which of 10 page-header looks he wants is his own taste call on a screen he uses all day.'
+    const why = 'Which of 3 colors the garden shed gets is a matter of taste that only the reader can settle.'
     for (const op of ['thread_update', 'thread_create', 'human_inbox_send']) {
       expect(opUserText(op, { reply: 'R', text: 'R', subject: 'R', user_kind_why: why })!.text).not.toContain(why)
     }
@@ -85,7 +85,7 @@ describe('every op that takes prose is classed for the user\'s words (guard)', (
  * Every kind of item a close lists for the user (OwedSource in src/core/sessions/owed-to-user.ts:
  * "Left for you when this task was closed: ...") names the op fields a session writes its words
  * with, and the send gate reads each of them; a frame of Walnut's own is said so. A new kind fails
- * here until it is classed. 2026-11-30: a task note's "[WAIT] You: ..." line reached him in English.
+ * here until it is classed. A task note's "[WAIT] You: ..." line is one of them, so it is gated too.
  */
 const OWED_WRITERS: Record<string, readonly string[] | string> = {
   progress: ['task_note_write.content'],
@@ -120,8 +120,8 @@ describe('every item a close lists for the user is gated where it is written (gu
 /**
  * An op exempt because no screen of the user's shows its words stays so: each names the stored
  * field its words land in, and no web, phone or Mac app source reads that field. A screen that starts
- * showing it fails here: put the op back in USER_TEXT_OPS. 2026-12-21: 43 of 346 refusals in a week
- * were task_not_done_settle notes, read only by the tasks above (task_get).
+ * showing it fails here: put the op back in USER_TEXT_OPS. task_not_done_settle notes are read only
+ * by the tasks above (task_get), so gating their language would refuse writes for no reader.
  */
 const UNSHOWN_FIELD: Record<string, { field: string; reader: RegExp }> = {
   task_not_done_settle: { field: 'result_report.settled.note', reader: /\bsettled[?!]?\.note\b|\bsettled\??\[['"]note['"]\]/ },

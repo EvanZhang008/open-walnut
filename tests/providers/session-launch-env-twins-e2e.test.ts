@@ -2,8 +2,8 @@
  * On the daemon booted for real (src/providers/session-env.ts): a daemon started from inside a
  * Claude Code session (its env holds CLAUDECODE, CLAUDE_CODE_CHILD_SESSION and that session's
  * ids) starts a new session's CLI without them, and an app that session opens with `open`
- * (2026-11-29: an iTerm2 opened by an agent gave every later window of the user's terminal the
- * agent's session) gets none of the session's variables: the engine's markers the CLI adds for
+ * (a terminal app keeps the env it was launched with, so every later window would inherit the
+ * session's ids) gets none of the session's variables: the engine's markers the CLI adds for
  * its Bash children, Walnut's, the secrets and knobs the daemon added, the page silencer.
  *
  * MACHINE SAFETY: HOME and the daemon dir are temp dirs, PATH leads with a fake `open` (it

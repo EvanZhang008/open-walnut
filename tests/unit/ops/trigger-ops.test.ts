@@ -55,14 +55,14 @@ describe('trigger_create output', () => {
   })
 
   // The outcome says what the call did to the task, so the model never tells the
-  // user "it is waiting" when it is not, or the reverse (2026-10-04).
+  // user "it is waiting" when it is not, or the reverse.
   const job = { id: 'rt_1', name: 'PR review', schedule: { kind: 'every', everyMs: 300_000 } }
   const mapWith = (wait: Record<string, unknown>, args: Record<string, unknown> = {}) =>
     getOp('trigger_create')!.mapResult!({ body: { job, host: '__local__', nextCheckAt: null, wait }, args }) as
       { outcome: string; next: string; wait: unknown }
 
   it('says the task is parked and until when, and that a park sends no letter', () => {
-    // 2026-10-05: one receipt letter per (re-)park filled the user's inbox.
+    // A park sends no receipt letter: one per (re-)park would flood the inbox.
     const out = mapWith({ parked: true, task_id: 't1', wait_until: '2026-10-07T12:00:00.000Z' })
     expect(out.outcome).toContain('The task is now Waiting, off the user\'s list, until it fires or 2026-10-07T12:00:00.000Z.')
     expect(out.outcome).not.toMatch(/receipt|inbox/)
@@ -152,16 +152,16 @@ describe('trigger_list finds a scheduled routine by name', () => {
   it('lists a routine that starts a session turn when named, with its time and, in full, its prompt', async () => {
     const op = getOp('trigger_list')!
     const jobs = [
-      { id: 'r', name: 'Marina VP daily reflection', enabled: true, state: {},
-        schedule: { kind: 'cron', expr: '0 20 * * *', tz: 'America/Los_Angeles' },
-        executor: { type: 'session', config: { target: 'vp-1', prompt: 'Reflect on the day.' } } },
+      { id: 'r', name: 'Lighthouse model daily reflection', enabled: true, state: {},
+        schedule: { kind: 'cron', expr: '0 20 * * *', tz: 'Etc/UTC' },
+        executor: { type: 'session', config: { target: 'session-1', prompt: 'Reflect on the day.' } } },
       { id: 'a', name: 'PR comments', enabled: true, schedule: { kind: 'every', everyMs: 300_000 }, check: { run: 'bash a.sh' }, state: {} },
     ]
     const call = async () => ({ jobs })
     // Unnamed: triggers only, as before.
     expect(((await op.handler!({}, call)) as { count: number }).count).toBe(1)
     const named = await op.handler!({ name: 'reflection' }, call) as { triggers: Array<Record<string, unknown>> }
-    expect(named.triggers).toEqual([expect.objectContaining({ id: 'r', kind: 'routine', at: '0 20 * * * (America/Los_Angeles)' })])
+    expect(named.triggers).toEqual([expect.objectContaining({ id: 'r', kind: 'routine', at: '0 20 * * * (Etc/UTC)' })])
     const full = await op.handler!({ name: 'reflection', full: true }, call) as { triggers: Array<Record<string, unknown>> }
     expect(full.triggers[0]).toMatchObject({ id: 'r', prompt: 'Reflect on the day.' })
   })

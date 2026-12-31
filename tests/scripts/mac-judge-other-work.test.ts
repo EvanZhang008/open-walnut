@@ -31,17 +31,17 @@ const PROD = [
 ]
 /** Walnut-shaped processes of other work, none the production's: they come and go all day. */
 const OTHER = [
-  row(401, 1, 'Mon Dec  7 19:05:59 2026', `/bin/sh -c x=$1; shift walnut-detached ${H}/.local/state/open-walnut/tasks/${TASK}/host-exec/hx-1.status`),
-  row(402, 401, 'Mon Dec  7 19:05:59 2026', `/bin/bash ${H}/.local/state/open-walnut/tasks/${TASK}/fleet/run.sh`),
-  row(403, 1, 'Mon Dec  7 19:39:18 2026', 'ssh: /private/var/folders/xx/T/walnut-term-ssh-devbox [mux]'),
+  row(401, 1, 'Mon Dec  7 19:05:00 2026', `/bin/sh -c x=$1; shift walnut-detached ${H}/.local/state/open-walnut/tasks/${TASK}/host-exec/hx-1.status`),
+  row(402, 401, 'Mon Dec  7 19:05:00 2026', `/bin/bash ${H}/.local/state/open-walnut/tasks/${TASK}/fleet/run.sh`),
+  row(403, 1, 'Mon Dec  7 19:39:00 2026', 'ssh: /private/var/folders/xx/T/walnut-term-ssh-devbox [mux]'),
   row(404, 1, 'Mon Dec  7 19:41:00 2026', `/bin/bash ${H}/.local/share/walnut-clouddev/walnut-cloud trunk-follow`),
   row(405, 404, 'Mon Dec  7 19:41:00 2026', `/bin/bash ${H}/.local/share/walnut-clouddev/walnut-cloud trunk-follow`),
 ]
 const SESSION_CLI = [
-  row(500, 1, 'Mon Dec  7 17:46:54 2026', `claude -p --output-format stream-json --resume ${SESSION}`),
-  row(501, 500, 'Mon Dec  7 19:41:49 2026', `/bin/zsh -c source ${H}/.claude/shell-snapshots/snapshot-zsh-1.sh`),
-  row(502, 501, 'Mon Dec  7 19:46:29 2026', 'bun /opt/homebrew/bin/walnut tools call host_exec_read {"host":"mac","job_id":"hx-2"}'),
-  row(503, 501, 'Mon Dec  7 19:46:29 2026', 'tee /tmp/sam-job/w.txt'),
+  row(500, 1, 'Mon Dec  7 17:46:00 2026', `claude -p --output-format stream-json --resume ${SESSION}`),
+  row(501, 500, 'Mon Dec  7 19:42:00 2026', `/bin/zsh -c source ${H}/.claude/shell-snapshots/snapshot-zsh-1.sh`),
+  row(502, 501, 'Mon Dec  7 19:46:00 2026', 'bun /opt/homebrew/bin/walnut tools call host_exec_read {"host":"mac","job_id":"hx-2"}'),
+  row(503, 501, 'Mon Dec  7 19:46:00 2026', 'tee /tmp/sam-job/w.txt'),
 ]
 const LISTEN = 'p110\nn*:3456\np101\nn127.0.0.1:50123'
 /** The gate's lsof paths of a Claude Code session (its program under claude/versions/, as Claude Code installs itself). */
@@ -49,7 +49,7 @@ const claudeAt = (pid: number) => `p${pid}\nfcwd\nn${H}/work\nftxt\nn${H}/.local
 const TZ_LA = '-0800\n/var/db/timezone/zoneinfo/America/Los_Angeles'
 const cleanup = 'TERM pid 700 started 1 cwd /private/tmp/wrb-x exe /private/tmp/wrb-x/bin/bun cmd bun\ncleanup: no process of the rehearsal left\ncleanup: /private/tmp/wrb-x removed\n[exit 0]\nroot_gone\n'
 const DENIALS = 'run denials: 0\nrun processes: 2\nrun processes recorded: 2\nrun processes by cwd: 0\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\n'
-/** A gate; `tz` absent: an older gate.sh's, with no tz part (the c509f8 shape). */
+/** A gate; `tz` absent: an older gate.sh's, with no tz part. */
 /** The gates' clock unless a case sets its own: more than ten minutes after every row, so an unknown process counts as one that lasted. */
 const LATER = Date.parse('2026-12-08T09:00:00Z')
 const gate = (ps: readonly string[], o: { tz?: string; listeners?: string; paths?: string; nowMs?: number } = {}) => gateText({ ps: ps.join('\n'), listeners: o.listeners ?? LISTEN, ...(o.paths !== undefined ? { paths: o.paths } : {}), nowMs: o.nowMs ?? LATER, tz: o.tz ?? null })
@@ -78,7 +78,7 @@ describe('the production verdict judges the production server and its daemons, n
     expect(n).toBeDefined()
     expect(n.name).toMatch(/^mac: 6 Walnut-shaped process\(es\) of other work came or went/)
     expect(n.files).toEqual(expect.arrayContaining([
-      expect.stringMatching(new RegExp(`^went: pid 401 started 2026-12-08T03:05:59Z: another task's host_exec job \\(task ${TASK.slice(0, 8)}\\)`)),
+      expect.stringMatching(new RegExp(`^went: pid 401 started 2026-12-08T03:05:00Z: another task's host_exec job \\(task ${TASK.slice(0, 8)}\\)`)),
       expect.stringMatching(new RegExp(`^went: pid 402 .*: another task's host_exec job \\(task ${TASK.slice(0, 8)}\\)`)),
       expect.stringMatching(/^went: pid 403 .*: an ssh control master \(\[mux\]\)/),
       expect.stringMatching(/^went: pid 404 .*: walnut-cloud trunk-follow \(the Mac's own pipeline\)/),
@@ -205,14 +205,14 @@ describe('the production verdict judges the production server and its daemons, n
     expect(prodCheck(c).detail).toContain('went: pid 790 ')
     expect(otherNote(c)).toBeUndefined()
   })
-  it('red: a host_exec job of this run\'s own task folder (the id, or the id and a worktree suffix) is logged and named as the run\'s own (run c7a0ba: its S2 to S7 jobs); with no task given it is no kind, a change (review r3 #9)', () => {
-    const own = (pid: number, folder: string) => row(pid, 1, 'Mon Dec  7 19:05:59 2026', `/bin/bash ${H}/.local/state/open-walnut/tasks/${folder}/host-exec/hx-9.sh`)
+  it('red: a host_exec job of this run\'s own task folder (the id, or the id and a worktree suffix) is logged and named as the run\'s own; with no task given it is no kind, a change', () => {
+    const own = (pid: number, folder: string) => row(pid, 1, 'Mon Dec  7 19:05:00 2026', `/bin/bash ${H}/.local/state/open-walnut/tasks/${folder}/host-exec/hx-9.sh`)
     for (const folder of [RUN_TASK, `${RUN_TASK}-psb`]) {
       const c = judge(gate([...PROD, own(420, folder)], { tz: TZ_LA }), gate(PROD, { tz: TZ_LA }))
       expect(prodCheck(c).ok, folder).toBe(true)
       expect(otherNote(c)!.files, folder).toEqual([expect.stringMatching(/^went: pid 420 .*: this run's own host_exec job \(task feedfeed\)/)])
     }
-    // With no task given, a task folder's job is no kind at all (review r3 #9: it could be the run's own, or anything under a task
+    // With no task given, a task folder's job is no kind at all (it could be the run's own, or anything under a task
     // folder): a production change, as an unknown Walnut-shaped process is.
     const noTask = judge(gate([...PROD, own(421, TASK)], { tz: TZ_LA }), gate(PROD, { tz: TZ_LA }), {}, null)
     expect(prodCheck(noTask).ok).toBe(false)
@@ -335,10 +335,10 @@ describe('the production verdict judges the production server and its daemons, n
   })
 })
 
-describe('the start times the judge prints are UTC, or say they are the Mac\'s local time (run c509f8)', () => {
-  it('red: with the gate\'s zone, ps\'s local lstart becomes its true UTC second (19:05:59 PST is 03:05:59Z the next day), by the zone\'s own rules', () => {
-    const g = parseGate(gate([...PROD, row(600, 1, 'Mon Dec  7 19:05:59 2026', 'walnut x'), row(601, 1, 'Sat Jul  4 12:00:00 2026', 'walnut y')], { tz: TZ_LA }))
-    expect(g.rows.find((r) => r.pid === 600)!.start).toBe(Date.UTC(2026, 11, 8, 3, 5, 59) / 1000)
+describe('the start times the judge prints are UTC, or say they are the Mac\'s local time', () => {
+  it('red: with the gate\'s zone, ps\'s local lstart becomes its true UTC second (19:05:00 PST is 03:05:00Z the next day), by the zone\'s own rules', () => {
+    const g = parseGate(gate([...PROD, row(600, 1, 'Mon Dec  7 19:05:00 2026', 'walnut x'), row(601, 1, 'Sat Jul  4 12:00:00 2026', 'walnut y')], { tz: TZ_LA }))
+    expect(g.rows.find((r) => r.pid === 600)!.start).toBe(Date.UTC(2026, 11, 8, 3, 5, 0) / 1000)
     // Summer time (UTC-7), though the gate ran in winter (-0800): the zone's rules, not the gate's offset.
     expect(g.rows.find((r) => r.pid === 601)!.start).toBe(Date.UTC(2026, 6, 4, 19, 0, 0) / 1000)
     expect(g.startsUtc).toBe(true)
@@ -361,7 +361,7 @@ describe('the start times the judge prints are UTC, or say they are the Mac\'s l
     expect(judgeMacGate(parseGate(gate(ps, { tz: TZ_LA }))).refuse.join(' | ')).not.toMatch(/too old|no zone/)
   })
   it('red: a gate whose shell offset is not the zone\'s offset at the gate\'s moment is refused (ps lstart and date +%z follow the shell\'s TZ, the zone comes from /etc/localtime)', () => {
-    const ps = [row(600, 1, 'Mon Dec  7 19:05:59 2026', 'walnut y')]
+    const ps = [row(600, 1, 'Mon Dec  7 19:05:00 2026', 'walnut y')]
     // TZ=UTC in the gate's shell while /etc/localtime names Los Angeles: ps printed UTC wall times, which the zone would shift by 8 hours.
     const shifted = parseGate(gate(ps, { tz: '+0000\n/var/db/timezone/zoneinfo/America/Los_Angeles' }))
     expect(gateClockRefusal(shifted)).toMatch(/shell's offset \+0000 is not the zone America\/Los_Angeles's -0800/)
@@ -389,12 +389,12 @@ describe('the start times the judge prints are UTC, or say they are the Mac\'s l
     const noTz = prodCheck(judge(gate(PROD), gate(gone))).detail
     expect(noTz).toContain('went: pid 110 started 2026-12-03 08:01:00 (the Mac\'s local time) ')
     expect(noTz).not.toMatch(/started 2026-12-03T08:01:00Z/)
-    expect(describeChanged([{ sign: '-', pid: 1, tick: '1796670359', program: 'x', cls: 'service' }], 6, { local: true })).toBe('went: pid 1 started 2026-12-07 19:05:59 (the Mac\'s local time) x [service]')
+    expect(describeChanged([{ sign: '-', pid: 1, tick: '1796670359', program: 'x', cls: 'service' }], 6, { local: true })).toBe('went: pid 1 started 2026-12-07 19:05:00 (the Mac\'s local time) x [service]')
   })
 })
 
 describe('a write of unknown source is other work\'s only with a proof (run c509f8)', () => {
-  const W = (files: string[]) => files.map((f) => `f 1796701589 ${f}`).join('\n') + '\n'
+  const W = (files: string[]) => files.map((f) => `f 1796701560 ${f}`).join('\n') + '\n'
   const PATHS = `p500\nfcwd\nn${H}/work/proj-a\np502\nfcwd\nn${H}/work/proj-a\n`
   const base = () => gate([...PROD, ...SESSION_CLI.slice(0, 2)], { tz: TZ_LA, paths: PATHS })
   const post = () => gate([...PROD, ...SESSION_CLI], { tz: TZ_LA, paths: PATHS })
@@ -425,11 +425,11 @@ describe('a write of unknown source is other work\'s only with a proof (run c509
   })
   it('red: naming the file is no proof of writing it: a reader (tail -F, cat), a writer that started after the file\'s mtime, a gate with no zone, or a session id inside a longer word', () => {
     const file = '/private/tmp/sam-job/w.txt'
-    const at = (cmd: string, start = 'Mon Dec  7 19:46:29 2026') => [...PROD, row(510, 1, start, cmd)]
+    const at = (cmd: string, start = 'Mon Dec  7 19:46:00 2026') => [...PROD, row(510, 1, start, cmd)]
     const one = (ps: string[], tz: string | null = TZ_LA) => judge(gate([...PROD], tz ? { tz } : {}), gate(ps, tz ? { tz } : {}), { 'written-since.txt': W([file]) })
     for (const cmd of [`tail -F ${file}`, `cat /tmp/sam-job/w.txt`]) expect(proofNote(one(at(cmd))), cmd).toBeUndefined()
     // Started a second after the file was last written: it did not write that content.
-    expect(proofNote(one(at(`tee ${file}`, 'Mon Dec  7 19:46:30 2026')))).toBeUndefined()
+    expect(proofNote(one(at(`tee ${file}`, 'Mon Dec  7 19:46:01 2026')))).toBeUndefined()
     // No zone: the start is not true UTC, so it cannot be held against the mtime.
     expect(proofNote(one(at(`tee ${file}`), null))).toBeUndefined()
     expect(proofNote(one(at(`tee ${file}`)))).toBeDefined()
@@ -466,7 +466,7 @@ describe('a write of unknown source is other work\'s only with a proof (run c509
     }
   })
   it('a process that writes a file only as part of a longer word is no proof', () => {
-    const ps = [...PROD, row(510, 1, 'Mon Dec  7 19:46:29 2026', 'tee /tmp/sam-job/w.txt.bak')]
+    const ps = [...PROD, row(510, 1, 'Mon Dec  7 19:46:00 2026', 'tee /tmp/sam-job/w.txt.bak')]
     const c = judge(gate(ps, { tz: TZ_LA }), gate(ps, { tz: TZ_LA }), { 'written-since.txt': W(['/private/tmp/sam-job/w.txt']) })
     expect(proofNote(c)).toBeUndefined()
     expect(unknownCheck(c).ok).toBe(false)
@@ -474,7 +474,7 @@ describe('a write of unknown source is other work\'s only with a proof (run c509
 })
 
 describe('with the sandbox refusing writes outside the root (the self test showed it), a file written elsewhere is no run process\'s', () => {
-  const W = (files: string[]) => files.map((f) => `f 1796701589 ${f}`).join('\n') + '\n'
+  const W = (files: string[]) => files.map((f) => `f 1796701560 ${f}`).join('\n') + '\n'
   const SELFTEST = 'selftest: PASS control: a file outside the root can be written outside the sandbox\nselftest: PASS a file outside the root cannot be written\n'
   const files = [`${H}/.cache/some-tool/state.json`, '/private/tmp/claude-501/fswatch-probe-AbCdEf/probe', `${H}/.config/tool/user_state`, '/private/tmp/wrb-ab12cd-decoy-w/w', '/private/var/folders/ab/cdef/C/com.x/cache.db']
   const run = (over: Record<string, string> = {}) => judge(gate(PROD, { tz: TZ_LA }), gate(PROD, { tz: TZ_LA }), { 'written-since.txt': W(files), 'selftest.txt': SELFTEST, ...over })
@@ -543,7 +543,7 @@ describe('with the sandbox refusing writes outside the root (the self test showe
 })
 
 describe('a file a system service writes on a process\'s behalf is never proved by the sandbox (ReportCrash, cfprefsd, securityd, lsd)', () => {
-  const W = (files: string[]) => files.map((f) => `f 1796701589 ${f}`).join('\n') + '\n'
+  const W = (files: string[]) => files.map((f) => `f 1796701560 ${f}`).join('\n') + '\n'
   const SELFTEST = ['control: a file outside the root can be written outside the sandbox', 'a file outside the root cannot be written', 'control: a preference can be written outside the sandbox', 'a preference cannot be written'].map((x) => `selftest: PASS ${x}`).join('\n') + '\n'
   const ROOT = '/private/tmp/wrb-ab12cd'
   const run = (files: string[], over: Record<string, string> = {}) => judge(gateText({ ps: PROD.join('\n'), listeners: LISTEN, tz: TZ_LA, root: ROOT }), gateText({ ps: PROD.join('\n'), listeners: LISTEN, tz: TZ_LA, root: ROOT }), { 'written-since.txt': W(files), 'selftest.txt': SELFTEST, ...over })

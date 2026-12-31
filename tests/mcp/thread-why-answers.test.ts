@@ -1,16 +1,16 @@
 /**
- * thread_list and thread_get say why a thread is in its group and which of his messages have answers
- * he has not acknowledged (src/ops/org-answer-shapes.ts threadReceipt; the read carries `group`,
- * `stands`, `why` and `unread` from src/core/org/thread-group-fields.ts): 2026-12-04, the user, of a
- * card that read Working yet sat with the cards for him, asked for something that says why. A read
- * that carries none of them (the switch off, an older leader) answers as before. Invented bakery data.
+ * thread_list and thread_get say why a thread is in its group and which of the user's messages have
+ * answers not yet acknowledged (src/ops/org-answer-shapes.ts threadReceipt; the read carries `group`,
+ * `stands`, `why` and `unread` from src/core/org/thread-group-fields.ts): a card can read Working yet
+ * sit with the cards that wait for the user, so the read must give the reason. A read that carries
+ * none of them (the switch off, an older leader) answers as before. Invented bakery data.
  */
 import { describe, expect, it } from 'vitest'
 import { getOp } from '../../src/ops/index.js'
 import { agentAnswer } from '../../src/ops/answer.js'
 import { capUnread, groupWhyWords } from '../../src/core/org/thread-group-why.js'
 
-const at = (n: number) => new Date(Date.UTC(2026, 11, 4, 9, 0) + n * 60_000).toISOString()
+const at = (n: number) => new Date(Date.UTC(2030, 0, 1, 9, 0) + n * 60_000).toISOString()
 
 function thread(id: string, extra: Record<string, unknown> = {}) {
   return {
@@ -48,7 +48,7 @@ describe('the reads say why a card is where it is', () => {
     const t = thread('th-0000000c01', WHY)
     const answer = await run('thread_get', { id: t.id }, { task_id: 'lead-1', thread: t })
     expect(answer.thread).toMatchObject(SAID)
-    // A pending thread drawn for him: `stands` names the word its card reads, its state does not.
+    // A pending thread drawn for the user: `stands` names the word its card reads, its state does not.
     const pending = await run('thread_get', { id: t.id }, { task_id: 'lead-1', thread: { ...t, state: 'pending' } })
     expect(pending.thread).toMatchObject({ state: 'pending', stands: 'working' })
     const one = await run('thread_get', { id: t.id, message: 'tm-0000000c0012' }, { task_id: 'lead-1', thread: t })
@@ -56,7 +56,7 @@ describe('the reads say why a card is where it is', () => {
   })
 })
 
-describe('a page keeps its rows (review 2026-12-05, S3)', () => {
+describe('a page keeps its rows', () => {
   it('more than five unread: the newest five ids and how many there are', async () => {
     const ids = Array.from({ length: 7 }, (_, i) => `tm-0000000c01${i}0`)
     const answer = await run('thread_list', {}, { task_id: 'lead-1', title: 'Bakery lead', threads: [thread('th-0000000c01', { ...WHY, ...capUnread(ids) })] })

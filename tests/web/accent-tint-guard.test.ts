@@ -3,11 +3,10 @@
  * `--accent-subtle-hover` for its stronger step (standard.md, "Tokens": Accent). No stylesheet mixes a
  * tint of its own.
  *
- * 2026-12-11 UI audit: 48 fills mixed the accent with transparent by hand at nine strengths (6, 7, 8,
- * 9, 10, 11, 12, 14 and 16 %): the open conversation of the Org list at 12 %, a turn's selected file at
- * 10 % and its selected turn at 14 %, the notes tree's selected note at 12 %, six drop targets from 7 to
- * 12 %, a link's hover at 8 % here and 12 % there. The token is 8 % in the light theme and 12 % in the
- * dark one, so a hand-mixed 8 % was also the wrong strength in the dark theme.
+ * Fills that mix the accent with transparent by hand drift apart in strength, so the same state (a
+ * selected row, a drop target, a link's hover) looks different from one surface to the next. The token
+ * is 8 % in the light theme and 12 % in the dark one, so a hand-mixed 8 % is also the wrong strength in
+ * the dark theme.
  *
  * The class, in web/src and the shipped plugins: a `background` (or `background-color`) that mixes
  * `var(--accent)` with `transparent` at 6 % to 16 %, or that writes the token with a fallback mix.
@@ -15,10 +14,9 @@
  * and more) and a tint mixed into a surface colour (an opaque fill, `var(--bg)`) are other things.
  *
  * And the tint is a state's fill, never the pointer's: under the pointer a fill is the grey
- * (`--bg-hover`). 2026-12-16 UI audit: thirty controls (a task card, a search result, the usage
- * table's rows, the health rows, the mic and + keys, a dozen hand-made text keys) answered the
- * pointer in the accent tint, as the menus did before the user picked the grey for them
- * (2026-12-15). The class, in the stylesheets of web/src and the shipped plugins: a
+ * (`--bg-hover`), for menus and every other control (a card, a search result, a table row, an icon or
+ * text key), so that hovering never looks like being selected.
+ * The class, in the stylesheets of web/src and the shipped plugins: a
  * fill (`background`, `background-color`, or a custom property a fill is painted from) holding
  * `--accent-subtle` or `--accent-subtle-hover`, in a rule with `:hover`, where neither the element
  * under the pointer nor the element painted carries a state (a state class, or an ARIA or data state
@@ -26,7 +24,7 @@
  * it is. The keyboard's own mark (`:focus-visible`) is not the pointer's and is not read.
  *
  * The same for words: under the pointer a key's words or icon turn `--fg`, and only a link's words
- * turn the accent, with an underline. 2026-12-16 UI audit: forty-six hover rules turned words or an
+ * turn the accent, with an underline. Unguarded, hover rules turned words or an
  * icon accent; the composer's mic and send caret, a dozen fold keys and seven bordered keys among
  * them read as switched on, while the family's keys (`.btn-icon`, `.btn-round`) turn `--fg`. The
  * class: a `color` holding `--accent`, `--accent-text` or `--accent-hover` in a rule with `:hover`

@@ -181,7 +181,7 @@ describe('board ops', () => {
   })
 
   it('board_get names the user\'s own words on a choice beside the pick, or alone; the payload keeps them whole', async () => {
-    const long = `Only after the backup, ${'and the on-call knows '.repeat(10)}then go.`
+    const long = `Only after the backup, ${'and the library knows '.repeat(10)}then go.`
     const r = run('board_get', server({
       get: {
         ...BOARD,
@@ -221,8 +221,8 @@ describe('board ops', () => {
 
   it('board_project_set carries the card text it is given, "" included, and nothing it is not', async () => {
     const r = run('board_project_set', server())
-    await r.speak({ id: 'cause-a', summary: 'A bus race.', latest: 'Fix in review.', next: '', waiting: '3 CRs', meta: '6 tickets' })
-    expect(r.seen[2].body).toEqual({ summary: 'A bus race.', latest: 'Fix in review.', next: '', waiting: '3 CRs', meta: '6 tickets' })
+    await r.speak({ id: 'cause-a', summary: 'A paper-boat race.', latest: 'Paint is drying.', next: '', waiting: '3 sails', meta: '6 boats' })
+    expect(r.seen[2].body).toEqual({ summary: 'A paper-boat race.', latest: 'Paint is drying.', next: '', waiting: '3 sails', meta: '6 boats' })
     const only = run('board_project_set', server())
     await only.speak({ id: 'cause-a', latest: 'Deployed.' })
     expect(only.seen[2].body).toEqual({ latest: 'Deployed.' })

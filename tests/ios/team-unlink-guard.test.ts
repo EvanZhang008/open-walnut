@@ -1,8 +1,8 @@
 /**
  * Every team list on the phone carries the way out of the team, shown at rest.
  *
- * On 2026-12-01 a worker's Team list was found with no unlink. The unlink icon must be plainly
- * visible on the current task and on the worker's leader, so the link can be undone from there. The web holds its
+ * A team list with no unlink leaves no way to undo the link from there, so the unlink icon must be
+ * plainly visible on the current task and on the worker's leader. The web holds its
  * team lists to it in tests/web/team-list-unlink-guard.test.ts; this is the iPhone's half.
  *
  * A view draws a team relation when it builds a team tree (`TeamStatusModel.build(`), draws a
@@ -15,8 +15,8 @@
  *    with its reason, and an entry there that reads none any more fails too;
  *  - the task page's Leader row or a Workers row loses its key;
  *  - the key leaves the button family's quiet tool key, or is hidden or faded at rest.
- * The Org page's team list stays as it is: the user asked for it to be minimal (the VP's ruling,
- * 2026-12-02), and it reads none of the markers above.
+ * The Org page's team list is outside this rule: it is a minimal overview with no row controls,
+ * and it reads none of the markers above.
  * In the app: ios-native/WalnutUITests/TeamUnlinkUITests.swift.
  */
 import { describe, expect, it } from 'vitest'

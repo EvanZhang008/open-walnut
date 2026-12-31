@@ -1,11 +1,11 @@
 /**
  * Ratchet: a path or a letter in agent text opens on click on EVERY surface that renders it
- * (2026-11-02: a click on the mp4 path on a Thread card did nothing).
+ * (a surface without an opener would leave a click on a path, such as a video file, dead).
  *
- * The cause was a class, not one card: the shared renderer draws every path as `a.file-link`
- * on every surface, but only the surfaces that passed a file opener to useEntityClickHandler
- * opened one; the hook swallowed the click everywhere else (Thread cards, triage, outbound
- * cards) and surfaces with no hook at all (the Brief, cards, drawers) did nothing. Now the
+ * The rule covers every surface, not one card: the shared renderer draws every path as
+ * `a.file-link` everywhere, so an opener passed per surface to useEntityClickHandler would
+ * leave dead links wherever it is missing (Thread cards, triage, outbound cards) and on
+ * surfaces with no hook at all (the Brief, cards, drawers). The
  * opener is the app's (web/src/utils/open-anywhere.ts): the hook falls back to it, and a
  * capture-phase fallback opens what no surface claimed, so a surface cannot lose it.
  *
@@ -340,7 +340,7 @@ describe('the Board frame (its own document, so it sends them up)', () => {
     expect(stored).toMatch(/if \(source\.sourceFailure \|\| \(!source\.primary && !source\.sessionId\)\) \{ ambiguous = true; return; \}/)
     expect(stored).toMatch(/if \(ambiguous \|\| sources\.size === 0\) \{ openBoardFile\(req, \{ taskId: ownerId, sourceFailure: true \}\); return; \}/)
     // One writer opens at once; several (or none saved) are never a question: openBoardFile looks the path
-    // up on every machine itself (until 2026-11-23 the user had to pick the host).
+    // up on every machine itself, so opening a file never needs a manual host choice.
     expect(stored).toContain('openBoardFile(req, [...sources.values()]);')
     expect(stored).not.toMatch(/setFileChoices|fileChoices|boardHostChoices/)
     expect(pane).not.toMatch(/PathSourceChooser|setFileChoices|fileChoices|cancelFileChoices|boardHostChoices|BoardResolvedSource/)

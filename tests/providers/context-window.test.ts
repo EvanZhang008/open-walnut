@@ -9,10 +9,10 @@ import {
 } from '../../src/providers/context-window.js';
 import { MODEL_CATALOG } from '../../src/model/providers/model-catalog.js';
 
-// The percentages this module decides are the ones on the session badge. The
-// incident it exists for (inc-1787517631989-wpy5i3, 2026-08-23): one session on
-// a custom proxy model showed 70% → 25% → 10% as three different denominators
-// arrived, and 9% on the badge next to "99.4K / 400K (25%)" in the picker.
+// The percentages this module decides are the ones on the session badge. One
+// session must keep one denominator: if each source that arrives brings its own,
+// the percentage jumps with no change in tokens, and the badge and the picker
+// disagree about the same session.
 //
 // The denominator is the MODEL'S ABSOLUTE MAX. The auto-compact window is a
 // setting, not a property of the model, so it never moves this number.
@@ -80,10 +80,9 @@ describe('resolveContextWindow', () => {
       .toBe(EXTENDED_WINDOW);
   });
 
-  // 2026-11-06, the user's Mac app: "Context 324.4K / 200K (162%)" on Opus 5.5, which runs a 1M
-  // window as `claude-opus-5-5` with no `[1m]`. The session's turn was still running, so no
-  // modelUsage reading had come; its CLI had answered a 500K effective window at its start, and
-  // its record held a 200K guess an earlier attach wrote.
+  // Opus 5.5 runs a 1M window as `claude-opus-5-5` with no `[1m]`. While a session's first turn
+  // is running there is no modelUsage reading yet, only the CLI's effective window and perhaps a
+  // stored guess, so the id alone must give 1M. A 200K default would show usage over 100%.
   it('reads the 1M window of a model with 1M built in, with no [1m] in its id', () => {
     for (const model of ['claude-opus-5-5', 'global.anthropic.claude-opus-5-5', 'claude-opus-5', 'global.anthropic.claude-haiku-5-5']) {
       expect(resolveContextWindow({ model })).toEqual({ window: EXTENDED_WINDOW, source: 'model-string', estimate: true });
@@ -301,9 +300,9 @@ describe('the window from the real source', () => {
 });
 
 describe('the CLI\'s own reading under a session that holds more', () => {
-  // 2026-11-08, the user's Mac: Claude Code 2.1.284 reports contextWindow 200000 for a plain
-  // `claude-opus-5-5` (2.1.312 on another host reports 1000000). A session holding 324K runs a
-  // larger window than that, so the reading is lifted and shown as an estimate: never 162%.
+  // Claude Code 2.1.284 reports contextWindow 200000 for a plain `claude-opus-5-5` (2.1.312
+  // reports 1000000). A session that holds more tokens than the reported window runs a larger
+  // one, so the reading is lifted and shown as an estimate: never over 100%.
   it('is lifted to the floor and flagged, never read over 100%', () => {
     expect(resolveContextWindow({ cliModelWindow: 200_000, observedTokens: 324_400, model: 'global.anthropic.claude-opus-5-5' }))
       .toEqual({ window: EXTENDED_WINDOW, source: 'floor', estimate: true });

@@ -9,7 +9,7 @@ import { LiveReplyHold, liveReplyVerdict, offLanguageStepIndices, offLanguageSte
 
 // "The fence is up and the deer stay out now." in the user's script.
 const ZH = '\u56f4\u680f\u5df2\u7ecf\u88c5\u597d\u4e86\uff0c\u73b0\u5728\u9e7f\u8fdb\u4e0d\u6765\u4e86\u3002'
-/** A reply of two sentences: enough words to be known to read in his language. */
+/** A reply of two sentences: enough words to be known to read in the expected language. */
 const ZH2 = ZH + ZH
 const EN = 'The fence is up on all four sides and the gate closes properly now, so the deer stay out.'
 
@@ -170,7 +170,8 @@ describe('a reply held while it streams', () => {
 })
 
 describe('the words of a reply sent back that a view already showed', () => {
-  // 2026-12-14: a reply in the user's language shows as it streams; the readback check may still send it back.
+  // A reply in the expected language shows as it streams, and the readback check may still send it back,
+  // so the hold must know which words a view already showed.
   it('names what was shown of the reply judged now, once, and nothing of another reply', () => {
     const h = new LiveReplyHold()
     expect(h.text('m1', 'The gate fails because ', null)).toBe('The gate fails because ')

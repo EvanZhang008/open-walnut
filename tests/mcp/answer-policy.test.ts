@@ -1,10 +1,9 @@
 /**
  * Every op's answer to an agent is small by construction (src/ops/answer.ts).
  *
- * 2026-11-21: seven days of sessions made 27,251 Walnut calls. 1,712 answers were
- * over 10,000 characters and 207 were cut by the agent's own harness, which showed
- * a write that had succeeded as a failure (thread_update answered 27,446 characters:
- * the whole thread it had just changed).
+ * An agent's own harness cuts an answer that is too long, and then shows a write
+ * that succeeded as a failure (for example a thread_update that answers with the
+ * whole thread it has just changed).
  *
  * The class this guards: an op whose answer can grow with the user's data. It fails
  * when ANY op, a new one included, answers more than its cap for a large object,
@@ -225,7 +224,7 @@ describe('reading a stored document never loses text silently, on every surface'
     },
     {
       label: 'locked note the user released', op: 'locked_note_wait', args: { id: 'ap-0123', token: 'tok-0123' },
-      routes: (t) => ({ '*': { status: 'released', path: 'journal/Diary.md', content: t, contentHash: 'h1', readUntil: '2026-11-22T00:10:00Z' } }),
+      routes: (t) => ({ '*': { status: 'released', path: 'garden/Seed list.md', content: t, contentHash: 'h1', readUntil: '2026-11-22T00:10:00Z' } }),
       text: (r) => String(r.content),
     },
     {

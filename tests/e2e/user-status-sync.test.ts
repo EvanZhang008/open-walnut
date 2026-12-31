@@ -3,9 +3,9 @@
  * server derives `task.user_status` from live facts (a running session, an unanswered
  * action_required letter, an unanswered Board choice) and the session's own report, keeps
  * it current as they move, and every surface reads the same value: the v1 projection the
- * phone reads, and the Org page's counts (2026-10-25: the same team read "0 needs you",
- * "1 needs you" and "11 handed back" on three surfaces). Only the Claude CLI is mocked; no
- * session is started here, the session records are written directly.
+ * phone reads, and the Org page's counts, so one team never shows different counts on
+ * different surfaces. Only the Claude CLI is mocked; no session is started here, the
+ * session records are written directly.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -101,7 +101,7 @@ describe('user status sync', () => {
     await updateSessionRecord('sess-running-1', { process_status: 'running' })
     await updateTask(running.id, { phase: 'IN_PROGRESS' })
     // A turn that ended and handed the task back (NEED_ACTION) with its report of done: nothing to
-    // answer (2026-10-27), it waits on its lead to check and close it, with its words.
+    // answer, it waits on its lead to check and close it, with its words.
     await createSessionRecord('sess-ended-1', ended.id, 'Acme')
     await updateSessionRecord('sess-ended-1', { process_status: 'stopped' })
     await updateTask(ended.id, { phase: 'NEED_ACTION' })
@@ -168,8 +168,8 @@ describe('user status sync', () => {
     const row = after.tasks.find((t) => t.id === choice.id)
     if (row) expect(row.phase).toBe('COMPLETE')
     const org = await v1<{ rows: { project?: string; needs_you: number }[] }>('/org/reports')
-    // The answered letter's task has no ask of its own left: a worker, it waits on its lead (2026-10-31,
-    // the user: no Needs you without a concrete ask), so nothing in Acme needs the user now.
+    // The answered letter's task has no ask of its own left: a worker, it waits on its lead (Needs you
+    // requires a concrete ask), so nothing in Acme needs the user now.
     expect(org.rows.find((r) => (r.project ?? '').toLowerCase() === 'acme')?.needs_you).toBe(0)
     expect((await getTask(asks.id)).user_status).toMatchObject({ state: 'waiting', kind: 'lead' })
     bus.unsubscribe('test-status-writes')

@@ -363,12 +363,12 @@ describe('Walnut in use holds restarts apart', () => {
       expect(fs.existsSync(path.join(r.queue, 'holding'))).toBe(false)
     })
 
-    describe('while he is at it, his pause holds a restart until 15 minutes after the last one (2026-12-23)', () => {
+    describe('while a person is active, a restart waits for a pause in the input until 15 minutes after the last restart', () => {
       // `ago`: seconds since the last restart, written where the runner writes it; the 3 minutes' cap is used up.
       const spent = (ago: number, then = 'dq_wait_quiet') => `mkdir -p "$WALNUT_DEPLOY_QUEUE_DIR"; echo $(( $(date +%s) - ${ago} )) > "$WALNUT_DEPLOY_QUEUE_DIR/last-restart"; DQ_STOP_BY=$(date +%s); ${then}`
       const env = { WALNUT_DEPLOY_QUIET_SETTLE_SECS: '0', WALNUT_DEPLOY_QUIET_MAX_SECS: '1' }
 
-      it('typing 10 minutes after a restart: it waits past the cap, and goes at his pause', async () => {
+      it('typing 10 minutes after a restart: it waits past the cap, and goes at the next pause in the input', async () => {
         const r = await waitQuiet(env, reading('0 web'), undefined, spent(600, `( sleep 4; echo '125 web' > "$WALNUT_DEPLOY_IN_USE_TEST" ) & dq_wait_quiet`))
         expect(r.err).toMatch(/waits for a pause of 2 min in the input, 5 min at most|waits for a pause of 2 min in the input, 4 min at most/)
         expect(r.err).toMatch(/^Nobody has typed or clicked in Walnut for 2 min: the restart goes on/m)

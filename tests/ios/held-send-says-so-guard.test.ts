@@ -2,14 +2,14 @@
  * Every phone send the server can keep for a Mac that is away says so where it was sent, and
  * goes once.
  *
- * 2026-11-25, Evan's ask (relayed by the Walnut VP): with the Mac away, an Action Button send to
- * the CEO failed and was lost. Since then the companion keeps such a send (`{ queued: true }` on
- * a session send, `delivery.held` on a letter reply or answer) and delivers it when the Mac is
- * back. The phone must show "received, delivered when the Mac is back", not a plain "Sent". On
- * 2026-12-02 senders still dropped that answer: the Action Button's Live Activity said "Sent to
- * your CEO", a Resend from its list said "Sent to your CEO chat", and a Needs you answer said
- * "Answered" (or "Sent to its session"); and a thread's Follow up minted a new message id on
- * every try, so a retry after a lost answer was a second message.
+ * A send made while the Mac is away must not be lost, so the companion keeps it
+ * (`{ queued: true }` on a session send, `delivery.held` on a letter reply or answer) and
+ * delivers it when the Mac is back. The phone must show "received, delivered when the Mac is
+ * back", not a plain "Sent". A sender that drops that answer claims a delivery that has not
+ * happened: the Action Button's Live Activity and a Resend from its list would say "Sent", and a
+ * Needs you answer would say "Answered". A retry (a thread's Follow up, for example) must reuse
+ * its message id, because a new id on every try makes a retry after a lost answer a second
+ * message.
  *
  * The holdable sends are read from the source: every function that answers a
  * `SessionSendReceipt` or a `LetterActionResult` (also as an optional or a `Result`), in the API

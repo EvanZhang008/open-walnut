@@ -5,14 +5,13 @@
  * 1. MAIL READ ON ANOTHER DEVICE. A provider whose poll does not list a quiet folder again (IMAP since
  *    its bounded poll: UIDNEXT says nothing is new, so nothing is fetched; Outlook's newest-first walk)
  *    can never carry a read flag flipped elsewhere, so the cached row keeps its old flag for good. The
- *    base corrects that only through `listUnread` or `unreadIds` (types.ts). 2026-11-11: the IMAP
- *    provider had neither, and two mails read in Gmail a day earlier still showed unread in All Inboxes.
+ *    base corrects that only through `listUnread` or `unreadIds` (types.ts). A provider with neither
+ *    keeps showing mail read in another client as unread in All Inboxes.
  *
  * 2. AN ATTACHMENT CHIP THAT LOOKS CLICKABLE OPENS. The console turns a chip into a button exactly
  *    when the provider declares `attachments: 'download'`, so a provider that declares it without
- *    `getAttachment` shows a click that can only fail (2026-11-13: the reported mail's PDF chip did
- *    nothing). The browser-spec fixtures are held to this one too, since the console renders them the
- *    same way. Checked per provider DIRECTORY: a fixture may keep its methods in a sibling file.
+ *    `getAttachment` shows a click that can only fail. The browser-spec fixtures are held to this one
+ *    too, since the console renders them the same way. Checked per provider DIRECTORY: a fixture may keep its methods in a sibling file.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'

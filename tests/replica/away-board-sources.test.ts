@@ -42,9 +42,9 @@ import type { FollowerLink } from '../../src/core/link/follower-link.js'
 
 const T0 = Date.parse('2026-10-14T12:00:00Z')
 const sha = (t: string) => crypto.createHash('sha256').update(t, 'utf-8').digest('hex')
-const PHONE_TOKEN = 'marina-phone-token-0001'
+const PHONE_TOKEN = 'alice-phone-token-0001'
 const TABLET_TOKEN = 'acme-tablet-token-0002'
-const PHONE: WriteActor = { kind: 'device', deviceId: 'dev-marina-phone', name: 'Marina phone' }
+const PHONE: WriteActor = { kind: 'device', deviceId: 'dev-alice-phone', name: 'Alice phone' }
 const COPY_ONLY = 'mtaskccc-0003'
 
 /** The page: a heading the leader's session wrote, a body the worker's session wrote last. */
@@ -73,7 +73,7 @@ function rig() {
   const copy: TaskRow[] = [{ id: TASK_A, title: 'Leader work', phase: 'IN_PROGRESS', project: 'Acme', pinned: true }]
   const devices = createDeviceCopy(path.join(dir, 'replica', 'devices.json'))
   devices.put({ devices: [
-    { id: 'dev-marina-phone', name: 'Marina phone', tokenHash: sha(PHONE_TOKEN) },
+    { id: 'dev-alice-phone', name: 'Alice phone', tokenHash: sha(PHONE_TOKEN) },
     { id: 'dev-acme-tablet', name: 'Acme tablet', tokenHash: sha(TABLET_TOKEN) },
   ] })
   const reqLink = async (cmd: string, params: Record<string, unknown>) => {

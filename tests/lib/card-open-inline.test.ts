@@ -1,9 +1,9 @@
 /**
  * An opening line written inline (src/lib/card-open-inline.ts; experiment threads_card_stream):
- * 2026-12-05 14:37Z, the first real turn that opened a thread wrote the tag and its first sentence on
- * one line, and no reader took it (the reply went whole on the card, the tag at its head). Every case
- * here failed before the readers moved such a tag to a line of its own first:
- *   - the real shape (the tag, then Chinese words on its line), the tag then Latin words, mid-line;
+ * a model may write the tag and its first sentence on one line. The readers move such a tag to a line
+ * of its own first; without that no reader takes it, and the reply goes whole on the card with the tag
+ * at its head. The cases:
+ *   - the tag then Chinese words on its line, the tag then Latin words, mid-line;
  *   - the tag alone reads as before; inside a code fence, inline code or an indented block it is code;
  *   - while it streams, at every character: the chat never shows a step of the tag, the live card
  *     starts with the words after it and ends with the card's own part;
@@ -24,8 +24,8 @@ import { splitInternalLines, stripInternalLines } from '../../src/lib/internal-l
 
 const BED = 'th-0a1b2c3d4e5f'
 const HOSE = 'th-1b2c3d4e5f60'
-/** "OK, the raised bed takes 40 cm of soil." in Chinese: the shape the first real turn wrote. */
-const CJK = '\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002'
+/** "OK, the seed list has 12 names." in Chinese: words that follow the tag with no space between. */
+const CJK = '\u597d\u7684\uff0c\u79cd\u5b50\u6e05\u5355\u6709 12 \u4e2a\u540d\u5b57\u3002'
 const LATIN = 'The raised bed takes 40 cm of soil.'
 const MORE = 'Two parts topsoil, one part compost.'
 const HOSE_WORDS = 'A 15 m hose reaches the bed from the tap.'
@@ -33,13 +33,13 @@ const HELLO = 'Here is where both stand.'
 const lines = (...l: string[]) => l.join('\n')
 const read = (t: string) => readCardTags(t, { reply: true })
 
-/** The real shape: the tag, its first sentence right after it on the same line, the end line alone. */
+/** The tag, its first sentence right after it on the same line, the end line alone. */
 const REAL = lines(`${cardOpenLine(BED)}${CJK}`, '', MORE, cardTagLine(BED))
 const LATIN_INLINE = lines(`${cardOpenLine(BED)} ${LATIN}`, MORE, cardTagLine(BED))
 const MID = lines(`${HELLO} ${cardOpenLine(BED)} ${LATIN}`, MORE, cardTagLine(BED))
 
 describe('an opening written inline is an opening: the words after it are the first of its thread\'s', () => {
-  it('the real shape: the tag, then Chinese words on its line', () => {
+  it('the tag, then Chinese words on its line', () => {
     const r = read(REAL)
     expect(r.cards).toEqual([expect.objectContaining({ thread: BED, state: 'answered', part: `${CJK}\n\n${MORE}` })])
     expect(r.opens).toEqual([BED])
@@ -112,7 +112,7 @@ describe('code is never an opening', () => {
 })
 
 describe('while it streams, split at every character of the tag', () => {
-  for (const [name, reply, part] of [['the real shape', REAL, `${CJK}\n\n${MORE}`], ['Latin words', LATIN_INLINE, `${LATIN}\n${MORE}`], ['mid-line', MID, `${LATIN}\n${MORE}`]] as const) {
+  for (const [name, reply, part] of [['Chinese words', REAL, `${CJK}\n\n${MORE}`], ['Latin words', LATIN_INLINE, `${LATIN}\n${MORE}`], ['mid-line', MID, `${LATIN}\n${MORE}`]] as const) {
     it(`${name}: the chat never shows a step of the tag, the live card starts with the words after it`, () => {
       const first = part.slice(0, 2)
       for (let n = 1; n <= reply.length; n++) {
@@ -211,7 +211,7 @@ describe('text stored with a raw opening tag reads back with none', () => {
 describe('the inline cases a twin of the rule runs (inline-opening-cases.json)', () => {
   const cases: Array<{ label: string; text: string; streaming?: boolean; inline: string[]; shown: string; mustShow?: boolean }> =
     JSON.parse(fs.readFileSync(path.join(__dirname, '../fixtures/internal-lines/inline-opening-cases.json'), 'utf8'))
-  it('has the shapes: the real one, mid-line, code, streaming', () => {
+  it('has the shapes: words right after the tag, mid-line, code, streaming', () => {
     expect(cases.length).toBeGreaterThanOrEqual(22)
     expect(cases.some((c) => c.text.includes('\r\n'))).toBe(true)
     expect(cases.filter((c) => c.streaming).length).toBeGreaterThanOrEqual(5)

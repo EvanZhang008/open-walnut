@@ -1,10 +1,10 @@
 /**
  * Warm micro-Claude pool ratchet — the pre-booted stream-json child that
- * saves the ~2-2.5s CLI boot (POC 2026-08-30: cold 4.6s vs warm 2.0s
+ * saves the ~2-2.5s CLI boot (cold about 4.6s vs warm about 2.0s
  * send→result). Pin: the spawn shape (stream-json in/out + full slim combo
  * + thinking off), pool reuse by spec key, and replacement prewarming.
- * Tool budgets are prompt-only by design (watchdog injection reverted as
- * over-engineering — user call, 2026-08-30).
+ * Tool budgets are prompt-only by design: a watchdog that injects messages
+ * adds more complexity than the budget needs.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
@@ -201,7 +201,7 @@ describe('warm micro-claude pool', () => {
     feedToolUse(procs[0], 'b2');
     feedToolUse(procs[0], 'b3');
     await vi.waitFor(() => { expect(blocks.filter((b) => b === 'tool_call')).toHaveLength(3); }, { timeout: 10_000, interval: 5 });
-    // Tool budgets are prompt-only (user call): stdin carries the ONE prompt
+    // Tool budgets are prompt-only by design: stdin carries the ONE prompt
     // message and nothing else, however many tools the child runs.
     expect(procs[0].stdin.write).toHaveBeenCalledTimes(1);
     feedResult(procs[0]);

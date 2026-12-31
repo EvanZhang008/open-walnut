@@ -1,9 +1,9 @@
 /**
  * A daemon start failure reads in plain words (src/providers/delivery-failure.ts), and one whose
  * Claude Code stopped before it read the first line waits like a missing install: typed, parked
- * with the cause, and started fresh later, never resumed (2026-11-11 review: the user read
- * "Daemon start failed on host ...: internal daemon error handling start: start: initial message
- * not delivered (ENXIO)", then a false "began outside this Demo" on the retry).
+ * with the cause, and started fresh later, never resumed. Raw daemon text such as "internal daemon
+ * error handling start: start: initial message not delivered (ENXIO)" must not reach the message,
+ * and resuming a session that never began would wrongly report it as begun outside this app.
  */
 import fs from 'node:fs'
 import path from 'node:path'

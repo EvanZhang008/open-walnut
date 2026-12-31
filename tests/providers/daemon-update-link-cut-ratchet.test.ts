@@ -1,7 +1,7 @@
 /**
- * Class guard (2026-11-18, Walnut Health "Background errors keep happening"): a daemon update the
- * link cut while the new daemon was being put on the host changed nothing there and is tried again
- * on the next connection, so no remote update path may log it as a failure. Every file that runs
+ * Class guard: a daemon update that a dropped link cuts while the new daemon is being put on the
+ * host changes nothing there and is tried again on the next connection, so no remote update path
+ * may log it as a failure. Every file that runs
  * a remote daemon update (calls updateRemoteDaemonService) must say how it handles that stage
  * failure: stageCutByLink (the host network path) or its own postponement of DaemonUpdateStageError
  * (the SSH path). A new remote update path fails here until it does.

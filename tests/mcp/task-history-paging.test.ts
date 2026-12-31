@@ -1,8 +1,8 @@
 /**
- * task_history pages back (src/ops/work.ts). 2026-11-03: a lead asked to find what the user had said
- * in a task the night before read only the newest 193 rows (`truncated: true`) and had no way to ask
- * for older ones, though the transcript route pages with `before`; the task's own session had
- * compacted the same night away.
+ * task_history pages back (src/ops/work.ts). A long conversation returns only its newest rows
+ * (`truncated: true`), so the op must offer a way to ask for older ones, as the transcript route
+ * does with `before`. The task's own session cannot fill the gap: it may have compacted those
+ * rows away.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { getOp } from '../../src/ops/index.js'
@@ -27,28 +27,28 @@ describe('task_history pages back', () => {
   it('a cut conversation says where the page before it starts, and how to read it', async () => {
     const paths: string[] = []
     const out = await run({ id: 't-1', fresh: true }, fakeCall(paths, {
-      truncated: true, messages: [{ role: 'assistant', text: 'x', timestamp: '2026-11-03T08:51:17.309Z' }],
+      truncated: true, messages: [{ role: 'assistant', text: 'x', timestamp: '2026-01-02T08:00:00.000Z' }],
     }))
     expect(paths).toContain('/sessions/s-1/transcript?fresh=1&ids=1')
     expect(out.older).toEqual({
-      before: '2026-11-03T08:51:17.309Z',
-      how: `walnut tools call task_history '{"id":"t-1","before":"2026-11-03T08:51:17.309Z"}'`,
+      before: '2026-01-02T08:00:00.000Z',
+      how: `walnut tools call task_history '{"id":"t-1","before":"2026-01-02T08:00:00.000Z"}'`,
     })
   })
 
   it('before reads the page older than it; a whole conversation has no older page', async () => {
     const paths: string[] = []
-    const out = await run({ id: 't-1', before: '2026-11-03T08:51:17.309Z' }, fakeCall(paths, {
-      truncated: false, messages: [{ role: 'user', text: 'the night before', timestamp: '2026-11-02T20:04:06.418Z' }],
+    const out = await run({ id: 't-1', before: '2026-01-02T08:00:00.000Z' }, fakeCall(paths, {
+      truncated: false, messages: [{ role: 'user', text: 'water the beds', timestamp: '2026-01-01T20:00:00.000Z' }],
     }))
-    expect(paths.map((p) => p.replace(/&wait=\d+$/, '&wait=N'))).toContain(`/sessions/s-1/transcript?ids=1&before=${encodeURIComponent('2026-11-03T08:51:17.309Z')}&wait=N`)
+    expect(paths.map((p) => p.replace(/&wait=\d+$/, '&wait=N'))).toContain(`/sessions/s-1/transcript?ids=1&before=${encodeURIComponent('2026-01-02T08:00:00.000Z')}&wait=N`)
     expect(out.older).toBeUndefined()
     expect(olderPage('t-1', { truncated: true, messages: [] })).toEqual({})
   })
 
   it('before must be a time', () => {
     expect(op().input.before.safeParse('last night').success).toBe(false)
-    expect(op().input.before.safeParse('2026-11-02T20:04:06.418Z').success).toBe(true)
+    expect(op().input.before.safeParse('2026-01-01T20:00:00.000Z').success).toBe(true)
     expect(op().description).toContain('older.before')
   })
 })
@@ -60,9 +60,9 @@ function pageMiss(): Error {
 }
 
 describe('task_history asks once more for an older page that missed its deadline', () => {
-  // 2026-11-19 20:10Z: an agent paging 110 tasks back 8 at a time got this 503 on 36 of them
-  // and lost their history; the route keeps the late build for the retry (transcript-page-share.ts).
-  const page = { truncated: false, messages: [{ role: 'user', text: 'kept', timestamp: '2026-11-19T10:00:00.000Z' }] }
+  // Paging many tasks back in parallel can hit this 503, and without a retry their history is lost;
+  // the route keeps the late build for the retry (transcript-page-share.ts).
+  const page = { truncated: false, messages: [{ role: 'user', text: 'kept', timestamp: '2026-01-05T10:00:00.000Z' }] }
   const caller = (fails: number, paths: string[]): Call => {
     let left = fails
     return async (_m, path) => {
@@ -76,14 +76,14 @@ describe('task_history asks once more for an older page that missed its deadline
 
   it('one miss, then the kept page answers', async () => {
     const paths: string[] = []
-    const out = await run({ id: 't-1', before: '2026-11-19T16:00:00Z' }, caller(1, paths))
+    const out = await run({ id: 't-1', before: '2026-01-05T16:00:00Z' }, caller(1, paths))
     expect(out.messages).toEqual(page.messages)
     expect(paths.filter((p) => p.includes('/transcript')).length).toBe(2)
   })
 
   it('a second miss is the answer: no third try', async () => {
     const paths: string[] = []
-    await expect(run({ id: 't-1', before: '2026-11-19T16:00:00Z' }, caller(2, paths))).rejects.toThrow('page_unavailable')
+    await expect(run({ id: 't-1', before: '2026-01-05T16:00:00Z' }, caller(2, paths))).rejects.toThrow('page_unavailable')
     expect(paths.filter((p) => p.includes('/transcript')).length).toBe(2)
   })
 
@@ -100,7 +100,7 @@ describe('task_history asks once more for an older page that missed its deadline
       if (path.startsWith('/tasks/')) return { task: { id: 't-1', session_id: 's-1' } }
       throw Object.assign(new Error('not found'), { status: 404, code: 'not_found' })
     }
-    await expect(run({ id: 't-1', before: '2026-11-19T16:00:00Z' }, gone)).rejects.toThrow('not found')
+    await expect(run({ id: 't-1', before: '2026-01-05T16:00:00Z' }, gone)).rejects.toThrow('not found')
     expect(paths.filter((p) => p.includes('/transcript')).length).toBe(1)
   })
 })
@@ -118,7 +118,7 @@ describe('the retry stays inside task_history\'s own budget', () => {
       if (reads === 1) { await new Promise((r) => setTimeout(r, 5_000)); throw pageMiss() }
       return new Promise(() => {})
     }
-    const out = run({ id: 't-1', before: '2026-11-19T16:00:00Z' }, call)
+    const out = run({ id: 't-1', before: '2026-01-05T16:00:00Z' }, call)
     const settled = out.then(() => 'ok', (e: Error) => e.message)
     await vi.advanceTimersByTimeAsync(5_000)
     expect(reads).toBe(2)
@@ -137,7 +137,7 @@ describe('the retry stays inside task_history\'s own budget', () => {
       await new Promise((r) => setTimeout(r, 17_500))
       throw pageMiss()
     }
-    const settled = run({ id: 't-1', before: '2026-11-19T16:00:00Z' }, call).then(() => 'ok', (e: Error) => e.message)
+    const settled = run({ id: 't-1', before: '2026-01-05T16:00:00Z' }, call).then(() => 'ok', (e: Error) => e.message)
     await vi.advanceTimersByTimeAsync(17_500)
     expect(await settled).toContain('page_unavailable')
     expect(reads).toBe(1)
@@ -147,10 +147,10 @@ describe('the retry stays inside task_history\'s own budget', () => {
 describe('an older page asks the route to wait for it', () => {
   it('task_history sends wait with before; the phone\'s plain read does not', async () => {
     const paths: string[] = []
-    await run({ id: 't-1', before: '2026-11-19T16:00:00Z', since: '2026-11-19T04:00:00Z', limit: 200 }, fakeCall(paths, { truncated: false, messages: [] }))
+    await run({ id: 't-1', before: '2026-01-05T16:00:00Z', since: '2026-01-05T04:00:00Z', limit: 200 }, fakeCall(paths, { truncated: false, messages: [] }))
     const page = paths.find((p) => p.includes('/transcript'))!
     // All of task_history's 18 s but the margin its answer needs: one ask, which keeps its place in the
-    // route's queue. A shorter wait left a second ask nobody stayed for (2026-12-30).
+    // route's queue. A shorter wait leaves a second ask that nobody stays for.
     const wait = Number(new URLSearchParams(page.split('?')[1]).get('wait'))
     expect(wait).toBeGreaterThan(17_000)
     expect(wait).toBeLessThanOrEqual(17_500)
@@ -166,9 +166,9 @@ describe('an older page asks the route to wait for it', () => {
       if (path.startsWith('/tasks/')) return { task: { id: 't-1', session_id: 's-1' } }
       paths.push(path)
       if (path.includes('/s-0/')) throw Object.assign(new Error('late'), { status: 503 })
-      return { truncated: false, messages: [{ role: 'user', text: 'hello', timestamp: '2026-11-19T10:00:00Z', msgId: 'm-1' }] }
+      return { truncated: false, messages: [{ role: 'user', text: 'hello', timestamp: '2026-01-05T10:00:00Z', msgId: 'm-1' }] }
     }
-    const out = await run({ id: 't-1', all: true, before: '2026-11-19T16:00:00Z', before_id: 'm-9' }, call) as { messages: Array<{ text: string }> }
+    const out = await run({ id: 't-1', all: true, before: '2026-01-05T16:00:00Z', before_id: 'm-9' }, call) as { messages: Array<{ text: string }> }
     expect(paths).toHaveLength(2)
     for (const p of paths) {
       expect(Number(new URLSearchParams(p.split('?')[1]).get('wait'))).toBeGreaterThan(17_000)
@@ -188,7 +188,7 @@ describe('an older page asks the route to wait for it', () => {
         await new Promise((r) => setTimeout(r, Number(new URLSearchParams(path.split('?')[1]).get('wait'))))
         throw pageMiss()
       }
-      const settled = run({ id: 't-1', before: '2026-11-19T16:00:00Z' }, call).then(() => 'ok', (e: Error) => e.message)
+      const settled = run({ id: 't-1', before: '2026-01-05T16:00:00Z' }, call).then(() => 'ok', (e: Error) => e.message)
       await vi.advanceTimersByTimeAsync(18_000)
       expect(await settled).toContain('page_unavailable')
       expect(reads).toBe(1)

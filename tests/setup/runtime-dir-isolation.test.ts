@@ -2,33 +2,30 @@
  * Regression lock: a test process must NEVER resolve its runtime paths (logs,
  * session streams, images) into the production /tmp/open-walnut/ tree.
  *
- * The 2026-08-09 incident
- * -----------------------
+ * Why both dirs need isolation
+ * ----------------------------
  * constants.ts derives the whole runtime tree from ONE env var:
  *
  *     LOG_DIR             = process.env.WALNUT_DAEMON_DIR || '/tmp/open-walnut'
  *     SESSION_STREAMS_DIR = LOG_DIR/streams
  *     IMAGES_DIR          = LOG_DIR/images
  *
- * The test harness isolated OPEN_WALNUT_HOME (the DATA dir) but not
- * WALNUT_DAEMON_DIR (the RUNTIME dir). 113 of the 120 test files that call
- * startServer() happened to be saved by createMockConstants(), which overrides
- * LOG_DIR itself — but the 7 that don't wrote their server logs straight into the
- * live production log file, /tmp/open-walnut/open-walnut-<date>.log.
+ * Isolating OPEN_WALNUT_HOME (the DATA dir) alone does not isolate
+ * WALNUT_DAEMON_DIR (the RUNTIME dir). Test files that call startServer() with
+ * createMockConstants() are safe, because it overrides LOG_DIR itself. Any file
+ * without it would write its server logs straight into the live production log
+ * file, /tmp/open-walnut/open-walnut-<date>.log.
  *
  * That file is what every diagnostic in CLAUDE.md reads
  * (`scripts/walnut-logs.sh diagnose|trace|busstorm|…`). Test-server output sitting
- * in it is indistinguishable from production: on 2026-08-09 it contained 64
- * `SERVER EXIT: SIGTERM` records and 43 concurrent event-loop-stall emitters from
- * test servers. When the user's Mac genuinely starved and macOS began killing
- * their GUI applications, that log read as "43 concurrent production servers" and
- * sent the investigation through several wrong root causes before the interleaving
- * was noticed.
+ * in it is indistinguishable from production: `SERVER EXIT: SIGTERM` records and
+ * event-loop-stall lines from test servers read as many concurrent production
+ * servers, which points any diagnosis at the wrong root cause.
  *
  * Hence this lock: assert the invariant at the harness level, in the same worker
  * a real test runs in. If someone removes runtime-dir-isolation.ts from
  * setupFiles, or reorders it after a module that freezes the constants, this
- * fails immediately instead of silently poisoning the next incident's evidence.
+ * fails immediately instead of silently corrupting the production logs.
  */
 import { describe, it, expect } from 'vitest'
 import path from 'node:path'
@@ -48,7 +45,7 @@ describe('test runtime-dir isolation', () => {
     expect(
       isUnderProduction(dir!),
       `WALNUT_DAEMON_DIR=${dir} resolves into the production runtime dir — test logs would ` +
-      `interleave into /tmp/open-walnut/open-walnut-<date>.log and corrupt incident evidence`,
+      `interleave into /tmp/open-walnut/open-walnut-<date>.log and corrupt production diagnostics`,
     ).toBe(false)
   })
 
@@ -75,9 +72,9 @@ describe('test runtime-dir isolation', () => {
   })
 })
 
-// The rerun class (2026-12-11): the data home keeps update state across server restarts on
-// purpose, and every run on a machine used to share one fixed home, so a run read the busy
-// refusal clock the run before it left (daemon-net-update.test.ts passed, then failed 19 tests).
+// Rerun safety: the data home keeps update state across server restarts on purpose. With one
+// fixed home shared by every run on a machine, a run would read the busy refusal clock the run
+// before it left, so daemon-net-update.test.ts could pass once and then fail on a rerun.
 // Each worker (so each test file) must run in a home of its own, and the stores that keep update
 // state must land in it.
 describe('test data-home isolation', () => {
@@ -124,10 +121,10 @@ describe('test data-home isolation', () => {
 
 describe('wiring: every config that runs real servers loads it', () => {
   it('the e2e tier loads runtime-dir-isolation first, so its servers run keyword-only search', () => {
-    // A config that declares its own setupFiles REPLACES the base list. The e2e
-    // tier did, without this file: its servers ran the real semantic lane, and
-    // on CI an embedding-model load outlived the worker's stop grace and took
-    // the test process down (2026-10-02).
+    // A config that declares its own setupFiles REPLACES the base list. Without
+    // this file in the e2e tier's list, its servers run the real semantic lane,
+    // and an embedding-model load can outlive the worker's stop grace and take
+    // the test process down.
     const repoRoot = path.resolve(import.meta.dirname, '..', '..')
     const configs = fs.readdirSync(repoRoot).filter((f) => /^vitest(\..+)?\.config\.ts$/.test(f))
     const runsServers = configs.filter((rel) => {

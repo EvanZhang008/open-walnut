@@ -3,12 +3,12 @@
  * file back in batches.
  *
  * Why this exists. A `walnut tools call` is ONE NDJSON line on a unix socket and
- * then ONE WebSocket frame to the hub, so inlining a 100MB letter body made the
- * biggest thing an agent could send a property of the framing — and `ws` answers
+ * then ONE WebSocket frame to the hub, so inlining a large body would make the
+ * biggest thing an agent can send a property of the framing, and `ws` answers
  * an oversized frame by closing the socket with 1009, which is not an error a
- * caller can read. This is the "just batch it" answer: over
+ * caller can read. Large payloads are therefore read in batches: over
  * GATEWAY_INLINE_ARGS_MAX_BYTES the CLI sends only `argsFile`, and the hub reads
- * it through the same bounded `fs.readRange` primitive whale session files use.
+ * it through the same bounded `fs.readRange` primitive very large session files use.
  *
  * The assertions worth having here are the two failure modes that would be
  * invisible otherwise: a slice boundary landing inside a multi-byte character
@@ -53,7 +53,7 @@ describe('pullArgsFile', () => {
     expect(content.length).toBeGreaterThan(4 * HUMAN_INBOX_CHUNK_BYTES)
 
     const { deps, reads } = fakeHost(content)
-    const args = await pullArgsFile('clouddev', '/tmp/payload.json', deps)
+    const args = await pullArgsFile('box-one', '/tmp/payload.json', deps)
 
     // Byte-exact after reassembly — the whole point. Decoding per slice would
     // leave replacement characters and JSON.parse would have thrown above.
@@ -96,8 +96,8 @@ describe('pullArgsFile', () => {
 
   it('reports a missing file as a gateway error naming the host', async () => {
     const deps: ArgsFilePullDeps = { async readRange() { return null } }
-    await expect(pullArgsFile('clouddev', '/tmp/gone.json', deps))
-      .rejects.toThrow(/argsFile not found on clouddev: \/tmp\/gone\.json/)
+    await expect(pullArgsFile('box-one', '/tmp/gone.json', deps))
+      .rejects.toThrow(/argsFile not found on box-one: \/tmp\/gone\.json/)
   })
 
   it('rejects a relative path — the hub must not guess a working directory', async () => {

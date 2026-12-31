@@ -2,9 +2,9 @@
  * A task's triggers pause when it completes, and a reopen resumes exactly those
  * (src/core/routines/trigger-completion-pause.ts), through the real server.
  *
- * 2026-11-02, the user: the trigger of a completed task kept polling; its check
- * script was deleted, it failed five times, and Walnut wrote him a letter. A task
- * that is done watches nothing, and only what Walnut paused comes back on a reopen:
+ * A trigger that keeps polling after its task completes can fail repeatedly once its
+ * check script is gone, and then sends a needless failure letter. So a task that is
+ * done watches nothing, and only what Walnut paused comes back on a reopen:
  * a pause the user made stays, and so does a resume the user made by hand.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'

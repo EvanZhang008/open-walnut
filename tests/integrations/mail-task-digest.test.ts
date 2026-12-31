@@ -552,8 +552,8 @@ describe('the daily digest', () => {
     events.length = 0;
     await mailSyncForTesting()!.runTick({ force: true });
 
-    // 2026-11-20: the inbox holds only what needs the user; a daily unread count goes to the
-    // notification center instead, under the same subject.
+    // The inbox holds only letters that need an answer or action. A daily unread count needs
+    // neither, so it goes to the notification center instead, under the same subject.
     expect(await mailLetters()).toHaveLength(0);
     const notices = await digestNotices();
     expect(notices.map((n) => n.title)).toEqual(['Mail digest: 6 unread across 1 account']);

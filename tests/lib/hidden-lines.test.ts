@@ -1,7 +1,7 @@
 /**
  * The lines Walnut hides from a reply travel beside it, so a developer's chat can show them folded
- * (Settings > Advanced, `ui.show_hidden_lines`; 2026-11-25, the user asked for a developer switch
- * that shows what Walnut hides, on by default for him, off for everyone else, folded when shown).
+ * (Settings > Advanced, `ui.show_hidden_lines`: a developer switch that shows what Walnut hides,
+ * meant for debugging, so other users do not see these lines; folded when shown).
  * src/lib/reply-parts.ts hiddenLinesOf, src/lib/internal-lines.ts splitInternalLines.
  */
 import { describe, expect, it } from 'vitest'

@@ -87,9 +87,9 @@ describe('buildTurnRetryEnv — config → spawn env', () => {
 describe('spawn-env wiring on BOTH daemon paths', () => {
   const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf-8')
 
-  // The user asked for retries on local AND remote hosts. Local sessions go
-  // through local-daemon.ts, remote ones through daemon-connection.ts — a var
-  // added to only one silently leaves half the hosts non-retrying.
+  // Retries must work on local AND remote hosts. Local sessions go through
+  // local-daemon.ts, remote ones through daemon-connection.ts, so a var added
+  // to only one silently leaves the other kind of host non-retrying.
   it('both the local and the remote spawn paths pass the retry env through', () => {
     for (const f of ['src/providers/local-daemon.ts', 'src/providers/daemon-connection.ts']) {
       const src = read(f)

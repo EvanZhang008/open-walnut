@@ -368,7 +368,7 @@ describe('a LaunchAgent update in a dark wake (launchd loads jobs and starts non
     expect(alive(standIn)).toBe(true)
   }, 150_000)
 
-  // 2026-11-04 review: the stand-in ran the daemon outside launchd past the user's `launchctl disable`.
+  // `launchctl disable` is an explicit off switch: a stand-in daemon outside launchd would bypass it.
   it('a job the user turned off is never stood in for, and the record says why', async () => {
     const { config } = installRunnable()
     stubs!.setLoaded(false)

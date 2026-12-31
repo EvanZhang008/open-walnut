@@ -2,17 +2,17 @@
  * A trigger parks the task it is for (src/core/routines/trigger-api.ts
  * parkForTrigger, the api-v1 task PATCH), and no park sends a letter.
  *
- * 2026-10-04: a session finished its part, reported that a review was pending
- * and left the user to watch it instead of arming a trigger itself. Now
- * `trigger_create` with `wait:true` moves it to WAITING in the same call.
+ * A session that finished its part and still depends on an outside result arms a
+ * trigger itself, so the user does not have to watch for it.
+ * `trigger_create` with `wait:true` moves the task to WAITING in the same call.
  *
- * Until 2026-10-31 every trigger parked its task by default. A session that armed
- * a watch right after answering the user took the answer off the user's list, so a
- * trigger no longer parks by default: only wait:true.
+ * A trigger does not park its task by default, only with wait:true: a session that
+ * arms a watch right after answering the user must not take the answer off the
+ * user's list.
  *
- * 2026-10-05: the inbox letter every park then sent ("Waiting: <title>") filled
- * the user's inbox, one per re-park after each fire. Parks are quiet now; a stray
- * `wait_report` from a caller that still sends one is ignored, never a 400.
+ * Parks are quiet: a letter per park ("Waiting: <title>") would fill the inbox,
+ * one per re-park after each fire. A stray `wait_report` from a caller that still
+ * sends one is ignored, never a 400.
  *
  * Harness as in task-waiting.test.ts: the daemon LOOKUP is stubbed and fires are
  * handed to the sink directly; delivery and the session's turns are the real
@@ -447,7 +447,7 @@ describe('the fire brings it back', () => {
 })
 
 describe('the clock running out is a check on the trigger', () => {
-  // 2026-10-05, the user: a new trigger may be wrong, so the clock is short and
+  // A new trigger may be wrong, so the clock is short and
   // each time it runs out the session re-checks the thing and the trigger.
   // One session's notes: a sweep wakes every task whose clock passed.
   const wakeNotes = (sid: string) => [...daemon.getCommandHistoryFor('send'), ...daemon.getCommandHistoryFor('start')]
