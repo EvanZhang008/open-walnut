@@ -118,7 +118,7 @@ describe('the synced copy answers when the primary cannot', () => {
     expect(res.headers['x-walnut-served-from']).toBe('replica-copy')
     expect(Buffer.compare(res.body as Buffer, PDF_BYTES)).toBe(0)
     // The primary was asked first, with the path exactly as the phone sent it.
-    expect(bridgeRequestMock).toHaveBeenCalledWith('__local__', 'fs.readBounded', { path: `${MAC}/${PDF_REL}` }, expect.any(Number))
+    expect(bridgeRequestMock).toHaveBeenCalledWith('__local__', 'fs.readBounded', expect.objectContaining({ path: `${MAC}/${PDF_REL}`, range: true }), expect.any(Number))
   })
 
   it('primary offline: the same file downloads, Range works, and the request repeats cleanly', async () => {
@@ -156,6 +156,18 @@ describe('the synced copy answers when the primary cannot', () => {
     expect(res.body.content).toBe('# hello')
     // A copy that may trail the primary never becomes an editor's write token.
     expect(res.body.contentHash).toBeUndefined()
+  })
+
+  it('a hidden note in the copy answers its stub, never its text', async () => {
+    await putCopy('notes/seed.md', '---\nid: n_seed\nwalnut_hidden: 1\n---\nthe beans are behind the shed\n')
+    offline()
+    for (const query of ['', '&raw=1', '&raw=1&download=1']) {
+      const res = await request(createApp()).get(`/api/v1/file-content?path=${encodeURIComponent(`${MAC}/notes/seed.md`)}${query}`)
+      expect(res.status, query).toBe(200)
+      const text = JSON.stringify(res.body) + (res.text ?? '')
+      expect(text, query).toContain('n_seed')
+      expect(text, query).not.toContain('beans')
+    }
   })
 
   it('primary offline or too old for media ranges: a large media copy remains seekable', async () => {

@@ -5,10 +5,19 @@ import { parseIfNoneMatch } from './file-content-validator.js'
 import {
   classifyBridgeReadFailure, FILE_RELAY_TIMEOUT_MS, MAX_BRIDGE_FILE_BYTES, readBridgeFile, type BridgeReadResult,
 } from './file-content-bridge.js'
+import { noteProtection, readableNoteText } from '../../core/notes/locked-note.js'
 
-/** Only raw audio/video uses the chunk lane; documents retain their whole-read cap. */
-export const BRIDGE_MEDIA_EXTENSIONS = new Set(['mp4', 'm4v', 'mov', 'webm', 'mp3', 'wav', 'm4a', 'ogg'])
+/** Raw bytes (media, documents, pictures, every download) cross in chunks, whatever the file's size.
+ *  Text and the JSON viewer keep the whole-read cap. */
 export const BRIDGE_MEDIA_CHUNK_BYTES = 1024 * 1024
+
+/** What of a file leaves the host: a hidden note's frontmatter and stub, as the primary itself answers
+ *  (docs/reference/locked-notes.md), else the bytes as they are. */
+export function shownBytes(filePath: string, buf: Buffer): Buffer {
+  if (!/\.md$/i.test(filePath)) return buf
+  const text = buf.toString('utf-8')
+  return noteProtection(text) === 'hidden' ? Buffer.from(readableNoteText(text), 'utf-8') : buf
+}
 
 type Failure = Exclude<BridgeReadResult, { status: 'ok' }>
 type Part = { size: number; offset: number; mtimeMs: number; version: string; buf: Buffer }
@@ -79,7 +88,7 @@ async function readPart(
 
 /** Returns a probe failure for the existing failure/copy ladder, or an old daemon's whole
  *  file (2 MB at most) for the whole-file answer; a started stream owns its errors. */
-export async function serveBridgeMedia(
+export async function serveBridgeBytes(
   req: Request, res: Response, host: string, filePath: string, ctype: string, download: boolean,
 ): Promise<BridgeReadResult | null> {
   let isClosed = res.destroyed || res.writableEnded
@@ -89,11 +98,16 @@ export async function serveBridgeMedia(
   if (isClosed) controller.abort()
   try {
     if (isClosed) return null
-    const probe = await readPart(host, filePath, 0, 0, controller.signal)
+    // A player asks for ranges, so its first read only learns the size. Any other file is read from the
+    // start at once: a small one (most pictures, a log still being written) is whole after one read.
+    const sizeOnly = req.method === 'HEAD' || /^(audio|video)\//.test(ctype)
+    const probe = await readPart(host, filePath, 0, sizeOnly ? 0 : BRIDGE_MEDIA_CHUNK_BYTES, controller.signal)
     if (isClosed || probe.status === 'closed') return null
     if (probe.status === 'whole') return { status: 'ok', buf: probe.buf }
     if (probe.status !== 'ok') return probe
     const meta = probe.part
+    const shown = shownBytes(filePath, meta.buf)
+    if (shown !== meta.buf) return { status: 'ok', buf: shown }
     const etag = `"${createHash('sha256').update(meta.version).digest('hex')}"`
     res.set('ETag', etag)
     const condition = parseIfNoneMatch(req.headers['if-none-match'])
@@ -122,12 +136,16 @@ export async function serveBridgeMedia(
     res.flushHeaders()
     for (let offset = start; offset <= end;) {
       if (isClosed || res.writableEnded) return null
-      const length = Math.min(BRIDGE_MEDIA_CHUNK_BYTES, end - offset + 1)
-      const chunk = await readPart(host, filePath, offset, length, controller.signal, meta)
-      if (isClosed || chunk.status === 'closed') return null
-      if (chunk.status !== 'ok') { res.destroy(); return null }
-      const ready = res.write(chunk.part.buf)
-      offset += length
+      let bytes = meta.buf.subarray(offset, end + 1)
+      if (bytes.length === 0) {
+        const length = Math.min(BRIDGE_MEDIA_CHUNK_BYTES, end - offset + 1)
+        const chunk = await readPart(host, filePath, offset, length, controller.signal, meta)
+        if (isClosed || chunk.status === 'closed') return null
+        if (chunk.status !== 'ok') { res.destroy(); return null }
+        bytes = chunk.part.buf
+      }
+      const ready = res.write(bytes)
+      offset += bytes.length
       if (!ready) {
         const drained = await new Promise<boolean>((resolve) => {
           const done = (ready: boolean) => {

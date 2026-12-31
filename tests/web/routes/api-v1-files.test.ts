@@ -166,6 +166,22 @@ describe('GET /api/v1/file-content', () => {
 // WKWebView HTML preview points here. Shares the internal route's raw
 // implementation AND its sandbox, so pin both behaviors on this edge too.
 describe('GET /api/v1/file-content?raw=1', () => {
+  it('a PDF named as a page is served as the PDF, by both URL shapes, under the same sandbox', async () => {
+    const pdf = Buffer.from('%PDF-1.4\n%\u00e2\u00e3 made-up bytes\n', 'latin1')
+    await fs.writeFile(path.join(base, 'plan.pdf'), pdf)
+    const page = path.join(base, 'plan.pdf.view.html')
+    for (const url of [`/api/v1/file-content?path=${encodeURIComponent(page)}&raw=1`, `/api/v1/file-raw/local${encodeURI(page)}`]) {
+      const res = await request(createApp()).get(url).buffer(true)
+      expect(res.status, url).toBe(200)
+      expect(res.headers['content-type'], url).toBe('application/pdf')
+      expect(pdf.equals(res.body), url).toBe(true)
+    }
+    const gone = await request(createApp()).get(`/api/v1/file-raw/local${encodeURI(path.join(base, 'gone.pdf.view.html'))}`)
+    expect(gone.status).toBe(404)
+    const out = await request(createApp()).get(`/api/v1/file-content?path=${encodeURIComponent(base + '/../../../etc/x.pdf.view.html')}&raw=1`)
+    expect(out.status).toBe(400)
+  })
+
   it('serves .html raw with text/html (WKWebView preview path)', async () => {
     const html = '<!doctype html><h1 id="t">HTML preview</h1><script>document.getElementById("t").textContent += " + JS"</script>'
     await fs.writeFile(path.join(base, 'page.html'), html)

@@ -294,7 +294,7 @@ path on the companion".
 | POST | `/api/v1/sessions/:id/saved/:savedId/release` | `{ token }`: the send was refused, it is saved again (cloud relays) |
 | GET | `/api/v1/files/list?path=&host=` | One directory level of a session file tree (cloud relays) |
 | GET | `/api/v1/files/resolve-path?rel=&cwd=&host=` | Resolve a transcript-mentioned path (cloud relays) |
-| GET | `/api/v1/files/locate?ref=&cwd=&host=&sessionId=` | Which host a tapped path lives on, the session's or another (cloud relays) |
+| GET | `/api/v1/files/locate?ref=&cwd=&host=&sessionId=&opensAnyFile=1` | Which host a tapped path lives on, the session's or another (cloud relays) |
 | GET | `/api/v1/file-content?path=&host=` | FileViewer text payload + `contentHash` (REPLICA: bounded bridge relay — 2MB cap 413, bridge down 503, old daemon 501) |
 | PUT | `/api/v1/file-content` | Save a file edit; optimistic lock via `expectedHash` → 409 (REPLICA: 403/501) |
 | GET | `/api/v1/config` | Read-only allowlist config projection + box diagnostics |
@@ -5620,6 +5620,11 @@ rejected, 4096-char cap.
   no `host`. A client never asks the person to pick a machine.
   REPLICA: relays as `server.files.locate`. An older primary answers 404: fall back
   to opening the path on the session's host.
+  `opensAnyFile=1` (additive, 2026-12): the client shows or downloads any file. Without
+  it, a found `<file>.pdf` is answered as `<file>.pdf.view.html`, because app builds before
+  it pick their viewer by the path's ending and have none for a PDF; their HTML preview is a
+  web view, which draws one. The raw reads (`file-content?raw=1`, `file-raw`) serve the PDF
+  itself, as `application/pdf`, under that name.
 - `GET /api/v1/file-content?path=&host=` → `{ "content", "size",
   "truncated", "binary", "extension", "error"?, "contentHash"? }` — the
   FileViewer JSON payload (text, truncated at 512 KB, binary-detected). A
@@ -5657,13 +5662,13 @@ rejected, 4096-char cap.
   preview iframe). Identical sandbox to the JSON path (one shared
   implementation); errors come back as plain-text bodies with the same
   status codes (404 missing, 502 remote transport).
-  **Raw media through a replica:** MP4, M4V, MOV, WebM, MP3, WAV, M4A and Ogg
-  stream in guarded 1 MB daemon reads, with no whole-file size cap. Each read
+  **Raw bytes through a replica:** media, PDF, Office documents, pictures and
+  every `download=1` stream in guarded 1 MB daemon reads, with no whole-file size cap. Each read
   and response backpressure wait has a 15 s deadline. Supports `HEAD`, single
   byte ranges (206/416), and a strong `ETag`; a mismatched `If-Range` returns
   the full current file (200). A file changing during transfer closes the
   response rather than mixing versions. An older daemon without range replies
-  answers `501 not_supported_cloud`. JSON and non-media bridge reads keep the
+  answers `501 not_supported_cloud`. JSON and raw text bridge reads keep the
   2 MB cap. The iOS file viewer downloads supported media with Bearer auth to
   an owned cache file, then uses the native player for playback and seeking.
 - `GET /api/v1/file-raw/<host>/<path...>[?download=1]` (additive, 2026-09): the

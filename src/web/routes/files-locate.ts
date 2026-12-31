@@ -34,6 +34,7 @@ import { getConfig } from '../../core/config-manager.js'
 import { hostDisplayName } from '../../core/hosts/host-display-name.js'
 import { parsePathRef, isUnsafePathRef } from '../../providers/path-ref-parse.js'
 import { FilesOpError, linkPathsExist, resolveSessionPath } from './files.js'
+import { asPdfPage } from './pdf-page.js'
 
 export interface LocateRequest {
   ref: unknown
@@ -50,6 +51,8 @@ export interface LocateRequest {
   /** Sessions that wrote the words ('__local__' for the person on the primary): their hosts are
    *  asked first of all when `anywhere` (several writers on a Board or a Brief). */
   hintSessions?: string[]
+  /** The asker is an app build with no PDF viewer: a found PDF is named as a page (pdf-page.ts). */
+  pdfAsPage?: boolean
 }
 
 /** The request as the web route, the v1 route and the replica relay hand it over. */
@@ -62,6 +65,7 @@ export function locateRequestOf(q: Record<string, unknown>): LocateRequest {
     ...(flag(q.anywhere) ? { anywhere: true } : {}),
     ...(str(q.taskId) ? { taskId: str(q.taskId) } : {}),
     ...(hintsOf(q.hintSessions).length ? { hintSessions: hintsOf(q.hintSessions) } : {}),
+    ...(flag(q.pdfAsPage) ? { pdfAsPage: true } : {}),
   }
 }
 
@@ -78,6 +82,7 @@ export function locateBodyOf(r: LocateRequest): Record<string, unknown> {
   if (r.sourceOnly) body.sourceOnly = true
   if (r.anywhere) body.anywhere = true
   if (r.hintSessions?.length) body.hintSessions = r.hintSessions
+  if (r.pdfAsPage) body.pdfAsPage = true
   return body
 }
 
@@ -247,6 +252,11 @@ async function locateAnywhere(req: LocateRequest, p: string, absolute: boolean, 
 }
 
 export async function locateClickedPath(req: LocateRequest): Promise<LocateResult> {
+  const located = await locate(req)
+  return req.pdfAsPage ? asPdfPage(located) : located
+}
+
+async function locate(req: LocateRequest): Promise<LocateResult> {
   if (!req.ref || typeof req.ref !== 'string' || req.ref.length > 4096) {
     throw new FilesOpError('Missing or invalid ref parameter', 400)
   }

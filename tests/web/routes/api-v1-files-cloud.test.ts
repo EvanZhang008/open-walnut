@@ -50,7 +50,8 @@ import { filesV1Router } from '../../../src/web/routes/files-v1.js'
 import { fileRawRouter } from '../../../src/web/routes/file-raw.js'
 import { errorHandler } from '../../../src/web/middleware/error-handler.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { BRIDGE_MEDIA_EXTENSIONS, serveBridgeMedia } from '../../../src/web/routes/file-content-bridge-media.js'
+import { serveBridgeBytes } from '../../../src/web/routes/file-content-bridge-media.js'
+import { RAW_INLINE_MIME } from '../../../src/web/routes/file-content.js'
 import { readBridgeFile } from '../../../src/web/routes/file-content-bridge.js'
 
 function createApp() {
@@ -111,9 +112,15 @@ describe('files list/resolve relay on a REPLICA', () => {
     expect(res.body).toMatchObject({ path: '/Users/me/v.mp4', found: true, elsewhere: true })
     expect(bridgeRequestMock).toHaveBeenCalledWith(
       '__local__', 'session.control',
-      { action: 'server.files.locate', sessionId: '__server__', params: { ref: '/Users/me/v.mp4', host: 'devbox', sessionId: 's1' } },
+      { action: 'server.files.locate', sessionId: '__server__', params: { ref: '/Users/me/v.mp4', host: 'devbox', sessionId: 's1', pdfAsPage: true } },
       30_000,
     )
+  })
+
+  it('an app build that shows any file asks for the file itself', async () => {
+    bridgeRequestMock.mockResolvedValue({ ok: true, result: { path: '/Users/me/plan.pdf', found: true } })
+    await request(createApp()).get('/api/v1/files/locate?ref=/Users/me/plan.pdf&opensAnyFile=1')
+    expect(bridgeRequestMock.mock.calls[0][2].params).toEqual({ ref: '/Users/me/plan.pdf' })
   })
 
   it('a source-bound locate keeps its boundary through the companion relay', async () => {
@@ -122,7 +129,7 @@ describe('files list/resolve relay on a REPLICA', () => {
     expect(res.status).toBe(200)
     expect(bridgeRequestMock).toHaveBeenCalledWith(
       '__local__', 'session.control',
-      { action: 'server.files.locate', sessionId: '__server__', params: { ref: '/repo/a.ts', host: 'devbox', sourceOnly: true } },
+      { action: 'server.files.locate', sessionId: '__server__', params: { ref: '/repo/a.ts', host: 'devbox', sourceOnly: true, pdfAsPage: true } },
       30_000,
     )
   })
@@ -473,15 +480,81 @@ describe('raw media uses guarded bridge chunks', () => {
     expect(bridgeRequestMock.mock.calls.every((c) => c[2].length === 0)).toBe(true)
   })
 
-  it('uses the range lane for each media extension but leaves JSON and document caps unchanged', async () => {
-    for (const ext of BRIDGE_MEDIA_EXTENSIONS) {
+  it('every type served as bytes uses the range lane; the JSON viewer and text keep the cap', async () => {
+    for (const [ext, type] of Object.entries(RAW_INLINE_MIME)) {
       mediaDaemon(Buffer.from([1, 2, 3]))
-      expect((await rawMedia(ext)).status).toBe(200)
+      const res = await rawMedia(ext)
+      expect(res.status, ext).toBe(200)
+      expect(res.headers['content-type'], ext).toBe(type)
+      expect(bridgeRequestMock.mock.calls[0][2], ext).toMatchObject({ range: true })
+      bridgeRequestMock.mockReset()
     }
     bridgeRequestMock.mockResolvedValue({ ok: false, error: 'fs.readBounded: too large (EFBIG)' })
     expect((await request(createApp()).get('/api/v1/file-content?path=/w/bytes.mp4&host=devbox')).status).toBe(413)
-    expect((await rawMedia('pdf')).status).toBe(413)
-    expect(bridgeRequestMock.mock.calls.at(-1)![2]).toEqual({ path: '/w/bytes.pdf' })
+    expect((await rawMedia('txt')).status).toBe(413)
+    expect(bridgeRequestMock.mock.calls.at(-1)![2]).toEqual({ path: '/w/bytes.txt' })
+  })
+
+  it('a document or any download over 2 MB arrives whole, with its type and its name', async () => {
+    for (const [file, query, type] of [
+      ['bytes.pdf', '', 'application/pdf'],
+      ['bytes.zip', '&download=1', 'application/octet-stream'],
+      ['bytes.csv', '&download=1', 'application/octet-stream'],
+      ['\u62a5\u544a.pdf', '&download=1', 'application/pdf'],
+    ]) {
+      mediaDaemon()
+      const res = await request(createApp())
+        .get(`/api/v1/file-content?path=${encodeURIComponent(`/w/${file}`)}&host=devbox&raw=1${query}`)
+        .buffer(true).parse(binaryParser)
+      expect(res.status, file).toBe(200)
+      expect(res.headers['content-type'], file).toBe(type)
+      if (query) expect(res.headers['content-disposition'], file).toContain(encodeURIComponent(file))
+      expectBytes(res.body, MEDIA_BYTES)
+    }
+  })
+
+  it('a small file is whole after one read, so one still being written is never cut', async () => {
+    let version = 0
+    bridgeRequestMock.mockImplementation(async (_host, _cmd, params) =>
+      ({ ...rangeReply(Buffer.from(`line ${++version}\n`), params), version: `v${version}` }))
+    const res = await request(createApp()).get('/api/v1/file-content?path=/w/run.log&host=devbox&raw=1&download=1')
+      .buffer(true).parse(binaryParser)
+    expect(res.status).toBe(200)
+    expect(res.body.toString()).toBe('line 1\n')
+    expect(bridgeRequestMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('a hidden note never leaves as its text: not as JSON, raw or a download, from its host', async () => {
+    const note = '---\nid: n_seed\nwalnut_hidden: 1\n---\nthe beans are behind the shed\n'
+    for (const query of ['', '&raw=1', '&raw=1&download=1']) {
+      bridgeRequestMock.mockImplementation(async (_host, _cmd, params) =>
+        params.range ? rangeReply(Buffer.from(note), params) : daemonOk(note))
+      const res = await request(createApp()).get(`/api/v1/file-content?path=/w/seed.md&host=devbox${query}`).buffer(true).parse(binaryParser)
+      expect(res.status, query).toBe(200)
+      const text = res.body.toString()
+      expect(text, query).not.toContain('beans')
+      expect(text, query).toContain('n_seed')
+      if (!query) expect(JSON.parse(text)).toMatchObject({ hidden: true })
+      if (!query) expect(JSON.parse(text).contentHash).toBeUndefined()
+    }
+  })
+
+  it('a PDF named as a page is the PDF, by both URL shapes; an HTML file of its own is not touched', async () => {
+    for (const url of [
+      '/api/v1/file-content?path=/w/plan.pdf.view.html&host=devbox&raw=1',
+      '/api/v1/file-raw/devbox/w/plan.pdf.view.html',
+    ]) {
+      mediaDaemon()
+      const res = await request(createApp()).get(url).buffer(true).parse(binaryParser)
+      expect(res.status, url).toBe(200)
+      expect(res.headers['content-type'], url).toBe('application/pdf')
+      expect(bridgeRequestMock.mock.calls.every((c) => c[2].path === '/w/plan.pdf'), url).toBe(true)
+      expectBytes(res.body, MEDIA_BYTES)
+      bridgeRequestMock.mockReset()
+    }
+    bridgeRequestMock.mockResolvedValue(daemonOk('<p>report</p>'))
+    await request(createApp()).get('/api/v1/file-raw/devbox/w/report.view.html')
+    expect(bridgeRequestMock.mock.calls[0][2]).toEqual({ path: '/w/report.view.html' })
   })
 
   it('an old daemon\'s whole file within the 2 MB cap is served whole, as before the range lane', async () => {
@@ -589,7 +662,7 @@ describe('raw media uses guarded bridge chunks', () => {
   })
 
   it('each raw media extension survives a recent bridge gap at its probe', async () => {
-    for (const ext of BRIDGE_MEDIA_EXTENSIONS) {
+    for (const ext of Object.keys(RAW_INLINE_MIME)) {
       bridgeRequestMock.mockReset().mockRejectedValueOnce(new BridgeOfflineError('devbox'))
         .mockImplementation(async (_host, _cmd, p) => rangeReply(MEDIA_BYTES, p))
       lastBridgeLossAtMock.mockReturnValue(Date.now())
@@ -682,7 +755,7 @@ describe('raw media uses guarded bridge chunks', () => {
     let written = new Promise<void>((resolve) => { wrote = resolve })
     res.write = vi.fn(() => { wrote(); return false })
     mediaDaemon()
-    const work = serveBridgeMedia({ headers: {}, method: 'GET' } as Request, res, 'devbox', '/w/bytes.mp4', 'video/mp4', false)
+    const work = serveBridgeBytes({ headers: {}, method: 'GET' } as Request, res, 'devbox', '/w/bytes.mp4', 'video/mp4', false)
     await written
     expect(bridgeRequestMock).toHaveBeenCalledTimes(2)
     expect(res.listenerCount('drain')).toBe(1)
@@ -709,7 +782,7 @@ describe('raw media uses guarded bridge chunks', () => {
     mediaDaemon()
     vi.useFakeTimers()
     try {
-      const work = serveBridgeMedia({ headers: {}, method: 'GET' } as Request, res, 'devbox', '/w/bytes.mp4', 'video/mp4', false)
+      const work = serveBridgeBytes({ headers: {}, method: 'GET' } as Request, res, 'devbox', '/w/bytes.mp4', 'video/mp4', false)
       await vi.advanceTimersByTimeAsync(0)
       expect(res.write).toHaveBeenCalledTimes(1)
       expect(res.listenerCount('drain')).toBe(1)
@@ -740,7 +813,7 @@ describe('raw media uses guarded bridge chunks', () => {
       ? rangeReply(MEDIA_BYTES, p) : new Promise(() => {}))
     vi.useFakeTimers()
     try {
-      const work = serveBridgeMedia({ headers: {}, method: 'GET' } as Request, res, 'devbox', '/w/bytes.mp4', 'video/mp4', false)
+      const work = serveBridgeBytes({ headers: {}, method: 'GET' } as Request, res, 'devbox', '/w/bytes.mp4', 'video/mp4', false)
       await vi.advanceTimersByTimeAsync(15_001)
       await work
       expect(res.destroy).toHaveBeenCalledTimes(1)

@@ -12,9 +12,9 @@
  * New model (the daemon-principle shape, CLAUDE.md): the daemon does the
  * host-local work — path sandbox (traversal/absolute checks, realpath
  * secret-path denylist) and the 2MB size cap are enforced HOST-SIDE by the
- * narrow `fs.readBounded` bridge command. Raw audio/video uses its guarded
- * 1 MB range branch without a total file-size cap; other formats retain the
- * whole-file cap. This module is the replica-side half: resolve the target host
+ * narrow `fs.readBounded` bridge command. Raw bytes (media, documents, pictures,
+ * every download) use its guarded 1 MB range branch without a total file-size cap;
+ * text and the JSON viewer retain the whole-file cap. This module is the replica-side half: resolve the target host
  * ('' / absent → '__local__', the primary), bridgeRequest the read with a
  * deadline, and map the outcome onto the frozen v1 vocabulary:
  *
@@ -44,7 +44,8 @@ import { sendV1Error } from './v1-control-relay.js'
 // note next to its use below — a copied table drifted and corrupted bytes).
 import { RAW_INLINE_MIME, rawTextMime, attachmentDisposition, sendRawText } from './file-content.js'
 import { resolveReplicaCopy } from './file-content-replica-copy.js'
-import { BRIDGE_MEDIA_EXTENSIONS, serveBridgeMedia } from './file-content-bridge-media.js'
+import { serveBridgeBytes, shownBytes } from './file-content-bridge-media.js'
+import { fileProtection } from '../../core/notes/locked-note-moves.js'
 import { LEADER_READ_DEADLINE_MS, mayTryLeaderReadAgain } from '../../core/leader-read-recovery.js'
 
 /** Primary box's daemon always registers under this bridge alias. */
@@ -331,11 +332,12 @@ export async function serveCloudFileContent(req: Request, res: Response, target?
     return
   }
 
-  const media = raw && BRIDGE_MEDIA_EXTENSIONS.has(ext)
-  const result = media
-    ? await serveBridgeMedia(req, res, hostAlias, filePath, RAW_INLINE_MIME[ext]!, download)
+  // Bytes that are not text cross in chunks, so no size limit applies to them.
+  const byteType = Object.hasOwn(RAW_INLINE_MIME, ext) ? RAW_INLINE_MIME[ext] : download ? 'application/octet-stream' : undefined
+  const result = raw && byteType
+    ? await serveBridgeBytes(req, res, hostAlias, filePath, byteType, download)
     : await bridgeReadFile(hostAlias, filePath)
-  if (result === null) return // Media stream (including disconnect) handled its response.
+  if (result === null) return // The stream (including disconnect) handled its response.
   if (result.status !== 'ok') {
     if (hostAlias === PRIMARY_BRIDGE_ALIAS && copyMayAnswer(result)) {
       const copy = await resolveReplicaCopy(filePath)
@@ -347,7 +349,7 @@ export async function serveCloudFileContent(req: Request, res: Response, target?
     answerFailure(res, result, raw ? 'raw' : 'json', ext)
     return
   }
-  const buf = result.buf
+  const buf = shownBytes(filePath, result.buf)
 
   if (raw) {
     // hasOwn guard: a file named e.g. "x.constructor" must not hit Object.prototype.
@@ -365,7 +367,7 @@ export async function serveCloudFileContent(req: Request, res: Response, target?
     return
   }
 
-  res.json(jsonPayloadFromBuffer(buf, ext, true))
+  res.json({ ...jsonPayloadFromBuffer(buf, ext, buf === result.buf), ...(buf === result.buf ? {} : { hidden: true }) })
 }
 
 /** JSON viewer payload — same shape/truncation contract as the shared core. */
@@ -414,6 +416,12 @@ async function serveReplicaCopy(
     path: requestPath, size: copy.size, why: opts.why,
   })
   res.set('X-Walnut-Served-From', 'replica-copy')
+  if (opts.ext === 'md' && (await fileProtection(copy.localPath)) === 'hidden') {
+    const stub = shownBytes(requestPath, await fsp.readFile(copy.localPath))
+    if (opts.raw) await sendRawText(res, opts.ext, stub.toString('utf-8'), req)
+    else res.json({ ...jsonPayloadFromBuffer(stub, opts.ext, false), hidden: true })
+    return
+  }
   if (opts.raw) {
     const { serveRawBytes } = await import('./file-content.js')
     const inlineType = Object.hasOwn(RAW_INLINE_MIME, opts.ext) ? RAW_INLINE_MIME[opts.ext] : undefined

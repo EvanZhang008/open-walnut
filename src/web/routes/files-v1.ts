@@ -22,8 +22,8 @@
  *   relay). The primary serves them exactly like a local request — including
  *   `host=` targets over its SSH daemon channel.
  * - file-content READS relay via the narrow `fs.readBounded` bridge command
- *   (2MB cap + path sandbox, both enforced HOST-SIDE by the target daemon —
- *   see file-content-bridge.ts). NOT fs.read: the bridge still never grants
+ *   (path sandbox enforced HOST-SIDE by the target daemon; text whole up to 2MB, raw bytes and
+ *   downloads of any size in 1MB chunks, see file-content-bridge.ts). NOT fs.read: the bridge still never grants
  *   arbitrary/unbounded reads on exec hosts. Replica-local safe-root reads
  *   (stream mirrors) stay local; oversize → 413, bridge down → 503, an old
  *   daemon → 501 (self-heals on auto-deploy). WRITES still do not relay.
@@ -38,6 +38,7 @@ import { log } from '../../logging/index.js'
 import { relayControlAction, sendV1Error as sendError } from './v1-control-relay.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { isCompanion } from '../../core/server-role.js'
+import { fileOfPdfPage } from './pdf-page.js'
 
 export const filesV1Router = Router()
 
@@ -89,10 +90,11 @@ filesV1Router.get('/files/list', async (req: Request, res: Response, next: NextF
 // GET /api/v1/files/locate?ref=&cwd=&host=&sessionId=[&anywhere=1&taskId=] — where a tapped path
 // lives: the session's host, else whichever of the user's other hosts has it
 // (files-locate.ts). The phone opens it from `host`; `missing` names the hosts asked.
+// `opensAnyFile=1`: the app shows any file; without it a PDF is named as a page (pdf-page.ts).
 filesV1Router.get('/files/locate', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { locateClickedPath, locateRequestOf, locateBodyOf } = await import('./files-locate.js')
-    const params = locateRequestOf(req.query)
+    const params = locateRequestOf({ ...req.query, pdfAsPage: req.query.opensAnyFile !== '1' })
     if (isCompanion()) {
       await relayControlAction(res, 'server.files.locate', SERVER_RELAY_SID, locateBodyOf(params), 200)
       return
@@ -171,7 +173,11 @@ filesV1Router.get('/file-content', async (req: Request, res: Response, next: Nex
     // on the next auto-deploy.
     if (CLOUD_MODE) {
       const { serveCloudFileContent } = await import('./file-content-bridge.js')
-      await serveCloudFileContent(req, res)
+      const raw = req.query.raw === '1' || req.query.raw === 'true'
+      const download = req.query.download === '1' || req.query.download === 'true'
+      await serveCloudFileContent(req, res, {
+        path: raw ? fileOfPdfPage(req.query.path) : req.query.path, host: req.query.host, raw, download,
+      })
       return
     }
     const {
@@ -181,7 +187,7 @@ filesV1Router.get('/file-content', async (req: Request, res: Response, next: Nex
     try {
       if (req.query.raw === '1' || req.query.raw === 'true') {
         const download = req.query.download === '1' || req.query.download === 'true'
-        await serveRawFileContent(req, res, req.query.path, host, download)
+        await serveRawFileContent(req, res, fileOfPdfPage(req.query.path), host, download)
         return
       }
       const payload = await readFileContentPayload(req.query.path, host)
@@ -347,7 +353,7 @@ filesV1Router.get('/file-raw/:host/*rest', async (req: Request, res: Response, n
     const host = hostFromSegment(String(req.params.host ?? ''))
     const restParam = (req.params as Record<string, unknown>).rest
     const rest = Array.isArray(restParam) ? restParam.join('/') : String(restParam ?? '')
-    const filePath = pathFromRemainder(rest)
+    const filePath = fileOfPdfPage(pathFromRemainder(rest))
     const download = req.query.download === '1' || req.query.download === 'true'
     if (CLOUD_MODE) {
       // Served in place by the bridge relay. A 302 to the query-shaped URL

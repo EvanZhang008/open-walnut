@@ -129,6 +129,22 @@ describe('locateClickedPath', () => {
     expect(state.asked).toEqual(['devbox'])
   })
 
+  it('names a found PDF as a page only for an app build with no PDF viewer', async () => {
+    const { filesV1Router } = await import('../../../src/web/routes/files-v1.js')
+    const phone = express().use('/api/v1', filesV1Router)
+    const ask = async (ref: string, more = {}) =>
+      (await request(phone).get('/api/v1/files/locate').query({ ref, host: 'devbox', ...more })).body
+    state.disk.devbox['/home/someone/Plan.PDF'] = true
+    state.disk.devbox['/home/someone/plan.docx'] = true
+    expect(await ask('/home/someone/Plan.PDF')).toMatchObject({ path: '/home/someone/Plan.PDF.view.html', found: true })
+    expect(await ask('/home/someone/Plan.PDF', { opensAnyFile: '1' })).toMatchObject({ path: '/home/someone/Plan.PDF', found: true })
+    expect(await ask('/home/someone/plan.docx')).toMatchObject({ path: '/home/someone/plan.docx', found: true })
+    const gone = await ask('/home/someone/gone.pdf', { sourceOnly: '1' })
+    expect(gone).toMatchObject({ path: '/home/someone/gone.pdf', found: false })
+    // The web console asks its own route, which never renames a file.
+    expect(await locateClickedPath({ ref: '/home/someone/Plan.PDF', host: 'devbox' })).toMatchObject({ path: '/home/someone/Plan.PDF' })
+  })
+
   it('a source-bound reference keeps an unavailable host without probing other disks', async () => {
     state.disk[''][LINUX_FILE] = true
     const r = await locateClickedPath({ ref: LINUX_FILE, host: 'devbox', sourceOnly: true })
