@@ -151,9 +151,8 @@ export async function owedToUser(task: Task): Promise<OwedItem[]> {
     if (item && !item.place && item.text === words.replace(/\s+/g, ' ').trim()) item.place = place;
   };
   try {
-    const { listLetters } = await import('../human-inbox/store.js');
-    const { letters } = await listLetters({ archived: false });
-    for (const l of letters) {
+    const { openLettersNow } = await import('../human-inbox/store.js');
+    for (const l of await openLettersNow()) {
       if (!awaitsUserDecision(l) || l.sender?.taskId !== task.id) continue;
       const place = { letter: l.id }, text = letterItemText(l.subject);
       standsFor('letter', l.subject, place);

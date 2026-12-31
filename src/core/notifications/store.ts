@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
+import { readJsonFileKept } from '../../utils/json-kept.js';
 import { log } from '../../logging/index.js';
 import { conditionKeysOf } from './route-condition.js';
 import { WRITER_ORIGIN, type NotificationOrigin } from './origin.js';
@@ -309,11 +310,14 @@ async function readStore(): Promise<NotificationsStore> {
  * locked path — which is exactly the code that moves the corrupt file aside
  * and retries — and an edge signal like a host reconnect never re-fires, so
  * the whole fan-out would be stranded unresolved forever.
+ *
+ * Shared by every such look and frozen (utils/json-kept.ts): each host that connects or goes looks, so
+ * a batch of hosts parsed the unchanged file over a thousand times (2026-12-31: 180 MB of text).
  */
-async function readStoreOrNull(): Promise<NotificationsStore | null> {
+async function readStoreOrNull(): Promise<Readonly<NotificationsStore> | null> {
   await seedCompanionStore();
   try {
-    return normalizeStore(await readJsonFile<unknown>(NOTIFICATIONS_FILE, null));
+    return normalizeStore(await readJsonFileKept<unknown>(NOTIFICATIONS_FILE, null));
   } catch {
     return null;
   }

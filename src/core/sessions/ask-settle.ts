@@ -145,8 +145,8 @@ async function promptSettler(input: SettleInput): Promise<() => Promise<SettledV
 }
 
 async function letterSettler(input: SettleInput): Promise<() => Promise<SettledVia>> {
-  const { listLetters, settleLetter, LetterError } = await import('../human-inbox/store.js');
-  const { letters } = await listLetters({ archived: false });
+  const { openLettersNow, settleLetter, LetterError } = await import('../human-inbox/store.js');
+  const letters = await openLettersNow();
   const letter = letters
     .filter((l) => awaitsUserDecision(l) && l.sender?.taskId === input.target.id)
     .sort((a, b) => b.createdAt - a.createdAt)[0];

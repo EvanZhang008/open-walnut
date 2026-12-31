@@ -64,7 +64,7 @@ export function completedByPerson(event: { source?: string; actorSid?: string })
 
 async function archiveFor(tasks: Array<{ id: string; ctx: CompletionContext }>): Promise<string[]> {
   if (!tasks.length) return [];
-  const { listLetters, archiveLettersWhere } = await import('./store.js');
+  const { openLettersNow, archiveLettersWhere } = await import('./store.js');
   const byId = new Map(tasks.map((t) => [t.id, t.ctx]));
   const pick = (l: LetterRecord): boolean => {
     const tid = l.sender?.taskId;
@@ -72,7 +72,7 @@ async function archiveFor(tasks: Array<{ id: string; ctx: CompletionContext }>):
     return !!ctx && archivesOnCompletion(l, tid!, ctx);
   };
   // Read first: most completions have no such letter, and those should not rewrite the store.
-  const { letters } = await listLetters({ archived: false });
+  const letters = await openLettersNow();
   if (!letters.some(pick)) return [];
   const ids = await archiveLettersWhere(pick, 'task_completed');
   if (ids.length) log.notif.info('human-inbox: archived letters of completed tasks', { taskIds: tasks.map((t) => t.id), letterIds: ids });
@@ -89,9 +89,9 @@ export function onTaskCompleted(task: Pick<Task, 'id'>, ctx: CompletionContext):
  * (decision-settle.ts): a completed task waits on no answer.
  */
 export async function settleOnCompletion(task: Pick<Task, 'id' | 'title' | 'completed_at' | 'agent_id'>): Promise<string[]> {
-  const { listLetters, settleLettersWhere } = await import('./store.js');
+  const { openLettersNow, settleLettersWhere } = await import('./store.js');
   const { completionSettleReason } = await import('./decision-settle.js');
-  const { letters } = await listLetters({ archived: false });
+  const letters = await openLettersNow();
   if (!letters.some((l) => completionSettleReason(l, task))) return [];
   const { walnutLetterLanguage } = await import('./walnut-letters/languages.js');
   const lang = await walnutLetterLanguage();
@@ -102,10 +102,10 @@ export async function settleOnCompletion(task: Pick<Task, 'id' | 'title' | 'comp
 
 /** The open decision letters of tasks completed while nothing listened (a restart, an older Walnut), settled on a clock (needs-recheck.ts). */
 export async function settleMissedCompletions(): Promise<string[]> {
-  const { listLetters, settleLettersWhere } = await import('./store.js');
+  const { openLettersNow, settleLettersWhere } = await import('./store.js');
   const { isLeftBehindDecision, completionSettleReason } = await import('./decision-settle.js');
   const { listTasksByIds } = await import('../task-manager.js');
-  const ids = [...new Set((await listLetters({ archived: false })).letters.filter(isLeftBehindDecision).map((l) => l.sender.taskId!))];
+  const ids = [...new Set((await openLettersNow()).filter(isLeftBehindDecision).map((l) => l.sender.taskId!))];
   const complete = new Map((ids.length ? await listTasksByIds(ids) : []).filter((t) => t.phase === 'COMPLETE').map((t) => [t.id, t]));
   if (!complete.size) return [];
   const { walnutLetterLanguage } = await import('./walnut-letters/languages.js');

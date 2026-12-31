@@ -52,8 +52,8 @@ export async function walnutLetterDoneReason(letter: LetterRecord, now = Date.no
 }
 
 export async function settleUnneededWalnutLetters(now = Date.now()): Promise<Array<{ id: string; reason: string }>> {
-  const { listLetters, settleLettersWhere } = await import('../store.js');
-  const open = (await listLetters({ archived: false })).letters.filter((l) => !l.answered && !l.archived);
+  const { openLettersNow, settleLettersWhere } = await import('../store.js');
+  const open = (await openLettersNow()).filter((l) => !l.answered);
   const ctx = await stillNeededContext(now);
   const reasons = new Map<string, string>();
   for (const letter of open) {

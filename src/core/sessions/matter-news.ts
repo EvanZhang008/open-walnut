@@ -43,9 +43,9 @@ export async function runMatterNews(nowMs = Date.now()): Promise<string[]> {
     const all = await listTasks();
     const index = matterIndex(all);
     const quieted = new Set(all.flatMap((t) => (t.team_stop?.members ?? []).map((m) => m.id)));
-    const { listLetters } = await import('../human-inbox/store.js');
+    const { openLettersNow } = await import('../human-inbox/store.js');
     const { awaitsUserDecision } = await import('../human-inbox/open-decision.js');
-    const open = (await listLetters({ archived: false }).catch(() => ({ letters: [] }))).letters.filter(awaitsUserDecision);
+    const open = (await openLettersNow().catch(() => [])).filter(awaitsUserDecision);
     const senders = new Set(open.map((l) => l.sender?.taskId).filter((id): id is string => !!id));
     const words = new Map((await readOpenLetterTexts(open.map((l) => ({ id: l.id, subject: l.subject, taskId: l.sender?.taskId })), senders).catch(() => [])).map((l) => [l.id, l.text] as const));
     const letters = open;

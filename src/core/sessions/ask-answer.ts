@@ -107,8 +107,8 @@ function finishedAskOf(t: Pick<Task, 'status_report'>): OpenAsk {
 async function askPutAt(target: Task, where: AskWhere): Promise<string | null> {
   if (where === 'letter') {
     try {
-      const { listLetters } = await import('../human-inbox/store.js');
-      const { letters } = await listLetters({ archived: false });
+      const { openLettersNow } = await import('../human-inbox/store.js');
+      const letters = await openLettersNow();
       const letter = letters.filter((l) => awaitsUserDecision(l) && l.sender?.taskId === target.id)
         .sort((a, b) => b.createdAt - a.createdAt)[0];
       return letter ? new Date(letter.createdAt).toISOString() : null;

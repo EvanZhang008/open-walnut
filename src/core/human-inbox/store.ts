@@ -1125,6 +1125,15 @@ export async function openLettersShared(opts: { readErrors?: 'throw' } = {}): Pr
 }
 
 /**
+ * openLettersShared once every write already asked for has landed: what `listLetters({ archived: false })`
+ * lists, for a look before a write under the lock ("does this task hold a letter?"). Each completed task
+ * looked three times, each making all of the inbox afresh (2026-12-31: 49 tasks completed in two minutes).
+ */
+export function openLettersNow(): Promise<readonly LetterRecord[]> {
+  return withWriteLock(() => openLettersShared());
+}
+
+/**
  * Envelopes only (the index carries no body content). `archived: true` returns
  * the archive instead of the feed; `unreadCount` always counts the LIVE feed, so
  * archiving an unread letter clears its badge.
