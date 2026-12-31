@@ -343,6 +343,8 @@ enum KeptWrites {
     nonisolated static let tooOldWords = "Not sent: Walnut was away for more than 3 days."
     /// Said on the card while it waits. English UI text, the web's words.
     nonisolated static let waitingWords = "Saved here. It goes through when Walnut is back."
+    /// The same in a card's one line, in the place of its status.
+    nonisolated static let waitingShort = "Saved here"
     nonisolated static let keptFor: TimeInterval = 3 * 86_400
     /// The card says it waits once no answer came this long (a try that fails sooner says it at the second one).
     nonisolated static let sayAfter: TimeInterval = 4

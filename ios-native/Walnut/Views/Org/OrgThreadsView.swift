@@ -1799,7 +1799,7 @@ struct OrgThreadCard: View {
                 card
             } else if keysBelow {
                 OrgFoldedThread(title: t.title, latest: latestLine, status: status, note: lineNote(status), greyed: ackStayed,
-                                greyedWord: ackSnoozedWord ?? OrgStatusWords.acknowledged, lit: highlighted,
+                                greyedWord: keptHere ? KeptWrites.waitingShort : ackSnoozedWord ?? OrgStatusWords.acknowledged, lit: highlighted,
                                 focus: $titleFocus, onUndo: ackStayed && ackUndoCard ? { onAckUndo(nil) } : nil) { show() }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("org.thread.\(t.id)")
@@ -1867,8 +1867,9 @@ struct OrgThreadCard: View {
     /// His Follow up answered the last of its conversations that asked for him; greyed, it keeps its place.
     private var followedAll: Bool { !(keysBelow ? ackStayedBoxes : ackFollowedBoxes).isEmpty && othersWait == false }
 
-    /// Where its line says more than its status: when a snoozed one comes back, or an older server's word.
+    /// Where its line says more than its status: what he did waits on this phone, when a snoozed one comes back, or an older server's word.
     private func lineNote(_ status: OrgKeysBelow.Status?) -> String? {
+        if keptHere { return KeptWrites.waitingShort }
         if snoozed, let s = t.snoozed { return OrgStatusWords.snoozedUntil(s.until, now: now) }
         return status == nil ? OrgThreadTriage.tagLabel(t, inView: inView, now: now, doneKinds: doneKinds) : nil
     }
@@ -1882,6 +1883,7 @@ struct OrgThreadCard: View {
 
     /// A folded row's second line: when a snoozed thread comes back, else its state and age.
     private var rowLine: String {
+        if keptHere { return KeptWrites.waitingShort }
         if snoozed, let sn = t.snoozed { return OrgStatusWords.snoozedUntil(sn.until, now: now) }
         return "\(watched ? "Watching · " : "")\(OrgThreadTriage.tagLabel(t, inView: inView, now: now, doneKinds: doneKinds)) · \(timeAgo)"
     }
