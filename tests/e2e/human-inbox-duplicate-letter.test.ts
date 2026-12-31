@@ -77,6 +77,19 @@ describe('duplicate letters from one sender', () => {
     expect((await fromTask(taskId)).map((l) => l.subject).sort()).toEqual([ACCESS, DELETE, DELETE].sort());
   });
 
+  it('a letter that differs only deep in its body, at the same size, goes; so does such a reply', async () => {
+    const { sid } = await sessionTask('Shelf label sizes');
+    const long = (end: string) => `The label check listed them; no shelf has used them for months. ${'All of them are plain. '.repeat(400)}${end}`;
+    const first = await run('human_inbox_send', decision(DELETE, { markdown: long('Row 4.') }), sid);
+    const second = await run('human_inbox_send', decision(DELETE, { markdown: long('Row 7.') }), sid);
+    expect(second.letterId).not.toBe(first.letterId);
+    await expect(run('human_inbox_send', decision(DELETE, { markdown: long('Row 7.') }), sid)).rejects.toThrow(/duplicate_letter/);
+    const reply = (end: string) => run('human_inbox_reply', { letter: first.letterId, text: 'Checked again.', markdown: long(end) }, sid);
+    await reply('Row 4.');
+    await reply('Row 7.');
+    await expect(reply('Row 7.')).rejects.toThrow(/duplicate_reply/);
+  });
+
   it('a letter its sender withdrew may be sent again at once', async () => {
     const { sid } = await sessionTask('Withdraw and resend');
     const first = await run('human_inbox_send', decision(DELETE), sid);

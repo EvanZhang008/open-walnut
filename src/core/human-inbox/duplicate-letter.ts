@@ -33,18 +33,23 @@ export function normalizeText(value: unknown): string {
   return String(value ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim().replace(/[\s\p{P}\p{S}]+$/u, '');
 }
 
-/** What tells one letter from another here: its subject, its kind, its first words and its body's size. */
+/** What tells one letter from another here: its subject, its kind, its first words and its body, by a hash of the whole of it. */
 type LetterWords = Pick<LetterRecord, 'subject' | 'type' | 'textPreview' | 'bodyBytes' | 'sender'>;
-const bytesOf = (l: LetterWords): string => JSON.stringify([l.subject, l.type, l.textPreview, l.bodyBytes]);
+const bytesOf = (l: LetterWords, body?: string): string => JSON.stringify([l.subject, l.type, l.textPreview, l.bodyBytes, body]);
 
-/** The letter of the same sender that `input` is a second try of, newest first, or null. */
-export function findDuplicateLetter(input: LetterWords, letters: readonly LetterRecord[], nowMs: number): LetterRecord | null {
+/**
+ * The letter of the same sender that `input` is a second try of, newest first, or null. `body`: the hash of the
+ * body of `input`, and what is known of a stored one's (none, after a restart: that letter is taken as another).
+ */
+export function findDuplicateLetter(
+  input: LetterWords, letters: readonly LetterRecord[], nowMs: number, body?: { own: string; of: (l: LetterRecord) => string | undefined },
+): LetterRecord | null {
   const key = senderKey(input.sender);
   if (!key) return null;
-  const again = { text: bytesOf(input), at: nowMs };
+  const again = { text: bytesOf(input, body?.own), at: nowMs };
   let hit: LetterRecord | null = null;
   for (const l of letters) {
-    if (senderKey(l.sender) !== key || !isRetryOf(again, { text: bytesOf(l), at: l.createdAt })) continue;
+    if (senderKey(l.sender) !== key || !isRetryOf(again, { text: bytesOf(l, body?.of(l)), at: l.createdAt })) continue;
     // A letter its sender withdrew, or one settled as needed no more, may be sent again.
     if (l.settled || l.answered?.actionId === 'withdrawn') continue;
     if (!hit || l.createdAt > hit.createdAt) hit = l;
@@ -61,12 +66,13 @@ export function findOpenAsks(sender: LetterSender, letters: readonly LetterRecor
 /** The thread's last turn when it is an agent's and this one is a second try of it, or null. */
 export function findDuplicateReply(
   letter: Pick<LetterRecord, 'thread'>,
-  reply: { text: string; bodyBytes?: number },
+  reply: { text: string; bodyBytes?: number; body?: string },
   nowMs: number,
+  bodyOf: (file: string) => string | undefined = () => undefined,
 ): { at: number; text: string } | null {
   // His words came in between: whatever the reply says, it answers them.
   const last = letter.thread.at(-1);
-  if (last?.from !== 'agent' || last.bodyBytes !== reply.bodyBytes) return null;
+  if (last?.from !== 'agent' || last.bodyBytes !== reply.bodyBytes || (reply.body && (!last.bodyFile || bodyOf(last.bodyFile) !== reply.body))) return null;
   return isRetryOf({ text: reply.text, at: nowMs }, last) ? { at: last.at, text: last.text } : null;
 }
 

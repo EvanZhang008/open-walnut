@@ -54,6 +54,21 @@ describe('duplicate letters: the pure rules', () => {
     expect(findDuplicateLetter(again(outside), [letter({ createdAt: NOW - 1_000, ...outside })], NOW)).toBeNull();
   });
 
+  it('another body of the same size is another letter, and another reply', () => {
+    const first = letter({ createdAt: NOW - 1_000, bodyBytes: 40 });
+    const again = letter({ createdAt: NOW, bodyBytes: 40 });
+    const known = (hash?: string) => ({ own: 'h1', of: () => hash });
+    expect(findDuplicateLetter(again, [first], NOW, known('h1'))?.id).toBe(first.id);
+    expect(findDuplicateLetter(again, [first], NOW, known('h2'))).toBeNull();
+    // One whose body nobody knows any more (a restart) is shown again, never swallowed.
+    expect(findDuplicateLetter(again, [first], NOW, known())).toBeNull();
+    const l = letter({ thread: [{ from: 'agent', text: 'Done.', at: NOW - 2_000, bodyFile: 'a.r0.md', bodyBytes: 40 }] });
+    const reply = { text: 'Done.', bodyBytes: 40, body: 'h1' };
+    expect(findDuplicateReply(l, reply, NOW, () => 'h1')).not.toBeNull();
+    expect(findDuplicateReply(l, reply, NOW, () => 'h2')).toBeNull();
+    expect(findDuplicateReply(l, reply, NOW)).toBeNull();
+  });
+
   it('the sender\'s unanswered decision letters are found, whatever they ask, newest first; an answered, settled or archived one is not', () => {
     const [old, newer] = [letter({ createdAt: NOW - 3 * 60 * 60_000 }), letter({ createdAt: NOW - 60_000, subject: ACCESS })]
     expect(findOpenAsks(LEAD, [old, newer]).map((l) => l.id)).toEqual([newer.id, old.id]);

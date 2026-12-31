@@ -40,6 +40,7 @@ import {
 } from './normalize.js';
 import { statStagedBody, takeStagedBody } from './staged-body.js';
 import { validateNewItems, allLetterItems, assertItemIds } from './item-schema.js';
+import { BoundedCache } from '../../lib/bounded-cache.js';
 import { duplicateLetterMessage, duplicateReplyMessage, findDuplicateLetter, findDuplicateReply, senderKey } from './duplicate-letter.js';
 import { cleanPictureNames } from '../answer-pictures.js';
 import type { AwayThreadMark, InboxItemReceipt } from './types.js';
@@ -320,8 +321,11 @@ async function writeBodyFile(fileName: string, content: string): Promise<void> {
  * checked the same way whichever lane produced it.
  */
 type BodySource =
-  | { kind: 'inline'; text: string; bytes: number }
-  | { kind: 'staged'; ref: string; bytes: number };
+  | { kind: 'inline'; text: string; bytes: number; hash: string }
+  | { kind: 'staged'; ref: string; bytes: number; hash: string };
+
+/** The hash of each body written lately, by its file's name, for the look at a send tried twice within seconds (duplicate-letter.ts). */
+const bodyHashes = new BoundedCache<string>(200);
 
 /** Resolve + size-check one body field pair (`html` or `htmlRef`, `markdown`). */
 async function resolveBodySource(
@@ -334,8 +338,12 @@ async function resolveBodySource(
     // they get translated rather than escaping as a 500: an expired ref is a 404
     // that says "upload it again", a path-shaped ref is a 400.
     let bytes: number;
+    const hash = crypto.createHash('sha256');
     try {
-      ({ bytes } = await statStagedBody(ref));
+      const staged = await statStagedBody(ref);
+      bytes = staged.bytes;
+      assertBodyBytes(bytes, field);
+      for await (const chunk of fs.createReadStream(staged.path)) hash.update(chunk as Buffer);
     } catch (err) {
       const e = err as { name?: string; code?: string; status?: number; message?: string };
       if (e?.name === 'StagedBodyError') {
@@ -347,13 +355,12 @@ async function resolveBodySource(
       }
       throw err;
     }
-    assertBodyBytes(bytes, field);
-    return { kind: 'staged', ref, bytes };
+    return { kind: 'staged', ref, bytes, hash: hash.digest('hex') };
   }
   const text = value as string;
   const bytes = Buffer.byteLength(text, 'utf-8');
   assertBodyBytes(bytes, field);
-  return { kind: 'inline', text, bytes };
+  return { kind: 'inline', text, bytes, hash: crypto.createHash('sha256').update(text).digest('hex') };
 }
 
 /**
@@ -956,6 +963,7 @@ export async function sendLetterOnce(
   // read as a corrupt letter. A body file with no index entry is invisible junk.
   const bodyFile = path.join(BODIES_DIR, `${id}.${bodyExt(bodyFormat)}`);
   await commitBodySource(`${id}.${bodyExt(bodyFormat)}`, bodySource);
+  bodyHashes.set(`${id}.${bodyExt(bodyFormat)}`, bodySource.hash);
   // The words Walnut adds itself (a moved alert's close, a full letter's pointer) are in the user's language.
   const lang = await walnutLetterLanguage().catch(() => 'en' as const);
   // A letter that already names as many machines as it holds, told where this ask went instead.
@@ -1024,7 +1032,7 @@ export async function sendLetterOnce(
       }
       if (opts.refuseDuplicate && !opKey) {
         const now = Date.now();
-        const dup = findDuplicateLetter(record, store.letters, now);
+        const dup = findDuplicateLetter(record, store.letters, now, { own: bodySource.hash, of: (l) => bodyHashes.get(`${l.id}.${bodyExt(l.bodyFormat)}`) });
         if (dup) {
           log.notif.info('human-inbox: duplicate letter refused', { taskId: record.sender.taskId, senderSessionId: record.sender.sessionId, firstLetterId: dup.id });
           throw new LetterError(duplicateLetterMessage(dup, now), 'duplicate_letter', 409);
@@ -1338,7 +1346,7 @@ export async function agentReply(id: string, input: AgentReplyInput, opts: { qui
     catch (error) { throw invalid(errMsg(error)); }
     if (opts.refuseDuplicate) {
       const now = Date.now();
-      const dup = findDuplicateReply(letter, { text: boundThreadText(text), ...(richSource !== null ? { bodyBytes: richSource.bytes } : {}) }, now);
+      const dup = findDuplicateReply(letter, { text: boundThreadText(text), ...(richSource !== null ? { bodyBytes: richSource.bytes, body: richSource.hash } : {}) }, now, (file) => bodyHashes.get(file));
       if (dup) throw new LetterError(duplicateReplyMessage(letter.id, dup.at, now), 'duplicate_reply', 409);
     }
     const entry: ThreadEntry = {
@@ -1351,6 +1359,7 @@ export async function agentReply(id: string, input: AgentReplyInput, opts: { qui
       entry.bodyFormat = richFormat;
       entry.bodyFile = bodyFileToWrite;
       entry.bodyBytes = richSource.bytes;
+      bodyHashes.set(bodyFileToWrite, richSource.hash);
     }
     letter.thread.push(entry);
     // A folded update's task pills join the letter's (away-thread.ts).
