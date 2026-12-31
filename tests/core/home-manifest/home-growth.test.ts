@@ -34,7 +34,7 @@ const OPEN: readonly string[] = [
 
 /** Where the shared rounds start: `[file, what it must call]`. A limit in a list nobody runs would pass the check of the tables. */
 const CLOCKS: readonly (readonly [string, string])[] = [
-  ['src/core/task-dir-sweep.ts', 'limitHomeStoresQuietly'], ['src/core/task-dir-sweep.ts', 'limitHomeStores'], ['src/web/server.ts', 'limitHomeStores'],
+  ['src/core/home-limits.ts', 'walkDaily'], ['src/core/task-dir-sweep.ts', 'limitHomeStoresQuietly'], ['src/core/task-dir-sweep.ts', 'limitHomeStores'], ['src/web/server.ts', 'limitHomeStores'],
   ['src/providers/daemon-standalone.ts', 'limitHostExecLogs'], ['src/providers/daemon-standalone.ts', 'limitLogs'],
   ['src/providers/host-exec-core.ts', 'limitRunLogs'], ['src/providers/host-exec-core.ts', 'cutAudit'],
 ]

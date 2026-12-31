@@ -143,12 +143,12 @@ const LOOK_AGAIN_MS = 5 * 60_000;
 export async function sweepWriteTemps(home = WALNUT_HOME, o: { now?: number; againMs?: number; stop?: () => boolean } = {}): Promise<Removed> {
   const out: Removed = { files: 0, bytes: 0 };
   const now = o.now ?? Date.now(), stop = o.stop ?? (() => false);
-  const disk = (await fsp.lstat(home).catch(() => null))?.dev;
+  const disk = (await fsp.stat(home).catch(() => null))?.dev; // the home itself may be a link
   const old: Array<{ file: string; mtimeMs: number; size: number }> = [];
   const folders = [home];
   for (let dir = folders.pop(); dir !== undefined; dir = folders.pop()) {
     if (stop()) return out;
-    if ((await fsp.lstat(dir).catch(() => null))?.dev !== disk) continue;
+    if (dir !== home && (await fsp.lstat(dir).catch(() => null))?.dev !== disk) continue;
     const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const e of entries) {
       const file = path.join(dir, e.name);
@@ -161,7 +161,7 @@ export async function sweepWriteTemps(home = WALNUT_HOME, o: { now?: number; aga
     }
   }
   if (old.length === 0) return out;
-  await new Promise<void>((resolve) => { setAwakeTimeout(resolve, o.againMs ?? LOOK_AGAIN_MS); });
+  await new Promise<void>((resolve) => { setAwakeTimeout(resolve, o.againMs ?? LOOK_AGAIN_MS, { wallCeiling: false }); });
   for (const t of old) {
     if (stop()) return out;
     if (!(await unlinkUnchanged(t.file, t.mtimeMs))) continue;

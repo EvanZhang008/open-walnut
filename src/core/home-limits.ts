@@ -83,11 +83,13 @@ export async function trimSwitchLogs(home = WALNUT_HOME, max?: number, keep?: nu
 }
 
 let walkedAt = 0
-/** The write temps' walk reads every folder of the home, for a few small files: once a day is enough. */
+let walking = false
+/** The write temps' walk reads every folder of the home, for a few small files: once a day is enough, and none while one is still waiting for a disk that went away. */
 async function walkDaily(): Promise<Removed> {
-  if (Date.now() - walkedAt < DAY_MS - 60 * 60_000) return NONE
+  if (walking || Date.now() - walkedAt < DAY_MS - 60 * 60_000) return NONE
   walkedAt = Date.now()
-  return sweepWriteTemps(WALNUT_HOME, { stop: homeWritesStopped })
+  walking = true
+  try { return await sweepWriteTemps(WALNUT_HOME, { stop: homeWritesStopped }) } finally { walking = false }
 }
 
 const STORES: ReadonlyArray<readonly [string, () => Promise<Removed>]> = [
