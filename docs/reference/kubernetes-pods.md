@@ -77,6 +77,8 @@ half a minute. That takes Kubernetes 1.27 or later and a CSI driver with `seLinu
 driver takes no `ReadWriteOncePod` claim, name `ReadWriteOnce` in `config.json` and a wake is only slower,
 as it stays for a pod opened on such a claim. And what cron keeps up every
 minute inside the pod, such as a model proxy, starts with it (`entrypoint.sh`), not at the next full minute.
+While a pod wakes, its cluster is read about every second (`WAKE_POLL_MS` in `status.ts`), so Walnut links to
+it as soon as it is up; it is not dialled before, since a dial to a machine that is down hangs for half a minute.
 
 A controller that hears nothing from the leader for `leaderGoneMinutes` puts every awake pod to
 sleep, so a computer that is off costs no machines.

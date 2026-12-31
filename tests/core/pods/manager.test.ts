@@ -237,6 +237,16 @@ describe('waking', () => {
     expect(w.rows.get('pod-t1')!.on).toBe(true)
     expect(await wakeForHost('pod-t1', 'm')).toBe(false)
   })
+  it('is linked within moments of the cluster having it up, not at the end of a read others share', async () => {
+    let up = 0
+    vi.spyOn(cluster, 'wake').mockImplementation(async (n) => {
+      cluster.pods.get(n)!.state = 'waking'
+      setTimeout(() => { cluster.pods.get(n)!.state = 'awake'; up = Date.now() }, 2_200)
+    })
+    await wakeForHost('pod-t1', 'm'); await driveWake('t1')
+    expect(podOf().state).toBe('awake')
+    expect(Date.now() - up).toBeLessThan(2_500)
+  }, 15_000)
   it('an ordinary host is never held', async () => { expect(await wakeForHost('devbox', 'm')).toBe(false); expect(await wakeForHost(undefined, 'm')).toBe(false) })
   it('at the cap it waits, says so, and the sweep wakes it once a place is free', async () => {
     put({ state: 'awake', ready_at: 'T' }, 'x'); cluster.pods.set('pod-x', { name: 'pod-x', taskId: 'x', state: 'awake' }); w.rows.set('pod-x', { on: true }); w.runs = ['make']

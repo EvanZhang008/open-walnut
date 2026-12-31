@@ -19,7 +19,7 @@ import { dropLeft, isFinalNetError, leftOf, NoClusterHelpsError, openInAny } fro
 import { ControllerAwayError, podsClient } from './client.js'
 import { isTestPod } from './test-pod-name.js'
 import { keepMonths, monthReached, monthTogether, tellMonth } from './spend.js'
-import { forgetPolled, polledStatus, pollView, statusOf } from './status.js'
+import { forgetPolled, polledStatus, pollView, statusOf, WAKE_POLL_MS } from './status.js'
 import { bringFiles, claudeNotReady, connectPod, describePod, expectPod, learnPod, makeCopy, markPodRow, podRowThere, removePodHost, setPodRowOn, unlistPodInPlugins, whatRunsIn, type CopyPlace } from './host.js'
 
 export { removePodHost }
@@ -282,8 +282,8 @@ export async function wakeUp(b: PodBackendConfig, name: string, until: number, b
     await by.say({ state: 'waking', message: view?.message ?? 'It is starting.' })
     if (view?.state === 'failed') throw new Error(view.message ?? 'Its pod could not start')
     if (Date.now() > until) throw new Error('Its pod did not wake in time')
-    await new Promise((r) => setTimeout(r, 2_000))
-    view = await pollView(b, name, view)
+    await new Promise((r) => setTimeout(r, WAKE_POLL_MS))
+    view = await pollView(b, name, view, WAKE_POLL_MS)
   }
   await setPodRowOn(name, true)
   if (!await connectPod(name, Math.max(10_000, until - Date.now()))) throw new Error('Its pod is awake, but Walnut could not link to it')
@@ -393,7 +393,7 @@ async function waitForClaude(taskId: string, name: string, until: number): Promi
     if (!why) return
     if (Date.now() > until) throw new Error(`Claude Code is not ready in its pod: ${why}`)
     log.session.debug('pods: Claude Code is not ready yet', { taskId, pod: name, why })
-    await new Promise((r) => setTimeout(r, 5_000))
+    await new Promise((r) => setTimeout(r, 2_000))
   }
 }
 
