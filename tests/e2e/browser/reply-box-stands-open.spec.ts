@@ -265,7 +265,8 @@ for (const s of SIZES) {
     await still(card, 'thread', s)
 
     const box = cardN(card, 2), reply = box.getByTestId('org-thread-box-reply'), field = box.locator('textarea')
-    await reply.scrollIntoViewIfNeeded()
+    // To the middle: a field that is just whole at the list's end counts as in view, and its microphone's press area runs under that end.
+    await reply.evaluate((x) => x.scrollIntoView({ block: 'center' }))
     const reads = card.getByText('One had a torn fin'), high = await box.evaluate((x) => x.getBoundingClientRect().height)
     const before = { reads: await top(reads), next: await top(cardN(card, 3)) }
     const moved = async () => [(await top(reads)) - before.reads, (await top(cardN(card, 3))) - before.next, (await box.evaluate((x) => x.getBoundingClientRect().height)) - high]
