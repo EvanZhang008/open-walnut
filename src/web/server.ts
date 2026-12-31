@@ -98,6 +98,7 @@ import { CronService } from '../core/cron/index.js'
 import { serverMachineRecord } from '../core/cron/server-machine-record.js'
 import os from 'node:os'
 import { CRON_FILE, IS_DEMO, IS_EPHEMERAL, KEPT_LOG_DIR, LOG_DIR, PLUGIN_STORES_DIR, WALNUT_HOME } from '../constants.js'
+import { startDiskWriteTap } from '../core/observability/disk-write-tap.js'
 import { keptExitTrace } from '../lib/kept-log-dir.js'
 import { armKept, keptWork } from '../lib/kept-work.js'
 import { ownPlatform, SERVER_PLATFORM_HEADER, setFollowerLeaderPlatform } from '../core/own-machine.js'
@@ -1706,6 +1707,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   process.env.WALNUT_SERVER_URL = `http://${IS_DEMO ? '127.0.0.1' : 'localhost'}:${port}`
 
   assertNotTestHomeOnProductionPort(port, dev)
+  // What this process writes past the disk-write helpers is named in the memory sample line (off: WALNUT_DISK_WRITE_TAP=0).
+  if (!dev && process.env.WALNUT_DISK_WRITE_TAP !== '0') startDiskWriteTap()
 
   // A handover's new server (experiment restart_handover, web/handover/): the port is bound beside
   // the running server, its gate closed, and the running server lets go of everything it owns

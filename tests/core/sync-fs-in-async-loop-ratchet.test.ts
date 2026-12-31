@@ -378,6 +378,8 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/core/hosts/host-exec-redact.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec-resend.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec-sent-ids.ts': { max: 0, why: CLEAN },
+  'src/core/observability/disk-writes.ts': { max: 0, why: CLEAN },
+  'src/utils/held-append.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec-slots.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec-stale-reads.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec-strict.ts': { max: 0, why: CLEAN },

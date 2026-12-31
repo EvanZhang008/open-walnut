@@ -18,6 +18,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
+import { heldAppender } from '../../utils/held-append.js'
+import { noteDiskWrite } from '../observability/disk-writes.js'
 
 /** What the record keeps of a send: enough for the same-job read (host-exec.ts sameJob). */
 export interface SentId { jobId: string; taskId: string; host: string; command: string; startedAt: number }
@@ -59,11 +61,20 @@ async function load(): Promise<Map<string, SentId>> {
   return loaded
 }
 
+/** One line per call to a host, tens of thousands a day: the file stays open, and a rewrite and the lines never cross. */
+const held = heldAppender({ mode: 0o600, noteWrite: noteDiskWrite })
+
 async function rewrite(rows: Map<string, SentId>): Promise<void> {
+  await held.between(() => rewriteNow(rows))
+}
+
+async function rewriteNow(rows: Map<string, SentId>): Promise<void> {
   try {
     const tmp = `${file()}.${process.pid}.tmp`
     await fs.promises.mkdir(path.dirname(file()), { recursive: true, mode: 0o700 })
-    await fs.promises.writeFile(tmp, [...rows.values()].map((r) => JSON.stringify(r) + '\n').join(''), { mode: 0o600 })
+    const text = [...rows.values()].map((r) => JSON.stringify(r) + '\n').join('')
+    await fs.promises.writeFile(tmp, text, { mode: 0o600 })
+    noteDiskWrite(file(), Buffer.byteLength(text))
     await fs.promises.rename(tmp, file())
     fileLines = rows.size
   } catch { /* the old file stands */ }
@@ -72,7 +83,7 @@ async function rewrite(rows: Map<string, SentId>): Promise<void> {
 async function append(line: Record<string, unknown>): Promise<void> {
   try {
     await fs.promises.mkdir(path.dirname(file()), { recursive: true, mode: 0o700 })
-    await fs.promises.appendFile(file(), JSON.stringify(line) + '\n', { mode: 0o600 })
+    await held.append(file(), JSON.stringify(line) + '\n')
     fileLines += 1
   } catch { /* a record that cannot be written leaves the run as it was */ }
 }
