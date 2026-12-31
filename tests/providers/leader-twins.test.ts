@@ -62,7 +62,7 @@ describe('leader protocol: the daemon', () => {
     expect(deliver.indexOf('leaderBook.fence(')).toBeLessThan(deliver.indexOf('deliverFromLeader('))
     // A bridge claim asks the book with the companion's own epoch; a trusted one takes the lead back.
     const claim = fnBody(src, 'cmdLeaderClaim')
-    expect(claim).toMatch(/backupClaim\(cmd\.walnutId, cmd\.epoch\)/)
+    expect(claim).toMatch(/backupClaim\(cmd\.walnutId, cmd\.epoch[,)]/)
     expect(claim).toMatch(/primaryClaim\(cmd\.home\)/)
     // A gateway result is answered only by the socket the relay went to.
     expect(fnBody(src, 'cmdGatewayResult')).toMatch(/\(ws(\.data\?)?\.origin === 'bridge'\) !== \(pending\.via === 'bridge'\)/)
@@ -201,7 +201,8 @@ describe('leader protocol: the daemon', () => {
   it(`search goes to the companion first while it leads, and is answered from this host's copy when it cannot`, () => {
     expect(src).toMatch(/search: createOfflineSearch\(\{ clean: withoutCredentials \}\)/)
     const send = fnBody(src, 'sendGatewayRequest')
-    const guard = send.indexOf("payload.name === 'search'")
+    const guard = send.indexOf('askedElsewhereFirst(home, payload.name)')
+    expect(fnBody(src, 'askedElsewhereFirst')).toMatch(/op === 'search'|name === 'search'/)
     const forward = send.indexOf('forwardToBackup(home, capability, callerSid, payload, ', guard)
     const general = send.indexOf('forwardToBackup(home, capability, callerSid, payload, (b)') > -1
       ? send.indexOf('forwardToBackup(home, capability, callerSid, payload, (b)')
@@ -212,7 +213,7 @@ describe('leader protocol: the daemon', () => {
     expect(general).toBeGreaterThan(forward)
     expect(send.slice(guard - 80, guard)).toMatch(/!target && capability === 'tools\.call' && $/)
     // The companion's failure falls back to this host's own answer.
-    expect(send.slice(forward, forward + 160)).toMatch(/if \(resp\.ok\) respond\(resp\);? else here\(\)/)
+    expect(send.slice(forward, forward + 160)).toMatch(/\(resp\) => \(?resp\.ok \? respond\(resp\) : here\(resp\)/)
   })
 
   it('the offline host keeps boards and relays answers for another host through the companion', () => {
