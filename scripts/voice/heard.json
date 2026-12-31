@@ -37,7 +37,7 @@
       "SOUND_MIN_SAMPLES": "39c549f2fbc6",
       "STILL_MAX_RMS": "988ad9ce5c5b",
       "STILL_MAX_STEP_MS": "a6aa9a02a461",
-      "VoiceActivity": "ea4a3bb28c53",
+      "VoiceActivity": "7036962aefd4",
       "floatRms": "6a71af3155e8"
     },
     "answer-duck": {
@@ -2005,6 +2005,34 @@
       "heard": 0,
       "date": "2026-12-31",
       "commit": "6a3207f3bf"
+    },
+    {
+      "what": "a sentence said near the microphone, over the answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck"
+      ],
+      "said": true,
+      "takes": 8,
+      "heard": 8,
+      "date": "2026-12-31",
+      "commit": "626e98c48b"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 8,
+      "heard": 0,
+      "date": "2026-12-31",
+      "commit": "626e98c48b"
     }
   ],
   "notTested": [
@@ -2150,6 +2178,9 @@
     "the runs that name commit 72dce9cec4 were made on a tree whose voice code is that of 6bb3efc745 (the same change before a rebase; 72dce9cec4 itself is on no branch)",
     "on 83cfafd60f, a Chinese answer that says its words for stop and wait with nobody talking: 5 takes on the real page, 1 that counts (the audio fell behind the clock in the other 4), the answer stopped in 0 of the 5 and was held in 0: too few takes for a run",
     "on 83cfafd60f, a lone \"Stop.\" from 1 m over the first answer on the real page, and the simulated rooms: not run (the measuring time ended first)",
-    "the runs that name commit 6a3207f3bf were made on a tree whose voice code is that of 83cfafd60f; 6a3207f3bf after it only renames one method of the echo filter keeper (heard to took), nothing that is heard"
+    "the runs that name commit 6a3207f3bf were made on a tree whose voice code is that of 83cfafd60f; 6a3207f3bf after it only renames one method of the echo filter keeper (heard to took), nothing that is heard",
+    "626e98c48b only counts and writes numbers to log rows (the row of the sound that held an answer, the rows about a take that was not sent, the row of the opened conversation); they decide nothing that is heard, held, stopped or sent, so only a sentence said over the answer and its control with nobody talking were run again on the real page: the stop word, the far and the quiet voice and the simulated rooms were not run on it",
+    "the runs that name commit 626e98c48b were made on a tree of main e991bf55ad with the 7 files of that commit laid over it, checked by content against the commit: the 355 files of web/src/voice, web/src/hooks, scripts/voice and tests/web/voice the same, 0 different",
+    "on 626e98c48b, in the takes of these runs no sound held an answer whose take was then not sent (the sentence was sent in 8 of 8, and nothing held the answer in the 8 controls), so the numbers on the row of such a take were not seen on the real page in them; the numbers on the row of the sound that held the answer were read in 8 of 8"
   ]
 }
