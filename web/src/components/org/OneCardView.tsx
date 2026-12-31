@@ -69,6 +69,8 @@ import '@/styles/one-card-view.css';
 type CardPress = Pick<globalThis.KeyboardEvent, 'key' | 'target' | 'defaultPrevented' | 'repeat' | 'metaKey' | 'ctrlKey' | 'altKey' | 'timeStamp' | 'preventDefault' | 'stopPropagation'> & { nativeEvent?: globalThis.KeyboardEvent };
 /** How long the keys of a card his answer brought do nothing: the second of two quick presses was made for the one before. */
 const SETTLE_MS = 400;
+/** What of an answer stands over its key before that key is pinned at the foot: the fade and one line whole. */
+const FIRST_LINE_PX = 64;
 /** How long a question that came at an Enter keeps from the next one: a calm reader of short answers presses about once a second, and what comes has to be read first. */
 const READ_MS = 1500;
 /** The least room the view takes, however short the pane. */
@@ -560,7 +562,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       if (closing.current.of !== shut) { const t = performance.now(); closing.current = { of: shut, at: t, by: t - enterAt.current < SETTLE_MS * 2 }; }
       const row = choices(), part = row?.closest('.org-thread-box-choices[data-pins]:not([data-far])')?.getBoundingClientRect().top ?? end;
       let under = false;
-      for (const el of body.querySelectorAll('[data-needs-him]')) { const at = el.getBoundingClientRect(), on = at.height > 0 && at.bottom > end + 8; el.toggleAttribute('data-goes-on', on && at.top < end); under ||= on; }
+      for (const el of body.querySelectorAll('[data-needs-him]')) { const at = el.getBoundingClientRect(), on = at.height > 0 && at.bottom > end + 8; el.toggleAttribute('data-goes-on', on && end - at.top > (el.querySelector<HTMLElement>(':scope > .org-request-foot')?.offsetHeight ?? 0) + FIRST_LINE_PX); under ||= on; }
       // Under choices that stay at the foot, the words they answer go on.
       const hid = part < end && row!.closest('.org-thread-box-choices')!.previousElementSibling!.getBoundingClientRect().bottom > part + 12;
       const top = body.getBoundingClientRect().top, k = named?.key.getBoundingClientRect();

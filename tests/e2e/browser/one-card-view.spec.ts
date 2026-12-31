@@ -231,7 +231,9 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
       await framesDrawn(page, 3)
       stood.add(await page.evaluate(() => {
         const key = document.querySelector('[data-testid="one-card-below"]')?.getBoundingClientRect(), pane = document.querySelector('[data-testid="one-card-body"]')!.getBoundingClientRect()
-        return `${Math.round(pane.bottom)} ${key ? (key.top >= pane.bottom ? 'under the pane' : 'on the card') : ''}`
+        // An answer's own key never stands in sight before its first line does.
+        const early = [...document.querySelectorAll('[data-testid="one-card-body"] [data-needs-him]')].some((el) => { const top = el.getBoundingClientRect().top, foot = el.querySelector(':scope > .org-request-foot')?.getBoundingClientRect(); return !!foot && top > pane.top && foot.top < pane.bottom - 4 && foot.top - top < 20 })
+        return `${Math.round(pane.bottom)} ${key ? (key.top >= pane.bottom ? 'under the pane' : 'on the card') : ''}${early ? ' on the card: a key before its words' : ''}`
       }))
     }
     if (end > 0) expect([...stood].filter((x) => x.includes('on the card')).concat(new Set([...stood].map((x) => x.split(' ')[0])).size === 1 ? [] : ['the pane moved']), [...stood].join(', ')).toEqual([])
