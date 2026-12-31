@@ -272,7 +272,7 @@ export const toldTo = (readerId: string | undefined, everything: readonly Task[]
  * Refuse a new ask of the user from `taskId` (409 `same_ask`), unless `input.same_ask_reason` says why it is a
  * different decision: another team asks him about the same ticket or reported on it, the task's own status asks him
  * already (a letter), one above it answered the decision of its id for him or he withdrew it for good (a letter, which
- * carries no id: the same task's ask word for word), or it names by id a decision he answered. The words of another task's
+ * carries no id: the same task's ask word for word), or it asks a decision he answered, named by its id or in its own words (ask-repeat.ts). The words of another task's
  * ask are no reason: only an id, or the writer's own word (`same_as`), says that two are one. Never throws anything else: a store Walnut cannot read lets the ask through.
  */
 export async function refuseSameAsk(
@@ -287,7 +287,7 @@ export async function refuseSameAsk(
   readerId = taskId,
 ): Promise<void> {
   if (!taskId || !text?.trim()) return;
-  const reason = sameAskReasonOf(input);
+  const reason = sameAskReasonOf(input), asks = what === 'report' ? { ...decision, words: text } : decision;
   let hit: TreeAsk | null = null;
   let everything: readonly Task[] = [];
   let reports: MatterReport[] = [];
@@ -304,6 +304,7 @@ export async function refuseSameAsk(
   }
   if (reason) {
     if (hit) log.task.info('same-ask: asked again on purpose', { taskId, sameAsTaskId: hit.taskId, what, reason });
+    await (await import('./ask-repeat.js')).askedOnPurpose(taskId, asks, everything);
     return;
   }
   const told = toldTo(readerId, everything);
@@ -348,7 +349,7 @@ export async function refuseSameAsk(
     throw new SameAskError(matterReportMessage(may ? report : { ...report, title: '', said: '' }, what), may ? named : askByIds(named));
   }
   // A decision he answered in the last 7 days, anywhere in the org (experiment asks_once_across_org, ask-repeat.ts).
-  await (await import('./ask-repeat.js')).refuseRepeat(taskId, what, decision, everything, readerId);
+  await (await import('./ask-repeat.js')).refuseRepeat(taskId, what, asks, everything, readerId);
 }
 
 /**

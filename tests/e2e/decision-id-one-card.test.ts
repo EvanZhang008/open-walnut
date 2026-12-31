@@ -202,14 +202,14 @@ describe('the report asked it first, then two cards of the task ask the same wor
     await goesOn(hedge)
   }, 120_000)
 
-  it('the status answer asks those words again and its question stands on the reply of its turn, on the second card: under an id of its own', async () => {
+  it('the status answer asks those words again as another decision and its question stands on the reply of its turn, on the second card: under an id of its own', async () => {
     const ask = 'Burn the cuttings today?', shed = await subject('Cuttings by the shed'), hedge = await subject('Cuttings by the hedge')
     const id = await reportAsks(ask)
     await turnWith(shed, [line(shed, ask, 'It is a dry day.')])
     expect((await stored(shed)).askId).toBe(id)
     await picks(shed, 'Yes')
     await goesOn(shed)
-    await turnWith(hedge, [`<walnut-card thread="${hedge}" state="answered"/>`], asksAtTheEnd(ask))
+    await turnWith(hedge, [`<walnut-card thread="${hedge}" state="answered"/>`], `${asksAtTheEnd(ask)}\nFOR_USER_ASK_SAME: different`)
     expect((await waiting()).map((t) => t.id)).toEqual([hedge])
     expect(await stored(hedge), 'the card asks it itself, on that reply').toMatchObject({ state: 'needs', ask })
     expect((await report())?.ask).toBeUndefined()
@@ -263,7 +263,9 @@ describe('a question he answered on a card, asked again in exactly the same word
     expect((await waiting()).map((t) => t.id)).toEqual([card])
     await answers(card)
     await statusAsksMeanwhile(ask)
-    await leftTo(card)
+    // Where the report asked it before, it left it to the card. Asked there for the first time after his answer, it is on no report.
+    if (both) await leftTo(card)
+    expect((await report())?.ask).toBeUndefined()
     expect(await waiting()).toEqual([])
     await goesOn(card)
     await vi.waitFor(async () => expect(askTakenOf(await report()), 'his answer settled it').toBeNull(), SOON)

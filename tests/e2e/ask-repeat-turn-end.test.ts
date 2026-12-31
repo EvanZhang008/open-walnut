@@ -174,7 +174,8 @@ describe('a turn ends naming a decision he answered in another team', () => {
     const retry = side.mock.calls[1][0] as string
     expect(retry).toContain('Your FOR_USER_ASK is not shown to the user yet. The user already answered this on the card "Greenhouse pump restart" of Greenhouse pump')
     expect(retry).toContain(`asked "${ASK}", he chose "${CHOSE}"`)
-    expect(retry).toContain('leave it out (with the state that is true without it) when that covers it, or keep it when it is another decision')
+    expect(retry).toContain('Kept as it is, it is not shown. A term of it changed since: keep it with FOR_USER_ASK_NEW, saying which.')
+    expect(retry).toContain('leave it out (with the state that is true without it) when that covers it.')
     // The side question keeps no memory of the first answer: it reads back what it wrote.
     expect(retry).toContain(`Your answer was:\nFOR_USER_STATE: needs-you\nFOR_USER_ASK: ${ASK}`)
     const report = (await getTask(w.id)).status_report!
@@ -186,12 +187,15 @@ describe('a turn ends naming a decision he answered in another team', () => {
     expect(note).toContain('the user already answered what your turn asked')
     expect(note).toContain('It is not on him: asked your status again, you left it out. The user already answered this on the card')
     expect(note).toContain(`he chose \\"${CHOSE}\\"`)
-    // The turn that note starts ends asking it again: stored as said, asked about no more, and no second note.
+    // It says how the question may still be asked.
+    expect(note).toContain('send it with same_ask_reason')
+    // The turn that note starts ends asking it again: not put on him, asked about no more, and no second note.
     const notes = async () => (await toldLog.told(w.sid, (m) => m.includes('the user already answered what your turn asked'))).length
     expect(await notes()).toBe(1)
     const woken = w.answer([asking(ASK)])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(woken).toHaveBeenCalledTimes(1)
+    expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
     expect(await notes()).toBe(1)
   })
 
@@ -232,23 +236,27 @@ describe('a turn ends naming a decision he answered in another team', () => {
     expect(pendingRiding(w.sid)?.text).toContain('It is not on him: asked your status again, you left it out. The user already answered this on the card "Greenhouse pump restart"')
   })
 
-  it('keeping the ask, it is stored as said; the same ask at the next turn end is asked about no more', async () => {
+  it('keeping the ask with nothing new said, it is not put on him, at that turn end or the next; with what changed it is', async () => {
     const w = await asker('Seedling trays', 'Beans')
     const side = w.answer([asking(ASK), asking(ASK)])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(side).toHaveBeenCalledTimes(2)
-    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
+    expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
+    expect((await getTask(w.id)).user_status?.state).not.toBe('needs')
     const next = w.answer([asking(ASK)])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(next).toHaveBeenCalledTimes(1)
-    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
-    // Shown on him now, it is no news to the session: nothing told, and its own call setting it again is not refused.
-    expect(JSON.stringify(await getQueue(w.sid))).not.toContain('already answered')
-    const set = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: ASK, ask_id: decided, ask_more: MORE, ask_kind: 'single', ask_options: reportAskOptions(CHOSE, 'Restart now'), user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good' }, w.sid)
+    expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
+    // It kept the ask, so it is told in its conversation that he answered it, and its own call is refused until it says what changed.
+    expect(JSON.stringify(await getQueue(w.sid))).toContain('It is not on him: he answered it. The user already answered this on the card')
+    const put = (more: object = {}) => call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: ASK, ask_id: decided, ask_more: MORE, ask_kind: 'single', ask_options: reportAskOptions(CHOSE, 'Restart now'), user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good', ...more }, w.sid)
+    expect([(await put()).status, (await put()).status]).toEqual([409, 409])
+    const set = await put({ same_ask_reason: 'The timer broke this morning, so waiting for it is no longer open.' })
     expect(set.status, set.text).toBe(200)
+    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
   })
 
-  it('refused once at an op door first, the same ask at its turn end is asked about no more', async () => {
+  it('refused at an op door first, the same ask at its turn end is asked about no more, and is not put on him', async () => {
     const w = await asker('Tray heating', 'Chard')
     const set = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: ASK, ask_id: decided, ask_more: MORE, ask_kind: 'single', ask_options: reportAskOptions(CHOSE, 'Restart now'), user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good' }, w.sid)
     expect(set.status, set.text).toBe(409)
@@ -256,13 +264,13 @@ describe('a turn ends naming a decision he answered in another team', () => {
     const side = w.answer([asking(ASK), WORKING])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(side).toHaveBeenCalledTimes(1)
-    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
+    expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
   })
 
   it('a second answer that asks it again saying how it differs is stored in those words', async () => {
     const w = await asker('Pump log', 'Parsnips')
     const DIFFERS = 'Restart the greenhouse pump by hand now? Its timer failed twice since you chose to wait for it, and the seedlings wilt by evening.'
-    const side = w.answer([asking(ASK), asking(DIFFERS, 'Restart it by hand now (recommended) | Keep waiting for the timer')])
+    const side = w.answer([asking(ASK), `${asking(DIFFERS, 'Restart it by hand now (recommended) | Keep waiting for the timer')}\nFOR_USER_ASK_NEW: its timer failed twice since`])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(side).toHaveBeenCalledTimes(2)
     expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: DIFFERS })
@@ -306,12 +314,13 @@ describe('a turn ends naming a decision he answered in another team', () => {
     expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
   })
 
-  it('a second answer that does not parse keeps the first: the ask is never dropped', async () => {
+  it('a second answer that does not parse: what he answered is not put on him, and the session is told so', async () => {
     const w = await asker('Vine watering', 'Vines')
     const side = w.answer([asking(ASK), 'I cannot answer that now.'])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(side).toHaveBeenCalledTimes(2)
-    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
+    expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
+    expect(JSON.stringify(await getQueue(w.sid))).toContain('It is not on him: he answered it. The user already answered this on the card')
   })
 
   it('an org node asking it in its chat (its status answer) is asked once more too', async () => {

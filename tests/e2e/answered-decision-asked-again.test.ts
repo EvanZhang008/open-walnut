@@ -403,33 +403,40 @@ describe('words of his that pick nothing', () => {
 })
 
 describe('a report that names the decision he answered', () => {
-  /** What the turn-end door asks the session when its report asks `d`, naming `askId` (nothing: it is stored as said). */
-  async function askedAtTurnEnd(w: Node, d: Decision, askId: string, prev: StatusReport | null = null): Promise<string[]> {
+  /** What the turn-end door asks the session when its report asks `d`, naming `askId` (nothing: it is stored as said, but for a question whose answer `stands`, which is taken off). */
+  async function askedAtTurnEnd(w: Node, d: Decision, askId: string, prev: StatusReport | null = null, stands = false): Promise<string[]> {
     const asked: string[] = []
     const report = { state: 'needs', ask: d.ask, ask_id: askId, ask_kind: 'single', ask_options: d.picks.map((label) => ({ label })), at: new Date().toISOString() } as StatusReport
     const out = await askAgainIfRepeat({ sessionId: w.sid, taskId: w.id, report, answer: '', prompt: 'Where does this task stand?', prev, ask: async (q) => { asked.push(q); return '' }, read: () => null })
-    expect(out?.report.ask).toBe(d.ask)
+    expect(out?.report.ask).toBe(stands ? undefined : d.ask)
     return asked
   }
   const names = (id: string) => ({ ask_id: id })
 
-  it('is refused once naming his choice, by another task and by the task he answered; same_ask_reason lets one through at once', async () => {
+  it('is refused every time naming his choice, by another task and by the task he answered; same_ask_reason alone lets it through', async () => {
     const D: Decision = { ask: 'Which hose goes to the lower beds?', picks: ['The long green one', 'The short one'] }
     const { w, askId } = await answered('Hoses', D)
     went(await reportAsks(await node('Upper beds'), D, { ...names(askId), same_ask_reason: 'What he chose broke this morning, so the choice is open again.' }))
     // The task he answered last: its question let through asks him anew, and that answer is void for everyone.
     for (const who of [await node('Lower beds'), w]) {
       refused(await reportAsks(who, D, names(askId)), D.picks[0])
-      went(await reportAsks(who, D, names(askId)))
+      refused(await reportAsks(who, D, names(askId)), D.picks[0])
+      went(await reportAsks(who, D, { ...names(askId), same_ask_reason: 'What he chose broke this morning, so the choice is open again.' }))
     }
   })
 
   it('at its turn\'s end the session is asked once more', async () => {
     const D: Decision = { ask: 'Which twine ties up the climbing beans?', picks: ['The green twine', 'The jute'] }
     const { w, askId } = await answered('Beans', D)
-    const asked = await askedAtTurnEnd(w, D, askId)
+    const asked = await askedAtTurnEnd(w, D, askId, null, true)
     expect(asked).toHaveLength(1)
     expect(asked[0]).toContain(`he chose "${D.picks[0]}"`)
+  })
+
+  it('at a turn\'s end words of his that pick nothing leave the question of another task as it said it, with no second answer to read', async () => {
+    const D: Decision = { ask: 'Which twine ties up the sweet peas?', picks: ['The green twine', 'The jute'] }
+    const { askId } = await answered('Sweet peas', D, 'wait, let me look at both of them first')
+    expect(await askedAtTurnEnd(await node('Peas'), D, askId)).toHaveLength(1)
   })
 
   it('a pick he took back is no answer', async () => {

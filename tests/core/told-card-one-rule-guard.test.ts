@@ -60,6 +60,7 @@ const WRITERS: Record<string, { asks: 'the rule' | 'asked before' | 'a stricter 
   'src/core/same-ask.ts': { asks: 'asked before', why: 'by same-ask-tree.ts refuseSameAsk, which hands a refusal the ask by its ids alone (askByIds) where the reader may not be told it; else it names the writer\'s own ask and the card of its own task he answered it on (ownAskMessage)' },
   'src/core/same-ask-tree.ts': { asks: 'the rule', why: 'of each place around a task (toldIn), but of one below the reader, which is told whatever the mark, as a lead is told of the note of a task under it: a refusal names one it may not tell by ids and the call that reads it, the question at a turn\'s end (sameAskQuestionFor) leaves it out, and a fold there gives its task\'s id alone' },
   'src/core/sessions/ask-withdraw.ts': { asks: 'the rule', why: 'of the ask whose answer was taken back, for a task folded under it (owner-answered.ts foldMayBeTold), as the note is written (noteOf)' },
+  'src/core/sessions/answer-taken-back.ts': { asks: 'none needed', why: 'the task is told of its own card, and of words it had read there' },
   'src/core/sessions/matter-news.ts': { asks: 'the rule', why: 'of the task that reported, once a note, before it is recorded and sent' },
 }
 
@@ -102,7 +103,7 @@ describe('whether a note may tell a task a card is asked in one place', () => {
     // The one it leaves to another file is asked there, for the task that reads it.
     expect(refuse).toMatch(/refuseRepeat\([^\n]*, readerId\)/)
     const repeat = code('src/core/ask-repeat.ts')
-    expect(repeat).toMatch(/const may = told \|\| await [^\n]*toldTo\(readerId, everything\)\([^\n]*\n\s*return new SameAskError\([^\n]*repeatLine\(answer, nodeTitle, may\)[^\n]*may \? place : askByIds\(place\)/)
+    expect(repeat).toMatch(/const may = told \|\| await [^\n]*toldTo\(readerId, everything\)\([^\n]*\n\s*return new SameAskError\([^\n]*repeatLine\(answer, nodeTitle, may, [^\n]*may \? place : askByIds\(place\)/)
     // Known already only of a card of the reader's own.
     expect(repeat).toMatch(/throw await repeatRefusal\(found, what, readerId, everything, [^\n]*, readerId === taskId\)/)
     const question = tree.slice(tree.indexOf('export async function sameAskQuestionFor('))

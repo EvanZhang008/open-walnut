@@ -98,8 +98,8 @@ async function openCard(w: { id: string; sid: string }, title: string): Promise<
 const toNeeds = (w: { id: string; sid: string }, tid: string, ask = ASK) =>
   call('PATCH', `/api/v1/tasks/${w.id}/threads/${tid}`, { state: 'needs', ask, reply: REPLY, options: OPTIONS, ...KIND }, w.sid)
 /** `picks`: the choices of an ask that has him choose, his pick first. `askId`: the decision it names. */
-const report = (w: { id: string; sid: string }, ask: string, picks: string[] = [], askId = '') =>
-  call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask, ...(askId ? { ask_id: askId } : {}), ask_more: REPLY, ...(picks.length ? { ask_kind: 'single', ask_options: reportAskOptions(...picks) } : {}), ...KIND }, w.sid)
+const report = (w: { id: string; sid: string }, ask: string, picks: string[] = [], askId = '', more: object = {}) =>
+  call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask, ...(askId ? { ask_id: askId } : {}), ask_more: REPLY, ...(picks.length ? { ask_kind: 'single', ask_options: reportAskOptions(...picks) } : {}), ...KIND, ...more }, w.sid)
 /** A team of its own (a top-level task leading its project). */
 async function teamOf(project: string): Promise<string> {
   const id = (await addTask({ title: `${project} lead`, project })).task.id
@@ -184,7 +184,7 @@ describe('another team asks, in the very words, what he answered, with no id nam
 })
 
 describe('another team names the decision he answered', () => {
-  it('refused once naming his card and his choice, in whatever words it asks, and the same report again goes through', async () => {
+  it('refused every time naming his card and his choice, in whatever words it asks; with what changed since it goes through', async () => {
     const w = await taskWithSession('North greenhouse watering', 'Allotment', allotmentLead)
     const own = 'The pump stands still. Do I wait for its timer?'
     const first = await report(w, own, PUMP_PICKS, decided)
@@ -194,10 +194,13 @@ describe('another team names the decision he answered', () => {
     expect(first.text).toContain(`asked \\"${ASK}\\", he chose \\"${CHOSE}\\"`)
     expect(first.text).toContain(pumpTask)
     const again = await report(w, own, PUMP_PICKS, decided)
-    expect(again.status, again.text).toBe(200)
+    expect(again.status, again.text).toBe(409)
+    expect(again.text).toContain('send it with same_ask_reason')
+    const changed = await report(w, own, PUMP_PICKS, decided, { same_ask_reason: 'The timer broke this morning.' })
+    expect(changed.status, changed.text).toBe(200)
   })
 
-  it('the node that holds his answered card names it again: refused once with his choice, the same report again goes through', async () => {
+  it('the node that holds his answered card names it again: refused every time with his choice, and it goes through with what changed since', async () => {
     const wellsLead = await teamOf('Wells')
     const own = await taskWithSession('Orchard well', 'Wells', wellsLead)
     const ask = 'Drill the orchard well deeper this spring, or wait a season?'
@@ -212,7 +215,9 @@ describe('another team names the decision he answered', () => {
     expect(r.text).toContain('The user already answered this on the card \\"Orchard well depth\\"')
     expect(r.text).toContain('he chose \\"Wait a season\\"')
     const again = await report(own, ask, wellPicks, askId)
-    expect(again.status, again.text).toBe(200)
+    expect(again.status, again.text).toBe(409)
+    const changed = await report(own, ask, wellPicks, askId, { same_ask_reason: 'The well ran dry this week.' })
+    expect(changed.status, changed.text).toBe(200)
   })
 
   it('a private writer: nothing refused, nothing told', async () => {

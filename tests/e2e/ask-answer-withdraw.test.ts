@@ -199,7 +199,7 @@ describe('taking back an answer given in the user\'s place', () => {
     expect(JSON.stringify(again.json)).toContain('no_answer')
   })
 
-  it('the second answer to one decision, asked in other words, is taken back: the first holds it no more, and the task is told', async () => {
+  it('the answer to a second question, the first in other words, is taken back: the first answer does not hold it, and the task is told', async () => {
     // The task above it answers: a session has a send limit, and this file uses most of the lead's.
     const { id: above, sid: SID } = await idleTask('Garden repairs')
     const t = await asking('Garden gate', 'Mend the garden gate before the rain?')
@@ -207,11 +207,13 @@ describe('taking back an answer given in the user\'s place', () => {
     expect((await answer({ to: t.id, text: 'Yes, mend it.' }, SID)).status).toBe(202)
     const id = (await getTask(t.id)).status_report!.ask_id!
     const again = 'Please mend the garden gate before the rain?'
+    // In other words, with no id, it is a question of its own: the first answer does not hold it.
     await asksAgain(t.id, t.sid, again)
-    expect((await getTask(t.id)).user_status).toMatchObject({ state: 'needs', ask: again, decision: { id } })
+    const other = (await getTask(t.id)).status_report!.ask_id!
+    expect(other).not.toBe(id)
+    expect((await getTask(t.id)).user_status).toMatchObject({ state: 'needs', ask: again, decision: { id: other } })
     expect((await answer({ to: t.id, text: 'No, leave it.' }, SID)).status).toBe(202)
-    // The task names the decision itself: an answer holds by the id alone now.
-    await asksAgain(t.id, t.sid, again, undefined, id)
+    await asksAgain(t.id, t.sid, again, undefined, other)
     expect((await getTask(t.id)).user_status).toMatchObject({ state: 'waiting', answeredFor: { ask: again } })
 
     const w = await withdraw(t.id, { reason: 'He wants to decide this one himself.' }, SID)

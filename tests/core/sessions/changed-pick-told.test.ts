@@ -22,7 +22,7 @@ vi.mock('../../../src/core/session-message-queue.js', async (orig) => ({
 }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { __resetAskRepeat, asksOnceOn, refuseRepeat } from '../../../src/core/ask-repeat.js'
+import { __resetAskRepeat, askedOnPurpose, asksOnceOn, refuseRepeat } from '../../../src/core/ask-repeat.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { moveThreadTo } from '../../../src/core/org/thread-follow.js'
 import { holdReplyWakesForTest, replyOnThread } from '../../../src/core/org/thread-reply.js'
@@ -226,10 +226,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(told()[2]).toContain('it is now "Patch it"')
   })
 
-  it('refused once and let through, its decision is another one: a changed pick is not told to it', async () => {
+  it('refused, and let through with what changed, its decision is another one: a changed pick is not told to it', async () => {
     const ask = async () => refuseRepeat(other.id, 'report', { id: ASK_ID, said: true }, await listTasks()).then(() => 'through', () => 'refused')
     await press('Replace the sheet')
-    expect([await ask(), await ask()]).toEqual(['refused', 'through'])
+    expect([await ask(), await ask()]).toEqual(['refused', 'refused'])
+    await askedOnPurpose(other.id, { id: ASK_ID, said: true }, await listTasks())
     await press('Patch it')
     await pass()
     expect(told()).toEqual([])

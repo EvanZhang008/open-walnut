@@ -48,7 +48,7 @@ describe.each([['files', false, true], ['the database', true, true], ['the datab
     await updateTaskRaw(id, () => ({ user_status } as Any), { push: false })
     await keepAskOnThread(await task())
   }
-  const report = async (ask = ASK, more = FIRST) => { await later(); await setTaskReport(id, { state: 'needs', ask, ask_kind: 'single', ask_options: OPTIONS, ask_more: more, ...KIND }, { taskId: id, title: 'Fence', sessionId: SID }); await derive() }
+  const report = async (ask = ASK, more = FIRST, say: object = {}) => { await later(); await setTaskReport(id, { state: 'needs', ask, ask_kind: 'single', ask_options: OPTIONS, ask_more: more, ...KIND, ...say }, { taskId: id, title: 'Fence', sessionId: SID }); await derive() }
   const own = async (ask = ASK, reply = FIRST) => { await later(); await patchThread(id, T, { state: 'needs', ask, reply, options: OPTIONS.map((label) => ({ label })), ...KIND } as Any, `task:${id}` as Any); await derive() }
   /** Each way a card comes to ask him, and how the next question takes its place. */
   const WAYS: Record<string, [() => Promise<unknown>, () => Promise<unknown>]> = {
@@ -171,9 +171,11 @@ describe.each([['files', false, true], ['the database', true, true], ['the datab
   it.each(Object.keys(WAYS))('%s: asked again after his answer, the one he answered stays decided and one question alone waits', async (way) => {
     await WAYS[way]![0](); const [c] = await asking(); await onPage(c, 'Oak', { pick: 'Oak', quotes: true })
     await later(); await patchThread(id, c.id, { state: 'answered', reply: 'Noted, the boards come on Friday.' } as Any, `task:${id}` as Any)
-    // Asked once more it is refused till the task said it saw his answer; the second time it goes.
-    const again = () => (way === 'the agent\'s own card' ? own(ASK, ROTTEN) : report(ASK, ROTTEN))
-    await again().catch(again)
+    // Asked once more on the agent's own card it is refused till the task said it saw his answer; the second time it goes. A report is refused till it says what changed.
+    if (way === 'the agent\'s own card') { const again = () => own(ASK, ROTTEN); await again().catch(again) } else {
+      for (let i = 0; i < 2; i++) await expect(report(ASK, ROTTEN)).rejects.toMatchObject({ code: 'same_ask' })
+      await report(ASK, ROTTEN, { same_ask_reason: 'The boards came in rotten.' })
+    }
     const [t] = await asking(), items = statusItemsOf(t).filter((x) => x.item.author === 'node')
     expect(items.filter((x) => x.item.decision && (x.reply?.r.acted || x.reply?.r.text === FIRST)), 'the one he answered').toEqual([])
     expect(items.filter((x) => x.item.decision).length).toBe(1)

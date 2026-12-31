@@ -84,7 +84,7 @@ describe('every door that asks him a decision reads what he answered', () => {
     const src = code('src/core/ask-repeat.ts')
     // The one read of the answers filters them (answersFor: privacyAllows, which tells a writer under the private mark nothing of another's).
     const lookup = src.slice(src.indexOf('async function lookup('), src.indexOf('export async function refuseRepeat('))
-    expect(lookup).toMatch(/const answers = await hisAnswersNow\(everything\), projects = await getStoreProjects\(\);\s*return \{ answers: answersFor\(writer, answers, byId, projects, opts\.reader\), byId, projects \};/)
+    expect(lookup).toMatch(/const answers = await hisAnswersNow\(everything, opts\.nodes\), projects = await getStoreProjects\(\);\s*return \{ answers: answersFor\(writer, answers, byId, projects, opts\.reader\), byId, projects \};/)
     expect(src.slice(src.indexOf('export function answersFor('), src.indexOf('export function repeatLine('))).toMatch(/privacyAllows\(writer, a, byId, projects\)/)
     expect(src.slice(src.indexOf('export function privacyAllows('), src.indexOf('export function answersFor('))).toMatch(/\{\s*if \(keptFromProviders\(writer, projects\)\) return false;/)
     // Every reader of answers (the id, the line) reads the filtered ones only.
@@ -93,7 +93,7 @@ describe('every door that asks him a decision reads what he answered', () => {
     expect(src).toMatch(/export async function answeredOnNamed\(taskId: string[\s\S]*await readThreads\(taskId\)[\s\S]*answersOn\(taskId, file\.threads\)/)
     // Whoever reads a refusal is told his words only where it may be: both refusals are built in one place that asks.
     expect(src.match(/\bnew SameAskError\(/g)?.length, 'one place builds the refusal').toBe(1)
-    expect(src).toMatch(/function repeatRefusal\([\s\S]*const may = told \|\| await \(await import\('\.\/same-ask-tree\.js'\)\)\.toldTo\(readerId, everything\)[\s\S]*repeatLine\(answer, nodeTitle, may\)/)
+    expect(src).toMatch(/function repeatRefusal\([\s\S]*const may = told \|\| await \(await import\('\.\/same-ask-tree\.js'\)\)\.toldTo\(readerId, everything\)[\s\S]*repeatLine\(answer, nodeTitle, may, /)
     expect(src, 'the id is read against the filtered answers').toMatch(/answerNamed\(named, read\.answers, /)
   })
 

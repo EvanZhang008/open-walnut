@@ -953,7 +953,7 @@ const REPORT_CHANGE = z.object({
   user_kind_about: z.string().max(200).optional().describe(USER_KIND_ABOUT_PARAM),
   same_as: z.string().max(200).optional().describe('With needs: the task in your team that owns this same decision, or the id of the card (th-..., one of this task\'s own threads too) or open letter (lt-...) that asks it. Keep it as a pointer, not a second Needs you ask. Its current decision must still be open.'),
   same_ask_reason: z.string().max(300).optional()
-    .describe('With needs: only after a 409 same_ask, when this really is a different decision: one line saying why'),
+    .describe('With needs: only after a 409 same_ask: in one line, which term changed since he answered, or why this is a different decision'),
   user_words: z.string().max(4000).optional()
     .describe(`Taking a task's ask off the user's Needs you after he wrote in it (409 user_spoke_since quotes his words): ${USER_WORDS_BACK}`),
 })

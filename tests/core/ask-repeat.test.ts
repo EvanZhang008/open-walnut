@@ -98,6 +98,13 @@ describe('a write names the decision he answered', () => {
     expect(namesAnswered({ id: 'ASK-11AA22', said: true }, answer({ decision: 'ask-11aa22' }))).toBe(true)
   })
 
+  it('with no id, by the very same words on the writer\'s own card, once his answer stands', () => {
+    const again = { words: ` ${ASK.toUpperCase()}` }
+    expect(namesAnswered(again, answer({ own: true, pick: 'Wait for the rain' }))).toBe(true)
+    expect(namesAnswered(again, answer({ own: true, marked: true, certain: false }))).toBe(true)
+    for (const over of [{ pick: 'Wait for the rain' }, { own: true as const }, { own: true as const, pick: 'Wait for the rain', ask: `${ASK} Or on Friday?` }]) expect(namesAnswered(again, answer(over))).toBe(false)
+  })
+
   it.each<[string, { id?: string | null; said?: boolean }, Partial<HisAnswer>]>([
     ['an id the card had by likeness of words', { id: 'ak-11aa22', said: true }, { certain: false }],
     ['an id Walnut kept for the writer, not its own word', { id: 'ak-11aa22' }, {}],
@@ -196,6 +203,12 @@ describe('the line', () => {
     expect(whole).toContain('by hand first"')
     // Told by ids alone, nothing of his words is said, so nothing is said about acting on them.
     expect(repeatLine(answer({ chose: 'wait' }), 'Vegetable garden lead', false)).toContain('act on his choice')
+  })
+
+  it('of an answer that stands: act on it, and the ways on it is given; one line, bytes bounded', () => {
+    const line = repeatLine(answerOf({ pick: 'Wait for the rain', node: '5f0c2a8e-1111-4222-8333-444455556666' }), 'Vegetable garden lead', true, 'The two ways on.')
+    expect(line).toMatch(/he chose "Wait for the rain"\. Act on it, only for what that card asked\. The two ways on\.$/)
+    expect(line).not.toContain('If yours')
   })
 
   it('names the card, its node, when, and his choice; one line, bytes bounded (English)', () => {

@@ -539,8 +539,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const ANSWERED = ['the card Walnut opened', 'his own thread', 'the agent\'s card'] as const
   const asksNothing = async () => { await later(); await setTaskReport(id, { state: 'working', next: 'measure the posts' } as Any, { taskId: id, title: 'Fence', sessionId: SID }); await derive() }
   const decided = (t: Any) => replies(t).filter((r) => r.kind === 'ask' && r.acted).map((r) => [r.ask, r.text, r.acted.how, r.acted.pick?.label])
-  /** The task asks once more in the same words; asked in the very turn that answered, it is refused till a pass saw his answer. */
-  const anew = async (more: string, over: Any = {}) => { await later(); await report(more, over).catch(() => {}); if (!(await asking()).length) { await later(); await report(more, over) } }
+  /** The task asks once more in the same words, and says what changed: without that it is refused. */
+  const anew = async (more: string, over: Any = {}) => { await later(); await report(more, { same_ask_reason: 'The old posts have rotted.', ...over }) }
   const quiet = async () => { const was = JSON.stringify(await stored()); await derive(); await derive(); expect(JSON.stringify(await stored()), 'no pass writes again').toBe(was) }
   it.each(ANSWERED)('he answers and the question is asked anew: it says its own explanation, and the one he decided on stays with his answer: %s', async (name) => {
     await START[name]!(); const [c] = await asking(); await answers(c.id, c.askId); await derive()
