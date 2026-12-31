@@ -156,6 +156,10 @@ interface WordingsReport {
 export interface ShapeReport {
   dry_run: boolean; at: string; ms: number; backup: string; steps: string[];
   nodes: { all: number; to_write: number; written: number; done_before: number; refused: number; skipped: number };
+  /** The nodes counted in `nodes.refused`, by id: not written, each with its copy (thread-shapes.ts tries them again). */
+  refused_nodes: string[];
+  /** Nodes written and then read back otherwise than written, by id (thread-shapes.ts takes them back). */
+  unlike_nodes: string[];
   before: ShapeCounts; after: ShapeCounts;
   not_adding_up: Listed<NotAdding>;
   /** Words and their decision made one (`reply`, with `gone` in it): all, and those whose words he had not read. */
@@ -495,7 +499,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
       if (w && w.hash === was.hash && COUNTED.some((k) => w.before[k] !== was.before[k])) throw new ShapeRefused(409, 'counts_moved', `The numbers of ${n} moved with nothing written on it: nothing was written. Make a new dry run.`);
     }
   }
-  const out: ShapeReport = { dry_run: !!o.dryRun, at, ms: 0, backup: BEFORE_DIR, steps: [...asked], nodes: { all: nodes.length, to_write: 0, written: 0, done_before: 0, refused: 0, skipped: skipped.length }, before: NO_COUNTS, after: NO_COUNTS, not_adding_up: listed([]), no_reader: listed([]), skipped: listed(skipped),
+  const out: ShapeReport = { dry_run: !!o.dryRun, at, ms: 0, backup: BEFORE_DIR, steps: [...asked], nodes: { all: nodes.length, to_write: 0, written: 0, done_before: 0, refused: 0, skipped: skipped.length }, refused_nodes: [], unlike_nodes: [], before: NO_COUNTS, after: NO_COUNTS, not_adding_up: listed([]), no_reader: listed([]), skipped: listed(skipped),
     joined: listed([]), joined_unread: listed([]), stay_two: { ...listed([]), why: {} }, his_between: listed([]), short_after_long: listed([]), twice: { words: noTwice(), questions: noTwice() }, said_twice: 0, by_step: {} };
   let passed = 0;
   const noReader: ThreadRef[] = [], threads: Worked['made'] = [], faults: NotAdding[] = [];
@@ -518,7 +522,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
       kept.nodes[n] = { at, steps: [...had], copies, made };
       await keepNode(kept, n);
     });
-    if (!w || typeof w === 'string') { out.nodes.refused++; faults.push({ node: n, what: w || UNREADABLE }); continue; }
+    if (!w || typeof w === 'string') { out.nodes.refused++; out.refused_nodes.push(n); faults.push({ node: n, what: w || UNREADABLE }); continue; }
     passed += w.passed;
     noReader.push(...w.made.filter((x) => !x.is.read).map((x) => x.at));
     counted[n] = { hash: w.hash, before: w.before };
@@ -526,7 +530,8 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
     // Done once: words an older server or phone wrote since are read right as they are.
     if (over) { out.nodes.done_before++; out.after = added(out.after, w.before); continue; }
     faults.push(...w.faults);
-    if (w.faults.length && !w.wrote) { out.nodes.refused++; out.after = added(out.after, w.before); continue; }
+    if (w.faults.length && w.wrote) out.unlike_nodes.push(n);
+    if (w.faults.length && !w.wrote) { out.nodes.refused++; out.refused_nodes.push(n); out.after = added(out.after, w.before); continue; }
     out.after = added(out.after, w.after);
     threads.push(...w.made);
     if (w.next.ids.size) out.nodes.to_write++;

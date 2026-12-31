@@ -179,7 +179,8 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     for (const r of had) expect(t.reqs).toContainEqual(expect.objectContaining({ id: r.id, said: r.said, ...(r.sawTo ? { sawTo: r.sawTo } : {}) }))
   })
 
-  it.each(['before', 'after'])('words of his nobody answered are in no Request of the card that asks they are merged into, written %s its question', async (when) => {
+  // 2026-12-31, the lead: two merged cards the card draws as one Request are one matter, one record; written after its question, they are drawn apart.
+  it.each(['before', 'after'])('words of his nobody answered, merged into a card that asks, written %s its question: one record where drawn as one', async (when) => {
     const node = `garden-req-${++n}`, asks = async () => { const id = (await his(node, 'Is the hedge cut?')).thread.id; await agent(node, id, { state: 'needs', ask: 'Cut it low?', reply: 'It is two metres high.', options: [{ label: 'Low' }, { label: 'High' }], user_kind: 'user_own', user_kind_why: 'It is his garden.' }); return id }
     let mine: Any, a = ''
     if (when === 'before') { mine = await his(node, 'The gate squeaks'); a = await asks() } else { a = await asks(); mine = await his(node, 'The gate squeaks') }
@@ -187,9 +188,38 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(had.length).toBe(2)
     await store.mergeThread(node, b, a, `task:${node}`, { sameDecision: true } as Any); later()
     const t = await read(node, a), place = (id: string) => t.messages.find((m: Any) => m.id === id).in
-    expect(new Set(t.reqs.map((r: Any) => r.id))).toEqual(new Set(had.map((r) => r.id)))
-    expect(place(mine.message.id)).toBe(mine.message.id)
+    const asking = had.find((r) => r.id !== mine.message.id)!.id
+    expect(new Set(t.reqs.map((r: Any) => r.id))).toEqual(new Set(when === 'before' ? [asking] : had.map((r) => r.id)))
+    expect(place(mine.message.id)).toBe(when === 'before' ? asking : mine.message.id)
     expect(new Set([t.opener, ...t.messages].flatMap((h: Any) => h?.replies ?? []).filter((r: Any) => r.kind === 'ask').map((r: Any) => r.in))).toEqual(new Set([had.find((r) => r.id !== mine.message.id)!.id]))
+  })
+
+  it('a card the write gave its records is as the step alone would make it, and the step has nothing to do on it', async () => {
+    const node = `garden-req-${++n}`, id = (await his(node, 'Is the shed roof sound?')).thread.id
+    await agent(node, id, { state: 'answered', reply: 'Two tiles are loose.' })
+    await his(node, 'Fix them this week.', id)
+    await agent(node, id, { state: 'working', reply: 'Ladder is out.' })
+    const t = JSON.parse(JSON.stringify(await read(node, id))); holds(t)
+    expect(recordsPut(t, (x) => x as Any, Date.now()).made).toBe(t)
+    const alone = recordsPut(withoutRecords(t), (x) => x as Any, Date.now()).made as Any
+    const placed = (x: Any) => [x.messages.map((m: Any) => m.in), x.reqs.map((r: Any) => r.id)]
+    expect(placed(alone)).toEqual(placed(t))
+  })
+
+  it('a merged card a write split by the older rule is one Request again after the step', async () => {
+    const node = `garden-req-${++n}`, mine = await his(node, 'The gate squeaks'), b = mine.thread.id
+    const a = (await his(node, 'Is the hedge cut?')).thread.id
+    await agent(node, a, { state: 'needs', ask: 'Cut it low?', reply: 'It is two metres high.', options: [{ label: 'Low' }, { label: 'As it is' }], user_kind: 'user_own', user_kind_why: 'His hedge, his height.' })
+    await store.mergeThread(node, b, a, `task:${node}`, { sameDecision: true } as Any); later()
+    const t = JSON.parse(JSON.stringify(await read(node, a))), asking = t.reqs.map((r: Any) => r.id)
+    if (asking.length !== 1) return expect(asking).toHaveLength(1)
+    // As the older rule left it: his words a record of their own beside the one they are drawn in.
+    const split = { ...t, reqs: [...t.reqs, { id: mine.message.id, n: 0, said: 'wip' }], messages: t.messages.map((m: Any) => (m.id === mine.message.id ? { ...m, in: mine.message.id } : m)) }
+    const made = recordsPut(split, (x) => x as Any, Date.now()).made as Any
+    // One record again, which keeps one of the two ids it had, and every message of his in it.
+    expect(made.reqs).toHaveLength(1)
+    expect([...asking, mine.message.id]).toContain(made.reqs[0].id)
+    expect(new Set(made.messages.map((m: Any) => m.in))).toEqual(new Set([made.reqs[0].id]))
   })
 
   it('a card its agent put aside says so of its Request, with a time and without, also where nothing of his waits', async () => {

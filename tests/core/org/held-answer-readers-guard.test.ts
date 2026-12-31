@@ -59,7 +59,6 @@ function readers(): Map<string, boolean> {
 const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-kept-write.ts > plainMessagesOnly': 'whether a message a task kept from a private thread adds there carries an answer at all, held or not: any answer it gives is refused, so nothing about his being owed one is decided',
   'src/core/org/request-place.ts > looseOn': 'when the node last wrote on the card, holding words too, so a message of the turn that is still to be answered is not named as one in no Request; it decides nothing about his being owed one',
-  'src/core/org/request-records.ts > byCard': 'whether anything but its time puts a message of his in a Request of two merged cards: any words under it do, holding ones too; it decides nothing about his being owed one',
   'src/core/org/thread-watch-stamp.ts > said': 'the red dot of a watched thread: every word on the card he has not seen there is news, holding words too; it decides nothing about his being owed one',
   'web/src/components/org/request-each.ts > eachOf': 'which message of his keeps the drawn words in its old place for an answer, holding words too, to ask the thread whether he read them (exchangesOf known); whether that message is over is the server\'s word (Status5.boxes)',
   'src/core/org/message-reactions.ts > withReactions': 'an emoji with no words settles only a message with nothing under it: one with holding words was promised a result, so it stays owed, and one with a full answer has it',

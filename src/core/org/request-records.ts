@@ -16,7 +16,7 @@ import { isTold, validReplies, type ThreadReply } from './thread-requests.js';
 import { unreadByNode } from './thread-requests-edit.js';
 import { nodeStands, pickedOf, unansweredOf, withOthers, type Status5Thread } from './thread-status5.js';
 import { markedAnswer } from './thread-said.js';
-import { snoozedNow } from './thread-view.js';
+import { inOneRead, snoozedNow } from './thread-view.js';
 import type { OrgThread, RequestRecord } from './thread-types.js';
 
 export type { RequestRecord };
@@ -24,7 +24,7 @@ export type { RequestRecord };
 export interface RequestRead extends RequestRecord { his: string[]; replies: string[]; /** Of `his`, those the agent gave holding words or handed on, whose result has not come. */ held?: string[] }
 export interface Records { requests: RequestRead[]; /** Which Request each message is in, his and the agent's. */ in: ReadonlyMap<string, string>; /** Messages in none. */ none: string[] }
 
-type His = { id: string; at: string; arrivedAt?: string; replies?: unknown; req?: number; reqNode?: string; re?: string; answers?: { ask_id: string }; onQuestion?: { askId?: string; under?: string }; reactsTo?: { req: number; reqNode?: string }; answer?: { interim?: boolean; handedTo?: readonly string[]; handedSettledAt?: string; text?: string }; mergedFrom?: string; asks?: string; sameAs?: string; followsTo?: string; apartFrom?: unknown; replyTo?: unknown };
+type His = { id: string; at: string; arrivedAt?: string; replies?: unknown; req?: number; reqNode?: string; re?: string; answers?: { ask_id: string }; onQuestion?: { askId?: string; under?: string }; reactsTo?: { req: number; reqNode?: string }; answer?: { interim?: boolean; handedTo?: readonly string[]; handedSettledAt?: string; text?: string }; mergedFrom?: string; asks?: string; asksAbout?: string; sameAs?: string; followsTo?: string; apartFrom?: unknown; replyTo?: unknown };
 
 /** Where a message of his is that the card draws in no Request: with the decision it answered, else with what it acted on, else in the Request that went on as he wrote. */
 function placeLess(m: His, msgs: readonly His[], post: { req?: number; reqNode?: string; replies?: unknown } | undefined, home: ReadonlyMap<string, number>, t: Status5Thread): number | undefined {
@@ -36,27 +36,34 @@ function placeLess(m: His, msgs: readonly His[], post: { req?: number; reqNode?:
 }
 
 /**
- * A Request the card draws, by the card each message was written on: words of his that stand in it only because of when he wrote them, which no
- * number, title, answer or box puts there, are no part of it where a merge brought the two together; nor is what he typed under them since. Pure.
+ * A Request the card draws, by the card each message was written on. Two merged cards drawn as one Request are one matter, and stay one:
+ * only where two sides or more had a titled Request of their own (a message of that side, of that Request number, with a title) is it
+ * one Request per titled side. A side with no title goes with the titled one it is drawn beside, the nearest before it, else the first.
+ * Of one card, or with at most one titled side, it is as drawn (2026-12-31, the lead: same matter, one Request). Pure.
  */
-function byCard(r: DrawnRequest, byId: ReadonlyMap<string, His>): DrawnRequest[] {
+export function byCard(r: DrawnRequest, byId: ReadonlyMap<string, His>, msgs: readonly His[]): DrawnRequest[] {
   const its = r.ids.flatMap((id) => byId.get(id) ?? []);
   if (new Set(its.map((m) => m.mergedFrom)).size < 2) return [r];
-  const near = (m: His): boolean => !m.asks?.trim() && !m.onQuestion && !m.answers && !m.reactsTo && !m.sameAs && !m.followsTo && !m.apartFrom && !(m.re ? r.ids.includes(m.re) : m.replyTo) && !m.answer?.text?.trim() && !validReplies(m.replies).length
-    && !its.some((x) => x !== m && x.mergedFrom !== m.mergedFrom && (x.sameAs === m.id || x.followsTo === m.id || (m.req !== undefined && x.req === m.req && x.reqNode === m.reqNode)));
-  const home = r.first ? undefined : (its.find((m) => !near(m)) ?? its.at(-1)!).mergedFrom, out = new Map<string, string>();
-  for (const m of its) {
-    const under = m.re === undefined ? undefined : out.get(m.re);
-    if (under !== undefined ? !m.onQuestion && !m.answers && !m.asks?.trim() : near(m) && m.mergedFrom !== home) out.set(m.id, under ?? m.mergedFrom ?? '');
-  }
-  const parts = [...new Set(out.values())].map((of): DrawnRequest => ({ ids: r.ids.filter((id) => out.get(id) === of), times: 1, n: 0 }));
-  return [...parts, { ...r, ids: r.ids.filter((id) => !out.has(id)) }];
+  const titleOf = (m: His): His | undefined => msgs.find((x) => x.mergedFrom === m.mergedFrom && x.req !== undefined && x.req === m.req && x.reqNode === m.reqNode && !!x.asks?.trim());
+  const titled = new Map<string | undefined, His>();
+  for (const m of its) { const t = titleOf(m); if (t && !titled.has(m.mergedFrom)) titled.set(m.mergedFrom, t); }
+  if (titled.size < 2) return [r];
+  const first = its.find((m) => titled.has(m.mergedFrom))!.mergedFrom, of = new Map<string, string | undefined>();
+  let last: string | undefined;
+  for (const m of its) { if (titled.has(m.mergedFrom)) last = m.mergedFrom; of.set(m.id, titled.has(m.mergedFrom) ? m.mergedFrom : last ?? first); }
+  const sides = [...new Set(r.ids.flatMap((id) => (of.has(id) ? [of.get(id)] : [])))], home = of.get(r.ids[0]!) ?? first;
+  return sides.map((side): DrawnRequest => {
+    const ids = r.ids.filter((id) => (of.has(id) ? of.get(id) : home) === side);
+    if (side === home) return { ...r, ids };
+    const t = titled.get(side)!;
+    return { ids, times: 1, n: 0, title: t.asks!.trim(), ...(t.asksAbout?.trim() ? { about: t.asksAbout.trim() } : {}) };
+  });
 }
 
 /** The Requests of `t` as the card draws them, but for those of two merged cards that only stand side by side (byCard). */
 export function requestsApart(t: Status5Thread): DrawnRequest[] {
   const byId = new Map((t.messages as unknown as readonly His[]).map((m) => [m.id, m]));
-  return drawnRequests(t as never).flatMap((r) => byCard(r, byId));
+  return drawnRequests(t as never).flatMap((r) => byCard(r, byId, t.messages as unknown as readonly His[]));
 }
 
 /** A card its agent put aside with no time: it has what he asked there, and is not at work on it. */
@@ -118,7 +125,8 @@ const repliesOf = (h: object | undefined): Array<ThreadReply & { in?: string }> 
  */
 export function withRecords(t: OrgThread, w: RecordsWrite): OrgThread {
   if (t.movedTo || t.mergedInto) return t;
-  const nowMs = Date.parse(w.at), { requests, in: place } = recordsNow(t as unknown as Status5Thread, nowMs), msgs = t.messages as Msg[];
+  // One read of the card for its three readings of what waits (thread-status5.ts): the card does not change while they run.
+  const nowMs = Date.parse(w.at), { requests, in: place } = inOneRead(() => recordsNow(t as unknown as Status5Thread, nowMs)), msgs = t.messages as Msg[];
   const byId = new Map(msgs.map((m) => [m.id, m])), inWas = new Map([...msgs, ...[t.opener, ...msgs].flatMap(repliesOf)].flatMap((x) => (x.id && x.in ? [[x.id, x.in] as const] : [])));
   const had = new Set((w.was ? [w.was.opener, ...w.was.messages] : []).flatMap((h) => [h?.id, ...repliesOf(h).map((r) => r.id)])), isNew = (id: string): boolean => !had.has(id);
   // Words that answer none of his (a merge's own, or said with no name while several of his wait) make none of them had.

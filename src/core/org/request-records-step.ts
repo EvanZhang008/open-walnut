@@ -1,10 +1,11 @@
 /**
  * Step `in_request`: a card stored before its Requests were records gets them, and each message the id of the one it is in (request-records.ts).
- * The Requests are those the card draws today, so nothing he sees changes, and nothing else of the card does. Where two cards were merged and
- * words of one only stand beside a Request of the other, they get one of their own, and the card is named (`beside`). Messages in no Request of the
+ * The Requests are those the card draws today, so nothing he sees changes, and nothing else of the card does. Where two merged cards are drawn
+ * as one Request and two sides or more had a titled Request of their own, each titled side gets one, and the card is named (`beside`). Messages in no Request of the
  * card stay without one and are named (`none`), as is a card whose Requests, read back from what would be stored, are not the ones drawn
  * (`apart`): it stays as it is. Asked again, it puts right a card an older release wrote on since, or a way
- * back left half done: after any way back it runs again before anything reads the records. Pure.
+ * back left half done. A start never makes it again once its note says made (thread-shapes.ts): after a way back by hand
+ * it is made again by hand, and until then each card written gets its records with that write (withRecords). Pure.
  */
 import { drawnRequests } from './request-groups.js';
 import { requestsApart, seenIn, withRecords } from './request-records.js';
@@ -13,7 +14,7 @@ import type { ReadBy } from './thread-one-shape-once.js';
 import { validReplies } from './thread-requests.js';
 import type { OrgThread } from './threads-model.js';
 
-export interface RecordsPut { made: Raw; requests: number; messages: number; wip: number; none: string[]; apart?: true; /** Two merged cards, drawn as one Request by the place of the words alone. */ beside?: true; open: boolean }
+export interface RecordsPut { made: Raw; requests: number; messages: number; wip: number; none: string[]; apart?: true; /** Two merged cards drawn as one Request, each with a titled Request of its own (request-records.ts byCard). */ beside?: true; open: boolean }
 
 export function recordsPut(kept: Raw, read: ReadBy, now: number): RecordsPut {
   const t = read(kept), out: RecordsPut = { made: kept, requests: 0, messages: 0, wip: 0, none: [], open: !kept.closed };

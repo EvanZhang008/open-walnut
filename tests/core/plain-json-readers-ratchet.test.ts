@@ -64,6 +64,8 @@ const PLAIN_READS: Record<string, number> = {
   'core/org/thread-one-shape-counts.ts': 1,
   'core/org/thread-one-shape-notes.ts': 1,
   'core/org/thread-one-shape-run.ts': 1,
+  // Its own state, read once a start (org/threads-shapes.json).
+  'core/org/thread-shapes.ts': 1,
   // A node as its file holds it, for that same run (storedThreads).
   'core/org/threads-store.ts': 1,
   'core/plugin-sources.ts': 1,

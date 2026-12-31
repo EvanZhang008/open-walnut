@@ -575,7 +575,9 @@ export function startThreadAnswers(): { stop: () => void } {
   void import('./threads-sync.js').then((m) => m.noteThreadsRunning()).catch(() => {});
   const ready = import('./threads-backend.js').then(async (m) => { if (!(await m.useThreadsDb())) await m.writeThreadsLeftovers(); }).catch(() => {});
   // Then the older cards no reader asked for yet get the marks of what he had read (thread-old-reads.ts).
-  void ready.then(async () => (await import('./threads-store.js')).giveOldReadsEverywhere()).catch((err) => log.task.warn('org threads: the read marks of older cards are not finished', { error: String(err) }));
+  // Then the steps of older cards every install makes by itself, one after another (thread-shapes.ts).
+  void ready.then(async () => (await import('./threads-store.js')).giveOldReadsEverywhere()).catch((err) => log.task.warn('org threads: the read marks of older cards are not finished', { error: String(err) }))
+    .then(async () => { await (await import('./thread-shapes.js')).makeShapes(); }).catch((err) => log.task.warn('org threads: the steps of older cards are not finished', { error: String(err) }));
   const sweep = setInterval(() => { void sweepAll(); }, 6 * 3600_000);
   sweep.unref?.();
   const first = setTimeout(() => { void sweepAll(); }, 60_000);
