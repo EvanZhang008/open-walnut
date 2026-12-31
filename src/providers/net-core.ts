@@ -32,7 +32,7 @@ import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { fetchNetBinary } from './net-binary.js'
 import { createNetCommands } from './net-core-commands.js'
 import { createNetFetch } from './net-fetch.js'
-import { netChildEnv, previousNetBinary, pruneNetBinaries } from './net-config-core.js'
+import { netChildEnv, netConfigTextHere, previousNetBinary, pruneNetBinaries } from './net-config-core.js'
 import { controlInode, ensurePrivateDir, LEASE_PROTOCOL, NetConfigRefused, netControlCall, netControlPath, netKeyId, unlinkControlSocket, writeFileAtomic, type NetStatus } from './net-control.js'
 import { defaultAdoptIo, holdNet, isAdoptedNet, NET_HOLD_MS, NET_LEASE_SECS, netLogTail, RESTART_EXIT_MS, rotateNetLog, runningFile, sha256Text, STUCK_AFTER_KILL_MS, type AdoptedNet, type AdoptIo, type NetFound } from './net-adopt.js'
 import { createLingering, endChild } from './net-end.js'
@@ -177,6 +177,24 @@ export function createNetSupervisor(deps: NetDeps) {
     try { return fs.readFileSync(file, 'utf8') } catch { return null }
   }
 
+  /**
+   * The config, and the copy a rollback puts back, name this server's own places before a walnut-net
+   * starts on them (netConfigTextHere). Whether the config named others.
+   */
+  function pointConfigHere(): boolean {
+    let moved = false
+    for (const file of [configFile, goodFile]) {
+      const text = readText(file)
+      const here = text === null ? null : netConfigTextHere(text, { keyFile, portFile: deps.portFile, control })
+      if (here === null) continue
+      try {
+        writeFileAtomic(file, here)
+        if (file === configFile) { moved = true; log('info', 'walnut-net: its config names where this Walnut server is now', { portFile: deps.portFile }) }
+      } catch (err) { log('warn', 'walnut-net: its config still names an earlier place of this Walnut server', { file, error: (err as Error).message }) }
+    }
+    return moved
+  }
+
   /** A child that never came up on a new config: the last one that did goes back in place. */
   function rollBack(): void {
     const good = readText(goodFile)
@@ -248,6 +266,7 @@ export function createNetSupervisor(deps: NetDeps) {
     ensureState()
     ready = false
     applied = null
+    pointConfigHere()
     spawnedWith = readText(configFile)
     let cameUp = false
     childStartedAt = now()
@@ -359,7 +378,7 @@ export function createNetSupervisor(deps: NetDeps) {
       if (hung) endedHung = null
       // A restart for a new config (or as before, see leaseRefused): whoever waits for it waits for the next child.
       if (code === EXIT_RESTART || startAgain === proc || (stuck && askedRestart.has(proc))) {
-        log('info', code === EXIT_RESTART || stuck ? 'walnut-net restarts for a new config' : 'walnut-net starts again with no lease')
+        log('info', code === EXIT_RESTART || stuck ? 'walnut-net restarts for a new config' : leaseRefused ? 'walnut-net starts again with no lease' : 'walnut-net starts again where this Walnut server is now')
         startAgain = null
         restarts++
         spawnChild()
@@ -541,6 +560,10 @@ export function createNetSupervisor(deps: NetDeps) {
     start(): void {
       if (survives() || fs.existsSync(runningFile(stateDir))) {
         taking = takeOver().catch((err: Error) => { log('warn', 'walnut-net: the look at the one running failed', { error: err.message }) })
+          // walnut-net reads these places at its start alone: a reload answers ok and keeps the old ones. So the
+          // config is changed only as that one is ended: changed before, a stop meanwhile left it running on
+          // the old places with nothing to tell the next server so.
+          .then(() => { if (stopping || !child || !pointConfigHere()) return undefined; startAgain = child; return endChild(child, true) })
           .finally(() => { taking = null; if (!child && !timer) spawnChild() })
         return
       }

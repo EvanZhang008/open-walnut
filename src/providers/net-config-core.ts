@@ -153,14 +153,36 @@ function parsePhones(raw: unknown, members: ReadonlySet<string>): NetPhone[] {
   return out
 }
 
+/** Where this server keeps what walnut-net's config names: its key, its port file, its control socket. */
+export interface NetOwnPaths { keyFile: string; portFile: string; control: string }
+
+/** The config's fields that are places on this machine, the server's own word and never the leader's. */
+const ownPathFields = (at: NetOwnPaths) => ({ key: at.keyFile, daemonPortFile: at.portFile, control: at.control })
+
+/**
+ * A config.json written by an earlier start, naming this server's places as they are now; null when
+ * it does already, or names no port file (no server wrote it). The runtime dir moves at a reboot (lib/daemon-dir.ts
+ * serviceStartDir), and nothing else would tell walnut-net: it is configured by the leader, over a
+ * link that goes through the port file it no longer finds.
+ */
+export function netConfigTextHere(text: string, at: NetOwnPaths): string | null {
+  let cfg: unknown
+  try { cfg = JSON.parse(text) } catch { return null }
+  if (typeof (cfg as { daemonPortFile?: unknown } | null)?.daemonPortFile !== 'string') return null
+  const own = ownPathFields(at)
+  if (Object.entries(own).every(([field, place]) => (cfg as Record<string, unknown>)[field] === place)) return null
+  return JSON.stringify({ ...(cfg as object), ...own }, null, 2) + '\n'
+}
+
 /** The text of walnut-net's config.json for a checked request: the one rule every writer of it follows. */
-export function netConfigFileText(parsed: ParsedNetConfig, at: { self: string; keyFile: string; portFile: string; control: string }): string {
+export function netConfigFileText(parsed: ParsedNetConfig, at: NetOwnPaths & { self: string }): string {
+  const own = ownPathFields(at)
   const cfg = {
-    version: NET_CONFIG_VERSION, key: at.keyFile, ...parsed,
+    version: NET_CONFIG_VERSION, key: own.key, ...parsed,
     // A member never lists this host itself, nor is this host one of its phones.
     members: parsed.members.filter((m) => m.id !== at.self),
     ...(parsed.phones ? { phones: parsed.phones.filter((p) => p.id !== at.self) } : {}),
-    daemonPortFile: at.portFile, control: at.control,
+    daemonPortFile: own.daemonPortFile, control: own.control,
   }
   return JSON.stringify(cfg, null, 2) + '\n'
 }

@@ -29,6 +29,9 @@ breaking changes).
 
 ### Fixed
 
+- A machine on the host network comes back after a restart. One that joined before Walnut moved its
+  runtime files out of `/tmp` went on looking for its Walnut server there, so it stayed
+  "reachable, but its Walnut server did not take the connection" until its network was set up again.
 - `logs --json` prints JSON lines
 - A command that fails says why in one line, as `lists` does when Microsoft To-Do is not set up
 - A session you stop stays stopped until you write to it again, with Claude Code and Codex, from the
