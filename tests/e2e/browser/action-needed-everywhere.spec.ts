@@ -656,6 +656,9 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
         await expect(pane.getByText(how === 'press' ? 'Sign it' : 'Sign half of it', { exact: true }).locator('visible=true').last()).toBeVisible()
         await expect(pane.getByText('[Letter reply]')).toHaveCount(0)
         await page.screenshot({ path: test.info().outputPath(`letter-${how}-${on ? 'on' : 'off'}-answered-${width}.png`) })
+        // Put away as answered, it comes back to the inbox to ask.
+        const { id: letterId } = await sent.json() as { id: string }
+        if (how === 'press') expect((await request.post(`/api/v1/human-inbox/${letterId}/archive`, { data: { archived: true } })).ok()).toBe(true)
         await stops(pane)
         // At once, not when the minute of the answer he gave is over.
         await expect(options).toHaveText(['Sign it', 'Not yet'], { timeout: 20_000 })
@@ -663,6 +666,21 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
         // His words are in his input again, and nothing Walnut wrote around them.
         await expect(input).toHaveValue(how === 'press' ? 'Sign it' : 'Sign half of it')
         await page.screenshot({ path: test.info().outputPath(`letter-${how}-${on ? 'on' : 'off'}-back-${width}.png`) })
+        if (width < 600) continue // A phone's chat covers the way to the inbox, which reads the same letter at any width.
+        // Opened in the inbox it asks there too, and the card behind it, which reads the same letter, goes on asking.
+        await page.getByRole('button', { name: /^Notifications/ }).locator('visible=true').first().click()
+        const panel = page.locator('.notification-panel'), reader = page.locator('.hib-reader')
+        await panel.locator('.nfc-rail-btn').filter({ hasText: 'Inbox' }).click()
+        const row = panel.locator('.hib-row').filter({ hasText: subject })
+        await expect(row.getByTestId('letter-badge')).toHaveText('Action needed')
+        await row.locator('.hib-subject').click()
+        await expect(reader.locator('.hib-action-btn')).toHaveText([/Sign it$/, /Not yet$/], { timeout: 20_000 })
+        await expect(reader.locator('.hib-action-btn').first()).toBeEnabled()
+        await page.screenshot({ path: test.info().outputPath(`letter-${how}-${on ? 'on' : 'off'}-opened-${width}.png`) })
+        await expect(reader.getByText('Replied', { exact: true }).locator('visible=true')).toHaveCount(0)
+        await page.keyboard.press('Escape')
+        if (await panel.isVisible()) await panel.getByRole('button', { name: 'Close', exact: true }).first().click()
+        await expect(options).toHaveText(['Sign it', 'Not yet'])
         expect((await request.post(`/api/v1/tasks/${w.task}/complete`, { headers: w.headers, data: {} })).status(), 'the letter still waits on him').toBe(409)
       }
     } finally { await release(request) }

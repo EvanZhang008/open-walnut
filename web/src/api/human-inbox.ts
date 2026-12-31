@@ -124,6 +124,8 @@ export interface LetterThreadEntry {
   by?: LetterAnsweredBy;
   /** Human turns only: the pictures sent with it, as names under /api/images/. */
   images?: string[];
+  /** Human turns only: how far it got. One that failed, or that he took back, answers nothing (open-decision.ts). */
+  delivery?: { status: string; reason?: string };
   /**
    * Agent turns only: who wrote the turn (server-stamped). Absent on older turns: unknown,
    * and never the letter's sender, because another session may have written it.
@@ -252,6 +254,7 @@ function normalizeDetail(raw: unknown): LetterDetail {
       ...(str(entry.bodyUrl) ? { bodyUrl: str(entry.bodyUrl) } : {}),
       ...(Array.isArray(entry.items) ? { items: entry.items as InboxLetterItem[] } : {}),
       ...(entry.by && typeof (entry.by as Json).sessionId === 'string' ? { by: entry.by as unknown as LetterAnsweredBy } : {}),
+      ...(entry.from === 'human' && str(asRecord(entry.delivery).status) ? { delivery: entry.delivery as NonNullable<LetterThreadEntry['delivery']> } : {}),
       ...(entry.from !== 'human' && entry.sender && typeof (entry.sender as Json).sessionId === 'string' && (entry.sender as Json).sessionId
         ? { sender: entry.sender as unknown as LetterSender } : {}),
       ...(Array.isArray(entry.images) && entry.images.length

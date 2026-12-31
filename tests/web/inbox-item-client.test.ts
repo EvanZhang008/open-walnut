@@ -3,7 +3,8 @@ const get = vi.hoisted(() => vi.fn());
 const post = vi.hoisted(() => vi.fn());
 vi.mock('../../web/src/api/client', () => ({ apiGet: get, apiPost: post }));
 import { executeItem, itemError, itemRoute, prepareItem, previewItemTask, queryItem, searchItemTasks } from '../../web/src/api/human-inbox-items';
-import { getLetter } from '../../web/src/api/human-inbox';
+import { getLetter, letterBadge, takesDecision } from '../../web/src/api/human-inbox';
+import { TAKEN_BACK, type DecisionLetterShape } from '../../src/core/human-inbox/open-decision';
 beforeEach(() => { get.mockReset(); post.mockReset(); });
 describe('Inbox item HTTP contract', () => {
   it('encodes stable IDs and sends only the server plan reference on execute', async () => {
@@ -32,6 +33,24 @@ describe('Inbox item HTTP contract', () => {
     const detail = await getLetter('letter');
     expect(detail.items?.[0].id).toBe('mail-a');
     expect(detail.thread[0].items?.[0].id).toBe('mail-b');
+  });
+  // The page asks the server's own rule whether a letter still waits (open-decision.ts), so a turn must reach it whole.
+  // `Required`: a field added to what that rule reads fails the type check here until it is listed, then the test until it is kept.
+  it('keeps every field of a turn the shared rule reads: a letter whose answer was taken back asks when it is opened', async () => {
+    const turn: Required<NonNullable<DecisionLetterShape['thread']>[number]> = {
+      from: 'human', text: 'Chose: Sign it', by: { sessionId: 'session-a' }, delivery: { status: 'failed', reason: TAKEN_BACK } as { status: string },
+    };
+    const letter = { id: 'letter', type: 'action_required', actions: [{ id: 'a', label: 'Sign it' }] };
+    get.mockResolvedValue({ letter, body: 'Document', thread: [{ ...turn, at: 1 }] });
+    expect((await getLetter('letter')).thread[0]).toMatchObject(turn);
+
+    get.mockResolvedValue({ letter, body: 'Document', thread: [{ ...turn, by: undefined, at: 1 }] });
+    const back = await getLetter('letter');
+    expect([letterBadge(back).label, takesDecision(back, true)]).toEqual(['Action needed', true]);
+
+    get.mockResolvedValue({ letter, body: 'Document', thread: [{ ...turn, by: undefined, at: 1, delivery: { status: 'queued' } }] });
+    const stands = await getLetter('letter');
+    expect([letterBadge(stands).label, takesDecision(stands, true)]).toEqual(['Replied', false]);
   });
   it('does not turn a deleted target into an older-server fallback', () => {
     expect(itemError({ status: 404, body: { error: { code: 'target_deleted', message: 'Target deleted' } } }).message).toBe('Target deleted');
