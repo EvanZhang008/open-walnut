@@ -23,6 +23,7 @@ import {
 } from '../../web/src/plugins/link-handlers.js'
 import { linkPatternsTake } from '../../src/lib/link-pattern.js'
 import { takeLinkRef } from '../../web/src/utils/agent-ref-open.js'
+import { growth } from '../helpers/wall-clock-cures.js'
 
 const PERMALINK = 'https://acme.chat.example.com/archives/C0123ABCDEF/p1700000000123456'
 
@@ -118,13 +119,13 @@ describe('the handler registry', () => {
     expect(findLinkHandler(PERMALINK)).toBeNull()
   })
 
-  it('a pattern with many wildcards is matched in one pass, in the order it is written', () => {
+  it('a pattern with many wildcards is matched in one pass, in the order it is written', async () => {
     const many = compileLinkPattern(`https://x.test/${'*a'.repeat(200)}*b`)
     const text = `https://x.test/${'a'.repeat(4000)}`
-    const began = performance.now()
     expect(!(many instanceof Error) && linkPatternMatches(many, new URL(text))).toBe(false)
     expect(!(many instanceof Error) && linkPatternMatches(many, new URL(`${text}b`))).toBe(true)
-    expect(performance.now() - began).toBeLessThan(200)
+    // Text ten times as long costs about ten times as much: a match that goes back over it grows far faster.
+    expect(await growth((n) => 'a'.repeat(n), (path) => !(many instanceof Error) && linkPatternMatches(many, new URL(`https://x.test/${path}b`)), 1_000)).toBeLessThan(3)
     const ordered = compileLinkPattern('https://x.test/a*bc*c')
     const takes = (path: string) => !(ordered instanceof Error) && linkPatternMatches(ordered, new URL(`https://x.test/${path}`))
     expect([takes('abcc'), takes('a-bc-c'), takes('abc'), takes('acbc'), takes('abc-')]).toEqual([true, true, false, false, false])

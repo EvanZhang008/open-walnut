@@ -2835,7 +2835,7 @@ export class DaemonConnection {
               changed: (reply as Record<string, unknown>).changed === true,
             })
           } catch (err) {
-            this.pushFailed('daemon hooks', err)
+            this.pushFailed('hooks', err)
           }
         } while (this.hooksPushRerun)
       } finally {
@@ -10908,7 +10908,7 @@ export class DaemonConnection {
    * meanwhile (a pod that stops, a Walnut update there) nothing failed on the host and the reconnect
    * pushes again (setConnected), so that is no warning: the loss itself is judged where it is counted.
    */
-  private pushFailed(what: 'bridge config' | 'daemon hooks' | 'triggers' | 'host slice', err: unknown): boolean {
+  private pushFailed(what: 'bridge config' | 'hooks' | 'triggers' | 'host slice', err: unknown): boolean {
     if (!this._connected || this._destroyed) {
       log.session.info(`DaemonConnection: ${what} push dropped, the link closed (pushed again on reconnect)`, { host: this.hostKey, ...linkFailureFields(err) })
       return false

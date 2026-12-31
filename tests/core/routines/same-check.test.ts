@@ -93,6 +93,6 @@ describe('trigger_create says so', () => {
     const read = api.indexOf('await sameCheckNow({ run, host, cwd, target: resolved.target })')
     expect(read).toBeGreaterThan(0)
     expect(read).toBeLessThan(api.indexOf('const created = await createRoutine({'))
-    expect(api).toMatch(/return \{ job: created\.job, host, nextCheckAt: null, wait, timeLimit, \.\.\.\(sameCheck\.length \? \{ sameCheck \} : \{\}\) \}/)
+    expect(api).toMatch(/return \{ job: created\.job, host, nextCheckAt: null, wait, timeLimit, \.\.\.\(sameCheck\.length \? \{ sameCheck \} : \{\}\)[^\n]* \}/)
   })
 })

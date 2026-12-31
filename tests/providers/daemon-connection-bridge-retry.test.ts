@@ -137,7 +137,7 @@ describe('DaemonConnection bridge push retry', () => {
   it('every push this link repeats on reconnect follows that rule; one that fails on a live link still warns', async () => {
     const src = readFileSync(join(__dirname, '../../src/providers/daemon-connection.ts'), 'utf8')
     const pushes = [...src.matchAll(/this\.pushFailed\('([\w ]+)', err\)/g)].map((m) => m[1]!)
-    expect(pushes.sort()).toEqual(['bridge config', 'daemon hooks', 'host slice', 'triggers'])
+    expect(pushes.sort()).toEqual(['bridge config', 'hooks', 'host slice', 'triggers'])
     conn = new DaemonConnection('push-link-closed', TARGET)
     await conn.connectDirect(`ws://127.0.0.1:${daemon.port}`)
     const failed = (what: string) => (conn as unknown as { pushFailed(w: string, e: unknown): boolean }).pushFailed(what, new Error('refused'))
