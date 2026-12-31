@@ -77,6 +77,21 @@ describe('a report that asks nothing', () => {
     expect(stampSaidDecision(plain({ at: T(9) }), stored).last_ask?.over).toMatchObject(over)
   })
 
+  // Days, not minutes: `T` counts hours of one day.
+  const D = (day: number, hour = 1) => new Date(Date.UTC(2026, 0, day, hour)).toISOString()
+  it('a question that waits is never dropped for its age: a report every week for two months, and it is asked as it was', () => {
+    let stored: StatusReport = asks({ at: D(1) })
+    for (const day of [9, 17, 25, 40, 61]) { const r = next(plain({ at: D(day) }), stored); stored = askStamped(r.report, stored, r) }
+    expect(stored).toMatchObject({ state: 'needs', ask: 'Peat or bark for the beds?', ask_id: 'ask-garden01', at: D(61) })
+  })
+  it('a question he ended after it waited for weeks can be asked again for a week from then, however many reports come between', () => {
+    const waited = asks({ at: D(1) }), r = withOpenQuestion(plain({ at: D(20) }), waited, { onCard: true }, 'task:garden', D(20))
+    let stored = askStamped(r.report, waited, r)
+    for (const day of [20, 21, 26]) stored = stampSaidDecision(plain({ at: D(day, 5) }), stored)
+    expect(stored.last_ask).toMatchObject({ id: 'ask-garden01', at: D(1), over: { why: ASK_OVER.card, at: D(20) } })
+    expect(stampSaidDecision(plain({ at: D(28) }), stored)).not.toHaveProperty('last_ask')
+  })
+
   it('an empty reason ends nothing', () => { expect(next(plain({ close_why: '  ' }), asks()).kept).toBe(true) })
 
   it.each([['asked on another place', { decision_owner: { taskId: 'x', askKey: 'k' } }], ['a line he wrote himself', { by: 'human' as const }], ['no question', { ask: undefined }], ['a wait', { state: 'waiting' as const }]])('the report before held %s: nothing of his is kept or ended', (_what, more) => {

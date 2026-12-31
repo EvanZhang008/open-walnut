@@ -29,7 +29,7 @@ import { threadsOnNow } from './keeps-threads.js';
 import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
-import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, type AskMemory, type DecisionWords } from '../ask-decision.js';
+import { isDecisionId, memoryOf, mintAskId, stillRemembered, type AskMemory, type DecisionWords } from '../ask-decision.js';
 import { asksHim, askedExactly, decisionsAsked, declaresTaskDecision, inNeeds, lineExactly, offersMore, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askThreadsServed } from './ask-threads.js';
@@ -112,7 +112,7 @@ export function cardDecision(
   now: OrgThread | undefined, card: DecisionLine, report: StatusReport | null | undefined, others: readonly OrgThread[], nowMs = Date.now(),
 ): { id: string; how: AskIdHow } {
   const own = openTaskAsk(report);
-  const last = !own && report?.last_ask && nowMs - Date.parse(report.last_ask.at) <= ASK_MEMORY_MS ? report.last_ask : null;
+  const last = !own && report?.last_ask && stillRemembered(report.last_ask, nowMs) ? report.last_ask : null;
   const mem = own ?? last;
   if (own && declaresTaskDecision(card, own)) return { id: own.id, how: 'certain' };
   if (mem && isDecisionId(mem.id) && lineExactly(mem, card) && !hadByAnother(others, mem.id)) return { id: mem.id, how: 'certain' };

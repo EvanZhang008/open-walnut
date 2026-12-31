@@ -27,6 +27,13 @@ export const ASK_ID_RE = /\bask-[a-z0-9]{4,12}\b/i;
 /** A decision a task stopped asking (a re-check turn that ran, a wait) is the same one when it asks
  *  it again within this long. */
 export const ASK_MEMORY_MS = 7 * 24 * 60 * 60_000;
+/**
+ * A decision no report asks now is still remembered: a week from when it ended, not from when it was first asked. A question
+ * that waited on him for more than a week was forgotten by the first report after his answer, so taking that answer back, or
+ * opening its closed card (kept a week from its close, threads-model.ts CLOSED_KEEP_MS), asked him nothing. One that still
+ * waits is on the report itself (open-ask-kept.ts) and has no such limit.
+ */
+export const stillRemembered = (m: Pick<AskMemory, 'at' | 'over'>, nowMs: number): boolean => nowMs - Date.parse(m.over?.at ?? m.at) <= ASK_MEMORY_MS;
 
 /** Under this share of shared content words, an ask the session did not say was the same is a new
  *  decision: the rewordings of 2026-11-08 shared 38% to 100%. */
@@ -374,7 +381,7 @@ export function stampAskDecision(
     ? { id: mint(), ask: prev!.ask!, at: prev!.at, ...(prev!.ask_kind ? { kind: prev!.ask_kind } : {}), ...(prev!.ask_options?.length ? { options: prev!.ask_options.map((o) => o.label) } : {}), legacy: askKey(prev!.ask) }
     : memoryOf(prev);
   const nowMs = opts.nowMs ?? Date.parse(report.at);
-  const recent = !!memory && (prev?.state === 'needs' || nowMs - Date.parse(memory.at) <= ASK_MEMORY_MS);
+  const recent = !!memory && (prev?.state === 'needs' || stillRemembered(memory, nowMs));
   if (report.state !== 'needs' || !report.ask) {
     return recent ? { ...rest, last_ask: memory! } : rest;
   }

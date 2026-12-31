@@ -33,7 +33,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asAsked } from '../../web/src/components/org/kept-question.js'
 import type { Task } from '../../src/core/types.js'
 
-const SIDS = ['kept-shut-3', 'kept-shut-4', 'kept-shut-5', 'kept-shut-6', 'kept-story-1', 'kept-chat-1', 'kept-new-1', 'kept-done-1', 'kept-card-1', 'kept-aside-1', 'kept-aside-2', 'kept-close-1', 'kept-shut-1', 'kept-shut-2', 'kept-anew-1', 'kept-old-1', 'kept-old-2', 'kept-lead-1', 'kept-lead-2', 'kept-lead-3']
+const SIDS = ['kept-shut-3', 'kept-shut-4', 'kept-shut-5', 'kept-shut-6', 'kept-story-1', 'kept-chat-1', 'kept-new-1', 'kept-done-1', 'kept-card-1', 'kept-aside-1', 'kept-aside-2', 'kept-close-1', 'kept-shut-1', 'kept-shut-2', 'kept-anew-1', 'kept-old-1', 'kept-old-2', 'kept-lead-1', 'kept-lead-2', 'kept-lead-3', 'kept-long-1', 'kept-long-2']
 const BROWSER = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
 let base = ''
 let leadId = ''
@@ -228,6 +228,23 @@ it('he closes the only card of the question: the row stops asking at once, with 
   await derive(id)
   expect((await getTask(id)).status_report).toMatchObject({ ask_id: shut.status_report!.last_ask!.id, ask_options: [{ label: 'This week' }, { label: 'Next week' }], ask_more: MORE })
   expect((await readThreads(id)).threads.filter((t) => !t.closed).map((t) => [t.id, t.reportAsk?.id])).toEqual([[card.id, shut.status_report!.last_ask!.id]])
+}, 60_000)
+
+it.each([
+  ['closes its card, and opens it again', 'kept-long-1', { close: 'dropped' }, { reopen: true }],
+  ['marks its card done, and opens it again', 'kept-long-2', { close: 'acked' }, { reopen: true }],
+])('a question that waited on him for three weeks: he %s, with reports in between, and he is asked again', async (_what, sid, ends, back) => {
+  const id = await asked(`Leek bed ${sid}`, sid, { threads_on: true }), card = await cardOf(id), weeks = ago(21 * 24 * 60)
+  const was = (await getTask(id)).status_report!
+  await updateTaskRaw(id, { status_report: { ...was, at: weeks, turn_ended_at: weeks, needs_since: weeks, ask_since: weeks } } as never, { source: 'test' })
+  await derive(id)
+  // It still waits, whatever its age.
+  expect(await rowOf(id)).toMatchObject({ asks: true, report: ASK })
+  expect((await post(`/tasks/${id}/threads/${card.id}`, 'PATCH', ends)).status).toBe(200)
+  await vi.waitFor(async () => expect(await rowOf(id)).toMatchObject({ asks: false, report: undefined }), { timeout: 5_000 })
+  for (let n = 0; n < 2; n++) expect((await report(id, sid, { state: 'working' })).status).toBe(200)
+  expect((await post(`/tasks/${id}/threads/${card.id}`, 'PATCH', back)).status).toBe(200)
+  await vi.waitFor(async () => expect(await rowOf(id)).toMatchObject({ asks: true, report: ASK }), { timeout: 5_000 })
 }, 60_000)
 
 it.each([

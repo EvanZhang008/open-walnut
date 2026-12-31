@@ -34,7 +34,7 @@ import { WALNUT_HOME } from '../../../src/constants.js';
 import { sessionRunner } from '../../../src/providers/claude-code-session.js';
 import { bus, EventNames } from '../../../src/core/event-bus.js';
 import { enqueueMessage, getQueue, resetCache } from '../../../src/core/session-message-queue.js';
-import { parkMessages } from '../../../src/core/session-queue-park.js';
+import { parkMessages, parkStalePending } from '../../../src/core/session-queue-park.js';
 import { mutateStore } from '../../../src/core/session-queue-store.js';
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import {
@@ -105,6 +105,15 @@ describe('a park a retry can fix goes back in line by itself, for good', () => {
       now = (await getQueue(SID))[0];
       expect(now.autoRetries).toBe(i + 1);
     }
+  });
+
+  it('a message that waited more than a week and was set aside for its age: an answer of the user\'s still reaches the task', async () => {
+    const row = await enqueueMessage(SID, 'The north bed.');
+    await mutateStore((store) => { store.queues[SID]!.find((m) => m.id === row.id)!.enqueuedAt = new Date(Date.now() - 12 * 86_400_000).toISOString(); });
+    expect((await parkStalePending()).map((m) => m.id)).toEqual([row.id]);
+    expect(await sweepDeliveryRetries(Date.now() + RETRY_BACKOFF_MS[0])).toEqual([row.id]);
+    expect((await getQueue(SID))[0]).toMatchObject({ status: 'pending', message: 'The north bed.' });
+    expect(sends).toEqual([SID]);
   });
 
   it('a session held elsewhere, a paused budget, unread history, a copy whose scope could not be read yet, a loop-park and a cancel or teardown that was no Stop are tried again', async () => {
