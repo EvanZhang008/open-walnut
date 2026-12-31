@@ -1122,8 +1122,8 @@ describe('the report asks another thing while the close still holds the question
     await says(w, id, PICKS[0]!)
     await reads(w, PICKS[0]!)
     await works(w)
-    await allPasses(w)
-    await vi.waitFor(async () => expect((await stored(w, id)).closed).toMatchObject({ how: 'dropped' }), SOON)
+    // The clock's own passes go on: one may come before the last write of his answer's delivery.
+    await vi.waitFor(async () => { await allPasses(w); expect((await stored(w, id)).closed).toMatchObject({ how: 'dropped' }) }, SOON)
     expect(await onHim(w)).toEqual([])
   })
   it.each([['its report', false], ['its turn-end answer', true]])('he answered the other wording: the task is told the first still waits, and %s says it is over', async (_door, turnEnd) => {
