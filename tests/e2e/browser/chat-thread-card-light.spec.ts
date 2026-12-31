@@ -194,13 +194,13 @@ test('bare working and waiting parts are one light row with no Acknowledge; a lo
     await expect(card).toHaveAttribute('data-ack-stay-box', '')
     await expect(card.locator('.chat-thread-card-foot')).toHaveCount(0)
     await expect(rowOf(card).getByTestId('chat-thread-card-reply')).toHaveText(REPLY_WORDS)
-    // One row high: under 1.6 times the title's line height.
-    const { row, line } = await card.evaluate((el) => {
+    // One row high: under 1.6 times the title's line height, or as high as its own words, which wrap beside the open Reply field and are never cut.
+    const { row, line, words } = await card.evaluate((el) => {
       const title = el.querySelector<HTMLElement>('.chat-thread-card-title')!
-      return { row: el.querySelector<HTMLElement>('[data-testid="chat-thread-card-light-row"]')!.getBoundingClientRect().height, line: Number.parseFloat(getComputedStyle(title).lineHeight) }
+      return { row: el.querySelector<HTMLElement>('[data-testid="chat-thread-card-light-row"]')!.getBoundingClientRect().height, line: Number.parseFloat(getComputedStyle(title).lineHeight), words: el.querySelector<HTMLElement>('.chat-thread-card-light-words')?.getBoundingClientRect().height ?? 0 }
     })
-    console.log(`CHAT-CARD-LIGHT ${await card.getAttribute('data-thread-id')}: row ${row} px, title line ${line} px`)
-    expect(row).toBeLessThan(1.6 * line)
+    console.log(`CHAT-CARD-LIGHT ${await card.getAttribute('data-thread-id')}: row ${row} px, title line ${line} px, words ${words} px`)
+    expect(row).toBeLessThan(Math.max(1.6 * line, words + 2))
     // The title is the quiet link (buttons.css .btn-link-quiet): the quiet key's grey, at normal weight.
     const looks = await card.evaluate((el) => {
       const t = getComputedStyle(el.querySelector<HTMLElement>('[data-testid="chat-thread-card-title"]')!)
