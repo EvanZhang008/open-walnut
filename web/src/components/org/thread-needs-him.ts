@@ -18,11 +18,13 @@
  * rows (`needsHimOfRows`). With the sweep off (experiment threads_sweep) nothing here answers, and
  * each place reads what it read before.
  */
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { drawnGroups, groupThreads, type ThreadGroup } from '@open-walnut/thread-groups';
 import { sharedAnswers } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
+import { useCommittedEffect } from '@/hooks/useCommittedEffect';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useSameByKey } from '@/hooks/useSameSet';
 import { useMinuteValue } from '@/utils/minute-clock';
 import { SWEEP_ID } from '../../../../src/core/org/thread-sweep';
 import type { AckStays } from './ack-stay';
@@ -57,13 +59,19 @@ const countAt = (rows: readonly OrgThread[] | null | undefined) => (now: number)
 /** How many of `cards` are among the ones that still need him. Pure. */
 export const needsAmong = (cards: readonly { id: string }[], needs: ReadonlySet<string>): number => cards.reduce((n, t) => n + (needs.has(t.id) ? 1 : 0), 0);
 
-// What each drawn list said last, by node: the tab reads it (only the list in the node's rail, the one under the tab).
-const said = new Map<string, ReadonlySet<string>>();
+// What the drawn lists say, by node, the one that said last at the end: the tab reads that one (only the list in the node's rail, the one under the tab, says any).
+const said = new Map<string, readonly { ids: ReadonlySet<string> }[]>();
 const readers = new Set<() => void>();
 const subscribe = (fn: () => void) => { readers.add(fn); return () => { readers.delete(fn); }; };
-function say(node: string, ids: ReadonlySet<string> | null): void {
-  if (ids) said.set(node, ids); else said.delete(node);
+function tell(node: string, all: readonly { ids: ReadonlySet<string> }[]): void {
+  if (all.length) said.set(node, all); else said.delete(node);
   for (const fn of readers) fn();
+}
+/** Say `ids` for `node`; what it returns takes that back, and the tab reads the list that said before it, if one still does. */
+function say(node: string, ids: ReadonlySet<string>): () => void {
+  const mine = { ids };
+  tell(node, [...(said.get(node) ?? []), mine]);
+  return () => tell(node, (said.get(node) ?? []).filter((x) => x !== mine));
 }
 
 /** What a drawn list hands the count: what the sweep reads (useThreadSweep.ts ThreadSweepList), its groups before the filter. */
@@ -88,14 +96,17 @@ export interface NeedsHimList {
 export function useNeedsHim(list: NeedsHimList): ReadonlySet<string> | null {
   const { node, place, rows, groups, stays, listed, triage, shared, now } = list;
   const on = useExperimental(SWEEP_ID) && !!node && !!rows && !!groups;
-  const ids = useMemo(
+  const counted = useMemo(
     () => (on && rows && groups ? new Set(needsHim({ groups, rows, held: heldBy(stays), shown: (t) => serverShows(t, listed.has(t.id)), shared, triage }, now)) : null),
     [on, rows, groups, stays, listed, triage, shared, now],
   );
-  useEffect(() => {
+  // One set while it holds the same cards: what it is counted from is often new with nothing changed in it, and a set said anew
+  // draws the node that reads the tab's number (2026-12-30: about two draws of the node after each send, the number unmoved).
+  const ids = useSameByKey(counted, counted ? `=${[...counted].join(' ')}` : '');
+  // A draw React drops can change what is counted (a press held in a ref, the clock): said at the next draw that reaches the page.
+  useCommittedEffect(() => {
     if (!node || !ids || place !== 'org-rail') return undefined;
-    say(node, ids);
-    return () => { if (said.get(node) === ids) say(node, null); };
+    return say(node, ids);
   }, [node, place, ids]);
   return ids;
 }
@@ -107,7 +118,7 @@ export function useNeedsHim(list: NeedsHimList): ReadonlySet<string> | null {
 export function useNeedsHimCount(node: string | undefined, rows: readonly OrgThread[] | null | undefined): number | null {
   const on = useExperimental(SWEEP_ID);
   // A number, never the set: the same count said again (the list's minute) draws the node again for nothing.
-  const drawn = useSyncExternalStore(subscribe, () => (node ? said.get(node)?.size : undefined));
+  const drawn = useSyncExternalStore(subscribe, () => (node ? said.get(node)?.at(-1)?.ids.size : undefined));
   // The minute counts too: a card he put off needs him again when its time comes, with nothing else drawn.
   const counted = on && drawn === undefined ? rows : null;
   const own = useMinuteValue(useMemo(() => countAt(counted), [counted]), !!counted);
