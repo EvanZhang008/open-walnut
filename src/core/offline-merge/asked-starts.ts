@@ -218,10 +218,12 @@ async function machineOf(s: AskedStart, task: Task): Promise<string | null | und
   }
 }
 
+/** The companion's own machine started no session of this Walnut: no companion is set up, or it said that it hosts none. */
+const companionHostsNone = async (): Promise<boolean> => cloudBoxRefusal() !== null || !(await companionConfigured());
+
 /** The journal of `host` was not read to where it says whether that machine started the task of `s`. */
 async function journalUnread(host: string, s: AskedStart): Promise<boolean> {
-  // A companion that hosts no session of this Walnut (it said so itself) started none.
-  if (noJournal.has(host) || (host === CLOUD_BOX_HOST_ALIAS && cloudBoxRefusal() !== null)) return false;
+  if (noJournal.has(host)) return false;
   return await journalLeft(host, s.taskId) || (drainEndedAt.get(host) ?? 0) < Math.min(s.askedAt, s.keptAt);
 }
 
@@ -232,7 +234,7 @@ async function journalUnread(host: string, s: AskedStart): Promise<boolean> {
  */
 async function unreadMachines(s: AskedStart, task: Task): Promise<Array<string | undefined>> {
   const out: Array<string | undefined> = [];
-  for (const host of new Set([CLOUD_BOX_HOST_ALIAS, await machineOf(s, task)])) {
+  for (const host of new Set([...(await companionHostsNone() ? [] : [CLOUD_BOX_HOST_ALIAS]), await machineOf(s, task)])) {
     if (host === undefined || (host && await journalUnread(host, s))) out.push(host);
   }
   return out;
@@ -247,9 +249,10 @@ function readJournalSoon(host: string, taskId: string): void {
     if (conn.hasCapability('offline-host-v1')) conn.drainJournalSoon();
     else none();
   })().catch(async (err: unknown) => {
-    // The companion's machine becomes a host here some time after a boot: not known yet is no "none" while a companion is set up.
     const noHost = err instanceof Error && (err.name === 'UnknownHostError' || err.name === 'DoorOnlyHostError');
-    if (noHost && (host !== CLOUD_BOX_HOST_ALIAS || !(await companionConfigured()))) none();
+    // The companion's machine becomes a host here some time after a boot: no host yet is no "none" while a companion is set up.
+    const later = host === CLOUD_BOX_HOST_ALIAS && !(await companionHostsNone());
+    if (noHost && !later) none();
     else log.session.info('asked starts: a machine that may have started the task does not answer yet', { taskId, host, error: err instanceof Error ? err.message : String(err) });
   });
 }

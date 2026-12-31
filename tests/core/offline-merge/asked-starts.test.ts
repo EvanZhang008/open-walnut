@@ -28,7 +28,7 @@ const h = vi.hoisted(() => ({
   during: null as null | (() => Promise<void>),
   /** Where task_start would run a kept start, and the machine's link. */
   host: '',
-  link: { cap: true, asked: [] as string[], fails: null as Error | null },
+  link: { cap: true, asked: [] as string[], dialled: [] as string[], fails: null as Error | null },
   letters: [] as Array<{ subject: string; markdown: string; taskRefs?: string[] }>,
   companion: true,
 }))
@@ -36,6 +36,7 @@ const h = vi.hoisted(() => ({
 vi.mock('../../../src/core/sessions/task-launch-plan.js', () => ({ resolveTaskLaunchReadOnly: async () => { if (h.host === 'unknown') throw new Error('the project names no machine now'); return { host: h.host } } }))
 vi.mock('../../../src/core/hosts/link.js', () => ({
   link: async (host: string) => {
+    h.link.dialled.push(host)
     if (h.link.fails) throw h.link.fails
     return { hasCapability: () => h.link.cap, drainJournalSoon: () => { h.link.asked.push(host) } }
   },
@@ -112,7 +113,7 @@ beforeEach(() => {
   h.running.clear()
   h.during = null
   h.host = ''
-  h.link = { cap: true, asked: [], fails: null }
+  h.link = { cap: true, asked: [], dialled: [], fails: null }
   h.letters.length = 0
   h.companion = true
   _setCompanionForTesting({ configured: async () => h.companion, read: async () => undefined })
@@ -466,13 +467,13 @@ describe('a start the companion kept waits for the companion\'s own machine, wha
     h.link.fails = Object.assign(new Error('no such host'), { name: 'UnknownHostError' })
     await kept()
     await runAskedStarts('test')
-    await new Promise((r) => setTimeout(r, 20))
+    await vi.waitFor(() => expect(h.link.dialled).toEqual([BOX]))
     await runAskedStarts('again')
     expect(h.calls).toEqual([])
     // The companion was taken away since: there is no such machine.
     h.companion = false
     await runAskedStarts('unpaired')
-    await vi.waitFor(() => expect(h.calls).toHaveLength(1))
+    expect(h.calls).toHaveLength(1)
   })
 
   it('a companion that hosts no session of this Mac holds nothing', async () => {
