@@ -19,6 +19,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { openEndField } from './thread-end-field'
 import { covered, goesOn, moved, readsPlaces, WAYS, wordsBy, type Way } from './goes-on-helpers'
 import { waitForSessionLink } from './home-search-open'
 import { stubEngine } from './send-waits-helpers'
@@ -40,25 +41,27 @@ type View = 'list' | 'time' | 'conversation'
 /** What a card holds: a question that waits, an answer he has read, or two questions it keeps open while its agent is at work. */
 type Kind = 'ask' | 'read' | 'two'
 /** Each box he can write in on a thread, by the card it is on and how he comes to it. */
-const BOXES: Array<{ name: string; card: Kind; view: View; open: (it: Locator) => Promise<Locator>; /** What may move from his Enter to his next word, by its words. A sentence from a Request's Reply is its message, so the key of its last row goes under it; one from a card's end comes in over the field, as in a chat, and an unread answer stays in sight (request-reply-in-place.spec.ts measures that one). */ moves?: RegExp }> = [
+const BOXES: Array<{ name: string; card: Kind; view: View; open: (it: Locator) => Promise<Locator>; /** What may move from his Enter to his next word, by its words. A sentence from a Request's Reply comes in over the field, as in a chat: the field stays and what is over it goes up, all by one step (`rises`; what is pinned at the top, by less). One from a card's end does so too, and an unread answer stays in sight (request-reply-in-place.spec.ts measures that one). */ moves?: RegExp; rises?: true }> = [
   ...(['list', 'time', 'conversation'] as const).flatMap((view) => [
     { name: `a decision's own answer, ${view}`, card: 'ask' as const, view, open: endOf },
-    { name: `a Request's Reply, ${view}`, card: 'read' as const, view, open: replyIn, moves: / Reply: \d/ },
+    { name: `a Request's Reply, ${view}`, card: 'read' as const, view, open: replyIn, moves: /: -\d/, rises: true },
   ]),
   ...(['list', 'time'] as const).flatMap((view) => [
-    { name: `the end of a card, ${view}`, card: 'read' as const, view, open: endOf, moves: /./ },
+    { name: `the end of a card, ${view}`, card: 'read' as const, view, open: openEndField, moves: /./ },
     { name: `his answer to the older of two open questions, ${view}`, card: 'two' as const, view, open: olderIn },
   ]),
 ]
 async function replyIn(it: Locator, key = it.getByTestId('org-thread-box-reply').first()): Promise<Locator> { await key.click(); const f = it.getByTestId('org-thread-box-reply-field').locator('textarea').first(); await expect(f).toBeFocused(); return f }
-/** The last field of a card: the end of one that asks nothing, a question's own answer under its options. */
+/** A question's own answer, under its options. */
 async function endOf(it: Locator): Promise<Locator> { const f = it.locator('textarea').last(); await f.click(); return f }
 async function olderIn(it: Locator): Promise<Locator> { const f = it.getByTestId('org-thread-kept-answer').locator('textarea'); await f.click(); return f }
 const idOf = (box: number, size: number, pause: number, way: Way) => `th-0000a1${size}${pause ? 1 : 0}${box.toString(16).padStart(2, '0')}${WAYS.indexOf(way)}`
+/** The id of the answer of thread `id`: a card in a chat finds it by that. */
+const replyOf = (id: string) => `rp-${id.slice(3)}1`
 const threadOf = (id: string, card: Kind, more = '') => {
   if (card === 'two') return twoOf(id)
   const words = card === 'ask' ? `Five are cracked, two are blue and whole.${more}` : 'The old pots are in the shed.', ask = 'May I throw away the old pots?'
-  const r = { name: 'A1', id: `rp-${id.slice(3)}1`, at: at(10), filedAt: at(10), placed: true, text: words, ...(card === 'ask' ? { kind: 'ask', from: 'ask', ask, options: ['Yes', 'No'], askId: `ask-${id}` } : { kind: 'answer', from: 'answer' }) }
+  const r = { name: 'A1', id: replyOf(id), at: at(10), filedAt: at(10), placed: true, text: words, ...(card === 'ask' ? { kind: 'ask', from: 'ask', ask, options: ['Yes', 'No'], askId: `ask-${id}` } : { kind: 'answer', from: 'answer' }) }
   return { id, title: `Old pots ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(10), latest: 'The old pots', state: card === 'ask' ? 'needs' : 'answered',
     ...(card === 'ask' ? { ask, askId: `ask-${id}`, needsAt: at(10), reply: words, replyAt: at(10), options: ['Yes', 'No'].map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows which pots stay' } : {}),
     messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: 'what about the old pots', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [r] }] }
@@ -128,7 +131,14 @@ for (const [s, [w, h]] of SIZES.entries()) for (const pause of PAUSES) for (cons
     await field.pressSequentially(FIRST)
     await readsPlaces(page, `.main-page-session-column [data-thread-id="${id}"]`)
     await page.keyboard.press('Enter')
-    const stands = async () => expect.soft((await moved(page)).filter((m) => !box.moves?.test(m)), `${box.name}: moved before his next word`).toEqual([])
+    const stands = async () => {
+      const went = await moved(page)
+      expect.soft(went.filter((m) => !box.moves?.test(m)), `${box.name}: moved before his next word`).toEqual([])
+      // A field with room under it stays with nothing over it moved.
+      if (!box.rises || !went.length) return
+      const by = went.map((m) => Number(m.split(': ').pop())), most = Math.min(...by)
+      expect.soft(by.filter((n) => Math.abs(n - most) <= 1).length, `${box.name}: what went up, by one step: ${went.join(', ')}`).toBeGreaterThan(by.length / 2)
+    }
     try { await typesOn(page, pause, box.name, way, `[data-thread-id="${id}"]`, stands) } catch (e) { expect.soft(String((e as Error).message).slice(0, 500), box.name).toBe('') }
     if (process.env.MY_OUT) await page.screenshot({ path: `${process.env.MY_OUT}/${w}-${pause}-${way.replace(' ', '-')}-${i}.png` })
     await page.keyboard.press('ControlOrMeta+a')
@@ -147,7 +157,7 @@ for (const [s, [width, height]] of SIZES.entries()) test(`goes on from his answe
   writeLeadThreads(walnutHome, lead, threads)
   const said = (id: string) => `Pots of ${id.slice(-5)} stand in the shed.`, end = (id: string) => `<walnut-card thread="${id}" state="needs" ask="May I throw away the old pots?" options="Yes; No" latest="The old pots"/>`
   const rows = [{ role: 'user', msgId: 'tp-1', timestamp: beforeAnySend(at(12)), text: 'what about the old pots' },
-    { role: 'assistant', msgId: 'tp-2', timestamp: at(10), text: ids[0]!.map(said).join('\n\n'), hidden: ids[0]!.map((id) => `${cardOpenLine(id)}\n${end(id)}`).join('\n'), wrote: ids[0]!.map((id) => ({ id, title: threads.find((t) => t.id === id)!.title })) }]
+    { role: 'assistant', msgId: 'tp-2', timestamp: at(10), text: ids[0]!.map(said).join('\n\n'), hidden: ids[0]!.map((id) => `${cardOpenLine(id)}\n${end(id)}`).join('\n'), wrote: ids[0]!.map((id) => ({ id, title: threads.find((t) => t.id === id)!.title, replies: [replyOf(id)] })) }]
   const raw = ids[0]!.map((id) => [cardOpenLine(id), said(id), end(id)].join('\n')).join('\n\n')
   await isolateUiPrefs(page)
   await pinPageFlags(page, [...PAGE_ON, 'top_thread', 'threads_ref_cards', 'threads_chat_cards', 'reply_thread_line'], [])

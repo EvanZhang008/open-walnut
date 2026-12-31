@@ -34,7 +34,8 @@ export const readsPlaces = (page: Page, roots: string): Promise<void> => page.ev
   const read = () => {
     if (now.stop) return
     for (const { e, name, top } of all) {
-      if (!e.isConnected || !seen(e)) continue
+      // Out of sight by now: where it last stood says nothing of where it is.
+      if (!e.isConnected || !seen(e)) { now.last.delete(name); continue }
       const by = e.getBoundingClientRect().top - top
       now.last.set(name, by)
       if (Math.abs(by) > Math.abs(now.far.get(name) ?? 0)) now.far.set(name, by)

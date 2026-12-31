@@ -76,6 +76,13 @@ describe('a card that is not its thread\'s newest asks nothing (guard)', () => {
     expect(cardAsksOf(false)).toEqual({ head: true, reply: true, ack: true, words: 'shown' })
   })
 
+  // Its thread asks one draw longer than the card says his answer: with no Reply in that draw the focus fell on the page, and what he typed on with was lost.
+  it('a decision he just answered has its Reply in the same draw, though its thread asks still', () => {
+    expect(cardAsksOf(false, true)).toMatchObject({ reply: false, ack: false })
+    expect(cardAsksOf(false, true, true)).toMatchObject({ reply: true, ack: false })
+    expect(cardAsksOf(true, true, true)).toMatchObject({ reply: false })
+  })
+
   it('the card draws its state head, its Reply and its box Acknowledge only through what it asks (cardAsksOf)', () => {
     const src = read('chat-thread-card.tsx')
     // The Reply key is read once, through asks; everywhere else the card draws `cardReply`, in its foot or its decision's last row.

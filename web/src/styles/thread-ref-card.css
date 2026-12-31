@@ -34,10 +34,11 @@
 /* The chat card's Reply, there once he chose, and its Acknowledge while its words are his to read: it takes no height the row had not. */
 .org-thread-box-card-key { display: inline-flex; flex: 1 1 auto; justify-content: flex-end; gap: 6px; margin: -6px 0 -6px auto; }
 .org-thread-box-card-key + .org-thread-box-end { margin-left: 6px; }
+/* The time stands on the row's first line, however many the field beside it takes as he types on. */
+.chat-thread-card .thread-decision-only .org-thread-entry-meta > .org-thread-entry-by { align-self: flex-start; line-height: 28px; }
 .chat-thread-card .thread-decision-only { container: chat-decision / inline-size; }
 @container chat-decision (max-width: 420px) {
   .chat-thread-card .thread-decision-only .org-thread-entry-meta { flex-wrap: wrap; }
-  .chat-thread-card .thread-decision-only .org-thread-entry-meta > .org-thread-entry-by { line-height: 28px; }
   .org-thread-box-card-key { margin-block: 0; }
   .chat-thread-card .thread-decision-only .org-thread-entry-meta > .org-thread-box-end { flex: 1 0 100%; min-width: 0; min-height: 28px; justify-content: flex-end; }
   /* On a line of its own what he chose is said in words (elsewhere a foot this narrow keeps its tick alone: thread-ack-stay.css). */

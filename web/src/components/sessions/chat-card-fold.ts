@@ -154,11 +154,12 @@ export function cardFolds(under: boolean, held: boolean): boolean {
  * What a card draws of the parts that ask him something. A folded card draws none of them: no state head
  * (its state word and dot), no Reply, no Acknowledge; its words only once he opens the row. The card reads
  * these, so no part that asks can show on a folded card. `decides`: it asks him the thread's decision, and
- * that alone, with the decision's own field (chat-thread-card.tsx). Pure.
+ * that alone, with the decision's own field (chat-thread-card.tsx). `gave`: he just answered it there. Its Reply comes in that
+ * same draw, while the thread asks still: what he types on with goes to it, and a draw later the focus had gone. Pure.
  */
 export interface CardAsks { head: boolean; reply: boolean; ack: boolean; words: 'shown' | 'on-open' }
-export function cardAsksOf(folded: boolean, decides = false): CardAsks {
-  return folded ? { head: false, reply: false, ack: false, words: 'on-open' } : { head: true, reply: !decides, ack: !decides, words: 'shown' };
+export function cardAsksOf(folded: boolean, decides = false, gave = false): CardAsks {
+  return folded ? { head: false, reply: false, ack: false, words: 'on-open' } : { head: true, reply: !decides || gave, ack: !decides, words: 'shown' };
 }
 
 /** One string for what a drawn card says to the others: equal strings, nothing to tell. */

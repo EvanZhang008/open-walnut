@@ -423,7 +423,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   const [stayedWhole, setStayedWhole] = useState(false);
   if (held && !stayedWhole) setStayedWhole(true);
   const folded = cardFolds(foldsUnder({ ackedAt: mark?.by === HUMAN_BY ? mark.at : null, words }, cardsDrawn.newer), held || stayedWhole);
-  const asks = cardAsksOf(folded, decides);
+  const asks = cardAsksOf(folded, decides, chose !== undefined && !lost);
   const [opened, setOpened] = useRowDisclosure(`chat-card-fold\n${piece.thread}\n${seenCard.row}`, false);
   const toggle = () => setOpened((o) => !o);
   // Its head's line (CardHeadName below, the same call), and its words as drawn under it: never opening with that line again (thread-tldr.ts bodyWithoutHead).
