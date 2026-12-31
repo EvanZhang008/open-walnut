@@ -288,7 +288,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   numberItems(edits, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null, filed: () => summariesSaid(live, curThreads, o.move?.back), ...(o.move?.outOf ? { outOf: o.move.outOf } : {}), ...(o.move?.back ? { back: true as const } : {}), ...(o.move?.sameDecision ? { sameDecision: true as const } : {}) });
 
   // The Requests of each card this write left another, kept beside the older fields.
-  const lineOf = (id: string): RecordsWrite['line'] => { const line = saidFor(o.said, id); return line && { kind: line.kind, ...(line.done ? { done: true } : {}), ...(placedLines.has(id) ? { reqs: line.reqs } : {}) }; };
+  const lineOf = (id: string): RecordsWrite['line'] => { const line = saidFor(o.said, id); return line && !line.ruled ? { kind: line.kind, ...(line.done ? { done: true } : {}), ...(placedLines.has(id) ? { reqs: line.reqs } : {}) } : null; };
   const earlier = recordsOf(cur.threads), seen = seenIn(cur.threads), goesOn = recordsGoOn(cur.threads, edits.map((e) => e.t)), kept = edits.map(({ t }) => { const was = curThreads.get(t.id); return was === t ? t : withRecords(t, { was, at: o.at, moves: !!o.move || !!o.acts, line: lineOf(t.id), ...(o.turn && !o.turn.op ? { turnEnd: o.turn.at } : {}), earlier, seen, goesOn }); });
   const filed = new Map(live.filter((e) => e.changed || e.says.length || curThreads.get(e.t.id) !== e.t).map((e) => [e.t.id, filedOn(e, o.turn ?? null)] as const).filter(([, ids]) => ids.replies || ids.beside));
   if (!edits.some((e, i) => e.changed || kept[i] !== e.t)) return { file: next, marks, refused, answered, filed };

@@ -1554,6 +1554,8 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   thread takes it and stays closed. No title, or only numbers that are no message of his there: `400 bad_input`, nothing of the call written, the message holds the call
   that works; `409 bad_input` while the experiment is off. On a message it is `asks` and `asksAbout`; a Request with no `asks` on any
   message is drawn as his words, with no number.
+  With `reply` in the same call (2026-12-31), the reply stands under the message `in` names and answers that one alone: every other message of his goes on
+  waiting, and `to_fix` names them. A list that names several Requests answers none of them.
   `in` also takes the first post an agent opened the card with, by its number or its `rp-` id (2026-12-31).
   `messages: ["#12", "tm-..."]` (additive, 2026-12-30), 1 to 50 of his messages there: they go in the Request `in` is in, and `title` may be
   left out; with no `in`, in a new one with that `title`, headed by the oldest of them. A pick on a decision has no number of a Request: its

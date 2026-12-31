@@ -1635,7 +1635,7 @@ export function patchHandsToUser(cur: Pick<OrgThread, 'state' | 'closed'>, patch
 
 /** `turnAt`: the end of the turn whose line this is (closeAskOf). */
 /** `hisAt`: with `known`, his message the session was shown and says goes on from the answer (status-thread-line.ts). */
-export interface UpdateOpts { hisAt?: string; turnAt?: string; line?: boolean; author?: boolean; readTo?: string; snoozeSaidAt?: string; spoke?: boolean }
+export interface UpdateOpts { hisAt?: string; turnAt?: string; line?: boolean; author?: boolean; readTo?: string; snoozeSaidAt?: string; spoke?: boolean; /** The numbers of his the call's request names for its reply (request-call.ts replyPlace): it answers no other. */ names?: readonly number[] }
 
 /** New choices under new words and no `ask`: the question of the choices before goes with them, or he would answer it by the new buttons. Pure. */
 function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
@@ -1851,8 +1851,10 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   const owedTo = !part && by !== 'human' && !opts.line && opts.readTo && source?.sid && next.state === 'answered' && !!next.reply && next.reply !== cur.reply && fullAnswer({ text: next.reply }) ? opts.readTo : undefined;
   const owedIds = new Set(owedTo ? owedBefore(cur, { after: owedTo, upTo: owedTo }, () => true).map((m) => m.id) : []);
   // It names no message of his: the one Request that waits is answered by it, however old the question (unnamed-answer.ts).
-  if (owedTo) for (const id of unnamedAnswer(cur as unknown as RequestThread)?.to ?? []) if (!cur.messages.find((m) => m.id === id)?.answer) owedIds.add(id);
-  const owed = (m: ThreadMessage) => owedIds.has(m.id);
+  if (owedTo && !opts.names) for (const id of unnamedAnswer(cur as unknown as RequestThread)?.to ?? []) if (!cur.messages.find((m) => m.id === id)?.answer) owedIds.add(id);
+  // Its request names the message it answers: no other takes it.
+  const mine = (m: ThreadMessage) => !opts.names || (m.req !== undefined && opts.names.includes(m.req));
+  const owed = (m: ThreadMessage) => owedIds.has(m.id) && mine(m);
   // threads_answer_before_ask: a decision's summary is never the answer to his words (thread-return.ts).
   if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || (next.state === 'needs' && !answerBeforeAskNow())) && next.messages.some((m) => heldOpen(cur, m) || owed(m))) {
     const said: ThreadAnswer = { text: descriptionOf(next) ?? next.reply, at, part: true, ...(verifiedSource(source) ?? {}) };
@@ -1863,7 +1865,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // answer's line writes the state and the latest line only, never an answer under his message).
     const lineMayFill = (m: ThreadMessage) => !(opts.line && m.answer?.handedTo);
     // The one Request that waits (threads_request_response), or none of several: a summary names none.
-    const its = new Set(itsRequestOnly(cur, next.messages.filter((m) => heldOpen(cur, m) || owed(m)).map((m) => m.id)));
+    const open = next.messages.filter((m) => (heldOpen(cur, m) && mine(m)) || owed(m)).map((m) => m.id), its = new Set(opts.names ? open : itsRequestOnly(cur, open));
     // Held open before this write: the summary it writes is what may answer them.
     next.messages = next.messages.map((m) => (heldOpen(cur, m) ? fileAnswer(m, said, { replace: true, fillsHeld: ((its.has(m.id) && mayFillHeld(t0, m)) || resultOfHandOff(m.answer, said)) && lineMayFill(m) }) : m));
     // Then the ones owed (no answer at all): after the held ones, so filling them never lets older holding words go (M1).

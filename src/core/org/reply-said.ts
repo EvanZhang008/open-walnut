@@ -51,6 +51,10 @@ export interface SaidLine extends ReplySays {
   done?: true;
   /** The words of a thread_update, which names no message of his (unnamed-answer.ts). */
   op?: true;
+  /** The words of a thread_update whose request names a Request (request-call.ts replyPlace): `reqs` is where they stand, and they answer no message but that. */
+  placed?: true;
+  /** The write gives no kind of its own: the rule's stands (thread-requests-replies.ts kindSaid). */
+  ruled?: true;
   /** What was read of his messages before the turn whose end writes this line began (thread-question.ts ReplyTurn `after`), when known. */
   readTo?: string;
   /** These words stand on the card already, filed as the turn's end found it, for he wrote there since (thread-requests-also.ts writeAlso): this write files them no more. The message: its request and its name there. */
@@ -91,9 +95,14 @@ export { TELLS };
  * What a thread_update says of the words it writes, in the line's own terms, so both doors read one way:
  * done is finished with nothing new for him; working, or pending (someone else has it), is news when the op says
  * so (`news`) and else only tells: Walnut's own writes and a status question's line move a state, and ask him
- * nothing. A question says it is one, so that his words it passes over are told of. Any other state says nothing here, and the kind is the rule's. Pure.
+ * nothing. A question says it is one, so that his words it passes over are told of. Any other state says nothing here, and the kind is the rule's.
+ * `names`: the numbers of his the call's request names for its reply, none of them where it names several Requests. Pure.
  */
-export function saidOfPatch(thread: string, p: { state?: string; ask?: string; done?: true; news?: true }): SaidLine[] | undefined {
+export function saidOfPatch(thread: string, p: { state?: string; ask?: string; done?: true; news?: true }, names?: readonly number[]): SaidLine[] | undefined {
+  const says = saidOfState(thread, p);
+  return names ? [{ ...(says?.[0] ?? { thread, kind: 'answer', ruled: true }), op: true, placed: true, ...(names.length ? { reqs: [...names] } : {}) }] : says;
+}
+function saidOfState(thread: string, p: { state?: string; ask?: string; done?: true; news?: true }): SaidLine[] | undefined {
   if (p.done) return [{ thread, kind: 'answer', done: true, op: true }];
   if (p.state === 'needs' || p.ask?.trim()) return [{ thread, kind: 'ask', op: true }];
   if (p.state === undefined || !TELLS.has(p.state)) return undefined;

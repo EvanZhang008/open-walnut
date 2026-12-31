@@ -84,7 +84,7 @@ export type Filing = ReplyEvent & { now?: true; to?: number; named?: true; alone
  * him: stored acknowledged, at the write's time `at`. Pure.
  */
 export function kindSaid(said: SaidLine | null, guess: ReplySays, at: string, interim = false): ReplySays & { said?: true; acted?: ThreadReply['acted'] } {
-  if (!said || said.kind === 'ask' || guess.kind === 'ask') return guess;
+  if (!said || said.ruled || said.kind === 'ask' || guess.kind === 'ask') return guess;
   // Done over words that only hold the work: no news for him either way.
   if (interim && said.kind === 'answer') return said.done ? { ...TOLD, said: true } : guess;
   return { kind: said.kind, ...(isTold(said) ? { told: true as const } : {}), said: true, ...(said.done ? { acted: { at, how: 'done' as const } } : {}) };
@@ -280,7 +280,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       if (place && !place.replaces) return [place.key, { ...ev, ...(place.for ? { for: place.for } : {}) }];
       const its = answerOf(e, events, ev);
       if (its) return [its, ev];
-      const unsaid = was && (!said || said.op || said.answeredNone) ? was : undefined, stands = unsaid ? unnamedAnswer(unsaid) : null;
+      const unsaid = was && (!said || said.op || said.answeredNone || said.onPress) ? was : undefined, stands = unsaid ? unnamedAnswer(unsaid, said?.onPress, said?.placed) : null;
       const over = passes();
       if (over) unheard = true;
       if (over || stands?.which.length) none = true;
@@ -318,7 +318,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       else if (restated) push(restated.key, { ...ev, replaces: restated.name });
       else {
         // It names no message of his: a thread_update never does, nor a line whose turn answered none (unnamed-answer.ts).
-        const stands = put && was && kind !== 'ask' && !isTold(told) && !his.acted && (!said || said.op || said.answeredNone) ? unnamedAnswer(was) : null;
+        const stands = put && was && kind !== 'ask' && !isTold(told) && !his.acted && (!said || said.op || said.answeredNone || said.onPress) ? unnamedAnswer(was, said?.onPress, said?.placed) : null;
         if (stands?.which.length) none = true;
         const once = kind === 'ask' ? undefined : filedBefore(e, ev), its = kind === 'ask' ? undefined : answeredIn(events, ev) ?? (stands && once && (once.r.noAnswer || (isOpenerCopy(once.r) && stands.to.length)) ? undefined : once?.key);
         if (kind === 'ask') push(...askedAt(ev));

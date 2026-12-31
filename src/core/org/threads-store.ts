@@ -58,7 +58,7 @@ import { withCloseHandled } from './thread-close-handled.js';
 import { saidOfPatch, type SaidLine } from './reply-said.js';
 import type { AskedBy } from './thread-requests-replies.js';
 import type { SaidRefusal } from './thread-requests-said.js';
-import { toldAnew } from './unnamed-answer.js';
+import { toldAnew, waitsSaid, type WaitingSaid } from './unnamed-answer.js';
 import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, OWN_PRESS_TAKEN, owesHim, ownBoxPress, owedCardAck, type AckPlan, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
 import { cardView, nodeShared, sharedAnswers } from './thread-view.js';
 import { heldForHisAct } from './thread-answer-facts.js';
@@ -741,6 +741,8 @@ export interface ThreadDoor {
   /** The card line's word on its reply (reply-said.ts), handed to the requests layer (WriteOpts.said), and where its refused places go (WriteOpts.saidOut). */
   said?: readonly SaidLine[];
   saidOut?: SaidRefusal[];
+  /** The numbers of his that a call's request names for its reply (request-call.ts replyPlace): it stands there and answers no other; none of them, it answers none. */
+  names?: readonly number[];
   /** A line's apart= beside its under= (threads_apart_own_card): stored as the card's own reason when the branch places it (reply-card-apart.ts apartStays). */
   apartWhy?: string;
   /** His message holding the close's quoted words, read on the writer's own node (any task writes any thread): filed here first (threads-model.ts withHisWordsFrom). */
@@ -928,11 +930,11 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   if ((branchTo !== undefined || branchWas !== undefined) && !await threadsLayersOn()) throw new ThreadError('bad_input', 409, THREADS_LAYERS_OFF);
   // What the write could not place, told on its answer: a line's by its turn's end, a thread_update's that several of his Requests wait (unnamed-answer.ts).
   const places: SaidRefusal[] = door.saidOut ?? [];
-  let besideFiled = false;
+  let besideFiled = false, summaryWaits: WaitingSaid | null | undefined;
   // The thread a write with `covers` found, and what it is with that done: its answer says what is held (covers-scope.ts coveredNote).
   const covering: { from?: OrgThread; to?: OrgThread } = {};
   // The card line's word on its reply, else what this op's state says of its words (reply-said.ts saidOfPatch).
-  const said = door.said ?? (by === 'human' || summary ? undefined : saidOfPatch(id, rest));
+  const said = door.said ?? (by === 'human' || summary ? undefined : saidOfPatch(id, rest, rest.reply?.trim() ? door.names : undefined));
   // The node's decision on a thread he acknowledged (thread-ack.ts nodePlaced): checked before any write.
   const ackMod = place !== undefined || placeWhy !== undefined || (by !== 'human' && (rest.close || rest.state === 'pending')) ? await import('./thread-ack.js') : null;
   const placing = ackMod && (place !== undefined || placeWhy !== undefined) ? ackMod.checkPlace(by, place, placeWhy, rest) : null;
@@ -1057,7 +1059,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (door.hisWords && rest.user_words) cur = withHisWordsFrom(cur, id, rest.user_words, door.hisWords);
     if (carryLang) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words, door.turnAt));
     const r = held.reading ? ack!.ackKnown(cur, id, at)
-      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(door.author ? { author: true } : {}), ...(door.spoke ? { spoke: true } : {}), ...(door.turnAt ? { turnAt: door.turnAt } : {}), ...(door.snoozeSaidAt ? { snoozeSaidAt: door.snoozeSaidAt } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
+      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(door.author ? { author: true } : {}), ...(door.spoke ? { spoke: true } : {}), ...(door.turnAt ? { turnAt: door.turnAt } : {}), ...(door.snoozeSaidAt ? { snoozeSaidAt: door.snoozeSaidAt } : {}), ...(readTo ? { readTo } : {}), ...(door.names ? { names: door.names } : {}) }) : { file: cur, thread: before };
     let next = r.thread;
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at, by !== 'human' && rest.state === 'pending');
     if (owner) next = { ...next, askOwner: owner };
@@ -1098,7 +1100,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   }, {
     ...(rest.decision === 'same' || rest.decision === 'new' ? { decides: new Map([[id, rest.decision]]) } : {}),
     ...(coverMod ? { covers: (file: ThreadsFile, now: string) => { const next = coveredMod!.withCovered(file, { thread: id, covers: rest.covers!, ...(summary ? { summary } : {}) }, now); covering.to = next.threads.find((t) => t.id === id); return next; } } : {}),
-    ...(summary ? { file: { thread: id, put: (e: Edit) => { besideFiled = coveredMod!.putSummary(e, summary, rest.covers ?? '') && !rest.covers; } } } : {}),
+    ...(summary ? { file: { thread: id, put: (e: Edit) => { const put = coveredMod!.putSummary(e, summary, rest.covers ?? '', door.names); besideFiled = !!put && !rest.covers; summaryWaits = put?.waits; } } } : {}),
     ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.decision ? { decision: { on: id, id: door.decision } } : isDecisionId(rest.decision) ? { decision: { on: id, id: () => rest.decision! } } : {}), ...(door.reader ? { reader: door.reader } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
@@ -1109,6 +1111,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });
   emit({ taskId, kind: 'updated', threadId: id });
   if (branchOpened.parent) branchOpenedParent(taskId, id, branchOpened.parent, by);
+  if (summaryWaits) places.push(waitsSaid(id, summaryWaits));
   if (!door.saidOut) door.placesOut?.push(...places.map((p) => p.text));
   if (besideFiled) door.noteOut?.(coveredMod!.BESIDE_DECISION);
   if (covering.from && covering.to) door.noteOut?.(scopeMod!.coveredNote(covering.from, covering.to, rest.covers!, Date.now()));

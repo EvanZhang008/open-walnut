@@ -144,11 +144,19 @@ export function leftWaiting(t: RequestThread, ids: readonly string[]): string[] 
 /** The same, once the card is handed back: at work, one an answer stands for reads as waiting. Pure. */
 export const waitsOnceBack = (t: RequestThread, ids: readonly string[]): string[] => leftWaiting(handedBack(t as unknown as Status5Thread) as unknown as RequestThread, ids);
 
-/** What an answer naming none stands for on `t`, as `t` was before it; null: no Request the rule is for waits, so it goes where it went. */
-export function unnamedAnswer(t: RequestThread): UnnamedAnswer | null {
+/** He pressed a choice the agent has read, a letter's too (which pickedOf leaves to the letter), and nothing the agent said on the thread, more than "on it", came after it. Pure. */
+function pickSaidNothing(t: RequestThread): boolean {
+  const picks = new Set([...pickedOf(t as unknown as Status5Thread), ...(t.messages as unknown as ReadonlyArray<His & { via?: string; picked?: true }>).flatMap((m) => (m.via === 'letter' && m.picked ? [m.id] : []))]);
+  if (!picks.size) return false;
+  const said = [t.opener, ...t.messages].flatMap((h) => validReplies((h as { replies?: unknown } | undefined)?.replies)).filter((r) => !isTold(r) && !r.mergeOf && (r as { by?: string }).by !== 'human').map((r) => r.at).sort().pop() ?? '';
+  return (t.messages as unknown as readonly His[]).some((m) => picks.has(m.id) && !unreadByNode(m as never) && reachedAt(m) >= said);
+}
+
+/** What an answer naming none stands for on `t`, as `t` was before it; null: no Request the rule is for waits, so it goes where it went. `onPress`: it is known to be said to a choice he pressed. `none`: it is for no question, whatever waits. */
+export function unnamedAnswer(t: RequestThread, onPress = false, none = false): UnnamedAnswer | null {
   const { own, before } = waitingOn(t);
   if (!own.length) return null;
-  return own.length === 1 ? { to: own[0]!.map((m) => m.id), which: [] } : { to: before, which: own.map(asWaiting) };
+  return own.length === 1 && !onPress && !none && !pickSaidNothing(t) ? { to: own[0]!.map((m) => m.id), which: [] } : { to: none ? [] : before, which: own.map(asWaiting) };
 }
 
 /** When the agent was last told of Requests that wait on `t`, '' for never. `since`: what the same turn's end told a moment ago is left out, for it is said again, whole, in that one's place. */

@@ -126,7 +126,7 @@ import { keepsThreads, threadsForEveryTask, threadsLeader, threadsOnNow } from '
 import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
 import type { ThreadWhere } from '../../core/org/thread-where.js'
 import { carriedRows, elsewhereThread, keptFromViewer, poppedIndex, poppedOne, threadsPopUpOn, threadWhereItLives, watchedBelow, wheresFor } from '../../core/org/thread-popup.js'
-import { checkRequestCalls, requestCallOf, requestDone, tryRequestCalls, tryRequestGroups, writeRequestCalls } from '../../core/org/request-call.js'
+import { checkRequestCalls, replyPlaceOn, requestCallOf, requestDone, tryRequestCalls, tryRequestGroups, writeRequestCalls } from '../../core/org/request-call.js'
 import { requestResponseNow } from '../../core/org/request-response-switch.js'
 import { requestsField } from '../../core/org/requests-served.js'
 import { withoutSaidAsk } from '../../core/org/ask-in-words.js'
@@ -1233,6 +1233,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   // Checked first and written last, so a call is refused whole. Alone, it tells no holder: no words of anyone's moved.
   const titledAt = [there?.node ?? task.id, id, titles ?? []] as const
   const along = titles ? await checkRequestCalls(...titledAt) : []
+  // Its reply answers the message `in` names, and no other (replyPlace).
+  const names = titles && typeof patch.reply === 'string' && by !== 'human' ? await replyPlaceOn(...titledAt) : undefined, placed = names ? { names } : {}
   // user_words with no close, merge or read of his: they answer the decision that waits here (core/org/answer-said.ts). Refused, nothing of the call
   // is written; where none waits, all else of it is, and the answer says so: no words of the agent's are lost over one field too many.
   let unasked: string | undefined
@@ -1266,7 +1268,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     if (titleOnly) thread = await writeRequestCalls(...titledAt)
     else if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(there.node, snoozes!)
     else if (!thread) {
-      const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, placesOut: places, noteOut, hisWords, snoozeSaidAt, ...items, asker })
+      const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, placesOut: places, noteOut, hisWords, snoozeSaidAt, ...placed, ...items, asker })
       thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
       if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
       await noteNodeHandOff(task.id, by, was, patch, thread)
@@ -1288,7 +1290,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(task.id, snoozes!)
   else if (Object.keys(patch).length) {
     // reply_turn_threads: the calling session's turn is linked to what it wrote (core/org/turn-wrote.ts).
-    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, placesOut: places, noteOut, snoozeSaidAt, ...items, asker })
+    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, placesOut: places, noteOut, snoozeSaidAt, ...placed, ...items, asker })
     thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
     if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
     await noteNodeHandOff(task.id, by, was, patch, thread)

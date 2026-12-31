@@ -484,7 +484,7 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   only: a restart forgets it, and the next refusal quotes it again); or when the words name it by number. So a line that surely waits in a queue, handed to
   no session, stays open, on the writer's own card and on another task's, whoever writes (`thread-requests-edit.ts`
   `unreadByNode`, asked in every write step: `threads-store.ts` `mutateThreads`). Where his questions each need an
-  answer in their own Request (`ownAnswer`), one that names none (a `thread_update` never does) goes by what waits
+  answer in their own Request (`ownAnswer`), one that names none (a `thread_update` does only by `request.in`) goes by what waits
   (`unnamed-answer.ts`, 2026-12-26): one Request, and it is its answer, however old the question; several, and it answers none
   of them (`noAnswer`, kept under his newest). One out with a task is left out while another waits. A decision goes by
   the same rule: the Request it answers says Needs you, no longer "No reply yet". A line's `continues` comes before the turn's own newest question.
@@ -691,7 +691,8 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   opened on purpose, never by Walnut. The title (`asks`) and its description (`asksAbout`) are stored on the message
   the Request stands on (`request-groups.ts`, the one grouping, asked by the card and by every write), by one write whatever the door (`request-titles.ts` titleRequest, writeTitles): a card line;
   `thread_update` `request: {"in":"#18","title","about"}` (`request-call.ts`; the route takes a list, all of it written or
-  none; a closed thread takes it and stays closed); the lines added to older questions (`request-asks-fill.ts`). A line titles it again as often as the title no
+  none; a closed thread takes it and stays closed), and a `reply` in that call stands under the message `in` names and answers it alone (`replyPlace`, 2026-12-31;
+  a list naming several answers none, a `covers` with a time alone none too); the lines added to older questions (`request-asks-fill.ts`). A line titles it again as often as the title no
   longer fits, naming it by a number; a line for an earlier request (`continues`, `replaces`) with `request="new"` titles
   nothing and is told, so a late result never renames his newest Request. A title a later message had before `same` put it
   with an earlier one stays on it unseen, and is its own again when that is taken off; `asks="..."`, what an older prompt writes, counts while it has none. A title is no message: it moves no

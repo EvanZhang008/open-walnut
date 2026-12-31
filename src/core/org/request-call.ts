@@ -18,7 +18,7 @@ import { answeredAsk, saidAgain } from './same-question.js';
 import { waitsAsBefore } from './unnamed-answer.js';
 import { askedKey, groupOf, titledHome, titledNow, titleOwnHead, titleRequest, writeTitles } from './request-titles.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
-import { splitRequestKey } from './thread-requests.js';
+import { requestKey, requestOn as placeOn, splitRequestKey } from './thread-requests.js';
 import { unansweredCount } from './thread-owed.js';
 import { status5Of, type MessageStatus5 } from './thread-status5.js';
 import { requestAt, requestHomes } from './thread-requests-said.js';
@@ -260,6 +260,26 @@ const step = (calls: readonly Call[]) => (home: OrgThread, read: ThreadsFile): R
 export async function checkRequestCalls(taskId: string, threadId: string, calls: readonly Call[]): Promise<CallDone[]> {
   const file = await (await import('./threads-store.js')).readThreads(taskId);
   return calledOn(titledHome(file, taskId, threadId), calls, file.threads).done;
+}
+
+/**
+ * The numbers of his that a reply sent with `calls` answers, as words above request="#57" do: the message `in` names, or, where that is the
+ * agent's own, the newest of his in its Request (its first post's number where he wrote none). None where they name several Requests, or one no
+ * number names: such a reply answers no message of his. Undefined: no call has `in`, and the reply names nothing. Pure.
+ */
+export function replyPlace(t: OrgThread, calls: readonly Call[]): number[] | undefined {
+  const named = calls.flatMap((c) => (c.in === undefined ? [] : [c.in]));
+  if (!named.length) return undefined;
+  const e = new Edit(t), of = new Set(named.map((n) => requestOn(t, n)?.head));
+  if (of.size > 1) return [];
+  const to = hisAt(e, named[0]!) ?? (requestOn(t, named[0]!)?.ids ?? []).flatMap((id) => e.msgs.find((m) => m.id === id && m.req !== undefined) ?? []).at(-1);
+  const on = to ? placeOn(to) : requestOn(t, named[0]!)?.post && t.opener?.req !== undefined ? { req: t.opener.req, reqNode: t.opener.reqNode } : null;
+  // A number two nodes gave names the other's message: the reply is put under none on a guess.
+  return on && requestAt(e, on.req)?.key === requestKey(on.req, on.reqNode) ? [on.req] : [];
+}
+/** The same for a thread as it is stored. */
+export async function replyPlaceOn(taskId: string, threadId: string, calls: readonly Call[]): Promise<number[] | undefined> {
+  return replyPlace(titledHome(await (await import('./threads-store.js')).readThreads(taskId), taskId, threadId), calls);
 }
 
 /** The Requests of `calls` titled on thread `threadId` of `taskId`; answers the thread as stored. */

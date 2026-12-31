@@ -15,10 +15,11 @@ import { coversSaid, requestNamed } from './covers-scope.js';
 import { asideNow } from './thread-message-fields.js';
 import { clipTo, THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { NO_LINE_REPLY } from './thread-known.js';
-import { fileCarried, fileSummary, hisOwnWords } from './thread-requests-replies.js';
+import { fileCarried, fileSummary, hisOwnWords, tellWaiting } from './thread-requests-replies.js';
 import { summaryUnsaid, type Status5Thread } from './thread-status5.js';
 import { keptDecisions } from './undecided.js';
-import { unnamedAnswer } from './unnamed-answer.js';
+import { requestAt } from './thread-requests-said.js';
+import { namedAlone, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
 import { Edit } from './thread-requests-edit.js';
 import { FIRST_ROUND, isTold, numberedHolds, requestKey, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { carriedNote, descriptionOf, notesIn, reportSaidOn, splitEarlier, withoutCarriedNote } from './thread-reply-view.js';
@@ -83,19 +84,26 @@ const allSaid = (t: OrgThread): boolean => notesOf(t).every((n) => numberedHolds
 /** What the call's answer says of a plain reply beside a waiting decision: an agent that meant new wording learns how to send it. */
 export const BESIDE_DECISION = 'Filed as a message under the question, which stays as it was; to reword the question send it with state="needs".';
 
-/** Files `s` on `e` as one more message; false where one says it already: under the Request of his that waits for an answer, else under the last he wrote that the agent read. */
-export function putSummary(e: Edit, s: Summary, covers: string): boolean {
+/**
+ * Files `s` on `e` as one more message, and answers what the agent is to be told of his that wait; null where one says it already. It stands
+ * under the message its call names (`names`, else `covers`) and answers that one alone. Naming none, a plain reply answers the one that waits;
+ * a summary says again what stands there and answers none, for it says nothing of a message it does not name. Else under the last he wrote that the agent read.
+ */
+export function putSummary(e: Edit, s: Summary, covers: string, names?: readonly number[]): { waits: WaitingSaid | null | undefined } | null {
   fileUnsaid(e, s.at);
-  if (saidAlready(e.t, s).length) return false;
+  if (saidAlready(e.t, s).length) return null;
   const { ref, time } = coversSaid(covers), named = ref === undefined ? undefined : requestNamed(e.t, ref);
-  const waits = named ? undefined : unnamedAnswer(e.t as unknown as RequestThread), many = !!waits?.which.length;
-  const on = waits && !many ? e.msgs.flatMap((m) => (waits.to.includes(m.id) && m.req !== undefined ? [requestKey(m.req, m.reqNode)] : [])).at(-1) : undefined, key = named?.key || on || e.latestRead();
+  const before = e.t as unknown as RequestThread, its = names?.length ? requestAt(e, names[0]!)?.key : undefined;
+  const waits = named || its ? undefined : unnamedAnswer(before, false, !!covers || !!names), none = !!waits?.which.length;
+  const on = its ?? (waits && !none ? e.msgs.flatMap((m) => (waits.to.includes(m.id) && m.req !== undefined ? [requestKey(m.req, m.reqNode)] : [])).at(-1) : undefined), key = its ?? (named?.key || on || e.latestRead());
   if (!key) throw new ThreadError('bad_input', 409, `Not written: thread ${e.t.id} has no message for a summary to stand under. Send the reply without covers.`);
   const holds = (named ? [key] : e.keys()).flatMap((k) => e.head(k)!.replies()).filter((r) => !r.acted && Date.parse(r.at) <= Date.parse(time || s.at));
   // It says what those say: an answer where one of them is, or where he waits for one. Under a decision that waits it is no answer to it.
   const answers = !standingAsk(e.head(key)!.replies(), e.t as never) && (!!on || holds.some((r) => r.kind === 'answer'));
-  fileCarried(e.head(key)!, e.round(key, FIRST_ROUND), { at: s.at, filedAt: s.at, kind: answers ? 'answer' : 'update', text: s.text, from: 'summary', placed: true, ...(many ? { noAnswer: true as const } : {}), by: s.by, ...(s.source ? { sid: s.source.sid, host: s.source.host } : {}) });
-  return true;
+  const { name } = fileCarried(e.head(key)!, e.round(key, FIRST_ROUND), { at: s.at, filedAt: s.at, kind: answers ? 'answer' : 'update', text: s.text, from: 'summary', placed: true, ...(none ? { noAnswer: true as const } : {}), by: s.by, ...(s.source ? { sid: s.source.sid, host: s.source.host } : {}) });
+  const filed = [{ key, name, keys: [key], named: !!(its || named), byLine: !!(its || named) }];
+  namedAlone(e, before, filed, s.at);
+  return { waits: tellWaiting(e, before, filed, { none, again: false }, s.at, undefined) };
 }
 
 /**
