@@ -52,16 +52,16 @@ export function keepUndecided(e: Edit, before: OrgThread, at: string, his: boole
  * The last look of every write at the questions that waited on `before`: one that nothing ended (no act on it, not replaced, not called void)
  * waits on by its own mark, whoever wrote and through whichever door. A message that only comes after it ends nothing: an answer filed under
  * another question of the same Request would else hide it (thread-requests.ts standingAsk goes by the newest). One that waits under its own
- * id already is not asked twice.
+ * id already is not asked twice, nor is one a merge of this write called one with the question the card asks (`asOne`: askSameOnce).
  */
-export function leaveWaiting(e: Edit, before: OrgThread | undefined, at: string): void {
+export function leaveWaiting(e: Edit, before: OrgThread | undefined, at: string, asOne?: ReadonlySet<string>): void {
   if (!eachMessageRead() || !before || before.closed || e.t.closed || e.t === before) return;
   const was = questionsOn(before);
   if (!was.length) return;
   const stand = questionsOn(e.t), waits = (r: ThreadReply) => stand.some((s) => same(s, r) || (!!r.askId && s.askId === r.askId));
   for (const key of e.keys()) {
     const head = e.head(key), replies = head?.replies() ?? [];
-    const quiet = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && was.some((w) => same(w, r) && !ofItem(w, before, e.t)) && !waits(r);
+    const quiet = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && !(r.askId && asOne?.has(r.askId.toLowerCase())) && was.some((w) => same(w, r) && !ofItem(w, before, e.t)) && !waits(r);
     if (replies.some(quiet)) head!.set({ replies: replies.map((r) => (quiet(r) ? leftOpen(r, at, alike(r, before)) : r)) });
   }
 }
@@ -170,23 +170,26 @@ const oneQuestion = (a: ThreadReply, b: ThreadReply): boolean => { const words =
  * (`before`, as it stood) kept already stay two. And by ids alone: the question a card it took (`took`, as each stood) waited on
  * under its own id, where this card holds the task's own question in its place for it (thread-merge-way.ts carriedDecision), is
  * asked once, as the task's question; its words stay as asked before (kept open beside the task's question, what the
- * merge called one would be asked twice). Pure.
+ * merge called one would be asked twice). Answers the ids that are that question now, the kept card's own among them, for the last look
+ * of the write (leaveWaiting): none while the card asks it no other way. Pure.
  */
-export function askSameOnce(e: Edit, at: string, before: OrgThread | undefined, took: readonly OrgThread[] = []): void {
+export function askSameOnce(e: Edit, at: string, before: OrgThread | undefined, took: readonly OrgThread[] = []): ReadonlySet<string> {
   const by = (r: ThreadReply): string => r.askId ?? r.at, stood = new Set(before ? repliesOn(before).filter((r) => r.kind === 'ask').map(by) : []);
   const open = repliesOn(e.t).filter((r) => r.kind === 'ask' && askStands(r, e.t));
   const twice = open.filter((r) => r.undecided && open.some((x) => x !== r && stood.has(by(x)) !== stood.has(by(r)) && (!x.undecided || x.at > r.at) && oneQuestion(x, r)));
   // The card holds the task's own question in its place and no needs of its own (thread-merge-way.ts heldAsTaskAsk): the needs ids of
   // the cards it took are that question. Two needs of their own stay two, each told to who waits on it (two-decisions-one-card.test.ts).
-  const held = new Set(!e.t.askId && e.t.reportAsk ? took.flatMap((t) => (asksDecision(t) && t.askId ? [t.askId.toLowerCase()] : [])) : []);
+  const needsOf = (cards: readonly OrgThread[]): Set<string> => new Set(!e.t.askId && e.t.reportAsk ? cards.flatMap((t) => (asksDecision(t) && t.askId ? [t.askId.toLowerCase()] : [])) : []);
+  const held = needsOf(took), asOne = needsOf([...took, ...(before ? [before] : [])]), asksBeside = (ids: ReadonlySet<string>): boolean => ids.size > 0 && waitingOnCard(e.t).some((w) => !w.id || !ids.has(w.id.toLowerCase()));
   const heldHere = (r: ThreadReply): boolean => !!r.undecided && !!r.askId && held.has(r.askId.toLowerCase()) && !stood.has(by(r));
   // Only while the card still asks him that decision another way: one he answered already ends no question asked since (a wrong
   // "waits" is seen, a wrong "ended" is not).
-  const asksElse = held.size > 0 && waitingOnCard(e.t).some((w) => !w.id || !held.has(w.id.toLowerCase()));
+  const asksElse = asksBeside(held);
   if (twice.length) endOn(e, (r) => twice.some((x) => same(x, r)), (r) => wasAsked(r, at));
   // Only the mark the merge gave it as it came (keepMoved, leftOpen) comes off: it is the taken card's own question again, which
   // asks by that card's needs alone (askStands). No act is written, so an Undo, which gives that card its needs back, asks it again.
   if (asksElse && open.some(heldHere)) endOn(e, heldHere, ({ undecided: _u, keptOpen: _k, askIdAlike: _a, ...own }) => own);
+  return asksBeside(asOne) ? asOne : new Set();
 }
 
 /** Whether the question `r` of `t` (as it was, or as the write leaves it) is only a pointer to one a task asks him, or asked and he answered there. */

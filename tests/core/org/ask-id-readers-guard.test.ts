@@ -74,6 +74,8 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/thread-requests-replies.ts#staysBeside': 2,
   'src/core/org/threads-store.ts#askedAgainAs': 2,
   'src/core/org/undecided-write.ts#endReplaced': 2,
+  // Whether the merge of this write called it one with the question the card asks, and whether it waits under its id.
+  'src/core/org/undecided-write.ts#leaveWaiting': 2,
   'src/core/org/asked-answer.ts#othersAskNote': 2,
   'src/core/org/reply-card-asks.ts#namesSame': 1,
   'src/core/org/reply-card-asks.ts#saysSame': 1,
