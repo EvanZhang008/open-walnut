@@ -3,15 +3,15 @@
  * real server with only the CLI faked (experiment threads_reply_is_card; src/core/sessions/
  * turn-end-announcers.ts, session-hooks/derive/session.ts, org/reply-card.ts turnEndWords).
  *
- * 2026-12-03, production, in this order: he asked a lead; its turn ended on an interim reply with a
- * `working` line (a result event: read); a background helper of the lead finished and its
- * notification woke the lead, whose reply answered him above an `answered` line; that turn's end
- * reached the hooks only as a settle (the snapshot saw the idle), read as having no words, so the
- * line was never read; the status answer a few seconds later then put its short line on the card
- * and under his message. The answer lived only in the chat.
+ * The order that must work: a lead is asked a question and its turn ends on an interim reply with a
+ * `working` line (a result event: read); a background helper of the lead finishes and its
+ * notification wakes the lead, whose reply gives the answer above an `answered` line; that turn's
+ * end reaches the hooks only as a settle (the snapshot sees the idle). If the settle is read as
+ * having no words, the line is never read, the status answer that follows puts its short line on
+ * the card and under the message, and the full answer lives only in the chat.
  *
- * Here the same order with invented garden data: the follow-up's words are the description and the
- * answer under his message, and the status answer after it does not replace them. Then the same
+ * So the follow-up's words must be the description and the answer under the user's message, and
+ * the status answer after it must not replace them. Then the same
  * end said by the runner itself with the follow-up's text, its streamed messages never reaching this
  * server (a host's session over a link that dropped).
  */
@@ -45,7 +45,7 @@ afterAll(stopFlow)
 const thread = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
 /** The thread as stored, its `latest` line left out: where a status answer's words must not be. */
 const beyondLatest = (t: Awaited<ReturnType<typeof thread>>): string => JSON.stringify({ ...t, latest: undefined, latest_at: undefined })
-/** The status answer: the state, and a short line for each thread it lists (production's 27 characters, here 12). */
+/** The status answer: the state, and a short line for each thread it lists. */
 const shortAnswer = (prompt: string): string => ['FOR_USER_STATE: working', 'FOR_USER_NOW: Pond work.', ...listed(prompt).map((_, i) => `FOR_USER_THREAD: t${i + 1} | answered | ${SHORT}`)].join('\n')
 
 describe('a follow-up turn with no result event: its reply is the card', () => {

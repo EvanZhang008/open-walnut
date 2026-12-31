@@ -3,12 +3,11 @@
  * threads_reply_is_card; src/core/org/reply-card.ts applyReplyCards reads every message of the turn,
  * reply-part-answers.ts files each one's part under the question it answered).
  *
- * 2026-12-03, production, in this order: he asked a lead; its first message answered him above an
- * `answered` line; his second question reached the session during that turn, filed in a thread of
- * its own, and the turn's Stop check named it; the turn's second message answered it, above a line
- * for the first thread and a merge line that took the second thread in. Walnut read the last message
- * only: the first message's answer was never filed, and the second message's words went under both
- * questions. Here the same order with invented garden data. Each question
+ * The order under test: a first message answers the first question above an `answered` line; a second
+ * question reaches the session during that turn, is filed in a thread of its own, and the turn's Stop
+ * check names it; the turn's second message answers it, and its thread is merged into the first.
+ * Every message of the turn must be read: reading only the last one would leave the first message's
+ * answer unfiled and put the second message's words under both questions. Each question
  * keeps the answer of the message that answered it, and the card holds each answer as one message.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -35,8 +34,8 @@ beforeAll(async () => {
 afterAll(stopFlow)
 
 describe('one turn, two messages for one thread: each question gets the message that answered it', () => {
-  it('the first message answers his first question; the second, after his second question arrived mid-turn, merges its thread in and answers it', async () => {
-    // An earlier turn of the session: this turn's start is known, as it was in production.
+  it('the first message answers the first question; the second, after a second question arrived mid-turn, merges its thread in and answers it', async () => {
+    // An earlier turn of the session, so that this turn's start is known.
     await say('Is the garden tap frost-proof?')
     const tapRows = await cliTakes()
     const tap = await cardOf(tapRows[0])
@@ -48,7 +47,7 @@ describe('one turn, two messages for one thread: each question gets the message 
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden bed.'
     const a = `${BED}\n\n<walnut-card thread="${bed}" state="answered"/>`
     await streamMessage(a, first)
-    // His second question reaches Walnut while the turn runs: a thread of its own.
+    // The second question reaches Walnut while the turn runs: a thread of its own.
     await say('Separately: how long a hose do I need to reach it?')
     const second = await cliTakes()
     const hose = await cardOf(second[0])
@@ -59,7 +58,7 @@ describe('one turn, two messages for one thread: each question gets the message 
     await streamMessage(b, second)
     await questionAfter(await resultEnds([...first, ...second], b))
     await vi.waitFor(async () => { expect(of((await readThreads(flow.taskId)).threads, hose)!.messages[0]?.answer?.text).toBe(HOSE) }, { timeout: 10_000, interval: 200 })
-    // The session then joins his second question's thread into the first by the call (a card line's merge= merges nothing).
+    // The session then joins the second question's thread into the first by the call (a card line's merge= merges nothing).
     await mergesThread(hose, bed)
     await vi.waitFor(async () => {
       const t = of((await readThreads(flow.taskId)).threads, bed)!

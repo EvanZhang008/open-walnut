@@ -1,17 +1,17 @@
 /**
- * His reply under a card of a task below, typed in the lead's Threads, goes to that task, and the lead
- * hears it at once (2026-12-22: the lead's chat showed nothing, and he asked the lead three times
- * whether it got his message). On a real server with only the CLI faked (src/core/org/thread-reply.ts
+ * The user's reply under a card of a task below, typed in the lead's Threads, goes to that task, and the
+ * lead hears it at once: without that line the lead's session cannot tell that the message arrived or
+ * where it went. On a real server with only the CLI faked (src/core/org/thread-reply.ts
  * tellViewer, routes/org-threads-v1.ts POST /tasks/:id/threads with `owner`, as the web card sends it).
  *
- *   Garden lead (his Threads view)
+ *   Garden lead (the Threads view in use)
  *   └─ Prune the apple trees (holds "Ladder for the tall trees")
  *
- * The lead's session gets one line riding its next message (never a wake) naming the task and his
- * words (the leaders' line once the task read it still comes, as before); a chat Follow up, whose
+ * The lead's session gets one line riding its next message (never a wake) naming the task and the
+ * reply's words (the leaders' line once the task read it still comes, as before); a chat Follow up, whose
  * words reach the lead's session themselves, adds no line.
  *
- * A Reply from an older box of that card while it waits on his decision (threads_box_input; web
+ * A Reply from an older box of that card while it waits on a decision (threads_box_input; web
  * thread-box-reply.tsx) names that box: the decision stands, and the task hears which question it follows.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -57,7 +57,7 @@ let childId = ''
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const OLDER_AT = ago(45)
 
-/** The child's card: its question to him. */
+/** The child's card: its question to the user. */
 const childThreads = (): OrgThread[] => [
   { id: CARD, title: 'Ladder for the tall trees', titled: true, state: 'working', reply: 'The tall trees need a ladder: which one?', replyAt: ago(20), createdAt: ago(30), updatedAt: ago(20), by: 'task:child',
     messages: [{ id: 'tm-be0e0001', at: ago(30), text: 'Prune the tall apple trees too.', via: 'chat', answer: { text: 'Which ladder should I use?', at: ago(20) } }] },
@@ -126,7 +126,7 @@ describe('his reply under a child\'s card, typed in the lead\'s Threads', () => 
   })
 
   it('a Reply from an older box while the card waits on his decision: it names that box, the decision stands, and the task hears which question it follows', async () => {
-    // His card's own rules (reply cards) as his config has them: an older answer stays his to read.
+    // The reply cards' own rules, switched on in the config: an older answer stays unread until the user reads it.
     await updateConfig({ experimental: { threads_card_boxes: true, threads_box_input: true } } as never)
     const words = 'Leave the old pear for spring.'
     const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads`, {
@@ -142,7 +142,7 @@ describe('his reply under a child\'s card, typed in the lead\'s Threads', () => 
     // It reads that box, as its own Acknowledge would, and no other.
     expect(card.messages.map((m) => !!m.readAt).slice(0, 2)).toEqual([true, false])
     expect(mine.answers, 'never the decision\'s answer').toBeUndefined()
-    // The task's own session: his words, and the question they follow.
+    // The task's own session: the reply's words, and the question they follow.
     await expect.poll(async () => (await getQueue(CHILD_SID)).map((m) => m.message).find((m) => m.includes(words)) ?? '', { timeout: 15_000 }).toContain('It follows his question "Do the pears need it too?".')
   })
 
@@ -156,7 +156,7 @@ describe('his reply under a child\'s card, typed in the lead\'s Threads', () => 
     expect(res.status, await res.clone().text()).toBeLessThan(300)
     const card = (await readThreads(childId)).threads.find((t) => t.id === DECISION)!
     expect(card.messages.find((m) => m.text === words)).toMatchObject({ re: OLDER, replyTo: { thread: DECISION, id: shears.id } })
-    // The decision that waited in that Request is behind him by his words (2026-12-28), and its task hears so: it answers him, and asks again if it still must.
+    // A written reply ends the decision that waited in that Request, and its task hears so: it answers the reply, and asks again if it still must.
     expect([card.state, !!card.messages[1]!.readAt]).toEqual(['working', true])
     await expect.poll(async () => (await getQueue(CHILD_SID)).map((m) => m.message).find((m) => m.includes(words)) ?? '', { timeout: 15_000 }).toContain('It ended the decision that waited there, no option chosen: "Saturday or Sunday?" (')
   })

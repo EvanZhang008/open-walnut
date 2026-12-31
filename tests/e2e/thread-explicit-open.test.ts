@@ -1,6 +1,6 @@
 /**
  * A session opens a thread for his chat with one call (src/core/org/thread-explicit-open.ts, once the
- * experiment threads_explicit_open, everyone's with Threads since 2026-12-19), and files what he says
+ * experiment threads_explicit_open, now on for everyone with Threads), and files what he says
  * next on it by its reply's lines.
  *
  *   (a) his question: the note beside it offers no thread id, only its number; the session calls
@@ -125,7 +125,7 @@ describe('a thread for his chat is opened by one call', () => {
     expect(offered).toContain(compost)
     await asSession('PATCH', `/tasks/${flow.taskId}/threads/${other.json.thread.id}`, { state: 'done' })
     const kitchen = { from: 'chat', title: 'Kitchen scraps', tldr: 'Eggshells are fine, crushed.', description: 'Which kitchen scraps can go on the heap.' }
-    // Freedom first (the user, 12-21): beside open threads the first call opens it, no reason asked; its
+    // A create is never held back: beside open threads the first call opens it, no reason asked; its
     // receipt lists the other open threads (his held chat none of them) so the node may merge it.
     const r = await create(kitchen)
     expect(r.status, JSON.stringify(r.json)).toBe(201)

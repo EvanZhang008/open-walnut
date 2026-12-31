@@ -7,9 +7,9 @@
  *     -> /bridge -> the primary's local daemon (real, spawned by the primary)
  *     -> primary (this process, startServer): the letter store
  *
- * 2026-10-03 on the user's companion: with the Mac asleep, every inbox load and
- * every read mark answered `bridge_offline`, although the replica held a full
- * copy of the inbox. The flow pinned here is the user's: the Mac is away, the
+ * The replica holds a full copy of the inbox, so with the Mac asleep an inbox
+ * load or a read mark must be served from that copy and not answer
+ * `bridge_offline`. The flow pinned here: the Mac is away, the
  * phone opens the inbox, reads one letter, reads a second, pins a third; while
  * still away, an agent on the Mac answers the second. The Mac comes back. The
  * replica replays the queued changes on the bridge connect: the first is read

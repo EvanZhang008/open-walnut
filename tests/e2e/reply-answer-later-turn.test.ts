@@ -1,17 +1,17 @@
 /**
- * His messages answered in a later turn get that answer, on a real server with only the CLI faked
+ * User messages answered in a later turn get that answer, on a real server with only the CLI faked
  * (threads_reply_is_card; src/core/org/thread-answer-earlier.ts lastFullAt,
  * src/core/org/reply-part-answers.ts continuedOf).
  *
- * 2026-12-20, the defect: he sent three messages within one minute while a turn ran, each in a card of
- * its own. The node merged them into his matter and held the work with a working line, in a turn a
- * subtask's report started; a later turn, started by another report, answered all three item by item
- * with continues="#first". None of them got an answer: the working line's words, the reply itself as
- * the card's description, were read as the thread's last full reply, so nothing before them was owed
- * an answer, and the turn's window held none of them (an earlier turn had read them). Where the first
- * held holding words, continues naming it did not fill them while the newer two waited. Both ways his
- * newest message still waited, and the status answer's reminder "no part of your reply answered it"
- * came back after every turn. Invented garden data.
+ * Several messages can arrive while a turn runs, each in a card of its own. The node may merge them into
+ * one matter and hold the work with a working line, in a turn a subtask's report started; a later turn,
+ * started by another report, may answer them all item by item with continues="#first". Each message must
+ * then hold that answer. A working line's words, even when they are the reply itself as the card's
+ * description, do not count as the thread's last full reply: otherwise nothing before them is owed an
+ * answer, and the turn's window holds none of the messages (an earlier turn read them). Where the first
+ * holds holding words, continues naming it fills them even while newer messages wait. Otherwise the
+ * newest message keeps waiting, and the status answer's reminder "no part of your reply answered it"
+ * comes back after every turn. Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -35,7 +35,7 @@ const NEWS = 'The frame rebuild is stopped: the change stays on a local branch, 
 const card = (attrs: string) => `<walnut-card ${attrs}/>`
 const home = async (id: string): Promise<OrgThread> => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)!
 
-/** He opens a matter and the node answers it in full: the thread his next messages are merged into. */
+/** Opens a matter that the node answers in full: the thread the next messages are merged into. */
 async function matter(ask: string, answer: string): Promise<string> {
   await say(ask)
   const rows = await cliTakes()
@@ -44,7 +44,7 @@ async function matter(ask: string, answer: string): Promise<string> {
   return id
 }
 
-/** He types three messages in one minute: the first starts a turn, the other two reach the CLI while it runs. */
+/** Sends three messages in quick succession: the first starts a turn, the other two reach the CLI while it runs. */
 async function threeInAMinute(asks: readonly string[]): Promise<Awaited<ReturnType<typeof cliTakes>>[]> {
   const rows: Awaited<ReturnType<typeof cliTakes>>[] = []
   for (const q of asks) { await say(q); rows.push(await cliTakes()) }
@@ -64,7 +64,7 @@ async function answeredByReport(id: string, asks: readonly string[], items: read
   await questionAfter(await noticeTurnEnds(NOTICE, `${table}\n\n${card(`thread="${id}" state="answered" continues="#${first}"`)}`))
 }
 
-/** Each of his messages holds the answer, none waits, and the status answer's reminder has nothing to say. */
+/** Each message holds the answer, none waits, and the status answer's reminder has nothing to say. */
 async function allAnswered(id: string, asks: readonly string[], words: string): Promise<void> {
   await vi.waitFor(async () => {
     const t = await home(id)
@@ -94,7 +94,7 @@ describe('his messages answered in a later turn get that answer', () => {
     const cards = await cardsOf(rows.flat())
     // The turn that took them speaks for the dahlias only.
     await questionAfter(await turnEnds(rows.flat(), `The dahlia straw goes 5 cm deep.\n\n${card(`thread="${other}" state="answered"`)}`))
-    // A subtask's report starts the next turn: it merges the three into his matter and holds the work.
+    // A subtask's report starts the next turn: it merges the three into the first matter and holds the work.
     for (const x of cards) await mergesThread(x, id)
     await questionAfter(await noticeTurnEnds(NOTICE, `${NEWS}\n\n${card(`thread="${id}" state="working"`)}`))
     const held = await home(id)
@@ -120,8 +120,8 @@ describe('his messages answered in a later turn get that answer', () => {
     await allAnswered(id, asks, 'One net per row')
   }, 180_000)
 
-  // 2026-12-22, the defect: a queue row whose note names no thread was read as taken, so the turn's end put his two
-  // waiting messages on the thread its line wrote, or, with no line, removed them, before the session had read them.
+  // A queue row whose note names no thread is not taken yet: reading it as taken would make the turn's end put waiting
+  // messages on the thread its line wrote, or, with no line, remove them, before the session has read them.
   for (const [how, line] of [['a line on one thread', true], ['no line', false]] as const) {
     it(`a turn that ends with ${how} while two of his messages wait in line: both stay his chat, and thread_create takes each later`, async () => {
       const crop = line ? 'beans' : 'squash'

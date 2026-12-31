@@ -5,7 +5,7 @@
  * 1. New tasks get phase=TODO by default
  * 2. Phase can be updated via PATCH /api/tasks/:id
  * 3. Phase drives derived status correctly (4→3 mapping)
- * 4. Phase cycling through all 4 states (WAIT removed 2026-08-18)
+ * 4. Phase cycling through all 4 states (there is no WAIT phase)
  * 5. Toggle complete uses phase (TODO ↔ COMPLETE)
  * 6. Invalid phase values are rejected with 400
  * 7. Legacy status-only updates derive phase
@@ -401,7 +401,7 @@ describe('Completing a parent with open subtasks E2E', () => {
 
 describe('Sprint field E2E', () => {
   it('sprint field is persisted via updateTaskRaw and returned', async () => {
-    const task = await createTask('Sprint test task', { category: 'Work', project: 'HomeLab' });
+    const task = await createTask('Sprint test task', { category: 'Work', project: 'Lighthouse Model' });
 
     // Sprint isn't set via the normal update API (it comes from external plugin sync),
     // but we can verify it's returned when present in the task data.

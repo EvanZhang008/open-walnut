@@ -1,6 +1,6 @@
 /**
  * Task status scenarios, end to end on a real server: after every step of a real flow, every
- * surface shows the same state. On 2026-10-30 a snoozed task still showed as a red Needs you card
+ * surface shows the same state. A snoozed task, for example, must not show as a red Needs you card
  * on the Org page. One place decides (src/core/user-status.ts deriveUserStatus, stored as
  * task.user_status); this suite reads what each surface would show from the same server:
  *
@@ -274,8 +274,8 @@ describe('every surface shows the same state after every step', () => {
     expect((await getTask(worker.id)).user_status?.kind).toBe('lead')
   }, 120_000)
 
-  // 2026-11-09, the CEO for the user: two sessions failed on ECONNRESET, Walnut's own retries failed
-  // too, and both read Needs you with "Retry it or open it". Retrying what an agent broke is never his.
+  // When a turn fails and Walnut's own retry fails too, the task must not read Needs you: retrying
+  // failed agent work belongs to the lead, never to the user.
   // A dropped connection (ECONNRESET) waits on the endpoint instead (sessions/endpoint-wait.ts); its
   // give-up goes the same way (tests/core/sessions/session-error-owner.test.ts).
   it('a turn fails on an overloaded answer -> Walnut retries it -> the retry fails too -> its lead retries, never the user', async () => {

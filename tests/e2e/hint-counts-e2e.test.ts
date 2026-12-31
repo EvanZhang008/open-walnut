@@ -1,16 +1,15 @@
 /**
  * How many hint blocks a session's model receives over 10 messages, for a worker, a lead and Main,
- * against a real server (2026-11-05: the reply-language block was going out under every message
- * of the user's, which is repetition to avoid). Half the messages are the user's own,
+ * against a real server. A reply-language block under every message of the user's would be needless
+ * repetition in the model's context. Half the messages are the user's own,
  * typed in the chat (composed by session:send's pipeline, queued as `ui`); half are Walnut notices
  * (`walnut-notify`, composed by the queue); the first is the task's start message, composed as the
  * session runner composes a new conversation's. A compaction lands before the 6th.
  *
  * The rule this pins: a hint goes out only when one of its registry triggers holds, and the reply
- * language is no hint at all since 2026-11-06 (it is a line
- * of the system prompt now), so a set reply language puts no block on any of the 10 messages, for
- * every role. Would fail if any path sent it on a message again (the old `everyTurnRoles` and
- * `everyPersonTurn` rules carried it 10 times out of 10).
+ * language is no hint at all (it is a line of the system prompt), so a set reply language puts no
+ * block on any of the 10 messages, for every role. Fails if any path sends it on a message (rules
+ * like `everyTurnRoles` and `everyPersonTurn` would carry it on every one).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'node:fs/promises';
@@ -26,7 +25,7 @@ import { recordTold } from '../helpers/session-told.js';
 import { updateConfig } from '../../src/core/config-manager.js';
 import { prepareHintedSend, prepareStartHints } from '../../src/core/hints/hint-send.js';
 
-const RULE = 'Talk to the user in Chinese; code, commits, UI strings and repo docs stay English.';
+const RULE = 'Reply in French; seed lists and shelf labels stay English.';
 const MESSAGES = 10;
 const COMPACT_BEFORE = 6;
 

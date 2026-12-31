@@ -2,22 +2,22 @@
  * A reply's card line through the real turn end, on an isolated server (experiment
  * threads_reply_tag; src/core/org/reply-card.ts turnEndedWith, src/core/sessions/status-thread-carded.ts).
  *
- * 2026-11-25, a real session on an isolated Walnut: its reply ended with the card line, the check
- * before the turn's end passed it, and nothing wrote it. Five seconds later the status question
- * asked about that thread as if no line had been given. The write hung on the job that keeps
- * answers under his messages (a transcript read), which an isolated server never starts and a busy
- * one can finish after the question. The tests of that day passed because each started a server
- * of the other kind and then called the write and the question itself, in the order it wanted.
+ * A card line that passed the check before the turn's end must be written before the status question
+ * is built, or the question asks about that thread as if no line had been given. The write must not
+ * depend on the job that keeps answers under the user's messages (a transcript read): an isolated
+ * server never starts it and a busy one can finish it after the question. A test that starts a
+ * server with that job and calls the write and the question itself, in a fixed order, cannot catch
+ * a write that depends on it.
  *
- * So nothing is called by hand here. He types through the phone's send route, the line leaves the
+ * So nothing is called by hand here. Messages go in through the phone's send route, the line leaves the
  * queue as when a CLI takes and answers it, the turn ends with the event the runner emits (its
  * data, its destinations), and the status question is the one the turn-complete hook arms, five
  * seconds later, asked of a session that records what it is asked. The server is the isolated kind:
  * no answers job at all, the slowest answers read there is (a read that takes tens of seconds on a
  * server that has the job: tests/e2e/reply-card-slow-answers.test.ts).
  *
- * Every kind of line goes this way: a state with a title, a decision, a merge, a reaction he gave,
- * a line the reply wrote without seeing his newer message, a turn end announced a second time with
+ * Every kind of line goes this way: a state with a title, a decision, a merge, a reported reaction,
+ * a line the reply wrote without seeing a newer message, a turn end announced a second time with
  * no words, the switch off, and a write that is still running when the question's wait runs out.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -82,10 +82,9 @@ describe('a real turn end on an isolated server: the line is written before the 
     expect(of(q.threads, fence)?.messages[0].answer?.text).toBe('Two metres keeps the deer out; posts go in Monday.')
   }, 40_000)
 
-  // 2026-11-25, the live server: 45 seconds after its start the sweep for reports a restart lost
-  // (sessions/report-phase.ts askMissedReports) announced the turn that had just ended once more,
-  // with no words, two seconds after its result. That second turn end read no line and wiped what
-  // the first had noted, so the question five seconds later had nothing to leave out.
+  // The sweep for reports a restart lost (sessions/report-phase.ts askMissedReports) can announce a
+  // turn that has just ended once more, with no words. That second turn end holds no line, so it must
+  // not wipe what the first noted: the question that follows would have nothing to leave out.
   it('the same turn end announced again with no words keeps what its lines spoke for', async () => {
     await say('And how far apart do the posts go?', fence)
     const rows = await cliTakes()
@@ -117,9 +116,9 @@ describe('a real turn end on an isolated server: the line is written before the 
     expect(listed(q.prompt)).toEqual(['Now order the seeds for spring.'])
   }, 40_000)
 
-  // 2026-11-25, the live session: its fourth turn was sent back for a line on a thread that turn
-  // never touched. The check took every message with no answer kept under it as this turn's, and
-  // an isolated server keeps none (a busy one keeps them late).
+  // A turn must not be sent back for a line on a thread it never touched. A message with no answer
+  // kept under it is not proof that this turn read it: an isolated server keeps no answers, and a
+  // busy one keeps them late.
   it('the check before a turn\'s end owes a line only for what this turn read, with no answer kept under the older messages', async () => {
     const before = (await readThreads(taskId)).threads
     // The seeds message was read by the turn before, which gave it no line; nothing kept an answer under it.
@@ -191,7 +190,7 @@ describe('a real turn end on an isolated server: the line is written before the 
     // The shed's line stands above any words, so it carries none.
     endedAt = await turnEnds(rows, `<walnut-card thread="${shed}" state="done" needs="nothing" seen="yes"/>\n\nBy the shed downpipe.\n\n<walnut-card thread="${butt}" state="answered" title="Water butt place"/>`)
     const q = await questionAfter(endedAt)
-    // Only an act of his on the card reads it (2026-12-23), never the session's word that he did.
+    // Only a user action on the card marks it read: a session's claim that it was seen is no proof.
     const kept = of(q.threads, shed)!
     expect(kept.known).toBeUndefined()
     expect(kept.closed).toBeUndefined()

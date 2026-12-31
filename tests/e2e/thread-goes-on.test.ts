@@ -1,10 +1,11 @@
 /**
- * He goes on from an answer by typing in the chat (2026-12-24, the user: he had replied, and the answer he replied to
- * was still his to acknowledge), on a real server with the switches of daily use (tests/helpers/live-threads-flags.ts):
- *   - his next chat message goes on from the card's answer and the session's line says seen="yes": that answer is
- *     replied to, the new one waits for him, the card stays open though the line says done;
- *   - the same line may ask him a decision: the answer before is replied to, the decision waits;
- *   - the line says it with no message of his on that card this turn: nothing is read, and the session is told once.
+ * The user goes on from an answer by typing in the chat. A typed reply counts as acknowledging the answer it replies
+ * to, so that answer must not keep waiting. Runs on a real server with the switches in tests/helpers/live-threads-flags.ts:
+ *   - the next chat message goes on from the card's answer and the session's line says seen="yes": that answer is
+ *     replied to, the new one waits for the user, the card stays open though the line says done;
+ *   - the same line may ask the user a decision: the answer before is replied to, the decision waits;
+ *   - the line says it with no message typed by the user on that card this turn: nothing is read, and the session is
+ *     told once.
  *
  * What's real: server, routes, stores, the send path, the turn end and its card lines. Mocked: constants, the daemon
  * file reader, the CLI. Garden data. The rule itself: tests/core/org/thread-goes-on.test.ts.
@@ -29,7 +30,7 @@ const card = async (id: string) => of((await readThreads(flow.taskId)).threads, 
 const acts = async (id: string) => requestsOf(await card(id)).flatMap((r) => r.replies.map((x) => [x.text, x.acted?.how ?? null]))
 const settled = () => fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)
 
-/** He asks in the chat; the session opens a thread for it and answers there. */
+/** The user asks in the chat; the session opens a thread for it and answers there. */
 async function asked(question: string, reply: string): Promise<string> {
   await say(question)
   const rows = await cliTakes()
@@ -47,8 +48,8 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(stopFlow)
 
-describe('his chat message goes on from a card\'s answer', () => {
-  it('that answer is replied to, the new one is his to read, and the card stays open', async () => {
+describe('a chat message goes on from a card\'s answer', () => {
+  it('that answer is replied to, the new one is unread, and the card stays open', async () => {
     const id = await asked('How much mulch for the pear tree?', MULCH)
     expect(await acts(id)).toEqual([[MULCH, null]])
     await say('Two buckets, good. And how often do I top it up?')
@@ -60,7 +61,7 @@ describe('his chat message goes on from a card\'s answer', () => {
     expect((await card(id)).messages[0]!.readAt).toBe((await card(id)).messages[1]!.at)
   }, 120_000)
 
-  it('the line that says it asks him a decision: that answer is replied to, and the decision alone waits for him', async () => {
+  it('the line that says it asks the user a decision: that answer is replied to, and only the decision waits', async () => {
     const id = await asked('How deep is the bean trench?', 'One spade deep.')
     await say('One spade, good. What goes in it?')
     const rows = await cliTakes()
@@ -71,9 +72,9 @@ describe('his chat message goes on from a card\'s answer', () => {
     expect((await card(id)).state).toBe('needs')
   }, 120_000)
 
-  it('no message of his on the card this turn: the answer stays unread, and the session is told so', async () => {
+  it('no message typed by the user on the card this turn: the answer stays unread, and the session is told so', async () => {
     const id = await asked('Which netting for the cherries?', 'Fine mesh, from June.')
-    // A turn of its own (a background job's notice): he wrote nothing in it.
+    // A turn of its own (a background job's notice): it holds no message typed by the user.
     await questionAfter(await noticeTurnEnds(NOTICE, `<walnut-card thread="${id}" state="done" seen="yes" latest="Fine mesh, in stock"/>`))
     expect(await acts(id)).toEqual([['Fine mesh, from June.', null]])
     await say('And the broad beans?')

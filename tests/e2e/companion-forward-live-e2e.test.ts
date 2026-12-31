@@ -329,7 +329,7 @@ describe.skipIf(!liveWallsAvailable())('one request path on the companion (real 
     expect(readNote(companion)).toBe(COMPANION_NOTE)
   }, 120_000)
 
-  // 2026-12-25: his Acknowledge on the phone was refused five times in the 9 s after one such drop.
+  // A thread action such as Acknowledge must not be refused in the seconds after a short drop of the wire.
   it('the wire to the Mac drops for a second: a press on a thread still goes to the Mac, each time', async () => {
     const press = () => phone('/api/v1/tasks/t-none/threads/th-abcdef123456', { method: 'PATCH', body: JSON.stringify({ ack_answers: [] }) })
     for (let round = 0; round < 3; round++) {

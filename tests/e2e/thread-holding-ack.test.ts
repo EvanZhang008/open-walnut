@@ -1,23 +1,23 @@
 /**
- * Holding words he can read get their own Acknowledge, on a real server with only the CLI faked
- * (experiment threads_holding_ack, with threads_card_boxes and the reply as the card; 2026-12-07,
- * the user, paraphrased: the first response is his to read and acknowledge, the final result is
- * what he waits for). The three shapes the reported cards had, each made through the real turn end,
+ * Holding words the user can read get their own Acknowledge, on a real server with only the CLI faked
+ * (experiment threads_holding_ack, with threads_card_boxes and the reply as the card). A first
+ * response is unread content even while the final result is still owed, so it is acknowledged
+ * separately from that result. The card shapes, each made through the real turn end,
  * chat read and store (tests/helpers/reply-card-flow.ts):
- *   1. a reply with words for him under a working line: listed for him in the results group with an
+ *   1. a reply with words for the user under a working line: listed in the results group with an
  *      Acknowledge (the one-thread read too); the node's ack_answer of them is refused (he_has_it,
- *      thread-answer-facts.ts heldForHisAct) and they stay unread; his Acknowledge reads the words, the card is in
- *      Working and not closed; the final answer, in a turn he did not start, is his to read again;
- *   2. a reply that hands his question to a task, with words of its own: his to read the same way;
- *      his follow-up typed in their box reads those words, and his new question waits; his
+ *      thread-answer-facts.ts heldForHisAct) and they stay unread; the user's Acknowledge reads the words, the card is in
+ *      Working and not closed; the final answer, in a turn the user did not start, is unread again;
+ *   2. a reply that hands the user's question to a task, with words of its own: unread the same way;
+ *      a follow-up typed in their box reads those words, and the new question waits; an
  *      Acknowledge of such words leaves the card in Waiting, the result still owed;
  *   3. two messages that one holding part answers: one box, one Acknowledge reads both;
- *   4. a short holding line (words are words, 2026-12-08): his to read with its Acknowledge; his press
- *      leaves the card to Working;
+ *   4. a short holding line counts as words whatever its length: unread with its own Acknowledge;
+ *      pressing it leaves the card to Working;
  *   5. the switch off: the same data reads as today;
  *   6. the moment the switch came on is recorded in config.yaml (`experimental_on`) by the server:
  *      off takes it away, on again records a later one, and words filed before it read as read;
- *   7. the overdue "no reply" notice: listed for him but drawn where the work stands (Working), never in
+ *   7. the overdue "no reply" notice: listed for the user but drawn where the work stands (Working), never in
  *      the results group, no Acknowledge, its box "No answer yet" (nothing there has words of the node).
  * Invented garden data.
  */

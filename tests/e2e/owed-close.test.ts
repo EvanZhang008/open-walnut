@@ -5,10 +5,10 @@
  * for the user.
  *
  * Every source of "the user still has this" (an open Progress item naming them, its status's ask,
- * an unanswered decision letter, an unanswered Board choice, a lead's thread waiting on him that names
+ * an unanswered decision letter, an unanswered Board choice, a lead's thread waiting on them that names
  * it) times every close route: never a clean Done; a
  * ratchet fails on a source with no case here. A person's close, a close with nothing owed, a lead's
- * forced close with a reason, and another session's forced close quoting his words do close.
+ * forced close with a reason, and another session's forced close quoting the user's words do close.
  * Only the Claude CLI is absent; session records are written directly.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -480,7 +480,7 @@ describe('what ends a hold, and what still closes', () => {
     await updateTaskRaw(task.id, { note: PROGRESS('You: approve the release') }, { emitEvent: true })
     const body = { force: true, reason: 'not in use any more by anyone' }
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, body, lead.sid)).status).toBe(409)
-    // The hold is the lead's to settle (2026-11-15): it keeps its phase, off the user's Needs you.
+    // The hold is the lead's to settle, so the task keeps its phase and stays off the user's Needs you.
     expect((await getTask(task.id)).phase).toBe('IN_PROGRESS')
     expect((await getTask(task.id)).result_report?.owed?.toCloser).toBe(true)
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, body, lead.sid)).status).toBe(200)
@@ -489,7 +489,7 @@ describe('what ends a hold, and what still closes', () => {
 })
 
 describe('a lead\'s close is answered to the lead, never put on the user\'s Needs you', () => {
-  // 2026-11-15, the Walnut VP: a VP closing a router-made task whose stale note still said
+  // A lead closing a router-made task whose stale note still said
   // "[WAIT] You:" put three items on the user's Needs you for a decision the VP had already made.
   for (const kind of ['org lead', 'parent task'] as const) {
     it(`${kind}: 409 names the items to the caller, the task keeps its phase and Partial, Needs you stays clear, a force closes it`, async () => {

@@ -1,8 +1,8 @@
 /**
  * A VP or lead runs in its own task directory, never in its project's repository
  * (src/core/sessions/org-own-folder.ts), through the real server (mock daemon + mock CLI).
- * 2026-11-12, the user: the Walnut VP ran in the repository, so every request carried the
- * repository's instruction files (about 62K tokens).
+ * A lead running in the repository would carry the repository's instruction files in every
+ * request, which wastes a large part of its context.
  *
  * Pinned: a lead's start lands in its task directory although its project names a repository, the
  * board's ▶ (which sends the task's folder) included; a folder the person picked for a start

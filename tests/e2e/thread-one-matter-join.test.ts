@@ -1,6 +1,6 @@
 /**
  * One matter, one card, his own messages (experiment threads_one_matter, src/core/org/thread-one-matter.ts;
- * 2026-11-30, the user, the third time that day: his follow-ups on one subject each opened a card).
+ * follow-ups on one subject share its card, so one matter is never split over several).
  * The session he talks to judges, in the reply that answers his message, whether he is still on an
  * open thread's subject: his chat message is chat until a thread takes it, and a reply whose lines
  * write one thread takes it there (src/core/org/thread-chat-first.ts). On a real server, the real
@@ -100,7 +100,7 @@ describe('the reply that answers his message joins it to the thread of its subje
     expect(objection).not.toBe(pear)
     await turnEnds(rows, `${A3}\n\n<walnut-card thread="${pear}" state="answered"/>`)
     await vi.waitFor(async () => expect((await thread(pear)).messages.map((m) => m.text)).toEqual([Q1, Q2, OBJ]), { timeout: 20_000, interval: 200 })
-    // Before this change his words of the merging turn turned it working, and it stayed so once answered.
+    // His words of the merging turn must not turn it working: it would stay so once answered.
     expect((await thread(pear)).state).toBe('answered')
     await vi.waitFor(async () => {
       const kept = (await viewed()).find((t) => t.id === pear)!
@@ -150,7 +150,7 @@ describe('the reply that answers his message joins it to the thread of its subje
     expect((await thread(tall)).closed).toBeUndefined()
     expect(await thread(decision.id)).toMatchObject({ state: 'needs', messages: [] })
     expect((await thread(decision.id)).options).toHaveLength(2)
-    // The node filing his free chat words onto the decision goes through (the user, 12-21: freedom first).
+    // The node filing his free chat words onto the decision goes through: filing chat text is not restricted by a pending decision.
     const filed = await asSession('thread_file', { text: 'We can borrow it, I think', thread: decision.id })
     expect(filed.ok, JSON.stringify(filed)).toBe(true)
     expect((await thread(decision.id)).messages.map((m) => m.text)).toContain('We can borrow it, I think')

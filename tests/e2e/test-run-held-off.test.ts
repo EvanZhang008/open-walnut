@@ -1,7 +1,7 @@
 /**
  * On the user's own Walnut a test run only reads, whatever the route, unless its label says it means
- * that Walnut (src/core/test-run.ts testRunsHeldOff). 2026-12-27: two batches of test calls reached it in
- * a day, 1,324 clips to the speech engine and 49 thread_create calls of a practice session.
+ * that Walnut (src/core/test-run.ts testRunsHeldOff). Without this, test calls that reach it by mistake
+ * would load its speech engine and create threads among the user's own data.
  * WALNUT_TEST_RUN_GUARD=1 makes this throwaway server refuse as that one does.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'

@@ -1,11 +1,11 @@
 /**
- * A button he presses reaches the session as a press, with every button that stood there
+ * A button the user presses reaches the session as a press, with every button that stood there
  * (src/core/pressed-button.ts), on a real server: what the session's queue holds for it, whichever of the
- * four kinds of button it was. His typed words on the same thing are never called a press: they carry none of
+ * four kinds of button it was. Typed words on the same thing are never called a press: they carry none of
  * it, or, where they open with a label or were read as one, a line that says just that.
  *
- * The case, with invented garden data (2026-12-24): a card offered "turn the pump up, I do it" and "turn the
- * pump up, you click it yourself"; he pressed the first, the session read "I" as him and waited six days.
+ * Why: a button's label alone can be ambiguous. In "water the beds, I do it" next to "water the beds, you do
+ * it", "I" is the session, but read as typed words it means the user, and the session waits for nothing.
  *
  * Only the CLI is faked: its turns never run.
  */

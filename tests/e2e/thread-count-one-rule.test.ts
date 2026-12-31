@@ -1,16 +1,15 @@
 /**
  * A node's count of threads is the cards its Threads draw in Needs you and Done, on every node
- * above a task's thread. Until 2026-11-21 they could disagree: the user's Walnut VP had a red "1"
- * on its row, a red "1 thread: <title>" line and a red "1 thread" in its header, while its Threads
- * showed only Working, Waiting and Done, with no card in Needs you to match the count.
+ * above a task's thread. The row's red "1", its red "1 thread: <title>" line and the header's red
+ * "1 thread" must never show without a card in Needs you or Done to match the count.
  *
- * His data then: a task below the VP had asked him with a decision letter, its thread waiting on
- * him; he wrote on it, the task withdrew the letter (settled, "asked again in the same thread") and
- * asked again on the thread; he answered that from the VP's card box. His reply was on its way to
- * the task (its turn still running) for 3.5 minutes: the thread was listed above the VP for that
- * (thread-view.ts listedAbove), so every count held it, while the grouped Threads drew it in Working.
+ * The hard case: a task below a VP asks with a decision letter; the user writes on its thread; the
+ * task withdraws the letter (settled) and asks again on the same thread; the user answers from the
+ * VP's card box. While that reply is on its way to the task (its turn still running), the thread
+ * stays listed above the VP (thread-view.ts listedAbove) but the grouped Threads draw it in Working,
+ * so no count may hold it.
  *
- *   Main ─ Orchard VP ─ "Settings pages" (a Director, Threads on) ─ "Phones and Cloud" (owner, Threads on)
+ *   Main ─ Orchard VP ─ "Garden signs" (a Director, Threads on) ─ "Herb bed" (owner, Threads on)
  *
  * Each node above reads the same: before his reply, 1 everywhere and the card in Needs you; after
  * it, 0 everywhere (badge, header, red line, top of the chat) and the card in Working with his
@@ -104,7 +103,7 @@ const op = async (name: string, args: Record<string, unknown>, sid: string) => {
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_FOLLOW = '0'
-  // His reply stays on its way for the whole file, as the task's long turn kept it on 2026-11-21.
+  // The reply stays on its way for the whole file, as it does while a task's long turn runs.
   process.env.WALNUT_THREAD_REPLY_GATHER_MS = '600000'
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   daemon = await createMockDaemon()
@@ -112,15 +111,15 @@ beforeAll(async () => {
   daemon.setCliCommand(MOCK_CLI)
   server = await startServer({ port: 0, dev: true })
   port = (server.address() as { port: number }).port
-  // The user's switches that reach this: threads pop up, letters as threads, one card, Threads by state, the top.
+  // The switches that reach this: threads pop up, letters as threads, one card, Threads by state, the top.
   const flags = { threads_pop_up: true, letters_as_threads: true, threads_one_card: true, brief_off: true, top_thread: true }
   expect((await api('PUT', '/api/config', { experimental: flags })).status).toBe(200)
   await vi.waitFor(() => expect(threadsPopUpNow() && lettersAsThreadsNow()).toBe(true), { timeout: 5000 })
   ids.main = (await ensureMainTask()).id
   ids.vp = (await ensureProjectLead('Orchard')).id
-  ids.director = (await addTask({ title: 'Settings pages', project: 'Orchard', parent_task_id: ids.vp })).task.id
-  ids.owner = (await addTask({ title: 'Phones and Cloud', project: 'Orchard', parent_task_id: ids.director })).task.id
-  ids.worker = (await addTask({ title: 'Tunnel tab copy', project: 'Orchard', parent_task_id: ids.director })).task.id
+  ids.director = (await addTask({ title: 'Garden signs', project: 'Orchard', parent_task_id: ids.vp })).task.id
+  ids.owner = (await addTask({ title: 'Herb bed', project: 'Orchard', parent_task_id: ids.director })).task.id
+  ids.worker = (await addTask({ title: 'Repaint the shed', project: 'Orchard', parent_task_id: ids.director })).task.id
   for (const id of [ids.director, ids.owner]) await updateTaskRaw(id, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
   ids.ownerSid = (await sessionRunner.startSession({ taskId: ids.owner, cwd: WALNUT_HOME, message: 'Ready', project: 'Orchard', preassignedSessionId: randomUUID() })).claudeSessionId
   await untilSessionSettled(ids.ownerSid)
@@ -135,7 +134,7 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 }, 60_000)
 
-describe('the 2026-11-21 VP: a withdrawn letter, the same thread asked again, his reply on its way', () => {
+describe('a VP above a withdrawn letter: the same thread asked again, the reply on its way', () => {
   let thread = ''
   const viewers = () => [ids.director, ids.vp, ids.main]
   /** The row's badge: Main's and the VP's; a Director has none (a task card under its VP). */
@@ -143,10 +142,10 @@ describe('the 2026-11-21 VP: a withdrawn letter, the same thread asked again, hi
 
   it('the task\'s decision letter waits on him on its thread: 1 on every node above, in Needs you', async () => {
     const sent = await op('human_inbox_send', {
-      subject: 'Wi-Fi sign-in button: All devices?', type: 'action_required',
-      markdown: 'Done, not shipped: a browser on the same Wi-Fi can sign in without a tunnel. Ship its sign-in button under All devices in Phones & Cloud?',
-      actions: [{ id: 'ship', label: 'Ship it under All devices', recommended: true }, { id: 'tunnel', label: 'Show it on the Tunnel tab instead' }, { id: 'hold', label: 'Keep it unshipped for now' }],
-      user_kind: 'user_own', user_kind_why: 'It places a button on his own settings page',
+      subject: 'Herb bed sign: North gate?', type: 'action_required',
+      markdown: 'Done, not placed: the sign for the herb bed is painted and dry. Place it at the North gate of the garden, next to Beds & Paths?',
+      actions: [{ id: 'gate', label: 'Place it at the North gate', recommended: true }, { id: 'shed', label: 'Place it by the shed instead' }, { id: 'hold', label: 'Keep it unplaced for now' }],
+      user_kind: 'user_own', user_kind_why: 'It places a sign in his own garden',
     }, ids.ownerSid)
     const letter = sent.letterId as string
     thread = letterThreadId(letter)
@@ -157,30 +156,30 @@ describe('the 2026-11-21 VP: a withdrawn letter, the same thread asked again, hi
       expect(s, node).toMatchObject({ badge: rowBadge(node, 1), header: 1, counted: 1, panel: 1, group: 'needs' })
     }
 
-    // He writes on it ("what are you talking about"); the task withdraws the letter and asks again on the same thread.
-    expect((await api('POST', `/tasks/${ids.vp}/threads`, { text: 'What are you talking about?', thread })).status).toBe(200)
-    expect((await api('POST', `/human-inbox/${letter}/settle`, { reason: 'The question was unclear; asked again in the same thread with screenshots' }, ids.ownerSid)).status).toBe(200)
+    // The user writes on it; the task withdraws the letter and asks again on the same thread.
+    expect((await api('POST', `/tasks/${ids.vp}/threads`, { text: 'Which sign do you mean here?', thread })).status).toBe(200)
+    expect((await api('POST', `/human-inbox/${letter}/settle`, { reason: 'The question was unclear; asked again in the same thread with sketches' }, ids.ownerSid)).status).toBe(200)
     // The card follows its letter a moment later: until then it holds the letter's choices, and others are refused.
     await vi.waitFor(async () => expect((await readThreads(ids.owner)).threads.find((t) => t.id === thread)?.letter?.done).toBe(true), { timeout: 10_000, interval: 50 })
     const asked = await api('PATCH', `/tasks/${ids.owner}/threads/${thread}`, {
-      title: 'Same Wi-Fi browser sign-in: which settings page holds the button?', state: 'needs',
-      reply: 'Two places, screenshots attached: All devices, or the Tunnel tab. Which one?',
+      title: 'Painted herb bed sign: which garden spot holds the sign?', state: 'needs',
+      reply: 'Two places, sketches attached: the North gate, or the shed. Which one?',
       // Back before him after his words: what was done about them, and the same decision (thread-return.ts).
-      since_you_wrote: 'Withdrew the unclear letter and took two screenshots of the places the button can go.', decision: 'same',
-      options: choiceOptions('Show it under All devices', 'Show it on the Tunnel tab'),
-      user_kind: 'user_own', user_kind_why: 'It places a button on his own settings page',
+      since_you_wrote: 'Withdrew the unclear letter and drew two sketches of the places the sign can go.', decision: 'same',
+      options: choiceOptions('Place it at the North gate', 'Place it by the shed'),
+      user_kind: 'user_own', user_kind_why: 'It places a sign in his own garden',
     }, ids.ownerSid)
     expect(asked.status, JSON.stringify(asked.json)).toBe(200)
     await settle()
     for (const node of viewers()) {
       const s = await surfaces(node, thread)
       expect(s, node).toMatchObject({ badge: rowBadge(node, 1), header: 1, counted: 1, panel: 1, group: 'needs' })
-      if (node !== ids.director) expect(s.line, node).toBe('1 thread: Same Wi-Fi browser sign-in: which settings page holds the button?')
+      if (node !== ids.director) expect(s.line, node).toBe('1 thread: Painted herb bed sign: which garden spot holds the sign?')
     }
   })
 
   it('he answers it from the VP\'s card: 0 on every surface of every node above, the card in Working with his words, still undelivered', async () => {
-    const words = 'Put each code in the tab of the way it belongs to'
+    const words = 'Put each sign at the edge of the bed it belongs to'
     expect((await api('POST', `/tasks/${ids.vp}/threads`, { text: words, thread })).status).toBe(200)
     await settle()
     const stored = (await readThreads(ids.owner)).threads.find((t) => t.id === thread)!

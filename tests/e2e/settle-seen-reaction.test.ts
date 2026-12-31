@@ -1,17 +1,16 @@
 /**
- * The production Threads switches of 2026-12-13 (GET /api/v1/config; the
- * switches with no tie to Threads left out), a real server, only the CLI faked (QA r31: a card he
- * reacted to never closed; his "ok, thanks" on the card made it working and stayed open):
- *   - his words about the answer on the card and a bare done seen line: the seen mark alone does not close it;
- *   - his bare thanks on the card with a working line and words: it stays answered, and settles at that turn's end;
- *   - his bare thanks on the card with courtesy words only: it stays
- *     answered, open while those words are unread; with words only that hold a result: it stays answered, the words wait for him (B3);
- *   - his "yes, thanks" to an offer: a request, the card working, the result under it waits for him (r2, M1);
- *   - his bare thanks, then a correction with an answered line: open (B3);
- *   - his bare "ok" on the card: a request, the card working (B2);
- *   - his words with news of their own answered with words and an answered line: open (the session says a new
- *     answer is in for him; stage notes, r31-seen.md);
- *   - switch off: his bare thanks makes the card working, as before.
+ * A full set of Threads switches turned on, a real server, only the CLI faked. A bare thanks on a card is a
+ * reaction, not a request, so it must not make the card working or keep it open for good:
+ *   - words about the answer on the card and a bare done seen line: the seen mark alone does not close it;
+ *   - a bare thanks on the card with a working line and words: it stays answered, and settles at that turn's end;
+ *   - a bare thanks on the card with courtesy words only: it stays
+ *     answered, open while those words are unread; with words only that hold a result: it stays answered, the words wait for the user;
+ *   - a "yes, thanks" to an offer: a request, the card working, the result under it waits for the user;
+ *   - a bare thanks, then a correction with an answered line: open;
+ *   - a bare "ok" on the card: a request, the card working;
+ *   - words with news of their own answered with words and an answered line: open (the session says a new
+ *     answer is in for the user);
+ *   - switch off: a bare thanks makes the card working.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -43,7 +42,7 @@ async function ask(question: string, reply: string): Promise<string> {
   return id
 }
 
-/** He writes `words` on card `id`; the turn ends on `reply`, read back a while after, as QA read it. */
+/** The user writes `words` on card `id`; the turn ends on `reply`, and the threads are read back after a pause. */
 async function onCard(id: string, words: string, reply: string): Promise<void> {
   await say(words, id)
   const rows = await cliTakes()
@@ -71,7 +70,7 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { await stopFlow() })
 
-// Chinese: "OK, thanks", QA's words.
+// Chinese for "OK, thanks": a bare courtesy reply with no request in it.
 const THANKS = '\u597d\u7684\uff0c\u8c22\u8c22'
 
 describe('his reaction on the card', () => {
@@ -90,15 +89,15 @@ describe('his reaction on the card', () => {
     expect(t.messages[1]?.answer?.interim).toBeUndefined()
   }, 120_000)
 
-  // Review r31 r2, M2: a reply with no line under his act is nothing new for him when the Done check reads it as no
-  // result (a courtesy reply); words with no line that hold a result wait for his reaction as any answer does (r1, B3).
+  // A reply with no line under the user's act is nothing new when the Done check reads it as no result
+  // (a courtesy reply); words with no line that hold a result wait for a reaction as any answer does.
   it('his bare thanks on the card, courtesy words only: it stays answered, and open while those words are unread', async () => {
     const id = await ask('When do cherries ripen here?', 'Late June to mid July, by variety.')
     await onCard(id, THANKS, 'You are welcome, enjoy the cherries.')
     const t = await replyFiled(id)
     expect(t.state).toBe('answered')
     expect(t.messages[1]?.act).toBe(true)
-    // The words are a message he has not read, so the card says so and stays (2026-12-25).
+    // The words are an unread message, so the card says so and stays.
     expect(t.closed).toBeUndefined()
   }, 120_000)
 

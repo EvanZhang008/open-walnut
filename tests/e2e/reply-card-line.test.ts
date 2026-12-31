@@ -1,17 +1,17 @@
 /**
  * A reply is its thread's reply, on a real server with only the CLI faked (experiment
- * threads_reply_tag; src/core/org/reply-card.ts, src/lib/card-tag.ts; 2026-11-25): a tag line in
+ * threads_reply_tag; src/core/org/reply-card.ts, src/lib/card-tag.ts): a tag line in
  * the reply makes the one message serve as both the answer in the chat and the update on the
  * thread.
  *
- *   1. he types in a lead's chat: the message is chat until the lead opens a thread for it;
+ *   1. the user types in a lead's chat: the message is chat until the lead opens a thread for it;
  *   2. the lead's reply ends with that thread's line (a state, a title, one line of what is newest):
  *      when its turn ends the thread's card holds them and the words above the line, by the lead
- *      itself, and the reply is kept under his message;
- *   3. he never sees the line: not in the chat the web reads, not in the one the phone reads, not
+ *      itself, and the reply is kept under the user's message;
+ *   3. the user never sees the line: not in the chat the web reads, not in the one the phone reads, not
  *      in the answer kept on the thread;
  *   4. a decision line lands as the thread_update it stands for, and the session's merge call joins two
- *      threads (a merge line with no words of his merges nothing: thread-agent-files-switch.ts mergeLineRefused).
+ *      threads (a merge line with no words of the user merges nothing: thread-agent-files-switch.ts mergeLineRefused).
  * No CLI runs: the test takes each message out of the queue as a CLI does and writes the chat the
  * way a CLI writes its transcript; the local daemon's file reader is served from the test's own
  * Claude home. The turn ends with the event the runner emits (its destinations too), and the line
@@ -193,10 +193,10 @@ describe('a reply is its thread\'s reply', () => {
     expect((await webRows()).map((r) => r.text).join('\n')).not.toContain('walnut-card')
   }, 40_000)
 
-  // 2026-11-29, real use: two cards showed him their question twice and nothing else. A decision
-  // line with no words of its own had written its question over the full words the thread had.
-  // 2026-12-26: such a decision is put to him (turned away, he never saw it), beside those words, never over them.
-  it('a decision line with no words about it is put to him with its choices, and the earlier result stays his to read; with words they stand under it', async () => {
+  // A decision line with no words of its own must not write its question over the full words the
+  // thread has: the card would show the question twice and nothing else. The decision is still put
+  // to the user, since a refused one would never be seen; it stands beside those words, never over them.
+  it('a decision line with no words about it is put to the user with its choices, and the earlier result stays readable; with words they stand under it', async () => {
     const first = await typeIntoChat('What about a water butt by the shed?')
     const butt = await filedUnder(first)
     const full = 'A 200 litre butt fits by the shed door and fills from its gutter; the oak one lasts longer and costs 40 more than the plastic one.'
@@ -256,16 +256,16 @@ describe('a reply is its thread\'s reply', () => {
     expect(got.thread.id).toBe(fence)
   }, 60_000)
 
-  // 2026-11-29, real use: a turn closed one thread with a thread_update call and wrote a card line
-  // for another, and he asked why two ways. A done line that quotes him closes the thread itself.
-  it('a close he asked for is the line itself: done with his words closes it, words he never wrote close nothing', async () => {
+  // A turn needs only one way to close a thread: a done line that quotes the user's own words closes
+  // the thread itself, so no separate thread_update call is needed next to a card line.
+  it('a done line closes its thread by itself: with words the user wrote it closes, with words never written it closes nothing', async () => {
     const first = await typeIntoChat('Which hinge for the gate latch?')
     const latch = await filedUnder(first)
     await turn(first, `A T-hinge.\n\n<walnut-card thread="${latch}" state="answered" title="Gate latch hinge"/>`)
     await vi.waitFor(async () => { expect(await threadOf(latch)).toMatchObject({ state: 'answered', title: 'Gate latch hinge' }) }, { timeout: 20_000, interval: 300 })
     const one = async (id: string) => ((await (await fetch(`${base}/api/v1/tasks/${leadId}/threads/${id}`)).json()) as { thread: OrgThread }).thread
 
-    // Words he never wrote: the store refuses the close, and the thread stays open.
+    // Words the user never wrote: the store refuses the close, and the thread stays open.
     const second = await typeIntoChat('And is that hinge rust proof?')
     const rust = await filedUnder(second)
     const RUST_REPLY = 'It is galvanised.'

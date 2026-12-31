@@ -10,7 +10,7 @@
  *   5. After reconnect, session_state=running {adopted:true} received → both
  *      sessions usable again (verify by sending a follow-up)
  *
- * Gated by WALNUT_LIVE_HOST; runs against clouddev by default.
+ * Gated by WALNUT_LIVE_HOST (the remote host to test); skipped when it is unset.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -83,10 +83,9 @@ describeIf(`Live daemon: kill daemon (${LIVE_HOST})`, () => {
       path.join(tasksDir, 'tasks.json'),
       JSON.stringify({ version: 1, tasks: [] }),
     )
-    // ONLY the host definitions — never the whole config. Copying it wholesale
-    // also copies the user's provider CREDENTIALS, which is how a fixture task
-    // from a temp-home test server reached the user's real account and later
-    // resurrected a deleted project on the production box (2026-09-08).
+    // ONLY the host definitions, never the whole config. A wholesale copy also
+    // copies provider CREDENTIALS, and a temp-home test server that holds them
+    // can sync fixture tasks to a real external account.
     await copyConfigSections(WALNUT_HOME, ['version', 'hosts', 'session_server'])
     server = await startServer({ port: 0, dev: true })
     const addr = server.address()

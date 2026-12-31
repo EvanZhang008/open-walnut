@@ -2,9 +2,9 @@
  * A test run's preference writes land in its own copy (src/core/test-run-prefs.ts), through a
  * REAL server with marking on (`WALNUT_TEST_RUN_MARK=1`).
  *
- * 2026-10-31: the user's synced ui-prefs said the task panel was hidden, so every fresh browser
- * opened on an empty Home; a browser under automation on the user's Walnut sends
- * `x-walnut-test-run`, and the prefs routes wrote the user's files with it. Checked here: the
+ * Synced ui-prefs apply to every fresh browser, so a layout change made by a test run (a hidden
+ * task panel, say) must never reach the stored prefs. A browser under automation sends
+ * `x-walnut-test-run`, and the prefs routes keep its writes apart. Checked here: the
  * run reads its own layout, favorites and order back; the user's reads and files stay as they
  * were; another run sees none of it; and the user's real writes still land.
  */
@@ -59,7 +59,7 @@ describe('a test run writes its own prefs copy', () => {
   it('ui-prefs: the run reads its layout back; the user\'s file and reads keep theirs', async () => {
     // The user's own layout first: a real write, the panel shown.
     expect((await api('PUT', '/api/ui-prefs', { prefs: { 'open-walnut-home-todo-visible': { v: 'true', ts: 1000 } } })).status).toBe(200)
-    // The first read of a home recovers his Recent list and writes the file once, when its history
+    // The first read of a home recovers the Recent list and writes the file once, when its history
     // is read: that write is the server's own, so the file is compared from after it.
     await vi.waitFor(async () => {
       await prefsOf()
@@ -175,7 +175,7 @@ describe('a test run writes its own prefs copy', () => {
   })
 
   it('drafts: a run\'s typed words stay in its copy; the user\'s drafts and file keep theirs', async () => {
-    // 2026-11-01: a live check's composer text reached the user's drafts.
+    // Drafts sync across browsers, so text a run types in the composer must stay out of the user's drafts.
     const draftsOf = async (headers: Record<string, string> = {}) =>
       (await api('GET', '/api/drafts', undefined, headers)).data.drafts as Record<string, { v: string | null; ts: number }>
     const file = () => readFile(`${WALNUT_HOME}/local/drafts.json`)

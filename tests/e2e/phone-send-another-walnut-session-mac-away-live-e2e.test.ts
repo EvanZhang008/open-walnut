@@ -3,11 +3,11 @@
  * the real servers: the companion keeps the words for the Mac, and the Mac, back, hands them to the
  * session once.
  *
- * 2026-11-25 (Evan, relayed by the Walnut VP): with the Mac asleep, an Action Button send to the
- * CEO's chat on the dev box was refused by its daemon as "a session of another Walnut" (the
- * session's start home was not the home the companion's bridge link speaks for), and the companion
- * answered 503 with nothing kept: the words were lost. The dev box refuses that session to every
- * bridge, the backup lead included, while the Mac's own link still reaches it.
+ * A send made while the Mac is away must never be lost. The dev box's daemon refuses a session whose
+ * start home is not the home the companion's bridge link speaks for ("a session of another Walnut"),
+ * and a 503 from the companion with nothing kept would drop the words. The dev box refuses that
+ * session to every bridge, the backup lead included, while the Mac's own link still reaches it, so
+ * the companion has to hold the words for the Mac.
  *
  * Here S2 sits on the dev box beside S, started by another Walnut's home but filed by the Mac (its
  * task, its record). For each of the three ways the Mac goes away (sleep, network loss, shutdown;
@@ -35,17 +35,17 @@ const S2 = 'eeeeeeee-5555-4555-8555-555555555555'
 /** The home that started S2 on the dev box: a Walnut other than the Mac's (never one that exists). */
 const ANOTHER_HOME = path.join(os.tmpdir(), 'walnut-pso-another-walnut')
 
-/** The Mac files S2 as its own (the CEO's chat: a task of its own, a task has one session), on the
+/** The Mac files S2 as its own (the seed list: a task of its own, a task has one session), on the
  * dev box beside S, in S's folder. */
 const FIRST_BOOT = `
   const beside = await st.getSessionByClaudeId(${JSON.stringify(S)})
-  const ceo = (await tm.addTask({ title: 'The CEO', project: 'Acme' })).task
-  await st.createSessionRecord(${JSON.stringify(S2)}, ceo.id, 'Acme', beside.cwd, { host: ${JSON.stringify(KEEPER)}, title: 'The CEO', initialProcessStatus: 'idle' })
+  const seedList = (await tm.addTask({ title: 'Seed list', project: 'Acme' })).task
+  await st.createSessionRecord(${JSON.stringify(S2)}, seedList.id, 'Acme', beside.cwd, { host: ${JSON.stringify(KEEPER)}, title: 'Seed list', initialProcessStatus: 'idle' })
   out.s2 = ${JSON.stringify(S2)}
 `
 
 const tagOf = (way: Way): string => way.replace(' ', '-')
-const textOf = (way: Way): string => `For the CEO while the Mac is ${way}: move the review to Thursday`
+const textOf = (way: Way): string => `For the garden while the Mac is ${way}: water the beds on Thursday`
 const sendS2 = (way: Way) => phone(`/api/v1/sessions/${S2}/messages`, {
   method: 'POST', body: JSON.stringify({ text: textOf(way), messageId: `qm-s2-${tagOf(way)}` }),
 })

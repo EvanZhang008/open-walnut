@@ -1,12 +1,12 @@
 /**
  * A session whose working folder is gone keeps working (src/core/sessions/folder-gone.ts).
  *
- * 2026-10-30: a task's session ran in a notes folder the user later reorganized away. A
- * peer task's message to it was parked as "Working directory no longer exists", Retry
- * failed the same way, and nothing offered a way on, although Claude Code had the
- * conversation. Now the refusal records the gone folder, and continuing moves the
- * conversation to the task's own directory (never recreating the old folder) and sends
- * what waited; with the history gone too, a new conversation for the task carries it.
+ * A session's working folder can be moved or deleted after the session ran in it. A message
+ * to that session is then refused with "Working directory no longer exists", and Retry alone
+ * cannot succeed, although Claude Code still has the conversation. So the refusal records
+ * the gone folder, and continuing moves the conversation to the task's own directory (never
+ * recreating the old folder) and sends what waited; with the history gone too, a new
+ * conversation for the task carries it.
  *
  * What's real: server, routes, queue, records, task dirs, the transcript files (under the
  * test's fake HOME). Mocked: constants, the daemon (MockDaemon), the CLI (mock-claude.mjs).

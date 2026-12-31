@@ -592,10 +592,10 @@ describe.skipIf(!liveWallsAvailable() || !BUN)('the Mac is gone and the cloud co
     expect((phone.json.results as Array<{ taskId?: string }>).map((r) => r.taskId)).toContain(primary.ids.far)
   }, 60_000)
 
-  // 2026-11-03: a walnut run outside any session (the user's terminal, a script)
-  // names no session (sid 'external'), so the daemon knew no Walnut for it and every
-  // such call answered hub_unreachable while the Mac slept. A daemon holding one
-  // Walnut's copy counts it as that Walnut's: reads from the copy, the rest from the companion.
+  // A walnut run outside any session (a plain terminal, a script) names no session
+  // (sid 'external'), so the daemon cannot tell its Walnut from the sid, and without a
+  // rule every such call would answer hub_unreachable while the Mac sleeps. A daemon holding
+  // one Walnut's copy counts it as that Walnut's: reads from the copy, the rest from the companion.
   it('while the Mac sleeps, a walnut call from outside any session reads the host\'s copy and writes through the companion', async () => {
     for (const d of [devbox, oldbox]) {
       const note = await gatewayCall(d, 'external', 'note_read', { path: 'Projects/Standup' })

@@ -1,7 +1,7 @@
 /**
- * Any title a session writes through the real thread_update route lands, as often as it renames
- * (2026-12-21, the user: freedom first; until then a session's first title was kept and later ones
- * were answered `title_kept`). Only the CLI is absent. Invented garden data.
+ * Any title a session writes through the real thread_update route lands, as often as it renames:
+ * a session is free to retitle its thread, so no earlier title is locked in and no rename is
+ * answered `title_kept`. Only the CLI is absent. Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'

@@ -1,8 +1,8 @@
 /**
- * The user's reply on a card takes it out of Needs you at once, by every way of replying, before the
- * task reads it (until 2026-11-20 a task's card at its leader stayed in Needs you after the user
- * answered in its box). The card leaves Needs you
- * for the task's move (Working) and comes back only when the task asks again.
+ * A reply on a card takes it out of Needs you at once, by every way of replying, before the task
+ * reads it: an answered card, including a task's card at its leader answered in its box, no longer
+ * waits on a person. The card leaves Needs you for the task's move (Working) and comes back only
+ * when the task asks again.
  *
  *   Orchard VP ─ "Plan the orchard" (lead of the card, Threads on) ─ "Order the seed trays" (owner)
  *   Garden VP (a moved thread's new holder)

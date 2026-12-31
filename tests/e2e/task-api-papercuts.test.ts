@@ -1,11 +1,11 @@
 /**
- * Four task API papercuts an agent hit while running a time review (2026-10-09),
- * each through a REAL server:
- *   - PATCH /api/tasks/:id and PATCH /api/v1/tasks/:id answered 200 and dropped
- *     `pinned` / `focus_tier`;
- *   - task_update refused null for due_date/start_date (the v1 PATCH refused a null due_date);
- *   - task_get_bulk refused `id` in `fields`;
- *   - a raw non-ASCII query (`?q=<CJK>`) got an empty 400 body from Node's parser.
+ * Four task API rules that agents depend on, each through a REAL server:
+ *   - PATCH /api/tasks/:id and PATCH /api/v1/tasks/:id apply `pinned` / `focus_tier`,
+ *     because a 200 that drops a field misleads the caller;
+ *   - task_update takes null to clear due_date/start_date (the v1 PATCH takes a null due_date);
+ *   - task_get_bulk accepts `id` in `fields`;
+ *   - a raw non-ASCII query (`?q=<CJK>`) gets a JSON 400 that explains the fix, because
+ *     Node's parser alone answers with an empty body.
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'

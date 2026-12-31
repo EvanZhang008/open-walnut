@@ -1,13 +1,13 @@
 /**
- * Whose words a side thread's question and follow-up are, on a server set as the user's own install
- * is (test runs marked, automation an agent's, the local person proof enforced).
+ * Whose words a side thread's question and follow-up are, on a server with sender checks on
+ * (test runs marked, automation an agent's, the local person proof enforced).
  *
- * 2026-12-25: a check's script asked 27 side-thread questions on the user's own Walnut with
- * `x-walnut-test-run` set, and every one went into its session as the user's own typing. The manager
- * named the sender `side-thread` whoever asked. An agent takes such a line for the user's word, so
- * a caller that is not the user must never be able to write one:
+ * The sender must come from the caller, not from a fixed `side-thread` name: with a fixed name, a
+ * script's question (even with `x-walnut-test-run` set) enters the session as the user's own typing.
+ * An agent takes such a line for the user's word, so a caller that is not the user must never be
+ * able to write one:
  *
- *   the user's own window                    his words, as typed
+ *   the user's own window                    the user's words, as typed
  *   a script, with or without a label        an agent's, framed (the label named)
  *   a window or CLI that says "test run"     an agent's, framed, the label named
  *   a session (x-walnut-caller-sid)          an agent's, framed as that task's
@@ -51,7 +51,7 @@ let n = 0
 
 /** The Mac app's own native call: a proof of the user's client a test can send (local-person-proof.ts). */
 const HIS = { 'user-agent': 'Walnut/900 CFNetwork/3826 Darwin/25.0' }
-/** Each caller, and the words its framed line must hold; null: his own, as typed. */
+/** Each caller, and the words its framed line must hold; null: the user's own, as typed. */
 const CALLERS: Record<string, { headers: Record<string, string>; names: string | null }> = {
   'his own window': { headers: HIS, names: null },
   'a script with a test-run label': { headers: { 'user-agent': 'Python-urllib/3.13', 'x-walnut-test-run': LABEL }, names: LABEL },

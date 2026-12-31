@@ -1,8 +1,8 @@
 /**
- * The words of a card never lose their end without a word (2026-12-02: a session rewrote a card he had
- * complained about in one line, and its stored summary was exactly 240 characters, cut mid-sentence,
- * the session never told). On a real server: the reply above a card line is the card (the status
- * question's line writes no words, 2026-12-19), whole past 240 characters; past the summary's own cap (2,000) the answer under his message still holds every word.
+ * The words of a card are never cut without the session being told: a summary silently cut at 240
+ * characters would end mid-sentence, and the session could not know to repair it. On a real server:
+ * the reply above a card line is the card (the status question's line writes no words), whole past 240
+ * characters; past the summary's own cap (2,000) the answer under the user's message still holds every word.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -35,10 +35,10 @@ const refOf = (prompt: string, title: string): string => {
   if (i < 0) throw new Error(`"${title}" not listed in:\n${prompt}`)
   return `t${i + 1}`
 }
-/** The words of his card and its line: the reply above the line is the card. */
+/** The words of a card and its line: the reply above the line is the card. */
 const line = (id: string, words: string) => `${words}\n\n<walnut-card thread="${id}" state="answered" title="Garden beds"/>`
 
-/** He asks; the turn ends with `reply`; the status question after it is answered with `status`. Returns his thread. */
+/** The user asks; the turn ends with `reply`; the status question after it is answered with `status`. Returns the thread's id. */
 async function askAndEnd(question: string, reply: (id: string) => string, status: string | ((prompt: string) => string) = WORKING): Promise<string> {
   await say(question)
   const rows = await cliTakes()
@@ -55,7 +55,7 @@ beforeAll(async () => {
 
 afterAll(async () => { await stopFlow() })
 
-describe('the words above a card line reach him whole', () => {
+describe('the words above a card line reach the user whole', () => {
   it('card line: past 240 characters it is written whole, and nothing is told', async () => {
     clearRiding()
     const id = await askAndEnd('How are the garden beds doing?', (id) => line(id, LONG))
@@ -64,7 +64,7 @@ describe('the words above a card line reach him whole', () => {
     expect(ridingKeys(SID).filter((k) => k.endsWith(':cut'))).toEqual([])
   }, 90_000)
 
-  it('card line: past the summary\'s cap the card\'s line of it is cut, and his answer holds every word, so nothing is told', async () => {
+  it('card line: past the summary\'s cap the card\'s line of it is cut, and the answer holds every word, so nothing is told', async () => {
     clearRiding()
     const id = await askAndEnd('And the drip line, every bed?', (id) => line(id, HUGE))
     const t = await thread(id)
@@ -73,7 +73,7 @@ describe('the words above a card line reach him whole', () => {
     expect(ridingKeys(SID).filter((k) => k.endsWith(':cut'))).toEqual([])
   }, 90_000)
 
-  // Since 2026-12-19 a status answer moves a thread's state alone (status-thread-line.ts stateOnlyLine): no length to cut, nothing to tell.
+  // A status answer moves a thread's state alone (status-thread-line.ts stateOnlyLine): no length to cut, nothing to tell.
   it('status line: its words are written nowhere, short of the cap or past it, and nothing is told', async () => {
     clearRiding()
     const end = LONG.slice(-40)

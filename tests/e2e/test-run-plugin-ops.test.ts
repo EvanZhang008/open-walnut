@@ -4,10 +4,10 @@
  * client: the plugin-runtime op route (the App, a notice button) and the cloud companion's
  * relay to the Mac (`server.plugin-op`, which carries the label in its params).
  *
- * 2026-11-02: a test browser on the user's Walnut started a Rhythm focus block, which held quiet
- * for its hour (the phone too) and turned the Mac's Do Not Disturb on. Rhythm refuses its write
- * ops when this names a test run (tests/plugins/walnut-rhythm/activate.test.ts); this file checks
- * the host hands the label over, and only to the request that carries it.
+ * A plugin op can act outside the server: a Rhythm focus block holds notifications quiet on every
+ * device and turns the Mac's Do Not Disturb on, so a test run must not start one. Rhythm refuses
+ * its write ops when this names a test run (tests/plugins/walnut-rhythm/activate.test.ts); this
+ * file checks the host hands the label over, and only to the request that carries it.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import type { Server as HttpServer } from 'node:http'

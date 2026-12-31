@@ -1,6 +1,6 @@
 /**
  * The locked-notes key and the hint are backed up with the data folder (docs/reference/locked-notes.md,
- * "Backup of the key"; the user's pick, 2026-11-25: back up the key and the hint). A locked note
+ * "Backup of the key"), because a lost vault would otherwise leave every locked note unreadable. A locked note
  * still opens after this computer's vault is gone and set up again, once the person restores the key
  * with the old vault's master password and Secret Key. The backup never holds the key in the clear,
  * follows a new master password, and opens with nothing less than both secrets. Fake data only.

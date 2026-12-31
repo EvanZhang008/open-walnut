@@ -172,8 +172,8 @@ describe('Threads on a leader task', () => {
     }
   })
 
-  // Every node's Threads file was read again after each minute sweep (about 240 nodes, up to 3.7 s
-  // a pass, 2026-11-20); the sweep now counts the kept rows again on the clock and reads no file.
+  // Reading every node's Threads file again after each minute sweep makes a pass slow when there are
+  // many nodes, so the sweep counts the kept rows again on the clock and reads no file.
   it('a sweep counts the kept Threads again without reading their files', async () => {
     const all = await listTasks()
     const leader = all.find((t) => t.id === leaderId)!
@@ -196,7 +196,7 @@ describe('Threads on a leader task', () => {
     expect(s.state).toBe('needs')
     expect(s.source).toBe('thread')
     // It says what the thread asks in the thread's own words (its summary's first sentence), and
-    // names the thread itself by id and title (user-status.ts taskThreadNeeds, 2026-11-30).
+    // names the thread itself by id and title (user-status.ts taskThreadNeeds).
     expect(s.ask).toContain('The greenhouse sits at 85% humidity')
     expect(s.threads).toMatchObject({ id: filed.id, title: 'Greenhouse humidity' })
     const leader = await getTask(leaderId)
@@ -208,7 +208,7 @@ describe('Threads on a leader task', () => {
   it('off again: nothing more is filed, routes refuse, the rules leave the prompt', async () => {
     expect((await setThreads(false)).status).toBe(200)
     const leader = await getTask(leaderId)
-    // Kept as said (2026-11-19): off stays off when the experiment task_threads gives every task Threads.
+    // An explicit off is stored as false, so it stays off when the experiment task_threads gives every task Threads.
     expect(leader.threads_on).toBe(false)
     expect(hintOf(await typeIntoChat('and the compost bin order?'))).toBe('')
     const refused = await threadsRes()

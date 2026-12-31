@@ -1,8 +1,8 @@
 /**
- * The original premise of tests/e2e/reply-card-one-decision.test.ts cases 1 and 2 (2026-11-25): a
- * card line put a decision up, and the status answer after the turn asked it again with NO
- * FOR_USER_ASK_ID. Since 2026-12-15 (the owner, review askdisp round 1, H2) two places are one
- * decision only by an id or the same words exactly (src/core/org/ask-alike.ts):
+ * The base case of tests/e2e/reply-card-one-decision.test.ts cases 1 and 2: a card line puts a
+ * decision up, and the status answer after the turn asks it again with NO FOR_USER_ASK_ID. Two
+ * places are one decision only by an id or the same words exactly, because words that are merely
+ * alike can be two different decisions (src/core/org/ask-alike.ts):
  *  - word for word (case and spaces aside), with the same choices: one card, nothing told;
  *  - reworded: stored as said, so both show; once it names the card's id (FOR_USER_ASK_SAME, as the
  *    question lists it) one card.
@@ -24,7 +24,7 @@ import { withAfterPick } from '../helpers/choice-card.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000dec2e'
 let taskId = ''
-/** A subject thread his later messages go to: one he writes on a needs card answers that card (threads-model.ts fileMessage: it reads working). */
+/** A subject thread the later messages go to: a message written on a needs card answers that card (threads-model.ts fileMessage: it reads working). */
 let shed = ''
 
 beforeAll(async () => {
@@ -63,7 +63,7 @@ describe('a decision a card asks, asked again in the status answer with no id', 
   }, 60_000)
 
   it('reworded: asked once and kept as said, both show; naming the card at the next turn makes one card', async () => {
-    // A subject of its own first: his next messages go there, never onto the card they are about.
+    // A subject of its own first: the user's next messages go there, never onto the card they are about.
     await say('When should the shed be painted?')
     let rows = await cliTakes()
     shed = await cardOf(rows[0])
@@ -80,7 +80,7 @@ describe('a decision a card asks, asked again in the status answer with no id', 
     // One status question for the turn, which names the card: its answer is not asked about again.
     expect(prompts).toHaveLength(1)
     expect(prompts[0]).toContain(`${fence} "${CARD}"`)
-    // Stored as said: the card and the task's own ask both wait on him (alike words join nothing).
+    // Stored as said: the card and the task's own ask both wait on the user (alike words join nothing).
     expect((await task()).status_report?.ask).toBe('Which wood should the orchard fence posts be: larch or oak?')
     expect((await waitingOnHim()).some((t) => t.id === fence)).toBe(true)
     await vi.waitFor(async () => { expect(ownAsk(await task())).toHaveLength(1) }, { timeout: 10_000, interval: 200 })

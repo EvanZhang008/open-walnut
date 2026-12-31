@@ -304,8 +304,8 @@ describe('what reaches the lead without a message from anyone', () => {
     _setLeadWaitClocksForTesting()
   })
 
-  // 2026-12-26, live for hours: a question to the user kept past its turn's report made the status Needs you, and no lead heard
-  // that the task was done, waited on it, or had stopped. `at`: when the lead is due to be woken, minutes from now.
+  // A question to the user that stays open past its turn's report keeps the status at Needs you. That must not hide from the lead
+  // that the task is done, waits on the lead, or has stopped. `due`: when the lead is due to be woken, minutes from now.
   it.each([
     ['is done', 'Paint the gate', { state: 'done', now: 'The gate is painted.' }, 0, /Waiting on you:\n(?:- .*\n)*- "Paint the gate".*It said: The gate is painted\./],
     ['waits on it', 'Paint the shed', { state: 'waiting', waiting_kind: 'lead', waiting_on: 'the lead, to merge the shed change', now: 'The shed is painted.' }, 0, /Waiting on you:\n(?:- .*\n)*- "Paint the shed".*: the lead, to merge the shed change\. It said: The shed is painted\./],

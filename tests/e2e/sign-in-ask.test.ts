@@ -1,8 +1,8 @@
 /**
  * A letter naming a sign-in in its field, and an ask answered above, against a real server
- * (src/core/sign-in-ask.ts, src/core/same-ask.ts). 2026-11-05: tasks asked the user to run his login
- * command while he had signed in long before; and a task asked him again a date Main had already
- * decided in a plain message.
+ * (src/core/sign-in-ask.ts, src/core/same-ask.ts). A task must not ask for the login command while
+ * sign-in already works, and must not ask again for a decision already given, since both put a
+ * needless request to the user.
  *
  *  - a letter whose credential_ask names this Mac is refused while a checker says sign-in works;
  *  - an answer above holds for the same ask reworded and for one part of it asked again (status,
@@ -96,7 +96,7 @@ describe('a letter that names a sign-in in its credential_ask field', () => {
   })
 })
 
-describe('an ask answered above stays answered (2026-11-05)', () => {
+describe('an ask answered above stays answered', () => {
   const LEAD_SID = 'cccccccc-aaaa-4bbb-8ccc-eeeeeeeeeeee'
   const SIX = 'Decide for the review: the launch month, the owner team, the budget line, the region list, the beta date and the rollback owner'
   let lead = ''
@@ -118,24 +118,24 @@ describe('an ask answered above stays answered (2026-11-05)', () => {
     expect(((await res.json()) as { openAsk?: string }).openAsk).toBe(SIX)
   })
 
-  it('one part of it asked again in other words is his again, in a report or a letter item, and a second answer keeps the first', async () => {
+  it('one part of it asked again in other words is open to the user again, in a report or a letter item, and a second answer keeps the first', async () => {
     const res = await call('POST', '/api/v1/messages', { to: worker.id, title: 'Decided', text: 'Launch month: milestone 9, low confidence. The rest as proposed.', answers_ask: true, expect_reply: false }, LEAD_SID)
     expect(res.status, await res.clone().text()).toBe(202)
     // The answer goes into the worker's session as a turn: its next turn starts after that one has
     // ended. Read before it ends, the turn's own "running" (written whenever its CLI comes up, late
-    // on a loaded host) read the task as Working (2026-12-13, clouddev, 3 runs in 4).
+    // on a loaded host) makes the task read as Working.
     await untilSessionSettled(worker.sid, { what: 'the answer delivered as its turn' })
     const recorded = (await getTask(worker.id)).ask_answered!
     await updateTaskRaw(worker.id, { ask_answered: { ...recorded, at: new Date(Date.now() + 120_000).toISOString() }, asks_answered: [{ ...recorded, at: new Date(Date.now() + 120_000).toISOString() }] } as never, { source: 'test' })
     // One part of it, in other words and under no id, from its own next turn: an answer holds for the question it was
-    // given to (its id, or its words word for word), so this one is put to him. Until 2026-12-28 words that were a part
-    // of the answered question were taken for it.
+    // given to (its id, or its words word for word), so this one is put to the user. Words that are only a part of the
+    // answered question do not count as that question.
     await updateSessionRecord(worker.sid, { process_status: 'idle' } as never)
     await report(worker.id, 'Decide the launch month for the review', 'user_own')
     await settle()
     expect(await statusOfId(worker.id)).toMatchObject({ state: 'needs', ask: 'Decide the launch month for the review' })
     // The same part as one item of a decision letter: the lead's answer no longer speaks for it. What stops the letter
-    // is the task's own status, which asks those very words (one task asks him one thing in one place).
+    // is the task's own status, which asks those very words (one task asks one thing in one place).
     const letter = await call('POST', '/api/v1/human-inbox', {
       type: 'action_required', subject: 'Three open points for the review', markdown: '1. Pick the review room\n2. Decide the launch month for the review\n3. Name a second reviewer',
       actions: [{ id: 'ok', label: 'OK' }],

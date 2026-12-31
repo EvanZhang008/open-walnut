@@ -1,8 +1,9 @@
 /**
  * Due quiet notes to a task held for the user resume its stopped session in a quiet turn
- * (2026-12-11, the lead: a task that waits on his reply gets held notes by the same rule, at most 15
- * minutes or 10 notes; a session that is gone is resumed first, then a quiet turn: the board does not
- * move, nothing is marked unread, nothing is pushed to the phone; a task he snoozed the same).
+ * A task that waits on the user's reply gets held notes by the same rule as any other, at most 15
+ * minutes or 10 notes, so notes do not pile up. A stopped session is resumed first, then runs a quiet
+ * turn: the board does not move, nothing is marked unread, nothing is pushed to the phone, because the
+ * notes need no reply. A snoozed task follows the same rule.
  *
  * src/core/sessions/held-notices-sweep.ts lookAtQuiet: a stopped NEED_ACTION or snoozed target whose
  * notes fell due gets ONE quiet row (quiet-turn.ts beginQuietTurn, KEPT_QUIET_ROW_PREFIX); the runner
@@ -125,7 +126,7 @@ describe('due quiet notes resume a stopped task held for the user in a quiet tur
     const report: StatusReport = { state: 'needs', ask: 'Pick the oven time', ask_own: { kind: 'spending', why: 'Only he can approve it' }, at: new Date().toISOString() } as StatusReport
     expect(await applyStatusAnswer(taskId, sid, report, Date.now())).toBe(true)
     for (let i = 0; i < 4; i++) await syncUserStatuses(null, Date.now() + 60_000)
-    // He opened it: read.
+    // Start from a read task, so a new unread mark would show.
     await updateTaskRaw(taskId, { unread: false } as never, { source: 'test' })
     await stop(sid)
     const before = await seen(taskId)

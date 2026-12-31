@@ -1,6 +1,6 @@
 /**
  * Workers fold into their leader on Home's Flat sections (worker-fold.ts, WorkerFoldTree.tsx;
- * 2026-11-11, the user picked design 2, "inline tree", of ten). A worker of a real leader is no
+ * the "inline tree" design). A worker of a real leader is no
  * row of its own: the leader's row says "N workers" (and how many need the user) and opens a tree below
  * it. The take-out arrow at a line's end makes one worker a row again, the put-back arrow puts it
  * back (each says what it does the moment the pointer is on it), "All" does the whole team, and

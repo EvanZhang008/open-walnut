@@ -322,11 +322,11 @@ suite(`host network with no companion: a ticket joins a machine (relay: ${RELAY}
   }, 120_000)
 
   it('a hub forward on the machine reaches a listed port on the Mac\'s loopback over the network link, and nothing else', async () => {
-    // "The Mac's coderelay": a service on this machine's 127.0.0.1 only.
+    // "The Mac's seedlist": a service on this machine's 127.0.0.1 only.
     let macConns = 0
     const body = Buffer.alloc(1024 * 1024 + 5)
     for (let i = 0; i < body.length; i++) body[i] = (i * 31) & 0xff
-    const service = http.createServer((req, res) => res.end(req.url === '/bin' ? body : `mac coderelay ${req.url}`))
+    const service = http.createServer((req, res) => res.end(req.url === '/bin' ? body : `mac seedlist ${req.url}`))
     service.on('connection', () => { macConns++ })
     await new Promise<void>((resolve) => service.listen(0, '127.0.0.1', resolve))
     const svc = (service.address() as net.AddressInfo).port
@@ -371,7 +371,7 @@ suite(`host network with no companion: a ticket joins a machine (relay: ${RELAY}
 
       // The Mac lists the port for this machine: the bytes go over the host network link.
       await migrateStoredConfig((doc) => { (doc.net as Record<string, unknown>).hub_ports = [{ port: svc, hosts: [machine] }]; return true })
-      expect((await get('/v1/messages')).body.toString()).toBe('mac coderelay /v1/messages')
+      expect((await get('/v1/messages')).body.toString()).toBe('mac seedlist /v1/messages')
       expect((await get('/bin')).body.equals(body)).toBe(true)
       expect(macConns).toBe(2)
       const row = (await listPluginHosts()).find((h) => h.alias === machine)

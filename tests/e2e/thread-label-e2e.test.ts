@@ -1,14 +1,14 @@
 /**
  * Every open thread's label is whole (src/core/org/thread-label-check.ts):
- * a description of what he asked and why, and a TL;DR that fits his card. Said by the server, never held
- * (the user, 2026-12-21):
- *   (a) thread_create through the route and through the op, from a node's own finding and from his
+ * a description of what was asked and why, and a TL;DR that fits the user's card. The server says what is
+ * missing and never holds the write back, so no thread is lost over its label:
+ *   (a) thread_create through the route and through the op, from a node's own finding and from the user's
  *       chat: a thread with no description is opened all the
  *       same and its answer's `to_fix` says what is missing and the call that writes it; one with a
  *       description keeps it and says nothing;
  *   (b) the open-thread list marks a thread with none and asks for it; once thread_update writes one
  *       it says nothing more;
- *   (b2) a TL;DR thread_update gave that was cut to fit his card: written cut, `to_fix` says so, the
+ *   (b2) a TL;DR thread_update gave that was cut to fit the user's card: written cut, `to_fix` says so, the
  *       list marks it until a line that fits is written;
  *   (c) a card line on a thread with no description is written;
  *
@@ -84,7 +84,7 @@ describe('every open thread has a description, asked for and never refused', () 
     expect((await thread(repeats.thread.id))!.description).toBe('Pole spacing')
     poles = viaOp.thread.id
 
-    // His chat's door: opened with no description, told the same.
+    // The user chat's door: opened with no description, told the same.
     // Open threads are held here already, so each chat open gives why it is apart (thread_create lists them first otherwise).
     const apart = { separate_reason: 'Bean sowing, none of the pole threads.' }
     const chat = await create({ from: 'chat', title: 'Bean seeds', tldr: 'Soak them overnight first.', ...apart })
@@ -109,7 +109,7 @@ describe('every open thread has a description, asked for and never refused', () 
     expect(row(await held(), bare)).not.toContain(NO_DESCRIPTION)
   }, 30_000)
 
-  it('(b2) a TL;DR cut to fit his card is written, told, and marked until one that fits is written', async () => {
+  it('(b2) a TL;DR cut to fit the card is written, told, and marked until one that fits is written', async () => {
     const long = 'Hazel poles cut from the hedge, staked along both rows, twine tied at every joint'
     const u = await asSession('PATCH', `/tasks/${flow.taskId}/threads/${bare}`, { latest: long })
     expect(u.status, JSON.stringify(u.json)).toBe(200)

@@ -613,15 +613,14 @@ it('recovers an adopted session job by process start time and refuses one older 
   expect(JSON.stringify(adopted)).not.toContain('Job of a process that is gone')
 
   // ── The record an EARLIER generation left behind ─────────────────────────────
-  // Shipped live on 2026-09-16 and observed on the user's own host: the first fix
-  // stamped a boundary origin at adopt, the registry kept it, and the next daemon
-  // inherited that guess and reported no jobs again. A derived record is a guess
+  // A boundary origin stamped at adopt is kept by the registry, so a next daemon
+  // that trusted it would inherit the guess and report no jobs. A derived record is a guess
   // about a process this daemon never spawned, so it is re-derived — and a record
   // written before the marker existed is caught by its own inconsistency, because
   // an origin recorded at THIS process's spawn cannot claim a start long after the
   // OS says the process began.
   // Both shapes such a record comes in: marked (every record this build writes)
-  // and unmarked (what the 2026-09-16 build left in live registries, recognised
+  // and unmarked (what a build without the marker leaves in a registry, recognised
   // by claiming a start later than the OS reports for the running process — here
   // the gap is manufactured, because the fixture process is seconds old while the
   // real one had been running for six days).

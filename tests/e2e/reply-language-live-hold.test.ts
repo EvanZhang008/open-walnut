@@ -3,7 +3,7 @@
  * real server, only the CLI faked: the reply streams through the server's real fan-out into its
  * stream buffer, the hook's call holds it, and the buffer a reconnecting browser reads no longer has
  * it while `session:reply-sent-back` goes to the browsers. A reply that passes stays.
- * 2026-12-02, Walnut's lead agent for the user: when the reply is held, he sees nothing of it.
+ * A held reply must leave no trace in the chat, because a corrected one is sent in its place.
  *
  * The phone's session stream (GET /api/v1/sessions/:id/stream) cannot take back words it sent, so
  * it holds a reply that does not read in the user's language until a tool or the turn's end shows

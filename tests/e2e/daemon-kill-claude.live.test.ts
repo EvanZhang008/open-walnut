@@ -1,15 +1,15 @@
 /**
  * L4 live test — kill the Claude CLI on the remote host mid-session.
  *
- * Reproduces the original user bug on a real Linux daemon:
+ * Checks recovery from a killed CLI on a real Linux daemon:
  *   1. Start remote session → idle
  *   2. `ssh $HOST kill -9 <claude-pid>`
  *   3. Assert: daemon broadcasts session_state=dead within ~1.5s, walnut
  *      flips record.process_status='stopped'
  *   4. Send follow-up message → session auto-respawns via --resume
  *
- * Gated by WALNUT_LIVE_HOST. Defaults to clouddev on the maintainer's laptop;
- * skipped elsewhere (see scripts/run-live-daemon-tests.sh).
+ * Gated by WALNUT_LIVE_HOST; skipped when it is not set
+ * (see scripts/run-live-daemon-tests.sh).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -82,10 +82,9 @@ describeIf(`Live daemon: kill Claude (${LIVE_HOST})`, () => {
       path.join(tasksDir, 'tasks.json'),
       JSON.stringify({ version: 1, tasks: [] }),
     )
-    // ONLY the host definitions — never the whole config. Copying it wholesale
-    // also copies the user's provider CREDENTIALS, which is how a fixture task
-    // from a temp-home test server reached the user's real account and later
-    // resurrected a deleted project on the production box (2026-09-08).
+    // ONLY the host definitions, never the whole config. Copying it wholesale
+    // also copies the provider CREDENTIALS, and a temp-home test server that
+    // holds them can sync its fixture tasks to a live account.
     await copyConfigSections(WALNUT_HOME, ['version', 'hosts', 'session_server'])
     server = await startServer({ port: 0, dev: true })
     const addr = server.address()

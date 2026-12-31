@@ -1,8 +1,8 @@
 /**
  * E2E: a turn-over with a live detached (run_in_background) command must NOT
- * flip the task to NEED_ACTION (decision 2026-08-28, inc-1787893885321:
- * a session with a command running in the background counts as running.
- * It is still working, so the row is not handed back yet).
+ * flip the task to NEED_ACTION: a session with a command running in the
+ * background counts as running. It is still working, so the row is not handed
+ * back yet.
  *
  * Wiring under test is the server.ts session:result bus subscriber (real
  * server, real bus, real task store):
@@ -223,10 +223,9 @@ describe('detached background work gates the NEED_ACTION flip', () => {
 });
 
 /**
- * Same gate, third leg: an armed ScheduleWakeup (user decision 2026-09-01,
- * inc-1788284320937). The model ended its turn ONLY to be re-invoked by its own
- * timer, so the row must not be handed back yet; the fired turn that does NOT
- * re-arm carries no flag and flips as always.
+ * Same gate, third leg: an armed ScheduleWakeup. The model ended its turn ONLY
+ * to be re-invoked by its own timer, so the row must not be handed back yet; the
+ * fired turn that does NOT re-arm carries no flag and flips as always.
  */
 describe('an armed ScheduleWakeup gates the NEED_ACTION flip', () => {
   it('result with wakeupPending → task stays IN_PROGRESS', async () => {

@@ -3,13 +3,13 @@
  * the CLI and its daemon faked (experiment sessions_attach_read_on; providers/claude-code-session.ts
  * attachToExisting and its catch-up window, providers/attach-evidence.ts judgedReplayFloor).
  *
- * 2026-12-04, production: the leader restarted for a deploy while a session it runs itself was in a
- * turn. The runner after the restart attached to its stream for future lines only, so what the CLI
- * wrote while no runner read it was never read: a reply with its card line (and its result, written
- * while a helper still ran) in one case, and in the other the card line of a turn still running at
- * the restart, whose words the hooks held only in the memory the restart cleared. Neither card was
- * written. With the experiment on, the runner reads on from its last judged turn end; each case here
- * fails with it off (today's attach, the control). Invented garden data.
+ * The leader can restart while a session it runs itself is in a turn. A runner that attaches to the
+ * stream for future lines only never reads what the CLI wrote while no runner read it. Two cards can
+ * be lost that way: a reply with its card line (and its result, written while a helper still runs),
+ * and the card line of a turn still running at the restart, whose words the hooks hold only in the
+ * memory the restart clears. With the experiment on, the runner reads on from its last judged turn
+ * end; each case here fails with it off (the attach for future lines only, the control). Invented
+ * garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
@@ -447,10 +447,10 @@ describe('a read-on reads each turn end once, at its own time', () => {
 })
 
 /**
- * Review round 2 (2026-12-04): the user turn's real answer carries no card line and its result comes
- * while a helper runs; nothing follows it, and the helper's end drains the turn. The withheld result
+ * The user turn's real answer carries no card line and its result comes while a helper runs;
+ * nothing follows it, and the helper's end drains the turn. The withheld result
  * is not said (it would read nothing, and its words, heard, would leave the drain wordless), so the
- * drain reads the answer with its words, as on main: it reads his message (the record's
+ * drain reads the answer with its words: it marks the user's message read (the record's
  * threadsReadAt) and its thread stays as such a reply leaves it (no card line: no answer filed).
  * With no restart (the hooks' memory) and with a restart between (the read-on, which reads the
  * result again: no said line, no wordsSaid).

@@ -626,8 +626,8 @@ describe('/api/v1/org', () => {
     })
 
     it('a lead that handed over: an agent\'s org_send by its id reaches the VP, a send or start points on, and what still reaches it says so', async () => {
-      // 2026-10-26: Main sent the user's go for six deletions to the old lead after its handover, and
-      // a message its host delivered while the Mac was away had reopened it: both leads followed it.
+      // An instruction sent to the old lead after its handover must reach only the VP. A message that a
+      // host delivers late can reopen the old lead, and then both leads would act on the same instruction.
       const seedsLead = (await listTasks()).find((t) => t.org_role === 'lead' && t.project === 'Seeds')!
       const gardenLead = (await listTasks()).find((t) => t.org_role === 'lead' && t.project === 'Garden')!
       expect(seedsLead.phase).toBe('COMPLETE')

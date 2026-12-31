@@ -1,18 +1,17 @@
 /**
- * His reply on a card reaches a BUSY owner as his own message, written into its running turn, even
- * when the owner reads its Threads meanwhile (2026-11-30), and counts as read only once the CLI took it.
+ * A user's reply on a card reaches a BUSY owner as the user's own message, written into its running
+ * turn, even when the owner reads its Threads meanwhile, and counts as read only once the CLI took it.
  *
- * What went wrong: the user answered two cards of one task within 22 seconds while its turn ran. The
- * first started that turn; the second was held for the turn's end. Eleven
- * seconds later the turn called thread_list for the FIRST card's thread only; the server marked
- * every open thread's reply read and took the held row back, so the session never saw his words.
+ * Why: a reply must not be held for the turn's end and then lost. If a thread_list call for one
+ * thread marked every open thread's reply read and took a held row back, the session would never
+ * see the reply on the other thread.
  *
  *   Orchard VP ─ "Plan the orchard" (lead, Threads on) ─ "Order the seed trays" (owner, Threads on)
  *
- * Here the owner runs a long turn (the mock CLI's `slow:`); he replies on the card of one of its two
- * threads; the owner reads its Threads list and the OTHER thread whole while the turn runs. His
- * words are written into the turn at once as their own line, stay unread until the CLI takes them,
- * and reach it once.
+ * Here the owner runs a long turn (the mock CLI's `slow:`); the user replies on the card of one of its
+ * two threads; the owner reads its Threads list and the OTHER thread whole while the turn runs. The
+ * reply is written into the turn at once as its own line, stays unread until the CLI takes it,
+ * and reaches it once.
  *
  * What's real: server, bus, task store, threads store, the queue, the after-turn hold, the session
  * runner. Mocked: constants, the daemon (MockDaemon), the CLI.
@@ -68,7 +67,7 @@ const ask = (taskId: string, title: string, ...picks: string[]) => openNodeThrea
   ...(picks.length ? { options: choiceOptions(...picks) } : {}),
 }, `task:${taskId}`)
 
-/** A thread of the task's own that asks him nothing (answered) (one open ask per task: the other card is the one he answers). */
+/** A thread of the task's own that asks nothing (answered) (one open ask per task: the other card is the one the user answers). */
 const answered = (taskId: string, title: string) => openNodeThread(taskId, { title, text: `${title} The labels are printed.`, from: 'task', state: 'answered', reply: 'The labels are printed.' }, `task:${taskId}`)
 
 /** A turn runs: the runner's own, or one a launch prompt started (the session record's Running), as queue-after-turn.ts reads it. */
@@ -124,10 +123,10 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 }, 60_000)
 
-describe('his reply to a busy owner', () => {
-  // 2026-12-02: a card reply waited 936 s for the end of the owner's running turn while it wrote
-  // code for 15 minutes. A card reply goes into the running turn at once, as a chat message does
-  // (session-message-queue.ts: the user's console messages never wait for a turn).
+describe('a user reply to a busy owner', () => {
+  // A turn can run for a long time, so a card reply never waits for its end: it goes into the running
+  // turn at once, as a chat message does (session-message-queue.ts: the user's console messages never
+  // wait for a turn).
   it('goes into the running turn at once, survives the owner reading its Threads, and goes once', async () => {
     const other = await answered(trays.taskId, 'Commit the tray labels and push them')
     const card = await ask(trays.taskId, 'Re-cut the ending of the tray video?')
@@ -137,23 +136,23 @@ describe('his reply to a busy owner', () => {
     await sendMessageToSession(trays.sid, 'slow:6000 a long job', { source: 'agent', taskId: trays.taskId, hinted: true })
     await vi.waitFor(async () => expect(await busy(trays.sid)).toBe(true), { timeout: 20_000, interval: 50 })
 
-    // He answers the card on the lead's Threads (the box under a thread below).
+    // The user answers the card on the lead's Threads (the box under a thread below).
     const r = await api<{ message: { id: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: words, thread: card.id })
     expect(r.status).toBe(200)
     const message = r.json.message.id
-    // His words reach the CLI while its turn still runs: never parked for the turn's end.
+    // The reply reaches the CLI while its turn still runs: never parked for the turn's end.
     await vi.waitFor(() => expect(linesTo(trays.sid).some((l) => l.includes(words))).toBe(true), { timeout: 10_000, interval: 50 })
     expect(await busy(trays.sid)).toBe(true)
     const qm = (await deliveryOf(trays.taskId, message))?.queued
     expect(qm).toBeTruthy()
     expect((await getQueue(trays.sid)).find((m) => m.id === qm)?.status).not.toBe('parked')
 
-    // Mid-turn, the owner reads its Threads: the list, then the other thread whole (the report's call).
+    // Mid-turn, the owner reads its Threads: the list, then the other thread whole.
     expect((await api('GET', `/tasks/${trays.taskId}/threads?open=1`, undefined, trays.sid)).status).toBe(200)
     expect((await api('GET', `/tasks/${trays.taskId}/threads/${other.id}`, undefined, trays.sid)).status).toBe(200)
 
     // Written, not yet taken (the CLI queued it behind its turn): unread, so what the owner writes on
-    // that thread in this turn answers nothing of his (2026-12-03 review: the write alone marked it delivered).
+    // that thread in this turn does not answer the reply (the write alone must not mark it delivered).
     expect(await busy(trays.sid)).toBe(true)
     const midTurn = await deliveryOf(trays.taskId, message)
     expect(midTurn?.state).toBe('claimed')
@@ -172,8 +171,8 @@ describe('his reply to a busy owner', () => {
     expect(linesTo(trays.sid).filter((l) => l.includes(words))).toHaveLength(1)
   }, 90_000)
 
-  // The same for his plain chat line written into a running turn (the queue's mid-turn write).
-  it('his chat line written into a running turn reaches the CLI once', async () => {
+  // The same for a user's plain chat line written into a running turn (the queue's mid-turn write).
+  it('a user chat line written into a running turn reaches the CLI once', async () => {
     const words = 'Order two spare trays as well'
     await sendMessageToSession(trays.sid, 'slow:6000 another long job', { source: 'agent', taskId: trays.taskId, hinted: true })
     await vi.waitFor(async () => expect(await busy(trays.sid)).toBe(true), { timeout: 20_000, interval: 50 })
@@ -184,11 +183,11 @@ describe('his reply to a busy owner', () => {
     expect(linesTo(trays.sid).filter((l) => l.includes(words))).toHaveLength(1)
   }, 90_000)
 
-  // 2026-12-01 review: his reply still waiting to be sent when its thread closed was dropped, never sent.
-  it('his reply waiting to go when its thread closes still goes to the task', async () => {
+  // A reply still waiting to be sent when its thread closes must be sent, not dropped.
+  it('a user reply waiting to go when its thread closes still goes to the task', async () => {
     const t = await ask(trays.taskId, 'Paint the trays green or leave them bare?', 'Paint the trays green', 'Leave the trays bare')
-    // His reply's wake is held, so the thread closes while it is still pending (a gather window
-    // of a few seconds held it only while this host was quick).
+    // The reply's wake is held, so the thread closes while it is still pending (a gather window
+    // of a few seconds would hold it only on a quick host).
     const release = holdReplyWakesForTest()
     let message: string
     try {

@@ -3,10 +3,10 @@
  * (core/plugin-jobs/job-caller.ts, core/peers/capability-router.ts, ops/executor.ts,
  * routes/task-v1.ts, core/sessions/delegated-mode.ts capStartMode).
  *
- * The bug: a ticket investigator's job runs on a host's daemon and calls task_create with mode
- * `bypass` (the user decided its sessions run so). The daemon relayed the call to the leader as
- * the anonymous caller `external`, which the start-mode ceiling caps at `default`, so the task was
- * made and its start answered 403 "A default session cannot start a task in bypass mode".
+ * A plugin's job runs on a host's daemon and may call task_create with mode `bypass`, for sessions
+ * that must run unattended. If the daemon relays that call to the leader as the anonymous caller
+ * `external`, the start-mode ceiling caps it at `default`: the task is made, but its start answers
+ * 403 "A default session cannot start a task in bypass mode".
  *
  * Here the relay is what the leader sees once the daemon side forwards the job (`meta.pluginJob`
  * with `vouched: true`, once the daemon checked the calling process is that job's own):
@@ -44,11 +44,11 @@ import { _heldRelayJobsForTesting, holdRelayJob } from '../../src/core/plugin-jo
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
 const REFUSAL = 'A default session cannot start a task in bypass mode. Change the caller\'s mode first.'
-const JOB = { plugin: 'ticket-investigator', job: 'poll' }
+const JOB = { plugin: 'garden-helper', job: 'poll' }
 /** What the daemon sends once it checked the calling process is that job's own. */
 const VOUCHED = { ...JOB, vouched: true as const }
 const HOST = 'devbox'
-const SESSION_SID = '7a1e4c2b-9d3f-4e8a-b6c5-2f0d1e9a8b7c'
+const SESSION_SID = '00000000-0000-4000-8000-000000000001'
 let server: HttpServer
 let port: number
 let daemon: MockDaemon
@@ -70,7 +70,7 @@ async function http(p: string, body: unknown, headers: Record<string, string>) {
   return { status: res.status, json: await res.json().catch(() => null) as any }
 }
 
-async function newTask(title: string, project = 'Tickets'): Promise<string> {
+async function newTask(title: string, project = 'Garden'): Promise<string> {
   const r = await http('/api/tasks', { title, priority: 'none', project }, {})
   return r.json.task.id as string
 }
@@ -93,8 +93,8 @@ beforeAll(async () => {
   daemon.setCliCommand(MOCK_CLI)
   server = await startServer({ port: 0, dev: true })
   port = (server.address() as { port: number }).port
-  sessionTask = await newTask('A default-mode worker', 'Marina')
-  await createSessionRecord(SESSION_SID, sessionTask, 'Marina', WALNUT_HOME, { mode: 'default', initialProcessStatus: 'stopped' })
+  sessionTask = await newTask('A default-mode worker', 'Library')
+  await createSessionRecord(SESSION_SID, sessionTask, 'Library', WALNUT_HOME, { mode: 'default', initialProcessStatus: 'stopped' })
   await updateTask(sessionTask, { session_id: SESSION_SID } as never)
 }, 120_000)
 
@@ -107,7 +107,7 @@ afterAll(async () => {
 
 describe('a plugin job vouched for by its host starts its tasks in the mode it asks for', () => {
   it('task_create in bypass starts, and the session runs in bypass', async () => {
-    const r = await relay('task_create', { title: 'Investigate ticket one', project: 'Tickets', mode: 'bypass', cwd: WALNUT_HOME, message: 'look into it' }, VOUCHED)
+    const r = await relay('task_create', { title: 'Water garden bed one', project: 'Garden', mode: 'bypass', cwd: WALNUT_HOME, message: 'look into it' }, VOUCHED)
     expect(r.ok, textOf(r)).toBe(true)
     const id = createdId(r)!
     expect(id).toBeTruthy()
@@ -115,7 +115,7 @@ describe('a plugin job vouched for by its host starts its tasks in the mode it a
   }, 60_000)
 
   it('its later task_start of a task that did not start, then of its stopped session, goes through', async () => {
-    const made = await relay('task_create', { title: 'Investigate ticket two', project: 'Tickets', record_only: true }, VOUCHED)
+    const made = await relay('task_create', { title: 'Water garden bed two', project: 'Garden', record_only: true }, VOUCHED)
     expect(made.ok, textOf(made)).toBe(true)
     const id = createdId(made)!
     const started = await relay('task_start', { id, mode: 'bypass', cwd: WALNUT_HOME, message: 'start now' }, VOUCHED)
@@ -136,7 +136,7 @@ describe('a plugin job vouched for by its host starts its tasks in the mode it a
 
 describe('everyone else stays under the ceiling', () => {
   it('a job the daemon named but did not vouch for (an older daemon, a host\'s own replica) stays capped', async () => {
-    const r = await relay('task_create', { title: 'Unvouched job', project: 'Tickets', mode: 'bypass', cwd: WALNUT_HOME, message: 'look' }, JOB)
+    const r = await relay('task_create', { title: 'Unvouched job', project: 'Garden', mode: 'bypass', cwd: WALNUT_HOME, message: 'look' }, JOB)
     expect(r.ok).toBe(false)
     expect(textOf(r)).toContain(REFUSAL)
     // Only the literal true vouches: a string or a number from a frame is no proof.
@@ -163,7 +163,7 @@ describe('everyone else stays under the ceiling', () => {
   }, 60_000)
 
   it('the anonymous caller asking for bypass is refused with the same sentence (an older daemon)', async () => {
-    const r = await relay('task_create', { title: 'Investigate ticket three', project: 'Tickets', mode: 'bypass', cwd: WALNUT_HOME, message: 'look' })
+    const r = await relay('task_create', { title: 'Water garden bed three', project: 'Garden', mode: 'bypass', cwd: WALNUT_HOME, message: 'look' })
     expect(r.ok).toBe(false)
     expect(textOf(r)).toContain(REFUSAL)
     const id = createdId(r)
@@ -225,12 +225,12 @@ describe('task_start_check says what the start itself does, through the same rel
 
   it('a vouched job is allowed and starts; an unvouched one is refused with the start\'s own words, and is refused', async () => {
     expect(await check(VOUCHED)).toMatchObject({ allowed: true, mode: 'bypass', caller: 'plugin-job' })
-    const started = await relay('task_create', { title: 'Checked then started', project: 'Tickets', mode: 'bypass', cwd: WALNUT_HOME, message: 'look' }, VOUCHED)
+    const started = await relay('task_create', { title: 'Checked then started', project: 'Garden', mode: 'bypass', cwd: WALNUT_HOME, message: 'look' }, VOUCHED)
     expect(started.ok, textOf(started)).toBe(true)
     const unvouched = await check(JOB)
     expect(unvouched).toMatchObject({ allowed: false, mode: 'bypass', caller: 'external' })
     expect(String(unvouched.reason)).toContain(REFUSAL)
-    const refused = await relay('task_create', { title: 'Checked then refused', project: 'Tickets', mode: 'bypass', cwd: WALNUT_HOME, message: 'look' }, JOB)
+    const refused = await relay('task_create', { title: 'Checked then refused', project: 'Garden', mode: 'bypass', cwd: WALNUT_HOME, message: 'look' }, JOB)
     expect(refused.ok).toBe(false)
     expect(textOf(refused)).toContain(String(unvouched.reason))
   }, 90_000)
@@ -241,7 +241,7 @@ describe('task_start_check says what the start itself does, through the same rel
     const before = _heldRelayJobsForTesting()
     for (let i = 0; i < 520; i++) expect((await check(VOUCHED)).allowed, `check ${i}`).toBe(true)
     expect(_heldRelayJobsForTesting()).toBe(before)
-    const started = await relay('task_create', { title: 'Started after many checks', project: 'Tickets', mode: 'bypass', cwd: WALNUT_HOME, message: 'look' }, VOUCHED)
+    const started = await relay('task_create', { title: 'Started after many checks', project: 'Garden', mode: 'bypass', cwd: WALNUT_HOME, message: 'look' }, VOUCHED)
     expect(started.ok, textOf(started)).toBe(true)
     expect(_heldRelayJobsForTesting()).toBe(before)
   }, 180_000)

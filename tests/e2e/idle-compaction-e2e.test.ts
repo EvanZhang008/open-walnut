@@ -148,12 +148,12 @@ describe('a big idle session with a 1-hour cache', () => {
     await until('their answer recorded', () => getSessionByClaudeId(w.sid), (r) => (r?.promptCache?.tokens ?? 0) > 50_000 && !r?.promptCache?.compactedAt, 20_000)
   }, 90_000)
 
-  // 2026-11-04 review: a plain message typed while it compacts. Claude Code 2.1.312 runs it after
-  // the compaction as its own turn (started, init, answer, result); that turn hands the task back.
+  // A plain message typed while it compacts: Claude Code 2.1.312 runs it after the compaction
+  // as its own turn (started, init, answer, result); that turn hands the task back.
   it('a plain message typed while it compacts is answered and hands the task back', async () => {
     const w = await startBig('big-context-turn:400000:1h')
     await until('/compact sent', async () => sentTexts(w.sid), (t) => t.some((s) => s.trim() === IDLE_COMPACT_TEXT), 20_000)
-    await sendMessageToSession(w.sid, 'what changed in the parser?', { source: 'ui', taskId: w.taskId })
+    await sendMessageToSession(w.sid, 'which beds need water today?', { source: 'ui', taskId: w.taskId })
     const seen = new Set<string>()
     const t = await until('their turn handed back', async () => {
       const t = await task(w.taskId)
@@ -183,8 +183,8 @@ describe('a big idle session with a 1-hour cache', () => {
     expect(sentTexts(w.sid).filter((s) => s.trim() === IDLE_COMPACT_TEXT)).toHaveLength(1)
   }, 90_000)
 
-  // 2026-11-04 review: "Compact first", then Stop. The CLI cancels it; the task stayed IN_PROGRESS
-  // ("It stopped, and nothing will wake it") and the compacting row stayed open.
+  // A requested /compact followed by Stop: the CLI cancels it with no boundary, so the task must
+  // leave IN_PROGRESS and the compacting row must close, since no later event would do either.
   it('a person\'s own /compact stopped halfway hands the task back and closes its row', async () => {
     const w = await startBig('big-context-turn:400000:5m')
     const rows: Array<{ message?: string; progress?: boolean }> = []
@@ -211,7 +211,7 @@ describe('a big idle session with a 1-hour cache', () => {
   }, 90_000)
 
   // Idle compaction is only for a session near where it compacts by itself (80% of its window here:
-  // 360K of 450K). On 2026-11-04 a 300K session was compacted while idle, well below that point.
+  // 360K of 450K). A 300K session is well below that point, so it must not be compacted while idle.
   it('a 5-minute cache, a small session and a 300K one below the threshold are left alone', async () => {
     const short = await startBig('big-context-turn:400000:5m')
     const small = await startBig('big-context-turn:60000:1h')

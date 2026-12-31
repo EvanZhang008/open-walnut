@@ -1445,9 +1445,9 @@ describe('host_exec', () => {
     expect((await api('POST', '/api/v1/hosts/keepmac/exec', { command: 'pwd', keep: true, cwd: '~' }, OWN_SID)).body).toMatchObject({ exitCode: 0, output: `${keepHome}\n` })
   }, 30_000)
 
-  // 2026-11-04: a task that must run only under a grant the user gave checked the grant, then
-  // called; the call waited for a slot and the host, never looked again, and a revoke in between
-  // would have run the command anyway or sent the user a new letter.
+  // A task that must run only under an existing grant needs the grant checked again at run time:
+  // a call can wait for a slot and the host after the first check, and a revoke in between must
+  // neither let the command run nor send a new letter.
   async function pinTask(title: string, sid: string, host = 'devbox'): Promise<string> {
     const made = await api('POST', '/api/v1/tasks', { title })
     const id = made.body.task?.id ?? made.body.id

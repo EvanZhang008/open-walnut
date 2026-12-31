@@ -1,12 +1,12 @@
 /**
- * A thread he wrote in leaves Needs you, comes back only from his words, and one matter is asked in
- * one place, on a real server (src/core/org/thread-return.ts, thread-supersede.ts; 2026-11-21: a
- * thread was still in Needs you after it had been replied to).
+ * A thread the user wrote in leaves Needs you, comes back only from the user's words, and one matter
+ * is asked in one place, on a real server (src/core/org/thread-return.ts, thread-supersede.ts): a
+ * thread that has been replied to must not stay in Needs you.
  *
- * The shape of the case, with invented garden data: a decision letter (approve turning a sprinkler
- * back on with the shared garden key) waited on its thread; he wrote back a question; the task answered and put
- * the thread back in needs with ANOTHER decision (open it from the garden panel), under the
- * letter's old buttons, the letter left open in his inbox.
+ * The case covered, with garden data: a decision letter (approve turning a sprinkler back on with
+ * the shared garden key) waits on its thread; the reply is a question; the task answers and puts the
+ * thread back in needs with ANOTHER decision (open it from the garden panel). That must not sit under
+ * the letter's old buttons with the letter still open in the inbox.
  *
  * What's real: server, inbox, letter threads, threads store, ops, the status sync. Mocked: constants,
  * the daemon (MockDaemon), the CLI.
@@ -177,8 +177,8 @@ describe('his request in needs, then a card of the node\'s own for the same task
       reply: 'Order larch posts for the orchard fence? I recommend it: a third cheaper than oak and it lasts as long.',
       options: choiceOptions('Larch (recommended)', 'Oak'),
     }
-    // Before 2026-11-24 his card was no ask of the node's own, so only the sprinkler card was named. The same question with
-    // the same choices is written too (2026-12-26: one turned away can cost him the question), and the answer names his card.
+    // The open fence card counts as an ask of the node's own, so the answer names it as well as the sprinkler card. The same
+    // question with the same choices is still written, because turning it away could lose the question.
     const unnamed = await op('thread_create', { request: { title: 'Say where this stands' }, ...draft, reply: 'Order oak or larch posts for the orchard fence? I recommend larch: it lasts as long and costs a third less.' })
     expect(unnamed.ok, JSON.stringify(unnamed)).toBe(true)
     second = (unnamed as { result: { thread: { id: string } } }).result.thread.id

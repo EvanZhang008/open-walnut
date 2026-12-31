@@ -1,12 +1,12 @@
 /**
  * A card line beside a thread_update of the same turn loses neither (src/core/org/reply-card.ts cardLines,
- * opWroteThisTurn). 2026-11-30, his standing ask: the op is the node's fuller word, so its text is
- * never lost. The reply above the line is what he read in the chat, so it is the card's newest
- * words, and the op's text stands whole beside it, a reply of its own (each message is its own card);
- * the next turn's line writes the card anew.
+ * opWroteThisTurn). The op is the node's fuller word, so its text is never lost. The reply above the
+ * line is what the user reads in the chat, so it is the card's newest words, and the op's text
+ * stands whole beside it, a reply of its own (each message is its own card); the next turn's line
+ * writes the card anew.
  *
  * Nothing is called by hand but the op itself, which the session calls through the real route with
- * its own session id, as a CLI's walnut tool does: he types through the phone's send route, the CLI
+ * its own session id, as a CLI's walnut tool does: the user types through the phone's send route, the CLI
  * takes the line, the turn ends with the runner's event, and the status question is the one the
  * turn-complete hook arms.
  */
@@ -33,7 +33,7 @@ beforeAll(async () => {
 afterAll(stopFlow)
 
 const fenceNow = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
-/** Every reply the thread holds, in his order: its words, and whether he still has it to read. */
+/** Every reply the thread holds, in thread order: its words, and whether the user still has it to read. */
 const repliesOf = (t: Awaited<ReturnType<typeof fenceNow>>) => t.messages.flatMap((m) => m.replies ?? []).map((x) => ({ text: x.text, unread: !x.acted }))
 
 describe('a card line beside the same turn\'s thread_update keeps both texts on the card', () => {
@@ -59,12 +59,12 @@ describe('a card line beside the same turn\'s thread_update keeps both texts on 
     const now = await fenceNow(fence)
     expect(now.state).toBe('answered')
     expect(now.reply).toBe('The posts go in on Monday.')
-    // A line that says nothing for him is only told, never his to read; what the op answered is.
+    // A line that needs nothing from the user is only told, never left unread; what the op answered is unread.
     expect(repliesOf(now)).toEqual(expect.arrayContaining([{ text: LONG, unread: true }, { text: 'The posts go in on Monday.', unread: false }]))
     expect(listed(q.prompt)).not.toContain('Orchard fence')
   }, 40_000)
 
-  it('the review\'s case: the op said "started" early in the turn, the line gives the result: he reads the result', async () => {
+  it('the op says "started" early in the turn, the line gives the result: the result is the card\'s newest words, unread', async () => {
     await say('Can you put up the gate today?', fence)
     const rows = await cliTakes()
     const r = await executeOp('thread_update', { id: fence, reply: 'Started on the gate.', state: 'working' }, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })

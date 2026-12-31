@@ -1,15 +1,15 @@
 /**
- * What he types in an answer's own field reads that answer and no other, on a real server with only the CLI faked and the
- * switches production runs (src/core/org/thread-box-follow-up.ts, unread-here.ts). 2026-12-04: he replied on a card right
- * under an answer, the card left, and when his reply was answered it came back with BOTH answers still to acknowledge.
+ * A message typed in an answer's own field reads that answer and no other, on a real server with only the CLI faked and the
+ * switches production runs (src/core/org/thread-box-follow-up.ts, unread-here.ts). A reply under an answer shows that the
+ * answer was read, so when the reply is answered the card must come back with only the new answer to acknowledge, not both.
  *
- *   1. he asks in the chat; the answer comes on its card, his to read (`unread` names the answer);
+ *   1. a question in the chat; the answer comes on its card, still to read (`unread` names the answer);
  *   2. a Follow up typed in that answer's field: the answer is read, the card leaves;
  *   3. the reply to the Follow up, under a working line: the card is back with ONE answer to
  *      acknowledge, and the read says why (`why`, `unread`);
  *   4. a message typed in the chat, answered on its own card, then merged into this thread: it
  *      reads nothing there, so the reply to the Follow up still waits;
- *   5. questions typed on the card before he could read an answer (one before any answer came, one
+ *   5. questions typed on the card before an answer could be read (one before any answer came, one
  *      the moment the first came), in no answer's field, each answered in its own turn: none reads an answer.
  * No CLI runs (tests/helpers/reply-card-flow.ts). Invented bakery data.
  */
@@ -39,10 +39,10 @@ async function listed(id: string): Promise<Listed> {
   return ((await res.json()) as { threads: Listed[] }).threads.find((t) => t.id === id)!
 }
 
-/** The replies filed under his message `m`. */
+/** The replies filed under the user message `m`. */
 const repliesOf = (m: OrgThread['messages'][number]) => validReplies((m as { replies?: unknown }).replies)
 
-/** His message, filed: the CLI takes it, the turn answers it with `reply` and a card line, and the status question after it settles. */
+/** A user message, filed: the CLI takes it, the turn answers it with `reply` and a card line, and the status question after it settles. */
 async function asked(text: string, threadId: string | undefined, reply: (thread: string) => string): Promise<string> {
   await say(text, threadId)
   const rows = await cliTakes()
@@ -82,17 +82,17 @@ describe('a Follow up typed on the card reads what the card showed', () => {
     expect(repliesOf(t.messages[0]!)[0]!.acted).toBeTruthy()
     expect(t).toMatchObject({ state: 'working', shown: false, counted: false, group: 'working' })
     expect(t.unread).toBeUndefined()
-    // The reply to it, under a working line: back with the one answer he has not read.
+    // The reply to it, under a working line: back with the one unread answer.
     await questionAfter(await turnEnds(rows, `${WHEN}\n\n<walnut-card thread="${rye}" state="working" summary="Delivery on Tuesdays; checking the price."/>`))
     await vi.waitFor(async () => { expect((await listed(rye)).messages[1]?.answer?.text).toBe(WHEN) }, { timeout: 15_000, interval: 200 })
     const back = await listed(rye)
-    // The card says one thing, that an answer waits for him: no second word for the work under way.
+    // The card says one thing, that an answer waits to be read: no second word for the work under way.
     expect(back).toMatchObject({ state: 'working', shown: true, counted: true, group: 'read' })
     expect(back.stands).toBeUndefined()
-    // One answer to acknowledge: the one under his Follow up; the one he replied under stays read.
+    // One answer to acknowledge: the one under the Follow up; the one replied under stays read.
     second = repliesOf(back.messages[1]!)[0]!.id!
     expect(back.messages.map((m) => repliesOf(m).map((r) => !!r.acted))).toEqual([[true], [false]])
-    // The read says why the card is with the ones for him, and which answer waits (thread-group-why.ts).
+    // The read says why the card is in the group to read, and which answer waits (thread-group-why.ts).
     expect(back).toMatchObject({ unread: [second], why: '1 answer not acknowledged' })
   }, 60_000)
 
@@ -136,9 +136,9 @@ describe('questions typed on the card as a whole, in no box', () => {
     expect(t.messages.map((m) => m.via)).toEqual(['chat', 'follow-up', 'follow-up'])
     expect(t.messages.map((m) => m.answer?.text.split('. ')[0])).toEqual(answers.map((a) => a.split('. ')[0]))
     expect(t).toMatchObject({ shown: true, group: 'read' })
-    // The one that stood when he typed, however long it is, and no later one.
+    // The answer that stood when the message was typed, however long it is, and no later one.
     expect(t.messages.map((m) => !!(m as { readAt?: string }).readAt)).toEqual([true, false, false])
-    // Words in no box reply to no Request (request-replied.ts), so each reply waits on his Acknowledge.
+    // Words in no box reply to no Request (request-replied.ts), so each reply waits on an Acknowledge.
     expect(t.unread).toEqual(t.messages.flatMap((m) => repliesOf(m).map((r) => r.id)))
     expect(t.unread).toHaveLength(3)
   }, 90_000)

@@ -220,8 +220,8 @@ describe('turn stop keeps the CLI process alive', () => {
     }
   }, 40000)
 
-  // 2026-12-27: a Claude Code and a Codex session the user had stopped went on about four minutes later,
-  // woken by Walnut's own reminder (src/core/sessions/person-stop.ts).
+  // A stopped session must stay stopped until a person writes again, for Claude Code and Codex alike:
+  // Walnut's own reminders must not wake it (src/core/sessions/person-stop.ts).
   it('after a person\'s Stop another task\'s message and a trigger wait, and go in with the person\'s next words', async () => {
     const ws = await connectWs()
     try {

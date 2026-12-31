@@ -1,20 +1,20 @@
 /**
- * Two threads on one node that each refused to merge into the other (2026-12-14): the thread Walnut
- * opened for the task's own question (ask_threads) and a card in needs with options, both about one
- * decision. Merging the first into the second was refused because it "carries the task's own
- * question", the second into the first because it "carries a needs", and each refusal named the
- * other way. Held here, on a real server with only the Claude CLI faked (src/core/org/thread-merge-way.ts):
+ * Two threads on one node about one decision must always have a merge that goes through: the thread
+ * Walnut opens for the task's own question (ask_threads) and a card in needs with options. If one way
+ * is refused because the card "carries the task's own question" and the other because it "carries a
+ * needs", with each refusal naming the other way, neither can ever merge. Held here, on a real server
+ * with only the Claude CLI faked (src/core/org/thread-merge-way.ts):
  *
  *   1. the task's question and a needs card with its own decision id: a plain merge is refused both
- *      ways (each card holds a decision of his, and alike words are no proof), naming the merge that
+ *      ways (each card holds a user decision, and alike words are no proof), naming the merge that
  *      says they are one decision; that merge goes into the older card, carrying the task's own
  *      question (its link moves to the card that stays); the task's Needs you names that card, the
- *      only one in needs, under the task's decision id; his press on it answers that ask, the task
+ *      only one in needs, under the task's decision id; a press on it answers that ask, the task
  *      withdrawing it releases the card, a reworded report keeps its id there; two cards of one
  *      decision id opened at one time merge one way;
  *   2. two different decisions: refused both ways, each refusal naming only calls that go through;
  *      supersedes between two needs cards goes through; two decisions with the same generic choices
- *      (review 2: the apple trees and the hedge, Monday or Tuesday) are never fused, both stay shown.
+ *      (the apple trees and the hedge, Monday or Tuesday) are never fused, both stay shown.
  *
  * The merge that says "one decision" is thread_update {merge_into, decision: "same"}, made here
  * through its real HTTP route (PATCH, src/web/routes/org-threads-v1.ts); decision "new" beside
@@ -491,13 +491,13 @@ describe('two decisions with the same generic choices (review 2)', () => {
 })
 
 /**
- * His answer to a decision settles every card that certainly asks it (2026-12-15: after he pressed
- * the choice on one of two cards of one decision, the other still read Needs you with live buttons).
+ * An answer to a decision settles every card that certainly asks it: when a choice is pressed on one
+ * of two cards of one decision, the other must not keep reading Needs you with live buttons.
  * Certainly: the same decision id of one kind, not given by likeness of words (thread-merge-way.ts).
  * A card that only looks alike, under an id of its own, stays as it is.
  */
 describe('his answer settles every card that certainly asks the same decision', () => {
-  /** His press on a card's choice: the phone's send, filed under that card (threadId). */
+  /** A press on a card's choice: the phone's send, filed under that card (threadId). */
   async function press(sid: string, threadId: string, words: string): Promise<void> {
     const res = await fetch(`${base}/api/v1/sessions/${sid}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: words, threadId }) })
     expect(res.status, await res.clone().text()).toBeLessThan(300)

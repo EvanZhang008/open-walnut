@@ -78,7 +78,7 @@ describe('a done thread is its own kind', () => {
   }, 90_000)
 
   it('the server takes a done by its node at its word, a link in it or not; an answered write ends an earlier done', async () => {
-    // A link in it asks nothing of him (2026-12-23: he had to acknowledge what he picked himself).
+    // A link in the answer is not a request to look at it, so it must not make a done thread wait for an acknowledgement.
     const proof = await asked('Replace the pond pump, please.', 'Replaced this morning; the receipt is at /tmp/garden/pump-receipt.pdf', 'done', 'Replaced.')
     expect((await thread(proof)).doneAt).toBeTruthy()
     const fence = await asked('Paint the fence, please.', 'Painted the fence green.', 'done', 'The fence is painted green.')
