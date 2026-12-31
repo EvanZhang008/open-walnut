@@ -14,7 +14,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { key, moved } from './thread-light-helpers'
+import { looksThrough, key, moved } from './thread-light-helpers'
 import { cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
 import { setScroll, shot } from './thread-look-helpers'
 import { removeTask, send } from './thread-reply-card-helpers'
@@ -182,6 +182,7 @@ for (const w of WIDTHS) {
     for (const [c, handled] of [['garden', 10], ['beds', 4]] as const) {
       const card = page.locator(cardSel(ID(w, c))), foot = card.getByTestId('org-thread-light-foot')
       const reply = key(foot, 'Reply to thread\u2026'), line = foot.getByTestId('org-thread-handled'), ack = key(foot, `Acknowledge all ${UNREAD[c]}`)
+      await looksThrough(card)
       await foot.scrollIntoViewIfNeeded()
       await framesDrawn(page, 8)
       await expect(line).toContainText(`${handled} handled`)
@@ -197,7 +198,11 @@ for (const w of WIDTHS) {
       }
       await check(null)
       await shot(page, foot, `folds-${w}-foot-${c}`)
-      expect(await moved(page, [reply, line, ack], async () => { await line.click(); await expect(foot.getByTestId('org-request-all')).toBeVisible() }), 'nothing he pressed beside moves').toEqual([0, 0, 0])
+      const shut = await edge(line)
+      expect(await moved(page, [reply, ack], async () => { await line.click(); await expect(foot.getByTestId('org-request-all')).toBeVisible() }), 'nothing he pressed beside moves').toEqual([0, 0])
+      // Open, the line says "Collapse" at its end: it gets wider there, and nothing else of it moves.
+      const wide = await edge(line)
+      expect([wide.left - shut.left, wide.top - shut.top, wide.h - shut.h], 'the line stays where he pressed it').toEqual([0, 0, 0])
       await check(foot.getByTestId('org-request-all'))
       await shot(page, foot, `folds-${w}-foot-${c}-open`)
       await line.click()

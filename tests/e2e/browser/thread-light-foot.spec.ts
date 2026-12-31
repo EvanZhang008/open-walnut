@@ -13,7 +13,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { answer, key, moved } from './thread-light-helpers'
+import { looksThrough, answer, key, moved } from './thread-light-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
 import { startNode } from './thread-reply-card-helpers'
 import { T, cleanLook, seedLook, shot, type Look } from './thread-look-helpers'
@@ -80,14 +80,22 @@ for (const width of WIDTHS) {
     await expect(line).toHaveAttribute('aria-label', new RegExp('^2 handled Requests: '))
     await expect(row.getByTestId('org-request-all')).toHaveCount(0)
     for (const title of DONE) await expect(card.getByText(title, { exact: true })).toHaveCount(0)
+    await looksThrough(card)
     const reply = key(row, 'Reply to thread\u2026'), ack = key(row, 'Acknowledge all 3')
+    await row.scrollIntoViewIfNeeded()
+    await framesDrawn(page, 8)
     const [r, a, b, c] = await Promise.all([edge(row), edge(reply), edge(line), edge(ack)])
     expect([a.right <= b.left, b.right < c.left, c.right <= r.right]).toEqual([true, true, true])
     for (const x of [b, c]) expect(Math.abs(x.mid - a.mid), 'one line').toBeLessThanOrEqual(1)
     expect(r.top, 'under every answer').toBeGreaterThanOrEqual((await edge(answer(card, NEW[2]))).bottom)
     await shot(page, card, `light-foot-${width}`)
 
-    expect(await moved(page, [...over(card), reply, line, ack], async () => { await line.click(); await expect(card.getByTestId('org-thread-handled-list')).toBeVisible() })).toEqual([0, 0, 0, 0, 0, 0, 0])
+    const shut = await edge(line)
+    expect(await moved(page, [...over(card), reply, ack], async () => { await line.click(); await expect(card.getByTestId('org-thread-handled-list')).toBeVisible() })).toEqual([0, 0, 0, 0, 0, 0])
+    // Open, the line says "Collapse" at its end: it gets wider there, and nothing else of it moves.
+    const wide = await edge(line)
+    expect([wide.left - shut.left, wide.top - shut.top, wide.bottom - shut.bottom], 'the line stays where he pressed it').toEqual([0, 0, 0])
+    expect(wide.right, 'clear of the key beside it').toBeLessThanOrEqual((await edge(ack)).left)
     const list = card.getByTestId('org-thread-handled-list')
     for (const title of DONE) await expect(list).toContainText(title)
     await expect(list).not.toContainText('Mow the lawn: done.')
@@ -103,6 +111,7 @@ for (const width of WIDTHS) {
   test(`${width}: Acknowledge all and its Undo in one seat, nothing moves`, async ({ page }) => {
     const card = await open(page, width, 'press'), row = foot(card)
     const still = [...over(card), row, row.getByTestId('org-thread-handled'), key(answer(card, NEW[0]), 'Reply'), card.locator('xpath=following-sibling::*[1]')], none = still.map(() => 0)
+    await looksThrough(card)
     // The first answer's keys and the foot in one view: no press scrolls the list.
     await key(answer(card, NEW[0]), 'Acknowledge').scrollIntoViewIfNeeded()
     await framesDrawn(page, 8)
@@ -188,6 +197,8 @@ async function footAtTheEdge(page: Page, card: Locator): Promise<void> {
 for (const tall of [PHONE, PHONE - KEYBOARD]) {
   test(`390 by ${tall}: Reply to thread at the bottom edge of the screen scrolls nothing`, async ({ page }) => {
     const card = await open(page, 390, 'edge'), row = foot(card), field = row.locator('.light-foot-field'), still = over(card), none = still.map(() => 0)
+    // Before a keyboard is up: under it the list is a strip that shows no answer.
+    await looksThrough(card)
     await page.setViewportSize({ width: 390, height: tall })
     await framesDrawn(page, 10)
     await footAtTheEdge(page, card)

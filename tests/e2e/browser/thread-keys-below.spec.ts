@@ -36,6 +36,7 @@ import { holdsStill } from './holds-still-helpers'
 import { onShownPage } from './shown-page-helpers'
 import { STATUS5_WORDS } from '../../../src/core/org/status-words'
 import { REPLIED_WORD } from '../../../web/src/components/org/stay-words'
+import { looksThrough } from './thread-light-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -253,15 +254,6 @@ const replyField = (box: Locator) => box.getByTestId('org-thread-box-reply-field
 const ackKey = (box: Locator) => box.getByTestId('org-thread-entry-ack')
 const batch = (card: Locator) => card.getByTestId('org-thread-ack-all')
 /** How many answers the batch key reads now (none yet: no key). */
-/** He scrolls through the card: an answer that was not on his screen is read by no key for several (had-on-screen.ts). */
-async function looksThrough(card: Locator): Promise<void> {
-  const unseen = card.locator('[data-not-on-screen]')
-  await expect(async () => {
-    if (await unseen.count()) await unseen.first().evaluate((el) => el.scrollIntoView({ block: 'center' }))
-    await expect(unseen).toHaveCount(0, { timeout: 500 })
-  }).toPass({ timeout: 15_000 })
-  await expect(batch(card)).toHaveCount(1)
-}
 const counts = async (card: Locator) => ((await batch(card).count()) ? Number(await batch(card).getAttribute('data-n')) : 0)
 /** The card's one field at its end: the node's own card's, or a task below's. */
 /** Where he writes on a card: his own answer to the decision it asks, else the card's field at its end. */
@@ -897,7 +889,7 @@ for (const width of WIDTHS) {
     for (const [n, press] of [[ALL, 'key'], [ASKED, 'field'], [SHORT, 'field']] as const) {
       const id = threadId(width, n), card = await openCard(page, width, id), words = `And the gate, card ${n}?`
       if (press === 'field') await cardField(card).fill(words)
-      if (press === 'key') await looksThrough(card)
+      if (press === 'key') { await looksThrough(card); await expect(batch(card)).toHaveCount(1) }
       await card.evaluate((el) => {
         el.scrollIntoView({ block: 'start' })
         let s = el.parentElement!

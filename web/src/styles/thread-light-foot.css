@@ -92,6 +92,11 @@
   .light-foot[data-two-keys] > .light-handled-key { order: 5; margin-inline-start: -6px; }
 }
 
+/* On a card this narrow the word "Collapse" on the opened line put Acknowledge in a row of its own, 44 px from under his finger: the turned chevron says it there. */
+@container thread-cards (max-width: 520px) {
+  .light-handled-key > .wn-disclosure-label .org-request-collapse, .light-handled-key > .org-request-collapse { display: none; }
+}
+
 /* A phone's field is a finger tall (phone-fixes.css). */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .app-shell-navigation .light-foot-field.light-foot-field { --light-field: 46px; }

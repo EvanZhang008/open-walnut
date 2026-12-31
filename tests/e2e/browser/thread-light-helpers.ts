@@ -1,9 +1,19 @@
 /** What the browser specs of the lighter thread card (threads_light_card) share: its answers, its keys, and what moved while he pressed. */
-import type { Locator, Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { framesDrawn } from './thread-close-motion-helpers'
 
 export const answer = (card: Locator, words: string) => card.getByTestId('org-request-response').filter({ hasText: words })
 export const key = (el: Locator, name: string) => el.getByRole('button', { name, exact: true }).filter({ visible: true })
+
+/** He scrolls through `card`: an answer that was never on his screen is read by no key for several, nor counted by one (web/src/components/org/had-on-screen.ts). */
+export async function looksThrough(card: Locator): Promise<void> {
+  await expect(async () => {
+    // One look at the page, with no wait for an answer that is had between two looks.
+    await card.evaluate((c) => c.querySelector('[data-not-on-screen]')?.scrollIntoView({ block: 'center' }))
+    await framesDrawn(card.page(), 4)
+    expect(await card.locator('[data-not-on-screen]').allTextContents(), 'answers he has not had in sight').toEqual([])
+  }).toPass({ timeout: 20_000, intervals: [50] })
+}
 
 /** Where each of `els` stands on every frame while `during` runs: the most any edge of it was off. */
 export async function moved(page: Page, els: Locator[], during: () => Promise<void>): Promise<number[]> {
