@@ -3,12 +3,12 @@
  * the reader anchor (reader-anchor.ts), and while the chat loads the hold of a kept place
  * (useReadingPlace.ts) and of its end (load-bottom-pin.ts). It is told after the frame's layout and
  * before its paint: a frame callback alone puts the box back one frame after the change was painted, and
- * a read at the end of each commit laid the page out for it (3 to 9 ms a commit, 2026-12-30).
+ * a read at the end of each commit has the page laid out for it.
  */
 
 /** A page that drew no frame for this long (a hidden tab, one long task) showed the reader nothing: that
  *  time is none of a hold's. A hidden tab loads no picture and draws no row on its way in, so all of it
- *  came once the page was shown and the hold was over (2026-12-30: 246 px off, for good). */
+ *  comes once the page is shown: with that time counted, the hold would be over by then. */
 export const NO_FRAME_MS = 1_000;
 
 /**
@@ -16,7 +16,7 @@ export const NO_FRAME_MS = 1_000;
  * (globals.css: `display: contents`): the rows in it are watched, not it. Told by its class, never
  * by its style: a row added under the chat is looked at right after the commit that added it, and
  * asking its style there has the browser work out the style of all that commit changed, before the
- * frame does (2026-12-14, WebKit: a forced layout in a page switch for each row added).
+ * frame does (in WebKit, a forced layout in a page switch for each row added).
  * tests/web/live-row-wrapper.test.ts holds this name, the chat's wrapper and the stylesheet's rule
  * for it to one source.
  */
@@ -36,10 +36,9 @@ const boxRows = new WeakMap<HTMLElement, BoxRows>();
  * commit's own hold hears of that by itself). Returns the end.
  *
  * Everyone watching one box shares one observer of each kind: the reader anchor watches its chat for as
- * long as it is drawn, and while it loads the hold of a kept place and the end pin watch it too. Three
- * observers of the same rows had the browser call three callbacks a frame, each with its own microtask
- * checkpoint, and observe every row that came three times (2026-12-30: some 90 calls more in each open
- * of a chat at its end).
+ * long as it is drawn, and while it loads the hold of a kept place and the end pin watch it too. An
+ * observer for each would have the browser call each one's callback a frame, with a microtask checkpoint of
+ * its own, and observe every row that comes once for each.
  */
 export function watchRows(box: HTMLElement, changed: (entries: ResizeObserverEntry[]) => void, gone = false): () => void {
   if (typeof ResizeObserver === 'undefined') return () => {};
@@ -101,7 +100,7 @@ function watchBoxRows(box: HTMLElement): BoxRows {
       for (const child of el.children) watch(child);
     } else {
       // Its border box: a row whose own padding changes moves what is under it, with no content box
-      // changed (2026-12-28: 240 px, tests/e2e/browser/chat-still-while-reading.spec.ts).
+      // changed (tests/e2e/browser/chat-still-while-reading.spec.ts).
       sizes.observe(el, { box: 'border-box' });
     }
   };

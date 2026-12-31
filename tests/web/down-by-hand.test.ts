@@ -1,9 +1,9 @@
 /**
  * The reader's own ways down a chat that the chat hears of by its scrolls alone
- * (web/src/components/sessions/down-by-hand.ts): its scrollbar in his hand, and a scroll key after he clicked on
- * its text, which goes to the page. A chat read 50 px over its end and loaded anew follows its end again only by
- * his own way down (follow-resume.ts `'place'`), so without these he stood at the very end and the next reply ran
- * away under him (2026-12-30). The real chat: tests/e2e/browser/place-kept-while-rows-come.spec.ts.
+ * (web/src/components/sessions/down-by-hand.ts): a drag of its scrollbar, and a scroll key after a click on
+ * its text, which goes to the page. A chat read just over its end and loaded anew follows its end again only by
+ * the reader's own way down (follow-resume.ts `'place'`), so without these it would stand at the very end and the
+ * next reply would run away under the reader. The real chat: tests/e2e/browser/place-kept-while-rows-come.spec.ts.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -35,15 +35,15 @@ function fire(on: Element, type: string, more: Record<string, unknown> = {}): vo
 }
 const press = (on: Element): void => { fire(on, 'pointerdown'); fire(on, 'pointerup') }
 const el = (id: string): HTMLElement => document.getElementById(id)!
-/** He read 50 px over the end, the chat landed there, and a scroll brings it down to its end: whether it follows again. */
+/** Read 50 px over the end, the chat landed there, and a scroll brings it down to its end: whether it follows again. */
 const follows = (of: DownByHand = hand): boolean => followResumes({ leftAt: 3850, highestSinceLeft: 3850 }, 3900, 0, of.his(), 'place')
 
 describe('a chat that landed 50 px over its end', () => {
-  it('does not follow by a scroll no hand of his made', () => {
+  it('does not follow by a scroll no hand of the reader made', () => {
     expect(follows()).toBe(false)
   })
 
-  it('follows once he drags its scrollbar down, however long he holds it, and by no later scroll', () => {
+  it('follows once its scrollbar is dragged down, however long it is held, and by no later scroll', () => {
     fire(box, 'pointerdown')
     expect(follows()).toBe(true)
     vi.advanceTimersByTime(20_000)
@@ -69,8 +69,8 @@ describe('a chat that landed 50 px over its end', () => {
     }
   })
 
-  // A divider he drags narrows the chat, and the app scrolls it down to keep his line.
-  it('does not by a press held somewhere else, however he pressed the chat before', () => {
+  // A dragged divider narrows the chat, and the app scrolls it down to keep the reader's line.
+  it('does not by a press held somewhere else, however the chat was pressed before', () => {
     press(box)
     vi.advanceTimersByTime(60_000)
     fire(el('out'), 'pointerdown')

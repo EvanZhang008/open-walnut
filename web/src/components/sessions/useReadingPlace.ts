@@ -149,10 +149,10 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     const key = keyRef.current;
     if (!shown() || !el || key === null || pending.current || hold.current) return;
     const place = readPlace(el, boxId);
-    // A box with no row drawn stands at its end too: no place of his.
+    // A box with no row drawn stands at its end too: no place of the reader's.
     if (!place) return;
     // Left while it follows its end, it may have grown with the follow still to come (a hidden tab draws no frame): the end is
-    // his place. Also from up to 80 px over it: he follows it there too, and the next reply takes him to it.
+    // the reader's place. Also from inside the band over it: the chat follows its end there too, and the next reply goes to it.
     const atBottom = place.atBottom || (asLeft && isAtBottom.current);
     if (place.rows.length === 0 && (!atBottom || !el.querySelector('[data-message-id]'))) return;
     if (asLeft) { keepAsLeft(argsRef.current.sessionId, key, { ...place, atBottom }); return; }
@@ -429,10 +429,10 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       // A page leaving runs no timer: his last scroll is written before it goes (flushPlaces).
       // A phone hides a page before it throws it away and seldom says pagehide, and a hidden
       // page's timers stop: hidden is a leave too.
-      // And what he sees as he goes is where this window comes back to, where this box keeps the place:
-      // his scroll may be old by now. What he saw last, that is: a page already hidden (a reload behind
-      // another tab) shows him nothing, and what it drew since without a frame to follow its end is no
-      // place of his (2026-12-30: 2 chats of 24 came back 384 px over their end, and followed it no more).
+      // And what is on screen as the page goes is where this window comes back to, where this box keeps the
+      // place: the last reader scroll may be old by now. What was seen last, that is: a page already hidden (a
+      // reload behind another tab) shows nothing, and what it drew since without a frame to follow its end is
+      // no place of the reader's: kept, the chat would come back over its end and follow it no more.
       // Asked as the listeners are hung too: hung on a page already hidden, they hear of no change.
       let seenLeft = document.visibilityState === 'hidden';
       const leave = () => {

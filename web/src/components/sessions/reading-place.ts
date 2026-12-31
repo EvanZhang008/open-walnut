@@ -17,11 +17,11 @@
  *
  * Kept in memory and in localStorage per session (the newest MAX_SESSIONS
  * sessions), so a reload and a restart of the Mac app, whose web view drops
- * sessionStorage, land there too. Only his scroll writes that one, which every
- * window of his shares. What a window showed as it was left (`keepAsLeft`) is its own:
+ * sessionStorage, land there too. Only a reader scroll writes that one, which every
+ * window shares. What a window showed as it was left (`keepAsLeft`) is its own:
  * it goes to the tab's sessionStorage, and that window alone goes back there first,
- * until he scrolls that page again. A page no box of the window shows any more is not
- * stored there (`pageShown`): he may read on in another window meanwhile. The pure part is here; the hook that records and restores
+ * until the reader scrolls that page again. A page no box of the window shows any more is not
+ * stored there (`pageShown`): it may be read on in another window meanwhile. The pure part is here; the hook that records and restores
  * is useReadingPlace (same folder).
  */
 
@@ -136,7 +136,7 @@ function writeOwn(): void {
 /**
  * A box shows the page from now until the returned call. A page left for another chat keeps this window's own place
  * until the window goes (the box may only be drawn anew: full screen, another view), and not past it: opened again
- * after a reload, days later, it is where he read it last, in whichever window that was.
+ * after a reload, days later, it is where it was read last, in whichever window that was.
  */
 export function pageShown(sessionId: string, pageKey: string): () => void {
   const key = showingKey(sessionId, pageKey);

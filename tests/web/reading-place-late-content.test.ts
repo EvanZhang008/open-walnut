@@ -220,8 +220,8 @@ describe('a kept place landing and what lands late above it', () => {
 
   it('a chat still too short under the kept row is held past the 1.5 s: what comes late brings the row back to its place', async () => {
     const { c, over, landing } = await landed()
-    // 2026-12-31: the threads' map came 6 to 18 s after the rows and rewrapped them 150 px taller. The hold was over,
-    // and the line at the middle of the box, kept from there on, was that of the chat's end.
+    // On a busy host the threads' map can come long after the rows and rewrap them taller. With the hold over by then,
+    // the line at the middle of the box, kept from there on, would be that of the chat's end.
     tooShort(c, 3000)
     await pass(12_000)
     expect(c.topOf('a')).toBe(100)
@@ -250,7 +250,7 @@ describe('a kept place landing and what lands late above it', () => {
     expect(over[0]! - began).toBeLessThan(30_100)
   })
 
-  it('his input ends the hold of a chat too short at once', async () => {
+  it('the reader\'s input ends the hold of a chat too short at once', async () => {
     const { c, over } = await landed()
     tooShort(c, 3000)
     await pass(3000)
@@ -388,7 +388,7 @@ describe('time in which the page drew no frame is none of the hold\'s', () => {
     clock += 8 * 60_000
     await pass(600)
     expect(landing()).toBe(true)
-    // A lazy picture loads once the tab is seen, between his row's top and the middle of the box.
+    // A lazy picture loads once the tab is seen, between the reader's row's top and the middle of the box.
     c.state.late = 260
     await pass(32)
     expect(c.topOf('a')).toBe(-150)
@@ -397,8 +397,8 @@ describe('time in which the page drew no frame is none of the hold\'s', () => {
   })
 })
 
-describe('the place kept as the page leaves is what he sees then', () => {
-  /** His key scrolled the box: his place is written once the scroll rests. */
+describe('the place kept as the page leaves is what is on screen then', () => {
+  /** A key of the reader's scrolled the box: the place is written once the scroll rests. */
   const scrolls = async (c: ReturnType<typeof chat>, to: number) => {
     document.dispatchEvent(new window.Event('keydown'))
     c.box.scrollTop = to
@@ -413,7 +413,7 @@ describe('the place kept as the page leaves is what he sees then', () => {
   }
   afterEach(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }) })
 
-  it('his line kept under a row that grew after his last scroll: that row\'s new top', async () => {
+  it('the line kept under a row that grew after the last reader scroll: that row\'s new top', async () => {
     const { c, landing } = await landed()
     await pass(1700)
     expect(landing()).toBe(false)
@@ -464,7 +464,7 @@ describe('the place kept as the page leaves is what he sees then', () => {
     expect(getPlace('s', '')!.atBottom).toBe(true)
   })
 
-  it('a chat that followed its end after his scroll near it: its end', async () => {
+  it('a chat that followed its end after a reader scroll near it: its end', async () => {
     const { c } = await landed()
     await pass(1700)
     await scrolls(c, 4700 - 800 - 50)
@@ -488,7 +488,7 @@ describe('the place kept as the page leaves is what he sees then', () => {
     isAtBottom.current = false
     leaves()
     expect(getPlace('s', '')!.atBottom).toBe(true)
-    // Shown again, what it shows as it goes is his.
+    // Shown again, what it shows as it goes is the reader's.
     hidden(false)
     leaves()
     expect(getPlace('s', '')!).toMatchObject({ atBottom: false, rows: [{ id: 'd' }] })
@@ -508,7 +508,7 @@ describe('the place kept as the page leaves is what he sees then', () => {
     expect(getPlace('s', '')!.atBottom).toBe(true)
   })
 
-  it('a chat put back in the box while the page is hidden keeps the end he left it at', async () => {
+  it('a chat put back in the box while the page is hidden keeps the end it was left at', async () => {
     const { c, isAtBottom, shows } = await landed()
     await pass(1700)
     await scrolls(c, 99_999)
@@ -524,7 +524,7 @@ describe('the place kept as the page leaves is what he sees then', () => {
     expect(getPlace('s', '')!.atBottom).toBe(true)
   })
 
-  it('a page reloaded as he reads it keeps what it shows then', async () => {
+  it('a page reloaded while it is read keeps what it shows then', async () => {
     const { c, isAtBottom } = await landed()
     await pass(1700)
     await scrolls(c, 99_999)
@@ -535,7 +535,7 @@ describe('the place kept as the page leaves is what he sees then', () => {
     expect(getPlace('s', '')!).toMatchObject({ atBottom: false, rows: [{ id: 'd' }] })
   })
 
-  it('a box he did not scroll leaves the place as it is: another box of the same page may have it', async () => {
+  it('a box the reader did not scroll leaves the place as it is: another box of the same page may have it', async () => {
     const { c } = await landed()
     await pass(1700)
     c.state.scrollTop += 45
@@ -597,7 +597,7 @@ describe('one chat in two windows', () => {
     leaves()
     const again = await page()
     expect(again.getPlace('s', '')!.rows[0]).toMatchObject({ id: 'a', top: -345 })
-    // His next scroll of that page here is the place from then on, for every window.
+    // The reader's next scroll of that page here is the place from then on, for every window.
     again.setPlace('s', '', place('b'))
     expect(again.getPlace('s', '')!.rows[0]!.id).toBe('b')
     again.flushPlaces()
@@ -605,9 +605,9 @@ describe('one chat in two windows', () => {
     expect((await page()).getPlace('s', '')!.rows[0]!.id).toBe('b')
   })
 
-  it.each([['the box showed another chat since', 'other'], ['the box is gone since', null]])('%s: after a reload the chat opens where he read it last, in the other window', async (_name, next) => {
+  it.each([['the box showed another chat since', 'other'], ['the box is gone since', null]])('%s: after a reload the chat opens where it was read last, in the other window', async (_name, next) => {
     const { c, shows } = await readHere()
-    // Something grew above him, and another tab is in front for a while: what this one shows is kept as its own.
+    // Something grew above the reader, and another tab is in front for a while: what this one shows is kept as its own.
     c.state.scrollTop += 45
     c.box.dispatchEvent(new window.Event('scroll'))
     leaves()

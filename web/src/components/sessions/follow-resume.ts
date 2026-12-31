@@ -24,9 +24,9 @@ export interface FollowLeave {
 }
 
 /**
- * His leaving point once he turned following off at `scrollTop`. The first one stands while he reads on. One that is
- * not his does not: the hold that landed a kept place (`'place'`) set it where the box stood then, and with rows
- * drawn above since, a small wheel up read as below it and brought following back.
+ * The reader's leaving point once they turned following off at `scrollTop`. The first one stands while they read on.
+ * One the reader did not make does not: the hold that landed a kept place (`'place'`) set it where the box stood then,
+ * and with rows drawn above since, a small wheel up would read as below it and bring following back.
  */
 export function leaveAt(scrollTop: number, leave: FollowLeave | null, following: boolean, atCard: boolean | 'choice' | 'row' | 'place'): FollowLeave {
   return following || !leave || atCard === 'place' ? { leftAt: scrollTop, highestSinceLeft: scrollTop } : leave;
@@ -60,8 +60,8 @@ export const READER_DOWN_MS = 500;
  * moved the view since. A scroll is not his then: the card above the chat left
  * as he chose, the chat got taller, the browser moved it to its new end, and
  * that scroll took following back, so his own row pushed the card he had pressed
- * up 109 px (2026-12-29). A kept place that landed over the end is the same (`'place'`), and there `leave`
- * is no leaving of his either: it says where the box stood as the hold that landed it took the box.
+ * up. A kept place that landed over the end is the same (`'place'`), and there `leave`
+ * is no leaving of the reader's either: it says where the box stood as the hold that landed it took the box.
  */
 export function followResumes(leave: FollowLeave | null, scrollTop: number, gap: number, readerDown = false, atCard: boolean | 'choice' | 'row' | 'place' = false): boolean {
   if (!leave || atCard === 'place') return !atCard || readerDown;

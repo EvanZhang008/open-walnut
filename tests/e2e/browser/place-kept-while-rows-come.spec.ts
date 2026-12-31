@@ -1,12 +1,12 @@
 /**
  * The line a reader reads stands still from the first frame that shows it. After a load a long chat adds
- * its older rows above him in steps, and the row he reads was put back a frame after each step was
- * painted: 15 to 17 px off for that frame, about 31,900 px near the top of a chat (2026-12-30).
+ * its older rows above the reader in steps, and the row being read must be back in the frame that paints
+ * each step, not a frame after it.
  *
  * Four chats side by side, each read at another depth. The page is loaded anew in view, or it moves
  * itself to another build behind another tab (web/src/utils/self-move.ts) and is shown at once, after
  * 3 s, and after 25 s, when every hold of its own is long over. Each painted frame is read. Then what
- * moves a chat after his last scroll, and what grows only once the page is in view again.
+ * moves a chat after the last reader scroll, and what grows only once the page is in view again.
  *
  * Chromium is driven over raw CDP, so the browser itself hides the tab, as hidden-tab-moves-itself.spec.ts
  * says; the clock is put on there too. Bundle drift needs the hashed production build: PW_BUILT_SPA=1.
@@ -22,9 +22,9 @@ import { PLACE_CHATS, PLACE_PICTURE_TURN, PLACE_TURNS, placeRow, rowsToEnd } fro
 
 const MIN = 60_000
 /**
- * How far a painted frame may show his row from where he left it. This screen has one device pixel to a CSS
+ * How far a painted frame may show the reader's row from where it was left. This screen has one device pixel to a CSS
  * pixel, so a box can only be scrolled by whole pixels, and a hold leaves a row up to 1 px off (the end of a
- * chat up to 2) before it moves the box: up to 2.4 px were read with nothing to put back.
+ * chat up to 2) before it moves the box.
  */
 const STILL_PX = 3
 /** How long the frames are read once the page is in view, and how long no chat has drawn another row by then. */
@@ -41,7 +41,7 @@ interface Stop { name: string; turn: number; which: 'ask' | 'answer'; top: numbe
 const END: Stop = { name: 'the very end', turn: -1, which: 'ask', top: 0 }
 const stopAt = (turn: number, which: 'ask' | 'answer', top: number): Stop => ({ name: `${rowsToEnd(turn, which)} rows from the end`, turn, which, top })
 const PICTURE: Stop = { ...stopAt(PLACE_PICTURE_TURN, 'answer', 40), name: 'above a picture' }
-/** 50 px over the end: he scrolled up, and the chat still follows its end. */
+/** 50 px over the end: scrolled up by the reader, and the chat still follows its end. */
 const JUST_OVER_THE_END: Stop = { ...END, name: 'just over the end', top: -50 }
 const STOPS = [END, stopAt(PLACE_TURNS - 1, 'ask', -10), stopAt(PLACE_TURNS - 6, 'answer', -140), stopAt(0, 'answer', -75)]
 
@@ -84,7 +84,7 @@ function before({ sids, flags, visitor, stillPx }: { sids: string[]; flags: stri
     return { rows, atEnd: gapOf(box) <= 24 }
   }
   const was = JSON.parse(sessionStorage.getItem('pw-was') ?? 'null') as Record<string, Look> | null
-  /** How far his row stands from where it stood; null while the chat has not drawn it. */
+  /** How far the reader's row stands from where it stood; null while the chat has not drawn it. */
   const off = (sid: string): number | null => {
     const box = boxOf(sid), place = was?.[sid]
     if (!box || !place) return null
@@ -245,15 +245,15 @@ async function movesItself(tab: Tab, shownAfter: number): Promise<void> {
   await send('Target.closeTarget', { targetId: other.targetId })
 }
 
-/** Every frame painted since the page is in view showed each chat's row where he left it. */
+/** Every frame painted since the page is in view showed each chat's row where the reader left it. */
 async function stoodStill(tab: Tab, stops: Stop[]): Promise<void> {
   await expect.poll(() => tab.run<boolean>(`!window.firstPage && performance.now() - (window.pwShownAt ?? Infinity) > ${WATCH_MS} && window.pwSeen.every((s) => s.frames > 0 && performance.now() - s.grewAt > ${QUIET_MS})`).catch(() => false), { timeout: 2 * MIN, message: 'every chat has drawn its rows in view' }).toBe(true)
   const seen = await tab.run<Array<{ frames: number; off: Array<{ ms: number; px: number }>; most: number; last: number | null; rows: number }>>('window.pwSeen')
   const said = seen.map((s, i) => `${stops[i]!.name}: ${s.frames} frames, ${s.off.length} off${s.off.length ? `, ${s.off.slice(0, 6).map((o) => `${o.px} px at ${o.ms} ms`).join(', ')}` : ''}, at most ${s.most} px, last ${s.last}, ${s.rows} rows`)
   console.log(said.join('\n'))
   for (const [i, s] of seen.entries()) {
-    expect.soft(s.frames, `${stops[i]!.name}: his row was drawn`).toBeGreaterThan(0)
-    expect.soft(s.off, `${stops[i]!.name}: every painted frame shows it where he left it`).toEqual([])
+    expect.soft(s.frames, `${stops[i]!.name}: the reader's row was drawn`).toBeGreaterThan(0)
+    expect.soft(s.off, `${stops[i]!.name}: every painted frame shows it where it was left`).toEqual([])
   }
 }
 
@@ -282,7 +282,7 @@ async function turnComes(tab: Tab): Promise<void> {
 const visitorOf = (state: unknown) => (state && typeof state === 'object' ? (state as { origins: Array<{ localStorage: Array<{ name: string; value: string }> }> }).origins.flatMap((o) => o.localStorage) : [])
 
 for (const [name, shownAfter] of [['loaded anew in view', null], ['moved by itself and shown at once', 0], ['moved by itself and shown after 3 s', 3_000], ['moved by itself and shown after 25 s', 25_000]] as const) {
-  test(`${name}, no painted frame shows his line elsewhere`, async ({ baseURL, storageState }) => {
+  test(`${name}, no painted frame shows the reader's line elsewhere`, async ({ baseURL, storageState }) => {
     const tab = await openHome(baseURL!, visitorOf(storageState))
     for (const [i, stop] of STOPS.entries()) await readAt(tab, i, stop)
     await later(2_500)
@@ -295,7 +295,7 @@ for (const [name, shownAfter] of [['loaded anew in view', null], ['moved by itse
 }
 
 // Before the cases that add a turn: with that turn as its last screen, a chat hardly grows with its map, and is never too short.
-test('read just over the end, a chat whose threads come seconds after its rows is back where he read it', async ({ baseURL, storageState }) => {
+test('read just over the end, a chat whose threads come seconds after its rows is back where it was read', async ({ baseURL, storageState }) => {
   const tab = await openHome(baseURL!, visitorOf(storageState))
   await allRows(tab)
   for (const i of SIDS.keys()) await readAt(tab, i, JUST_OVER_THE_END)
@@ -306,23 +306,23 @@ test('read just over the end, a chat whose threads come seconds after its rows i
   await leaves(tab)
   await tab.recordsHeld()
   await tab.reload()
-  // Its record brings a chat's threads, and with them the map beside its rows, which wraps them taller: until then the chat is too short under his row.
+  // Its record brings a chat's threads, and with them the map beside its rows, which wraps them taller: until then the chat is too short under the reader's row.
   await expect.poll(() => tab.run<boolean>(`!window.firstPage && ${JSON.stringify(SIDS)}.every((s) => (window.pwLook?.(s)?.rows.length ?? 0) > 0)`).catch(() => false), { timeout: 2 * MIN, message: 'every chat has rows' }).toBe(true)
   // Longer than a place is held for content that lands late (HOLD_LATE_MAX_MS), shorter than one waits for its rows (PENDING_MS).
   await later(12_000)
   expect(await tab.run<number>(`document.querySelectorAll('.session-panel .session-history .thread-map').length`), 'no map yet').toBe(0)
   console.log(`before its threads came: ${(await gaps()).join(', ')} px from the end`)
-  expect(Math.max(...await gaps()), 'each is still too short for his row, and stands at its end').toBeLessThanOrEqual(STILL_PX)
+  expect(Math.max(...await gaps()), 'each is still too short for the reader\'s row, and stands at its end').toBeLessThanOrEqual(STILL_PX)
   for (const goOn of records!.splice(0)) goOn()
   records = null
   await expect.poll(() => tab.run<boolean>(`document.querySelectorAll('.session-panel .session-history .thread-map').length === ${SIDS.length} && window.pwSeen.every((s) => performance.now() - s.grewAt > ${QUIET_MS})`), { timeout: 2 * MIN, message: 'every chat has its map and all its rows' }).toBe(true)
   const off = await tab.run<Array<number | null>>('window.pwSeen.map((s) => s.last === null ? null : Math.round(s.last * 10) / 10 || 0)')
-  console.log(`after its threads came: ${(await gaps()).join(', ')} px from the end, his row ${off.join(', ')} px off`)
-  for (const [i, px] of off.entries()) expect.soft(Math.abs(px ?? Infinity), `chat ${i + 1}: his row stands where he left it`).toBeLessThanOrEqual(STILL_PX)
+  console.log(`after its threads came: ${(await gaps()).join(', ')} px from the end, the reader's row ${off.join(', ')} px off`)
+  for (const [i, px] of off.entries()) expect.soft(Math.abs(px ?? Infinity), `chat ${i + 1}: the reader's row stands where it was left`).toBeLessThanOrEqual(STILL_PX)
   await send('Target.closeTarget', { targetId: tab.target })
 })
 
-test('what comes only once the page is in view again leaves his line where it was', async ({ baseURL, storageState }) => {
+test('what comes only once the page is in view again leaves the reader\'s line where it was', async ({ baseURL, storageState }) => {
   const stops = [PICTURE, JUST_OVER_THE_END, PICTURE, JUST_OVER_THE_END]
   const tab = await openHome(baseURL!, visitorOf(storageState))
   for (const [i, stop] of stops.entries()) await readAt(tab, i, stop)
@@ -351,7 +351,7 @@ test('read in two windows, each comes back to its own place', async ({ baseURL, 
 })
 
 // The last two add a turn to every chat.
-test('what moved the chat after his last scroll is in the place the page keeps', async ({ baseURL, storageState }) => {
+test('what moved the chat after the last reader scroll is in the place the page keeps', async ({ baseURL, storageState }) => {
   const stops = [JUST_OVER_THE_END, PICTURE, JUST_OVER_THE_END, PICTURE]
   const tab = await openHome(baseURL!, visitorOf(storageState), true)
   for (const [i, stop] of stops.entries()) await readAt(tab, i, stop)
@@ -364,14 +364,14 @@ test('what moved the chat after his last scroll is in the place the page keeps',
   await send('Target.closeTarget', { targetId: tab.target })
 })
 
-// Read 50 px over the end and loaded anew, a chat follows its end again by his own way down and by nothing else. The wheel
+// Read 50 px over the end and loaded anew, a chat follows its end again by the reader's own way down and by nothing else. The wheel
 // tells the chat of itself; a drag of its scrollbar and a key on the page it hears of by its scrolls alone (down-by-hand.ts).
 test('taken to its end by the scrollbar, a key or the wheel, a chat follows its end again', async ({ baseURL, storageState }) => {
   const tab = await openHome(baseURL!, visitorOf(storageState))
   // A part of a pixel past its end rounds to -0, which the browser's protocol sends as no number.
   const gap = (i: number) => tab.run<number>(`(() => { const b = ${boxAt(i)}; return Math.round(b.scrollHeight - b.clientHeight - b.scrollTop) || 0 })()`)
   const gaps = async () => [await gap(0), await gap(1), await gap(2), await gap(3)]
-  // Every row is there before he reads: what comes above a chat he just scrolled up counts for his way down (follow-resume.ts `leftAt`).
+  // Every row is there before the reading: what comes above a chat just scrolled up counts for the way down (follow-resume.ts `leftAt`).
   await allRows(tab)
   for (const i of SIDS.keys()) await readAt(tab, i, JUST_OVER_THE_END)
   await later(2_500)
@@ -405,7 +405,7 @@ test('taken to its end by the scrollbar, a key or the wheel, a chat follows its 
 
   await later(1_000)
   await turnComes(tab)
-  await expect.poll(() => gap(3), { timeout: 30_000, message: 'the turn is drawn under the chat he left where it was' }).toBeGreaterThan(200)
+  await expect.poll(() => gap(3), { timeout: 30_000, message: 'the turn is drawn under the chat left where it was' }).toBeGreaterThan(200)
   await later(3_000)
   const ends = (await gaps()).slice(0, 3)
   console.log(`after the turn: ${ends.join(', ')} px from the end, the chat left alone ${await gap(3)}`)

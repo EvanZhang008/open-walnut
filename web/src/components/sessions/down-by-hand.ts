@@ -1,11 +1,11 @@
 /**
- * The reader's own ways down a scroll box that it hears of by its scrolls alone: its scrollbar in his hand, and a
+ * The reader's own ways down a scroll box that it hears of by its scrolls alone: a drag of its scrollbar, and a
  * scroll key with nothing on the page focused, which goes to the box pressed last. A wheel, a finger and a key
- * inside the box tell of themselves (SessionChatHistory `readerMovesDown`). Without these, a chat read 50 px over
- * its end and loaded anew was taken to its end and did not follow it (2026-12-30).
+ * inside the box tell of themselves (SessionChatHistory `readerMovesDown`). Without these, a chat read just over
+ * its end and loaded anew would be taken to its end and not follow it.
  *
- * A page shows many chats, and each is scrolled by the app too (a divider he drags narrows it, and his line is put
- * back): a press or a key that went anywhere else is no hand on this one.
+ * A page shows many chats, and each is scrolled by the app too (a dragged divider narrows it, and the reader's line is
+ * put back): a press or a key that went anywhere else is no hand on this one.
  */
 import { pointerHeld } from '@/utils/still-watch';
 import { READER_DOWN_MS } from './follow-resume';
@@ -13,7 +13,7 @@ import { READER_DOWN_MS } from './follow-resume';
 const DOWN_KEYS = new Set(['End', 'PageDown', 'ArrowDown', ' ']);
 
 export interface DownByHand {
-  /** Whether a scroll down the box is told of now is his. */
+  /** Whether a scroll down the box is told of now is the reader's. */
   his: () => boolean;
   end: () => void;
 }

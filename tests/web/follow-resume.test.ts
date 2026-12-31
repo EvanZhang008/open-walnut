@@ -28,7 +28,7 @@ describe('followResumes', () => {
   })
 
   // The hold that landed the place told the chat of a scroll, so the chat has a leaving point where the box stood then.
-  it('a kept place landed over the end: only his own way down resumes it, wherever the hold took the box', () => {
+  it('a kept place landed over the end: only the reader\'s own way down resumes it, wherever the hold took the box', () => {
     const hold = { leftAt: LEFT - 246, highestSinceLeft: LEFT - 246 }
     // Heard late, the hold's own scroll stands below that point, then at the end.
     expect(followResumes(hold, LEFT - 50, 50, false, 'place')).toBe(false)
@@ -37,12 +37,12 @@ describe('followResumes', () => {
     expect(followResumes(hold, LEFT, 0, true, 'place')).toBe(true)
   })
 
-  it('a small wheel up from a kept place is his leaving, not a return below where the hold took the box', () => {
-    // The hold took the box, then 286 px of rows came above and it put his row back.
+  it('a small wheel up from a kept place is the reader\'s leaving, not a return below where the hold took the box', () => {
+    // The hold took the box, then 286 px of rows came above and it put the reader's row back.
     const hold = { leftAt: 3554, highestSinceLeft: 3554 }
     const his = leaveAt(3850, hold, false, 'place')
     expect(followResumes(his, 3840, 60)).toBe(false)
-    // While he reads on, the point he left at stands; following again, the next one is new.
+    // While they read on, the point they left at stands; following again, the next one is new.
     expect(leaveAt(3700, his, false, false)).toEqual(his)
     expect(leaveAt(3900, his, true, false)).toEqual({ leftAt: 3900, highestSinceLeft: 3900 })
     expect(leaveAt(3900, null, false, 'row')).toEqual({ leftAt: 3900, highestSinceLeft: 3900 })

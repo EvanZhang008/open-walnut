@@ -1,12 +1,12 @@
 /**
  * What stands over a chat's rows ("Load earlier turns", the first prompt's card) can be the first line
- * the box shows, and so the line anchor's. Older rows open under it and over the rows he reads: the
- * reader anchor puts his row back, and the line over the rows did not go with it.
+ * the box shows, and so the line anchor's. Older rows open under it and over the rows being read: the
+ * reader anchor puts the reader's row back, and the line over the rows does not go with it.
  *
- * 2026-12-31, Chromium, a page of four chats: he had scrolled a chat up to 35 px from its top and a panel
- * beside it closed. The box got wider, the line anchor watched the button's line for the next frames, and
- * the window opened 9 rows meanwhile: the reader anchor wrote 2429, and 13 ms later the line anchor wrote
- * 35 back, for the button. His row stood some 2,300 px down from then on.
+ * It takes a chat scrolled up almost to its top whose box gets wider (a panel beside it closes): the line
+ * anchor watches the button's line for the next frames, and the window opens older rows meanwhile. The
+ * reader anchor's write must stand: the line anchor may not write the button's old place back over it, or
+ * the reader's row stands down by all the rows that opened.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, act } from '../../web/node_modules/react/index.js';
@@ -22,7 +22,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimental: () => t
 /** useLineAnchor CHASE_FRAMES: the frames a put back line is watched after the resize's own write. */
 const CHASE_FRAMES = 4;
 const ROWS = 8;
-/** The line over the rows is cut by the edge and still the first one he sees. */
+/** The line over the rows is cut by the edge and still the first one on screen. */
 const READER_AT = 35;
 
 beforeAll(installLineAnchorPage);
@@ -73,7 +73,7 @@ describe('the first line the box shows stands over the chat\'s rows', () => {
     expect(reader.put(true)).toBe(true);
   };
 
-  it('older rows opened under it while it is being put back: his line stays, in the next frame and after', async () => {
+  it('older rows opened under it while it is being put back: the reader\'s line stays, in the next frame and after', async () => {
     const { c, reader, his } = await open();
     const was = his();
     widthIs(c, 900);
@@ -85,7 +85,7 @@ describe('the first line the box shows stands over the chat\'s rows', () => {
     expect(his()).toBe(was);
   });
 
-  it('kept for a width the box left, it is let go of too: his line stays as the box is that wide again', async () => {
+  it('kept for a width the box left, it is let go of too: the reader\'s line stays as the box is that wide again', async () => {
     const { c, reader, his } = await open();
     const was = his();
     widthIs(c, 900);
@@ -104,7 +104,7 @@ describe('the first line the box shows stands over the chat\'s rows', () => {
     const was = his();
     widthIs(c, 900);
     step(c, reader);
-    // The rows over his line are shorter in the next width, with no frame between.
+    // The rows over the reader's line are shorter in the next width, with no frame between.
     for (const i of [1, 2, 3]) c.above[i] = 60;
     widthIs(c, 700);
     frames();

@@ -351,8 +351,8 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
 
     /**
      * Another hold scrolled the box to keep the rows where they stood. A line over all the rows did not go
-     * with them (older rows opened between the two), so it is not where he reads: put back, it takes his rows
-     * away (2026-12-31, "Load earlier turns" at the top of the box: 2,394 px). The line he sees now is.
+     * with them (older rows opened between the two), so it is not where the reader is: put back, it would take
+     * their rows away (as with "Load earlier turns" at the top of the box). The line on screen now is.
      */
     const letGoOverRows = () => {
       if (origin && !lineInRows(origin.a, el)) origin = null;
