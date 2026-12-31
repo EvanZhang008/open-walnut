@@ -242,13 +242,19 @@ describe('the card that took the question leaves needs without his answer', () =
       opener: { text: 'The compost comes on Friday.', at: ago(90), from: 'node', by: `task:${id}` }, messages: [],
     } as OrgThread
     await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, quiet] }, out: null }))
-    // Into the quiet card is refused (the card waiting on him stays); the way the refusal names goes.
-    const refused = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { merge_into: other, left_open: 'none', decision: 'same' }, sid)
-    expect(refused.status, message(refused)).toBe(409)
-    const m = await call(`/tasks/${id}/threads/${other}`, 'PATCH', { merge_into: card, left_open: 'none', decision: 'same' }, sid)
+    // A merge has no direction: asked into the quiet card, it goes in one call, and the card waiting on him is the one that stays.
+    const m = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { merge_into: other, left_open: 'none', decision: 'same' }, sid)
     expect(m.status, message(m)).toBe(200)
     await expectNotAskedAgain(id, 'merged')
     expect(await waiting(id)).toEqual([card])
+    // The question stands on it as it was asked, its choices with it, and the quiet card is no second place of it.
+    const kept = await stored(id, card)
+    expect(kept, JSON.stringify(kept)).toMatchObject({ state: 'needs', askId })
+    expect(kept?.options?.map((o) => o.label), JSON.stringify(kept)).toEqual(BEDS)
+    const asks = [kept?.opener, ...(kept?.messages ?? [])].flatMap((x) => (x as { replies?: Array<{ kind: string; askId?: string; options?: string[]; acted?: unknown }> } | undefined)?.replies ?? []).filter((r) => r.kind === 'ask')
+    expect(asks.map((r) => [r.askId, r.options, !!r.acted]), JSON.stringify(kept)).toEqual([[askId, BEDS, false]])
+    const gone = await stored(id, other)
+    expect(gone?.state === 'needs' && !gone.closed && !gone.movedTo, JSON.stringify(gone)).toBe(false)
   })
 })
 
