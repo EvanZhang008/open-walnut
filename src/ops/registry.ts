@@ -247,7 +247,7 @@ function validateOp(op: WalnutOp): void {
  * `import('./index.js')` — the actions route, the gateway `walnut tools` path,
  * and the plugin op routes would all stay dead until restart.
  */
-export function defineOp(op: WalnutOp): WalnutOp {
+export function defineOp<I extends WalnutOp['input']>(op: WalnutOp & { input: I }): WalnutOp & { input: I } {
   validateOp(op)
   const existing = ops.getEntry(op.name)
   if (existing) {

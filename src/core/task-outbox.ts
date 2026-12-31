@@ -55,6 +55,7 @@ import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
 import { asItsTestRun } from './test-run.js';
 import type { Task } from './types.js';
+import { isCreatedByKey } from './task-create-key.js';
 import { mintTaskOpId } from './task-op-id.js';
 import { opByPerson, type TaskWriter } from './user-ask-park.js';
 import { appendNoteEntry } from './note-sections.js';
@@ -348,7 +349,8 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
 
   if (op.type === 'delete') {
     try {
-      const { task } = await tm.deleteTask(op.id);
+      const { companionTaskId } = await import('./offline-merge/companion-op.js');
+      const { task } = await tm.deleteTask(companionTaskId(op.id));
       const { bus, EventNames } = await import('./event-bus.js');
       // Notify UI + projection exporter (deleteTask itself is emit-silent).
       bus.emit(EventNames.TASK_DELETED, { id: task.id, task }, ['web-ui'], { source: 'cloud-outbox' });
@@ -367,8 +369,21 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
     }
   }
 
+  // A companion's create whose key another payload held here has an id of its own, and its later ops with it.
+  let mark = op.type === 'create' && isCreatedByKey(op.task.created_by_op) ? op.task.created_by_op : undefined;
+  const { companionTaskId, keepCompanionKey } = await import('./offline-merge/companion-op.js');
+  let id = companionTaskId(op.task.id);
+  let existing = await tm.getTask(id).catch(() => undefined);
+  if (existing && existing.id !== id) existing = undefined;
+  if (mark) {
+    id = await keepCompanionKey(op, id, existing);
+    if (existing && existing.id !== id) existing = undefined;
+  }
+  if (id !== op.task.id) {
+    mark = undefined;
+    op = { ...op, task: { ...op.task, id } } as typeof op;
+  }
   const snapshot = op.task;
-  const existing = await tm.getTask(snapshot.id).catch(() => undefined);
 
   // A companion write that carries its bases is merged by field (WP13): the same rules a
   // host journal record gets, so the drain order of the two never matters. A missing row
@@ -387,7 +402,9 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
 
   // The same create already landed (the companion's journal, slice 3d, carries this op id
   // too and stamps it on the row): nothing to do.
-  if (op.type === 'create' && existing && existing.created_by_op === op.opId) {
+  // So did the same key with the same payload, made here before this server was away or by a host's
+  // journal: one key is one task (task-create-key.ts), and the companion's later writes are the task's.
+  if (op.type === 'create' && existing && (existing.created_by_op === op.opId || (mark && existing.created_by_op === mark))) {
     rememberOpId(op.opId);
     return { applied: false, reason: 'unchanged' };
   }
@@ -460,7 +477,7 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
     const [created] = await tm.addTasksBulk([
       {
         ...rest, id, project: snapshotProject, source: bornSource, ...(bornHold ? { sync_hold: bornHold } : {}),
-        created_by_op: op.opId, applied_ops: [`companion|${op.opId}|1`],
+        created_by_op: mark ?? op.opId, applied_ops: [`companion|${op.opId}|1`],
       },
     ]);
     if (created && op.type === 'create' && op.humanTouchAt) await (await import('./recent-task-touch.js')).recordRecentTaskTouch(created.id, 'mobile', op.humanTouchAt);

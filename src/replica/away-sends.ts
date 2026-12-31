@@ -73,7 +73,7 @@ const SESSIONS_TIMEOUT_MS = 3_000
 const PEER_TIMEOUT_MS = 5_000
 const KEPT_LOCAL_SEND_WORDS = 'that task is kept local on your Mac, so this host holds no copy of it and only your Mac delivers a message to it. Nothing was sent; send it again once your Mac is back.'
 /** A plugin job's message takes only these inputs (anything else needs the Mac). */
-const JOB_SEND_KEYS = new Set(['to', 'text', 'title', 'wake', 'expect_reply'])
+const JOB_SEND_KEYS = new Set(['to', 'text', 'title', 'wake', 'expect_reply', 'force', 'reason'])
 
 /** A session of this Walnut on this host, as the daemon lists it (follower.sessions: no aside ones). */
 export interface HostSession { sid: string; title?: string; taskId?: string; taskTitle?: string; state?: string }
@@ -384,11 +384,20 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     const own = (await deps.sessionsOfTask(to)).filter((s) => !!deps.hostKey && str(s.host) === deps.hostKey)
     const s = [...own].sort((x, y) => str(y.startedAt).localeCompare(str(x.startedAt)))[0]
     if (!s) return needsLeaderAnswer('session_on_mac', 'That task has no session on this host; sending to it needs your Mac.')
+    // A finished task takes no message unless forced with a reason, as online.
+    const admitted = await admitComplete(to, b, text, 'send')
+    if ('error' in admitted) return admitted.error
     // A job its host's daemon vouched for is named as its App's job, as the Mac names it (session-send-core.ts).
     const job = deps.vouchedJob ? vouchedActorJob(req, actor, { vouchedJob: deps.vouchedJob }) : null
-    const a = await deps.port.send(w, s.sid, await deps.frame(text, actor, job), undefined, { framed: true })
+    const a = await deps.port.send(w, s.sid, await deps.frame(admitted.text, actor, job), undefined, { framed: true })
     if (a.answered || a.status >= 300) return a
     deps.continued?.(s.sid)
+    // Forced into a finished task: it is open again, as the leader's own send leaves it. Its write goes under
+    // this call's op id (the message went under its message id alone); one that is not kept loses no message.
+    if (admitted.text !== text) {
+      const open = await deps.port.taskUpdate(w, actor, to, { phase: 'IN_PROGRESS' })
+      if (open.answered || open.status >= 300) deps.log('warn', 'replica: a forced message was delivered, and its finished task was not reopened', { taskId: to, opId: w.opId })
+    }
     return { answered: false, status: 200, body: { ...a.body, taskId: to, targetTaskId: to, targetSessionId: s.sid } }
   }
 

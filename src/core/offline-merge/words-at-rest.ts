@@ -14,15 +14,18 @@ export const WORDS_FIELDS: Readonly<Record<string, 'text' | 'words'>> = {
   resume: 'words',
 };
 
-/** A task's note a host delivered (offline-host-core.ts peerOfText): its envelope and words, for the leader's notice only. */
-const NOTE_FIELDS: Readonly<Record<string, readonly string[]>> = { delivery: ['peerOpen', 'peerWords'] };
+/**
+ * Other fields the log never keeps: a task's note a host delivered (offline-host-core.ts peerOfText), its envelope
+ * and words, for the leader's notice only; and a create's idempotency key, which proves who asked (task-create-key.ts).
+ */
+const OTHER_FIELDS: Readonly<Record<string, readonly string[]>> = { delivery: ['peerOpen', 'peerWords'], 'task-create': ['createKey'] };
 
-/** `record` as the conflict log may keep it: a chat message's words as `<field>Chars`. Pure. */
+/** `record` as the conflict log may keep it: a chat message's words, and OTHER_FIELDS, as `<field>Chars`. Pure. */
 export function withoutChatWords<R>(record: R): R {
   if (!record || typeof record !== 'object') return record;
   const r = record as Record<string, unknown>;
   const kind = typeof r.kind === 'string' ? r.kind : '';
-  const fields = [WORDS_FIELDS[kind], ...(NOTE_FIELDS[kind] ?? [])].filter((f): f is string => !!f && typeof r[f] === 'string');
+  const fields = [WORDS_FIELDS[kind], ...(OTHER_FIELDS[kind] ?? [])].filter((f): f is string => !!f && typeof r[f] === 'string');
   if (!fields.length) return record;
   const out: Record<string, unknown> = { ...r };
   for (const f of fields) { delete out[f]; out[`${f}Chars`] = (r[f] as string).length; }

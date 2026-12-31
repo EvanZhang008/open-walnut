@@ -8,9 +8,9 @@
  * reads a person sees a task or a Board through:
  *
  *   GET /tasks, /tasks/enriched, /v1/tasks          each row folded, tasks made
- *                                                   here added (when the query's
- *                                                   filters are ones this file
- *                                                   can check); the copy's order
+ *                                                   here added when it matches the
+ *                                                   query (the route's own filters);
+ *                                                   the copy's order
  *   GET /tasks/:id, /v1/tasks/:id                   the row folded; a task made
  *                                                   here answers 200, not 404
  *   GET /v1/tasks/:id/board[?team=1]                the Board it answers (the team
@@ -49,7 +49,10 @@
  * answer the Mac makes never carries the field, so the Mac's DOM is unchanged.
  */
 
-import { isInboxProject } from '../core/inbox-project.js'
+import { matchesTaskQuery, normalizeTaskQuery } from '../core/task-query.js'
+import { normalizeTags } from '../core/tag-model.js'
+import type { Task } from '../core/types.js'
+import { parseTaskQueryParams, TASK_QUERY_PARAMS } from '../web/routes/task-query-params.js'
 import type { Request, Response, NextFunction, RequestHandler } from 'express'
 import { createBoardOffline, type OfflineSliceBoard } from '../providers/offline-board-core.js'
 import type { Overlay } from './overlay.js'
@@ -114,28 +117,28 @@ function q(req: Request, key: string): string | undefined {
   return typeof s === 'string' ? s : undefined
 }
 
+/** What a task list's query may name beside its filters: how the rows are shown, and a window a new task is always in. */
+const NOT_FILTERS: ReadonlySet<string> = new Set(['fields', 'slim', 'include_completed', 'completedWithinDays'])
+const JUDGED_PARAMS: ReadonlySet<string> = new Set<string>([...TASK_QUERY_PARAMS, 'phase', ...NOT_FILTERS])
+
 /**
- * Whether a task made here belongs in this list: true only when every filter the
- * query names is one checked here (ids, project, pinned, working_set, phase,
- * focus_tier, and a completed window, which a new task is always in); a list with any
- * other filter (a search, tags, a sprint) leaves it out.
+ * Whether a task made here belongs in this list: judged by the route's own filters (task-query-params.ts,
+ * core/task-query.ts matchesTaskQuery), so a tag, a search or a folder finds it as it finds the copy's rows.
+ * A query naming anything else leaves it out: what it asks for is not known here.
  */
 export function createdMatches(req: Request, row: Row): boolean {
-  // completedWithinDays only drops completed tasks older than its window: a task made here is new.
-  const known = new Set(['ids', 'project', 'pinned', 'working_set', 'phase', 'focus_tier', 'fields', 'limit', 'include_completed', 'slim', 'completedWithinDays'])
-  for (const k of Object.keys(req.query)) if (!known.has(k)) return false
-  const ids = q(req, 'ids')
-  if (ids !== undefined && !ids.split(',').includes(row.id)) return false
-  const project = q(req, 'project')
-  // A filter of '' or `Inbox` is the Inbox, which a row says either way (older rows say '').
-  if (project !== undefined && (isInboxProject(project) ? !isInboxProject(String(row.project ?? '')) : String(row.project ?? '') !== project)) return false
-  const pinned = q(req, 'pinned') ?? (q(req, 'working_set') === 'true' ? 'true' : undefined)
-  if (pinned !== undefined && Boolean(row.pinned) !== (pinned === 'true')) return false
+  for (const k of Object.keys(req.query)) if (!JUDGED_PARAMS.has(k)) return false
   const phase = q(req, 'phase')
   if (phase !== undefined && !phase.split(',').includes(String(row.phase ?? ''))) return false
-  const tier = q(req, 'focus_tier')
-  if (tier !== undefined && !tier.split(',').includes(String(row.focus_tier ?? ''))) return false
-  return true
+  try {
+    const query = normalizeTaskQuery(parseTaskQueryParams(req.query as Record<string, unknown>), new Date())
+    // Tags as the leader stores them (`garden` is `label:garden`): the query's are in that form.
+    const tags = Array.isArray(row.tags) ? normalizeTags(row.tags as string[]) : undefined
+    return matchesTaskQuery({ ...row, ...(tags ? { tags } : {}) } as unknown as Task, query)
+  } catch {
+    // The route refused the query with the same words.
+    return false
+  }
 }
 
 /** A list answer with the overlay folded in. */
@@ -236,7 +239,7 @@ export function overlayTiers(body: Record<string, unknown>, overlay: Overlay): T
       // A task made away lands where the Mac's create puts it: pinned (a person's default,
       // or a tier) at the bottom of the board, in its tier.
       const placement = (r.placement ?? {}) as { tier?: string }
-      const row = createdRow(id, (r.fields ?? {}) as Record<string, unknown>, placement, e.at, r.actor)
+      const row = createdRow(id, (r.fields ?? {}) as Record<string, unknown>, placement, e.at, r.actor, r)
       if (row.pinned === true && !pinned.includes(id)) {
         pinned = [...pinned, id]
         tierOf.set(id, typeof placement.tier === 'string' && placement.tier ? placement.tier : undefined)

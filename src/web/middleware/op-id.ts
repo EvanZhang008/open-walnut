@@ -19,6 +19,8 @@
  *     and the replica may already have journaled its retry. With no measured offset for
  *     that host it is never refused on age (the ledger still dedupes). The ledger is read
  *     first: a late copy of a write already applied answers its first answer;
+ *     A create is answered with its task where the row cannot say it (op-id-create.ts): one a
+ *     drain made, and a keyed one, which then says the task was there already;
  *   - the same id on another route answers `409 op_id_reused` and runs nothing there;
  *   - an id whose request was still running when the server that took it stopped (a restart, a
  *     handover that cut it past its settle) answers `409 op_cut_by_restart` and runs nothing: that
@@ -45,6 +47,7 @@ import { answerErrorCode, unconfirmedWrite } from '../../lib/unconfirmed-write.j
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { LOCAL_HOST, lookupApplied, lookupDrained, opInFlight, recordApplied, reserveOp, type LedgerEntry, type LedgerKey, type LedgerOutcome } from '../../core/offline-merge/ledger.js';
+import { answerOfCreateAgain, taskOfCreateAgain } from './op-id-create.js';
 import { hostClockOffset } from '../../core/offline-merge/host-clock.js';
 import { forwardHostOfPeer } from '../../lib/forward-lane-ports.js';
 import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
@@ -134,6 +137,18 @@ function replay(res: Response, entry: LedgerOutcome | LedgerEntry, opId: string)
     return;
   }
   res.json({ ok: entry.outcome === 'applied' || entry.outcome === 'noop', duplicate: true, opId });
+}
+
+/** `replay`, but for a create the ledger's row cannot answer by itself (op-id-create.ts). */
+function answerAgain(req: Request, res: Response, entry: LedgerOutcome | LedgerEntry, opId: string, route: string): void {
+  const taskId = taskOfCreateAgain(entry, route, req.body);
+  if (!taskId) return replay(res, entry, opId);
+  void answerOfCreateAgain(entry, route, taskId).catch(() => null).then((body) => {
+    if (res.writableEnded || res.destroyed) return;
+    if (!body) return replay(res, entry, opId);
+    res.setHeader('x-walnut-op-replayed', '1');
+    res.status(200).json({ ...body, duplicate: true, opId });
+  });
 }
 
 /**
@@ -243,7 +258,7 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
     if (seen) {
       if (seen.route && seen.route !== route) return reused(res, opId, seen.route, route, hostKey);
       log.web.info('op id: a write already applied answers its first answer', { method: req.method, path: req.originalUrl, hostKey, opId, status: seen.status, outcome: seen.outcome });
-      return replay(res, seen, opId);
+      return answerAgain(req, res, seen, opId, route);
     }
     // A copy of a write whose first copy is still running waits for that answer below, never
     // refused on age: the first copy applies, and a "send it again" would apply it twice.
@@ -267,7 +282,7 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
       void held.wait.then((first) => {
         if (res.writableEnded || res.destroyed) return;
         if (first?.route && first.route !== route) return reused(res, opId, first.route, route, hostKey);
-        if (first) return replay(res, first, opId);
+        if (first) return answerAgain(req, res, first, opId, route);
         // The first attempt never answered (its handler was dropped): this one may run.
         opIdMiddleware(opts)(req, res, next);
       });

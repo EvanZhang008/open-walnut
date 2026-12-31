@@ -330,7 +330,7 @@ export type OfflineRecord =
 export type OfflineFieldWrite = { base: unknown; value: unknown }
 export type OfflineRecordV2 =
   | { kind: 'task-fields'; op: 'task_update' | 'task_complete'; taskId: string; fields: Record<string, OfflineFieldWrite> }
-  | { kind: 'task-create'; taskId: string; fields: Record<string, unknown>; placement: { parentTaskId?: string; project?: string; inheritedProject?: string; groupId?: string; tier?: string }; order?: unknown; localOnly?: true; notLocal?: true }
+  | { kind: 'task-create'; taskId: string; fields: Record<string, unknown>; placement: { parentTaskId?: string; project?: string; inheritedProject?: string; groupId?: string; tier?: string }; order?: unknown; localOnly?: true; notLocal?: true; private?: true; createdByKey?: string; createKey?: string }
   | { kind: 'task-move'; taskId: string; anchor: { after?: string; before?: string } | null; tier?: string; base?: unknown }
   | { kind: 'board'; op: string; args: Record<string, unknown>; postId?: string }
   | { kind: 'note'; path: string; noteId?: string; mode: 'put' | 'create' | 'delete'; baseHash: string | null; baseBlob: string | null; oursBlob: string | null }
@@ -1864,7 +1864,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       return !closes || (!!own && own !== x.taskId)
     }
     if (!holdsOwnCloses(home) || !recordsOf(home).some(mayGo)) return []
-    const out = journal.drain(home, { kinds: ['task-fields'], batch: DRAIN_BATCH }).records as unknown as OfflineJournalRecord[]
+    const out = journal.drain(home, { kinds: ['task-fields', 'task-create-keyed'], batch: DRAIN_BATCH }).records as unknown as OfflineJournalRecord[]
     // A task's writes go in their order: none past one that stays here.
     const stays = new Set<string>()
     return out.filter((r) => {
@@ -4071,15 +4071,17 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   /**
    * One write from the replica of `home` (the twin checked the socket's home, the quiet
    * window and the daemon dir's owner). Written only as a kind the leading Mac drains;
-   * a task outside the copy is taken with the replica's base. Never throws.
+   * a task outside the copy is taken with the replica's base. Never throws. `check: true`: whether a
+   * create would be kept now, by every check of a real one, and nothing is kept (task_start_check).
    */
-  function handleFollower(home: string, req: { op?: unknown; args?: unknown; actor?: unknown; opId?: unknown; base?: unknown; measure?: unknown }): GatewayResult {
+  function handleFollower(home: string, req: { op?: unknown; args?: unknown; actor?: unknown; opId?: unknown; base?: unknown; measure?: unknown; check?: unknown }): GatewayResult {
     try {
       const name = typeof req.op === 'string' ? req.op : ''
       const args = (req.args && typeof req.args === 'object' && !Array.isArray(req.args) ? req.args : {}) as Record<string, unknown>
       const actor = actorOf(req.actor, home)
       if (actor === 'older') return fail('needs_leader', 'your Mac runs an older Walnut that cannot take a plugin job\'s change later; it needs your Mac', { detail: { why: 'mac_too_old' } })
       if (!actor) return fail('bad_request', 'follower.op needs an actor (the paired device, a session or a plugin job)')
+      if (req.check === true && name !== 'task_create') return fail('bad_request', 'follower.op: only a task_create is checked ahead')
       if (req.opId !== undefined && (typeof req.opId !== 'string' || !OP_ID_RE.test(req.opId))) return fail('bad_request', 'follower.op: bad opId')
       // A retry of a saved write (its answer was lost) answers the saved record before any
       // gate or base: the overlay already holds the first attempt, so a Board edit's
@@ -4127,7 +4129,26 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         // inherited_project (follower-create-inherited-v1): the project a session's create took from its
         // caller, for this host's readers only; every drain ignores it (replica/away-create-placement.ts).
         // local_only / not_local (follower-create-local-v1): whether its maker keeps it off outside services.
-        const placementKeys = ['parent_task_id', 'project', 'inherited_project', 'group_id', 'focus_tier', 'order', 'id', 'local_only', 'not_local']
+        // private / created_by_key / create_key (follower-create-keyed-v1): only for a Mac that files the task by them,
+        // else it would make a plain task, and a retry of the same key there a second one. The key itself is the
+        // proof this host asked with it (core/task-create-key.ts provenCreateMark): it stays in this journal and
+        // goes to the Mac's drain alone (pendingFor leaves it out).
+        const placementKeys = ['parent_task_id', 'project', 'inherited_project', 'group_id', 'focus_tier', 'order', 'id', 'local_only', 'not_local', 'private', 'created_by_key', 'create_key']
+        const createKey = typeof args.create_key === 'string' ? args.create_key : ''
+        const keyed = typeof args.created_by_key === 'string' ? args.created_by_key : ''
+        if (args.created_by_key !== undefined && !/^idempotent:[0-9a-f]{64}:[0-9a-f]{64}$/.test(keyed)) return fail('bad_request', 'task_create: bad created_by_key')
+        if (!!keyed !== !!createKey || createKey.length > 1024) return fail('bad_request', 'task_create: created_by_key goes with its create_key')
+        if ((keyed || args.private === true) && !drainsKind(home, 'task-create-keyed')) {
+          const asked = [...(args.private === true ? ['local'] : []), ...(keyed ? ['idempotency_key'] : [])]
+          return fail('needs_leader', `your Mac runs an older Walnut that cannot take ${asked.join(', ')} later; the task was not made`, { detail: { why: 'mac_too_old', fields: asked } })
+        }
+        // One key, one task: its id comes from the key, so a pending create of that id is the key's. The
+        // journal is on disk and this check and the append below run in one turn of the loop.
+        const pendingCreate = keyed ? recordsOf(home).find((r) => r.kind === 'task-create' && (r as { taskId?: unknown }).taskId === taskId) as (OfflineRecordV2 & { seq: number; opId?: string; rev?: number; createdByKey?: string }) | undefined : undefined
+        if (pendingCreate) {
+          if (pendingCreate.createdByKey !== keyed) return fail('idempotency_conflict', 'This idempotency key already has a different create payload')
+          return ok({ queued: true, offline: true, kind: 'task-create', seq: pendingCreate.seq, opId: String(pendingCreate.opId), rev: pendingCreate.rev ?? 1, duplicate: true, reused: true, taskId })
+        }
         const fields: Record<string, unknown> = {}
         for (const [k, v] of Object.entries(args)) if (placementKeys.indexOf(k) === -1) fields[k] = v
         const bad = Object.keys(fields).filter((k) => QUEUEABLE.indexOf(k) === -1)
@@ -4141,7 +4162,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         record = {
           kind: 'task-create', taskId, fields, placement, ...(args.order !== undefined ? { order: args.order } : {}),
           ...(args.local_only === true ? { localOnly: true as const } : args.not_local === true ? { notLocal: true as const } : {}),
+          ...(args.private === true ? { localOnly: true as const, private: true as const } : {}), ...(keyed ? { createdByKey: keyed, createKey } : {}),
         }
+        if (req.check === true) return roomFor(home) ?? ok({ checked: true })
       } else if (kind === 'start-asked') {
         // Only a session's: its reply goes back to it, and the Mac starts it as that session.
         if (actor.kind !== 'session') return fail('needs_leader', 'starting this task needs your Mac', { detail: { why: 'start_needs_mac' } })
@@ -5921,9 +5944,14 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }
   }
 
-  /** The replica's overlay (`follower.pending`): pending records past `sinceSeq` and their blobs. */
+  /** The replica's overlay (`follower.pending`): pending records past `sinceSeq` and their blobs, a create's own key left out (handleFollower). */
   function pendingFor(home: string, sinceSeq: unknown) {
     const out = journal.pending(home, typeof sinceSeq === 'number' && sinceSeq > 0 ? sinceSeq : 0)
+    out.records = out.records.map((r) => {
+      if (r.kind !== 'task-create' || (r as { createKey?: unknown }).createKey === undefined) return r
+      const { createKey: _key, ...shown } = r as typeof r & { createKey?: unknown }
+      return shown as typeof r
+    })
     const offset = leaderOffsets.get(home), ackAt = leaderAckAt.get(home)
     // What its sessions opened at the leader and no list has named yet: the follower looks a request up
     // here after its own copy (away-replies.ts requestLookup). An older one reads the records alone.

@@ -266,7 +266,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
     if (!mayWrite(home, actorSid(cmd))) return leaderAnswers('follower.op')
     if (!deps.ownsDir()) return notOwner('follower.op')
     // Waits out another process's journal lock (about 1.3 s) before it answers.
-    const r = await offline.handleFollowerWaiting(home, { op: cmd.op, args: cmd.args, actor: cmd.actor, opId: cmd.opId, base: cmd.base, measure: cmd.measure })
+    const r = await offline.handleFollowerWaiting(home, { op: cmd.op, args: cmd.args, actor: cmd.actor, opId: cmd.opId, base: cmd.base, measure: cmd.measure, check: cmd.check })
     return r.ok ? ok(r.result as Record<string, unknown>) : refused('follower.op', r.error)
   }
 

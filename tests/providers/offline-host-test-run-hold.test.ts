@@ -75,6 +75,7 @@ describe("a test run's write on a host whose Mac is away", () => {
       'src/host-server/alone-api.ts': 1, // after its own label check
       'src/replica/dispatch.ts': 2, // guarded in run()
       'src/replica/front.ts': 1, // the link dispatch.ts asks through
+      'src/replica/start-core.ts': 1, // with `check`: the start check's question, no record is made
       'src/replica/write-port.ts': 1, // through the guarded ReplicaWrite
       'src/replica/ws-writes.ts': 1, // guarded in run()
     })

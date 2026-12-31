@@ -2937,7 +2937,7 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
     }
     // role (additive, 2026-12-30; task_create): Task.role, what the new subtask is to its parent.
     if (role !== undefined && !isTaskRole(role)) { sendError(res, 400, 'bad_request', `role must be one of: ${TASK_ROLES.join(', ')}`); return }
-    const { addTaskIdempotently, validateIdempotencyKey, TaskCreateConflict } = await import('../../core/task-create-idempotency.js')
+    const { addTaskIdempotently, createPayloadOf, validateIdempotencyKey, TaskCreateConflict } = await import('../../core/task-create-idempotency.js')
     if (idempotencyKey !== undefined) {
       try { validateIdempotencyKey(idempotencyKey) }
       catch (error) { sendError(res, 400, 'bad_request', String(error)); return }
@@ -3086,11 +3086,7 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
       caller, decision, title, description: rules.description,
       ...(typeof idempotencyKey === 'string' ? { idempotentId: (await import('../../core/task-create-idempotency.js')).taskIdForKey(idempotencyKey) } : {}),
     })
-    // confirm_new and new_reason are retired and ignored: never part of the idempotency fingerprint,
-    // so an older caller's retry with them reuses its task.
-    const { confirm_new: _confirm, new_reason: _reason, ...fingerprintBody } = (req.body ?? {}) as Record<string, unknown>
-    // A `@tag` host (host-select.ts) is the ask; the host it picked may differ on a retry.
-    if (typeof fingerprintBody.launch_host_asked === 'string') delete fingerprintBody.launch_host
+    const fingerprintBody = createPayloadOf((req.body ?? {}) as Record<string, unknown>)
     const stampedFolder = await createTimeFolder(placementReq, caller, decision).catch(() => undefined)
     const { requestCaller } = await import('../../core/sessions/request-caller.js')
     // A replica's create (a host's own server, the companion) owns nothing: only the leader stamps it.

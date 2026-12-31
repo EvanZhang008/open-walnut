@@ -73,6 +73,8 @@ export interface LedgerOutcome {
   source?: 'http' | 'drain';
   /** `METHOD /path` of the direct write, so the same id on another route is caught. */
   route?: string;
+  /** The task a drained create made, or met under its key: a client's retry of it here is answered with it (web/middleware/op-id-create.ts). */
+  taskId?: string;
 }
 
 export interface LedgerEntry extends LedgerOutcome {

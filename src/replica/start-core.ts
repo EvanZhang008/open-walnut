@@ -19,7 +19,7 @@
  */
 import crypto from 'node:crypto'
 import { projectOrInbox } from '../core/inbox-project.js'
-import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type WriteActor } from './write-port.js'
+import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type WriteActor, type WritePort } from './write-port.js'
 import type { ReplicaWrite, ReplicaWriteResult } from './dispatch.js'
 import type { FreshClaudeStart } from '../core/sessions/fresh-claude-start.js'
 import type { StartCaller } from '../core/sessions/delegated-mode.js'
@@ -30,7 +30,7 @@ import { defaultCwdOnHost } from '../core/sessions/launch-place.js'
 import { askedStartArgs } from '../lib/asked-start-args.js'
 import { handOffOf } from '../core/sessions/send-rules.js'
 import { keptStartAnswer } from '../core/leader/start-kept.js'
-import { capAwayStart } from './start-ceiling.js'
+import { capAwayStart, type NoStartHere } from './start-ceiling.js'
 
 /** The daemon capability a task start here needs (follower.start `run: 'task'`). */
 export const TASK_START_CAP = 'follower-gateway-v1'
@@ -40,6 +40,64 @@ const SESSIONS_TIMEOUT_MS = 3_000
 /** The start inputs a start here takes; any other needs the Mac. */
 // `create_thread`: the create's thread for a start kept for the Mac (ops/tasks.ts); a start here hands no thread.
 const START_KEYS = new Set(['message', 'cwd', 'cwd_chosen', 'host', 'mode', 'model', 'effort', 'engine', 'no_workspace', 'create_thread'])
+
+/** What a start here waits on, in the words both a start and the start check (start-ceiling.ts) say. */
+const NO_START_CAP = 'This host\'s Walnut server cannot start a task\'s session yet; it updates on your Mac\'s next connect.'
+const LIVE_UNREAD = 'This host could not count its live sessions just now'
+const liveLimitWords = (live: number, limit: number) => `This host already runs ${live} live sessions, its limit (${limit})`
+
+/** The live sessions on this host now, by the daemon's own list (null: it could not be read). */
+async function liveHere(deps: Pick<StartCoreDeps<never>, 'request' | 'log'>): Promise<Array<{ sid?: unknown; state?: unknown }> | null> {
+  try {
+    const r = await deps.request('follower.sessions', {}, SESSIONS_TIMEOUT_MS)
+    if (r.ok === false) throw new Error(String(r.error ?? 'refused'))
+    const list = Array.isArray(r.sessions) ? r.sessions as Array<{ sid?: unknown; state?: unknown }> : []
+    return list.filter((s) => s.state === 'working' || s.state === 'idle')
+  } catch (err) {
+    deps.log('warn', 'replica: this host\'s live sessions could not be read for a start', { error: err instanceof Error ? err.message : String(err) })
+    return null
+  }
+}
+
+/** Starts under way in this process: counted against the limit until the daemon lists them. */
+let starting = 0
+
+export interface NoStartHereDeps extends Pick<StartCoreDeps<never>, 'capabilities' | 'request' | 'log' | 'hostKey'> {
+  liveLimit(): number
+  /** The write port, whose own create says whether one would be made (createRefusal). */
+  port: Pick<WritePort, 'createRefusal'>
+}
+
+/**
+ * Whether this host would, without the leader, make a task now and start its session (null: it would), for
+ * a caller that asks before it makes one. The task is one asked `local` under an `idempotency_key`, the most
+ * a create can ask here: the port's own create and the daemon's own checks answer for it (`follower.op` and
+ * `follower.start` with `check`, which keep and start nothing), then a place by the start's own brake.
+ */
+export async function noStartHere(deps: NoStartHereDeps, actor: WriteActor): Promise<NoStartHere | null> {
+  if (deps.capabilities()?.includes(TASK_START_CAP) !== true) return { reason: NO_START_CAP }
+  if (!deps.hostKey) return { reason: 'This host does not know its own name yet, so no start can name it; your Mac tells it on its next connect.' }
+  const ask = async (cmd: string, params: Record<string, unknown>): Promise<ReplicaWriteResult> => {
+    let r: Record<string, unknown>
+    try { r = await deps.request(cmd, params, SESSIONS_TIMEOUT_MS) } catch (err) { r = { ok: false, error: err instanceof Error ? err.message : String(err) } }
+    return r.ok === false
+      ? { kind: 'refused', code: typeof r.errorKind === 'string' ? r.errorKind : 'refused', message: String(r.error ?? 'this host refused').replace(/^follower\.\w+: /, ''), detail: r.detail }
+      : { kind: 'applied', reply: r }
+  }
+  const create = await deps.port.createRefusal({ submit: (op, args, _base, by) => ask('follower.op', { op, args, actor: by, check: true }) }, actor)
+  // The leader answers since this host last heard: the next call is its own.
+  const back = (code: string) => (code === 'leader_answers' ? { passing: true as const } : {})
+  if (create) return { reason: create.message, ...back(create.code) }
+  const start = await ask('follower.start', { run: 'task', check: true, sid: crypto.randomUUID(), actor })
+  if (start.kind === 'refused') {
+    const full = (start.detail as { why?: unknown } | undefined)?.why === 'machine_full'
+    return { reason: start.message, ...(full ? { passing: true as const } : back(start.code)) }
+  }
+  const live = await liveHere(deps)
+  if (!live) return { reason: `${LIVE_UNREAD}. Try again in a moment.`, passing: true }
+  const limit = deps.liveLimit()
+  return live.length + starting >= limit ? { reason: `${liveLimitWords(live.length + starting, limit)}. Try again once one ends.`, passing: true } : null
+}
 
 /** The write a start makes: its op id, the command that starts it, and the record that keeps it. */
 export type StartWrite = Pick<ReplicaWrite, 'opId' | 'call' | 'submit'>
@@ -126,22 +184,8 @@ export function startSessionId(opId: string, taskId: string): string {
 
 export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { start(w: W, ask: StartAsk): Promise<PortAnswer> } {
   const machine = deps.machine ?? 'this host'
-  /** Starts under way here: counted against the limit until the daemon lists them. */
-  let starting = 0
   const here = (s: TaskSession) => !!deps.hostKey && str(s.host) === deps.hostKey
   const latest = (list: TaskSession[]) => [...list].sort((a, b) => str(b.startedAt).localeCompare(str(a.startedAt)))[0]
-
-  /** The live sessions on this host now, by the daemon's own list (null: it could not be read). */
-  async function liveHere(): Promise<Array<{ sid?: unknown; state?: unknown }> | null> {
-    try {
-      const r = await deps.request('follower.sessions', {}, SESSIONS_TIMEOUT_MS)
-      const list = Array.isArray(r.sessions) ? r.sessions as Array<{ sid?: unknown; state?: unknown }> : []
-      return list.filter((s) => s.state === 'working' || s.state === 'idle')
-    } catch (err) {
-      deps.log('warn', 'replica: this host\'s live sessions could not be read for a start', { error: err instanceof Error ? err.message : String(err) })
-      return null
-    }
-  }
 
   /** The start of a task under way here, by task: its session id (the Mac's pending starts). */
   const holding = new Map<string, string>()
@@ -200,7 +244,8 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
     // Only a task whose create this host's journal still holds: the Mac adopts a session started here for no other.
     if (!(await deps.madeHere(taskId))) return needsLeaderAnswer('task_made_on_mac', 'This task was made on your Mac, or your Mac has its create already; its first start needs your Mac.')
     if (await deps.keptAlready?.(taskId)) return { answered: false, status: 202, body: { ...keptStartAnswer(taskId, 'its start was kept for your Mac already'), offline: true } }
-    const extra = Object.keys(b).filter((k) => !START_KEYS.has(k) && b[k] !== undefined)
+    // `expect_reply: false` asks for nothing: no reply is what a start here gives anyway.
+    const extra = Object.keys(b).filter((k) => !START_KEYS.has(k) && b[k] !== undefined && !(k === 'expect_reply' && b[k] === false))
     // From here on the task is this host's own create, and a start it cannot run here is kept for the Mac (keepForMac):
     // with the caller's unproven mark, so the Mac's start meets the same ceiling as online, and a mode
     // only when the body named one (the ceiling above passed it): an implied mode stays implied, for the Mac.
@@ -220,14 +265,14 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
     }
     const cwd = str(b.cwd) || str(defaultCwdOnHost(meta as { default_cwd?: string; default_host?: string } | null, deps.hostKey))
     if (!cwd) return mac(needsLeaderAnswer('no_folder', `This task's project names no folder on ${machine}; starting it needs your Mac.`))
-    if (deps.capabilities()?.includes(TASK_START_CAP) !== true) return mac(needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut server cannot start a task\'s session yet; it updates on your Mac\'s next connect.'))
+    if (deps.capabilities()?.includes(TASK_START_CAP) !== true) return mac(needsLeaderAnswer('daemon_needs_upgrade', NO_START_CAP))
     // The brake: no more live sessions here, counting the starts under way, than this host's
     // memory allows. Counted and taken with no await between, so two starts never share a slot.
     const at = { host: deps.hostKey, cwd, meta, mode: capped, job, ask }
     if (!deps.liveLimit) return startHere(w, actor, b, task, taskId, message, at)
     const limit = deps.liveLimit()
-    const list = await liveHere()
-    if (!list) return refusalAnswer('throttled', 'This host could not count its live sessions just now; nothing was started. Try again in a moment.', { why: 'live_count_unread' }, 5_000)
+    const list = await liveHere(deps)
+    if (!list) return refusalAnswer('throttled', `${LIVE_UNREAD}; nothing was started. Try again in a moment.`, { why: 'live_count_unread' }, 5_000)
     // This very start already runs (a retry right after this replica restarted, before it lists
     // the session again): done, never held by the brake it already passed.
     const sid = startSessionId(w.opId, taskId)
@@ -235,7 +280,7 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
     const live = list.length
     if (live + starting >= limit) {
       deps.log('warn', 'replica: a task start was held, this host runs its live session limit', { taskId, live, starting, limit })
-      return refusalAnswer('throttled', `This host already runs ${live + starting} live sessions, its limit (${limit}); nothing was started. Try again once one ends.`, { why: 'live_limit' }, 60_000)
+      return refusalAnswer('throttled', `${liveLimitWords(live + starting, limit)}; nothing was started. Try again once one ends.`, { why: 'live_limit' }, 60_000)
     }
     starting++
     try {

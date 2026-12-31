@@ -132,7 +132,8 @@ describe('the Mac names a switched kind only to a companion that said it writes 
     await drain([KIND], 'build-box')
     expect(await drainedV2Kinds(COMPANION_HANDOVER_HOST)).not.toContain(KIND)
     // A host's drain is as before this brake: no host writes the kind, and one from a host is refused by its applier.
-    expect(await drainedV2Kinds('build-box')).toEqual([...APPLIED_V2_KINDS])
+    // `task-create-keyed` says how this Mac files a create; it is no kind (offline-journal-core.ts isKeyed).
+    expect(await drainedV2Kinds('build-box')).toEqual([...APPLIED_V2_KINDS, 'task-create-keyed'])
     expect(MAC_DRAINS).not.toContain(KIND)
   })
 

@@ -950,6 +950,14 @@ the very same write (`providers/offline-journal-core.ts` coalesceInto). Tests:
 `tests/core/offline-merge/drain-companion-journal.test.ts`, `tests/core/offline-merge/carried-report.test.ts`,
 `tests/core/leader/start-kept.test.ts`.
 
+**A private or keyed task made on a host is a kind of its own in the journal file** (`keyed:task-create`),
+and so is every later record that names it, a session of it or a request of either (`keyed:session`, ...;
+`providers/offline-journal-core.ts` isKeyed). A person may put an older version back while they wait: it
+knows `task-create`, not its marks, and would make a plain task of a private one. A kind it does not know
+stays in the file, neither handed out nor acked, on an older process manager too; this one hands them only
+to a server that says `task-create-keyed`. Rehearsed against the published release:
+`scripts/release-rehearsal/keyed-create-downgrade.mjs`.
+
 **A relay that reaches its server after its caller stopped waiting is not run** (2026-12-07). Each
 attempt of a relay to the primary names when the host sent it (`sentAtMs`, the host's clock) beside
 how long its caller still waits (`callerWaitsMs`). A server that slept after that (its sleep ledger,

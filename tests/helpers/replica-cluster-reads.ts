@@ -116,7 +116,10 @@ export function keepLogsOnFailure(c: () => ReplicaCluster | undefined, label: st
   })
 }
 
-/** The host daemon's journal records (every line with a seq, latest by seq). */
+/**
+ * The host daemon's journal records (every line with a seq, latest by seq), by their plain kind: one an older
+ * version must not take is `keyed:<kind>` in the file, and `keyed` here (offline-journal-core.ts isKeyed).
+ */
 export function hostJournal(c: ReplicaCluster): Array<Record<string, any>> {
   const dir = path.join(c.base, 'hd', 'offline-host')
   const bySeq = new Map<number, Record<string, any>>()
@@ -124,7 +127,10 @@ export function hostJournal(c: ReplicaCluster): Array<Record<string, any>> {
   try { names = fs.readdirSync(dir).filter((n) => /^journal-.*\.ndjson$/.test(n)) } catch { /* none yet */ }
   for (const n of names) {
     for (const line of fs.readFileSync(path.join(dir, n), 'utf8').split('\n')) {
-      try { const o = JSON.parse(line) as Record<string, any>; if (typeof o.seq === 'number') bySeq.set(o.seq, o) } catch { /* partial */ }
+      try { const o = JSON.parse(line) as Record<string, any>
+        const plain = /^keyed:(.+)$/.exec(String(o.kind))?.[1]
+        if (typeof o.seq === 'number') bySeq.set(o.seq, plain ? { ...o, kind: plain, keyed: true } : o)
+      } catch { /* partial */ }
     }
   }
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq)

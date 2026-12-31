@@ -12,6 +12,7 @@
  */
 import { isFollower } from '../server-role.js'
 import type { Task } from '../types.js'
+import { isCreatedByKey } from '../task-create-key.js'
 
 /** Each field an update may name, and the words a person reads for it. */
 export const PRIMARY_ONLY_UPDATE_FIELDS = {
@@ -31,6 +32,7 @@ export function updateRefusalHere(body: unknown): string | null {
 /** Row fields a create may set that a journal's `task-create` record does not carry. */
 export const WHOLE_ROW_CREATE_FIELDS = ['sync_hold', 'director', 'pure_leader', 'role', 'plugin_only', 'walnut_agent', 'agent_id', 'org_role', 'router_area_id'] as const satisfies ReadonlyArray<keyof Task>
 
+/** A keyed create's mark too (core/task-create-key.ts): the primary knows by it the task a host made of the same key. */
 export function rowNeedsWholeCreate(task: Task): boolean {
-  return WHOLE_ROW_CREATE_FIELDS.some((f) => task[f] !== undefined && task[f] !== null)
+  return isCreatedByKey(task.created_by_op) || WHOLE_ROW_CREATE_FIELDS.some((f) => task[f] !== undefined && task[f] !== null)
 }

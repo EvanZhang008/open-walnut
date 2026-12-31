@@ -58,6 +58,8 @@ export interface JournalRecord {
   v1Seq?: number
   /** A coalesce that cancelled the record (a note created, then deleted). */
   dropped?: true
+  /** A private or keyed create, or what follows one: another kind in the file (isKeyed). Not handed out. */
+  keyed?: true
   [key: string]: unknown
 }
 
@@ -538,7 +540,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       return
     }
     if (typeof rec.seq !== 'number' || typeof rec.kind !== 'string') { j.badLines.push(line); return }
-    foldRecord(j, rec, bytes)
+    foldRecord(j, fromLine(rec), bytes)
   }
 
   /** A record line into the fold: highest rev per opId, a frozen record never replaced. */
@@ -827,7 +829,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
   function writeLine(j: HomeJournal, line: Record<string, unknown>): number {
     const file = fileOf(j.key, 'ndjson')
     const fresh = j.offset === 0
-    const own = JSON.stringify(line)
+    const own = JSON.stringify(toLine(line))
     const text = (fresh && line.h !== 1 ? JSON.stringify({ v: 2, h: 1, home: j.home, journalId: j.journalId, nextSeq: j.maxSeq + 1 }) + '\n' : '') + own + '\n'
     const buf = Buffer.from(text, 'utf8')
     // A kept fd is used only while it names the file at the path: readTail stat'ed the
@@ -1023,6 +1025,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
           line = {
             v: 2, seq, opId: String(c.target.opId), rev: (c.target.rev ?? 1) + 1, at,
             ...(actor ? { actor } : {}), ...c.body, kind: String(c.body.kind), supersedes: c.target.seq,
+            ...(isKeyed(j, c.body, actor) ? { keyed: true as const } : {}),
             ...(saves.length ? { saveOpIds: saves } : {}),
             // A fold into a migrated v1 record stays one: its ack is remembered (importedAcked).
             ...(c.target.v1Seq !== undefined ? { v1Seq: c.target.v1Seq } : {}),
@@ -1037,6 +1040,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
           line = {
             v: 2, seq, opId: opts.opId ?? mintOpId(), rev: opts.rev ?? 1, at,
             ...(actor ? { actor } : {}), ...own, kind: String(own.kind),
+            ...(isKeyed(j, own, actor) ? { keyed: true as const } : {}),
             ...(opts.online ? { online: true as const } : {}),
             ...(opts.v1Seq !== undefined ? { v1Seq: opts.v1Seq } : {}),
           }
@@ -1076,12 +1080,55 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     if (!Array.isArray(kinds)) {
       const out: JournalRecord[] = []
       for (const r of ordered) {
-        if (V1_KINDS.indexOf(r.kind) === -1) break
+        if (r.keyed === true || V1_KINDS.indexOf(r.kind) === -1) break
         out.push(r)
       }
       return out
     }
-    return ordered.filter((r) => V1_KINDS.indexOf(r.kind) !== -1 || kinds.indexOf(r.kind) !== -1)
+    const keyed = kinds.indexOf('task-create-keyed') !== -1
+    return ordered.filter((r) => (r.keyed !== true || keyed) && (V1_KINDS.indexOf(r.kind) !== -1 || kinds.indexOf(r.kind) !== -1))
+  }
+
+  // ── a private or keyed create, and what follows it, are kinds an older version does not know ──
+
+  /** What the kind of such a record begins with in the file. */
+  const KEYED_KIND = 'keyed:'
+
+  /**
+   * Whether a record being saved is a create that is `private` or made by a key, or belongs to a task whose
+   * create waits here as one: it names the task, a session started for it, or a request of either.
+   *
+   * Such a record is a kind of its own in the file (`keyed:task-create`, `keyed:session`), and only a server
+   * that says `task-create-keyed` beside its kinds is given one. Why the file says it, not the drain alone:
+   * a person may put an older version back, on the server and on this host, while the record waits. The
+   * older ones know `task-create` and not its marks: they would make a plain task of a private one, sent on
+   * to an outside service, and refuse its session, which is then ended. A kind an older process manager does
+   * not know stays in its file, unasked and unacked, until a version that knows it reads the file again.
+   */
+  function isKeyed(j: HomeJournal, body: Record<string, unknown>, actor: JournalActor | undefined): boolean {
+    if (body.kind === 'task-create' && (body.private === true || body.createdByKey !== undefined)) return true
+    const held = new Set<unknown>()
+    for (const r of j.pending.values()) {
+      if (r.keyed !== true) continue
+      if (r.kind === 'task-create') held.add(r.taskId)
+      else if (r.kind === 'session') held.add(r.sid)
+      else if (r.kind === 'row') held.add((r.row as { id?: unknown } | undefined)?.id)
+    }
+    if (!held.size) return false
+    const names = (v: unknown, fields: string[]): boolean => !!v && typeof v === 'object' && fields.some((f) => held.has((v as Record<string, unknown>)[f]))
+    const ends = ['toTaskId', 'fromTaskId', 'toSessionId', 'fromSessionId']
+    return names(body, ['taskId', 'sid', 'callerSid', 'requestId', 'closes', 'forTask', ...ends]) || names(body.row, ['id', ...ends])
+      || names(actor, ['sid']) || names(body.placement, ['parentTaskId']) || names(body.args, ['id', 'task', 'task_id', 'to'])
+  }
+
+  /** A record as its line in the file says it, and back (isKeyed): everything in memory reads its plain kind. */
+  function toLine(line: Record<string, unknown>): Record<string, unknown> {
+    if (line.keyed !== true) return line
+    const { keyed: _said, ...rest } = line
+    return { ...rest, kind: `${KEYED_KIND}${String(line.kind)}` }
+  }
+  function fromLine<T extends JournalRecord>(rec: T): T {
+    return rec.kind.indexOf(KEYED_KIND) === 0 ? { ...rec, kind: rec.kind.slice(KEYED_KIND.length), keyed: true as const } : rec
   }
 
   /**
@@ -1119,7 +1166,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       deps.log('warn', 'journal: drain refused, the journal could not be frozen', { home, error: no.message, why: no.why })
       return { records: [], more: false, now: deps.now(), error: no.message, why: no.why }
     }
-    return { records: out.batch.map((r) => JSON.parse(JSON.stringify(r)) as JournalRecord), more: out.all.length > out.batch.length, now: deps.now() }
+    return { records: out.batch.map((r) => JSON.parse(JSON.stringify({ ...r, keyed: undefined })) as JournalRecord), more: out.all.length > out.batch.length, now: deps.now() }
   }
 
   /** A daemon whose dir daemon.pid no longer names refuses every write (a newer daemon runs there). */
@@ -1224,7 +1271,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     }
     const recs = [...j.pending.values()].sort((a, b) => a.seq - b.seq)
     const header = JSON.stringify({ v: 2, h: 1, home: j.home, journalId: j.journalId, nextSeq: j.maxSeq + 1 }) + '\n'
-    const lines = recs.map((r) => JSON.stringify(r) + '\n')
+    const lines = recs.map((r) => JSON.stringify(toLine(r as unknown as Record<string, unknown>)) + '\n')
     writeFileDurable(file, header + lines.join(''))
     dropFd(j)
     j.lineBytes.clear()

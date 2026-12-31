@@ -26,12 +26,14 @@
  * letter goes when no op came for CLOSE_OUT_MS.
  */
 
+import { randomBytes } from 'node:crypto';
 import { WALNUT_HOME } from '../../constants.js';
 import { thisMachine } from '../own-machine.js';
 import { log } from '../../logging/index.js';
 import type { TaskOp } from '../task-outbox.js';
 import { opByPerson } from '../user-ask-park.js';
 import { appendNoteEntry } from '../note-sections.js';
+import { lookupRemap, recordRemap } from './ledger.js';
 import type { FieldWrite } from './task-fields.js';
 import type { ConflictLog } from './conflict-log.js';
 
@@ -214,6 +216,35 @@ function opTimes(
     out[f] = { ...w, at: Math.min(t, now - offset) };
   }
   return { at: Math.min(own + offset, now), fields: out };
+}
+
+/** The task here a companion's op names: the one its create was given when its id was taken, else the same. */
+export function companionTaskId(id: string): string {
+  return lookupRemap(COMPANION_HOST_KEY, WALNUT_HOME, id) ?? id;
+}
+
+/**
+ * The id a companion's keyed create goes under (its task's `created_by_op` is the key's mark): the key's
+ * own, kept as this journal's as a host's keyed create is (apply-v2.ts applyTaskCreate), or a fresh one,
+ * listed, when another payload holds the key here. Never merged over that task: its text may be private.
+ */
+export async function keepCompanionKey(op: Extract<TaskOp, { type: 'create' }> | UpdateOp, id: string, existing: { created_by_op?: string } | undefined): Promise<string> {
+  const minted = op.task.id;
+  if (id !== minted) return id;
+  if (!existing || existing.created_by_op === op.task.created_by_op) {
+    recordRemap(COMPANION_HOST_KEY, WALNUT_HOME, minted, minted);
+    return minted;
+  }
+  const { mintTaskId } = await import('./task-row-fold.js');
+  const fresh = mintTaskId(Date.now(), (n) => randomBytes(n).toString('hex'));
+  const { key, drain } = await enterDrain(op.type === 'update' ? op.flush : undefined);
+  try {
+    drain.log.addDurable([{ seq: 0, opId: op.opId, recordKind: 'task-create', kind: 'create-collision', taskId: fresh, reason: `the id ${minted} was taken here; the task is ${fresh}` }]);
+    recordRemap(COMPANION_HOST_KEY, WALNUT_HOME, minted, fresh);
+    return fresh;
+  } finally {
+    releaseDrain(key, drain);
+  }
 }
 
 /**

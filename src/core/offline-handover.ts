@@ -20,6 +20,7 @@
  */
 
 import type { RetiredLead } from './org/retired-lead.js';
+import { provenCreateMark } from './task-create-key.js';
 import { withoutChatWords } from './offline-merge/words-at-rest.js';
 import { thisMachine } from './own-machine.js';
 import { WALNUT_HOME } from '../constants.js';
@@ -875,7 +876,12 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
   // The ledger first: a write a forward (or an earlier drain) applied is never lettered as
   // not applied, whoever made it (a device unpaired since) and whatever became of the
   // task's earlier records.
-  const early = key ? lookupJournaled(key) : null;
+  // A keyed create cut by a restart runs again: its key makes one task however often it is asked.
+  const ledgerSays = () => {
+    const hit = key ? lookupJournaled(key) : null;
+    return hit?.outcome === 'cut' && provenCreateMark(record) ? null : hit;
+  };
+  const early = ledgerSays();
   if (early) return ledgerHit(batch, record, early, { retryKey, taskId, callerSid, opName, letter });
   if (giveUpKeys(record, taskId).some((k) => batch.givenUp.has(k))) {
     const what = (record.kind as string) === 'memory' ? 'memory document' : isNoteRecord(record) || (record.kind as string) === 'note-move' ? 'note'
@@ -937,7 +943,7 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
   if (key) {
     for (let i = 0; i < RESERVE_TRIES; i++) {
       // Under the host's key or, for a forward on a socket nobody tagged, this server's own.
-      const hit = lookupJournaled(key);
+      const hit = ledgerSays();
       if (hit) return ledgerHit(batch, record, hit, { retryKey, taskId, callerSid, opName, letter });
       const r = reserveJournaled(key);
       if (r.owner) { held = r; break; }
@@ -946,7 +952,7 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
       if (!(await settlesWithin(r.wait, reservationWaitMs))) break;
     }
     if (!held) {
-      const hit = lookupJournaled(key);
+      const hit = ledgerSays();
       if (hit) return ledgerHit(batch, record, hit, { retryKey, taskId, callerSid, opName, letter });
       // The same op is still running here (or kept being taken first): never applied beside
       // it. The record and everything after it wait for a short retry.
@@ -1140,6 +1146,10 @@ async function ledgerHit(
  * from the stored answer (`task.id`, else `id`) and the minted one remapped to it, the
  * way a collision re-mint is, so those records follow it. An answer that was not kept
  * (too large) cannot be followed: it is lettered, never acked in silence.
+ *
+ * A keyed create has one id wherever it is made, so both are the same, and that this host asked with
+ * the key is kept as the drain of its record keeps it (apply-v2.ts applyTaskCreate): what it started
+ * and changed is that task's (made-while-away.ts madeBy), never refused as another machine's.
  */
 async function createdAs(
   batch: Batch, record: OfflineRecord, hit: import('./offline-merge/ledger.js').LedgerEntry, st: TakeState,
@@ -1153,11 +1163,13 @@ async function createdAs(
     const id = body?.task?.id ?? body?.id;
     created = typeof id === 'string' && id ? id : undefined;
   } catch { created = undefined; }
+  const keyed = provenCreateMark(record) !== undefined;
+  if (created === undefined && keyed) created = minted;
   if (created === undefined) {
     const reason = `the Mac created this task when the write first reached it, under an id it did not keep; changes made while away to ${minted} after it may be missing`;
     return (await st.letter('create-collision', reason)) ? 'ok' : 'stop';
   }
-  if (created === minted) return 'ok';
+  if (created === minted && !keyed) return 'ok';
   try {
     recordRemap(host, WALNUT_HOME, minted, created);
   } catch (err) {
@@ -1166,6 +1178,7 @@ async function createdAs(
     return 'stop';
   }
   batch.remap.set(minted, created);
+  if (created === minted) return 'ok';
   log.session.info('offline handover: a create the Mac applied over HTTP: later records of its minted id follow the Mac\'s id', { host, seq: record.seq, minted, created });
   return 'ok';
 }
@@ -1206,7 +1219,8 @@ async function applyTaken(
     // Every entry the apply wrote is on disk already (addDurable); this is the round's no-op.
     batch.conflicts.flush();
     if (key) {
-      recordApplied(key, { outcome: 'applied', source: 'drain' });
+      const created = (record.kind as string) === 'task-create' ? recordTask(batch, record) : undefined;
+      recordApplied(key, { outcome: 'applied', source: 'drain', ...(created ? { taskId: created } : {}) });
       // A coalesced record carries the op ids of every save folded into it: a client
       // retry of any of them is the same write, answered as applied.
       const saves = (record as { saveOpIds?: unknown }).saveOpIds;

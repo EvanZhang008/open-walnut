@@ -227,13 +227,8 @@ export function awayWrites(deps: AwayWritesDeps): RequestHandler {
     }
     return a
   }
-  // A create: task_create from this host's own call also names where its first start runs
-  // (launch_cwd, launch_host: hints the Mac never stores), which the start that follows takes itself.
-  const create: Handler = (req, w, actor) => {
-    const input = { ...body(req) }
-    if (actor.kind !== 'device') for (const k of ['launch_cwd', 'launch_host', 'launch_host_asked']) delete input[k]
-    return port.taskCreate(w, actor, input)
-  }
+  // A create: its body whole, each field decided by the port's one table (away-create-fields.ts).
+  const create: Handler = (req, w, actor) => port.taskCreate(w, actor, { ...body(req) })
   const board = (op: string, argsOf: (b: Record<string, unknown>, p: Record<string, string>) => Record<string, unknown>): Handler =>
     (req, w, actor, p) => port.board(w, actor, op, p.id!, argsOf(body(req), p))
 

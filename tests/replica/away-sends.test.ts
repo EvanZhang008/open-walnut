@@ -75,7 +75,7 @@ function harness(over: Partial<AwaySendsDeps> = {}, o: { actor?: WriteActor; pee
       handler(req, res, () => reject(new Error('passed on')))
     })
   }
-  return { post, calls, sends, logs }
+  return { post, calls, sends, logs, deps }
 }
 
 describe('a message from this host, the follower\'s own rules', () => {
@@ -323,6 +323,21 @@ describe('a plugin job\'s message keeps its path (moved from away-starts.ts)', (
     expect((await h.post({ to: 't3', text: 'hi', expect_reply: true })).body.error).toMatchObject({ why: 'reply_needs_mac' })
     expect((await h.post({ to: 't3', text: 'hi', in_reply_to: 'rq-abcdef' })).body.error).toMatchObject({ why: 'message_needs_mac' })
     expect(h.sends).toEqual([])
+  })
+
+  it('a finished task takes a message only forced with a reason, which leads it, as online', async () => {
+    const writes: unknown[] = []
+    const h = harness({ task: async (id) => ({ id, title: 'Water bed 1', phase: 'COMPLETE' }) as never }, { actor: JOB })
+    ;(h.deps.port as unknown as Record<string, unknown>).taskUpdate = async (_w: unknown, _a: unknown, id: string, patch: unknown) => { writes.push([id, patch]); return { answered: false, status: 200, body: {} } }
+    const no = await h.post({ to: 't3', text: 'dry again' })
+    expect(no.status).toBe(409)
+    expect(no.body.error).toMatchObject({ code: 'target_complete' })
+    expect((await h.post({ to: 't3', text: 'dry again', force: true })).status).toBeGreaterThanOrEqual(400)
+    expect(h.sends).toEqual([])
+    expect((await h.post({ to: 't3', text: 'dry again', force: true, reason: 'the item came back' })).status).toBe(200)
+    expect(h.sends[0]!.text).toContain('the item came back')
+    expect(h.sends[0]!.text).toContain('dry again')
+    expect(writes).toEqual([['t3', { phase: 'IN_PROGRESS' }]])
   })
 
   // 2026-11-23: a vouched job's message reads as its App's job on the Mac; here it was an automation.

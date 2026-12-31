@@ -112,7 +112,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
-import { HOST_KEY, ROOT, WINDOWS, startReplicaCluster, waitFor, type ReplicaCluster } from './replica-cluster.js'
+import { HOST_KEY, ROOT, WINDOWS, startReplicaCluster, waitFor, type ClusterPlugin, type ReplicaCluster } from './replica-cluster.js'
 import { startLeaderAgain, stopClusterMac, type LeaderAgain } from './leader-again.js'
 
 export type { LeaderAgain } from './leader-again.js'
@@ -644,6 +644,8 @@ export interface HostJudgeClusterOptions {
   /** More lines of the host's own entry in the Mac's config.yaml (indented four spaces: `    runs_sessions: true`). */
   macHostExtra?: readonly string[]
   macBootExtra?: string
+  /** A plugin the Mac holds and runs jobs of (replica-cluster.ts ClusterPlugin; plugin-job-rig.ts makes one that runs what a test asks). */
+  plugin?: ClusterPlugin
   /** The Mac runs ACP engines (its legacy sessions on the host) with the host's scripted adapter too. */
   macAcp?: boolean
   /** Called before the Mac boots, with its data dir (and the cluster's base). */
@@ -661,6 +663,7 @@ export async function startHostJudgeCluster(o: HostJudgeClusterOptions = {}): Pr
   const c = await startReplicaCluster({
     twin: 'standalone',
     ...(o.linkProxy ? { linkProxy: true } : {}),
+    ...(o.plugin ? { plugin: o.plugin } : {}),
     hostService: { env: (d) => ({ ...hostJudgeServiceEnv(d), ...(o.hostEnv ?? {}) }), after: hostJudgeServiceProbe() },
     macBootExtra: macProbe(o.macRecord ?? 'full') + (o.macAcp ? acpStandIn() : '') + (o.macBootExtra ?? ''),
     macConfigExtra: [

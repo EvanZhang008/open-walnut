@@ -661,7 +661,8 @@ async function boardCardSentence(parent: string | undefined, id: string, started
   }
 }
 
-defineOp({
+/** Named for its input's keys: what a host does with each while the primary is away is a typed table (replica/away-create-fields.ts). */
+export const TASK_CREATE = defineOp({
   name: 'task_create',
   title: 'Create and start a task (record_only to defer)',
   description:

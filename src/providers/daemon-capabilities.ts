@@ -1395,6 +1395,14 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // services, into the record's `localOnly` / `notLocal`. Optional: without it the record says neither, and
   // the leader holds a person's new task off outside services until they say.
   'follower-create-local-v1',
+  // 'follower-create-keyed-v1' (offline-host-core.ts handleFollower, replica/write-port.ts taskCreate):
+  // `follower.op` task_create takes `private` (its maker keeps the task off outside services in every
+  // project), `created_by_key` (its idempotency key and payload as fingerprints, core/task-create-key.ts) and
+  // `create_key` (the key itself, by which the leader knows this host asked) into the record's `private` /
+  // `createdByKey` / `createKey`; `check: true` asks whether such a create would be kept and keeps none; a key
+  // still pending here is one task, asked again or not.
+  // Optional: without it the follower refuses both, as before.
+  'follower-create-keyed-v1',
   // 'copyless-service-v1' (follower-entry-core.ts slice, replica/slice-source.ts): `follower.slice`
   // answers the slice the leader pushed for the follower's Walnut (its sessions here, their tasks,
   // Boards and requests) as it came, never folded with the journal, so a Walnut service that keeps

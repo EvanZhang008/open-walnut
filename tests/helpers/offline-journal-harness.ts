@@ -79,9 +79,10 @@ export function jslice(overrides: Partial<HostSlice> = {}): HostSlice {
 }
 
 /** An offline host over a real journal store; `drains.kinds` is what the leading Mac drains. */
-export function journalHost(dir: string, clock: Clock, opts: { drains?: string[] | null; journal?: Partial<OfflineJournalDeps>; spawnedFor?: OfflineHostDeps['spawnedFor']; boards?: boolean; letters?: boolean; deliver?: OfflineHostDeps['deliver'] } = {}) {
+export function journalHost(dir: string, clock: Clock, opts: { drains?: string[] | null; journal?: Partial<OfflineJournalDeps>; spawnedFor?: OfflineHostDeps['spawnedFor']; boards?: boolean; letters?: boolean; deliver?: OfflineHostDeps['deliver']; maxRecords?: number } = {}) {
   const drains = { kinds: opts.drains === undefined ? JOURNAL_V2_DRAINS.slice() : opts.drains }
-  const journal = journalStore(dir, clock, opts.journal)
+  const full = opts.maxRecords === undefined ? {} : { maxRecords: opts.maxRecords }
+  const journal = journalStore(dir, clock, { ...full, ...opts.journal })
   const deps: OfflineHostDeps = {
     fs, path, dir, now: () => clock.now,
     randomHex: (n) => randomBytes(n).toString('hex'),
@@ -90,6 +91,7 @@ export function journalHost(dir: string, clock: Clock, opts: { drains?: string[]
     deliver: opts.deliver ?? (async () => ({ ok: true })),
     journal,
     drainsOf: () => drains.kinds,
+    ...full,
     ...(opts.spawnedFor ? { spawnedFor: opts.spawnedFor } : {}),
     ...(opts.boards ? { boards: createBoardOffline() } : {}),
     ...(opts.letters ? { letters: createLetterCheck() } : {}),

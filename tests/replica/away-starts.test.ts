@@ -299,6 +299,12 @@ describe('away starts', () => {
     expect(h.calls).toEqual([])
   })
 
+  it('asking for no reply asks nothing of the Mac: it starts here', async () => {
+    const h = harness()
+    expect((await h.post('/v1/tasks/t1/start', { message: 'go', expect_reply: false })).status).toBe(200)
+    expect(h.calls).toHaveLength(1)
+  })
+
   it('a start that names this machine goes before the project\'s default machine', async () => {
     const h = harness()
     const r = await h.post('/v1/tasks/t2/start', { message: 'go', host: HOST, cwd: '/work/marina' })

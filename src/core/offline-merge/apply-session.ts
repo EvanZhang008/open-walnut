@@ -34,7 +34,9 @@
  * an op this Mac drained from that host), or, for a run, one the companion made (whoseRunTask), so a compromised host can never attach a session
  * to one of this Mac's tasks or stamp it as an ask; and only a mode this Mac's template for
  * that host allows (bypass only with the host's ask_bypass), else the record takes the
- * plain default (a resume from this Mac never runs in a mode the user did not allow).
+ * plain default (a resume from this Mac never runs in a mode the user did not allow). A keyed task
+ * (idempotency_key) counts as that journal's when the journal asked for the same key and payload, whoever's
+ * row it is: one key is one task. A second session of it is refused and left running, never ended.
  *
  * A record with `routine` is a claude-code routine's run the host started itself while
  * this Mac was away (clock-host-start-v1, clock-host-start-core.ts), on a task its own
@@ -70,6 +72,7 @@ import { createDecided, madeBy, runTaskId, whoseRunTask } from './made-while-awa
 import type { V2Context, V2Record } from './apply-v2.js';
 import { SESSION_MODEL_CLI_MAP, VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from '../types.js';
 import { folderRecord } from '../sessions/folder-record.js';
+import { isCreatedByKey } from '../task-create-key.js';
 
 const SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -297,6 +300,11 @@ async function adoptRun(
   } catch (err) {
     // No session was adopted: the task reads as it did (a retry writes the phase again).
     if (started) await undoStartPhase(taskId, started);
+    // One key, one task, and each side had started it before it heard of the other: both sessions may have
+    // worked, so neither is ended; the letter names this one, for whoever goes on from it.
+    if (isCreatedByKey(task.created_by_op) && err instanceof Error && err.name === 'TaskSessionTakenError') {
+      throw new RefusedWrite(`task ${taskId} was started on ${thisMachine()} and, while that did not answer, on ${ctx.hostKey} too. The task keeps the session it had${task.session_id ? ` (${task.session_id})` : ''}; session ${sid} on ${ctx.hostKey} was not taken over and is left running there. To read or go on from it, run "claude --resume ${sid}"${cwd ? ` in ${cwd}` : ''} on ${ctx.hostKey}`, { leavesRunning: true });
+    }
     throw err;
   }
   rescueAfterBatch(ctx.hostKey, sid);

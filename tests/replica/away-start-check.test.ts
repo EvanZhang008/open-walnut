@@ -5,6 +5,8 @@
  * The route table answers this host's own call here (route-table.ts), and the decision table says
  * the op answers here (away-op-decisions.ts).
  *
+ * What it says of this host's own starts while the Mac is away: tests/replica/away-start-here.test.ts.
+ *
  * Real: the handler, the actor reader (write-actor.ts), the relay's job hold and the self-call
  * credential, the ceiling. Faked: a session's mode (the sessions copy).
  */

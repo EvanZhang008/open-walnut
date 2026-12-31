@@ -70,17 +70,34 @@ export async function capAwayStart(caller: StartCaller, requested: string | unde
   return { refused: { answered: false, status: 403, body: { error: { code: launchErrorCode(403), message: verdict.refused } } } }
 }
 
+/**
+ * What keeps a task asked for now from being made and started by this host alone (start-core.ts noStartHere).
+ * `passing`: only that its places are taken, or could not be counted, this moment: the task would be made and
+ * its start tried again, as online on a full machine. Anything else is refused as long as the leader is away.
+ */
+export interface NoStartHere { reason: string; passing?: true }
+
 export interface StartCheckDeps {
   /** Who the request acts for (write-actor.ts writeActorOf), or null: no known caller, an outside one. */
   actorOf(req: Request): WriteActor | null
   startCaller: StartCallerDeps
+  /**
+   * Whether this host answers the caller's creates and starts itself now, the leader away (`answersHere`);
+   * and what keeps a task from being made and started here (start-core.ts noStartHere), null for nothing.
+   * Absent, or the leader answering: the ceiling alone.
+   */
+  answersHere?(req: Request): boolean
+  noStartHere?(actor: WriteActor): Promise<NoStartHere | null>
 }
 
 /**
  * POST /api/v1/tasks/start-check (task_start_check) on a host replica: the leader's answer
  * (web/routes/task-start-check-v1.ts) with this replica's reading of the caller (awayStartCaller),
- * so a job asks the same question whether the Mac answers or is away. It says only what the ceiling
- * decides: a start of a task made on the Mac still needs the Mac. Reads nothing else, writes nothing.
+ * so a job asks the same question whether the Mac answers or is away. While it is away the answer says one
+ * thing more: `starts_here: true` when this host itself would make a task now and start its session, also
+ * one asked `local` under an `idempotency_key`; no such field in any other case. What this host cannot do
+ * while the Mac is away makes the answer a no with that reason; a full machine does not, as online, where
+ * a start waits for a place. A start of a task made on the Mac still needs the Mac. Writes nothing.
  */
 export function awayStartCheck(deps: StartCheckDeps): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -91,7 +108,11 @@ export function awayStartCheck(deps: StartCheckDeps): RequestHandler {
       const actor = deps.actorOf(req)
       // No actor (a token this replica does not know as a caller): an outside caller, capped.
       const caller: StartCaller = actor ? await awayStartCaller(req, actor, deps.startCaller) : { kind: 'external' }
-      res.json(startCheckAnswer(caller, mode, { unproven: !!callerUnprovenOf(req) }))
+      const answer = startCheckAnswer(caller, mode, { unproven: !!callerUnprovenOf(req) })
+      // A paired device starts nothing here (away-starts.ts).
+      if (!answer.allowed || !actor || actor.kind === 'device' || !deps.noStartHere || deps.answersHere?.(req) !== true) { res.json(answer); return }
+      const no = await deps.noStartHere(actor)
+      res.json(!no ? { ...answer, starts_here: true } : no.passing ? answer : { ...answer, allowed: false, reason: no.reason })
     })().catch(next)
   }
 }

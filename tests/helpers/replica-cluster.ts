@@ -594,16 +594,17 @@ function macConfig(plugin?: ClusterPlugin, extra: readonly string[] = [], hostEx
  * file in its daemon's dir, this machine, so the test transport writes it there itself, checked
  * by its sha256, and nowhere else. Every other cluster keeps the real upload path.
  */
-function uploadOverride(hostDaemon: string): string {
+function uploadOverride(dirs: readonly string[]): string {
   return `
 const originalUpload = dcm.DaemonConnection.prototype.uploadFile
-const hostDaemonDirs = [${JSON.stringify(hostDaemon)}, (await import('node:fs')).realpathSync(${JSON.stringify(hostDaemon)})]
+const hostDaemonDirs = []
+for (const dir of ${JSON.stringify(dirs)}) hostDaemonDirs.push(dir, (await import('node:fs')).realpathSync(dir))
 dcm.DaemonConnection.prototype.uploadFile = async function (remotePath, data, opts = {}) {
   if (this.hostKey !== ${JSON.stringify(HOST_KEY)}) return originalUpload.call(this, remotePath, data, opts)
   const np = await import('node:path')
   const nf = await import('node:fs')
   const target = np.resolve(String(remotePath))
-  if (!hostDaemonDirs.some((dir) => target.startsWith(dir + '/'))) throw new Error('the test transport writes only into the host daemon dir')
+  if (!hostDaemonDirs.some((dir) => target.startsWith(dir + '/'))) throw new Error('the test transport writes only into the host daemon dir, not ' + target)
   const sha = (await import('node:crypto')).createHash('sha256').update(data).digest('hex')
   if (opts.sha256 && opts.sha256.toLowerCase() !== sha) throw new Error('uploadFile: sha256 does not match the data')
   nf.mkdirSync(np.dirname(target), { recursive: true, mode: 0o700 })
@@ -621,7 +622,7 @@ dcm.DaemonConnection.prototype.uploadFile = async function (remotePath, data, op
  * holds it already), `hostLink: false` dials no link to the host's daemon (a leader the host
  * reaches only by dialing its door), `port` is the server's port (0: any).
  */
-export function macBoot(o: { macData: string; daemonPort: number; macCwd: string; hostCwd: string; dev: boolean; hostDaemon: string; plugin: boolean; extra?: string; doorPortFile?: string; seed?: boolean; hostLink?: boolean; port?: number }): string {
+export function macBoot(o: { macData: string; daemonPort: number; macCwd: string; hostCwd: string; dev: boolean; hostDaemon: string; /** `hostService` only: the service's own state dir, the daemon's dir there. */ hostState?: string; plugin: boolean; extra?: string; doorPortFile?: string; seed?: boolean; hostLink?: boolean; port?: number }): string {
   const src = (f: string) => JSON.stringify(path.join(ROOT, f))
   // A launcher's host changes its door's port at each start (the daemon, then the service): read where it is now, as an ssh dial does.
   const doorUrl = o.doorPortFile
@@ -642,7 +643,7 @@ dcm.DaemonConnection.prototype.runRemoteScript = function (script, timeoutMs = 3
   return new Promise((resolve, reject) => execFile('/bin/sh', ['-c', script], { timeout: timeoutMs, env: { PATH: process.env.PATH, HOME: process.env.HOME } },
     (err, stdout) => (err ? reject(err) : resolve(String(stdout).trim()))))
 }
-${o.plugin ? uploadOverride(o.hostDaemon) : ''}const { startServer, stopServer, armGracefulSignalExit } = await import(${src('src/web/server.ts')})
+${o.plugin ? uploadOverride([o.hostDaemon, ...(o.hostState ? [o.hostState] : [])]) : ''}const { startServer, stopServer, armGracefulSignalExit } = await import(${src('src/web/server.ts')})
 const server = await startServer({ port: ${o.port ?? 0}, dev: ${o.dev ? 'true' : 'false'} })
 ${o.seed === false ? `const board = { id: '' }
 const other = { id: '' }
@@ -947,7 +948,7 @@ export async function startReplicaCluster(opts: { twin?: Twin; app?: ClusterApp;
     seedHostTranscript(d.hostHome, d.hostCwd)
     const macEnv = macEnvOf({ base, macHome: d.macHome, macData: d.macData, macDaemon: d.macDaemon, built: app === 'built', plugin: !!opts.plugin, hostService: !!opts.hostService, extra: opts.macEnv })
     if (opts.seedMac) await opts.seedMac({ base, macData: d.macData, env: macEnv })
-    mac = await bootMac(macBoot({ macData: d.macData, daemonPort: link?.port ?? hostDaemon.port, macCwd: d.macCwd, hostCwd: d.hostCwd, dev: app !== 'built', hostDaemon: d.hostDaemon, plugin: !!opts.plugin, extra: opts.macBootExtra, ...(launcher && !link ? { doorPortFile } : {}) }), macBootFile, macEnv, macLog)
+    mac = await bootMac(macBoot({ macData: d.macData, daemonPort: link?.port ?? hostDaemon.port, macCwd: d.macCwd, hostCwd: d.hostCwd, dev: app !== 'built', hostDaemon: d.hostDaemon, ...(opts.hostService ? { hostState: d.hostState } : {}), plugin: !!opts.plugin, extra: opts.macBootExtra, ...(launcher && !link ? { doorPortFile } : {}) }), macBootFile, macEnv, macLog)
     // The server mac-boot runs: the child itself, its command line this runtime and that file.
     macPin = pin('mac', mac.pid, (c) => c.startsWith(`${HOST_RUNTIME} `) && c.includes(` ${macBootFile}`))
     if (!macPin) throw new Error(`the Mac reported pid ${mac.pid}, which does not run ${macBootFile}`)

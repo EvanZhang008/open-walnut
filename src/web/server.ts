@@ -2753,6 +2753,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     ])
     const { isSelfCall } = await import('../replica/write-actor.js')
     const hostKey = (process.env.WALNUT_HOST_KEY ?? '').trim() || null
+    // This replica answers a request itself: nobody else leads, or it is this host's own call, which never leaves it (dispatch.ts selfCall).
+    const answersHere = (req: import('express').Request): boolean => { const { kind } = front.route(); return kind === 'alone' || (kind === 'companion' && isSelfCall(req)) }
     // Every answer below is logged like the Mac's routes (method, path, status, ms, reqId,
     // the write's op id): the away routes answer before the logger's own mount further on,
     // which then skips a request already logged. The op-id middleware does NOT run on an
@@ -2762,7 +2764,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // file (W11 must journal it again) and record a journaled write as applied.
     app.use('/api', requestLogger)
     app.use('/api', awaySessionReads({
-      alone: (req) => { const { kind } = front.route(); return kind === 'alone' || (kind === 'companion' && isSelfCall(req)) },
+      alone: answersHere,
       offlineHeaders: () => front.offlineHeaders(),
       hostKey: () => hostKey,
       hostOf: async (sid) => { const r = await getSessionByClaudeId(sid); return r ? (r.host ?? undefined) : null },
@@ -2812,8 +2814,18 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     app.use('/api', away.reads)
     // The start check with this replica's own reading of the caller (start-ceiling.ts), before the leader's route.
     {
-      const { awayStartCheck, replicaStartCaller } = await import('../replica/start-ceiling.js')
-      app.use('/api', awayStartCheck({ actorOf: (req) => away.actorOf(req), startCaller: replicaStartCaller }))
+      const [{ awayStartCheck, replicaStartCaller }, { noStartHere }, { memoryLiveLimit }] = await Promise.all([
+        import('../replica/start-ceiling.js'), import('../replica/start-core.js'), import('../lib/memory-live-limit.js'),
+      ])
+      app.use('/api', awayStartCheck({
+        actorOf: (req) => away.actorOf(req), startCaller: replicaStartCaller,
+        answersHere,
+        noStartHere: (actor) => noStartHere({
+          port: away.port, hostKey,
+          capabilities: () => front.link.capabilities(), liveLimit: () => memoryLiveLimit(),
+          request: (cmd, params, timeoutMs) => front.link.request(cmd, params, timeoutMs), log: (level, msg, data) => log.web[level](msg, data),
+        }, actor),
+      }))
     }
     // WP11: note writes while away, before the task writes (which refuse a journaled write they do not know).
     app.use('/api', away.notes)

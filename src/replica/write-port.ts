@@ -50,10 +50,12 @@ import { deriveStatusFromPhase, phaseDerivedFields, phaseFromStatus } from '../c
 import { PIN_TIER_POLICY, type Task, type TaskPhase, type TaskStatus } from '../core/types.js'
 import { RefusedWrite, checkResolvedPatch } from '../core/offline-merge/patch-check.js'
 import { opWriteFields } from '../core/offline-merge/journal-actor.js'
-import { createdRow, mintTaskId } from '../core/offline-merge/task-row-fold.js'
+import { createdRow, mintTaskId, type CreateMarks } from '../core/offline-merge/task-row-fold.js'
 import type { CallerPlacement } from '../core/sessions/caller-placement.js'
 import { projectOrInbox } from '../core/inbox-project.js'
 import { CREATE_LOCAL_CAP, INHERITED_PROJECT_CAP, placeAwayCreate, plainCaller } from './away-create-placement.js'
+import { KEYED_CREATE_CAP, sortCreateBody } from './away-create-fields.js'
+import { createdByKey, createPayloadOf, isMailSourceKey, KEY_CONFLICT_WORDS, taskIdForKey, validateIdempotencyKey } from '../core/task-create-key.js'
 
 /**
  * The fields a task write may queue (the task-outbox whitelist plus phase, parent,
@@ -129,6 +131,8 @@ export interface WritePortDeps {
    * anyone else an unknown caller (nothing inherited, nothing refused).
    */
   createCaller?(actor: WriteActor): Promise<CallerPlacement>
+  /** Whether the leader keeps this task on itself, its id alone here (kinds/local-tasks.ts): a key that names one made it there already. */
+  keptLocal?(id: string): Promise<boolean>
   /** The follower link's daemon capabilities (null: not known yet): whether its journal keeps an inherited project. */
   capabilities?(): readonly string[] | null
   randomHex?(bytes: number): string
@@ -157,7 +161,7 @@ const STATUS_OF: Readonly<Record<string, number>> = {
   needs_leader: 503, queue_full: 503, journal_unwritable: 503, leader_unsure: 503, internal: 503,
   throttled: 429, not_found: 404, no_board: 404, bad_request: 400, bad_id: 400, message_too_long: 400,
   board_too_large: 413, board_version_conflict: 409, status_set_by_user: 409, not_running: 409, edit_not_found: 409,
-  op_id_reused: 409, session_exists: 409, start_unconfirmed: 504, start_not_known: 503,
+  op_id_reused: 409, idempotency_conflict: 409, session_exists: 409, start_unconfirmed: 504, start_not_known: 503,
 }
 
 /** The built-in Focus tiers; a custom tier is checked by the Focus routes (away-writes.ts), which know the board's. */
@@ -254,7 +258,13 @@ export interface WritePort {
    * outside services (local by default online). Any other create is not that, and its record says so:
    * the leader holds one that says neither (apply-v2.ts localChoiceOf).
    */
-  taskCreate(w: ReplicaWrite, actor: WriteActor, input: Record<string, unknown>, opts?: { localOnly?: boolean }): Promise<PortAnswer>
+  taskCreate(w: ReplicaWrite, actor: WriteActor, input: Record<string, unknown>, opts?: { localOnly?: boolean; check?: boolean }): Promise<PortAnswer>
+  /**
+   * Why a create asked `local` under an `idempotency_key` would be refused here now (null: it would be
+   * made): `taskCreate` itself run on made-up words (`check`), up to the process manager's own checks
+   * (`w` asks its `follower.op` with `check`), so what this says and what a create gets are one decision.
+   */
+  createRefusal(w: Pick<ReplicaWrite, 'submit'>, actor: WriteActor): Promise<{ code: string; message: string } | null>
   /** A move next to `anchor` (null: the end of its tier): `task_move`. */
   taskMove(w: ReplicaWrite, actor: WriteActor, taskId: string, anchor: { after?: string; before?: string } | null, tier?: string): Promise<PortAnswer>
   /** A Board write (`board_set`, `board_edit`, `board_post`, `board_project_set`), checked against the Board shown here. */
@@ -355,7 +365,31 @@ export function createWritePort(deps: WritePortDeps): WritePort {
     return state === 'checking' || state === 'unjudged' ? {} : { local_only: true }
   }
 
-  return {
+  /**
+   * The task a key made already, here or on the leader before it stopped answering: the same payload is
+   * answered as that task, another one conflicts, as online (task-create-idempotency.ts). Null: none is
+   * known here, so this create makes it, under the id the leader's own create of that key has.
+   */
+  async function madeUnderKey(key: { id: string; mark: string }): Promise<PortAnswer | null> {
+    const row = await deps.task(key.id)
+    if (!row) {
+      if (!(await deps.keptLocal?.(key.id))) return null
+      return needsLeaderAnswer('task_kept_local', 'Your Mac made the task of that key already and keeps it to itself; it goes on once your Mac answers. No second one was made.')
+    }
+    // A row without its maker's mark cannot say what it was asked with.
+    if (typeof row.created_by_op !== 'string') return needsLeaderAnswer('fields', 'This host cannot tell what the task of that key was made with; your Mac can. No second one was made.', { fields: ['idempotency_key'] })
+    if (row.created_by_op !== key.mark) return refusalAnswer('idempotency_conflict', KEY_CONFLICT_WORDS)
+    const pending = deps.createdHere?.(key.id) === true
+    return { answered: false, status: 200, body: { task: { ...row, ...(pending ? { replica_sync: 'pending' } : {}) }, reused: true, offline: true, ...(pending ? { queued: true } : {}) } }
+  }
+
+  const port: WritePort = {
+    async createRefusal(w, actor) {
+      const a = await port.taskCreate(w as ReplicaWrite, actor, { title: 'Start check', local: true, idempotency_key: `start-check:${hex(16)}` }, { check: true })
+      if (!a.answered && a.status < 300) return null
+      const e = (a.answered ? {} : a.body.error ?? {}) as { code?: unknown; message?: unknown }
+      return { code: String(e.code ?? 'refused'), message: String(e.message ?? 'This host would not make a task now.') }
+    },
     async taskUpdate(w, actor, taskId, patch) {
       const values = inputs(patch)
       if (!Object.keys(values).length) return refusalAnswer('bad_request', 'The write names no field to change.')
@@ -389,14 +423,34 @@ export function createWritePort(deps: WritePortDeps): WritePort {
       }
       const rest = { ...input }
       delete rest.client_request_id
-      const all = inputs(rest)
+      // Each field of the body as the one table says (away-create-fields.ts).
+      const said = sortCreateBody(rest, actor.kind === 'device')
+      const all = inputs(said.inputs)
       const fields: Record<string, unknown> = {}
       for (const [k, v] of Object.entries(all)) if (!CREATE_PLACEMENT_KEYS.includes(k)) fields[k] = v
       if (typeof fields.title !== 'string' || !fields.title.trim()) return refusalAnswer('bad_request', 'title must be a non-empty string')
-      const bad = unqueueableFields(fields)
-      if (bad.length) {
-        return needsLeaderAnswer('fields', `${bad.join(', ')} can only be set while your Mac answers; the task was not made.`, { fields: bad })
+      if (input.local !== undefined && typeof input.local !== 'boolean') return refusalAnswer('bad_request', 'local must be a boolean')
+      if (input.idempotency_key !== undefined) {
+        try { validateIdempotencyKey(input.idempotency_key) } catch (err) { return refusalAnswer('bad_request', (err as Error).message) }
       }
+      const { asks } = said
+      const keyedCap = deps.capabilities?.()?.includes(KEYED_CREATE_CAP) === true
+      const asked = [...(asks.private ? ['local'] : []), ...(asks.key !== undefined ? ['idempotency_key'] : [])]
+      const bad = [...unqueueableFields(fields), ...said.refused.map((r) => r.field), ...(keyedCap ? [] : asked)]
+      if (bad.length) {
+        const why = said.refused.map((r) => `${r.field}: ${r.why}`).join('; ')
+        return needsLeaderAnswer('fields', `${bad.join(', ')} can only be set while your Mac answers; the task was not made.${why ? ` (${why})` : ''}`, { fields: bad })
+      }
+      // A mail's key says nothing of `local` (task-create-key.ts), so the task your Mac holds under it may be one that syncs.
+      if (asks.private && asks.key !== undefined && isMailSourceKey(asks.key)) {
+        return needsLeaderAnswer('fields', 'local with a mail\'s idempotency_key can only be set while your Mac answers; the task was not made.', { fields: ['local', 'idempotency_key'] })
+      }
+      const key = asks.key === undefined ? undefined : {
+        id: taskIdForKey(asks.key),
+        mark: createdByKey(asks.key, createPayloadOf(input), { title: fields.title, project: all.project as string | undefined, description: fields.description as string | undefined, tags: fields.tags as string[] | undefined }),
+      }
+      const made0 = key ? await madeUnderKey(key) : null
+      if (made0) return made0
       // Placed by the leader's own rules on this host's copy of the caller (away-create-placement.ts):
       // a session's create with no project lands in its caller's project as its subtask, in its tier
       // (2026-11-22: it landed in the Inbox here, and its start was refused for the Inbox's host). A
@@ -416,7 +470,7 @@ export function createWritePort(deps: WritePortDeps): WritePort {
       if (placement.inheritedProject !== undefined && deps.capabilities?.()?.includes(INHERITED_PROJECT_CAP) !== true) delete placement.inheritedProject
       const made = { ...fields, ...placed.fields }
       const at = now()
-      const id = mintTaskId(at, hex)
+      const id = key?.id ?? mintTaskId(at, hex)
       // The new task's fields by the same rules, on the row the Mac's create starts from.
       const refused = macRefusalOf(createdRow(id, {}, placement, at, actor), made)
       if (refused) return refusalAnswer('bad_request', refused)
@@ -429,14 +483,24 @@ export function createWritePort(deps: WritePortDeps): WritePort {
         ...(placement.tier ? { focus_tier: placement.tier } : all.focus_tier !== undefined ? { focus_tier: all.focus_tier } : {}),
         ...(all.order !== undefined ? { order: all.order } : {}),
         // An older daemon refuses a field it does not know: it gets no word, and the leader holds the task.
-        ...(deps.capabilities?.()?.includes(CREATE_LOCAL_CAP) === true ? opts?.localOnly ? { local_only: true } : await asItsParent(placement) : {}),
+        // One asked private says so itself (KEYED_CREATE_CAP, checked above), whatever its parent is.
+        ...(asks.private ? { private: true } : deps.capabilities?.()?.includes(CREATE_LOCAL_CAP) === true ? opts?.localOnly ? { local_only: true } : await asItsParent(placement) : {}),
+        // The key itself proves to the leader that this host asked with it (task-create-key.ts); no reader is given it.
+        ...(key ? { created_by_key: key.mark, create_key: asks.key } : {}),
+      }
+      const marks: CreateMarks = {
+        ...(asks.private ? { localOnly: true, private: true } : args.local_only === true ? { localOnly: true } : args.not_local === true ? { notLocal: true } : {}),
+        ...(key ? { createdByKey: key.mark } : {}),
       }
       const r = await w.submit('task_create', args, undefined, actor)
-      return settle(r, actor, { kind: 'task-create', taskId: id, fields: made, placement, ...(all.order !== undefined ? { order: all.order } : {}) }, (reply) => ({
-        answered: false, status: 201,
+      // Asked ahead (createRefusal): nothing was kept, so there is nothing to show.
+      if (opts?.check) return r.kind === 'refused' ? refusalAnswer(r.code, r.message, r.detail) : { answered: false, status: 200, body: { checked: true } }
+      return settle(r, actor, { kind: 'task-create', taskId: id, fields: made, placement, ...marks, ...(all.order !== undefined ? { order: all.order } : {}) }, (reply) => ({
+        // `reused`: the process manager held a create of this key already (two asked at once).
+        answered: false, status: reply.reused === true ? 200 : 201,
         body: {
-          task: { ...createdRow(typeof reply.taskId === 'string' ? reply.taskId : id, made, placed.placement, at, actor), replica_sync: 'pending' },
-          placement: placed.answer, queued: true, offline: true, opId: reply.opId,
+          task: { ...createdRow(typeof reply.taskId === 'string' ? reply.taskId : id, made, placed.placement, at, actor, marks), replica_sync: 'pending' },
+          placement: placed.answer, queued: true, offline: true, opId: reply.opId, ...(reply.reused === true ? { reused: true } : {}),
         },
       }), typeof crid === 'string' && crid ? crid : undefined)
     },
@@ -494,6 +558,7 @@ export function createWritePort(deps: WritePortDeps): WritePort {
       }))
     },
   }
+  return port
 }
 
 /**

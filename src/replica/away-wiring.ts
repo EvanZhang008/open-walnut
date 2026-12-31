@@ -172,6 +172,10 @@ export async function wireAwayWrites(opts: AwayWiringOptions): Promise<AwayWirin
     createCaller: async (actor) => (await (await import('../core/offline-merge/journal-actor.js'))
       .createCaller(actor, { readTask: async (id) => (await shownTask(id)) as CallerTaskRow | null })).caller,
     createdHere: (id) => overlay.createPending(id),
+    keptLocal: async (id) => {
+      const { namesKeptLocal, refreshLocalTasksHere } = await import('../core/replication/kinds/local-tasks.js')
+      return namesKeptLocal(id, await refreshLocalTasksHere())
+    },
     capabilities: () => link.capabilities(),
     board: shownBoard,
     noteWritten: (e) => {

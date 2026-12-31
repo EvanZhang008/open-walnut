@@ -65,6 +65,7 @@ vi.mock('../../../src/web/routes/v1-control-relay.js', async (orig) => {
 })
 
 import { WALNUT_HOME } from '../../../src/constants.js'
+import { isCreatedByKey, taskIdForKey } from '../../../src/core/task-create-key.js'
 import { PRIMARY_ONLY_UPDATE_FIELDS } from '../../../src/core/leader/primary-task-fields.js'
 import { startServer, stopServer } from '../../../src/web/server.js'
 import { _resetDeviceAuthForTesting } from '../../../src/core/device-auth.js'
@@ -550,6 +551,23 @@ describe('what a journal record does not carry', () => {
       await flushTaskQueue()
       expect(sentOrder).not.toContain(kept.id)
       expect(await queuedFor(kept.id)).toHaveLength(1)
+    } finally { relayOverride = null }
+  })
+
+  it('a create asked under a key keeps the key\'s mark on its way: the whole row, by which the Mac knows the task a host made of the same key', async () => {
+    relayOverride = awayMac
+    try {
+      const body = JSON.stringify({ title: 'Garden bed one', project: 'Garden', idempotency_key: 'garden:bed-1' })
+      const made = await call('/api/v1/tasks', { method: 'POST', body })
+      expect(made.status).toBe(201)
+      const id = taskIdForKey('garden:bed-1')
+      expect(made.body.task.id).toBe(id)
+      const [op] = await waitFor(async () => { const q = await queuedFor(id); return q.length ? q : null }, 'the create in the queue')
+      const mark = (op as { task: { created_by_op?: string } }).task.created_by_op
+      expect(isCreatedByKey(mark)).toBe(true)
+      expect(op).toMatchObject({ type: 'create' })
+      expect(recordsFor(id)).toEqual([])
+      expect((await call('/api/v1/tasks', { method: 'POST', body })).body).toMatchObject({ reused: true, task: { id } })
     } finally { relayOverride = null }
   })
 

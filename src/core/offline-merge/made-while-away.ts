@@ -14,7 +14,8 @@ import { WALNUT_HOME } from '../../constants.js';
 import type { Task } from '../types.js';
 import { isTaskOpId } from '../task-op-id.js';
 import { COMPANION_HANDOVER_HOST } from '../companion-journal-drain.js';
-import { lookupDrained, recordRemap } from './ledger.js';
+import { isCreatedByKey } from '../task-create-key.js';
+import { lookupDrained, lookupRemap, recordRemap } from './ledger.js';
 import { resolveTaskId } from './apply-fields.js';
 
 /**
@@ -22,8 +23,10 @@ import { resolveTaskId } from './apply-fields.js';
  * the task keeps for good: the ledger forgets a row after 30 days, and a task's marks are its last 32
  * changes alone (apply-fields.ts withOp), so a busy task lost the proof within the hour.
  */
-export function madeBy(hostKey: string, task: Pick<Task, 'created_by_op' | 'applied_ops'>): boolean {
+export function madeBy(hostKey: string, task: Pick<Task, 'id' | 'created_by_op' | 'applied_ops'>): boolean {
   if (!task.created_by_op) return false;
+  // A keyed task is this journal's when its drain met the journal's own create, with the key itself, whoever's row it is.
+  if (isCreatedByKey(task.created_by_op) && lookupRemap(hostKey, WALNUT_HOME, task.id) === task.id) return true;
   if (lookupDrained(WALNUT_HOME, task.created_by_op, hostKey)?.outcome === 'applied') return true;
   // The companion's create through its task queue (task-outbox.ts applyTaskOp) carries its own mark.
   if (hostKey !== COMPANION_HANDOVER_HOST) return false;
@@ -42,11 +45,11 @@ function broughtByAnother(op: string, hosts: readonly string[]): boolean {
  * this server's own or another machine's; `unknown`, made while away by a create no record tells of any
  * more. Only `other` says the run had no right to the task: an `unknown` one never costs a session its process.
  */
-export function whoseRunTask(hostKey: string, task: Pick<Task, 'created_by_op' | 'applied_ops'>): 'run' | 'other' | 'unknown' {
+export function whoseRunTask(hostKey: string, task: Pick<Task, 'id' | 'created_by_op' | 'applied_ops'>): 'run' | 'other' | 'unknown' {
   if (madeBy(hostKey, task) || madeBy(COMPANION_HANDOVER_HOST, task)) return 'run';
   const op = task.created_by_op;
-  // `idempotent:`: a keyed create here (task-create-idempotency.ts).
-  return !op || op.startsWith('idempotent:') || broughtByAnother(op, [hostKey, COMPANION_HANDOVER_HOST]) ? 'other' : 'unknown';
+  // A keyed create here (task-create-idempotency.ts), which no journal asked too.
+  return !op || isCreatedByKey(op) || broughtByAnother(op, [hostKey, COMPANION_HANDOVER_HOST]) ? 'other' : 'unknown';
 }
 
 /**
@@ -55,7 +58,8 @@ export function whoseRunTask(hostKey: string, task: Pick<Task, 'created_by_op' |
  */
 export function runTaskId(hostKey: string, minted: string, remap?: Map<string, string>): string {
   const own = resolveTaskId(hostKey, minted, remap);
-  if (own !== minted || hostKey === COMPANION_HANDOVER_HOST) return own;
+  // Its own create of a key met that very task (the id is kept as its own): never the companion's re-mint of it.
+  if (own !== minted || hostKey === COMPANION_HANDOVER_HOST || lookupRemap(hostKey, WALNUT_HOME, minted) === minted) return own;
   const made = resolveTaskId(COMPANION_HANDOVER_HOST, minted);
   if (made === minted) return minted;
   recordRemap(hostKey, WALNUT_HOME, minted, made);

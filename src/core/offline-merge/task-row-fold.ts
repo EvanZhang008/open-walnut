@@ -30,8 +30,11 @@ export type FoldRow = Record<string, unknown> & { id: string }
  */
 export interface FoldPlacement { parentTaskId?: string; project?: string; inheritedProject?: string; groupId?: string; tier?: string }
 
+/** What a `task-create` record says beside its fields: whether it stays local, and its key's mark (core/task-create-key.ts). */
+export interface CreateMarks { localOnly?: boolean; notLocal?: boolean; private?: boolean; createdByKey?: string }
+
 /** A pending journal record, as far as the fold reads it. */
-export interface FoldRecord {
+export interface FoldRecord extends CreateMarks {
   kind: string
   fields?: unknown
   placement?: unknown
@@ -69,9 +72,11 @@ export function keptByMaker(actor: unknown): string | undefined {
  * human default (pinned, on the board in Satellite, unless it said otherwise:
  * task-manager.ts newTaskPinDefault, offline-merge/apply-v2.ts createTask); a tier always
  * means pinned. A plugin job whose plugin keeps its tasks makes one kept to that plugin's
- * view (`plugin_only`), never pinned, in no tier, as the Mac's create makes it.
+ * view (`plugin_only`), never pinned, in no tier, as the Mac's create makes it. One its maker called
+ * private says so from its first row (`marks`), with the hold the Mac's create gives it
+ * (private-tasks/birth.ts), and a keyed one carries its key's mark, by which it is asked for again.
  */
-export function createdRow(id: string, fields: Record<string, unknown>, placement: FoldPlacement, at: number, maker?: unknown): FoldRow {
+export function createdRow(id: string, fields: Record<string, unknown>, placement: FoldPlacement, at: number, maker?: unknown, marks: CreateMarks = {}): FoldRow {
   const iso = new Date(at).toISOString()
   const keptBy = keptByMaker(maker)
   const pinned = keptBy ? false : placement.tier ? true : typeof fields.pinned === 'boolean' ? fields.pinned : madeByHuman(maker) ? true : undefined
@@ -83,6 +88,9 @@ export function createdRow(id: string, fields: Record<string, unknown>, placemen
     ...fields,
     ...(pinned !== undefined ? { pinned } : {}),
     ...(keptBy ? { plugin_only: keptBy } : {}),
+    ...(marks.private ? { source: 'local' } : {}),
+    ...(marks.private && !keptBy ? { sync_hold: { target: 'local', state: 'chosen', by: 'user', reason: 'Kept local when it was created', at: iso } } : {}),
+    ...(marks.createdByKey ? { created_by_op: marks.createdByKey } : {}),
   }
 }
 
@@ -98,7 +106,7 @@ export function foldTaskRecord(row: Record<string, unknown> | null, id: string, 
     if (row) return row
     const placement = (rec.placement && typeof rec.placement === 'object' ? rec.placement : {}) as FoldPlacement
     const fields = (rec.fields && typeof rec.fields === 'object' ? rec.fields : {}) as Record<string, unknown>
-    return createdRow(id, fields, placement, at, rec.actor)
+    return createdRow(id, fields, placement, at, rec.actor, rec)
   }
   if (!row) return null
   if (rec.kind === 'task-fields') {

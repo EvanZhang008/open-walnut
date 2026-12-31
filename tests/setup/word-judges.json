@@ -164,6 +164,7 @@
     "src/model/providers/local-provider.ts#sameLocalModel same",
     "src/ops/day-review.ts#reasonOf words",
     "src/ops/tasks.ts#? words",
+    "src/ops/tasks.ts#TASK_CREATE words",
     "src/pods/substrate-driver.ts#MACHINE_GONE_RE words",
     "src/pods/substrate-driver.ts#NOT_STORED_RE words",
     "src/providers/acp-worker/worker.ts#AUTH_REJECTION_RE words",
