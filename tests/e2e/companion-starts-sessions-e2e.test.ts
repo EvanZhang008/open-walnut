@@ -7,7 +7,8 @@
  *   - kept with why, for the primary, where nothing was started: full, an older process manager, an older
  *     primary; as before with the switch off, and for a session of another machine;
  *   - "not known" is no "nothing started": while this machine's process manager is not reached, whoever asks
- *     is told to ask again, and nothing is written;
+ *     is told to ask again, and nothing is written; it ends: a machine that hosts nothing is a plain "none", and
+ *     one not reached for longer than the bound leaves the start to the primary;
  *   - never looser than the session that asks, and `default` when its mode is not known;
  *   - the session is in the phone's list at once, and a stop and a message reach it.
  *
@@ -65,14 +66,16 @@ const pm = {
   asked: [] as Array<Record<string, any>>,
   commands: [] as Array<Record<string, any>>,
   runs: new Map<string, Record<string, any>>(),
+  /** Starts under way there, by task. */
+  starting: new Map<string, string>(),
   modes: { [BOX_SID]: 'accept' } as Record<string, string>,
-  /** `lost`: it starts, and its link ends before it answers. `broke`: its start broke off. */
-  start: 'ok' as 'ok' | 'full' | 'old_primary' | 'lost' | 'broke',
+  /** `lost`: it starts, and its link ends before it answers. `broke`: its start broke off. `failed`: the same, and nothing of it is there. `slow`: under way, no answer yet. */
+  start: 'ok' as 'ok' | 'full' | 'old_primary' | 'lost' | 'broke' | 'failed' | 'slow',
 }
-function answer(cmd: Record<string, any>, alias: string): Record<string, unknown> | null | undefined {
+function answer(cmd: Record<string, any>, alias: string): Record<string, unknown> | 'silent' | null | undefined {
   if (alias !== BOX) return undefined
   pm.commands.push(cmd)
-  if (cmd.cmd === 'leader.sessions') return { sessions: [...pm.runs.values()], modes: pm.modes }
+  if (cmd.cmd === 'leader.sessions') return { sessions: [...pm.runs.values()], starting: [...pm.starting].map(([taskId, sid]) => ({ sid, taskId })), modes: pm.modes }
   if (cmd.cmd !== 'leader.start') return undefined
   pm.asked.push(cmd)
   const no = (errorKind: string, error: string, extra: Record<string, unknown> = {}) => ({ ok: false, errorKind, error, ...extra })
@@ -80,6 +83,8 @@ function answer(cmd: Record<string, any>, alias: string): Record<string, unknown
   if (pm.start === 'old_primary') return no('needs_leader', 'your Mac runs an older Walnut that cannot take over a session started on the cloud companion\'s machine', { nothingStarted: true })
   const other = [...pm.runs.values()].find((r) => r.taskId === cmd.taskId && r.sid !== cmd.sid)
   if (other) return no('session_exists', 'this task has a session on this machine already', { existing: other.sid })
+  if (pm.start === 'failed') return no('internal', 'spawn failed')
+  if (pm.start === 'slow') { pm.starting.set(cmd.taskId, cmd.sid); return 'silent' }
   const again = pm.runs.has(cmd.sid)
   pm.runs.set(cmd.sid, { sid: cmd.sid, taskId: cmd.taskId, title: cmd.title, cwd: cmd.cwd, mode: cmd.mode, startedAt: Date.now(), state: 'working' })
   if (pm.start === 'lost') return null
@@ -105,12 +110,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const kept = (id: string) => companionJournalRecords().filter((r) => r.kind === 'start-asked' && r.taskId === id).length
 const user = (method: string, p: string, body?: unknown) => deviceCall(port, phone, method, p, body)
 /** This machine's process manager goes away, and the companion remembers nothing of it, as right after its own restart. */
-async function unlink(o: { restarted?: boolean } = {}): Promise<void> {
+async function unlink(o: { restarted?: boolean; notReachedMs?: number } = {}): Promise<void> {
   for (const ws of sockets) ws.terminate()
   sockets.clear()
   await waitFor(() => !bridgeForHost(BOX).connected && !bridgeForHost('devbox').connected, 10_000, 'the links to end')
   devbox = undefined as never
-  if (o.restarted) _resetOwnStartedForTesting()
+  if (o.restarted) _resetOwnStartedForTesting({ notReachedMs: o.notReachedMs })
 }
 /** Another machine's link alone is back. */
 async function linkFar(): Promise<void> {
@@ -159,7 +164,7 @@ afterAll(async () => {
   else process.env.WALNUT_LEADER_TAKEOVER_MS = env.takeover
 }, 60_000)
 
-beforeEach(() => { pm.asked = []; pm.commands = []; pm.start = 'ok'; pm.modes = { [BOX_SID]: 'accept' } })
+beforeEach(() => { pm.asked = []; pm.commands = []; pm.start = 'ok'; pm.starting.clear(); pm.modes = { [BOX_SID]: 'accept' } })
 
 describe('a task to run on the companion\'s own machine, the primary away', () => {
   it('a session makes one: it starts there at once, no looser than that session, and nothing is kept', async () => {
@@ -331,6 +336,51 @@ describe('where it may have started, nothing is kept and the caller hears so', (
       expect([...pm.runs.values()].filter((x) => x.taskId === id)).toHaveLength(1)
     }
   }, 90_000)
+
+  it('it ends once the process manager lists no such start: one that failed half way is asked for again as any other', async () => {
+    pm.start = 'failed'
+    const [again, elsewhere] = [await record(), await record()]
+    for (const id of [again, elsewhere]) expect((await user('POST', `/api/v1/tasks/${id}/start`, {})).status).toBe(504)
+    pm.start = 'ok'
+    expect(execution(await start(again))).toMatchObject({ state: 'running' })
+    expect(execution(await ask(devbox, 'task_start', { id: elsewhere }))).toMatchObject({ kept_for_mac: true })
+    expect([kept(again), kept(elsewhere)]).toEqual([0, 1])
+  })
+
+  it('a start under way there while the companion restarts: it may have started, the switch on or off, until it is there or is not', async () => {
+    const id = await record()
+    pm.start = 'slow'
+    const first = user('POST', `/api/v1/tasks/${id}/start`, {})
+    await waitFor(() => pm.starting.has(id), 10_000, 'the start to go out')
+    try {
+      for (const on of [true, false]) {
+        await turn(on)
+        _resetOwnStartedForTesting()
+        expect(await ask(devbox, 'task_start', { id })).toMatchObject({ ok: false, api: { status: 504, code: 'start_unconfirmed' } })
+      }
+    } finally { await turn(true) }
+    expect(kept(id)).toBe(0)
+    pm.starting.clear()
+    expect(execution(await ask(devbox, 'task_start', { id }))).toMatchObject({ kept_for_mac: true })
+    await unlink()
+    expect((await first).status).toBe(504)
+    await link([LEADER_START_CAPABILITY])
+  }, 90_000)
+
+  it('the first has no answer and is under way, a second finds the machine full: its own mark goes, the first one\'s stays, and nothing is kept', async () => {
+    const id = await record()
+    pm.start = 'slow'
+    const first = user('POST', `/api/v1/tasks/${id}/start`, {})
+    await waitFor(() => pm.starting.has(id), 10_000, 'the start to go out')
+    await unlink()
+    expect((await first).status).toBe(504)
+    await link([LEADER_START_CAPABILITY])
+    pm.start = 'full'
+    const second = await start(id)
+    expect(pm.asked).toHaveLength(2)
+    expect(second, JSON.stringify(second)).toMatchObject({ ok: false, api: { status: 504, code: 'start_unconfirmed' } })
+    expect(kept(id)).toBe(0)
+  }, 90_000)
 })
 
 describe('while this machine\'s process manager is not reached', () => {
@@ -369,10 +419,58 @@ describe('while this machine\'s process manager is not reached', () => {
     await link([LEADER_START_CAPABILITY])
     expect([...pm.runs.values()].filter((x) => x.taskId === id)).toHaveLength(1)
   }, 90_000)
+
+  /** A task made on the phone: this machine's link is down. */
+  const madeOnPhone = async () => String((await user('POST', '/api/v1/tasks', { title: `Coil the ropes ${++made}`, project: 'Dock' })).body.task?.id)
+
+  it('not reached for longer than the bound: a start is kept as with the switch off, and the person hears why', async () => {
+    await start(await record())
+    await unlink({ restarted: true, notReachedMs: 1_500 })
+    await linkFar()
+    const id = await madeOnPhone()
+    expect(await ask(devbox, 'task_start', { id })).toMatchObject({ ok: false, api: { status: 503, code: 'start_not_known' } })
+    await sleep(1_600)
+    expect(execution(await ask(devbox, 'task_start', { id }))).toMatchObject({ kept_for_mac: true })
+    expect(kept(id)).toBe(1)
+    const pressed = await user('POST', `/api/v1/tasks/${await madeOnPhone()}/start`, {})
+    expect(pressed, JSON.stringify(pressed)).toMatchObject({ status: 503, body: { error: { code: 'needs_leader', why: 'machine_not_reached' } } })
+    expect(pressed.body.error.message).toMatch(/does not answer\. Nothing was started\. Press Start again once your Mac is back\.$/)
+    await link([LEADER_START_CAPABILITY])
+  }, 90_000)
+
+  it('a companion that hosts no session, with none started there: a start is kept at once', async () => {
+    // Asked once with nothing there: what was ever started is over.
+    pm.runs.clear()
+    await ask(devbox, 'task_start', { id: await record() })
+    await unlink({ restarted: true })
+    await linkFar()
+    const id = await madeOnPhone()
+    expect(execution(await ask(devbox, 'task_start', { id }))).toMatchObject({ kept_for_mac: true })
+    expect((await user('POST', `/api/v1/tasks/${await madeOnPhone()}/start`, {})).body.error).toMatchObject({ code: 'needs_leader', why: 'machine_not_reached' })
+    await link([LEADER_START_CAPABILITY])
+  }, 90_000)
 })
 
 describe('as before', () => {
-  it('with the switch off, and no session this process started, the process manager is never asked for them', async () => {
+  it('with the switch off and the companion restarted, what it started there is in the list, a stop reaches it, and no start is kept beside it', async () => {
+    const id = await record()
+    await start(id)
+    const sid = String(pm.asked[0]!.sid)
+    await turn(false)
+    _resetOwnStartedForTesting()
+    try {
+      expect((await user('GET', '/api/v1/sessions')).body.sessions.some((s: { id: string }) => s.id === sid)).toBe(true)
+      await user('POST', `/api/v1/sessions/${sid}/terminate`, {})
+      expect(pm.commands.find((c) => c.cmd === 'leader.control')).toMatchObject({ action: 'stop', sid })
+      expect(await ask(devbox, 'task_start', { id })).toMatchObject({ ok: false, api: { status: 409, code: 'session_exists' } })
+      expect(kept(id)).toBe(0)
+    } finally { await turn(true) }
+  })
+
+  it('with the switch off, and nothing of it left there, the process manager is never asked for them', async () => {
+    pm.runs.clear()
+    await ask(devbox, 'task_start', { id: await record() })
+    pm.commands = []
     _resetOwnStartedForTesting()
     await turn(false)
     try {
@@ -404,6 +502,9 @@ describe('as before', () => {
   })
 
   it('an older process manager on this machine: kept, with why', async () => {
+    // Nothing was started there by a newer one before it: that one said so.
+    pm.runs.clear()
+    await ask(devbox, 'task_start', { id: await record() })
     for (const ws of sockets) ws.terminate()
     sockets.clear()
     await waitFor(() => !bridgeForHost(BOX).connected, 10_000, 'the link to end')

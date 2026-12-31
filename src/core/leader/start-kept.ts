@@ -15,12 +15,12 @@
  * And never beside a start this companion made on its own machine (start-here.ts): a task has its session
  * there or a kept start here, not both, so a start that went to that machine's process manager is noted
  * (noteStartHere) and none is kept until it says that nothing was started. Whoever keeps one asks first
- * whether the task runs there (startedAlready), and keeps none while that cannot be said.
+ * whether the task runs there (startedAlready), and keeps none while that cannot be said and is waited for.
  */
 
 import { askedStartArgs, askerHostLabel } from '../../lib/asked-start-args.js'
 import type { AppendResult } from '../../providers/offline-journal-core.js'
-import { markStart, startMarked, startsSessionsHere, taskStarted, type TaskStarted } from './own-started.js'
+import { markStart, ownStarted, startMarked, startsSessionsHere, taskStarted, type StartMark, type TaskStarted } from './own-started.js'
 import { sessionExistsWords } from '../sessions/one-session-per-task.js'
 
 /** What the companion does start (start-here.ts), for a caller whose start is none of it. */
@@ -53,14 +53,15 @@ export interface StartedAlready { status: number; code: string; message: string;
 
 export function startedAlreadyOf(task: { id: string; title: string }, at: TaskStarted): StartedAlready | null {
   switch (at.state) {
-    case 'none': return null
+    // `unreached`: nobody waits for that machine's word any more, and the Mac reads its journal before it starts a kept start.
+    case 'none': case 'unreached': return null
     case 'session': return { status: 409, code: 'session_exists', message: sessionExistsWords(task).message, sessionId: at.sid }
     case 'may_have_started': return { status: 504, code: MAY_HAVE_STARTED_CODE, message: mayHaveStartedWords(task.id) }
     case 'not_known': return { status: 503, code: START_NOT_KNOWN_CODE, message: startNotKnownWords(task.id) }
   }
 }
 
-/** Asked before a start of a task made here is kept: null, and only then, it runs nowhere here. */
+/** Asked before a start of a task made here is kept: null, and only then, it may be. */
 export async function startedAlready(task: { id: string; title: string }): Promise<StartedAlready | null> {
   return startedAlreadyOf(task, await taskStarted(task.id))
 }
@@ -136,7 +137,7 @@ export async function journalKeptStart(taskId: string, body: unknown, caller: Ke
  */
 export async function journalStartAsked(input: { opId?: string; taskId: string; args: Record<string, unknown>; sid: string; unproven?: boolean; callerHost?: string }): Promise<AppendResult | null> {
   const [{ appendForMac }, { log }] = await Promise.all([import('../companion-journal.js'), import('../../logging/index.js')])
-  if (startMarked(input.taskId)) return null
+  if (startMarked(input.taskId) || ownStarted().seen(input.taskId).length > 0) return null
   if (input.taskId) keptHere.add(input.taskId)
   const r = appendForMac({
     kind: 'start-asked', taskId: input.taskId, args: input.args,
@@ -157,7 +158,7 @@ export async function journalStartAsked(input: { opId?: string; taskId: string; 
 const keptHere = new Set<string>()
 
 /** A start of the task goes to this machine's process manager now (own-started.ts markStart): null when one is kept already, and then it must not. */
-export function noteStartHere(taskId: string): (() => void) | null {
+export function noteStartHere(taskId: string): StartMark | null {
   return keptHere.has(taskId) ? null : markStart(taskId)
 }
 

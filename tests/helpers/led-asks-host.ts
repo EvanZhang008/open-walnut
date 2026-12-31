@@ -62,8 +62,8 @@ export interface LedHostWorld {
   callerOf: (alias: string) => { sid: string; taskId: string; title: string }
   /** The companion is another process: its registry is not here to say that the link is up (its first command says it). */
   apart?: true
-  /** What this host answers a command the stand-in does not know (its fields after `ok`); undefined: a bare ok; null: its link ends with no answer. */
-  answer?: (cmd: Record<string, any>, alias: string) => Record<string, unknown> | null | undefined
+  /** What this host answers a command the stand-in does not know (its fields after `ok`); undefined: a bare ok; null: its link ends with no answer; 'silent': no answer, the link stays. */
+  answer?: (cmd: Record<string, any>, alias: string) => Record<string, unknown> | 'silent' | null | undefined
 }
 
 export async function fakeLedHost(world: LedHostWorld, alias: string, capabilities: string[]): Promise<FakeLedHost> {
@@ -100,6 +100,7 @@ export async function fakeLedHost(world: LedHostWorld, alias: string, capabiliti
     } else {
       const said = world.answer?.(cmd, alias)
       if (said === null) { ws.terminate(); return }
+      if (said === 'silent') return
       send({ id: cmd.id, ok: true, ...said })
     }
   })

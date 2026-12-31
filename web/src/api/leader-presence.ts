@@ -281,6 +281,8 @@ export const NEEDS_LEADER_REASONS: Readonly<Record<string, string>> = {
   kept_for_mac: 'Its start is kept for your Mac already, which starts it when it is back.',
   not_leading: 'The cloud companion does not lead its machine right now; try again in a moment.',
   not_linked: 'The part of that machine that runs sessions could not be reached; try again in a moment.',
+  machine_not_reached: 'The part of the cloud companion\'s machine that runs your Mac\'s sessions does not answer, so this start waits for your Mac.',
+  start_not_noted: 'The cloud companion could not write to its disk, so this start waits for your Mac.',
   not_sent: 'The message did not reach that session; nothing was sent.',
   target_host_judged: 'That session is run by its own host, which the cloud companion cannot reach right now; try again in a minute.',
   // A session's reads (away-session-reads.ts).

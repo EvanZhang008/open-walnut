@@ -13,9 +13,11 @@
  *   - a start kept already is said again, and starts nothing here (keptForPrimary);
  *   - one that went to the process manager is kept only when that says that nothing was started; with no
  *     answer, or one that leaves it open, the caller hears that it may have started, and nothing is
- *     written (noteStartHere: no other caller keeps one meanwhile, and only that call takes its mark back);
+ *     written (noteStartHere: no other caller keeps one meanwhile, and only that call, or the process
+ *     manager's lists after it, take its mark back);
  *   - where it cannot be said whether the task runs here (the process manager not reached, its lead not
- *     held yet), nothing is started or kept, and the caller asks again (own-started.ts taskStarted);
+ *     held yet), nothing is started or kept, and the caller asks again (own-started.ts taskStarted), for as
+ *     long as that machine is waited for: then the start is kept as with the switch off;
  *   - the same call asked again is the same session id, and another call finds the task's session.
  */
 import crypto from 'node:crypto'
@@ -35,6 +37,7 @@ import {
   MAY_HAVE_STARTED_CODE, START_NOT_KNOWN_CODE, journalKeptStart, keptForPrimary, madeWhileAway, mayHaveStartedWords, noteStartHere, startNotKnownWords,
 } from './start-kept.js'
 import { ownStarted, startMarked, startsSessionsHere, taskStarted } from './own-started.js'
+import { noteStartsMade } from './starts-mark.js'
 import { log } from '../../logging/index.js'
 
 /** The link to this machine's process manager, and the lead of it, come up seconds after the companion does: a start asked meanwhile waits for them. */
@@ -48,8 +51,11 @@ type StartReply = { ok: true; reply: Record<string, unknown> } | Extract<Replica
 async function askStart(params: Record<string, unknown>, timeoutMs: number): Promise<StartReply> {
   const refused = (code: string, message: string, nothingStarted: boolean, detail?: unknown): StartReply => ({ ok: false, kind: 'refused', code, message, nothingStarted, ...(detail !== undefined ? { detail } : {}) })
   const taskId = String(params.taskId)
-  // It never reached the process manager, so nothing says whether the task runs already: not started, and not kept either.
-  const notAsked = (why: string): StartReply => refused(START_NOT_KNOWN_CODE, startNotKnownWords(taskId), true, { why })
+  // It never reached the process manager, so nothing says whether the task runs already: not started, and not kept
+  // either, while that machine is waited for (own-started.ts outOfReach). After that the start is the primary's.
+  const notAsked = (why: string): StartReply => (ownStarted().outOfReach()
+    ? refused('needs_leader', `the part of ${MACHINE} that runs your Mac's sessions does not answer`, true, { why: 'machine_not_reached' })
+    : refused(START_NOT_KNOWN_CODE, startNotKnownWords(taskId), true, { why }))
   const [{ getBackupLeader }, { bridgeRequest, bridgeForHost, bridgeHasCapability, BridgeOfflineError }] = await Promise.all([import('./backup-leader.js'), import('../../web/ws/bridge-registry.js')])
   const leader = await getBackupLeader()
   const lead = leader?.leadFor(CLOUD_BOX_HOST_ALIAS)
@@ -91,13 +97,19 @@ function writeOf(asker: Asker): CompanionWrite {
       const taskId = String(params.taskId)
       const { actor: by, host: _host, ...start } = params
       const actor = by as WriteActor | undefined
-      const unmark = await keptForPrimary(taskId) ? null : noteStartHere(taskId)
-      if (!unmark) return { kind: 'refused', code: 'needs_leader', message: 'its start was kept for your Mac already', detail: { why: 'kept_for_mac', nothingStarted: true } }
+      const mark = await keptForPrimary(taskId) ? null : noteStartHere(taskId)
+      if (!mark) return { kind: 'refused', code: 'needs_leader', message: 'its start was kept for your Mac already', detail: { why: 'kept_for_mac', nothingStarted: true } }
+      try { await noteStartsMade() } catch (err) {
+        mark.drop()
+        log.leader.error('companion: could not write down that it starts a session on this machine; it starts none', { taskId, error: err instanceof Error ? err.message : String(err) })
+        return { kind: 'refused', code: 'needs_leader', message: 'the cloud companion could not write to its disk', detail: { why: 'start_not_noted', nothingStarted: true } }
+      }
       // The person's device is known to this companion alone: its id would name nobody on the primary.
       const who = actor?.kind === 'session' ? { actor } : { person: true }
       const r = await askStart({ ...start, ...who }, opts?.timeoutMs ?? 45_000)
+      if (!r.ok && r.nothingStarted) mark.drop()
+      else mark.end()
       if (r.ok) return { kind: 'applied', reply: r.reply }
-      if (r.nothingStarted) unmark()
       // This call started nothing, and an earlier one may have: that is what is so of the task.
       if (r.nothingStarted && startMarked(taskId)) return { kind: 'refused', code: MAY_HAVE_STARTED_CODE, message: mayHaveStartedWords(taskId), detail: { nothingStarted: false } }
       return { kind: 'refused', code: r.code, message: r.message, detail: { ...(r.detail as object | undefined), nothingStarted: r.nothingStarted } }
@@ -129,17 +141,17 @@ async function sessionsOfTask(taskId: string): Promise<Array<{ sid: string; host
   const { readCompanionTaskSessions } = await import('../replication/kinds/sessions.js')
   const [copied, started] = await Promise.all([readCompanionTaskSessions(taskId), startedNow()])
   const here = started ? started.rows.filter((r) => r.taskId === taskId) : ownStarted().seen(taskId)
-  if (!started && !here.length && !copied.length) return null
+  if (!started && !here.length && !copied.length && !ownStarted().outOfReach()) return null
   const ids = new Set(copied.map((r) => r.claudeSessionId))
   return [...copied, ...here.filter((r) => !ids.has(r.claudeSessionId))].map((r) => ({ sid: r.claudeSessionId, host: r.host ?? null, startedAt: r.startedAt }))
 }
 
-/** What the process manager lists now, waiting out a link or a lead that is not up yet. */
+/** What the process manager lists now, waiting out a link or a lead that is not up yet; not one that is out of reach. */
 async function startedNow(): Promise<Awaited<ReturnType<ReturnType<typeof ownStarted>['now']>>> {
   const until = Date.now() + LINK_WAIT_MS
   for (;;) {
     const list = await ownStarted().now()
-    if (list || Date.now() >= until) return list
+    if (list || ownStarted().outOfReach() || Date.now() >= until) return list
     await new Promise((r) => setTimeout(r, 200))
   }
 }

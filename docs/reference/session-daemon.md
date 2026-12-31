@@ -537,14 +537,20 @@ machine (`task_create`, `task_start`) and for the person (`POST /api/v1/tasks/:i
   room. Else, when that process manager says that nothing was started, a session's start is kept for the
   Mac with why (`kept_why`), and a person's is refused with why and told to press Start again once the Mac is
   back. No clear answer: `start_unconfirmed`, never kept and never to be asked again under another id; the
-  mark of such a start is taken back by the call that set it alone (`own-started.ts` markStart);
+  mark of such a start is taken back by the call that set it alone (`own-started.ts` markStart), or by a
+  `leader.sessions` asked after that call that names it neither as a session nor under `starting` (the starts under
+  way): one that failed half way is then asked for again as any other;
 - whether the task runs there is asked before any start of it is kept, whoever asks and from whichever
   machine (`start-kept.ts` startedAlready). "Could not be read" is not "nothing started": right after a
   companion restart, before it leads its own machine again, the answer is `start_not_known` (503, ask again in
-  a moment) and nothing is written;
+  a moment) and nothing is written. That ends: a companion that hosts no session (`cloud.exec` off) and never
+  started one there has none, and a machine that gave no answer for `NOT_REACHED_MS` (60 s) is not waited for: the
+  start is kept as with the switch off, since the Mac reads that machine's journal before it starts a kept one;
 - a caller that is no session (a script, a terminal) starts nothing there, as with the switch off;
 - the mode is never looser than the session's that asks; one that is not known is `default`;
-- `leader.sessions` (asked with the switch on, or while this process knows of a session it started) lists what
+- `leader.sessions` (asked with the switch on, or while a session the companion started may be there: a mark on its
+  disk, `cache/journal/starts-made.json`, made before a start goes out and taken back when the list is empty, so
+  also after a restart with the switch off; one that never started any asks nobody) lists what
   runs there until the Mac's copy names it (`src/core/leader/own-started.ts`, joined in
   `src/core/companion-sessions.ts` alone), so the phone sees it, writes to it and stops it.
 A session whose record the Mac leaves waiting for its task goes on being answered on its machine, by its own

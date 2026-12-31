@@ -1,0 +1,172 @@
+/**
+ * What the companion says of the sessions it started on its own machine (src/core/leader/own-started.ts),
+ * against a stand-in process manager and a clock of the test's own; the mark on disk is the real one:
+ *   - nothing was ever started there, the switch off: nobody is asked. Started once: asked until it lists none,
+ *     whatever the switch says and however often the companion restarts;
+ *   - "not known" lasts no longer than the bound, and a machine that hosts nothing is a plain "none";
+ *   - a start with no clear answer is marked until a list asked after it names it nowhere; each call takes back
+ *     its own mark alone, and one the process manager lists as under way is marked for whoever reads the list.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => ({ ...createMockConstants('walnut-own-started'), CLOUD_MODE: true }))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { NOT_REACHED_MS, _resetOwnStartedForTesting, createOwnStarted, markStart, startMarked } from '../../../src/core/leader/own-started.js'
+import { forgetStartsMade, noteStartsMade, startsMade } from '../../../src/core/leader/starts-mark.js'
+
+const TASK = 'mtaskrope-0001'
+const pm = { asked: 0, linked: true as boolean | null, on: false, hosts: true, now: 1_000_000, sessions: [] as Array<Record<string, unknown>>, starting: [] as Array<Record<string, unknown>> | undefined, during: null as null | (() => void) }
+const reader = () => createOwnStarted({
+  starts: async () => pm.on, hosts: async () => pm.hosts, lists: async () => pm.linked,
+  lead: async () => ({ walnutId: 'w', epoch: 1 }),
+  made: startsMade, forget: forgetStartsMade,
+  request: async () => {
+    pm.asked++
+    const said = { ok: true, sessions: pm.sessions, starting: pm.starting, modes: {} }
+    pm.during?.()
+    return said
+  },
+  now: () => pm.now,
+})
+
+beforeEach(() => {
+  fs.rmSync(WALNUT_HOME, { recursive: true, force: true })
+  _resetOwnStartedForTesting()
+  Object.assign(pm, { asked: 0, linked: true, on: false, hosts: true, sessions: [], starting: [], during: null })
+})
+
+describe('whether anybody is asked', () => {
+  it('never started one, the switch off: nobody, whatever the machine is', async () => {
+    for (const linked of [true, false, null]) {
+      pm.linked = linked
+      expect(await reader().now()).toEqual({ rows: [], modes: {} })
+    }
+    expect(pm.asked).toBe(0)
+  })
+
+  it('started one, then the switch off and a restart: asked until the list is empty, and no more after that', async () => {
+    await noteStartsMade()
+    pm.sessions = [{ sid: 's-1', taskId: TASK, state: 'idle' }]
+    for (let boot = 1; boot <= 2; boot++) {
+      _resetOwnStartedForTesting()
+      expect((await reader().now())!.rows.map((r) => r.claudeSessionId)).toEqual(['s-1'])
+      expect(pm.asked).toBe(boot)
+    }
+    pm.sessions = []
+    pm.starting = [{ sid: 's-2', taskId: 'mtaskrope-0002' }]
+    _resetOwnStartedForTesting()
+    await reader().now()
+    _resetOwnStartedForTesting()
+    expect(await startsMade()).toBe(true)
+    pm.starting = []
+    await reader().now()
+    _resetOwnStartedForTesting()
+    pm.asked = 0
+    await reader().now()
+    expect([await startsMade(), pm.asked]).toEqual([false, 0])
+  })
+
+  it('a start that goes out while an empty list is on its way keeps the mark', async () => {
+    await noteStartsMade()
+    pm.during = () => { markStart(TASK) }
+    await reader().now()
+    expect([await startsMade(), startMarked(TASK)]).toEqual([true, true])
+    // One that went out and came back in that time: an ask made after it says so.
+    _resetOwnStartedForTesting()
+    pm.during = () => { markStart(TASK).drop() }
+    await reader().now()
+    expect(await startsMade()).toBe(true)
+    pm.during = null
+    await reader().now()
+    expect(await startsMade()).toBe(false)
+  })
+
+  it('an older process manager started none, but where a newer one may have', async () => {
+    pm.on = true
+    pm.linked = false
+    expect(await reader().now()).not.toBeNull()
+    await noteStartsMade()
+    expect(await reader().now()).toBeNull()
+  })
+})
+
+describe('"not known" ends', () => {
+  it('no link: not known, and past the bound from the first ask with no answer nobody waits for it', async () => {
+    pm.on = true
+    pm.linked = null
+    const r = reader()
+    expect([await r.now(), r.outOfReach()]).toEqual([null, false])
+    pm.now += NOT_REACHED_MS - 1
+    expect([await r.now(), r.outOfReach()]).toEqual([null, false])
+    pm.now += 1
+    expect([await r.now(), r.outOfReach()]).toEqual([null, true])
+    // Reached again: its word counts, and the bound starts anew.
+    pm.linked = true
+    expect([await r.now(), r.outOfReach()]).toEqual([{ rows: [], modes: {} }, false])
+    pm.linked = null
+    expect([await r.now(), r.outOfReach()]).toEqual([null, false])
+  })
+
+  it('a machine that hosts none of the primary\'s sessions: a plain "none", but where one was started there', async () => {
+    pm.on = true
+    pm.linked = null
+    pm.hosts = false
+    const r = reader()
+    expect([await r.now(), r.outOfReach()]).toEqual([{ rows: [], modes: {} }, true])
+    await noteStartsMade()
+    expect([await r.now(), r.outOfReach()]).toEqual([null, false])
+  })
+})
+
+describe('a start that may have started', () => {
+  it('each call takes back its own mark alone', () => {
+    const first = markStart(TASK)
+    const second = markStart(TASK)
+    second.drop()
+    expect(startMarked(TASK)).toBe(true)
+    second.drop()
+    expect(startMarked(TASK)).toBe(true)
+    first.drop()
+    expect(startMarked(TASK)).toBe(false)
+  })
+
+  it('stays while its call is out, while no list was read, and while it is under way there; in neither list it goes', async () => {
+    pm.on = true
+    const r = reader()
+    const mark = markStart(TASK)
+    await r.now()
+    expect(startMarked(TASK)).toBe(true)
+    // A list asked before the call ended says nothing of it.
+    pm.during = () => { mark.end() }
+    await r.now()
+    expect(startMarked(TASK)).toBe(true)
+    pm.during = null
+    pm.linked = null
+    await r.now()
+    expect(startMarked(TASK)).toBe(true)
+    pm.linked = true
+    pm.starting = [{ sid: 's-1', taskId: TASK }]
+    await r.now()
+    expect(startMarked(TASK)).toBe(true)
+    pm.starting = undefined
+    await r.now()
+    expect(startMarked(TASK)).toBe(true)
+    pm.starting = []
+    await r.now()
+    expect(startMarked(TASK)).toBe(false)
+  })
+
+  it('one under way there is marked by a companion that never sent it, and goes with it', async () => {
+    pm.on = true
+    pm.starting = [{ sid: 's-1', taskId: TASK }]
+    const r = reader()
+    await r.now()
+    expect(startMarked(TASK)).toBe(true)
+    pm.starting = []
+    await r.now()
+    expect(startMarked(TASK)).toBe(false)
+  })
+})
