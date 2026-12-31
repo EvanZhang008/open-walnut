@@ -119,7 +119,7 @@ built to take that place) and `WALNUT_DESKTOP_CORE=<script>`; a packaged app rea
 
 **Its release** is `desktop/build-release.sh` with `WALNUT_APP_EDITION=chromium` (and `build.sh` with
 `WALNUT_APP_REPLACES=1` on one's own Mac): they build this app through `make-app.sh`, one per architecture, and
-the rest of the release is the same. Electron asks for macOS 13; the Swift app runs on 12.
+the rest of the release is the same. It asks for macOS 15, the oldest it is tried on; the Swift app runs on 12.
 
 ## What it has not yet
 

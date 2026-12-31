@@ -7,6 +7,7 @@ import { packager } from '@electron/packager'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { EDITIONS } from '../../scripts/mac-editions.mjs'
 
 const here = import.meta.dirname
 const testId = process.env.WALNUT_APP_BUNDLE_ID
@@ -55,6 +56,7 @@ const [out] = await packager({
     WalnutSaysItStarted: replacesInstalledApp,
     // Which of a release's two Mac apps this is (AppEdition in AppUpdateMachine.swift); the Swift one has no such key.
     WalnutEdition: 'chromium',
+    LSMinimumSystemVersion: EDITIONS.chromium.minMacos,
     CFBundleIconFile: 'AppIcon.icns',
     // Where the app looks for its own updates (AppUpdater.swift); a build made to try has none.
     ...(process.env.WALNUT_APP_UPDATE_FEED ? { WalnutUpdateFeed: process.env.WALNUT_APP_UPDATE_FEED } : {}),

@@ -78,8 +78,8 @@ describe('the check of a finished app', () => {
   it('takes each edition under its own name, and neither under the other\'s', () => {
     expect(problems(app('swift'), 'swift')).toEqual([])
     expect(problems(app('chromium'), 'chromium')).toEqual([])
-    expect(problems(app('chromium'), 'swift')).toEqual(['WalnutEdition is chromium, not absent', 'LSMinimumSystemVersion is 13.0, not 12.0', 'it holds Electron', 'it takes in no unsent words: no Contents/Resources/words-back.js'])
-    expect(problems(app('swift'), 'chromium')).toEqual(['WalnutEdition is missing, not chromium', 'LSMinimumSystemVersion is 12.0, not 13.0', 'it holds no Electron'])
+    expect(problems(app('chromium'), 'swift')).toEqual(['WalnutEdition is chromium, not absent', 'LSMinimumSystemVersion is 15.0, not 12.0', 'it holds Electron', 'it takes in no unsent words: no Contents/Resources/words-back.js'])
+    expect(problems(app('swift'), 'chromium')).toEqual(['WalnutEdition is missing, not chromium', 'LSMinimumSystemVersion is 12.0, not 15.0', 'it holds no Electron'])
   })
 
   it.each([
@@ -238,7 +238,7 @@ describe('what a release still needs, and what it is tried from', () => {
   const up = (...names: string[]) => names.map((name) => ({ name, state: 'uploaded' }))
 
   it('an edition that is attached is not built again', () => {
-    expect(editionLegs(up('Walnut-arm64.dmg', 'Walnut-x64.dmg', 'Walnut-Chromium-x64.dmg'))).toEqual([{ arch: 'arm64', os: 'macos-26', swift: false, chromium: true }])
+    expect(editionLegs(up('Walnut-arm64.dmg', 'Walnut-x64.dmg', 'Walnut-Chromium-x64.dmg'))).toEqual([{ arch: 'arm64', os: 'macos-26', oldest: 'macos-15', swift: false, chromium: true }])
     expect(editionLegs([{ name: 'Walnut-arm64.dmg', state: 'starter' }]).map((l) => [l.swift, l.chromium])).toEqual([[true, true], [true, true]])
     expect(editionLegs(up('Walnut-arm64.dmg'), true)).toHaveLength(2)
   })

@@ -43,7 +43,7 @@ enum AppEdition: String, Codable, CaseIterable {
     /// published app asks for that name and nothing else.
     var dmgPart: String { self == .swift ? "" : "Chromium-" }
     /// Its LSMinimumSystemVersion, known before a download (scripts/mac-editions.mjs has the same).
-    var minMacos: String { self == .swift ? "12.0" : "13.0" }
+    var minMacos: String { self == .swift ? "12.0" : "15.0" }
     var words: String { self == .swift ? "the previous Mac app" : "the new Mac app" }
 
     /// Its downloads' folder in the update cache.

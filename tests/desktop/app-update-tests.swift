@@ -93,13 +93,13 @@ struct AppUpdateTests {
                 let info: [AnyHashable: Any] = (["CFBundleIdentifier": "app", "CFBundleShortVersionString": "0.7.0", "LSMinimumSystemVersion": "12.0"] as [String: Any]).merging(more) { $1 }
                 return AppUpdatePolicy.refusal(info, version: "0.7.0", edition: edition, bundleId: "app", os: os)
             }
-            let chromium: [String: Any] = ["WalnutEdition": "chromium", "LSMinimumSystemVersion": "13.0"]
-            let newer = OperatingSystemVersion(majorVersion: 13, minorVersion: 0, patchVersion: 0)
+            let chromium: [String: Any] = ["WalnutEdition": "chromium", "LSMinimumSystemVersion": "15.0"]
+            let newer = OperatingSystemVersion(majorVersion: 15, minorVersion: 0, patchVersion: 0)
             precondition(refusal(.swift) == nil && refusal(.chromium, chromium, os: newer) == nil)
             precondition(refusal(.swift, chromium, os: newer) == "The download is the new Mac app, not the previous Mac app.")
             precondition(refusal(.chromium) == "The download is the previous Mac app, not the new Mac app.")
             precondition(refusal(.chromium, ["WalnutEdition": "later"]) != nil)
-            precondition(refusal(.chromium, chromium) == "Walnut 0.7.0 needs macOS 13.0 or later.")
+            precondition(refusal(.chromium, chromium) == "Walnut 0.7.0 needs macOS 15.0 or later.")
             precondition(refusal(.swift, ["CFBundleShortVersionString": "0.6.9"]) != nil && refusal(.swift, ["CFBundleIdentifier": "b"]) != nil)
         }
         // a change downloads as an update does, and leaves the update where it was
@@ -141,8 +141,8 @@ struct AppUpdateTests {
         do {
             var s = base()
             precondition(AppUpdateMachine.whyNoChange(s).contains("does not know yet"))
-            s.otherEdition = AppOtherEdition(edition: .chromium, available: false, minMacos: "13.0", version: "1.1.0")
-            precondition(AppUpdateMachine.whyNoChange(s) == "It needs macOS 13.0 or later.")
+            s.otherEdition = AppOtherEdition(edition: .chromium, available: false, minMacos: "15.0", version: "1.1.0")
+            precondition(AppUpdateMachine.whyNoChange(s) == "It needs macOS 15.0 or later.")
             s.otherEdition = AppOtherEdition(edition: .chromium, available: false, version: "1.1.0")
             precondition(AppUpdateMachine.whyNoChange(s).contains("no download"))
             s.otherEdition?.available = true
@@ -163,8 +163,8 @@ struct AppUpdateTests {
         do {
             var s = base()
             precondition(s.json().contains("\"otherEdition\":null"))
-            s.otherEdition = AppOtherEdition(edition: .chromium, available: false, minMacos: "13.0")
-            precondition(s.json().contains("\"edition\":\"chromium\"") && s.json().contains("\"minMacos\":\"13.0\""))
+            s.otherEdition = AppOtherEdition(edition: .chromium, available: false, minMacos: "15.0")
+            precondition(s.json().contains("\"edition\":\"chromium\"") && s.json().contains("\"minMacos\":\"15.0\""))
         }
         // transitions to downloaded and then preserves install retry state
         do {

@@ -21,6 +21,8 @@ import { EDITIONS, editionDmgName } from './mac-editions.mjs'
 // GitHub often has no Apple silicon runner to give (release-archives.yml, job
 // `homebrew`), so only the app that needs one waits for one.
 const RUNNERS = { arm64: 'macos-26', x64: 'macos-26-intel' }
+// The app on Chromium is built and tried on the oldest macOS it asks for (EDITIONS in mac-editions.mjs).
+const OLDEST = { arm64: 'macos-15', x64: 'macos-15-intel' }
 export const LEGS = DMG_ARCHES.map(({ arch }) => ({ arch, os: RUNNERS[arch] }))
 
 /** `assets`: the release's ({ name, state }). An upload that broke off is not "uploaded". */
@@ -32,7 +34,7 @@ export function legsToBuild(assets) {
 /** The same for a release with both editions; `all`: both, whatever is attached. */
 export function editionLegs(assets, all = false) {
   const attached = new Set(all ? [] : (assets ?? []).filter((a) => a?.state === 'uploaded').map((a) => a.name))
-  return LEGS.map((leg) => ({ ...leg, ...Object.fromEntries(Object.keys(EDITIONS).map((e) => [e, !attached.has(editionDmgName(e, leg.arch))])) }))
+  return LEGS.map((leg) => ({ ...leg, oldest: OLDEST[leg.arch], ...Object.fromEntries(Object.keys(EDITIONS).map((e) => [e, !attached.has(editionDmgName(e, leg.arch))])) }))
     .filter((leg) => leg.swift || leg.chromium)
 }
 

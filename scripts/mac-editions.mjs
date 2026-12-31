@@ -3,10 +3,12 @@
  * tests/desktop/mac-editions.test.ts compares them). `Walnut-<arch>.dmg` holds the Swift app in every release,
  * for good: the published apps that update themselves ask for that name only, look at nothing but its version,
  * and some run on macOS 12. The app on Electron is a second file, which no person's first download is pointed at.
+ * It is offered only from the oldest macOS it was tried on: the oldest one GitHub has a Mac with (mac-app-legs.mjs).
+ * An older Mac keeps the Swift app and its updates.
  */
 export const EDITIONS = {
   swift: { part: '', minMacos: '12.0', plist: undefined },
-  chromium: { part: 'Chromium-', minMacos: '13.0', plist: 'chromium' },
+  chromium: { part: 'Chromium-', minMacos: '15.0', plist: 'chromium' },
 }
 export const BUNDLE_ID = 'com.local.walnut-desktop'
 

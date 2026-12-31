@@ -433,8 +433,8 @@ test('UC-7: the other Mac app: Download, then Restart to Switch, in Settings onl
   const btn = page.getByTestId('settings-mac-edition-btn')
   // Not known yet, or not in the release: nothing is offered. For a newer macOS: that is said, with no button.
   await expect(row).toHaveCount(0)
-  await shell.push(page, { ...IDLE, otherEdition: { ...other, available: false, minMacos: '13.0' } })
-  await expect(row).toContainText('It needs macOS 13.0 or later.')
+  await shell.push(page, { ...IDLE, otherEdition: { ...other, available: false, minMacos: '15.0' } })
+  await expect(row).toContainText('It needs macOS 15.0 or later.')
   await expect(btn).toHaveCount(0)
   await row.screenshot({ path: `${SHOTS}/uc7-old-macos-${browserName}.png` })
   await shell.push(page, { ...IDLE, otherEdition: { ...other, available: false } })
