@@ -58,14 +58,14 @@ test('words selected inside a table cell copy as those words, not a table', asyn
   await row.click()
   await expect(explorer.locator('.fv-wysiwyg-editor table')).toBeVisible({ timeout: 20_000 })
 
-  const partial = await selectAndCopy(page, 'ours to build')
+  const partial = await selectAndCopy(page, 'ours to measure')
   await page.screenshot({ path: `${SCREENSHOT_DIR}/cell-words-selected.png`, fullPage: false })
-  expect(partial).toBe('ours to build')
+  expect(partial).toBe('ours to measure')
 
   // The whole cell, read from the page so the fixture stays the only source of its text.
-  const cell = explorer.locator('.fv-wysiwyg-editor td').filter({ hasText: 'ours to build' }).first()
+  const cell = explorer.locator('.fv-wysiwyg-editor td').filter({ hasText: 'ours to measure' }).first()
   const sentence = ((await cell.textContent()) ?? '').trim()
-  expect(sentence.length).toBeGreaterThan('ours to build'.length)
+  expect(sentence.length).toBeGreaterThan('ours to measure'.length)
   expect(await selectAndCopy(page, sentence)).toBe(sentence)
 
   expect(await selectAndCopy(page, 'Functions')).toBe('Functions')

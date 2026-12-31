@@ -121,7 +121,7 @@ const SOURCE_BOARD: Seed[] = [
 const CHIP_CASES: { name: string; dim: Parameters<typeof addFilter>[1]; value: string; query: string; hidden: string; kept?: { query: string; id: string }; stub?: Seed[] }[] = [
   { name: 'Project', dim: 'project', value: 'Meadow', query: 'Local only task', hidden: LOCAL, kept: { query: 'tq other project stale', id: STALE } },
   { name: 'Source', dim: 'source', value: 'Local', query: 'Quince jam synced', hidden: 'sf-quince-synced', kept: { query: 'Quince jam local', id: 'sf-quince-local' }, stub: SOURCE_BOARD },
-  { name: 'Tag', dim: 'tags', value: 'oncall', query: 'Local only task', hidden: LOCAL },
+  { name: 'Tag', dim: 'tags', value: 'garden', query: 'Local only task', hidden: LOCAL },
   { name: 'Blocked', dim: 'blocked', value: 'Blocked', query: 'Local only task', hidden: LOCAL },
   { name: 'Time window', dim: 'time', value: '7d', query: 'tq other project stale', hidden: STALE, kept: { query: 'Local only task', id: LOCAL } },
   { name: 'Date: Overdue', dim: 'date', value: 'overdue', query: 'Local only task', hidden: LOCAL },

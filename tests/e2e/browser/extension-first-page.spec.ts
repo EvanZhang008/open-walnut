@@ -404,7 +404,7 @@ test('typing and Send start a task that knows the page; it opens here, and Back 
   // The page went beside the words, as a Walnut hint the session reads.
   let raw = ''
   await expect.poll(async () => {
-    raw = (await historyRows(sid)).find((r) => r.role === 'assistant' && r.text.includes('Find the receipt'))?.text ?? ''
+    raw = (await historyRows(sid)).find((r) => r.role === 'assistant' && r.text.includes('Find the label'))?.text ?? ''
     return raw.length > 0
   }, { timeout: 60_000 }).toBe(true)
   expect(raw).toContain('Release notes 4.2')

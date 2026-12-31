@@ -62,7 +62,7 @@ test.beforeEach(async ({ page, baseURL }) => {
 })
 
 for (const sample of [
-  { name: 'table', file: 'design-options.md', phrase: 'ours to build' },
+  { name: 'table', file: 'design-options.md', phrase: 'ours to measure' },
   { name: 'prose', file: 'incident-report.md', phrase: 'watching' },
 ]) {
   test(`clicking outside the file editor clears ${sample.name} selection highlights`, async ({ page }, testInfo) => {
@@ -114,7 +114,7 @@ test('keyboard selection changes clear matches and switching files drops old pai
   await selectPassage(page, 'watching')
   await openFile(page, 'design-options.md')
   await expect.poll(() => paintedPassages(page)).toEqual([])
-  await selectPassage(page, 'ours to build')
+  await selectPassage(page, 'ours to measure')
 })
 
 test('source selection matches stop painting after an outside click', async ({ page }, testInfo) => {
