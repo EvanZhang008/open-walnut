@@ -8,8 +8,9 @@
  *    rewrites the file without it keeps the marks it had.
  *  - A role's instructions: Task.org_instructions `wording`.
  *
- * That a sentence only says the same in other words is the author's word, not judged here; a line or a
- * sentence added or removed in the same save is told as ever (instruction-diff.ts wordingMarksOf). Losing marks (the
+ * That a sentence only says the same in other words is the author's word, not judged here: a rule put in the
+ * place of another one counts as its rewording, no running session is told of it, and the save's answer lists
+ * it. One added or removed in the same save is told as ever (instruction-diff.ts wordingMarksOf). Losing marks (the
  * newest SAVED_MARKS_MAX are kept, an older Walnut drops them, a file saved with Windows line endings
  * holds none) only tells a rewording once more, and the answer says what sessions are really told.
  */
