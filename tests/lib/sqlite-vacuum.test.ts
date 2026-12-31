@@ -78,7 +78,7 @@ describe('vacuumOffThread', () => {
     const file = tempFile()
     const db = churned(file, 8)
     db.exec('BEGIN IMMEDIATE')
-    const failed = await vacuumOffThread(file, undefined, 0).then(() => null, (err: unknown) => err)
+    const failed = await vacuumOffThread(file, undefined, { busyTimeout: 0 }).then(() => null, (err: unknown) => err)
     expect(isSqliteBusy(failed) || /locked/.test(String(failed))).toBe(true)
     expect(vacuumRunning(file)).toBeNull()
     db.exec('COMMIT')

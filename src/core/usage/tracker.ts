@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { computeCost } from './pricing.js';
 import { log } from '../../logging/index.js';
+import { vacuumRunning } from '../../lib/sqlite-vacuum.js';
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
 import { timeOrderedUuid } from '../../lib/time-ordered-id.js';
 import { ensureLateIndexes, type LateIndex } from '../../lib/sqlite-late-index.js';
@@ -49,11 +50,24 @@ const USAGE_LATE_INDEXES: LateIndex[] = [{
 /** How much of its log usage.sqlite keeps on the disk once it was copied: a big rewrite left 800 MB there for good. */
 export const WAL_KEEP_BYTES = 64 * 1024 * 1024;
 
+type RecordRow = [id: string, ...rest: (string | number | null)[]];
+const RECORD_SQL = `INSERT OR IGNORE INTO usage (id, timestamp, date, source, model, input_tokens, output_tokens,
+  cache_creation_input_tokens, cache_read_input_tokens, cost_usd,
+  task_id, session_id, run_id, external_cost_usd, duration_ms, parent_source, agent_id,
+  ttft_ms, generation_ms)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+const ASIDE_TABLE = 'CREATE TABLE IF NOT EXISTS usage_aside (id TEXT PRIMARY KEY, record TEXT NOT NULL)';
+function withDb(file: string, use: (db: DatabaseType) => void): void {
+  const db = new Database(file);
+  try { db.pragma('journal_mode = WAL'); db.pragma('synchronous = NORMAL'); use(db); } finally { db.close(); }
+}
+
 export class UsageTracker {
   private db: DatabaseType | null = null;
   private dbPath: string;
 
-  constructor(dbPath: string) {
+  /** `asidePath`: the database that holds the records made while this one is written anew (`putAside`). */
+  constructor(dbPath: string, private readonly asidePath?: string) {
     this.dbPath = dbPath;
   }
 
@@ -112,6 +126,7 @@ export class UsageTracker {
     try { db.exec('ALTER TABLE usage ADD COLUMN ttft_ms INTEGER'); } catch { /* column already exists */ }
     try { db.exec('ALTER TABLE usage ADD COLUMN generation_ms INTEGER'); } catch { /* column already exists */ }
     ensureLateIndexes(db, USAGE_LATE_INDEXES, { report: lateIndexReport(this.dbPath) });
+    if (!vacuumRunning(this.dbPath)) this.takeBack(db); // a server that stopped in the middle of one left them
 
     return db;
   }
@@ -121,7 +136,6 @@ export class UsageTracker {
    * Cost is computed automatically from the pricing table.
    */
   record(params: RecordParams): UsageRecord {
-    const db = this.getDb();
     const now = new Date();
     // Begins with the time, so the rows of one day share the id index's pages (lib/time-ordered-id.ts).
     const id = timeOrderedUuid(crypto.randomUUID(), now.getTime());
@@ -144,15 +158,7 @@ export class UsageTracker {
     });
     const cost_usd = Number.isFinite(calculatedCost) ? calculatedCost : 0;
 
-    const stmt = db.prepare(`
-      INSERT INTO usage (id, timestamp, date, source, model, input_tokens, output_tokens,
-        cache_creation_input_tokens, cache_read_input_tokens, cost_usd,
-        task_id, session_id, run_id, external_cost_usd, duration_ms, parent_source, agent_id,
-        ttft_ms, generation_ms)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    stmt.run(
+    const row: RecordRow = [
       id, timestamp, date,
       params.source, params.model,
       input_tokens, output_tokens,
@@ -167,7 +173,10 @@ export class UsageTracker {
       params.agentId ?? null,
       params.ttft_ms ?? null,
       params.generation_ms ?? null,
-    );
+    ];
+    const rewriting = vacuumRunning(this.dbPath);
+    if (rewriting && this.asidePath) this.putAside(this.asidePath, row, rewriting);
+    else this.getDb().prepare(RECORD_SQL).run(...row);
 
     log.usage.debug('recorded usage', {
       source: params.source,
@@ -195,6 +204,35 @@ export class UsageTracker {
       generation_ms: params.generation_ms,
       parent_source: params.parent_source,
     };
+  }
+
+  /**
+   * While the file is written anew (response-archive-round.ts giveBack) its write lock is taken for up to minutes, and
+   * SQLite's own wait for it would hold the loop: the record goes to a table of the archive's file, on the disk at once,
+   * and from there to its place when the lock is free, or at the next open.
+   */
+  private putAside(file: string, row: RecordRow, rewriting: Promise<void>): void {
+    withDb(file, (aside) => {
+      aside.exec(ASIDE_TABLE);
+      aside.prepare('INSERT OR REPLACE INTO usage_aside VALUES (?, ?)').run(row[0], JSON.stringify(row));
+    });
+    this.takingBack ??= rewriting.then(() => { this.takingBack = null; this.takeBack(this.getDb()); })
+      .catch((err) => log.usage.warn('usage records put aside stay there until the next open', { error: err instanceof Error ? err.message : String(err) }));
+  }
+  private takingBack: Promise<void> | null = null;
+  private takeBack(db: DatabaseType): void {
+    const file = this.asidePath;
+    if (!file || !fs.existsSync(file)) return;
+    withDb(file, (aside) => {
+      if (!aside.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'usage_aside'").get()) return;
+      const rows = aside.prepare('SELECT id, record FROM usage_aside').all() as { id: string; record: string }[];
+      if (!rows.length) return;
+      // Written here first and only then removed there: done twice, the id keeps one row.
+      const put = db.prepare(RECORD_SQL), drop = aside.prepare('DELETE FROM usage_aside WHERE id = ?');
+      db.transaction(() => { for (const r of rows) put.run(...JSON.parse(r.record) as RecordRow); })();
+      aside.transaction(() => { for (const r of rows) drop.run(r.id); })();
+      log.usage.info('usage records made while the file was written anew are in it', { rows: rows.length });
+    });
   }
 
   /**

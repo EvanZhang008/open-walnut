@@ -74,9 +74,10 @@ export function vacuumRunning(file: string): Promise<void> | null {
 /**
  * Write `file` anew and empty its log. True when both were done; false when a reader held the log all
  * along (the file is clean, the log is not). A failure throws and leaves the database as it was. `wrote`
- * is told the bytes it put on the disk.
+ * is told the bytes it put on the disk. `heldToTheEnd`: `vacuumRunning` lasts until its log is empty too,
+ * for a file the loop writes: each try at the log takes the write lock and syncs the disk with it.
  */
-export async function vacuumOffThread(file: string, wrote?: (file: string, bytes: number) => void, busyTimeout = 5_000): Promise<boolean> {
+export async function vacuumOffThread(file: string, wrote?: (file: string, bytes: number) => void, { busyTimeout = 5_000, heldToTheEnd = false } = {}): Promise<boolean> {
   if (running.has(file)) throw new Error(`${path.basename(file)} is being written anew already`)
   let freed = (): void => {}
   running.set(file, new Promise<void>((resolve) => { freed = resolve }))
@@ -85,7 +86,7 @@ export async function vacuumOffThread(file: string, wrote?: (file: string, bytes
     const size = (await fs.promises.stat(file)).size
     const disk = await fs.promises.statfs(path.dirname(file))
     if (disk.bavail * disk.bsize < 2 * size + SPARE_BYTES) throw new Error(`not enough free disk space to write ${path.basename(file)} anew`)
-    const emptied = await onWorker(file, busyTimeout, free)
+    const emptied = await onWorker(file, busyTimeout, heldToTheEnd ? () => {} : free)
     wrote?.(file, 3 * size)
     return emptied
   } finally {

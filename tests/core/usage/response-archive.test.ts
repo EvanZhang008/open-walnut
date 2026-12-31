@@ -3,12 +3,14 @@
  * per-day sums, not after the sums are rebuilt, an old transcript is read again, or a file is lost.
  * Each case compares with a twin store that got the same imports and never archived.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cpSync, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ResponseUsageStore, type UsageEvidence } from '../../../src/core/usage/response-store.js';
+import { UsageTracker } from '../../../src/core/usage/tracker.js';
 import Database from '../../../src/lib/sqlite.js';
+import { vacuumOffThread, vacuumRunning } from '../../../src/lib/sqlite-vacuum.js';
 import { archiveOldResponses, checkArchive, type ArchiveRoundOpts } from '../../../src/core/usage/response-archive-round.js';
 import { RESPONSE_COLUMNS, responseDigest, type ResponseRow } from '../../../src/core/usage/response-archive.js';
 import { reconcileUsage, type ProxyUsageRecord } from '../../../src/providers/usage-reconcile-core.js';
@@ -67,7 +69,7 @@ async function pair() {
   return { s, twin };
 }
 /** A round at NOW copies; one a day later moves. */
-const round = (s: ResponseUsageStore, over: ArchiveRoundOpts = {}) => archiveOldResponses(s, { now: NOW, firstDays: null, ...over });
+const round = (s: ResponseUsageStore, over: ArchiveRoundOpts = {}) => archiveOldResponses(s, { now: NOW, ...over });
 async function archived(s: ResponseUsageStore): Promise<void> {
   expect(await round(s)).toMatchObject({ moved: 0, copied: 7 });
   expect(await round(s, { now: NOW + DAY })).toEqual({ moved: 7, copied: 0, through: '2026-08-06' });
@@ -134,9 +136,9 @@ describe('archive of old responses', () => {
     await same(s, twin);
   });
 
-  it('only the oldest days while the first ones are watched, and none that is not old', async () => {
+  it('only days up to the one it is given, and none that is not old', async () => {
     const { s, twin } = await pair();
-    const three = { firstDays: 3 };
+    const three = { until: '2026-08-05' };
     expect(await round(s, three)).toMatchObject({ copied: 6 });
     expect(await round(s, { ...three, now: NOW + DAY })).toMatchObject({ moved: 6, copied: 0, through: '2026-08-05' });
     expect(await round(s, { ...three, now: NOW + 2 * DAY })).toMatchObject({ moved: 0, copied: 0 });
@@ -204,7 +206,7 @@ describe('archive of old responses', () => {
 
   it('a copy cut short is not counted, and is made again whole', async () => {
     const { s, twin } = await pair();
-    await round(s, { firstDays: 1 }); await round(s, { firstDays: 1, now: NOW + DAY });
+    await round(s, { until: '2026-08-01' }); await round(s, { until: '2026-08-01', now: NOW + DAY });
     s.archive.copyDone(0);
     s.archive.append([s.database.prepare(`SELECT ${RESPONSE_COLUMNS.join(', ')} FROM response_usage WHERE response_id = 'msg_d1'`).get() as ResponseRow], new Map());
     await same(s, twin);
@@ -309,7 +311,7 @@ describe('archive of old responses', () => {
 
   it('rowids given again hide nothing: old transcripts an older build reads again and again count once', async () => {
     const { s, twin } = await pair();
-    await round(s, { firstDays: 1 }); await round(s, { firstDays: 1, now: NOW + DAY });
+    await round(s, { until: '2026-08-01' }); await round(s, { until: '2026-08-01', now: NOW + DAY });
     await check(s);
     // The other old days go: the last rowids are free, and the older build's rows take them.
     await round(s); await round(s, { now: NOW + DAY });
@@ -412,13 +414,60 @@ describe('archive of old responses', () => {
     expect(live(s)).toHaveLength(8);
   });
 
-  it('the first days stay the first ones on a home that is just old enough', async () => {
-    const s = storeAt('usage');
-    s.rollup.setThresholds([200_000]);
-    await s.rollup.backfill();
-    await s.importHost('box', evidence(Array.from({ length: 100 }, (_, i) => record(`day${i}`, new Date(NOW - (91 - i) * DAY).toISOString())).slice(0, 91)), owners);
-    for (let i = 0; i < 12; i++) await round(s, { firstDays: 3, now: NOW + i * DAY });
-    expect(s.archive.lastN()).toBe(3);
+  it('once the last old rows moved, the room they left goes back to the disk, and what is recorded meanwhile is kept', async () => {
+    const { s, twin } = await pair();
+    const many = Array.from({ length: 900 }, (_, i) => record(`m${i}`, `2026-08-03T12:00:00.${String(i).padStart(3, '0')}Z`));
+    for (const one of [s, twin]) await one.importHost('box', evidence(many), owners);
+    const tracker = new UsageTracker(file('usage.sqlite'), file('usage-archive.sqlite'));
+    const recorded = { source: 'chat', model: 'claude-opus-5-5', input_tokens: 1, output_tokens: 1 } as const;
+    tracker.record(recorded);
+    const pages = () => s.database.pragma('page_count', { simple: true }) as number;
+    const before = pages(), shrink = { emptyBytes: 1, freeBytes: 0 };
+    await round(s, { rows: 500, shrink });
+    // More old rows wait: not yet.
+    await round(s, { rows: 500, shrink, now: NOW + DAY });
+    expect(pages()).toBe(before);
+    // Too little free disk space: not at all.
+    await round(s, { shrink: { emptyBytes: 1, freeBytes: Number.MAX_SAFE_INTEGER }, now: NOW + 2 * DAY });
+    expect(pages()).toBe(before);
+    await s.importHost('box', evidence([record('late', '2026-08-03T15:00:00.000Z')]), owners); await twin.importHost('box', evidence([record('late', '2026-08-03T15:00:00.000Z')]), owners);
+    await round(s, { shrink, now: NOW + 3 * DAY });
+    const last = round(s, { shrink, now: NOW + 4 * DAY });
+    await vi.waitFor(() => expect(vacuumRunning(file('usage.sqlite'))).not.toBeNull(), { interval: 1 });
+    tracker.record(recorded);
+    // It is on the disk already: another server finds it, had this one stopped here.
+    const aside = new Database(file('usage-archive.sqlite'), { readonly: true });
+    expect(aside.prepare('SELECT COUNT(*) n FROM usage_aside').get()).toEqual({ n: 1 });
+    aside.close();
+    await last;
+    expect(pages()).toBeLessThan(before / 2);
+    await vi.waitFor(() => expect(s.database.prepare('SELECT COUNT(*) n FROM usage').get()).toEqual({ n: 2 }));
+    tracker.close();
+    s.database.exec('DELETE FROM usage');
+    await check(s);
+    await same(s, twin);
+  });
+
+  it('a record made while the file was written anew, and never taken back, is in it at the next open, once', async () => {
+    const { s } = await pair();
+    await archived(s);
+    const usage = () => s.database.prepare('SELECT COUNT(*) n, SUM(input_tokens) input FROM usage').get();
+    const a = new UsageTracker(file('usage.sqlite'), file('usage-archive.sqlite'));
+    a.record({ source: 'chat', model: 'claude-opus-5-5', input_tokens: 1 });
+    const work = vacuumOffThread(file('usage.sqlite'));
+    a.record({ source: 'chat', model: 'claude-opus-5-5', input_tokens: 10 });
+    a.close();
+    const left = new Database(file('usage-archive.sqlite'));
+    const row = left.prepare('SELECT * FROM usage_aside').get() as { id: string; record: string };
+    await work;
+    await vi.waitFor(() => expect(usage()).toEqual({ n: 2, input: 11 }));
+    // As a server that stopped between the two writes left it.
+    left.prepare('INSERT INTO usage_aside VALUES (?, ?)').run(row.id, row.record);
+    const b = new UsageTracker(file('usage.sqlite'), file('usage-archive.sqlite'));
+    b.record({ source: 'chat', model: 'claude-opus-5-5', input_tokens: 100 });
+    expect(usage()).toEqual({ n: 3, input: 111 });
+    expect(left.prepare('SELECT COUNT(*) n FROM usage_aside').get()).toEqual({ n: 0 });
+    left.close(); b.close(); a.close();
   });
 
   it('sums built again write only the rows that differ', async () => {
@@ -468,7 +517,7 @@ describe('archive of old responses', () => {
 
   it('an archive replaced under a running store is read from the new file', async () => {
     const { s, twin } = await pair();
-    await round(s, { firstDays: 1 }); await round(s, { firstDays: 1, now: NOW + DAY });
+    await round(s, { until: '2026-08-01' }); await round(s, { until: '2026-08-01', now: NOW + DAY });
     await same(s, twin); // its connections are open
     s.archive.open()!.pragma('wal_checkpoint(TRUNCATE)');
     const back = keep('usage-archive.sqlite');

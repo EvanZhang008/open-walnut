@@ -14,10 +14,15 @@
  * knows no archive: it stores old responses again and builds sums without the archived rows), a usage.sqlite that was put
  * back or wiped, an archive that could not be read for a time.
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import Database from '../../lib/sqlite.js';
 import { readOffThread } from '../../lib/sqlite-read-worker.js';
+import { checkpointOffThread } from '../sqlite-wal-checkpoint.js';
+import { vacuumOffThread } from '../../lib/sqlite-vacuum.js';
+import { noteDiskWrite } from '../observability/disk-writes.js';
 import { log } from '../../logging/index.js';
-import { equalRows, packDay, unpackDay, RESPONSE_COLUMNS, type DayTotals, type ResponseRow } from './response-archive.js';
+import { equalRows, packDay, RESPONSE_COLUMNS, type DayTotals, type ResponseRow } from './response-archive.js';
 import type { ResponseUsageStore } from './response-store.js';
 
 /** A response's own row stays in usage.sqlite this long; the page's sums never go. */
@@ -25,14 +30,19 @@ export const ARCHIVE_AFTER_DAYS = 90;
 /** How long a copy waits beside its original. */
 export const MOVE_AFTER_MS = 24 * 3_600_000;
 /** How much a round copies: a busy day is 45,000 rows. */
-const ROUND_ROWS = 150_000;
-/** How many of the oldest days may be archived (null: every old one). The first release moves only a few, to see the page's numbers hold on real data. */
-export const ARCHIVE_FIRST_DAYS: number | null = 3;
+const ROUND_ROWS = 400_000;
 const PAGE = 50;
+/** Rows a move takes between two checkpoints: each leaves about 4.5 KB in the log, which would hold the whole round otherwise. */
+const ROWS_A_LOG = 40_000;
 /** The loop's other work goes between two pages. */
 const nextTurn = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
+/** usage.sqlite is written anew when at least this much of it, and this many bytes, is room its rows left. */
+const EMPTY_PART = 0.2, EMPTY_BYTES = 256 * 1024 * 1024;
+/** Free disk space it takes first: it writes the rows that are left twice, beside whatever else fills the disk meanwhile. */
+const FREE_BYTES = 30 * 1024 ** 3;
 
-export interface ArchiveRoundOpts { now?: number; firstDays?: number | null; rows?: number; moveAfterMs?: number }
+/** `until`: no day after it. `shrink`: the bounds of `giveBack`. */
+export interface ArchiveRoundOpts { now?: number; until?: string; rows?: number; moveAfterMs?: number; shrink?: { emptyBytes: number; freeBytes: number } }
 export interface ArchiveRound { moved: number; copied: number; through: string; refused?: string }
 
 export async function archiveOldResponses(store: ResponseUsageStore, opts: ArchiveRoundOpts = {}): Promise<ArchiveRound | null> {
@@ -55,28 +65,39 @@ export async function archiveOldResponses(store: ResponseUsageStore, opts: Archi
   if (!round.refused) round.copied = await copy(store, now, opts);
   round.through = archive.through();
   if (round.moved || round.copied || round.refused) log.usage.info('usage archive round', { ...round });
+  // Not while many old rows are still to move: a day's rows are far under a quarter of a round.
+  if (round.moved && round.copied * 4 < (opts.rows ?? ROUND_ROWS)) await giveBack(store, opts.shrink);
   return round;
+}
+
+/**
+ * Deleted rows leave their room in the file, for the rows that come: each day takes what a day's move left. The first moves
+ * leave far more than that, so the file is written anew once and the disk gets it back. On a worker; the page reads on, what
+ * else writes this file waits for the sums' turn, or puts its rows aside in the archive's file (tracker.ts). Stopped in the middle, nothing changed,
+ * and a later round does it.
+ */
+async function giveBack(store: ResponseUsageStore, { emptyBytes, freeBytes } = { emptyBytes: EMPTY_BYTES, freeBytes: FREE_BYTES }): Promise<void> {
+  const { archive, rollup, database: db } = store, file = db.name;
+  const count = (pragma: string) => Number(db.pragma(pragma, { simple: true }));
+  const pageBytes = count('page_size'), pages = count('page_count'), empty = count('freelist_count');
+  if (empty < pages * EMPTY_PART || empty * pageBytes < emptyBytes) return;
+  const disk = await fs.promises.statfs(path.dirname(file));
+  if (disk.bavail * disk.bsize < freeBytes) { log.usage.info('usage.sqlite keeps its empty room: too little free disk to write it anew', { emptyBytes: empty * pageBytes }); return; }
+  const at = Date.now(), last = topRow(db);
+  await rollup.exclusive(async () => {
+    try {
+      await vacuumOffThread(file, noteDiskWrite, { heldToTheEnd: true });
+      log.usage.info('usage.sqlite written anew', { fromBytes: pages * pageBytes, toBytes: count('page_count') * pageBytes, ms: Date.now() - at });
+    } catch (err) { log.usage.warn('usage.sqlite was not written anew; a later round tries again', { error: err instanceof Error ? err.message : String(err) }); }
+    // A VACUUM may number rows anew: then those looked at are looked at again.
+    if (topRow(db) !== last) archive.set('checked', 0);
+  });
 }
 
 /** Adds the oldest rows to the archive. The number of them. */
 async function copy(store: ResponseUsageStore, now: number, opts: ArchiveRoundOpts): Promise<number> {
   const { archive, database: db } = store;
-  const firstDays = opts.firstDays === undefined ? ARCHIVE_FIRST_DAYS : opts.firstDays;
-  let to = store.dayOf(now - ARCHIVE_AFTER_DAYS * 86_400_000);
-  if (firstDays !== null) {
-    let day = archive.open() ? archive.own('first_days_to') : 0;
-    if (!day) {
-      const next = db.prepare('SELECT MIN(date) date FROM response_usage WHERE date > ?');
-      let last = '';
-      for (let i = 0; i < firstDays; i++) last = (next.get(last) as { date: string | null }).date ?? last;
-      day = packDay(last) ?? 0;
-      const first = (next.get('') as { date: string | null }).date;
-      // Kept with the first copy, whether or not the last of the days is old by now: else a young home would have a new limit each day.
-      if (first && first <= to) archive.setOwn('first_days_to', day);
-    }
-    const last = unpackDay(day);
-    if (last < to) to = last;
-  }
+  const old = store.dayOf(now - ARCHIVE_AFTER_DAYS * 86_400_000), to = opts.until && opts.until < old ? opts.until : old;
   // One day after the other: `date = ?` finds its place in the date index at once, however many rows the day has.
   const read = db.prepare(`SELECT rowid, ${RESPONSE_COLUMNS.join(', ')} FROM response_usage WHERE date = ? AND rowid > ? ORDER BY rowid LIMIT ${PAGE}`);
   const nextDay = db.prepare('SELECT MIN(date) date FROM response_usage WHERE date > ?');
@@ -132,7 +153,10 @@ async function move(store: ResponseUsageStore, waiting: { last: number; at: numb
 /** Moves the waiting copies a page at a time, until one is not what its original is. */
 async function takeAll(store: ResponseUsageStore, waiting: { last: number; at: number }): Promise<void> {
   const { archive, rollup } = store;
+  let logged = archive.lastN();
   for (let going = true; going && archive.lastN() < waiting.last;) {
+    // Nothing else writes much meanwhile, so the log is copied whole and begins again.
+    if (archive.lastN() - logged >= ROWS_A_LOG) { logged = archive.lastN(); await checkpointOffThread(store.database.name); }
     // Alone with the sums: a rebuild in the middle of it would read a row in both files, or in none.
     going = await rollup.exclusive(async () => {
       if (!rollup.isReady()) return false;

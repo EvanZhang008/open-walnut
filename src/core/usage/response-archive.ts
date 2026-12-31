@@ -74,7 +74,7 @@ function packTime(timestamp: string): number | string {
 export function packDay(date: string): number | null {
   return /^\d{4}-\d\d-\d\d$/.test(date) ? Number(date.replaceAll('-', '')) : null;
 }
-export const unpackDay = (day: number): string => String(day).padStart(8, '0').replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3');
+const unpackDay = (day: number): string => String(day).padStart(8, '0').replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3');
 
 type Packed = Omit<ResponseRow, 'id' | 'timestamp' | 'date'> & { n: number; id: null | 0 | string; at: number | string; day: number };
 
