@@ -51,10 +51,9 @@ export class SharedReads<T> {
     live.waiting++;
     const claim = caller.lane;
     if (claim && !live.claims.includes(claim)) {
-      const wasInteractive = live.claims.some((c) => c.interactive);
       live.claims.push(claim);
-      // A claim that joins a read still waiting looks for the kept slot again.
-      if (claim.interactive && !wasInteractive && !live.sent) fetchLaneRaised();
+      // A claim that joins a read still waiting looks for a connection of its own again.
+      if (claim.interactive && !live.sent) fetchLaneRaised();
     }
     const signal = caller.signal;
     if (!signal) return live.promise;

@@ -1,4 +1,6 @@
 import { log } from './log';
+import { fetchLaneRaised } from '@/api/client';
+import { noteLoadShown } from './press-served';
 import { detectInputClient } from './input-latency-monitor';
 import { beforeLastReport, clientBudgets, eventStart } from './client-budgets';
 import { insideAwayHome } from './home-away';
@@ -10,7 +12,7 @@ import { isSameSend } from '../../../src/core/history-same-send';
 import { CLIENT_BUDGETS } from '../../../src/core/usage-watch/client-budgets';
 
 export type OpenHistorySource = 'memory' | 'idb' | 'snapshot' | 'ready' | 'preview' | 'network' | 'stream' | 'unknown';
-export type OpenHistoryStage = 'historyEffect' | 'idbStart' | 'idbReady' | 'historyReady' | 'historyUnreadable' | 'historyFailed' | 'historyAdopted' | 'contentDetected' | 'historyCurrent';
+export type OpenHistoryStage = 'historyEffect' | 'idbStart' | 'idbReady' | 'historyReady' | 'historyUnreadable' | 'firstScreenFailed' | 'historyFailed' | 'historyAdopted' | 'contentDetected' | 'historyCurrent';
 interface OpenAttempt { at: number; source?: OpenHistorySource; entry: string; id: number; stages: Partial<Record<OpenHistoryStage, number>>; timeout?: ReturnType<typeof setTimeout>; engine?: () => string; settle?: () => void; hiddenDuringOpen?: boolean; viewportSeen?: boolean; outsideViewportAtAttach?: boolean; viewportEnteredMs?: number; longestFrameGap?: { ms: number; endedMs: number }; notVisible?: NotVisibleProbe; chatHiddenNow?: () => boolean; panelHiddenNow?: () => boolean; hiddenByPage?: boolean; emptyShown?: () => boolean; panel?: HTMLElement; panelShown?: () => boolean; wait?: OpenWait }
 const attempts = new Map<string, OpenAttempt>();
 /**
@@ -112,6 +114,18 @@ function nothingToShow(attempt: OpenAttempt): boolean {
 }
 
 /**
+ * The page's load is over for its chats once none in the window still waits for a first screen: their
+ * full reads take nothing from one and go now. A chat whose first screen came with nothing to read, or
+ * failed, waits for its own full read, so it holds no other back.
+ */
+function raiseOnceLoadShown(): void {
+  for (const { viewportSeen, stages } of attempts.values()) {
+    if (viewportSeen && stages.historyUnreadable === undefined && stages.firstScreenFailed === undefined && stages.historyFailed === undefined) return;
+  }
+  if (noteLoadShown()) fetchLaneRaised();
+}
+
+/**
  * `messages-off`: the open's history is current with no message of it in the window
  * (messagesKeptOff), so no first content comes. Its row says so with what the panel held, unless the
  * page hides the chat itself (its thread cards stand in its place): that row says `not-visible`, as
@@ -147,6 +161,7 @@ function finishAttempt(sessionId: string, attempt: OpenAttempt, outcome: 'conten
   }
   clearTimeout(attempt.timeout);
   attempts.delete(sessionId);
+  raiseOnceLoadShown();
   const wait = attempt.wait;
   if (wait && !wait.done && wait.firstMs === undefined) {
     wait.firstMs = Math.round(performance.now() - wait.at);
@@ -723,6 +738,7 @@ export function sessionOpenStageRecorder(sessionId: string): (stage: OpenHistory
   return (stage) => {
     if (!attempt || attempts.get(sessionId) !== attempt || attempt.stages[stage] !== undefined) return;
     attempt.stages[stage] = Math.round(performance.now() - attempt.at);
+    if (stage === 'historyUnreadable' || stage === 'firstScreenFailed') raiseOnceLoadShown();
   };
 }
 
@@ -950,6 +966,7 @@ export function observeSessionOpen(panel: HTMLElement, sessionId: string, engine
         clearTimeout(attempt.timeout);
         attempts.delete(sessionId);
         sources.delete(sessionId);
+        raiseOnceLoadShown();
         // No first content can come for it any more: the panel he opened it in is gone, even if
         // another view of the chat stays.
         const wait = attempt.wait;

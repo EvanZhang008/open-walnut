@@ -48,8 +48,8 @@ vi.mock('@/utils/session-open-latency', () => ({
 }))
 
 const { useSessionHistory } = await import('../../web/src/hooks/useSessionHistory')
-const { pressed, resetPressServedForTests } = await import('../../web/src/utils/press-served')
-const { apiGet, getFetchQueueStats, SHARED_FETCH_SLOTS } = await import('../../web/src/api/client')
+const { noteLoadShown, pressed, resetPressServedForTests } = await import('../../web/src/utils/press-served')
+const { apiGet, fetchLaneRaised, getFetchQueueStats, SHARED_FETCH_SLOTS } = await import('../../web/src/api/client')
 
 const rows: Row[] = [{ role: 'user', text: 'Ship the fix', msgId: 'm-1' }, { role: 'assistant', text: 'Shipped.', msgId: 'm-2' }]
 const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -148,6 +148,31 @@ describe('a page load, before the person has pressed anything: its chats go out 
     const before = urls.length
     for (let i = 0; i < 3; i++) await letOneGo()
     expect(urls.slice(before).map((u) => (isFullRead(u) ? 'full' : u))).toEqual([`/api/held/${SHARED_FETCH_SLOTS}`, `/api/held/${SHARED_FETCH_SLOTS + 1}`, 'full', '/api/held/after'])
+  })
+
+  it("once the load's chats show, a full read that still waits goes beside the slots", async () => {
+    fake.memory = { messages: rows, msgCount: 2, baseOffset: 0 }
+    for (let i = 0; i < SHARED_FETCH_SLOTS + 2; i++) void apiGet(`/api/held/${i}`).catch(() => {})
+    openChat()
+    await settled()
+    expect(fullReads).toEqual([])
+    // What session-open-latency.ts does as the last of them has its first content.
+    expect(noteLoadShown()).toBe(true)
+    fetchLaneRaised()
+    await settled()
+    expect(fullReads).toEqual(['later'])
+    expect(noteLoadShown(), 'once a page').toBe(false)
+  })
+
+  it("a press during the load leaves the load's own full reads in the line: the places beside the slots are for what it opens", async () => {
+    fake.memory = { messages: rows, msgCount: 2, baseOffset: 0 }
+    for (let i = 0; i < SHARED_FETCH_SLOTS + 2; i++) void apiGet(`/api/held/${i}`).catch(() => {})
+    openChat()
+    await settled()
+    pressed()
+    fetchLaneRaised()
+    await settled()
+    expect(fullReads).toEqual([])
   })
 
   it('a first screen still has the kept connection', async () => {

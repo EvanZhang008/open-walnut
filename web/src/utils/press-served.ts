@@ -191,15 +191,32 @@ export function installPressServed(): void {
   document.addEventListener('visibilitychange', () => { if (document.hidden && waiting.size + afterSwitch.size > 0) settle(); });
 }
 
+/** The chats a page load brought back show their first content (session-open-latency.ts). */
+let loadShown = false;
+/** True the first time: what waited for the load's order may go ahead from now on. */
+export function noteLoadShown(): boolean {
+  const first = !loadShown;
+  loadShown = true;
+  return first;
+}
+
 /**
- * Whether the person has pressed a key or clicked in this page since it loaded. Until then a chat's
- * reads are the page load's, not an open of his, and go in the load's order: no kept connection for
- * a full read, no send in the caller's own task. From the first press on, meant so, every history
- * read goes the new way, a column still loading too. 2026-12-23, three columns loaded in WebKit from a
+ * Whether the person waits on a chat's full read: they have pressed a key or clicked in this page, or
+ * the chats its load brought back all show their first content. Until then a chat's reads are the page
+ * load's, not an open of theirs, and go in the load's order: no connection past the slots for a full
+ * read, no send in the caller's own task. From then on every history read goes the new way, a column
+ * still loading too. 2026-12-23, three columns loaded in WebKit from a
  * server 80 ms slower, 28 rounds in turns: sent ahead there, their first content came about 160 ms
  * later. Not the browser's navigator.userActivation: that is true too for a page only a script from
  * outside has touched (Playwright's Chromium and WebKit, right after a load).
+ *
+ * `hadPressed`: as it stood when the read was asked for. A press during a load speaks for what it
+ * opened: the load's reads still in the line would take every place beside the slots before it.
  */
+export function personWaits(hadPressed = personHasPressed()): boolean {
+  return hadPressed || loadShown;
+}
+
 export function personHasPressed(): boolean {
   return presses > 0;
 }
@@ -276,6 +293,7 @@ function settle(): void {
 export function resetPressServedForTests(): void {
   holding = false;
   watching = false;
+  loadShown = false;
   presses = pressesAtAsk = 0;
   inTurn = false;
   ranOutCommit = null;

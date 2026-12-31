@@ -22,7 +22,6 @@ import { computeHistoryAnchor, collectUnsettledIds } from './history-anchor';
 import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, boundaryAfterDelta, earlierAfterFold, earlierAfterOlderPage, earlierAfterDelta, initialTextAfter, bindHeldStart, heldStartFor, bindOlderSource, olderSourceFor, keptOverUnreadSources, type HeldFileStart, type HeldOlderSource } from './history-merge';
 import { fillGap, gapIndex, liveGaps, type HistoryGap } from './history-gap';
 import { isPageHidden, visibleInterval } from '@/utils/page-visibility';
-import { personHasPressed } from '@/utils/press-served';
 import { bumpReadOf } from './turn-end-read';
 import type { SessionHistoryResult } from '@/api/sessions';
 
@@ -742,9 +741,9 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     // later, for the open of that moment): never a later reopen or another surface's open.
     const recorders: OpenCurrentRecorder[] = [];
     heldPageRef.current = null;
-    // The person waits on both of its full reads (`interactive`) once he has pressed something: his
-    // open is current only when they are drawn. What a page load brings back goes in the load's own
-    // order (press-served.ts personHasPressed).
+    // The person waits on both of its full reads (`interactive`): the open is current only when they
+    // are drawn. What a page load brings back goes in the load's own order until its chats show
+    // (press-served.ts personWaits, asked where the read is sent: api/sessions.ts historyLane).
     const sentFor = () => { const r = sessionOpenCurrentRecorder(sessionId); recorders.push(r); paid(); return r; };
     /**
      * A whole answer the server held from before the click (`held`) was proven to be the host's still, by
@@ -826,7 +825,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
 
       const endP2 = perf.start(`session:full:${sid}`);
       // The cache stays on screen while the host is still sending (fetchJoiningLoad).
-      fetchJoiningLoad(sessionId, { tail: refreshTail(cached.messages.length), signal: controller.signal, interactive: personHasPressed(), heldOk: true, rowsHeld: cached.messages.length > 0 },
+      fetchJoiningLoad(sessionId, { tail: refreshTail(cached.messages.length), signal: controller.signal, interactive: true, heldOk: true, rowsHeld: cached.messages.length > 0 },
         (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
         .then((result) => {
           result = keptOverUnread(result);
@@ -962,6 +961,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         })
         .catch(() => {
           endP1('error');
+          if (!dropped()) stage('firstScreenFailed');
         })
         .finally(() => {
           if (dropped()) return;
@@ -989,7 +989,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           const current = sentFor();
           // copyOk: this open shows a loading answer's rows (below) when they beat Phase 1's, so a copy the
           // server holds comes at once; a Phase 1 that filled the window gains nothing from one.
-          fetchJoiningLoad(sessionId, { tail: refreshTail(p1Count), signal: controller.signal, interactive: personHasPressed(), heldOk: true, copyOk: p1Count < HISTORY_TAIL_LIMIT }, (from, partial) => {
+          fetchJoiningLoad(sessionId, { tail: refreshTail(p1Count), signal: controller.signal, interactive: true, heldOk: true, copyOk: p1Count < HISTORY_TAIL_LIMIT }, (from, partial) => {
             if (dropped()) return;
             setLoadingFrom(from);
             if (beatsScreen(partial.messages)) {

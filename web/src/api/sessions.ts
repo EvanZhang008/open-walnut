@@ -10,7 +10,7 @@ import type { SessionHistoryMessage } from '@/types/session';
 import type { RowLine } from '../../../src/core/org/row-lines';
 import { log } from '@/utils/log';
 import { noteFullReadCut } from '@/utils/session-open-latency';
-import { personHasPressed } from '@/utils/press-served';
+import { personHasPressed, personWaits } from '@/utils/press-served';
 import type { HostStatus } from './hosts';
 import { serverRoleNow } from './server-role';
 import { getAllHostStatus } from '@/hooks/useHostStatus';
@@ -455,10 +455,13 @@ async function fetchSessionHistoryOnce(
  * A history read's claim to a connection, when the person waits on it: a first screen's to the kept
  * one, a full read's to one beside the slots (FetchLane.beside). Said whoever asks: a person's open
  * may join a full read that already waits for no one, and only that open's claim is added then. With
- * no one waiting on it, `beside` says nothing.
+ * no one waiting on it, `beside` says nothing. Asked each time the line looks: a full read of the
+ * page's load that still waits goes ahead once the load's chats show (press-served.ts personWaits).
  */
 function historyLane(opts: Parameters<typeof fetchSessionHistory>[1]): FetchLane {
-  return { interactive: opts?.interactive === true, ...(opts?.source ? {} : { beside: true }) };
+  if (opts?.source) return { interactive: opts.interactive === true };
+  const hadPressed = personHasPressed();
+  return { get interactive() { return opts?.interactive === true && personWaits(hadPressed); }, beside: true };
 }
 
 async function fetchSessionHistoryRaw(
@@ -506,7 +509,7 @@ async function fetchSessionHistoryRaw(
     initialUserText?: string;
     total?: number;
   }>(
-    `/api/sessions/${sessionId}/history`, params, { signal, timeoutMs, atOnce: personHasPressed(), onCut: () => noteFullReadCut(sessionId), ...(lane ? { lane } : {}) },
+    `/api/sessions/${sessionId}/history`, params, { signal, timeoutMs, atOnce: personWaits(), onCut: () => noteFullReadCut(sessionId), ...(lane ? { lane } : {}) },
   ).catch((err: unknown) => { written?.([], 'stopgap'); throw err; });
   // The only way out of an answer with the written text: from here on its rows are any read's rows.
   const messages = written ? written(res.messages ?? [], res.stale || res.loading ? 'stopgap' : source ? 'screen' : 'current') : res.messages;

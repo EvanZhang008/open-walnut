@@ -29,6 +29,7 @@ vi.mock('@/api/client', async (importOriginal) => {
 vi.mock('@/stream/flight-recorder', () => ({ recordFlight: vi.fn() }));
 
 import { fetchSessionHistory, noteSessionHistoryMoved } from '@/api/sessions';
+import { pressed, resetPressServedForTests } from '@/utils/press-served';
 
 interface Deferred {
   promise: Promise<unknown>;
@@ -56,6 +57,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetPressServedForTests();
   vi.restoreAllMocks();
 });
 
@@ -201,6 +203,8 @@ describe('fetchSessionHistory coalescing', () => {
     // re-ran, its cleanup cancelled the first-screen read and its new body sent it again.
     const calls = deferApiGet();
     mocks.fetchLaneRaised.mockClear();
+    // Their click opens it: before the first one a full read goes in the page load's order.
+    pressed();
     const first = new AbortController();
     const p1 = fetchSessionHistory('sess-1', { tail: 400, signal: first.signal });
     first.abort();
@@ -209,7 +213,7 @@ describe('fetchSessionHistory coalescing', () => {
     await Promise.resolve();
     expect(mocks.apiGet).toHaveBeenCalledTimes(1);
     expect(calls[0].signal?.aborted).toBe(false);
-    // The read the person now waits on raised the one in flight to the kept connection.
+    // The read the person now waits on raised the one in flight.
     expect(mocks.fetchLaneRaised).toHaveBeenCalled();
     calls[0].resolve(RESPONSE);
     await expect(p2).resolves.toBeTruthy();

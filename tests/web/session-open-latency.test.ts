@@ -22,9 +22,11 @@ vi.mock('../../web/src/utils/client-budgets', async (orig) => ({ ...(await orig<
     afterPaint: (then: (at: number) => void) => { const run = () => then(performance.now()); if (paints.queue) paints.queue.push(run); else run(); } }) }));
 import { beginSessionOpen, noteSessionOpenSource, noteSessionReadHeld, observeSessionOpen, hasVisibleSessionContent, hasReadableOpenRows, sessionOpenStageRecorder, noteFullReadCut, sessionOpenCurrentRecorder, rowsChange, noteGrowthDrawn, noteGrowthStep, noteSessionRowsSettled } from '../../web/src/utils/session-open-latency';
 
+import { personWaits, resetPressServedForTests } from '../../web/src/utils/press-served';
+
 const stops: Array<() => void> = [];
 // A panel's cleanup ends its open in a microtask (a left row): it runs before the globals go.
-afterEach(async () => { stops.splice(0).forEach(stop => stop()); await Promise.resolve(); paints.queue = null; vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.useRealTimers(); });
+afterEach(async () => { stops.splice(0).forEach(stop => stop()); await Promise.resolve(); paints.queue = null; vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.useRealTimers(); resetPressServedForTests(); });
 
 function harness() {
   vi.useFakeTimers();
@@ -137,6 +139,37 @@ describe('chat open measurement', () => {
     expect(log.info).toHaveBeenCalledWith('session-open', expect.any(String), expect.objectContaining({
       ms: 96, stages: { historyReady: 10, contentDetected: 80 },
     }));
+  });
+
+  describe("a page load's chats show: from then on their full reads wait for no slot", () => {
+    /** Two chats in the window: the first still waits for its first screen, the second has its own. */
+    const load = () => {
+      const h = harness();
+      const waiting = { ...h.panel, querySelectorAll: () => [] } as unknown as HTMLElement;
+      const close = observeSessionOpen(waiting, 'load-waiting', () => 'claude');
+      stops.push(close, observeSessionOpen(h.panel, 'load-shown', () => 'claude'));
+      const stage = sessionOpenStageRecorder('load-waiting');
+      h.show(); h.paint(100); h.paint(116);
+      expect(log.info).toHaveBeenCalledWith('session-open', expect.stringContaining('first content load-shown'), expect.anything());
+      return { close, stage };
+    };
+
+    it('not while one in the window still waits for its first screen', () => {
+      const { stage } = load();
+      stage('historyReady');
+      expect(personWaits()).toBe(false);
+    });
+
+    it.each(['historyUnreadable', 'firstScreenFailed'] as const)('one that waits for its own full read holds no other back: %s', (what) => {
+      load().stage(what);
+      expect(personWaits()).toBe(true);
+    });
+
+    it('nor does one that is closed before it shows', async () => {
+      load().close();
+      await Promise.resolve();
+      expect(personWaits()).toBe(true);
+    });
   });
 
   it('a recorder created without an open cannot claim a later mount', () => {
