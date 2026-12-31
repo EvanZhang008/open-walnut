@@ -252,6 +252,7 @@ const DELIVERED_REPORTS: Record<string, string> = {
   settleResumeSuccess: 'written: the resume hold notes them (holdResumeLineUntilRead, resumeLineRowIds), or taken (settleReadResumeLine)',
   drainAcpPrompt: 'gone: removeProcessed before the emit',
   steerAcpQueued: 'gone: removeProcessed before the emit',
+  settledOnHost: 'gone: removeProcessed takes the rows its host has already out of the queue before the report',
 }
 /** Reporters outside the runner, each with the stage its rows read; each must take them out first. */
 const OTHER_DELIVERED_REPORTS: Record<string, string> = {
