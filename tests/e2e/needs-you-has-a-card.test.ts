@@ -1,0 +1,253 @@
+/**
+ * A task reads Needs you for a question only while an open card shows him that question: his answer ends it, in the chat too once the
+ * task marked it, and so does his close of the card. Asked again it is refused and the task told what he did, unless it says what changed: then
+ * it is asked on a card he sees. Read over every way its card can go, on both stores, from what the page is served.
+ *
+ * What's real: server, task store, threads store, the report's route, the thread's routes, the socket he sends over, the message queue,
+ * the status sync. Mocked: constants and the Claude CLI. Invented garden data.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import type { AddressInfo } from 'node:net'
+import { WebSocket } from 'ws'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-needs-a-card-e2e'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { getTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { markProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
+import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
+import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
+import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
+import { readThreads } from '../../src/core/org/threads-store.js'
+import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
+import { threadsDbOnNow } from '../../src/core/org/threads-backend.js'
+import { boxWire, pressWire } from '../../src/core/org/box-ref.js'
+import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
+import type { UserStatus } from '../../src/core/user-status.js'
+
+const KIND = { user_kind: 'user_own', user_kind_why: 'He works in the garden himself' }
+const BROWSER = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
+const SOON = { timeout: 15_000, interval: 100 }
+
+interface Node { id: string; sid: string }
+interface Decision { ask: string; picks: string[] }
+
+let port = 0
+let n = 0
+
+async function call(method: string, p: string, body?: unknown, sid?: string): Promise<{ status: number; text: string }> {
+  const res = await fetch(`http://127.0.0.1:${port}${p}`, { method, headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  return { status: res.status, text: await res.text() }
+}
+const went = (r: { status: number; text: string }): void => expect(r.status, r.text.slice(0, 600)).toBeLessThan(300)
+
+async function node(name: string): Promise<Node> {
+  n += 1
+  const made = await call('POST', '/api/tasks', { title: `${name} ${n}`, source: 'local' })
+  went(made)
+  const { id } = (JSON.parse(made.text) as { task: { id: string } }).task
+  const sid = `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-dddddddddddd`
+  await createSessionRecord(sid, id, '', WALNUT_HOME)
+  await updateSessionRecord(sid, { process_status: 'stopped' } as never)
+  await updateTaskRaw(id, { phase: 'IN_PROGRESS', session_id: sid, threads_on: true } as never, { source: 'test' })
+  return { id, sid }
+}
+const cardsOf = async (w: Node): Promise<OrgThread[]> => {
+  const r = await call('GET', `/api/v1/tasks/${w.id}/threads?rows=whole&limit=100`)
+  went(r)
+  return (JSON.parse(r.text) as { threads: OrgThread[] }).threads
+}
+const cardOf = async (w: Node, id: string): Promise<OrgThread> => (await cardsOf(w)).find((x) => x.id === id)!
+const stored = async (w: Node, id: string): Promise<OrgThread> => (await readThreads(w.id)).threads.find((x) => x.id === id)!
+const reportOf = async (w: Node) => (await getTask(w.id)).status_report
+const statusOf = async (w: Node): Promise<UserStatus | undefined> => {
+  const r = await call('GET', `/api/tasks/${w.id}`)
+  went(r)
+  return (JSON.parse(r.text) as { task: { user_status?: UserStatus } }).task.user_status
+}
+const stateOf = (t: OrgThread): string => asAsked(t as never).state as string
+const aside = (t: OrgThread): boolean => !!t.snoozed && Date.parse(t.snoozed.until) > Date.now()
+
+const said = (ask: string | undefined, picks: readonly string[]): string => `${ask} (${picks.join(', ')})`
+/** Every derive of the task's status has run, those a derive starts behind it too. */
+async function settled(w: Node): Promise<void> {
+  for (let i = 0; i < 4; i++) { await settleUserStatusSync(); await syncUserStatuses(new Set([w.id])); await settleUserStatusSync() }
+}
+
+async function openCard(w: Node, title: string): Promise<string> {
+  const r = await call('POST', `/api/v1/tasks/${w.id}/threads/open`, { title, text: `${title} came up this morning.`, reply: 'Looking at it.', from: 'task', state: 'answered' }, w.sid)
+  went(r)
+  return (JSON.parse(r.text) as { thread: { id: string } }).thread.id
+}
+/** Where he writes from: the web page sends over its socket, the phone posts to the session. */
+type From = 'web' | 'phone'
+async function overSocket(payload: object): Promise<void> {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { 'user-agent': BROWSER } })
+  try {
+    const answer = await new Promise<{ ok?: boolean; error?: string }>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('session:send timed out')), 20_000)
+      ws.once('error', reject)
+      ws.once('open', () => ws.send(JSON.stringify({ type: 'req', id: 'r-1', method: 'session:send', payload })))
+      ws.on('message', (raw) => {
+        const f = JSON.parse(raw.toString()) as { type: string; id?: string; ok?: boolean; error?: string }
+        if (f.type === 'res' && f.id === 'r-1') { clearTimeout(timer); resolve(f) }
+      })
+    })
+    expect(answer.ok, answer.error).toBe(true)
+  } finally { ws.close() }
+}
+async function send(w: Node, message: string, extra: object = {}, from: From = 'web'): Promise<void> {
+  const before = (await getSessionByClaudeId(w.sid))?.humanInputAt
+  if (from === 'web') await overSocket({ sessionId: w.sid, message, ...extra })
+  else went(await call('POST', `/api/v1/sessions/${w.sid}/messages`, { text: message, ...extra }))
+  // The send's own bookkeeping runs behind it: the session says when he last wrote.
+  await vi.waitFor(async () => expect((await getSessionByClaudeId(w.sid))?.humanInputAt).not.toBe(before), SOON)
+}
+/** His answer on the card: a press on a choice, or what he typed in its box. */
+async function says(w: Node, id: string, words: string, from: From = 'web'): Promise<void> {
+  const drawn = await cardOf(w, id), shown = asAsked(drawn as never)
+  expect(shown.state, 'the card asks him').toBe('needs')
+  const pick = drawn.options?.some((o) => o.label === words)
+  await send(w, words, { threadId: id, ...pressWire({ ask: drawn.askId!, ...(pick ? { pick: words } : {}) }), ...(pick ? {} : boxWire(keptQuestionOf(shown)?.box)) }, from)
+  await vi.waitFor(async () => expect((await stored(w, id)).messages.at(-1)?.text).toBe(words), SOON)
+}
+/** A turn of `w` runs and ends the way a real one does, and its session says nothing new of its status. */
+async function turnWithNoReport(w: Node): Promise<void> {
+  const said = await reportOf(w)
+  await updateTaskRaw(w.id, { phase: 'IN_PROGRESS' } as never, { source: 'test' })
+  await updateSessionRecord(w.sid, { process_status: 'running', provider: 'sdk' } as never)
+  await syncUserStatuses(new Set([w.id]))
+  await updateSessionRecord(w.sid, { process_status: 'stopped' } as never)
+  bus.emit(EventNames.SESSION_RESULT, { sessionId: w.sid, taskId: w.id, result: 'Read it.', isError: false }, ['*'], { source: 'session-runner' })
+  await vi.waitFor(async () => expect((await getTask(w.id)).phase).toBe('NEED_ACTION'), SOON)
+  await syncUserStatuses(new Set([w.id]))
+  const r = await reportOf(w)
+  expect([r?.at, r?.ask_id, r?.ask], 'no new report').toEqual([said?.at, said?.ask_id, said?.ask])
+}
+
+beforeAll(async () => {
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
+  const server = await startServer({ port: 0, dev: true })
+  port = (server.address() as AddressInfo).port
+  went(await call('PUT', '/api/config', { experimental: { ...LIVE_THREADS_FLAGS } }))
+  await vi.waitFor(() => expect(askThreadsNow() && eachMessageRead()).toBe(true), { timeout: 10_000 })
+}, 120_000)
+
+afterAll(async () => {
+  await stopServer()
+  vi.restoreAllMocks()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+
+const TREE: Decision = { ask: 'Which tree goes by the gate?', picks: ['Apple', 'Pear'] }
+const MORE = 'The apple fruits sooner.', IN_THE_CHAT = 'Take the apple tree then.', CHANGED = 'The nursery has no apple tree left.'
+/** The task's session takes what waits in its queue, as its CLI does: no turn runs in this file. */
+const reads = async (w: Node): Promise<void> => { const rows = await markProcessing(w.sid); await removeProcessed(w.sid, rows.map((r) => r.id)) }
+async function puts(w: Node, more: object = {}): Promise<{ status: number; text: string }> {
+  const r = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: TREE.ask, ask_more: MORE, ask_kind: 'single', ask_options: TREE.picks, ...KIND, ...more }, w.sid)
+  await settled(w); return r
+}
+/** The open cards that ask him, and the questions his task's status asks: each stands on one of those cards. */
+async function waits(w: Node): Promise<{ status: boolean; cards: string[] }> {
+  const s = await statusOf(w), cards = (await cardsOf(w)).filter((t) => stateOf(t) === 'needs' && !t.closed && !t.movedTo && !aside(t)), on = new Set(cards.map((t) => t.id))
+  const loose = (s?.state === 'needs' ? s.actions ?? [] : []).filter((i) => i.kind === 'ask' && !on.has(i.threadId ?? ''))
+  expect(loose.map((i) => i.summary), 'asked with no open card that shows it').toEqual([])
+  return { status: s?.state === 'needs', cards: cards.map((t) => t.ask ?? '') }
+}
+const NONE = { status: false, cards: [] }, ASKED = { status: true, cards: [TREE.ask] }
+/** What waits once nothing derived is left to run: a question's card is opened behind the derive that asks it, and named by the next. */
+async function wait(w: Node, want: typeof NONE | typeof ASKED, step: string): Promise<void> {
+  const check = async (): Promise<void> => { await settled(w); expect(await waits(w), step).toEqual(want) }
+  await vi.waitFor(check, SOON); await check()
+}
+const close = async (w: Node, id: string): Promise<void> => { went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${id}`, { close: 'dropped' })); await settled(w) }
+const answers = async (w: Node, id: string, more: object = {}): Promise<void> => { await reads(w); went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${id}`, { state: 'answered', reply: 'An apple tree it is.', ...more }, w.sid)); await settled(w) }
+/** The ways the question ends, by him. `T`: the card that asks it. */
+const ENDS: Record<string, (w: Node, T: string) => Promise<void>> = {
+  'he presses a choice': async (w, T) => { await says(w, T, 'Apple'); await answers(w, T) },
+  'he answers in the chat, and the task marks it': async (w, T) => { await send(w, IN_THE_CHAT); await settled(w); await answers(w, T, { user_words: IN_THE_CHAT }) },
+  'he closes the card': close,
+  'he presses a choice, and closes the card': async (w, T) => { await says(w, T, 'Apple'); await answers(w, T); await close(w, T) },
+}
+/** What he does and takes back before the task reads it, and how he takes it back. */
+const BACK: Record<string, (w: Node, T: string) => Promise<void>> = {
+  'he presses a choice': async (w, T) => { await says(w, T, 'Apple'); await settled(w); await wait(w, NONE, 'answered'); await takesBack(w, T) },
+  'he types an answer': async (w, T) => { await says(w, T, 'A plum, if one is left'); await settled(w); await takesBack(w, T) },
+  'he closes the card': async (w, T) => { await close(w, T); await wait(w, NONE, 'closed'); went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { reopen: true })); await settled(w) },
+}
+const takesBack = async (w: Node, id: string): Promise<void> => { went(await call('DELETE', `/api/v1/sessions/${w.sid}/queue/${(await stored(w, id)).messages.at(-1)!.key!}`)); await settled(w) }
+/** The cards it can stand on. */
+const ON: Record<string, (w: Node) => Promise<unknown>> = {
+  'a card of the task': (w) => openCard(w, 'The garden'),
+  'a card Walnut opens for it': async () => {},
+}
+
+describe.each([['the database', true], ['files', false]] as const)('on %s', (_store, onDb) => {
+  beforeAll(async () => {
+    went(await call('PUT', '/api/config', { experimental: { ...LIVE_THREADS_FLAGS, threads_sqlite: onDb } }))
+    await vi.waitFor(() => expect(threadsDbOnNow()).toBe(onDb), SOON)
+  })
+  const asked = async (on: string): Promise<[Node, string]> => {
+    const w = await node('Garden'); await ON[on]!(w); expect((await puts(w)).status).toBe(200)
+    await wait(w, ASKED, 'then')
+    return [w, (await cardsOf(w)).find((t) => stateOf(t) === 'needs')!.id]
+  }
+
+  describe.each(Object.keys(ON))('%s', (on) => {
+    it.each(Object.keys(ENDS))('%s: nothing waits, it is refused when asked again, and with what changed it is asked on an open card', async (how) => {
+      const [w, T] = await asked(on); await ENDS[how]!(w, T)
+      await wait(w, NONE, 'once he ended it')
+      await turnWithNoReport(w); await wait(w, NONE, 'after a turn that reports nothing')
+      for (let i = 0; i < 2; i++) {
+        const no = await puts(w); expect(no.status, no.text.slice(0, 200)).toBe(409)
+        expect(no.text).toContain(how === 'he closes the card' ? 'The user closed the card \\"' : 'The user already answered this')
+        expect(no.text).toContain('same_ask_reason')
+      }
+      await wait(w, NONE, 'refused')
+      for (let i = 0; i < 2; i++) { const yes = await puts(w, { same_ask_reason: CHANGED }); expect(yes.status, yes.text.slice(0, 200)).toBe(200); await wait(w, ASKED, 'asked anew') }
+      // What he did before is still there to read.
+      const all = (await readThreads(w.id)).threads.flatMap((t) => [t.opener, ...t.messages]).flatMap((m) => m?.replies ?? []).filter((r) => r.kind === 'ask' && r.ask === TREE.ask && r.acted)
+      expect(all.length).toBe(1)
+    })
+  })
+
+  describe.each(Object.keys(ON))('%s', (on) => {
+    it.each(Object.keys(BACK))('%s and takes it back: the same card asks him again, once, and his answer then ends it', async (how) => {
+      const [w, T] = await asked(on), other = await openCard(w, 'The gate')
+      await BACK[how]!(w, T)
+      await wait(w, ASKED, 'taken back')
+      expect((await cardsOf(w)).filter((t) => stateOf(t) === 'needs').map((t) => t.id)).toEqual([T])
+      expect(other).not.toBe(T)
+      await turnWithNoReport(w); await wait(w, ASKED, 'after a turn that reports nothing')
+      await says(w, T, 'Pear'); await answers(w, T); await wait(w, NONE, 'answered after all')
+    })
+  })
+
+  it('an agent closes the card he has not answered: the question stands on another card', async () => {
+    const [w, T] = await asked('a card of the task')
+    await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { close: 'acked', close_why: 'The garden is done.' }, w.sid); await settled(w)
+    await wait(w, ASKED, 'then')
+  })
+  it('its card is merged into another one, or moved to another task: it waits on an open card, or nowhere', async () => {
+    const [w, T] = await asked('a card of the task'), to = await openCard(w, 'The gate')
+    went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { merge_into: to })); await settled(w); await wait(w, ASKED, 'then')
+    const [v, U] = await asked('a card of the task'), other = await node('Shed')
+    went(await call('POST', `/api/v1/tasks/${v.id}/threads/${U}/move`, { to: other.id })); await vi.waitFor(async () => { await settled(v); await waits(v) }, SOON)
+  })
+  it('a private task: the same', async () => {
+    const [w, T] = await asked('a card of the task')
+    await updateTaskRaw(w.id, { sync_hold: { at: new Date().toISOString(), reason: 'private' } } as never, { source: 'test' }); await settled(w)
+    await close(w, T); await wait(w, NONE, 'then')
+  })
+})

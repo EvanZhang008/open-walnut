@@ -2,7 +2,7 @@
  * A write that asks a decision he answered in the last 7 days is told so, whoever
  * writes it and wherever he answered (experiment asks_once_across_org): an
  * option chosen on one card must keep other places from asking the same thing again. What he pressed, and words of his the task
- * marked as the answer, stand: that question is refused every time, unless the write says which term of it changed (answerStands).
+ * marked as the answer, stand, and so does his close of the card that asked it: that question is refused every time, unless the write says which term of it changed (answerStands).
  *
  * Only the id counts, and only when both hold it for certain: the writer named it itself
  * (StatusReport.ask_said, or the FOR_USER_ASK_ID line of its status answer) and his card held it for certain
@@ -71,11 +71,11 @@ import { withoutOwnAsk } from './org/ask-taken-report.js';
 import { hisOwnMessage } from './org/thread-answer-facts.js';
 import { threadAskText } from './org/thread-task-ask.js';
 import { asksItAgain, openQuestion } from './open-ask-kept.js';
-import { answeredAsksOn, asksAnew, askingNow, hisChoice, picksNone, type Asking } from './org/his-answers.js';
+import { answeredAsksOn, asksAnew, askingNow, closedAsksOn, hisChoice, picksNone, type AnsweredAsk, type Asking } from './org/his-answers.js';
 import { endedUnanswered } from './org/thread-return.js';
 import { ASK_ANSWER_HOLD_MS, SameAskError, askKey, askedInWords, outletVerb, askByIds, readsPlace, taskNamed, type AnswerDecision, type AskOutlet, type TreeAsk } from './same-ask.js';
 import type { StatusReport } from './user-status.js';
-import { memoryOf, readDeclared } from './ask-decision.js';
+import { ASK_OVER, memoryOf, readDeclared } from './ask-decision.js';
 import { sameTaskArea } from './router/same-area.js';
 import { keptFromProviders } from './private-tasks/visibility.js';
 import { isInboxProject } from './inbox-project.js';
@@ -107,6 +107,8 @@ export interface HisAnswer {
   unanswered?: true;
   /** Words of his own that the agent said answer the question (his-answers.ts AnsweredAsk.marked). */
   marked?: true;
+  /** He closed the card and answered nothing (his-answers.ts closedAsksOn): the question is over, and there is no choice to act on. Read for a write that asks it alone. */
+  closed?: true;
   /** On the Threads of the very task that asks now (answersFor). */
   own?: true;
   /** His words as filed (the pressed label, or what he typed). */
@@ -119,8 +121,8 @@ export interface HisAnswer {
 /** The decision a write names. `said`: by the writer's own word, not an id Walnut kept for it (StatusReport.ask_said). `words`: the question of a write that names no id. */
 export interface NamedDecision { id?: string | null; said?: boolean; words?: string | null }
 
-/** His answer to that very question, which stands until a term of it changes: a choice of its own, or words of his the task marked as the answer. Never words it did not mark, nor his Acknowledge. Pure. */
-export const answerStands = (a: Pick<HisAnswer, 'pick' | 'marked'>): boolean => a.pick !== undefined || !!a.marked;
+/** His answer to that very question, which stands until a term of it changes: a choice of its own, words of his the task marked as the answer, or his close of its card. Never words it did not mark, nor his Acknowledge. Pure. */
+export const answerStands = (a: Pick<HisAnswer, 'pick' | 'marked' | 'closed'>): boolean => a.pick !== undefined || !!a.marked || !!a.closed;
 
 const clip = (s: string, n: number) => s.replace(/\s+/g, ' ').trim().slice(0, n);
 
@@ -132,6 +134,11 @@ const READ_BATCH = 16;
 /** Per parsed thread list (readThreads shares one per node version): the answers it holds. */
 const onList = new WeakMap<readonly OrgThread[], HisAnswer[]>();
 
+/** The answer `a` with the card of `node` it was on. */
+const onCardOf = (node: string, t: OrgThread, a: AnsweredAsk): HisAnswer => ({ node, threadId: t.id, title: t.title, tasks: [...new Set([node, ...(t.tasks ?? [])])], ...a });
+/** The decisions of `node` he closed the card on and answered nothing, but for one its task asks him anew. */
+const closedOn = (node: string, threads: readonly OrgThread[]): HisAnswer[] => stillStands(threads.flatMap((t) => closedAsksOn(t).map((a) => onCardOf(node, t, a))), askingNow(threads));
+
 /**
  * The decisions he answered on the cards of `node`'s Threads, each as org/his-answers.ts reads it, with the card it was on.
  * None that another of these cards asks him anew (stillStands). Every age: the caller reads the window. Pure; kept per list.
@@ -139,7 +146,7 @@ const onList = new WeakMap<readonly OrgThread[], HisAnswer[]>();
 export function answersOn(node: string, threads: readonly OrgThread[]): HisAnswer[] {
   const kept = onList.get(threads);
   if (kept) return kept;
-  const all = threads.flatMap((t) => answeredAsksOn(t).map((a): HisAnswer => ({ node, threadId: t.id, title: t.title, tasks: [...new Set([node, ...(t.tasks ?? [])])], ...a, ...(picksNone(a) && endedUnanswered(t) ? { unanswered: true as const } : {}) })));
+  const all = threads.flatMap((t) => answeredAsksOn(t).map((a): HisAnswer => ({ ...onCardOf(node, t, a), ...(picksNone(a) && endedUnanswered(t) ? { unanswered: true as const } : {}) })));
   const out = all.length ? stillStands(all, askingNow(threads)) : all;
   onList.set(threads, out);
   return out;
@@ -194,7 +201,7 @@ export function answersFor(writer: Task, answers: readonly HisAnswer[], byId: Re
  * `d` names for certain the decision he answered in `a`: its writer's own word, and an id the card held for certain. With no id, the
  * writer's own question in the very same words, once his answer to it stands. Pure.
  */
-export function namesAnswered(d: NamedDecision, a: Pick<HisAnswer, 'decision' | 'certain' | 'ask' | 'own' | 'pick' | 'marked'>): boolean {
+export function namesAnswered(d: NamedDecision, a: Pick<HisAnswer, 'decision' | 'certain' | 'ask' | 'own' | 'pick' | 'marked' | 'closed'>): boolean {
   if (d.words) return !!a.own && answerStands(a) && askedInWords(a.ask, d.words);
   if (!d.id || !d.said || !a.certain || !a.decision) return false;
   return d.id === a.decision || (/^ask-/i.test(a.decision) && d.id.toLowerCase() === a.decision.toLowerCase());
@@ -229,10 +236,11 @@ const STANDS_AT_END = 'Kept as it is, it is not shown. A term of it changed sinc
  * place by ids and the call that reads it. `ways`: his answer stands (answerStands), and how the writer goes on. Pure.
  */
 export function repeatLine(a: HisAnswer, nodeTitle: string, told = true, ways?: string): string {
-  const where = told ? `on the card "${clip(a.title, 60)}" of ${clip(nodeTitle, 40)} (${a.node})` : `on the card ${a.threadId} of ${taskNamed('', a.node)}`;
+  const card = told ? `the card "${clip(a.title, 60)}" of ${clip(nodeTitle, 40)} (${a.node})` : `the card ${a.threadId} of ${taskNamed('', a.node)}`, where = `on ${card}`;
   // Words of his own that pick no choice are told as what he wrote, never as a choice (a reply that only postpones
   // the decision must not read as `he chose`), and whole enough to keep a condition put under a choice.
   const typed = a.pick === undefined;
+  if (a.closed) return `The user closed ${card} at ${a.at.slice(5, 16).replace('T', ' ')} UTC without answering${told ? ` its question "${clip(a.ask, LINE_ASK_MAX)}"` : ` (${readsPlace(placeOf(a, ''))} reads it)`}. That ends it: go on without his answer. ${ways ?? ''}`.trim();
   return `The user already answered this ${where} at ${a.at.slice(5, 16).replace('T', ' ')} UTC${told ? `: asked "${clip(a.ask, LINE_ASK_MAX)}", ${typed ? 'he wrote' : 'he chose'} "${clip(hisChoice(a), HIS_WORDS_MAX)}"` : ` (${readsPlace(placeOf(a, ''))} reads it)`}. `
     + (ways ? `Act on it, only for what that card asked. ${ways}` : `${typed && told
       ? 'If that decides yours, do not ask it again: act on it, only for what that card asked; if it decides nothing (he asked to wait, or asked back), ask it. '
@@ -269,7 +277,7 @@ export async function answeredAlready(
   writerId: string, named: NamedDecision, opts: { everything?: readonly Task[]; deadlineMs?: number; nowMs?: number; /** The task that writes the ask, when it is not `writerId`. */ reader?: string } = {},
 ): Promise<AnsweredFound | null> {
   if (!named.words && !(named.id && named.said)) return null;
-  const read = await answersToldTo(writerId, { ...opts, ...(named.words ? { nodes: [writerId] } : {}) });
+  const read = await toldOf(writerId, { ...opts, closed: true, ...(named.words ? { nodes: [writerId] } : {}) });
   const answer = read && answerNamed(named, read.answers, opts.nowMs);
   return answer ? { answer, nodeTitle: read!.byId.get(answer.node)?.title ?? answer.node } : null;
 }
@@ -281,9 +289,15 @@ interface AnswersTold { answers: HisAnswer[]; byId: ReadonlyMap<string, Task>; p
  * The answers of his that `writerId` may be told of (answersFor), of every age, or null: the experiment off, a task
  * gone, or the deadline missed. Also what its status question lists (recent-answers.ts). Never throws.
  */
-export async function answersToldTo(
-  writerId: string, opts: { everything?: readonly Task[]; deadlineMs?: number; reader?: string; /** Only the answers on the cards of these. */ nodes?: readonly string[] } = {},
-): Promise<AnswersTold | null> {
+export async function answersToldTo(writerId: string, opts: { everything?: readonly Task[]; deadlineMs?: number; reader?: string } = {}): Promise<AnswersTold | null> {
+  return toldOf(writerId, opts);
+}
+
+/** What a lookup reads: only the cards of `nodes`, and with `closed` the questions he closed the card on too. */
+interface Read { everything?: readonly Task[]; reader?: string; nodes?: readonly string[]; closed?: true }
+
+/** answersToldTo, of what `opts` reads. */
+async function toldOf(writerId: string, opts: Read & { deadlineMs?: number }): Promise<AnswersTold | null> {
   try {
     if (!(await asksOnceOn())) return null;
     const started = Date.now();
@@ -297,8 +311,8 @@ export async function answersToldTo(
   }
 }
 
-/** Every decision he answered on a card, as the thread records of every node (or of `only`) hold them, less those their task asks him anew. */
-export async function hisAnswersNow(everything: readonly Task[], only?: readonly string[]): Promise<HisAnswer[]> {
+/** Every decision he answered on a card, as the thread records of every node (or of `nodes`) hold them, less those their task asks him anew. `closed`: the ones he closed the card on too. */
+export async function hisAnswersNow(everything: readonly Task[], { nodes: only, closed }: Pick<Read, 'nodes' | 'closed'> = {}): Promise<HisAnswer[]> {
   const { threadTaskIds, readThreads } = await import('./org/threads-store.js');
   const nodes = only ?? await threadTaskIds();
   const all: HisAnswer[] = [];
@@ -306,7 +320,7 @@ export async function hisAnswersNow(everything: readonly Task[], only?: readonly
   const byId = tasksByIdOf(everything);
   // A few nodes at a time: a cold read of every node's file never opens them all at once.
   for (let i = 0; i < nodes.length; i += READ_BATCH) {
-    const part = await Promise.all(nodes.slice(i, i + READ_BATCH).map((n) => readThreads(n).then((f) => answersOn(n, f.threads)).catch(() => [] as HisAnswer[])));
+    const part = await Promise.all(nodes.slice(i, i + READ_BATCH).map((n) => readThreads(n).then((f) => [...answersOn(n, f.threads), ...(closed ? closedOn(n, f.threads) : [])]).catch(() => [] as HisAnswer[])));
     all.push(...part.flat());
   }
   // One its own report asks him anew is void too, also in the turn that wrote it, before his Needs you shows it.
@@ -314,13 +328,13 @@ export async function hisAnswersNow(everything: readonly Task[], only?: readonly
 }
 
 /** The answers `writerId` may be told of, as the store and the thread records hold them now. */
-async function lookup(writerId: string, opts: { everything?: readonly Task[]; reader?: string; nodes?: readonly string[] }): Promise<AnswersTold | null> {
+async function lookup(writerId: string, opts: Read): Promise<AnswersTold | null> {
   const { taskStoreSnapshot, getStoreProjects } = await import('./task-manager.js');
   const everything = opts.everything ?? await taskStoreSnapshot();
   const byId = tasksByIdOf(everything);
   const writer = byId.get(writerId);
   if (!writer) return null;
-  const answers = await hisAnswersNow(everything, opts.nodes), projects = await getStoreProjects();
+  const answers = await hisAnswersNow(everything, opts), projects = await getStoreProjects();
   return { answers: answersFor(writer, answers, byId, projects, opts.reader), byId, projects };
 }
 
@@ -365,8 +379,8 @@ async function repeatRefusal({ answer, nodeTitle }: AnsweredFound, what: AskOutl
 
 /** The writer was told what he chose on that card (`holds`), and hears another pick of his there (sessions/pick-follow.ts); or its ask went through all the same: its decision is another one. Never throws. */
 async function followHisPick(taskId: string, a: HisAnswer, holds: boolean): Promise<void> {
-  // On its own card another pick of his reaches it as his message.
-  if (a.own) return;
+  // On its own card another pick of his reaches it as his message; a card he closed holds none.
+  if (a.own || a.closed) return;
   const m = await import('./sessions/pick-follow.js');
   await (holds ? m.followPick(taskId, { node: a.node, threadId: a.threadId, at: a.at, decision: a.decision, ask: askKey(a.ask) }) : m.endPick(taskId, a.node, a.threadId, a.decision));
 }
@@ -412,8 +426,8 @@ const kindlessLost = (ask: string): string => `Your status answer then asked the
  * without this it would not know his choice nor act on it. A Walnut note that starts a turn while its
  * CLI is alive (sessions/ask-answer.ts noteToLiveSession); else a line on its next message. Never throws.
  */
-async function tellAnswered(taskId: string, sessionId: string, ask: string, line: string, key: string, leftOut: boolean): Promise<'sent' | 'riding' | 'none'> {
-  const body = `At the end of your last turn you asked the user: "${clip(ask, 200)}". It is not on him: ${leftOut ? 'asked your status again, you left it out' : 'he answered it'}. ${line}`;
+async function tellAnswered(taskId: string, sessionId: string, ask: string, line: string, key: string, why: string): Promise<'sent' | 'riding' | 'none'> {
+  const body = `At the end of your last turn you asked the user: "${clip(ask, 200)}". It is not on him: ${why}. ${line}`;
   try {
     return await tellInConversation({ taskId, sessionId, note: 'the user already answered what your turn asked', body, key: `ask-repeat:${key}`, wakes: true });
   } catch (err) {
@@ -548,10 +562,10 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     await followHisPick(opts.taskId, answer, true);
     // Told where he answered it, it left it out: the question the task's report asked before is over for that (open-ask-kept.ts).
     const same = opts.prev?.state === 'needs' && (r.ask_id ? opts.prev.ask_id?.toLowerCase() === r.ask_id.toLowerCase() : askedInWords(opts.prev.ask, r.ask));
-    const over = same && !adopted.close_why ? { close_why: `You answered it on the card "${clip(answer.title, 60)}".` } : {};
+    const over = same && !adopted.close_why ? { close_why: answer.closed ? ASK_OVER.closed : `You answered it on the card "${clip(answer.title, 60)}".` } : {};
     // In its conversation it is told the way on that a call has: its status is not being asked there.
     const note = (stands ? repeatLine(answer, found.nodeTitle, true, STANDS) : line) + (lost ? ` ${kindlessLost(lost)}` : '');
-    return { report: { ...adopted, ...over }, ...(read ? { lines: again } : {}), ...(tells || lost ? { after: async () => { await tellAnswered(opts.taskId, opts.sessionId, r.ask!, note, key, !takenOff); } } : {}) };
+    return { report: { ...adopted, ...over }, ...(read ? { lines: again } : {}), ...(tells || lost ? { after: async () => { await tellAnswered(opts.taskId, opts.sessionId, r.ask!, note, key, !takenOff ? 'asked your status again, you left it out' : answer.closed ? 'he closed its card' : 'he answered it'); } } : {}) };
   } catch (err) {
     log.session.debug('ask-repeat: the turn-end check failed, the answer is kept', { taskId: opts.taskId, error: err instanceof Error ? err.message : String(err) });
     return keep;

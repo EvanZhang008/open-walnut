@@ -28,7 +28,7 @@ import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { syncUserStatuses } from '../../src/core/user-status-sync.js'
+import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { boxWire, pressWire, questionSaid, QUESTION_REWORDED } from '../../src/core/org/box-ref.js'
 import { DECISION_ACK_TEXT } from '../../src/core/org/decision-ack.js'
 import { acksUnreadThere } from '../../src/core/org/held-send.js'
@@ -161,6 +161,9 @@ async function setAWhileAgo(w: Node): Promise<void> {
 }
 /** A turn of `w` runs and ends the way a real one does, and its session says nothing new of its status. */
 async function turnWithNoReport(w: Node): Promise<void> {
+  // What he did before it has reached the report: a question he ended is off it, one he took his answer back on is asked again.
+  for (let i = 0; i < 4; i++) { await settleUserStatusSync(); await syncUserStatuses(new Set([w.id])) }
+  await settleUserStatusSync()
   const said = (await getTask(w.id)).status_report
   await updateTaskRaw(w.id, { phase: 'IN_PROGRESS' } as never, { source: 'test' })
   await updateSessionRecord(w.sid, { process_status: 'running', provider: 'sdk' } as never)
@@ -278,9 +281,14 @@ describe('a task with a question on a card and another in its report', () => {
     await says(w, second, B.picks[0]!, 'named')
     await over(w, second)
     await takesBack(w, second)
-    await turnWithNoReport(w)
-    await waits(w, second, B, 'session')
-    expect(await seen(w, first)).toMatchObject(asks(A))
+    // The card asks it itself from here on: his answer took it off the report, and it is not put on both.
+    for (const turn of [async () => {}, turnWithNoReport]) {
+      await turn(w)
+      await vi.waitFor(async () => expect(await seen(w, second)).toMatchObject(asks(B)), SOON)
+      expect(await pressable(w, second), 'the choices the page draws').toEqual(B.picks)
+      expect((await statusOf(w))?.state).toBe('needs')
+      expect(await seen(w, first)).toMatchObject(asks(A))
+    }
   })
 
   // What a chat line does is not this rule's: it names no question, so the report's gives way until the task speaks, as before.

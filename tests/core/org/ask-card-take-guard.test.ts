@@ -181,6 +181,7 @@ const COMPARES: Record<string, Array<{ what: string; re: RegExp }>> = {
     { what: 'placeAsk: no place beside a card that carries the task ask', re: /if \(ask && needsThreadOf\(file\.threads, taskAskWords\(ask\)\)\) ask = null;/ },
     { what: 'placeOnThreads: the same, on the threads the ask may hold', re: /needsThreadOf\(pool\.threads, taskAskWords\(ask\)\)/ },
     { what: 'withHeldAsk: no card reads as holding what a card keeps open itself, by the task ask holding the report\'s words', re: /decisionOn\(threads, taskAskWords\(\{ \.\.\.ask, id: placedId, \.\.\.asked \}\)\)/ },
+    { what: 'askAgainIfTakenBack: the card that asks it as its own again, by the words the report asked it in', re: /needsThreadOf\(\[asks!\.t\], reportWords\(was!\.last_ask!\.over\.asked as StatusReport, id\)\)/ },
     { what: 'keepAskOnThread: the carried card, by the task ask holding the report\'s words', re: /needsThreadOf\(await read\(\), taskAskWords\(ask\)\)/ },
     { what: 'askOnNeedsThread: the status answer on its way, by its own words', re: /const words = reportWords\(report, declared\.id\);\s*const on = card \? \{ card, as: card \} : decisionOn\(threads, words\)/ },
     { what: 'askNowOnThread: the take, by the stored report\'s words', re: /decisionOn\(only \? threads\.filter\(only\) : threads, reportWords\(task\.status_report, task\.status_report\.ask_id\)\)/ },

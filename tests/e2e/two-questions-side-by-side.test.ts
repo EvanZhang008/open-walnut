@@ -279,7 +279,7 @@ describe.each(Object.entries(WAYS))('a card of the task asks him, and beside it 
     await setAWhileAgo(w)
     await says(w, hedge, 'Monday', from)
     await turnWithNoReport(w)
-    await shows(w, 'he answered the hedge question too', { needs: [], cards: { [fence]: 'working', [hedge]: 'working' }, report: HEDGE.ask })
+    await shows(w, 'he answered the hedge question too', { needs: [], cards: { [fence]: 'working', [hedge]: 'working' }, report: undefined })
   })
 
   // A line in the chat names no question, so it counts for the report's: that one is off him from the line on, and ends when the task next reports.
@@ -297,9 +297,9 @@ describe.each(Object.entries(WAYS))('a card of the task asks him, and beside it 
   it('he answers the hedge question on the card Walnut put it on: it ends, and the card of the task\'s own still waits', async () => {
     const { w, fence, hedge } = await twoQuestions(puts)
     await says(w, hedge, 'Friday')
-    await shows(w, 'he answered the hedge question', { needs: [PAINT], cards: { [fence]: 'needs', [hedge]: 'working' }, report: HEDGE.ask })
+    await shows(w, 'he answered the hedge question', { needs: [PAINT], cards: { [fence]: 'needs', [hedge]: 'working' }, report: undefined })
     await turnWithNoReport(w)
-    await shows(w, 'a turn with no report', { needs: [PAINT], cards: { [fence]: 'needs', [hedge]: 'working' }, report: HEDGE.ask })
+    await shows(w, 'a turn with no report', { needs: [PAINT], cards: { [fence]: 'needs', [hedge]: 'working' }, report: undefined })
     await turnSays(w, WORKING)
     await shows(w, 'the task works on', { needs: [PAINT], cards: { [fence]: 'needs', [hedge]: 'working' }, report: undefined })
   })
@@ -338,10 +338,10 @@ describe.each(Object.entries(WAYS))('a card of the task asks him, and beside it 
     await shows(w, 'a turn with no report', { needs: [PAINT, HEDGE], cards: { [fence]: 'needs', [hedge]: 'needs', [grit]: 'working' }, report: HEDGE.ask })
     await says(w, hedge, 'Monday')
     await turnWithNoReport(w)
-    await shows(w, 'he answered the hedge question', { needs: [PAINT], cards: { [fence]: 'needs', [hedge]: 'working', [grit]: 'working' }, report: HEDGE.ask })
+    await shows(w, 'he answered the hedge question', { needs: [PAINT], cards: { [fence]: 'needs', [hedge]: 'working', [grit]: 'working' }, report: undefined })
     await says(w, fence, 'Green paint')
     await turnWithNoReport(w)
-    await shows(w, 'he answered the fence', { needs: [], cards: { [fence]: 'working', [hedge]: 'working', [grit]: 'working' }, report: HEDGE.ask })
+    await shows(w, 'he answered the fence', { needs: [], cards: { [fence]: 'working', [hedge]: 'working', [grit]: 'working' }, report: undefined })
   })
 
   // What the task says of the card's question is of that one alone: the hedge question, which he has not answered, is not over by it.
@@ -487,7 +487,7 @@ describe.each(Object.entries(WAYS))('a card of the task asks him, and beside it 
     if (door === 'its report') {
       const again = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: HEDGE.ask, ask_more: REPLY, ask_kind: 'single', ask_options: HEDGE.picks, ...KIND }, w.sid)
       expect([again.status, again.text]).toEqual([409, expect.stringContaining('he chose \\"Monday\\"')])
-      await shows(w, 'it was told his answer', { needs: [PAINT], cards: { [fence]: 'needs', [hedge]: 'working' }, report: HEDGE.ask })
+      await shows(w, 'it was told his answer', { needs: [PAINT], cards: { [fence]: 'needs', [hedge]: 'working' }, report: undefined })
     } else {
       expect((await turnTold(w, asksAtEnd(HEDGE), WORKING)).map((q) => q.includes('he chose "Monday"')), 'asked once more, with his answer').toEqual([false, true])
       await vi.waitFor(async () => expect(await needsYou(w)).toEqual([said(PAINT.ask, PAINT.picks)]), SOON)

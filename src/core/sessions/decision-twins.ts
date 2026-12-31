@@ -38,12 +38,12 @@ import { askThreadsServed, isCardOfAsk } from '../org/ask-threads.js';
 import { asksOwn, reportWords } from '../org/card-decision.js';
 import { cardAsk, isKeyOf, pointerTo, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
-import { cardsShowAsks, withHeldAsk } from '../org/thread-report-ask.js';
+import { cardsShowAsks, placeWhereItStands, withHeldAsk } from '../org/thread-report-ask.js';
 import { eachMessageRead } from '../org/reads-nothing.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey, sameAskReasonOf } from '../same-ask.js';
 import { taskByIdIn, treeAround } from '../same-ask-tree.js';
-import { ASK_FIELDS, besideQuestion } from '../turn-said.js';
+import { askFieldsOf, besideQuestion } from '../turn-said.js';
 import type { Task } from '../types.js';
 import type { StatusReport } from '../user-status.js';
 import { tellCardFollowers } from './card-answered.js';
@@ -68,6 +68,7 @@ export function answersMovedOn(node: string, moved: AnswersMoved, held?: HeldOnC
   const run = async (): Promise<void> => {
     if (held && ends) held = { ...held, over: await ends };
     await heldMoved(moved, held).catch(failed('what a task left him at its close was not read', node));
+    if (held) await shutOnCards(node, held.over).catch(failed('the question he closed a card on was not kept on it', node));
     if (held) await closedOnReport(node, held).catch(failed('the report was not told that its card was closed', node));
     if (!eachMessageRead() || !(await asksOnceOn())) return;
     if (moved.back.length) await takeBack(node, moved.back);
@@ -88,6 +89,18 @@ async function endsShown(node: string, ends: readonly HeldCardEnd[]): Promise<He
   if (!cardsShowAsks()) return ends.filter((e) => !e.place);
   const task = ends.some((e) => e.closed && e.place?.lent) ? taskByIdIn(await (await import('../task-manager.js')).taskStoreSnapshot(), node) : undefined;
   return ends.filter((e) => !e.closed || !e.place?.lent || !!withHeldAsk(task, [e.place.lent])[0]?.heldAsk);
+}
+
+/** Each question of `ends` he closed on a card of something else is kept on that card as closed by him, so the same question asked again is known for it (ask-repeat.ts). */
+async function shutOnCards(node: string, ends: readonly HeldCardEnd[]): Promise<void> {
+  const his = ends.filter((e) => e.closed && e.by === 'human' && e.place?.lent?.reportAsk);
+  if (!his.length) return;
+  const [{ writeThreadsFor }, { questionShut }] = await Promise.all([import('../org/threads-store.js'), import('../org/thread-requests-write.js')]);
+  const at = new Date().toISOString();
+  await writeThreadsFor(node, (cur) => {
+    const threads = cur.threads.map((t) => his.filter((e) => e.place!.lent!.id === t.id).reduce((x, e) => questionShut(x, e.place!.lent!.reportAsk!, e.at, at), t));
+    return { file: threads.some((t, i) => t !== cur.threads[i]) ? { ...cur, threads } : cur, out: undefined };
+  });
 }
 
 /**
@@ -120,13 +133,16 @@ async function closedOnReport(node: string, { over: ends, back, reopened }: Held
   const again = (r: StatusReport): AskFields | undefined => (!r.ask && r.last_ask?.over?.asked && back.includes(r.last_ask.over.at) ? r.last_ask.over.asked : undefined);
   const task = taskByIdIn(await (await import('../task-manager.js')).taskStoreSnapshot(), node), r = task?.status_report;
   if (!r || !(its(r) || again(r))) return;
+  let asksAgain = false;
   await (await import('./report-set.js')).changeReportAsk(node, (now) => {
     const end = its(now), asked = again(now);
     if (end) return askEnded(now, (fields) => ({ why: end.note, at: end.at, asked: fields }));
     if (!asked) return null;
+    asksAgain = true;
     const { last_ask: _over, own_write_at: _own, ...rest } = now, at = reopened ?? rest.at;
     return { ...besideQuestion(rest, { ...asked, ask_since: at }), at, needs_since: at, turn_ended_at: rest.turn_ended_at ?? rest.at };
   });
+  if (asksAgain) await placeWhereItStands(node);
 }
 
 async function endTwins(node: string, given: readonly Given[]): Promise<void> {
@@ -201,12 +217,11 @@ function reportAnswered(r: StatusReport | null | undefined, said: readonly Answe
 }
 
 /** `r` asking nothing of its own, its question remembered whole with how it ended. No state is left of one that only asked: it says nothing of where the work stands till its task does. */
-function askEnded(r: StatusReport, over: (asked: AskFields) => AskOver): StatusReport {
+export function askEnded(r: StatusReport, over: (asked: AskFields) => AskOver): StatusReport {
   const said = withoutOwnAsk(r);
   if (said.state === 'needs') delete said.state;
   const next = stampSaidDecision(said, r), memory = next.last_ask ?? memoryOf(r);
-  const asked: AskFields = Object.fromEntries(ASK_FIELDS.flatMap((f) => (r[f] === undefined ? [] : [[f, r[f]]])));
-  return memory ? { ...next, last_ask: { ...memory, over: over(asked) } } : next;
+  return memory ? { ...next, last_ask: { ...memory, over: over(askFieldsOf(r)) } } : next;
 }
 const askEndedThere = (r: StatusReport, by: AnswerThere, at: string): StatusReport =>
   askEnded(r, (asked) => ({ why: whyThere(by), at, there: { thread: by.thread, ...(by.task ? { task: by.task.id } : {}), at: by.said.at, asked } }));

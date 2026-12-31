@@ -32,7 +32,7 @@ import { says, standsIn } from './thread-text-stands.js';
 import { sameEnd, twoTurns } from './one-reply.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { decisionPick } from './choice-reads.js';
-import { heldAskSeen } from './held-marks.js';
+import { heldAskSeen, openedForAsk } from './held-marks.js';
 import { choicesAsked, withChoices } from './thread-ask-choices.js';
 import { pickedIn, settledBy } from './thread-picked.js';
 import { readTo } from './reads-nothing.js';
@@ -230,7 +230,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   const holds = o.file && live.find((e) => e.t.id === o.file!.thread && acting(e));
   if (holds) o.file!.put(holds);
   const again: AskedAgain = (e, askId, since) => askedAgain(curThreads.get(e.t.id), askId, since);
-  for (const e of live) if (acting(e)) { keepAnswered(e, curThreads.get(e.t.id), o.at); if (o.over) fileAskOver(e, curThreads.get(e.t.id), o.over, o.node, o.at); settlePlace(e, curThreads.get(e.t.id), placedElsewhere(e, live, o.over), o.at); }
+  for (const e of live) if (acting(e)) { keepAnswered(e, curThreads.get(e.t.id), o.at); keepShut(e, curThreads.get(e.t.id), o.at); openShut(e, curThreads.get(e.t.id)); if (o.over) fileAskOver(e, curThreads.get(e.t.id), o.over, o.node, o.at); settlePlace(e, curThreads.get(e.t.id), placedElsewhere(e, live, o.over), o.at); }
   // His act on a card (a press, or words or a choice of his) reads what he acts on alone: words there with no reply of their own get one first.
   for (const e of live) if (acting(e) && curThreads.has(e.t.id) && (o.acts?.thread === e.t.id || e.msgs.some((m) => !curMsgs.has(m.id)))) fileUnrecorded(e);
   let sharedNow: ReadonlySet<string> | undefined;
@@ -768,6 +768,42 @@ function keepAnswered(e: Edit, before: OrgThread | undefined, at: string): void 
     const its = (m.answers && !stood) || !personsReply(m) ? undefined : newestAsk(e, id);
     if (its) actOnAskReply(e, its.key, its.r.name, m, m.onQuestion?.pick !== undefined);
   }
+}
+
+/**
+ * His close of the card Walnut opened for the task's question ends it as his answer does: the question is filed as the message it was, closed
+ * by him, as one of the card's own is. Without that no record said he had ended it. A card of something else may not have shown it as he closed it:
+ * sessions/decision-twins.ts judges that and writes the same (questionShut).
+ */
+function keepShut(e: Edit, before: OrgThread | undefined, at: string): void {
+  const held = before?.reportAsk, shut = e.t.closed;
+  if (!held?.ask || before!.closed || shut?.by !== 'human' || e.t.movedTo || e.t.mergedInto || openedForAsk(e.t) !== held.id) return;
+  fileShut(e, held, shut.at, at);
+}
+
+function fileShut(e: Edit, held: NonNullable<OrgThread['reportAsk']>, shut: string, at: string): void {
+  fileHeldAsk(e, held, { at: shut } as Msg, at);
+  const its = newestAsk(e, held.id), head = its && e.head(its.key);
+  if (head && !its.r.acted) head.set({ replies: head.replies()!.map((r) => (r === its.r ? { ...r, acted: { at: shut, how: 'close' as const } } : r)) });
+}
+
+/** `t`, which he closed at `shut` with the task's question `held` before him: that question filed on it, closed by him. Itself when it is open again. Pure. */
+export function questionShut(t: OrgThread, held: NonNullable<OrgThread['reportAsk']>, shut: string, at: string): OrgThread {
+  if (!held.ask || t.closed?.by !== 'human' || t.closed.at !== shut || t.movedTo || t.mergedInto) return t;
+  const e = new Edit(t);
+  fileShut(e, held, shut, at);
+  return e.t;
+}
+
+/**
+ * He opens the card again himself, with no word said on it: his close of the question it only showed (keepShut) is taken back with it, so the
+ * task asks it there again (thread-report-ask.ts askAgainIfTakenBack). A message of his that opens it, or an agent, takes nothing back.
+ */
+function openShut(e: Edit, before: OrgThread | undefined): void {
+  const at = before?.closed?.by === 'human' && !e.t.closed ? before.closed.at : undefined;
+  if (!at || !((e.t.reopenedByHim ?? '') > at || (before!.ackUndo?.length ?? 0) > (e.t.ackUndo?.length ?? 0))) return;
+  const his = (r: ThreadReply): boolean => r.kind === 'ask' && r.askId !== e.t.askId && r.acted?.how === 'close' && !r.acted.ended && r.acted.at === at;
+  for (const k of e.keys()) { const head = e.head(k)!; if (head.replies()?.some(his)) head.set({ replies: head.replies()!.map((r) => { if (!his(r)) return r; const { acted: _shut, ...open } = r; return open; }) }); }
 }
 
 /** Whether the task's question `id`, gone from the card `e`, is asked at another place now: on another card, or by a card as its own. Not by `e` itself once words of his ended it there (thread-return.ts endedReportAsk): it holds the id and asks nothing. */

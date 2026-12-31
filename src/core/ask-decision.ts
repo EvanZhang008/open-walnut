@@ -53,7 +53,7 @@ export interface AskMemory {
 /** A report's question alone, as it was: the fields that make an ask (turn-said.ts ASK_FIELDS names only these), so nothing of where the report came from. */
 export type AskFields = Partial<Pick<StatusReport, Extract<keyof StatusReport, `ask${string}` | 'kindless_ask' | 'same_as' | 'decision_owner'>>>;
 
-export interface AskOver { why: string; by?: string; at: string; /** He answered it on that card (sessions/decision-twins.ts), with words of that time. */ there?: { thread: string; task?: string; at: string; /** The question's fields on the report as they were, for one he takes his answer back on. */ asked?: AskFields } ; /** He closed its card (sessions/decision-twins.ts closedOnReport): the question's fields as they were, for when he opens that card again. */ asked?: AskFields }
+export interface AskOver { why: string; by?: string; at: string; /** He answered it on that card (sessions/decision-twins.ts), with words of that time. */ there?: { thread: string; task?: string; at: string; /** The question's fields on the report as they were, for one he takes his answer back on. */ asked?: AskFields } ; /** What he did on the task's own card ended it, his close too (sessions/decision-twins.ts closedOnReport, org/thread-report-ask.ts offByHisAct): the question's fields as they were, for when he takes that back. */ asked?: AskFields }
 /** The words a card closed for each of these says after who closed it. */
 export const ASK_OVER = {
   card: 'You answered it on this card.',

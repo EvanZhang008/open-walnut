@@ -62,8 +62,10 @@ import { rethrowFrozenWrite } from './frozen-read.js';
 import { askHeldThroughBox, askedSince } from './held-through-box.js';
 import { answersPlace } from './thread-repick.js';
 import { decisionSettled } from './decision-mark.js';
-import { hisOwnAct } from './thread-requests.js';
+import { hisOwnAct, type ThreadReply } from './thread-requests.js';
 import { askIdByWords, holdsDecisionId, holdsDecisionIdCertainly, shownAskId, withAskId, type AskIdHow } from './ask-id-words.js';
+import { besideQuestion } from '../turn-said.js';
+import { openOwed } from '../peers/structured-reply.js';
 import { askTakenOf, saysWhatItAsks, stampedAsCardHolds, stillTaken, takenAskedBack, takenFull, takenOff, underCardsId, withoutOwnAsk, type AskTaken } from './ask-taken-report.js';
 
 // The report-level part of a taken ask lives in ask-taken-report.ts; its readers keep importing it from here too.
@@ -249,7 +251,7 @@ const askedAtBy = (r: StatusReport): string => r.own_write_at ?? r.at;
 
 /**
  * The card where his act on the question `ask` stands on its own message that asks it (an option, his Acknowledge, any words he wrote to it
- * there, words the agent said answer it), not taken back, and the task has not asked it anew since: it is over by that record, whether or not
+ * there, words the agent said answer it, his close of the card), not taken back, and the task has not asked it anew since: it is over by that record, whether or not
  * the agent's reply stands there yet, so a place it has there stays as it is. Taken off until that reply came, it was placed again as asked
  * after his answer, and the card asked him once more. Found by the question's id on its message, never by the place: the card lets the
  * place go once it takes the question off the report, or closes, and a pass that had read the task before that would find no answer and
@@ -258,6 +260,69 @@ const askedAtBy = (r: StatusReport): string => r.own_write_at ?? r.at;
  */
 const overByHisAct = (threads: readonly OrgThread[], ask: TaskAsk): OrgThread | undefined => (!ask.reported ? undefined : threads.find((t) => !t.movedTo
   && repliesOn(t).some((r) => r.kind === 'ask' && r.askId === ask.id && decisionSettled(r) && hisOwnAct(r.acted?.how) && r.acted!.at > ask.reported! && !t.messages.some((m) => m.at === r.acted!.at && !hisOwnMessage(m)))));
+
+/**
+ * The task has read his act on the question `id` on `t`: it wrote there or ended a turn since, or his act was no message to it (his close).
+ */
+function spokeSince(t: OrgThread, r: StatusReport, id: string): boolean {
+  const act = repliesOn(t).filter((x) => x.kind === 'ask' && x.askId === id && x.acted).map((x) => x.acted!).sort((a, b) => a.at.localeCompare(b.at)).pop();
+  if (!act || !t.messages.some((m) => m.at === act.at)) return true;
+  return (r.turn_ended_at ?? '') > act.at || (t.replyAt ?? '') > act.at || repliesOn(t).some((x) => x.at > act.at);
+}
+
+/**
+ * The question the report `was` asks, over by his act on one of `threads` (overByHisAct), is taken off the report, which remembers it
+ * with what he did. Its other words stay. One write, checked against the report as it stands then; true when it changed.
+ */
+async function offByHisAct(taskId: string, was: StatusReport, ask: TaskAsk, threads: readonly OrgThread[]): Promise<boolean> {
+  const on = overByHisAct(threads, ask);
+  if (!on) return false;
+  // What a refused close left him (sessions/hold-items.ts) ends with the question and does not come back with it: it ends once the task has read his answer, which he may take back till then.
+  if (!spokeSince(on, was, ask.id)) {
+    const { getTask } = await import('../task-manager.js');
+    if (openOwed((await getTask(taskId).catch(() => null))?.result_report)) return false;
+  }
+  const shut = repliesOn(on).find((r) => r.kind === 'ask' && r.askId === ask.id && r.acted?.how === 'close' && !r.acted.ended)?.acted, closed = !!shut;
+  const [{ changeReportAsk }, { askEnded }] = await Promise.all([import('../sessions/report-set.js'), import('../sessions/decision-twins.js')]);
+  const changed = await changeReportAsk(taskId, (r) => (r.at !== was.at || r.ask !== was.ask || r.ask_id !== was.ask_id ? null
+    : askEnded(r, (asked) => ({ why: shut ? ASK_OVER.closed : ASK_OVER.card, at: shut?.at ?? new Date().toISOString(), asked }))));
+  if (changed) log.task.info('task ask: he ended it on its card, the report asks it no more', { taskId, threadId: on.id, closed });
+  return changed;
+}
+
+/**
+ * The question his answer took off the report (offByHisAct) is asked by it again once he took that back: the message that asks it
+ * stands open, with nothing of his on it. Without this it waited on him nowhere, as no later report asks it. One his close ended
+ * comes back as he opens the card (sessions/decision-twins.ts closedOnReport), from that time on. Read from the store, never from threads a caller read before. True when the report changed.
+ */
+async function askAgainIfTakenBack(task: AskingTask): Promise<boolean> {
+  const was = task.status_report, id = was?.last_ask?.id;
+  if (!id || !was!.last_ask!.over?.asked || was!.last_ask!.over.why !== ASK_OVER.card || was!.ask) return false;
+  const { threads } = await (await import('./threads-store.js')).readThreads(task.id);
+  const asks = askingLast(threads, id);
+  if (!standsOpen(asks)) return false;
+  // A card that asks it as its own by now carries it: the report only says no more that it is over, or he had it twice.
+  const carried = !!needsThreadOf([asks!.t], reportWords(was!.last_ask!.over.asked as StatusReport, id));
+  const { changeReportAsk } = await import('../sessions/report-set.js');
+  const changed = await changeReportAsk(task.id, (r) => {
+    const here = r.last_ask?.id === id && !r.ask ? r.last_ask.over?.asked : undefined;
+    if (!here) return null;
+    const { last_ask, ...rest } = r, { over: _ended, ...asked } = last_ask!;
+    return carried ? { ...rest, last_ask: asked } : besideQuestion(rest, here);
+  });
+  if (!changed) return false;
+  log.task.info('task ask: he took back what ended it, the report asks it again', { taskId: task.id, threadId: asks!.t.id });
+  await placeWhereItStands(task.id);
+  return true;
+}
+
+/** The question the report of `taskId` asks again, on the card whose message still asks it: left to the next pass, it goes to the one he wrote on last. */
+export async function placeWhereItStands(taskId: string): Promise<void> {
+  const [{ getTask }, store] = await Promise.all([import('../task-manager.js'), import('./threads-store.js')]);
+  const task = await getTask(taskId).catch(() => null), ask = reportAskOf(task?.status_report);
+  const on = ask && askingLast((await store.readThreads(taskId)).threads, ask.id);
+  if (ask && on && standsOpen(on)) await store.placeTaskAsk(taskId, { ...ask, reported: askedAtBy(task!.status_report!) }, await askScopeNow(task!, task!.status_report), on!.t.id);
+}
 
 /** Whether the question report `r` of `taskId` asks him is over by his act on its card (overByHisAct), so nothing of it is his to decide. */
 export async function reportAskAnswered(taskId: string, r: StatusReport): Promise<boolean> {
@@ -301,6 +366,11 @@ export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, nam
   };
 }
 
+/** The newest message of this task's cards that asks the question `id`, with its card. */
+const askingLast = (threads: readonly OrgThread[], id: string): { t: OrgThread; r: ThreadReply } | undefined =>
+  threads.filter((t) => !t.movedTo).flatMap((t) => repliesOn(t).filter((r) => r.kind === 'ask' && r.askId === id).map((r) => ({ t, r }))).sort((a, b) => a.r.at.localeCompare(b.r.at)).pop();
+/** It stands open there: nothing of his is on it, on an open card. */
+const standsOpen = (on: { t: OrgThread; r: ThreadReply } | undefined): boolean => !!on && !on.t.closed && !on.r.acted && !on.r.voidWhy;
 /**
  * placeAsk with the experiment ask_threads (ask-threads.ts): `scope` undefined is placeAsk itself.
  * With it, the place rule reads the threads the task may hold an ask on (a holder only, its ask
@@ -364,6 +434,9 @@ export function closedOnHisWord(t: Pick<OrgThread, 'closed'>): boolean {
   return !!c && (c.by === 'human' || !!c.reacted || c.settled === 'chat' || !!c.onHisWord);
 }
 
+/** His close of `t` stands for the question `ask`: he closed it after it was asked. Asked anew since, with what changed, it opens again. Pure. */
+const shutFor = (t: Pick<OrgThread, 'closed'>, ask: Pick<TaskAsk, 'reported'>): boolean => closedOnHisWord(t) && !(ask.reported && ask.reported > t.closed!.at);
+
 /** The thread holding a place that is no longer open, but not by a close on his word (placeOnThreads). */
 const placeFreed = (t: OrgThread, id: string): boolean => t.reportAsk?.id === id && (!!t.movedTo || (!!t.closed && !closedOnHisWord(t)));
 
@@ -400,7 +473,7 @@ function ownAskThreadAgain(file: ThreadsFile, ask: TaskAsk, at: string): Threads
   // What it says under it now, in place of what the card has from before.
   const { closed: _closed, ...rest } = saysElse(own, choosing) ? sayOnPlace({ ...own, ...place }, choosing, at, at) : own;
   // Opened again, it is Walnut's quiet thread again from now (ask-threads.ts askThreadAsOpened).
-  const back: OrgThread = own.closed && !closedOnHisWord(own) ? { ...rest, state: 'pending' as const, updatedAt: at, askThread: { ...own.askThread!, at }, ...place } : { ...rest, ...(own.closed ? { closed: own.closed } : {}), ...place };
+  const back: OrgThread = own.closed && !shutFor(own, ask) ? { ...rest, state: 'pending' as const, updatedAt: at, askThread: { ...own.askThread!, at }, ...place } : { ...rest, ...(own.closed ? { closed: own.closed } : {}), ...place };
   return { ...file, threads: file.threads.map((t) => (t === own ? back : t)) };
 }
 
@@ -522,6 +595,7 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     await (await import('./ask-explained.js')).explainOnCard(task.id, null, { ...(threads ? { threads } : {}) });
     if (await (await import('./ask-taken.js')).askAgainIfCardLeft(task, threads)) return true;
   }
+  if (await askAgainIfTakenBack(task)) return true;
   const now = taskAskNow(task);
   const here = askHereOf(task), own = !!reportAskOf(task.status_report);
   // One left to another place is his here once the status asks it, by its id.
@@ -550,6 +624,13 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     // holds the same rule for every door, on the task as it is at the write).
     const join = !!reported && !askNotHisNow(task, task.status_report);
     if (join && ownCardAsks(task.id, await read(), task.status_report) && await askNowOnThread(task.id, (t) => putUpByTask(t, task.id))) return true;
+    // Over by his act on its card: the report asks it no more, or the task would go on reading Needs you with no card that asks him.
+    // Its place goes in this same pass: left to the next one, that would write the card again after everything had settled.
+    if (ask && own && join && await offByHisAct(task.id, task.status_report!, ask, await read())) {
+      const after = await (await import('../task-manager.js')).getTask(task.id).catch(() => null);
+      if (after && !reportAskOf(after.status_report)) await keepAskOnThread({ ...after, user_status: undefined });
+      return true;
+    }
     if (ask === undefined) {
       if (now) askNotPlaced(task.id, 'status_behind');
       return now || !reported ? false : await (await import('./ask-explained.js')).explainAnswered(task.id, reported, task.status_report!.at, await read());

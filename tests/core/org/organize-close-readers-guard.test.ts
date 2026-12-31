@@ -61,6 +61,7 @@ const READERS: Record<string, { n: number; how: Array<'his' | 'not-his' | 'agent
   'src/core/org/threads-model.ts': { n: 3, how: ['not-his', 'copy'], note: 'closedKept (a finished close kept while unread), normalizeThread twice (a missing writer reads human); his reply reopens a closed card whoever closed it, so fileMessage reads no writer' },
   'src/core/org/thread-closed-by.ts': { n: 2, how: ['agent', 'his'], note: 'closedBy: agent with settled is a close by rule (walnut); human is his' },
   'src/core/org/thread-report-ask.ts': { n: 1, how: ['his'], note: 'closedOnHisWord: his close keeps a standing ask\'s place' },
+  'src/core/org/thread-requests-write.ts': { n: 2, how: ['his'], note: 'keepShut, questionShut, openShut: the task\'s question his own close of the card ended, and is asked again once he opens it himself; Organize\'s close is an agent\'s and ends none' },
   'src/core/org/held-on-card.ts': { n: 1, how: ['his', 'copy'], note: 'heldOnCards: a held question ends with his own close of its card, and is his again once he opens it; a close with no settled and a why is recorded with its writer, so Organize\'s ends none' },
   'src/core/org/request-records.ts': { n: 1, how: ['not-his'], note: 'withRecords: a close of an agent\'s, Organize\'s too, is done with every Request of the card' },
   'src/core/org/thread-groups.ts': { n: 1, how: ['not-his'], note: 'closedAsFinished: a close with its why, not by him, is drawn as finished' },

@@ -45,6 +45,8 @@ export interface AnsweredAsk {
   pick?: string;
   /** Words of his own that the agent said answer the question (his message's `quoted`, asked-answer.ts): his answer, as a pick is. */
   marked?: true;
+  /** He closed its card and answered nothing (closedAsksOn). */
+  closed?: true;
   /** He acknowledged it and picked nothing (decision-ack.ts): it is over everywhere it is asked, and may be asked again. */
   acked?: true;
   /** His words as filed: the choice, or what he typed. */
@@ -94,17 +96,20 @@ export const asksAnew = (x: Asking, a: AnsweredAsk): boolean => later(x.at, a.at
  * answersFor), since no choice has been made and the task still needs one. Words under a question with no choices are an
  * answer to it, and so are words the agent said answer it (`marked`). Pure.
  */
-export const picksNone = (a: Pick<AnsweredAsk, 'pick' | 'options' | 'marked' | 'acked'>): boolean => !!a.acked || (a.pick === undefined && !a.marked && !!a.options?.length);
+export const picksNone = (a: Pick<AnsweredAsk, 'pick' | 'options' | 'marked' | 'acked' | 'closed'>): boolean => !!a.acked || (a.pick === undefined && !a.marked && !a.closed && !!a.options?.length);
 
-/** The answer the asking message `r` of `t` keeps, or null. */
-function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): AnsweredAsk | null {
-  if (!r.acted || !answeredByHim(r)) return null;
+/** He closed the card on `r` and answered nothing. */
+const shutUnanswered = (r: ThreadReply): boolean => r.acted?.how === 'close' && !r.acted.ended;
+
+/** The answer the asking message `r` of `t` keeps, or null; `shut`: his close of it, in place of an answer. */
+function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[], shut = false): AnsweredAsk | null {
+  if (!r.acted || !(shut ? shutUnanswered(r) : answeredByHim(r))) return null;
   const { at } = r.acted, said = t.messages.find((m) => m.at === at);
   if (said && !hisOwnMessage(said)) return null;
   const its = words(r);
   // In an older format a press on a report's card is filed as a plain reply with no pick, and an asking message may keep its
   // choices apart (choicesOf): the choice his words name, alone or with words of his under it, is his pick.
-  const pick = pickLabelOf(r, t) ?? optionOf(said, its.options, its.ask);
+  const pick = shut ? undefined : pickLabelOf(r, t) ?? optionOf(said, its.options, its.ask);
   // His words stand on the card he wrote them on: another card his answer ended too keeps what he wrote under his pick, else has none to tell.
   const chose = said?.text?.trim() || (pick && r.acted.there?.words) || pick;
   // The agent said these words of his answer this very question (asked-answer.ts answeredWith names it on his message): one
@@ -112,14 +117,14 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): Answe
   const id = idOf(r), named = said && decisionNamedIn(said);
   const marked = !pick && !!said?.quoted && !!said.onQuestion?.named && (named ? !!id && named.toLowerCase() === id.toLowerCase() : asks.filter((x) => x.acted?.at === at).length === 1);
   // Words that end as a question asked back, unless the agent read them and said they answer it.
-  if (!chose || !(pick || r.acted.ended) || (!marked && asksBack(chose, pick))) return null;
+  if (!shut && (!chose || !(pick || r.acted.ended) || (!marked && asksBack(chose, pick)))) return null;
   const ask = its.ask?.trim() || said?.took?.ask?.trim();
   if (!ask) return null;
   // Asked again since, answered or not: that asking is the one to read.
   if (asks.some((x) => x !== r && later(x.at, at) && ((!!id && idOf(x).toLowerCase() === id.toLowerCase()) || sameDecisionExactly(words(x), its)))) return null;
   if (later(t.needsAt, at) && ((!!id && (holdsDecisionId(t, id) || wordsOnlyAskId(t) === id)) || sameDecisionExactly({ ask: t.ask, options: t.options?.map((o) => o.label) }, its))) return null;
   const certain = !!id && !r.askIdAlike && !marksAskId(t.askIdByWords, id) && !marksAskId(said?.took?.askIdByWords, id);
-  return { ask, options: its.options, decision: id, certain, ...(pick ? { pick } : ackedWithoutPick(r) ? { acked: true as const } : marked ? { marked: true as const } : {}), chose, at };
+  return { ask, options: its.options, decision: id, certain, ...(pick ? { pick } : ackedWithoutPick(r) ? { acked: true as const } : marked ? { marked: true as const } : {}), ...(shut ? { closed: true as const } : {}), chose: chose ?? '', at };
 }
 
 /** The newest answer of `t` that its asking message does not keep (an older format), read from the user's message `m`; undefined: not this one. */
@@ -159,4 +164,11 @@ export function answeredAsksOn(t: OrgThread): AnsweredAsk[] {
     break;
   }
   return out;
+}
+
+/** Every decision of `t` he closed the card on and answered nothing: over for him, and no answer to act on. Asked again since, it is none (kept). */
+export function closedAsksOn(t: OrgThread): AnsweredAsk[] {
+  if (!t.closed || t.letter || t.choice || t.askOwner || t.movedTo || t.mergedInto) return [];
+  const asks = asksOf(t);
+  return asks.filter(shutUnanswered).flatMap((r) => kept(t, r, asks, true) ?? []);
 }
