@@ -119,7 +119,7 @@ describe('one delta plan per new file and old file', () => {
     const { c, compute } = counted()
     let t = 0
     let pressure = false
-    const share = createDeltaPlanShare({ compute, now: () => t, keepMs: 1_000, maxKept: 2, underPressure: () => pressure })
+    const share = createDeltaPlanShare({ compute, now: () => t, keepMs: 1_000, maxKept: 2, underPressure: () => pressure, weakly: () => ({ deref: () => undefined }) })
     const ask = (base: Buffer) => share.plan(GZ, blockHashes(base), { pieces: true })
     await ask(OLD)
     t = 900
@@ -138,6 +138,26 @@ describe('one delta plan per new file and old file', () => {
     await ask(OLD)
     expect(c.calls).toBe(6)
     expect(share.kept().entries).toBe(0)
+  })
+
+  it('a plan an upload still holds is shared by every later host, memory short or its keep time over; once none does it is computed again', async () => {
+    for (const pressure of [true, false]) {
+      const { c, compute } = counted()
+      let t = 0
+      let used = true
+      const share = createDeltaPlanShare({ compute, now: () => t, keepMs: 1_000, underPressure: () => pressure, weakly: (plan) => ({ deref: () => (used ? plan : undefined) }) })
+      const ask = () => share.plan(GZ, blockHashes(OLD), { pieces: true })
+      const first = await ask()
+      for (let host = 0; host < 3; host++) {
+        t += 5_000
+        expect(await ask()).toBe(first)
+      }
+      expect(c.calls).toBe(1)
+      expect(share.kept().entries).toBe(0)
+      used = false
+      expect(await ask()).not.toBe(first)
+      expect(c.calls).toBe(2)
+    }
   })
 
   it('a failed plan is not kept: the next ask computes again', async () => {

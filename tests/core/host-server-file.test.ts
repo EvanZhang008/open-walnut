@@ -93,7 +93,9 @@ const pinned = async () => JSON.stringify({ name: 'open-walnut', packageManager:
 const aBun = async () => ({ path: '/opt/bun/bin/bun', version: '1.4.4' })
 /** A source with the stand-ins every test wants, `over` on top. */
 const source = (over: Partial<HostFileSourceOptions>) => createHostFileSource({
-  cacheDir, workDir, bun: aBun, packageJsonAt: pinned, versionHere: async () => null, batchWindowMs: 20, npmRegistry: npm.url, ...over,
+  cacheDir, workDir, bun: aBun, packageJsonAt: pinned, versionHere: async () => null, batchWindowMs: 20, npmRegistry: npm.url,
+  // No upload is under way: a gz goes with its ask (a case that has one says so).
+  weakly: () => ({ deref: () => undefined }), ...over,
 })
 
 describe('from this server\'s checkout', () => {
@@ -343,7 +345,40 @@ describe('the files beside the running build', () => {
     expect(fs.existsSync(path.join(cacheDir, 'files'))).toBe(false)
   })
 
-  it('while memory is short nothing is held: each ask makes its own gz', async () => {
+  it('a gz an upload still holds is shared by every later ask, memory short or its hold over: never a second copy beside it', async () => {
+    const bin = distBin(path.join(dir, 'stage'), ['linux-x64'])
+    for (const over of [{ underPressure: () => true }, { siblingHoldMs: 0 }]) {
+      let used = true
+      const src = source({
+        origin: async () => ({ ...checkout(), siblings: [{ dir: bin, assetsId: ASSETS }] }), build: fakeBuild().build, ...over,
+        weakly: (value) => ({ deref: () => (used ? value : undefined) }),
+      })
+      const f = await src.file('linux-x64')
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      for (let host = 0; host < 3; host++) {
+        const next = await src.file('linux-x64')
+        expect(next.gz).toBe(f.gz)
+        expect(next).toMatchObject({ id: f.id, sha256: f.sha256, gzSha256: f.gzSha256 })
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      }
+      // The last upload ended: nothing kept it.
+      used = false
+      await vi.waitFor(async () => expect((await src.file('linux-x64')).gz).not.toBe(f.gz))
+    }
+  })
+
+  it('a file built for the hosts and read from the cache is shared the same way while an upload holds it', async () => {
+    let used = true
+    const src = source({ origin: async () => checkout(), build: fakeBuild().build, weakly: (value) => ({ deref: () => (used ? value : undefined) }) })
+    const f = await src.file('linux-x64')
+    expect((await src.file('linux-x64')).gz).toBe(f.gz)
+    used = false
+    const read = await src.file('linux-x64')
+    expect(read.gz).not.toBe(f.gz)
+    expect(read.gz.equals(f.gz)).toBe(true)
+  })
+
+  it('while memory is short nothing is held: a gz no upload uses is made again', async () => {
     const bin = distBin(path.join(dir, 'stage'), ['linux-x64'])
     let short = true
     const src = source({ origin: async () => ({ ...checkout(), siblings: [{ dir: bin, assetsId: ASSETS }] }), build: fakeBuild().build, underPressure: () => short })

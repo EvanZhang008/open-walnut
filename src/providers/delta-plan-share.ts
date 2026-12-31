@@ -7,7 +7,8 @@
  * whole file and hold several times its size in buffers. A plan depends only on the new file's gz and
  * the old file's block hashes (and whether it is cut into pieces), so hosts asking for the same one
  * wait on one computation, and the result stays PLAN_KEEP_MS for a host that asks just after
- * (at most MAX_KEPT_PLANS, none while memory is short). A plan against another old file is its own
+ * (at most MAX_KEPT_PLANS, none while memory is short). A plan an upload still holds is shared past
+ * that too (while-held.ts): letting it go here would free nothing. A plan against another old file is its own
  * computation, run one after another with every other heavy buffer job (heavy-buffers.ts).
  *
  * A shared plan is read only: its arrays are frozen.
@@ -16,6 +17,7 @@ import crypto from 'node:crypto'
 import { memoryPressureShedding } from '../core/memory-pressure.js'
 import { registerMemoryHolder } from '../core/observability/memory-ledger.js'
 import { withHeavyBuffers, type HeavyBufferJob } from '../core/observability/heavy-buffers.js'
+import { WhileHeld, type HoldWeakly } from '../lib/while-held.js'
 import type { WalnutFileDelta } from './walnut-file-delta.js'
 
 /** How long a finished plan stays for the next host that asks (hosts reconnect over a minute or so after a wake). */
@@ -73,6 +75,8 @@ export function createDeltaPlanShare(o: {
   keepMs?: number
   maxKept?: number
   underPressure?: () => boolean
+  /** How a plan in use is found again without holding it (default a WeakRef). */
+  weakly?: HoldWeakly
 }): DeltaPlanShare {
   const now = o.now ?? Date.now
   const keepMs = o.keepMs ?? PLAN_KEEP_MS
@@ -81,6 +85,7 @@ export function createDeltaPlanShare(o: {
   const inFlight = new Map<string, Promise<WalnutFileDelta | null>>()
   /** Finished plans by key, oldest first. */
   const done = new Map<string, { plan: WalnutFileDelta | null; at: number }>()
+  const inUse = new WhileHeld<string, WalnutFileDelta>(o.weakly)
   let computed = 0
   const sweep = (): void => {
     const t = now()
@@ -96,6 +101,8 @@ export function createDeltaPlanShare(o: {
       sweep()
       const kept = done.get(key)
       if (kept) return kept.plan
+      const used = inUse.find(key)
+      if (used) return used
       const running = inFlight.get(key)
       if (running) return running
       const started = (async () => {
@@ -104,6 +111,7 @@ export function createDeltaPlanShare(o: {
             computed++
             return o.compute(gz, baseHashes, { pieces: opts.pieces, job })
           }))
+          if (plan) inUse.note(key, plan)
           if (!underPressure()) { done.set(key, { plan, at: now() }); sweep() }
           return plan
         } finally {

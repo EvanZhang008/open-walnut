@@ -50,6 +50,7 @@ import { formatBuildVersion, getBuildInfo, type BuildInfo } from '../../lib/buil
 import { log } from '../../logging/index.js'
 import { memoryPressureShedding } from '../memory-pressure.js'
 import { registerMemoryHolder } from '../observability/memory-ledger.js'
+import { WhileHeld, type HoldWeakly } from '../../lib/while-held.js'
 import { withHeavyBuffers } from '../observability/heavy-buffers.js'
 import { singleFile } from '../../lib/single-file.js'
 import { buildIdOf } from '../companion-build/wire.js'
@@ -154,6 +155,8 @@ export interface HostFileSourceOptions {
   siblingHoldMs?: number
   /** True while memory is short (default memory-pressure.ts): a sibling's gz is then not held. */
   underPressure?: () => boolean
+  /** How a gz in use is found again without holding it (default a WeakRef). */
+  weakly?: HoldWeakly
 }
 
 /** The build in use and the one before it (a rollback's): about 125 MB each. */
@@ -166,7 +169,8 @@ const KEEP_BUILDS = 2
  * server: two targets, 22 deploys that day), read back whole at each ask. The hosts of one deploy
  * ask within minutes of each other: they share the one Buffer made for the first (an update reads
  * it more than once), and a host that asks hours later costs one more pass of gzip, no write.
- * Nothing is held while memory is short: each ask then makes its own.
+ * Nothing is held while memory is short; an upload still under way holds it anyway, and the next ask
+ * shares that one (while-held.ts).
  */
 export const SIBLING_HOLD_MS = 5 * 60_000
 /** The most the held gz files should come to: four targets of a file that gzips to about 90 MB. */
@@ -332,6 +336,9 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
   const siblingHoldMs = opts.siblingHoldMs ?? SIBLING_HOLD_MS
   /** By target: the gz of a file beside the running build, while hosts are asking for it. */
   const heldSiblings = new Map<HostFileTarget, { file: HostFile; drop: ReturnType<typeof setTimeout> }>()
+  /** The gz an upload still holds, held here or not, from the cache too, and the file it is of (an asker keeps only the gz). */
+  const inUse = new WhileHeld<HostFileTarget, Buffer>(opts.weakly)
+  const fileOfGz = new WeakMap<Buffer, HostFile>()
 
   registerMemoryHolder({
     name: 'host-file.siblings',
@@ -617,6 +624,10 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
     // This process runs one build: a gz made of its file a moment ago is still that file's.
     const held = heldSiblings.get(target)
     if (held) return hold(held.file)
+    // Nor is one an upload still holds read or made a second time, wherever it came from.
+    const used = inUse.find(target)
+    const same = used && fileOfGz.get(used)
+    if (same) return same
     if (o.kind === 'release') {
       const hit = await cached(o.id, o.info.version, o.info.commit, target)
       if (hit) return hit
@@ -659,7 +670,7 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
       }
       const entry = { listeners: new Set<(m: string) => void>(say ? [say] : []), promise: null as unknown as Promise<HostFile> }
       inflight.set(target, entry)
-      entry.promise = resolve(target).finally(() => { if (inflight.get(target) === entry) inflight.delete(target) })
+      entry.promise = resolve(target).then((f) => { inUse.note(target, f.gz); fileOfGz.set(f.gz, f); return f }).finally(() => { if (inflight.get(target) === entry) inflight.delete(target) })
       return entry.promise
     },
   }
