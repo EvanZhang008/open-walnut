@@ -4185,7 +4185,7 @@ export class DaemonConnection {
       return own ? { pace: own, release: () => own.stop() } : null
     }
     if (process.env.WALNUT_UPLOAD_YIELD === '0') return null
-    return holdLinkPace(() => this.makeUploadYield())
+    return holdLinkPace(() => this.makeUploadYield(), this.host)
   }
 
   /** `send` without the start's argument refs: a daemon swap is invisible here. */
@@ -5613,7 +5613,7 @@ export class DaemonConnection {
     }
     if (process.env.WALNUT_UPLOAD_YIELD === '0') return null
     const { flow, release } = sharedUploadYield(() => this.makeUploadYield())
-    return { pacer: flow.pacer, release }
+    return { pacer: flow.forLink(this.host).pacer, release }
   }
 
   /** The one pace every upload of this process shares (sharedUploadYield builds it once): SSH and link uploads alike. */
@@ -5627,6 +5627,9 @@ export class DaemonConnection {
         if (why === 'the host links are quiet') return
         log.session.info('DaemonConnection: upload pace follows the host links', { fromKBps: kb(from), toKBps: kb(to), why })
       },
+      onSlowHosts: (hosts) => log.session.info('DaemonConnection: hosts whose own link slowed the uploads to them', {
+        hosts: Object.fromEntries(Object.entries(hosts).map(([host, h]) => [host, { slowDowns: h.slowDowns, lowestKBps: kb(h.lowestBytesPerSec) }])),
+      }),
     }))
   }
 

@@ -56,14 +56,15 @@ let held: { flow: UploadYield; release(): void; users: number; timer: ReturnType
  * The shared pace (sharedUploadYield) for one part: `make` builds it when no upload of this
  * process holds it. Released LINK_LINGER_MS after the last part let it go.
  */
-export function holdLinkPace(make: () => UploadYield): { pace: LinkPace; release(): void } {
+export function holdLinkPace(make: () => UploadYield, link: string): { pace: LinkPace; release(): void } {
   if (!held) held = { ...sharedUploadYield(make), users: 0, timer: null }
   const mine = held
   if (mine.timer) { clearTimeout(mine.timer); mine.timer = null }
   mine.users++
   let released = false
   return {
-    pace: mine.flow,
+    // The pace of the host the part goes to, and the shared one.
+    pace: mine.flow.forLink(link),
     release() {
       if (released) return
       released = true

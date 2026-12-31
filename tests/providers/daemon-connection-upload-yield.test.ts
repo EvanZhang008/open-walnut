@@ -66,7 +66,7 @@ function gate(): { flow: UploadYield; pacer: UploadPacer; open(): void; stopped:
     setLimits: () => {},
     drop(reason) { for (const w of waiters.splice(0)) w.fail(new Error(reason)); queued = 0 },
   }
-  const flow: UploadYield = { pacer, rate: null, firstLook: Promise.resolve(), stop: () => { stopped = true; pacer.drop('the upload ended') } }
+  const flow: UploadYield = { pacer, rate: null, forLink: () => ({ pacer, rate: null }), firstLook: Promise.resolve(), stop: () => { stopped = true; pacer.drop('the upload ended') } }
   const open = () => { opened = true; for (const w of waiters.splice(0)) { queued -= w.n; w.go() } }
   return { flow, pacer, open, stopped: () => stopped }
 }

@@ -607,18 +607,30 @@ describe('host_copy', () => {
 
   it('a task whose big copies fill the places lets another task\'s big copy in before its own next one', async () => {
     setHostCopyTuningForTest({ chunkBytes: 1024, bigBytes: 4 * 1024 })
-    hosts.linuxbox!.knobs.readDelayMs = 40
+    // Each file is held in its first read until it is let go, however slow this machine is.
+    const held = new Set(['a', 'b', 'c', 'd', 'e'])
+    const { send } = hosts.linuxbox!.conn
+    hosts.linuxbox!.conn.send = async (cmd, params, ms) => {
+      if (cmd === 'fs.readRange' && Number(params?.length) > 1) await vi.waitFor(() => expect(held.has(path.basename(String(params.path))[0]!)).toBe(false), { timeout: 20_000 })
+      return send(cmd, params, ms)
+    }
     gate.budget = 1_050
-    const ids: Array<[string, unknown]> = []
-    for (const [task, n] of [['task-0', 'a'], ['task-0', 'b'], ['task-0', 'c'], ['task-0', 'd'], ['task-9', 'e']]) {
+    const ids: Record<string, [string, unknown]> = {}
+    for (const [task, n] of [['task-0', 'a'], ['task-0', 'b'], ['task-0', 'c'], ['task-0', 'd'], ['task-9', 'e']] as const) {
       put('linuxbox', `${n}.bin`, crypto.randomBytes(20 * 1024))
-      as(task!)
-      ids.push([task!, (await copyBetweenHosts({ from_host: 'linuxbox', from: `~/${n}.bin`, to_host: 'macbox', to: `~/${n}.bin` }, SID)).copyId])
+      as(task)
+      ids[n] = [task, (await copyBetweenHosts({ from_host: 'linuxbox', from: `~/${n}.bin`, to_host: 'macbox', to: `~/${n}.bin` }, SID)).copyId]
     }
     gate.budget = Number.POSITIVE_INFINITY
-    for (const [task, copy_id] of ids) { as(task); expect(await copyResult({ copy_id, wait_ms: 30_000 }, SID)).toMatchObject({ running: false }) }
-    const begun = [...new Set(writes('macbox').map((s) => path.basename(String(s.params.path))[0]))]
-    expect(begun.slice(3)).toEqual(['e', 'd'])
+    const now = async (n: string, wait_ms = 0) => { const [task, copy_id] = ids[n]!; as(task); return copyResult({ copy_id, wait_ms }, SID) }
+    await vi.waitFor(async () => { expect((await now('d')).waiting).toBeTruthy(); expect((await now('e')).waiting).toBeTruthy() })
+    held.delete('a')
+    expect(await now('a', 30_000)).toMatchObject({ running: false })
+    // One place freed: the other task's copy took it, the first task's next one still waits.
+    await vi.waitFor(async () => expect((await now('e')).waiting).toBeUndefined())
+    expect((await now('d')).waiting).toBeTruthy()
+    held.clear()
+    for (const n of ['b', 'c', 'd', 'e']) expect(await now(n, 30_000)).toMatchObject({ running: false })
   }, 30_000)
 
   it('a big copy that waits as long as a copy may take is refused busy with nothing written', async () => {

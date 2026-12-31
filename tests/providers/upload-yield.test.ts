@@ -13,7 +13,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PassThrough } from 'node:stream'
-import { DOWN_LOOKS_MAX, LAN_QUIET_MS, LOST_LOOKS_MAX, QUIET_WINDOW_LOOKS, sharedUploadYield, startUploadYield, UPLOAD_SLICE_BYTES, YIELD_RULES, type LinkAnswer, type LinkLook, type LinkProbe } from '../../src/providers/upload-yield.js'
+import { DOWN_LOOKS_MAX, HOST_START_MAX_BYTES_PER_SEC, LAN_QUIET_MS, LOST_LOOKS_MAX, QUIET_WINDOW_LOOKS, sharedUploadYield, startUploadYield, UPLOAD_SLICE_BYTES, YIELD_RULES, type LinkAnswer, type LinkLook, type LinkProbe } from '../../src/providers/upload-yield.js'
 import { ownTimeDeadline, writePaced } from '../../src/providers/paced-stdin.js'
 import { createUploadPacer } from '../../src/lib/upload-pacer.js'
 
@@ -286,6 +286,92 @@ describe('an upload yields the uplink to the host links', () => {
     await vi.advanceTimersByTimeAsync(YIELD_RULES.intervalMs + YIELD_RULES.lateFactor * (50 + YIELD_RULES.allowanceMinMs) + 10)
     expect(flow.rate).toBe(ramped * YIELD_RULES.backoffFactor)
     release(60_000)
+    flow.stop()
+  })
+
+  it('a narrow path to one host slows the uploads to that host alone, and lets them grow again once it is quiet', async () => {
+    let far: () => LinkLook = () => Promise.resolve(50)
+    let ended: Record<string, { slowDowns: number; lowestBytesPerSec: number }> = {}
+    const max = 1024 * 1024
+    const flow = startUploadYield({
+      rules: { maxBytesPerSec: max },
+      probe: () => new Map<string, LinkLook>([['a', Promise.resolve(50)], ['b', Promise.resolve(50)], ['far', far()]]),
+      onSlowHosts: (hosts) => { ended = hosts },
+    })
+    const toFar = flow.forLink('far')
+    const toA = flow.forLink('a')
+    const toB = flow.forLink('b')
+    // Nothing sent: nothing learned of the path. Then each is sent what its pace allows, and b a slice every half second.
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(toFar.rate).toBeLessThanOrEqual(HOST_START_MAX_BYTES_PER_SEC)
+    const pump = setInterval(() => {
+      // No backlog at the shared pace: what is measured below is each host's own.
+      if (flow.pacer.queuedBytes > 0) return
+      for (const to of [toFar, toA]) for (let n = to.rate! / 2; n > 0; n -= UPLOAD_SLICE_BYTES) void to.pacer.take(UPLOAD_SLICE_BYTES).catch(() => {})
+      void toB.pacer.take(UPLOAD_SLICE_BYTES).catch(() => {})
+    }, 500)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(toFar.rate).toBe(max)
+    // A pace little used does not grow: a queue it never made says nothing of the path.
+    expect(toB.rate).toBeLessThanOrEqual(max / 2)
+    for (const slow of [(): LinkLook => Promise.resolve(3_000), (): LinkLook => after(8_000, 8_000), (): LinkLook => after(9_000, 'silent')]) {
+      far = slow
+      const before = toFar.rate!
+      await vi.advanceTimersByTimeAsync(9 * YIELD_RULES.intervalMs)
+      expect(toFar.rate).toBeLessThan(before / 2)
+      expect(toA.rate).toBe(max)
+      far = () => Promise.resolve(50)
+      // The pings under way when it got quiet are out of date: they slow it no more.
+      await vi.advanceTimersByTimeAsync(2 * YIELD_RULES.intervalMs)
+      const low = toFar.rate!
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(toFar.rate).toBeGreaterThan(low)
+    }
+    // Its bytes wait at its own pace; the others' go. Under QUIET_WINDOW_LOOKS looks: slow for longer, 5 s would be its new quiet round trip.
+    far = () => Promise.resolve(5_000)
+    await vi.advanceTimersByTimeAsync(40 * YIELD_RULES.intervalMs)
+    expect(toFar.rate).toBe(YIELD_RULES.floorBytesPerSec)
+    let farGone = 0
+    let aGone = 0
+    for (let i = 0; i < 20; i++) void toFar.pacer.take(UPLOAD_SLICE_BYTES).then(() => { farGone++ }, () => {})
+    for (let i = 0; i < 20; i++) void toA.pacer.take(UPLOAD_SLICE_BYTES).then(() => { aGone++ }, () => {})
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(aGone).toBe(20)
+    expect(farGone).toBeLessThan(3)
+    // Silent too long to be waited for, then down: it stays slow while it dials again, and only for good is it let go.
+    far = () => after(9_000, 'silent')
+    await vi.advanceTimersByTimeAsync(60_000)
+    far = () => 'down'
+    await vi.advanceTimersByTimeAsync(10 * YIELD_RULES.intervalMs)
+    expect(toFar.rate).toBe(YIELD_RULES.floorBytesPerSec)
+    await vi.advanceTimersByTimeAsync((DOWN_LOOKS_MAX + 5) * YIELD_RULES.intervalMs)
+    expect(toFar.rate).toBe(toA.rate)
+    // Up again: it starts low, never at the pace of the others.
+    far = () => Promise.resolve(50)
+    await vi.advanceTimersByTimeAsync(YIELD_RULES.intervalMs)
+    expect(toFar.rate).toBeLessThanOrEqual(YIELD_RULES.startBytesPerSec * 4)
+    clearInterval(pump)
+    flow.stop()
+    expect(Object.keys(ended)).toEqual(['far'])
+    expect(ended.far!.slowDowns).toBeGreaterThan(10)
+    expect(ended.far!.lowestBytesPerSec).toBe(YIELD_RULES.floorBytesPerSec)
+  }, 60_000)
+
+  it('pings of one host that fail together, as its socket closes, slow its pace once', async () => {
+    let far: () => LinkLook = () => Promise.resolve(50)
+    const flow = startUploadYield({ probe: () => new Map<string, LinkLook>([['a', Promise.resolve(50)], ['b', Promise.resolve(50)], ['far', far()]]) })
+    const toFar = flow.forLink('far')
+    for (let i = 0; i < 40; i++) void toFar.pacer.take(UPLOAD_SLICE_BYTES).catch(() => {})
+    await vi.advanceTimersByTimeAsync(3 * YIELD_RULES.intervalMs)
+    const before = toFar.rate!
+    expect(before).toBeGreaterThanOrEqual(YIELD_RULES.floorBytesPerSec * 8)
+    const open: Array<(got: LinkAnswer) => void> = []
+    far = () => new Promise<LinkAnswer>((resolve) => { open.push(resolve) })
+    await vi.advanceTimersByTimeAsync(3 * YIELD_RULES.intervalMs)
+    expect(open.length).toBe(3)
+    for (const close of open) close('down')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(toFar.rate).toBe(before * YIELD_RULES.backoffFactor)
     flow.stop()
   })
 

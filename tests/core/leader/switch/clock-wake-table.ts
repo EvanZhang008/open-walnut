@@ -228,7 +228,6 @@ export const WAKE_REARMING: Record<string, Wake[]> = {
   'src/integrations/cloud-bridge-config.ts': [UNREAD],
   'src/providers/net-adopt.ts': [['light', 'one hello and one hold on a local unix socket a tick: nothing to catch up after a wake'], ['light', 'one hold on a local unix socket and a stat of the log a tick']],
   'src/providers/paced-stdin.ts': [UNREAD],
-  'src/providers/upload-yield.ts': [UNREAD],
   'src/providers/link-upload-pace.ts': [UNREAD],
   'src/providers/remote-boot-start-keeper.ts': [UNREAD],
   'src/providers/claude-code-session.ts': [UNREAD, UNREAD, ['light', 'one control line written to the CLI, once, after a lost link'], UNREAD, UNREAD, UNREAD],
@@ -285,7 +284,7 @@ export const WAKE_REARMING: Record<string, Wake[]> = {
 }
 
 /** How many server timers are `later`: lower it as they are read. */
-export const WAKE_LATER = 259
+export const WAKE_LATER = 258
 
 /** File → [the turn's name (its part before `:` for a per-host name), what asks]. Each asks homeWritesStopped() again once granted. */
 export const WAKE_ASKERS: Record<string, [string, string]> = {

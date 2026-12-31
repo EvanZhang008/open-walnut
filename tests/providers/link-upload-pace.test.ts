@@ -42,7 +42,7 @@ function heldPace(rate: number | null): { pace: LinkPace & UploadYield; takes: n
     setLimits: () => {},
     drop: () => {},
   }
-  const pace = { pacer, rate, firstLook: Promise.resolve(), stop: () => {} }
+  const pace = { pacer, rate, firstLook: Promise.resolve(), stop: () => {}, forLink: () => ({ pacer, rate }) }
   // reached(n): the code under test has asked the pace `n` times, so it is waiting at the held pace.
   return { pace, takes, allow(n) { budget += n; drain() }, let: () => budget, reached: (n) => vi.waitFor(() => expect(takes.length).toBeGreaterThanOrEqual(n)) }
 }
