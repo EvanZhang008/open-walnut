@@ -81,7 +81,10 @@ describe('words', () => {
     const status = { awake: 3, limits: { maxAwake: 10, monthUsd: 600 }, month: { month: '2026-12', usd: 41.4 } } as never
     expect(clusterSummary({ id: 'east', label: 'k8s cluster', opens: true, status })).toBe('3 of 10 pods awake, $41 this month (estimate)')
     expect(clusterSummary({ id: 'east', label: 'k8s cluster', opens: true, error: 'not connected' })).toBe('Cannot be read')
-    expect(monthWords({ month: '2030-01', usd: 41.2, stop_usd: 5000, tell_usd: 1500 })).toContain('$41 of $5,000 (estimate). No new pod opens past that. This and the number awake are limits of this Walnut, not of the clusters')
+    const month = { month: '2030-01', usd: 1000, tests_usd: 600, stop_usd: 5000, tasks_stop_usd: 2000, tests_stop_usd: 3000, tell_usd: 1500 }
+    expect(monthWords(month)).toContain('$1,000 of $5,000 (estimate). Coding tasks: $400 of $2,000. Pods that run tests: $600 of $3,000. Past its amount no new pod opens')
+    expect(monthWords(month)).toContain('are limits of this Walnut, not of the clusters')
+    expect(monthWords({ ...month, tests_usd: 0 })).toContain('Coding tasks may use $2,000 of it.')
     expect(podFacts({ name: 'pod-a', backend: 'east', state: 'asleep', kept_gb: 40, month_usd: 1.5, delete_at: '2026-12-30T00:00:00Z' }, () => 'Dec 30')).toBe('40 GB disk, $1.50 this month, Goes Dec 30')
     expect(podFacts({ name: 'pod-a', backend: 'east', state: 'asleep', delete_at: 'x', kept_reason: 'marina has 1 uncommitted change.' }, () => '')).toBe('Kept: marina has 1 uncommitted change')
   })

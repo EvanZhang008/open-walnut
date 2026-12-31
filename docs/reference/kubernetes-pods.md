@@ -150,6 +150,24 @@ same idle minutes with their checkouts and packages on the disk.
 | `test_pod_return {"for":"<this run>"}` | Free for the next run |
 | `test_pods` | Which there are, who has each, and what they cost this month |
 
+They open in the cluster where an hour of one costs least (`rates` of its controller) and has room; one asleep
+in a dearer cluster is deleted and opened again there under its name. Nothing on a test pod is anybody's, so it
+is never brought back from a snapshot or a copy: one that crashed, failed or lost its disk, or that did not wake
+twice in a row, is deleted (while fewer than 8 are on their way), and the pool (`pods.test_pods`) opens another under its name.
+
+On agent-sandbox they have machines of their own (`tests` in the controller's `config.json`, the NodePool
+`walnut-tests` in `tasks.yaml`): Spot, which the cloud sells for less than half and may take back with two
+minutes' notice. While there is no Spot the same request takes an ordinary machine, so no test waits. The pod of
+a task never runs there: its spec names the pool `walnut-tasks`, which has ordinary machines only, and does not
+tolerate the other's taint. When a machine is taken back, what ran on it ends, and the cluster makes the pod
+again on another machine with the same disk; `test_pods` says `waking` until it is linked again. A borrower
+asks again with the same words and gets the same pod. An existing test pod moves to these machines with its
+next wake. An AWS account that never used Spot needs the service-linked role `AWSServiceRoleForEC2Spot` first
+(`aws iam create-service-linked-role --aws-service-name spot.amazonaws.com`).
+
+At this month's line for tests (below) none opens, wakes or is lent, `test_pods` says why in `stopped`, and a test
+that runs goes on to its end.
+
 One borrower at a time. The run itself goes over Walnut's link to the pod like to any host (`host_exec`,
 `host_copy`), so with the leader's computer away none can be asked for. One in which nothing ran for half
 an hour is taken back. A test pod keeps nothing of anybody's: it may be deleted at any time it is free.
@@ -295,8 +313,9 @@ root through `sudo`.
 
 | Key | Meaning |
 |---|---|
-| `maxAwake`, `monthUsd` | At most this many awake (200); no new pod from this month's estimate on (5000). A pod that exists still wakes, and its disk is still paid for, so a month can end above it |
+| `maxAwake`, `monthUsd` | At most this many awake (200); no new pod from this month's estimate on (5000, for tasks and for tests each). A pod that exists still wakes, and its disk is still paid for, so a month can end above it |
 | `awakeUsdPerHour`, `keptUsdPerGbMonth`, `fixedUsdPerMonth` | What the estimate is made from: your prices |
+| `tests`, `testsUsdPerHour` | The machines of test pods (a node selector and tolerations in place of `spec`'s) and their price; both or neither. Without them tests run where tasks do |
 | `tailMinutes` | How long a machine is paid for after its pod left |
 | `spec` | The Sandbox a new pod is made from: image, size, disk |
 
@@ -309,15 +328,26 @@ runaway, and each is changed where it stands:
 |---|---|---|
 | Pods awake at once, per cluster | 200 | `maxAwake` in the controller's `config.json`, then `install.sh` again |
 | The same, held by the cluster | 230 pods, 920 vCPUs | the `ResourceQuota` and the `NodePool` in `tasks.yaml` |
-| A month, per cluster | $5,000 | `monthUsd` in the controller's `config.json` |
+| A month, per cluster | $5,000 for tasks, and as much for tests | `monthUsd` in the controller's `config.json` |
 | A month, every cluster together | $5,000, and the user is told at $1,500 | `pods.month_stop_usd` and `pods.month_tell_usd` in `config.yaml` |
+| Of it, coding tasks | $2,000: then no new pod opens for a task | `pods.tasks_month_stop_usd` in `config.yaml` |
+| Of it, pods that run tests | $3,000: then none opens or wakes | `pods.tests_month_stop_usd` in `config.yaml` |
 | Machines on the host network, pods asleep too | 1,024 | `MEMBERS_MAX` in `src/providers/net-config-core.ts` |
 | Pods on their way in at once | 256 open invites | `MAX_OPEN_INVITES` in `src/core/net/net-store.ts`; the cloud companion keeps them, so it counts once the companion runs that build |
 | Machines a plugin's hub port is open to | 2,048 | `MAX_HUB_GRANTS_PER_PLUGIN` in `src/core/hosts/hub-port-grants.ts` |
 | The cloud account's vCPUs | your quota | ask the cloud (AWS: Service Quotas, `L-1216C47A`) |
 
 The estimate is the controller's own count of time at these prices, kept in the cluster (the config map
-`walnut-pods-estimate`). It is no bill: traffic and models are not in it.
+`walnut-pods-estimate`). It is no bill: traffic and models are not in it. The prices in the repository's
+`config.json` are those of us-east-1 on 2026-12-31: $0.22 for an ordinary `m6a.xlarge` with its EKS Auto Mode
+fee, disk and threat detection, and $0.13 for the same on Spot, a little above what it cost that day. A test pod is always
+counted at the Spot price: the controller may not read machines, so hours on an ordinary machine while there was
+no Spot are counted too low, by about $0.09 each.
+
+Tests and tasks are counted apart, so tests never keep a task from its pod: what tests that were already running
+cost beyond their line is not held against tasks, and the month can end that much above the stop. Where neither
+part is set they are two and three fifths of the stop, and tasks have all of it where no pods run tests. A
+cluster's `fixedUsdPerMonth` counts as the tasks'.
 
 ## Agent Substrate as the backend
 

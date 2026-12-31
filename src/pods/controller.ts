@@ -8,7 +8,7 @@
  * pod (the node goes minutes later): each sleep and close adds that tail. A gap (the controller
  * was down) is counted at the pods seen when it is back, so an outage never reads as free time.
  */
-import { AWAKE_STATES, POD_NAME_RE, PODS_PROTOCOL, PodsError, type OpenRequest, type PodsStatus, type PodView, type FileUrlRequest, type SaveUrl, type SaveUrlRequest } from './protocol.js'
+import { AWAKE_STATES, isTestPod, POD_NAME_RE, PODS_PROTOCOL, PodsError, spentOf, type OpenRequest, type PodsStatus, type PodView, type FileUrlRequest, type SaveUrl, type SaveUrlRequest } from './protocol.js'
 import type { SaveSigner } from './save-sign.js'
 import type { DriverPod, PodDriver } from './driver.js'
 
@@ -17,6 +17,8 @@ export interface ControllerOptions {
   monthUsd: number
   awakeUsdPerHour: number
   keptUsdPerGbMonth: number
+  /** An awake test pod on the machines for tests (`tests` in the config, agent-sandbox.ts); left out: as any other. */
+  testsUsdPerHour?: number
   /** What the backend costs every month whether or not a pod is open (a cluster and machines of its own). */
   fixedUsdPerMonth?: number
   /** Minutes a machine is paid for after its pod left. */
@@ -26,7 +28,9 @@ export interface ControllerOptions {
 }
 
 /** Kept over a restart of this program: `idle`, the leader's idle minutes as last told; `heard`, when the leader last asked; `unseen`, PodView's. */
-interface Estimate { month: string; usd: number; at: number; perPod: Record<string, number>; idle?: number; heard?: number; unseen?: string[] }
+interface Estimate { month: string; usd: number; at: number; perPod: Record<string, number>; idle?: number; heard?: number; unseen?: string[];
+  /** This month's sum could not be read: no pod opens until the next, whoever asks. */
+  unread?: true }
 
 /** The leader asks once a minute. With no word this long it is away, and idle pods are this program's to put to sleep. */
 export const LEADER_AWAY_MS = 5 * 60_000
@@ -85,14 +89,14 @@ export class PodController {
       try { kept = JSON.parse(text) as Partial<Estimate> } catch {
         // Never a zero, which would lift the cap: no new pod opens this month, and sleep, close and the clock go on.
         this.log('the estimate kept in the cluster cannot be read; it counts as at its cap until next month')
-        kept = { month: monthOf(now), usd: this.o.monthUsd, at: now }
+        kept = { month: monthOf(now), usd: this.o.monthUsd, at: now, unread: true }
       }
     }
     this.est = {
       month: typeof kept.month === 'string' ? kept.month : monthOf(now),
       usd: Number(kept.usd) || 0, at: Number(kept.at) || now, perPod: kept.perPod ?? {},
       heard: this.wordAt ?? (Number(kept.heard) || undefined),
-      ...(idleOf(kept.idle) ? { idle: idleOf(kept.idle) } : {}), ...(Array.isArray(kept.unseen) ? { unseen: kept.unseen } : {}),
+      ...(idleOf(kept.idle) ? { idle: idleOf(kept.idle) } : {}), ...(Array.isArray(kept.unseen) ? { unseen: kept.unseen } : {}), ...(kept.unread ? { unread: true as const } : {}),
     }
     if (this.wordAt !== null && Number(kept.heard) && this.wordAt - Number(kept.heard) > LEADER_GAP_MS) this.gapAt = this.wordAt
     this.wordAt ??= this.est.heard ?? null
@@ -104,14 +108,14 @@ export class PodController {
     const e = await this.estimate()
     const now = this.now()
     const month = monthOf(now)
-    if (month !== e.month) Object.assign(e, { month, usd: 0, perPod: {}, at: Math.max(e.at, startOfMonth(month)) })
+    if (month !== e.month) Object.assign(e, { month, usd: 0, perPod: {}, unread: undefined, at: Math.max(e.at, startOfMonth(month)) })
     const hours = Math.max(0, now - e.at) / HOUR
     e.usd += (this.o.fixedUsdPerMonth ?? 0) * (hours / 730)
     for (const p of pods) {
       // A pod newer than the last tick is counted from its own start.
       const own = p.createdAt ? Math.max(0, now - Date.parse(p.createdAt)) / HOUR : hours
       const h = Math.min(hours, own)
-      this.add(e, p.name, (AWAKE_STATES.has(p.state) ? h * this.o.awakeUsdPerHour : 0) + (p.keptGb ?? 0) * this.o.keptUsdPerGbMonth * (h / 730))
+      this.add(e, p.name, (AWAKE_STATES.has(p.state) ? h * this.rate(p) : 0) + (p.keptGb ?? 0) * this.o.keptUsdPerGbMonth * (h / 730))
     }
     e.at = now
     await this.driver.saveNote(JSON.stringify(e))
@@ -123,9 +127,16 @@ export class PodController {
     e.perPod[name] = (e.perPod[name] ?? 0) + usd
   }
 
-  private async addTail(name: string): Promise<void> {
+  private rate(p: DriverPod): number { return p.machines === 'tests' ? this.o.testsUsdPerHour ?? this.o.awakeUsdPerHour : this.o.awakeUsdPerHour }
+
+  private month(e: Estimate): Required<PodsStatus['month']> {
+    return { month: e.month, usd: round(e.usd), testsUsd: round(Object.entries(e.perPod).reduce((n, [name, usd]) => (isTestPod(name) ? n + usd : n), 0)) }
+  }
+
+  private async addTail(p: DriverPod): Promise<void> {
+    const { name } = p
     const e = await this.estimate()
-    this.add(e, name, ((this.o.tailMinutes ?? 5) / 60) * this.o.awakeUsdPerHour)
+    this.add(e, name, ((this.o.tailMinutes ?? 5) / 60) * this.rate(p))
     await this.driver.saveNote(JSON.stringify(e))
   }
 
@@ -164,8 +175,8 @@ export class PodController {
         protocol: PODS_PROTOCOL, at: new Date(this.now()).toISOString(), backend: this.driver.backend, capabilities: [...this.driver.capabilities, ...(this.signer ? ['save' as const, 'files' as const] : [])],
         limits: { maxAwake: this.o.maxAwake, monthUsd: this.o.monthUsd },
         awake: pods.filter((p) => AWAKE_STATES.has(p.state)).length,
-        month: { month: e.month, usd: round(e.usd) },
-        rates: { awakeUsdPerHour: this.o.awakeUsdPerHour, keptUsdPerGbMonth: this.o.keptUsdPerGbMonth },
+        month: this.month(e),
+        rates: { awakeUsdPerHour: this.o.awakeUsdPerHour, keptUsdPerGbMonth: this.o.keptUsdPerGbMonth, ...(this.o.testsUsdPerHour === undefined ? {} : { testsUsdPerHour: this.o.testsUsdPerHour }) },
         pods: pods.map((p) => this.view(p, e)),
       }
     })
@@ -197,7 +208,9 @@ export class PodController {
       if (!req.taskId || !req.invite) throw new PodsError(400, 'bad_request', 'taskId and invite are needed')
       this.place(pods)
       const e = await this.count(pods)
-      if (e.usd >= this.o.monthUsd) throw new PodsError(409, 'budget', `This month's estimate is $${round(e.usd)}, and this controller is set to open no new pod from $${this.o.monthUsd} (monthUsd)`)
+      const tests = isTestPod(name)
+      const spent = spentOf(this.month(e), tests)
+      if (e.unread || spent >= this.o.monthUsd) throw new PodsError(409, 'budget', `This month's estimate for ${tests ? 'test pods' : 'coding tasks'} is $${round(e.unread ? e.usd : spent)}, and this controller is set to open no new pod from $${this.o.monthUsd} (monthUsd)`)
       await this.driver.open(name, req)
       this.log(`opened ${name} for ${req.taskId}`)
       return this.after(name, 'opening', req.taskId)
@@ -211,7 +224,7 @@ export class PodController {
       if (AWAKE_STATES.has(pod.state) && pod.state !== 'sleeping') {
         await this.count(pods)
         await this.driver.sleep(name)
-        await this.addTail(name)
+        await this.addTail(pod)
         this.log(`put ${name} to sleep`)
       }
       return this.after(name, 'sleeping', pod.taskId)
@@ -255,7 +268,7 @@ export class PodController {
         await this.count(pods)
         await this.driver.close(name)
         await this.unseen(name, false)
-        if (AWAKE_STATES.has(pod.state)) await this.addTail(name)
+        if (AWAKE_STATES.has(pod.state)) await this.addTail(pod)
         this.log(`closed ${name} and deleted what it kept`)
       }
       return { closed: true as const }
@@ -322,10 +335,11 @@ export class PodController {
       const ms = (await this.driver.quietFor!([name])).get(name)
       if (ms === undefined || !this.due(ms)) return
       const pods = await this.pods()
-      if (pods.find((p) => p.name === name)?.state !== 'awake') return
+      const pod = pods.find((p) => p.name === name)
+      if (pod?.state !== 'awake') return
       await this.count(pods)
       await this.driver.sleep(name)
-      await this.addTail(name)
+      await this.addTail(pod)
       // Quiet for less than the leader is gone: it worked after that.
       if (this.now() - ms > (this.wordAt ?? this.heardAt)) await this.unseen(name, true)
       this.log(`${name} had nothing to do for ${Math.round(ms / 60_000)} minutes, and Walnut was last heard from ${Math.round((this.now() - this.heardAt) / 60_000)} minutes ago: put to sleep`)

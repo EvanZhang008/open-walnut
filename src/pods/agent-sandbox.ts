@@ -8,7 +8,7 @@
  * read them, and drops one as soon as its pod is ready.
  */
 import { randomInt } from 'node:crypto'
-import { PodsError, type OpenRequest, type PodState } from './protocol.js'
+import { isTestPod, PodsError, type OpenRequest, type PodState } from './protocol.js'
 import type { DriverPod, PodDriver } from './driver.js'
 import type { Kube } from './kube.js'
 import { QUIET_FILE, QUIET_FRESH_S } from './quiet.js'
@@ -22,6 +22,12 @@ export interface AgentSandboxConfig {
   namespace: string
   /** The Sandbox's `spec` for a new pod (podTemplate, volumeClaimTemplates), as the install wrote it. */
   spec: Record<string, unknown>
+  /**
+   * Where test pods run, in place of what `spec` says: machines the cloud may take back at any time, which
+   * only a test can stand. A pod of a task never goes there (its name is no test pod's); left out, tests run
+   * where tasks do.
+   */
+  tests?: { nodeSelector: Record<string, string>; tolerations: unknown[] }
 }
 
 interface Meta { name: string; creationTimestamp?: string; deletionTimestamp?: string; labels?: Record<string, string>; annotations?: Record<string, string> }
@@ -104,7 +110,7 @@ function quietContainer(containers: Container[]): Container | null {
 
 type Volume = { name: string }
 type Mount = { name?: string; mountPath?: string }
-interface PodSpec { containers?: Container[]; volumes?: Volume[] }
+interface PodSpec { containers?: Container[]; volumes?: Volume[]; nodeSelector?: Record<string, string>; tolerations?: unknown[] }
 const SHM = '/dev/shm'
 const mounts = (c: Container | undefined): Mount[] => (c?.volumeMounts ?? []) as Mount[]
 /**
@@ -199,7 +205,7 @@ export class AgentSandboxDriver implements PodDriver {
       if (st.state === 'awake') void this.dropInvite(name)
       // `Lost`: the cluster's own record of the disk is gone.
       const lost = st.state !== 'awake' && st.state !== 'closing' && (disks.some((c) => c.status?.phase === 'Lost') || (waitsForDisk(pod, now) && diskGone(pod!, events, now)))
-      return { name, taskId: s.metadata.annotations?.[TASK] ?? s.metadata.labels?.[TASK] ?? '', createdAt: s.metadata.creationTimestamp, keptGb: kept, ...st, ...(lost ? { lost, message: STUCK } : {}) }
+      return { name, taskId: s.metadata.annotations?.[TASK] ?? s.metadata.labels?.[TASK] ?? '', createdAt: s.metadata.creationTimestamp, keptGb: kept, ...(this.onTests(name, s.spec?.podTemplate?.spec) ? { machines: 'tests' as const } : {}), ...st, ...(lost ? { lost, message: STUCK } : {}) }
     })
   }
 
@@ -216,11 +222,12 @@ export class AgentSandboxDriver implements PodDriver {
     this.dropped.delete(name)
     await this.kube.del(`/api/v1${this.ns}/secrets/${secret}`)
     await this.kube.post(`/api/v1${this.ns}/secrets`, { apiVersion: 'v1', kind: 'Secret', metadata: { name: secret }, stringData: { invite: req.invite } })
-    const spec = structuredClone(this.cfg.spec) as { podTemplate: { metadata?: { labels?: Record<string, string> }; spec: { containers?: Container[]; volumes?: Array<{ name: string }>; securityContext?: SeLinux } } }
+    const spec = structuredClone(this.cfg.spec) as { podTemplate: { metadata?: { labels?: Record<string, string> }; spec: PodSpec & { securityContext?: SeLinux } } }
     const volumes = (spec.podTemplate.spec.volumes ?? []).filter((v) => v.name !== 'join')
     spec.podTemplate.spec.volumes = [...volumes, { name: 'join', secret: { secretName: secret, optional: true } } as { name: string }]
     const own = spec.podTemplate.spec.securityContext
     spec.podTemplate.spec.securityContext = { ...own, seLinuxOptions: { level: ownLevel(), ...own?.seLinuxOptions } }
+    if (this.cfg.tests && isTestPod(name)) Object.assign(spec.podTemplate.spec, structuredClone(this.cfg.tests))
     const quiet = this.canSay(volumes) && quietContainer(spec.podTemplate.spec.containers ?? [])
     if (quiet) spec.podTemplate.spec.containers!.push(quiet)
     spec.podTemplate.metadata = { ...spec.podTemplate.metadata, labels: { ...spec.podTemplate.metadata?.labels, 'openwalnut.dev/pod': 'task' } }
@@ -239,6 +246,19 @@ export class AgentSandboxDriver implements PodDriver {
   /** The file is in a /tmp that both containers mount and that goes with the pod. */
   private canSay(volumes: Volume[] | undefined): boolean { return !!volumes?.some((v) => v.name === 'tmp') }
 
+  private onTests(name: string, pod: PodSpec | undefined): boolean {
+    const want = this.cfg.tests?.nodeSelector
+    return !!want && isTestPod(name) && Object.entries(want).every(([k, v]) => pod?.nodeSelector?.[k] === v)
+  }
+  /** A test pod opened before tests had machines of their own moves there with its next wake, its disk with it. */
+  private toTests(name: string, pod: PodSpec): object | null {
+    const { tests } = this.cfg
+    if (!tests || !isTestPod(name) || this.onTests(name, pod)) return null
+    // A merge patch keeps the keys it does not name.
+    const gone = Object.fromEntries(Object.keys(pod.nodeSelector ?? {}).map((k) => [k, null]))
+    return { nodeSelector: { ...gone, ...tests.nodeSelector }, tolerations: tests.tolerations }
+  }
+
   private mode(name: string, operatingMode: 'Running' | 'Suspended', woken: string | null, spec: object = {}): Promise<unknown> {
     return this.kube.patch(`${API}${this.ns}/sandboxes/${name}`, { metadata: { annotations: { [WOKEN]: woken } }, spec: { operatingMode, ...spec } })
   }
@@ -250,9 +270,10 @@ export class AgentSandboxDriver implements PodDriver {
     const install = ((this.cfg.spec.podTemplate as { spec?: PodSpec } | undefined)?.spec ?? {})
     const quiet = this.canSay(pod.volumes) && quietContainer(pod.containers ?? [])
     const shm = sharedMemory(pod, install)
+    const move = this.toTests(name, pod)
     // A merge patch takes a list whole; everything else of the template stays as it is.
     const containers = [...(shm?.containers ?? pod.containers ?? []), ...(quiet ? [quiet] : [])]
-    await this.mode(name, 'Running', new Date().toISOString(), quiet || shm ? { podTemplate: { spec: { containers, ...(shm ? { volumes: shm.volumes } : {}) } } } : {})
+    await this.mode(name, 'Running', new Date().toISOString(), quiet || shm || move ? { podTemplate: { spec: { ...(quiet || shm ? { containers } : {}), ...(shm ? { volumes: shm.volumes } : {}), ...move } } } : {})
   }
 
   async close(name: string): Promise<void> {

@@ -109,12 +109,16 @@ export interface PodsConfig {
   test_pods?: number
   /** No new pod opens in any cluster once this month's estimates together reach it, US dollars (default 5000). */
   month_stop_usd?: number
-  /** The user is told once when they pass this (default 1500; 0: never). */
+  /** The part of it coding tasks may use: none of theirs opens past that (default: two fifths of it, 2000 of 5000; all of it where no pods run tests). */
+  tasks_month_stop_usd?: number
+  /** The part pods that run tests may use: none opens or wakes past that (default: three fifths of it, 3000 of 5000). */
+  tests_month_stop_usd?: number
+  /** The user is told once when both together pass this (default 1500; 0: never). */
   month_tell_usd?: number
 }
 
-/** The month over every cluster, and this Walnut's own lines for it (core/pods/spend.ts). */
-export interface PodsMonth { month: string; usd: number; stop_usd: number; tell_usd: number }
+/** The month over every cluster, and this Walnut's own lines for it (core/pods/spend.ts). `usd` is all of it, `tests_usd` the part for tests; each part has its own stop. */
+export interface PodsMonth { month: string; usd: number; tests_usd: number; stop_usd: number; tasks_stop_usd: number; tests_stop_usd: number; tell_usd: number }
 
 /** Every backend and pod as Settings and the pods_list op show them (core/pods/manager.ts podsOverview). */
 export interface PodsOverview {

@@ -20,7 +20,7 @@ class FakeDriver implements PodDriver {
   note: string | null = null
   constructor(private readonly now: () => number) {}
   async list() { return [...this.pods.values()].map((p) => ({ ...p })) }
-  async open(name: string, req: { taskId: string }) { this.pods.set(name, { name, taskId: req.taskId, state: 'awake', createdAt: new Date(this.now()).toISOString(), keptGb: 40 }) }
+  async open(name: string, req: { taskId: string }) { this.pods.set(name, { name, taskId: req.taskId, state: 'awake', ...(name.startsWith('pod-test-') ? { machines: 'tests' as const } : {}), createdAt: new Date(this.now()).toISOString(), keptGb: 40 }) }
   async sleep(name: string) { this.pods.get(name)!.state = 'asleep' }
   async wake(name: string) { this.pods.get(name)!.state = 'awake' }
   async close(name: string) { this.pods.delete(name) }
@@ -56,7 +56,7 @@ describe('PodController', () => {
     await open(c, 'a')
     t += 2 * HOUR
     const s = await c.status()
-    expect(s.month).toEqual({ month: '2026-03', usd: Math.round((2 + 40 * 0.08 * (2 / 730) + 73 * (2 / 730)) * 100) / 100 })
+    expect(s.month).toEqual({ month: '2026-03', testsUsd: 0, usd: Math.round((2 + 40 * 0.08 * (2 / 730) + 73 * (2 / 730)) * 100) / 100 })
     await c.sleep('pod-a')
     t += 10 * HOUR
     const again = await make().status()
@@ -84,6 +84,23 @@ describe('PodController', () => {
     await expect(open(c, 'b')).rejects.toMatchObject({ code: 'budget' })
     await expect(c.sleep('pod-a')).resolves.toMatchObject({ state: 'asleep' })
     await expect(c.close('pod-a', 'pod-a')).resolves.toEqual({ closed: true })
+  })
+
+  it('counts test pods at the price of their machines and apart, those deleted since too, and each kind has the whole amount', async () => {
+    const c = make({ maxAwake: 9, testsUsdPerHour: 0.5, keptUsdPerGbMonth: 0 })
+    await open(c, 'a'); await open(c, 'test-1')
+    t += 8 * HOUR
+    expect((await c.status()).month).toMatchObject({ usd: 12, testsUsd: 4 })
+    await c.close('pod-test-1', 'pod-test-1')
+    expect((await c.status()).month).toMatchObject({ usd: 12, testsUsd: 4 })
+    await open(c, 'b'); await open(c, 'test-2')
+    t += 2 * HOUR
+    // Tasks 12, tests 5, of 10 each.
+    await expect(open(c, 'd')).rejects.toMatchObject({ code: 'budget' })
+    await open(c, 'test-3')
+    d.note = '{broken'
+    await expect(open(make({ maxAwake: 9 }), 'test-4')).rejects.toMatchObject({ code: 'budget' })
+    await expect(open(make({ maxAwake: 9 }), 'e')).rejects.toMatchObject({ code: 'budget' })
   })
 
   it('sets aside only a pod that was lost, only by its own name, and only where the backend can', async () => {
@@ -273,6 +290,48 @@ describe('agent-sandbox', () => {
     const kube = { get: async (p: string) => answer(p), post: async () => ({}), patch: async () => ({}), del: async () => {} } as unknown as Kube
     const [view] = await new AgentSandboxDriver(kube, { namespace: 'tasks', spec: { volumeClaimTemplates: [{ metadata: { name: 'home' } }] } }).list()
     expect(view.lost).toBe(lost)
+  })
+
+  describe('the machines for tests', () => {
+    const tests = { nodeSelector: { pool: 'tests' }, tolerations: [{ key: 'test', operator: 'Exists' }] }
+    const own = { nodeSelector: { pool: 'tasks', zone: 'z' }, tolerations: [{ key: 'task', operator: 'Exists' }] }
+    const driver = (boxes: Record<string, unknown>, withTests = true) => {
+      const sent: Array<{ spec: { podTemplate?: { spec: Record<string, unknown> } } }> = []
+      const kube = { get: async (p: string) => boxes[p.split('/').pop()!] ?? { items: p.endsWith('/sandboxes') ? Object.values(boxes) : [] }, post: async (p: string, b: never) => { if (p.endsWith('/sandboxes')) sent.push(b) }, patch: async (_p: string, b: never) => { sent.push(b) }, del: async () => {} } as unknown as Kube
+      return { sent, drv: new AgentSandboxDriver(kube, { namespace: 'tasks', spec: { podTemplate: { spec: own } }, ...(withTests ? { tests } : {}) }) }
+    }
+    const box = (name: string, spec: object) => ({ metadata: { name, annotations: { 'openwalnut.dev/task': name.slice(4) } }, spec: { operatingMode: 'Suspended', podTemplate: { spec } } })
+
+    it('take a test pod, and never the pod of a task, at an open and at a wake', async () => {
+      const task = 'pod-00000000-0000-4000-8000-000000000001'
+      const { drv, sent } = driver({ [task]: box(task, own), 'pod-test-1': box('pod-test-1', own) })
+      await drv.open('pod-test-2', { taskId: 'test-2', invite: 'x' }); await drv.open(task, { taskId: task.slice(4), invite: 'x' })
+      expect(sent[0].spec.podTemplate!.spec).toMatchObject(tests); expect(sent[1].spec.podTemplate!.spec).toMatchObject(own)
+      await drv.wake('pod-test-1'); await drv.wake(task)
+      // A merge patch: the old keys must be taken out by name.
+      expect(sent[2].spec.podTemplate!.spec).toEqual({ nodeSelector: { zone: null, pool: 'tests' }, tolerations: tests.tolerations })
+      expect(sent[3].spec.podTemplate).toBeUndefined()
+    })
+    it('are said of a pod only once it is made for them, and without them tests run where tasks do', async () => {
+      const boxes = { 'pod-test-1': box('pod-test-1', own), 'pod-test-2': box('pod-test-2', tests), 'pod-a': box('pod-a', tests) }
+      expect((await driver(boxes).drv.list()).map((p) => p.machines)).toEqual([undefined, 'tests', undefined])
+      const { drv, sent } = driver(boxes, false)
+      await drv.open('pod-test-3', { taskId: 'test-3', invite: 'x' })
+      expect(sent[0].spec.podTemplate!.spec).toMatchObject(own)
+      expect((await drv.list()).every((p) => !p.machines)).toBe(true)
+    })
+    it('in the files of the install: tasks only on machines that are not taken back, and neither kind on the other\'s', () => {
+      const cfg = JSON.parse(fs.readFileSync('infra/kubernetes/pods/config.json', 'utf8')) as { testsUsdPerHour: number; awakeUsdPerHour: number; tests: typeof tests; spec: { podTemplate: { spec: typeof own } } }
+      const pools = fs.readFileSync('infra/kubernetes/pods/tasks.yaml', 'utf8').split(/^---$/m).map((d) => parse(d) as { kind?: string; metadata?: { name: string }; spec?: { template: { spec: { taints: Array<{ key: string }>; requirements: Array<{ key: string; values: string[] }> } } } }).filter((d) => d?.kind === 'NodePool')
+      const pool = (s: { nodeSelector: Record<string, string> }) => pools.find((p) => p.metadata!.name === s.nodeSelector['karpenter.sh/nodepool'])!.spec!.template.spec
+      const capacity = (p: ReturnType<typeof pool>) => p.requirements.find((r) => r.key === 'karpenter.sh/capacity-type')!.values
+      const [task, test] = [pool(cfg.spec.podTemplate.spec), pool(cfg.tests)]
+      expect(capacity(task)).toEqual(['on-demand'])
+      expect(capacity(test).sort()).toEqual(['on-demand', 'spot'])
+      const tolerates = (s: { tolerations: unknown[] }, p: typeof task) => p.taints.every((t) => (s.tolerations as Array<{ key: string }>).some((x) => x.key === t.key))
+      expect([tolerates(cfg.spec.podTemplate.spec, task), tolerates(cfg.tests, test), tolerates(cfg.spec.podTemplate.spec, test), tolerates(cfg.tests, task)]).toEqual([true, true, false, false])
+      expect(cfg.testsUsdPerHour).toBeLessThan(cfg.awakeUsdPerHour)
+    })
   })
 
   describe('an idle pod', () => {

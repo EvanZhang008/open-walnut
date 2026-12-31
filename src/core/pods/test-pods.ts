@@ -9,26 +9,37 @@
  * one and sleeps after the backend's idle minutes, with its checkouts and packages on its disk.
  *
  * `pods.test_pods: N` keeps N of them by fixed names (pod-test-1 ...) for a build host that picks one
- * itself: opened once, asleep when idle, woken with pod_wake, never deleted. Lent ones take any other.
+ * itself: opened once, asleep when idle, woken with pod_wake. Lent ones take any other.
+ *
+ * Nothing on one is anybody's, so it is never repaired: one that crashed, failed or lost its disk is deleted
+ * and opened again, and one asleep where an hour costs more than elsewhere is opened again there. One whose
+ * machine the cloud took back comes up on another by itself; until then it is not `ready`. At this month's
+ * line for tests (spend.ts) none opens, wakes or is lent; a test that runs is never cut off.
  */
 import path from 'node:path'
 import fs from 'node:fs/promises'
 import crypto from 'node:crypto'
 import { log } from '../../logging/index.js'
 import { awakeBetween } from '../../lib/sleep-ledger.js'
-import { AWAKE_STATES, type PodsStatus } from '../../pods/protocol.js'
+import { AWAKE_STATES, type PodsStatus, type PodView } from '../../pods/protocol.js'
 import type { PodBackendConfig } from './types.js'
-import { DEFAULT_IDLE_SLEEP_MIN, podBackend, podsOn } from './config.js'
-import { podsClient } from './client.js'
+import { DEFAULT_IDLE_SLEEP_MIN, podBackend, podBackends, podsOn } from './config.js'
+import { ControllerAwayError, podsClient } from './client.js'
 import { connectPod, podRowThere, removePodHost, setPodRowOn, unlistPodInPlugins, whatRunsIn } from './host.js'
 import { patience } from './patience.js'
-import { backendWithRoom, bringUp, LINE_DEADLINE_MS, OPEN_DEADLINE_MS, wakeUp } from './manager.js'
+import { backendWithRoom, bringUp, LINE_DEADLINE_MS, OPEN_DEADLINE_MS, testRate, wakeUp } from './manager.js'
+import { loadMonths, monthReached, monthTogether } from './spend.js'
 import { TEST_POD_PREFIX } from './test-pod-name.js'
 
 /** Nothing ran in a lent pod this long: its borrower is gone (a build host that restarted), and it is free again. */
 const LENT_QUIET_MS = 30 * 60_000
 const OPEN_SECONDS = 150
 const WAKE_SECONDS = 110
+/** Wakes that failed, or passes that read it as failed, in a row before one is given up for a new one: an image that did not come once is no broken pod. */
+const WAKE_TRIES = 2
+/** This many on their way at most while more are replaced: where none can open now, the others keep their disks. */
+const REPLACE_AT_ONCE = 8
+const TAKEN_BACK = 'Its machine was taken back; it comes up on another.'
 
 export interface TestPod {
   name: string
@@ -54,6 +65,7 @@ const serial = <T>(work: () => Promise<T>): Promise<T> => { const next = line.th
 const driving = new Set<string>()
 /** When each was last seen with something running in it, or was lent or given back (this process's memory). */
 const quiet = new Map<string, number>()
+const failedWakes = new Map<string, number>()
 
 async function file(): Promise<string> {
   const { WALNUT_HOME } = await import('../../constants.js')
@@ -101,10 +113,20 @@ export async function testPodBuildSince(name: string, build: string, at: number)
   })
 }
 
-/** The list as the page and the op show it, and what they cost together this month. */
-export async function testPods(): Promise<{ pods: TestPod[]; in_use: number; month_usd: number }> {
+/** This month over every cluster, those taken out of the settings too, and why no test pod opens or wakes in it. */
+async function monthNow(): Promise<{ usd: number; stopped: string | null }> {
+  await loadMonths()
+  const config = await (await import('./kept-backends.js')).podsConfig()
+  const month = monthTogether(config.pods, podBackends(config).map((b) => b.id))
+  return { usd: month.tests_usd, stopped: monthReached(month, true) }
+}
+
+/** The list as the page and the op show it, and what test pods cost together this month, those deleted since too. `stopped`: why none opens or wakes until next month. */
+export async function testPods(): Promise<{ pods: TestPod[]; in_use: number; month_usd: number; stopped?: string }> {
   const pods = await read()
-  return { pods, in_use: pods.filter((p) => p.lent).length, month_usd: Math.round(pods.reduce((n, p) => n + (p.month_usd ?? 0), 0) * 100) / 100 }
+  const { usd, stopped } = await monthNow()
+  const listed = Math.round(pods.reduce((n, p) => n + (p.month_usd ?? 0), 0) * 100) / 100
+  return { pods, in_use: pods.filter((p) => p.lent).length, month_usd: Math.max(usd, listed), ...(stopped ? { stopped } : {}) }
 }
 
 const answerOf = (p: TestPod): TestPodAnswer => p.state === 'ready'
@@ -120,13 +142,15 @@ export function getTestPod(to: string): Promise<TestPodAnswer> {
     const pods = await read()
     const mine = pods.find((p) => p.lent?.to === to && p.state !== 'failed')
     if (mine) return answerOf(mine)
+    const { stopped } = await monthNow()
+    if (stopped) return { state: 'none', why: stopped }
     const open = (p: TestPod) => !p.lent && podBackend(config, p.backend)?.open !== false && !!podBackend(config, p.backend)
     // An awake one that still answers, then one asleep, then a new one.
     for (const p of pods.filter((x) => open(x) && x.state === 'ready')) {
       if (!await connectPod(p.name, 5_000)) continue
       return answerOf(await lend(p, to))
     }
-    const { why } = await backendWithRoom()
+    const { why } = await backendWithRoom(undefined, undefined, true)
     if (why) return { state: 'none', why }
     const asleep = pods.find((x) => open(x) && x.state === 'asleep')
     if (asleep) {
@@ -134,7 +158,7 @@ export function getTestPod(to: string): Promise<TestPodAnswer> {
       void drive(p.name)
       return answerOf(p)
     }
-    const { backend } = await backendWithRoom()
+    const { backend } = await backendWithRoom(undefined, undefined, true)
     if (!backend) return { state: 'none', why: 'no backend opens pods' }
     const p: TestPod = { name: `${TEST_POD_PREFIX}${crypto.randomBytes(4).toString('hex')}`, backend: backend.id, state: 'opening', at: now(), lent: { to, at: now() } }
     await edit((list) => { list.push(p) })
@@ -169,25 +193,28 @@ export async function drive(name: string): Promise<void> {
     if (!p || (p.state !== 'opening' && p.state !== 'waking')) return
     const b = podBackend(await (await import('./kept-backends.js')).podsConfig(), p.backend)
     if (!b) throw new Error(`The ${p.backend} pods are no longer set up`)
-    const by = { say: (w: { message: string }) => set(name, { message: w.message }), wanted: async () => (await read()).some((x) => x.name === name) }
+    const by = { say: (w: { message: string }) => set(name, { message: w.message }), wanted: async () => (await read()).some((x) => x.name === name),
+      // Never its snapshot: wakeUp ends with 'copy', and it is replaced.
+      goBackTo: async () => 'copy' as const }
     if (p.state === 'opening') {
       if (!await bringUp(b, name, name.slice('pod-'.length), patience(LINE_DEADLINE_MS, Date.parse(p.at)), by)) return
       void unlistPodInPlugins(name).catch(() => false)
     } else {
       const up = await wakeUp(b, name, patience(OPEN_DEADLINE_MS), by)
-      if (up === 'lost') await dropTestPod(b, name, name.slice('pod-'.length))
-      if (up === 'gone' || up === 'lost') { await forget(name); return }
+      if (up === 'lost' || up === 'copy') await dropTestPod(b, name, name.slice('pod-'.length))
+      if (up !== 'up' && up !== 'full') { await forget(name); return }
       // No place: whoever asked runs its test elsewhere, and this one stays asleep.
       if (up === 'full') { await set(name, { state: 'asleep', lent: undefined, message: undefined }); return }
     }
     await set(name, { state: 'ready', message: undefined })
+    failedWakes.delete(name)
     quiet.set(name, Date.now())
     log.session.info('pods: a test pod is ready', { pod: name })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     log.session.warn('pods: a test pod did not start', { pod: name, error: message })
     const p = (await read()).find((x) => x.name === name)
-    if (p?.state === 'waking') { await set(name, { state: 'asleep', lent: undefined, message: undefined }); return }
+    if (p?.state === 'waking') { if (!(err instanceof ControllerAwayError)) failedWakes.set(name, (failedWakes.get(name) ?? 0) + 1); await set(name, { state: 'asleep', lent: undefined, message: undefined }); return }
     if (!p) return
     await set(name, { state: 'failed', message: message.slice(0, 300) })
     // One of the pool is opened again by the next pass.
@@ -206,6 +233,22 @@ async function forget(name: string): Promise<void> {
   await removePodHost(name).catch(() => {})
   await edit((pods) => { const i = pods.findIndex((p) => p.name === name); if (i >= 0) pods.splice(i, 1) })
   quiet.delete(name)
+  failedWakes.delete(name)
+}
+/** Deleted there and here: whoever wants it gets a new one. `seen`: as its record was judged; one lent or woken since stays. */
+async function replace(b: PodBackendConfig, seen: TestPod, why: string): Promise<void> {
+  const { name } = seen
+  // `failed` first: nobody is given it while it goes, and a delete that fails is taken up by the next pass.
+  const mine = await edit((pods) => {
+    const p = pods.find((x) => x.name === name)
+    if (!p || p.state !== seen.state || p.lent?.to !== seen.lent?.to) return false
+    Object.assign(p, { state: 'failed', at: now(), message: `It is replaced: ${why}.` })
+    return true
+  })
+  if (!mine) return
+  await dropTestPod(b, name, name.slice('pod-'.length)).then(() => forget(name)).then(
+    () => log.session.info('pods: a test pod was deleted, to be opened again', { pod: name, why }),
+    (err: unknown) => log.session.warn('pods: a test pod could not be deleted; the next pass tries again', { pod: name, why, error: String(err) }))
 }
 
 /** A cluster that is gone for good (kept-backends.ts): what was in it is no longer listed. */
@@ -222,8 +265,29 @@ export function poolNames(n: unknown): string[] {
 export async function wakeTestPod(name: string): Promise<{ state: string; message?: string }> {
   const p = (await read()).find((x) => x.name === name)
   if (!p) throw Object.assign(new Error(`No pod ${name}`), { statusCode: 404 })
-  if (p.state === 'asleep') { await set(name, { state: 'waking', message: 'Waking its pod.' }); void drive(name); return { state: 'waking', message: 'Waking its pod.' } }
+  if (p.state === 'asleep') {
+    const { stopped } = await monthNow()
+    if (stopped) return { state: 'asleep', message: `It stays asleep: ${stopped}.` }
+    // Being replaced since it was read: that goes on.
+    const woken = await edit((pods) => { const it = pods.find((x) => x.name === name && x.state === 'asleep'); if (it) Object.assign(it, { state: 'waking', at: now(), message: 'Waking its pod.' }); return !!it })
+    if (!woken) return { state: 'opening', message: 'It is being replaced by a new one.' }
+    void drive(name)
+    return { state: 'waking', message: 'Waking its pod.' }
+  }
   return { state: p.state, ...(p.message ? { message: p.message } : {}) }
+}
+
+/** Why one is of no use any more, asked once a pass: for a test pod no snapshot or copy is brought back. */
+function brokenBy(v: PodView): string | undefined {
+  if (v.state === 'failed') failedWakes.set(v.name, (failedWakes.get(v.name) ?? 0) + 1)
+  return v.lost ? 'its disk is gone' : v.state === 'crashed' ? v.message ?? 'it crashed' : (failedWakes.get(v.name) ?? 0) >= WAKE_TRIES ? v.message ?? 'it did not wake' : undefined
+}
+/** A new test pod would open in another cluster now, where an hour of it costs less. */
+async function costsLessElsewhere(b: PodBackendConfig, status: PodsStatus): Promise<boolean> {
+  const { backend } = await backendWithRoom(undefined, undefined, true)
+  if (!backend || backend.id === b.id) return false
+  const { polledStatus } = await import('./status.js')
+  return testRate(await polledStatus(backend).catch((err: Error) => err)) < testRate(status)
 }
 
 /** Once a minute with the cluster's own list: the pool is filled, idle ones sleep, a borrower that is gone gives its pod back. */
@@ -234,24 +298,35 @@ export async function sweepTestPods(b: PodBackendConfig, status: PodsStatus, rea
   if (openingBackends(config)[0]?.id === b.id && await podsOn(config)) {
     const have = new Set((await read()).map((p) => p.name))
     const missing = poolNames(config.pods?.test_pods).filter((n) => !have.has(n))
-    if (missing.length) {
-      await edit((pods) => { for (const name of missing) pods.push({ name, backend: b.id, state: 'opening', at: now() }) })
-      log.session.info('pods: test pods of the pool opened', { pods: missing })
+    const to = missing.length ? (await backendWithRoom(undefined, undefined, true)).backend : undefined
+    if (to) {
+      await edit((pods) => { for (const name of missing) pods.push({ name, backend: to.id, state: 'opening', at: now() }) })
+      log.session.info('pods: test pods of the pool opened', { pods: missing, backend: to.id })
+      for (const name of missing) void drive(name)
     }
   }
   const mine = (await read()).filter((p) => p.backend === b.id)
+  const cheaper = mine.some((p) => p.state === 'asleep' && !p.lent) && await costsLessElsewhere(b, status)
+  let going = (await read()).filter((p) => p.state === 'opening').length
   for (const p of mine) {
     // Changed since the cluster was read: the next pass's.
     if (driving.has(p.name) || Date.parse(p.at) > readAt) continue
     // Its cluster was taken out of the settings: one nobody has is of no use there, and the pool gets its own elsewhere.
-    if (b.removed && (!p.lent || p.state === 'opening')) {
-      await dropTestPod(b, p.name, p.name.slice('pod-'.length)).then(() => forget(p.name)).catch((err: unknown) => log.session.warn('pods: a test pod of a cluster taken out could not be dropped', { pod: p.name, error: String(err) }))
-      continue
-    }
+    if (b.removed && (!p.lent || p.state === 'opening')) { await replace(b, p, 'its cluster was taken out of the settings'); continue }
     const view = status.pods.find((v) => v.name === p.name)
     if (view?.monthUsd !== undefined && view.monthUsd !== p.month_usd) await set(p.name, { month_usd: view.monthUsd })
     if (p.state === 'opening' || p.state === 'waking') { void drive(p.name); continue }
     if (!view) { await forget(p.name); continue }
+    const broken = p.state === 'failed' ? 'its delete did not end' : brokenBy(view)
+    if (broken) { if (going++ < REPLACE_AT_ONCE) await replace(b, p, broken); continue }
+    // Up again on another machine, or up though its record says asleep (a wake that ended too late): followed until it is linked.
+    if (view.state === 'opening' || view.state === 'waking' || (view.state === 'awake' && p.state === 'asleep')) {
+      if (p.state === 'ready') log.session.info('pods: the machine of a test pod was taken back', { pod: p.name, inUse: !!p.lent })
+      await set(p.name, { state: 'waking', message: p.state === 'ready' ? TAKEN_BACK : undefined })
+      void drive(p.name)
+      continue
+    }
+    if (cheaper && p.state === 'asleep' && !p.lent && view.state === 'asleep' && going++ < REPLACE_AT_ONCE) { await replace(b, p, 'an hour costs less in another cluster'); continue }
     if (!AWAKE_STATES.has(view.state)) {
       if (p.state === 'ready') { await setPodRowOn(p.name, false); await set(p.name, { state: 'asleep', lent: undefined }) }
       continue

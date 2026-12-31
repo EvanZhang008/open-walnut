@@ -2,7 +2,7 @@
 import type { PodsStatus, PodView } from '../../pods/protocol.js'
 import type { PodBackendConfig } from './types.js'
 import { podsClient } from './client.js'
-import { loadMonths, noteMonth } from './spend.js'
+import { loadMonths, monthOf, noteMonth } from './spend.js'
 
 /** How old a read others share may be. */
 const POLL_MS = 3_000
@@ -11,7 +11,8 @@ export const WAKE_POLL_MS = 500
 
 export async function statusOf(b: PodBackendConfig): Promise<PodsStatus> {
   await loadMonths()
-  const status = await podsClient(b).status()
+  const read = await podsClient(b).status()
+  const status = { ...read, month: monthOf(b.id, read) }
   noteMonth(b.id, status.month)
   return status
 }

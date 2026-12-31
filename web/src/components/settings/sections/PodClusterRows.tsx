@@ -46,7 +46,8 @@ export function clusterHelp(b: PodsOverview['backends'][number]): string {
 
 /** The month over every cluster, and whose limits these are. Pure. */
 export function monthWords(m: NonNullable<PodsOverview['month']>, tests?: PodsOverview['tests']): string {
-  return `${usd(m.usd)} of ${usd(m.stop_usd)} (estimate)${tests ? `, ${usd(tests.month_usd)} of it pods that run tests` : ''}. No new pod opens past that. This and the number awake are limits of this Walnut, not of the clusters: change the month's stop under pods in config.yaml, and the most awake in each controller's config.json.`;
+  const part = tests || m.tests_usd ? ` Coding tasks: ${usd(Math.max(0, m.usd - m.tests_usd))} of ${usd(m.tasks_stop_usd)}. Pods that run tests: ${usd(m.tests_usd)} of ${usd(m.tests_stop_usd)}.` : ` Coding tasks may use ${usd(m.tasks_stop_usd)} of it.`;
+  return `${usd(m.usd)} of ${usd(m.stop_usd)} (estimate).${part} Past its amount no new pod opens; the ones there go on, and those that run tests are not woken. These amounts and the number awake are limits of this Walnut, not of the clusters: change the three amounts under pods in config.yaml, and the most awake in each controller's config.json.`;
 }
 
 /** What a pod keeps, costs and when it goes, in one line. Pure. */

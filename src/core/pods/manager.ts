@@ -14,7 +14,7 @@ import { awakeBetween } from '../../lib/sleep-ledger.js'
 import { clause, errClause } from '../../utils/format.js'
 import { linkIsDown, withLinkWait } from '../transfer/link-wait.js'
 import { semaphore } from '../../utils/semaphore.js'
-import { PodsError, podNameFor, type PodsStatus, type PodView } from '../../pods/protocol.js'
+import { PodsError, podNameFor, spentOf, type PodsStatus, type PodView } from '../../pods/protocol.js'
 import type { Task } from '../types.js'
 import type { PodBackendConfig, PodRepoConfig, PodsOverview, TaskPod } from './types.js'
 import { backendLabel, DEFAULT_IDLE_SLEEP_MIN, openingBackends, podBackend, podBackends, podRepo, podsOn } from './config.js'
@@ -121,15 +121,20 @@ async function isDaemonLinked(name: string): Promise<boolean> {
 
 // ── Room ──
 
-/** Why no new pod opens there now; null: one may. */
-export function noRoom(s: PodsStatus): string | null {
+/** Why no new pod of a task, or with `tests` none that runs tests, opens there now; null: one may. */
+export function noRoom(s: PodsStatus, tests = false): string | null {
   if (s.awake >= s.limits.maxAwake) return `${s.awake} pods are awake, as many as this Walnut is set to allow`
-  if (s.month.usd >= s.limits.monthUsd) return `its pods reached the $${s.limits.monthUsd} a month this Walnut is set to allow`
+  if (spentOf(s.month, tests) >= s.limits.monthUsd) return `its pods reached the $${s.limits.monthUsd} a month this Walnut is set to allow`
   return null
 }
 
-/** The backend a new pod opens in: the one asked for when it has room, else the first that has. `not`: never these. `why`: none can take it now; `away`: one of them may, it could not be asked. */
-export async function backendWithRoom(want?: string, not?: ReadonlySet<string>): Promise<{ backend?: PodBackendConfig; why?: string; away?: true }> {
+/** What an hour of a test pod costs there; one that did not answer comes last. */
+export function testRate(s: PodsStatus | Error | undefined): number {
+  return s && !(s instanceof Error) ? s.rates.testsUsdPerHour ?? s.rates.awakeUsdPerHour : Infinity
+}
+
+/** The backend a new pod opens in: the one asked for when it has room, else the first that has. `not`: never these. `why`: none can take it now; `away`: one of them may, it could not be asked. `tests`: for a test pod, which goes where an hour costs least. */
+export async function backendWithRoom(want?: string, not?: ReadonlySet<string>, tests = false): Promise<{ backend?: PodBackendConfig; why?: string; away?: true }> {
   const config = await configNow()
   const asked = want ? podBackend(config, want) : undefined
   if (want && (!asked || asked.removed)) return { why: `there is no ${want} backend` }
@@ -138,15 +143,16 @@ export async function backendWithRoom(want?: string, not?: ReadonlySet<string>):
   // Every cluster is asked, so the sum is whole; one that is away counts with what it last said.
   const all = podBackends(config)
   const read = new Map(await Promise.all(all.map(async (b) => [b.id, await polledStatus(b).catch((err: unknown) => err as Error)] as const)))
-  const over = monthReached(monthTogether(config.pods, all.map((b) => b.id)))
+  const over = monthReached(monthTogether(config.pods, all.map((b) => b.id)), tests)
   if (over) return { why: over }
+  if (tests) list.sort((a, z) => testRate(read.get(a.id)) - testRate(read.get(z.id)))
   let why = ''
   let away = false
   for (const b of list) {
     try {
       const status = read.get(b.id)!
       if (status instanceof Error) throw status
-      const no = noRoom(status)
+      const no = noRoom(status, tests)
       if (!no) return { backend: b }
       why ||= no
     } catch (err) { away ||= err instanceof ControllerAwayError; why ||= (err as Error).message }

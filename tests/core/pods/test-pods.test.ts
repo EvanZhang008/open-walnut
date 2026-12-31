@@ -4,7 +4,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const w = vi.hoisted(() => ({
-  config: {} as Record<string, unknown>, why: '' as string, up: true, wake: 'up' as 'up' | 'full' | 'gone', linked: true, runs: [] as string[] | null,
+  config: {} as Record<string, unknown>, why: '' as string, up: true, wake: 'up' as 'up' | 'full' | 'gone' | 'throws' | 'copy', linked: true, runs: [] as string[] | null,
+  best: 'one', stuck: false, rates: { one: 1, two: 2 } as Record<string, number>,
   opened: [] as string[], woken: [] as string[], slept: [] as string[], closed: [] as string[], gate: null as Promise<void> | null, away: 0,
 }))
 vi.mock('../../../src/core/config-manager.js', () => ({ isFallbackConfig: () => false, getConfig: async () => w.config }))
@@ -14,24 +15,28 @@ vi.mock('../../../src/core/pods/host.js', () => ({
 }))
 vi.mock('../../../src/core/pods/manager.js', () => ({
   OPEN_DEADLINE_MS: 900_000, LINE_DEADLINE_MS: 2_700_000,
-  backendWithRoom: async () => (w.why ? { why: w.why } : { backend: { id: 'one', host: 'ctl' } }),
+  backendWithRoom: async () => (w.why ? { why: w.why } : { backend: { id: w.best, host: 'ctl' } }),
+  testRate: (s: { rate?: number } | Error) => (s instanceof Error ? Infinity : s.rate ?? Infinity),
   bringUp: async (_b: unknown, name: string) => { w.opened.push(name); await w.gate; if (!w.up) throw new Error('no such image'); return true },
-  wakeUp: async (_b: unknown, name: string) => { w.woken.push(name); await w.gate; return w.wake },
+  wakeUp: async (_b: unknown, name: string) => { w.woken.push(name); await w.gate; if (w.wake === 'throws') throw new Error('not in time'); return w.wake },
 }))
-vi.mock('../../../src/core/pods/client.js', () => ({ podsClient: () => ({ sleep: async (n: string) => { w.slept.push(n) } }) }))
-vi.mock('../../../src/core/pods/closing.js', () => ({ closeTestPod: async (_b: unknown, n: string) => { w.closed.push(n) } }))
+vi.mock('../../../src/core/pods/status.js', () => ({ polledStatus: async (b: { id: string }) => ({ rate: w.rates[b.id] }) }))
+vi.mock('../../../src/core/pods/client.js', () => ({ ControllerAwayError: class extends Error {}, podsClient: () => ({ sleep: async (n: string) => { w.slept.push(n) } }) }))
+vi.mock('../../../src/core/pods/closing.js', () => ({ closeTestPod: async (_b: unknown, n: string) => { if (w.stuck) throw new Error('the controller is away'); w.closed.push(n) } }))
 
 const { getTestPod, returnTestPod, sweepTestPods, testPods } = await import('../../../src/core/pods/test-pods.js')
+const { noteMonth, resetMonthForTest } = await import('../../../src/core/pods/spend.js')
 const { WALNUT_HOME } = await import('../../../src/constants.js')
 const B = { id: 'one', host: 'ctl', idle_sleep_minutes: 10 }
 const listed = async () => (await testPods()).pods
-const status = async (state = 'awake') => ({ pods: (await listed()).map((p) => ({ name: p.name, taskId: 'x', state, monthUsd: 1.5 })) }) as never
+const status = async (state = 'awake', rate = 1) => ({ rate, pods: (await listed()).map((p) => ({ name: p.name, taskId: 'x', state, monthUsd: 1.5 })) }) as never
 const settled = () => vi.waitFor(async () => expect((await listed()).every((p) => !['opening', 'waking'].includes(p.state))).toBe(true))
 const later = Date.now() + 60_000
 
 beforeEach(() => {
   fs.rmSync(path.join(WALNUT_HOME, 'local', 'pods'), { recursive: true, force: true })
-  Object.assign(w, { why: '', up: true, wake: 'up', linked: true, runs: [], opened: [], woken: [], slept: [], closed: [], gate: null })
+  resetMonthForTest()
+  Object.assign(w, { best: 'one', stuck: false, why: '', up: true, wake: 'up', linked: true, runs: [], opened: [], woken: [], slept: [], closed: [], gate: null })
   w.config = { experimental: { task_pods: true }, pods: { backends: [B] } }
   vi.useRealTimers()
 })
@@ -127,6 +132,113 @@ describe('the minute\'s pass', () => {
     expect(await listed()).toHaveLength(1)
     await sweepTestPods(B, { pods: [] } as never, later)
     expect(await listed()).toEqual([])
+  })
+})
+
+describe('a machine taken back, and what is never repaired', () => {
+  it('is not ready while it comes up on another machine, keeps its name and its borrower, and is ready again after', async () => {
+    const { pod } = await getTestPod('run 1') as { pod: string }
+    await settled()
+    let up!: () => void
+    w.gate = new Promise((r) => { up = r })
+    await sweepTestPods(B, await status('opening'), later)
+    expect((await listed())[0]).toMatchObject({ name: pod, state: 'waking', message: expect.stringContaining('taken back'), lent: { to: 'run 1' } })
+    expect(await getTestPod('run 1')).toMatchObject({ state: 'starting', pod })
+    up()
+    await settled()
+    expect((await listed())[0]).toMatchObject({ name: pod, state: 'ready' })
+    expect(w.closed).toEqual([])
+  })
+  it.each(['crashed', 'lost'])('one that is %s is deleted, never brought back from a snapshot or a copy', async (how) => {
+    const { pod } = await getTestPod('run 1') as { pod: string }
+    await settled()
+    await sweepTestPods(B, { pods: [{ name: pod, taskId: 'x', state: how === 'lost' ? 'waking' : how, ...(how === 'lost' ? { lost: true } : {}) }] } as never, later)
+    expect(w.closed).toEqual([pod]); expect(w.woken).toEqual([]); expect(await listed()).toEqual([])
+  })
+  it('one that reads as failed once is left alone, and replaced when it still does', async () => {
+    await getTestPod('run 1'); await settled()
+    await sweepTestPods(B, await status('failed'), later)
+    expect(w.closed).toEqual([])
+    await sweepTestPods(B, await status('failed'), later)
+    expect(w.closed).toHaveLength(1)
+  })
+  it('one that crashed as it is woken is replaced, not taken back to its snapshot', async () => {
+    const { pod } = await getTestPod('run 1') as { pod: string }
+    await settled(); await returnTestPod('run 1'); await sweepTestPods(B, await status('asleep'), later)
+    w.wake = 'copy'
+    await getTestPod('run 2')
+    await vi.waitFor(async () => expect(await listed()).toEqual([]))
+    expect(w.closed).toEqual([pod])
+  })
+  it('one whose delete fails is given to nobody, and the next pass deletes it', async () => {
+    const { pod } = await getTestPod('run 1') as { pod: string }
+    await settled()
+    w.stuck = true
+    await sweepTestPods(B, await status('crashed'), later)
+    expect((await listed())[0].state).toBe('failed')
+    expect((await getTestPod('run 1') as { pod: string }).pod).not.toBe(pod)
+    await settled()
+    w.stuck = false
+    await sweepTestPods(B, await status('asleep'), later)
+    expect(w.closed).toContain(pod)
+    expect((await listed()).map((p) => p.name)).not.toContain(pod)
+  })
+  it('one that does not come up is tried twice, then replaced', async () => {
+    await getTestPod('run 1'); await settled()
+    w.wake = 'throws'
+    for (let i = 0; i < 2; i++) { await sweepTestPods(B, await status('opening'), later); await settled(); expect(w.closed).toEqual([]) }
+    await sweepTestPods(B, await status('opening'), later)
+    expect(w.closed).toHaveLength(1)
+    expect(await listed()).toEqual([])
+  })
+})
+
+describe('where an hour costs less', () => {
+  it('one asleep moves there under its name; one awake, or lent, stays, and nothing moves to a dearer one', async () => {
+    w.config = { ...w.config, pods: { backends: [B, { id: 'two', host: 'ctl2' }], test_pods: 2 } }
+    await sweepTestPods(B, { pods: [] } as never, later); await settled()
+    w.best = 'two'
+    await sweepTestPods(B, await status('awake', 3), later)
+    await sweepTestPods(B, await status('asleep', 1), later)
+    expect(w.closed).toEqual([])
+    expect((await listed()).every((p) => p.state === 'asleep')).toBe(true)
+    await sweepTestPods(B, await status('asleep', 3), later)
+    expect(w.closed.sort()).toEqual(['pod-test-1', 'pod-test-2'])
+    await sweepTestPods(B, await status('asleep', 3), later); await settled()
+    expect((await listed()).map((p) => [p.name, p.backend])).toEqual([['pod-test-1', 'two'], ['pod-test-2', 'two']])
+  })
+})
+
+describe('where none can open now', () => {
+  it('no more are deleted than eight on their way: the others keep their disks', async () => {
+    w.config = { ...w.config, pods: { backends: [B, { id: 'two', host: 'ctl2' }], test_pods: 12 } }
+    await sweepTestPods(B, { pods: [] } as never, later); await settled()
+    await sweepTestPods(B, await status('asleep', 3), later)
+    w.best = 'two'
+    let open!: () => void
+    w.gate = new Promise((r) => { open = r })
+    await sweepTestPods(B, await status('asleep', 3), later)
+    expect(w.closed).toHaveLength(8)
+    await sweepTestPods(B, await status('asleep', 3), later)
+    expect(w.closed).toHaveLength(8)
+    open(); await settled()
+    await sweepTestPods(B, await status('asleep', 3), later)
+    expect(w.closed).toHaveLength(12)
+  })
+})
+
+describe('the month\'s line for tests', () => {
+  it('past it none opens, wakes or is lent, and the list says why; one in use is left alone', async () => {
+    const { pod } = await getTestPod('run 1') as { pod: string }
+    await getTestPod('run 2'); await settled(); await returnTestPod('run 2')
+    noteMonth('one', { month: new Date().toISOString().slice(0, 7), usd: 3_100, testsUsd: 3_000 })
+    expect(await getTestPod('run 1')).toMatchObject({ state: 'ready', pod })
+    expect(await getTestPod('run 3')).toMatchObject({ state: 'none', why: expect.stringContaining('that run tests') })
+    expect(await testPods()).toMatchObject({ month_usd: 3_000, stopped: expect.stringContaining('$3000') })
+    await returnTestPod('run 1'); await sweepTestPods(B, await status('asleep'), later)
+    const { wakeTestPod } = await import('../../../src/core/pods/test-pods.js')
+    expect(await wakeTestPod(pod)).toMatchObject({ state: 'asleep', message: expect.stringContaining('$3000') })
+    expect(w.woken).toEqual([])
   })
 })
 

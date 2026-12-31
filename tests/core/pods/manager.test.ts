@@ -72,7 +72,7 @@ const back = await import('../../../src/core/pods/sessions-back.js')
 const { forgetPolled, WAKE_POLL_MS } = await import('../../../src/core/pods/status.js')
 const { podsConfig, resetKeptBackendsForTest } = await import('../../../src/core/pods/kept-backends.js')
 const KEPT = path.join((await import('../../../src/constants.js')).WALNUT_HOME, 'local', 'pods', 'backends.json')
-const { monthReached, monthTogether, noteMonth, resetMonthForTest, tellMonth } = await import('../../../src/core/pods/spend.js')
+const { monthOf, monthReached, monthTogether, noteMonth, resetMonthForTest, tellMonth } = await import('../../../src/core/pods/spend.js')
 
 class Cluster implements PodDriver {
   backend = 'one'; capabilities: PodDriver['capabilities'] = []
@@ -612,6 +612,38 @@ describe('a pod whose machine was lost', () => {
   })
 })
 
+describe('tests and tasks each have a line', () => {
+  const m = (tasks: number, tests: number) => ({ month: '2030-01', usd: tasks + tests, tests_usd: tests, stop_usd: 5000, tasks_stop_usd: 2000, tests_stop_usd: 3000, tell_usd: 1500 })
+  it.each([
+    [1999, 2999, null, null],
+    [100, 3000, null, 'that run tests'],
+    // Tests that were running went on past their line: that never stops a task.
+    [1000, 4500, null, 'that run tests'],
+    [2000, 0, 'of coding tasks', null],
+    [2000, 3000, 'of coding tasks', 'that run tests'],
+  ])('tasks $%s, tests $%s', (tasks, tests, task, test) => {
+    for (const [got, want] of [[monthReached(m(tasks, tests)), task], [monthReached(m(tasks, tests), true), test]]) {
+      if (want) expect(got).toContain(want); else expect(got).toBeNull()
+    }
+  })
+  it('tasks have the whole amount where nothing runs tests, else each its share, else what is set', () => {
+    resetMonthForTest()
+    expect(monthTogether({ month_stop_usd: 20_000 }, ['one'])).toMatchObject({ tasks_stop_usd: 20_000 })
+    expect(monthTogether({ test_pods: 3 }, ['one'])).toMatchObject({ tasks_stop_usd: 2000, tests_stop_usd: 3000 })
+    expect(monthTogether({ test_pods: 3, tasks_month_stop_usd: 7, tests_month_stop_usd: 8 }, ['one'])).toMatchObject({ tasks_stop_usd: 7, tests_stop_usd: 8 })
+  })
+  it('what deleted test pods cost never becomes the tasks\', from a controller that does not say it apart', () => {
+    resetMonthForTest()
+    const said = (usd: number, pods: Array<{ name: string; monthUsd: number }>) => ({ month: { month: '2030-01', usd }, pods }) as never
+    noteMonth('one', monthOf('one', said(120, [{ name: 'pod-test-1', monthUsd: 100 }, { name: 'pod-a', monthUsd: 20 }])))
+    expect(monthOf('one', said(121, [{ name: 'pod-a', monthUsd: 21 }])).testsUsd).toBe(100)
+  })
+  it('a smaller stop for both together, set before each had its own, still holds', () => {
+    expect(monthReached({ ...m(500, 100), stop_usd: 600 })).toContain('$600')
+    expect(monthReached({ ...m(500, 100), stop_usd: 600 }, true)).toContain('$600')
+  })
+})
+
 describe('the month over every cluster', () => {
   beforeEach(() => { resetMonthForTest(); w.config = { ...w.config, pods: { ...(w.config.pods as object), month_stop_usd: 5, month_tell_usd: 2 } } })
   it('stops new pods everywhere at its line, counting a cluster that is away with what it last said', async () => {
@@ -619,7 +651,7 @@ describe('the month over every cluster', () => {
     noteMonth('one', { month, usd: 0 }); noteMonth('two', { month, usd: 6 })
     expect(monthReached(monthTogether({ month_stop_usd: 5 }, ['one', 'two']))).toContain('$5 a month')
     expect(monthReached(monthTogether({ month_stop_usd: 5 }, ['one']))).toBeNull()
-    expect(monthTogether(undefined, ['one', 'two'])).toMatchObject({ usd: 6, stop_usd: 5000, tell_usd: 1500 })
+    expect(monthTogether(undefined, ['one', 'two'])).toMatchObject({ usd: 6, stop_usd: 5000, tasks_stop_usd: 5000, tests_stop_usd: 3000, tell_usd: 1500 })
     noteMonth('two', { month: '2001-01', usd: 6 })
     expect(monthTogether(undefined, ['one', 'two']).usd).toBe(0)
     w.config = { ...w.config, pods: { backends: [...(w.config.pods as { backends: object[] }).backends, { id: 'two', host: 'ctl2', open: false }], month_stop_usd: 5 } }
@@ -628,9 +660,10 @@ describe('the month over every cluster', () => {
   })
   it('tells the user when it passes the lower line, and nothing before', async () => {
     const month = new Date().toISOString().slice(0, 7)
-    await tellMonth({ month, usd: 1, stop_usd: 5, tell_usd: 2 })
+    const lines = { tests_usd: 0, tasks_stop_usd: 5, tests_stop_usd: 5 }
+    await tellMonth({ month, usd: 1, stop_usd: 5, tell_usd: 2, ...lines })
     expect(w.told).toEqual([])
-    await tellMonth({ month, usd: 3, stop_usd: 5, tell_usd: 2 })
+    await tellMonth({ month, usd: 3, stop_usd: 5, tell_usd: 2, ...lines })
     expect(w.told).toEqual([`pods-month:${month}:2`])
   })
 })

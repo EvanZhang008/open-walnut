@@ -105,13 +105,13 @@ defineOp({
 defineOp({
   name: 'test_pods',
   title: 'The pods that run tests',
-  description: 'Every pod that runs tests: its state, who has it, and what they cost together this month (estimate; it is counted in pods_list\'s total too). Read-only.',
+  description: 'Every pod that runs tests: its state, who has it, and what they cost together this month (estimate; it is counted in pods_list\'s total too). `waking` with a message: its machine was taken back, and it comes up on another under the same name. `stopped`: this month\'s line for tests is reached, none opens or wakes, and new tests belong elsewhere. Read-only.',
   input: {},
   bind: { method: 'GET', path: '/pods/tests' },
   timeoutMs: 20_000,
   mapResult: ({ body }) => {
-    const b = (body ?? {}) as { pods?: Array<{ name: string; state: string; lent?: { to: string }; message?: string }>; in_use?: number; month_usd?: number }
-    return withOutcome(b as Record<string, unknown>, [`${b.in_use ?? 0} of ${b.pods?.length ?? 0} test pods in use, about $${b.month_usd ?? 0} this month.`, ...(b.pods ?? []).map((p) => `${p.name}: ${p.state}${p.lent ? `, for ${p.lent.to}` : ''}${p.message ? ` (${p.message})` : ''}`)].join('\n'),
+    const b = (body ?? {}) as { pods?: Array<{ name: string; state: string; lent?: { to: string }; message?: string }>; in_use?: number; month_usd?: number; stopped?: string }
+    return withOutcome(b as Record<string, unknown>, [`${b.in_use ?? 0} of ${b.pods?.length ?? 0} test pods in use, about $${b.month_usd ?? 0} this month.${b.stopped ? ` None opens or wakes: ${clause(b.stopped)}.` : ''}`, ...(b.pods ?? []).map((p) => `${p.name}: ${p.state}${p.lent ? `, for ${p.lent.to}` : ''}${p.message ? ` (${p.message})` : ''}`)].join('\n'),
       'test_pod_get gets one.')
   },
   tags: { readonly: true, remote: 'allow', primaryOnly: true },

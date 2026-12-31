@@ -68,6 +68,45 @@ spec:
     # A machine of 4 for each of 230 pods. The account's own quota of vCPUs may end sooner.
     cpu: "920"
 ---
+# The machines of test pods (config.json's `tests`), and only theirs: spare ones the cloud sells for less than
+# half and may take back with two minutes' notice (Spot). While it has none, the same request takes an
+# ordinary one, so no test waits. A test pod whose machine goes comes up on another with its disk. The pod
+# of a task can never land here: it names the pool above and does not tolerate this taint.
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: walnut-tests
+spec:
+  template:
+    spec:
+      nodeClassRef:
+        group: eks.amazonaws.com
+        kind: NodeClass
+        name: default
+      expireAfter: 480h
+      taints:
+        - key: walnut-test
+          effect: NoSchedule
+      requirements:
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["spot", "on-demand"]
+        - key: eks.amazonaws.com/instance-family
+          operator: In
+          values: ["m8a", "m7a", "m7i", "m6a", "m6i"]
+        - key: eks.amazonaws.com/instance-cpu
+          operator: In
+          values: ["4"]
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
+  disruption:
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 1m
+  limits:
+    # A machine of 4 for each of 110 pods. Spot has a quota of its own in the account.
+    cpu: "440"
+---
 # Nothing reaches a task pod; it reaches the internet and the cluster's DNS, not the machine's
 # metadata address, other pods, or the private networks around it.
 apiVersion: networking.k8s.io/v1

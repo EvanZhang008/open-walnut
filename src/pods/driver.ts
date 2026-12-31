@@ -14,6 +14,8 @@ export interface DriverPod {
   lost?: boolean
   savedAt?: string
   keptGb?: number
+  /** On the machines for tests: counted at their price. */
+  machines?: 'tests'
 }
 
 export interface PodDriver {

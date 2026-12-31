@@ -58,6 +58,8 @@ export interface PodView {
   keptGb?: number
   /** Estimated cost of this pod in the current month, US dollars. */
   monthUsd?: number
+  /** A test pod on the machines kept for tests, which the cloud may take back at any time (`tests` in the controller's config). */
+  machines?: 'tests'
   /**
    * The controller put it to sleep by itself, and it had worked after the leader was last heard from: what
    * came of that work is on it alone, until the leader wakes it once.
@@ -74,9 +76,10 @@ export interface PodsStatus {
   capabilities: PodCapability[]
   limits: { maxAwake: number; monthUsd: number }
   awake: number
-  /** The month the estimate is for (YYYY-MM, UTC) and what it came to so far. */
-  month: { month: string; usd: number }
-  rates: { awakeUsdPerHour: number; keptUsdPerGbMonth: number }
+  /** The month the estimate is for (YYYY-MM, UTC) and what it came to so far; `testsUsd`: the part of it that test pods cost, those deleted since too (absent: an older controller). */
+  month: { month: string; usd: number; testsUsd?: number }
+  /** `testsUsdPerHour`: an awake test pod's, where those have machines of their own. */
+  rates: { awakeUsdPerHour: number; keptUsdPerGbMonth: number; testsUsdPerHour?: number }
   pods: PodView[]
 }
 /**
@@ -106,7 +109,7 @@ export interface CloseRequest { confirm: string }
 
 export type PodsErrorCode =
   | 'full'        // 409: maxAwake pods are awake
-  | 'budget'      // 409: the month's estimate reached its cap, so no new pod is opened (a wake still works)
+  | 'budget'      // 409: the month's estimate of its kind (tests, or tasks) reached its cap, so no new pod is opened (a wake still works)
   | 'not_found'   // 404
   | 'bad_request' // 400
   | 'unauthorized'// 401
@@ -126,3 +129,13 @@ export function podNameFor(taskId: string): string {
   return `pod-${id}`.slice(0, 50).replace(/-+$/, '')
 }
 export const POD_NAME_RE = /^pod-[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$/
+
+/** A test pod's name: `pod-test-<random>`. No task's id begins so (a task's id is a UUID or a time and four letters). */
+export const TEST_POD_PREFIX = 'pod-test-'
+export function isTestPod(name: string): boolean { return name.startsWith(TEST_POD_PREFIX) }
+
+/** What counts against a cap: tests and coding tasks each have the whole of it, so neither uses up the other's. */
+export function spentOf(month: { usd: number; testsUsd?: number }, tests: boolean): number {
+  const mine = month.testsUsd ?? 0
+  return tests ? mine : month.usd - mine
+}

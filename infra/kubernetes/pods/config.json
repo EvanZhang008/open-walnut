@@ -2,10 +2,15 @@
   "backend": "agent-sandbox",
   "maxAwake": 200,
   "monthUsd": 5000,
-  "awakeUsdPerHour": 0.28,
+  "awakeUsdPerHour": 0.22,
+  "testsUsdPerHour": 0.13,
   "keptUsdPerGbMonth": 0.08,
   "tailMinutes": 3,
   "namespace": "walnut-tasks",
+  "tests": {
+    "nodeSelector": { "karpenter.sh/nodepool": "walnut-tests" },
+    "tolerations": [{ "key": "walnut-test", "operator": "Exists", "effect": "NoSchedule" }]
+  },
   "spec": {
     "failedPodPolicy": "Recreate",
     "shutdownPolicy": "Retain",
