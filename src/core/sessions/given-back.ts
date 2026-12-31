@@ -10,9 +10,9 @@
  */
 import { bus, EventNames } from '../event-bus.js';
 import { ASK_OVER } from '../ask-decision.js';
-import { decisionReply, wentAs } from '../org/thread-answer-facts.js';
+import { decisionReply, hisOwnMessage, mayAnswer, wentAs } from '../org/thread-answer-facts.js';
 import { askMarkId } from '../org/ask-thread-mark.js';
-import { spokeOf } from '../org/same-question.js';
+import { answeredAsk, spokeOf } from '../org/same-question.js';
 import { sameDecisionId } from '../org/ask-id-words.js';
 import type { OrgThread } from '../org/threads-model.js';
 
@@ -44,10 +44,16 @@ export function heardTakenBack(rows: readonly string[]): void {
   for (const r of heard.keys()) { if (heard.size <= HEARD_MAX) break; heard.delete(r); }
 }
 
-/** The questions his words `m` on card `t` may have answered, by name: none for words typed in another box of the card, which leave its decision open (thread-answer-facts.ts decisionReply). Pure. */
+/**
+ * The questions his words `m` on card `t` answered, by name: the one the message keeps, wherever on the card it was typed. One that keeps
+ * none speaks to the card's own question, but not from another box of the card, which leaves its decision open (thread-answer-facts.ts
+ * decisionReply). Pure.
+ */
 const answeredBy = (t: OrgThread, m: OrgThread['messages'][number]): string[] => {
   const said = { ...m, delivery: m.delivery?.by ? { by: m.delivery.by } : undefined };
-  return decisionReply(said) && !m.onQuestion?.thanks && !m.answers?.stale ? spokeOf(t, { ...m, delivery: undefined }, askMarkId(t)) ?? [] : [];
+  if (!hisOwnMessage(said) || !mayAnswer(said) || m.onQuestion?.thanks || m.answers?.stale) return [];
+  const named = m.repick?.askId ?? answeredAsk(m);
+  return named ? [named] : decisionReply(said) ? spokeOf(t, { ...m, delivery: undefined }, askMarkId(t)) ?? [] : [];
 };
 
 /** The questions the words sent as `row` had answered on these threads, by name: read once they are marked taken back. Pure. */

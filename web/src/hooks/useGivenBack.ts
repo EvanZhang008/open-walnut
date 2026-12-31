@@ -33,17 +33,22 @@ const CHECK_MS = 400;
 
 const listKey = (sessionId: string): string => `given-back:${sessionId}`;
 const stored = (sessionId: string): Kept[] => readDraftJson<Kept[]>(listKey(sessionId)) ?? [];
-/** The stored list with `row` as `now` (none: without it): other pages' rows stay as they are. */
-function store(sessionId: string, row: string, now?: Kept): void {
-  const list = [...stored(sessionId).filter((k) => k.row !== row), ...(now ? [now] : [])].slice(-KEEP_MAX);
-  writeDraftJson(listKey(sessionId), list.length ? list : undefined);
+/** `list` with `k` as `now` (none: without it). One row can stand in two drafts, two pages of the session open at the Stop. */
+const put = (list: readonly Kept[], k: Pick<Kept, 'row' | 'key'>, now?: Kept): Kept[] => [...list.filter((x) => x.row !== k.row || x.key !== k.key), ...(now ? [now] : [])].slice(-KEEP_MAX);
+
+interface Page { of: string; list: Kept[] }
+/** On this page's list and on the stored one, whose other rows stay as another page left them. */
+function keep(page: Page, k: Pick<Kept, 'row' | 'key'>, now?: Kept): void {
+  page.list = put(page.list, k, now);
+  const list = put(stored(page.of), k, now);
+  writeDraftJson(listKey(page.of), list.length ? list : undefined);
 }
 
 export interface GivenBackWords { row: string; text: string; files: string[] }
 
 /** Returns what notes the words a Stop just put in the draft `key`. */
 export function useGivenBack(sessionId: string): (key: string, words: readonly GivenBackWords[]) => void {
-  const mine = useRef<{ of: string; list: Kept[] }>({ of: '', list: [] });
+  const mine = useRef<Page>({ of: '', list: [] });
   if (mine.current.of !== sessionId) mine.current = { of: sessionId, list: stored(sessionId) };
   // What an answer was to can be told before its words come back.
   const early = useRef(new Map<string, { to: AnswerTo[]; since: string }>());
@@ -51,7 +56,7 @@ export function useGivenBack(sessionId: string): (key: string, words: readonly G
   const busy = useRef(false);
 
   const check = useLeanCallback(async () => {
-    const page = mine.current, put = (row: string, now?: Kept) => { page.list = [...page.list.filter((k) => k.row !== row), ...(now ? [now] : [])]; store(page.of, row, now); };
+    const page = mine.current;
     for (const k of [...page.list]) {
       let answered: AnswerTo | undefined;
       for (const to of k.to ?? []) {
@@ -61,12 +66,12 @@ export function useGivenBack(sessionId: string): (key: string, words: readonly G
       if (answered) {
         log.info('session-panel', 'words he took back left the draft: he answered that elsewhere', { sessionId: page.of, messageId: k.row, kind: answered.kind });
         takeFromDraft(k.key, k.text, k.files);
-        put(k.row);
+        keep(page, k);
         continue;
       }
       // Sent, taken out or changed by him: they are his own by now.
       const age = Date.now() - k.at;
-      if (age > KEEP_MS || (age > LANDS_MS && !draftHoldsWords(k.key, k.text, k.files))) put(k.row);
+      if (age > KEEP_MS || (age > LANDS_MS && !draftHoldsWords(k.key, k.text, k.files))) keep(page, k);
     }
   }, []);
   /** One check at a time, soon after the first word of a change: a steady stream never puts it off. */
@@ -85,23 +90,20 @@ export function useGivenBack(sessionId: string): (key: string, words: readonly G
     for (const w of words) {
       const now: Kept = { row: w.row, key, text: w.text, ...(w.files.length ? { files: w.files } : {}), at: Date.now(), ...early.current.get(w.row) };
       early.current.delete(w.row);
-      page.list = [...page.list.filter((k) => k.row !== w.row), now].slice(-KEEP_MAX);
-      store(page.of, w.row, now);
+      keep(page, now, now);
     }
     soon();
   }, [soon]);
 
   useEvent('session:answer-given-back', (data) => {
-    const d = data as GivenBackEvent, page = mine.current, k = page.list.find((x) => x.row === d.row);
-    if (!k) {
+    const d = data as GivenBackEvent, page = mine.current, its = page.list.filter((x) => x.row === d.row);
+    if (!its.length) {
       const was = early.current.get(d.row);
       early.current.set(d.row, { to: [...(was?.to ?? []), ...d.to], since: was?.since ?? d.at });
       for (const row of early.current.keys()) { if (early.current.size <= KEEP_MAX) break; early.current.delete(row); }
       return;
     }
-    const now = { ...k, to: [...(k.to ?? []), ...d.to], since: k.since ?? d.at };
-    page.list = page.list.map((x) => (x === k ? now : x));
-    store(page.of, d.row, now);
+    for (const k of its) keep(page, k, { ...k, to: [...(k.to ?? []), ...d.to], since: k.since ?? d.at });
     soon();
   });
   // Whatever may say that he answered; asked only while such words stand in a draft.

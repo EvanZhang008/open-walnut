@@ -223,6 +223,20 @@ describe('words he took back, once he answers the same thing elsewhere', () => {
     expect(readDraft(MAIN)).toBe('')
     await again.close()
   })
+  it('in two drafts of the session, two pages open at the Stop: they leave both, a page loaded again included', async () => {
+    const p = await panel(), popped = await panel()
+    writeDraft(MAIN, WORDS)
+    writeDraft(PAGE, WORDS)
+    p.note(MAIN, WORDS)
+    popped.note(PAGE, WORDS)
+    await says()
+    await p.close(); await popped.close()
+    server.answered = true
+    const again = await panel()
+    await advanceClock(600)
+    expect([readDraft(MAIN), readDraft(PAGE)]).toEqual(['', ''])
+    await again.close()
+  })
   it('changed by him, or sent, they are his own: never asked about again', async () => {
     const p = await panel()
     writeDraft(MAIN, `${WORDS}, and dig it today`)
