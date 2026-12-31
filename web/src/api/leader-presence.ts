@@ -285,6 +285,7 @@ export const NEEDS_LEADER_REASONS: Readonly<Record<string, string>> = {
   daemon_needs_upgrade: 'This host\'s Walnut server is too old to keep changes; it updates on your Mac\'s next connect.',
   daemon_unreachable: 'This host\'s Walnut server did not answer.',
   not_started: 'The session could not be started on this host, so its message waits for your Mac.',
+  machine_full: 'This machine runs as many sessions as it may at once, so this one starts once your Mac is back.',
   // A host replica never runs sessions on its own machine's daemon (daemon-connection.ts assertLocalDialAllowed).
   no_local_daemon_in_replica: 'Sessions on this host start through your Mac.',
   not_queueable: 'This change cannot wait on this host until your Mac is back.',
