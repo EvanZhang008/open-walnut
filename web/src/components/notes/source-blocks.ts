@@ -758,7 +758,7 @@ export function sourceAroundEdits(md: Markdown, source: string, was: Doc, now: D
   const top = text(lines.slice(0, from)), bottom = text(lines.slice(to));
   const nodes: Doc[] = [];
   for (const u of after.slice(a, after.length - b)) { const node = u.list ?? u.node; if (nodes[nodes.length - 1] !== node) nodes.push(node); }
-  const middle = md.spell(Fragment.from(nodes)).replace(/^\n+|\n+$/g, '').replace(/\n/g, eol);
+  const middle = md.spell(Fragment.from(nodes)).replace(/^\n+|\n+$/g, '').replace(/\n/g, () => eol);
   if (!middle) return top + bottom;
   const ends = (t: string): boolean => !t || /(?:\r\n|\r|\n)$/.test(t);
   const blankEnd = (t: string): boolean => !t || /(?:\r\n|\r|\n)[ \t]*(?:\r\n|\r|\n)$/.test(t);
