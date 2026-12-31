@@ -350,7 +350,7 @@ Setting it up needs the aws CLI, eksctl, kubectl, helm, go, git, docker, bun, jq
 `infra/kubernetes/substrate/`: `cluster.yaml` (eksctl), `setup-aws.sh` (a
 private bucket for snapshots, one for the copies outside the cluster, and a role for each program that
 reads one; name the second in `config.json` as `save`), `install-substrate.sh`,
-the images (`Dockerfile` on a task pod image, `controller.Dockerfile`), `install-nodes.sh` (Karpenter
+the images (`Dockerfile` on a task pod image, split by `split-layers.py` into even layers, which a new machine unpacks in half the time, `controller.Dockerfile`), `install-nodes.sh` (Karpenter
 and the workers' machines), `deploy.sh` (the workers and the template), then the token and the machine
 as above with `install-controller.sh`. Its `config.json` adds `template`, `saveEveryMinutes`,
 `egressRules`, `workers` and `snapshotGb` (for the estimate). An actor's size is in the template and a worker's in `pool.yaml`; Substrate places none that does not fit.
