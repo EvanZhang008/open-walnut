@@ -322,7 +322,7 @@ export const OFFLINE_CONFLICT = letterKind<ConflictLogFile>({
         { kind: 'given-up', seq: 1, recordKind: 'op', taskId: 't-2', reason: 'write timed out' },
         { kind: 'board', seq: 2, recordKind: 'board', boardTaskId: 't-3', reason: 'edit did not match' },
         { kind: 'conversation', seq: 3, recordKind: 'conversation-edit', kept: 'replica', mac: 'Old name', replica: 'New name' },
-        { kind: 'note', seq: 4, recordKind: 'note', notePath: 'Private/journal.md', why: 'locked', kept: 'mac', replica: 'A line typed away.' },
+        { kind: 'note', seq: 4, recordKind: 'note', notePath: 'Garden/seed-list.md', why: 'locked', kept: 'mac', replica: 'A line typed away.' },
       ],
     },
   ],

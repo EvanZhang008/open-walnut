@@ -982,15 +982,15 @@ chips" and "org_send". `tests/web/ui-words-ratchet.test.ts` counts what breaks t
    long "6 days ago" in a sentence), `clockTime` ("9:40 PM"), `dayDate` ("today", "Nov 20",
    "Nov 20, 2025"), `pointInTime` ("today 9:40 PM", "Nov 20, 9:40 PM") and `fullTime` for a hover or
    a reader's head ("Fri, Nov 20, 2026, 9:40 PM"). A 12-hour clock, no seconds, no leading zero,
-   the year only when it is not this year. Why: the 2026-11-27 audit counted eight ways on the
-   user's data ("Nov 20, 2026", "09:40 PM", "11/17/2026, 6:05:45 AM", "built 2026-11-27").
+   the year only when it is not this year. Why: without one module, each view
+   writes its own form ("Jan 2, 2030", "09:00 PM", "1/2/2030, 9:00:00 AM", "built 2030-01-02").
    `tests/web/time-words-guard.test.ts` fails on any other way of writing a date in web/src.
 7. **Plain English, sentence case** for labels and buttons ("Clear all", not "Clear All"); no
    em dashes.
 8. **A setting is a label, a control and at most one short help line** (120 characters, about two
    lines). A settings panel holds settings, never a page of explanations: the why goes on the row's
-   hover or in Settings' own page for it (until 2026-11-21 the Org settings panel broke this: a
-   switch under two paragraphs and a four-point list). An experiment's
+   hover or in Settings' own page for it (wrong: a switch under two paragraphs and a
+   four-point list). An experiment's
    line is its `summary` in `src/core/experimental.ts` (its description is the hover); the drawn
    length of every pane's help lines is checked by `tests/e2e/browser/settings-help-short.spec.ts`.
 9. **Words that say something is going on end in one mark** ("Saving…", "Loading…", a field's

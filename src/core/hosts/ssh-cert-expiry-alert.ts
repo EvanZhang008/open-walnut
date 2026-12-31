@@ -1,10 +1,10 @@
 /**
  * ONE inbox letter before this machine's SSH certificate for remote hosts expires,
  * and one more turn in it when it has run out and a fresh sign-in fails; archived by itself once
- * a renewed certificate is in place. 2026-11-04: the Mac's certificate expired at 15:52 UTC with
- * nobody told before a task hit "Permission denied (publickey)", and the sign-in letter
- * (host-auth-alert.ts) stayed quiet, because Walnut's own long-lived connection to the host still
- * worked: no dial of Walnut's failed, so no frame said so. Renewing needs the user's own hand (a
+ * a renewed certificate is in place. Without it, an expired certificate shows only when a task hits
+ * "Permission denied (publickey)": the sign-in letter (host-auth-alert.ts) stays quiet while
+ * Walnut's own long-lived connection to the host still works, because no dial of Walnut's fails,
+ * so no frame says so. Renewing needs the user's own hand (a
  * PIN, a key), which is what the inbox is for, and ahead of the expiry is when it still helps.
  *
  * The certificate carries its expiry: every CHECK_EVERY_MS this reads it for each enabled remote
@@ -554,8 +554,8 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
   /**
    * When this machine's whole sign-in was last done, or undefined. Where the user named one command that
    * renews this machine, a certificate signed anew means that command ran, so the login cookie is new
-   * too. 2026-12-26: the letter also asked for the cookie, and stayed open nine minutes after he had
-   * signed in, until another check read the cookie. Nothing named: a certificate proves only itself.
+   * too. A letter that also asks for the cookie can then close at once, instead of staying open until
+   * another check reads the cookie. Nothing named: a certificate proves only itself.
    * Another sender's letter stays that sender's to close (clearRenewedSignIns).
    */
   const wholeSignInAt = async (): Promise<number | undefined> => {

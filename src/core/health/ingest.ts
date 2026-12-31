@@ -68,8 +68,8 @@ export interface HealthSyncBody {
 }
 
 /**
- * A generic name in a log line keeps only its prefix: that someone has, say,
- * c.Pregnancy data is itself personal. Catalog names are logged as they are.
+ * A generic name in a log line keeps only its prefix, because the name of a stored
+ * type can itself be personal data. Catalog names are logged as they are.
  */
 function logType(type: string): string {
   return isGenericName(type) ? `${type.slice(0, 2)}*` : type

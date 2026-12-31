@@ -2,16 +2,16 @@
  * What ssh itself resolves for a name (`ssh -G <name>`): the HostName, Port and User a dial of
  * that name would use, with every rule of the person's ~/.ssh/config applied (Match, Include,
  * wildcards, first value wins). Remote Hosts' Add host shows it in the Port and User fields
- * when they are empty (2026-11-10 review: Add host "demo-devbox-c" showed port 22 while the
- * config said 3461, so the refusal that followed read as a mystery).
+ * when they are empty: showing the default port 22 while the config sets another one would
+ * leave a refused connection unexplained.
  *
  * Only shown, never written into the row: a field the person leaves empty keeps following
  * ~/.ssh/config, so fixing the port there and pressing Retry works.
  *
  * `ssh -G` reads config only, it never connects. It runs as a child process with a deadline
  * (never on the event loop). The answer is kept per name for KEEP_MS while ~/.ssh/config is
- * unchanged (its mtime and size): on the Mac each start held the loop thread 250 ms to 1 s
- * (2026-11-19), and the host list asked every few seconds. An edit to an Include'd file alone
+ * unchanged (its mtime and size): starting a child process can hold the loop thread for a
+ * noticeable time on macOS, and the host list asks often. An edit to an Include'd file alone
  * shows within KEEP_MS.
  */
 import { execFile } from '../../lib/spawn-off-thread.js'

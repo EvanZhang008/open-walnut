@@ -1,13 +1,12 @@
 /**
  * Commands that can put a password dialog on another person's screen and wait there.
  *
- * 2026-11-03: a session ran `security show-keychain-info` and `security
- * find-generic-password` through host_exec on someone else's Mac. Its login
- * keychain was locked, so macOS showed a SecurityAgent password dialog on that
- * person's screen each time, and each run hung until it was stopped. host_exec
- * refuses such a command on a Mac (or a host whose system Walnut has not seen
- * yet) unless the caller passes `allow_prompts`, after asking the user
- * (src/core/hosts/host-exec.ts).
+ * When a Mac's login keychain is locked, a command such as `security
+ * show-keychain-info` or `security find-generic-password` makes macOS show a
+ * SecurityAgent password dialog on that Mac's screen, and the run hangs until
+ * someone answers or it is stopped. host_exec refuses such a command on a Mac
+ * (or a host whose system Walnut has not seen yet) unless the caller passes
+ * `allow_prompts`, after asking the user (src/core/hosts/host-exec.ts).
  *
  * What counts, found by reading the line the way a shell does (quotes, `\`,
  * `;`/`&&`/`|`, `$(...)`, backticks, `<(...)`, heredocs), never by a substring:
@@ -115,9 +114,9 @@ const NO_INPUT: CommandInput = { text: '', heredocs: [], pipedFrom: [] }
  * The risk of one simple command. Only what the command itself runs counts: a `security` program,
  * a shell's or an interpreter's own script text (its `-c`/`-e` code, its heredoc, what is piped into
  * it), never its other words: `python3 -m pytest tests/security`, `swift test --filter security`
- * and a commit message that names it run nothing (2026-11-03 review). `scanExec` reads find's `-exec`
+ * and a commit message that names it run nothing. `scanExec` reads find's `-exec`
  * commands: only in the outer call, so a chain of `-exec` words costs one pass, not one per subset of
- * them (2026-11-03 review: 32 of them took over a second on the event loop).
+ * them, which would block the event loop.
  */
 function commandRisk(words: string[], start: number, input: CommandInput, depth: number, scanExec = true): PromptRisk | null {
   let i = start

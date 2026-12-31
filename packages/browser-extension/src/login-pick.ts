@@ -66,8 +66,8 @@ export function stepOneFirst(items: MenuItem[], hint?: { itemId?: string; userna
 /**
  * The account the page itself names for its form (a change-password page's hidden username, a
  * username field it filled in): that login first and alone, the site's others under "Other
- * logins", as on step two (review R2-12: a change page for alex@ listed the work account first,
- * the one used last). It wins over the step-one hint and over the most recently used. No account,
+ * logins", as on step two, so a change page never lists another account first only because it was
+ * used last. It wins over the step-one hint and over the most recently used. No account,
  * or one that names none of them: null, and the menu orders as before.
  */
 export function namedFirst(items: MenuItem[], account?: string): { items: MenuItem[]; more: MenuItem[] } | null {
@@ -171,8 +171,8 @@ export function accountOf(username: string | undefined): string {
 }
 
 /**
- * One row per login (2026-11-17: an Apple sign-in listed the same account twice, from the same
- * login saved twice): rows of one account (accountOf) whose `digestOf` (what the login holds: its
+ * One row per login, so a login saved twice is not listed as the same account twice:
+ * rows of one account (accountOf) whose `digestOf` (what the login holds: its
  * password and one-time code) is the same show once, in the first place they come, across every
  * list in order (a login in the first list is not listed again in a later one). Rows with no
  * username are never merged, and `digestOf` is asked, all at once, only about rows that share one.
@@ -197,7 +197,7 @@ export async function oneRowPerLogin<T extends { id: string; username?: string }
 /**
  * A frame Walnut fills on a tab: the top page itself, or a frame on the top page's site (its
  * registrable domain) and scheme, of its own origin or another: a sign-in a site embeds from its
- * own login host (idmsa.apple.com inside appstoreconnect.apple.com). Never another site's frame:
+ * own login host (login.example.com inside shop.example.com). Never another site's frame:
  * a page embedding someone's login is how a page would phish one. No page can read a frame of
  * another origin, so what Walnut puts there only that origin reads.
  */

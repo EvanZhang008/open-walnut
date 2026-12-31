@@ -2,11 +2,10 @@
  * The remote history storage's credentials, when their source fails, fail once for every read
  * that follows, not again per read.
  *
- * 2026-12-20: the AWS profile the storage signs in with gets its keys from a credential_process
- * whose own sign-in had expired. A sweep over saved session tails read 130 sessions whose history
- * only the storage holds; every read ran the credential command again (1 to 2 s each, all failing
- * the same way) and wrote two warns, and the log-spike alarm on "session: JSONL read via daemon
- * failed" rang. The SDK keeps credentials it got, never a failure to get them.
+ * The SDK keeps credentials it got, never a failure to get them. Without this memory, a sweep over
+ * many sessions whose history only the storage holds would ask a failing source (for example a slow
+ * external command) again on every read, and each read would write its own warns about the same
+ * outage, enough to set off a log-spike alarm.
  *
  * So a failed credential source answers the calls of the next CREDENTIAL_RETRY_MS with that same
  * failure, and its message starts with REMOTE_CREDENTIALS_FAILED: every warn that carries it,

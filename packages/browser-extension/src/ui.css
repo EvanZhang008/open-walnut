@@ -135,7 +135,7 @@ body.popup [data-tip]:hover::after, body.popup [data-tip]:focus-visible::after {
 body.popup .item [data-tip]::after { top: auto; bottom: calc(100% + 4px); }
 .row-open { color: var(--muted); width: 26px; }
 /* A row's buttons take as little room as they can, so the name and the account stay readable when
-   they show (review R2-15: "Lab Shop (work)" and its email were cut to a few letters). */
+   they show: a long name such as "Village Library (shelf)" and its email must not be cut to a few letters. */
 .item { gap: 2px; }
 .item > .avatar { margin-right: 8px; }
 .item .row-text { min-width: 64px; margin-right: 4px; }

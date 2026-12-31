@@ -3,7 +3,7 @@
  * may open to a host's hub forward (docs/reference/host-network.md, "Reaching a port on the
  * primary"), each with why, shown to the person:
  *
- *   "hubPorts": [{ "port": 18403, "why": "Model requests of your other machines reach coderelay here" }]
+ *   "hubPorts": [{ "port": 18403, "why": "Requests of your other machines reach the example plugin here" }]
  *
  * Declaring a port grants nothing by itself: the plugin then allows one host at a time with
  * `walnut.hosts.allowHubPort(alias, port)` (core/hosts/hub-port-grants.ts), and only a port named

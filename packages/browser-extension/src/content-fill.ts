@@ -8,10 +8,10 @@ import { cs } from './content-state'
 
 /**
  * A login into this frame's form: the one the person is in, else its login (or a username step),
- * else a sign-up, where the password goes into every new-password field (an account an agent
- * creates with a password Walnut generated and saved first, 2026-12-18: a Mozilla sign-up page,
- * one new-password field and no username, filled nothing). A password-change form never gets it:
- * its new password is the generator's, not the saved one.
+ * else a sign-up, where the password goes into every new-password field (an agent can create an
+ * account with a password Walnut generated and saved first, and a sign-up page may have just one
+ * new-password field and no username). A password-change form never gets it: its new password is
+ * the generator's, not the saved one.
  */
 export function fillLogin(username: string | undefined, password: string | undefined): boolean {
   const a = cs.active

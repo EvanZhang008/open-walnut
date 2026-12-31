@@ -8,7 +8,8 @@
 # and report a precise reason when `claude` cannot run there.
 #
 # The dev box is a local container (Dockerfile next to this file) with no C
-# compiler, no node, an npm-built `claude`, and ~/workplace -> /workplace.
+# compiler, no node, an npm-built `claude`, and a symlink in the home directory
+# that points to a directory outside it.
 #
 # What this script does, in order:
 #   1. refuses to start without a working Docker (clear message, exit 1)
@@ -97,10 +98,9 @@ t0=$(date +%s)
 echo "remote-host: building $IMAGE"
 # The base image is pinned by digest (see the Dockerfile), so every registry
 # below hands out the same bytes. ECR Public goes first; a registry can still
-# limit anonymous pulls per address, and a hosted runner shares its address with
-# other jobs (2026-10-09 Docker Hub answered both attempts with 429 Too Many
-# Requests). A base image a registry would not hand out moves to the next one;
-# any other build failure is reported as it is.
+# limit anonymous pulls per address (429 Too Many Requests), and a hosted runner
+# shares its address with other jobs. A base image a registry would not hand out
+# moves to the next one; any other build failure is reported as it is.
 BASE_REGISTRIES="public.ecr.aws/docker/library mirror.gcr.io/library docker.io/library"
 BASE_REFUSED_PATTERN='failed to resolve source metadata|toomanyrequests|429 Too Many Requests'
 built=0

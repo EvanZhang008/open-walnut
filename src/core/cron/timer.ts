@@ -511,10 +511,10 @@ function slotRetryAtMs(job: CronJob, result: JobRunOutcome): number | undefined 
 }
 
 /**
- * When a run held behind an earlier one that has not started looks again (2026-11-12: Inbox
- * Triage's 16:20 run waited for a slot on a full Mac, and every run after it skipped): soon, inside
- * its slot, while the routine is judged slot by slot; at its next slot otherwise, which stands for
- * the owed ones too (run-log.ts runSlots). Sets `retrySlotMs`; undefined = no look again.
+ * When a run held behind an earlier one that has not started looks again (a run waiting for a slot
+ * on a full host would otherwise make every run after it skip): soon, inside its slot, while the
+ * routine is judged slot by slot; at its next slot otherwise, which stands for the owed ones too
+ * (run-log.ts runSlots). Sets `retrySlotMs`; undefined = no look again.
  */
 function heldRecheckAtMs(job: CronJob, result: JobRunOutcome): number | undefined {
   const slot = result.slotMs;

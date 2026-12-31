@@ -38,12 +38,12 @@ export async function seedNodeRecords(k: OrgKit, m: Machine, o: { taskId: string
   const ok = (what: string, r: { status: number; json: any }) => { if (r.status >= 300) why.push(`${what} ${r.status} ${JSON.stringify(r.json)?.slice(0, 160)}`); return r.status < 300 }
   ok('brief', await w.api(m, 'PUT', `/api/v1/tasks/${o.taskId}/brief`, { content: `## Working\n- The rehearsal brief ${o.tag}: the board and the asks below.` }))
   const threads: string[] = []
-  for (const subject of ['the release date', 'the budget', 'the hiring plan']) {
+  for (const subject of ['the seed list', 'the oven timer', 'the shelf labels']) {
     const r = await w.api(m, 'POST', `/api/v1/tasks/${o.taskId}/threads`, { text: `About ${subject} (${o.tag}): what is the plan?` })
     if (ok(`thread ${subject}`, r)) threads.push(String(r.json?.thread?.id ?? r.json?.id ?? ''))
   }
   ok('board', await w.api(m, 'PUT', `/api/v1/tasks/${o.taskId}/board`, { html: `<h2>Rehearsal board ${o.tag}</h2><p>Two projects.</p>` }))
-  for (const p of ['p-launch', 'p-hiring']) ok(`board project ${p}`, await w.api(m, 'PUT', `/api/v1/tasks/${o.taskId}/board/projects/${p}`, { title: `Project ${p} ${o.tag}` }))
+  for (const p of ['p-garden', 'p-library']) ok(`board project ${p}`, await w.api(m, 'PUT', `/api/v1/tasks/${o.taskId}/board/projects/${p}`, { title: `Project ${p} ${o.tag}` }))
   // The node asks the busy task something and waits for its answer.
   ok('the node\'s own request', await w.api(m, 'POST', '/api/v1/messages', { to: o.busyTaskId, text: `ROUND node asks ${o.tag}`, expect_reply: true }, undefined, asSession(o.sid)))
   const requests: string[] = []

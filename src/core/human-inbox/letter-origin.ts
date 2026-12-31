@@ -1,7 +1,6 @@
 /**
- * Who a letter is FROM, in one value every inbox surface reads (2026-11-04: a Walnut task's
- * decision letter named an outside company in its subject, and the user took it for a new mail
- * from that company; it took three messages to learn it came from his own task).
+ * Who a letter is FROM, in one value every inbox surface reads. A letter's subject can name an
+ * outside sender, so without an origin a task's own letter can be mistaken for outside mail.
  *
  * Every letter in the inbox is Walnut's own: a task's, an Inbox Triage run's, Walnut's own
  * notice, a plugin's, or a script calling Walnut's API. None is outside mail, so each surface
@@ -70,7 +69,7 @@ export function letterOriginOf(
 
 /**
  * The origin as one short line, for a surface with no room for a badge (a phone push title, the
- * bell's card, a desktop notification): `Task “Ship the mail digest”`, `Inbox Triage`, `Walnut`.
+ * bell's card, a desktop notification): `Task “Repaint the shed”`, `Inbox Triage`, `Walnut`.
  */
 export function letterOriginLine(origin: Pick<LetterOrigin, 'kind' | 'name'>, maxName = 0): string {
   // A cap shortens the name itself, so a long task title never loses its closing quote.

@@ -3,8 +3,8 @@
  *
  *   ready    the night's latest asleep or in-bed sample ended at least 30 min before an
  *            upload made at or after 05:00 local (the person is up and the data
- *            has stopped growing; an upload at 3am during a bathroom trip is not
- *            the end of the night)
+ *            has stopped growing; an upload before 05:00 can fall in a pause in
+ *            the sleep samples, so it does not mark the end of the night)
  *   missing  10:30 local came and no night arrived
  *
  * Event driven and cheap: the ready check runs after each sync (one indexed MAX

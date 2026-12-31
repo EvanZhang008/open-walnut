@@ -61,8 +61,8 @@ export function walnutHostDown(s: DownFields, prev?: DownFields | null): boolean
  * The gauge's reading: 1 down, 0 up or not Walnut's to clear, null when nothing is known yet (a
  * dial that runs with no failure this count saw: a first dial, or the minutes after a restart,
  * whose fast re-dials keep a host in `tunnel` most of the time). A null leaves the minute without
- * a sample, so a period's last reading stays the last thing known. 2026-12-04: each Mac restart
- * gave home-pc, away all day, three minutes of 0, and the alarm took three hours to ring again.
+ * a sample, so a period's last reading stays the last thing known. A 0 here would clear the alarm for a
+ * host that is still down each time the server restarts, and delay its next ring.
  */
 export function hostDownReading(s: DownFields, walnutDown: boolean, asleep: boolean): 1 | 0 | null {
   if (walnutDown) return asleep ? 0 : 1

@@ -151,8 +151,8 @@ export async function macSide(host: string): Promise<MacSide | null> {
 
 /**
  * Refuses `p` on a Mac when it is in a place macOS guards: reading or writing there puts a
- * permission dialog on that Mac's screen, and the copy would wait in it (2026-11-03: host_exec's
- * `du ~/Library/Caches` sat in one for 6 minutes on someone else's Mac).
+ * permission dialog on that Mac's screen, and the copy would wait in it until someone answers
+ * (a plain `du ~/Library/Caches` through host_exec can block the same way).
  */
 export async function refuseMacPlace(host: string, p: string, mac: MacSide | null, how: 'read' | 'write'): Promise<void> {
   const place = mac && macPlace(p, mac)

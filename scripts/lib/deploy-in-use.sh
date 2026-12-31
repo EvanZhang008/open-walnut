@@ -298,8 +298,8 @@ dq_wait_quiet_for() {
 
 # Right before the stop (dev-prod.sh, after the publish and the sweeps that follow dq_wait_quiet):
 # someone who came back to Walnut since the wait let the restart go holds it again, within what is
-# left of DQ_QUIET_MAX (2026-12-17 20:28Z: a 219 s wait ended, he typed again 6 s before the switch,
-# and a request of his took 8.1 s). Sets DQ_QUIET_HELD as dq_wait_quiet does.
+# left of DQ_QUIET_MAX: input can resume between the end of the wait and the switch, and a request
+# sent then is slow while the new server warms up. Sets DQ_QUIET_HELD as dq_wait_quiet does.
 # dq_quiet_seen: someone's input is younger than DQ_QUIET, on a deploy that waits for one (not
 # urgent); DQ_QUIET_BACK holds "<age> <source>". dq_quiet_back: and dq_quiet_recheck would wait for
 # it, so dev-prod.sh first puts the CLI's dist back on the build the running server serves.

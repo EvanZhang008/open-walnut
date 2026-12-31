@@ -158,18 +158,16 @@ export const LETTER_BODY_MAX_BYTES = 200 * 1024;
 
 /**
  * Cap for an HTML body, which is the one field that legitimately carries inline
- * MEDIA: a daily digest embeds its podcast as a base64
+ * MEDIA: a letter can embed an audio recording as a base64
  * `<audio src="data:audio/mpeg;base64,…">`, and a short clip the same way with
  * `<video>`. Splitting it out (rather than raising the plain cap too) keeps the
  * fields that live in index.json, and the preview work every letter pays, as
  * small as they were.
  *
- * 100MB, and the number is a DISK sanity bound, not a transport ceiling. An
- * earlier version of this comment claimed the ceiling belonged to the transport
- * (one 32MB WebSocket frame on the phone's bridge hop). That was true only
- * because the body used to ride INLINE inside the letter JSON, which is a
- * design choice, not a law: a body over LETTER_INLINE_BODY_MAX_BYTES now leaves
- * the envelope entirely and moves in bounded batches at both edges.
+ * 100MB, and the number is a DISK sanity bound, not a transport ceiling. The
+ * 32MB WebSocket frame on the phone's bridge hop does not limit it, because a
+ * body over LETTER_INLINE_BODY_MAX_BYTES leaves the letter JSON entirely and
+ * moves in bounded batches at both edges.
  *
  *   in   — a big payload rides a FILE on the sender's host, and the hub pulls it
  *          back in HUMAN_INBOX_CHUNK_BYTES slices (gateway `argsFile`, or the
@@ -178,7 +176,7 @@ export const LETTER_BODY_MAX_BYTES = 200 * 1024;
  *          cloud replica each Range is served by looping the same bounded
  *          `server.human-inbox.body` pull, so no single frame ever holds it all
  *
- * So neither direction has a whole-body frame to blow up any more, and 100MB is
+ * So neither direction has a whole-body frame to blow up, and 100MB is
  * just "one letter must not quietly eat the disk". 100MB of base64 audio is
  * roughly two and a half hours of speech.
  *
@@ -208,10 +206,10 @@ export const LETTER_INLINE_BODY_MAX_BYTES = 1024 * 1024;
  * relay of a body Range over the bridge.
  *
  * 2MB matches MAX_BRIDGE_FILE_BYTES (routes/file-content-bridge.ts) and the
- * daemon twins' fs.readRange budget — deliberately the same number, because
- * this is the same lesson: a frame that big survives the corporate SSH proxies
- * that kill larger ones, and sits far under the 32MB maxPayload that `ws`
- * enforces by closing the socket with 1009 before any handler runs.
+ * daemon twins' fs.readRange budget. The number is deliberately the same,
+ * because the same limits apply: an SSH proxy on the path may drop larger
+ * frames, and 2MB sits far under the 32MB maxPayload that `ws` enforces by
+ * closing the socket with 1009 before any handler runs.
  */
 export const HUMAN_INBOX_CHUNK_BYTES = 2 * 1024 * 1024;
 

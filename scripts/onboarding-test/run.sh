@@ -114,7 +114,7 @@ case "$TARGET" in
     PROBE_CMD="bash ~/probe.sh $PROBE_ARGS"
     ;;
   ssh)
-    # Any box the operator can already reach: a teammate's dev desktop, a VM, a
+    # Any box the operator can already reach: a remote Linux machine, a VM, a
     # container. Nothing is provisioned or torn down, so the findings describe
     # THAT machine as it stands, not a blank one; the `system` step says what it had.
     need_cmd ssh "install OpenSSH"

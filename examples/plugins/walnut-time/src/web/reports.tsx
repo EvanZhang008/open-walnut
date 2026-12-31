@@ -8,11 +8,10 @@ import { Segmented } from './host-controls'
  * The scope bar, the Agents tab, and the pieces both report tabs draw with. The
  * Overview tab itself is overview.tsx; the folds it reasons about are time-scope.ts.
  *
- * Your time and agent runtime never share a row, a bar, or a headline number, and that
- * split is a scar. The first cut put a small human number and a big agent number in the
- * same row and stacked both into one bar; the user read "8h 57m" as their own working
- * day and reported the data as wrong. The Overview shows both clocks at once, side by
- * side, and the Agents tab holds the full fleet list.
+ * Your time and agent runtime never share a row, a bar, or a headline number. Agent
+ * runtime is usually much larger than human time, so a combined row or stacked bar
+ * makes the agent total look like the reader's own time. The Overview shows both clocks
+ * at once, side by side, and the Agents tab holds the full fleet list.
  *
  * Everything here is a client-side fold over ONE summary fetch: scope, project and kind
  * filters all read `days[].tasks[]`, which already carries `byKind` and the server's
@@ -56,8 +55,8 @@ export interface Row {
 /**
  * A day switcher, not a set of canned ranges.
  *
- * "Today / Yesterday / Last 7 days" could not answer "what about Tuesday?", which is
- * most of what anyone asks a time report. So the scope is the Timeline's own gesture
+ * Canned ranges such as "Today / Yesterday / Last 7 days" cannot select an arbitrary
+ * single day, which a time report must support. So the scope is the Timeline's own gesture
  * (walk days, jump back to today) plus a length toggle, and both report tabs read it.
  */
 export function ReportFilters({

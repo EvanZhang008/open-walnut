@@ -1,6 +1,6 @@
 /**
- * The codes a failure on the Mac is answered with: the whole of what leaves the Mac about an error (the VP's rule of 12-22: free text is
- * never carried, an error is its code). One list, MAC_ERROR_CODES, for the dialed-in agent (machine-agent.ts) and for the Mac's own
+ * The codes a failure on the Mac is answered with: the whole of what leaves the Mac about an error (free text is
+ * never carried, since it can hold private details; an error is its code). One list, MAC_ERROR_CODES, for the dialed-in agent (machine-agent.ts) and for the Mac's own
  * programs of the sheet (real/mac/gate-facts.ts, judge-evidence.ts, step-report.ts). The full text stays in a file on the Mac.
  */
 

@@ -170,20 +170,18 @@ dq_busy_load() {
 # Right before production is stopped (dev-prod.sh, after the build and the smoke boot): the stop
 # waits while the Mac's 1-minute load is over WALNUT_DEPLOY_STOP_BUSY_LOAD (3) per CPU, at most
 # WALNUT_DEPLOY_STOP_BUSY_SECS (0: it does not wait) from the start of that wait, and goes once it eases. Lower than
-# the build's line (DQ_BUSY_LOAD, 4): the server warns at 2 per CPU, and 8 of those 9 starts were
-# over 3. Read after the wait for a pause in the input, the last long wait before the stop. The build's own wait for a busy Mac ends when the
+# the build's line (DQ_BUSY_LOAD, 4): the server warns at 2 per CPU, and a start
+# over 3 is slow for every window. Read after the wait for a pause in the input, the last long wait before the stop. The build's own wait for a busy Mac ends when the
 # build starts; the restart came minutes later at whatever load the Mac then had. A new server
 # refills its caches and catches up every window, and the deploy checks it in Chromium, beside what
-# loads the Mac: 2026-12-18 17:00Z to 12-19 07:36Z, 9 of 21 server starts logged "machine heavily
-# overloaded at server start" (load 34 to 112 on 14 cores), and after the one at 19:33:11Z (load
-# 86) 110 of the user's 143 keys in Chrome took over 50 ms for four minutes. A Deploy-Urgent commit
+# loads the Mac. A start on an overloaded machine logs "machine heavily overloaded at server start"
+# and can leave input in the browser slow for minutes. A Deploy-Urgent commit
 # waits for nothing. WALNUT_DEPLOY_STOP_BUSY_POLL_SECS (10) is how often it looks.
 # One cap over every wait between a ready build and the stop: a pause in the input, the Mac's load, a
 # dictation, and the looks repeated after them. dev-prod.sh starts it once the gap since the
 # last restart is over (dq_stop_clock); each wait then lasts at most what is left (dq_stop_left).
-# 2026-12-23: a build was ready at 00:54:54Z and production stopped at 01:32Z, after 18 minutes for a
-# pause, 15 for the load, 1 for a pause again and a dictation that could have held 30 more, each within
-# its own bound. A dictation cut by the restart goes on after it (the recorder keeps the clip and sends
+# Without it the waits add up: each stays within its own bound, yet together they can hold a ready
+# build far longer than any one of them allows. A dictation cut by the restart goes on after it (the recorder keeps the clip and sends
 # it again). Not under it, and none of its time counts: a task move (one that takes 15 minutes would be
 # cut by every restart; it keeps DQ_MOVE_HOLD), a freeze (a person set it) and a sleeping Mac (it cannot
 # restart). A pause in his input, a dictation included (dq_input_age), may take longer: until DQ_QUIET_GAP
@@ -245,9 +243,9 @@ dq_hold_busy() {
 DQ_WAKE_SETTLE="${WALNUT_DEPLOY_WAKE_SETTLE_SECS:-300}"
 [[ "$DQ_WAKE_SETTLE" =~ ^[0-9]+$ ]] || DQ_WAKE_SETTLE=300
 # After any wake a busy Mac holds the build for up to this long, however old the waiting commit:
-# the time it slept used no busy budget (2026-12-12 06:13Z: the Mac woke after a night's sleep,
-# the busy bound counted from the 03:47Z commit had run out at 05:07Z, and the build began five
-# minutes after the wake at a load of 282 on 14 cores while the user waited 30 s for the app).
+# the time it slept used no busy budget. A busy bound counted from the commit alone can run out
+# during sleep, and the build would then begin right after the settle time, at the high load that
+# follows a wake, and make the app slow to respond.
 # Bounded per wake, so wakes every few minutes on a closed lid hold nothing once it stays open.
 # The same window follows the end of every other hold of the build (a freeze, Walnut in use, a move,
 # a full disk: held_at in dq_runner), whose time spent no busy budget either.

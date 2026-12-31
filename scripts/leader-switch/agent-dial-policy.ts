@@ -1,6 +1,6 @@
 /**
- * What a dialed-in agent (machine-agent.ts `--dial`: the Mac, and the fake Mac that stands in for it) answers. The user's rule: no copy
- * of his data leaves the Mac for clouddev. So every operation is in one class here, and a test (tests/scripts/mac-judge-on-mac.test.ts)
+ * What a dialed-in agent (machine-agent.ts `--dial`: the Mac, and the fake Mac that stands in for it) answers. Private data of the Mac's
+ * account must not reach the driver host. So every operation is in one class here, and a test (tests/scripts/mac-judge-on-mac.test.ts)
  * fails when a new operation is in none:
  *
  *   machine-ops.ts WRITES   its places must be inside the root already (placesOutside), and what it answers is of those places
@@ -50,7 +50,7 @@ export const DIAL_PIDS: Partial<Record<OpName, number>> = { envOfPid: 0, procInf
 export const DIAL_PLAIN: Partial<Record<OpName, string>> = {
   alive: 'a boolean', listenerPid: 'a pid number', now: 'a clock reading', ping: 'a clock reading', wallEdge: 'a clock reading',
   runtime: 'the agent\'s own bun and checkout, in the root',
-  addresses: 'the Mac\'s own interface addresses (network facts, no file or process): the NAT check from clouddev dials them (nat.txt)',
+  addresses: 'the Mac\'s own interface addresses (network facts, no file or process): the NAT check from the driver host dials them (nat.txt)',
   tunnel: 'ok, or a code (ssh\'s own error text stays in AGENT_ERRORS)',
   http: 'a request only to a port a process of the run listens on (machine-ops.ts rehearsalListens): B\'s own server',
   probeIsolation: 'connect results to the given ports and the run listeners\' addresses',

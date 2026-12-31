@@ -97,10 +97,10 @@ const COMPOUND_SEPARATOR = '[\\s_.\\-]{1,3}';
 
 /**
  * Does `term` occur in `text` as a whole word? Latin/digit terms demand a
- * word boundary on both sides — plain .includes() let "star" match "Quick
- * START 分类错误" and "Don't STARve", which handed coverage credit to garbage
- * rows on the 2026-08-20 eval ("star system removed" ranked two false
- * substring hits above the real session). CJK terms keep substring semantics:
+ * word boundary on both sides: plain .includes() lets "star" match "Seed
+ * STARTER 浇水清单" and "STARCH for the rye order", which hands coverage
+ * credit to unrelated rows and can rank false substring hits above the
+ * result that has the whole word. CJK terms keep substring semantics:
  * CJK text has no word delimiters, so a boundary requirement would be wrong
  * by construction. `text` must already be lowercased (terms come lowercased
  * from splitQueryTerms).

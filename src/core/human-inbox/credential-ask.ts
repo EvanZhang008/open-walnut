@@ -11,7 +11,7 @@ export const ALSO_MAX = 8
 /**
  * The most machines one letter holds besides its own, after folds: more than any one user's machines.
  * An ask past it is a letter of its own, and the full letter says so (credential-full.ts), never a
- * machine dropped without a word (Walnut VP, 12-22).
+ * machine dropped without a word.
  */
 export const LETTER_ALSO_MAX = 31
 
@@ -148,8 +148,8 @@ function scopeAfterFold(asked: CredentialScope, first: CredentialScope): Credent
 
 /**
  * `asked` says other words of what stops, or another command, for a credential the open letter asks already, of the same
- * expiry: the letter takes them with no turn and no news (2026-12-27: a card named the certificate that had
- * run out, and not the cookie due at 9:40 whose monitors would stop).
+ * expiry: the letter takes them with no turn and no news. Otherwise a card could go on naming a credential that
+ * has already run out, and not the one about to expire and what stops with it.
  */
 export function credentialStopsChanged(asked: CredentialAsk, first: CredentialAsk): boolean {
   const held = credentialScopes(first)

@@ -6,17 +6,17 @@ import { dayLabel, formatDuration } from './time-timeline'
 import { DirectionMark } from './fold-chevron'
 
 /**
- * Overview — the four numbers first, then the week, then where the time went.
+ * Overview: the four numbers first, then the week, then where the time went.
  *
  * It answers three questions at once because they are asked at once: how much today,
  * how much per day lately, and how much of that was the agents. Cards, then the trend,
- * then the task breakdown; the ranked bars used to be at the top and pushed the week's
- * shape below the fold, which made "am I above or below my average?" a scroll away.
+ * then the task breakdown: ranked bars at the top would push the week's shape below
+ * the fold and put the comparison with the daily average a scroll away.
  *
  * The two clocks are always both on screen and never summed. Agents run in parallel,
- * so a combined figure can exceed the wall clock; a reader once read an agent's 8h57m
- * as their own working day and reported the data as broken. Hence a separate card, a
- * separate bar, a separate hue — and the Agents tab for the full list.
+ * so a combined figure can exceed the wall clock, and agent runtime shown without its
+ * own label is easily mistaken for the reader's own time. Hence a separate card, a
+ * separate bar, a separate hue, and the Agents tab for the full list.
  */
 
 /** Agent rows on the Overview. Past this it is the Agents tab's question. */

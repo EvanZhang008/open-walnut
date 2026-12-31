@@ -66,7 +66,7 @@ export interface GateFacts {
   /**
    * Whether `rows[].start` is the true UTC second: ps's lstart is the Mac's local time, converted with the zone's own rules
    * (mac-clock.ts). False without a zone (an older gate, or the offset alone): then each start is the Mac's local wall time read as
-   * if it were UTC, and is printed as local time, never with a Z (run c509f8 printed 19:05:59 PST as 19:05:59Z); a run refuses
+   * if it were UTC, and is printed as local time, never with a Z (a local 12:00:00 shown as 12:00:00Z would name the wrong instant); a run refuses
    * such a gate (gateClockRefusal, in judgeMacGate).
    */
   startsUtc: boolean

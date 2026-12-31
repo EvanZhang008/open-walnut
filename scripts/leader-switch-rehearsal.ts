@@ -445,7 +445,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       if (confined) {
         // Every file (not a folder: a folder's time moves with what is made or removed in it) created or changed
         // since the marker, outside B's root and A's places (and /proc, /sys, /dev), each place by every name it has
-        // here (this account's home is mounted as /home/<user> and /local/home/<user>). The places other sessions
+        // here (a home can be mounted under two prefixes, and each file must be matched by both). The places other sessions
         // write too (the repo's shared git dir, this task's folder, the account's real home) are listed apart, not counted.
         const aliases = (p: string): string[] => {
           const r = (() => { try { return fs.realpathSync(p) } catch { return p } })()

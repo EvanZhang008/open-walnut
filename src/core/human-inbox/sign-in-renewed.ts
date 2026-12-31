@@ -2,11 +2,9 @@
  * A machine's sign-in was renewed: every open letter that asked for it stops asking.
  *
  * One letter holds a whole sign-in round, several machines from several senders (credential-ask.ts),
- * and only Walnut's alert closed it, for the one machine it watches. 2026-12-22: the user had signed in
- * again on the Mac and on the dev box, and the letter stayed open under last night's expiry. The
- * renewal closed the letter the alert held then, not the one an earlier expiry had opened; and the
- * dev box's check, whose ask had joined it, had been told the letter was not its to close, with no
- * way to say its part was done. So:
+ * so a renewal has to reach every letter, not only the one Walnut's alert holds for the machine it
+ * watches: an earlier expiry may have opened another letter, which would stay open after the renewal.
+ * A sender whose ask joined a letter it may not close also needs a way to say its part is done. So:
  *   - the certificate alert takes this machine's older expiries out of every open letter
  *     (clearRenewedSignIns), and closes Walnut's own sign-in letters with nothing left;
  *   - a sender says a machine it checked was renewed (reportSignInRenewed, `human_inbox_mark renewed`).

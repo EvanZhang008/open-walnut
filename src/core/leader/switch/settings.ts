@@ -9,7 +9,7 @@
  *     - { id: w1, dir: /srv/walnut-witness/w1 }   # a directory on this computer
  *     - id: w2                   # a witness kept by another machine, reached by up to three ways:
  *       machine: <machine id>    #   a: a caller ON that machine opens the record itself
- *       host: dev-box            #   c: the leader's link to that machine's service (a `hosts` alias, or a machine id)
+ *       host: box-one            #   c: the leader's link to that machine's service (a `hosts` alias, or a machine id)
  *       url: https://box/leader-witness  # b: a direct door (witness-door.ts), no leader link needed
  *       key: <64 hex>            # the witness's own key, minted at setup (sensitive: config-redact.ts)
  *       relay: w-k               #   relay: also through the door of that witness (the companion), which passes the

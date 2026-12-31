@@ -2,11 +2,9 @@
  * A page in Walnut's agent window keeps running while an agent works in it, with the window still
  * behind the person's.
  *
- * 2026-11-17, the user's Chrome: with the agent window covered (where it always stays now), Chrome
- * counts its pages as hidden: a video the page makes from a picked file never loads (readyState
- * stays 0) and requestAnimationFrame never runs, so a site's video upload sat at "Uploading" for
- * good, and its Post button's checks never finished (no post was made). Measured in Chromium: a
- * hidden tab's blob video stays at readyState 0; with the debugger's
+ * The agent window stays covered, and Chrome counts the pages of a covered window as hidden: a
+ * video made from a blob never loads (readyState stays 0) and requestAnimationFrame never runs, so
+ * any page work that waits for either never finishes. With the debugger's
  * Emulation.setFocusEmulationEnabled the same tab counts as on screen and in focus
  * (visibilityState "visible"), the video loads and frames run. It changes nothing on screen: no
  * window is shown, raised or focused, no tab switched (Playwright sets it on every page it drives
@@ -14,7 +12,7 @@
  *
  * So any step of an agent's in its own tab of the agent window, on a page Chrome counts as hidden,
  * holds the tab's debugger session with focus emulation on for AWAKE_MS, and each later step there
- * keeps it that long again (an upload or a submit is still being processed while the agent waits
+ * keeps it that long again (the page may still be processing a step while the agent waits
  * and looks). Chrome's debugging bar shows while it lasts, as it does after a real-input step. It
  * ends like any lingering hold (cdp.ts linger): the agent lets the tab go, the person takes it
  * over, cancels Chrome's debugging bar or turns real input off. Never in a tab of the person's, and

@@ -13,14 +13,14 @@
  * tests/core/leader/switch/outward-doors-ratchet.test.ts fails when a new outward door
  * appears without the check.
  *
- * The same doors keep a copy of the person's data off his real accounts. A server on such a copy
+ * The same doors keep a copy of a user's data off the live accounts. A server on such a copy
  * (an ephemeral server, a snapshot the ephemeral launcher marked: accountIsolationReason in
  * core/remote-sync-isolation.ts) holds its mail accounts, calendars, trackers and plugins with their
  * live credentials, so
  * at boot it closes every door that reaches an account (DOOR_REACH 'account', closeAccountDoors),
  * whatever the permit says. Such a door asks `accountDoorsGuarded()` instead of
  * `leaderPermitActive()`; tests/core/leader/switch/account-doors-isolation.test.ts holds it
- * (2026-11-27: an ephemeral server's Mail page marked real Gmail messages read).
+ * (without it, opening the Mail page of an ephemeral server would mark messages read in the live mailbox).
  */
 
 import { heldDoorWords, needsOpIdWords, replicaGuardsAccounts, replicaSendPathInstalled, replicaSender } from './replica-doors.js'

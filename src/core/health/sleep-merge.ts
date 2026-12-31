@@ -4,7 +4,7 @@
  * Merge (Apple's documented source priority, see source-order.ts): for each class
  * (inBed; the asleep stages plus awake) sweep over time, and at every instant the
  * highest-ranked source covering it wins. Lower sources fill only time no higher
- * source covers. So a Watch that dies at 3am keeps the first half of the night
+ * source covers. So a source that stops partway keeps the part it recorded,
  * and an app that kept recording fills the rest.
  *
  * Walnut's own rules (labelled as such in the caveats, not Apple's):
@@ -20,8 +20,8 @@
  *     source won (stagesCoverage 0..1), never extrapolated;
  *   - sleep recorded within 3 h of the main night, on the same wake date, with the
  *     split between them, is REPORTED (`unrecordedGaps` plus a caveat), never
- *     joined. A 70 min hole with nothing recorded (a Watch battery, a sensor off
- *     the wrist) otherwise reads as a 03:00 wake plus a long "nap", and nothing in
+ *     joined. A hole of RUN_JOIN_GAP_MS or more with nothing recorded (a device off
+ *     or not worn) otherwise reads as an early wake plus a long "nap", and nothing in
  *     the samples tells that apart from a real wake: Apple documents no rule for
  *     joining sleep across a recording gap, so Walnut does not invent one.
  */

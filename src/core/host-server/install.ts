@@ -16,9 +16,9 @@
  *     data/ logs/ run/           the same, for the one Walnut that installed here before the split
  *     incoming/                  uploads, install logs, failure notes
  *
- * Two Walnuts may install a server on the same host (2026-11-03: a host shared by
- * two people's Walnuts): each gets its own data, log and run dirs, named by its
- * walnut id (walnutDirs), and a prune keeps every build another Walnut lists.
+ * More than one Walnut may install a server on the same host, so installs must not
+ * collide: each gets its own data, log and run dirs, named by its walnut id
+ * (walnutDirs), and a prune keeps every build another Walnut lists.
  *
  * The cloud companion still installs the Mac's dist build with its dependencies
  * in the same layout (installScript, run by the box itself: companion-build/box.ts),

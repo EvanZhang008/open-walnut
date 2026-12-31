@@ -6,10 +6,10 @@ import Foundation
 // back once the moment came: the page's own answer about unsaved text (UnsavedAnswer,
 // UnsavedHold), and the native notice that asks the person (MemoryNoticeState).
 //
-// The rule these keep (2026-11-30): a page at forceBytes or above is never left growing with no
-// action and no sign. That day one page process grew from 2 GB to 14.1 GB over twelve hours,
-// every recycle "held back (unsaved_work)" (the user away for an hour of it), because the notice
-// had been shown and put off once at 2.2 GB, and once per process was all it ever showed.
+// The rule these keep: a page at forceBytes or above is never left growing with no action and no
+// sign. A notice shown only once per process is not enough: put off early, it leaves every later
+// recycle "held back (unsaved_work)" in silence while the page process grows without limit, also
+// with no one at the Mac.
 //
 // Foundation only, like WebContentPolicy.swift: `scripts/test-desktop.sh` compiles it into a
 // plain test binary.
@@ -109,8 +109,8 @@ struct UnsavedHold {
 /// for is a page process that no longer paints: a notice in the page would be
 /// as blank as the rest of it.
 ///
-/// It is the last resort, never the way memory is handled: on 2026-11-11 it was seen
-/// to come back every ten minutes, and a person must not have to reload that
+/// It is the last resort, never the way memory is handled: a notice that comes
+/// back every few minutes would make a person reload far too
 /// often. The quiet swap at the person's next short pause is the way: it keeps
 /// the URL and every draft, so a critical page whose swap only waits for a pause
 /// (or for its process to come of age) shows nothing. The notice shows only when
@@ -123,9 +123,9 @@ struct MemoryNoticeState {
     /// How long a critical page may wait for the quiet swap before the notice shows.
     static let quietWindow: TimeInterval = 300
     /// How long a page must stay critical before even a hold only the person can end shows the
-    /// notice. A drawing redraw lifts the page 500 to 750 MB for about a minute and falls back by
-    /// itself (2026-11-29: 1392, 1944, 1207 MB; 2276 then 1962, 1633 MB a minute apart), and a
-    /// notice judged on that spike asked for a reload nothing needed.
+    /// notice. A drawing redraw can lift the page by several hundred MB for about a minute and
+    /// falls back by itself, and a notice judged on that spike would ask for a reload nothing
+    /// needs.
     static let spikeWindow: TimeInterval = 150
     /// Holds that only the person can end: no pause will swap such a page.
     static let needsPerson: Set<String> = ["unsaved_work", "page_no_answer", "rate_limited"]
@@ -142,9 +142,8 @@ struct MemoryNoticeState {
     private var lastTier = 0
 
     /// One sample in, whether the notice should be on screen out. Once up it is
-    /// kept through the dips under the threshold a bloated page makes (2404,
-    /// 2168, 2214, 1993 MB a minute apart on 11-08) until the page is back under
-    /// the warn level, the person dismisses it, or its process is replaced (`reset`).
+    /// kept through the dips under the threshold a bloated page makes from one
+    /// sample to the next until the page is back under the warn level, the person dismisses it, or its process is replaced (`reset`).
     mutating func update(level: FootprintLevel, tier: Int = 0, verdict: WatchdogVerdict, now: Date) -> Bool {
         if level == .normal {
             shown = false
@@ -152,7 +151,7 @@ struct MemoryNoticeState {
             return false
         }
         // A reload or swap goes now: the page after it is a new wait, never the rest of this one
-        // (2026-12-03: a clock begun about 00:19, before a 00:23 reload, showed the notice at 00:32).
+        // (a clock begun before the reload would show the notice too early after it).
         if case .recycle = verdict { shown = false; criticalSince = nil; return false }
         lastTier = tier
         if shown {
@@ -160,8 +159,8 @@ struct MemoryNoticeState {
             return true
         }
         // The wait counts only an unbroken run of critical samples: a page that fell back under
-        // the recycle level was not waiting, and a later spike starts it over (2026-11-29, the
-        // notice showed 11 s into a one-minute spike, on a wait that began at an earlier one).
+        // the recycle level was not waiting, and a later spike starts it over (a wait carried over
+        // from an earlier spike would show the notice seconds into a short one).
         guard level == .critical else { criticalSince = nil; return false }
         // A page still booting after a reload or swap is not waiting for anything: its size says
         // nothing yet, and its first grown-up sample starts the wait.
@@ -198,7 +197,7 @@ struct MemoryNoticeState {
 
     /// The app loaded the page again in its own process (a server found again). The
     /// process and its memory are the same, so a notice already shown in it is not shown again
-    /// at that tier (on 2026-11-29 it was seen to keep coming back): only a new process, or a page
+    /// at that tier (it would come back on every load): only a new process, or a page
     /// grown past another forceBytes, makes it news again.
     mutating func pageLoadedAgain() {
         shown = false

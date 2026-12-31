@@ -17,10 +17,10 @@
 // side when the rendering changes, and neither one is a test oracle.
 
 const bodies = [
-  `Here is what the trace actually shows.
+  `Here is what the oven timer log shows.
 
 <div style="border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:10px;padding:12px 16px;background:var(--bg-secondary)">
-<b style="color:var(--accent)">Conclusion</b><br>The retry storm is the symptom; the cache stampede is the cause.
+<b style="color:var(--accent)">Conclusion</b><br>The late rye order is the symptom; the slow oven timer is the cause.
 </div>
 
 The rest of this reply is ordinary markdown, so it stays a native text row.`,
@@ -41,19 +41,19 @@ The rest of this reply is ordinary markdown, so it stays a native text row.`,
   <div style="background:#f0fdf4;color:#14532d;padding:10px;border-radius:8px;flex:1 1 120px">Fails open</div>
 </div>`,
 
-  // A background pinned with the text colour left to inherit, which is what real
-  // replies keep writing (16 of 25 production rich messages did). The nested
+  // A background pinned with the text colour left to inherit, which is a common
+  // shape in model replies. The nested
   // `<code>`/`<blockquote>`/`<a>` carry the app's own themed colours, so this card
   // is also the one that shows whether a paired panel switches the whole variable
   // set or only its own `color`.
   `<div style="background:#fff5f5;padding:10px;border-radius:8px">
-  Retry budget exhausted after the third attempt.
+  The paper boat sank after the third lap.
 </div>
 
 <div style="background:#f0f0f0;padding:10px;border-radius:8px;margin-top:8px">
-  Run <code>stat /tmp/oom-dash/ghost-file-*.log</code> before touching the queue.
-  <blockquote>The daemon owns the pipe, not the server.</blockquote>
-  <a href="https://example.com/runbook">Runbook</a>
+  Run <code>stat /tmp/seed-list/garden-bed-*.log</code> before watering the beds.
+  <blockquote>The timer owns the valve, not the hose.</blockquote>
+  <a href="https://example.com/garden">Garden guide</a>
 </div>
 
 <div style="background:#161b22;padding:10px;border-radius:8px;margin-top:8px">
@@ -63,7 +63,7 @@ The rest of this reply is ordinary markdown, so it stays a native text row.`,
   // SVG text is painted by `fill`, whose initial value is BLACK. A label that sets
   // none is invisible on a dark page, unless the diagram painted a light shape behind
   // it, in which case black is right and the page's near-white ink is what vanishes.
-  // Both were measured on real replies, so both are here.
+  // Both shapes must stay readable, so both are here.
   `<svg viewBox="0 0 260 40" style="width:100%;max-width:320px">
   <rect x="1" y="6" width="120" height="28" rx="6" fill="none" stroke="var(--accent)"/>
   <text x="10" y="24" font-size="11">outline: label is on the page</text>
