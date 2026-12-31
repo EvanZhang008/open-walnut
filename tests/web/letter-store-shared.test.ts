@@ -109,6 +109,19 @@ describe('one fetch, many surfaces', () => {
     expect(getLetterSnapshot().letters[0]).not.toHaveProperty('answered');
   });
 
+  it('an answer given here while a read was out stays: that read may be from before it', async () => {
+    const open = letter({ id: 'lt-1', type: 'action_required' });
+    serve([open, LIVE[1]!]);
+    await loadLetters();
+    let give = (_: LetterEnvelope[]): void => {};
+    listLetters.mockImplementationOnce(() => new Promise<LetterEnvelope[]>((r) => { give = r; }));
+    const read = loadLetters();
+    patchLetter('lt-1', { answered: { actionId: 'a', label: 'Sign it', at: 2_000 }, read: true });
+    give([structuredClone(open), LIVE[1]!]);
+    await read;
+    expect(getLetterSnapshot().letters.find((l) => l.id === 'lt-1')!.answered?.actionId).toBe('a');
+  });
+
   it('a load failure is reported without wiping what is on screen', async () => {
     await loadLetters();
     listLetters.mockRejectedValueOnce(new Error('offline'));

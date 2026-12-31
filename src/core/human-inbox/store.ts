@@ -1689,7 +1689,7 @@ export async function answerLetter(
     // matches every other thread turn).
     const note = boundThreadText(freeText);
     const by = input.by;
-    letter.answered = { actionId: action.id, label: action.label, at, ...(note ? { freeText: note } : {}), ...(by ? { by } : {}), ...(input.drewTo && !by ? { drewTo: input.drewTo } : {}) };
+    letter.answered = { actionId: action.id, label: action.label, at, ...(note ? { freeText: note } : {}), ...(by ? { by } : {}), ...(input.drewTo && !by ? { drewTo: input.drewTo } : {}), ...(letter.answered ? { was: letter.answered } : {}) };
     letter.thread.push({
       from: 'human',
       text: note ? `${action.label}: ${note}` : action.label,
@@ -1992,7 +1992,13 @@ export async function takeBackLetterTurns(rows: readonly string[]): Promise<Lett
     for (const t of letter.thread) {
       if (!wentAs(t, rows)) continue;
       t.delivery = { status: 'failed', at, reason: TAKEN_BACK, ...(t.delivery?.sessionId ? { sessionId: t.delivery.sessionId } : {}), ...(t.delivery?.row ? { row: t.delivery.row } : {}) };
-      if (letter.answered && !letter.answered.by && letter.answered.at === t.at) delete letter.answered;
+      if (letter.answered && !letter.answered.by && letter.answered.at === t.at) {
+        // A task's answer in his place, which its sender has, is not his to lose with his own.
+        if (letter.answered.was) letter.answered = letter.answered.was;
+        else delete letter.answered;
+      }
+      // Put in the archive as answered: it asks from the inbox again.
+      if (letter.archived && !letter.settled && (letter.archivedAt ?? 0) >= t.at) setArchivedFlag(letter, false);
     }
     return { ...letter };
   })));

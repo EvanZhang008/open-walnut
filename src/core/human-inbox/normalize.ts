@@ -12,6 +12,7 @@
 import {
   LETTER_TYPES,
   type LetterAction,
+  type LetterAnswer,
   type LetterRecord,
   type LetterSender,
   type LetterType,
@@ -120,6 +121,22 @@ function hasRecordedSender(raw: unknown): boolean {
   return typeof sid === 'string' && sid.length > 0;
 }
 
+/** `was`: a task's answer his own took the place of, one deep. */
+function normalizeAnswer(v: unknown, deep = true): LetterAnswer | undefined {
+  const a = v && typeof v === 'object' ? v as Record<string, unknown> : undefined;
+  if (typeof a?.actionId !== 'string') return undefined;
+  const was = deep ? normalizeAnswer(a.was, false) : undefined;
+  return {
+    actionId: a.actionId,
+    label: str(a.label, a.actionId),
+    at: typeof a.at === 'number' ? a.at : 0,
+    ...(typeof a.freeText === 'string' ? { freeText: a.freeText } : {}),
+    ...normalizeBy(a.by),
+    ...normalizePlace(a),
+    ...(was ? { was } : {}),
+  };
+}
+
 /** Which task answered in the user's place (LetterAnsweredBy); absent = the user. */
 function normalizeBy(raw: unknown): { by?: LetterAnsweredBy } {
   if (!raw || typeof raw !== 'object') return {};
@@ -198,9 +215,7 @@ function normalizeRecord(raw: unknown): LetterRecord | null {
   const r = raw as Record<string, unknown>;
   if (typeof r.id !== 'string' || !LETTER_ID_RE.test(r.id)) return null;
   const type = LETTER_TYPES.includes(r.type as LetterType) ? (r.type as LetterType) : 'info';
-  const answered = r.answered && typeof r.answered === 'object'
-    ? (r.answered as Record<string, unknown>)
-    : null;
+  const answered = normalizeAnswer(r.answered);
   const actions = normalizeActions(r.actions);
   return disableDuplicateItems({
     id: r.id,
@@ -227,18 +242,7 @@ function normalizeRecord(raw: unknown): LetterRecord | null {
     thread: normalizeThread(r.thread),
     ...(actions ? { actions } : {}),
     ...(r.items !== undefined ? { items: normalizeItems(r.items) } : {}),
-    ...(answered && typeof answered.actionId === 'string'
-      ? {
-        answered: {
-          actionId: answered.actionId,
-          label: str(answered.label, answered.actionId),
-          at: typeof answered.at === 'number' ? answered.at : 0,
-          ...(typeof answered.freeText === 'string' ? { freeText: answered.freeText } : {}),
-          ...normalizeBy(answered.by),
-          ...normalizePlace(answered),
-        },
-      }
-      : {}),
+    ...(answered ? { answered } : {}),
     ...(Array.isArray(r.taskRefs)
       ? { taskRefs: r.taskRefs.filter((t): t is string => typeof t === 'string') }
       : {}),

@@ -345,7 +345,8 @@ boardV1Router.get('/tasks/:id/board', route(async (req, res) => {
     marks: board?.marks ?? {},
     projects: board?.projects ?? {},
     checks: board ? boardCheckStates(board) : {},
-    choices: board?.choices ?? {},
+    // The queue row an answer went as and the answers before it are Walnut's own, for a take-back.
+    choices: Object.fromEntries(Object.entries(board?.choices ?? {}).map(([id, { row: _row, was: _was, ...c }]) => [id, c])),
     reminders: board?.reminders ?? {},
     section_seen: board?.section_seen ?? {},
     ...(board?.section_seen_agent ? { section_seen_agent: board.section_seen_agent } : {}),

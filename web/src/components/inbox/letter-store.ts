@@ -89,8 +89,14 @@ export function loadLetters(): Promise<void> {
   if (inflight) return inflight;
   inflight = (async () => {
     try {
+      const asked = new Map(snapshot.letters.map(l => [l.id, l.answered]));
       const letters = await listLetters();
-      const merged = letters.map(next => mergeLetterPatch(snapshot.letters.find(old => old.id === next.id) ?? next, next));
+      const merged = letters.map(next => {
+        const old = snapshot.letters.find(l => l.id === next.id);
+        // Answered here while this read was out: the read may be from before that answer, so it says nothing of it.
+        const during = old?.answered && !next.answered && old.answered !== asked.get(next.id) ? { answered: old.answered } : {};
+        return mergeLetterPatch(old ?? next, { ...next, ...during });
+      });
       lastLoadedAt = Date.now();
       commit({ ...snapshot, letters: merged, loaded: true, error: null });
     } catch (err) {

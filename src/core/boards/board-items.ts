@@ -409,7 +409,7 @@ export async function setBoardChoice(
       out = { choice: kept, changed: false, spec };
       return { ...current, choices: tookOver ? { ...current.choices, [id]: kept } : current.choices, reminders };
     }
-    if (human && prev) { const { was: _older, ...was } = prev; choice.was = was; }
+    if (human && prev) choice.was = answersBefore(prev, WAS_MAX);
     const choices = makeRoom(current.choices, id, specs, BOARD_MAX_CHOICES, 'answered choices');
     out = { choice, changed: true, spec };
     return { ...current, choices: { ...choices, [id]: choice }, reminders };
@@ -436,22 +436,35 @@ export async function endChoiceQuietly(taskId: string, id: string, why: string):
   return () => { if (ended) emitChanged({ taskId, kind: 'choice', choice: id, version: next.version }); };
 }
 
+/** How many answers before the one that stands a choice keeps, for him to take back several the task had not read. */
+const WAS_MAX = 8;
+const answersBefore = (c: BoardChoice, left: number): BoardChoice => { const { was, ...own } = c; return was && left > 1 ? { ...own, was: answersBefore(was, left - 1) } : own; };
+
+/** `c` without each answer that went as one of `rows`, down through those before it: what stands then, or none. Pure. */
+function withoutRows(c: BoardChoice | undefined, rows: readonly string[]): BoardChoice | undefined {
+  if (!c) return undefined;
+  const { was, ...own } = c, before = withoutRows(was, rows);
+  return c.row && rows.includes(c.row) ? before : { ...own, ...(before ? { was: before } : {}) };
+}
+
 /**
  * He took back what went as `rows` before the task read it: each choice of the Board of `taskId` one of them answered has the answer
- * before it again, or none, and then waits on him. The answers taken off, by choice.
+ * before it that he did not take back too, or none, and then waits on him. The answers taken off, by choice.
  */
 export async function takeBackChoices(taskId: string, rows: readonly string[]): Promise<Array<{ id: string; at: string }>> {
-  const its = (b: BoardFile | null): Array<[string, BoardChoice]> => Object.entries(b?.choices ?? {}).filter(([, c]) => !!c.row && rows.includes(c.row));
+  const went = (c: BoardChoice | undefined): boolean => !!c && ((!!c.row && rows.includes(c.row)) || went(c.was));
+  const its = (b: BoardFile | null): Array<[string, BoardChoice]> => Object.entries(b?.choices ?? {}).filter(([, c]) => went(c));
   if (!its(await getBoard(taskId).catch(() => null)).length) return [];
   let back: Array<[string, BoardChoice]> = [];
   const next = await updateBoard(taskId, (raw) => {
     const board = requireBoard(raw);
     back = its(board);
-    const choices = Object.fromEntries(Object.entries(board.choices).flatMap(([id, c]) => (back.some(([b]) => b === id) ? (c.was ? [[id, c.was]] : []) : [[id, c]])));
+    const choices = Object.fromEntries(Object.entries(board.choices).flatMap(([id, c]) => { const now = went(c) ? withoutRows(c, rows) : c; return now ? [[id, now]] : []; }));
     return back.length ? { ...board, choices } : board;
   });
   for (const [id] of back) emitChanged({ taskId, kind: 'choice', choice: id, version: next.version });
-  return back.map(([id, c]) => ({ id, at: c.text_at ?? c.at }));
+  // One he had answered again since: that answer stands, and only what it would go back to changed.
+  return back.filter(([, c]) => !!c.row && rows.includes(c.row)).map(([id, c]) => ({ id, at: c.text_at ?? c.at }));
 }
 
 /**

@@ -29,7 +29,7 @@ import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { answerLetterAndDeliver } from '../../src/core/human-inbox/letter-ops.js'
 import { awaitsUserDecision } from '../../src/core/human-inbox/open-decision.js'
-import { getLetter, sendLetter } from '../../src/core/human-inbox/store.js'
+import { answerLetter, getLetter, sendLetter, setArchived } from '../../src/core/human-inbox/store.js'
 import { getBoard, setBoardHtml } from '../../src/core/boards/board-store.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { deleteMessage, getQueue, markNextProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
@@ -185,6 +185,22 @@ describe('an answer to a letter that he takes back before the task read it', () 
     await vi.waitFor(async () => expect(await waits(l.id)).toBe(true), SOON)
     await asking(w, l.id, true)
   })
+  it('put in the archive after he answered: it is back in the inbox and asks', async () => {
+    const w = await node('Plum'), l = await letterOf(w, 'Approve the plum order')
+    await answers(w, l.id, await asking(w, l.id), 'press')
+    const row = await queued(w)
+    await setArchived(l.id, true)
+    await takesBack(w, row, 'Delete')
+    await vi.waitFor(async () => expect([await waits(l.id), (await getLetter(l.id))!.archived]).toEqual([true, false]), SOON)
+  })
+  it('over the answer a task gave in his place: that one stands again, for its sender has it', async () => {
+    const w = await node('Pear'), l = await letterOf(w, 'Approve the pear order')
+    await asking(w, l.id)
+    await answerLetter(l.id, { actionId: 'b', by: { sessionId: 'lead-pear', taskId: 'task-lead', name: 'Lead' } })
+    went(await call('POST', `/api/v1/human-inbox/${l.id}/answer`, { actionId: 'a' }))
+    await takesBack(w, await queued(w), 'Delete')
+    await vi.waitFor(async () => expect((await getLetter(l.id))!.answered).toMatchObject({ actionId: 'b', by: { taskId: 'task-lead' } }), SOON)
+  })
   it('its task closed on that answer is open again, and one that read it keeps it', async () => {
     const w = await node('Damson'), l = await letterOf(w, 'Approve the damson order')
     await answers(w, l.id, await asking(w, l.id), 'press')
@@ -232,5 +248,24 @@ describe('an answer to a Board choice that he takes back before the task read it
     went(await pick(w, { option: 'wood' }))
     await takesBack(w, await queued(w), 'Delete')
     await vi.waitFor(async () => expect((await choice(w))?.label).toBe('Stone'), SOON)
+  })
+  it.each([['one Delete after the other', false], ['one Stop for both', true]] as const)('two picks, neither read, both taken back by %s: it waits on him, with no answer left', async (_how, once) => {
+    const w = await board('Stable')
+    await card(w, 'needs')
+    went(await pick(w, { option: 'stone' }))
+    const first = await queued(w)
+    went(await pick(w, { option: 'wood' }))
+    const rows = await vi.waitFor(async () => { const all = (await getQueue(w.sid)).map((r) => r.id); expect(all).toHaveLength(2); return all }, SOON)
+    if (once) {
+      for (const r of rows) await deleteMessage(w.sid, r)
+      bus.emit(EventNames.SESSION_QUEUED_CANCELLED, { sessionId: w.sid, messageIds: rows, messages: ['', ''] }, ['web-ui'], { source: 'test' })
+    } else {
+      await takesBack(w, first, 'Delete')
+      expect((await choice(w))?.label, 'his newer pick stands').toBe('Wood')
+      await takesBack(w, rows.find((r) => r !== first)!, 'Delete')
+    }
+    await vi.waitFor(async () => expect(await choice(w)).toBeUndefined(), SOON)
+    await card(w, 'needs')
+    expect((await close(w)).status).toBe(409)
   })
 })

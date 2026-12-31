@@ -79,6 +79,8 @@ export interface LetterAnswer {
   by?: LetterAnsweredBy;
   /** Pressed on its thread's card, which went that far (org/request-replied.ts drawnTo): his answer reads the rest of its Request there (org/held-thread-model.ts). Absent for one given in the inbox. */
   drewTo?: string;
+  /** What a task had answered in his place before he answered himself: it stands again once he takes his own back. */
+  was?: LetterAnswer;
 }
 
 /**

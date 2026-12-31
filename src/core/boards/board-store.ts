@@ -192,8 +192,8 @@ export interface BoardChoice {
   undelivered?: true;
   /** The queue row his answer went as: he takes it back by that row (sessions/item-taken-back.ts). None from an older Walnut. */
   row?: string;
-  /** The answer it took the place of, which stands again once he takes this one back. */
-  was?: Omit<BoardChoice, 'was'>;
+  /** The answer it took the place of, which stands again once he takes this one back; that one may have taken another's (WAS_MAX deep). */
+  was?: BoardChoice;
   /** Another question took its place (core/org/held-over.ts): `text` says so, and nobody answers it any more. */
   over?: true;
   /** Pictures sent with the answer (file names, core/answer-pictures.ts); every delivery of it names them. */
