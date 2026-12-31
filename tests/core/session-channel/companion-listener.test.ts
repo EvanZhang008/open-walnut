@@ -238,6 +238,18 @@ describe('operating a host\'s session through its link', () => {
     expect(await p).toEqual({ status: 202, body: { messageId: 'qm-mobile-abc', viaHost: true } })
   })
 
+  it.each([
+    ['an agent\'s', { card: { person: false } }, 'api-agent'],
+    ['a test run\'s', { card: { person: false }, standIn: { testRun: 'garden-check' } }, 'test-run'],
+  ])('%s send is queued on the host as an agent\'s, never the person\'s (sessions/relayed-asker.ts)', async (_who, o, source) => {
+    const { t, answer } = await operated()
+    const p = sendViaHost(t, { text: 'hi', messageId: 'qm-mobile-abc', timeoutMs: 1000, ...o })
+    const { body } = await answer(200, { ok: true })
+    expect(body).toMatchObject({ busSource: source, queued: [{ sentBy: 'agent' }] })
+    expect(body.queued[0].standIn).toBe(source === 'test-run' ? source : undefined)
+    expect((await p).status).toBe(202)
+  })
+
   it('a press on a card: the host\'s session is told which card, after his words (org/card-note.ts)', async () => {
     const { t, answer } = await operated()
     const p = sendViaHost(t, { text: 'Yes, plant it', messageId: 'qm-mobile-card', timeoutMs: 1000, card: { person: true, threadId: 'th-0a1b2c3d4e5f', threadAsk: 'ask-1', threadPick: 'Yes, plant it' } })

@@ -7,10 +7,11 @@
  * were stored on the leader as the user's own words, reopened the "last thing he wrote" of his lead every
  * 90 minutes, and its task stood in his Focus: the companion had judged them right and the relay dropped it.
  *
- * Two signs cross, and neither needs the daemon in the middle or the leader to be new:
- *   - the words of anyone but the user go in an envelope the companion puts on them (routes/relay-framing.ts),
- *     so text that would read as his is his (`relayedByPerson`). An older companion framed none;
- *   - a stand-in (stand-in-client.ts: a test run, a browser under automation) is named in `standIn`, and the
+ * What crosses, none of it needing the daemon in the middle or the leader to be new:
+ *   - `person`, the companion's verdict, true or false. The leader infers only where none came;
+ *   - the words of anyone but the user in an envelope the companion puts on them (routes/relay-framing.ts):
+ *     what a transcript is read by later, and what the leader infers from. An older companion framed none;
+ *   - a stand-in (stand-in-client.ts: a test run, a browser under automation), named in `standIn`: the
  *     leader does the work inside the same scope, so every reader of it answers as for a direct request: its
  *     task is a test object, its send reopens nothing.
  *
@@ -18,9 +19,8 @@
  */
 import { ambientAutomatedClient, automatedClientIsAgent, withAutomatedClient, type AutomatedClientKind } from './automated-client.js';
 import { ambientTestRun, parseTestRunLabel, testRunMarkingEnabled, withTestRun } from '../test-run.js';
-import { ambientStandIn } from './stand-in-client.js';
-import { readsAsPerson } from './send-frame.js';
-import { hintBlocksIn } from '../hints/hint-format.js';
+import { AUTOMATED_SEND_SOURCE, TEST_RUN_SEND_SOURCE, ambientStandIn, type StandInSource } from './stand-in-client.js';
+import { wordsReadAsPerson } from './send-frame.js';
 
 export interface RelayedStandIn { testRun?: string; automated?: AutomatedClientKind }
 
@@ -54,11 +54,16 @@ export async function asRelayedStandIn<T>(o: { standIn?: unknown } | null | unde
   }
 }
 
-/** Whether relayed words are the user's own: marked so, or (an older companion marks none) reading as typed. */
+/** The send source of a named stand-in, for a queue its scope does not reach (another host's). */
+export function standInSourceOfWire(o: { standIn?: unknown } | null | undefined): StandInSource | undefined {
+  const { standIn } = standInOfWire(o);
+  return standIn ? standIn.automated ? AUTOMATED_SEND_SOURCE : TEST_RUN_SEND_SOURCE : undefined;
+}
+
+/** Whether relayed words are the user's own: by the companion's verdict, else (none came) by how they read. */
 export function relayedByPerson(text: string, person: unknown): boolean {
   if (ambientStandIn()) return false;
-  // Walnut's own hint blocks (voice mode's) stand outside the words, framed or not.
-  return person === true || readsAsPerson(hintBlocksIn(text).reduce((rest, b) => rest.replace(b, ''), text));
+  return typeof person === 'boolean' ? person : !text.trim() || wordsReadAsPerson(text);
 }
 
 /**

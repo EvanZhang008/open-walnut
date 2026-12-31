@@ -18,6 +18,7 @@ const ROOT = path.resolve(__dirname, '../../..')
 const CALL = /\b(frameAsWalnut|frameForSource|frameStartText|frameStartData)\(/g
 
 const KNOWN: Record<string, { count: number; frames: string }> = {
+  'src/core/send-queue-change.ts': { count: 1, frames: 'the new words an edit gives a held row that is not the person\'s' },
   'src/core/sessions/send-frame.ts': { count: 5, frames: 'the framers themselves: one framer handing words to another' },
   'src/core/session-message-queue.ts': { count: 2, frames: 'a send\'s body before Walnut\'s notes and hints are added to it, and a browser under automation\'s new text' },
   'src/core/sessions/session-send-core.ts': { count: 1, frames: 'a send to a session waiting on a permission: the text this send built' },
@@ -39,7 +40,7 @@ const KNOWN: Record<string, { count: number; frames: string }> = {
   'src/replica/away-starts.ts': { count: 5, frames: 'a start\'s first message, by who started it' },
   'src/web/routes/api-v1.ts': { count: 2, frames: 'a start\'s first message, and a forwarded copy of a message, quoted as words on purpose' },
   'src/core/session-channel/host-routes.ts': { count: 1, frames: 'a send to the host with no queued lines: words no queue framed yet' },
-  'src/web/routes/session-launch-v1.ts': { count: 1, frames: 'a launch\'s first message' },
+  'src/web/routes/relay-framing.ts': { count: 1, frames: 'a launch\'s first message or a send, as it leaves the companion' },
   'src/web/routes/sessions.ts': { count: 2, frames: 'the plan execution message and its typed instructions' },
 }
 

@@ -22,8 +22,7 @@ import { SEND_QUEUE_DIR } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { hostDisplayName } from '../hosts/host-display-name.js';
 import { IMAGES_ATTACHED_LINE, attachmentHeaderBlock, splitAttachmentHeaders } from '../../lib/attachment-headers.js';
-import { isHistoryUserTurn } from '../../lib/history-turn-window.js';
-import { hintBlocksIn } from '../hints/hint-format.js';
+import { wordsReadAsPerson } from './send-frame.js';
 import { pictureQuestion } from '../answer-pictures.js';
 
 export interface SessionImage { data: string; mediaType: string }
@@ -83,8 +82,7 @@ export { IMAGES_ATTACHED_LINE };
  */
 export function withImagePaths(text: string, savedPaths: string[]): string {
   const files = attachmentHeaderBlock('images', savedPaths);
-  const words = hintBlocksIn(text).reduce((rest, b) => rest.replace(b, ''), text);
-  const opening = isHistoryUserTurn({ role: 'user', text: words }) ? null : /<walnut-message\b[^>]*>\n?/.exec(text);
+  const opening = !text || wordsReadAsPerson(text) ? null : /<walnut-message\b[^>]*>\n?/.exec(text);
   if (!opening) return `${files}${text}`;
   const at = opening.index + opening[0].length;
   return `${text.slice(0, at)}${files}${text.slice(at)}`;

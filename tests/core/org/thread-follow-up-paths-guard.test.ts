@@ -97,7 +97,7 @@ type How = { n: number } & (
 const CALLS: Record<string, How> = {
   'src/web/routes/session-send-v1.ts': { n: 1, carries: 'body', mustContain: /followUpThreadOf\(req\.body\?\.threadId\)/ },
   'src/web/routes/session-chat.ts': { n: 1, carries: 'ws', mustContain: /followUpThreadOf\(data\.threadId\)/ },
-  'src/providers/daemon-connection.ts': { n: 1, carries: 'frame', mustContain: /followUpThreadOf\(framed\.threadId\) \?\? followUpIntentFor\(record\.taskId, messageId\)[\s\S]{0,2100}threadKey: messageId/ },
+  'src/providers/daemon-connection.ts': { n: 1, carries: 'frame', mustContain: /followUpThreadOf\(framed\.threadId\) \?\? followUpIntentFor\(record\.taskId, messageId\)[\s\S]{0,2200}threadKey: messageId/ },
   'src/core/org/thread-follow.ts': { n: 1, carries: 'moved', mustContain: /prepareHintedSend\([^)]*threadId: input\.threadId/ },
   'src/core/org/thread-reply.ts': { n: 1, carries: 'owner', mustContain: /prepareHintedSend\([^)]*threadId: first\.thread\.id/ },
   'src/core/hints/hint-send.ts': { n: 2, carries: 'none', why: 'the queue path for automated sources (routines, the wait clock, peers): no person typed a Follow up; and the What it reads preview, which sends nothing' },
@@ -171,7 +171,7 @@ const DIRECT_CALLS: Record<string, Skip> = {
 }
 const HOST_CALLS: Record<string, Skip> = {
   // sendViaHost: a session its host judges, the leader away, queued on that host.
-  'src/web/routes/cloud-session-send.ts': { n: 1, tells: /const card = \{ person: o\.person, threadId: o\.threadId, \.\.\.boxWire\(o\.threadBox\), \.\.\.pressWire\(o\.threadPress\) \}\n\s*const a = await sendViaHost\(t, \{ text, card,/, input: SEND_DIRECT_INPUT, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: o\.person === true/ },
+  'src/web/routes/cloud-session-send.ts': { n: 1, tells: /const card = \{ person: o\.person, threadId: o\.threadId, \.\.\.boxWire\(o\.threadBox\), \.\.\.pressWire\(o\.threadPress\) \}\n\s*const a = await sendViaHost\(t, \{ text, card, \.\.\.standInWire\(\),/, input: SEND_DIRECT_INPUT, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: o\.person === true/ },
   // A held row's, by the same rule: the sweep journals it as it does its direct one.
   'src/core/send-queue-sweep.ts': { n: 1, tells: /sendViaHost\(t, \{ text: op\.message, card: op,/, input: SEND_DIRECT_INPUT, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: op\.person === true/ },
 }
@@ -274,8 +274,10 @@ const PERSON_ENQUEUES: Record<string, { n: number; arrival: true } | { n: number
   'src/web/routes/task-v1.ts': { n: 1, why: 'a task start: its first message, before any thread' },
   'src/web/routes/sessions.ts': { n: 2, why: 'a quick start, and one whose pod is opened first: its first message, before any thread' },
   'src/core/session-message-queue.ts': { n: 2, why: 'the queue itself, under every send' },
+  'src/core/sessions/mobile-launch.ts': { n: 2, why: 'a session opened from the phone: its first message, before any thread' },
+  'src/web/routes/session-launch-v1.ts': { n: 2, why: 'the same, on the leader\'s own route' },
 }
-const JUDGES_PERSON = /\b(routeIsPerson|socketIsPerson|rpcCallerIsPerson|isPersonSendSource|noSessionIsPerson)\(/
+const JUDGES_PERSON = /\b(routeIsPerson|relayedByPerson|socketIsPerson|rpcCallerIsPerson|isPersonSendSource|noSessionIsPerson)\(/
 function personEnqueues(): Record<string, number> {
   const judging = new Set(CODE.filter((c) => JUDGES_PERSON.test(c.code)).map((c) => c.file))
   const out: Record<string, number> = {}
@@ -430,7 +432,7 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
       'src/web/routes/bridge-send.ts': 1,
     })
     // The card is a required argument: a new caller that leaves it out does not compile.
-    expect(read('src/core/session-channel/companion-host-ops.ts')).toMatch(/export async function sendViaHost\([^\n]*; card: CardSent \| undefined \}/)
+    expect(read('src/core/session-channel/companion-host-ops.ts')).toMatch(/export async function sendViaHost\([^\n]*; card: CardSent \| undefined; standIn\?: RelayedStandIn \}/)
     expect(read('src/core/sessions/direct-host-send.ts')).toMatch(/export interface DirectSendInput \{[\s\S]*?\n  card: CardSent \| undefined;/)
     const core = read('src/providers/offline-host-core.ts')
     const human = core.slice(core.indexOf('async function deliverHuman('))
@@ -447,8 +449,8 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     expect(read('src/replica/away-writes.ts')).toMatch(/const person = actor\.kind === 'device' && routeIsPerson\(req\)/)
     expect(read('src/replica/ws-writes.ts')).toMatch(/const person = socketIsPerson\(\)/)
     // The bank row keeps it (the route's hints are every held row's options).
-    expect(read('src/web/routes/cloud-session-send.ts')).toMatch(/const hints = \{[^\n]*person: true/)
-    expect(read('src/core/send-queue.ts')).toMatch(/export interface QueuedSessionSend \{[\s\S]*?\n  person\?: true;[\s\S]*?\n\}/)
+    expect(read('src/web/routes/cloud-session-send.ts')).toMatch(/const hints = \{[^\n]*person: person === true/)
+    expect(read('src/core/send-queue.ts')).toMatch(/export interface QueuedSessionSend \{[\s\S]*?\n  person\?: boolean;[\s\S]*?\n\}/)
     // The writer saves nothing else, and the drain files only a record with the mark.
     expect(read('src/core/sessions/sent-without-leader.ts')).toMatch(/if \(s\.person !== true\) \{/)
     expect(read('src/core/offline-merge/apply-session-send-direct.ts')).toMatch(/\.person !== true\) \{[\s\S]{0,300}skipped\+\+/)
@@ -508,7 +510,7 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     // it (cloud-images.ts sentWords: no second parser), and the one journal whose text names none (the host
     // route: the host saved them) counts them on its record, which the drain hands on.
     expect(callCounts(/(?<!function )\bsentWords\(/), 'one reader of a send\'s pictures: the judgment').toEqual({ 'src/core/org/follow-up-answer.ts': 2 })
-    expect(code(read('src/core/sessions/cloud-images.ts'))).toMatch(/export function withImagePaths\([\s\S]{0,400}export function sentWords\(/)
+    expect(code(read('src/core/sessions/cloud-images.ts'))).toMatch(/export function withImagePaths\([\s\S]{0,1100}export function sentWords\(/)
     expect(code(read('src/web/routes/cloud-session-send.ts'))).toMatch(/noteSentWithoutLeader\(\{[^\n]*how: 'host'[^\n]*pictures: images\.length/)
     expect(code(read('src/core/offline-merge/apply-session-send-direct.ts'))).toMatch(/fileDeliveredSend\(\{[\s\S]{0,200}\{ pictures \}/)
     expect(code(read('src/core/org/delivered-send-filing.ts'))).toMatch(/answerFollowUp\(\{[\s\S]{0,220}pictures: input\.pictures/)
@@ -519,7 +521,7 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     // The relay's person: every frame carries the mark, and the daemon relays it.
     for (const f of messageFrames()) expect(f.literal, `${f.file}: the session.message frame names person`).toMatch(/\bperson\b/)
     const relays = read('src/providers/daemon-bridge-relays.ts')
-    expect(relays.slice(relays.indexOf('function cmdMessageRelay('), relays.indexOf('function cmdMessageResult('))).toMatch(/const request = \{[\s\S]*?cmd\.person === true \? \{ person: true \}[\s\S]*?\}/)
+    expect(relays.slice(relays.indexOf('function cmdMessageRelay('), relays.indexOf('function cmdMessageResult('))).toMatch(/const request = \{[\s\S]*?typeof cmd\.person === 'boolean' \? \{ person: cmd\.person \}[\s\S]*?\}/)
   })
 
   it('every enqueue of a person\'s chat send is an arrival that judges his words first, or says why no Follow up comes that way', () => {

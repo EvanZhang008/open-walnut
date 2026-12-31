@@ -65,7 +65,7 @@ import {
 } from '../../core/sessions/mobile-launch.js'
 import { CWD_MISSING_CODE, QuickStartError } from '../../core/sessions/quick-start.js'
 import { log } from '../../logging/index.js'
-import { startRouteSource } from '../../core/sessions/send-sent-by.js'
+import { routeIsPerson, startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { standInWire } from '../../core/sessions/relayed-asker.js'
 import { frameForRelay } from './relay-framing.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
@@ -472,7 +472,7 @@ sessionLaunchV1Router.post('/sessions', async (req: Request, res: Response, next
       }
       const message = await frameForRelay(input.message, 'mobile-launch-bridge', req)
       // The envelope crosses older bridges too: no new protocol field is needed to keep its author.
-      await relayLaunchAction(res, 'launch', { ...req.body, message, standIn: undefined, ...standInWire() }, 201)
+      await relayLaunchAction(res, 'launch', { ...req.body, message, person: routeIsPerson(req), standIn: undefined, ...standInWire() }, 201)
       return
     }
 

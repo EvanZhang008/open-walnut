@@ -230,7 +230,7 @@ async function cloudSendOnce(
   }
   const queue = await import('../../core/send-queue.js')
   // A held send keeps its thread on its row (send-queue.ts), so the sweep's relay names it too.
-  const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true as const } : {}), ...from, ...standInWire() }
+  const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName, ...(threadId ? { threadId } : {}), ...box, person: person === true, ...from, ...standInWire() }
   // A held answer names the hop the message actually waits on (send-queue.ts heldFor).
   const held = async (): Promise<Record<string, unknown>> => ({
     messageId, queued: true,
@@ -349,7 +349,7 @@ async function cloudSendOnce(
     const direct = (mac: MacSigns, passedMac = false): Promise<void> => sendDirectOrHold({
       res, sessionId, host, hostName, hostLabel: projected.hostLabel, text, messageId, stopFence, acceptedAt,
       answerBy: order.answerBy, cwd: hints.cwd, model: hints.model, holdIt, held, mac, passedMac,
-      ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true } : {}),
+      ...(threadId ? { threadId } : {}), ...box, person: person === true,
     })
     // ── The Mac has no way to take it: straight to the machine the session runs on ──
     // Where the session runs decides, never which host it is; the Mac is not asked and not waited for.
@@ -376,7 +376,7 @@ async function cloudSendOnce(
     // and whether the person sent it: only then do his words answer the decision it holds (org/follow-up-answer.ts).
     // When he sent it rides too: a Mac that slept on it reads it hours later, and what he did since stands.
     const relayPromise = bridgeRequest(host, 'session.message', {
-      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true, sentAt: acceptedAt } : {}), ...from, ...standInWire(), ...voiceCutWire(sessionId, messageId),
+      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...box, person: person === true, ...(person ? { sentAt: acceptedAt } : {}), ...from, ...standInWire(), ...voiceCutWire(sessionId, messageId),
     }, 50_000).then((r) => {
       if ((r as { ok?: unknown }).ok === true) cutToldByLeader(sessionId, messageId, text)
       return r
@@ -657,7 +657,7 @@ async function queueOnHost(
   const { sendViaHost } = await import('../../core/session-channel/companion-host-ops.js')
   const queue = await import('../../core/send-queue.js')
   const card = { person: o.person, threadId: o.threadId, ...boxWire(o.threadBox), ...pressWire(o.threadPress) }
-  const a = await sendViaHost(t, { text, card, messageId, images, timeoutMs: Math.max(1_000, o.answerBy - Date.now()) })
+  const a = await sendViaHost(t, { text, card, ...standInWire(), messageId, images, timeoutMs: Math.max(1_000, o.answerBy - Date.now()) })
   if (a.status === 202) {
     await queue.markSendOutcome(sessionId, messageId, 'relayed')
     // Queued on the host, which files nothing (a follower): a person's words are saved for the leader's Threads.

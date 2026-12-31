@@ -4977,6 +4977,7 @@ export class DaemonConnection {
         message = await asReworded(messageId, message)
         const { relayedByPerson, relayedSourceOf } = await import('../core/sessions/relayed-asker.js')
         const byPerson = relayedByPerson(message, framed.person)
+        const phoneSource = relayedSourceOf('mobile', message, framed.person) === 'mobile'
         try {
           const { prepareHintedSend } = await import('../core/hints/hint-send.js')
           // The companion composes the voice hint into a voice send; it is kept (sessions/upstream-blocks.ts).
@@ -5021,7 +5022,7 @@ export class DaemonConnection {
           // The row and the id's fate are one write (relay-fates.ts): no crash
           // point leaves a queued message the companion would be told is unseen.
           const msg = await sendMessageToSession(sessionId, message, {
-            source: relayedSourceOf('mobile', message, framed.person),
+            source: phoneSource ? 'mobile' : 'api-agent',
             taskId: record.taskId,
             messageId,
             stopFence,

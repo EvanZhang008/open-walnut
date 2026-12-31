@@ -43,6 +43,7 @@ import { parseTaskWriter } from '../user-ask-park.js';
 import { RemoteReadError, saysHostAway } from '../hosts/remote-read-error.js';
 import { noteFinalAnswer } from '../hosts/repeat-answers.js';
 import { isPersonSource } from './send-sent-by.js';
+import { ambientStandIn, type StandInSource } from './stand-in-client.js';
 import { markTemporary, tracksTemporaryModel, type ModelChoice } from './model-restore.js';
 import { judgeOf } from './judge-of.js';
 import { dropModelHeldForSpawn, holdModelForSpawn } from './model-held-for-spawn.js';
@@ -1282,7 +1283,10 @@ const TASK_OP_MAX_BYTES = 256 * 1024;
  * The send source of a control the companion relayed: who asked it, judged there by its own route rule
  * (`recentSource`, send-sent-by.ts routeSource). An older companion says nothing: its paired device's.
  */
-function relayedSource(p: Record<string, unknown>, origin: string | undefined): 'mobile' | 'api-agent' {
+function relayedSource(p: Record<string, unknown>, origin: string | undefined): 'mobile' | 'api-agent' | StandInSource {
+  // A stand-in's own, never a task's: that one reopens a finished task (relayed-asker.ts put its scope here).
+  const standIn = ambientStandIn();
+  if (standIn) return standIn.source;
   return p.recentSource === 'mobile' || (p.recentSource === undefined && origin === 'remote-http') ? 'mobile' : 'api-agent';
 }
 

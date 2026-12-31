@@ -3,8 +3,9 @@
  * companion gives it: pictures named in front, the voice hint, a stand-in named beside it.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { asRelayedStandIn, relayedByPerson, relayedSourceOf, standInOfWire, standInWire } from '../../../src/core/sessions/relayed-asker.js'
-import { frameStartText } from '../../../src/core/sessions/send-frame.js'
+import { asRelayedStandIn, relayedByPerson, relayedSourceOf, standInOfWire, standInSourceOfWire, standInWire } from '../../../src/core/sessions/relayed-asker.js'
+import { AUTOMATED_SEND_SOURCE, TEST_RUN_SEND_SOURCE } from '../../../src/core/sessions/stand-in-client.js'
+import { frameAsWalnut, frameStartText } from '../../../src/core/sessions/send-frame.js'
 import { withImagePaths } from '../../../src/core/sessions/cloud-images.js'
 import { applyVoiceReply } from '../../../src/core/sessions/voice-reply.js'
 import { withTestRun } from '../../../src/core/test-run.js'
@@ -23,6 +24,28 @@ describe('relayed words', () => {
     expect(relayedByPerson(shape('water the beds'), true)).toBe(true)
     expect(relayedByPerson(shape(framed), undefined)).toBe(false)
     expect(relayedSourceOf('mobile', shape(framed), undefined)).toBe('api-agent')
+  })
+
+  it('the companion\'s verdict decides; how the words read, only where none came', () => {
+    // An agent's words that lost their envelope on the way (a held row reworded), and his that carry one he pasted.
+    expect(relayedByPerson('water the beds', false)).toBe(false)
+    expect(relayedSourceOf('mobile', 'water the beds', false)).toBe('api-agent')
+    expect(relayedByPerson(framed, true)).toBe(true)
+    // A session opened with no words yet is his from an older companion, and by the verdict from this one.
+    expect(relayedByPerson('', undefined)).toBe(true)
+    expect(relayedByPerson('', false)).toBe(false)
+  })
+
+  it('words framed once stay framed once, a hint block beside them included', () => {
+    const spoken = applyVoiceReply(framed)
+    expect(spoken).not.toBe(framed)
+    expect(frameAsWalnut(spoken, 'api-agent')).toBe(spoken)
+  })
+
+  it('a stand-in named on a row speaks as its own kind in a queue its scope does not reach', () => {
+    expect(standInSourceOfWire({ standIn: { testRun: 'garden-check' } })).toBe(TEST_RUN_SEND_SOURCE)
+    expect(standInSourceOfWire({ standIn: { automated: 'webdriver' } })).toBe(AUTOMATED_SEND_SOURCE)
+    expect(standInSourceOfWire({})).toBeUndefined()
   })
 
   it('a stand-in crosses by name, only while its request is open, and only where the switch is on', async () => {

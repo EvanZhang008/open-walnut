@@ -306,7 +306,7 @@ async function sweepRows(onlyHost: string | undefined, hand: ReturnType<typeof r
       const relay = bridgeRequest(op.host, 'session.message', {
         sessionId: op.sessionId, message: op.message, messageId: op.messageId, stopFence: op.stopFence ?? null,
         // The thread a Follow up named rides the frame (core/org/thread-follow-up-intent.ts), and the person's mark.
-        ...(typeof op.threadId === 'string' ? { threadId: op.threadId, ...followUpWire(op) } : holdWire(op)), ...(op.person === true ? { person: true } : {}),
+        ...(typeof op.threadId === 'string' ? { threadId: op.threadId, ...followUpWire(op) } : holdWire(op)), ...(typeof op.person === 'boolean' ? { person: op.person } : {}),
         // And the app it was sent from (core/sessions/sent-from.ts); an older leader ignores it.
         ...(op.person === true && typeof op.sentFrom === 'string' ? { sentFrom: op.sentFrom } : {}),
         ...(op.person === true ? dictationWire(op) : {}),
@@ -500,7 +500,7 @@ async function deliverBankedThroughHost(
   if (said === 'hold') return 'hold-session';
   if (said !== 'free' && said !== 'unreachable') return settleByMac(op, file, said);
   const { sendViaHost } = await import('./session-channel/companion-host-ops.js');
-  const a = await sendViaHost(t, { text: op.message, card: op, messageId: op.messageId, timeoutMs: HOST_QUEUE_TIMEOUT_MS });
+  const a = await sendViaHost(t, { text: op.message, card: op, ...standInOfWire(op), messageId: op.messageId, timeoutMs: HOST_QUEUE_TIMEOUT_MS });
   // The host's final no to words no other road carries: told, so nothing behind it waits on them. That it
   // does not run the session (404) is no final no: the session may be on its way to it.
   if (a.status >= 400 && a.status < 500 && a.status !== 404 && !a.maybeTaken && op.provablyUnsent === true) {

@@ -47,6 +47,7 @@ import { macNow } from '../leader/mac-heard.js'
 import { callArgsOut } from './host-calls.js'
 import { withCardNote, type CardSent } from '../org/card-note.js'
 import { sentWordsOut } from '../sessions/upstream-blocks.js'
+import { standInSourceOfWire, type RelayedStandIn } from '../sessions/relayed-asker.js'
 import { cutRiding, cutToldHere, noteVoiceCut, withVoiceCut } from '../sessions/voice-cut.js'
 import { NOT_OWN_SESSION, hostSessionsOff, type LiveState } from './host-api.js'
 import type { SessionRecord } from '../types.js'
@@ -384,7 +385,7 @@ async function picturesOnHost(t: OperatedSession, images: SessionImage[]): Promi
  * words (org/card-note.ts), since the host files nothing and the leader never sees this send. So is
  * where the reading of its last answer was cut (sessions/voice-cut.ts), noted on this box alone.
  */
-export async function sendViaHost(t: OperatedSession, o: { text: string; messageId: string; timeoutMs: number; images?: SessionImage[]; card: CardSent | undefined }): Promise<HostAnswer> {
+export async function sendViaHost(t: OperatedSession, o: { text: string; messageId: string; timeoutMs: number; images?: SessionImage[]; card: CardSent | undefined; standIn?: RelayedStandIn }): Promise<HostAnswer> {
   const sid = t.row.claudeSessionId
   const answerBy = Date.now() + o.timeoutMs
   const cut = cutRiding(sid, o.messageId)
@@ -403,9 +404,13 @@ export async function sendViaHost(t: OperatedSession, o: { text: string; message
     text = (await import('../sessions/cloud-images.js')).withImagePaths(text, paths)
     timeoutMs = Math.max(SEND_AFTER_PICTURES_FLOOR_MS, answerBy - Date.now())
   }
+  // Whose words, as the companion judged them (sessions/relayed-asker.ts); a row of an older build says nothing.
+  const standIn = standInSourceOfWire(o)
+  const his = !standIn && o.card?.person !== false
   const body = {
     sessionId: sid, message: text, ...(t.row.taskId ? { taskId: t.row.taskId } : {}),
-    queued: [{ id: o.messageId, message: text, sentBy: 'person' as const }], busSource: 'mobile',
+    queued: [{ id: o.messageId, message: text, sentBy: his ? 'person' as const : 'agent' as const, ...(standIn ? { standIn } : {}) }],
+    busSource: his ? 'mobile' : standIn ?? 'api-agent',
   }
   const r = await call(t, '/host-api/sessions/send', body, timeoutMs)
   if (r.ok) cutToldHere(sid, cut, said)

@@ -43,12 +43,18 @@ export function readsAsPerson(text: string): boolean {
   return isHistoryUserTurn({ role: 'user', text });
 }
 
+/** readsAsPerson of the words alone: Walnut's hint blocks stand outside them, framed or not. */
+export function wordsReadAsPerson(text: string): boolean {
+  return readsAsPerson(hintBlocksIn(text).reduce((rest, b) => rest.replace(b, ''), text));
+}
+
 /**
  * Wrap text that would read as a person's in a Walnut envelope naming `source`. Text an envelope
  * already frames (a peer note, a trigger, a notice) and empty text come back as they are.
  */
 export function frameAsWalnut(text: string, source: string | undefined, label?: string): string {
-  if (!readsAsPerson(text)) return text;
+  // Framed already, a hint block beside its envelope included: a second envelope would turn the first into words.
+  if (!wordsReadAsPerson(text)) return text;
   // A slash command must reach the CLI byte-exact or it stops being one. Only text the user wrote
   // into their own hook or routine gets that pass: a command from any other sender is framed, because
   // the CLI records a command's arguments as typed words (an agent could put "approved" in them).

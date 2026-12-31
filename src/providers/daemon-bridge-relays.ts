@@ -326,7 +326,7 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
     const request = {
       relayId, sessionId: targetSid, message, messageId, stopFence: cmd.stopFence ?? null,
       ...(typeof cmd.threadId === 'string' ? { threadId: cmd.threadId, ...followUpWire(cmd) } : holdWire(cmd)),
-      ...(cmd.person === true ? { person: true } : {}),
+      ...(typeof cmd.person === 'boolean' ? { person: cmd.person } : {}),
       // The app the person sent it from (core/sessions/sent-from.ts argument): an older server ignores it.
       ...(cmd.person === true && typeof cmd.sentFrom === 'string' && cmd.sentFrom.length <= 32 ? { sentFrom: cmd.sentFrom } : {}),
       // The recordings he dictated it in (core/stt/dictation-ids.ts): the server reads each id, an older one ignores them.

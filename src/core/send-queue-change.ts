@@ -80,7 +80,10 @@ async function changeHeld(row: QueuedSessionSend, change: QueueChange, caller: R
       if (row.heldImages?.length) await (await import('./sessions/cloud-images.js')).removeHeldImages(row.opId, row.heldImages.length);
     } else {
       const { rewordedRow } = await import('./sessions/queue-edit-frame.js');
-      await writeJsonFile(file, { ...row, message: rewordedRow(row.message, change.text) }, { durable: true });
+      const { frameAsWalnut } = await import('./sessions/send-frame.js');
+      const reworded = rewordedRow(row.message, change.text);
+      // New words for a row that is not the person's name their sender again: the edit takes the old envelope with it.
+      await writeJsonFile(file, { ...row, message: row.person === false ? frameAsWalnut(reworded, 'api-agent') : reworded }, { durable: true });
     }
     log.session.info('send-queue: a held send was changed by its person', { opId: row.opId, sessionId, messageId, change: 'remove' in change ? 'removed' : 'edited', elsewhere });
     return { status: 200, body: { ok: true, viaCompanion: true } };

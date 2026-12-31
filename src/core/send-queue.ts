@@ -148,11 +148,11 @@ export interface QueuedSessionSend {
   threadPick?: string;
   threadDrewTo?: string;
   /**
-   * The route judged the words the person's own (core/sessions/send-sent-by.ts routeIsPerson): only
+   * Whether the route judged the words the person's own (core/sessions/send-sent-by.ts routeIsPerson): only
    * then does a direct delivery of the row save them for the leader's Threads. Rows from older
    * builds lack it and are saved for nobody's Threads, delivered as before.
    */
-  person?: true;
+  person?: boolean;
   /** With person: the app it was sent from (core/sessions/sent-from.ts argument), for the sweep's relay. */
   sentFrom?: string;
   /** With person: the recordings it was dictated in (core/stt/dictation-ids.ts), for the same. */
@@ -179,7 +179,7 @@ export interface BankOptions {
   threadAsk?: string;
   threadPick?: string;
   threadDrewTo?: string;
-  person?: true;
+  person?: boolean;
   sentFrom?: string;
   dictationIds?: string[];
   /** The test run or automated browser that sent it (core/sessions/relayed-asker.ts), for the sweep's relay. */
@@ -258,7 +258,7 @@ export async function enqueueSessionSend(
     ...(behindMac ? { behindMac: true } : {}),
     ...(images.length ? { heldImages: images.map((img) => img.mediaType) } : {}),
     ...(opts.threadId ? { threadId: opts.threadId, ...followUpWire(opts) } : holdWire(opts)),
-    ...(opts.person === true ? { person: true as const } : {}),
+    ...(typeof opts.person === 'boolean' ? { person: opts.person } : {}),
     ...(opts.person === true && typeof opts.sentFrom === 'string' ? { sentFrom: opts.sentFrom } : {}),
     ...(opts.person === true ? dictationWire(opts) : {}),
     ...standInOfWire(opts),

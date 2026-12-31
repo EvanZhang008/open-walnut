@@ -200,7 +200,8 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       // The voice hint rides IN the relayed text: the primary keeps the block
       // where it is when it adds its own hints (hint-format.ts splitHinted).
       // The app it was sent from rides beside the words, never in them: an older leader ignores the field.
-      const words = await frameForRelay(text, 'mobile', req)
+      // Pictures alone have no words to frame, and a bare picture line reads as the user's: anyone else's says what it is.
+      const words = await frameForRelay(text || routeIsPerson(req) ? text : 'See the attached pictures.', 'mobile', req)
       await cloudSend(res, sessionId, voice ? applyVoiceReply(words) : words, images, clientMessageId, { threadId: namedThread, person: routeIsPerson(req), ...(namedBox ? { threadBox: namedBox } : {}), ...((namedPress ?? holdBox) ? { threadPress: namedPress ?? holdBox } : {}), ...(sentFrom ? { sentFrom: sentFromArg(sentFrom) } : {}), ...(dictation ? { dictationIds: dictation.ids } : {}) })
       return
     }
