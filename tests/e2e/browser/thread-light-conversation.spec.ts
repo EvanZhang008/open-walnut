@@ -96,13 +96,14 @@ for (const width of WIDTHS) {
     await expect(answer(one, ONE), 'another Request of the thread').toContainText('Needs you')
     await shot(page, two, `light-conversation-${width}-acknowledged`)
     expect(await moved(page, still, async () => { await key(foot, 'Undo 2').click(); await expect(key(foot, 'Acknowledge all 2')).toBeVisible() })).toEqual(none)
-    // One of the two read, then to the List and back: it can still be taken back, and the foot stands (2026-12-28: both had gone).
+    // One of the two read, then to the List and back: it is behind what is handled, can still be taken back, and the foot stands (2026-12-28: both had gone).
     await key(answer(two, TWO[0]), 'Acknowledge').click()
     await expect(key(answer(two, TWO[0]), 'Undo')).toBeVisible()
     const tall = (await foot.boundingBox())!.height
     await at(page, 'org-threads-view-list').click()
     await expect(at(page, 'thread-time-item')).toHaveCount(0)
     await at(page, 'org-threads-view-time').click()
+    await items(page, width).filter({ hasText: TWO[1] }).locator('[data-testid="org-request-earlier"], [data-testid="org-request-read"]').first().click()
     await expect(key(answer(two, TWO[0]), 'Undo')).toBeVisible()
     expect((await foot.boundingBox())!.height).toBe(tall)
     await expect(key(foot, 'Reply to thread\u2026')).toBeVisible()

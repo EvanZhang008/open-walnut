@@ -98,7 +98,9 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
       await expect(box(c).locator('.light-option-best')).toHaveCount(1)
       await expect(option(c, OPTIONS[0]!.label)).toContainText('Recommended')
       await expect(box(c).locator('textarea')).toHaveAttribute('placeholder', 'Write my own answer')
-      await expect(box(c).getByRole('button', { name: /^(Acknowledge|Reply)$/ }), 'one way to answer it').toHaveCount(0)
+      await expect(box(c).getByRole('button', { name: 'Reply', exact: true }), 'one way to answer it').toHaveCount(0)
+      // Read with nothing chosen, it is acknowledged (decision-ack.ts): one key for that.
+      await expect(box(c).getByRole('button', { name: 'Acknowledge', exact: true })).toHaveCount(1)
       await expect(box(c).locator('.org-thread-entry-meta')).toContainText('Needs you')
     }
     await shot(page, `${w}-${view}-0`)

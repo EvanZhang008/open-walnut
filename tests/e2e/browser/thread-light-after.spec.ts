@@ -146,12 +146,19 @@ for (const width of [1510, 390] as const) {
     expect(await moved(page, still, async () => { await option.click(); await expect(option).toHaveAttribute('data-chosen', 'true') })).toEqual([0, 0, 0, 0])
     await expect(state).toHaveText(width === 390 ? 'WIP' : 'Watching \u00b7 WIP')
     await shot(page, `1-${width}-picked`)
+    // Once he left the page, as after a reload, what he answered is a line under its group's: at work.
+    const opens = async () => {
+      const group = pane(page).locator('[data-testid="org-thread-group"][data-group="working"]')
+      if (await group.getAttribute('data-open') !== 'true') await group.getByTestId('org-thread-group-head').click()
+      await it.getByTestId('org-thread-show').click()
+    }
     if (width === 1510) {
       // Another page of Walnut, and back.
       await page.getByTestId('sidebar-org').click()
       await expect(page.locator(AWAY_HOME)).toHaveCount(1)
       await page.locator('.sidebar-nav a[href="/"]').first().click()
       await expect(page.locator(AWAY_HOME)).toHaveCount(0)
+      await opens()
       await expect(room, 'the room it had is gone').toHaveCount(0)
       const [title, latest] = await Promise.all([head.locator('.org-thread-title').boundingBox(), head.getByTestId('org-thread-details-key').boundingBox()])
       expect(latest!.x - title!.x - title!.width, 'its latest line right after its name').toBeLessThan(24)
@@ -162,12 +169,12 @@ for (const width of [1510, 390] as const) {
       await it.scrollIntoViewIfNeeded()
       await shot(page, '2-390-back')
       await page.setViewportSize({ width, height: 900 })
+      // Wide again, the page takes its phone's step out of the history: a reload in that same moment is dropped by the browser.
+      await framesDrawn(page, 30)
     }
     await page.reload()
     await expect(pane(page).getByTestId('org-thread').first()).toBeVisible({ timeout: 60_000 })
-    // At work it is a line, under its group's.
-    await pane(page).locator('[data-testid="org-thread-group"][data-group="working"]').getByTestId('org-thread-group-head').click()
-    await it.getByTestId('org-thread-show').click()
+    await opens()
     await expect(state).toHaveText(width === 390 ? 'WIP' : 'Watching \u00b7 WIP')
     await it.scrollIntoViewIfNeeded()
     await shot(page, `1-${width}-reloaded`)

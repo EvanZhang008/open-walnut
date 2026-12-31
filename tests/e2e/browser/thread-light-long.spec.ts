@@ -14,7 +14,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { answer, key, moved } from './thread-light-helpers'
+import { looksThrough, answer, key, moved } from './thread-light-helpers'
 import { cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { cardBase, holdSweepMoment, settle, threadsOf } from './thread-sweep-helpers'
@@ -70,6 +70,7 @@ async function open(page: Page, w: Width, walk: Walk): Promise<Locator> {
   // The width first, then the page: an answer is cut at the width its card is first drawn at.
   if (narrow) { await openLead(page, project(w), ID(walk, w)); await page.setViewportSize({ width: w, height: 844 }); await page.reload(); await expect(page.locator(cardSel(ID(walk, w)))).toBeVisible({ timeout: 30_000 }) } else await openLead(page, project(w), ID(walk, w))
   const card = page.locator(cardSel(ID(walk, w)))
+  await looksThrough(card)
   await card.getByTestId('org-thread-light-foot').scrollIntoViewIfNeeded()
   await framesDrawn(page, 10)
   return card
@@ -106,8 +107,11 @@ for (const w of WIDTHS) {
     await page.setViewportSize(size)
     await framesDrawn(page, 10)
 
-    await turn.scrollIntoViewIfNeeded()
-    await framesDrawn(page, 6)
+    // By his wheel to the middle of the list, for it holds the place he had against a scroll that is none of his: under the bar at its top the press itself would scroll.
+    const off = await turn.evaluate((el) => { const v = el.closest('.org-threads')!.parentElement!.getBoundingClientRect(), r = el.getBoundingClientRect(); return { x: v.left + v.width / 2, y: (v.top + v.bottom) / 2, by: (r.top + r.bottom) / 2 - (Math.max(v.top, 0) + v.bottom) / 2 } })
+    await page.mouse.move(off.x, off.y)
+    await page.mouse.wheel(0, off.by)
+    await framesDrawn(page, 20)
     const over = [card.getByTestId('org-thread-head'), answer(card, FIRST), long.getByText(SAYS)]
     expect(await moved(page, over, async () => { await turn.click(); await expect(long.getByText(END)).toBeVisible() })).toEqual([0, 0, 0])
     await expect(turn).toHaveText('Show less')
@@ -124,6 +128,7 @@ for (const w of WIDTHS) {
     await turn.click()
     await expect(turn).toHaveText(said!)
     await expect(long.getByText(SAYS)).toBeInViewport()
+    await looksThrough(card)
     await expect(foot(card).getByTestId('org-thread-ack-all')).toHaveText('Acknowledge all 3')
     expect(await read(page, w, 'open')).toEqual([])
   })
@@ -138,7 +143,7 @@ for (const w of WIDTHS) {
     await expect.poll(() => read(page, w, 'press')).toEqual([FIRST, LAST])
     expect(sent).toEqual([[FIRST, LAST]])
     await shot(card, `${w}-acknowledged`)
-    await key(long, 'Acknowledge').scrollIntoViewIfNeeded()
+    await key(long, 'Acknowledge').evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await framesDrawn(page, 6)
     expect(await moved(page, still, async () => { await key(long, 'Acknowledge').click(); await expect(long).toContainText('Acknowledged') })).toEqual(none)
     await expect(more(card), 'read, it stands as it stood').toHaveText(/more lines/)

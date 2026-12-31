@@ -130,8 +130,9 @@ for (const w of WIDTHS) {
     await answer(it, 'The hinges are worn.').getByTestId('org-thread-box-more').click()
     await expect(page.getByRole('menuitem', { name: 'Show in chat' })).toBeVisible()
     await page.keyboard.press('Escape')
-    await it.getByRole('button', { name: /Oil the lock/ }).first().click()
+    // A question nobody answered stands open as the card is drawn, never as a line.
     const later = it.locator('.org-request-mine').filter({ hasText: WAITS })
+    await expect(later).toBeVisible()
     await expect(later.getByTestId('org-request-to-chat')).toHaveCount(0)
     await later.getByTestId('org-thread-bubble').click()
     await expect(later.getByTestId('org-request-to-chat')).toBeVisible()
@@ -276,7 +277,8 @@ for (const w of WIDTHS) {
     const cards = hist.getByTestId('chat-thread-card')
     await expect(cards).toHaveCount(2, { timeout: 60_000 })
     const [told, asks] = [cards.nth(0), cards.nth(1)]
-    await key(told, 'Reply').click()
+    // Its field stands open as a plain box till he presses it.
+    await told.getByTestId('chat-thread-card-reply').click()
     const field = told.getByRole('textbox')
     await expect(field).toBeFocused()
     await field.fill('Thank you for the barrel, put a lid on it')
@@ -285,7 +287,12 @@ for (const w of WIDTHS) {
     await expect(said).toHaveText(/^Replied: Thank you for\u2026/)
     await framesDrawn(page, 40)
     await shot(told, `8-replied-${w}`)
-    await oneRow(told.getByTestId('chat-thread-card-foot'))
+    // At a desk's width all of it is one row; on a phone the field that stands open has a line of its own, right under what the card says.
+    if (w === 390) {
+      const foot = await box(told.getByTestId('chat-thread-card-foot')), field = await box(told.getByTestId('chat-thread-card-reply')), says = await box(said)
+      expect(foot.height, 'two lines, no third').toBeLessThan(60)
+      expect(field.y, 'the field is under what it says').toBeGreaterThanOrEqual(says.y + says.height - 1)
+    } else await oneRow(told.getByTestId('chat-thread-card-foot'))
     if (w === 390) expect(await tall(said), 'a finger has 44 px').toBe(true)
     // These went to the lead's own session, so this chat has no row of them: the card draws them itself, and the key goes there.
     await said.click()
@@ -315,7 +322,7 @@ for (const w of WIDTHS) {
     for (const [answered, words] of said) {
       const it = c.card(answered)
       // sweep-keys: his field's own Enter, in the chat
-      await key(it, 'Reply').click()
+      await it.getByTestId('chat-thread-card-reply').click()
       await it.locator('textarea:visible').first().fill(words)
       await page.keyboard.press('Enter')
       await expect(way(answered)).toHaveText(/^Replied: \w+ \w+/)

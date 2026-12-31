@@ -132,9 +132,9 @@ for (const width of [1510, 390]) test(`${width}: what he sends to the whole thre
   await foot.locator('textarea').fill('')
   await page.reload()
   await expect(the('thread')).toBeVisible({ timeout: 60_000 })
-  // Till it is answered it is in the line of what he wrote last, with any other he sent.
-  await the('thread').getByRole('button', { name: /^Message / }).click()
+  // Till it is answered it stands open there, never as a line.
   await expect(the('thread').getByText(words), 'a message of the card').toHaveCount(1)
+  await expect(the('thread').getByText(words)).toBeVisible()
 })
 
 test('by conversation, what he put aside is under Snoozed', async ({ page }) => {

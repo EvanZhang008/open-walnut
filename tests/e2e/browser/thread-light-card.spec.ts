@@ -139,7 +139,10 @@ for (const width of WIDTHS) {
     expect(await moved(page, rest, async () => { await page.keyboard.press('Enter'); await expect(here.getByTestId('org-thread-box-reply-sent')).toContainText(/You \u00b7 .*Does it hold in the wind\?/) })).toEqual([0, 0])
     await expect(here).toContainText('Replied', { timeout: 15_000 })
     expect((await again.innerText()).split('Does it hold in the wind?').length - 1, 'his words once').toBe(1)
-    await expect(key(answer(again, SAID[2]), 'Acknowledge'), 'it reads the one he replied to alone').toBeVisible()
+    // His words stand under the answer he wrote to; they are about the whole Request, and read each answer of it he had before him (request-replied.ts).
+    await expect(answer(again, SAID[2]), 'the other answer of the Request').toContainText('Replied')
+    await expect(answer(again, SAID[2]).getByText('Does it hold in the wind?'), 'his words are not under it').toHaveCount(0)
+    await expect(key(again.locator('xpath=following-sibling::*[1]'), 'Acknowledge').first(), 'another thread is his to read').toBeVisible()
     await shot(page, again, `light-card-${width}-replied`)
   })
 }
