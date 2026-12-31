@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { useEvent } from './useWebSocket';
 import { onEventsMayBeMissed } from '@/api/events-missed';
 import { fetchWorkflowProgress, WORKFLOW_NOT_KNOWN_YET, type WorkflowProgressSnapshot } from '@/api/sessions';
@@ -8,6 +8,7 @@ import { keptJson } from '@/utils/same-json';
 import { RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
 import { useCommittedRef } from './useCommittedRef';
 import { getHostStatus, hostConnectedOf, useHostBack } from './useHostStatus';
+import { useLeanCallback } from './useLeanCallback';
 import { useResetOnChange } from './useResetOnChange';
 
 /** One background task / dynamic-workflow subagent. Mirrors the backend
@@ -171,7 +172,7 @@ export function useBackgroundTasks(sessionId: string | undefined, sessionHost?: 
   const staleShownRef = useRef(false);
   /** Asks now for what is owed; set only while this chat's page is on show. */
   const askNowRef = useRef<((o?: { missed: true }) => void) | null>(null);
-  const owe = useCallback((next: Owed | null) => {
+  const owe = useLeanCallback((next: Owed | null) => {
     clearTimeout(owedRef.current?.timer);
     owedRef.current = next;
   }, []);
