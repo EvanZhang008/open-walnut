@@ -25,8 +25,8 @@ On the leader only, in `WALNUT_HOME/local/usage-watch.sqlite` (this machine, nev
   Claude Code's own refusal, such as `no_such_tool` after the MCP link dropped, or no answer at all:
   `no_daemon` for a gateway socket that is gone, `hub_timeout` and `hub_unreachable`). This counts
   what the server never answered too. The hook sees a result only while the server reads the session
-  live, and a call gets no answer exactly while the server or the host's daemon is away (2026-11-24:
-  all 9 such failures the read missed fell inside a deploy restart). So the client that saw it keeps
+  live, and a call gets no answer exactly while the server or the host's daemon is away (a deploy
+  restart, for example). So the client that saw it keeps
   it in the session's one file, `no-answer/<session>.ndjson` beside the daemon socket, whichever
   client it is (the host's MCP server, the hub's own MCP mount, the in-session CLI, the hub's CLI that
   is a Mac session's `walnut`), and the session's next call that gets through, by any of them, tells
@@ -41,10 +41,10 @@ On the leader only, in `WALNUT_HOME/local/usage-watch.sqlite` (this machine, nev
   says the tools the turn starts with, and is judged against the last one of the same process
   (`judgeTurnTools`): a turn that starts with walnut connected or failed and none of its tools, after
   a turn that had them, counts at its start, and the session runner restarts the server
-  (`mcp_reconnect`), whose tools then reach the running turn (2026-11-29: two turns ran 4 h 08 min and
-  54 min with none, and the turn-end ask saw the mount back by then). A process's first turn, and the
+  (`mcp_reconnect`), whose tools then reach the running turn (a long turn could otherwise run to its
+  end with none, and the turn-end ask may see the mount back by then). A process's first turn, and the
   first after its server (re)started, are left to the turn end: a new server's first list often comes
-  within the turn (64 of 1,394 process starts). A restart waits, at most 10 minutes, for a background
+  within the turn. A restart waits, at most 10 minutes, for a background
   agent that may be calling the server (never for a background shell command), and tools that never
   come back are restarted once, not at every turn. The
   host's server names its build in `serverInfo.version`; one older than its machine's daemon runs now
@@ -90,8 +90,6 @@ waits one minute: one route timing out alone rings by its route; when three or m
 requests timed out within a minute of it, the server or the network stalled, and that stall counts
 once as `page requests timed out together` (so a stall that recurs rings as one note); within two
 minutes of the server's start it rings nothing. All of them still show in the Page errors table.
-2026-11-22, replayed on the day's 360 page failures: 11 kinds rang before, 1 rings now (the threads
-route timing out, which was also a slow read).
 
 ## Watches and unwatched closes
 
@@ -99,19 +97,19 @@ A task that ships (a land, deploy, push to main or publish its session ran, or `
 `ship`) names what real use should show: `usage_watch {"action":"set","targets":[...],"checks":{...}}`.
 A tool's answers are held to the tool's own cap (`ops/answer.ts`), compared as each call is recorded
 (`answer-cap.ts`, `Agg.overOwn`) without a failure's words or the note added after the cap; the watch
-has no number of its own (2026-12-28: a fixed 20,000 failed `browser`, whose cap is 24,000, on a right
+has no number of its own (a fixed one below a tool's cap would fail the tool on a right
 answer). `max_answer_chars` sets a stricter or wider one for a watch.
 At its check time each target is judged (Passed, Failed, Too little use, Unknown) and the verdict
 goes to the task, or to its lead when it is complete. One that ends Too little use with no failure and
 no new code tells nobody (`runtime.ts` `nothingToTell`): there is nothing to do about it, and the Real
-Use page and `usage_watch get` show it (2026-12-27, the lead: 41 of them in three days, a turn each).
+Use page and `usage_watch get` show it (a note would cost its reader a turn).
 A failure is told once: a failed verdict that
 reached a task keeps the hours of what it failed on (a place's page errors, an op's or route's own
 faults when their rate failed it, its new codes), and another watch's verdict over the same hours
 leaves those out and names the watch that had them; more of them in that hour, or any other hour,
 still count. A verdict claims its hours only once it was told, and one judged before verdicts kept
-them claims nothing (`usage-watch/reported.ts`; 2026-12-18: one page error failed four `page:home`
-watches and reopened four finished tasks, rq-cd32c20a3471). A route target counts the calls of the tools
+them claims nothing (`usage-watch/reported.ts`; so one page error cannot fail every watch on
+the same page). A route target counts the calls of the tools
 whose op binds it (an op with a handler of its own names none, since it may call other routes), a
 tool's own request being kept under its op (`usage-watch/route-target.ts` `toolRoutesOf`): their
 count, faults and codes, never their time (its p95 is judged on the route's timed requests alone),
@@ -120,35 +118,30 @@ An op's alarm goes to a watch on the op itself; only with none does its failure 
 watch counting it, and its size alarms never do (`watches.ts` `armedWatchesFor`). A target nobody
 used in the last week is refused when the watch is armed, with the routes, tools or places used lately
 that are most like it (`usage-watch/unused-target.ts`), unless the setter names it in `new_targets` as
-new in this ship or seldom used by its nature (27 of those 41 held a target of 0 uses, and 20 a tool or route nobody had used the
-week before either). One used too little to judge is named when the watch is armed: `set` answers with each one whose recorded part of the last week, at
+new in this ship or seldom used by its nature (a target with no uses cannot be
+judged). One used too little to judge is named when the watch is armed: `set` answers with each one whose recorded part of the last week, at
 that rate, gives fewer uses by the watch's last check than a verdict needs (`quiet`, `watches.ts`
-`quietTargets`; the watch is still armed). 2026-11-29, replayed on a copy of the Mac's store, its 90
-watches of 11-22 to 11-27 judged again by the same code (tools' calls counted under their routes):
-it would have named, when they were armed, 31 of the 40 that end Too little use, and a target of 3
-of the 27 that pass (two of them new in that ship: a route first recorded under its public name, a
-new tool). A tool's failure rate and its new error codes
+`quietTargets`; the watch is still armed). A target new in the ship can be named too, since it has
+little recorded use yet. A tool's failure rate and its new error codes
 count only Walnut's own faults (errors and timeouts). The caller's side (bad arguments, and a rule's
 refusal by design: `same_ask`, `reply_language`, `user_kind`, a conflict, a stopped trigger) is
 reported apart: `caller_side` on each target and report row, a "not failures" line in the verdict,
 the report's `caller_side` list, and the bad-arguments alarm (`usage-watch/agg.ts` `ownFaults`,
-`callerSide`; 2026-11-25: a watch failed `task_report_set` at 21.7% on agents' wrong arguments
-alone). How agents use a tool is read from the calls sessions made: a call from no session (a script,
+`callerSide`; agents' wrong arguments alone never fail a watch). How agents use a tool is read from the calls sessions made: a call from no session (a script,
 a trigger's check, a plugin, a model run outside Walnut) stays in every count, is named beside it as
 `no_session`, and is in neither that alarm nor any `caller_side` (`agg.ts` `sessionCalls`;
-2026-12-26: a practice run with no session made 49 of `thread_create`'s 57 calls, and the alarm said
-agents call it wrong). A practice run labels its calls (`WALNUT_TEST_RUN=<label>` in its environment)
+a practice run with no session would otherwise make the alarm say agents call the tool wrong). A practice run labels its calls (`WALNUT_TEST_RUN=<label>` in its environment)
 or has no way to the user's Walnut. A host away (`unreachable`, `asleep`) is neither. A tool that fails because a sign-in ran
 out says so where it throws (`authKind: 'sign-in-required'`; the words are never read) and answers
 `sign_in_required`: neither while an open letter asks the user for that machine's sign-in, since the
 letter is where it is told, and a fault under that code once no letter does, so a tool that still
-fails after the user signed in rings as before (`usage-watch/sign-in-asked.ts`; 2026-12-24: a chat
-tool rang "A tool keeps failing" for a sign-in the user already had a letter about). An op that answers its failure inside
+fails after the user signed in rings as before (`usage-watch/sign-in-asked.ts`; an alarm
+would only repeat what the letter already asks). An op that answers its failure inside
 its result names whose it is (`resultErrorKind`, read from the result): a `task_create` whose
 start was refused by design (`hosts_full`, the start needs the Mac, the running-subtask cap, the
 start route's own refusal) is the caller's side under that code, a server away or none answering
 the start is neither, and only a start that broke is a fault (`ops/task-execution.ts`
-`startFailureKind`; 2026-12-19: one `hosts_full` failed a watch as a new code `start_failed`). A task that
+`startFailureKind`; a `hosts_full` must not fail a watch as a new code `start_failed`). A task that
 closes after it shipped with no watch and no exemption is recorded as `unwatched` on the page,
 whoever closes it (`usage-watch/closed-unwatched.ts`: the gap shows, nothing is refused). A ship is a command the session ran (its first word, as
 a shell reads the line), never a word a command only reads or prints. An

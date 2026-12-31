@@ -162,7 +162,7 @@ Interaction rules:
 - HyDE (hypothetical document search, good for fuzzy queries)
 - Delete ~800 lines of self-built search code
 - Remove Ollama dependency (QMD has its own runtime)
-- All 2200 Notes files become searchable
+- All Notes files become searchable, whatever the size of the vault
 
 **Losses**:
 - Task field-level weights (title 3x, description 2.5x, etc.) → can add task-specific scoring later

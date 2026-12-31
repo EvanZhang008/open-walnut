@@ -91,8 +91,8 @@ installs with no Walnut.app. While Walnut has no Full Disk Access yet, a helper 
 granted earlier keeps reading, and Settings shows the row as working through it.
 
 One store is walled beyond this grant on macOS 26: the Screen Time database
-refuses even a process that holds Full Disk Access (an MDM security agent with the
-grant is denied the same directory). The row therefore judges the grant by every
+refuses even a process that holds Full Disk Access, whatever program it is.
+The row therefore judges the grant by every
 protected file in use together: while another one reads fine (the Focus state, for
 example), a Screen Time refusal does not send you to add a program that is already
 added.
@@ -115,10 +115,10 @@ compared).
   line (`walnut __session-host-approve`, `host_prefix_for`). Only the host's own
   refusal (exit 125), no Walnut.app, or `WALNUT_SESSION_HOST=0` runs the file directly.
   Before this, launchd ran the server from each deploy's new stage directory, and every
-  deploy asked about `walnut-darwin-arm64` again (2026-11-04); then the smoke boot and a
-  rollback still ran straight from the file, which a deploy from a Walnut session hid
-  (macOS holds Walnut.app responsible for a session's processes) and a deploy from the
-  land queue, a launchd agent that answers for itself, did not (2026-11-12).
+  deploy asked about `walnut-darwin-arm64` again. The smoke boot and a rollback need the
+  prefix too: a deploy from a Walnut session hides a missing one (macOS holds Walnut.app
+  responsible for a session's processes), and a deploy from the land queue, a launchd
+  agent that answers for itself, does not.
   `tests/scripts/dev-prod-file-runs-under-host.test.ts` fails on a run that skips it.
 - **No Walnut program on a Mac reaches the local network on its own.** The daemon's host
   facts never ask the cloud metadata address 169.254.169.254 on macOS (CDK's own rule:
@@ -135,8 +135,7 @@ compared).
   before stopping the running server.
 - **There is one Walnut.app, and its session hosts move with it.** A session host keeps
   running from the bundle it started in, so a host left behind when the app moved asks
-  as a different app (2026-11-12: hosts running from dated copies an agent made by hand
-  asked again). `desktop/apply-update.sh`, the swap for an update and for a build you
+  as a different app, and so does a host that runs from a copy of the app. `desktop/apply-update.sh`, the swap for an update and for a build you
   put in place yourself, ends the old app's hosts once the new app is in place and
   deletes the old app; never keep a copy (`desktop/README.md`, "Putting a build in
   place"; `tests/scripts/no-walnut-app-copies.test.ts`).

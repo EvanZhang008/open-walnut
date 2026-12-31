@@ -6323,7 +6323,7 @@ breaking changes).
 - The stream lane logs why its SSH connection ended
 - The review skill reuses the vault's time-review topic, and list arguments take arrays
 - A planned block matches the task that had the most time in it
-- A watch left running overnight is not exercise, and plans match short names and CJK titles
+- An activity record with an implausibly long duration is ignored, and plans match short names and CJK titles
 - The default calendar row names the account
 - Call the companion's search "Semantic search"
 - A removed device stops getting notifications on every path that removes it
@@ -7193,7 +7193,7 @@ Walnut on fresh EC2 Linux boxes and GitHub's macOS runners, on video.
   tokenizer that splits `camelCase`/`snake_case`/`kebab-case` identifiers into their parts and
   indexes Chinese as ordered character pairs, plus quantized vectors used only to rescore the
   keyword candidates. Cold interactive search went from seconds to milliseconds, and queries like
-  `operator` now find `AcmeEventOperator`, which no configuration of the previous engine could
+  `operator` now find `AcmeSeedOperator`, which no configuration of the previous engine could
   do. Embedding models are ONNX presets chosen with `WALNUT_SEARCH_V2_EMBED_MODEL`
   (`qwen3-0.6b` default, `e5-small` for a smaller/faster index); `WALNUT_SEARCH_V2_SEMANTIC=0`
   gives keyword-only search with no model at all.

@@ -218,7 +218,7 @@ files into a **system you query** rather than a hierarchy you crawl.
 ```
    Type ‘#’ in the editor body:                Tag chips render inline & in the title zone:
 
-   …owned by Riya for the #q|                  #standup  #q3-planning  #data-eng ×
+   …owned by Alice for the #q|                 #standup  #q3-planning  #data-eng ×
                           ┌──────────────────┐
                           │ #q3-planning  12 │ ← existing tags, by frequency (from tag index)
                           │ #q3-budget     3 │

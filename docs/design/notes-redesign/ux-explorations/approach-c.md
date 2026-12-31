@@ -142,8 +142,8 @@ on hover, exactly like Notion.
   │                                    │    │                                    │
   │  Garden notes: spring beds         │    │  Garden notes: spring beds         │
   │                                    │    │                                    │
-  │  Notes from today's call about     │    │ ⠿ ＋  Notes from today's call abou… │ ← grip + "+"
-  │  splitting the data workstream.    │    │  splitting the data workstream.    │   fade in on the
+  │  Sow the early seeds first and     │    │ ⠿ ＋  Sow the early seeds first an… │ ← grip + "+"
+  │  water the beds in the evening.    │    │  water the beds in the evening.    │   fade in on the
   │                                    │    │                                    │   hovered block's
   │  • action item one                 │    │  • action item one                 │   left gutter
   │  • action item two                 │    │  • action item two                 │
@@ -168,7 +168,7 @@ Typing `/` (or clicking `＋`) opens an insert-block picker. This is the existin
 `SlashCommandPortal` with a new command list — same positioning, same `deleteRange → insertContent`.
 
 ```
-   …call about splitting the data workstream./tab█
+   … first and water the beds in the evening./tab█
                                               └─ you typed "/tab"
    ┌─────────────────────────────────────────────┐
    │  BLOCKS                            ↑↓ to move │

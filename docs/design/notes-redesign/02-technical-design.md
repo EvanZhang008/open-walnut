@@ -1617,7 +1617,7 @@ Notion power-user, newcomer) surfaced. Each item below is a **material** change;
 **Positively verified by Round 2 (no change needed):** the owned table serializer targets a real shipped
 defect (header-less → HTML, no alignment, no pipe-escape); the §6.2 ban targets the real `setContent`+offset
 code; one Tab = multiple transactions today (§6.3 real); the absolute-vs-relative semantic path bug (§9.2);
-the synchronous `readFileSync`-per-file in `reindexCollection` (§5.1, real vault = 1,566 `.md`); the §0
+the synchronous `readFileSync`-per-file in `reindexCollection` (§5.1, which blocks for the whole scan on a vault of 1,000+ `.md` files); the §0
 inventory (bubble-menu present at 3.20.1; table + drag-handle absent); the missing IME guard; the slash papercut;
 and the migration tolerance of `[[name|id]]`. Internal-leak scan of all docs clean.
 

@@ -1,7 +1,7 @@
 # The grouped inbox
 
 Mail opens on the **Grouped** view: one line per group of UNREAD mail, then Important (every mail
-kept for the person, one row each). The model names the groups ("Build results", "Pager alerts"); a group with nothing unread is not
+kept for the person, one row each). The model names the groups ("Garden club", "Library notices"); a group with nothing unread is not
 shown. Bulk actions (mark a group read, unsubscribe from its lists, keep it out of the Inbox) run
 only when the person clicks them, and every correction the person makes is written to a rules file
 they can read and edit.

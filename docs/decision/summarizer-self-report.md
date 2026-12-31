@@ -24,8 +24,8 @@ notification-deciding agent.
 
 Every session turn previously ended with a triage and summary subagent. That
 model reread the session output, rewrote `task.summary` and `note`, chose the
-task phase, and decided whether to notify the main agent. Usage analysis showed
-this family of calls costing roughly $520 per month.
+task phase, and decided whether to notify the main agent. Because it
+ran on every turn, this family of calls dominated background model usage.
 
 Successive mitigations changed per-turn execution to debouncing and then to a
 two-tier design with an hourly limiter, `pendingSelfReports` buffer, and
