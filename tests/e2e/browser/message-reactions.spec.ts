@@ -154,6 +154,13 @@ for (const s of SIZES) test(`chat: the emoji stands under his bubble with no ans
   await composer.click()
   await page.keyboard.type(line)
   const rows = () => panel.locator('.session-msg').filter({ visible: true })
+  // Every frame from the first with the emoji on: it never goes as his bubble becomes a stored row.
+  await panel.evaluate((el) => {
+    const w = window as unknown as { emojiFrames: { with: number; without: number } }
+    w.emojiFrames = { with: 0, without: 0 }
+    const look = () => { if (el.querySelector('[data-testid="message-reactions"]')) w.emojiFrames.with++; else if (w.emojiFrames.with) w.emojiFrames.without++; requestAnimationFrame(look) }
+    look()
+  })
   await page.keyboard.press('Enter')
   const mark = () => panel.getByTestId('message-reactions')
   const shows = async (when: string) => {
@@ -161,15 +168,23 @@ for (const s of SIZES) test(`chat: the emoji stands under his bubble with no ans
     await expect(mark(), when).toBeVisible()
     // His message is the last one in the chat: the turn that only took it in drew nothing under it. The emoji is right below it.
     await expect(rows().last(), when).toContainText(line)
-    const his = (await rows().last().boundingBox())!, its = (await mark().boundingBox())!
-    expect(its.y - (his.y + his.height), when).toBeLessThan(24)
-    expect(its.y, when).toBeGreaterThan(his.y)
+    // Both read at one moment: his bubble becomes a stored row as the turn ends.
+    const below = () => panel.evaluate((el) => {
+      const its = el.querySelector('[data-testid="message-reactions"]')?.getBoundingClientRect(), his = [...el.querySelectorAll('.session-msg')].filter((x) => x.getBoundingClientRect().height > 0).at(-1)?.getBoundingClientRect()
+      return its && his ? its.top - his.bottom : null
+    })
+    await expect.poll(below, when).toBeLessThan(24)
+    await expect.poll(below, when).toBeGreaterThan(-24)
     // Nothing new for him: the box says no "not read yet".
     await expect(mainComposer(panel), when).not.toHaveAttribute('placeholder', /not read yet/)
     // An emoji is an answer: no notice that the session said nothing.
     await expect(panel.getByText(/Session returned empty/), when).toHaveCount(0)
   }
   await shows('live')
+  // Long enough for the turn to end and its rows to be read.
+  const frames = () => page.evaluate(() => (window as unknown as { emojiFrames: { with: number; without: number } }).emojiFrames)
+  await expect.poll(async () => { const f = await frames(); return f.with + f.without }, { timeout: 60_000 }).toBeGreaterThan(400)
+  expect((await frames()).without, 'frames without the emoji once it came').toBe(0)
   await shot(page, panel, `reaction-chat-${s.w}`)
   panel = await openPanel(page, s, lead.sid)
   await shows('loaded again')
