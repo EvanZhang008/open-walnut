@@ -28,9 +28,10 @@ async function ask(payload: Record<string, unknown>, o: { leads?: Record<string,
     request: async (_host, cmd, params) => { if (cmd === 'gateway-result') answers.push(params); else if (o.linkFails) throw new Error('the link failed'); return (cmd !== 'gateway-result' && o.hostAnswer) || { ok: true, result: {} } },
     sessions: async () => [
       { id: LIVE, host: 'oldbox', task_id: 'mtasklive-0002', title: 'Runs', process_status: 'idle' },
+      { id: 'bbbbbbbb-0000-4000-8000-000000000003', host: 'local', task_id: 'mtaskhome-0004', title: 'On the Mac', process_status: 'idle' },
       { id: 'bbbbbbbb-0000-4000-8000-000000000002', host: 'oldbox', task_id: 'mtaskstop-0003', title: 'Stopped', process_status: 'stopped' },
     ],
-    findTask: async (ref) => ({ 'mtasklive-0002': { id: ref, title: 'Count the seed trays' }, 'mtaskstop-0003': { id: ref, title: 'Label the seed trays' } }[ref] ?? null),
+    findTask: async (ref) => ({ 'mtaskhome-0004': { id: ref, title: 'Sort the seed trays' }, 'mtasklive-0002': { id: ref, title: 'Count the seed trays' }, 'mtaskstop-0003': { id: ref, title: 'Label the seed trays' } }[ref] ?? null),
     executeOp: async () => ({ ok: true, result: {} }),
     ...o.deps,
   })
@@ -48,6 +49,7 @@ describe('the companion says why it took nothing of a send', () => {
     ['a target with no running session', send({ to: 'mtaskstop-0003' }), {}, { why: 'no_running_session' }],
     ['a stopped target its host did not start', send({ to: 'mtaskstop-0003' }), { deps: { startsStoppedOn: async () => true }, hostAnswer: { ok: false, error: 'not started', errorKind: 'needs_leader', detail: { why: 'not_started' } } }, { why: 'target_not_started' }],
     ['a target whose host is not linked', send({ to: 'mtasklive-0002' }), { leads: { devbox: 2 } }, { why: 'target_host_unreachable', targetHost: 'oldbox' }],
+    ['a target on the Mac itself', send({ to: 'mtaskhome-0004' }), {}, { why: 'target_on_primary' }],
     ['a host it does not lead', send({ to: 'mtasklive-0002' }), { frame: { epoch: 9 } }, { why: 'not_leading' }],
   ] as const)('%s', async (_what, payload, o, why) => {
     const { answer, said } = await ask(payload, o as never)
@@ -97,7 +99,14 @@ describe('the list is closed', () => {
     expect(given.length).toBeGreaterThanOrEqual(15)
     expect(given.filter((a) => !/^'\w+'$/.test(a) || !isNotTakenWhy(a.slice(1, -1))), 'name a code of not-taken-why.ts, written out').toEqual([])
     expect(Object.keys(NOT_TAKEN_WHY).filter((k) => !given.includes(`'${k}'`)), 'a listed code nothing gives any more: drop it').toEqual([])
-    for (const [k, what] of Object.entries(NOT_TAKEN_WHY)) expect(what, k).toMatch(/\w+ \w+ \w+/)
+    for (const [k, what] of Object.entries(NOT_TAKEN_WHY)) expect(what.says, k).toMatch(/\w+ \w+ \w+/)
+  })
+
+  it('each says how its cause passes: only what another host\'s link or lead, or a moment, holds up is asked again', () => {
+    const by = (passes: string) => Object.entries(NOT_TAKEN_WHY).filter(([, w]) => w.passes === passes).map(([k]) => k).sort()
+    expect(by('soon')).toEqual(['led_ask_not_now', 'target_host_judged', 'target_host_unreachable', 'target_lead_lost'])
+    expect(by('leader')).toEqual(['not_leading'])
+    expect(by('no')).toHaveLength(Object.keys(NOT_TAKEN_WHY).length - 5)
   })
 
   it('no answer of the gateway takes nothing without a code', () => {

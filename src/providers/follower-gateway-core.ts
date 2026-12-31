@@ -1,7 +1,8 @@
 /**
  * A host's `walnut` calls answered by its own Walnut server while the leader is away
- * ('follower-gateway-v1'). Self-contained: its one import at runtime is the rule of what a host
- * answers itself (away-host-answers-core.ts), itself import-free.
+ * ('follower-gateway-v1'). Self-contained: its imports at runtime are the rule of what a host
+ * answers itself (away-host-answers-core.ts) and the list of why the companion takes nothing of a
+ * call (core/leader/not-taken-why.ts), both import-free.
  *
  * When the gateway's rules find no leader to relay a call to, and a follower of that
  * Walnut is linked here that said at `follower.hello` that it answers local calls, the
@@ -65,6 +66,7 @@
  * (none configured, below the floors, turned off) answers as before and counts nothing.
  */
 
+import { isNotTakenWhy, NOT_TAKEN_WHY, type RefusalPasses } from '../core/leader/not-taken-why.js'
 import { HOST_ACTS_WHY, hostActsOf, hostActsWords } from './away-host-answers-core.js'
 
 export const FOLLOWER_GATEWAY_CAPABILITY = 'follower-gateway-v1'
@@ -180,14 +182,20 @@ export function takenNotOf(r: { error?: { code?: string; detail?: unknown; api?:
   }
 }
 
+/** How long a call waits before it is asked of the companion again, when the reason it was refused is over in seconds. */
+export const PASSING_REFUSAL_AGAIN_MS = 5_000
+
 /**
- * The companion that leads answered that it takes nothing of the call, and why: nobody else takes it before
- * the primary is back, so the call is held or refused now, never kept waiting (2026-12-31: a thread write
- * waited 82 s for an answer known at once). Not when it says it does not lead (yet), nor when no reason
- * came (its link closed, an older companion): a leader may be there in a moment.
+ * How the reason the companion took nothing of a call passes, as the one list says (core/leader/not-taken-why.ts
+ * `passes`): 'no', the call is held or refused now, for nobody else takes it before the primary is back
+ * (2026-12-31: a thread write waited 82 s for an answer known at once); 'soon', it is asked again in
+ * PASSING_REFUSAL_AGAIN_MS; 'leader', it waits for one that speaks. No answer (its link closed), no reason
+ * (an older companion) or one this host does not know waits as the last does.
  */
-export function leaderTakesNone(r: FollowerGatewayResponse | undefined): boolean {
-  return !!r && !r.ok && r.error?.code === 'hub_unreachable' && !['not_said', 'not_leading'].includes(takenNotOf(r).takenNot)
+export function refusalPasses(r: FollowerGatewayResponse | undefined): RefusalPasses {
+  if (!r || r.ok || r.error?.code !== 'hub_unreachable') return 'leader'
+  const { takenNot } = takenNotOf(r)
+  return isNotTakenWhy(takenNot) ? NOT_TAKEN_WHY[takenNot].passes : 'leader'
 }
 
 /** The options of offlineHost.holdWrite for a hold asked `about` (both daemon twins pass these); none: nothing took it. */

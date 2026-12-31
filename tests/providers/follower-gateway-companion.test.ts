@@ -7,7 +7,7 @@
  * 770 "daemon offline answer used" in a night, host_exec and host_exec_read most of them.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { takenNotOf, type FollowerGatewayResponse } from '../../src/providers/follower-gateway-core.js'
+import { refusalPasses, takenNotOf, type FollowerGatewayResponse } from '../../src/providers/follower-gateway-core.js'
 import { GATEWAY_MIN_RELAY_MS } from '../../src/providers/gateway-core.js'
 import { HOST_ACTS_OPS, HOST_ACTS_WHY, hostActsWords } from '../../src/providers/away-host-answers-core.js'
 import { call, setup } from '../helpers/follower-gateway-harness.js'
@@ -250,6 +250,13 @@ describe('follower gateway: the line about a call the companion took nothing of 
   it('the target\'s host by name, when it could not be reached', () => {
     expect(takenNotOf(took({ detail: { why: 'target_host_unreachable', targetHost: 'oldbox' } }))).toEqual({ takenNot: 'target_host_unreachable', takenNotHost: 'oldbox' })
     expect(takenNotOf(took({ detail: { why: 'target_host_unreachable', targetHost: 'the box in shed two' } }))).toEqual({ takenNot: 'target_host_unreachable' })
+  })
+
+  it('how its cause passes is the list\'s word; a reason nobody here knows, or none, waits for a leader', () => {
+    const passes = (why?: string) => refusalPasses(took(why ? { detail: { why } } : {}))
+    expect(['op', 'own_machine', 'target_on_primary', 'primary_fields'].map(passes)).toEqual(['no', 'no', 'no', 'no'])
+    expect(['target_lead_lost', 'target_host_judged', 'target_host_unreachable'].map(passes)).toEqual(['soon', 'soon', 'soon'])
+    expect([passes('not_leading'), passes('a_newer_reason'), passes(), refusalPasses(undefined)]).toEqual(['leader', 'leader', 'leader', 'leader'])
   })
 
   it('an older companion says none: the line says that, and nothing else is made up', () => {

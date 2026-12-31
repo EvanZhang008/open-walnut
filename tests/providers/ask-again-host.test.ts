@@ -189,7 +189,7 @@ describe('a host with no Walnut server of its own between the command and the co
   it('the away answer\'s path hands the companion\'s answer back as it is: only "no server took it" is waited on or held', () => {
     const daemon = readTwinText('src/providers/daemon-standalone.ts')
     expect(daemon).toMatch(/const unreachable = \(r: GatewayResponse\) => !r\.ok && r\.error\.code === 'hub_unreachable' && !target/)
-    expect(daemon).toMatch(/forwardToBackup\(home, capability, callerSid, payload, \(b\) => \{ if \(unreachable\(b\) && !leaderTakesNone\(b as FollowerGatewayResponse\) && waitHere\(\)\) return; heldOr\(b\) \}\)/)
+    expect(daemon).toMatch(/forwardToBackup\(home, capability, callerSid, payload, \(b\) => \{ if \(unreachable\(b\) && waitOut\(b\)\) return; heldOr\(b\) \}\)/)
     // The companion's "ask again" is a needs_leader: never that "no server" answer, so it is the caller's as it is.
     expect(askAgain().error!.code).toBe('needs_leader')
   })

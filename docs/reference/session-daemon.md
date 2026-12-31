@@ -856,7 +856,10 @@ companion leads, passed on to it (`refused`).
 **Why the companion took nothing of a call is a code** (`src/core/leader/not-taken-why.ts`), in its
 answer's `detail.why`, on its own "answered a host" line, and as `takenNot` on the host's "held for the
 Mac" and "refusal stands" lines (`not_said`: an older companion). Codes and argument names only, and for
-`target_host_unreachable` the host's name (`targetHost`, `takenNotHost`).
+`target_host_unreachable` the host's name (`targetHost`, `takenNotHost`). The same list says of each code
+how its cause passes (`passes`), and the host waits by that alone: `no` is held or refused at once, `soon`
+(another host's link or lead) is asked again every 5 s within the call's time, `leader` waits for a leader
+to speak, as an unknown code or none does.
 
 **A close made while the Mac is away calls off its kept start and carries its report** (2026-12-16:
 four tasks made and closed through the companion were started when the Mac came back, and their

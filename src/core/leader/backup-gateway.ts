@@ -317,8 +317,9 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
   /** `sid`: the session the delivery goes to, when `delivery.to` names its task (its host then picks). */
   async function deliver(targetAlias: string, delivery: Record<string, unknown>, frame: GatewayRequestFrame, sid?: string): Promise<Outcome> {
     const lead = deps.leader.leadFor(targetAlias)
+    if (!lead && targetAlias === '__local__') return notTaken('target_on_primary', 'the host of the Walnut server is not reachable while the Walnut server is away')
     if (!lead) {
-      return notTaken('target_host_unreachable', `the host ${targetAlias === '__local__' ? 'of the Walnut server' : targetAlias} is not reachable while the Walnut server is away`, undefined, targetAlias)
+      return notTaken('target_host_unreachable', `the host ${targetAlias} is not reachable while the Walnut server is away`, undefined, targetAlias)
     }
     // A session its host judges takes its messages through that host, never leader.deliver behind it
     // (session-channel/host-judged-direct.ts): the sender is told to retry, nothing is lost.
@@ -629,7 +630,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     // primary. A refusal the primary would give too (his no) stays the answer (led-asks-gateway.ts).
     if (ledAsk && ledAskNotTaken(ledAsk, r)) {
       log.leader.info('backup leader: an approval request was not made here', { host, status: r.status, code: r.code })
-      return needsPrimary('led_ask', `"${name}"`)
+      return r.status === 403 ? needsPrimary('led_ask', `"${name}"`) : needsPrimary('led_ask_not_now', `"${name}"`)
     }
     // Its own call went out and got no answer: the caller hears the answer was lost, and names
     // the call. A refused connection ran nothing and stays `internal`.

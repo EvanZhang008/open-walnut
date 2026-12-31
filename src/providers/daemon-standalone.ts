@@ -81,7 +81,7 @@ import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { memoryLiveLimit } from '../lib/memory-live-limit.js'
 import { createStartPlaces } from './start-places.js'
-import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, leaderTakesNone, takenNotOf, tookNothing, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
+import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, PASSING_REFUSAL_AGAIN_MS, refusalPasses, takenNotOf, tookNothing, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
 import { requestIdOfMessage } from '../lib/op-call-id.js'
 import { createOpenedRequests } from './opened-requests-core.js'
 import { parseTestRunLabel } from '../lib/test-run-label.js'
@@ -5277,6 +5277,12 @@ function sendGatewayRequest(
     const soon = capability === 'tools.call' ? gatewayIdentifyPlan(plan, gatewayHubTimeoutMs(), GATEWAY_IDENTIFY_WAIT_MS, Date.now()) : null
     return !!soon && gatewayServerIdentifying(home) && waitForPrimary(soon.plan.deadline, again(soon.plan), respond, soon.atMostMs)
   }
+  // What the companion took nothing of: whether the call waits, and how, is what the list says of its reason.
+  const waitOut = (said: GatewayResponse | undefined): boolean => {
+    const passes = refusalPasses(said as FollowerGatewayResponse | undefined)
+    if (passes === 'no') return false
+    return passes === 'soon' && plan.waits ? waitForPrimary(deadline, again(plan), respond, PASSING_REFUSAL_AGAIN_MS) : waitHere()
+  }
   // This host has a follower for the call that does not answer now (its server restarting, not linked
   // yet, or the leader's quiet window not over): the call waits for it within its own time, and goes
   // again when it says hello or a step later. The daemon's own away answer below is for a host with no
@@ -5354,7 +5360,7 @@ function sendGatewayRequest(
           const r = own as GatewayResponse
           if (r.ok || r.error.code !== 'hub_unreachable') return respond(r)
           const took = !!said && !said.ok && said.error.code !== 'hub_unreachable'
-          if (!took && !leaderTakesNone(said as FollowerGatewayResponse | undefined) && waitHere()) return
+          if (!took && waitOut(said)) return
           respond(said ?? r)
         })
       }
@@ -5397,8 +5403,8 @@ function sendGatewayRequest(
     noteOwn()
     void offlineHost.handle(home, callerSid, capability, payload).then((r) => {
       // What this host cannot answer itself goes to the companion while it
-      // leads (a message to another host, a task outside the copy). What it says it takes nothing of is
-      // held or refused at once (leaderTakesNone): waiting is for a time nobody leads.
+      // leads (a message to another host, a task outside the copy). What it takes nothing of is held or
+      // refused at once when its reason does not pass while the Mac is away, else asked again (waitOut).
       // A command or a copy on a host (its op, or the `api` route of one): the companion never runs
       // one, so it is never asked and the caller hears why at once while it leads; with none leading,
       // the call waits for the server while it has time. Its words say whether a companion leads
@@ -5410,7 +5416,7 @@ function sendGatewayRequest(
         return respond(gatewayError('hub_unreachable', hostActsWords(acts.op, acts.args, offlineHost.hostOf(home), leads)))
       }
       if (unreachable(r as GatewayResponse)
-        && forwardToBackup(home, capability, callerSid, payload, (b) => { if (unreachable(b) && !leaderTakesNone(b as FollowerGatewayResponse) && waitHere()) return; heldOr(b) })) return
+        && forwardToBackup(home, capability, callerSid, payload, (b) => { if (unreachable(b) && waitOut(b)) return; heldOr(b) })) return
       // A task write this host may not queue (a close with its result, a field its journal does not
       // carry) is asked of the companion while it leads, as this host's own Walnut server's refusal is
       // (follower-gateway-core.ts): 2026-12-27, such a close was refused though the companion took it.

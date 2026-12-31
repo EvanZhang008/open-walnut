@@ -665,7 +665,7 @@ describe.skipIf(!BUN)('a wait in flight to a Mac that went away goes to the clou
       }
       expect(await none('thread_update', { id: 'th-0123456789ab', reply: 'The line holds.' }, 'op')).toMatchObject({ ok: true, result: { held: true } })
       expect(await none('task_note_write', { id: TASK_A, content: 'Stakes are cut.', mode: 'append' }, 'own_machine')).toMatchObject({ ok: true, result: { held: true } })
-      expect(await none('task_send', { to: 'mfaraway-0001', text: 'Check the joint', expect_reply: false }, 'target_host_unreachable')).toMatchObject({ ok: true, result: { held: true } })
+      expect(await none('task_send', { to: 'mfaraway-0001', text: 'Check the joint', expect_reply: false }, 'target_on_primary')).toMatchObject({ ok: true, result: { held: true } })
       expect(await none('task_get', { id: 'mkeptonm-0001' }, 'own_machine')).toMatchObject({ ok: false, error: { code: 'hub_unreachable' } })
       await macWakes()
     }
@@ -681,6 +681,42 @@ describe.skipIf(!BUN)('a wait in flight to a Mac that went away goes to the clou
     expect(early.answered()).toBe(false)
     early.close()
     await macAnswersWhatItHolds()
+  }, 150_000)
+
+  it('a message whose target is out of reach for a moment is asked again and delivered; one still out of reach at the end is held', async () => {
+    for (const claim of [{}, { ownServer: true }]) {
+      await macSleepsAndCompanionLeads(claim)
+      const asks = (text: string) => handed.filter((x) => x.payload?.name === 'task_send' && x.payload.args?.text === text)
+      const refuse = (f: Record<string, any>, why: string) => request('gateway-result', { relayId: f.relayId, error: 'not right now', errorCode: 'hub_unreachable', detail: { why } })
+      const send = (text: string, waitMs: number) => gatewayCall('task_send', { to: 'mfaraway-0001', text, expect_reply: false }, waitMs)
+      const text = `Check the joint ${Object.keys(claim).length}`
+      const c = send(text, 90_000)
+      const whys = ['target_lead_lost', 'target_host_judged', 'target_host_unreachable']
+      for (const [i, why] of whys.entries()) {
+        await refuse(await waitFor(() => asks(text)[i], 20_000, `ask ${i + 1} at the companion`), why)
+        expect(c.answered(), why).toBe(false)
+      }
+      const last = await waitFor(() => asks(text)[whys.length], 20_000, 'the ask that is taken')
+      // Every ask is the same call, so a message that did land is written once.
+      expect(last.payload.callId).toBe(asks(text)[0]!.payload.callId)
+      await request('gateway-result', { relayId: last.relayId, result: { delivered: true, viaLeader: true } })
+      expect(await c.answer).toMatchObject({ ok: true, result: { delivered: true, viaLeader: true } })
+      c.close()
+
+      const never = `Look at the hinge ${Object.keys(claim).length}`
+      const n = send(never, 12_000)
+      let refused = 0
+      while (!n.answered()) {
+        const f = await waitFor(() => asks(never)[refused] ?? (n.answered() ? { relayId: 0 } : undefined), 20_000, 'the next ask or the answer')
+        if (!f.relayId) break
+        refused++
+        await refuse(f, 'target_host_unreachable')
+      }
+      expect(refused).toBeGreaterThan(1)
+      expect(await n.answer).toMatchObject({ ok: true, result: { held: true } })
+      n.close()
+      await macWakes()
+    }
   }, 150_000)
 
   it('the table names what this test moved, and nothing else', () => {
