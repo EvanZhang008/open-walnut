@@ -574,6 +574,7 @@ const JUDGED_CLEAN = new Map<string, string>([
   ['src/providers/claude-code-session.ts > ClaudeCodeSession > _handleStreamLine', 'the patch is the mode the CLI\'s line names, no status; its predicate only looks the session up in the set of records whose mode no CLI answered for (untold-mode.ts), and a null answer keeps the saved pick, which this CLI is told next'],
   ['src/core/sessions/person-input-stamp.ts > inputsTakenBack', 'the patch is his kept inputs alone, no status: those that went as the rows he took back lose their chat mark; its predicate only looks for such an input in the row, and a null answer means there is none to change'],
   ['src/providers/claude-code-session.ts > SessionRunner > stampPersonInput', 'the patch is when he last wrote and the rows of his last inputs, no status: built from the row as it is in the write, so two sends at once keep both; its predicate takes every row'],
+  ['src/providers/claude-code-session.ts > ClaudeCodeSession > settleLaunchMode', 'the patch is the mode this start came to and its mark, no status, read from the instance in the write; its predicate only asks whether a pick waits for the CLI'],
 ])
 
 /** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it.
@@ -584,8 +585,9 @@ const JUDGED_CLEAN = new Map<string, string>([
  *  98: a turn of an ACP engine a restart cut is written stopped, patch and predicate (sessions/cut-acp-turns.ts).
  *  100: his inputs are stamped, and taken back, each with a patch and a predicate read, one site each in JUDGED_CLEAN
  *  (sessions/person-input-stamp.ts).
- *  106: what one input of his speaks to is noted on it, a patch and a predicate that always holds (inputSpeaksTo there). */
-const CHECKED = 106 + JUDGED_CLEAN.size
+ *  106: what one input of his speaks to is noted on it, a patch and a predicate that always holds (inputSpeaksTo there).
+ *  107: the mode a start came to is saved, a patch and a predicate read, one site in JUDGED_CLEAN (settleLaunchMode). */
+const CHECKED = 107 + JUDGED_CLEAN.size
 
 /** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
 const unwrap = (e: ts.Expression): ts.Expression => {

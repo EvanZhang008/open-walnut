@@ -77,8 +77,10 @@ let readLaunch: () => Promise<Launch> = async () => ENGINE_DEFAULT
 vi.mock('../../src/providers/claude-launch-mode.js', () => ({
   resolveClaudeLaunchMode: () => readLaunch(),
 }))
+const refreshed = vi.hoisted(() => vi.fn())
+vi.mock('../../src/core/hosts/host-readiness.js', async (orig) => ({ ...await orig<object>(), refreshHostReadiness: refreshed }))
 
-import { ClaudeCodeSession, resumeModeFor, sessionRunner } from '../../src/providers/claude-code-session.js'
+import { ClaudeCodeSession, launchModeForStart, resumeModeFor, sessionRunner } from '../../src/providers/claude-code-session.js'
 import { markModeUntold, modeIsUntold, resetUntoldModesForTesting } from '../../src/core/sessions/untold-mode.js'
 import { changeSessionMode } from '../../src/core/sessions/session-lifecycle.js'
 import * as tracker from '../../src/core/session-tracker.js'
@@ -823,18 +825,42 @@ describe('a launch that names no mode', () => {
     session.detach()
   })
 
-  it('an unreadable host asks for this process only: the next resume decides again', async () => {
+  it('a host that did not answer leaves the record alone, and the next resume decides again', async () => {
     const sid = '7c111111-3333-4333-8444-555555555555'
     await tracker.createSessionRecord(sid, `task-${sid}`, 'Proj', undefined, { mode: 'auto', cliModel: 'opus' })
     readLaunch = async () => ({ ...ENGINE_DEFAULT, degraded: true })
     const session = respawn(sid)
-    await spawnStarted
+    await landRespawn(sid)
+    inside(session).emitStatusChanged('IN_PROGRESS')
+    await inside(session)._statusCommit
     await storeWorkDone()
     const row = await rowOf(sid)
-    expect(row).toMatchObject({ mode: 'default', modeFromLaunch: true })
+    expect(row.mode).toBe('auto')
     expect((await resumeModeFor(row)).mode).toBeUndefined()
+    // Nor does the instance the runner holds carry its placeholder into the next try.
     expect(session.modeToCarry).toBeUndefined()
+
+    // Its CLI says what it runs in: that is no placeholder, and still nobody's choice.
+    feed(session, { type: 'system', subtype: 'init', session_id: sid, permissionMode: 'default' })
+    inside(session).emitStatusChanged('IN_PROGRESS')
+    await inside(session)._statusCommit
+    await storeWorkDone()
+    const said = await rowOf(sid)
+    expect(said).toMatchObject({ mode: 'default', modeFromLaunch: true })
+    expect((await resumeModeFor(said)).mode).toBeUndefined()
     session.detach()
+  })
+
+  it('a linked host that did not answer is checked and read once more', async () => {
+    const answers: Launch[] = [{ ...ENGINE_DEFAULT, degraded: true }, AUTO]
+    readLaunch = async () => answers.shift()!
+    refreshed.mockResolvedValueOnce({})
+    expect(await launchModeForStart('devbox', '/tmp', undefined)).toEqual(AUTO)
+    expect(refreshed).toHaveBeenCalledWith('devbox')
+    // No link: the first answer stands, with no second wait.
+    readLaunch = async () => ({ ...ENGINE_DEFAULT, degraded: true })
+    refreshed.mockResolvedValueOnce(null)
+    expect(await launchModeForStart('devbox', '/tmp', undefined)).toMatchObject({ mode: 'default', degraded: true })
   })
 
   it('a "default" someone picked in such a session stays', async () => {

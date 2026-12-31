@@ -1185,6 +1185,21 @@ export async function resumeModeFor(
 }
 
 /**
+ * The mode a start that names none begins in. A linked host that did not answer in time (it just
+ * woke, or this server just started and has not checked its Claude Code) is checked and read once
+ * more: a CLI started on the safe answer asks before every command for as long as it lives.
+ */
+export async function launchModeForStart(host: string | undefined, cwd: string | undefined, model: string | undefined) {
+  const { resolveClaudeLaunchMode } = await import('./claude-launch-mode.js')
+  const choice = await resolveClaudeLaunchMode(host, cwd, model)
+  if (!choice.degraded || !host) return choice
+  const { refreshHostReadiness } = await import('../core/hosts/host-readiness.js')
+  // Null at once where no link is up: that start fails by itself and is sent again.
+  const checked = await refreshHostReadiness(host).catch(() => null)
+  return checked ? await resolveClaudeLaunchMode(host, cwd, model) : choice
+}
+
+/**
  * A spawn failure that proves no CLI of the session started: thrown before the start went out, or
  * a refusal the host's daemon sends before it spawns anything (another process holds the session,
  * a stop came first, the budget holds it, the folder is gone). Anything else (a start that spawned
@@ -3529,7 +3544,7 @@ export class ClaudeCodeSession {
    *  attach/reconcile paths; user mode changes use applyPermissionMode(). */
   setMode(mode: SessionMode): void {
     this._mode = mode
-    this._modeFromLaunch = false
+    this._modeFromLaunch = this._launchModePending = false
   }
 
   get activity(): string | undefined {
@@ -4213,14 +4228,15 @@ export class ClaudeCodeSession {
           this._mode = 'default'
         }
       }
+      let unread = false
       if (!modeNamed && !slim) {
-        const { resolveClaudeLaunchMode } = await import('./claude-launch-mode.js')
-        const choice = await resolveClaudeLaunchMode(host, resolvedCwd, this._cliModel)
+        const choice = await launchModeForStart(host, resolvedCwd, this._cliModel)
+        unread = choice.degraded === true
         this._mode = choice.mode
         this._activity = choice.mode === 'plan' ? 'planning' : 'implementing'
         if (choice.cli) args.push('--permission-mode', choice.cli)
       }
-      this.settleLaunchMode(preassignedId ?? (isResume ? resumeSessionId : null))
+      if (!unread) this.settleLaunchMode(preassignedId ?? (isResume ? resumeSessionId : null))
       stepDone('modeMs')
       if (!cwdCheck.ok) {
         const errMsg = cwdCheck.error ?? 'Working directory not available'
@@ -6895,7 +6911,8 @@ export class ClaudeCodeSession {
   private _modeWasNamed = false
   /** The mode is what a launch that named none came to; false once a pick or the CLI changes it. */
   private _modeFromLaunch = false
-  /** That launch has not read the host's settings yet: `_mode` is a placeholder, never written. */
+  /** That launch has not read the host's settings (not yet, or the host did not answer), and its CLI
+   *  has not said its mode: `_mode` is a placeholder, never written. */
   private _launchModePending = false
   private _spawnedAtMs = 0
   /** When the start went to the host, after Walnut's pre-spawn steps (ms), 0 before the first: from
@@ -9351,6 +9368,7 @@ export class ClaudeCodeSession {
             const oldMode = this._mode
             this._mode = mapped
             if (sys.subtype === 'status') this._modeFromLaunch = false
+            this._launchModePending = false
             // It runs another mode than the one it last answered a change with.
             this._modeEchoed = undefined
             const lineSid = this.claudeSessionId
@@ -9374,7 +9392,7 @@ export class ClaudeCodeSession {
           }
           if (!staleInit) {
             // The CLI itself said which mode it runs in: no longer one copied from the record.
-            if (mapped) this._modeUnverified = false
+            if (mapped) this._modeUnverified = this._launchModePending = false
             // It lives and reads: a mode its record says and no CLI answered for is told to it.
             this.settleUntoldMode()
           }
@@ -12485,9 +12503,10 @@ export class ClaudeCodeSession {
    * The mode this instance writes on its record: its own, except while the session is marked as
    * saying a mode no CLI has answered for (markModeUntold). That record carries a pick, and this
    * instance's mode is still the one its CLI runs in: written, it would take the pick back.
-   * And except while a launch that names no mode is still reading the host's settings. 2026-12-31: a
+   * And except while a launch that names no mode has not read the host's settings. 2026-12-31: a
    * respawn with no turn wrote its placeholder 'default' over Auto, nothing wrote again before the
-   * server restarted, and the next resume named that 'default': the session asked before every command.
+   * server restarted, and the next resume named that 'default': the session asked before every
+   * command. Another did after its host slept through the read and woke for the next try.
    */
   private modeForRow(): Pick<Partial<SessionRecord>, 'mode' | 'modeFromLaunch'> {
     if (modeIsUntold(this.claudeSessionId)) return {}
@@ -12531,7 +12550,7 @@ export class ClaudeCodeSession {
     })
     this._mode = startIn
     this._modeWasNamed = true
-    this._modeFromLaunch = false
+    this._modeFromLaunch = this._launchModePending = false
     this._activity = startIn === 'plan' ? 'planning' : 'implementing'
   }
 
@@ -12614,7 +12633,7 @@ export class ClaudeCodeSession {
       // instance that knows its CLI's mode keeps its own: an answer or a mode line read since
       // this request went out is newer than this answer.
       this._mode = asked.runs
-      this._modeFromLaunch = false
+      this._modeFromLaunch = this._launchModePending = false
       this._modeUnverified = false
       void Promise.resolve(transport.setMode?.(asked.runs)).catch(() => {})
     }
@@ -13290,7 +13309,7 @@ export class ClaudeCodeSession {
     // system/status event that may be delayed or absent.
     if (this._mode !== mode) this._switchedFrom = { from: this._mode, to: mode }
     this._mode = mode
-    this._modeFromLaunch = false
+    this._modeFromLaunch = this._launchModePending = false
     this._modeEchoed = mode
     this._modeUnverified = false
     const daemonUpdated = await this._transport.setMode?.(mode)
@@ -18101,7 +18120,7 @@ export class SessionRunner {
     // Create session record
     const { createSessionRecord } = await sessionPort().records.loadTracker()
     await createSessionRecord(claudeSessionId, taskId, project ?? '', cwd, {
-      mode: sdkMode ?? 'default',
+      mode: sdkMode,
       title: sessionTitle,
       description: message.slice(0, 500),
       host: data.host,
