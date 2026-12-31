@@ -23,10 +23,10 @@ export function sentMessage(id: string | undefined, at: number, before: SentMess
   return { ...(id ? { id } : {}), at, since: at - (before ? Math.min(CLOCKS_APART_MS, (at - before.at) / 2) : CLOCKS_APART_MS) };
 }
 
-/** Where the transcript holds the message: the line of its id; with no line of that id, the first one the person sent since. */
+/** Where the transcript holds the message: the line of its id, and none while it waits still; one sent with no id, the first line the person sent since. */
 function rowOf(messages: readonly SessionHistoryMessage[], sent: SentMessage): number {
-  const own = sent.id ? messages.findIndex((m) => sendUuidsOfRow(m).includes(sent.id!)) : -1;
-  return own >= 0 ? own : messages.findIndex((m) => m.role === 'user' && !m.injected && Date.parse(m.timestamp) >= sent.since);
+  if (sent.id) return messages.findIndex((m) => sendUuidsOfRow(m).includes(sent.id!));
+  return messages.findIndex((m) => m.role === 'user' && !m.injected && Date.parse(m.timestamp) >= sent.since);
 }
 
 /** The session's messages as they stand now: the server's stream of a running turn, else the transcript. */

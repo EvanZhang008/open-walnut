@@ -13,7 +13,7 @@ const sent = sentMessage('u1', T, null)
 
 describe('running texts', () => {
   it('a turn that ended during a restart: its answer, and it is over', () => {
-    const rows = [row('assistant', 'Old.', -50), row('user', 'How is it going?', 1), row('assistant', 'All done.', 5)]
+    const rows = [row('assistant', 'Old.', -50), row('user', 'How is it going?', 1, { msgId: 'u1' }), row('assistant', 'All done.', 5)]
     expect(transcriptTexts(restarted(true), rows, sent)).toEqual({ texts: [{ msgId: 'm5', text: 'All done.' }], over: true, ours: true })
     // Nobody heard it end: the session going idle tells.
     expect(transcriptTexts(restarted(), rows, sent).over).toBe(false)
@@ -34,8 +34,13 @@ describe('running texts', () => {
     expect(transcriptTexts(restarted(true), rows, sent).texts.map((t) => t.text)).toEqual(['First.', 'Second.'])
   })
 
-  it('with no line of its id, only one the person sent since is this message', () => {
-    const again = sentMessage('u2', T + 30_000, sent)
+  it('a message that waits still has no line: the answer to the one before it is not its own', () => {
+    const rows = [row('user', 'How is it going?', 1, { msgId: 'u1' }), row('assistant', 'All done.', 5)]
+    expect(transcriptTexts(restarted(true), rows, sentMessage('u2', T + 3_000, null)).ours).toBe(false)
+  })
+
+  it('one sent with no id: only a line the person sent since is this message', () => {
+    const sent = sentMessage(undefined, T, null), again = sentMessage(undefined, T + 30_000, sent)
     const rows = [row('user', 'How is it going?', 1), row('assistant', 'All done.', 5)]
     expect(transcriptTexts(restarted(true), rows, again).ours).toBe(false)
     expect(transcriptTexts(restarted(true), [...rows, row('user', 'A skill.', 30, { injected: true })], again).ours).toBe(false)
