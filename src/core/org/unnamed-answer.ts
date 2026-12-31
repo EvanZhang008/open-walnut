@@ -81,18 +81,21 @@ export function keepAsWaited(e: Changing, before: RequestThread, at: string, rea
 
 /**
  * An answer its line names a message for is that one's alone: a question that waited (`before`) and that it stands for only as one write passed both over
- * is passed over by this one (`at`), so it goes on waiting. Words that name none stand for all that waited together, as said there. `filed`: the numbers
- * each of the agent's words is for now, `named` where its line said them (thread-requests.ts requestKey).
+ * is passed over by this one (`at`), so it goes on waiting, a question of its own. Words that name none stand for all that waited together, as said there. `filed`: the numbers
+ * each of the agent's words is for now, `byLine` where its line said them itself and not Walnut, which keeps the words of one that names none (thread-requests.ts requestKey).
  */
-export function namedAlone(e: Changing, before: RequestThread, filed: ReadonlyArray<{ keys: readonly string[]; named?: boolean }>, at: string): void {
-  if (!eachMessageRead() || (e.t as Status5Thread).closed || !filed.some((f) => f.named)) return;
+export function namedAlone(e: Changing, before: RequestThread, filed: ReadonlyArray<{ keys: readonly string[]; byLine: boolean }>, at: string): void {
+  if (!eachMessageRead() || (e.t as Status5Thread).closed || !filed.some((f) => f.byLine)) return;
   const made = e.t as RequestThread, still = new Set(unansweredOf(handedBack(made as unknown as Status5Thread)));
   const lost = waitsOnceBack(asItWaits(before), before.messages.map((m) => m.id)).filter((id) => !still.has(id));
   if (!lost.length) return;
-  const under = (named: boolean): string[] => { const keys = new Set(filed.flatMap((f) => (!!f.named === named ? f.keys : []))); return (before.messages as unknown as readonly His[]).flatMap((m) => (m.req !== undefined && keys.has(requestKey(m.req, m.reqNode)) ? [m.id] : [])); };
+  const his = before.messages as unknown as readonly His[], number = (m: His): string => (m.req === undefined ? m.id : requestKey(m.req, m.reqNode));
+  const under = (byLine: boolean): string[] => { const keys = new Set(filed.flatMap((f) => (f.byLine === byLine ? f.keys : []))); return his.flatMap((m) => (keys.has(number(m)) ? [m.id] : [])); };
   // One the agent said asks the same is answered with it.
   const of = askedTogether(before), own = askedAsOne(made, under(true)), all = new Set(under(false).map((id) => of.get(id))), alone = new Set(lost.filter((id) => !own.has(id) && !all.has(of.get(id))));
-  e.msgs.forEach((m, i) => { if (alone.has(m.id)) e.setMessage(i, { ownAnswer: true, passedAt: at }); });
+  // Each number a time of its own: with one time for them all, the next words that name none would answer several questions as one.
+  const nos = [...new Set(his.filter((m) => alone.has(m.id)).map(number))], timeOf = (m: His): string => new Date(Date.parse(at) + nos.indexOf(number(m))).toISOString();
+  e.msgs.forEach((m, i) => { if (alone.has(m.id)) e.setMessage(i, { ownAnswer: true, passedAt: timeOf(m as unknown as His) }); });
 }
 
 /** `ids` with every message of the same questions: of the same number, or that the agent said asks one of them again (same-question.ts saidAgain), either way. Pure. */

@@ -63,7 +63,7 @@ const namedBy = (lines: readonly CardTag[]): Set<number> => new Set(lines.flatMa
  */
 export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | null, w: AlsoWrite): { t: OrgThread; refused: SaidRefusal[] } {
   const lines = own ? [...also, own] : also, read = asTurnRead(t, namedBy(lines), w), was = read.t;
-  const e = new Edit(was), refused: SaidRefusal[] = [], filed: Array<{ key: string; name: string; keys: string[]; named: boolean }> = [];
+  const e = new Edit(was), refused: SaidRefusal[] = [], filed: Array<{ key: string; name: string; keys: string[]; named: boolean; byLine: boolean }> = [];
   const sid = w.turn?.sid, write = w.turn?.row ?? w.turn?.call;
   let none = false;
   // The turn's replies that a line above has: each is one line's, for an answer said again after its correction is a new one.
@@ -106,7 +106,7 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
     const older = to !== undefined && head.replies().some((r) => r.placed && r.at < e.msgs[to]!.at && says(r.text, text));
     fileOne(head, e.round(key, FIRST_ROUND), { ...ev, ...(to !== undefined && (older || to !== head.last()) ? { to } : {}) }, w.filedAt, true, () => []);
     const now = e.head(key)!.replies().filter((r) => r.at === w.at && r.text === text).at(-1);
-    if (now) { filed.push({ key, name: now.name, keys: [...its], named: !!place && !replaces }); taken.add(`${key} ${now.name}`); last.set(key, text); }
+    if (now) { filed.push({ key, name: now.name, keys: [...its], named: !!place, byLine: !!place && !replaces && !said.kept }); taken.add(`${key} ${now.name}`); last.set(key, text); }
     if (said.kind !== 'answer' || ev.noAnswer) continue;
     // His messages these words answer take them, unless an earlier turn answered them: of several said for one, the last.
     const answer = { text, at: w.at, part: true as const, ...(sid ? { sid } : {}) };

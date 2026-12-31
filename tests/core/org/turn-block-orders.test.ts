@@ -6,7 +6,7 @@
  * keeps say the same. Made-up garden data.
  */
 import fsp from 'node:fs/promises'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
@@ -22,6 +22,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import * as store from '../../../src/core/org/threads-store.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { chatCards } from '../../../src/lib/card-chat-pieces.js'
 
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
@@ -84,9 +85,9 @@ describe.each([['the writer\'s own card', true, [...TWO, ...THREE]], ['a card an
     const clash = blocks.filter((b) => b.decides).length > 1
     const id = await card(holder, writer, closes), message = blocks.map((b) => textOf(id, b)).join('\n\n'), told = await turn(writer, message, 34, 1)
     const t = (await store.readThreads(holder)).threads.find((x) => x.id === id)! as Kept, newest = closes ? 4 : 3
-    // A decision that names none is for his newest question that waits, with the words before it that name none either: one
-    // message that says it all and asks. An answer that names his newest question takes those words instead.
-    const to = blocks.flatMap((b) => b.to ?? []), waits = [2, 3, ...(closes ? [4] : [])].filter((x) => !to.includes(x)), asks = own && waits.length ? Math.max(...waits) : newest
+    // A decision that names none is in the Request going on, his newest question's, whatever another line names, with the words before it
+    // that name none either: one message that says it all and asks. An answer that names his newest question takes those words instead.
+    const to = blocks.flatMap((b) => b.to ?? [])
     const plain = to.includes(newest) ? '' : blocks.includes(BLOCKS['line with no opening']!) ? BLOCKS['line with no opening']!.words! : ''
     const ask = [...(plain ? [plain] : []), BLOCKS.decision!.words!].join('\n\n'), decided = blocks.find((b) => b.decides) === BLOCKS.decision
     const kept = t.messages.flatMap((m) => (m.replies ?? []).map((r) => ({ req: m.req!, kind: r.kind, text: r.text })))
@@ -96,7 +97,7 @@ describe.each([['the writer\'s own card', true, [...TWO, ...THREE]], ['a card an
       const its = kept.filter((r) => says(r.text, b.words!))
       if (clash && b.decides && !its.length) { expect(told).toMatch(/went on no card/); continue }
       const inAsk = b === BLOCKS.decision || (decided && b.words === plain)
-      expect(its.map((r) => [r.req, r.kind === 'ask']), `${b.words} ${told}`).toEqual([[b.to ?? (inAsk ? asks : newest), inAsk]])
+      expect(its.map((r) => [r.req, r.kind === 'ask']), `${b.words} ${told}`).toEqual([[b.to ?? newest, inAsk]])
       // The question he reads is the decision's own words, no answer to a Request that another line names.
       if (b === BLOCKS.decision) expect([its[0]!.text, t.reply, t.state]).toEqual([ask, ask, 'needs'])
       expect(drawn.filter((d) => says(d, b.words!)), 'the chat draws it once').toHaveLength(1)
@@ -105,6 +106,32 @@ describe.each([['the writer\'s own card', true, [...TWO, ...THREE]], ['a card an
     expect(told).not.toMatch(/card lines name|opened twice|not applied|went on no card/)
     expect(!!t.closed, told).toBe(closes)
     for (const d of drawn) expect(kept.filter((r) => says(r.text, d)), 'a card of the chat is one kept reply, or a part of it').toHaveLength(1)
+  })
+})
+
+describe.each([['the writer\'s own card', true], ['a card another task holds', false]] as const)('a line that names one of several that wait: %s', (_whose, own) => {
+  const waits = (t: Kept): number[] => { const open = status5Of(t as never, Date.now()).unanswered ?? []; return t.messages.flatMap((m) => (open.includes(m.id) ? [m.req!] : [])) }
+  const under = (t: Kept, words: string) => t.messages.flatMap((m) => (m.replies ?? []).filter((r) => r.text.includes(words)).map(() => m.req))
+  const plain = { words: 'The shed is tidy again.', attrs: `state="done" ${LATEST}` }
+  describe.each([['files', false], ['the database', true]] as const)('on %s', (_store, db) => {
+    beforeEach(() => { closeThreadsDb(); _resetThreadsBackendForTesting(db) })
+    afterAll(() => { closeThreadsDb(); _resetThreadsBackendForTesting(false) })
+    const start = async (newer: boolean) => { const writer = `writer-${++n}`, holder = own ? writer : `holder-${n}`, id = await card(holder, writer, newer); return { writer, id, now: async () => (await store.readThreads(holder)).threads.find((x) => x.id === id)! as Kept } }
+
+    it.each([['answer #3', 'decision'], ['decision', 'answer #3']])('%s, then %s: the decision is with his newest, not with the one named, and the third waits and is told of', async (...order) => {
+      const c = await start(true), told = await turn(c.writer, order.map((x) => textOf(c.id, BLOCKS[x]!)).join('\n\n'), 34, 1), t = await c.now()
+      expect([under(t, BLOCKS['answer #3']!.words!), under(t, BLOCKS.decision!.words!), waits(t)]).toEqual([[3], [4], [2]])
+      expect(told).toMatch(/#2 \(tm-\S+\) waits for an answer/)
+    })
+
+    it('those it leaves are a question each: words of a later turn that name none answer neither', async () => {
+      const c = await start(true)
+      await turn(c.writer, textOf(c.id, { words: 'It is closed.', attrs: `state="done" continues="#4" ${LATEST}` }), 34, 20)
+      expect(waits(await c.now())).toEqual([2, 3])
+      const told = await turn(c.writer, textOf(c.id, plain), 19, 1), t = await c.now()
+      expect([under(t, plain.words), waits(t)]).toEqual([[4], [2, 3]])
+      if (own) expect(told).toMatch(/#2 \(tm-\S+\), #3 \(tm-\S+\) wait for an answer; these words name none/)
+    })
   })
 })
 

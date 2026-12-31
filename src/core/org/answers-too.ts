@@ -42,6 +42,6 @@ export function withAnswerToo(t: OrgThread, nos: readonly number[], at = new Dat
   if (!more.length) return null;
   const head = e.head(said.key)!, named = [...new Set([...(said.r.for ?? []), ...more])].sort((a, b) => a - b);
   head.set({ replies: head.replies().map((r) => (r.name === said.r.name ? { ...r, for: named } : r)) });
-  namedAlone(e, t as never, [{ keys: [said.key, ...named.map((n) => requestKey(n, node))], named: true }], at);
+  namedAlone(e, t as never, [{ keys: [said.key, ...named.map((n) => requestKey(n, node))], byLine: true }], at);
   return e.t;
 }

@@ -328,7 +328,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     // The decision that stands there, asked again with nothing new in it, files nothing, and passes his words over all the same.
     if (asks && (again || said?.kind === 'ask') && passes()) unheard = true;
   }
-  const filed: Array<{ key: string; name: string; keys: string[]; named?: true }> = [];
+  const filed: Array<{ key: string; name: string; keys: string[]; byLine: boolean }> = [];
   // The replaced words stand on the newest request whatever request the new ones are placed on.
   for (const [key, older] of notes) if (!events.has(key) && e.head(key)) for (const words of new Set(older)) fileOlder(e, key, words, at, at, were);
   for (const [key, evs] of events) {
@@ -344,7 +344,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       if (now?.wordedAt === at) e.replaceOpener({ ...e.opener!, text: now.text });
       if (ev.card) marksCard(e, { key, name });
       if (ev.now) e.says.push({ key, name });
-      if (ev.now && !isTold(ev) && ev.acted?.how !== 'reply') filed.push({ key, name, keys: [key, ...(ev.for ?? []).map((n) => requestKey(n, splitRequestKey(key).node))], ...(ev.named ? { named: true as const } : {}) });
+      if (ev.now && !isTold(ev) && ev.acted?.how !== 'reply') filed.push({ key, name, keys: [key, ...(ev.for ?? []).map((n) => requestKey(n, splitRequestKey(key).node))], byLine: !!ev.named && !said?.kept });
       if (beside) { saidAgain(e, key, name); askedHere(e, key, ev, at, beside, waited, before); }
     }
   }
