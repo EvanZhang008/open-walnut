@@ -278,6 +278,30 @@ for (const [i, [w, h]] of ROOMS.entries()) test(`above the chat, another questio
   expect(await outside(panel, h < 900), 'out of the card a second later').toEqual([])
 })
 
+for (const [i, [w, h]] of ([[1568, 995], [1280, 640], [390, 844], [390, 700]] as const).entries()) test(`above the chat, a long answer grows its field and leaves the first option whole, ${w} x ${h}`, async ({ page, request }) => {
+  test.setTimeout(120_000)
+  const n = `3${i}`, task = await leadOf(request, n), { panel, card } = await aboveChat(page, request, task, [asking(n, FIRST, 15)], [w, h]), field = fieldOf(card)
+  await expect(card).toContainText(FIRST.ask, { timeout: 60_000 })
+  await field.click()
+  await framesDrawn(page, 4)
+  const stands = () => panel.getByTestId('session-top').evaluate((top) => {
+    const at = (el: Element) => el.getBoundingClientRect(), options = [...top.querySelectorAll('[data-testid="org-answer-option"]')].map(at), end = at(top.querySelector('.org-answer-options')!).bottom, f = top.querySelector<HTMLTextAreaElement>('.org-thread-box-choices textarea')!
+    return { question: Math.round(at(top.querySelector('.org-thread-decision-question')!).top), first: Math.round(end - options[0]!.bottom), next: Math.round(end - options[1]!.top), lines: Math.floor((f.clientHeight - parseFloat(getComputedStyle(f).paddingTop) - parseFloat(getComputedStyle(f).paddingBottom) + 1) / parseFloat(getComputedStyle(f).lineHeight)), card: Math.round(at(top.querySelector('.top-thread')!).height) }
+  })
+  const before = await stands()
+  for (let k = 0; k < 6; k++) {
+    await page.keyboard.type(`${WORDS}, two bags of it for the path, and one more. `)
+    await framesDrawn(page, 4)
+    const now = await stands()
+    expect([now.question, now.first >= 0], `the question where it stood, the first option whole: ${JSON.stringify(now)}`).toEqual([before.question, true])
+  }
+  await page.screenshot({ path: `${STILLS}/long-${w}x${h}.png`, animations: 'disabled' })
+  const now = await stands()
+  expect(now.lines, 'lines of his own in sight').toBeGreaterThanOrEqual(2)
+  // The lowest window has no room for more than the first.
+  if (h > 640) expect(now.next, 'the start of the next option').toBeGreaterThan(h > 800 ? 15 : 3)
+})
+
 // His words for a question that is over are out of a small card, a key to them in the bar, and he answers the next one: a third comes beside it, or in its place.
 const THIRD = { ask: 'Shall I mulch it before the frost?', said: 'The nights get cold.', options: ['Mulch it', 'Wait'] }
 for (const over of [false, true]) for (const [i, [w, h]] of ([[390, 560], [1568, 995]] as const).entries()) test(`above the chat, a third question comes ${over ? 'in place of' : 'beside'} the one he answers, words for an older one kept: no letter is lost, ${w} x ${h}`, async ({ page, request }) => {

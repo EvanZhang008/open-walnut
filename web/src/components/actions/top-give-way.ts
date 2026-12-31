@@ -32,10 +32,12 @@ const OPTION_LINE = 28;
 const inCard = (top: HTMLElement, block: string) => [...top.querySelectorAll<HTMLElement>(`.top-thread-list ${block}`)].filter((b) => b.offsetHeight > 0);
 const fieldOf = (top: HTMLElement) => [...top.querySelectorAll<HTMLElement>('.top-thread-list textarea')].filter((f) => f.offsetHeight > 0);
 
-/** The least of his own field while he types: the one line it has at rest, its keys beside it. */
-function lineOfField(f: HTMLElement): number {
+/** The lines of his own field that come before the options beside it, while he types: past them it scrolls. */
+const FIELD_LINES = 2;
+/** The least of his own field while he types: the one line it has at rest, its keys beside it; or `lines` of them. */
+function lineOfField(f: HTMLElement, lines = 1): number {
   const cs = getComputedStyle(f), px = (v: string) => parseFloat(v) || 0;
-  return Math.ceil(Math.max(px(cs.minHeight), (px(cs.lineHeight) || px(cs.fontSize) * 1.45) + px(cs.paddingTop) + px(cs.paddingBottom) + px(cs.borderTopWidth) + px(cs.borderBottomWidth)));
+  return Math.ceil(Math.max(px(cs.minHeight), lines * (px(cs.lineHeight) || px(cs.fontSize) * 1.45) + px(cs.paddingTop) + px(cs.paddingBottom) + px(cs.borderTopWidth) + px(cs.borderBottomWidth)));
 }
 
 /** Each option's top and height in its block. */
@@ -185,7 +187,8 @@ function scrollAsOne(top: HTMLElement, cap: number, most = cap): boolean {
  * Fits the card into `cap`: its words first where the level scrolls them (`words`), then its options,
  * at least `options` of them whole (none given: the options stand whole). `exact`: to the pixel, the
  * end of the options wherever it falls (he is typing: the card may not change its height), its words as tall as they
- * stand (or the options under them would move), and what is still missing is taken from the field, which scrolls. `framed`: the card's own padding counts too.
+ * stand (or the options under them would move). His lines come out of the options down to the first one and the start of the next, then
+ * the field scrolls, FIELD_LINES of it in sight; what is still missing the options give, and at last the field. `framed`: the card's own padding counts too.
  * `low`: the words down to two lines (twoLines), never less. `one`: nothing in the card gives way any more, the card itself scrolls. Answers whether it fits.
  */
 export function giveWay(top: HTMLElement, cap: number, { words, options, exact = false, framed = exact, low = false, one = false, most = cap }: { words: boolean; options?: number; exact?: boolean; framed?: boolean; low?: boolean; one?: boolean; most?: number }): boolean {
@@ -210,18 +213,20 @@ export function giveWay(top: HTMLElement, cap: number, { words, options, exact =
     take(w, least);
   }
   if (options !== undefined) {
-    for (const b of inCard(top, OPTIONS_BLOCK)) {
+    const rest = exact ? inCard(top, OPTIONS_BLOCK).map((b) => ({ b, rows: rowsOf(b), whole: heightOf(b) })) : [];
+    if (exact) for (const least of [1, 0]) {
+      for (const { b, rows, whole } of rest) {
+        const o = over(top, cap);
+        if (o > 0) b.style.maxHeight = `${Math.max(cutAt(rows, whole, 0, least), heightOf(b) - o)}px`;
+      }
+      for (const f of fieldOf(top)) take(f, lineOfField(f, least ? FIELD_LINES : 1));
+    }
+    // What comes over a card he has touched (a letter) can take the next option out of sight: then the block counts the rest.
+    for (const { b, rows } of rest) if (b.style.maxHeight && !showsMore(rows, heightOf(b)) && !top.contains(document.activeElement)) b.dataset.counts = '';
+    if (!exact) for (const b of inCard(top, OPTIONS_BLOCK)) {
       const o = over(top, cap);
       if (o <= 0) break;
-      const rows = rowsOf(b), whole = heightOf(b);
-      if (exact) {
-        const end = Math.max(cutAt(rows, whole, 0, 0), whole - o);
-        b.style.maxHeight = `${end}px`;
-        // What comes over a card he has touched (a letter) can take the next option out of sight: then the block counts the rest.
-        if (!showsMore(rows, end) && !top.contains(document.activeElement)) b.dataset.counts = '';
-        continue;
-      }
-      cutOptions(b, whole - o, options);
+      cutOptions(b, heightOf(b) - o, options);
     }
     // The start of the earlier words he opened, as far as the options could make room for it.
     for (const w of said) if (over(top, cap) > 0 && w.querySelector(EARLIER)) { const least = leastOf(w); w.style.minHeight = `${least}px`; take(w, least); }
@@ -229,7 +234,6 @@ export function giveWay(top: HTMLElement, cap: number, { words, options, exact =
     const left = cap - heightOf(top);
     for (const w of said) if (left > 0 && w.style.maxHeight) { w.style.maxHeight = `${heightOf(w) + left}px`; break; }
   }
-  if (exact) for (const f of fieldOf(top)) take(f, lineOfField(f));
   // The words at their least, the first option still stands whole (one of several lines: two of them), or the card scrolls as one instead.
   const short = low && inCard(top, OPTIONS_BLOCK).some((b) => { const [first] = rowsOf(b); return !!first && heightOf(b) < first.top + Math.min(first.height, 2 * OPTION_LINE) - 0.5; });
   return !short && heightOf(top) <= cap + 0.5 && top.scrollHeight - top.clientHeight <= 1 && (!framed || pastCard(top) <= 1);
