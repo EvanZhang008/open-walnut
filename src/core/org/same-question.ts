@@ -112,7 +112,8 @@ export const namesAnother = (m: Pick<WithAsks, 'onQuestion'>, id: string): boole
 export function placeOf(messages: readonly WithAsks[], m: WithAsks): string | undefined {
   const { answers, onQuestion: on, took } = m;
   const id = answers?.ask_id ?? (on ? on.askId : took?.state ? undefined : took?.askId);
-  const at = id ? lastUnder(messages, (r) => r.askId === id, m.at) : messages.find((x) => x.id === on?.under && !x.reactsTo)?.id;
+  // With no message named under it, no message is that one: asked of each message of a card, a scan here made the card's numbering grow with its square.
+  const at = id ? lastUnder(messages, (r) => r.askId === id, m.at) : on?.under === undefined ? undefined : messages.find((x) => x.id === on.under && !x.reactsTo)?.id;
   return at === m.id ? undefined : at;
 }
 /** His words `m` were filed on a question put to him, held by a message of his or by none (placeOf). Pure. */
