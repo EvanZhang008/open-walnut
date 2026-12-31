@@ -66,7 +66,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(note).toContain(`2 messages of the same Request to read`)
     expect(note).toContain(`${at} "${NEWS}"`)
     const { covers } = JSON.parse(/thread_update (\{.*?\})/.exec(note)![1]!) as { covers: string }
-    expect(covers).toBe(at)
+    expect(covers).toBe(`#1 ${at}`)
     await write(id, { covers }, 3)
     expect(await acts(id)).toEqual([[OLD, 'done'], [NEWS, 'done'], [DECISION, null]])
     expect(besideAskNote(await read(id), ago(10), NOW)).toBeUndefined()
@@ -148,7 +148,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     // The other one came after the message the note names.
     await store.rewriteThreads(NODE, (f: unknown) => ({ file: JSON.parse(JSON.stringify(f).replaceAll(ago(35), ago(2))), ids: new Set([id]) }) as never)
     const covers = /"covers":"([^"]+)"/.exec(besideAskNote(await read(id), ago(10), NOW)!)![1]!
-    expect(covers).toBe(ago(20))
+    expect(covers).toMatch(new RegExp(`^#\\d+ ${ago(20).replaceAll('.', '\\.')}$`))
     await write(id, { state: 'needs', decision: 'same', reply: `${DECISION} ${NEWS}`, covers } as never, 1)
     const now = new Map((await acts(id)) as Array<[string, string | null]>)
     expect([now.get(NEWS), now.get(OTHER)]).toEqual(['done', null])

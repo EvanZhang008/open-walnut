@@ -11,7 +11,7 @@
  */
 import { setReply, ThreadError, type OrgThread, type ThreadPatch, type ThreadTextSource, type ThreadsFile } from './threads-model.js';
 import type { ThreadWriter } from './thread-message-types.js';
-import { askedRequest } from './ask-beside-reply.js';
+import { coversSaid, requestNamed } from './covers-scope.js';
 import { asideNow } from './thread-message-fields.js';
 import { clipTo, THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { NO_LINE_REPLY } from './thread-known.js';
@@ -31,8 +31,8 @@ import { nodeShared } from './thread-view.js';
 /** The one reply a call with `covers` puts in the place of the unread ones. */
 export interface Summary { at: string; text: string; by: ThreadWriter; source?: ThreadTextSource }
 
-/** One write's `covers`: the thread, the time of the newest reply its reply holds, and that reply where the call brought one. */
-export interface Covers { thread: string; upTo: string; summary?: Summary }
+/** One write's `covers` as sent (covers-scope.ts coversSaid), its thread, and the reply that holds them where the call brought one. */
+export interface Covers { thread: string; covers: string; summary?: Summary }
 
 /**
  * The summary of a call with `covers`, taken out of its patch: it is one new message and the marks on those it holds, and
@@ -84,13 +84,14 @@ const allSaid = (t: OrgThread): boolean => notesOf(t).every((n) => numberedHolds
 export const BESIDE_DECISION = 'Filed as a message under the question, which stays as it was; to reword the question send it with state="needs".';
 
 /** Files `s` on `e` as one more message; false where one says it already: under the Request of his that waits for an answer, else under the last he wrote that the agent read. */
-export function putSummary(e: Edit, s: Summary, upTo: string): boolean {
+export function putSummary(e: Edit, s: Summary, covers: string): boolean {
   fileUnsaid(e, s.at);
   if (saidAlready(e.t, s).length) return false;
-  const waits = unnamedAnswer(e.t as unknown as RequestThread), many = !!waits?.which.length;
-  const on = waits && !many ? e.msgs.flatMap((m) => (waits.to.includes(m.id) && m.req !== undefined ? [requestKey(m.req, m.reqNode)] : [])).at(-1) : undefined, key = on ?? e.latestRead();
+  const { ref, time } = coversSaid(covers), named = ref === undefined ? undefined : requestNamed(e.t, ref);
+  const waits = named ? undefined : unnamedAnswer(e.t as unknown as RequestThread), many = !!waits?.which.length;
+  const on = waits && !many ? e.msgs.flatMap((m) => (waits.to.includes(m.id) && m.req !== undefined ? [requestKey(m.req, m.reqNode)] : [])).at(-1) : undefined, key = named?.key || on || e.latestRead();
   if (!key) throw new ThreadError('bad_input', 409, `Not written: thread ${e.t.id} has no message for a summary to stand under. Send the reply without covers.`);
-  const holds = e.keys().flatMap((k) => e.head(k)!.replies()).filter((r) => !r.acted && Date.parse(r.at) <= Date.parse(upTo));
+  const holds = (named ? [key] : e.keys()).flatMap((k) => e.head(k)!.replies()).filter((r) => !r.acted && Date.parse(r.at) <= Date.parse(time || s.at));
   // It says what those say: an answer where one of them is, or where he waits for one. Under a decision that waits it is no answer to it.
   const answers = !standingAsk(e.head(key)!.replies(), e.t as never) && (!!on || holds.some((r) => r.kind === 'answer'));
   fileCarried(e.head(key)!, e.round(key, FIRST_ROUND), { at: s.at, filedAt: s.at, kind: answers ? 'answer' : 'update', text: s.text, from: 'summary', placed: true, ...(many ? { noAnswer: true as const } : {}), by: s.by, ...(s.source ? { sid: s.source.sid, host: s.source.host } : {}) });
@@ -114,10 +115,12 @@ function headed(t: OrgThread, s: Summary, id: string | undefined): OrgThread {
   return next;
 }
 
-function coveredOn(t: OrgThread, upTo: string, at: string, shared: ReadonlySet<string>, only = false, by?: Summary): OrgThread {
+function coveredOn(t: OrgThread, covers: string, at: string, shared: ReadonlySet<string>, only = false, by?: Summary): OrgThread {
   if (t.closed || t.movedTo || t.mergedInto) return t;
   const e = new Edit(t);
-  const until = Date.parse(upTo), now = Date.parse(at);
+  const { ref, time } = coversSaid(covers), until = Date.parse(time || at), now = Date.parse(at);
+  const named = ref === undefined ? undefined : requestNamed(t, ref);
+  if (ref !== undefined && !named) return t;
   // `only`: the reply said at that very time, and none before it.
   const meant = (x: { at: string }): boolean => (only ? Date.parse(x.at) === until : Date.parse(x.at) <= until);
   const aside = (x: object | undefined): boolean => !!x && asideNow(x, t.opener, now);
@@ -128,10 +131,8 @@ function coveredOn(t: OrgThread, upTo: string, at: string, shared: ReadonlySet<s
   const holder = by ? saidAlready(t, by).filter((r) => !r.acted).at(-1) : only ? newest(all.filter((r) => r.kind === 'ask' && !r.acted)) : newest(all.filter((r) => says(r.text, summary))) ?? newest(all.filter((r) => !r.acted && !isTold(r) && Date.parse(r.at) > until));
   // A thread not numbered yet has no replies: its read marks alone say what he has to read.
   if (!holder && all.length) return t;
-  // A decision holds what he has not read of its own Request, never another matter's (ask-beside-reply.ts).
-  const asked = t.state === 'needs' && !by && !only ? askedRequest(t) : null;
   const under = new Map([[t.opener, undefined] as const, ...t.messages.map((m) => [m, m.id] as const)].flatMap(([h, id]) => validReplies((h as { replies?: unknown } | undefined)?.replies).map((r) => [r.id ?? r.name + r.at, id] as const)));
-  const itsOwn = (r: ThreadReply): boolean => !asked || asked.holds(under.get(r.id ?? r.name + r.at));
+  const itsOwn = (r: ThreadReply): boolean => !named || named.holds(under.get(r.id ?? r.name + r.at));
   const goes = (r: ThreadReply): boolean => r !== holder && !r.acted && r.kind !== 'ask' && meant(r) && !aside(r) && itsOwn(r);
   if (holder) {
     const acted = { at, how: 'done' as const, in: holder.at };
@@ -145,7 +146,7 @@ function coveredOn(t: OrgThread, upTo: string, at: string, shared: ReadonlySet<s
   // The card's own words are the reply that holds them, whatever their time; beside a summary they are one more it holds, save a decision's or its very words.
   // A box is meant by its time, or by its words: an old copy of a reply that goes can carry a later time than that reply.
   const went = all.filter(goes);
-  const marks = sweepUnseen(e.t, now, shared).filter((u) => (u.id !== 'description' || (!!by && t.state !== 'needs' && carriedNote(t).head.trim() !== by.text)) && !held.has(u.id) && (!asked || asked.holds(u.id)) && (meant(u) || went.some((r) => says(r.text, wordsOf(t, u)))));
+  const marks = sweepUnseen(e.t, now, shared).filter((u) => (u.id !== 'description' || (!!by && t.state !== 'needs' && carriedNote(t).head.trim() !== by.text)) && !held.has(u.id) && (!named || named.holds(u.id === 'opener' ? undefined : u.id)) && (meant(u) || went.some((r) => says(r.text, wordsOf(t, u)))));
   const read = marks.length ? readOlder(e.t, marks, at, shared) : e.changed ? e.t : t;
   return by && holder ? headed(read, by, holder.id) : read;
 }
@@ -157,7 +158,7 @@ function onThread(file: ThreadsFile, id: string, of: (t: OrgThread) => OrgThread
 
 /** `file` with what `c`'s reply holds no longer his to read. */
 export const withCovered = (file: ThreadsFile, c: Covers, at: string): ThreadsFile =>
-  onThread(file, c.thread, (t) => coveredOn(t, c.upTo, at, nodeShared(file.threads), false, c.summary));
+  onThread(file, c.thread, (t) => coveredOn(t, c.covers, at, nodeShared(file.threads), false, c.summary));
 
 /** `file` with the reply said at `x.at` held by the question that waits on its thread; none waits there: as it is. */
 export const withSaidByAsk = (file: ThreadsFile, x: { thread: string; at: string }, at: string): ThreadsFile =>

@@ -35,7 +35,7 @@ import { asideNow } from './thread-message-fields.js';
 import { Edit } from './thread-requests-edit.js';
 import { actedOn, isTold, type ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
-import { unreadBesideAsk } from './ask-beside-reply.js';
+import { coversSaid, requestNamed } from './covers-scope.js';
 import { unreadHere } from './unread-here.js';
 
 /** The most threads one call names. */
@@ -173,25 +173,34 @@ const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/
 /** The `covers` of a reply that holds everything he has to read on `t` now: the time of the newest of it (unread-here.ts), '' for none. Pure. */
 export const coversNow = (t: OrgThread, now: number): string => unreadHere(t, now).read.at(-1)?.at ?? '';
 
+/** The words of a refusal of `covers`. */
+const COVERS_FORM = 'covers is the time of the newest reply here your reply holds, as thread_get gives it (its `at`, or reply_at), like "2026-01-02T03:04:05.678Z", or, for one Request alone, the number of his message in it (or its tm- id) and that time, like "#480 2026-01-02T03:04:05.678Z".';
+
 /**
  * Why a reply written now may not say it `covers` what is unread on `t` up to that time, or null. A
  * result came after it, which the writer has not read, so its reply cannot hold it; or the time is no
  * reply's here (the time of the call, say), which would cover one the writer never saw. The time a reader is
  * told to name (coversNow) is always one of them, words with no time of their own too. Pure.
  */
-export function coversRefusal(t: OrgThread, now: number, covers: string, reply: string, alone = false): { stale: boolean; message: string } | null {
-  if (!ISO_TIME.test(covers) || !Number.isFinite(Date.parse(covers))) return { stale: false, message: 'covers is the time of the newest reply here your reply holds, as thread_get gives it (its `at`, or reply_at), like "2026-01-02T03:04:05.678Z".' };
-  const upTo = Date.parse(covers);
+export function coversRefusal(t: OrgThread, now: number, covers: string, reply: string): { stale: boolean; message: string } | null {
+  const { ref, time } = coversSaid(covers), named = ref === undefined ? undefined : requestNamed(t, ref);
+  if (ref !== undefined && !named) return { stale: false, message: `Not written: covers names ${ref}, no message of his on ${t.id}. ${COVERS_FORM}` };
+  // A Request with no time would hold what came after the writer read it.
+  if (named && !time) {
+    const last = unreadHere(t, now).read.filter((x) => named.holds(x.under)).at(-1)?.at;
+    return { stale: false, message: last ? `Not written: covers names ${ref} with no time. Read what he has not read there (thread_get {"id":"${t.id}","unread":true}) and send "covers": "${ref} ${last}".` : `Not written: nothing he has not read is in ${ref}.` };
+  }
+  if (!ISO_TIME.test(time) || !Number.isFinite(Date.parse(time))) return { stale: false, message: COVERS_FORM };
+  const upTo = Date.parse(time);
   const all = repliesOf(t);
   const newestHere = [...all.map((r) => r.at), ...t.messages.map((m) => m.answer?.at), t.replyAt, t.opener?.at, coversNow(t, now)].reduce<string>((a, x) => (x && x > a ? x : a), '');
   if (!newestHere || upTo > Date.parse(newestHere)) return { stale: false, message: `Not written: covers ${covers} is the time of no reply here${newestHere ? `, the newest is of ${newestHere}` : ''}. Read the thread (thread_get {"id":"${t.id}"}) and name the newest reply yours holds.` };
   // Its words stand in the new reply (never the other way round: a piece of a result does not hold it).
-  // Sent alone under a decision that waits, or with that decision put again (`alone`), it is of that one's Request only (ask-beside-reply.ts).
-  const here = (alone ? unreadBesideAsk(t, now)?.unread : undefined) ?? unreadHere(t, now).read;
+  const here = unreadHere(t, now).read.filter((x) => !named || named.holds(x.under));
   const news = here.filter((x) => Date.parse(x.at) > upTo && !standsIn(splitEarlier(x.text).head, reply));
   if (!news.length) return null;
   const at = news.reduce((a, x) => (x.at > a ? x.at : a), '');
-  return { stale: true, message: `Not written: a reply he has not read came after ${covers}, at ${at}. Read it (thread_get {"id":"${t.id}","unread":true}), put what he must still know of it into your reply, and send it again with "covers": "${at}": it folds, and he reads yours alone.` };
+  return { stale: true, message: `Not written: a reply he has not read came after ${covers}, at ${at}. Read it (thread_get {"id":"${t.id}","unread":true}), put what he must still know of it into your reply, and send it again with "covers": "${ref === undefined ? '' : `${ref} `}${at}": it folds, and he reads yours alone.` };
 }
 
 /** `ask.threads` of a call, or null when it is not one: 1 to KEEP_ONE_MAX items, each `{ thread, keep?, covers? }`. Pure. */

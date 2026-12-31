@@ -329,7 +329,7 @@ const UPDATE_INPUT = {
   ask_owner: z.string().max(128).optional().describe('A team task already asking him this decision: pending (askedIn) until that task stops asking; "" takes it off'),
   // As much as a message holds, stored whole (threads-model.ts setReply): cut at 2,000, a text he has to approve was given as a file path (2026-12-28).
   reply: z.string().max(THREAD_ANSWER_MAX).optional().describe('Words for his card, never what your chat reply says; with needs, all he decides on in one call, no update first: he would read it twice. Markdown ("" clears)'),
-  covers: z.string().max(40).optional().describe('Time (at) of the newest unread one, when reply sums them up: they fold on the card and he reads reply alone. Alone: the one that stands says it'),
+  covers: z.string().max(100).optional().describe('Time (at) of the newest unread one reply holds: all up to it fold, he reads reply; "#480 <at>": that Request only. Alone: what stands holds'),
   // threads_explicit_open: the thread's own one line and description (core/org/thread-explicit-open.ts); tldr is stored as `latest`.
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),

@@ -66,7 +66,7 @@ describe('coversRefusal', () => {
 describe('withCovered', () => {
   const ALL = 'All of it: turned on Monday, and ready on Friday.'
   const over = (more: Partial<OrgThread> = {}) => filed(three({ reply: ALL, replyAt: day(5), ...more }))
-  const cover = (f: ThreadsFile, upTo = day(4, 5)) => withQuietRead(f, withCovered(f, { thread: T, upTo }, AT), AT).threads[0]!
+  const cover = (f: ThreadsFile, covers = day(4, 5)) => withQuietRead(f, withCovered(f, { thread: T, covers }, AT), AT).threads[0]!
   const edit = (f: ThreadsFile, fn: (r: ThreadReply, m: Msg) => ThreadReply): ThreadsFile =>
     ({ ...f, threads: f.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, replies: validReplies((m as { replies?: unknown }).replies).map((r) => fn(r, m)) }) as Msg) })) })
 
@@ -94,7 +94,7 @@ describe('withCovered', () => {
     expect(unread(cover(aside))).toEqual(['Not yet, two more weeks.', ALL])
     expect(unread(cover(over(), day(3, 5)))).toEqual(['The whole story: turned, and ready on Friday.', ALL])
     const shut = over({ closed: { how: 'dropped', at: day(6), by: `task:${NODE}` } } as never)
-    expect(withCovered(shut, { thread: T, upTo: day(4, 5) }, AT)).toBe(shut)
+    expect(withCovered(shut, { thread: T, covers: day(4, 5) }, AT)).toBe(shut)
   })
 })
 
