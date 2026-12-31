@@ -38,6 +38,7 @@ import { askThreadsServed, isCardOfAsk } from '../org/ask-threads.js';
 import { asksOwn, reportWords } from '../org/card-decision.js';
 import { cardAsk, isKeyOf, pointerTo, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
+import { cardsShowAsks } from '../org/thread-report-ask.js';
 import { eachMessageRead } from '../org/reads-nothing.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey, sameAskReasonOf } from '../same-ask.js';
@@ -62,6 +63,8 @@ let line: Promise<unknown> = Promise.resolve();
 /** His answers on the cards of `node` changed (threads-store.ts, after the write): carried to every other place that asks the same. Never throws. */
 export function answersMovedOn(node: string, moved: AnswersMoved, held?: HeldOnCard | null): Promise<void> {
   const run = async (): Promise<void> => {
+    // With neither switch on, a card keeps the place of a question it does not show him (thread-report-ask.ts withHeldAsk): its close says nothing of it.
+    if (held && !cardsShowAsks()) held = { ...held, over: held.over.filter((e) => !e.closed) };
     await heldMoved(moved, held).catch(failed('what a task left him at its close was not read', node));
     if (held) await closedOnReport(node, held).catch(failed('the report was not told that its card was closed', node));
     if (!eachMessageRead() || !(await asksOnceOn())) return;

@@ -238,8 +238,8 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   const picks = pickNow(card as unknown as RepickThread, f.decision)?.options;
   const { followsAnswerOf, pickNote } = await import('./pick-follow.js');
   const replies = untold(card, f).filter((m) => !((m.quoted || (picks && optionOf(m, picks, undefined))) && followsAnswerOf(task, f.node, f.threadId, m)));
-  // The words it was told last are taken back and the card asks him again: no pick, so the rule above never says it.
-  const back = !replies.length && !end ? card.messages.find((m) => m.at === f.at && m.delivery?.withdrawn) : undefined;
+  // Words it was told are taken back since and the card asks him again: no pick, so the rule above never says it.
+  const back = !replies.length && !end ? card.messages.find((m) => m.at <= f.at && m.delivery?.withdrawn && m.delivery.at > f.at) : undefined;
   if (back && asksHim(card) && !task.pick_follows?.some((p) => p.node === f.node && p.threadId === f.threadId)) {
     const to = await sessionToTell(task, all), next = { ...f, at: back.delivery!.at };
     if (!to || !(await swapFollow(task.id, f.node, f.threadId, f.at, next))) return false;

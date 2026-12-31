@@ -131,7 +131,7 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
  * while it waits there, the other replies of its row sent again, and the decision it ended is before him again unless
  * something came after it (thread-take-back.ts). A task that read it by then, or is reading it now, is told (sessions/answer-taken-back.ts).
  */
-export async function takeBackReply(owner: string, key: string): Promise<void> {
+export async function takeBackReply(owner: string, key: string, byHim = true): Promise<void> {
   const store = await import('./threads-store.js');
   const at = new Date().toISOString();
   const waits: ThreadDelivery[] = [];
@@ -154,7 +154,7 @@ export async function takeBackReply(owner: string, key: string): Promise<void> {
     if (!taken) heard = true;
   }
   await store.noteWordsTakenBack(owner, key);
-  if (heard && read) await (await import('../sessions/answer-taken-back.js')).tellTakenBack(owner, read.card, read.words);
+  if (byHim && heard && read) await (await import('../sessions/answer-taken-back.js')).tellTakenBack(owner, read.card, read.words);
 }
 
 /** The user's words in the viewer's line, at most this many characters. */

@@ -116,7 +116,7 @@ export function askStamped(said: StatusReport, prev: StatusReport | null | undef
 export async function askFactsOf(task: Pick<Task, 'id' | 'session_id' | 'session_ids' | 'ask_answered' | 'asks_answered' | 'due_date'>, prev: StatusReport & { ask: string }): Promise<AskFacts> {
   const { answerFor, answersOf } = await import('./same-ask.js');
   const { isCardOfAsk, repliedSinceAsk } = await import('./org/ask-threads.js');
-  const { closedOnHisWord } = await import('./org/thread-report-ask.js');
+  const { cardsShowAsks, closedOnHisWord } = await import('./org/thread-report-ask.js');
   const { listSessionsForTasks } = await import('./session-tracker.js');
   const { decisionSinceOf } = await import('./sessions/user-spoke.js');
   const { reportQuestionIds, spokeTimes } = await import('./sessions/person-inputs.js');
@@ -133,7 +133,7 @@ export async function askFactsOf(task: Pick<Task, 'id' | 'session_id' | 'session
     onCard: threads.some((t) => (t.reportAsk?.id === prev.ask_id && repliedSinceAsk(t, since)) || t.messages.some((m) => !!m.answers && m.answers.ask_id === prev.ask_id && !m.answers.stale && !m.delivery?.withdrawn && m.at > since)) || spoke(true),
     // A press on a card goes through his chat too: it says only what it answers, there (sessions/person-inputs.ts).
     inChat: spoke(false),
-    closed: threads.some((t) => isCardOfAsk(t, prev.ask_id) && !t.movedTo && closedOnHisWord(t) && t.closed!.at > since),
+    closed: cardsShowAsks() && threads.some((t) => isCardOfAsk(t, prev.ask_id) && !t.movedTo && closedOnHisWord(t) && t.closed!.at > since),
     ...(given ? { forHim: given.byTitle || 'another task' } : {}),
   };
 }

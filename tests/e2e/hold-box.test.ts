@@ -518,6 +518,20 @@ describe('what he answered in its box is not put to him again at the next close'
     await vi.waitFor(async () => expect((await getTask(w.id)).phase).toBe('NEED_ACTION'), SOON)
     expect([await owes(w), await onHim(w)]).toEqual([[`[WAIT] You: ${NETTING}`], [`${LEFT}${NETTING}`]])
   })
+  it('a forced close over the other thing since, then he takes that answer back: the task is before him again with that one alone, in a box of its own', async () => {
+    const { w, row } = await ordered('Damson', 'oil the hinge')
+    expect((await close(w)).status).toBe(409)
+    const words = 'No need to oil the hinge any more, the gate goes next week.'
+    await send(w, words)
+    went(await close(w, { force: true, reason: 'The gate is replaced next week, so its hinge needs no oil.', user_words: words }))
+    expect((await getTask(w.id)).phase).toBe('COMPLETE')
+    went(await call('DELETE', `/api/v1/sessions/${w.sid}/queue/${row}`))
+    await vi.waitFor(async () => expect((await getTask(w.id)).phase).toBe('NEED_ACTION'), SOON)
+    await allPasses(w)
+    expect([await owes(w), await onHim(w)]).toEqual([[`[WAIT] You: ${NETTING}`], [`${LEFT}${NETTING}`]])
+    await inBox(w, NETTING, 'It came today.')
+    expect(await owes(w)).toEqual([])
+  })
   it('two things he answered one after the other: the first, taken back, is his again and holds the close', async () => {
     const { w, row } = await ordered('Mulberry', 'oil the hinge')
     await inBox(w, 'hinge', 'Oiled.')
@@ -1109,7 +1123,7 @@ describe('the report asks another thing while the close still holds the question
     const why = 'He picked the north bed already.', at = new Date().toISOString()
     // A word that names no question, or one that is over, ends none he has not answered.
     if (turnEnd) expect(await applyStatusAnswer(w.id, w.sid, { ...WORKS, close_why: why, at } as never, Date.now(), { asked: other })).toBe(true)
-    else for (const about of [{}, { ask_id: other }]) expect(kept(await report(w, { ...WORKS, close_why: why, ...about }))).toContain(id)
+    else for (const about of [{}, { ask_id: other }]) expect(kept(await report(w, { ...WORKS, close_why: why, ...about }))).toContain(A.ask)
     await allPasses(w)
     expect(await onHim(w)).toEqual([A.ask])
     if (turnEnd) expect(await applyStatusAnswer(w.id, w.sid, { ...WORKS, close_why: why, at } as never, Date.now(), { asked: askedDecisionIn(await sameAskQuestionFor(w.id)) })).toBe(true)

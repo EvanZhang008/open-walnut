@@ -449,6 +449,9 @@ function withoutPlace(t: OrgThread): OrgThread {
   return rest as OrgThread;
 }
 
+/** A card shows the question whose place it holds: threads_one_card, or ask_threads (ask-threads.ts), either one. With neither, the place is kept and says nothing to him. */
+export const cardsShowAsks = (): boolean => oneCardNow() || askThreadsNow();
+
 /**
  * The threads as he reads them: the one holding the task's ask now reads needs, with that ask's id,
  * its words as the thread's `ask`, its summary leading with the question, and `heldAsk`; every other
@@ -463,8 +466,7 @@ function withoutPlace(t: OrgThread): OrgThread {
 export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undefined, threads: readonly T[], clock?: ViewClock): Array<T & { heldAsk?: ThreadHeldAsk }> {
   // His snooze reads the time: through the view's clock when it has one (view-clock.ts).
   const snoozed = (t: T) => (clock ? clock.snoozed(t) : snoozedNow(t));
-  // threads_one_card, or ask_threads (ask-threads.ts): either one reads the held ask.
-  const on = (oneCardNow() || askThreadsNow()) && placesAskOnThread(task);
+  const on = cardsShowAsks() && placesAskOnThread(task);
   const ask = on ? taskAskNow(task) : null;
   const kept = on ? keptItems(task).filter((i) => !i.snoozedUntil && i.id !== ask?.id) : [];
   if (kept.length) {

@@ -97,7 +97,7 @@ export async function saidInHoldBox(taskId: string | undefined, sent: SentWords,
     const { getTask, updateTaskRaw } = await import('../task-manager.js');
     const task = await getTask(taskId), press = named?.ask ?? questionFramed(task, sent.text);
     if (!press || !namesOne(task, press)) return false;
-    const at = new Date().toISOString(), [boxed] = itemsOfBox(task, press), letter = await letterOfItem(openOwed(task.result_report), boxed);
+    const at = new Date().toISOString(), [boxed] = itemsOfBox(task, press), letter = await letterOfItem(openOwed(task.result_report), boxed).catch((err: unknown) => { failed('the letter of a thing a close left him was not read', { taskId })(err); return undefined; });
     let there: { item: string; asked: HeldDecision } | undefined;
     const { changed } = letter && !letter.byWords ? { changed: false } : await updateTaskRaw(taskId, (cur) => {
       const over = itemsOfBox(cur, press), asked = over[0] !== undefined ? askedElsewhere(cur, over[0]) : undefined;
@@ -137,12 +137,13 @@ export async function endedOnCard(taskId: string, { id, said, closed: _how, ...e
 }
 
 /** What went as `rows` was taken back before the task read it, by him or by the companion that delivers it another way: an item those words ended is his again. Never throws. */
-export async function holdBoxTakenBack(taskId: string | undefined, rows: readonly string[]): Promise<void> {
-  if (taskId) await heldTakenBack(taskId, (e) => !!e.row && rows.includes(e.row));
+export async function holdBoxTakenBack(taskId: string | undefined, rows: readonly string[], { byHim = true }: { byHim?: boolean } = {}): Promise<void> {
+  if (taskId) await heldTakenBack(taskId, (e) => !!e.row && rows.includes(e.row), byHim);
 }
 
-/** The items of `taskId` whose end `was` says he took back are his again, and his words are off the card elsewhere they were filed on. Never throws. */
-export async function heldTakenBack(taskId: string, was: (e: HeldItemEnd) => boolean): Promise<void> {
+/** The items of `taskId` whose end `was` says he took back are his again, and his words are off the card elsewhere they were filed on. Not `byHim`: the
+ * companion sends them another way, so no task is told he changed his mind. Never throws. */
+export async function heldTakenBack(taskId: string, was: (e: HeldItemEnd) => boolean, byHim = true): Promise<void> {
   const { updateTask, updateTaskRaw } = await import('../task-manager.js');
   let filed: Array<{ task: string; row: string }> = [], letters: Array<{ letter: string; row: string }> = [];
   const { task } = await updateTaskRaw(taskId, (cur) => {
@@ -153,7 +154,7 @@ export async function heldTakenBack(taskId: string, was: (e: HeldItemEnd) => boo
     return next.result_report ? next : null;
   }, { emitEvent: true, source: 'status-report' }).catch((err: unknown) => { failed('a thing a close left him was not put back', { taskId })(err); return { task: undefined }; });
   // Closed meanwhile on the answer he took back: what it left him is open again, and a closed task shows him nothing.
-  if (task?.phase === 'COMPLETE' && openOwed(task.result_report)) await updateTask(taskId, { phase: 'NEED_ACTION' }, { source: 'api', ifPhase: 'COMPLETE' }).catch(failed('a task closed on an answer he took back was not opened again', { taskId }));
+  if (byHim && task?.phase === 'COMPLETE' && openOwed(task.result_report)) await updateTask(taskId, { phase: 'NEED_ACTION' }, { source: 'api', ifPhase: 'COMPLETE' }).catch(failed('a task closed on an answer he took back was not opened again', { taskId }));
   for (const l of letters) await letterAsksAgain(l.letter, l.row).catch(failed('his words were not taken back from the letter a close left him', { taskId, letterId: l.letter, messageId: l.row }));
-  for (const f of filed) await (await import('../org/thread-reply.js')).takeBackReply(f.task, f.row).catch(failed('his words were not taken back from the card that asks it', { taskId, messageId: f.row }));
+  for (const f of filed) await (await import('../org/thread-reply.js')).takeBackReply(f.task, f.row, byHim).catch(failed('his words were not taken back from the card that asks it', { taskId, messageId: f.row }));
 }

@@ -31,7 +31,7 @@ import { fileThreadMessage, patchThread, placeTaskAsk, readThreads, writeOwnThre
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 
-const SIDS = ['kept-story-1', 'kept-chat-1', 'kept-new-1', 'kept-done-1', 'kept-card-1', 'kept-aside-1', 'kept-aside-2', 'kept-close-1', 'kept-shut-1', 'kept-shut-2', 'kept-anew-1', 'kept-old-1', 'kept-old-2', 'kept-lead-1', 'kept-lead-2', 'kept-lead-3']
+const SIDS = ['kept-shut-3', 'kept-shut-4', 'kept-story-1', 'kept-chat-1', 'kept-new-1', 'kept-done-1', 'kept-card-1', 'kept-aside-1', 'kept-aside-2', 'kept-close-1', 'kept-shut-1', 'kept-shut-2', 'kept-anew-1', 'kept-old-1', 'kept-old-2', 'kept-lead-1', 'kept-lead-2', 'kept-lead-3']
 let base = ''
 let leadId = ''
 const LEAD_SID = 'aaaaaaaa-1111-4222-8333-444444444401'
@@ -225,6 +225,36 @@ it('he closes the only card of the question: the row stops asking at once, with 
   await derive(id)
   expect((await getTask(id)).status_report).toMatchObject({ ask_id: shut.status_report!.last_ask!.id, ask_options: [{ label: 'This week' }, { label: 'Next week' }], ask_more: MORE })
   expect((await readThreads(id)).threads.filter((t) => !t.closed).map((t) => [t.id, t.reportAsk?.id])).toEqual([[card.id, shut.status_report!.last_ask!.id]])
+}, 60_000)
+
+it('its session closes the card quoting his words, and he opens it again: he is asked again', async () => {
+  const sid = 'kept-shut-3', id = await asked('Sorrel bed', sid, { threads_on: true }), card = await cardOf(id), words = 'Close the bed card for now, please.'
+  await fileThreadMessage(id, { text: words, via: 'chat', at: new Date().toISOString() })
+  const closed = await post(`/tasks/${id}/threads/${card.id}`, 'PATCH', { close: 'dropped', why: 'You asked to close it.', user_words: words }, sid)
+  expect(closed.status, JSON.stringify(closed.body)).toBe(200)
+  await vi.waitFor(async () => expect(await rowOf(id)).toMatchObject({ asks: false }), { timeout: 5_000 })
+  expect((await post(`/tasks/${id}/threads/${card.id}`, 'PATCH', { reopen: true })).status).toBe(200)
+  await vi.waitFor(async () => expect(await rowOf(id)).toMatchObject({ asks: true, report: ASK }), { timeout: 5_000 })
+}, 60_000)
+
+it('with no card showing questions, he closes a card that keeps the place of one: the question stays with him, after the next report too', async () => {
+  await setFlag(false)
+  try {
+    const sid = 'kept-shut-4', id = await taskWithSession('Chard bed', sid, { threads_on: true })
+    const opened = await post(`/tasks/${id}/threads/open`, 'POST', { title: 'The gate latch', text: 'The latch came loose.', reply: 'It is tight again.', from: 'task', state: 'answered' }, sid)
+    expect(opened.status, JSON.stringify(opened.body)).toBe(201)
+    const card = opened.body.thread.id as string
+    scripted(sid, ASK_LINES)
+    expect(await askStatus(id, sid, Date.now() - 1_000)).toBe(true)
+    await derive(id)
+    expect((await readThreads(id)).threads.find((t) => t.id === card)?.reportAsk, 'the place is kept on it').toBeDefined()
+    expect((await post(`/tasks/${id}/threads/${card}`, 'PATCH', { close: 'acked' })).status).toBe(200)
+    await derive(id)
+    expect(await rowOf(id)).toMatchObject({ asks: true, report: ASK })
+    expect((await report(id, sid, { state: 'working', next: 'I water.' })).status).toBe(200)
+    await derive(id)
+    expect(await rowOf(id)).toMatchObject({ asks: true, report: ASK })
+  } finally { await setFlag(true) }
 }, 60_000)
 
 it('the task\'s own session closes the card with no word of his: the question stays with him', async () => {

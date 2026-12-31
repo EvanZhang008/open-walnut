@@ -52,7 +52,8 @@ export function heldOnCards(read: readonly OrgThread[], made: readonly OrgThread
     if (said) over.push({ id: own!, at: said.at, by: 'human', note: whyThere(answerOn(t, was!.ask, { chose: said.text, at: said.at })), said: saying(said) });
     if (!was) continue;
     back.push(...was.messages.filter((m) => !m.delivery?.withdrawn && t.messages.some((x) => x.id === m.id && x.delivery?.withdrawn)).map((m) => m.at));
-    if (was.closed?.by === 'human' && !t.closed && t.by === 'human') back.push(was.closed.at);
+    // The same rule that made that close his end of it (closeEnds).
+    if (was.closed && closedOnHisWord(was) && !t.closed && t.by === 'human') back.push(was.closed.at);
   }
   return over.length || back.length ? { over, back } : null;
 }

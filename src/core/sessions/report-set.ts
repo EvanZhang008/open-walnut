@@ -407,7 +407,7 @@ async function saveTaskReport(
   const waits = open.kept ? { ask: report.ask!, ...(report.ask_id ? { id: report.ask_id } : {}) } : beside.own || !report.ask ? keptQuestion(now.result_report, report) : undefined;
   const isHeld = !!waits && (!open.kept || heldItems(openOwed(now.result_report), waits).length > 0);
   const [kind, line] = beside.own ? ['beside', askBesideLine] as const : isHeld ? ['held', askHeldLine] as const : ['kept', askKeptLine] as const;
-  // The same question waits through many reports: how to end it is said once (hints/standing-lines.ts).
-  const keptLine = waits && await saidOnce(sid, `ask-${kind}`, waits.id ?? wordsItemId(waits.ask), line(waits, self), keptShort(waits, self, kind === 'beside'));
+  // The same question waits through many reports: how to end it is said once (hints/standing-lines.ts), and to a session that tried to and did not.
+  const keptLine = waits && await saidOnce(sid, `ask-${kind}`, waits.id ?? wordsItemId(waits.ask), line(waits, self), why ? line(waits, self) : keptShort(waits, self, kind === 'beside'));
   return { task: now, phase, ...(userSaid ? { userSaid } : {}), ...(keptLine ? { ask_kept: keptLine } : {}) };
 }
