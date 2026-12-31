@@ -4969,6 +4969,9 @@ export class DaemonConnection {
         // happens at the enqueue rather than back on the EC2 box.
         // Where this relayed send's time went, logged when it ends, failed or not (core/sessions/send-steps.ts).
         const clock = (await import('../core/sessions/send-steps.js')).sendSteps('relay:send', { log: 'session' })
+        const { asReworded, sendMessageToSession, tookIdBefore } = await import('../core/session-message-queue.js')
+        // Edited through the companion while this Mac was away: every reader below has the new words.
+        message = await asReworded(messageId, message)
         try {
           const { prepareHintedSend } = await import('../core/hints/hint-send.js')
           // The companion composes the voice hint into a voice send; it is kept (sessions/upstream-blocks.ts).
@@ -5007,7 +5010,6 @@ export class DaemonConnection {
             sentBy: 'person', sentFrom, upstreamBlocks: [...upstreamPersonBlocks(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId, ...(followUpThreadOf(framed.threadId) ? (await import('../core/org/box-ref.js')).threadBoxOf(framed) : {}) } : {}), ...(holdBox ? { holdBox } : {}), clock,
           })
           clock.mark('hints')
-          const { sendMessageToSession } = await import('../core/session-message-queue.js')
           // What the companion composed into them (voice mode's hint) is not his words (sessions/as-sent.ts).
           const { splitHinted } = await import('../core/hints/hint-format.js')
           const words = splitHinted(message, upstreamPersonBlocks())?.text
@@ -5027,6 +5029,8 @@ export class DaemonConnection {
             clock,
           })
           clock.mark('enqueue')
+          // Removed through the companion since the look at its fate above: nothing was stored.
+          if (tookIdBefore(msg)) return { relayId, error: 'it was removed on the Mac before it ran', errorKind: 'removed' }
           await outputMode.commit()
           clock.mark('commit')
           if (!threadId) await this.relayedFromHoldBox(record.taskId, { id: msg.id, sessionId: msg.sessionId ?? sessionId, text: message }, framed)

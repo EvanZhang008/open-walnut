@@ -12,9 +12,22 @@ vi.mock('../../../src/constants.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/constants.js')>()), ...createMockConstants('walnut-apply-session-act'),
 }))
 
+/** Runs once, right after the next look at the queue: the runner taking the row between that look and the write. */
+const race = vi.hoisted(() => ({ after: null as null | (() => Promise<unknown>) }))
+vi.mock('../../../src/core/session-message-queue.js', async (orig) => {
+  const m = await orig<typeof import('../../../src/core/session-message-queue.js')>()
+  return { ...m, getQueue: async (sid: string) => {
+    const seen = structuredClone(await m.getQueue(sid))
+    const then = race.after
+    race.after = null
+    await then?.()
+    return seen
+  } }
+})
+
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { runOfflineHandover } from '../../../src/core/offline-handover.js'
-import { enqueueMessage, getQueue, markProcessing, relayFateOf, removeProcessed, resetCache } from '../../../src/core/session-message-queue.js'
+import { asReworded, enqueueMessage, getQueue, markProcessing, relayFateOf, removeProcessed, resetCache, revertToPending, withdrawRelayedMessage, type QueuedMessage } from '../../../src/core/session-message-queue.js'
 import { createSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
 import { personStopNow, _resetPersonStopForTesting } from '../../../src/core/sessions/person-stop.js'
 import { sessionRunner } from '../../../src/providers/claude-code-session.js'
@@ -43,6 +56,7 @@ async function drain(...records: OfflineRecord[]) {
   return { result, acks }
 }
 const put = (id: string, words: string, sid = S) => enqueueMessage(sid, words, { id, source: 'phone', sentBy: 'person', relayTaken: true })
+const letterSubjects = async () => (await (await import('../../../src/core/human-inbox/store.js')).listLetters()).letters.map((l) => l.subject)
 const rows = async (sid = S) => (await getQueue(sid)).map((m) => [m.id, m.message, m.status])
 
 beforeEach(async () => {
@@ -88,6 +102,9 @@ describe('a message he removed', () => {
   it('has the word its relay is refused by when it reaches this Mac only afterwards', async () => {
     await drain(act(1, { act: 'queue-remove', rowId: 'qm-mobile-1' }))
     expect(await relayFateOf('qm-mobile-1')).toBe('removed')
+    // One whose relay had looked before the record came: the queue itself does not take it.
+    await put('qm-mobile-1', 'Old words')
+    expect(await rows()).toEqual([])
   })
 
   it('that ran here already is left as it is', async () => {
@@ -113,11 +130,52 @@ describe('a message he reworded', () => {
     expect(await markProcessing(S)).toEqual([])
   })
 
-  it('that is in no queue is told, never lost without a word', async () => {
-    const { acks } = await drain(act(1, { act: 'queue-edit', rowId: 'qm-mobile-9', text: 'New words' }))
+  it('that reaches this Mac only afterwards goes once, in the newest words, and nobody is told they were not sent', async () => {
+    expect((await drain(act(1, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'Newer words' }), act(2, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'Newest words' }))).acks).toEqual([2])
+    expect(await asReworded('qm-mobile-1', 'Old words')).toBe('Newest words')
+    await put('qm-mobile-1', 'Old words')
+    await put('qm-mobile-2', 'Another message')
+    expect((await rows()).map((r) => r[1])).toEqual(['Newest words', 'Another message'])
+    const out = await markProcessing(S)
+    await removeProcessed(S, out.map((m) => m.id))
+    expect(await relayFateOf('qm-mobile-1')).toBe('taken')
+    expect(await asReworded('qm-mobile-1', 'Old words')).toBe('Old words')
+    expect(await letterSubjects()).toEqual([])
+  })
+
+  it('edited and then removed before it came is not taken at all', async () => {
+    await drain(act(1, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'New words' }), act(2, { act: 'queue-remove', rowId: 'qm-mobile-1' }))
+    await put('qm-mobile-1', 'Old words')
+    expect(await rows()).toEqual([])
+  })
+
+  it('that the companion took back and sent itself, or that ran here, is not told as not sent', async () => {
+    await put('qm-mobile-1', 'Old words')
+    expect(await withdrawRelayedMessage(S, 'qm-mobile-1')).toBe('withdrawn')
+    await put('qm-mobile-2', 'Old words')
+    await removeProcessed(S, (await markProcessing(S)).map((m) => m.id))
+    await drain(act(1, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'New words' }), act(2, { act: 'queue-edit', rowId: 'qm-mobile-2', text: 'New words' }))
+    expect(await letterSubjects()).toEqual([])
+  })
+
+  it('that left this queue and comes by no relay is told, never lost without a word', async () => {
+    const { acks } = await drain(act(1, { act: 'queue-edit', rowId: 'qm-9', text: 'New words' }))
     expect(acks).toEqual([1])
-    const { letters } = await (await import('../../../src/core/human-inbox/store.js')).listLetters()
-    expect(letters.map((l) => l.subject)).toEqual(['1 change made while your Mac was away did not merge cleanly'])
+    expect(await letterSubjects()).toEqual(['1 change made while your Mac was away did not merge cleanly'])
+  })
+})
+
+describe('the runner takes the row right after the drain saw it at rest', () => {
+  it.each([['queue-remove', {}, []], ['queue-edit', { text: 'New words' }, ['New words']]] as const)('%s: the record waits for the row and is done on it', async (name, more, sent) => {
+    await put('qm-mobile-1', 'Old words')
+    let taken: QueuedMessage[] = []
+    // The host holds that write (session-act-core.ts), so the runner puts the row back a moment later.
+    race.after = async () => { taken = await markProcessing(S); setTimeout(() => void revertToPending(taken), 100) }
+    const { result, acks } = await drain(act(1, { act: name, rowId: 'qm-mobile-1', ...more }))
+    expect(taken).toHaveLength(1)
+    expect(result).toMatchObject({ replayed: 1, skipped: 0 })
+    expect(acks).toEqual([1])
+    expect((await markProcessing(S)).map((m) => m.message)).toEqual(sent)
   })
 })
 

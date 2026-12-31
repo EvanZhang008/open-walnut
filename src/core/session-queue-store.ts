@@ -13,7 +13,7 @@ import { FileLockTimeoutError, withFileLock } from '../utils/file-lock.js';
 import { SESSION_QUEUE_FILE } from '../constants.js';
 import { log } from '../logging/index.js';
 import { exitsBetween, placesOf, recordQueueExits, type QueueExit } from './session-queue-exits.js';
-import type { RelayFates } from './relay-fates.js';
+import type { RelayFates, RewordedRelays } from './relay-fates.js';
 import type { StepClock } from '../lib/step-clock.js';
 
 // ── Types ──
@@ -186,6 +186,8 @@ export interface QueueStore {
   queues: Record<string, QueuedMessage[]>;
   /** What became of each phone message the companion relayed here (relay-fates.ts). */
   relay?: RelayFates;
+  /** New words a person gave, through the companion, to a phone message that has not arrived here yet (relay-fates.ts). */
+  reworded?: RewordedRelays;
   /** Row id → uuid of the line it went out in, for rows that left the queue (session-queue-lines.ts). */
   settled?: Record<string, string>;
   /** Original rows cancelled in the same durable transaction as their removal, retained for a later taken word.

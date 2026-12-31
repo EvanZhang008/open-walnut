@@ -35,7 +35,7 @@ import { log } from '../logging/index.js';
 import { lineUuidFor, noteLineCarries, splitBatchAtUuid } from '../providers/batch-uuid.js';
 import { noteLinesTaken } from '../providers/lines-taken-since.js';
 import {
-  givenUpByPerson, fateOf, isPhoneMessageId, isTriggerFireMessageId, heldForNextSession, noteDelivered, setFate, withdrawIn, MOVE_HELD_REASON, PERSON_STOP_REASON, STOP_PARKED_REASON,
+  givenUpByPerson, fateOf, forgetReworded, rewordedTo, settleAbsent, isPhoneMessageId, isTriggerFireMessageId, heldForNextSession, noteDelivered, setFate, withdrawIn, MOVE_HELD_REASON, PERSON_STOP_REASON, STOP_PARKED_REASON,
   type RelayFate, type WithdrawState,
   noteRelayedHandOut,
 } from './relay-fates.js';
@@ -225,6 +225,7 @@ export async function enqueueMessage(
   // queued. A failed write is tried again; then the row goes to the spool (session-queue-spool.ts),
   // or, for a row whose fate goes with it (relayed, once-only), its sender is told
   // (QueueNotStoredError) and sends again.
+  let reworded: string | undefined;
   const write = (s: QueueStore): EnqueueOutcome => {
     if (demoAdmissionClosed()) return { queueDepth: 0, existing: null, refused: true };
     // Read at the write itself: a switch or a move may have begun since the send looked. Held, the row
@@ -241,7 +242,8 @@ export async function enqueueMessage(
     // a Stop that put the words back in their composer): a replay of it is not queued again. Words reach a
     // host's queue by two roads (the companion, and the Mac once it wakes): the later copy must not bring them
     // back. A row that waits for a Retry is parked, not removed.
-    if (opts?.onceById && opts.id && (isTriggerFireMessageId(opts.id) || isPhoneMessageId(opts.id) ? fateOf(s, opts.id) === 'removed' : givenUpByPerson(s, opts.id)) && !s.queues[sessionId].some((m) => m.id === opts.id)) {
+    // So does a relayed one whose Discard was read after the relay's own look at its fate (daemon-connection.ts).
+    if ((opts?.onceById || opts?.relayTaken) && opts.id && (isTriggerFireMessageId(opts.id) || isPhoneMessageId(opts.id) ? fateOf(s, opts.id) === 'removed' : givenUpByPerson(s, opts.id)) && !s.queues[sessionId].some((m) => m.id === opts.id)) {
       return { queueDepth: s.queues[sessionId].length, existing: null, ranAlready: true };
     }
     // A phone message the companion relayed, a row taken once: its fate is written with its row.
@@ -257,6 +259,9 @@ export async function enqueueMessage(
     }
     // This row's own earlier try landed (its write threw after the rename): not a second copy.
     if (s.queues[sessionId].some((m) => m.id === msg.id)) return { queueDepth: s.queues[sessionId].length, existing: null };
+    // Its person edited it through the companion before it came: it goes in the new words, never the old.
+    reworded = opts?.relayTaken && opts.id ? rewordedTo(s, opts.id) : undefined;
+    if (reworded !== undefined) { msg.message = rewordedRow(message, reworded); forgetReworded(s, msg.id); }
     s.queues[sessionId].push(msg);
     return { queueDepth: s.queues[sessionId].length, existing: null };
   };
@@ -279,7 +284,7 @@ export async function enqueueMessage(
     });
     return outcome.existing;
   }
-  if (msg.sentBy === 'person' && !inherited) noteRecentHumanMessage(sessionId, opts?.recentText ?? message, msg.enqueuedAt);
+  if (msg.sentBy === 'person' && !inherited) noteRecentHumanMessage(sessionId, reworded ?? opts?.recentText ?? message, msg.enqueuedAt);
   if (rowLedger) try { rowLedger(sessionId, msg.id) } catch { /* the ledger logs its own failures */ }
   // Every row stored anew is a step of the delivery ledger here, whichever path queued it (a raw
   // enqueue emits no SESSION_MESSAGE_QUEUED: 2026-11-24 audit, a person's words had no row).
@@ -1359,16 +1364,15 @@ export async function takenOnce(id: string): Promise<boolean> {
   return fateOf(await getStore(), id) === 'taken';
 }
 
-/**
- * A message a person removed through the companion that this queue does not hold: a relay of it that
- * arrives later is not taken. False when it ran here already (nothing to refuse).
- */
-export async function refuseRemovedMessage(sessionId: string, messageId: string): Promise<boolean> {
-  return mutateStore((s) => {
-    if (fateOf(s, messageId) !== undefined || s.queues[sessionId]?.some((m) => m.id === messageId)) return false;
-    setFate(s, messageId, 'removed', Date.now(), 'discarded');
-    return true;
-  }, true, true);
+/** A person's change, through the companion, of a message this queue does not hold (relay-fates.ts settleAbsent). */
+export async function settleAbsentMessage(sessionId: string, messageId: string, change: { remove: true } | { text: string }): Promise<ReturnType<typeof settleAbsent>> {
+  return mutateStore((s) => settleAbsent(s, sessionId, messageId, change), true, true);
+}
+
+/** A relayed message as it is taken here: in the words its person gave it since, when they edited it before it came. */
+export async function asReworded(messageId: string, message: string): Promise<string> {
+  const words = rewordedTo(await getStore(), messageId);
+  return words === undefined ? message : rewordedRow(message, words);
 }
 
 /** What became of a relayed phone message here (undefined: never seen, or past the horizon). */

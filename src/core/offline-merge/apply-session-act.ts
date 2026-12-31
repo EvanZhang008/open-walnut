@@ -7,7 +7,7 @@
  *                 interruptSession). Nothing is interrupted again: another turn may run by now
  *   spoke         his next words went in through the companion after it: that wait is over
  *   queue-remove  his message leaves this queue unsent, and an id that is not here yet is never taken
- *   queue-edit    his message goes out in its new words
+ *   queue-edit    his message goes out in its new words, also one that reaches this queue only later
  *
  * Until the host hears that a record was taken it writes nothing of this Mac's into that session, so
  * the old words cannot pass this. Idempotent by the act's id and the row. Logs name ids only.
@@ -49,30 +49,44 @@ async function noteInterrupt(sid: string, actId: string, requestedAt: string): P
   return true;
 }
 
-/** The row once the runner has let go of it; null when the queue has none. */
-async function rowAtRest(sid: string, messageId: string): Promise<{ status: string } | null> {
+/**
+ * Make `change` on the row once the runner has let go of it. The runner may take it between a look and
+ * the queue's own write, which then answers false: the row is looked for again, and while one is there
+ * the record is never done with. `absent`: what no row means, or 'row' when one came meanwhile.
+ */
+async function onRowAtRest(sid: string, messageId: string, change: () => Promise<boolean>, absent: () => Promise<boolean | 'row'>): Promise<boolean> {
   const { getQueue } = await import('../session-message-queue.js');
   const until = Date.now() + ROW_BUSY_MS;
   for (;;) {
     const row = (await getQueue(sid)).find((m) => m.id === messageId);
-    if (!row) return null;
-    if (row.status !== 'processing') return row;
+    if (!row) {
+      const settled = await absent();
+      if (settled !== 'row') return settled;
+    } else if (row.status !== 'processing' && await change()) return true;
     if (Date.now() >= until) throw new Error('the message is in a delivery now; taken again with the next drain');
     await new Promise((r) => setTimeout(r, 200));
   }
 }
 
 async function removeRow(sid: string, messageId: string): Promise<boolean> {
-  // A relay of it may still be on its way to this queue (a frame a sleeping Mac reads as it wakes).
-  if (!(await rowAtRest(sid, messageId))) return (await import('../session-message-queue.js')).refuseRemovedMessage(sid, messageId);
-  return (await import('../sessions/host-queue-rows.js')).discardQueued(sid, messageId, HIM);
+  const { settleAbsentMessage } = await import('../session-message-queue.js');
+  const { discardQueued } = await import('../sessions/host-queue-rows.js');
+  return onRowAtRest(sid, messageId, () => discardQueued(sid, messageId, HIM), async () => {
+    // A relay of it may still be on its way to this queue (a frame a sleeping Mac reads as it wakes).
+    const r = await settleAbsentMessage(sid, messageId, { remove: true });
+    return r === 'row' ? r : r === 'kept';
+  });
 }
 
 async function editRow(sid: string, messageId: string, text: string): Promise<boolean> {
-  if (!(await rowAtRest(sid, messageId))) {
-    // His new words went in through the companion, or the message had left the queue before: said, never lost silently.
-    if (await (await import('../session-message-queue.js')).takenOnce(messageId)) return false;
-    throw new RefusedWrite('a queued message you edited while your Mac was away was not in its queue any more, so the new words were not sent');
-  }
-  return (await import('../sessions/queued-change.js')).editQueued(sid, messageId, text, HIM);
+  const { settleAbsentMessage } = await import('../session-message-queue.js');
+  const { editQueued } = await import('../sessions/queued-change.js');
+  return onRowAtRest(sid, messageId, () => editQueued(sid, messageId, text, HIM), async () => {
+    const r = await settleAbsentMessage(sid, messageId, { text });
+    if (r === 'row') return r;
+    // It can never go in the new words any more: said, never lost silently.
+    if (r === 'removed' || r === 'unknown') throw new RefusedWrite('a queued message you edited while your Mac was away was not in its queue any more, so the new words were not sent');
+    // 'kept': on its way here, or the companion sent the new words itself. Taken before: it ran. Given back: the companion sends it.
+    return r === 'kept';
+  });
 }
