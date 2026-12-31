@@ -97,6 +97,23 @@ describe('useOverlayLayer stack', () => {
     overlayLayerHandlers.keydownBubble(ev({ key: 'Escape', defaultPrevented: false }) as unknown as KeyboardEvent);
     expect(close).toHaveBeenCalledTimes(1);
   });
+  it('an Escape a field left unclaimed closes the layer, and nothing that listens under it hears of it', async () => {
+    const win = new EventTarget(), doc = new EventTarget(), under = vi.fn();
+    vi.stubGlobal('window', win); vi.stubGlobal('document', doc);
+    vi.resetModules();
+    try {
+      const page = await import('../../web/src/hooks/useOverlayLayer');
+      doc.addEventListener('keydown', under); win.addEventListener('keydown', under); // a full screen window, a drawer: mounted later
+      const onClose = vi.fn();
+      page.registerOverlayLayer({ current: { open: true, onClose, refs: [], closeOnEscape: () => 'if-unclaimed' } });
+      const e = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' });
+      page.overlayLayerHandlers.keydown(e as unknown as KeyboardEvent); // the capture phase, on the way down
+      expect(onClose).not.toHaveBeenCalled();
+      doc.dispatchEvent(e); // back up, past every element
+      expect(onClose).toHaveBeenCalledWith('escape');
+      expect(under).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); vi.resetModules(); }
+  });
   it('onEscape can consume the key without closing (clear search first)', () => {
     const close = layer({ el: menu, onEscape: () => true });
     const e = ev({ key: 'Escape' });

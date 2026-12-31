@@ -204,6 +204,17 @@ for (const light of [false, true]) for (const width of [1568, 390]) test(`a repl
   await shot(page, `read-18-half-${light ? 'light-' : ''}${width}`)
   await expect(field).toBeInViewport({ ratio: 0.99 })
   expect(await clear(field), 'under nothing pinned').toBe(true)
+  // Escape typed in it closes the pop-up alone: the full screen window under it took the same one.
+  const full = page.locator('.open-walnut-fullscreen-backdrop'), was = await full.count()
+  expect(was, 'the list is full screen').toBeGreaterThan(0)
+  await field.click()
+  await page.keyboard.press('Escape')
+  await expect(float).toHaveCount(0)
+  await framesDrawn(page, 20)
+  await expect(full, 'the window stays').toHaveCount(was)
+  await expect(page.locator(RAIL)).toBeVisible()
+  await openAt(page, width, LONG, 'Water the beds')
+  await expect(field, 'and his words are kept').toHaveValue(said)
 })
 
 test('a lighter card opened at new words says whose they are, once its own name is out of sight', async ({ page, request }) => {

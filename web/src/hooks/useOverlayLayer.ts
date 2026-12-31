@@ -208,7 +208,10 @@ function onKeyDownCapture(e: KeyboardEvent): void {
 /** An Escape the topmost layer let the page have first (`closeOnEscape: 'if-unclaimed'`). */
 let deferredEscape: { event: KeyboardEvent; layerId: number } | null = null;
 
-/** Window bubble: the deferred Escape came through the whole page. Unclaimed, it is the layer's. */
+/** The deferred Escape came up through the page's elements (React's handlers are all below the
+ *  document). Unclaimed, it is the layer's, before what lies under the layer hears of it: a full
+ *  screen window, a dialog or a drawer listens on the document or the window, and took it first
+ *  while this listened on the window, so one Escape closed the window with the card open over it. */
 function onKeyDownBubble(e: KeyboardEvent): void {
   const deferred = deferredEscape;
   if (!deferred || deferred.event !== e) return;
@@ -218,6 +221,7 @@ function onKeyDownBubble(e: KeyboardEvent): void {
   const top = stack[stack.length - 1];
   if (!top || top.id !== deferred.layerId) return;
   e.preventDefault();
+  e.stopImmediatePropagation();
   if (top.opts.current.onEscape?.(e)) return;
   top.opts.current.onClose('escape');
 }
@@ -258,10 +262,11 @@ function onClickCapture(e: MouseEvent): void {
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('keydown', onKeyDownCapture, true);
-  window.addEventListener('keydown', onKeyDownBubble);
   window.addEventListener('pointerdown', onPointerDownCapture, true);
   window.addEventListener('click', onClickCapture, true);
 }
+// At module load too: the first of the document's own listeners, before any a component adds.
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') document.addEventListener('keydown', onKeyDownBubble);
 
 /** Push a layer on the stack; returns its removal. The hook below is the usual entry. */
 export function registerOverlayLayer(opts: { current: OverlayLayerOptions }): () => void {
@@ -273,7 +278,7 @@ export function registerOverlayLayer(opts: { current: OverlayLayerOptions }): ()
   };
 }
 
-/** The window listeners, exported for unit tests (they are installed at module load in a browser). */
+/** The page's listeners, exported for unit tests (they are installed at module load in a browser). */
 export const overlayLayerHandlers = {
   keydown: onKeyDownCapture,
   keydownBubble: onKeyDownBubble,
