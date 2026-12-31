@@ -115,13 +115,19 @@ export function keepMoved(e: Edit, before: ReadonlyMap<string, OrgThread>, threa
 }
 
 /**
- * The question of the first post of `was` (`under`: its replies) that waits on him, as it goes with that post onto `kept` (thread-message-numbers.ts
- * carryFirstPosts): left open there. None where the kept card asks that very decision, or asked it: one decision waits on one card. `said`: the
- * merge says the two ask one decision, so the same question in its own words is that one too (askSameOnce).
+ * The questions of the first post of `was` (`under`: its replies) that wait on him, as they go with that post onto `kept` (thread-message-numbers.ts
+ * carryFirstPosts): each left open there, the newest and every one asked before it, for a merge ends none he has not answered. Not one
+ * whose very decision the kept card asks, or asked: one decision waits on one card. `said`: the merge says the two cards ask one
+ * decision, so the same question in its own words is that one too (askSameOnce).
  */
-export function postQuestion(was: OrgThread, under: readonly ThreadReply[], kept: OrgThread, at: string, said?: boolean): ThreadReply | undefined {
-  const r = was.closed ? null : undecidedOn(was, under), key = r ? decisionOf(r, was) : undefined;
-  return r && !(key && repliesOn(kept).some((x) => x.kind === 'ask' && decisionOf(x, kept) === key)) && !(said && repliesOn(kept).some((x) => x.kind === 'ask' && askStands(x, kept) && oneQuestion(x, r))) ? leftOpen(r, at, alike(r, was)) : undefined;
+export function postQuestions(was: OrgThread, under: readonly ThreadReply[], kept: OrgThread, at: string, said?: boolean): ThreadReply[] {
+  if (was.closed) return [];
+  const own = undecidedOn(was, under), waits = questionsOn(was), there = repliesOn(kept).filter((x) => x.kind === 'ask');
+  const askedThere = (r: ThreadReply): boolean => {
+    const key = decisionOf(r, was);
+    return there.some((x) => (!!key && decisionOf(x, kept) === key) || (!!said && askStands(x, kept) && oneQuestion(x, r)));
+  };
+  return under.filter((r) => (r === own || waits.some((w) => same(w, r))) && !askedThere(r)).map((r) => leftOpen(r, at, alike(r, was)));
 }
 
 /** The id of `r` on `t` was given by likeness of words (ask-id-words.ts), so no other card asks the same for certain. */
