@@ -37,7 +37,7 @@ const connectedGivers: FindGivers = async (sha256, not) => {
     if (!path?.includes(`/versions/${sha256}/`)) continue
     // A machine at home has the same slow way up as this one.
     if (/^pod-/.test(host)) pods.push({ host, path })
-    else if ((await readHostCapabilities(host).catch(() => null))?.placement === 'cloud') others.push({ host, path })
+    else if ((await readHostCapabilities(host).catch(() => null))?.tags.includes('cloud')) others.push({ host, path })
   }
   return [...pods, ...others]
 }
