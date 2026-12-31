@@ -207,10 +207,15 @@
     height: 44px;
     min-height: 44px;
     margin-block: calc(-4px - var(--reach)) calc(4px - var(--reach));
-    padding: calc(var(--reach) + 4px) var(--reach) calc(var(--reach) - 4px);
+    padding-block: calc(var(--reach) + 4px) calc(var(--reach) - 4px);
+    padding-inline: var(--reach);
   }
+  /* A chat card's field can be as narrow as two keys: there the keys reach to the box's very end, so a tap in the middle is on the
+     words. In a Request the menu beside the field reaches over that end, and the keys keep their inset. */
+  :is(.app-shell-navigation, .is-phone-layer) .chat-thread-card-reply-key.reply-open .wn-input.is-line > .chat-input-controls { padding-inline-end: 0; }
   .reply-open .chat-send-group:has(> .wn-input-send:disabled) { display: none; }
-  /* Beside the Acknowledge of the whole Request the field is half the row: with words in it the microphone gives them its room. */
+  /* Beside the Acknowledge of the whole Request or card, or what his press left in its place, the field is half the row or less:
+     with words in it the microphone gives them its room. */
   [data-with-ack] > .reply-open .chat-input-textarea:not(:placeholder-shown) ~ .chat-input-controls .mic-btn-wrapper:not([data-at-work]) { display: none; }
 }
 

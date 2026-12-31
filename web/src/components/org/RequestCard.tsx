@@ -371,7 +371,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
         <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
           {/* Always drawn: narrow, it keeps the status's line as his press takes the status away (thread-keys-below.css). */}
           <span className="org-thread-entry-by">{last.shared ? 'one reply to this and another thread' : ''}</span>
-          <span className="org-thread-box-end" data-with-ack={!done && ackKey && !all.some(inRow) ? '' : undefined}>
+          <span className="org-thread-box-end" data-with-ack={ackKey && !all.some(inRow) ? '' : undefined}>
             {/* A question that waits here has his own answer under its choices, so no Reply beside it: only its room. */}
             {asksWords && !reply.open ? reply.key && REPLY_ROOM : reply.key}
             {live && <LiveRoom ack>Acknowledge</LiveRoom>}

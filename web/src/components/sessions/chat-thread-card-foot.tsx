@@ -124,7 +124,7 @@ export function CardFoot({ line, lead, status, standing, state, threadId, onOpen
           {failure}
           {/* Reply first, then its Acknowledge or the label in its place, as a Threads card's message has them (message-keys.ts MESSAGE_KEYS). */}
           {seat || children
-            ? <span className={around} data-testid={seat ? 'chat-thread-card-seat' : undefined}>{seat && <SeatRoom reply={!!children} />}<span className={inner} data-with-ack={ack && !stay ? '' : undefined}>{children}{keys}</span></span>
+            ? <span className={around} data-testid={seat ? 'chat-thread-card-seat' : undefined}>{seat && <SeatRoom reply={!!children} />}<span className={inner} data-with-ack={ack || stay ? '' : undefined}>{children}{keys}</span></span>
             : keys}
         </span>
       )}

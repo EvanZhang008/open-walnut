@@ -5,9 +5,9 @@
  *    replied on asked for him again);
  *  - the chat's round arrow steps aside while it would lie over a key of a card (2026-12-26: at a phone's width it lay over Reply
  *    and Undo, and a tap there took the chat to its end), and is back over the words.
- *  - the option he picks on a card that asks: the card says what he chose, asks no more and says its question once, at his press
- *    and after a reload alike, and his press moves nothing (2026-12-26: the line that asked stayed at its head, its question stood
- *    twice, and after a reload it said "WIP" and "Replied").
+ *  - the option he picks on a card that asks: the card says what he chose, asks no more and has its question over the options, once, at
+ *    his press and after a reload alike, and his press moves nothing (2026-12-26: the line that asked stayed at its head, and after a
+ *    reload it said "WIP" and "Replied"). Its words stand whole: that they hold the question too takes it from neither place.
  *  - his Acknowledge on the second of three unread cards of one thread: that card is grey and says so at his press and after a
  *    reload, the two beside it still ask him, each with its key (2026-12-26: it was bright again, with its key). Taken back on the
  *    Threads page, it asks him again here too (2026-12-26: it stayed grey while the server said unread).
@@ -163,8 +163,13 @@ for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}
   const rowsOf = (words: string) => c.panel.locator('.session-history .session-msg-user:not(.org-thread-bubble)').filter({ hasText: words })
   const answered = (words: string) => expect(c.panel.locator('.session-history .session-msg-assistant').filter({ hasText: `processed your message: ${words}` }).first()).toBeAttached({ timeout: 60_000 })
   const send = async (i: number, words: string) => {
+    // In the middle, the first time and again: at a phone's width the microphone's reach was there, and a tap to write took him to dictation.
     await cards[i]!.getByTestId('chat-thread-card-reply').click()
-    await cards[i]!.locator('textarea:visible').first().fill(words)
+    const field = cards[i]!.locator('textarea:visible').first()
+    await expect(field).toBeFocused()
+    await field.fill(words)
+    // The microphone gives the words its room where the row has no more: beside the send key alone, they are in sight.
+    expect(await field.evaluate((e) => { const s = getComputedStyle(e); return e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) }), 'room for his words').toBeGreaterThan(30)
     await page.keyboard.press('Enter')
   }
   await first.getByTestId('chat-thread-card-reply').scrollIntoViewIfNeeded()
@@ -253,7 +258,12 @@ for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}
   const said = () => card.evaluate((e) => (e as HTMLElement).innerText)
   const times = (text: string, of: string) => text.split(of).length - 1
   const box = () => card.evaluate((e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), height: Math.round(r.height) } })
-  expect(times(await said(), QUESTION), 'asked once while it waits').toBe(1)
+  const over = card.locator('.org-thread-decision-question, .org-thread-decided-question').filter({ visible: true })
+  const asked = async (when: string) => {
+    await expect(over, `${when}: the question over its options, once`).toHaveText([QUESTION])
+    expect(times(await said(), QUESTION), `${when}: there and in the words of its message, nowhere else`).toBe(2)
+  }
+  await asked('while it waits')
   await options.nth(1).scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath(`${width}-4-asks.png`) })
   const before = await box()
@@ -263,7 +273,7 @@ for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}
     await expect(card, when).toContainText(`Chose ${PICK}`)
     await expect(options, `${when}: its choices stand`).toHaveCount(2)
     const now = await said()
-    expect(times(now, QUESTION), `${when}: the question once`).toBe(1)
+    await asked(when)
     expect(now, `${when}: its head asks no more`).not.toContain(LINE)
     expect(now, when).not.toMatch(/Needs you|WIP|Replied/)
   }
