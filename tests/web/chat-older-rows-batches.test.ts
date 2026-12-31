@@ -5,7 +5,7 @@
  * WINDOW_STEP_ROWS). Every batch that puts rows on the page renders and lays out the whole chat
  * again, whatever it brings (the folds already there are drawn once more; which part costs most is
  * not profiled), so many small batches cost more than fewer large ones.
- * 2026-12-28, measured on a talk of forty messages a turn with no step in them: the words of a turn
+ * 2026-12-28, measured on a talk of forty messages a turn, most of them words: the words of a turn
  * stand in the open from the first batch that reaches them (they waited in a shut fold for the
  * whole turn before), so 30 batches drew rows where 12 had, and the last row came 0.5 to 2 s later.
  *
@@ -41,7 +41,9 @@ const TURN = 40
 const ROWS = 12 * TURN
 const OLDEST_DRAWN = ROWS - 10 * TURN
 const at = (k: number) => new Date(Date.parse('2026-04-01T08:00:00.000Z') + k * 1000).toISOString()
-/** Short lines and long ones: the long stand in the open, the short in the folds between them. */
+/** Lines that go on to a call, and lines that go on to none: the second stand in the open, the first in the folds between them. A turn ends in words. */
+const calls = (k: number) => k % TURN !== 0 && k % TURN !== TURN - 1 && (k * 7) % 16 < 7
+const toolsOf = (k: number): Pick<FakeRow, 'tools'> => calls(k) ? { tools: [{ name: 'Read', toolUseId: `read-${k}`, input: { file_path: `/garden/bed-${k}.txt` }, result: 'Weeds.' }] } : {}
 const said = (k: number) => k % TURN === 0 ? `What does bed ${k / TURN} need?` : `Step ${k}: pull the weeds by hand. ${'and carry them to the heap by the gate '.repeat((k * 7) % 16)}`
 
 let rig: PanelRig
@@ -56,9 +58,9 @@ afterAll(async () => {
   vi.useRealTimers()
 })
 
-it('the older rows of a talk with no steps come in few batches, none larger than half a turn', async () => {
+it('the older rows of a talk of words come in few batches, none larger than half a turn', async () => {
   addSession(SID, SID)
-  net.histories.set(SID, Array.from({ length: ROWS }, (_, k): FakeRow => ({ role: k % TURN === 0 ? 'user' : 'assistant', msgId: `${SID}-m${k}`, timestamp: at(k), text: said(k), rawText: said(k) })))
+  net.histories.set(SID, Array.from({ length: ROWS }, (_, k): FakeRow => ({ role: k % TURN === 0 ? 'user' : 'assistant', msgId: `${SID}-m${k}`, timestamp: at(k), text: said(k), rawText: said(k), ...toolsOf(k) })))
   /** The rows in the open after each batch, the first ones first. */
   const drawn: string[][] = []
   await rig.setColumnsNow([SID])

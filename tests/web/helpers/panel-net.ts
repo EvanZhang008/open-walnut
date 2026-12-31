@@ -17,7 +17,7 @@ export interface FakeSession { id: string; taskId: string; title: string; record
  * what the raw read (`raw=1`) adds to it: the reply as written, and the lines no chat draws that
  * stand beside it. The chat's own reads never carry them. `hidden`: the lines the server took out of its words.
  */
-export interface FakeRow { role: string; msgId: string; timestamp: string; text: string; hidden?: string; rawText?: string; asides?: unknown[] }
+export interface FakeRow { role: string; msgId: string; timestamp: string; text: string; hidden?: string; rawText?: string; asides?: unknown[]; tools?: Array<{ name: string; input: Record<string, unknown>; toolUseId: string; result?: string }> }
 
 /**
  * The instant the server's records are dated from, taken once: a record reads the same whenever

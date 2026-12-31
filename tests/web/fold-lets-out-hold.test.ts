@@ -2,9 +2,10 @@
  * The full read of a chat just opened leaves the row the reader reads where it is.
  *
  * A chat opens on its first screen (the newest rows, from a snapshot) and its full read comes after.
- * The first screen can start in the middle of a turn: whose words its oldest rows answer is not
- * known then, and they wait in a shut fold. The full read brings his message, and they stand in the
- * open from the commit that lands it. 2026-12-29: that commit held nobody's place, so a reader who
+ * The first screen can start in the middle of a turn: that a person's message opened it is not known
+ * then, so a question the agent asked in it waits in a shut fold (fold-rows.ts `afterPerson`). The
+ * full read brings that message, and the question stands in the open from the commit that lands it.
+ * That commit once held nobody's place, so a reader who
  * had scrolled up a little lost the row by all of their height (380 px in
  * chat-full-read-steps.spec.ts, which is red on it too, and runs in a browser).
  *
@@ -42,8 +43,12 @@ const ASKED = new Set([0, 40, 100])
 const at = (k: number) => new Date(Date.parse('2026-04-01T08:00:00.000Z') + k * 1000).toISOString()
 const said = (k: number) => ASKED.has(k) ? `What does bed ${k} need?` : `Step ${k}: pull the weeds by hand. ${'and carry them to the heap by the gate '.repeat(12)}`
 
+/** In the turn the first screen starts in, every other row is a question to the person, which they answered. */
+const asks = (k: number) => k > 40 && k < 100 && k % 2 === 0
+const toolsOf = (k: number): Pick<FakeRow, 'tools'> => asks(k) ? { tools: [{ name: 'AskUserQuestion', toolUseId: `ask-${k}`, result: 'The mint.', input: { questions: [{ question: `What goes in bed ${k}?`, header: 'Bed', multiSelect: false, options: [{ label: 'The mint.', description: '' }, { label: 'The thyme.', description: '' }] }] } }] } : {}
+
 const historyBox = () => rig.panel(`home:${SID}`)?.querySelector<HTMLElement>('.session-history') ?? null
-const UNIT = '[data-message-id], [data-testid="turn-fold"]'
+const UNIT = '[data-message-id], [data-row-keys], [data-testid="turn-fold"]'
 let scrolled = 0
 /** Every row's top and foot from the top of the content, in the order they stand. */
 function layout(box: Element): { at: Map<Element, { top: number; bottom: number }>; height: number } {
@@ -51,7 +56,7 @@ function layout(box: Element): { at: Map<Element, { top: number; bottom: number 
   let y = 0
   for (const el of box.querySelectorAll(UNIT)) {
     if (el.parentElement?.closest(UNIT)) continue
-    const h = el.hasAttribute('data-message-id') ? ROW : LINE
+    const h = el.matches('[data-testid="turn-fold"]') ? LINE : ROW
     places.set(el, { top: y, bottom: y + h })
     y += h
   }
@@ -98,7 +103,7 @@ afterAll(async () => {
 })
 
 it('rows the full read lets out of a fold above the reader leave their row where it is', async () => {
-  const rows = Array.from({ length: ROWS }, (_, k): FakeRow => ({ role: ASKED.has(k) ? 'user' : 'assistant', msgId: `${SID}-m${k}`, timestamp: at(k), text: said(k), rawText: said(k) }))
+  const rows = Array.from({ length: ROWS }, (_, k): FakeRow => ({ role: ASKED.has(k) ? 'user' : 'assistant', msgId: `${SID}-m${k}`, timestamp: at(k), text: asks(k) ? '' : said(k), rawText: asks(k) ? '' : said(k), ...toolsOf(k) }))
   addSession(SID, SID)
   net.histories.set(SID, rows)
   net.long.set(SID, { tail: ROWS, older: 0, screen: rows.slice(-SCREEN) })
@@ -109,9 +114,10 @@ it('rows the full read lets out of a fold above the reader leave their row where
   await act(async () => { await advance(1_000) })
 
   const row = (k: number) => historyBox()!.querySelector(`[data-message-id="${SID}-m${k}"]`)
+  const question = (k: number) => historyBox()!.querySelector(`[data-row-keys~="t:ask-${k}"]`)
   const top = (k: number) => row(k)!.getBoundingClientRect().top
   expect(row(110), 'the first screen is drawn').not.toBeNull()
-  expect(row(90), 'and the words of the turn it starts in wait in a fold').toBeNull()
+  expect(question(90), 'and the questions of the turn it starts in wait in a fold').toBeNull()
 
   // He scrolls up in the first screen, away from the end.
   const box = historyBox()!
@@ -134,7 +140,7 @@ it('rows the full read lets out of a fold above the reader leave their row where
     await act(async () => { await advance(1) })
     if (top(110) !== seen.at(-1)) seen.push(top(110))
   }
-  expect(row(90), 'the full read lets those words out').not.toBeNull()
+  expect(question(90), 'the full read lets those questions out').not.toBeNull()
   expect(row(41), 'and the older rows are drawn').not.toBeNull()
   expect(seen, `row 110 stood ${before} px from the top`).toEqual([before])
 }, TEST_MS)
