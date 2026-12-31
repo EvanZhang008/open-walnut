@@ -407,7 +407,7 @@ describe('backup leader: the waits in flight to the Mac when it takes the lead (
     expect(claims(await lead({ engineDirectOf: async () => false }))).toEqual([{ walnutId: WALNUT, epoch: 2 }])
   })
 
-  it('the modes of those sessions are said once in a lead: with the claim, or with the first round after the switch came on', async () => {
+  it('the modes of those sessions are said with the claim, or with the first round after the switch came on, and again only when one changed', async () => {
     const engineModes = { 'sess-painter': 'plan' }
     let on = true
     const witnesses = (c: Awaited<ReturnType<typeof lead>>) => c.sent.filter((s) => s.cmd === 'leader.witness' && s.params.engineModes).map((s) => s.params.engineModes)
@@ -421,6 +421,21 @@ describe('backup leader: the waits in flight to the Mac when it takes the lead (
     on = true
     await later.leader.tick(); await later.leader.tick()
     expect(witnesses(later)).toEqual([engineModes])
+  })
+
+  it('a mode made narrower while the primary is back here and not at the host is told in the next round; one that could not be read is told once it can', async () => {
+    let modes: Record<string, string> | null = { 'sess-painter': 'bypass' }
+    const c = await lead({ engineDirectOf: async () => true, engineModesOf: async () => { if (!modes) throw new Error('copy unreadable'); return modes } })
+    const told = () => c.sent.filter((s) => s.cmd === 'leader.witness' && s.params.engineModes).map((s) => s.params.engineModes)
+    modes = { 'sess-painter': 'plan' }
+    await c.leader.tick(); await c.leader.tick()
+    expect(told()).toEqual([{ 'sess-painter': 'plan' }])
+    modes = null
+    const blind = await lead({ engineDirectOf: async () => true, engineModesOf: async () => { if (!modes) throw new Error('copy unreadable'); return modes } })
+    expect(claims(blind)).toEqual([{ walnutId: WALNUT, epoch: 2, engineDirect: true }])
+    modes = { 'sess-painter': 'plan' }
+    await blind.leader.tick()
+    expect(blind.sent.filter((s) => s.cmd === 'leader.witness').at(-1)!.params.engineModes).toEqual({ 'sess-painter': 'plan' })
   })
 
   it('the claim says ownServer to the machine this box is the Walnut server of, and to no other', async () => {

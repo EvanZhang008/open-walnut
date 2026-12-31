@@ -424,8 +424,9 @@ describe('silent-death guards', () => {
     // …and a valid-JSON-but-not-object frame can't throw before the guard.
     expect(hc).toMatch(/if \(!(cmd|sent) \|\| typeof \1 !== 'object'\) \{ reply\(errorFrame\(ws, null, 'invalid JSON'\)\); return null \}/)
     // The switch itself must live in dispatchCommand (nothing dispatches outside the guard); only the
-    // command table's answer runs before it, under the same guard (answerCommand catches its throws).
-    expect(standaloneSrc).toMatch(/function dispatchCommand\(ws(?:: ServerWebSocket<WsData>)?, id(?:: number)?, cmd(?:: Record<string, unknown>)?\) \{\s*\n\s*\/\/[^\n]*\n\s*const answerFn = answerFnOf\(cmd\.cmd\)\n\s*if \(answerFn\) return answerCommand\(ws, cmd, answerFn, \(answer\) => sendAnswer\(ws, id, answer\)\)\n\s*switch \(cmd\.cmd\)/)
+    // command table's answer runs before it, under the same guard (answerCommand catches its throws), and the
+    // companion's direct commands to a session of another engine.
+    expect(standaloneSrc).toMatch(/function dispatchCommand\(ws(?:: ServerWebSocket<WsData>)?, id(?:: number)?, cmd(?:: Record<string, unknown>)?\) \{\s*\n\s*\/\/[^\n]*\n\s*const answerFn = answerFnOf\(cmd\.cmd\)\n\s*if \(answerFn\) return answerCommand\(ws, cmd, answerFn, \(answer\) => sendAnswer\(ws, id, answer\)\)\n(?:\s*\/\/[^\n]*\n\s*if \(ENGINE_COMMANDS\.has\([^\n]*\n[^\n]*engineAsked\(ws, cmd\)\n[^\n]*cmdEngine\(ws, id, cmd, row\)\)\n\s*\}\n)?\s*switch \(cmd\.cmd\)/)
   })
 
   it('daemon: stream rebuildTaskStateFromJsonl in chunks (no whole-file readFileSync)', () => {

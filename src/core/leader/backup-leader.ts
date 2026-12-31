@@ -66,7 +66,11 @@ export interface BackupLeaderDeps {
    * engineDirectOn). Said in the claim and again with each round, so the user's switch holds from the next one.
    */
   engineDirectOf?: (host: string) => Promise<boolean>
-  /** With its yes, once in a lead: the mode each such session is in (companion-own-server.ts engineModesOn). It cannot change while the primary is away. */
+  /**
+   * With its yes: the mode each such session is in (companion-own-server.ts engineModesOn). Said in the claim and
+   * again when one changed: the primary may be back here and not at the host yet, and a stopped session must
+   * never start there in the wider mode it had before.
+   */
   engineModesOf?: (host: string) => Promise<Record<string, string>>
 }
 
@@ -100,7 +104,7 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
   let restartingUntil: number | null = null
   let lastDecision: string | null = null
   /** `goneSince`: the first tick that did not hear the host (cleared by its next good report). `ownServer`: claimed as that machine's own server. */
-  const leading = new Map<string, { epoch: number; since: number; goneSince?: number; ownServer?: true; modesSaid?: boolean }>()
+  const leading = new Map<string, { epoch: number; since: number; goneSince?: number; ownServer?: true; modesSaid?: string }>()
   /** Claims on their way to a host, until this box recorded what the host answered (claimSettled). */
   const claiming = new Map<string, Promise<void>>()
   let ticking: Promise<void> | null = null
@@ -155,8 +159,9 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
       deps.engineDirectOf ? deps.engineDirectOf(host).catch(() => null) : null,
     ])
     if (liveLimit === null && engineDirect === null) return {}
-    // The switch turned on in the middle of the lead: its claim did not say them.
-    const modes = engineDirect && !l.modesSaid ? await modesOf(host) : {}
+    // Not what the host was last told: one changed, the switch came on in the middle of the lead, or they could not be read before.
+    const now = engineDirect ? await modesOf(host) : {}
+    const modes = now.engineModes && JSON.stringify(now.engineModes) !== l.modesSaid ? now : {}
     return { walnutId, epoch: l.epoch, ...(liveLimit !== null ? { ownServer: true, liveLimit } : {}), ...(engineDirect !== null ? { engineDirect } : {}), ...modes }
   }
 
@@ -167,7 +172,7 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
         const r = await deps.request(host, 'leader.witness', said, WITNESS_TIMEOUT_MS)
         if (r.ok !== true) return { host, error: String(r.error ?? 'refused') }
         const led = leading.get(host)
-        if (said.engineModes && led?.epoch === said.epoch) led!.modesSaid = true
+        if (said.engineModes && led?.epoch === said.epoch) led!.modesSaid = JSON.stringify(said.engineModes)
         return { host, walnuts: Array.isArray(r.walnuts) ? r.walnuts as WitnessEntry[] : [] }
       } catch (err) {
         return { host, error: err instanceof Error ? err.message : String(err) }
@@ -259,11 +264,12 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
       const ownServer = deps.ownServerOf ? await deps.ownServerOf(host).catch(() => false) : false
       const liveLimit = ownServer && deps.liveLimitOf ? await deps.liveLimitOf().catch(() => null) : null
       const engineDirect = deps.engineDirectOf ? await deps.engineDirectOf(host).catch(() => false) : false
+      const modes = engineDirect ? await modesOf(host) : {}
       const r = await deps.request(host, 'leader.claim', {
-        walnutId: id, epoch, ...(takesWaits ? { takesWaits: true } : {}), ...(ownServer ? { ownServer: true } : {}), ...(liveLimit !== null ? { liveLimit } : {}), ...(engineDirect ? { engineDirect: true, ...await modesOf(host) } : {}),
+        walnutId: id, epoch, ...(takesWaits ? { takesWaits: true } : {}), ...(ownServer ? { ownServer: true } : {}), ...(liveLimit !== null ? { liveLimit } : {}), ...(engineDirect ? { engineDirect: true, ...modes } : {}),
       }, CLAIM_TIMEOUT_MS)
       if (r.ok === true && typeof r.epoch === 'number') {
-        leading.set(host, { epoch: r.epoch, since: deps.now(), ...(ownServer ? { ownServer: true as const } : {}), ...(engineDirect ? { modesSaid: true } : {}) })
+        leading.set(host, { epoch: r.epoch, since: deps.now(), ...(ownServer ? { ownServer: true as const } : {}), ...(modes.engineModes ? { modesSaid: JSON.stringify(modes.engineModes) } : {}) })
         log.leader.info('backup leader: leads host', { host, epoch: r.epoch, walnutId: id, primarySilentMs: quiet, ...(takesWaits ? { takesWaits: true } : {}), ...(liveLimit !== null ? { liveLimit } : {}), ...(engineDirect ? { engineDirect: true } : {}) })
       } else {
         log.leader.info('backup leader: claim refused', { host, epoch, code: r.errorKind ?? null, error: r.error ?? null })
