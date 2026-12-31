@@ -165,7 +165,7 @@ function under(src: Source, dir: string): string[] {
 /**
  * The files scanned: the sessions folder less its threads files, every other file of web/src that
  * names the chat box (`session-history`: the page find, a notes chat), and every shared hook or
- * helper they reach at any depth.
+ * helper they reach at any depth, with what puts back the card above the chat (`top-written.ts`).
  */
 function scanned(src: Source = disk): string[] {
   const dir = 'web/src/components/sessions'
@@ -179,7 +179,7 @@ function scanned(src: Source = disk): string[] {
     const f = todo.pop()!
     for (const m of src.read(f).matchAll(IMPORT)) {
       const hit = resolved(src, f, m[1]!)
-      if (!hit || seen.has(hit) || !/^web\/src\/(hooks|utils)\//.test(hit)) continue
+      if (!hit || seen.has(hit) || !/^web\/src\/(hooks\/|utils\/|components\/actions\/top-written\.ts$)/.test(hit)) continue
       seen.add(hit)
       shared.push(hit)
       todo.push(hit)
