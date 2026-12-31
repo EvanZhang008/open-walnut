@@ -362,7 +362,7 @@ describe('words of his that pick nothing', () => {
     expect(no.status, no.text).toBe(409)
     const said = JSON.parse(no.text).error.message as string
     expect(said).toContain(WORDS)
-    expect(said).toMatch(/continues=\\?"#\d+/)
+    expect(said).toMatch(/request=\\?"#\d+/)
     await acts(w, id)
     expect(await underHis(w, id)).toEqual([expect.stringContaining('I do as you said')])
     went(await cardAsks(w, id, D))

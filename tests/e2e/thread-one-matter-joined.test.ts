@@ -57,7 +57,7 @@ describe('the open threads of a task below', () => {
     expect([...state.below, ...(state.beneath ?? [])].map((r) => r.id)).toEqual([theirs])
     expect(text).toContain(`${theirs} "Rail wood": Sawing the ash rails`)
     expect(text).toContain(`"Cut the rails" ${below}:\n- ${theirs} "Rail wood"`)
-    const r = await op('thread_create', { from: 'chat', title: 'Wood for the rails', tldr: 'Ash or oak', description: 'Which wood the rails are cut from.' })
+    const r = await op('thread_create', { request: { title: 'Pick the wood for the rails' }, from: 'chat', title: 'Wood for the rails', tldr: 'Ash or oak', description: 'Which wood the rails are cut from.' })
     expect(r.ok, JSON.stringify(r)).toBe(true)
     expect(JSON.stringify(r.result)).toContain(`${theirs} (on task ${below})`)
   })

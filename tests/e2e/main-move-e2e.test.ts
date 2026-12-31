@@ -232,7 +232,7 @@ describe.skipIf(!RUN)('Main moves to another host and back in the same conversat
   it('M2: the Mac asleep, it answers there and keeps its threads', async () => {
     const there = sids.at(-1)!
     const call = (op: string, a: Row) => callAs(there, op, a)
-    const thread = String((await call('thread_create', { title: 'Which hall', text: 'The north hall?', from: 'node', state: 'wip' })).thread?.id)
+    const thread = String((await call('thread_create', { request: { title: 'Pick the hall' }, title: 'Which hall', text: 'The north hall?', from: 'node', state: 'wip' })).thread?.id)
     const copy = path.join(h.c.replicaData, 'cache', 'replica', 'threads', main, 'node.json')
     await waitFor(() => (fs.existsSync(copy) && fs.readFileSync(copy, 'utf8').includes(thread) ? true : null), 180_000, 'the host\'s copy to hold the thread').catch(steps.fail)
     const slept = h.c.sleepMac()
