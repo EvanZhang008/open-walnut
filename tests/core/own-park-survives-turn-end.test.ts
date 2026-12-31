@@ -248,6 +248,8 @@ describe('guard: every write that takes a task out of WAITING', () => {
     'src/core/task-wait-until.ts': { count: 2, why: 'its own wait clock ran out, or the trigger it waits on cannot run' },
     'src/core/sessions/external-session-import.ts': { count: 1, why: 'an imported session\'s own record' },
     'src/core/offline-merge/apply-fields.ts': { count: 1, why: 'a person\'s edit made offline, merged back' },
+    // The companion's row shows a phase a session set by name while nobody led, in the journal already; the task's newer writes stand.
+    'src/core/leader/own-machine-writes.ts': { count: 1, why: 'a session\'s own task_update made on the companion\'s machine, shown there', gate: /shown = Object\.keys\(said\)\.filter\(\(f\) => f !== 'waiting_on' && !writtenAfter\(/ },
     // A park its own report made while a thread of its own waits on him (user-ask-park.ts), only then.
     'src/core/status-consistency.ts': { count: 1, why: 'a park of a task asking the user, handed back', gate: /shouldUpdate: \(cur\) => cur\.phase === 'WAITING' && asksUserNow\(cur, \{ ownReport: false \}\)/ },
   }
