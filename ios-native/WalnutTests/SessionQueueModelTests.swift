@@ -291,6 +291,23 @@ final class SessionQueueModelTests: XCTestCase {
         XCTAssertEqual(m.withdrawn?.followers, [])
     }
 
+    func testAMessageAStopSetAsideComesBackToTheBoxAsTypedOnly() async {
+        let t = Transport()
+        let stored = "<walnut-message kind=\"notice\">A note of Walnut's.</walnut-message>\n\nBring the long screws"
+        t.rows = ["parked", "pending"].map {
+            var r = SessionQueuedMessage(id: "qm-\($0)", message: stored, status: $0, enqueuedAt: "2026-11-04T00:00:00Z")
+            r.words = "Bring the long screws"
+            return r
+        }
+        let m = model(t)
+        await m.refresh()
+        for r in m.rows {
+            await m.withdraw(r)
+            XCTAssertEqual(m.withdrawn?.text, r.status == "parked" ? "Bring the long screws" : stored)
+        }
+        XCTAssertEqual(m.withdrawn?.restorePlan(rows: []).draftText, "Bring the long screws")
+    }
+
     private func timed(_ id: String, _ text: String, _ second: Int, status: String = "pending") -> SessionQueuedMessage {
         SessionQueuedMessage(id: id, message: text, status: status, enqueuedAt: String(format: "2026-11-04T00:00:%02dZ", second))
     }

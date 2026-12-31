@@ -443,8 +443,11 @@ final class SessionQueueModel {
         withdrawnClear?.cancel()
         // A second withdrawal while the offer stands joins it: one Undo gives them all back.
         let before = withdrawn.map { $0.earlier + [$0] } ?? []
+        // Set aside, it returns to the message box: the words typed, none of what Walnut put around them. One that goes in
+        // line again goes as it was, its pictures' header with it.
+        let aside = row.status == "parked"
         withdrawn = WithdrawnQueuedMessage(
-            id: row.id, text: row.message, followers: followers, wasSetAside: row.status == "parked",
+            id: row.id, text: aside ? row.editableText : row.message, followers: followers, wasSetAside: aside,
             enqueuedAt: row.enqueuedAt, earlier: before.map(\.flattened)
         )
         withdrawnClear = NoticeTiming.after(Self.undoWindow) { [weak self] in self?.withdrawn = nil }
