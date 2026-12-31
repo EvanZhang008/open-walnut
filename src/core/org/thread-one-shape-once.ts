@@ -9,7 +9,7 @@
  *
  * Of a question put twice the one he acted on stays, else the one filed last, and only when it holds the other's choices.
  */
-import { CUT_MIN, norm, standsIn } from './thread-text-stands.js';
+import { norm, standsIn } from './thread-text-stands.js';
 import { hisOwnAct, isTold, type ThreadReply } from './thread-requests.js';
 import { withIdsOf } from './thread-message-fields.js';
 import { wasQuestion } from './thread-requests-replies.js';
@@ -46,7 +46,7 @@ export const namesIt = ({ head, r }: Placed, stays: Placed, all: readonly Placed
 
 const OWED = ['decisions', 'unanswered'] as const;
 
-export const SAID_TWICE = ['one is the first post', 'they stand in different Requests', 'they came by different merges', 'his_between', 'short_after_long', 'another message names the copy', 'the copy holds more than its words', 'it would change what he has to do'] as const;
+export const SAID_TWICE = ['one is the first post', 'they came by different merges', 'his_between', 'short_after_long', 'another message names the copy', 'the copy holds more than its words', 'it would change what he has to do'] as const;
 type Why = (typeof SAID_TWICE)[number];
 
 /** What a copy may take with it: how it was stored, and how he read it. Any other field stays unless the message that stays has the same. */
@@ -86,13 +86,10 @@ export function saidOnce(kept: Raw, read: ReadBy, now: number, named: ReadonlySe
   const tookItself = (c: Listed): boolean => all.some((x) => x.r !== c.r && x.r.name === c.r.replaces && requestOf(x.head) === requestOf(c.head) && isAsk(x.r) && standsIn(x.r.text, c.r.text));
   list.forEach((copy, i) => {
     if (copy.r.from === 'opener') return;
-    const start = copy.flat.slice(0, CUT_MIN), here = (x: Placed): boolean => requestOf(x.head) === requestOf(copy.head);
-    // Of another Request only words long enough to be the same by more than chance are told.
-    const holders = list.filter((x, j) => !gone.has(x.r) && (isAsk(x.r) === isAsk(copy.r) ? j < i : isAsk(copy.r) && x.r.from === 'opener') && (here(x) || copy.flat.length >= CUT_MIN)
-      && (x.flat.includes(start) || x.flat.includes(copy.flat)) && standsIn(copy.r.text, x.r.text));
+    const here = (x: Placed): boolean => requestOf(x.head) === requestOf(copy.head);
+    const holders = list.filter((x, j) => !gone.has(x.r) && (isAsk(x.r) === isAsk(copy.r) ? j < i : isAsk(copy.r) && x.r.from === 'opener') && here(x) && standsIn(copy.r.text, x.r.text));
     if (!holders.length) return;
     const why = (x: Placed): Why | null => {
-      if (!here(x)) return 'they stand in different Requests';
       if (x.r.from === 'opener') return 'one is the first post';
       const is = saidTwice(saidAt(copy.r), saidAt(x.r), times);
       if (is === 'his_between' || is === 'short_after_long') return is;
@@ -108,8 +105,8 @@ export function saidOnce(kept: Raw, read: ReadBy, now: number, named: ReadonlySe
     };
     const stays = holders.find((x) => !why(x));
     const two = (w: Why): void => { out.two.push({ reply: refOf(copy.r), why: w, ...(isAsk(copy.r) ? { question: true as const } : {}) }); };
-    // The nearest to one message says why they are two: one of the same Request, the first post last.
-    if (!stays) { two(why(holders.find((x) => here(x) && x.r.from !== 'opener') ?? holders.find(here) ?? holders[0]!)!); return; }
+    // The nearest to one message says why they are two, the first post last.
+    if (!stays) { two(why(holders.find((x) => x.r.from !== 'opener') ?? holders[0]!)!); return; }
     t ??= read(kept);
     if (!t) return;
     counts ??= countThread(kept, t, now);

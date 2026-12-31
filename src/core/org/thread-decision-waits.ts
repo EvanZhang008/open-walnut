@@ -75,7 +75,7 @@ export function waitingDecisions(t: OrgThread, at?: string): WaitingDecisions {
   return {
     asked,
     says: (id, when, text) => post.some((p) => p.id === id && p.at === when)
-      || said.some((d) => inDecision(text, id === 'opener' || id === 'description' ? [] : exchangesOf(t).find((x) => x.messages.some((m) => m.id === id))?.messages ?? [{ id }], d)),
+      || said.some((d) => inDecision(text, when, id === 'opener' || id === 'description' ? [] : exchangesOf(t).find((x) => x.messages.some((m) => m.id === id))?.messages ?? [{ id }], d)),
     is: (r) => replies.some((x) => sameReply(x, r)) || (post.length > 0 && isOpenerCopy(r)),
   };
 }

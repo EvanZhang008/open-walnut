@@ -18,15 +18,13 @@ import type { OrgThread } from './threads-model.js';
 import { carriesWords, replyBox, requestsOf, type RequestThread, type ThreadReply, type ThreadRequestView } from './thread-requests.js';
 import { ackAnswerOn, pressReader, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
 import { BRANCH_OUT } from './box-ref.js';
+import { filedAt } from './one-reply.js';
 import { isOpenerCopy, reworded } from './thread-message-fields.js';
 import { heldForHisAct } from './thread-view.js';
 import { askInWords } from './thread-status5.js';
-import { sameEnd } from './one-reply.js';
 import { hadBefore, type HisAct } from './request-replied.js';
-import { splitEarlier } from './thread-reply-view.js';
-import { norm } from './thread-text-stands.js';
 import type { NamedReply } from './thread-requests-write.js';
-import { markedAnswer, answerTo } from './thread-said.js';
+import { markedAnswer } from './thread-said.js';
 
 /** One named reply as read: its box (thread-requests.ts replyBox), the reply, the old entry to read with it, or why there is none. */
 export interface NamedRead {
@@ -119,19 +117,15 @@ export function namesReplyOn(t: OrgThread, re: string, said: { reReply?: { id: s
   return named.length > 0 && named.every((x) => x.kind !== 'ask');
 }
 
-/**
- * The old entry to read with each reply `ns` his words reply to: the one of its time (namedRepliesRead), else the answer in
- * its request that says the same words within a minute. One turn's words can be filed by two writers, each with its own
- * time (the summary some milliseconds after the answer), and the old card would keep the reply unread. Pure.
- */
+/** The old entry to read with each reply `ns` his words reply to: the one of its time (namedRepliesRead), else the answer in its request filed as it (one-reply.ts filedAt), each once. Pure. */
 export function repliedSeen(t: OrgThread, ns: readonly NamedReply[], shared?: ReadonlySet<string>): Array<Required<AckSeen>> {
-  const said = (text: string): string => norm(splitEarlier(text).head || text), requests = requestsOf(t as unknown as RequestThread);
+  const requests = requestsOf(t as unknown as RequestThread);
   const seen = namedRepliesRead(t, ns, shared).flatMap(({ n, reply, seen: its }) => {
     if (its) return [its];
     // A decision has no entry but its own.
     if (!reply || reply.kind === 'ask') return [];
-    const own = new Set(requests.find((q) => q.no === n.req && (q.node ?? undefined) === (n.node ?? undefined))?.messageIds);
-    return t.messages.flatMap((m) => (own.has(m.id) && m.answer && sameEnd(m.answer.at, reply.at) && said(answerTo(m)!.text) === said(reply.text)
+    const q = requests.find((x) => x.no === n.req && (x.node ?? undefined) === (n.node ?? undefined)), filed = q?.replies.filter((r) => r.kind !== 'ask') ?? [];
+    return t.messages.flatMap((m) => (q?.messageIds.includes(m.id) && m.answer && filedAt(filed, m.answer.at)?.name === reply.name
       && ackAnswerOn(t, m.id, m.answer.at, shared, m.answer.at).ok ? [{ id: m.id, at: m.answer.at }] : []));
   });
   return seen.filter((s, i) => seen.findIndex((x) => x.id === s.id && x.at === s.at) === i);

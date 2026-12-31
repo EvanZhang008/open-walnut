@@ -3,11 +3,11 @@
  * as a separate card, so a text held by two of them shows twice). Until 2026-12-23 a write kept the result it replaced under its own words, "Earlier on
  * this card", and the stored reply held both. Each is a message of its own now, so the older one was drawn twice.
  *
- * Only a copy goes: words that stand whole on the thread as another reply's own, or as its first post (saysNote, the rule
- * a write tells such a note by). A note that stands nowhere else stays where it is, and is named. Nothing but the text of
+ * Only a copy goes: a note that is, letter for letter, another reply's own words or the first post's. One that is not (cut short
+ * by the card's room, too) stays where it is, and is named. Nothing but the text of
  * that one reply changes: not its time, not what he has read, and not the card's summary. Pure.
  */
-import { ownText, paragraphsOf, saysNote } from './thread-requests-replies.js';
+import { ownText, paragraphsOf } from './thread-requests-replies.js';
 import { norm } from './thread-text-stands.js';
 import { earlierHeadFor, notesIn } from './thread-reply-view.js';
 import { isRaw, refOf, repliesIn, storedReplies, withHeads, type Raw } from './thread-one-shape.js';
@@ -30,8 +30,8 @@ export function notesCut(t: Raw): NotesCut {
     const text = typeof r.text === 'string' ? r.text : '', own = ownText(text), notes = own === text.trim() ? [] : notesIn(text);
     if (!notes.length) return r;
     const others = [...post, ...all.filter((x) => x !== r).map((x) => ownText(x.text as string))];
-    // A whole text, or the first words of one the card's room cut: never a sentence inside another.
-    const stands = (words: string): boolean => others.some((x) => norm(x) === norm(words) || (norm(words).endsWith('\u2026') && saysNote(x, words)));
+    // A whole text, never a part of one.
+    const stands = (words: string): boolean => others.some((x) => norm(x) === norm(words));
     // A note may hold several messages, one after the other: each then stands by itself.
     const stay = notes.filter((n) => !stands(n) && !paragraphsOf(n).every(stands));
     if (stay.length) out.left.push(refOf(r));

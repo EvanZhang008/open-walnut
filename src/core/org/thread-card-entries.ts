@@ -7,9 +7,8 @@
  *
  * An entry is
  *  - an exchange (his message, or a few in a row the node answered at once, and its answer) he has
- *    not reacted to. When the thread's stored description is that answer (the same words, or the
- *    part of a reply the answer holds whole: the reply as filed before parts were filed under his
- *    messages) the entry is that exchange, with the description's words: never a block of its own;
+ *    not reacted to. When the thread's stored description is that answer (summaryHost) the entry is that
+ *    exchange, `described`, with the description's words: never a block of its own;
  *  - the node's first post (the opener), while unread. When the description is that post (the same
  *    words, written with it: summaryHost) the entry is the post, `described`: never a block of its own;
  *  - the stored description, while unread, when it is none of the node's words there (a summary a
@@ -30,7 +29,7 @@
  * summary, unread and waiting, whose meaning is unchanged.
  */
 import type { ThreadExchange, ViewMessage } from './thread-view.js';
-import { answerIsDescription, flat, splitEarlier } from './thread-reply-view.js';
+import { answerIsDescription, splitEarlier } from './thread-reply-view.js';
 import { isInterim } from './thread-answer-facts.js';
 
 export interface CardEntry<M extends ViewMessage = ViewMessage> {
@@ -43,7 +42,7 @@ export interface CardEntry<M extends ViewMessage = ViewMessage> {
   text: string;
   /** When those words were written. */
   at: string;
-  /** The words are the stored description (written by the summary's writer), not the answer as filed; on the opener, the post the description is. */
+  /** The words are the stored description: of an exchange, its answer is it; on the opener, the post it is. */
   described?: true;
   /** The result the description replaced while he had not seen it (thread-reply-view.ts earlierNoteOf), when no entry holds it. */
   earlier?: string;
@@ -98,13 +97,11 @@ export function cardEntriesOf<M extends ViewMessage>(x: EntriesInput<M>): CardEn
     const isHost = e === host;
     // A whole reply that spoke for another thread too: never this card's words, unless the description is its part.
     if (!isHost && e.messages.some((m) => shared.has(m.id))) continue;
-    // The answer holds more than the description (the whole reply the part is of): the part is this thread's words.
-    const part = isHost && flat(answer.text) !== flat(description);
     const ackId = e.messages[e.messages.length - 1]?.id;
     out.push({
       key: e.messages[0]?.id ?? `n${e.n}`, kind: 'exchange', exchange: e,
-      text: part ? description : answer.text.trim(), at: answer.at,
-      ...(part ? { described: true as const } : {}), ...(ackId ? { ackId } : {}),
+      text: isHost ? description : answer.text.trim(), at: answer.at,
+      ...(isHost ? { described: true as const } : {}), ...(ackId ? { ackId } : {}),
     });
   }
   // A description no exchange answered (a thread_update's summary), while unread: its own entry when

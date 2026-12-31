@@ -106,17 +106,17 @@ describe('the page draws by the rule with the switch on, as before with it off',
     expect(b.open.some((x) => x.key === 'description')).toBe(false)
   })
 
-  /** Two replies that both say the decision's words (a card waiting on his decision). */
+  /** Two replies that both say the decision's words (a card waiting on his decision); the first is the card's own (`described`), told by its record. */
   const ex = (id: string, minAgo: number): ThreadExchange<M> => ({ n: 1, messages: [{ id, at: at(minAgo + 2), text: 'Which stakes?', readsNothing: true, answer: { text: 'Canes or spirals?', at: at(minAgo), part: true } }], answer: { text: 'Canes or spirals?', at: at(minAgo), part: true }, known: false })
   const entry = (x: ThreadExchange<M>): CardEntry<M> => ({ key: x.messages[0]!.id, kind: 'exchange', exchange: x, text: 'Canes or spirals?', at: x.answer!.at, ackId: x.messages[0]!.id })
-  const two = () => {
+  const two = (host = true) => {
     const a = ex('tm-dap0011', 40), b = ex('tm-dap0012', 20)
-    return cardBoxesOf<M>({ exchanges: [a, b], entries: [entry(a), entry(b)], waiting: [], shared: new Set(), decision: true, decisionText: { text: 'Canes or spirals?' }, closed: false })
+    return cardBoxesOf<M>({ exchanges: [a, b], entries: [{ ...entry(a), ...(host ? { described: true as const } : {}) }, entry(b)], waiting: [], shared: new Set(), decision: true, decisionText: { text: 'Canes or spirals?' }, closed: false })
   }
-  it('off: every reply saying the decision\'s words is drawn as the decision, none with an Acknowledge (as on main)', () => {
+  it('off: the same, by the card\'s own record: the second keeps its own Acknowledge', () => {
     const b = two()
     expect(b.decision?.key).toBe('tm-dap0011')
-    expect(b.open.map((x) => [x.key, x.kind, x.ack])).toEqual([['tm-dap0012', 'decision', null]])
+    expect(b.open.map((x) => [x.key, x.kind, x.ack])).toEqual([['tm-dap0012', 'answer', { id: 'tm-dap0012', at: at(20) }]])
   })
   it('on: only the one his choice reads is the decision; the second keeps its own Acknowledge', () => {
     setChoiceReadsRead(() => true)
@@ -124,5 +124,11 @@ describe('the page draws by the rule with the switch on, as before with it off',
     expect(b.decision?.key).toBe('tm-dap0011')
     expect(b.decision, 'its own time is when it was put to him, apart from when he wrote').toMatchObject({ at: at(40), asked: at(42) })
     expect(b.open.map((x) => [x.key, x.kind, x.ack])).toEqual([['tm-dap0012', 'answer', { id: 'tm-dap0012', at: at(20) }]])
+  })
+  it('on: a reply is not the decision for saying its words: with none the card\'s own, both keep their Acknowledge', () => {
+    setChoiceReadsRead(() => true)
+    const b = two(false)
+    expect(b.decision?.key).toBe('decision')
+    expect(b.open.map((x) => [x.key, x.kind])).toEqual([['tm-dap0011', 'answer'], ['tm-dap0012', 'answer']])
   })
 })

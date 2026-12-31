@@ -30,10 +30,10 @@ const card = (replies: Raw[], more: Raw = {}): Raw => ({
 const opener = { id: rp(8), at: at(0), by: `task:${N}`, text: WORDS, n: 8 }
 
 /** What each card is found to be: the message it gets, by how it was found, or why it gets none. */
-const CARDS: Record<string, { t: () => Raw; gets?: [string, 'same' | 'other_time' | 'holds']; is?: 'named' | 'other_words' | 'his' | 'none' }> = {
+const CARDS: Record<string, { t: () => Raw; gets?: [string, 'same' | 'other_time']; is?: 'named' | 'gone' | 'his' | 'none' }> = {
   'the same words at the same time, and said again later': { t: () => card([said(1, WORDS, 10), said(2, OTHER, 12), said(3, WORDS, 20)]), gets: [rp(1), 'same'] },
   'the same words at another time only: the newest': { t: () => card([said(1, WORDS, 5), said(2, WORDS, 8)]), gets: [rp(2), 'other_time'] },
-  'a longer message that holds them': { t: () => card([said(1, LONG, 9), said(2, OTHER, 12)]), gets: [rp(1), 'holds'] },
+  'words that are only a part of a longer message': { t: () => card([said(1, LONG, 9), said(2, OTHER, 12)]), is: 'none' },
   'a note of an older answer under them': { t: () => card([said(1, WORDS, 10)], { reply: `${WORDS}\n\n${EARLIER_LABEL.en} ${OTHER}` }), gets: [rp(1), 'same'] },
   'its own first post': { t: () => card([], { opener }), gets: [rp(8), 'other_time'] },
   'a question that waits': { t: () => card([said(1, WORDS, 10, { kind: 'ask', from: 'ask', ask: 'Plant them now?', askId: 'ask-000000000001', options: ['Yes', 'No'] })], { state: 'needs', ask: 'Plant them now?', askId: 'ask-000000000001', options: [{ label: 'Yes' }, { label: 'No' }], needsAt: at(10) }), gets: [rp(1), 'same'] },
@@ -42,8 +42,8 @@ const CARDS: Record<string, { t: () => Raw; gets?: [string, 'same' | 'other_time
   'words no message says': { t: () => card([said(1, OTHER, 10)]), is: 'none' },
   'the user\'s own words': { t: () => card([said(1, OTHER, 10)], { reply_by: 'human' }), is: 'his' },
   'one that is named already': { t: () => card([said(1, WORDS, 10), said(2, WORDS, 10)], { last: rp(1) }), is: 'named' },
-  'one that names a message with other words': { t: () => card([said(1, OTHER, 10), said(2, WORDS, 10)], { last: rp(1) }), is: 'other_words' },
-  'one that names a message that is gone': { t: () => card([said(2, WORDS, 10)], { last: rp(1) }), is: 'other_words' },
+  'one that names a message with other words: the id says it': { t: () => card([said(1, OTHER, 10), said(2, WORDS, 10)], { last: rp(1) }), is: 'named' },
+  'one that names a message that is gone': { t: () => card([said(2, WORDS, 10)], { last: rp(1) }), is: 'gone' },
   'a card with no words': { t: () => card([said(1, WORDS, 10)], { reply: undefined, replyAt: undefined, reply_by: undefined }) },
 }
 const names = Object.keys(CARDS), th = (i: number) => `th-0000000000${String(i + 10)}`
@@ -67,10 +67,10 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   it('each card gets the id of the message that says its words and nothing else, or is counted; the way back leaves the store as it was', async () => {
     const was = await stored(), dry = await runOneShape({ dryRun: true, step }), got = dry.last_word_id!
     const of = (f: (c: (typeof CARDS)[string]) => boolean) => { const its = names.filter((k) => f(CARDS[k]!)), closed = its.filter((k) => k === 'a closed card').length; return { open: its.length - closed, closed } }
-    expect(got.put).toEqual(Object.fromEntries((['same', 'other_time', 'holds'] as const).map((how) => [how, of((c) => c.gets?.[1] === how)])))
-    expect(got.stay).toEqual(Object.fromEntries((['named', 'other_words', 'his', 'none'] as const).map((is) => [is, of((c) => c.is === is)])))
+    expect(got.put).toEqual(Object.fromEntries((['same', 'other_time'] as const).map((how) => [how, of((c) => c.gets?.[1] === how)])))
+    expect(got.stay).toEqual(Object.fromEntries((['named', 'gone', 'his', 'none'] as const).map((is) => [is, of((c) => c.is === is)])))
     const listed = (is: string) => names.flatMap((k, i) => (CARDS[k]!.is === is ? [{ node: N, thread: th(i) }] : []))
-    expect([got.other_words, got.none, dry.not_adding_up.count]).toEqual([listed('other_words'), listed('none'), 0])
+    expect([got.gone, got.none, dry.not_adding_up.count]).toEqual([listed('gone'), listed('none'), 0])
     expect(await stored()).toEqual(was)
     const wrote = await runOneShape({ dryRunAt: dry.at, step })
     expect(wrote.last_word_id).toEqual(got)

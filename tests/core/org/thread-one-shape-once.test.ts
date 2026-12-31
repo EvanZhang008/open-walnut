@@ -132,7 +132,6 @@ describe('two that stay two, each with why', () => {
     ['his_between', thread([his(0, [copy({ acted: { at: new Date(T0 + 5.5 * 60_000).toISOString(), how: 'reply' } }), full()])])],
     ['short_after_long', thread([his(0, [full(), copy({ at: at(7) })])])],
     ['one is the first post', thread([his(0, [copy({ at: at(7) })])], { opener: { by: 'agent', text: FULL, at: at(0), req: 1, round: 'A', replies: [full({ from: 'opener' })] } })],
-    ['they stand in different Requests', thread([his(0, [full()]), his(1, [copy({ name: 'A1' })], { req: 2 })])],
     ['they came by different merges', thread([his(0, [full()]), his(1, [copy()], { mergedFrom: 'th-0000000000b0', mergedAt: at(8) })])],
     ['another message names the copy', thread([his(0, [full(), copy(), other({ replaces: 'A2' })])])],
     ['another message names the copy', thread([his(0, [full(), copy(), other({ acted: { at: at(7), how: 'done', in: at(5) } })])])],

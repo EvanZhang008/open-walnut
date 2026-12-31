@@ -458,7 +458,7 @@ function Responses({ light, menus = true, b, x, handedTo, t, now, tasks, words: 
     </>) : (
       <EachResponse t={t} each={each} leave={leave} read={read(x)} menu={menus} only={only(x)} apart={apart}
         when={<><span title={p.at ? fullTime(p.at) : undefined}>{own ? <LiveWhen t={t} live={!!b.live}>{p.at ? clock(p.at, now) : ''}</LiveWhen> : clock(p.at, now)}</span></>}>
-        <div className="org-request-words">{words}{p.asks && <EarlierVersions versions={earlierAsksOf(t, p.text)} now={now} />}{handed}</div>
+        <div className="org-request-words">{words}{p.askOf && <EarlierVersions versions={earlierAsksOf(t, p.askOf)} now={now} />}{handed}</div>
         {asked}
       </EachResponse>
     )}

@@ -7,7 +7,7 @@ import { inDecision, type DecisionSaid } from './choice-reads.js';
 import { eachMessageRead } from './reads-nothing.js';
 import type { CardBox, CardBoxes } from './thread-card-boxes.js';
 import { isOpenerCopy } from './thread-message-fields.js';
-import { flat, splitEarlier } from './thread-reply-view.js';
+import { splitEarlier } from './thread-reply-view.js';
 import { postAsk, type ThreadReply } from './thread-requests.js';
 import { standsIn } from './thread-text-stands.js';
 import { hisOpener, type ViewMessage } from './thread-view.js';
@@ -17,7 +17,7 @@ import { hisOpener, type ViewMessage } from './thread-view.js';
  * `stands` that is the decision's box, with its choices; answered, the box of those words says it whole. Pure.
  */
 export function asOneMessage<M extends ViewMessage>(boxes: CardBoxes<M>, one: DecisionSaid, stands: boolean): CardBoxes<M> {
-  const its = (b: CardBox<M>): boolean => (b.kind !== 'opener' || !one.under.length) && b !== boxes.decision && inDecision(b.text, b.messages, one);
+  const its = (b: CardBox<M>): boolean => (b.kind !== 'opener' || !one.under.length) && b !== boxes.decision && inDecision(b.text, b.at, b.messages, one);
   const all = [...boxes.open, ...boxes.earlier];
   const from = all.find((b) => its(b) && (b.messages.length || !one.under.length));
   const text = splitEarlier(one.text).head || one.text.trim();
@@ -28,7 +28,7 @@ export function asOneMessage<M extends ViewMessage>(boxes: CardBoxes<M>, one: De
     const once = (bs: CardBox<M>[]): CardBox<M>[] => (bs.some((b) => its(b) && !b.entry?.earlier) ? bs.filter((b) => !its(b) || !!b.entry?.earlier) : bs);
     return { decision: { ...boxes.decision, text }, open: once(boxes.open), earlier: once(boxes.earlier) };
   }
-  if (!from || (!stands && all.filter(its).length < 2 && flat(from.text ?? '') === flat(one.text))) return boxes;
+  if (!from || (!stands && all.filter(its).length < 2 && from.text === one.text)) return boxes;
   const rest = (bs: CardBox<M>[]): CardBox<M>[] => bs.filter((b) => !its(b));
   if (stands && boxes.decision) return { decision: { ...(from.messages.length && !boxes.decision.messages.length ? from : boxes.decision), kind: 'decision', text, ack: null }, open: rest(boxes.open), earlier: rest(boxes.earlier) };
   const whole = (bs: CardBox<M>[]): CardBox<M>[] => bs.flatMap((b) => (b === from ? [{ ...b, text }] : its(b) ? [] : [b]));
@@ -40,12 +40,13 @@ export function asOneMessage<M extends ViewMessage>(boxes: CardBoxes<M>, one: De
  * decision's box says both, the post first, and no other box says the post. Otherwise the words that explain a
  * choice stand in a box of their own, marked "Needs you" but with no key to answer by. Pure.
  */
-export function withFirstPost<M extends ViewMessage>(boxes: CardBoxes<M>, t: { title?: string; opener?: { by?: string } | null }, asked: ThreadReply): CardBoxes<M> {
+export function withFirstPost<M extends ViewMessage>(boxes: CardBoxes<M>, t: { opener?: { by?: string } | null }, asked: ThreadReply): CardBoxes<M> {
   const replies = (t.opener as { replies?: ThreadReply[] } | null | undefined)?.replies ?? [];
   const copy = replies.find(isOpenerCopy), of = (b: CardBox<M>): boolean => b.kind === 'opener';
   const post = [...boxes.open, ...boxes.earlier].find(of)?.text?.trim();
   if (!eachMessageRead() || !boxes.decision || !post || !copy || hisOpener(t.opener) || postAsk(copy.name.slice(0, -1), replies) !== asked) return boxes;
-  const words = boxes.decision.text?.trim() ?? '';
-  const text = !words || [t.title, asked.ask].some((q) => flat(q ?? '') === flat(words)) || standsIn(words, post) ? post : standsIn(post, words) ? words : `${post}\n\n${words}`;
+  // A question that came with no words is stored with itself in their place.
+  const words = asked.text === asked.ask ? '' : boxes.decision.text?.trim() ?? '';
+  const text = !words || standsIn(words, post) ? post : standsIn(post, words) ? words : `${post}\n\n${words}`;
   return { decision: { ...boxes.decision, text }, open: boxes.open.filter((b) => !of(b)), earlier: boxes.earlier.filter((b) => !of(b)) };
 }

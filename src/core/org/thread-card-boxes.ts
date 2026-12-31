@@ -39,7 +39,7 @@ import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } fro
 import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, hisOpener, holdingAckRead, isInterim, summaryAt, summaryUnread, toldWaits, unreadReplyOf } from './thread-view.js';
 import { descriptionOf, noteSeen, splitEarlier, summaryHost, type Described } from './thread-reply-view.js';
 import type { AckSeen } from './thread-answer-ack.js';
-import { askedAfterSummary, decisionApart, decisionEntryOf, decisionMessage, decisionPick, decisionsSaid, decisionWordsOf, questionAt, askedAtOwn, saidUnderAt, type DecisionShape } from './choice-reads.js';
+import { askedAfterSummary, decisionApart, decisionEntryOf, decisionMessage, decisionPick, decisionsSaid, decisionWordsOf, questionAt, askedAtOwn, saidUnderAt, type DecisionWords, type DecisionShape } from './choice-reads.js';
 import { standsIn } from './thread-text-stands.js';
 import { asOneMessage, withFirstPost } from './thread-box-one-message.js';
 import { choiceReadsRead, eachMessageRead } from './reads-nothing.js';
@@ -138,7 +138,7 @@ export interface BoxesInput<M extends ViewMessage> {
   /** The card waits on his decision: its question is the first box, with its choices. */
   decision: boolean;
   /** The words of that question when no unread entry holds them (the stored description, else the card's), and when written. */
-  decisionText?: { text: string; at?: string } | null;
+  decisionText?: DecisionWords | null;
   /** A description he read that no exchange answered (an update of the node's), for Earlier. */
   readUpdate?: { text: string; at: string } | null;
   /**
@@ -241,15 +241,13 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
   let decision: CardBox<M> | null = null;
   const skip = x.decision ? x.decisionText?.text.trim() : undefined;
   // The entry the decision box is drawn from: the one pick the server's read of his choice makes (core/org/choice-reads.ts).
-  const pick = x.decision ? decisionEntryOf(x.entries, skip) : null;
+  const pick = x.decision ? decisionEntryOf(x.entries, x.decisionText) : null;
   for (const e of x.entries) {
     if (e.kind === 'exchange' && e.exchange) {
       const ex = e.exchange;
       drawn.add(keyOf(ex));
-      // The node's reply that asks his decision: that box is the decision, answered by its choices. With
-      // threads_choice_reads_box off, every reply that says the decision's words is drawn so, as before;
-      // on, only the one his choice reads (the pick), so a second one keeps its own Acknowledge.
-      const asks = e === pick || (!choiceReadsRead() && x.decision && (!!e.described || (!!skip && flat(e.text) === flat(skip))));
+      // The node's reply that asks his decision, the pick: that box is the decision, answered by its choices. Any other keeps its own Acknowledge.
+      const asks = e === pick;
       const box: CardBox<M> = {
         key: e.key, ackId: e.ackId ?? e.key, kind: asks ? 'decision' : 'answer', messages: ex.messages, text: e.text, at: e.at,
         asked: ex.messages[0]?.at ?? e.at, entry: e, exchange: ex,

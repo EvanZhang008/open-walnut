@@ -216,12 +216,12 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
 
   it('two copies of one message that are not alike are listed by kind and length, never by a word, and stay', async () => {
     const LONG = 'The larch boards come on Monday at noon, on the cart from the mill.', two = (n: number, copy: string, now: string): Raw => { const slot = answer(20, copy); return card(n, { ...(n === 2 ? { closed: { how: 'dropped', at: at(100), by: 'agent' } } : {}), messages: [his(n, 10, { answer: slot, answerFiled: answerMark(slot as never), replies: [reply(10 + n, 'B1', 20, now)] })] }) }
-    const kinds: Array<[string, string, string]> = [['reworded', LONG, 'They come on Tuesday.'], ['copy_cut', `${LONG.slice(0, 50)}\u2026`, LONG], ['reply_has_more', LONG, `${LONG}\n\nThe bed stands.`], ['copy_has_more', `${LONG}\n\nThe bed stands.`, LONG]]
+    const kinds: Array<[string, string, string]> = [['reworded', LONG, 'They come on Tuesday.'], ['reworded', `${LONG.slice(0, 50)}\u2026`, LONG], ['reply_has_more', LONG, `${LONG}\n\nThe bed stands.`], ['copy_has_more', `${LONG}\n\nThe bed stands.`, LONG]]
     await put(...kinds.map(([, copy, now], i) => two(i + 1, copy, now)))
     const was = await Promise.all(kinds.map((_k, i) => stored(i + 1))), { dry } = await run(), apart = dry.texts!.copies_apart
     expect(dry.texts!.put.count).toBe(0)
     expect(apart.first.map((x) => [x.thread, x.at, x.copy, x.kind, x.copy_length, x.reply_length])).toEqual(kinds.map(([kind, copy, now], i) => [id(i + 1), `rp-${String(11 + i).padStart(12, '0')}`, 'answer', kind, copy.length, now.length]))
-    expect([apart.kinds, apart.kinds_open]).toEqual([{ reworded: 1, copy_cut: 1, reply_has_more: 1, copy_has_more: 1 }, { reworded: 1, reply_has_more: 1, copy_has_more: 1 }])
+    expect([apart.kinds, apart.kinds_open]).toEqual([{ reworded: 2, reply_has_more: 1, copy_has_more: 1 }, { reworded: 1, reply_has_more: 1, copy_has_more: 1 }])
     expect(JSON.stringify(dry)).not.toMatch(/larch|beds/i)
     expect(await Promise.all(kinds.map((_k, i) => stored(i + 1)))).toEqual(was)
   })

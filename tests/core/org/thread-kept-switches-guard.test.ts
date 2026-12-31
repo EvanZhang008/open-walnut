@@ -38,7 +38,6 @@ const NOT_KEYED: Record<string, string> = {
   'core/org/thread-view.ts hostsWorked': 'a count of the work done, for tests',
   'core/org/thread-view.ts cardsWorked': 'a count of the work done, for tests',
   'core/org/thread-answer-replaced.ts verdictsWorked': 'a count of the work done, for tests',
-  'core/org/thread-answer-replaced.ts foldedChars': 'the size of the folded text cache, no switch',
 }
 
 /** A run-time import: `import ... from`, `export ... from` (not `import type`), or `import(...)`. */

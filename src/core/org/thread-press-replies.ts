@@ -12,8 +12,7 @@
 import { pressReader, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
 import type { ViewMessage, ViewThread } from './thread-view.js';
 import { sameEnd, twoTurns } from './one-reply.js';
-import { splitEarlier } from './thread-reply-view.js';
-import { norm, standsIn } from './thread-text-stands.js';
+import { standsIn } from './thread-text-stands.js';
 import { statusItemsOf, type Status5Thread } from './thread-status5.js';
 import { unrecordedOf } from './thread-unrecorded.js';
 import { ACK_REPLIES_MAX, actedOn, answerReply, FIRST_ROUND, isTold, replyBox, replyOfBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
@@ -36,7 +35,6 @@ const REPLY_ID = /^rp-[\w-]{1,40}$/;
 /** The name of one reply, not of a box that may hold several. */
 export const namesReply = (id: string): boolean => REPLY_ID.test(id) || !!replyOfBox(id);
 
-const ownWordsOf = (r: ThreadReply): string => norm(splitEarlier(r.text).head || r.text);
 const unread = (r: ThreadReply): boolean => !actedOn(r) && r.kind !== 'ask';
 const NODE_BOXES: ReadonlySet<string> = new Set(['opener', 'description']);
 
@@ -45,7 +43,6 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
   const answers: AckSeen[] = [];
   const replies: PressedReply[] = [];
   const refused: NonNullable<Pressed['refused']> = [];
-  const requests = requestsOf(t as unknown as RequestThread);
   const items = statusItemsOf(t as unknown as Status5Thread).flatMap((x) => (x.reply?.req !== undefined ? [{ req: x.reply.req, node: x.reply.node, r: x.reply.r, id: x.key, boxes: x.boxes ?? [] }] : []));
   const nameOf = (x: (typeof items)[number]): PressedReply => ({ req: x.req, ...(x.node ? { node: x.node } : {}), name: x.r.name });
   // One reading of the thread for every name of the press, and each name finds its replies by itself.
@@ -94,12 +91,9 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
   }
   if (!replies.length) return { answers, replies, ...(refused.length ? { refused } : {}) };
   const marks = seen.filter((s) => !namesReply(s.id));
-  // One reply kept under two of his messages is read once: the same words of the same turn's end, wherever they are.
-  const has = (r: { no?: number; node?: string }, x: ThreadReply): boolean => r.no !== undefined && added.has(replyKey({ req: r.no, ...(r.node ? { node: r.node } : {}), name: x.name }));
-  const read = requests.flatMap((r) => r.replies.filter((x) => has(r, x)));
-  for (const r of requests) for (const x of r.replies) {
-    if (r.no !== undefined && unread(x) && !has(r, x) && read.some((y) => sameEnd(y.at, x.at) && !twoTurns(y, x) && ownWordsOf(y) === ownWordsOf(x))) { const n = { req: r.no, ...(r.node ? { node: r.node } : {}), name: x.name }; added.add(replyKey(n)); replies.push(n); }
-  }
+  // One answer to two questions of his, stored under each at one turn's end (one text), stands once on the page and is read once.
+  const read = items.filter((x) => added.has(replyKey(nameOf(x))));
+  add(items.filter((x) => unread(x.r) && read.some((y) => sameEnd(y.r.at, x.r.at) && y.r.text === x.r.text && !twoTurns(y.r, x.r))));
   // One press reads so many: the rest is named back, unread, never dropped without a word, and the card does not end on it.
   for (const n of replies.splice(ACK_REPLIES_MAX)) refused.push({ id: replyBox(n), code: 'too_many' });
   const told = refused.length ? { refused } : {};

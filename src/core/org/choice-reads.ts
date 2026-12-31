@@ -62,7 +62,7 @@ export function decisionApart(t: DecisionShape): boolean {
   return askedAfterSummary(t) || drawnFromReport(t) || holdsItem(t);
 }
 
-/** A decision's message and all its words (`text`), with the messages of his in its Request (`under`: none for one written under the first post), and what else the node says there (`beside`). */
+/** A decision's message and all its words (`text`), with the messages of his in its Request (`under`: none for one written under the first post), and when each other message of the node there was said (`beside`). */
 export interface DecisionSaid { reply: ThreadReply; text: string; under: readonly string[]; beside: readonly string[] }
 /**
  * Each message of `t` that put a decision to him, one the node took back too. The words it came with and its choices are
@@ -74,7 +74,8 @@ export function decisionsSaid(t: DecisionShape & { title?: string; messages?: re
     const own = heads.filter((x) => x === m || (m.req !== undefined && x.req === m.req && x.reqNode === m.reqNode));
     const others = own.flatMap((x) => x.replies ?? []).filter((r) => r !== reply);
     const post = m === t.opener && holdsItem(t) ? others.find(isOpenerCopy) : undefined;
-    return { reply, text: post ? oneText([post.text, reply.text].filter((x) => ![t.title, reply.ask].some((q) => flat(q ?? '') === flat(x)))) ?? reply.text : reply.text, under: own.flatMap((x) => (x === t.opener ? [] : [x.id])), beside: others.filter((r) => r !== post).map((r) => flat(r.text)) };
+    // The title and the question are stored in the words' place where the letter or the choice came with none: no words of it.
+    return { reply, text: post ? oneText([post.text, reply.text].filter((x) => x !== t.title && x !== reply.ask)) ?? reply.text : reply.text, under: own.flatMap((x) => (x === t.opener ? [] : [x.id])), beside: others.filter((r) => r !== post).map((r) => r.at) };
   }));
 }
 /** The texts of one message (at most two), each word once: the longer when it says the other. */
@@ -84,13 +85,13 @@ const oneText = ([a, b]: string[]): string | undefined => (a === undefined || b 
  * agent said on the card since (an update written after the question must not take its explanation off the
  * card). One that puts the same question `ask` in the same words is it too: asked again, or given another id since, the thread
  * and its message may name it apart, and matching by the id alone would drop its explanation. Never one left open beside
- * it, which has a box of its own. None when it says no more than the question, or once the newest asking is over: an older one
+ * it, which has a box of its own. None when it came with no words (the store keeps the question in their place), or once the newest asking is over: an older one
  * never speaks for it. Pure.
  */
 export function questionMessage(t: Parameters<typeof decisionsSaid>[0], id: string | undefined, ask?: string): DecisionSaid | undefined {
   const its = (r: ThreadReply): boolean => (!!id && r.askId === id) || (sameAsked(r, ask) && !(r.undecided && r.keptOpen));
   const asked = decisionsSaid(t).filter(({ reply: r }) => r.kind === 'ask' && its(r)).sort((a, b) => a.reply.at.localeCompare(b.reply.at)), newest = asked[asked.length - 1];
-  return !newest || decisionSettled(newest.reply) ? undefined : asked.filter(({ reply: r, text }) => !decisionSettled(r) && flat(text) !== flat(r.ask ?? '')).pop();
+  return !newest || decisionSettled(newest.reply) ? undefined : asked.filter(({ reply: r, text }) => !decisionSettled(r) && text !== r.ask).pop();
 }
 /** `r` puts the question `ask`, word for word, the marks of its look aside. */
 const sameAsked = (r: ThreadReply, ask: string | undefined): boolean => !!ask?.trim() && flat(bare(r.ask ?? '')) === flat(bare(ask));
@@ -125,16 +126,20 @@ export function askedAtOwn(t: DecisionShape & { messages?: readonly unknown[]; o
   const r = one?.reply;
   return r && t.needsAt && r.at < t.needsAt && decisionsSaid(t).some(({ reply: x }) => x !== r && x.at === t.needsAt && !!x.ask?.trim() && !sameAsked(x, r.ask)) ? r.at : undefined;
 }
-/** Words drawn under these messages of his (none: the card's summary) are a decision's own: they stand in its message, and no other message of its Request says them. Pure. */
-export const inDecision = (text: string | undefined, under: ReadonlyArray<{ id: string }>, a: DecisionSaid): boolean =>
-  !!text?.trim() && (!under.length || under.some((m) => a.under.includes(m.id))) && standsIn(text, a.text) && !a.beside.includes(flat(text));
+/** Words said at `at` and drawn under these messages of his (none: the card's summary) are a decision's own: they stand in its message, and no other message of its Request is nearer that time. Pure. */
+export const inDecision = (text: string | undefined, at: string | undefined, under: ReadonlyArray<{ id: string }>, a: DecisionSaid): boolean =>
+  !!text?.trim() && (!under.length || under.some((m) => a.under.includes(m.id))) && standsIn(text, a.text)
+  && (!at || a.beside.every((x) => apart(x, at) >= apart(a.reply.at, at)));
+const apart = (a: string, b: string): number => Math.abs(Date.parse(a) - Date.parse(b));
 
-/** The decision's own words when no unread entry holds them: the stored description, else the card's whole summary, and when written. Pure. */
-export function decisionWordsOf<M extends ViewMessage>(t: ViewThread<M> & Described, card: Pick<CardView<M>, 'summary'>): { text: string; at?: string } | null {
+/** The decision's words when no unread entry holds them, and when written. `said`: they are an answer's on the card, of that time. */
+export interface DecisionWords { text: string; at?: string; said?: true }
+/** The stored description, else the card's whole summary, which is its newest answer. Pure. */
+export function decisionWordsOf<M extends ViewMessage>(t: ViewThread<M> & Described, card: Pick<CardView<M>, 'summary'>): DecisionWords | null {
   const stored = splitEarlier(descriptionOf(t)?.trim() ?? '').head;
   const at = summaryAt(t);
   if (stored) return { text: stored, ...(at ? { at } : {}) };
-  return card.summary.whole ? { text: card.summary.text, ...(card.summary.at ? { at: card.summary.at } : {}) } : null;
+  return card.summary.whole ? { text: card.summary.text, said: true, ...(card.summary.at ? { at: card.summary.at } : {}) } : null;
 }
 
 /**
@@ -155,14 +160,12 @@ export function anothersWords(t: { messages?: readonly unknown[]; opener?: unkno
 
 /**
  * The unread entry of a card waiting on his decision that its decision box is drawn from, oldest
- * first: an exchange whose answer is the description (or the decision's words), a first post that is
- * the description, or the node's own news; none when no entry is it. Pure.
+ * first: an exchange whose answer is the description (or the answer the decision's words are: `from`), a first post that is it, or the node's own news; none when no entry is it. Pure.
  */
-export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEntry<M>[], words: string | undefined): CardEntry<M> | null {
-  const skip = words?.trim();
+export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEntry<M>[], from?: DecisionWords | null): CardEntry<M> | null {
   for (const e of entries) {
     if (e.kind === 'exchange' && e.exchange) {
-      if (e.described || (!!skip && flat(e.text) === flat(skip))) return e;
+      if (e.described || (!!from?.said && e.at === from.at)) return e;
       continue;
     }
     if (e.kind === 'opener') {
@@ -178,8 +181,8 @@ export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEnt
 /**
  * The ONE pick "what the decision of `t` is drawn from", for the server's read of his choice
  * (decisionBoxSeen) and for the sweep, which never counts the decision's own box as words to
- * acknowledge (thread-sweep.ts decisionOwn): the entry of `card` the box is (decisionEntryOf over the
- * decision's words, decisionWordsOf), with those words. An entry whose words the decision's own message
+ * acknowledge (thread-sweep.ts decisionOwn): the entry of `card` the box is (decisionEntryOf), with the
+ * decision's words (decisionWordsOf). An entry whose words the decision's own message
  * holds is it first (decisionMessage); else null when the decision is a box of its own (decisionApart),
  * drawn from no entry.
  *
@@ -191,11 +194,11 @@ export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEnt
  */
 export function decisionPick<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape & { ask?: string }, card: Pick<CardView<M>, 'summary' | 'entries'>): { entry: CardEntry<M> | null; words: string | undefined; own?: { at: string } } | null {
   const one = decisionMessage(t);
-  const its = one && (card.entries ?? []).find((e) => e.kind === 'exchange' && !!e.exchange?.messages.length && inDecision(e.text, e.exchange.messages, one));
+  const its = one && (card.entries ?? []).find((e) => e.kind === 'exchange' && !!e.exchange?.messages.length && inDecision(e.text, e.at, e.exchange.messages, one));
   if (its) return { entry: its, words: one.text.trim() };
   if (decisionApart(t)) return null;
-  const words = decisionWordsOf(t, card)?.text.trim();
-  const entry = decisionEntryOf(card.entries ?? [], words);
+  const from = decisionWordsOf(t, card), words = from?.text.trim();
+  const entry = decisionEntryOf(card.entries ?? [], from);
   const says = entry?.text ?? words ?? '';
   if (one && eachMessageRead() && !(says && (standsIn(one.text, says) || standsIn(says, one.text)))) return { entry: null, words: one.text.trim(), own: { at: one.reply.at } };
   if (!one && eachMessageRead() && entry?.kind !== 'opener' && anothersWords(t, says, t.ask, questionAt(t))) return { entry: null, words: undefined, own: { at: questionAt(t) ?? '' } };

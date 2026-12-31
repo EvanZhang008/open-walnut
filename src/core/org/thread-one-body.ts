@@ -23,7 +23,7 @@ const says = (words: string, part: string): boolean => ` ${flat(words)} `.includ
 /** `text`'s paragraphs that none of `said` holds. */
 const unsaid = (text: string, said: readonly string[]): string => text.split(/\n[^\S\n]*\n/).filter((p) => p.trim() && !said.some((s) => says(s, p))).join('\n\n').trim();
 
-/** The two are one message of the node: the same words, written at one time. Pure. */
+/** The two are one message of the node: the one text its write stored in both places, at one time. Pure. */
 export const oneMessage = (a: { text: string; at: string }, b: { text: string; at: string }): boolean =>
   flat(a.text) === flat(b.text) && Math.abs(Date.parse(a.at) - Date.parse(b.at)) <= HOST_MS;
 
@@ -35,7 +35,7 @@ export function oneBody(t: OrgThread): OrgThread {
   const given = descriptionOf(t)?.trim();
   const body = given || post.text.trim();
   const next: OrgThread = { ...t };
-  if (given && flat(given) !== flat(post.text)) {
+  if (given && given !== post.text) {
     const rest = unsaid(post.text, [given, t.description ?? '', t.title, t.ask ?? '']);
     next.opener = { ...post, text: given };
     if (rest) next.description = [t.description?.trim(), rest].filter(Boolean).join('\n\n');
@@ -56,10 +56,11 @@ export function oneBody(t: OrgThread): OrgThread {
 /** `t` after a write that gave the decision its first post asks other words, with that post read. Pure. */
 function askedAgain(was: OrgThread, t: OrgThread): OrgThread {
   const post = was.opener;
-  const words = descriptionOf(was);
-  if (!post || t === was || !t.opener || was.closed || t.closed || was.state !== 'needs' || t.state !== 'needs' || !words || t.entriesRead?.opener === post.at) return t;
+  // The card's words were the first post's: the write that stored both named it.
+  const its = !!post?.id && was.last === post.id;
+  if (!post || t === was || !t.opener || was.closed || t.closed || was.state !== 'needs' || t.state !== 'needs' || !its || t.entriesRead?.opener === post.at) return t;
   const now = descriptionOf(t);
-  if (!now?.trim() || flat(now) === flat(words) || !oneMessage(post, { text: words, at: was.replyAt ?? '' })) return t;
+  if (!now?.trim() || now === descriptionOf(was)) return t;
   return { ...t, entriesRead: { ...t.entriesRead, opener: post.at } };
 }
 

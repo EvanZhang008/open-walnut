@@ -69,7 +69,6 @@ describe('what is a copy', () => {
   const cut = (replies: Raw[], more: Raw = {}) => { const n = notesCut(thread(replies, more)); return [texts(n.made).at(-1), n.cut.length, n.left.length] }
 
   it.each([
-    ['a note cut to its first words by the room it had', [reply(2, OLD), reply(3, note(MID, `${OLD.slice(0, 60)}\u2026`))], [MID, 1, 0]],
     ['a note written as one line', [reply(2, OLD), reply(3, note(MID, OLD.replace(/\s+/g, ' ')))], [MID, 1, 0]],
     ['a note of two messages, one after the other', [reply(2, MID), reply(3, NEW), reply(4, note('Done.', `${MID}\n\n${NEW}`))], ['Done.', 1, 0]],
     ['the first post', [reply(3, note(MID, 'The fence is old.'))], [MID, 1, 0], { opener: { id: id(1), from: 'node', at: at(0), text: 'The fence is old.', replies: [] } }],
@@ -77,6 +76,7 @@ describe('what is a copy', () => {
   ] as const)('%s', (_what, replies, want, more = {}) => { expect(cut(replies as never, more)).toEqual(want) })
 
   it.each([
+    ['a note cut to its first words by the room it had', [reply(2, OLD), reply(3, note(MID, `${OLD.slice(0, 60)}\u2026`))]],
     ['words another reply has only in a note of its own', [reply(2, note(MID, OLD)), reply(3, note(NEW, OLD))]],
     ['words that are otherwise there', [reply(2, 'The posts stand along the south side.'), reply(3, note(NEW, 'The posts stand along the north side.'))]],
     ['words that are only a sentence of another reply', [reply(2, 'The long part. All done. The rest is tomorrow.'), reply(3, note(NEW, 'All done.'))]],

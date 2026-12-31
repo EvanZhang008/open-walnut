@@ -100,7 +100,7 @@ export async function compactThread(taskId: string, id: string, opts: { by: Thre
       if (compactWithoutSpentUndo(thread, unread) !== thread.compact) await dropSpentUndo(taskId, id, now);
       return skip(plan.why);
     }
-    const given = opts.text ? withoutThreadSourceLine(opts.text).text.trim() : '';
+    const given = opts.text?.trim() ?? '';
     if (homeWritesStopped()) return skip('later');
     const text = given || (plan.parts[plan.parts.length - 1]?.text ?? '');
     const refs = plan.parts.map(partRef);
@@ -156,21 +156,6 @@ async function dropSpentUndo(taskId: string, threadId: string, now: number): Pro
     return { file: { ...cur, threads: cur.threads.map((y) => (y.id === threadId ? (left ? { ...y, compact: left } : withoutCompact(y)) : y)) }, out: true, changed: { kind: 'swept' as const } };
   });
   if (gone) log.task.info('thread compact: the memory of an Undo is off, none of its replies is unread any more', { taskId, threads: [threadId] });
-}
-
-// A closing line such as "Source: this thread's own replies; not checked by me", to its end. A check Walnut had
-// until 2026-12-23 asked nodes for it; one that still writes it has it taken off the words he reads. Only that
-// form: a line with more on it (a path, a link) is left in his words.
-const THREAD_SOURCE_LINE = '(^|\n|\\\\n|":")[ \\t>*_#|0-9.)-]*(sources?|\u6765\u6e90|\u51fa\u5904)[ \\t*_]*(\\([^)\n]*\\))?[ \\t*_]*(:|\uff1a| - )[ \\t*_]*this thread(.|\u2019)?s (own )?(earlier )?repl(y|ies)';
-const THREAD_SOURCE_RE = new RegExp(`${THREAD_SOURCE_LINE}([ \\t]*([;,][ \\t]*not checked by me|\\([^)\\n]*\\)|\\.))*[ \\t]*(?=\\n|$)`, 'gi');
-/**
- * A node's combined words without the source line that names the thread's own replies, and whether there was
- * one: it answered a check, not him, and the replies it names stay in the card's fold. Pure.
- */
-export function withoutThreadSourceLine(text: string): { text: string; named: boolean } {
-  let named = false;
-  const out = text.replace(THREAD_SOURCE_RE, () => { named = true; return ''; }).trim();
-  return { text: out, named };
 }
 
 /** The thread as a run sees it when a combined reply Walnut made by itself does not count (a node's own answer goes over it). */

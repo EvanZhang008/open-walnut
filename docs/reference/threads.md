@@ -3149,8 +3149,6 @@ op `thread_compact { thread, keep, text? }` (the same route with `keep`): `lates
 words), `combined` with `text` (the agent's own words) or
 `apart` (the memory of an Undo; it never takes off a combined reply he asked for, `skipped: his`). Walnut
 answers that op's permission ask itself, as it does `thread_update`'s (`tests/core/org/note-ops-answered.test.ts`).
-A line "Source: this thread's replies; not checked by me" that a node still writes (`THREAD_SOURCE_LINE` in
-`src/core/org/thread-compact-run.ts`) is taken off the words he reads (`withoutThreadSourceLine`).
 
 Never by itself, and no reminder asks for it (2026-12-26). Each message is his to read on its own, and
 folding is the agent's own free choice. Until then a run of Walnut's own combined from three unread replies

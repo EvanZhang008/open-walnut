@@ -17,10 +17,9 @@
  */
 import { cardSeenOf, owesHim, type AckSeen } from './thread-answer-ack.js';
 import { decisionPick, entrySeen, type DecisionShape } from './choice-reads.js';
-import { choiceReadsRead } from './reads-nothing.js';
 import { decisionRepeats } from './thread-card-boxes.js';
 import { cardMessages, cardView, exchangesOf, holdingAckRead, inOneRead, isInterim, seenFrom, unreadReplyOf, type CardView, type ViewThread } from './thread-view.js';
-import { flat, splitEarlier, type Described } from './thread-reply-view.js';
+import { splitEarlier, type Described } from './thread-reply-view.js';
 import { DECISION_KEY, messageStatus, needsHim5, type Served5, type ThreadStatus5 } from './thread-status5.js';
 import { sameEnd, twoTurns } from './one-reply.js';
 import { standsIn } from './thread-text-stands.js';
@@ -55,8 +54,7 @@ function isBefore(a: string, b: string): boolean {
 /**
  * What the decision of a card waiting on him is drawn from, so it carries no Acknowledge: the entry
  * the decision box is (choice-reads.ts decisionPick, the one pick the server reads his choice by and
- * the page's boxes draw by), with threads_choice_reads_box off every reply that says the decision's
- * words, and an older summary under a newer answer that says them. When the decision is a box of its
+ * the page's boxes draw by), and an older summary under a newer answer that says its words. When the decision is a box of its
  * own (decisionPick answers null), none of those. On every such card, the node's words that only say the
  * decision again (repeatsDecision: a Board choice opens with its title), which no box draws. None when
  * the card waits on no decision. Pure but for the switch.
@@ -67,8 +65,7 @@ function decisionOwn(t: SweepThread, card: CardView): AckSeen[] {
   const words = drawn?.words;
   const out: AckSeen[] = decisionRepeats(t, card);
   for (const e of card.entries ?? []) {
-    const says = !!drawn && !choiceReadsRead() && e.kind === 'exchange' && (!!e.described || (!!words && flat(e.text) === flat(words)));
-    const seen = (drawn && e === drawn.entry) || says ? entrySeen(e) : null;
+    const seen = drawn && e === drawn.entry ? entrySeen(e) : null;
     if (seen) out.push(seen);
     if (e.previous && !!words && e.previous.text.trim() === words) out.push({ id: 'description', at: e.previous.at });
   }

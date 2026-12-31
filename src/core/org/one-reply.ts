@@ -75,6 +75,11 @@ export interface ReplyWords {
 export const SAME_END_MS = 60_000;
 /** Two filings of the same words that close in time may be one reply (web request-one-answer.ts asks it of two boxes). */
 export const sameEnd = (a: string, b: string): boolean => Math.abs(Date.parse(a) - Date.parse(b)) <= SAME_END_MS;
+/** Which of `xs` was filed at `at`: the nearest, within one turn's end of it. A turn's end files one answer in two places a moment apart, each with its own time. */
+export function filedAt<T extends { at?: string }>(xs: readonly T[], at: string): T | undefined {
+  const off = (x: T): number => Math.abs(Date.parse(x.at ?? '') - Date.parse(at));
+  return xs.filter((x) => off(x) <= SAME_END_MS).reduce<T | undefined>((a, x) => (a && off(a) <= off(x) ? a : x), undefined);
+}
 
 /** What a stored reply says of where its words came from (thread-requests.ts ThreadReply). */
 export type FromWrite = { at: string; write?: string; msgId?: string };

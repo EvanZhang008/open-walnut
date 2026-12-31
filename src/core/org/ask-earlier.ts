@@ -16,7 +16,7 @@
 import { decisionSettled } from './decision-mark.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { validReplies, wasQuestion, type ThreadReply } from './thread-requests.js';
-import { norm, sameQuestionText, standsIn } from './thread-text-stands.js';
+import { sameQuestionText, standsIn } from './thread-text-stands.js';
 
 /** One earlier version: its words whole, when it was put and by which session, and whether it answered him too and he never read it. */
 export interface EarlierAsk { id?: string; at: string; text: string; sid?: string; host?: string; unread?: true }
@@ -26,15 +26,15 @@ type Card = { state?: string; closed?: unknown; askId?: string; opener?: unknown
 const neverRead = (r: ThreadReply): boolean => r.from === 'answer' && (!r.acted || r.acted.how === 'legacy');
 
 /**
- * The earlier versions of the decision `t` asks him now, the newest first; none while it asks nothing. `says`: of the question
- * whose message says these words instead, one the card keeps open beside what it asks.
+ * The earlier versions of the decision `t` asks him now, the newest first; none while it asks nothing. `of`: of the question
+ * this message of the card asks instead, by its id, one the card keeps open beside what it asks.
  */
-export function earlierAsksOf(t: object, says?: string): EarlierAsk[] {
+export function earlierAsksOf(t: object, of?: string): EarlierAsk[] {
   const { state, closed, askId, opener, messages } = t as Card;
-  if ((state !== 'needs' && says === undefined) || closed || !Array.isArray(messages)) return [];
+  if ((state !== 'needs' && of === undefined) || closed || !Array.isArray(messages)) return [];
   const asks = [opener, ...messages].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter(wasQuestion)
     .sort((a, b) => a.at.localeCompare(b.at) || a.filedAt.localeCompare(b.filedAt));
-  const now = asks.filter((r) => r.kind === 'ask' && !decisionSettled(r) && (says !== undefined ? norm(r.text) === norm(says) : !askId || r.askId === askId)).at(-1);
+  const now = asks.filter((r) => r.kind === 'ask' && !decisionSettled(r) && (of !== undefined ? r.id === of : !askId || r.askId === askId)).at(-1);
   if (!now) return [];
   const before = asks.slice(0, asks.indexOf(now)).filter((r) => (!!r.askId && r.askId === now.askId) || sameQuestionText(r, now));
   const his = messages.filter((m) => m && hisOwnMessage(m) && m.text?.trim()).map((m) => String(m.at));

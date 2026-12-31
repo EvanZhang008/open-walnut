@@ -35,7 +35,7 @@ const reply = (n: number, text: string, more: Raw = {}): Raw => ({ name: 'B1', i
 const card = (n: number, more: Raw): Raw => ({ id: id(n), title: 'Raised bed', titled: true, state: 'answered', by: BY, tno: n, nextN: 90, createdAt: at(0), updatedAt: at(200), messages: [], ...more })
 /** His question with the answer kept on it as `copy`, and as the message `now`. */
 const two = (n: number, copy: string, now: string, more: Raw = {}, on: Raw = {}): Raw => { const slot = { text: copy, at: at(20) }; return card(n, { messages: [{ id: `tm-${String(n).padStart(12, '0')}`, at: at(10), text: 'When do they come?', via: 'chat', req: n + 1, round: 'B', n: n + 40, answer: slot, answerFiled: answerMark(slot as never), replies: [reply(n, now, more)] }], ...on }) }
-const KINDS: Array<[string, string, string]> = [['reworded', LONG, OTHER], ['copy_cut', `${LONG.slice(0, 50)}\u2026`, LONG], ['reply_has_more', LONG, MORE], ['copy_has_more', MORE, LONG], ['reply_cut', LONG, `${LONG.slice(0, 50)}\u2026`]]
+const KINDS: Array<[string, string, string]> = [['reworded', LONG, OTHER], ['reworded', `${LONG.slice(0, 50)}\u2026`, LONG], ['reply_has_more', LONG, MORE], ['copy_has_more', MORE, LONG], ['reworded', LONG, `${LONG.slice(0, 50)}\u2026`]]
 const cards = () => [...KINDS.map(([, copy, now], i) => two(i + 1, copy, now, i % 2 ? READ : {})),
   // The first post's own text beside its message, and the summary that is the message too.
   card(6, { opener: { id: 'rp-0000000000f6', text: LONG, at: at(1), from: 'node', by: BY, req: 1, round: 'A', n: 1, replies: [reply(16, MORE, { id: undefined, n: undefined, name: 'A1', at: at(1), filedAt: at(1), from: 'opener', kind: 'update' })] } }),
@@ -65,7 +65,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const was = structuredClone(await all()), before = await served(), dry = await runOneShape({ dryRun: true, step })
     expect(await all()).toEqual(was)
     expect(dry.not_adding_up).toMatchObject({ count: 0, first: [] })
-    expect(dry.copies).toMatchObject({ count: 10, threads: 10, lost: 0, left: { count: 0 }, kinds: { reworded: 3, copy_cut: 1, reply_cut: 1, reply_has_more: 3, copy_has_more: 2 } })
+    expect(dry.copies).toMatchObject({ count: 10, threads: 10, lost: 0, left: { count: 0 }, kinds: { reworded: 5, reply_has_more: 3, copy_has_more: 2 } })
     expect(JSON.stringify(dry)).not.toMatch(/larch|mill|bed stands/i)
     const wrote = await runOneShape({ dryRun: false, dryRunAt: dry.at, step }), is = await all()
     expect(wrote.copies).toEqual(dry.copies)

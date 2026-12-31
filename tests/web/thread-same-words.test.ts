@@ -96,7 +96,7 @@ describe('the same words are one box', () => {
       const { card, boxes } = viewOf(t)
       expect({
         host: hostName(t), summaryUnread: summaryUnread(t),
-        entries: (card.entries ?? []).map((e) => ({ kind: e.kind, key: e.key, ...(e.described ? { described: true } : {}) })),
+        entries: (card.entries ?? []).map((e) => ({ kind: e.kind, key: e.key, ...(e.described && e.text !== e.exchange?.answer?.text.trim() ? { described: true } : {}) })),
         boxes: { decision: !!boxes.decision, open: boxes.open.map((b) => b.kind) },
       }).toEqual(c.expected)
       expect(twice(t)).toEqual({ server: null, web: null })

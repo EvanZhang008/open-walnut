@@ -15,23 +15,19 @@ import { notesIn, splitEarlier } from './thread-reply-view.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import { holdsLines, newestWords } from './thread-one-wording.js';
 import { outlastsNextWrite, seenAlike, sees } from './thread-step-check.js';
-import { CUT_MIN, norm } from './thread-text-stands.js';
 import type { OrgThread } from './threads-model.js';
 
 const OPENER = 'opener';
 
 /**
  * What is unlike in the two copies of one message, `copy` the older one (the first post's text, the answer kept on his message, the card's summary) and
- * `reply` the stored message: only the mark or the time (`mark`), only spaces (`spaces`), one is the other cut short, one holds every line of the other
- * and more, or each has words the other has not (`reworded`: a reader is given the message's own, with the copy's as its earlier note).
+ * `reply` the stored message: only the mark or the time (`mark`), one holds every line of the other
+ * and more, or neither does (`reworded`: a reader is given the message's own, with the copy's as its earlier note).
  */
-export type ApartKind = 'mark' | 'spaces' | 'copy_cut' | 'reply_cut' | 'reply_has_more' | 'copy_has_more' | 'reworded';
+export type ApartKind = 'mark' | 'reply_has_more' | 'copy_has_more' | 'reworded';
 /** One message stored in two copies that differ, with their lengths and that of the one text a reader of either is given (`drawn`); `places`: how many stored texts that text is not. */
 export interface CopyApart { at: string; copy: 'first_post' | 'answer' | 'summary'; kind: ApartKind; copy_length: number; reply_length: number; drawn: number; places: number }
-/** `text` is the beginning of `whole`, with the mark of a cut at its end, wherever it was cut. */
-const cutOf = (text: string, whole: string): boolean => { const head = /\u2026$/.test(norm(text)) ? norm(text).slice(0, -1).trimEnd() : ''; return head.length >= CUT_MIN && norm(whole).startsWith(head); };
-const kindOf = (copy: string, reply: string): ApartKind => (copy === reply ? 'mark' : norm(copy) === norm(reply) ? 'spaces' : cutOf(copy, reply) ? 'copy_cut' : cutOf(reply, copy) ? 'reply_cut'
-  : holdsLines(reply, copy) ? 'reply_has_more' : holdsLines(copy, reply) ? 'copy_has_more' : 'reworded');
+const kindOf = (copy: string, reply: string): ApartKind => (copy === reply ? 'mark' : holdsLines(reply, copy) ? 'reply_has_more' : holdsLines(copy, reply) ? 'copy_has_more' : 'reworded');
 /** The messages of `t` whose two copies are not alike. */
 export function copiesApart(t: OrgThread): CopyApart[] {
   const now = newestWords(t) as unknown as Raw, was = t as unknown as Raw;
