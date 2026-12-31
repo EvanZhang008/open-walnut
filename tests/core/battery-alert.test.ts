@@ -479,9 +479,9 @@ describe('createBatteryAlert', () => {
   })
 
   it('reads the charger\'s watts and the Mac\'s use from ioreg; no charger named is unknown', () => {
-    const out = '      "AppleRawAdapterDetails" = ({"Watts"=96})\n      "AdapterDetails" = {"IsWireless"=No,"Watts"=45,"Current"=2250}\n      "PowerTelemetryData" = {"AccumulatedSystemLoad"=7340044871,"SystemLoad"=56840,"SystemPowerIn"=44012}\n'
-    expect(parsePowerNumbers(out)).toEqual({ chargerW: 45, usesW: 57 })
-    expect(parsePowerNumbers(out.replace('"SystemLoad"=56840,', ''))).toEqual({ chargerW: 45, usesW: null })
+    const out = '      "AppleRawAdapterDetails" = ({"Watts"=96})\n      "AdapterDetails" = {"IsWireless"=No,"Watts"=45,"Current"=2250}\n      "PowerTelemetryData" = {"AccumulatedSystemLoad"=1000000000,"SystemLoad"=49600,"SystemPowerIn"=40000}\n'
+    expect(parsePowerNumbers(out)).toEqual({ chargerW: 45, usesW: 50 })
+    expect(parsePowerNumbers(out.replace('"SystemLoad"=49600,', ''))).toEqual({ chargerW: 45, usesW: null })
     expect(parsePowerNumbers('      "AdapterDetails" = {"FamilyCode"=0}\n')).toBeNull()
   })
 

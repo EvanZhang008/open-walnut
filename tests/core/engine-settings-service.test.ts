@@ -79,7 +79,7 @@ const REAL_SHAPE = {
   statusLine: { type: 'command', command: 'walnut statusline' },
   enabledPlugins: { 'foo@bar': true },
   outputStyle: 'Explanatory',
-  language: 'Chinese',
+  language: 'Esperanto',
   alwaysThinkingEnabled: true,
   verbose: false,
 }
@@ -105,7 +105,7 @@ describe('engine settings service: read', () => {
 
     expect(itemOf(view, 'permissions.defaultMode')).toMatchObject({ value: 'bypassPermissions', source: 'file' })
     expect(itemOf(view, 'outputStyle')).toMatchObject({ value: 'Explanatory', source: 'file' })
-    expect(itemOf(view, 'language')).toMatchObject({ value: 'Chinese', source: 'file' })
+    expect(itemOf(view, 'language')).toMatchObject({ value: 'Esperanto', source: 'file' })
     expect(itemOf(view, 'verbose')).toMatchObject({ value: false, source: 'file' })
     // Absent from the user file, present in the legacy global file.
     expect(itemOf(view, 'theme')).toMatchObject({ value: 'light', source: 'legacy', legacy: { file: 'global', path: GLOBAL } })
@@ -205,7 +205,7 @@ describe('engine settings service: write', () => {
 
   it('unset removes the key; an emptied text field is an unset; the legacy value then shows through', async () => {
     const host = new FakeHost({
-      [USER]: JSON.stringify({ theme: 'light', language: 'Chinese', verbose: true }),
+      [USER]: JSON.stringify({ theme: 'light', language: 'Esperanto', verbose: true }),
       [GLOBAL]: JSON.stringify({ theme: 'dark-ansi' }),
     })
     const result = await writeEngineSettings('claude', '__local__', { set: { language: '   ' }, unset: ['theme'] }, host)
@@ -475,7 +475,7 @@ describe('engine settings service: project layers', () => {
 
   it('attributes a value to the highest project layer that holds it, and names the file', async () => {
     const host = new FakeHost({
-      [USER]: JSON.stringify({ alwaysThinkingEnabled: true, verbose: false, outputStyle: 'Explanatory', language: 'Chinese' }),
+      [USER]: JSON.stringify({ alwaysThinkingEnabled: true, verbose: false, outputStyle: 'Explanatory', language: 'Esperanto' }),
       [PROJECT]: JSON.stringify({ verbose: true, language: 'English' }),
       [PROJECT_LOCAL]: JSON.stringify({ language: 'Japanese' }),
     })
@@ -553,13 +553,13 @@ describe('engine settings service: project layers', () => {
 
   it("reset in 'project' scope removes the key from the local file only; the user value shows through", async () => {
     const host = new FakeHost({
-      [USER]: JSON.stringify({ language: 'Chinese' }),
+      [USER]: JSON.stringify({ language: 'Esperanto' }),
       [PROJECT_LOCAL]: JSON.stringify({ language: 'Japanese', verbose: true }),
     })
     const result = await writeEngineSettings('claude', '__local__', { unset: ['language'] }, host, { cwd: CWD, scope: 'project' })
     expect(JSON.parse(host.text(PROJECT_LOCAL)!)).toEqual({ verbose: true })
-    expect(JSON.parse(host.text(USER)!)).toEqual({ language: 'Chinese' })
-    expect(itemOf(result, 'language')).toMatchObject({ value: 'Chinese', source: 'file', writeTarget: { file: 'project-local', holds: false } })
+    expect(JSON.parse(host.text(USER)!)).toEqual({ language: 'Esperanto' })
+    expect(itemOf(result, 'language')).toMatchObject({ value: 'Esperanto', source: 'file', writeTarget: { file: 'project-local', holds: false } })
   })
 
   it('refuses project scope for an engine that declares no project file, and a cwd with traversal', async () => {

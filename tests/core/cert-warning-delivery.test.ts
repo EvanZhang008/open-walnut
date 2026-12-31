@@ -131,10 +131,10 @@ describe('when the user is asked: one rule, in the primary machine time zone', (
     ['08:00 is day', '2027-01-12T16:00:00Z', '2027-01-12T14:30:00Z'],
     ['21:59 is day', '2027-01-13T05:59:00Z', '2027-01-13T04:29:00Z'],
     ['22:00 is night: 20:00 the same evening', '2027-01-13T06:00:00Z', '2027-01-13T04:00:00Z'],
-    ['01:40, signed in at 13:40: 20:00', '2027-01-13T09:40:00Z', '2027-01-13T04:00:00Z'],
+    ['01:30, signed in at 13:30: 20:00', '2027-01-13T09:30:00Z', '2027-01-13T04:00:00Z'],
     ['05:30, signed in at 17:30: 20:00', '2027-01-13T13:30:00Z', '2027-01-13T04:00:00Z'],
     ['06:15, signed in at 18:15: 20:45', '2027-01-13T14:15:00Z', '2027-01-13T04:45:00Z'],
-    ['07:50, signed in at 19:50: 22:00 at the latest, not 22:20', '2027-01-13T15:50:00Z', '2027-01-13T06:00:00Z'],
+    ['07:45, signed in at 19:45: 22:00 at the latest, not 22:15', '2027-01-13T15:45:00Z', '2027-01-13T06:00:00Z'],
   ])('%s', (_name, expires, asked) => { expect(at(expires)).toBe(asked) })
   it('a sign-in time that is known counts, and nothing is asked closer than 90 minutes', () => {
     // An 8 hour certificate signed at 19:00, out at 03:00: 21:30, not 20:00.
@@ -163,8 +163,8 @@ describe('when the user is asked: one rule, in the primary machine time zone', (
   })
   it('a sign-in just done opens no letter for the next one until its time', async () => {
     const k = kit({ ok: true, owns: false })
-    // Signed in at 19:40, out at 07:40.
-    const expiresAt = Date.parse('2027-01-13T15:40:00Z')
+    // A 12 hour certificate that runs out at 07:00 local time, so its reminder falls in the evening before.
+    const expiresAt = Date.parse('2027-01-13T15:00:00Z')
     const signed = expiresAt - 12 * HOUR
     const alert = createCertExpiryAlert({ ...k.deps, certExpiry: async () => expiresAt, signedAt: () => signed, timeZone: () => timeZone })
     for (const [now, letters] of [[signed + 60_000, 0], [signed + 2 * HOUR, 0], [Date.parse('2027-01-13T06:00:00Z'), 1]] as const) {

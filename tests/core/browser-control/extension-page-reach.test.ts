@@ -1,11 +1,11 @@
 /**
  * Reaching a page's script (packages/browser-extension/src/page-reach.ts).
  *
- * 2026-12-22, read in the user's Safari 27.3: after an update of the extension no message reached
- * a page loaded before it. The script put in again ran, a new copy beside the old one ran, a new
- * listener was added: `tabs.sendMessage` answered nothing, at once, each time; a reload of the
- * page, or a navigation, and it answered. Every agent step in such a tab ended `page_not_ready`
- * for good, and the answer told the agent to reload a tab it has no command to reload.
+ * In Safari, after an update of the extension, no message reaches a page loaded before it. A script
+ * put in again runs, a new copy beside the old one runs, a new listener can be added, and still
+ * `tabs.sendMessage` answers nothing, at once, each time, until the page is reloaded or navigated.
+ * Without a new load every agent step in such a tab ends `page_not_ready` for good, and the agent
+ * has no command to reload the tab itself.
  *
  * The browser here does the same: a page from before the update answers no message until it is
  * loaded again. An agents' own page is loaded again, once; a page of the person's never is.

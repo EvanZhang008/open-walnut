@@ -38,7 +38,7 @@ describe('the daemon\'s config parser', () => {
 
   it('leaves out a phone listed twice or whose id is a member, and never stops the config for it', () => {
     // A phone is never a member (it would reach the daemon): such a record is dropped, the
-    // rest of the host network's config goes on (one bad device record wedged every sync).
+    // rest of the host network's config goes on (one bad device record must not block every sync).
     const parsed = parseNetConfig({
       members: [{ id: HOST, accept: true }],
       phones: [{ id: PHONE, name: 'a' }, { id: PHONE, name: 'again' }, { id: HOST, name: 'a machine' }],
@@ -80,8 +80,8 @@ describe('what the leader tells its walnut-net', () => {
   })
 
   it('hands a phone only addresses another device can dial', () => {
-    expect(dialableAddrs(['127.0.0.1:5', '[::1]:5', '[fe80::1]:5', '169.254.1.2:5', '10.0.0.2:5', '76.104.1.2:5', '[2601::1]:5', 7, 'x'.repeat(80)]))
-      .toEqual(['10.0.0.2:5', '76.104.1.2:5', '[2601::1]:5'])
+    expect(dialableAddrs(['127.0.0.1:5', '[::1]:5', '[fe80::1]:5', '169.254.1.2:5', '10.0.0.2:5', '203.0.113.2:5', '[2001:db8::1]:5', 7, 'x'.repeat(80)]))
+      .toEqual(['10.0.0.2:5', '203.0.113.2:5', '[2001:db8::1]:5'])
     expect(dialableAddrs(Array.from({ length: 20 }, (_, i) => `10.0.0.${i}:5`))).toHaveLength(8)
     expect(dialableAddrs(null)).toEqual([])
   })

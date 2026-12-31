@@ -9,16 +9,16 @@ import path from 'node:path';
 import { isTaskDirPath, isUnder, namedPaths, pathsOnHost } from '../../../src/core/hosts/named-paths.js';
 
 describe('namedPaths', () => {
-  it('2026-11-05: the review brief a worker wrote on clouddev', () => {
-    const text = 'You are a fresh, harsh code reviewer. Read the brief at /home/me/.local/state/open-walnut/tasks/task-1/review-brief-codex.md and follow it exactly (code and screenshots only).';
-    expect(namedPaths(text)).toEqual(['/home/me/.local/state/open-walnut/tasks/task-1/review-brief-codex.md']);
+  it('a brief in a task directory, named in the middle of a sentence', () => {
+    const text = 'You label the library shelves. Read the brief at /home/me/.local/state/open-walnut/tasks/task-1/shelf-labels-brief.md and follow it exactly (labels and pictures only).';
+    expect(namedPaths(text)).toEqual(['/home/me/.local/state/open-walnut/tasks/task-1/shelf-labels-brief.md']);
   });
   it('quotes, backticks, brackets and trailing punctuation end a path; each path once', () => {
     const text = 'See "/tmp/open-walnut/images/a.png", `~/notes/plan.md`; (/srv/data/x.csv). Again /srv/data/x.csv, then /Users/me/repo/.';
     expect(namedPaths(text)).toEqual(['/tmp/open-walnut/images/a.png', '~/notes/plan.md', '/srv/data/x.csv', '/Users/me/repo']);
   });
   it('never a URL, a relative path, a route of one part or a word with a slash', () => {
-    const text = 'Open https://github.com/EvanZhang008/open-walnut/pull/1 and file://x/y, edit src/core/x.ts, call /api, and/or ../up/one.';
+    const text = 'Open https://github.com/example/open-walnut/pull/1 and file://x/y, edit src/core/x.ts, call /api, and/or ../up/one.';
     expect(namedPaths(text)).toEqual([]);
   });
   it('at most 12', () => {
@@ -31,7 +31,7 @@ describe('namedPaths', () => {
   });
 });
 
-describe('namedPaths, review round 1', () => {
+describe('namedPaths, where a path starts and ends', () => {
   it('a folder name in another script stays part of its path, never cut to its parent', () => {
     // "/Users/me/notes/<CJK folder>/x.md"
     expect(namedPaths('Open /Users/me/notes/\u9879\u76ee/x.md now')).toEqual(['/Users/me/notes/\u9879\u76ee/x.md']);
@@ -43,22 +43,22 @@ describe('namedPaths, review round 1', () => {
     const text = `${Array.from({ length: 13 }, (_, i) => `/repo/f${i}.ts`).join(' ')} /home/me/brief.md`;
     expect(namedPaths(text, (p) => !p.startsWith('/repo/'))).toEqual(['/home/me/brief.md']);
   });
-  it('a quoted path keeps its spaces (review round 1, Sol)', () => {
+  it('a quoted path keeps its spaces', () => {
     expect(namedPaths('Read "/home/me/.local/state/open-walnut/tasks/p-1/review notes/brief.md" and `~/My Notes/a b.md`, then /x/y.')).toEqual([
       '/home/me/.local/state/open-walnut/tasks/p-1/review notes/brief.md', '~/My Notes/a b.md', '/x/y',
     ]);
   });
-  it('a quote that holds more than a path still gives the path; more home folders alone (review round 2)', () => {
+  it('a quote that holds more than a path still gives the path; more home folders alone', () => {
     expect(namedPaths('Read "/home/me/brief.md, then reply" now')).toContain('/home/me/brief.md');
     expect(namedPaths('In /local/home/me and /root/x/y')).toEqual(['/root/x/y']);
   });
-  it('a position after a path is not part of it, quoted or not (review round 2, Sol)', () => {
+  it('a position after a path is not part of it, quoted or not', () => {
     const B = '/home/me/.local/state/open-walnut/tasks/parent/brief.md';
     expect(namedPaths(`Read \`${B}:42\`, "${B}:42:7", ${B}#L42 and ${B}#L10-L20.`)).toEqual([B]);
   });
   it('a file in a task directory', () => {
-    expect(isTaskDirPath('/home/me/.local/state/open-walnut/tasks/ab0148cd/review-brief.md')).toBe(true);
-    expect(isTaskDirPath('/home/me/.local/state/open-walnut/tasks/ab0148cd')).toBe(false);
+    expect(isTaskDirPath('/home/me/.local/state/open-walnut/tasks/0000abcd/review-brief.md')).toBe(true);
+    expect(isTaskDirPath('/home/me/.local/state/open-walnut/tasks/0000abcd')).toBe(false);
     expect(isTaskDirPath('/Applications/Walnut.app')).toBe(false);
   });
 });
@@ -93,15 +93,15 @@ describe('pathsOnHost on this Mac', () => {
   });
 });
 
-// Review round 4 (Sol): a path relative to the folder the work runs in names a file too, and a
-// start that names more files than placement checks is known to.
+// A path relative to the folder the work runs in names a file too, and a start that names more
+// files than placement checks is reported as such.
 describe('relative paths and the cap', () => {
   it('reads ./ and ../ paths against the cwd, never a bare word', async () => {
     const { namedPaths, namesTooManyPaths } = await import('../../../src/core/hosts/named-paths.js')
     expect(namedPaths('Read ./review-brief.md, then ../notes/plan.md:12 and src/x.ts.', () => true, { cwd: '/w/repo' }))
       .toEqual(['/w/repo/review-brief.md', '/w/notes/plan.md'])
     expect(namedPaths('Read ./review-brief.md', () => true)).toEqual([])
-    // Review round 6 (Sol): a quoted relative path keeps its spaces, never cut at the first one.
+    // A quoted relative path keeps its spaces, never cut at the first one.
     expect(namedPaths('Read "./review notes/brief.md" and `../old plans/a.md:3`, then "./".', () => true, { cwd: '/w/repo' }))
       .toEqual(['/w/repo/review notes/brief.md', '/w/old plans/a.md'])
     expect(namedPaths('Read "./review notes/brief.md"', () => true)).toEqual([])

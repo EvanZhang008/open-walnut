@@ -1,15 +1,12 @@
 /**
  * A live send's wait is Walnut's to fix only when the machine ran the server.
  *
- * 2026-12-12 the send.delivery alarm opened a fix task on live sends of 46 s, 43 s and 27 s. The
- * Mac had gone into Low Power Sleep at 1 % battery and woken from hibernation when the charger
- * was attached at 06:13:09 UTC. For the next two minutes load read 97 to 490 on 14 cores, free
- * memory 57 to 208 MB, and every loop hold of a second or more (seven, 06:13:09 to 06:15:03)
- * read `starved`; each send's queue write took 8 to 22 s. The loop stall alarms counted those
- * holds as the machine's, the delivery alarm counted the same minutes as Walnut's.
+ * A machine short of CPU or memory (just after a wake, for example) holds the event loop and slows
+ * each send's queue write. The loop stall alarms count holds that read `starved` as the machine's,
+ * so the send.delivery alarm must count the same time the same way and open no fix task for it.
  *
- * This file pins the ledger of starved spans, the starved share of a delivery wait, the replay
- * of that morning (each live send leaves under the alarm's 15 s), and the class rule: every verdict
+ * This file pins the ledger of starved spans, the starved share of a delivery wait, a run of
+ * starved holds (each live send leaves under the alarm's 15 s), and the class rule: every verdict
  * whose cause is the machine feeds the ledger, whatever its name.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -103,30 +100,29 @@ describe('the starved share of a delivery wait', () => {
     expect(deliveryLatency([row(10_000)], 40_000, undefined, { slept: none }).starvedMs).toBeUndefined()
   })
 
-  it('replays 2026-12-12: each live send that rang the alarm is under 15 s once the machine\'s share is out', () => {
-    const t = (hms: string) => Date.parse(`2026-12-12T${hms}Z`)
-    // Every probe-late hold with a verdict that morning (all `starved`; none of Walnut's own):
+  it('across a run of starved holds, each long live send is under 15 s once the machine\'s share is out', () => {
+    const t = (hms: string) => Date.parse(`2026-01-01T${hms}Z`)
+    // Probe-late holds, all `starved`, none of Walnut's own:
     // [late probe less its lateness, late probe].
     const holds: Array<[string, string]> = [
-      ['06:13:10.591', '06:13:14.537'], ['06:13:16.669', '06:13:17.891'], ['06:13:41.858', '06:13:43.135'],
-      ['06:13:48.741', '06:13:50.148'], ['06:13:52.220', '06:13:54.132'], ['06:14:16.634', '06:14:22.807'],
-      ['06:15:01.717', '06:15:03.549'],
+      ['10:00:00.000', '10:00:04.000'], ['10:00:10.000', '10:00:12.000'], ['10:00:30.000', '10:00:32.000'],
+      ['10:00:40.000', '10:00:42.000'], ['10:01:00.000', '10:01:06.000'], ['10:01:40.000', '10:01:42.000'],
     ]
     for (const [a, b] of holds) noteMachineStarvedHold(t(a), t(b), t(b))
     const real: OutOfPathWaits = { slept: none }
-    // [messageId's enqueue time, delivered, the deliveryMs the alarm read]
+    // [enqueue time, delivered, the full deliveryMs]
     const sends: Array<[string, string, number]> = [
-      ['06:14:00.813', '06:14:46.833', 46_020],
-      ['06:14:08.674', '06:14:51.811', 43_137],
-      ['06:14:32.000', '06:14:58.573', 26_573],
+      ['10:00:50.000', '10:01:30.000', 40_000],
+      ['10:01:00.000', '10:01:35.000', 35_000],
+      ['10:01:20.000', '10:01:45.000', 25_000],
     ]
     for (const [enq, done, alarmed] of sends) {
       const lat = deliveryLatency([row(t(enq))], t(done), undefined, real)
       expect(lat.deliveryMs).toBe(alarmed)
       expect(lat.deliveryMs! - (lat.starvedMs ?? 0), `the send queued at ${enq}`).toBeLessThan(15_000)
     }
-    // A send the next morning, nowhere near an episode, is the path's.
-    const later = deliveryLatency([row(t('06:20:00.000'))], t('06:20:20.000'), undefined, real)
+    // A later send, nowhere near an episode, is the path's.
+    const later = deliveryLatency([row(t('10:10:00.000'))], t('10:10:20.000'), undefined, real)
     expect(later).toMatchObject({ deliveryMs: 20_000 })
     expect(later.starvedMs).toBeUndefined()
   })

@@ -110,9 +110,9 @@ afterEach(() => { fs.rmSync(daemonDir, { recursive: true, force: true }) })
 describe('what a host keeps', () => {
   it('everything unless the user turned it off, the same for every target', () => {
     for (const key of ['devbox', 'companion']) expect(hostKeepFor({} as Config, key)).toEqual({ notes: true, notesExclude: [], memory: true, skills: true, attachments: true })
-    const c = { hosts: { devbox: { hostname: 'h', keep: { notes: false, notes_exclude: [' /garden/ ', '', 'finance'], skills: false } } } } as unknown as Config
+    const c = { hosts: { devbox: { hostname: 'h', keep: { notes: false, notes_exclude: [' /garden/ ', '', 'bakery'], skills: false } } } } as unknown as Config
     // No notes, no pictures of them.
-    expect(hostKeepFor(c, 'devbox')).toEqual({ notes: false, notesExclude: ['garden', 'finance'], memory: true, skills: false, attachments: false })
+    expect(hostKeepFor(c, 'devbox')).toEqual({ notes: false, notesExclude: ['garden', 'bakery'], memory: true, skills: false, attachments: false })
     expect(hostKeepFor(c, 'oldbox').notes).toBe(true)
     const pics = { hosts: { devbox: { hostname: 'h', keep: { attachments: false } } } } as unknown as Config
     expect(hostKeepFor(pics, 'devbox')).toMatchObject({ notes: true, attachments: false })
@@ -261,7 +261,7 @@ describe('a round', () => {
     await syncHostReplica(target)
     // WP11: the folders this host does not keep and the notes too large to copy travel too (its away writes refuse them).
     expect(calls[0].params.opts).toEqual({ searchExclude: ['garden'], keepExclude: [], tooBig: ['Big.md'] })
-    const r = read('note_search', { q: 'blood' }) as { ok: true; result: { results: unknown[] } }
+    const r = read('note_search', { q: 'compost' }) as { ok: true; result: { results: unknown[] } }
     expect(r.result.results).toEqual([])
   })
 

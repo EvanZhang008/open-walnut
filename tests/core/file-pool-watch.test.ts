@@ -2,10 +2,10 @@
  * The file pool watch: a stall of every file call behind held file threads, which the
  * loop monitor cannot see, is logged with who holds the threads.
  *
- * The held-pool case is real: opens of a FIFO with no writer each hold one file thread
- * until a writer comes (the shape of 2026-12-02 18:30Z, when a config read took 9.2 s
- * while the loop was idle). The OS capture is a stand-in (macOS `sample` is not on the
- * test hosts); its parsers are checked on a real report's shape.
+ * The held-pool case uses real file threads: opens of a FIFO with no writer each hold one
+ * until a writer comes, so a small file read can wait for seconds while the loop is idle.
+ * The OS capture is a stand-in (macOS `sample` is not on the test hosts); its parsers are
+ * checked on text in the format of the tool's report.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -209,8 +209,8 @@ describe('machine view', () => {
     'Networks: packets: 1/1G in, 1/1G out.',
     '',
     'PID    COMMAND          %CPU',
-    '31640  videocall        35.2',
-    '40441  Browser Helper   29.1',
+    '10001  paperboat        35.2',
+    '10002  Browser Helper   29.1',
     '0      kernel_task      17.5',
   ].join('\n')
 
@@ -236,7 +236,7 @@ describe('machine view', () => {
     expect(parseTopSample(TOP)).toEqual({
       load: '9.37, 7.12, 6.50', cpu: '15.32% user, 8.20% sys, 76.46% idle',
       mem: '47G used (8602M wired, 16G compressor), 94M unused.', swapIns: 42, swapOuts: 7,
-      top: [{ pid: 31640, command: 'videocall', cpu: 35.2 }, { pid: 40441, command: 'Browser Helper', cpu: 29.1 }, { pid: 0, command: 'kernel_task', cpu: 17.5 }],
+      top: [{ pid: 10001, command: 'paperboat', cpu: 35.2 }, { pid: 10002, command: 'Browser Helper', cpu: 29.1 }, { pid: 0, command: 'kernel_task', cpu: 17.5 }],
     })
     expect(parseTopSample('')).toBeNull()
   })

@@ -1,7 +1,7 @@
 /**
  * Walnut opens the person's browser itself when its extension went quiet with agents on
- * (src/core/browser-control/browser-wake.ts). On 2026-11-21 an agent stopped and asked the person
- * to open Chrome; it must not ask for that. Pain pn-69edef74.
+ * (src/core/browser-control/browser-wake.ts). An agent must not stop to ask the person to open
+ * Chrome, because Walnut can open it.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -14,7 +14,7 @@ import { noBrowserLine, noBrowserNext, quietError, type GoneBrowser } from '../.
 import { WAKE_PATH as KEEPER_WAKE_PATH } from '../../../packages/browser-extension/src/profile-keeper'
 
 const EXT = 'iocnbninfocllkemfgenchemlmiijkmp'
-const HOME = '/Users/marina'
+const HOME = '/Users/alice'
 const CHROME = `${HOME}/Library/Application Support/Google/Chrome`
 const ORIGIN = 'http://localhost:3456'
 const T0 = 10_000_000
@@ -95,7 +95,7 @@ describe('browser wake', () => {
   })
 
   it('Chrome\'s id for a folder install is its path\'s hash, the store install has its own', () => {
-    expect(unpackedId('/Users/marina/Library/Application Support/Walnut/Browser Extension/chrome')).toMatch(/^[a-p]{32}$/)
+    expect(unpackedId('/Users/alice/Library/Application Support/Walnut/Browser Extension/chrome')).toMatch(/^[a-p]{32}$/)
     expect(STORE_ID).toBe('ngkloakmnoagffcjhgkjkkmdnomkphgn')
   })
 

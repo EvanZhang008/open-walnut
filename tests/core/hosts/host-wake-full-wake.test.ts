@@ -1,10 +1,10 @@
 /**
  * A full wake that the process ran into without a 30 s freeze is a wake (host-wake-signal.ts).
  *
- * 2026-12-17 23:52:40Z: the Mac dark-woke every minute on battery; its last dark wake (23:52:32) slept
- * again for 3 s and the lid opened (`DarkWake to FullWake`). The wake tick saw an 8 s gap, under its
- * 30 s, so the full wake gave no signal: the dial begun in the dark wake was not cut, walnut-net was not
- * looked at, and host calls joined that dial until a network change 22 s later. These pin each way a
+ * A Mac on battery can dark-wake, sleep again for a few seconds and then wake fully (`DarkWake to
+ * FullWake`). The wake tick sees a gap under its 30 s, so the gap alone gives no signal: the dial begun
+ * in the dark wake would not be cut, walnut-net would not be looked at, and host calls would join that
+ * dial until the next network change. These pin each way a
  * wake comes with no 30 s gap: a dark wake that turns full (after a short sleep or none), and a sleep
  * the clocks saw that was shorter than 30 s. Also what a full wake gives a wait in flight (the grace),
  * and that walnut-net is looked at even seconds after the dark wake's look.
@@ -28,7 +28,7 @@ import { AFTER_WAKE_GRACE_MS, armAwake, awakeBudgetLeftMs } from '../../../src/l
 import { _resetNetSignalLooksForTest, netWakeLook } from '../../../src/core/hosts/net-link.js'
 
 function harness(o: { readings: FullWakeReading[]; slept?: (from: number, to: number) => number; read?: () => Promise<FullWakeReading> }) {
-  let t = 1_797_551_000_000
+  let t = 1_800_000_000_000
   const reads: FullWakeReading[] = [...o.readings]
   let asked = 0
   const rechecks: Array<[string, HostSignalDetail]> = []
@@ -103,7 +103,7 @@ describe('a full wake with no 30 s freeze is a wake', () => {
     expect(linux.asked()).toBe(1)
   })
 
-  // Review: a lid opened from a long sleep may read dark for a moment before it turns full.
+  // a lid opened from a long sleep may read dark for a moment before it turns full.
   it('a dark reading at the wake itself, then full, is one wake, not a dark one and a full one', async () => {
     const h = harness({ readings: [{ full: false }, { full: true }] })
     await h.tick(600_000)
@@ -111,7 +111,7 @@ describe('a full wake with no 30 s freeze is a wake', () => {
     expect(h.rechecks).toEqual([['wake', {}]])
   })
 
-  // Review: a reading asked before a sleep that comes back after the next wake began a new watch.
+  // a reading asked before a sleep that comes back after the next wake began a new watch.
   it('a reading that answers after a new wake began says nothing of the new watch', async () => {
     let answer: (w: FullWakeReading) => void = () => {}
     const queue: FullWakeReading[] = [{ full: false }, { full: false }]
@@ -130,7 +130,7 @@ describe('a full wake with no 30 s freeze is a wake', () => {
     expect(h.rechecks.filter(([, d]) => d.fullWake)).toEqual([])
   })
 
-  // Review: the ledger places a sleep's end a few ms after the tick that asked; the next tick sees those ms.
+  // the ledger places a sleep's end a few ms after the tick that asked; the next tick sees those ms.
   it('the few ms of a sleep the next tick sees again are no second wake', async () => {
     let sleptMs = 10_000
     const h = harness({ readings: [{ full: true }], slept: () => sleptMs })
@@ -154,7 +154,7 @@ describe('a full wake with no 30 s freeze is a wake', () => {
 
 describe('what a full wake gives', () => {
   it('a dial begun in the dark wake has the grace after the full wake, as after a sleep', () => {
-    let wall = 1_797_551_000_000
+    let wall = 1_800_000_000_000
     __resetSleepLedgerForTest({ now: () => wall, monoNow: () => wall })
     const mark = armAwake()
     // 5 s into its 15 s, the display comes on with no sleep: Wi-Fi is brought up again from here.
@@ -174,7 +174,7 @@ describe('what a full wake gives', () => {
     expect(net.sent).toEqual(['net.recheck', 'net.recheck'])
   })
 
-  // Review: the dark wake's look waits on a walnut-net that stopped answering when the lid opens.
+  // the dark wake's look waits on a walnut-net that stopped answering when the lid opens.
   it('a confirmed wake during a look in flight goes once that look answers', async () => {
     let release: () => void = () => {}
     net.hold = new Promise<void>((r) => { release = r })

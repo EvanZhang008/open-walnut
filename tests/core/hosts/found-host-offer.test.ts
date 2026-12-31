@@ -1,7 +1,7 @@
 /**
- * Which found hosts Walnut offers (src/core/hosts/found-host-offer.ts). 2026-11-13: a Mac found in
- * ~/.ssh/config read "Could not connect" on Home after every reload. A host whose SSH probe named
- * another system is offered by no list while its alias names the target it was learned on; a
+ * Which found hosts Walnut offers (src/core/hosts/found-host-offer.ts). A host found in
+ * ~/.ssh/config that Walnut cannot set up must not show a connect failure on Home after each reload,
+ * so a host whose SSH probe named another system is offered by no list while its alias names the target it was learned on; a
  * machine already joined with a link is matched live (joined-twins.ts), never written down, so an
  * entry an earlier build wrote for it is ignored; an older config without the field reads exactly
  * as before.
@@ -21,21 +21,21 @@ import { notLinuxSentence } from '../../../src/core/sessions/host-connect-hint.j
 import { firstRunHostRows } from '../../../web/src/components/first-run/first-run-model'
 import { foundHostsToAsk as webFoundHostsToAsk } from '../../../web/src/utils/first-use'
 
-const NOW = new Date('2026-11-13T10:00:00Z')
+const NOW = new Date('2026-01-01T10:00:00Z')
 
 describe('a found host Walnut cannot add is offered by no list', () => {
   const hosts = () => ({
-    // The reported case: said Connect to once, and it answered that it runs Darwin.
-    'studio-mac': withNotLinuxMark({ hostname: '10.20.30.40', user: 'sam', discovered: true, connect: 'yes', enabled: true }, 'Darwin', NOW),
+    // A host with consent to connect whose probe answered that it runs Darwin.
+    'box-one': withNotLinuxMark({ hostname: '10.20.30.40', user: 'alice', discovered: true, connect: 'yes', enabled: true }, 'Darwin', NOW),
     devbox: { hostname: 'devbox.example.test', discovered: true, connect: 'ask', enabled: false },
     added: { hostname: 'added.example.test', discovered: true, connect: 'yes', enabled: true },
   })
 
   it('the not Linux mark turns the row off, names the target it was learned on, and every list leaves it out', () => {
     const h = hosts()
-    expect(h['studio-mac']).toMatchObject({
+    expect(h['box-one']).toMatchObject({
       enabled: false,
-      not_offered: { reason: 'not_linux', os: 'Darwin', target: { hostname: '10.20.30.40', user: 'sam' }, at: NOW.toISOString() },
+      not_offered: { reason: 'not_linux', os: 'Darwin', target: { hostname: '10.20.30.40', user: 'alice' }, at: NOW.toISOString() },
     })
     expect(foundHostsToAsk(h).map((r) => r.host)).toEqual(['devbox'])
     expect(consentedFoundHosts(h).map((r) => r.host)).toEqual(['added'])
@@ -45,17 +45,17 @@ describe('a found host Walnut cannot add is offered by no list', () => {
   })
 
   it('a mark stands even when the person answers again: Not now after the mark still offers nothing', () => {
-    const h = { ...hosts(), 'studio-mac': { ...hosts()['studio-mac'], connect: 'not_now' } }
-    expect(foundHostOffered(h['studio-mac'])).toBe(false)
-    expect(firstRunHostRows(h as never).map((r) => r.alias)).not.toContain('studio-mac')
+    const h = { ...hosts(), 'box-one': { ...hosts()['box-one'], connect: 'not_now' } }
+    expect(foundHostOffered(h['box-one'])).toBe(false)
+    expect(firstRunHostRows(h as never).map((r) => r.alias)).not.toContain('box-one')
   })
 
   it('the mark holds only for its target: another hostname, user or port asks the host again, still off', () => {
-    const marked = { ...hosts()['studio-mac'], connect_by: 'walnut' }
+    const marked = { ...hosts()['box-one'], connect_by: 'walnut' }
     // The same target in another case, or the default port named: still the same machine.
     expect(notOfferedStands({ ...marked, hostname: '10.20.30.40', port: 22 })).toBe(true)
-    expect(notOfferedStands({ ...marked, hostname: 'STUDIO.example.test', not_offered: { ...marked.not_offered, target: { hostname: 'studio.example.test' } }, user: undefined })).toBe(true)
-    for (const moved of [{ hostname: '10.20.30.41' }, { user: 'pat' }, { port: 2222 }]) {
+    expect(notOfferedStands({ ...marked, hostname: 'BOX-ONE.example.test', not_offered: { ...marked.not_offered, target: { hostname: 'box-one.example.test' } }, user: undefined })).toBe(true)
+    for (const moved of [{ hostname: '10.20.30.41' }, { user: 'bob' }, { port: 2222 }]) {
       const row = { ...marked, ...moved }
       expect(notLinuxMarkStale(row), JSON.stringify(moved)).toBe(true)
       expect(notOfferedStands(row)).toBe(false)
@@ -76,10 +76,10 @@ describe('a found host Walnut cannot add is offered by no list', () => {
   })
 
   it('a same machine entry an earlier build wrote is ignored: that match is read live', () => {
-    const row = { hostname: 'studio.local', discovered: true, connect: 'ask', enabled: false, not_offered: { reason: 'same_machine', machine: 'Studio-MacBook', at: NOW.toISOString() } }
+    const row = { hostname: 'box-two.local', discovered: true, connect: 'ask', enabled: false, not_offered: { reason: 'same_machine', machine: 'box-two', at: NOW.toISOString() } }
     expect(notOfferedOf(row)).toBeUndefined()
     expect(foundHostOffered(row)).toBe(true)
-    expect(foundHostsToAsk({ 'studio-alias': row }).map((r) => r.host)).toEqual(['studio-alias'])
+    expect(foundHostsToAsk({ 'box-two-alias': row }).map((r) => r.host)).toEqual(['box-two-alias'])
   })
 
   it('a config written before the field (or by a newer Walnut with another reason) reads as before', () => {
@@ -99,24 +99,24 @@ describe('a found host Walnut cannot add is offered by no list', () => {
 
   it('a connect that works clears the not Linux mark', () => {
     const h = hosts()
-    expect(notOfferedOf(withoutNotLinuxMark(h['studio-mac']))).toBeUndefined()
+    expect(notOfferedOf(withoutNotLinuxMark(h['box-one']))).toBeUndefined()
     expect(withoutNotLinuxMark(h.devbox)).toBe(h.devbox)
   })
 
   it('a hosts map saved by an editor that does not know the field keeps each found row\'s stored one', () => {
-    const was = { 'studio-mac': hosts()['studio-mac'], manual: { hostname: 'm', not_offered: { reason: 'not_linux', at: 'x' } } }
-    const sent = { 'studio-mac': { hostname: '10.20.30.40', discovered: true, enabled: false }, manual: { hostname: 'm' }, fresh: { hostname: 'f', discovered: true } }
+    const was = { 'box-one': hosts()['box-one'], manual: { hostname: 'm', not_offered: { reason: 'not_linux', at: 'x' } } }
+    const sent = { 'box-one': { hostname: '10.20.30.40', discovered: true, enabled: false }, manual: { hostname: 'm' }, fresh: { hostname: 'f', discovered: true } }
     const kept = keepNotOfferedRows(sent, was)
-    expect(kept['studio-mac']).toMatchObject({ not_offered: was['studio-mac'].not_offered })
+    expect(kept['box-one']).toMatchObject({ not_offered: was['box-one'].not_offered })
     // A hand-added row and a row the sender names the field on keep what was sent.
     expect(kept.manual).toEqual({ hostname: 'm' })
-    const cleared = { 'studio-mac': { hostname: '10.20.30.40', discovered: true, not_offered: undefined } }
+    const cleared = { 'box-one': { hostname: '10.20.30.40', discovered: true, not_offered: undefined } }
     expect(keepNotOfferedRows(cleared, was)).toBe(cleared)
     expect(keepNotOfferedRows(sent, undefined)).toBe(sent)
   })
 
   it('reads the system the SSH probe named, from the connect error Walnut writes', () => {
-    expect(osOfNotLinuxError(notLinuxSentence('studio-mac', 'Darwin'))).toBe('Darwin')
+    expect(osOfNotLinuxError(notLinuxSentence('box-one', 'Darwin'))).toBe('Darwin')
     expect(osOfNotLinuxError(`daemon connect failed: ${notLinuxSentence('bsd-box', 'FreeBSD')}`)).toBe('FreeBSD')
     expect(osOfNotLinuxError('Permission denied (publickey)')).toBeUndefined()
   })

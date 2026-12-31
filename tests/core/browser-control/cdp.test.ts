@@ -190,11 +190,11 @@ describe('the command sequences', () => {
   })
 
   it('upload: a path with no file on the browser\'s machine is refused by name, and the page is untouched', async () => {
-    // 2026-11-16: a plain space for the narrow one (U+202F) before PM gave the page a 0-byte file.
-    const f = fakeDebugger({ ...uploadBase, 'Runtime.callFunctionOn': calls([{ name: 'Rec 1.02 PM.mov', bytes: 0, readable: false, missing: true }]) })
-    const err = await withDebugger(f.dbg, 1, (send) => cdpSetFiles(send, 'm', ['/Users/me/Desktop/Rec 1.02 PM.mov'])).catch((e) => e)
+    // A plain space in place of the narrow one (U+202F) before PM names no file, and Chrome would give the page a 0-byte one.
+    const f = fakeDebugger({ ...uploadBase, 'Runtime.callFunctionOn': calls([{ name: 'Oven timer 1.00 PM.mov', bytes: 0, readable: false, missing: true }]) })
+    const err = await withDebugger(f.dbg, 1, (send) => cdpSetFiles(send, 'm', ['/Users/me/bakery/Oven timer 1.00 PM.mov'])).catch((e) => e)
     expect(err.code).toBe('file_not_found')
-    expect(err.message).toContain('/Users/me/Desktop/Rec 1.02 PM.mov')
+    expect(err.message).toContain('/Users/me/bakery/Oven timer 1.00 PM.mov')
     expect(err.message).toMatch(/U\+202F/)
     expect(f.log.filter((l) => l[0] === 'Runtime.callFunctionOn').map((l) => l[1]!.objectId)).toEqual(['probe-1'])
     // An empty file that is there still goes, its size said.
@@ -214,12 +214,12 @@ describe('the command sequences', () => {
       slice: () => ({ arrayBuffer: async () => { if (whole === 'unreadable') throw new Error('NotReadableError'); return new ArrayBuffer(0) } }),
       arrayBuffer: async () => { if (whole === 'missing') throw notFound; if (whole === 'unreadable') throw new Error('NotReadableError'); return new ArrayBuffer(size) },
     })
-    const out = await read.call({ files: [file('gone.mov', 0, 'missing'), file('empty.txt', 0, 'ok'), file('dir', 96, 'unreadable'), file('a.mov', 652487569, 'ok')] })
+    const out = await read.call({ files: [file('gone.mov', 0, 'missing'), file('empty.txt', 0, 'ok'), file('dir', 96, 'unreadable'), file('a.mov', 600000000, 'ok')] })
     expect(out).toEqual([
       { name: 'gone.mov', bytes: 0, readable: false, missing: true },
       { name: 'empty.txt', bytes: 0, readable: true, missing: false },
       { name: 'dir', bytes: 96, readable: false, missing: false },
-      { name: 'a.mov', bytes: 652487569, readable: true, missing: false },
+      { name: 'a.mov', bytes: 600000000, readable: true, missing: false },
     ])
   })
 

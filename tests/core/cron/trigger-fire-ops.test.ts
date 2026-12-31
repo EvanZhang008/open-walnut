@@ -75,7 +75,7 @@ async function until(cond: () => boolean, ms = 10_000): Promise<void> {
 }
 
 /** The permit as the runtime is to the doors: its checker (open), and its ledger, where `known` ops refuse. */
-function permit(known: Record<string, KnownOpState | 'no-majority' | 'unknown-earlier-run' | 'unknown-by-olddev' | 'unknown-by-self'> = {}, kinds: Array<'cron-fire' | 'trigger-fire'> = ['cron-fire', 'trigger-fire']): void {
+function permit(known: Record<string, KnownOpState | 'no-majority' | 'unknown-earlier-run' | 'unknown-by-box-two' | 'unknown-by-self'> = {}, kinds: Array<'cron-fire' | 'trigger-fire'> = ['cron-fire', 'trigger-fire']): void {
   setOutwardDoorChecker((kind, opId) => { asked.push(`${kind} ${opId}`) }, () => true)
   setOutwardSender({
     begin: async (_kind, opId) => {
@@ -85,8 +85,8 @@ function permit(known: Record<string, KnownOpState | 'no-majority' | 'unknown-ea
       if (k === 'unknown-earlier-run') throw Object.assign(new Error(`op ${opId} was registered by an earlier holder`), { name: 'PermitNotHeld', opKnown: true, opState: 'unknown', opEarlierRun: true })
       // Registered by another machine (the witnesses' record names it), never reported: it began the try and left no result.
       // Registered by an earlier process of this machine before another machine led this data (a switch back).
-      if (k === 'unknown-by-self') throw Object.assign(new Error(`op ${opId} was registered by an earlier holder`), { name: 'PermitNotHeld', opKnown: true, opState: 'unknown', opBy: 'clouddev-a', opBySelf: true })
-      if (k === 'unknown-by-olddev') throw Object.assign(new Error(`op ${opId} was registered by an earlier holder`), { name: 'PermitNotHeld', opKnown: true, opState: 'unknown', opBy: 'olddev' })
+      if (k === 'unknown-by-self') throw Object.assign(new Error(`op ${opId} was registered by an earlier holder`), { name: 'PermitNotHeld', opKnown: true, opState: 'unknown', opBy: 'box-one', opBySelf: true })
+      if (k === 'unknown-by-box-two') throw Object.assign(new Error(`op ${opId} was registered by an earlier holder`), { name: 'PermitNotHeld', opKnown: true, opState: 'unknown', opBy: 'box-two' })
       if (k) throw Object.assign(new Error(`op ${opId} is ${k} already`), { name: 'PermitNotHeld', opKnown: true, opState: k })
       begun.push(opId)
     },
@@ -355,7 +355,7 @@ describe('a fire another machine began and left no result for', () => {
     cron.service = s
     const id = await watchRoutine(s)
     await ranThere(id, [1])
-    permit({ [`${id}:e1:1`]: 'unknown-by-olddev' })
+    permit({ [`${id}:e1:1`]: 'unknown-by-box-two' })
     await fires(id, [fire(id, 1)])
     expect(begun).toEqual([`${id}:e1:1#2`])
     expect(seen).toEqual([{ messageId: fireMessageId(id, 'e1', [1]), onceById: true, inDoubt: true }])
@@ -368,14 +368,14 @@ describe('a fire another machine began and left no result for', () => {
     expect(health.raised[0].title).toMatch(/began, with no result, was delivered again here/)
     expect(health.raised[0].body).toContain(id)
     expect(health.raised[0].body).toContain(`${id}:e1:1`)
-    expect(health.raised[0].body).toContain('olddev')
+    expect(health.raised[0].body).toContain('box-two')
   })
 
   it('one the other machine never delivered is delivered here once, and a second replay queues nothing more', async () => {
     const s = service()
     cron.service = s
     const id = await watchRoutine(s)
-    permit({ [`${id}:e1:1`]: 'unknown-by-olddev' })
+    permit({ [`${id}:e1:1`]: 'unknown-by-box-two' })
     await fires(id, [fire(id, 1)])
     expect((await getQueue(SID)).map((m) => m.id)).toEqual([fireMessageId(id, 'e1', [1])])
     await takeLinesForHost(SID)
@@ -391,7 +391,7 @@ describe('a fire another machine began and left no result for', () => {
     const id = await watchRoutine(s)
     // The other machine delivered fire 1 alone; the replay here carries fires 1 and 2, both begun there.
     await ranThere(id, [1])
-    permit({ [`${id}:e1:1`]: 'unknown-by-olddev', [`${id}:e1:2`]: 'unknown-by-olddev' })
+    permit({ [`${id}:e1:1`]: 'unknown-by-box-two', [`${id}:e1:2`]: 'unknown-by-box-two' })
     await batch([fire(id, 1), fire(id, 2)])
     expect(seen).toEqual([{ messageId: fireMessageId(id, 'e1', [1, 2]), onceById: true, inDoubt: true }])
     expect((await getQueue(SID)).map((m) => m.id)).toEqual([fireMessageId(id, 'e1', [1, 2])])
@@ -404,7 +404,7 @@ describe('a fire another machine began and left no result for', () => {
     cron.service = s
     const id = await watchRoutine(s)
     await ranThere(id, [1])
-    const known: Record<string, KnownOpState | 'unknown-by-olddev'> = { [`${id}:e1:1`]: 'unknown-by-olddev' }
+    const known: Record<string, KnownOpState | 'unknown-by-box-two'> = { [`${id}:e1:1`]: 'unknown-by-box-two' }
     permit(known)
     await batch([fire(id, 1), fire(id, 2)])
     // Fire 1 alone, by the id the other machine's queue took: nothing queued. Fire 2 began, went nowhere, waits unacked.
@@ -424,7 +424,7 @@ describe('a fire another machine began and left no result for', () => {
     const s = service()
     cron.service = s
     const id = await watchRoutine(s)
-    const known: Record<string, KnownOpState | 'unknown-by-olddev'> = { [`${id}:e1:1`]: 'unknown-by-olddev' }
+    const known: Record<string, KnownOpState | 'unknown-by-box-two'> = { [`${id}:e1:1`]: 'unknown-by-box-two' }
     permit(known)
     const inner = cron.run!
     let fails = 3
@@ -440,7 +440,7 @@ describe('a fire another machine began and left no result for', () => {
     expect(begun).toEqual([`${id}:e1:1#2`, `${id}:e1:1#3`, `${id}:e1:1#4`])
     expect(seen.every((x) => x.inDoubt === true)).toBe(true)
     const j = await stored(s, id)
-    expect(j.state.owedFires?.map((o) => [o.seq, o.opTry, o.opDoubt])).toEqual([[1, 5, { opId: `${id}:e1:1`, by: 'olddev' }]])
+    expect(j.state.owedFires?.map((o) => [o.seq, o.opTry, o.opDoubt])).toEqual([[1, 5, { opId: `${id}:e1:1`, by: 'box-two' }]])
     expect(health.raised).toEqual([])
   })
 
@@ -480,7 +480,7 @@ describe('a fire another machine began and left no result for', () => {
       const id = await launchRoutine(s, type)
       health.raised = []; acks = []
       const ran = launches()
-      permit({ [`${id}:e1:1`]: 'unknown-by-olddev' })
+      permit({ [`${id}:e1:1`]: 'unknown-by-box-two' })
       await fires(id, [fire(id, 1)])
       expect(ran, type).toEqual([{ messageId: fireMessageId(id, 'e1', [1]), onceById: true, inDoubt: true }])
       expect(acks, type).toEqual([1])
@@ -499,7 +499,7 @@ describe('a fire another machine began and left no result for', () => {
       const ran = launches()
       // The previous machine ran it and recorded its id; the copy brought that here.
       await noteTakenOnce(fireMessageId(id, 'e1', [1]))
-      permit({ [`${id}:e1:1`]: 'unknown-by-olddev' })
+      permit({ [`${id}:e1:1`]: 'unknown-by-box-two' })
       await fires(id, [fire(id, 1)])
       expect(ran, type).toEqual([])
       expect(acks, type).toEqual([1])
@@ -525,7 +525,7 @@ describe('a fire another machine began and left no result for', () => {
     const id = await launchRoutine(s, 'claude-code')
     health.raised = []; acks = []
     cron.run = async () => ({ status: 'error', error: 'this fire\'s run did not start and its host did not confirm it stopped: it is not launched again' })
-    permit({ [`${id}:e1:1`]: 'unknown-by-olddev' })
+    permit({ [`${id}:e1:1`]: 'unknown-by-box-two' })
     await fires(id, [fire(id, 1)])
     await until(() => health.raised.length === 1)
     expect(health.raised[0].title).toMatch(/was not delivered again here/)
@@ -559,15 +559,15 @@ describe('a fire another machine began and left no result for', () => {
     const s = service()
     cron.service = s
     const id = await watchRoutine(s)
-    permit({ [`${id}:e1:1`]: 'unknown-by-olddev' })
+    permit({ [`${id}:e1:1`]: 'unknown-by-box-two' })
     await fires(id, [fire(id, 1)])
     await until(() => readRedeliveredOps(WALNUT_HOME).some((r) => r.id === `${id}:e1:1`))
     // The witnesses still hold the first op with no outcome: the runtime lists it so (unresolved-ops.json).
     // A second fire of it, not delivered again yet, is one that goes again by its message id: not "never sent again".
     writeUnresolvedOps(WALNUT_HOME, [
-      { id: `${id}:e1:1`, state: 'registered', by: 'olddev', nonce: 'n1' },
-      { id: `${id}:e1:2`, state: 'registered', by: 'olddev', nonce: 'n1' },
-      { id: 'mail:other', state: 'registered', by: 'olddev', nonce: 'n1' },
+      { id: `${id}:e1:1`, state: 'registered', by: 'box-two', nonce: 'n1' },
+      { id: `${id}:e1:2`, state: 'registered', by: 'box-two', nonce: 'n1' },
+      { id: 'mail:other', state: 'registered', by: 'box-two', nonce: 'n1' },
     ])
     // The status names a trigger fire's op by the routines of the home it reads (cron-jobs.json).
     writeFileSync(path.join(WALNUT_HOME, 'cron-jobs.json'), JSON.stringify({ version: 1, jobs: [{ id }] }))
@@ -575,7 +575,7 @@ describe('a fire another machine began and left no result for', () => {
     expect(view.unresolvedOps.map((o) => o.id)).toEqual(['mail:other'])
     expect(view.triggerFiresToGoAgain.map((o) => o.id)).toEqual([`${id}:e1:2`])
     expect(redeliveredWords(view.redeliveredOps)).toEqual([expect.stringMatching(/delivered again here by their message id: .*:e1:1 as .*:e1:1#2$/)])
-    expect(view.redeliveredOps).toEqual([expect.objectContaining({ id: `${id}:e1:1`, as: `${id}:e1:1#2`, trigger: id, by: 'olddev' })])
+    expect(view.redeliveredOps).toEqual([expect.objectContaining({ id: `${id}:e1:1`, as: `${id}:e1:1#2`, trigger: id, by: 'box-two' })])
   })
 
   it('a fire with a free op raises no Health line and is sent by its id once', async () => {
@@ -583,7 +583,7 @@ describe('a fire another machine began and left no result for', () => {
     cron.service = s
     const id = await watchRoutine(s)
     const other = await watchRoutine(s)
-    permit({ [`${other}:e1:1`]: 'unknown-by-olddev' })
+    permit({ [`${other}:e1:1`]: 'unknown-by-box-two' })
     await fires(id, [fire(id, 1)])
     expect(seen).toEqual([{ messageId: fireMessageId(id, 'e1', [1]), onceById: true }])
     // A fire in doubt after it: its line is the only one (each try raises its line before the next try's).

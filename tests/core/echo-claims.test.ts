@@ -134,26 +134,26 @@ describe('echo-claims', () => {
   });
 
   it('text must match exactly (after trim) — different text never binds', () => {
-    registerEchoClaims(SID, ['qm-1'], 'deploy the fix');
-    const messages = [userMsg('deploy the fix please', 'uuid-a', 1000)];
+    registerEchoClaims(SID, ['qm-1'], 'water the beds');
+    const messages = [userMsg('water the beds please', 'uuid-a', 1000)];
     bindEchoClaims(SID, messages);
     expect(messages[0].walnutMessageId).toBeUndefined();
-    const exact = userMsg('  deploy the fix  ', 'uuid-b', 2000);
+    const exact = userMsg('  water the beds  ', 'uuid-b', 2000);
     bindEchoClaims(SID, [exact]);
     expect(exact.walnutMessageId).toBe('qm-1');
   });
 
-  // ── REGRESSION inc-1785888617044: the separator mismatch that broke every batch ──
+  // ── Separator mismatch: a merged batch must still bind ──
   // walnut joins a delivered batch with '\n\n' before writing the FIFO, but the CLI
-  // drains its OWN queue and logs the echo joined with a single '\n'. Binding compared
-  // the claim text exactly, so no merged batch ever bound: walnutMessageId stayed null,
-  // the frontend fell through to text dedup, and that failed too (no single bubble's
-  // text equals the merged line) — the bubbles had zero evidence and stayed pinned.
+  // drains its OWN queue and logs the echo joined with a single '\n'. Comparing only the
+  // exact claim text would leave walnutMessageId unset for every merged batch. Text
+  // dedup in the frontend cannot cover for it (no single bubble's text equals the
+  // merged line), so the bubbles would stay pinned.
   describe("separator mismatch ('\\n\\n' delivery join vs '\\n' CLI drain join)", () => {
     it("binds when the CLI logged the echo with a single '\\n'", () => {
-      registerEchoClaims(SID, ['qm-1', 'qm-2'], 'we have another filter on delivery\n\ndiscus with me first');
+      registerEchoClaims(SID, ['qm-1', 'qm-2'], 'repaint the shed before the rain\n\nsort the seed list next');
       // What the CLI actually wrote to the canonical JSONL:
-      const messages = [userMsg('we have another filter on delivery\ndiscus with me first', 'uuid-a')];
+      const messages = [userMsg('repaint the shed before the rain\nsort the seed list next', 'uuid-a')];
       bindEchoClaims(SID, messages);
       expect(messages[0].walnutMessageId).toBe('qm-1');
     });
@@ -196,19 +196,19 @@ describe('echo-claims', () => {
     });
   });
 
-  // ── REGRESSION inc-1785091339102: failed batch's claim stole the Retry's echo ──
-  // A failed delivery leaves an unbound claim. The user hits Retry, which re-sends
-  // the SAME text under a NEW qm id. FIFO text-match binding handed the retry's
-  // echo line to the DEAD claim, so the live bubble never got its walnutMessageId
-  // and fell back to text dedup (which an attachment send can't satisfy) — the
-  // bubble stayed pinned at the bottom of the timeline until a refresh.
+  // ── A failed batch's claim must not take the Retry's echo ──
+  // A failed delivery leaves an unbound claim. Retry re-sends the SAME text under
+  // a NEW qm id. Unless the dead claim is revoked, FIFO text-match binding gives it
+  // the retry's echo line, so the live bubble gets no walnutMessageId and falls back
+  // to text dedup (which an attachment send can't satisfy). The bubble would then
+  // stay pinned at the bottom of the timeline until a refresh.
   describe('revokeEchoClaims (failed-delivery cleanup)', () => {
     it('a revoked claim does not steal the retry echo — the retry claim binds', () => {
-      registerEchoClaims(SID, ['qm-failed'], 'run the weekly report');
+      registerEchoClaims(SID, ['qm-failed'], 'print the shelf labels');
       revokeEchoClaims(SID, ['qm-failed']);
-      registerEchoClaims(SID, ['qm-retry'], 'run the weekly report');
+      registerEchoClaims(SID, ['qm-retry'], 'print the shelf labels');
 
-      const echo = userMsg('run the weekly report', 'uuid-echo', 1000);
+      const echo = userMsg('print the shelf labels', 'uuid-echo', 1000);
       bindEchoClaims(SID, [echo]);
 
       // Without the revoke, 'qm-failed' (registered first) would win FIFO order.

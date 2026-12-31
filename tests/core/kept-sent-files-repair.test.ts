@@ -13,7 +13,7 @@ import {
   REPAIR_PAUSE_MS, type SentPlaces,
 } from '../../src/core/kept-sent-files.js'
 
-const P1 = '1797284033839-8bc79881ce34.jpg'
+const P1 = '1000000000001-00000000000a.jpg'
 
 describe('the repair of the link', () => {
   let root: string

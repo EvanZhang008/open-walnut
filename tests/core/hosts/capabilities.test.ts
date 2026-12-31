@@ -203,7 +203,7 @@ describe('the session prompt\'s host line', () => {
   })
 
   // The experiment machine_descriptions: each machine's note rides its row; off, the line is as before.
-  const long = 'The person\'s own laptop: borrow it for signed-in websites and iOS builds; never make a sound on it and never take its keyboard or the front window'
+  const long = 'Northwind workshop display box: use it for the lighthouse model page and shelf labels; keep the sound off and do not cover the front window'
   const noted = [
     { ...hosts[0]!, note: `${long}\nSecond line stays in the profile.` },
     { ...hosts[1]!, note: 'Always on. Tests and builds go here.' },

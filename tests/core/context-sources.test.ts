@@ -22,7 +22,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     title: 'Test Task',
     status: 'in_progress',
     priority: 'important',
-    project: 'HomeLab',
+    project: 'SeedList',
     session_ids: [],
     description: 'A test task description',
     summary: 'Test summary',
@@ -113,7 +113,7 @@ describe('loadContextSources', () => {
   it('auto-loads task_details and project_memory when taskId is present', async () => {
     const task = makeTask();
     await writeTaskStore([task]);
-    await writeProjectMemory('work/homelab', '---\nname: HomeLab\ndescription: HomeLab project\n---\n');
+    await writeProjectMemory('work/seedlist', '---\nname: SeedList\ndescription: SeedList project\n---\n');
 
     const agent = makeAgentDef(); // no context_sources configured
     const result = await loadContextSources(agent, { taskId: task.id });
@@ -132,13 +132,13 @@ describe('loadContextSources', () => {
     // Subtasks removed from context (now child tasks)
 
     // Project memory content
-    expect(result).toContain('HomeLab');
+    expect(result).toContain('SeedList');
   });
 
   it('loads additional enabled sources from context_sources config', async () => {
     const task = makeTask();
     await writeTaskStore([task]);
-    await writeProjectMemory('work/homelab', '---\nname: HomeLab\ndescription: test\n---\n');
+    await writeProjectMemory('work/seedlist', '---\nname: SeedList\ndescription: test\n---\n');
     await writeGlobalMemory('Global memory content here');
 
     const agent = makeAgentDef({
@@ -161,7 +161,7 @@ describe('loadContextSources', () => {
   it('does not load disabled sources', async () => {
     const task = makeTask();
     await writeTaskStore([task]);
-    await writeProjectMemory('work/homelab', '---\nname: HomeLab\ndescription: test\n---\n');
+    await writeProjectMemory('work/seedlist', '---\nname: SeedList\ndescription: test\n---\n');
 
     const agent = makeAgentDef({
       context_sources: [
@@ -178,10 +178,10 @@ describe('loadContextSources', () => {
 
   it('loads project_task_list when enabled', async () => {
     const task1 = makeTask({ id: 'task-1111', title: 'Primary Focus Task' });
-    const task2 = makeTask({ id: 'task-2222', title: 'Other Task in HomeLab', status: 'todo' });
+    const task2 = makeTask({ id: 'task-2222', title: 'Other Task in SeedList', status: 'todo' });
     const task3 = makeTask({ id: 'task-3333', title: 'Done Task', status: 'done' });
     await writeTaskStore([task1, task2, task3]);
-    await writeProjectMemory('work/homelab', '---\nname: HomeLab\ndescription: test\n---\n');
+    await writeProjectMemory('work/seedlist', '---\nname: SeedList\ndescription: test\n---\n');
 
     const agent = makeAgentDef({
       context_sources: [
@@ -192,7 +192,7 @@ describe('loadContextSources', () => {
     const result = await loadContextSources(agent, { taskId: task1.id });
 
     expect(result).toContain('<project_tasks>');
-    expect(result).toContain('Other Task in HomeLab');
+    expect(result).toContain('Other Task in SeedList');
     // The project_tasks section should not include done tasks
     // (the current task appears in task_context, not project_tasks)
     const projectTasksMatch = result.match(/<project_tasks>([\s\S]*?)<\/project_tasks>/);
@@ -207,7 +207,7 @@ describe('loadContextSources', () => {
       conversation_log: '### 2026-01-01\n**User:** Hello\n**AI:** Hi there',
     });
     await writeTaskStore([task]);
-    await writeProjectMemory('work/homelab', '---\nname: HomeLab\ndescription: test\n---\n');
+    await writeProjectMemory('work/seedlist', '---\nname: SeedList\ndescription: test\n---\n');
 
     const agent = makeAgentDef({
       context_sources: [
@@ -227,7 +227,7 @@ describe('loadContextSources', () => {
     const longDescription = 'A '.repeat(5000);
     const task = makeTask({ description: longDescription });
     await writeTaskStore([task]);
-    await writeProjectMemory('work/homelab', '---\nname: HomeLab\ndescription: test\n---\n');
+    await writeProjectMemory('work/seedlist', '---\nname: SeedList\ndescription: test\n---\n');
 
     const agent = makeAgentDef({
       context_sources: [
@@ -257,7 +257,7 @@ describe('loadContextSources', () => {
   it('handles session_history without sessionId', async () => {
     const task = makeTask();
     await writeTaskStore([task]);
-    await writeProjectMemory('work/homelab', '---\nname: HomeLab\ndescription: test\n---\n');
+    await writeProjectMemory('work/seedlist', '---\nname: SeedList\ndescription: test\n---\n');
 
     const agent = makeAgentDef({
       context_sources: [
@@ -274,7 +274,7 @@ describe('loadContextSources', () => {
   it('session_history includes both user and assistant messages', async () => {
     const task = makeTask();
     await writeTaskStore([task]);
-    await writeProjectMemory('work/homelab', '---\nname: HomeLab\ndescription: test\n---\n');
+    await writeProjectMemory('work/seedlist', '---\nname: SeedList\ndescription: test\n---\n');
 
     // Mock readSessionHistory to return a mix of user and assistant messages
     const { readSessionHistory } = await import('../../src/core/session-history.js');
@@ -310,7 +310,7 @@ describe('loadContextSources', () => {
   it('suppressSources skips an agent-enabled source (session_history) entirely', async () => {
     const task = makeTask();
     await writeTaskStore([task]);
-    await writeProjectMemory('work/homelab', '---\nname: HomeLab\ndescription: test\n---\n');
+    await writeProjectMemory('work/seedlist', '---\nname: SeedList\ndescription: test\n---\n');
 
     // If session_history were loaded, this spy would run and inject the block.
     const spy = vi.spyOn(await import('../../src/core/session-history.js'), 'readSessionHistory')
@@ -339,7 +339,7 @@ describe('loadContextSources', () => {
   it('session_history truncates user messages at 300 chars', async () => {
     const task = makeTask();
     await writeTaskStore([task]);
-    await writeProjectMemory('work/homelab', '---\nname: HomeLab\ndescription: test\n---\n');
+    await writeProjectMemory('work/seedlist', '---\nname: SeedList\ndescription: test\n---\n');
 
     const longUserMessage = 'A'.repeat(500);
     vi.spyOn(await import('../../src/core/session-history.js'), 'readSessionHistory')
@@ -365,12 +365,12 @@ describe('loadContextSources', () => {
   it('loads daily_log when enabled', async () => {
     const task = makeTask();
     await writeTaskStore([task]);
-    await writeProjectMemory('work/homelab', '---\nname: HomeLab\ndescription: test\n---\n');
+    await writeProjectMemory('work/seedlist', '---\nname: SeedList\ndescription: test\n---\n');
 
     // Write a daily log for today
     const today = new Date();
     const dateKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    await writeDailyLog(dateKey, `# Daily Log: ${dateKey}\n\n## 10:00 — session [work/homelab]\nSome daily log content\n`);
+    await writeDailyLog(dateKey, `# Daily Log: ${dateKey}\n\n## 10:00 — session [work/seedlist]\nSome daily log content\n`);
 
     const agent = makeAgentDef({
       context_sources: [

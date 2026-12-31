@@ -278,12 +278,12 @@ describe('health sync ingest', () => {
 
   it('no generic type name reaches a log line, only its prefix', () => {
     logLines.length = 0
-    ok(rawBatch('c.Pregnancy', [{ uuid: uuid('L'), start: '2026-09-21T08:00:00-04:00', end: '2026-09-21T08:00:00-04:00', code: 0, source: APP }]))
-    ok(rawBatch('q.BodyMass', [{ uuid: uuid('L'), start: '2026-09-21T08:00:00-04:00', end: '2026-09-21T08:00:00-04:00', value: 70, source: APP }], { unit: 'kg' }))
+    ok(rawBatch('c.HandwashingEvent', [{ uuid: uuid('L'), start: '2026-01-01T00:00:00Z', end: '2026-01-01T00:00:00Z', code: 0, source: APP }]))
+    ok(rawBatch('q.BodyMass', [{ uuid: uuid('L'), start: '2026-01-01T00:00:00Z', end: '2026-01-01T00:00:00Z', value: 1, source: APP }], { unit: 'kg' }))
     ok(rawBatch('q.BodyMass', [], { unit: 'lb' }))
     const joined = logLines.join('\n')
     expect(joined).toContain('health sync applied')
-    for (const marker of ['Pregnancy', 'BodyMass', '"kg"', '"lb"']) expect(joined, `log leaked ${marker}`).not.toContain(marker)
+    for (const marker of ['HandwashingEvent', 'BodyMass', '"kg"', '"lb"']) expect(joined, `log leaked ${marker}`).not.toContain(marker)
   })
 
   it('an older sample that moves an existing source\'s first sample re-merges nights it did not touch', async () => {

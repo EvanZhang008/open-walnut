@@ -4,16 +4,14 @@
  * notes routes that read its whole tables, on a vault of a real size, but the one-row deletes
  * BASELINE names.
  *
- * Why (the Mac, 2026-12-12 and after): about a minute after each start the attachment backfill's
- * list (`SELECT path, mtime, size, status FROM attachment_text`) held the loop 143 to 261 ms, and
- * the note list 60 to 94 ms. Status, mtime and size sit after each row's extracted text, so reading
- * them walks all of it: on this vault that one statement read 60 MB on the loop (133 ms of CPU,
- * 65 MB from storage with the file cold). A search's LIKE legs read 40 MB of notes and 60 MB of
- * attachment text, and with the file cold every whole-table read, the covered ones too (the drift
- * scan's list, the start's note count), fetched hundreds of KB from storage.
+ * Why: the attachment backfill's list (`SELECT path, mtime, size, status FROM attachment_text`) and
+ * the note list can hold the loop past the budget. Status, mtime and size sit after each row's
+ * extracted text, so reading them walks all of it: on this vault that one statement reads every
+ * attachment's text on the loop, and from storage with the file cold. A search's LIKE legs read all
+ * the text of the notes and the attachments, and with the file cold every whole-table read, the
+ * covered ones too (the drift scan's list, the start's note count), fetches from storage.
  *
- * The vault: 9,500 notes holding 34 MB of text (the Mac's index held 33 MB for 9.5k notes,
- * notes-index.ts), and 1,500 attachments whose extracted texts hold 60 MB (the attachments of
+ * The vault: 9,500 notes holding 34 MB of text, and 1,500 attachments whose extracted texts hold 60 MB (the attachments of
  * tests/core/loop-sqlite-budget.test.ts, each capped as the extractor caps it), every file on disk
  * as the index knows it, but for a few notes and attachments whose files went while the server was
  * down (long ones: the delete of one reads all its text, so its cost hangs on no page a cold file
@@ -77,11 +75,11 @@ const VANISHED_ATTACHMENTS = 3
 /** Their texts: long ones (a long note, a long PDF's text layer). */
 const VANISHED_CHARS = 400_000
 /** Folders the delete route removes, one with the file cold and one warm: notes and attachments under each. */
-const DOOMED = { cold: 'Archive/scans', warm: 'Archive/receipts' }
+const DOOMED = { cold: 'Archive/scans', warm: 'Archive/seed-lists' }
 const DOOMED_NOTES = 5
 const DOOMED_ATTACHMENTS = 20
 /** Test data: two CJK words, in the bodies of every 50th note. */
-const CJK = '\u540c\u4e8b \u90ae\u4ef6'
+const CJK = '\u82b1\u56ed \u79cd\u5b50'
 
 const driver = loopDriver(/notes-index-loop-budget\.test/)
 const { drive } = driver

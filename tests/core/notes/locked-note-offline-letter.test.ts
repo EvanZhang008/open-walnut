@@ -17,10 +17,10 @@ const DRAIN = 'd-companion-1-abc'
 const logFile = (entries: ConflictEntry[]): ConflictLogFile =>
   ({ v: 2, drainId: DRAIN, hostKey: 'companion', home: '/tmp/x', startedAt: '2026-11-25T00:00:00.000Z', entries })
 const EDIT: ConflictEntry = {
-  kind: 'note', seq: 1, recordKind: 'note', notePath: 'Private/Diary.md', why: 'locked', kept: 'mac',
+  kind: 'note', seq: 1, recordKind: 'note', notePath: 'Garden/Seed list.md', why: 'locked', kept: 'mac',
   replica: 'A line typed on the phone.', reason: 'the note is locked on the Mac, so a change made while away was not applied',
 }
-const DELETE: ConflictEntry = { kind: 'note', seq: 2, recordKind: 'note', notePath: 'Private/Old.md', why: 'locked', kept: 'mac' }
+const DELETE: ConflictEntry = { kind: 'note', seq: 2, recordKind: 'note', notePath: 'Garden/Old.md', why: 'locked', kept: 'mac' }
 
 describe('the letter for a change to a locked note', () => {
   it('names the file the away text is kept in, as plain text, in every letter language', () => {

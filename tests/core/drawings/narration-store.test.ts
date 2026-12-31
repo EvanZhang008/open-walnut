@@ -131,13 +131,13 @@ describe('a file left behind or belonging to another drawing', () => {
   })
 
   it('a rename onto a name with a leftover file takes its own takes along and leaves nothing behind', async () => {
-    const doc = await newDrawing('Moving in')
+    const doc = await newDrawing('Seed list')
     await saveNarrationTake(doc.path, take('mine'))
-    await fs.writeFile(vault('inbox/New home.narration.json'), JSON.stringify({ version: 1, scene: 'inbox/Gone.excalidraw', takes: [take('ghost')] }))
-    const renamed = await renameDrawing(doc.path, doc.revision, 'New home')
-    expect(renamed.path).toBe('inbox/New home.excalidraw')
+    await fs.writeFile(vault('inbox/Garden beds.narration.json'), JSON.stringify({ version: 1, scene: 'inbox/Gone.excalidraw', takes: [take('ghost')] }))
+    const renamed = await renameDrawing(doc.path, doc.revision, 'Garden beds')
+    expect(renamed.path).toBe('inbox/Garden beds.excalidraw')
     expect((await readNarration(renamed.path)).map((t) => t.id)).toEqual(['mine'])
-    await expect(fs.stat(vault('inbox/Moving in.narration.json'))).rejects.toThrow()
+    await expect(fs.stat(vault('inbox/Seed list.narration.json'))).rejects.toThrow()
   })
 
   it('a save after the drawing was deleted makes no file at the old name', async () => {

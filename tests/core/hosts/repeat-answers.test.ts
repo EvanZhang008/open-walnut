@@ -1,9 +1,8 @@
 /**
  * A final answer about an id with no run (a job the host does not hold, a copy Walnut does not
  * hold) says it is final, counts the reads of it, and a repeat logs at info, not warn
- * (src/core/hosts/repeat-answers.ts). 2026-11-22: a host_exec call's answer was lost while the
- * Mac's disk was full, and a session's shell loop read that job id every 10 s for 40 minutes, a
- * 404 warn line each, until the log-spike alarm rang.
+ * (src/core/hosts/repeat-answers.ts). When a host_exec call's answer is lost, a caller's shell loop
+ * can keep reading that job id; a 404 warn line per read would set off the log-spike alarm.
  *
  * The class guard: every place that answers such an id goes through noteFinalAnswer, and every
  * route that answers a host refusal marks its repeats, so a new member of either cannot log a warn
@@ -68,7 +67,7 @@ describe('request log: a repeated final answer', () => {
 })
 
 /** One host call through the request logger and the refusal mark: its warn and info lines, and the `repeats` its answer carries. */
-function fire(status: number, opId: string | undefined, url = '/api/v1/hosts/clouddev/exec', code = status === 429 ? 'busy' : 'exec_grant_required', body: unknown = { command: `echo ${opId ?? 'none'}` }, sid = '', data0: Record<string, unknown> = {}): { warn: number; info: number; repeats?: unknown } {
+function fire(status: number, opId: string | undefined, url = '/api/v1/hosts/box-two/exec', code = status === 429 ? 'busy' : 'exec_grant_required', body: unknown = { command: `echo ${opId ?? 'none'}` }, sid = '', data0: Record<string, unknown> = {}): { warn: number; info: number; repeats?: unknown } {
   const warn = vi.spyOn(log.web, 'warn')
   const info = vi.spyOn(log.web, 'info')
   const res = new EventEmitter() as unknown as Response & EventEmitter
@@ -89,9 +88,9 @@ function fire(status: number, opId: string | undefined, url = '/api/v1/hosts/clo
 }
 
 describe('request log: a full cap is one warn line per caller and host each clock hour', () => {
-  // 2026-11-23: eight host_exec calls waited for a slot on clouddev, each asked again by the gateway
+  // 2026-11-23: eight host_exec calls waited for a slot on box-two, each asked again by the gateway
   // under its own op id about every 5 s: 92 warn lines in ten minutes. 2026-12-06: two calls under
-  // their own run ids (no op id), 39 in three minutes. 2026-12-11: clouddev's eight places full at
+  // their own run ids (no op id), 39 in three minutes. 2026-12-11: box-two's eight places full at
   // load 90, and 33 calls from the Mac's CLI in an hour, each a NEW call under a new id that waited
   // 20 s: keyed on the call, each was a first again. A full cap is one condition, whichever call meets it.
   const inOneHour = (body: () => void) => {
@@ -145,7 +144,7 @@ describe('request log: a full cap is one warn line per caller and host each cloc
       expect(fire(429, 'oc-a-0')).toEqual({ warn: 1, info: 0 })
       expect(fire(429, 'oc-a-0', undefined, 'busy', undefined, 'sid-b')).toEqual({ warn: 1, info: 0 })
       expect(fire(429, 'oc-a-0', '/api/v1/hosts/olddev/exec')).toEqual({ warn: 1, info: 0 })
-      expect(fire(429, 'oc-a-0', '/api/v1/hosts/clouddev/http')).toEqual({ warn: 1, info: 0 })
+      expect(fire(429, 'oc-a-0', '/api/v1/hosts/box-two/http')).toEqual({ warn: 1, info: 0 })
     })
   })
 
@@ -193,11 +192,11 @@ describe('request log: a full cap is one warn line per caller and host each cloc
 })
 
 describe('request log: the same request refused the same way again', () => {
-  // 2026-11-30: a session's wait loop on another Mac asked host_exec on this Mac every minute to look
-  // at a file in ~/Downloads; each call (its own op id and run id) was refused 409 may_prompt, a warn
-  // line each, until the log-spike alarm rang.
+  // A wait loop can repeat one host_exec command that is refused 409 may_prompt each time. Each call
+  // has its own op id and run id, so repeats are matched without them; a warn line per call would set
+  // off the log-spike alarm.
   const url = '/api/v1/hosts/__local__/exec'
-  const poll = (jobId: string, command = 'ls -l ~/Downloads/Xcode.xip', sid = 'sid-a') =>
+  const poll = (jobId: string, command = 'ls -l ~/Downloads/seed-list.txt', sid = 'sid-a') =>
     fire(409, `oc-${jobId}-0`, url, 'may_prompt', { command, job_id: `hx-${jobId}`, wait_ms: 15000 }, sid)
 
   it('the first refusal is a warn line; each repeat of it is info and says how many came before', () => {
@@ -210,8 +209,8 @@ describe('request log: the same request refused the same way again', () => {
     expect(poll('1')).toEqual({ warn: 1, info: 0 })
     expect(poll('2', 'ls -l ~/Documents')).toEqual({ warn: 1, info: 0 })
     expect(poll('3', undefined, 'sid-b')).toEqual({ warn: 1, info: 0 })
-    const same = { command: 'ls -l ~/Downloads/Xcode.xip', wait_ms: 15000 }
-    expect(fire(409, 'oc-4-0', '/api/v1/hosts/clouddev/exec', 'may_prompt', { ...same, job_id: 'hx-4' }, 'sid-a')).toEqual({ warn: 1, info: 0 })
+    const same = { command: 'ls -l ~/Downloads/seed-list.txt', wait_ms: 15000 }
+    expect(fire(409, 'oc-4-0', '/api/v1/hosts/box-two/exec', 'may_prompt', { ...same, job_id: 'hx-4' }, 'sid-a')).toEqual({ warn: 1, info: 0 })
     expect(fire(409, 'oc-5-0', url, 'makes_sound', { ...same, job_id: 'hx-5' }, 'sid-a')).toEqual({ warn: 1, info: 0 })
   })
 
@@ -235,10 +234,10 @@ describe('request log: the same request refused the same way again', () => {
   })
 
   it('a host_copy poll for a file not yet there is one warn line, though the CLI gives each call its own copy_id', () => {
-    // 2026-12-15: a session's shell loop asked host_copy every 4 s for a .done file on clouddev before
+    // 2026-12-15: a session's shell loop asked host_copy every 4 s for a .done file on box-two before
     // it was written; each call (its own copy_id) answered 404 source_missing, a warn line each.
     const copy = (id: string) => fire(404, `oc-${id}-0`, '/api/v1/host-copy', 'source_missing',
-      { from_host: 'clouddev', from: '/tmp/rl/cmd/s06.done', to_host: '__local__', to: '/tmp/s06.done', copy_id: `hc-${id}` }, 'sid-copy')
+      { from_host: 'box-two', from: '/tmp/rl/cmd/s06.done', to_host: '__local__', to: '/tmp/s06.done', copy_id: `hc-${id}` }, 'sid-copy')
     expect(copy('1')).toEqual({ warn: 1, info: 0 })
     expect(copy('2')).toEqual({ warn: 0, info: 1, repeats: 1 })
   })
@@ -258,7 +257,7 @@ describe('request log: the same request refused the same way again', () => {
 })
 
 /** A host call answered 503 with `code` through the request logger, its body sent with res.json as a route does. */
-function away(jobId: string, { host = 'clouddev', sid = 'sid-a', code = 'host_offline', late = false } = {}): { warn: number; info: number } {
+function away(jobId: string, { host = 'box-two', sid = 'sid-a', code = 'host_offline', late = false } = {}): { warn: number; info: number } {
   const warn = vi.spyOn(log.web, 'warn')
   const info = vi.spyOn(log.web, 'info')
   const url = `/api/v1/hosts/${host}/exec/${jobId}?offset=93&wait_ms=20000`
@@ -293,9 +292,9 @@ describe('request log: a host that is away, polled through the outage', () => {
 
   /** The same read answered 200 through the request logger: a success between two failures. */
   const answered = (jobId: string, sid: string) => {
-    const url = `/api/v1/hosts/clouddev/exec/${jobId}?offset=93&wait_ms=20000`
+    const url = `/api/v1/hosts/box-two/exec/${jobId}?offset=93&wait_ms=20000`
     const res = Object.assign(new EventEmitter(), { statusCode: 200, setHeader: () => res, getHeader: () => undefined, json: () => res }) as unknown as Response & EventEmitter
-    requestLogger({ method: 'GET', originalUrl: url, path: url.split('?')[0], params: { host: 'clouddev', jobId }, query: {}, headers: { 'x-walnut-caller-sid': sid } } as unknown as Request, res, () => {})
+    requestLogger({ method: 'GET', originalUrl: url, path: url.split('?')[0], params: { host: 'box-two', jobId }, query: {}, headers: { 'x-walnut-caller-sid': sid } } as unknown as Request, res, () => {})
     res.emit('finish')
   }
 
@@ -473,7 +472,7 @@ describe('request log: one rule refusing one caller is a few warn lines each clo
     try { vi.setSystemTime(Date.UTC(2026, 11, 22, 16, 0, 30)); body() } finally { vi.useRealTimers() }
   }
   const URL = '/api/v1/host-copy'
-  const round = (n: number, code = 'user_data_copy', sid = 's1', toHost = 'clouddev') =>
+  const round = (n: number, code = 'user_data_copy', sid = 's1', toHost = 'box-two') =>
     fire(403, undefined, URL, code, { from_host: '__local__', from: `/w/out/s1w${n}.out`, to_host: toHost, to: `/w/s1w${n}.txt` }, sid)
 
   it('a loop whose request changes each round stops warning after three', () => {

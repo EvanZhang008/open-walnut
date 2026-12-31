@@ -1,9 +1,8 @@
 /**
- * A cloud companion's owner is a computer, never a phone (2026-10-06 gate:
- * the setup banner's own example claimed the companion as "my-phone", and the
- * phone became the owner: it removed and re-paired the Mac, made API keys, and
- * the Mac's bridge was refused). Each path that can record an owner, and the
- * rules that read one, are pinned here:
+ * A cloud companion's owner is a computer, never a phone: a phone as the owner
+ * could remove and re-pair the computers and make API keys, and a computer's
+ * bridge would be refused. Each path that can record an owner, and the rules
+ * that read one, are pinned here:
  *  - the setup claim records the claimer only when its self-report says a
  *    computer (the setup wizard sends one); a claim that says nothing, or says
  *    a phone, records none, and the first computer to mint becomes the owner;
@@ -12,7 +11,7 @@
  *  - only a mint records an owner by the first come rule (a revoke does not);
  *  - the operator naming the owner it already named writes nothing;
  *  - the sentence a refused computer hears is true about the owner.
- * Plus the three survivors of the gate's mutants: a failed set-aside stops the
+ * Three more rules are pinned: a failed set-aside stops the
  * write (N02), a box holding only machine credentials is claimed (N08), and a
  * proof records nobody while another device owns machine credentials (N10).
  * Real files in a throwaway data dir, through the real locked write.
@@ -147,7 +146,7 @@ describe('the setup claim records a computer only', () => {
     await pair('tablet-x')
     // The Mac's bridge job, then its new host: the first computer to mint is the owner.
     expect((await mintMachineCredential('bridge-local', { by: { token: mac } })).name).toBe('bridge-local')
-    expect((await mintMachineCredential('bridge-devbox0', { by: { token: mac } })).name).toBe('bridge-devbox0')
+    expect((await mintMachineCredential('bridge-box-one', { by: { token: mac } })).name).toBe('bridge-box-one')
     expect(await ownerName()).toBe('gate-mac via mint')
     // The laptop now has none of the owner's rights.
     expect(await refusal(revokeDeviceAs('phone-a', { by: { token: laptop.token } }))).toMatchObject({ status: 403 })

@@ -11,7 +11,7 @@ const task = (id: string, tags: string[], extra: Partial<Task> = {}) => ({ id, t
 
 describe('matter keys', () => {
   it('reads ids from ticket, issue and review tags, a URL by its id segment', () => {
-    expect(allMatterKeysOfTask(task('a', ['ticket:TKT-1101', 'ticket:https://tickets.example.com/00000000-0000-4000-8000-000000000101', 'issue:https://example.com/org/app/issues/42', 'project:alpha', 'sev:2'])))
+    expect(allMatterKeysOfTask(task('a', ['ticket:TKT-1101', 'ticket:https://tickets.example.com/00000000-0000-4000-8000-000000000101', 'issue:https://example.com/org/app/issues/42', 'project:alpha', 'size:2'])))
       .toEqual(['tkt-1101', '00000000-0000-4000-8000-000000000101', 'app/issues/42'])
   })
 
@@ -21,11 +21,11 @@ describe('matter keys', () => {
   })
 
   it('finds a known key as a whole token in any language, never inside a longer id or a plain word', () => {
-    const known = new Set(['tkt-1101', 'alm-2203'])
+    const known = new Set(['tkt-1101', 'lib-2203'])
     // "New **TKT-1101** (confirmed)" in Chinese.
     expect(matterKeysInText('\u65b0 **TKT-1101**\uff08\u5df2\u786e\u8ba4\uff09', known)).toEqual(['tkt-1101'])
     expect(matterKeysInText('See TKT-11011 and xTKT-1101', known)).toEqual([])
-    expect(matterKeysInText('Alarm ALM-2203.', known)).toEqual(['alm-2203'])
+    expect(matterKeysInText('Shelf LIB-2203.', known)).toEqual(['lib-2203'])
     expect(matterKeysInText('', known)).toEqual([])
   })
 
@@ -55,13 +55,13 @@ describe('matterReportsOf: another team\'s latest word on the matter', () => {
   const now = Date.parse('2026-11-18T19:00:00Z')
   const at = new Date(now - 60_000).toISOString()
   const asker = task('ask-0001', [], { project: 'A' } as Partial<Task>)
-  const reporter = (extra: Partial<Task>) => task('rep-0001', ['ticket:TKT-1800'], { project: 'B', user_status: { state: 'working', now: 'Switched back', at }, ...extra } as Partial<Task>)
+  const reporter = (extra: Partial<Task>) => task('rep-0001', ['ticket:TKT-1800'], { project: 'B', user_status: { state: 'working', now: 'Shed repainted', at }, ...extra } as Partial<Task>)
   const index = (all: Task[]) => matterIndex(all)
 
   it('reads it, but not from a task folded under the asker or waiting on it, nor an old one', () => {
     const keys = new Set(['tkt-1800'])
     let all = [asker, reporter({})]
-    expect(matterReportsOf('ask-0001', keys, all, index(all).own, now).map((r) => r.said)).toEqual(['Switched back'])
+    expect(matterReportsOf('ask-0001', keys, all, index(all).own, now).map((r) => r.said)).toEqual(['Shed repainted'])
     all = [asker, reporter({ user_status: { state: 'waiting', now: 'Waits on the lead', at, sameAsk: { id: 'ask-0001' } } as never })]
     expect(matterReportsOf('ask-0001', keys, all, index(all).own, now)).toEqual([])
     all = [asker, reporter({ user_status: { state: 'waiting', now: 'x', at, waitingOn: 'ask-0001 to decide' } as never })]
@@ -76,13 +76,13 @@ describe('matterReportsOf: another team\'s latest word on the matter', () => {
     const below = task('sub-0001', [], { project: 'B', parent_task_id: 'rep-0001' } as Partial<Task>)
     let all = [asker, reporter({ user_status: { state: 'working', now: 'The seed list is written', at } as never }), below]
     expect(matterReportsOf('ask-0001', keys, all, index(all).own, now)).toEqual([])
-    all = [asker, reporter({ user_status: { state: 'working', now: 'TKT-1800 switched back', at } as never }), below]
-    expect(matterReportsOf('ask-0001', keys, all, index(all).own, now).map((r) => r.said)).toEqual(['TKT-1800 switched back'])
-    // A task with no tasks under it (an alarm with several tickets of one matter): its line is about it, named or not.
-    const alarm = task('rep-0001', ['ticket:TKT-1800', 'ticket:TKT-1801'], { project: 'B', user_status: { state: 'working', now: 'Switched back', at } } as Partial<Task>)
-    all = [asker, alarm]
-    expect(matterReportsOf('ask-0001', keys, all, index(all).own, now).map((r) => r.said)).toEqual(['Switched back'])
+    all = [asker, reporter({ user_status: { state: 'working', now: 'TKT-1800 shed repainted', at } as never }), below]
+    expect(matterReportsOf('ask-0001', keys, all, index(all).own, now).map((r) => r.said)).toEqual(['TKT-1800 shed repainted'])
+    // A task with no tasks under it, even one tagged with several tickets: its line is about its matter, named or not.
+    const single = task('rep-0001', ['ticket:TKT-1800', 'ticket:TKT-1801'], { project: 'B', user_status: { state: 'working', now: 'Shed repainted', at } } as Partial<Task>)
+    all = [asker, single]
+    expect(matterReportsOf('ask-0001', keys, all, index(all).own, now).map((r) => r.said)).toEqual(['Shed repainted'])
     all = [asker, reporter({})]
-    expect(matterReportsOf('ask-0001', keys, all, index(all).own, now).map((r) => r.said)).toEqual(['Switched back'])
+    expect(matterReportsOf('ask-0001', keys, all, index(all).own, now).map((r) => r.said)).toEqual(['Shed repainted'])
   })
 })

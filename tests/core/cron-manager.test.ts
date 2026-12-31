@@ -1047,7 +1047,7 @@ describe('applyJobPatch', () => {
 });
 
 // ══════════════════════════════════════════════════════════════════════
-// BAR-RAISE: Additional unit tests for edge cases and deeper coverage
+// Additional unit tests for edge cases and deeper coverage
 // ══════════════════════════════════════════════════════════════════════
 
 // ── Schedule edge cases ──

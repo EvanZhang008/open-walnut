@@ -201,7 +201,7 @@ describe('importExternalSessions — one task per session', () => {
     setHost('__local__', {
       candidates: [
         candidate({ sessionId: 'a-1', title: 'Fix the login bug' }),
-        candidate({ sessionId: 'a-2', title: '排查 Bedrock proxy 502 错误' }),
+        candidate({ sessionId: 'a-2', title: '整理 garden seed 100 清单' }),
       ],
     });
 
@@ -214,7 +214,7 @@ describe('importExternalSessions — one task per session', () => {
     expect(t1.id).not.toBe(t2.id);
     // Task title IS the session's auto-generated name.
     expect(t1.title).toBe('Fix the login bug');
-    expect(t2.title).toBe('排查 Bedrock proxy 502 错误');
+    expect(t2.title).toBe('整理 garden seed 100 清单');
     // Both grouped under the host's project.
     expect(t1.project).toBe(externalImportProject('__local__'));
     expect(t2.project).toBe(t1.project);

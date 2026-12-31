@@ -73,7 +73,7 @@ describe('step two of a two-step sign in', () => {
 describe('the account the page names (a change form, a username it filled in)', () => {
   // The shop's own logins, the most recently used first: alex@ ('shop') then the work account.
   const items = tiersFor(VAULT, 'http://shop.lab.test:3650/account/password').first
-  it('that login first and alone, the others under Other logins, however recently they were used (R2-12)', () => {
+  it('that login first and alone, the others under Other logins, however recently they were used', () => {
     const r = namedFirst(items, 'alex.work@lab.test')!
     expect(ids(r.items)).toEqual(['work'])
     expect(ids(r.more)).toEqual(['shop', 'parent'])
@@ -161,9 +161,9 @@ describe('frameOnSite: the frames of a tab a fill may go to', () => {
   it('the top page and frames of its origin', () => {
     expect(frameOnSite('https://shop.example.com/a', 'https://shop.example.com/b')).toBe(true)
   })
-  it('a frame of another origin on the same site: the site\'s own sign-in host (2026-11-17, idmsa.apple.com)', () => {
-    expect(frameOnSite('https://idmsa.apple.com/appleauth/auth/signin', 'https://appstoreconnect.apple.com/login')).toBe(true)
-    expect(frameOnSite('https://idmsa.apple.com/x', 'https://developer.apple.com/account')).toBe(true)
+  it('a frame of another origin on the same site: the site\'s own sign-in host', () => {
+    expect(frameOnSite('https://auth.example.com/embed/auth/signin', 'https://library.example.com/login')).toBe(true)
+    expect(frameOnSite('https://auth.example.com/x', 'https://garden.example.com/account')).toBe(true)
     expect(frameOnSite('https://login.example.co.uk/', 'https://www.example.co.uk/')).toBe(true)
   })
   it('never another site, another scheme, a sandboxed or a non-web frame', () => {
@@ -188,8 +188,8 @@ describe('oneRowPerLogin: the same login saved twice is one row', () => {
   it('keeps the first of each username and password, across lists; another password, another user or no user stay', async () => {
     asked.length = 0
     const [first, others] = await oneRowPerLogin([
-      [row('a1', 'zc@example.com'), row('a2', ' ZC@example.com '), row('a3', 'zc@example.com'), row('b1', 'evan@example.com'), row('c1'), row('c2')],
-      [row('o1', 'zc@example.com')],
+      [row('a1', 'alice@example.com'), row('a2', ' ALICE@example.com '), row('a3', 'alice@example.com'), row('b1', 'bob@example.com'), row('c1'), row('c2')],
+      [row('o1', 'alice@example.com')],
     ], digestOf)
     expect(first.map((r) => r.id)).toEqual(['a1', 'a3', 'b1', 'c1', 'c2'])
     expect(others.map((r) => r.id)).toEqual([])

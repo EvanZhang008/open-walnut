@@ -1,11 +1,11 @@
 /**
  * `take` in Safari (packages/browser-extension/src/agent.ts), against a fake Safari.
  *
- * 2026-12-22, read in the user's Safari 27.3: the window `focused` flag (and so "the window used
- * last") names one window whoever is in it, and Walnut's agent window, made behind the others,
- * carries it. The guard "never the tab the person is on" then looked at the agent window's front
- * tab, and the tab in front of the person's own window could be taken under their eyes. In
- * Safari the front tab of any window of the person's is refused.
+ * In Safari the window `focused` flag (and so "the window used last") names one window whoever is
+ * in it, and Walnut's agent window, made behind the others, can carry it. A guard "never the tab
+ * the person is on" that trusts the flag looks at the agent window's front tab, and leaves the tab
+ * in front of the person's own window free to be taken. So in Safari the front tab of any window
+ * of the person's is refused.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -51,8 +51,8 @@ beforeEach(() => {
   fake.focus = {}
   fake.loads = []
   fake.tabs = new Map([
-    [31, { id: 31, windowId: 3, url: 'https://shop.example.test/', active: true, status: 'complete' }],
-    [11, { id: 11, windowId: 1, url: 'https://mail.example.test/inbox', active: true, status: 'complete' }],
+    [31, { id: 31, windowId: 3, url: 'https://bakery.example.test/', active: true, status: 'complete' }],
+    [11, { id: 11, windowId: 1, url: 'https://garden.example.test/seed-list', active: true, status: 'complete' }],
     [12, { id: 12, windowId: 1, url: 'https://docs.example.test/', active: false, status: 'complete' }],
   ])
 })
@@ -121,8 +121,8 @@ describe('Safari: a page no message reaches is loaded again only when it is the 
   it.each<[string, number, () => void, boolean]>([
     ['a tab an agent holds in the agent window', 31, () => hold(31, {}), true],
     // (Its own tab id: one tab is loaded again once in a while, page-reach.ts RELOAD_AGAIN_MS.)
-    ['a page agents left in the agent window, held by nobody', 34, () => { fake.tabs.set(34, { id: 34, windowId: 3, url: 'https://shop.example.test/left', active: false, status: 'complete' }); (fake.session.agentMade as Record<string, number>)[34] = 0 }, true],
-    ['a tab in the agent window opened from a tab of the person\'s', 35, () => { fake.tabs.set(35, { id: 35, windowId: 3, url: 'https://shop.example.test/popup', active: false, status: 'complete' }); hold(35, { fromPerson: true }) }, false],
+    ['a page agents left in the agent window, held by nobody', 34, () => { fake.tabs.set(34, { id: 34, windowId: 3, url: 'https://bakery.example.test/left', active: false, status: 'complete' }); (fake.session.agentMade as Record<string, number>)[34] = 0 }, true],
+    ['a tab in the agent window opened from a tab of the person\'s', 35, () => { fake.tabs.set(35, { id: 35, windowId: 3, url: 'https://bakery.example.test/popup', active: false, status: 'complete' }); hold(35, { fromPerson: true }) }, false],
     ['a tab the person handed over', 12, () => hold(12, { handed: 'example.test' }), false],
     ['a tab an agent took from the person', 12, () => hold(12, { taken: true }), false],
     ['a tab an agent holds in a window of the person\'s', 12, () => hold(12, {}), false],
@@ -134,7 +134,7 @@ describe('Safari: a page no message reaches is loaded again only when it is the 
   }, 60_000)
 
   it('a page in the agent window that no agent made or holds (the person took it back with Stop) is theirs: never loaded again', async () => {
-    fake.tabs.set(32, { id: 32, windowId: 3, url: 'https://bank.example.test/account', active: false, status: 'complete' })
+    fake.tabs.set(32, { id: 32, windowId: 3, url: 'https://library.example.test/shelf-labels', active: false, status: 'complete' })
     expect(await loadedAgain(32)).toBe(false)
   }, 60_000)
 })

@@ -1,7 +1,7 @@
 /**
  * A found host that cannot be added or cannot connect is ONE Notifications entry, never a block on
- * Home (src/core/hosts/found-host-alert.ts). Until 2026-11-13 a Mac found in ~/.ssh/config read
- * "Could not connect" on Home after every reload; that state belongs in Notifications only.
+ * Home (src/core/hosts/found-host-alert.ts). A Mac found in ~/.ssh/config must not
+ * read "Could not connect" on Home after every reload; that state belongs in Notifications only.
  * And a host answered Not now stays answered.
  *
  * Real: config.yaml and notifications.json in a temp Walnut home, getConfig, the marks' writes,
@@ -51,9 +51,9 @@ beforeEach(async () => {
     hosts_found: { asking_since: '2026-11-01T00:00:00.000Z' },
     net: { enabled: true },
     hosts: {
-      // The reported case: found in ~/.ssh/config, said Connect to once; it is a Mac.
-      'studio-mac': { hostname: '10.20.30.40', user: 'sam', discovered: true, connect: 'yes', enabled: true },
-      'Studio-MacBook': { hostname: 'Studio-MacBook.walnut-net.invalid', label: 'Studio-MacBook', transport: 'net', endpoint: MAC, enabled: true },
+      // Found in ~/.ssh/config and answered with Connect; it is a Mac.
+      'box-one': { hostname: '10.20.30.40', user: 'alice', discovered: true, connect: 'yes', enabled: true },
+      'Box-Two': { hostname: 'Box-Two.walnut-net.invalid', label: 'Box-Two', transport: 'net', endpoint: MAC, enabled: true },
       devbox: { hostname: 'devbox.example.test', label: 'Dev box', discovered: true, connect: 'yes', enabled: true },
       labbox: { hostname: 'labbox.example.test', discovered: true, connect: 'ask', enabled: false },
       mine: { hostname: 'mine.example.test', enabled: true },
@@ -63,80 +63,80 @@ beforeEach(async () => {
 
 describe('a found host that is not Linux', () => {
   it('its first answer marks it off for good, leaves every list, and raises one entry that says how to add it', async () => {
-    await handleFoundHostPhase(failed('studio-mac', notLinuxSentence('studio-mac', 'Darwin')), newFoundHostAlertMemory(), deps)
-    expect((await stored())['studio-mac']).toMatchObject({ connect: 'yes', enabled: false, not_offered: { reason: 'not_linux', os: 'Darwin', target: { hostname: '10.20.30.40', user: 'sam' } } })
+    await handleFoundHostPhase(failed('box-one', notLinuxSentence('box-one', 'Darwin')), newFoundHostAlertMemory(), deps)
+    expect((await stored())['box-one']).toMatchObject({ connect: 'yes', enabled: false, not_offered: { reason: 'not_linux', os: 'Darwin', target: { hostname: '10.20.30.40', user: 'alice' } } })
     const hosts = (await getConfig()).hosts
     expect(consentedFoundHosts(hosts).map((h) => h.host)).toEqual(['devbox'])
     expect(foundHostsToAsk(hosts).map((h) => h.host)).toEqual(['labbox'])
-    expect(firstRunHostRows(hosts).map((r) => r.alias)).not.toContain('studio-mac')
+    expect(firstRunHostRows(hosts).map((r) => r.alias)).not.toContain('box-one')
     const cards = await feed()
     expect(cards).toHaveLength(1)
     expect(cards[0]).toMatchObject({
-      dedupKey: foundHostCardKey('studio-mac'), kind: 'operation-error', severity: 'warning', host: 'studio-mac',
-      title: 'studio-mac cannot be added over SSH', recoveryKey: 'host:studio-mac',
+      dedupKey: foundHostCardKey('box-one'), kind: 'operation-error', severity: 'warning', host: 'box-one',
+      title: 'box-one cannot be added over SSH', recoveryKey: 'host:box-one',
       action: { label: 'Open Remote Hosts', to: '/settings#remote-hosts' },
     })
-    expect(cards[0].body).toMatch(/^studio-mac is a Mac, and Walnut adds only Linux machines/)
+    expect(cards[0].body).toMatch(/^box-one is a Mac, and Walnut adds only Linux machines/)
     expect(cards[0].body).toContain('Settings › Remote Hosts › Add host › Join a machine with a link')
   })
 
   it('one entry however many failures, reloads or restarts; dismissed, it does not come back', async () => {
     for (let restart = 0; restart < 3; restart++) {
       const mem = newFoundHostAlertMemory()
-      for (let i = 0; i < 3; i++) await handleFoundHostPhase(failed('studio-mac', notLinuxSentence('studio-mac', 'Darwin')), mem, deps)
+      for (let i = 0; i < 3; i++) await handleFoundHostPhase(failed('box-one', notLinuxSentence('box-one', 'Darwin')), mem, deps)
     }
-    expect((await feed()).map((n) => n.dedupKey)).toEqual([foundHostCardKey('studio-mac')])
-    await dismissNotifications({ dedupKeys: [foundHostCardKey('studio-mac')] })
+    expect((await feed()).map((n) => n.dedupKey)).toEqual([foundHostCardKey('box-one')])
+    await dismissNotifications({ dedupKeys: [foundHostCardKey('box-one')] })
     // Turned back on by hand and still a Mac: marked off again, and the dismissed entry stays gone.
-    await updateConfig({ hosts: { ...(await stored()), 'studio-mac': { ...(await stored())['studio-mac'], enabled: true } } } as never)
-    await handleFoundHostPhase(failed('studio-mac', notLinuxSentence('studio-mac', 'Darwin')), newFoundHostAlertMemory(), deps)
-    expect((await stored())['studio-mac'].enabled).toBe(false)
+    await updateConfig({ hosts: { ...(await stored()), 'box-one': { ...(await stored())['box-one'], enabled: true } } } as never)
+    await handleFoundHostPhase(failed('box-one', notLinuxSentence('box-one', 'Darwin')), newFoundHostAlertMemory(), deps)
+    expect((await stored())['box-one'].enabled).toBe(false)
     expect(await feed()).toEqual([])
   })
 
   it('a connect that works later clears the mark (the alias names another machine now)', async () => {
-    await handleFoundHostPhase(failed('studio-mac', notLinuxSentence('studio-mac', 'Darwin')), newFoundHostAlertMemory(), deps)
-    await handleFoundHostPhase({ host: 'studio-mac', phase: 'connected' }, newFoundHostAlertMemory(), deps)
-    expect((await stored())['studio-mac']).not.toHaveProperty('not_offered')
+    await handleFoundHostPhase(failed('box-one', notLinuxSentence('box-one', 'Darwin')), newFoundHostAlertMemory(), deps)
+    await handleFoundHostPhase({ host: 'box-one', phase: 'connected' }, newFoundHostAlertMemory(), deps)
+    expect((await stored())['box-one']).not.toHaveProperty('not_offered')
   })
 
   it('the mark holds only for its target: an edit to another HostName asks the host again, still off', async () => {
-    await handleFoundHostPhase(failed('studio-mac', notLinuxSentence('studio-mac', 'Darwin')), newFoundHostAlertMemory(), deps)
+    await handleFoundHostPhase(failed('box-one', notLinuxSentence('box-one', 'Darwin')), newFoundHostAlertMemory(), deps)
     // A hand edit from an editor that does not know the field: the mark is kept, on its old target.
-    const { not_offered: _m, ...edited } = (await stored())['studio-mac']
-    await updateConfig({ hosts: { ...(await stored()), 'studio-mac': { ...edited, hostname: '10.20.30.50' } } } as never)
-    expect((await stored())['studio-mac']).toMatchObject({ not_offered: { target: { hostname: '10.20.30.40' } } })
+    const { not_offered: _m, ...edited } = (await stored())['box-one']
+    await updateConfig({ hosts: { ...(await stored()), 'box-one': { ...edited, hostname: '10.20.30.50' } } } as never)
+    expect((await stored())['box-one']).toMatchObject({ not_offered: { target: { hostname: '10.20.30.40' } } })
     // The read asks it again, off until answered, and every list offers it.
     const hosts = (await getConfig()).hosts
-    expect(hosts['studio-mac']).toMatchObject({ hostname: '10.20.30.50', connect: 'ask', enabled: false })
-    expect(hosts['studio-mac']).not.toHaveProperty('not_offered')
-    expect(foundHostsToAsk(hosts).map((h) => h.host)).toEqual(['studio-mac', 'labbox'])
-    expect(firstRunHostRows(hosts).map((r) => r.alias)).toContain('studio-mac')
+    expect(hosts['box-one']).toMatchObject({ hostname: '10.20.30.50', connect: 'ask', enabled: false })
+    expect(hosts['box-one']).not.toHaveProperty('not_offered')
+    expect(foundHostsToAsk(hosts).map((h) => h.host)).toEqual(['box-one', 'labbox'])
+    expect(firstRunHostRows(hosts).map((r) => r.alias)).toContain('box-one')
     // The person's Connect is written without the old mark.
-    expect(await answerFoundHost('studio-mac', 'yes')).toMatchObject({ ok: true })
-    expect((await stored())['studio-mac']).toMatchObject({ hostname: '10.20.30.50', connect: 'yes' })
-    expect((await stored())['studio-mac']).not.toHaveProperty('not_offered')
+    expect(await answerFoundHost('box-one', 'yes')).toMatchObject({ ok: true })
+    expect((await stored())['box-one']).toMatchObject({ hostname: '10.20.30.50', connect: 'yes' })
+    expect((await stored())['box-one']).not.toHaveProperty('not_offered')
   })
 
   it('a start whose ~/.ssh/config moved the alias writes the host back to asking', async () => {
-    await handleFoundHostPhase(failed('studio-mac', notLinuxSentence('studio-mac', 'Darwin')), newFoundHostAlertMemory(), deps)
+    await handleFoundHostPhase(failed('box-one', notLinuxSentence('box-one', 'Darwin')), newFoundHostAlertMemory(), deps)
     const rows = await stored()
-    rows['studio-mac'] = { ...rows['studio-mac'], scanned: { hostname: '10.20.30.40', user: 'sam' } }
+    rows['box-one'] = { ...rows['box-one'], scanned: { hostname: '10.20.30.40', user: 'alice' } }
     const doc = { hosts: rows, hosts_found: { asking_since: '2026-11-01T00:00:00.000Z' } } as Record<string, unknown>
     const facts = { sessionHosts: new Set<string>(), taskHosts: new Set<string>(), connectedHosts: new Set<string>(), serverHosts: new Set<string>() }
     // Same target in ~/.ssh/config: the mark stands.
-    settleFoundHostsDoc(doc, { facts, scanned: new Map([['studio-mac', { alias: 'studio-mac', hostname: '10.20.30.40', user: 'sam' }]]), now: new Date() })
-    expect((doc.hosts as typeof rows)['studio-mac']).toMatchObject({ connect: 'yes', enabled: false, not_offered: { reason: 'not_linux' } })
-    settleFoundHostsDoc(doc, { facts, scanned: new Map([['studio-mac', { alias: 'studio-mac', hostname: 'build-box.example.test', user: 'sam' }]]), now: new Date() })
-    const row = (doc.hosts as typeof rows)['studio-mac']
+    settleFoundHostsDoc(doc, { facts, scanned: new Map([['box-one', { alias: 'box-one', hostname: '10.20.30.40', user: 'alice' }]]), now: new Date() })
+    expect((doc.hosts as typeof rows)['box-one']).toMatchObject({ connect: 'yes', enabled: false, not_offered: { reason: 'not_linux' } })
+    settleFoundHostsDoc(doc, { facts, scanned: new Map([['box-one', { alias: 'box-one', hostname: 'build-box.example.test', user: 'alice' }]]), now: new Date() })
+    const row = (doc.hosts as typeof rows)['box-one']
     expect(row).toMatchObject({ hostname: 'build-box.example.test', connect: 'ask', enabled: false })
     expect(row).not.toHaveProperty('not_offered')
   })
 
   it('a host Walnut said yes to for an older row is marked off without an entry', async () => {
-    await updateConfig({ hosts: { ...(await stored()), 'studio-mac': { ...(await stored())['studio-mac'], connect_by: 'walnut' } } } as never)
-    await handleFoundHostPhase(failed('studio-mac', notLinuxSentence('studio-mac', 'Darwin')), newFoundHostAlertMemory(), deps)
-    expect((await stored())['studio-mac']).toMatchObject({ enabled: false, not_offered: { reason: 'not_linux' } })
+    await updateConfig({ hosts: { ...(await stored()), 'box-one': { ...(await stored())['box-one'], connect_by: 'walnut' } } } as never)
+    await handleFoundHostPhase(failed('box-one', notLinuxSentence('box-one', 'Darwin')), newFoundHostAlertMemory(), deps)
+    expect((await stored())['box-one']).toMatchObject({ enabled: false, not_offered: { reason: 'not_linux' } })
     expect(await feed()).toEqual([])
   })
 })
@@ -198,8 +198,8 @@ describe('Not now sticks', () => {
     // A reload reads them from the server: neither is asked or shown on Home.
     const hosts = (await getConfig()).hosts
     expect(foundHostsToAsk(hosts)).toEqual([])
-    // studio-mac is the fixture's other host said Connect to; devbox is gone from Home's setup rows.
-    expect(consentedFoundHosts(hosts).map((h) => h.host)).toEqual(['studio-mac'])
+    // box-one is the fixture's other host said Connect to; devbox is gone from Home's setup rows.
+    expect(consentedFoundHosts(hosts).map((h) => h.host)).toEqual(['box-one'])
     // A restart's settle keeps the answer.
     const doc = { hosts: rows, hosts_found: { asking_since: '2026-11-01T00:00:00.000Z' } } as Record<string, unknown>
     settleFoundHostsDoc(doc, { facts: { sessionHosts: new Set(), taskHosts: new Set(), connectedHosts: new Set(), serverHosts: new Set() }, scanned: new Map(), now: new Date() })

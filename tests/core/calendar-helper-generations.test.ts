@@ -1,10 +1,9 @@
 /**
  * The macOS helper cache must never cost the user a permission grant.
  *
- * Two behaviours are covered, both learned from a real incident: a server restart
- * recompiled the calendar helper, the ad-hoc binary's content hash changed, macOS
- * therefore saw a program it had never granted Calendars to, and the calendar read
- * back EMPTY with nothing on screen to explain it.
+ * Recompiling the calendar helper changes the ad-hoc binary's content hash, so macOS
+ * sees a program it has never granted Calendars to, and the calendar reads back EMPTY
+ * with nothing on screen to explain it. Two behaviours prevent that:
  *
  *   1. helperCacheDecision — an existing binary is only rebuilt when its source
  *      really moved, so restarts and rebuilds cannot clobber a granted binary.
@@ -153,8 +152,8 @@ describe('eventkit fallback to a generation that still holds the grant', () => {
       ? `#!/bin/sh
 case "$1" in
   status) echo '{"state":"granted"}' ;;
-  calendars) echo '[{"id":"cal-1","title":"Work","account":"iCloud","color":"#FF0000","readonly":false}]' ;;
-  list) echo '[{"id":"ev-1","calendarId":"cal-1","calendarName":"Work","account":"iCloud","title":"Ops Review","start":"2026-08-31T11:00:00","end":"2026-08-31T12:00:00","allDay":false,"readonly":false}]' ;;
+  calendars) echo '[{"id":"cal-1","title":"Garden","account":"iCloud","color":"#FF0000","readonly":false}]' ;;
+  list) echo '[{"id":"ev-1","calendarId":"cal-1","calendarName":"Garden","account":"iCloud","title":"Water the beds","start":"2026-08-10T10:00:00","end":"2026-08-10T11:00:00","allDay":false,"readonly":false}]' ;;
   *) echo '{"error":"unsupported","code":"usage"}'; exit 1 ;;
 esac
 `
@@ -193,7 +192,7 @@ esac
     const source = mod.createEventKitSource();
 
     const events = await source.listEvents('2026-08-01', '2026-08-31');
-    expect(events.map((e) => e.title)).toEqual(['Ops Review']);
+    expect(events.map((e) => e.title)).toEqual(['Water the beds']);
 
     // And the state is reported, not swallowed: an empty-looking calendar with no
     // explanation is exactly the failure this whole path exists to prevent.

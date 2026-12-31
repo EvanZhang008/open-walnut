@@ -66,8 +66,8 @@ describe('every door takes a one-button question', () => {
 
   it('the router\'s question card', () => {
     const v = personLetterVerdict({
-      ask: 'Sign the dock lease renewal before it lapses?', deadline: '2026-12-10',
-      onlyPerson: 'Only he can sign the lease, and the landlord writes nowhere else.', options: [{ label: 'I will sign it today' }],
+      ask: 'Sign the paper-boat race entry before it lapses?', deadline: '2026-12-10',
+      onlyPerson: 'Only he can sign the entry, and the race desk writes nowhere else.', options: [{ label: 'I will sign it today' }],
     }, NOW)
     expect(v.send).toBe(true)
     expect(z.object(getOp('router_route')!.input).partial().safeParse({ options: [{ label: 'I will sign it today' }] }).success).toBe(true)

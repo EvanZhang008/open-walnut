@@ -1,8 +1,8 @@
 /**
  * A host call whose answer did not come back in time, while the link stayed up, is a slow host, never
- * "Walnut lost <host>" (src/core/hosts/host-exec-target.ts hostLostError). 2026-12-10: clouddev at load
- * 110 on 48 cores answered held job reads 2 to 8 s after their wait; 36 an hour came back "Walnut lost
- * clouddev while it answered", a warn line each, and the log-spike alarm rang.
+ * "Walnut lost <host>" (src/core/hosts/host-exec-target.ts hostLostError). A host under heavy load
+ * can answer a held job read seconds after its wait. Calling each one "Walnut lost <host>" would be
+ * wrong, and a warn line for each would set off the log-spike alarm.
  *
  * The ratchet keeps it one rule: every "Walnut lost" message of src/ is made by hostLostError, so a new
  * host call cannot call its own timeout a lost host.
@@ -22,27 +22,27 @@ const closed = () => markLinkFailure(new Error('daemon command lost: exec.read: 
 
 describe('hostLostError', () => {
   it('a send whose answer ran out of time on a live link: a slow host, answerLate, still host_offline', () => {
-    const e = hostLostError('clouddev', timedOut(), { linked: true })
+    const e = hostLostError('box-one', timedOut(), { linked: true })
     expect(e).toBeInstanceOf(HostExecError)
     expect(e).toMatchObject({ status: 503, code: 'host_offline', data: { answerLate: true } })
-    expect(e.message).toBe('Walnut got no answer in time from clouddev (daemon command timeout: exec.read (12000ms) [traceId=ab12cd34]), though the link to it is up.')
+    expect(e.message).toBe('Walnut got no answer in time from box-one (daemon command timeout: exec.read (12000ms) [traceId=ab12cd34]), though the link to it is up.')
     expect(e.message).not.toMatch(/lost/)
   })
 
   it('a timeout with the link not seen up (or not known) claims no live link and is no late answer', () => {
     for (const linked of [false, undefined]) {
-      const e = hostLostError('clouddev', timedOut(), { linked })
-      expect(e.message).toBe('Walnut got no answer in time from clouddev (daemon command timeout: exec.read (12000ms) [traceId=ab12cd34]).')
+      const e = hostLostError('box-one', timedOut(), { linked })
+      expect(e.message).toBe('Walnut got no answer in time from box-one (daemon command timeout: exec.read (12000ms) [traceId=ab12cd34]).')
       expect(e.data.answerLate).toBeUndefined()
     }
   })
 
   it('a link that closed under the call: Walnut lost the host, as before, with no answerLate', () => {
-    const e = hostLostError('clouddev', closed())
+    const e = hostLostError('box-one', closed())
     expect(e).toMatchObject({ status: 503, code: 'host_offline', data: {} })
-    expect(e.message).toBe('Walnut lost clouddev while it answered (daemon command lost: exec.read: connection closed).')
+    expect(e.message).toBe('Walnut lost box-one while it answered (daemon command lost: exec.read: connection closed).')
     // An error no link tagged (a plain throw) is told as before too.
-    expect(hostLostError('clouddev', new Error('boom')).message).toBe('Walnut lost clouddev while it answered (boom).')
+    expect(hostLostError('box-one', new Error('boom')).message).toBe('Walnut lost box-one while it answered (boom).')
   })
 
   it('keeps the caller\'s words and data either way', () => {
@@ -56,10 +56,10 @@ describe('hostLostError', () => {
 
   it('during the server\'s own stop it is the stop, slow or lost, and never a late answer the log would count', () => {
     markServerStopping()
-    const slow = hostLostError('clouddev', timedOut(), { linked: true })
+    const slow = hostLostError('box-one', timedOut(), { linked: true })
     expect(slow).toMatchObject({ code: 'server_restarting' })
     expect(slow.data.answerLate).toBeUndefined()
-    expect(hostLostError('clouddev', closed())).toMatchObject({ code: 'server_restarting' })
+    expect(hostLostError('box-one', closed())).toMatchObject({ code: 'server_restarting' })
   })
 
   it('ask(): a read the host answers too late on a link still up is a slow host; a closed link is a lost one', async () => {
@@ -68,17 +68,17 @@ describe('hostLostError', () => {
       const c = { connected, heardBytes: 1_000, send: async () => { if (hears) c.heardBytes += 64; throw err } }
       return c as unknown as Parameters<typeof ask>[0]
     }
-    await expect(ask(conn(timedOut()), 'clouddev-test-host', 'exec.read', {}, 1_000)).rejects.toMatchObject({ code: 'host_offline', data: { answerLate: true } })
+    await expect(ask(conn(timedOut()), 'box-one-test-host', 'exec.read', {}, 1_000)).rejects.toMatchObject({ code: 'host_offline', data: { answerLate: true } })
     // Not linked any more, or linked by its own word but silent (a half-open socket): no late answer, no "link is up".
     for (const o of [{ connected: false }, { hears: false }]) {
-      const down = await ask(conn(timedOut(), o), 'clouddev-test-host', 'exec.read', {}, 1_000).catch((e: unknown) => e as HostExecError)
+      const down = await ask(conn(timedOut(), o), 'box-one-test-host', 'exec.read', {}, 1_000).catch((e: unknown) => e as HostExecError)
       expect(down.data.answerLate, JSON.stringify(o)).toBeUndefined()
       expect(down.message).not.toMatch(/link to it is up/)
     }
     // A link that counts nothing heard (a door link, whose `connected` is always true) cannot tell.
     const door = { connected: true, send: async () => { throw timedOut() } } as unknown as Parameters<typeof ask>[0]
-    expect((await ask(door, 'clouddev-test-host', 'exec.read', {}, 1_000).catch((e: unknown) => e as HostExecError)).data.answerLate).toBeUndefined()
-    const lost = await ask(conn(closed()), 'clouddev-test-host', 'exec.read', {}, 1_000).catch((e: unknown) => e as HostExecError)
+    expect((await ask(door, 'box-one-test-host', 'exec.read', {}, 1_000).catch((e: unknown) => e as HostExecError)).data.answerLate).toBeUndefined()
+    const lost = await ask(conn(closed()), 'box-one-test-host', 'exec.read', {}, 1_000).catch((e: unknown) => e as HostExecError)
     expect(lost).toMatchObject({ code: 'host_offline' })
     expect(lost.data.answerLate).toBeUndefined()
   })
@@ -107,7 +107,7 @@ describe('every "Walnut lost" of src/ is made by hostLostError', () => {
 
   it('the pattern sees a message and skips a comment', () => {
     expect(MESSAGE.test('    throw hostAwayError(`Walnut lost ${host} while it answered (${why}).`)')).toBe(true)
-    expect(MESSAGE.test(" * came back \"Walnut lost clouddev while it answered\", 34 in 7 deploys")).toBe(false)
+    expect(MESSAGE.test(" * came back \"Walnut lost box-one while it answered\", once per late read")).toBe(false)
     expect(MESSAGE.test('  // Walnut lost the host: told once')).toBe(false)
   })
 })

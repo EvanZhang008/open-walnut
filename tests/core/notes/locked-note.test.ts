@@ -114,7 +114,7 @@ describe('the mark is read in the first frontmatter block only (X2)', () => {
     expect(doc).toContain('walnut_locked: 1')
     expect(doc).toContain('walnut_hidden: 1')
     expect(doc).toContain('<!-- walnut-locked-note v1')
-    const stamped = withNoteId(doc, null, 'Private/Diary.md').content
+    const stamped = withNoteId(doc, null, 'Private/Seeds.md').content
     for (const t of [doc, stamped, stamped.replace(/\n/g, '\r\n'), `---\nid: n_doc\ntags: [docs]\n---\n${doc}`]) plainEverywhere(t)
   })
 })
@@ -167,7 +167,7 @@ describe('two envelopes (N3)', () => {
 })
 
 const SECRET = 'okapi private words'
-const HIDDEN = `---\nid: n_hid\ntags: [journal]\nwalnut_hidden: 1\n---\n# Diary\n\n${SECRET}\n`
+const HIDDEN = `---\nid: n_hid\ntags: [garden]\nwalnut_hidden: 1\n---\n# Seeds\n\n${SECRET}\n`
 
 describe('a hidden note (plain text, only the person reads and writes it)', () => {
   it('is read by every reader but the person as its frontmatter and the hidden stub', () => {
@@ -177,12 +177,12 @@ describe('a hidden note (plain text, only the person reads and writes it)', () =
     expect(looksProtectedNoteText(HIDDEN)).toBe(true)
     expect(isLockedNoteText(HIDDEN)).toBe(false)
     const stub = readableNoteText(HIDDEN)
-    expect(stub).toBe(`---\nid: n_hid\ntags: [journal]\nwalnut_hidden: 1\n---\n${HIDDEN_NOTE_STUB}\n`)
+    expect(stub).toBe(`---\nid: n_hid\ntags: [garden]\nwalnut_hidden: 1\n---\n${HIDDEN_NOTE_STUB}\n`)
     expect(stub).not.toContain(SECRET)
-    expect(stub).not.toContain('Diary')
+    expect(stub).not.toContain('Seeds')
     expect(noteForReader(HIDDEN)).toEqual({ content: stub, hidden: true })
     // The stub parses: the index keeps the id and tags, the web reads the mark from it.
-    expect(parseFrontmatter(stub).data).toMatchObject({ id: 'n_hid', tags: ['journal'], walnut_hidden: 1 })
+    expect(parseFrontmatter(stub).data).toMatchObject({ id: 'n_hid', tags: ['garden'], walnut_hidden: 1 })
     expect(parseFrontmatter(stub).body.startsWith(HIDDEN_STUB_LEAD)).toBe(true)
     const split = splitFrontmatter(stub)
     expect(isHiddenNote(split.frontmatter)).toBe(true)
@@ -202,7 +202,7 @@ describe('a hidden note (plain text, only the person reads and writes it)', () =
       expect(stub).toContain(HIDDEN_STUB_LEAD)
       expect(parseFrontmatter(stub).hasFrontmatter).toBe(true)
     }
-    expect(readableNoteText(HIDDEN.replace(/\n/g, '\r\n'))).toBe(`---\r\nid: n_hid\r\ntags: [journal]\r\nwalnut_hidden: 1\r\n---\r\n${HIDDEN_NOTE_STUB}\r\n`)
+    expect(readableNoteText(HIDDEN.replace(/\n/g, '\r\n'))).toBe(`---\r\nid: n_hid\r\ntags: [garden]\r\nwalnut_hidden: 1\r\n---\r\n${HIDDEN_NOTE_STUB}\r\n`)
   })
 
   it('with both marks it is a locked note: the lock wins, and a bent one shows no body either', () => {
@@ -229,7 +229,7 @@ describe('a hidden note (plain text, only the person reads and writes it)', () =
     expect(() => assertNotLocked('# plain\n', 'change', HIDDEN, person)).not.toThrow()
     expect(() => assertNotLocked(HIDDEN, 'be deleted', undefined, person)).not.toThrow()
     // The person's save that lost the mark (an editor that dropped the frontmatter) never unhides it.
-    expect(() => assertNotLocked(HIDDEN, 'change', `# Diary\n\n${SECRET}\n`, person)).toThrow(expect.objectContaining({ status: 409, code: 'hidden_mark_kept' }))
+    expect(() => assertNotLocked(HIDDEN, 'change', `# Seeds\n\n${SECRET}\n`, person)).toThrow(expect.objectContaining({ status: 409, code: 'hidden_mark_kept' }))
     // And the person never writes a locked note's file either.
     expect(() => assertNotLocked(HIDDEN, 'change', buildLockedNoteText({ envelope }), person)).toThrow(expect.objectContaining({ code: 'locked_note_text' }))
   })

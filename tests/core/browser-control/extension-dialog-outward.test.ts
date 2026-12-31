@@ -43,9 +43,9 @@ describe('accepting a dialog', () => {
   })
 
   it('a question to pay waits; a dialog that only names pay does not', () => {
-    for (const message of ['Do you want to pay $42 now?', 'Are you sure you want to purchase this plan?', 'Pay $42 to Acme?', 'Your total is $42. Proceed with checkout and pay?', 'Confirm your purchase of $42?', 'Pay statement balance of $1,234?', 'Place\norder for $42?', 'Pay $42 and we will send a code?', 'Delete the draft cart. Place your order for $42?', 'You will be charged $42.00. Continue?', 'Charge $42 to your card?', 'Send $50 to Bob?', 'Subscribe for $9.99 a month?', 'Send 0.1 ETH to this address?'])
+    for (const message of ['Do you want to pay $42 now?', 'Are you sure you want to purchase this plan?', 'Pay $42 to Acme?', 'Your total is $42. Proceed with checkout and pay?', 'Confirm your purchase of $42?', 'Pay sample total of $1,000?', 'Place\norder for $42?', 'Pay $42 and we will send a code?', 'Delete the draft cart. Place your order for $42?', 'You will be charged $42.00. Continue?', 'Charge $42 to your card?', 'Send $50 to Bob?', 'Subscribe for $9.99 a month?', 'Send 0.1 ETH to this address?'])
       expect(dialogOutward({ type: 'confirm', message }, true, undefined, URL_), message).toMatchObject({ kind: 'buy' })
-    for (const message of ['Send feedback? You saved $5 today.', 'Include shelf labels and pay details?', 'Show your pay history for 2026?', 'Open the purchase details?'])
+    for (const message of ['Send feedback? You saved $5 today.', 'Include shelf labels and pay details for the toy till?', 'Show the pay history label on the toy till?', 'Open the purchase details?'])
       expect(dialogOutward({ type: 'confirm', message }, true, undefined, URL_), message).toBeNull()
   })
 })

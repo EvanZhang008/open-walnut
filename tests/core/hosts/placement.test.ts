@@ -332,7 +332,7 @@ describe('choosePlacement with the files a task names', () => {
     expect(d!.reason).toBe(`this Mac does not have ${BRIEF}, which the task names, and no host that has it and every file it has can take the work; it stays`);
   });
   it('any other named file only keeps a move off a host without it: a host with room keeps the work', async () => {
-    // Review round 1: "/Applications/Walnut.app" on both Macs, not on boxone, must not pull boxone's work to a Mac.
+    // A named app that exists on other hosts but not on the default host must not pull work off a default host with room.
     const APP = '/Applications/Walnut.app';
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 3 }), spare: load({ cpus: 8, load1: 1 }) };
     on = { __local__: [APP], spare: [APP] };
@@ -345,7 +345,7 @@ describe('choosePlacement with the files a task names', () => {
     expect(d).toMatchObject({ host: 'cloud', moved: false });
     expect(d!.hosts.find((h) => h.host === 'spare')!.reasons).toContain(`it does not have ${APP}, which the task names`);
   });
-  it('a files move goes only to a host with every named file the start\'s host lacks (review round 5, Sol)', async () => {
+  it('a files move goes only to a host with every named file the start\'s host lacks', async () => {
     const DATA = '/data/input.csv';
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 3 }), spare: load({ cpus: 8, load1: 1 }) };
     // The brief only on cloud, the data only on spare: neither has both, so it stays.
@@ -385,7 +385,7 @@ describe('choosePlacement with the files a task names', () => {
     const d = await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF], checkPaths });
     expect(d).toMatchObject({ host: '', moved: false });
   });
-  it('another file never makes up for one the host leaves behind (review round 1, Sol)', async () => {
+  it('another file never makes up for one the host leaves behind', async () => {
     const A = '/home/me/.local/state/open-walnut/tasks/task-a/brief.md';
     const B = '/home/me/.local/state/open-walnut/tasks/task-b/plan.md';
     const C = '/srv/data/c.csv';
@@ -404,7 +404,7 @@ describe('choosePlacement with the files a task names', () => {
     on = { __local__: [C], cloud: [] };
     expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [C], checkPaths })).toMatchObject({ host: '', moved: false });
   });
-  it('the start\'s own host could not be asked: no host that lacks a named file takes it (review round 2, Sol)', async () => {
+  it('the start\'s own host could not be asked: no host that lacks a named file takes it', async () => {
     const OUT = '/srv/brief/outside.md';
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }) };
     on = { __local__: null, cloud: [] };
@@ -412,14 +412,14 @@ describe('choosePlacement with the files a task names', () => {
     on = { __local__: null, cloud: [OUT] };
     expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [OUT], checkPaths })).toMatchObject({ host: 'cloud', moved: true });
   });
-  it('no host with its brief can take it: it stays, never to a host without the brief (review round 4, Sol)', async () => {
+  it('no host with its brief can take it: it stays, never to a host without the brief', async () => {
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }), spare: load({ cpus: 8, load1: 1 }) };
     on = { cloud: [BRIEF] };
     const d = await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF], checkPaths, eligible: async (h) => (h === 'cloud' ? 'codex is not installed' : null) });
     expect(d).toMatchObject({ host: '', moved: false });
     expect(d!.reason).toMatch(/and no host that has it and every file it has can take the work; it stays$/);
   });
-  it('two briefs on two hosts, each with one: no host has both, so it stays (review round 4, Sol)', async () => {
+  it('two briefs on two hosts, each with one: no host has both, so it stays', async () => {
     const B2 = '/home/u/.local/state/open-walnut/tasks/parent/second.md';
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 1 }), spare: load({ cpus: 8, load1: 1 }) };
     on = { cloud: [BRIEF], spare: [B2] };
@@ -560,7 +560,7 @@ describe('each host\'s slots', () => {
     }
   });
 
-  it('a host whose load cannot be read is still held to its slots (review round 3, Sol)', async () => {
+  it('a host whose load cannot be read is still held to its slots', async () => {
     __resetHostAdmissionForTesting();
     cfg.session_limits = { spare: 1 };
     loads = { __local__: load(), cloud: load({ cpus: 48, load1: 3 }) };
@@ -622,7 +622,7 @@ describe('each host\'s slots', () => {
     await vi.waitFor(() => expect(slotHoldersOn('spare')).toEqual(['h-a']));
   });
 
-  it('a start admitted before its task existed hands its slot on to the task it made (a routine\'s new run; review round 5, Sol)', async () => {
+  it('a start admitted before its task existed hands its slot on to the task it made (a routine\'s new run)', async () => {
     __resetHostAdmissionForTesting();
     cfg.session_limits = { spare: 1 };
     loads = { __local__: load(), cloud: load({ cpus: 48, load1: 3 }), spare: load({ load1: 1 }) };
