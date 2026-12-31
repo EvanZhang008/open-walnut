@@ -281,9 +281,11 @@ describe('an ask thread whose place came off closes when nothing else is open on
     expect(closeEndedAskThreads(f, {}, LEFT, T(5))).toBe(f)
     // Written before the report: the session read it.
     expect(closeEndedAskThreads(f, { reportAt: T(4.5) }, LEFT, T(5)).threads[0].closed).toBeDefined()
-    // Answered in the chat (Walnut put the reply under it): read too.
-    const answered = file(marked({ state: 'working', by: 'human', messages: [{ id: 'tm-cccc0002', at: T(4), text: 'Wait', via: 'chat', answer: { text: 'Ok', at: T(4.2) } }] }))
-    expect(closeEndedAskThreads(answered, {}, LEFT, T(5)).threads[0].closed).toBeDefined()
+    // Answered in the chat (Walnut put the reply under it): the session read it, and the reply is his to act on first.
+    const answered = (acted?: { at: string; how: 'ack' }) => file(marked({ state: 'working', by: 'human', messages: [{ id: 'tm-cccc0002', at: T(4), text: 'Wait', via: 'chat', req: 1, n: 1, answer: { text: 'Ok', at: T(4.2) }, replies: [{ name: 'A1', id: 'rp-cccc00000002', n: 2, from: 'answer', kind: 'answer', at: T(4.2), filedAt: T(4.2), text: 'Ok', ...(acted ? { acted } : {}) }] }] } as unknown as Partial<OrgThread>))
+    const unread = answered()
+    expect(closeEndedAskThreads(unread, {}, LEFT, T(5))).toBe(unread)
+    expect(closeEndedAskThreads(answered({ at: T(4.4), how: 'ack' }), {}, LEFT, T(5)).threads[0].closed).toBeDefined()
   })
   it('stays: a session wrote on it (a result he has not read, a state, a title): an ordinary thread from then on', () => {
     // The review's case: he replied, the session's line wrote its result and its report asks nothing, in one write.

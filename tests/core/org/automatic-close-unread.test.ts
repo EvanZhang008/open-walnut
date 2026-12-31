@@ -18,6 +18,7 @@ import { completeCloseFile } from '../../../src/core/org/thread-complete-close.j
 import { settleHeldThread } from '../../../src/core/org/held-thread-model.js'
 import { doneDayFile, settleFile } from '../../../src/core/org/thread-settle.js'
 import { splitThreadMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { closeEndedAskThreads } from '../../../src/core/org/ask-threads.js'
 import { setStatusReads } from '../../../src/core/org/reads-nothing.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -57,7 +58,7 @@ const DOORS: Record<string, Record<string, Door> | string> = {
     'a done card a day later': (first) => doneDayFile(file(card(first, { doneAt: at(5) })), { now: NOW }).file.threads[0]!,
   },
   'src/core/org/thread-complete-close.ts completeClosedThread': { 'its task was completed': (first) => completeCloseFile(file(card(first)), { id: 'bed-a', phase: 'COMPLETE', completed_at: at(1) }, { now: NOW }).file.threads[0]! },
-  'src/core/org/ask-threads.ts closeEndedAskThreads': 'only a thread as the task\'s question opened it, nothing answered on it',
+  'src/core/org/ask-threads.ts closeEndedAskThreads': { 'the question it was opened for is over, answered in the task\'s chat': (first) => closeEndedAskThreads(file(card(first, { state: 'working', by: 'human', reply: undefined, replyAt: undefined, reply_by: undefined, entriesRead: {}, askThread: { id: 'ask-pump01', at: at(0) } })), {}, 'It is over.', new Date(NOW).toISOString()).threads[0]! },
   'src/core/org/thread-ack.ts ackPlace': { 'acknowledged, then its work ended': afterAck },
   'src/core/org/threads-model.ts ackReaction': { 'a question of it split off': afterSplit },
   'src/core/org/threads-model.ts updateThread': 'his own close, or an agent\'s, which says what he had not read (thread-close-handled.ts)',

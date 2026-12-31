@@ -8,6 +8,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
+import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { WebSocket } from 'ws'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -17,7 +18,8 @@ import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-needs-a-card-e2e'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
-import { WALNUT_HOME } from '../../src/constants.js'
+import { CLAUDE_HOME, WALNUT_HOME } from '../../src/constants.js'
+import { encodeProjectPath } from '../../src/core/session-history.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
@@ -311,6 +313,36 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     await wait(w, NONE, 'closed')
     for (let i = 0; i < 2; i++) { const no = await puts(w); expect(no.status, no.text.slice(0, 200)).toBe(409); expect(no.text).toContain(`He wrote: \\"${words}\\"`); expect(no.text).not.toContain('without') }
     expect((await puts(w, { same_ask_reason: CHANGED })).status).toBe(200); await wait(w, ASKED, 'asked anew')
+  })
+
+  const LEFT = 'The hole is dug on the left side, and the soil there is good.'
+  /** The task's session ends a turn with these words in its chat, and no line for a card: Walnut files them under what he wrote. */
+  async function answersInChat(w: Node, T: string, words: string): Promise<void> {
+    const rows = await markProcessing(w.sid); await removeProcessed(w.sid, rows.map((r) => r.id))
+    const dir = path.join(CLAUDE_HOME, 'projects', encodeProjectPath(WALNUT_HOME)), at = Date.now()
+    await fs.mkdir(dir, { recursive: true })
+    await fs.appendFile(path.join(dir, `${w.sid}.jsonl`), ([...rows.map((r) => ['user', r.message]), ['assistant', words]] as Array<[string, string]>).map(([role, text], k) =>
+      `${JSON.stringify({ type: role, uuid: `${w.sid.slice(0, 8)}-0000-4000-8000-${String(at + k).slice(-12).padStart(12, '0')}`, timestamp: new Date(at + k).toISOString(), message: { role, ...(role === 'assistant' ? { id: `msg-${at}` } : {}), content: [{ type: 'text', text }] } })}\n`).join(''))
+    bus.emit(EventNames.SESSION_RESULT, { sessionId: w.sid, taskId: w.id, result: words, isError: false }, ['*'], { source: 'session-runner' })
+    await vi.waitFor(async () => expect(JSON.stringify(await stored(w, T))).toContain(words), SOON); await settled(w)
+  }
+  const five = async (w: Node, T: string) => (await cardOf(w, T) as OrgThread & { status5?: { thread: string } }).status5?.thread
+  const THEN: Record<string, (w: Node) => Promise<unknown>> = {
+    'nothing more': async () => {}, 'that it works on': (w) => call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'working', next: 'I water the beds.' }, w.sid), 'that it is done': (w) => call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'done' }, w.sid),
+  }
+  it.each(Object.keys(ON).flatMap((on) => [true, false].flatMap((again) => Object.keys(THEN).map((then) => [on, again ? 'asks the same again and is refused, then' : 'then', then, again] as const))))('%s: he presses a choice, the task answers in its chat, %s reports %s: the answer he has not read keeps the card before him', async (on, _how, then, again) => {
+    const [w, T] = await asked(on)
+    await says(w, T, 'Apple'); await answersInChat(w, T, LEFT)
+    expect(await five(w, T)).toBe('read')
+    if (again) expect((await puts(w)).status).toBe(409)
+    await THEN[then]!(w); await settled(w); await turnWithNoReport(w); await settled(w)
+    const card = await stored(w, T)
+    expect(card.closed, JSON.stringify(card.closed)).toBeUndefined()
+    expect(await five(w, T)).toBe('read')
+    // Once he has acknowledged it, nothing keeps the card.
+    const drawn = await cardOf(w, T), ack_replies = [drawn.opener, ...drawn.messages].flatMap((m) => ((m as { req?: number; replies?: Array<{ kind: string; name: string; acted?: unknown }> } | undefined)?.replies ?? []).filter((r) => r.kind !== 'ask' && !r.acted).map((r) => ({ req: (m as { req?: number }).req ?? 1, name: r.name })))
+    went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { ack_replies }))
+    await vi.waitFor(async () => { await settled(w); expect(['done', 'wip']).toContain(await five(w, T)); if (on !== 'a card of the task') expect((await stored(w, T)).closed).toMatchObject({ how: 'dropped' }) }, SOON)
   })
 
   it('an agent closes the card he has not answered: the question stands on another card', async () => {

@@ -48,6 +48,7 @@ import { typedInBox } from './reads-nothing.js';
 import { namesAnother } from './same-question.js';
 import { isAskThread } from './ask-thread-mark.js';
 import { cardSays } from './thread-said.js';
+import { holdsForHim, type Status5Thread } from './thread-status5.js';
 export { isAskThread };
 
 const flag = experimentCache('ask_threads');
@@ -122,12 +123,13 @@ export function askThreadAsOpened(t: OrgThread): boolean {
 
 /**
  * Whether an ask thread whose place came off holds nothing else open: still as Walnut opened it, not
- * in needs, not watched, no reply of his on its way, and no word of his the session has not read (an
- * answer on it, or a report written after it). Pure.
+ * in needs, not watched, no reply of his on its way, no word of his the session has not read (an
+ * answer on it, or a report written after it), and no message he has not acted on: the task's answer in its chat is filed under his words
+ * and is no write of a session on the card, and a closed card reads Done over it. Pure.
  */
-function endedAskThread(t: OrgThread, reportAt: string | undefined): boolean {
+function endedAskThread(t: OrgThread, reportAt: string | undefined, now: number): boolean {
   if (!askThreadAsOpened(t) || t.closed || t.movedTo || t.reportAsk || watchedNow(t)) return false;
-  return !t.messages.some((m) => deliveryOpen(m) || (waitsForAnswer(t, m) && (!reportAt || m.at > reportAt)));
+  return !t.messages.some((m) => deliveryOpen(m) || (waitsForAnswer(t, m) && (!reportAt || m.at > reportAt))) && !holdsForHim(t as unknown as Status5Thread, now);
 }
 
 /**
@@ -148,10 +150,11 @@ export function closeEndedAskThreads(file: ThreadsFile, { reportAt, over, ended 
     const holder = its?.card && its.card !== t.id && its.why === ASK_OVER.elsewhere ? file.threads.find((x) => x.id === its.card) : undefined;
     return { ...t, updatedAt: at, by: (its?.by ?? 'agent') as ThreadWriter, closed: { how: 'dropped' as const, at, by: (its?.by ?? 'agent') as ThreadWriter, why: holder ? askedOnCard(holder.title) : its?.why ?? left, told: true } };
   };
-  if (!file.threads.some((t) => endedAskThread(t, reportAt))) return file;
+  const now = Date.parse(at);
+  if (!file.threads.some((t) => endedAskThread(t, reportAt, now))) return file;
   return {
     ...file,
-    threads: file.threads.map((t) => (endedAskThread(t, reportAt) ? closedAs(t) : t)),
+    threads: file.threads.map((t) => (endedAskThread(t, reportAt, now) ? closedAs(t) : t)),
   };
 }
 
