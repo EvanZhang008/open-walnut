@@ -417,14 +417,13 @@ test('a card he answered stays greyed without what else the close left, and no r
       await expect(box).toContainText(LINE, { timeout: 60_000 })
       if (how === 'press') await box.getByTestId('org-answer-option').filter({ hasText: 'The south bed' }).click()
       else { const field = box.locator('textarea').first(); await field.fill('Neither, wait for the rain'); await field.press('Enter') }
-      // Greyed where it stands: his press is held in the decision's box.
-      const greyed = card.locator('[data-ack-stay-box]').first()
-      await expect(greyed).toBeVisible({ timeout: 15_000 })
+      // Greyed where it stands, the whole card: nothing else on it is his to do.
+      await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
       if (process.env.HOLD_SHOTS) await card.screenshot({ path: `${process.env.HOLD_SHOTS}/greyed-${how}.png` })
       await expect(card).not.toContainText(LINE)
       // Still the greyed card, once the things are asks of their own.
       await expect.poll(async () => (await t.asks()).filter((a) => a.hold).length, { timeout: 90_000 }).toBeGreaterThan(0)
-      await expect(greyed).toBeVisible()
+      await expect(card).toHaveAttribute('data-ack-stay', '')
       await expect(card).not.toContainText(LINE)
     }
   } finally { await release(request) }

@@ -175,11 +175,15 @@ for (const width of WIDTHS) {
     expect(await news.getAttribute('data-group')).toBe(await asks.getAttribute('data-group'))
     await clear.click()
     await expect(news.getByTestId('org-answer-option')).toHaveCount(0)
-    await expect(news.getByTestId('org-request-read')).toContainText('Chose On Monday')
+    // The line says no more than that he is through with it; his choice is said where the decision stands, once he opens it.
+    const through = news.getByTestId('org-request-read')
+    await expect(through).toHaveText('Acknowledged')
     await expect(news).not.toHaveClass(/is-line/)
     await expect(page.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
     await expect(news.getByTestId('thread-time-unread')).toBeVisible()
     await expect(button(news, 'Acknowledge').first()).toBeVisible()
+    await through.click()
+    await expect(news.locator('[data-chosen="true"]').filter({ visible: true })).toContainText('On Monday')
   })
 
   test(`${width}: List and back to Time orders anew: the answer that came meanwhile is on top, in his view`, async ({ page, request }) => {

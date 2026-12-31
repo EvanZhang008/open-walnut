@@ -32,6 +32,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
+import { looksThrough } from './thread-light-helpers'
 import { noLongerWaits, stillWaits } from './thread-look-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -396,6 +397,7 @@ for (const w of WIDTHS) {
     await expect(first.getByTestId('org-thread-entry-ack')).toHaveCount(1)
     await stillWaits(cardN(card, 4))
     await expect(cardN(card, 4)).not.toHaveAttribute('data-grey', '')
+    await looksThrough(card)
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 3 requests')
     // Each Request that stands open has its own field, and the card none under the last one's.
     await expect(cardN(card, 4).getByTestId('org-thread-box-reply').getByRole('textbox')).toBeVisible()
@@ -544,6 +546,7 @@ test('one answer to two questions is said once and read once', async ({ page }) 
   await expect(cardN(card, 1)).not.toContainText(/Answered with/)
   await expect(card).not.toContainText('No reply of its own')
   await expect(cardN(card, 1).getByTestId('org-thread-entry-ack')).toHaveCount(0)
+  await looksThrough(card)
   await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 2 requests')
   await still(page, card, '5-answered-once', 1280)
 
@@ -672,6 +675,7 @@ for (const w of WIDTHS) {
     await expect(keys).toHaveCount(6)
     // One line for each run he is done with: his second sentence and the read messages on both sides of it are one.
     await expect(box.getByTestId('org-request-read')).toHaveCount(4)
+    await looksThrough(card)
     await expect(box.getByTestId('org-thread-entry-ack')).toHaveText('Acknowledge all 6')
     await noLongerWaits(box)
     expect(await faults(card)).toEqual([])
@@ -891,6 +895,7 @@ for (const w of WIDTHS) for (const [kind, n] of Object.entries(PILES)) {
     await expect(line).toHaveCount(1)
     await expect(line).toHaveAttribute('aria-expanded', 'false')
     const all = n === PILES['three requests'] ? card.getByTestId('org-thread-ack-all') : cardN(card, 1).getByTestId('org-thread-entry-ack')
+    await looksThrough(card)
     await all.scrollIntoViewIfNeeded()
     await atRest(field)
     /** The field from the card's own corner, how tall the card is, and each part of it, so a part that grew is named. */

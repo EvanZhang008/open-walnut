@@ -1,6 +1,6 @@
 /**
- * His Reply, or his press on an option, reads what the card before him had drawn and nothing that came after it (2026-12-29: an
- * update that came between the drawing and his press was marked read, unseen; so was one he had put aside until later). Three
+ * His Reply, or his press on an option, reads what he had before him on the card and nothing that came after it: an
+ * update that comes between the drawing and his press stays unread, and so does one he put aside until later. Three
  * messages stand in his Request: one he has read nothing of, one put aside, and the question. One more comes after the card was
  * drawn: as he types, behind the card's "1 new" as he presses, and before his page was told of it as he presses. The first folds to Acknowledged, the late one says
  * Needs you with its key, the one put aside stays so, and the same after a reload. The lighter card, made-up garden words.
@@ -83,6 +83,9 @@ for (const [k, act] of [[1, 'reply'], [2, 'press'], [3, 'press-untold'], [4, 'wo
   await expect(show.or(keyOf(SEEN)).first(), 'the card is drawn, open or as one line').toBeVisible({ timeout: 30_000 })
   if (await show.count()) await show.first().click()
   await expect(keyOf(SEEN), 'not read').toHaveCount(1, { timeout: 30_000 })
+  // He has it before him: what never came on his screen is read by no reply and no press (web/src/components/org/had-on-screen.ts).
+  await says(SEEN).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await expect(says(SEEN).locator('xpath=ancestor-or-self::*[@data-not-on-screen]'), 'it was on his screen').toHaveCount(0)
   await shot(page, '0-drawn')
   if (act === 'reply') {
     await card.getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).first().click()
