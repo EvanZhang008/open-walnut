@@ -8,9 +8,9 @@
  *    `dictationText`). Exact: two alike dictations never swap, and a send edited a lot
  *    or sent late pairs too. Each take is judged on its own: `edited` when its engine
  *    text is no longer in the composer's text.
- *  - `text-similarity`: a send that names none (an older client, the phone) is
- *    matched by learn-from-sends to a recent dictation whose words it mostly
- *    carries, within 15 minutes; a guess, so it never replaces an exact pairing.
+ *  - `text-similarity`: a send that names none (an older client, the phone) and is
+ *    a dictation of the last 15 minutes letter for letter (learn-from-sends
+ *    sentDictation); two takes may say the same, so it never replaces an exact pairing.
  *
  * The text is stored as sent, never trimmed. Only while the experiment is on; the
  * entry is made when there is none yet.
@@ -23,24 +23,24 @@ import { ensureTake, skeletonOf } from './takes-source.js'
 const iso = (at: number) => new Date(at).toISOString()
 const round = (x: number) => Math.round(x * 1000) / 1000
 
-export async function recordSentText(source: DictationSource, text: string, at = Date.now(), similarity = 1): Promise<boolean> {
+export async function recordSentText(source: DictationSource, text: string, at = Date.now()): Promise<boolean> {
   if (!text.trim() || !(await compareFlag.on())) return false
   const take = await ensureTake(source)
-  // A guess never replaces the exact pairing, judged again where it is written (an exact one may land in between).
+  // It never replaces the exact pairing, judged again where it is written (an exact one may land in between).
   const exact = (t: { sentMatch?: string }) => t.sentMatch === 'recording-id'
   if (!take || exact(take)) return false
   const written = await compareStore.upsert(take.id, {
     sentText: text, sentAt: iso(at),
-    sentMatch: 'text-similarity', sentSimilarity: round(similarity), sentExtra: undefined,
+    sentMatch: 'text-similarity', sentSimilarity: 1, sentExtra: undefined,
   }, exact)
   return written.sentMatch === 'text-similarity'
 }
 
-/** A person's send that named no recording: the take of the dictation it most likely carries, if any, gets the sent text. */
+/** A person's send that named no recording: the take of the dictation it is, if any, gets the sent text. */
 export async function recordSentTextOf(text: string, at: number, dictations: Parameters<typeof sentDictation>[2]): Promise<boolean> {
   if (!text.trim() || !(await compareFlag.on())) return false
   const match = sentDictation(text, at, dictations)
-  return match?.source ? recordSentText(match.source, text, at, match.similarity) : false
+  return match?.source ? recordSentText(match.source, text, at) : false
 }
 
 const bare = (s: string) => s.replace(/\s+/g, '')

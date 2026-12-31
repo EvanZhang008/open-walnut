@@ -143,13 +143,13 @@ export function sentFromOfHints(hints: ReadonlyArray<{ kind: string; arg?: strin
 
 /**
  * How a send's words were entered, from what its app said: voice mode is `voice`; the app's own
- * `input` ('typed' | 'dictated'); else `dictated` when the words are a take this server transcribed
- * lately (stt/learn-from-sends.ts). Otherwise undefined: a take transcribed on another server (the
+ * `input` ('typed' | 'dictated'); else `dictated` when the words are, letter for letter, a take this server
+ * transcribed lately (stt/learn-from-sends.ts). Otherwise undefined: a take transcribed on another server (the
  * companion while the send went to the Mac) leaves nothing here to compare, so nothing is claimed.
  */
 export async function sendInputOf(o: { voice: boolean; input: unknown; text: string }): Promise<SendInput | undefined> {
   if (o.voice) return 'voice';
   if (o.input === 'typed' || o.input === 'dictated') return o.input;
-  const { recentlyDictated } = await import('../stt/learn-from-sends.js');
-  return recentlyDictated(o.text) ? 'dictated' : undefined;
+  const { sentDictation } = await import('../stt/learn-from-sends.js');
+  return sentDictation(o.text) ? 'dictated' : undefined;
 }

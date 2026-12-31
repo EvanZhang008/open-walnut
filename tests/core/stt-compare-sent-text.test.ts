@@ -2,9 +2,8 @@
  * What the user sent after a dictation is kept beside its take, only while
  * Voice Accuracy is on. A send that names its recordings (`dictationIds`) pairs
  * with each exactly, and marks the take `edited` when the sent text is not the
- * engine's; a send naming none is matched by text to a recent dictation (as
- * heard, or edited by hand), and never replaces an exact pairing. Off, nothing
- * is written.
+ * engine's; a send naming none pairs only with a recent dictation it is letter
+ * for letter, and never replaces an exact pairing. Off, nothing is written.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
@@ -63,16 +62,11 @@ beforeEach(async () => {
 })
 
 describe('sent text beside its take', () => {
-  it('finds the dictation a send carries: as heard, or edited by hand; not an unrelated send', () => {
+  it('finds the dictation a send is letter for letter, never one that is only alike', () => {
     noteDictation(DICTATED, Date.now(), { kind: 'recording', id: REC })
     expect(sentDictation(DICTATED)?.source).toEqual({ kind: 'recording', id: REC })
-    expect(sentDictation('please restart the cloud companion before the demo today')?.source).toEqual({ kind: 'recording', id: REC })
+    expect(sentDictation(`${DICTATED} today`)).toBeNull()
     expect(sentDictation('what is the weather like')).toBeNull()
-    // How close the pairing is: 1 for the same text, less for one edited by hand.
-    expect(sentDictation(DICTATED)?.similarity).toBe(1)
-    const edited = sentDictation('please restart the cloud companion before the demo today')!.similarity
-    expect(edited).toBeGreaterThanOrEqual(0.6)
-    expect(edited).toBeLessThan(1)
   })
 
   it('keeps the send as the person sent it, never trimmed, only without Walnut\'s hint blocks', async () => {

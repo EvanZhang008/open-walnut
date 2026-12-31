@@ -4,8 +4,10 @@
  * "typo"), the changed span is a mishearing of the term they typed.
  * Each dictation's text is held here for WINDOW_MS (noteDictation, called where a
  * transcript lands: the voice archive and web dictation). A person's send that
- * mostly matches one of them (MIN_SHARE of its tokens in place) and changes at
- * most MAX_PAIRS short spans yields those pairs; the dictation is then used up.
+ * names the recording it was dictated in (dictation-ids.ts), keeps most of it
+ * (MIN_SHARE of its tokens in place) and changes at most MAX_PAIRS short spans
+ * yields those pairs; the dictation is then used up. A send that names none
+ * teaches nothing: which take it came from would be a guess by its words.
  * One edit never says whether a word was misheard or the person changed their
  * mind, and no word list can tell: a pair is only counted, and it is used once
  * the same change was made on SIGHTING_DAYS different days. It is then written
@@ -39,8 +41,6 @@ export interface DictationSource { kind: 'recording' | 'archive'; id: string }
 
 const held: { text: string; at: number; source?: DictationSource }[] = []
 const seenIds: string[] = []
-/** Sends paired by recording id lately, by their text (noteSentWithDictations). */
-const exactSends: { text: string; at: number }[] = []
 
 /** A transcript the user may now send on, made at `at`. */
 export function noteDictation(text: string, at = Date.now(), source?: DictationSource): void {
@@ -196,49 +196,22 @@ function save(pairs: Learned[]): Promise<void> {
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 
-/**
- * The recent dictation a person's send carries, as it was heard or edited by
- * hand: the same text, else the one sharing the most of its tokens (at least
- * MIN_SHARE of the longer text's). A guess by text, never by recording id:
- * `similarity` says how close it is, 1 for the same text.
- */
-export function sentDictation(sent: string, now = Date.now(), from: readonly (typeof held)[number][] = held): { text: string; source?: DictationSource; similarity: number } | null {
-  const recent = from.filter((d) => now - d.at <= WINDOW_MS)
-  const same = recent.filter((d) => d.text === sent).at(-1)
-  if (same) return { ...same, similarity: 1 }
-  const b = tokens(sent)
-  let best: { d: (typeof held)[number]; shared: number; of: number } | null = null
-  for (const d of recent) {
-    const a = tokens(d.text)
-    const dp = commonTable(a, b)
-    if (dp && (!best || dp[0]![0]! > best.shared)) best = { d, shared: dp[0]![0]!, of: Math.max(a.length, b.length) }
-  }
-  return best ? { ...best.d, similarity: best.shared / best.of } : null
-}
-
-/**
- * The words of a send are a dictation this server transcribed lately, as heard or edited by hand
- * (sentDictation at least MIN_SHARE alike): how a phone send that does not say how its words were
- * entered is named `dictated` (sessions/sent-from.ts), `typed` when none matched.
- */
-export function recentlyDictated(sent: string, now = Date.now()): boolean {
+/** The recent dictation whose text a person's send is, letter for letter: how one that names no recording finds its take. */
+export function sentDictation(sent: string, now = Date.now(), from: readonly (typeof held)[number][] = held): { text: string; source?: DictationSource } | null {
   const words = sent.trim()
-  if (!words) return false
-  const d = sentDictation(words, now)
-  return !!d && d.similarity >= MIN_SHARE
+  return (words && from.filter((d) => now - d.at <= WINDOW_MS && d.text.trim() === words).at(-1)) || null
 }
 
-/** A person's send: learn from it when it is a recent dictation edited by hand. */
-export async function learnFromSend(sent: string, now = Date.now(), messageId?: string): Promise<EditPair[]> {
+/** A person's send that names the recordings in it (`ids`): learn from the one edited by hand. */
+export async function learnFromSend(sent: string, ids: readonly string[], now = Date.now(), messageId?: string): Promise<EditPair[]> {
   if (messageId) {
     if (seenIds.includes(messageId)) return [] // a retry of the same send
     seenIds.push(messageId)
     if (seenIds.length > SEEN_IDS) seenIds.shift()
   }
-  const recent = held.filter((d) => now - d.at <= WINDOW_MS)
-  if (!recent.length || recent.some((d) => d.text === sent)) return [] // sent as it was heard
   let best: { pairs: EditPair[]; from: (typeof held)[number] } | null = null
-  for (const d of recent) {
+  for (const d of held) {
+    if (d.source?.kind !== 'recording' || !ids.includes(d.source.id) || now - d.at > WINDOW_MS) continue
     const pairs = editPairs(d.text, sent)
     if (pairs?.length && (!best || pairs.length < best.pairs.length)) best = { pairs, from: d }
   }
@@ -323,36 +296,30 @@ export async function startLearningFromSends(): Promise<void> {
     if (typeof data?.message !== 'string') return
     const by = data.sentBy ?? queueSentBy(typeof data.source === 'string' ? data.source : undefined)
     if (by !== 'person') return
-    noteSentWithDictations(data.message, dictationOf(data))
-    if (!held.length) return
-    const text = data.message.replace(HINT_BLOCK, '').trim()
+    const dictation = dictationOf(data)
+    noteSentWithDictations(data.message, dictation)
+    if (!dictation || !held.length) return
+    const text = dictation.text ?? withoutHints(data.message).trim()
     const id = typeof data.messageId === 'string' ? data.messageId : undefined
-    void learnFromSend(text, Date.now(), id).catch((err) => log.stt.warn(`learning from an edit failed: ${err instanceof Error ? err.message : String(err)}`))
+    void learnFromSend(text, dictation.ids, Date.now(), id).catch((err) => log.stt.warn(`learning from an edit failed: ${err instanceof Error ? err.message : String(err)}`))
   }, { global: true, interest: [EventNames.SESSION_MESSAGE_QUEUED] })
 }
 
 /**
  * Voice Accuracy keeps what a person sent beside its take, only while its experiment is on. A send
  * naming its recordings (`dictation`, kept on its queue row) pairs with each exactly, on the
- * composer's own text when it came (compare/sent-text.ts); one naming none is matched by text to a
- * recent dictation, as sent without Walnut's hint blocks (the dictations are copied now: learning
- * may use one up before the switch is read). Also called by a send that queues no message (the
+ * composer's own text when it came (compare/sent-text.ts); one naming none pairs with a recent
+ * dictation only when it is that text, Walnut's hint blocks left out (the dictations are copied now:
+ * learning may use one up before the switch is read). Also called by a send that queues no message (the
  * session:send RPC's engine switch, which starts a session).
  */
 export function noteSentWithDictations(message: string, dictation?: SentDictation): void {
   const now = Date.now()
   const asSent = withoutHints(message)
-  while (exactSends.length && now - exactSends[0]!.at > WINDOW_MS) exactSends.shift()
   if (dictation?.ids.length) {
-    exactSends.push({ text: asSent, at: now })
-    if (exactSends.length > MAX_HELD) exactSends.shift()
     void import('./compare/sent-text.js').then((m) => m.recordSentByIds(dictation.ids, { message: asSent, ...(dictation.text !== undefined ? { boxText: dictation.text } : {}) }, now)).catch(() => {})
     return
   }
-  // Only a dedupe, never the pairing's source (the ids ride the row): the same words again without
-  // their ids within the window (another copy of an exactly paired send) are never guessed onto
-  // another take.
-  if (exactSends.some((e) => e.text === asSent)) return
   if (!held.some((d) => d.source)) return
   const dictations = held.slice()
   void import('./compare/sent-text.js').then((m) => m.recordSentTextOf(asSent, now, dictations)).catch(() => {})
@@ -362,7 +329,6 @@ export function noteSentWithDictations(message: string, dictation?: SentDictatio
 export function _resetLearningForTest(): void {
   held.length = 0
   seenIds.length = 0
-  exactSends.length = 0
   learned = null
   loading = null
   unreadable = false

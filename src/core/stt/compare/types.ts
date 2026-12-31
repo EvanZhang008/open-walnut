@@ -55,8 +55,8 @@ export interface CompareTake {
   sentAt?: string
   /**
    * How sentText was paired with this take: `recording-id`, the send named this recording (the
-   * composer it was dictated into remembered it); `text-similarity`, a guess by how alike the texts
-   * are, within 15 minutes, for a send that named none.
+   * composer it was dictated into remembered it); `text-similarity`, for a send that named none, the
+   * same text within 15 minutes (older entries: a text alike enough).
    */
   sentMatch?: 'text-similarity' | 'recording-id'
   /**

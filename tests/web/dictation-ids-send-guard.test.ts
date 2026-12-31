@@ -215,7 +215,7 @@ describe("a person's send carries the recordings dictated into it", () => {
     expect(emits.filter((c) => !/dictationEventFields\(/.test(c.args[1] ?? '') && !knownOf(quiet, c)).map(at)).toEqual([])
     // From the row, so a resend that collapses onto it names them too.
     expect(read('src/core/session-message-queue.ts')).toMatch(/\.\.\.dictationEventFields\(msg\.dictation\),/)
-    expect(read('src/core/stt/learn-from-sends.ts')).toMatch(/noteSentWithDictations\(data\.message, dictationOf\(data\)\)/)
+    expect(read('src/core/stt/learn-from-sends.ts')).toMatch(/const dictation = dictationOf\(data\)\s+noteSentWithDictations\(data\.message, dictation\)/)
     expect(read('src/web/routes/session-chat.ts')).toMatch(/const dictation = dictationOf\(data\)/)
   })
 })

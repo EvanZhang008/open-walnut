@@ -70,7 +70,7 @@ describe('learning from edited dictations', () => {
   afterEach(async () => { await rm(home.dir, { recursive: true, force: true }); });
 
   it('finds the span the user replaced, in any language', () => {
-    expect(editPairs('我说泰文，我说泰普。', '我说泰文，我说typo')).toEqual([{ heard: '泰普', term: 'typo' }]);
+    expect(editPairs('\u6d47\u82b1\uff0c\u518d\u6d47\u8d1d\u7279\u3002', '\u6d47\u82b1\uff0c\u518d\u6d47bed')).toEqual([{ heard: '\u8d1d\u7279', term: 'bed' }]);
     expect(editPairs('今天早上我们要在 Garden Bell 里面浇水', '今天早上我们要在 gardenbed 里面浇水')).toEqual([{ heard: 'Garden Bell', term: 'gardenbed' }]);
     expect(editPairs('花园里种了一排风树', '花园里种了一排枫树')).toEqual([{ heard: '风', term: '枫' }]);
   });
@@ -81,37 +81,41 @@ describe('learning from edited dictations', () => {
     expect(editPairs('我们今天给 Garden Bed 浇了一次水', '我们今天给 gardenbed 浇了一次水')).toEqual([]);
   });
 
+  const note = (text: string, at = Date.now()) => noteDictation(text, at, { kind: 'recording', id: 'take-1' });
+  /** A send that names the take it was dictated in. */
+  const learn = (sent: string, at = Date.now(), messageId?: string) => learnFromSend(sent, ['take-1'], at, messageId);
+
   const DAY = 86_400_000;
   /** One hand-fixed take on day `d` (0 = today). */
   const fixOn = async (d: number, n: string) => {
     const at = Date.now() + d * DAY;
-    noteDictation(`${n}又是一个泰普的问题`, at);
-    return learnFromSend(`${n}又是一个typo的问题`, at);
+    note(`${n}: rake the garden bell again`, at);
+    return learn(`${n}: rake the garden bed again`, at);
   };
 
   it('one hand-fixed dictation is only counted; the same fix on a second day joins the list, and with it the context', async () => {
-    noteDictation('我说泰文，我说泰普。');
-    expect(await learnFromSend('我说泰文，我说typo')).toEqual([{ heard: '泰普', term: 'typo' }]);
+    note('water the garden bell tonight');
+    expect(await learn('water the garden bed tonight')).toEqual([{ heard: 'bell', term: 'bed' }]);
     expect(config.writes).toEqual([]);
 
-    await fixOn(0, '今天'); // the same day again: still only counted
+    await fixOn(0, 'one'); // the same day again: still only counted
     expect(config.writes).toEqual([]);
-    await fixOn(1, '明天');
-    expect(config.writes).toEqual([{ stt_corrections: { typo: ['泰普'] } }]);
-    expect(speechContext(config.value as Config, [])).toBe('typo');
+    await fixOn(1, 'two');
+    expect(config.writes).toEqual([{ stt_corrections: { bed: ['bell'] } }]);
+    expect(speechContext(config.value as Config, [])).toBe('bed');
     const stored = JSON.parse(await readFile(join(home.dir, 'local', 'stt-learned-corrections.json'), 'utf8'));
-    expect(stored.pairs).toMatchObject([{ term: 'typo', heard: '泰普', count: 3 }]);
+    expect(stored.pairs).toMatchObject([{ term: 'bed', heard: 'bell', count: 3 }]);
 
     // A third day does not write again, and a form already listed is not added twice.
-    await fixOn(2, '后天');
+    await fixOn(2, 'three');
     expect(config.writes).toHaveLength(1);
   });
 
   it('keeps the user list as it is when adding, and never writes config on a follower', async () => {
-    config.value = { stt_corrections: { typo: ['type o'], gardenbed: ['Garden Bell'] } };
+    config.value = { stt_corrections: { bed: ['bet'], gardenbed: ['Garden Bell'] } };
     await fixOn(0, 'a');
     await fixOn(1, 'b');
-    expect(config.writes).toEqual([{ stt_corrections: { typo: ['type o', '泰普'], gardenbed: ['Garden Bell'] } }]);
+    expect(config.writes).toEqual([{ stt_corrections: { bed: ['bet', 'bell'], gardenbed: ['Garden Bell'] } }]);
 
     _resetLearningForTest();
     await rm(join(home.dir, 'local'), { recursive: true, force: true });
@@ -123,13 +127,13 @@ describe('learning from edited dictations', () => {
   });
 
   it('one dictation teaches once: a retry, a resend, or a take sent as heard learns nothing more', async () => {
-    noteDictation('我说泰文，我说泰普。');
-    expect(await learnFromSend('我说泰文，我说typo', Date.now(), 'qm-1')).toHaveLength(1);
-    noteDictation('又一个泰普的问题');
-    expect(await learnFromSend('又一个typo的问题', Date.now(), 'qm-1')).toEqual([]); // same message id
-    expect(await learnFromSend('我说泰文，我说typo', Date.now(), 'qm-2')).toEqual([]); // its dictation is used up
-    noteDictation('这段原样发出');
-    expect(await learnFromSend('这段原样发出', Date.now(), 'qm-3')).toEqual([]);
+    note('water the garden bell tonight');
+    expect(await learn('water the garden bed tonight', Date.now(), 'qm-1')).toHaveLength(1);
+    note('weed the garden bell first');
+    expect(await learn('weed the garden bed first', Date.now(), 'qm-1')).toEqual([]); // same message id
+    expect(await learn('water the garden bed tonight', Date.now(), 'qm-2')).toEqual([]); // its dictation is used up
+    note('paint the shed green');
+    expect(await learn('paint the shed green', Date.now(), 'qm-3')).toEqual([]);
     const stored = JSON.parse(await readFile(join(home.dir, 'local', 'stt-learned-corrections.json'), 'utf8'));
     expect(stored.pairs[0].count).toBe(1);
   });
@@ -137,15 +141,21 @@ describe('learning from edited dictations', () => {
   it('a store that does not parse is left alone', async () => {
     await mkdir(join(home.dir, 'local'), { recursive: true });
     await writeFile(join(home.dir, 'local', 'stt-learned-corrections.json'), '{broken');
-    noteDictation('我说泰文，我说泰普。');
-    expect(await learnFromSend('我说泰文，我说typo')).toEqual([]);
+    note('water the garden bell tonight');
+    expect(await learn('water the garden bed tonight')).toEqual([]);
     expect(await readFile(join(home.dir, 'local', 'stt-learned-corrections.json'), 'utf8')).toBe('{broken');
   });
 
+  it('a send that names another take, or none, teaches nothing', async () => {
+    note('water the garden bell tonight');
+    expect(await learnFromSend('water the garden bed tonight', ['take-2'])).toEqual([]);
+    expect(await learnFromSend('water the garden bed tonight', [])).toEqual([]);
+  });
+
   it('only a recent dictation counts', async () => {
-    noteDictation('我说泰普', Date.now() - 20 * 60_000);
-    expect(await learnFromSend('我说typo')).toEqual([]);
-    noteDictation('我说泰普');
-    expect(await learnFromSend('我说typo', Date.now() + 16 * 60_000)).toEqual([]);
+    note('rake the garden bell', Date.now() - 20 * 60_000);
+    expect(await learn('rake the garden bed')).toEqual([]);
+    note('rake the garden bell');
+    expect(await learn('rake the garden bed', Date.now() + 16 * 60_000)).toEqual([]);
   });
 });

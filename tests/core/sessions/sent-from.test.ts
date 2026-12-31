@@ -134,17 +134,17 @@ describe('task_history names the app on the person\'s row', () => {
 })
 
 describe('a phone send that does not say how its words were entered', () => {
-  it('is dictated when it is a take this server transcribed lately, as heard or edited a little', async () => {
-    const { noteDictation, recentlyDictated, _resetLearningForTest } = await import('../../../src/core/stt/learn-from-sends.js')
+  it('is dictated when it is a take this server transcribed lately, as heard', async () => {
+    const { noteDictation, sentDictation, _resetLearningForTest } = await import('../../../src/core/stt/learn-from-sends.js')
     _resetLearningForTest()
     const now = Date.now()
-    noteDictation('please show which garden beds need water after the rain on the phone', now)
-    expect(recentlyDictated('please show which garden beds need water after the rain on the phone', now)).toBe(true)
-    expect(recentlyDictated('please show which garden beds need water after the rain on the iPhone app', now)).toBe(true)
-    expect(recentlyDictated('ship the release notes', now)).toBe(false)
-    expect(recentlyDictated('', now)).toBe(false)
+    noteDictation('please paint the garden shed green before the weekend', now)
+    expect(sentDictation('please paint the garden shed green before the weekend', now)).not.toBeNull()
+    expect(sentDictation('please paint the garden shed blue before the weekend', now)).toBeNull()
+    expect(sentDictation('ship the release notes', now)).toBeNull()
+    expect(sentDictation('', now)).toBeNull()
     // Past the window a take is no longer held.
-    expect(recentlyDictated('please show which garden beds need water after the rain on the phone', now + 16 * 60_000)).toBe(false)
+    expect(sentDictation('please paint the garden shed green before the weekend', now + 16 * 60_000)).toBeNull()
     _resetLearningForTest()
   })
 })
