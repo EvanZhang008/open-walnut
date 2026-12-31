@@ -11,6 +11,7 @@ import { log } from '../../logging/index.js';
 import type { LineFate } from '../../providers/line-fate-core.js';
 import { recordDelivery } from './delivery-ledger.js';
 import { deliveryTrailOf } from './delivery-ledger-one.js';
+import { cliHostOf } from './session-row-owner.js';
 
 /** The machine's link may still be coming up, or the line wait behind a turn: asked again, then left as it is. */
 const ASK_AFTER_MS = [0, 15_000, 60_000, 300_000];
@@ -53,5 +54,5 @@ async function fateOf(m: AwaySend): Promise<LineFate | 'host-says' | null> {
   if (sessionCommandTarget(m.sessionId).to === 'host') return 'host-says';
   const record = await getSessionByClaudeId(m.sessionId);
   if (!record) return null;
-  return readDaemonLineFate(getConnectedDaemonConnection(record.host ?? '__local__'), m.sessionId, m.lineUuid, [m.id]);
+  return readDaemonLineFate(getConnectedDaemonConnection(cliHostOf(record)), m.sessionId, m.lineUuid, [m.id]);
 }
