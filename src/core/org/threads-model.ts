@@ -77,7 +77,7 @@ import { maskedView } from '../credential-originals.js';
 import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { CREDENTIAL_MASK, nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
 import { joinedCardAt } from './choice-card-at.js';
-import { ACK_PLACES, cardView, hisOpener, summaryAt, summaryReachedAt, hasThreadNews, hasUnseenAnswer, newsSince, shownOnlyAnswered, readsWhatCameBefore, seenFrom, sharedAnswers, shownToHim, threadReactionAt, type AckPlaced } from './thread-view.js';
+import { ACK_PLACES, cardView, hisOpener, summaryAt, summaryReachedAt, summaryUnread, hasThreadNews, hasUnseenAnswer, newsSince, shownOnlyAnswered, readsWhatCameBefore, seenFrom, sharedAnswers, shownToHim, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { eachMessageRead, stoodThen } from './reads-nothing.js';
 import { decisionBoxSeen } from './choice-reads.js';
 import { decisionReadOn, decisionReads, repeatsSeen } from './choice-reads-seen.js';
@@ -668,14 +668,17 @@ function validMove(m: unknown): m is ThreadMove {
  * change when it made the last one, else the node's latest words before his last message, else the
  * thread's start. Never later than the truth can be once he wrote after it, so a state-only write of
  * the node afterwards never makes an old summary read current (else a question the user has already
- * answered would stay on the card once the node sets a state). Pure; the same file when none lacks it.
+ * answered would stay on the card once the node sets a state). A summary with no time is news to no
+ * reader, and a time is none either: where he wrote after it, it is marked read as it gets one, or the
+ * next write on a node would bring its old cards back to him. Pure; the same file when none lacks it.
  */
 export function stampLegacyReplyAt(file: ThreadsFile): ThreadsFile {
   let changed = false;
   const threads = file.threads.map((t) => {
     if (t.replyAt || !t.reply?.trim()) return t;
     changed = true;
-    return { ...t, replyAt: legacySummaryAt(t) };
+    const at = legacySummaryAt(t), timed = { ...t, replyAt: at };
+    return at < hisLastAt(t) && !summaryUnread(t) && summaryUnread(timed) ? { ...timed, entriesRead: { ...t.entriesRead, description: at } } : timed;
   });
   return changed ? { ...file, threads } : file;
 }

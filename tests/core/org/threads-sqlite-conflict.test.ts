@@ -8,7 +8,8 @@
  *      leftovers to reach the file, so nothing needs merging.
  *   3. A mutation that changes a loaded object in place is still written (judged by text, not identity).
  *   4. A backup copy cut short leaves no partial directory and no move.
- *   5. A config that cannot be read keeps the JSON files.
+ *   5. A stop between this store's own write of the file and its mark: the file is no outside change.
+ *   6. A config that cannot be read keeps the JSON files.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
@@ -22,11 +23,17 @@ vi.mock('../../../src/core/config-manager.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/core/config-manager.js')>()
   return { ...real, getConfig: (...args: Parameters<typeof real.getConfig>) => (configFails.on ? Promise.reject(new Error('config unreadable')) : real.getConfig(...args)) }
 })
+/** Runs once, right after a text file reached its path and before its writer goes on. */
+const afterWrite = vi.hoisted(() => ({ run: undefined as ((p: string) => Promise<void>) | undefined }))
+vi.mock('../../../src/utils/fs.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/utils/fs.js')>()
+  return { ...real, writeTextFile: async (...args: Parameters<typeof real.writeTextFile>) => { await real.writeTextFile(...args); await afterWrite.run?.(String(args[0])) } }
+})
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb, getMeta, readNodeForCheck } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, threadsSqliteOn, useThreadsDb, writeThreadsLeftovers } from '../../../src/core/org/threads-backend.js'
-import { _forgetThreadsSyncForTesting, _setThreadsExportEveryForTesting, dbMutateThreads, parseThreadsText } from '../../../src/core/org/threads-sync.js'
+import { _forgetThreadsSyncForTesting, _setThreadsExportEveryForTesting, dbMutateThreads, flushThreadsExports, parseThreadsText } from '../../../src/core/org/threads-sync.js'
 import { fileThreadMessage, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
 
 const NODE = 'node-orchard'
@@ -58,6 +65,7 @@ beforeEach(async () => {
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   configFails.on = false
+  afterWrite.run = undefined
   vi.restoreAllMocks()
   _setThreadsExportEveryForTesting(undefined)
   _resetThreadsBackendForTesting(false)
@@ -118,6 +126,35 @@ describe('a file changed outside while changes here waited for it', () => {
     await editOutside((raw) => { raw.threads[0].title = 'Renamed there' })
     expect(titleOf(await readThreads(NODE), a)).toBe('Renamed there')
     expect(fs.existsSync(conflictsDir())).toBe(false)
+  })
+})
+
+describe('a stop between the write of the file and its mark', () => {
+  it('the file is known as this store\'s own: a change made meanwhile that moves no time stays', async () => {
+    const { a, b } = await twoThreadsAndAWaitingChange()
+    const readAt = new Date().toISOString()
+    afterWrite.run = async (p) => {
+      if (p !== fileOf()) return
+      afterWrite.run = undefined
+      expect(await dbMutateThreads(NODE, (f) => ({ ...f, threads: f.threads.map((t) => (t.id === a ? { ...t, readAt } : t)) }), () => true)).toBe(true)
+      closeThreadsDb()
+    }
+    await flushThreadsExports()
+    expect(onDisk().threads.map((t) => [t.id, t.readAt === readAt])).toEqual([[a, false], [b, false]])
+    _resetThreadsBackendForTesting(true)
+    _forgetThreadsSyncForTesting()
+    expect(await useThreadsDb()).toBe(true)
+    expect((await readThreads(NODE)).threads.find((t) => t.id === a)!.readAt).toBe(readAt)
+    expect(fs.existsSync(conflictsDir())).toBe(false)
+    await flushThreadsExports()
+    expect(onDisk().threads.find((t) => t.id === a)!.readAt).toBe(readAt)
+
+    // A person who puts that same text back later did change the file: it is taken in.
+    const text = fs.readFileSync(fileOf(), 'utf8')
+    await editOutside((raw) => { raw.threads[0].title = 'Renamed there' })
+    expect(titleOf(await readThreads(NODE), a)).toBe('Renamed there')
+    await fsp.writeFile(fileOf(), text)
+    expect(titleOf(await readThreads(NODE), a)).toBe('Order the seed trays')
   })
 })
 

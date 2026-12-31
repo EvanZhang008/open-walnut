@@ -27,7 +27,7 @@ import { log } from '../../logging/index.js'
 import { isSqliteBusy } from '../../lib/sqlite.js'
 import { withFileLock } from '../../utils/file-lock.js'
 import { writeTextFile } from '../../utils/fs.js'
-import { dbNodes, dirtyNodes, dropExpired, loadNode, markDirty, nodeRow, readEveryNodeOffThread, readStored, replaceNode, setJsonMark, snapshotOf, storedNode, threadsDb, threadsDbCloses, threadsDbGeneration, positionsOf, unchangedText, writeNode, writeThread, type NodeRows, type NodeSnapshot } from './threads-db.js'
+import { dbNodes, dirtyNodes, dropExpired, isOwnWrite, loadNode, markDirty, nodeRow, noteOwnWrite, readEveryNodeOffThread, readStored, replaceNode, setJsonMark, snapshotOf, storedNode, threadsDb, threadsDbCloses, threadsDbGeneration, positionsOf, unchangedText, writeNode, writeThread, type NodeRows, type NodeSnapshot } from './threads-db.js'
 import { BOOT_DECODE_SLICE_MS, yieldLoopTurn, yieldPastTimersAndIo } from '../task-store-load.js'
 import { disarmThreadsBootRead, threadsBootHoldGivenUp, threadsBootReadArmed, threadsBootReadGate } from './threads-boot-arm.js'
 import { mergeThreadsConflict } from './threads-merge.js'
@@ -219,7 +219,8 @@ export async function syncFromJson(node: string, opts: { recentOk?: true; read?:
   const hash = sha256(text)
   const mark = { hash, mtime: st.mtimeMs, size: st.size }
   // Checked again after the read: another call may have read this same text in meanwhile.
-  if (nodeRow(node)?.hash === hash) { setJsonMark(node, mark); moved(node); noteLook(node, lookedAt); return }
+  // Or it is this store's own write, cut off before its mark: the changes made here since stay.
+  if (nodeRow(node)?.hash === hash || isOwnWrite(node, hash)) { setJsonMark(node, mark); moved(node); noteLook(node, lookedAt); return }
   let file: ThreadsFile
   try {
     file = onceEach(node, parseThreadsText(text, node))
@@ -337,11 +338,13 @@ async function exportNow(node: string): Promise<void> {
         && sha256(await fs.readFile(p, 'utf8')) !== row?.hash) { outside = true; return }
       // The database was closed while this waited: the file is no longer this open's to write (the node stays dirty).
       if (closes !== threadsDbCloses()) return
+      const hash = sha256(text)
+      noteOwnWrite(node, hash)
       await writeTextFile(p, text)
       moved(node)
       const after = await fs.stat(p)
       if (gen !== threadsDbGeneration()) return
-      setJsonMark(node, { hash: sha256(text), mtime: after.mtimeMs, size: after.size }, { clearDirty: (changes.get(node) ?? 0) === seen })
+      setJsonMark(node, { hash, mtime: after.mtimeMs, size: after.size }, { clearDirty: (changes.get(node) ?? 0) === seen })
       moved(node)
     })
   } finally {

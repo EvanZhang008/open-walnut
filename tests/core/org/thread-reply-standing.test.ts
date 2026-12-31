@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'vitest'
 import { hisLastUnanswered, replyStanding, summaryBehindHim } from '../../../src/core/org/thread-reply-standing.js'
 import { owedQuestions } from '../../../src/core/org/thread-owed.js'
-import { overdueLine, REPLY_DUE_MS, shownToHim, threadOverdue } from '../../../src/core/org/thread-view.js'
+import { overdueLine, REPLY_DUE_MS, shownToHim, summaryUnread, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { mergeThreads, normalizeThreads, stampLegacyReplyAt, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { listForQuestion } from '../../../src/core/sessions/status-thread-question.js'
@@ -160,6 +160,25 @@ describe('a summary from before replyAt existed', () => {
     // Older than his last message, the node's last change still stands in.
     const before = reported({ replyAt: undefined, reply_by: undefined, updatedAt: iso(-30 * MIN), by: 'task:gardener' })
     expect(stampLegacyReplyAt({ version: 1, taskId: 'task-garden', threads: [before] } as never).threads[0].replyAt).toBe(iso(-30 * MIN))
+  })
+})
+
+describe('a summary with no time gets one at the next write on its node', () => {
+  const stamp = (over: Partial<OrgThread>) => {
+    const was = reported({ replyAt: undefined, reply_by: undefined, by: undefined, ...over })
+    return { was, is: stampLegacyReplyAt({ version: 1, taskId: 'task-garden', threads: [was] } as never).threads[0] }
+  }
+  it('stays read where he wrote after it: the time is no news', () => {
+    const { was, is } = stamp({ createdAt: iso(-2 * HOUR), messages: [msg(1, -HOUR)] as never })
+    expect([summaryUnread(was), summaryUnread(is)]).toEqual([false, false])
+    expect(is.entriesRead?.description).toBe(is.replyAt)
+    // The node writes a new one: that is news.
+    expect(summaryUnread({ ...is, reply: 'The hedge is cut.', replyAt: iso(HOUR) })).toBe(true)
+  })
+  it('with no word of his after it nothing says he read it, and it gets no mark', () => {
+    const { is } = stamp({ createdAt: iso(-HOUR), messages: [msg(1, -HOUR)] as never })
+    expect(is.entriesRead).toBeUndefined()
+    expect(summaryUnread(is)).toBe(true)
   })
 })
 

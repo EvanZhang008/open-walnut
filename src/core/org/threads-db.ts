@@ -157,7 +157,18 @@ export function setJsonMark(node: string, mark: JsonMark, opts: { clearDirty?: b
   threadsDb().prepare(`INSERT INTO thread_nodes (node, json_hash, json_mtime, json_size, dirty) VALUES (?, ?, ?, ?, 0)
     ON CONFLICT(node) DO UPDATE SET json_hash = excluded.json_hash, json_mtime = excluded.json_mtime, json_size = excluded.json_size${opts.clearDirty ? ', dirty = 0' : ''}`)
     .run(node, mark.hash, mark.mtime, mark.size)
+  threadsDb().prepare('DELETE FROM meta WHERE key = ?').run(ownWriteKey(node))
 }
+
+const ownWriteKey = (node: string): string => `own-write:${node}`
+
+/**
+ * The hash of the text this store is about to write to a node's file, kept until the file's mark is
+ * (setJsonMark). A process that ends between the two finds its own older text there at the next start:
+ * known by this, it is no change from outside, and what was changed here since stays.
+ */
+export function noteOwnWrite(node: string, hash: string): void { setMeta(ownWriteKey(node), hash) }
+export function isOwnWrite(node: string, hash: string): boolean { return getMeta(ownWriteKey(node)) === hash }
 
 export function markDirty(node: string): void {
   threadsDb().prepare('INSERT INTO thread_nodes (node, dirty) VALUES (?, 1) ON CONFLICT(node) DO UPDATE SET dirty = 1').run(node)
