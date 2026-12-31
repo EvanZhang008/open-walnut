@@ -363,6 +363,12 @@ interface WriteOpts {
   keepsChatOnly?: true;
   /** Decisions he answered on a card of another task (endAnsweredThere). */
   there?: readonly AnswerThere[];
+  /**
+   * The task that asked for this write, handed in by a thread door or a card line ('' for a session Walnut could not place):
+   * on a thread kept from it, the door's own step may add plain messages and nothing else (thread-kept-write.ts). Absent for
+   * his page and for what Walnut writes by itself.
+   */
+  asker?: string;
 }
 
 async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, opts: WriteOpts = {}): Promise<R> {
@@ -390,6 +396,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   forgetPointerThreads(taskId);
   let out: R | undefined;
   let entered: OrgThread[] = [];
+  // What the asker's own step changed on a thread kept from it, before any step of Walnut's own (thread-kept-write.ts).
+  const kept = opts.asker !== undefined ? await (await import('./thread-kept-write.js')).keptWriteCheck(opts.asker, taskId) : null;
+  if (kept) { const asked = mutate; mutate = (cur) => { const r = asked(cur); kept(cur, r.file); return r; }; }
   // What an opening write says to him is stored once, whichever way opened it (thread-one-body.ts).
   if (!opts.move) {
     const opens = mutate;
@@ -554,7 +563,7 @@ type WrittenFor = { kind: 'opened' | 'updated' | 'merged' | typeof THREADS_MARKE
  * thread that holds a decision letter): `mutate` under the lock, then one change event when it says
  * which thread changed.
  */
-export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R; changed?: WrittenFor }, opts: { marksOnly?: true; keepsChatOnly?: true; items?: ItemStamps; /** An Undo, which only moves what the threads hold (a merge taken back): the requests layer files no reply for it. */ move?: true; /** The write's one change, made after every wrapper so none reads it as a move of the thread (request-asks-fill.ts): WriteOpts.last. */ last?: WriteOpts['last'] } = {}): Promise<R> {
+export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R; changed?: WrittenFor }, opts: { marksOnly?: true; keepsChatOnly?: true; items?: ItemStamps; /** As WriteOpts.asker. */ asker?: string; /** An Undo, which only moves what the threads hold (a merge taken back): the requests layer files no reply for it. */ move?: true; /** The write's one change, made after every wrapper so none reads it as a move of the thread (request-asks-fill.ts): WriteOpts.last. */ last?: WriteOpts['last'] } = {}): Promise<R> {
   let changed: WrittenFor | undefined;
   // `marksOnly`: told quietly (THREADS_MARKED) when the write changed nothing but marks, as any update when it changed more (WriteOpts.marksOnly).
   const marks = opts.marksOnly ? { moved: false } : undefined;
@@ -562,7 +571,7 @@ export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFi
     const r = mutate(cur);
     changed = r.changed;
     return r;
-  }, { ...(marks ? { marksOnly: marks } : {}), ...(opts.keepsChatOnly ? { keepsChatOnly: true as const } : {}), ...(opts.items ? { items: opts.items } : {}), ...(opts.move ? { move: { back: true as const } } : {}), ...(opts.last ? { last: opts.last } : {}), identityTold: () => changed?.kind === 'merged' });
+  }, { ...(marks ? { marksOnly: marks } : {}), ...(opts.keepsChatOnly ? { keepsChatOnly: true as const } : {}), ...(opts.items ? { items: opts.items } : {}), ...(opts.move ? { move: { back: true as const } } : {}), ...(opts.last ? { last: opts.last } : {}), ...(opts.asker !== undefined ? { asker: opts.asker } : {}), identityTold: () => changed?.kind === 'merged' });
   if (changed) emit({ taskId, ...(changed.kind === THREADS_MARKED && (!marks || marks.moved) ? { ...changed, kind: 'updated' as const } : changed) });
   return out;
 }
@@ -625,7 +634,9 @@ export async function threadHolder(taskId: string, threadId: string): Promise<{ 
   return null;
 }
 
-export async function fileThreadMessage(taskId: string, input: FileMessageInput, hops = 0): Promise<FileMessageResult & { node: string }> {
+export async function fileThreadMessage(taskId: string, input: FileMessageInput & { asker?: string }, hops = 0): Promise<FileMessageResult & { node: string }> {
+  const { asker, ...filed } = input;
+  input = filed;
   const lang = input.lang ?? await letterLang();
   // threads_choice_reads_box as it is set now: his choice on a decision reads its box alone (threads-model.ts fileMessage `chose`).
   await choiceReadsOn();
@@ -637,6 +648,8 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
   // The task's own question as it stands before his message: his message answers it, and the needs
   // cards that certainly ask it settle in the same write (one-decision-answered.ts). Only a filing that can be his.
   const standing = !input.writer || input.writer === 'human' ? await standingAskOf(taskId) : null;
+  // A task this node's cards are kept from adds its words and moves no card (thread-kept-write.ts); one handed to it writes as before.
+  const keptHere = asker !== undefined && !!(await (await import('./thread-kept-write.js')).keptWriteCheck(asker, taskId));
   const res = await mutateThreads(taskId, (cur) => {
     // The thread his words name as it is here now: an id a merge put under another thread names that one.
     const threadId = input.threadId ? threadIdNow(cur, input.threadId) : undefined;
@@ -646,14 +659,16 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
       mergedThere = there.movedTo!.merged;
       return { file: cur, out: null };
     }
-    const r = fileMessage(cur, { ...input, ...(threadId ? { threadId } : {}), lang });
+    const wordsOnly = keptHere && !!there && !there.tasks?.includes(asker!);
+    const r = fileMessage(cur, { ...input, ...(threadId ? { threadId } : {}), lang, ...(wordsOnly ? { wordsOnly: true as const } : {}) });
     const was = cur.threads.find((t) => t.id === r.thread.id);
+    if (wordsOnly) return { file: r.file, out: r };
     // His own answer to a decision settles every other card that certainly asks it; no one else's (one-decision-answered.ts).
     return { file: fileAfterHisMessage(input, r, was, standing), out: r };
     // His message's own filing: a chat-only thread it opens or adds to keeps its mark (thread-chat-only-write.ts).
-  }, { keepsChatOnly: true });
+  }, { keepsChatOnly: true, ...(asker !== undefined ? { asker } : {}) });
   // Its answer is read in the chat of the node holding it (thread-answers.ts), never this node's.
-  if (movedTo) { const { sid: _sid, filedLate, ...rest } = input; return fileThreadMessage(movedTo, { ...rest, ...(filedLate ? { filedLate: {} } : {}), ...(mergedThere ? { threadId: mergedThere } : {}), lang }, hops + 1); }
+  if (movedTo) { const { sid: _sid, filedLate, ...rest } = input; return fileThreadMessage(movedTo, { ...rest, ...(filedLate ? { filedLate: {} } : {}), ...(mergedThere ? { threadId: mergedThere } : {}), lang, ...(asker !== undefined ? { asker } : {}) }, hops + 1); }
   if (!res) throw new ThreadError('bad_input', 500, 'The message was not filed.');
   // His words from a card's Branch out (thread-branch-out.ts): filed as a Reply there, now their own
   // sub-thread. A screen hears of it once both writes are done, so it never reads them as a reply
@@ -740,6 +755,8 @@ export interface ThreadDoor {
   items?: ItemStamps;
   /** Run last on the file (WriteOpts.last): what a merge leaves open is kept on that merge's record (thread-merge-left.ts). */
   last?: WriteOpts['last'];
+  /** As WriteOpts.asker: the task that asked for this write (a thread door, a card line). */
+  asker?: string;
 }
 
 /** An ask handed him on cited words that are not his in the record: 409 `user_kind` (cited-words.ts), or he would read as his own what he never said. */
@@ -776,7 +793,7 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
     const file = hung?.file ?? r.file;
     opened.parent = hung?.opened ?? null;
     return { file, out: opts.branchUnder ? file.threads.find((t) => t.id === r.thread.id)! : r.thread };
-  });
+  }, opts.asker !== undefined ? { asker: opts.asker } : {});
   emit({ taskId, kind: 'opened', threadId: thread.id, opened: 1 });
   if (opened.parent) branchOpenedParent(taskId, thread.id, opened.parent, by);
   await applySupersedes(taskId, replaced, thread, by);
@@ -801,6 +818,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   const replaced = needs ? await ownSuperseded(taskId, by, input) : [];
   // An ask it names beyond its own (its lead's card, a card below it): stepped aside there, or refused by name.
   const elsewhere = needs ? await namedElsewhere(taskId, by, input.supersedes, replaced) : [];
+  await (await import('./thread-kept-write.js')).refuseKeptElsewhere(opts.asker, elsewhere);
   const idle = tookNothingOff(input.supersedes, [...replaced, ...elsewhere], needs);
   if (idle) opts.placesOut?.push(idle);
   return { replaced, elsewhere };
@@ -982,6 +1000,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       const waits = hands || (!cur.closed && !rest.close && (rest.state ?? cur.state) === 'needs');
       if (waits && !hands) replaced = await mod.ownSuperseded(taskId, by, rest, id);
       if (waits) elsewhere = await mod.namedElsewhere(taskId, by, rest.supersedes, replaced, id);
+      await (await import('./thread-kept-write.js')).refuseKeptElsewhere(door.asker, elsewhere);
       const idle = mod.tookNothingOff(rest.supersedes, [...replaced, ...elsewhere], waits);
       if (idle) door.placesOut?.push(idle);
     }
@@ -1078,6 +1097,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.decision ? { decision: { on: id, id: door.decision } } : isDecisionId(rest.decision) ? { decision: { on: id, id: () => rest.decision! } } : {}), ...(door.reader ? { reader: door.reader } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
+    ...(door.asker !== undefined ? { asker: door.asker } : {}),
     ...(by === 'human' ? { his: true as const } : {}),
   });
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
@@ -1374,7 +1394,7 @@ export class ThreadChangedError extends ThreadError {
  * `when`: read inside the lock before the merge; false leaves the file as it is and throws
  * ThreadChangedError (a merge decided on an earlier read, thread-for-now.ts).
  */
-export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'lineToCome' | 'stateStays' | 'record' | 'carry' | 'sameDecision' | 'home'> & { when?: (cur: ThreadsFile) => boolean; hisWords?: ThreadDoor['hisWords'] } = {}): Promise<OrgThread> {
+export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'lineToCome' | 'stateStays' | 'record' | 'carry' | 'sameDecision' | 'home'> & { when?: (cur: ThreadsFile) => boolean; hisWords?: ThreadDoor['hisWords']; asker?: string } = {}): Promise<OrgThread> {
   const at = new Date().toISOString();
   const lang = opts.userWords ? await letterLang() : undefined;
   let joined = false;
@@ -1388,7 +1408,7 @@ export async function mergeThread(taskId: string, fromId: string, intoId: string
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
     const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang, undefined, opts.replyTurn) : r.file;
     return { file, out: file.threads.find((t) => t.id === intoId) ?? r.thread };
-  }, { move: { ...(opts.sameDecision ? { sameDecision: true as const } : {}) }, identityTold: true });
+  }, { move: { ...(opts.sameDecision ? { sameDecision: true as const } : {}) }, identityTold: true, ...(opts.asker !== undefined ? { asker: opts.asker } : {}) });
   emit({ taskId, kind: 'merged', threadId: intoId });
   if (joined) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: fromId, by: placerOf(by), writer: by, how: 'joined', kept: thread.id });
   return thread;

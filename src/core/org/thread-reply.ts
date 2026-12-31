@@ -95,6 +95,8 @@ export interface ThreadReplyInput {
   boxOff?: true;
   /** The viewer's session got the user's words already (a chat Follow up, thread-capture.ts): no line tells it again. */
   viewerHeard?: true;
+  /** The task that asked for this write (threads-store.ts WriteOpts.asker). */
+  asker?: string;
 }
 
 /** File the reply on the owner's thread, pending, and line up the owner's one wake. */
@@ -116,6 +118,7 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
     text: input.text, images: input.images ?? [], via: 'follow-up', threadId: input.threadId, at: input.at,
     key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.drewTo ? { drewTo: input.drewTo } : {}), ...(input.re ? { re: input.re } : {}), ...(input.reReplies ? { reReplies: input.reReplies } : {}), ...(input.reReply ? { reReply: input.reReply } : {}), ...(input.fromCard ? { fromCard: input.fromCard } : {}), ...(input.reAt !== undefined ? { reAt: input.reAt } : {}), ...(input.boxOff ? { boxOff: true as const } : {}),
     ...(input.askId ? { answers: { ask_id: input.askId, ...(stale ? { stale: true } : {}) }, press: { ask: input.askId, ...(input.pick ? { pick: input.pick } : {}) } } : {}),
+    ...(input.asker !== undefined ? { asker: input.asker } : {}),
   });
   if (!res.duplicate) {
     pendingOwners.add(res.node);

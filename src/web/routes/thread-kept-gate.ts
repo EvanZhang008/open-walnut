@@ -26,13 +26,13 @@ export type KeptAsk = 'read' | 'take'
  * session counts as its own task, never as the id it types (main, 2026-12-31): a task named on the thread has it through any
  * id Walnut gave it (ask-card-ended's moved cards); to `read`, the private task's own id named in the call still reads it,
  * as task_get gives as much, but the id of a task it was handed to does not, for that hand-off was to that task only; to
- * `take`, only its own task counts. A script with no session is judged by the task it names, as before.
+ * `take`, only its own task counts. A session Walnut cannot place is kept from every private thread; a script with no
+ * session is judged by the task it names, as before (askerOf).
  */
 export async function keptFromCaller(req: CallerRequest, viewer: string, lives: Lives, ask: KeptAsk): Promise<boolean> {
-  if (!lives || callerSidOrOutside(req) === undefined) return false
-  const own = await (await import('../../core/sessions/user-spoke.js')).callerTaskOf(callerSidHeader(req))
-  if (!own) return keptFromTask(viewer, lives.node, lives.thread)
-  if (!(await keptFromTask(own, lives.node, lives.thread))) return false
+  if (!lives) return false
+  const own = await askerOf(req, viewer)
+  if (own === undefined || !(await keptFromTask(own, lives.node, lives.thread))) return false
   return !(ask === 'read' && viewer === lives.node)
 }
 
@@ -56,4 +56,18 @@ export async function shownUnlessKept<T extends object>(req: CallerRequest, view
 export async function livesOnNode(node: string, id: string): Promise<Lives> {
   const { readThreads } = await import('../../core/org/threads-store.js')
   return { node, thread: (await readThreads(node)).threads.find((t) => t.id === id) ?? { id } }
+}
+
+/**
+ * The task that asks for a write through this request, for the store's rule on a thread kept from it (WriteOpts.asker):
+ * undefined for his page; the session's own task, never the id it types; '' for a session Walnut cannot place, kept from
+ * every private thread. A script with no session writes as the task it names, as before.
+ */
+export async function askerOf(req: CallerRequest, viewer: string): Promise<string | undefined> {
+  if (callerSidOrOutside(req) === undefined) return undefined
+  const sid = callerSidHeader(req)
+  if (!sid) return viewer
+  // A subagent's own session acts for the session that ran it (sessions/acp-caller-sid.ts): that session's task.
+  const { canonicalCallerSid } = await import('../../core/sessions/acp-caller-sid.js')
+  return (await (await import('../../core/sessions/user-spoke.js')).callerTaskOf(canonicalCallerSid(sid))) || ''
 }

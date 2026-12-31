@@ -133,7 +133,7 @@ import { withoutSaidAsk } from '../../core/org/ask-in-words.js'
 import { livesOn, namedPlace, refuseMergedWords, threadIdNowOrBelow } from '../../core/org/thread-id-place.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { callerSidOrOutside } from './changed-by.js'
-import { livesOnNode, refuseKept, refuseKeptIds, shownUnlessKept } from './thread-kept-gate.js'
+import { askerOf, livesOnNode, refuseKept, refuseKeptIds, shownUnlessKept } from './thread-kept-gate.js'
 import type { ReplyTurn } from '../../core/org/thread-question.js'
 import { withCallerAnswerBy } from '../../lib/answer-by.js'
 import { branchViaOf, WALNUT_WRITER } from '../../core/org/thread-layers-view.js'
@@ -799,7 +799,7 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
     // How far his card went, with a box or a press on an option (`threadDrewTo`, additive).
     const { drewTo } = drewToOf(b.threadDrewTo);
     const boxed = box ? await (await import('../../core/org/thread-capture.js')).boxFields({ threadId: thread!, box, ...(notLive ? { fileOnly: true } : {}) }) : {}
-    const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, ...(notLive ? { notLive: true as const } : {}), ...boxed, ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'threadPick') ? { pick: str(b, 'threadPick') } : {}), ...(drewTo ? { drewTo } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
+    const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, asker: await askerOf(req, task.id), ...(notLive ? { notLive: true as const } : {}), ...boxed, ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'threadPick') ? { pick: str(b, 'threadPick') } : {}), ...(drewTo ? { drewTo } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
     // Filed on a thread kept from this task: its id and the one sentence (thread-kept-gate.ts).
     res.status(r.created ? 201 : 200).json(await shownUnlessKept(req, task.id, there, thread!, async () => {
       const owner = (await poppedOne({ node: r.node, thread: r.thread })).owner
@@ -824,7 +824,7 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
   const out = await fileThreadMessage(task.id, {
     text, images, via: 'import', at: atIso, ...(thread ? { threadId: thread } : {}),
     // Who wrote it: his post here is his new words (a request's readable version); an agent's never as his.
-    writer: await writerOf(req),
+    writer: await writerOf(req), asker: await askerOf(req, task.id),
   })
   log.task.info('org thread message filed', { taskId: task.id, threadId: out.thread.id, created: out.created, by: await writerOf(req) })
   // A session's new thread: its receipt lists the other open threads, so it may merge it if it judges them one matter.
@@ -923,7 +923,8 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', leaderOnly, route(async (req,
     ...(str(b, 'separate_reason') ? { separate_reason: str(b, 'separate_reason') } : {}),
   }
   const places: string[] = []
-  const open = () => openNodeThread(task.id, input, by, source, { author: true, placesOut: places, ...under })
+  const asker = await askerOf(req, task.id)
+  const open = () => openNodeThread(task.id, input, by, source, { author: true, placesOut: places, ...under, asker })
   const thread = await writtenByTurn(opTurn(source, 'thread_create', req.headers['x-walnut-op-id']), open)
   log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from, parentId: thread.branchOf?.id })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
@@ -1181,8 +1182,10 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   // this node does not hold and no view of it shows is found by its id alone (thread-holder-find.ts).
   const writes = Object.keys(patch).length > 0 || !!snoozes || !!titles
   const there = named !== undefined && !mergeInto ? (writes ? named : null) : writes && !mergeInto ? await threadWhereItLives(task.id, id, !!(patch.reopen || patch.watch)) : null
-  // A thread kept private by its task is not handed on by a task it is kept from: tasks= and add_tasks= are refused whole (thread-kept-gate.ts).
-  if (patch.tasks || patch.add_tasks) await refuseKept(req, task.id, there ?? await livesOnNode(task.id, id), id, 'take')
+  // A task a private thread is kept from may add plain messages to it and nothing else, and a thread_update is never one:
+  // refused whole before anything is written (core/org/thread-kept-write.ts; the store holds the same rule for every door).
+  if (writes) await refuseKept(req, task.id, there ?? await livesOnNode(task.id, id), id, 'take')
+  const asker = await askerOf(req, task.id)
   // Kept by his page while Walnut was away: it never takes away what came after he pressed (core/org/held-press.ts).
   const late = by === 'human' && (patch.close || patch.snooze) && !patch.ack_answers && !patch.ack_replies ? pressedAt(b.pressed_ago) : undefined
   if (late) {
@@ -1237,7 +1240,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     if (titleOnly) thread = await writeRequestCalls(...titledAt)
     else if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(there.node, snoozes!)
     else if (!thread) {
-      const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, placesOut: places, noteOut, hisWords, snoozeSaidAt, ...items })
+      const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, placesOut: places, noteOut, hisWords, snoozeSaidAt, ...items, asker })
       thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
       if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
       await noteNodeHandOff(task.id, by, was, patch, thread)
@@ -1259,13 +1262,13 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(task.id, snoozes!)
   else if (Object.keys(patch).length) {
     // reply_turn_threads: the calling session's turn is linked to what it wrote (core/org/turn-wrote.ts).
-    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, placesOut: places, noteOut, snoozeSaidAt, ...items })
+    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, placesOut: places, noteOut, snoozeSaidAt, ...items, asker })
     thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
     if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
     await noteNodeHandOff(task.id, by, was, patch, thread)
   }
   if (titles) thread = await writeRequestCalls(...titledAt)
-  const joined = joinFor ? await joinFor.write(() => writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), () => patchThread(task.id, id, joinBranch!, by, source, { author: true, told }))) : null
+  const joined = joinFor ? await joinFor.write(() => writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), () => patchThread(task.id, id, joinBranch!, by, source, { author: true, told, asker }))) : null
   if (joined) thread = joined.thread
   let merged = mergeInto || joined?.joined ? id : undefined
   let mergedOn: { task: string; title: string } | undefined
@@ -1294,9 +1297,9 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     } else {
       // A target on another task of this task's tree: this thread moves there and is merged there (thread-tree-merge.ts).
       const { mergeAcrossNodes } = await import('../../core/org/thread-tree-merge.js')
-      const across = await mergeAcrossNodes({ from: task, threadId: goes, intoId: keeps, by, opts: { ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
+      const across = await mergeAcrossNodes({ from: task, threadId: goes, intoId: keeps, by, asker, opts: { ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
       if (across) mergedOn = across.on
-      thread = across ? across.thread : await mergeThread(task.id, goes, keeps, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
+      thread = across ? across.thread : await mergeThread(task.id, goes, keeps, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}), asker })
     }
   }
   if (mergeInto && leftOpen && !leftUnsaid && thread) {
@@ -1367,7 +1370,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/move', leaderOnly, route(asy
   const by = await writerOf(req)
   const { moveThreadTo } = await import('../../core/org/thread-follow.js')
   const from = node === task.id ? task : (await (await import('../../core/task-manager.js')).listTasksByIds([node]))[0] ?? task
-  const out = await moveThreadTo({ from, threadId: id, to, by, ...(str(b, 'why') ? { why: str(b, 'why') } : {}) })
+  const out = await moveThreadTo({ from, threadId: id, to, by, asker: await askerOf(req, task.id), ...(str(b, 'why') ? { why: str(b, 'why') } : {}) })
   res.json({ task_id: task.id, thread: await inItsTree(out.to.task, out.thread), moved_to: out.to })
 }))
 

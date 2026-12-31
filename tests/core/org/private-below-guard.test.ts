@@ -6,7 +6,8 @@
  * that waits on his decision, which his own page still lists. The same for thread_list and thread_get an agent calls
  * (src/web/routes/org-threads-v1.ts): the row is left out, and its id answers that it is kept private. A plain task below is named
  * as before. Every thread op is in DOORS, so a new one without the rule (src/web/routes/thread-kept-gate.ts) turns this red: what
- * would take or widen a kept thread is refused, quoting nothing; a write the lead may make answers with the id alone. Invented garden data.
+ * would change a kept thread is refused, quoting nothing; a plain message, the one write the lead may make, answers with the id
+ * alone. Invented garden data.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -122,26 +123,26 @@ describe('the tasks below a lead, one of them kept local', () => {
     expect([lead1.status, JSON.stringify(lead1.body).includes('Handed over')]).toEqual([403, false])
   })
 
-  it('a write by the lead\'s agent on a private thread answers with its id alone', async () => {
+  it('a thread_update by the lead\'s agent on a private thread is refused whole, quoting nothing', async () => {
     const LEAD_SID = '5e55104a-0000-4000-8000-0000000b1e55'
     const q = (await poppedThreadsFor(lead)).find((t) => t.title === 'Which pond cover')!
     const app = express(); app.use(express.json()); app.use('/api/v1', (await import('../../../src/web/routes/org-threads-v1.js')).orgThreadsV1Router)
     const wrote = await request(app).patch(`/api/v1/tasks/${lead}/threads/${q.id}`).set('x-walnut-caller-sid', LEAD_SID).send({ latest: 'Looked at by the lead' })
-    expect([wrote.status, wrote.body.thread, leaks(JSON.stringify(wrote.body))]).toEqual([200, { id: q.id }, []])
-    expect(wrote.body.kept_private).toContain('kept private by its task')
+    expect([wrote.status, wrote.body.error?.code ?? wrote.body.code, leaks(JSON.stringify(wrote.body))]).toEqual([403, 'kept_private', []])
+    expect((await poppedThreadsFor(lead)).find((t) => t.id === q.id)?.latest).not.toBe('Looked at by the lead')
   })
 
   /** Each thread op, and how its door is held to a thread kept from the caller: refused, the id alone, or why it names no such thread. */
   const DOORS: Record<string, 'refused' | 'id alone' | string> = {
     thread_get: 'refused, also through the id of a task it was handed to; the private task\'s own id reads it',
-    thread_update: 'id alone; tasks, add_tasks and a merge on either side refused, whatever task id it names',
-    thread_file: 'id alone',
+    thread_update: 'refused whole, any field, whatever task id it names (a thread_update is never a plain message)',
+    thread_file: 'a plain message only, answered with the id alone (core/org/thread-kept-write.ts)',
     thread_split: 'refused, whatever task id it names',
     thread_move: 'refused, whatever task id it names',
     thread_list: 'a list leaves the kept rows out (the test above)',
     thread_create: 'its answer names nothing of them (createdAnswerFor, the test above)',
-    thread_compact: 'its answer counts replies by thread id, no words of them',
-    thread_parent: 'names parents over the caller\'s own threads only',
+    thread_compact: 'refused (tests/e2e/private-thread-writes.test.ts)',
+    thread_parent: 'refused on a node kept from the caller (tests/e2e/private-thread-writes.test.ts)',
     thread_benchmark: 'names no thread by id',
   }
 
@@ -195,13 +196,13 @@ describe('the tasks below a lead, one of them kept local', () => {
       expect(got.status).toBeGreaterThanOrEqual(400)
     })
 
-    it('thread_file and its artifacts answer with the id alone', async () => {
+    it('thread_file answers with the id alone; its artifacts are refused', async () => {
       const filed = await asLead(request(app).post(`/api/v1/tasks/${lead}/threads`).send({ thread: q.id, text: 'The lead looked at the lid.' }))
       expect([filed.body.thread, leaks(JSON.stringify(filed.body))]).toEqual([{ id: q.id }, []])
       expect(filed.body.kept_private).toContain('kept private by its task')
+      // Fields set by id are no plain message.
       const items = await asLead(request(app).post('/api/v1/org/thread-items').send({ node: lead, thread: q.id, artifacts: [{ kind: 'link', ref: 'https://example.com/lid' }] }))
-      if (items.status === 200) expect([items.body.thread, leaks(JSON.stringify(items.body))]).toEqual([{ id: q.id }, []])
-      else expect(leaks(JSON.stringify(items.body))).toEqual([])
+      expect(told(items)).toEqual([403, 'kept_private', []])
     })
 
     it('as the lead, naming the private task\'s own id: it reads the thread, but may not take or widen it', async () => {

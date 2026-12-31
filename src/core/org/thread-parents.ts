@@ -17,7 +17,8 @@ async function refuseOff(): Promise<void> {
 }
 
 /** A new named parent over `ids` (merged ids read as the thread they are under now). */
-export async function nameThreadParent(taskId: string, name: string, ids: readonly string[], by: ThreadWriter): Promise<{ parent: { id: string; name: string }; threads: OrgThread[] }> {
+/** `asker`: the task that asked for it (threads-store.ts WriteOpts.asker). */
+export async function nameThreadParent(taskId: string, name: string, ids: readonly string[], by: ThreadWriter, asker?: string): Promise<{ parent: { id: string; name: string }; threads: OrgThread[] }> {
   await refuseOff();
   const at = new Date().toISOString();
   const undone: ReturnType<typeof walnutPlacementsUndone> = [];
@@ -26,18 +27,18 @@ export async function nameThreadParent(taskId: string, name: string, ids: readon
     const r = withLayerErrors(() => nameParent(cur, name, now, by, at, viaOf(by)));
     undone.push(...walnutPlacementsUndone(cur.threads, r.file.threads));
     return { file: r.file, out: { parent: r.parent, threads: r.file.threads.filter((t) => now.includes(t.id)) }, changed: { kind: 'updated', threadId: now[0]! } };
-  });
+  }, asker !== undefined ? { asker } : {});
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   return out;
 }
 
 /** A named parent's new name on every branch it has. */
-export async function renameThreadParent(taskId: string, parentId: string, name: string, by: ThreadWriter): Promise<{ parent: { id: string; name: string }; threads: OrgThread[] }> {
+export async function renameThreadParent(taskId: string, parentId: string, name: string, by: ThreadWriter, asker?: string): Promise<{ parent: { id: string; name: string }; threads: OrgThread[] }> {
   await refuseOff();
   const at = new Date().toISOString();
   return writeThreadsFor(taskId, (cur) => {
     const { file, parent } = withLayerErrors(() => renameParent(cur, parentId, name, by, at));
     const threads = file.threads.filter((t) => t.branchOf?.id === parent.id);
     return { file, out: { parent, threads }, changed: { kind: 'updated', threadId: threads[0]?.id ?? parent.id } };
-  });
+  }, asker !== undefined ? { asker } : {});
 }

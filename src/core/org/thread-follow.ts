@@ -353,7 +353,7 @@ async function followPass(opts: { now?: number }): Promise<number> {
  * keeps its own Threads, a task whose team's node takes it, a project or a VP's name), from any
  * task that keeps Threads (moveTargetOf).
  */
-export async function moveThreadTo(input: { from: Task; threadId: string; to: string; by: ThreadWriter; why?: string; tellTo?: boolean }): Promise<{ thread: OrgThread; to: MoveEnd }> {
+export async function moveThreadTo(input: { from: Task; threadId: string; to: string; by: ThreadWriter; why?: string; tellTo?: boolean; /** The task that asked for it (threads-store.ts WriteOpts.asker): nothing of it goes onto a node kept from it. */ asker?: string }): Promise<{ thread: OrgThread; to: MoveEnd }> {
   const { orgTasks, resolveOrgContact } = await import('./org-store.js');
   const { ThreadError } = await import('./threads-model.js');
   const p = orgPlaces(await orgTasks());
@@ -369,6 +369,8 @@ export async function moveThreadTo(input: { from: Task; threadId: string; to: st
   const to = moveTargetOf(p.byId.get(target.id) ?? target, p);
   if (!to) throw new ThreadError('bad_input', 404, `"${want}" is in no team Walnut can find.`);
   if (to.id === input.from.id) throw new ThreadError('same_node', 409, `Thread ${input.threadId} is already on ${orgDisplayTitle(to as Task)}'s Threads.`);
+  // A thread moved there is a new thread on that node: none from a task its threads are kept from (thread-kept-write.ts).
+  if (input.asker !== undefined && await (await import('./thread-kept-from.js')).keptNodeFrom(input.asker, to.id)) throw new ThreadError('kept_private', 403, `The threads of task ${to.id} are kept private by it: nothing is moved there.`);
   if (!openTask(to)) throw new ThreadError('bad_input', 409, `${orgDisplayTitle(to as Task)} is closed: a thread moves only to an open node.`);
   const from = p.byId.get(input.from.id) ?? input.from;
   const why = input.why?.trim() || `${input.by === 'human' ? 'the user' : orgDisplayTitle(from as Task)} moved it there`;

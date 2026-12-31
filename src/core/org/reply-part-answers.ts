@@ -66,6 +66,7 @@ import { log } from '../../logging/index.js';
 import type { SaidLine } from './reply-said.js';
 import type { AskedBy, CardReply } from './thread-requests-replies.js';
 import type { SaidRefusal } from './thread-requests-said.js';
+import { keptFromTask } from './thread-kept-from.js';
 
 /** A line in these states holds the work: its part is a holding answer (ThreadAnswer.interim), not the result. */
 const HOLDING: ReadonlySet<string> = new Set(['working', 'waiting', 'pending']);
@@ -399,7 +400,8 @@ async function fileWhereTheyLive(x: Parameters<typeof filePartAnswers>[0], skips
   const nodes = new Map<string, CardTag[]>();
   for (const c of lines) {
     const hit = holders.get(c.thread);
-    if (hit && hit.node !== x.taskId) nodes.set(hit.node, [...(nodes.get(hit.node) ?? []), { ...c, thread: hit.thread.id }]);
+    // His answer filed there is no plain message: never on a thread kept from the writer's task (thread-kept-write.ts).
+    if (hit && hit.node !== x.taskId && !(await keptFromTask(x.taskId, hit.node, hit.thread))) nodes.set(hit.node, [...(nodes.get(hit.node) ?? []), { ...c, thread: hit.thread.id }]);
   }
   // The lines' word goes with them (x.said): a place is read by thread id, so it applies only to a line that names one there.
   for (const [node, cards] of nodes) await filePartAnswers({ ...x, turn: { ...x.turn, unpaired: undefined }, elsewhere: undefined, taskId: node, file: beforeOwnReply(await store.readThreads(node), x.own, x.again), cards, lines: [], ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });

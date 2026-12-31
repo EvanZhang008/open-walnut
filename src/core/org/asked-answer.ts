@@ -89,6 +89,15 @@ export function judged(t: OrgThread, m: ThreadMessage): ThreadMessage {
   return waitingOnCard(t).length ? { ...m, beside: true } : m;
 }
 
+/**
+ * A message that is not his answer, beside the decision it stands by: words a task the thread is kept from may only add
+ * (thread-kept-write.ts). It answers nothing and reads as `by` wrote it; without this such words would be filed as his and
+ * end his decision. Pure.
+ */
+export function besideAsWritten(m: ThreadMessage, by?: ThreadMessage['by']): ThreadMessage {
+  return { ...m, beside: true, readsNothing: true, ...(by ? { by } : {}) };
+}
+
 /** The newest question of `t` (or the one `id` names), where his chat words are its answer, with that message: newer words of his may take its place. */
 export function chatAnswered(t: OrgThread, id?: string): { w: Waiting; by: ThreadMessage } | undefined {
   if (t.closed) return undefined;

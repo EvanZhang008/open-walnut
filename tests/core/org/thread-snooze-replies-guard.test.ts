@@ -24,8 +24,8 @@ describe('snooze_replies on the thread PATCH', () => {
   })
 
   it('with other fields, rides patchThread\'s one write, refused there under the lock', () => {
-    expect(patch).toMatch(/patchThread\(there\.node, id, patch, by, source, \{ author: true, told, placesOut: places, noteOut, hisWords, snoozeSaidAt, \.\.\.items \}\)/)
-    expect(patch).toMatch(/patchThread\(task\.id, id, patch, by, source, \{ author: true, told, placesOut: places, noteOut, snoozeSaidAt, \.\.\.items \}\)/)
+    expect(patch).toMatch(/patchThread\(there\.node, id, patch, by, source, \{ author: true, told, placesOut: places, noteOut, hisWords, snoozeSaidAt, \.\.\.items, asker \}\)/)
+    expect(patch).toMatch(/patchThread\(task\.id, id, patch, by, source, \{ author: true, told, placesOut: places, noteOut, snoozeSaidAt, \.\.\.items, asker \}\)/)
     const store = src('src/core/org/threads-store.ts')
     const body = store.slice(store.indexOf('export async function patchThread('))
     expect(body.indexOf('itemsRefusal(cur.threads, door.items)')).toBeGreaterThan(0)

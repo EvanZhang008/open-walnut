@@ -17,6 +17,7 @@ import { inTheirTree } from '../../core/org/thread-layers-served.js'
 import { nameThreadParent, renameThreadParent } from '../../core/org/thread-parents.js'
 import { body, param, RouteError } from './board-v1.js'
 import { callerOf, nodeTask, route } from './org-threads-v1.js'
+import { askerOf } from './thread-kept-gate.js'
 
 export const threadParentsV1Router = Router()
 
@@ -33,7 +34,7 @@ threadParentsV1Router.post('/tasks/:id/thread-parents', route(async (req, res) =
   const ids = Array.isArray(b.threads) ? b.threads : []
   if (!ids.length || ids.some((x) => typeof x !== 'string' || !THREAD_ID_RE.test(x))) throw new RouteError(400, 'bad_request', 'threads must list one or more thread ids (th-...)')
   const { by } = await callerOf(req)
-  const out = await nameThreadParent(task.id, name, ids as string[], by)
+  const out = await nameThreadParent(task.id, name, ids as string[], by, await askerOf(req, task.id))
   log.task.info('org thread parent named', { taskId: task.id, parentId: out.parent.id, threads: out.threads.map((t) => t.id), by })
   res.status(201).json({ task_id: task.id, ...out, threads: await inTheirTree(task.id, out.threads) })
 }))
@@ -43,7 +44,7 @@ threadParentsV1Router.patch('/tasks/:id/thread-parents/:parent', route(async (re
   const parentId = param(req.params.parent)
   if (!isParentId(parentId)) throw new RouteError(400, 'bad_request', `Not a parent id (th-..., or tp-... from before): ${parentId}`)
   const { by } = await callerOf(req)
-  const out = await renameThreadParent(task.id, parentId, nameOf(body(req)), by)
+  const out = await renameThreadParent(task.id, parentId, nameOf(body(req)), by, await askerOf(req, task.id))
   log.task.info('org thread parent renamed', { taskId: task.id, parentId, by })
   res.json({ task_id: task.id, ...out, threads: await inTheirTree(task.id, out.threads) })
 }))
