@@ -426,7 +426,7 @@ describe('a start the companion kept waits for the companion\'s own machine, wha
   }
 
   it('for this Mac, for another machine: read first, and the session that machine started for the task is found', async () => {
-    for (const host of ['', 'harbourbox']) {
+    for (const host of ['', 'newdev']) {
       h.host = host
       h.link.asked = []
       const id = await kept()

@@ -407,7 +407,7 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
   // started it a moment ago) is that start: neither is a failure to tell.
   if (r.ok || r.code === 'start_unconfirmed' || r.code === 'session_exists') {
     log.session.info('asked starts: a start asked while away ran', { taskId: task.id, host: s.hostKey, opId: s.opId, ...(unread.length ? { unread } : {}), ...(r.ok ? {} : { code: r.code }) });
-    if (unread.length && r.code !== 'session_exists') {
+    if (unread.length && (r.ok || r.code !== 'session_exists')) {
       await letterUnread(s, task.id, unread).catch((err: unknown) => log.session.warn('asked starts: the letter of a start that ran before a machine was read was not sent', { taskId: task.id, unread, error: err instanceof Error ? err.message : String(err) }));
     }
     return 'done';

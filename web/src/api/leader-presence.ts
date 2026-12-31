@@ -279,7 +279,6 @@ export const NEEDS_LEADER_REASONS: Readonly<Record<string, string>> = {
   own_machine: 'The cloud companion holds no copy of this; your Mac answers it.',
   // A start on the companion's own machine (core/leader/start-here.ts, providers/leader-start-core.ts).
   kept_for_mac: 'Its start is kept for your Mac already, which starts it when it is back.',
-  machine_full: 'That machine runs as many live sessions as its limit allows; it goes on when your Mac is back.',
   not_leading: 'The cloud companion does not lead its machine right now; try again in a moment.',
   not_linked: 'The part of that machine that runs sessions could not be reached; try again in a moment.',
   not_sent: 'The message did not reach that session; nothing was sent.',
