@@ -58,12 +58,17 @@ export function focusUnlessTyping(target: HTMLElement | null | undefined, opts?:
   return true;
 }
 
+/** On an element whose focus means that the keys act on the view it holds. */
+export const OWN_KEYS = 'data-own-keys';
+
 /**
  * Whether the person is typing in a field outside `box`: he went on there while something of `box`
  * was on its way (a send that settles later), so `box` takes no focus back from it (2026-12-15: a chat
- * card's refused Reply took the caret from another card's field and from the chat's composer).
+ * card's refused Reply took the caret from another card's field and from the chat's composer). The same
+ * for a view he works by its keys (OWN_KEYS, the Card view): with the focus on it, a field of it that took the
+ * caret back would turn his next key into a word.
  */
 export function typingOutside(box: Element | null | undefined): boolean {
   const active = box?.ownerDocument.activeElement ?? null;
-  return !!active && isTypingField(active) && !box?.contains(active);
+  return !!active && !box?.contains(active) && (isTypingField(active) || active.hasAttribute(OWN_KEYS));
 }

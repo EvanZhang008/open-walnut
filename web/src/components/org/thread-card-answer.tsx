@@ -136,7 +136,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   const drop = () => { forgetNotSent(key); discardDraft(key); setFailed(false); setDropped((n) => n + 1); onWords?.(''); };
   // A send that failed before this card was drawn is said only while what he sent stands here: a voice he let go of leaves nothing.
   const holds = useSyncExternalStore(onDraftKeys, () => draftHolds(key), () => false);
-  const notSent = light && !failed ? null : failed || ((holds || voiced.current) && !!failure && (failure.how === 'follow-up' || failure.how === 'reply')) ? (typeof failed === 'string' ? failed : voiced.current ? 'Not sent. Your voice could not be turned into words.' : 'Not sent. Your words and pictures are still here.') : null;
+  const notSent = wasTakenBack(threadId) || (light && !failed) ? null : failed || ((holds || voiced.current) && !!failure && (failure.how === 'follow-up' || failure.how === 'reply')) ? (typeof failed === 'string' ? failed : voiced.current ? 'Not sent. Your voice could not be turned into words.' : 'Not sent. Your words and pictures are still here.') : null;
   // A box of pictures alone has no words to name: its question, plainly.
   const named = inRow ? `${replyName(box?.name ?? '')}${goesTo ? `, to ${goesTo.title}` : ''}` : box ? (box.name ? `Follow up on \u201c${box.name}\u201d` : 'Follow up on this question') : `Follow up on \u201c${title}\u201d`;
   return (
@@ -163,7 +163,8 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
           typedOn.current = false;
           if (light) { forgetNotSent(key); onWay.current++; }
           const ok = await onSend(text, images).catch((e: unknown) => (e instanceof FollowUpRefused ? e.message : false));
-          if (ok !== true && !(light && sayNotSent(key, threadId, ok || 'Not sent. Your words are still here.'))) setFailed(ok || true);
+          // His own Undo is no failure: his words are in the field again, and that is all.
+          if (ok !== true && !wasTakenBack(threadId) && !(light && sayNotSent(key, threadId, ok || 'Not sent. Your words are still here.'))) setFailed(ok || true);
           // His words are in the box again a step later, with no write that says so: the bar counts them from then.
           if (light) setTimeout(() => { onWay.current--; if (ok !== true) draftKeysChanged(); }, 0);
           if (ok === true && !typedOn.current) setSentTo(threadId);

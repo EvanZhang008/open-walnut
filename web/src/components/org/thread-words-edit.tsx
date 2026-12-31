@@ -6,7 +6,7 @@
  * keeps his words in the field and says why. While he types, the lists hold the card where it is
  * (thread-words-held.ts).
  */
-import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { MicInput } from '@/components/common/BoxMic';
 import { ICON_PENCIL } from '@/components/common/Icons';
@@ -14,6 +14,7 @@ import { THREAD_DESCRIPTION_MAX, THREAD_TITLE_MAX } from '../../../../src/core/o
 import { useCardIds } from './card-ids';
 import { isImeKey } from '@/utils/ime-key';
 import { CardWriteFailure, failureOfPatch, failureWords, type WriteFailure } from './thread-write-failure';
+import { InCardView } from './held-press';
 import { useWordsHeld } from './thread-words-held';
 import type { OrgThreadsState } from './useOrgThreads';
 import '@/styles/thread-words-edit.css';
@@ -128,6 +129,9 @@ export function pressProps(onPress: () => void): Pick<HTMLAttributes<HTMLElement
 /** A card's title: a press edits it on an open card (`state`, the list it writes to); with none it is plain words (a folded copy, a card read whole elsewhere). */
 export function ThreadTitle({ t, state, className, rename = 0, onEnd, after }: { t: OrgThread; /** A key right after its last word, on that word's line (thread-watch-bar.css). */ after?: ReactNode; state?: OrgThreadsState; className?: string; /** The field shut again. */ onEnd?: () => void; /** Counts up at each Rename of the card's menu, which opens the field as a press on the name does (thread-light-head.tsx). */ rename?: number }) {
   const words = useCardIds()(t.title);
+  // In the Card view a press on the card hands its keys back, so its name is no field there: he renames it in the List.
+  const inCard = useContext(InCardView);
+  if (inCard) state = undefined;
   const { editing, opener, start, done } = useWordsEdit<HTMLSpanElement>();
   useEffect(() => { if (rename) start(); }, [rename]); // eslint-disable-line react-hooks/exhaustive-deps -- once per press
   const look = { className: `org-thread-title${className ? ` ${className}` : ''}`, 'data-testid': 'org-thread-title' };

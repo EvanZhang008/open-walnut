@@ -157,6 +157,19 @@ export function unseenBelow(box: Element | null): boolean {
 }
 
 /**
+ * For one press of his: every answer of `thread` still unread stays so, had or not (he changes a pick on a card that stayed for that answer).
+ * Till his next press, or for KEEP_MS: a pick is sent once its mark is painted. null: the press is no such one.
+ */
+export function keepUnread(thread: string | null): void {
+  clearTimeout(keepEnds);
+  keeps = thread;
+  if (thread) keepEnds = setTimeout(() => { keeps = null; }, KEEP_MS);
+}
+const KEEP_MS = 1_000;
+let keepEnds: ReturnType<typeof setTimeout> | undefined;
+let keeps: string | null = null;
+
+/**
  * The unread answers of `t`, and the questions it asks, that he has not had on his screen, by id: those in sight nowhere yet, and, where
  * each answer of `t` drawn on this page names itself, those drawn nowhere. An answer drawn in a box counts as had with that box. A page
  * that cannot tell names none.
@@ -168,6 +181,7 @@ export function notHad(t: Pick<OrgThread, 'id' | 'opener' | 'messages' | 'askId'
   return [post, ...(t.messages as readonly Host[])].flatMap((m) => (m?.replies ?? []).flatMap((r) => {
     const id = r.id ?? (r.from === 'opener' ? post?.id : undefined);
     if (!id || r.acted) return [];
+    if (keeps === t.id && r.kind !== 'ask') return [id];
     // A question never goes by its message's box: another stands there beside it.
     const box = r.kind === 'ask' ? [] : m === post ? ['opener', ...(r.from === 'summary' ? ['description'] : [])] : m!.id ? [m!.id] : [];
     const names = [id, ...box, ...(m!.req !== undefined ? [replyBox({ req: m!.req, node: m!.reqNode, name: r.name })] : [])];

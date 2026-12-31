@@ -692,6 +692,8 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     const deep = await nodeOpens(request, lead, { title: 'The deep bed', text: `The deep bed is wet.\n\n${LONG}`, state: 'answered' })
     await nodeSays(request, lead, deep, { state: 'answered', reply: `The deep bed has a drain now.\n\n${LONG}` })
     await nodeSays(request, lead, deep, { state: 'needs', reply: 'What may stand in it?', options: labels('Reeds', 'Willow'), ...kind, user_kind: 'outward' })
+    const wide = await nodeOpens(request, lead, { title: 'The wide bed', text: `The wide bed is dry.\n\n${LONG}`, state: 'answered' })
+    await nodeSays(request, lead, wide, { state: 'needs', reply: 'May the neighbours have plants of it?', options: labels('Give them', 'Keep them'), ...kind, user_kind: 'outward' })
     const near = await nodeOpens(request, lead, { title: 'The near bed', text: 'The near bed wants a border.', state: 'needs', options: labels('Box', 'Stone'), ...kind })
     const low = await nodeOpens(request, lead, { title: 'The low bed', text: 'The low bed wants a path.', state: 'needs', options: labels('Bark', 'Slate'), ...kind })
     const gone = await nodeOpens(request, lead, { title: 'The side bed', text: 'The side bed is empty.', state: 'needs', options: labels('Beans', 'Peas'), ...kind })
@@ -748,13 +750,36 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect.poll(() => inPane(page, thing(page).locator('[data-chosen]').first())).toBe(true)
     await expect(thing(page).locator('[data-picks]')).toHaveCount(1)
     await still(page, 'v-back-here', w)
-    // It goes out to people, so the other choice waits as the first did, and its Undo leaves the first one standing.
+    // It goes out to people, so the other choice waits as the first did, and its Undo leaves the first one standing. The answer the card stays for is unread as
+    // before, though its beginning was in sight, and comes again.
+    const unreadOn = async () => (await threadsOf(request, w)).find((t) => t.id === deep)!.messages.concat((await threadsOf(request, w)).find((t) => t.id === deep)!.opener ?? []).flatMap((m) => m.replies ?? []).filter((x) => !x.acted).length
+    const unread = await unreadOn()
     await page.keyboard.press('2')
     await expect(foot).toContainText('The deep bed \u00b7 Chose Willow')
     await expect(foot.getByTestId('one-card-goes')).toBeVisible()
+    await expect(thing(page).getByText('The deep bed', { exact: true })).toBeVisible()
     await page.keyboard.press('z')
     await expect(foot.getByTestId('one-card-goes')).toHaveCount(0)
     expect((await threadsOf(request, w)).find((t) => t.id === deep)!.messages.map((m) => m.text).join('\n')).toMatch(/Reeds(?![^]*Willow)/)
+    expect(await unreadOn()).toBe(unread)
+    // Words under a pick he takes back: they are in their field again with no word of a failure, and his keys are the card's.
+    await go('The wide bed')
+    await thing(page).getByRole('textbox', { name: 'Reply to this decision' }).first().fill('But only the small ones')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('1')
+    await expect(foot.getByTestId('one-card-goes')).toBeVisible()
+    await expect(thing(page).getByText('The wide bed', { exact: true })).toBeVisible()
+    await page.keyboard.press('z')
+    await expect(thing(page).getByRole('textbox', { name: 'Reply to this decision' }).first()).toHaveValue('But only the small ones')
+    await expect(body).toBeFocused()
+    await expect(thing(page).getByText(/Not sent/)).toHaveCount(0)
+    await still(page, 'v-undone-words', w)
+    // A press on the thread's name hands the keys back too: it is no field here.
+    await thing(page).getByTestId('org-thread-title').first().click()
+    await expect(thing(page).getByRole('textbox', { name: 'Thread title' })).toHaveCount(0)
+    await expect(body).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(above).toHaveCount(0)
     await at(page, 'org-threads-card-request').click()
     // Another he answers in words: back on it, its choices are off and the card says why.
     await go('The low bed')

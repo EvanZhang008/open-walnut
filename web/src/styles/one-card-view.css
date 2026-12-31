@@ -14,6 +14,8 @@
 /* Closed or answered elsewhere: as he saw it, out of use. */
 .one-card-list[inert] { opacity: 0.5; }
 .one-card-list[data-over] :is(.org-answer-options, .org-thread-box-choices > .btn) { opacity: 0.5; }
+/* A row of options has no box to fade: its words are muted. */
+.one-card-list[data-over]:not([inert]) .org-answer-options { --fg: var(--fg-muted); }
 .one-card-list[data-over][inert] .org-answer-options { opacity: 1; }
 /* The foot has its room from the start, so the first thing he does moves nothing. */
 /* Its count of rows changes with his presses: read here alone, so it is not inherited and a change restyles this box only. */
@@ -117,4 +119,4 @@
 }
 .one-card .thread-light .light-options ~ .org-answer-words.org-answer-words::before, .one-card .thread-light .light-options ~ * .org-answer-words.org-answer-words::before { content: '0'; }
 /* A question that came at an Enter, as the next Enter of the row lands on it. */
-.one-card [data-lit]:not(.org-answer-options), .one-card .org-answer-options[data-lit] > * { outline: 2px solid var(--accent); outline-offset: 1px; }
+.one-card [data-lit]:not(.org-answer-options), .one-card .org-answer-options[data-lit] > :is(.btn, .light-option) { outline: 2px solid var(--accent); outline-offset: 1px; }
