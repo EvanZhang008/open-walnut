@@ -149,7 +149,8 @@ describe('a record of the companion\'s machine that is in both of its journals (
       const back = inJournal(t.id, { priority: { base: 'backlog', value: 'none' } }, at(2_000))
       for (const host of order) await drainHost(host === 'companion' ? [moved, back] : [held], host)
       expect((await getTask(t.id)).priority, order.join()).toBe('none')
-      expect((await getTask(t.id)).field_at?.priority, order.join()).toBe(iso(back.at))
+      // Moved by the clock offset the drain measured (a few ms on one machine), never the time of the older record.
+      expect(Math.abs(Date.parse(String((await getTask(t.id)).field_at?.priority)) - back.at), order.join()).toBeLessThanOrEqual(500)
     }
   })
 

@@ -59,7 +59,13 @@ export async function takeOwnMachineWrites(writes: unknown, refuses: RefusesCall
   const leftOut: Record<number, string[]> = {}
   const stopped = new Set<string>()
   for (const w of Array.isArray(writes) ? writes : []) {
-    if (!isHanded(w) || stopped.has(w.taskId)) continue
+    if (!isHanded(w)) {
+      // Not to be read here: what follows it of the same task stays behind it.
+      const id = (w as { taskId?: unknown } | null)?.taskId
+      if (typeof id === 'string') stopped.add(id)
+      continue
+    }
+    if (stopped.has(w.taskId)) continue
     const values = Object.fromEntries(Object.entries(w.fields).map(([k, f]) => [k, f.value]))
     const r = refuses(w.op, w.op === 'task_complete' ? { id: w.taskId } : { id: w.taskId, ...values }, w.sid) ? { why: 'kept off this machine' } : await take(w)
     if ('why' in r) {
