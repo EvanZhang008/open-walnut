@@ -37,6 +37,13 @@ export function clusterSummary(b: PodsOverview['backends'][number]): string {
   return `${awake} of ${limits.maxAwake} pods awake, ${usd(month.usd)} this month (estimate)`;
 }
 
+/** What the opened row says of its cluster. Pure. */
+export function clusterHelp(b: PodsOverview['backends'][number]): string {
+  if (b.removed && b.error) return `Taken out of the settings, and its pods may still cost money, but it cannot be reached: ${b.error.replace(/[.\s]+$/, '')}. Its host must stay in Remote Hosts until its pods are gone.`;
+  if (b.removed) return 'Taken out of the settings. It opens no new pod; the ones it has go on until their tasks are done and they are deleted, then it leaves this list.';
+  return b.error ?? (b.opens ? 'New coding tasks on the repositories you chose run here, one pod each.' : 'This cluster opens no new pod; the ones it has go on.');
+}
+
 /** The month over every cluster, and whose limits these are. Pure. */
 export function monthWords(m: NonNullable<PodsOverview['month']>, tests?: PodsOverview['tests']): string {
   return `${usd(m.usd)} of ${usd(m.stop_usd)} (estimate)${tests ? `, ${usd(tests.month_usd)} of it pods that run tests` : ''}. No new pod opens past that. This and the number awake are limits of this Walnut, not of the clusters: change the month's stop under pods in config.yaml, and the most awake in each controller's config.json.`;
@@ -68,7 +75,7 @@ export function PodClusterRows() {
   if (!on || !data?.on) return null;
   return <>{data.backends.map((b) => (
     <SettingsDisclosure key={b.id} id={`pods-${b.id}`} label={b.label} summary={clusterSummary(b)} data-testid={`pods-cluster-${b.id}`}
-      help={b.error ?? (b.opens ? 'New coding tasks on the repositories you chose run here, one pod each.' : 'This cluster opens no new pod; the ones it has go on.')}>
+      help={clusterHelp(b)}>
       <PodLines rows={data.pods.filter((p) => p.backend === b.id)} onChanged={load} />
     </SettingsDisclosure>
   ))}

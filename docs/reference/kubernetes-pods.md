@@ -15,7 +15,7 @@ A task pod is such a host too, made and removed by Walnut, and left out of every
 
 | Part | Where | What it does |
 |---|---|---|
-| The leader's side | `src/core/pods/` | Which start gets a pod (`start.ts`), open, wake and sleep (`manager.ts`), how long a step may take (`patience.ts`), an open that failed in one cluster and goes to the next (`another-cluster.ts`), the pod as a host and its copy of the repository (`host.ts`, `scripts.ts`), save and delete (`saved.ts`, `closing.ts`), reading what was kept once a pod is gone (`saved-link.ts`), the clock (`watch.ts`) |
+| The leader's side | `src/core/pods/` | Which start gets a pod (`start.ts`), open, wake and sleep (`manager.ts`), how long a step may take (`patience.ts`), an open that failed in one cluster and goes to the next (`another-cluster.ts`), the pod as a host and its copy of the repository (`host.ts`, `scripts.ts`), save and delete (`saved.ts`, `closing.ts`), reading what was kept once a pod is gone (`saved-link.ts`), a cluster taken out of the settings (`kept-backends.ts`), the clock (`watch.ts`) |
 | The protocol | `src/pods/protocol.ts` | What the leader and a controller say: `open`, `sleep`, `wake`, `recover`, `close`, and the list |
 | Test pods | `src/core/pods/test-pods.ts` | Pods lent to a queue of test runs, one borrower at a time |
 | Is it idle | `src/providers/daemon-pod-quiet.ts`, `src/pods/quiet.ts` | The pod's own word on whether anything runs in it, and how the controller reads it |
@@ -27,6 +27,13 @@ A task pod is such a host too, made and removed by Walnut, and left out of every
 A cluster is one backend with one controller, its own caps and its own price; a task remembers
 which backend its pod is in. A second kind of cluster is a new `PodDriver` and an entry in
 `main.ts`: nothing on the leader's side changes.
+
+A cluster taken out of `pods.backends` still holds its pods, and they cost money. Walnut keeps its row in
+`local/pods/backends.json` and goes on with those pods as before: they sleep, wake, and are deleted when
+their task is done; no new pod opens there, and its free test pods are deleted at once. Settings shows it as
+"(removed)" until no task names a pod in it and it lists none; one that has not answered for 7 days (our
+number, `GONE_MS`) and that no task names is forgotten. Give another cluster another id until then. Leave its host (`hosts.<name>`) and its token file in place until
+then: without them Walnut cannot reach it. Code that looks after pods reads the clusters with `podsConfig()`.
 
 ## Which start gets one
 

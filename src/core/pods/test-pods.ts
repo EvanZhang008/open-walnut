@@ -151,8 +151,7 @@ export async function drive(name: string): Promise<void> {
   try {
     const p = (await read()).find((x) => x.name === name)
     if (!p || (p.state !== 'opening' && p.state !== 'waking')) return
-    const { getConfig } = await import('../config-manager.js')
-    const b = podBackend(await getConfig(), p.backend)
+    const b = podBackend(await (await import('./kept-backends.js')).podsConfig(), p.backend)
     if (!b) throw new Error(`The ${p.backend} pods are no longer set up`)
     const by = { say: (w: { message: string }) => set(name, { message: w.message }), wanted: async () => (await read()).some((x) => x.name === name) }
     if (p.state === 'opening') {
@@ -176,8 +175,7 @@ export async function drive(name: string): Promise<void> {
     if (!p) return
     await set(name, { state: 'failed', message: message.slice(0, 300) })
     // One of the pool is opened again by the next pass.
-    const { getConfig } = await import('../config-manager.js')
-    const b = podBackend(await getConfig(), p.backend)
+    const b = podBackend(await (await import('./kept-backends.js')).podsConfig(), p.backend)
     if (b) await dropTestPod(b, name, name.slice('pod-'.length)).then(() => forget(name)).catch((e: unknown) => log.session.warn('pods: a test pod that failed could not be dropped', { pod: name, error: String(e) }))
   } finally { driving.delete(name) }
 }
@@ -192,6 +190,11 @@ async function forget(name: string): Promise<void> {
   await removePodHost(name).catch(() => {})
   await edit((pods) => { const i = pods.findIndex((p) => p.name === name); if (i >= 0) pods.splice(i, 1) })
   quiet.delete(name)
+}
+
+/** A cluster that is gone for good (kept-backends.ts): what was in it is no longer listed. */
+export async function forgetTestPodsOf(backend: string): Promise<void> {
+  for (const p of await read()) if (p.backend === backend) await forget(p.name)
 }
 
 /** The names of the pool `pods.test_pods` asks for. */
@@ -224,6 +227,11 @@ export async function sweepTestPods(b: PodBackendConfig, status: PodsStatus, rea
   for (const p of mine) {
     // Changed since the cluster was read: the next pass's.
     if (driving.has(p.name) || Date.parse(p.at) > readAt) continue
+    // Its cluster was taken out of the settings: one nobody has is of no use there, and the pool gets its own elsewhere.
+    if (b.removed && (!p.lent || p.state === 'opening')) {
+      await dropTestPod(b, p.name, p.name.slice('pod-'.length)).then(() => forget(p.name)).catch((err: unknown) => log.session.warn('pods: a test pod of a cluster taken out could not be dropped', { pod: p.name, error: String(err) }))
+      continue
+    }
     const view = status.pods.find((v) => v.name === p.name)
     if (view?.monthUsd !== undefined && view.monthUsd !== p.month_usd) await set(p.name, { month_usd: view.monthUsd })
     if (p.state === 'opening' || p.state === 'waking') { void drive(p.name); continue }

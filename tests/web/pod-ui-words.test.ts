@@ -7,7 +7,7 @@ import { pickDraftPod, placeNamesMachine, podLaunchOf, podOf, podOptionLine, res
 import { withPodTabs, type HostTab } from '../../web/src/components/sessions/path-selector/host-tabs'
 import { podStaysWords } from '../../web/src/components/pods/PodStaysLine'
 import { podWakingWords } from '../../web/src/components/pods/PodWakingLine'
-import { clusterSummary, monthWords, podFacts } from '../../web/src/components/settings/sections/PodClusterRows'
+import { clusterHelp, clusterSummary, monthWords, podFacts } from '../../web/src/components/settings/sections/PodClusterRows'
 import { startQueueWords } from '../../web/src/utils/start-queue-words'
 import { hostDisplayLabel } from '../../web/src/utils/host-display-label'
 import { waitingStartColumnOf } from '../../web/src/components/workspaces/preparing-columns'
@@ -95,5 +95,14 @@ describe('words', () => {
   it('the task\'s row opens the column of a start that waits for its pod', () => {
     expect(waitingStartColumnOf({ id: 't1', start_queue: { wait_for_pod: true } } as never)).toBe('pending:ws-t1')
     expect(waitingStartColumnOf({ id: 't1' } as never)).toBeUndefined()
+  })
+})
+
+describe('a cluster taken out of the settings', () => {
+  const row = { id: 'east', label: 'East (removed)', opens: false, removed: true as const }
+  it('says its pods go on, and what must stay when it cannot be reached', () => {
+    expect(clusterHelp(row)).toMatch(/^Taken out of the settings\. It opens no new pod/)
+    expect(clusterHelp({ ...row, error: 'no link to it.' })).toMatch(/may still cost money.*no link to it\. Its host must stay/)
+    expect(clusterHelp({ ...row, removed: undefined })).toMatch(/^This cluster opens no new pod/)
   })
 })

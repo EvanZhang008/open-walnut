@@ -34,7 +34,7 @@ export function setSharedFileForTest(o: { run: Run; fetch: typeof fetch } | null
 /** The backend whose pod `host` is, when its controller has a bucket for files; null: send it as to any host. */
 export async function filesBackendOf(host: string): Promise<PodBackendConfig | null> {
   if (!/^pod-/.test(host)) return null
-  const config = await (await import('../config-manager.js')).getConfig()
+  const config = await (await import('./kept-backends.js')).podsConfig()
   const mark = config.hosts?.[host]?.pod
   const b = mark && !mark.controller ? podBackend(config, mark.backend) : undefined
   return b && (await polledStatus(b).catch(() => null))?.capabilities.includes('files') ? b : null

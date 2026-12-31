@@ -1,5 +1,7 @@
 /** The leader's side against a real controller core with a stand-in cluster: open, wake, sleep, and what each leaves on the task. */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { PodController } from '../../../src/pods/controller.js'
 import type { DriverPod, PodDriver } from '../../../src/pods/driver.js'
 import { PodsError } from '../../../src/pods/protocol.js'
@@ -13,10 +15,10 @@ const w = vi.hoisted(() => ({
   joins: true, runs: [] as string[] | null, sessions: [] as Array<Record<string, unknown>>, pending: [] as string[],
   work: { alive: false, working: false, inTurn: false, outliving: [] as string[] } as object | null,
   beingClosed: false, copied: [] as object[], keptFiles: 2, away: 0, told: [] as string[], dropped: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0, refused: [] as Error[],
-  steps: [] as string[], dropFails: '', freeFails: false,
+  steps: [] as string[], dropFails: '', freeFails: false, unread: false,
 }))
 vi.mock('../../../src/lib/sleep-ledger.js', async (orig) => ({ ...await orig<object>(), awakeBetween: (from: number, to: number) => Math.max(0, to - from - w.slept) }))
-vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ ...w.config, hosts: Object.fromEntries([...w.rows].map(([n, r]) => [n, { enabled: r.on, pod: { backend: 'one', task: n.slice(4) } }])) }) }))
+vi.mock('../../../src/core/config-manager.js', () => ({ isFallbackConfig: () => w.unread, getConfig: async () => ({ ...w.config, hosts: Object.fromEntries([...w.rows].map(([n, r]) => [n, { enabled: r.on, pod: { backend: 'one', task: n.slice(4) } }])) }) }))
 vi.mock('../../../src/core/task-manager.js', () => ({
   getTask: async (id: string) => { const t = w.tasks.get(id); if (!t) throw new Error('No task'); return structuredClone(t) },
   taskStoreSnapshot: async () => [...w.tasks.values()],
@@ -56,6 +58,8 @@ const { driveOpen, driveWake, wakeForHost, sweepPods, sleepPod, backendWithRoom 
 const { setPodsTransportForTest } = await import('../../../src/core/pods/client.js')
 const { __resetHostLinkLedgerForTest, notePodWaiting, podWaitIntervals } = await import('../../../src/providers/host-link-ledger.js')
 const { forgetPolled } = await import('../../../src/core/pods/status.js')
+const { podsConfig, resetKeptBackendsForTest } = await import('../../../src/core/pods/kept-backends.js')
+const KEPT = path.join((await import('../../../src/constants.js')).WALNUT_HOME, 'local', 'pods', 'backends.json')
 const { monthReached, monthTogether, noteMonth, resetMonthForTest, tellMonth } = await import('../../../src/core/pods/spend.js')
 
 class Cluster implements PodDriver {
@@ -77,8 +81,9 @@ const ASK = { repo: { name: 'marina', url: 'u' } }
 const put = (pod: object, id = 't1') => w.tasks.set(id, { id, title: id, phase: 'TODO', ...('wants' in pod && pod.wants === 'open' ? { start_queue: { wait_for_pod: true } } : {}), pod: { backend: 'one', name: `pod-${id}`, at: new Date().toISOString(), ...pod } })
 
 beforeEach(() => {
+  fs.rmSync(KEPT, { force: true }); resetKeptBackendsForTest()
   cluster = new Cluster(); second = new Cluster(); second.backend = 'two'; forgetPolled('one'); forgetPolled('two')
-  Object.assign(w, { joins: true, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0, refused: [], steps: [], dropFails: '', freeFails: false })
+  Object.assign(w, { joins: true, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0, refused: [], steps: [], dropFails: '', freeFails: false, unread: false })
   w.tasks.clear(); w.rows.clear()
   w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }] } }
   const [c1, c2] = [cluster, second].map((x) => new PodController(x, { maxAwake: 1, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.1 }))
@@ -580,5 +585,106 @@ describe('an open that fails in one cluster', () => {
     expect((await backendWithRoom('one')).backend?.id).toBe('two')
     expect((await backendWithRoom('two')).backend?.id).toBe('two')
     expect((await backendWithRoom('nowhere')).why).toContain('no nowhere backend')
+  })
+})
+
+describe('a cluster taken out of the settings', () => {
+  const setUp = () => {
+    w.config = { experimental: { task_pods: true }, two: true, pods: { backends: [{ id: 'one', label: 'Cluster One', host: 'ctl', idle_sleep_minutes: 0 }, { id: 'two', host: 'ctl2' }] } }
+  }
+  const takeOut = (...ids: string[]) => { const p = w.config.pods as { backends: Array<{ id: string }> }; p.backends = p.backends.filter((b) => !ids.includes(b.id)) }
+  const kept = () => (JSON.parse(fs.readFileSync(KEPT, 'utf8')) as { backends: Array<{ id: string }> }).backends.map((b) => b.id)
+  /** The next pass is one of a Walnut started again: only the file tells it of the cluster. */
+  const restart = () => resetKeptBackendsForTest()
+  afterEach(() => { vi.useRealTimers() })
+
+  it('has the pod a failed open left there deleted by a later pass, and is forgotten then', async () => {
+    setUp(); put({ state: 'wanted', wants: 'open' }); cluster.failOpen = 'no'; w.dropFails = 'one'; w.runs = ['node server.js']
+    await driveOpen('t1', ASK)
+    expect(podOf().tried).toMatchObject([{ backend: 'one', left: true }])
+    await sweepPods()
+    takeOut('one'); restart()
+    await sweepPods(); await sweepPods()
+    expect(cluster.pods.size).toBe(1)
+    w.dropFails = ''
+    await sweepPods()
+    expect(cluster.pods.size).toBe(0)
+    expect(podOf().tried![0].left).toBeUndefined()
+    await sweepPods(); await sweepPods()
+    expect(kept()).toEqual(['two'])
+    expect((await podsConfig()).pods!.backends!.map((b) => b.id)).toEqual(['two'])
+  })
+  it('goes on putting its idle pods to sleep and waking them, with no cluster left in the settings at all', async () => {
+    setUp(); put({ state: 'awake', ready_at: 'T', cwd: '/x', at: new Date(Date.now() - 60_000).toISOString() })
+    w.rows.set('pod-t1', { on: true }); cluster.pods.set('pod-t1', { name: 'pod-t1', taskId: 't1', state: 'awake' })
+    await sweepPods()
+    Object.assign(podOf(), { state: 'awake' }); cluster.pods.get('pod-t1')!.state = 'awake'; w.rows.set('pod-t1', { on: true })
+    takeOut('one', 'two'); restart()
+    await sweepPods(); await sweepPods()
+    expect(cluster.pods.get('pod-t1')!.state).toBe('asleep')
+    expect(await wakeForHost('pod-t1', 'a message')).toBe(true)
+    await driveWake('t1')
+    expect(cluster.pods.get('pod-t1')!.state).toBe('awake')
+  })
+  it('opens no new pod, not even one asked for by name or on its way there', async () => {
+    setUp(); put({ state: 'asleep' }, 't2'); await sweepPods(); takeOut('one'); restart()
+    expect(await backendWithRoom('one')).toEqual({ why: 'there is no one backend' })
+    expect((await backendWithRoom()).backend?.id).toBe('two')
+    put({ state: 'wanted', wants: 'open' })
+    await driveOpen('t1', ASK)
+    expect(podOf()).toMatchObject({ backend: 'two', state: 'awake' })
+    expect(cluster.pods.size).toBe(0)
+    takeOut('two')
+    expect((await backendWithRoom()).why).toBe('no backend opens pods')
+  })
+  it('is kept while it lists a pod or cannot be asked, and given up after a week without an answer and nothing named there', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    setUp(); cluster.pods.set('pod-gone', { name: 'pod-gone', taskId: 'gone', state: 'asleep' })
+    await sweepPods(); takeOut('one'); restart()
+    for (let i = 0; i < 3; i++) await sweepPods()
+    expect(kept()).toEqual(['two', 'one'])
+    cluster.pods.clear(); cluster.list = async () => { throw new Error('no such cluster') }
+    for (let i = 0; i < 3; i++) await sweepPods()
+    expect(kept()).toEqual(['two', 'one'])
+    // It had answered until now, however long ago it was taken out.
+    vi.setSystemTime(Date.now() + 6 * 86_400_000)
+    const list = cluster.list; cluster.list = async () => [{ name: 'pod-gone', taskId: 'gone', state: 'asleep' }]; await sweepPods()
+    cluster.list = list; vi.setSystemTime(Date.now() + 6 * 86_400_000); await sweepPods()
+    expect(kept()).toEqual(['two', 'one'])
+    vi.setSystemTime(Date.now() + 8 * 86_400_000)
+    put({ state: 'asleep', ready_at: 'T' })
+    await sweepPods()
+    expect(kept()).toEqual(['two', 'one'])
+    w.tasks.clear()
+    await sweepPods()
+    expect(kept()).toEqual(['two'])
+  })
+  it('is not held by a task whose open failed there and left nothing', async () => {
+    setUp(); await sweepPods(); put({ state: 'failed', message: 'no' }); takeOut('one'); restart()
+    await sweepPods(); await sweepPods()
+    expect(kept()).toEqual(['two'])
+  })
+  it('is not one while config.yaml cannot be read: its pods go on, none is dropped, none opens', async () => {
+    setUp(); await sweepPods(); takeOut('one', 'two'); w.unread = true; restart()
+    const now = (await podsConfig()).pods!.backends!
+    expect(now.map((b) => [b.id, b.open, b.removed])).toEqual([['one', false, undefined], ['two', false, undefined]])
+    await sweepPods(); await sweepPods()
+    expect(JSON.parse(fs.readFileSync(KEPT, 'utf8')).backends.some((b: object) => 'gone_at' in b)).toBe(false)
+  })
+  it('a list that cannot be read stops the work rather than calling its pods gone; one that is no JSON is put aside', async () => {
+    setUp(); fs.mkdirSync(KEPT, { recursive: true })
+    await expect(podsConfig()).rejects.toThrow(/EISDIR/)
+    fs.rmdirSync(KEPT); fs.writeFileSync(KEPT, '{"backends": [')
+    await podsConfig(); await sweepPods()
+    expect(fs.readFileSync(`${KEPT}.unreadable`, 'utf8')).toBe('{"backends": [')
+    expect(kept()).toEqual(['one', 'two'])
+  })
+  it('put back into the settings, it is that one again', async () => {
+    setUp(); cluster.pods.set('pod-gone', { name: 'pod-gone', taskId: 'gone', state: 'asleep' }); await sweepPods()
+    const all = w.config.pods; w.config = { ...w.config, pods: { ...all as object } }; takeOut('one'); await sweepPods()
+    setUp()
+    expect((await podsConfig()).pods!.backends!.some((b) => b.removed)).toBe(false)
+    await sweepPods()
+    expect(JSON.parse(fs.readFileSync(KEPT, 'utf8')).backends).toEqual((w.config.pods as { backends: object[] }).backends)
   })
 })

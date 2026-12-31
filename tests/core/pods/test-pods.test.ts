@@ -7,7 +7,7 @@ const w = vi.hoisted(() => ({
   config: {} as Record<string, unknown>, why: '' as string, up: true, wake: 'up' as 'up' | 'full' | 'gone', linked: true, runs: [] as string[] | null,
   opened: [] as string[], woken: [] as string[], slept: [] as string[], closed: [] as string[], gate: null as Promise<void> | null, away: 0,
 }))
-vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => w.config }))
+vi.mock('../../../src/core/config-manager.js', () => ({ isFallbackConfig: () => false, getConfig: async () => w.config }))
 vi.mock('../../../src/lib/sleep-ledger.js', async (orig) => ({ ...await orig<object>(), awakeBetween: (from: number, to: number) => Math.max(0, to - from) }))
 vi.mock('../../../src/core/pods/host.js', () => ({
   connectPod: async () => w.linked, podRowThere: async () => true, removePodHost: async () => {}, setPodRowOn: async () => {}, unlistPodInPlugins: async () => false, whatRunsIn: async () => w.runs,
@@ -144,5 +144,19 @@ describe('the pool', () => {
     await settled()
     expect(w.woken).toEqual(['pod-test-1'])
     await expect(wakeTestPod('pod-test-9')).rejects.toThrow(/No pod/)
+  })
+})
+
+describe('a cluster taken out of the settings', () => {
+  it('has its free test pods deleted at once, and a lent one when it is given back', async () => {
+    const { pod } = await getTestPod('run 1') as { pod: string }
+    await getTestPod('run 2'); await settled(); await returnTestPod('run 2')
+    const gone = { ...B, open: false, removed: true as const }
+    w.config = { experimental: { task_pods: true }, pods: { backends: [] } }
+    await sweepTestPods(gone, await status(), later)
+    expect((await listed()).map((p) => p.name)).toEqual([pod]); expect(w.closed).toHaveLength(1)
+    await returnTestPod('run 1')
+    await sweepTestPods(gone, await status(), later)
+    expect(await listed()).toEqual([]); expect(w.closed).toHaveLength(2)
   })
 })

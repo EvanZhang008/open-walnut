@@ -161,7 +161,7 @@ export interface ClosingDeps {
 
 const real: ClosingDeps = {
   now: () => Date.now(),
-  config: async () => (await import('../config-manager.js')).getConfig(),
+  config: async () => (await import('./kept-backends.js')).podsConfig(),
   // null: the store has no such task. A store or a task that could not be read throws, which keeps the pod.
   task: async (id) => {
     const { getTask, taskStoreSnapshot } = await import('../task-manager.js')

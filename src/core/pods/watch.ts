@@ -15,10 +15,10 @@ export function startPodWatch(): void {
   if (sweep || !bootPolicy('task-pods') || (IS_EPHEMERAL && process.env.WALNUT_PODS !== '1')) return
   sweep = runPeriodic('task-pods', TICK_MS, BUDGET_MS, async () => {
     if (homeWritesStopped()) return
-    const { getConfig } = await import('../config-manager.js')
+    const { podsConfig } = await import('./kept-backends.js')
     const { podBackends } = await import('./config.js')
-    // Turned off with pods still there: they are looked after (they cost money), and none opens (start.ts).
-    if (!podBackends(await getConfig()).length) return
+    // Turned off, or its cluster taken out, with pods still there: they are looked after (they cost money), and none opens (start.ts).
+    if (!podBackends(await podsConfig()).length) return
     const { sweepPods } = await import('./manager.js')
     await sweepPods()
   })

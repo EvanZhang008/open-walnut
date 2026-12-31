@@ -64,6 +64,8 @@ export interface PodBackendConfig {
   idle_sleep_minutes?: number
   /** false: no new pod opens here (the pods it has go on). */
   open?: boolean
+  /** Never in config: taken out of it, and still looked after (kept-backends.ts). */
+  removed?: true
 }
 
 /** A repository whose new coding tasks get a pod. */
@@ -102,7 +104,7 @@ export interface PodsMonth { month: string; usd: number; stop_usd: number; tell_
 export interface PodsOverview {
   /** The experiment is on and a backend is set up. */
   on: boolean
-  backends: Array<{ id: string; label: string; opens: boolean; error?: string; status?: PodsStatus }>
+  backends: Array<{ id: string; label: string; opens: boolean; removed?: true; error?: string; status?: PodsStatus }>
   pods: PodOverviewRow[]
   /** Every cluster together. */
   month?: PodsMonth

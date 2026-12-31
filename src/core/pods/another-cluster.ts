@@ -23,7 +23,7 @@ export const isFinalNetError = (err: unknown): boolean => err instanceof NetErro
 
 const POLL_MS = 3_000
 const manager = () => import('./manager.js')
-const configNow = async () => (await import('../config-manager.js')).getConfig()
+const configNow = async () => (await import('./kept-backends.js')).podsConfig()
 const labelOf = (config: Config, id: string) => podBackend(config, id)?.label?.trim() || id
 
 /** `open` in the cluster its record names, then in each other one with room. It throws once none opened it, saying why of each. */

@@ -20,11 +20,13 @@ const w = vi.hoisted(() => ({
 }))
 const step = (name: string) => { const f = w.at[name]; if (f) { delete w.at[name]; f() } w.done.push(name) }
 vi.mock('../../../src/lib/sleep-ledger.js', async (orig) => ({ ...await orig<object>(), sleepIntervals: (from: number, to: number) => w.sleeps.filter((s) => s.end > from && s.start < to).map((s) => ({ start: Math.max(from, s.start), end: Math.min(to, s.end) })), serverDownIntervals: () => [] }))
-vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ ...w.config, hosts: Object.fromEntries([...w.rows].map(([n, on]) => [n, { enabled: on, pod: { backend: 'one', task: n.slice(4) } }])) }) }))
+vi.mock('../../../src/core/config-manager.js', () => ({ isFallbackConfig: () => false, getConfig: async () => ({ ...w.config, hosts: Object.fromEntries([...w.rows].map(([n, on]) => [n, { enabled: on, pod: { backend: 'one', task: n.slice(4) } }])) }) }))
 vi.mock('../../../src/core/task-manager.js', () => ({
   getTask: async (id: string) => structuredClone(w.tasks.get(id)), taskStoreSnapshot: async () => [...w.tasks.values()],
   updateTaskRaw: async (id: string, edit: (t: unknown) => object | null) => { const t = w.tasks.get(id)!; const p = edit(t); if (p) { w.tasks.set(id, { ...t, ...structuredClone(p) }); const m = (p as { pod?: { message?: string } }).pod?.message; if (m && m !== w.said.at(-1)) w.said.push(m) } },
 }))
+// Its file is written in real time, which these clocks do not wait for (manager.test.ts has it).
+vi.mock('../../../src/core/pods/kept-backends.js', () => ({ podsConfig: async () => (await import('../../../src/core/config-manager.js')).getConfig(), keepBackends: async () => {}, noteBackendPods: () => {} }))
 const need = () => { if (!w.linked) throw markLinkFailure(new Error('no link to it'), 'no-link') }
 vi.mock('../../../src/providers/daemon-connection.js', () => ({ isDaemonConnected: () => w.linked }))
 vi.mock('../../../src/core/transfer/daemon-transfer-client.js', () => ({ relayFile: async () => ({ sha256: '' }) }))
@@ -89,6 +91,8 @@ async function within(min: number, job: Promise<unknown>): Promise<void> {
     for (let n = 0; n < (i < 40 ? 10 : 1) && !ended; n++) await new Promise((r) => realTimeout(r, 1))
     if (!ended) await vi.advanceTimersByTimeAsync(5_000)
   }
+  // On a busy machine a module may still load: that is no wait of these clocks.
+  for (let n = 0; n < 5_000 && !ended; n++) await new Promise((r) => realTimeout(r, 1))
   expect(ended, `still waiting after ${min} minutes: ${podOf()?.message}`).toBe(true)
 }
 

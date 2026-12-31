@@ -20,6 +20,7 @@ import type { PodBackendConfig, PodRepoConfig, PodsOverview, TaskPod } from './t
 import { backendLabel, DEFAULT_IDLE_SLEEP_MIN, openingBackends, podBackend, podBackends, podRepo, podsOn } from './config.js'
 import { dropLeft, isFinalNetError, leftOf, NoClusterHelpsError, openInAny } from './another-cluster.js'
 import { ControllerAwayError, podsClient } from './client.js'
+import { keepBackends, noteBackendPods } from './kept-backends.js'
 import { patience, patienceSignal, type Patience } from './patience.js'
 import { isTestPod } from './test-pod-name.js'
 import { keepMonths, monthReached, monthTogether, tellMonth } from './spend.js'
@@ -55,7 +56,7 @@ const SWEEP_AT_ONCE = 12
 /** This machine is up for good, not for a moment of a sleeping laptop: only then is a pod woken with nobody asking. */
 const UP_MS = 3 * 60_000
 const now = () => new Date().toISOString()
-const configNow = async () => (await import('../config-manager.js')).getConfig()
+const configNow = async () => (await import('./kept-backends.js')).podsConfig()
 
 /** Write a task's pod record; null from `edit` changes nothing. */
 export async function editTaskPod(taskId: string, edit: (pod: TaskPod | null) => TaskPod | null | undefined): Promise<TaskPod | null> {
@@ -125,7 +126,8 @@ export function noRoom(s: PodsStatus): string | null {
 /** The backend a new pod opens in: the one asked for when it has room, else the first that has. `not`: never these. `why`: none can take it now; `away`: one of them may, it could not be asked. */
 export async function backendWithRoom(want?: string, not?: ReadonlySet<string>): Promise<{ backend?: PodBackendConfig; why?: string; away?: true }> {
   const config = await configNow()
-  if (want && !podBackend(config, want)) return { why: `there is no ${want} backend` }
+  const asked = want ? podBackend(config, want) : undefined
+  if (want && (!asked || asked.removed)) return { why: `there is no ${want} backend` }
   const list = openingBackends(config).filter((b) => !not?.has(b.id)).sort((a, z) => Number(z.id === want) - Number(a.id === want))
   if (!list.length) return { why: 'no backend opens pods' }
   // Every cluster is asked, so the sum is whole; one that is away counts with what it last said.
@@ -379,7 +381,7 @@ async function openNow(taskId: string): Promise<void> {
   if (!task || !pod || pod.wants !== 'open') return
   const config = await configNow()
   const b = podBackend(config, pod.backend)
-  if (!b) throw new Error(`The ${pod.backend} pods are no longer set up`)
+  if (!b || b.removed) throw new Error(`The ${pod.backend} pods are no longer set up`)
   const again = pod.again ? (config.pods?.repos ?? []).find((r) => r.name === pod.cwd?.split('/').pop()) : undefined
   const ask = pod.again ? (again ? { repo: again } as OpenAsk : null) : asks.get(taskId) ?? await askOnceReached(task)
   if (!ask) throw new NoClusterHelpsError('Its repository is no longer one that gets a pod')
@@ -707,8 +709,10 @@ export async function sweepPods(): Promise<void> {
     // Asked even with no pod of ours: the controller puts pods to sleep when it hears from no one.
     try { status = await statusOf(b) } catch (err) {
       log.session.info('pods: the controller did not answer', { backend: b.id, error: (err as Error).message })
+      noteBackendPods(b.id, null)
       continue
     }
+    noteBackendPods(b.id, status.pods.length)
     const live = status.capabilities.includes('live-sleep')
     const left = [...mine]
     await Promise.all(Array.from({ length: SWEEP_AT_ONCE }, async () => {
@@ -736,6 +740,7 @@ export async function sweepPods(): Promise<void> {
     }
   }
   await dropLeftRows(config.hosts ?? {})
+  await keepBackends(await taskStoreSnapshot()).catch((err: unknown) => log.session.warn('pods: the clusters could not be remembered', { error: String(err) }))
   await tellMonth(monthTogether(config.pods, podBackends(config).map((b) => b.id)))
   await keepMonths().catch((err: unknown) => log.session.warn('pods: the month could not be kept', { error: String(err) }))
 }
@@ -854,7 +859,7 @@ export async function podsOverview(): Promise<PodsOverview> {
   const opens = new Set(openingBackends(config).map((b) => b.id))
   const tasks = await tasksWithPods()
   const backends = await Promise.all(podBackends(config).map(async (b) => {
-    const head = { id: b.id, label: backendLabel(b), opens: opens.has(b.id) }
+    const head = { id: b.id, label: backendLabel(b), opens: opens.has(b.id), ...(b.removed ? { removed: true as const } : {}) }
     try { return { ...head, status: await statusOf(b) } } catch (err) { return { ...head, error: (err as Error).message } }
   }))
   const seen = new Set<string>()
