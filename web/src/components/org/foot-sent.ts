@@ -11,11 +11,12 @@
  * pinned over a card that grew, and held by itself it let his sentence come in behind it. Nothing moves with the field
  * pinned over more of the card.
  */
+import { lineTopOf, topLineIn } from '@/components/sessions/line-anchor';
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { useHeldState } from '@/hooks/held-state';
-import { endInList, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
+import { endInList, holdInBox, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
 import { coveredTop } from '@/utils/open-at-newest';
 import { drawnRun, useDrawingOf } from './drawn-open';
 import { filedAs, pairSends, sentNow, settle, unansweredYet, type SentInPlace } from './sent-in-place';
@@ -88,11 +89,24 @@ export function unreadInSight(list: HTMLElement): Element[] {
 export const roomOver = (list: HTMLElement, these: readonly Element[]): number =>
   Math.min(Infinity, ...these.filter((x) => x.isConnected).map((x) => Math.max(0, x.getBoundingClientRect().top - wordsTop(list, x))));
 
-/** What stays on the screen as his sentence comes in over the field he types in: `el` where `was` says, and the messages he has not read (`unread`) under the list's top. */
-export interface FieldStays { el: Element; was: Place | null; unread: readonly Element[] }
+/** What stays on the screen as his sentence comes in over the field he types in: `el` where `was` says, and the messages he has not read (`unread`) under the list's top. `line`: the line of `el` at the middle of the view, which he may be reading. */
+export interface FieldStays { el: Element; was: Place | null; unread: readonly Element[]; line?: Line | null }
+interface Line { node: Node; offset: number; top: number }
+const lineAtMiddle = (list: Element, el: Element): Line | null => {
+  const r = list.getBoundingClientRect(), mid = r.top + r.height / 2;
+  return el.getBoundingClientRect().top < mid ? topLineIn(el, mid, r.bottom) : null;
+};
+/** How far what came in over `line` in the same draw took it down: the list goes up by that first, whatever it takes off the top. */
+const tookDown = (list: Element, { line, was }: FieldStays): number => {
+  const now = line?.node.isConnected ? lineTopOf(line.node, line.offset) : null;
+  return now === null ? 0 : Math.max(0, now - line!.top - (list.getBoundingClientRect().top - was!.listTop));
+};
 /** Once his sentence is drawn: the list goes up by its height. The one way for the card's own field and for a Reply's (thread-box-reply.tsx). */
 export function keepField(at: FieldStays | null): void {
-  if (at?.was && at.el.isConnected) keepAt(at.el, at.was, (list) => roomOver(list, at.unread));
+  const list = at?.was && at.el.isConnected ? scrollerOf(at.el) : null, stood = list?.scrollTop;
+  if (at?.was && at.el.isConnected) keepAt(at.el, at.was, (list) => roomOver(list, at.unread) + tookDown(list, at));
+  // The list's keeper goes on from there: it let go for this scroll, and what is drawn before the next frame moved him by all of its height.
+  if (list && list.scrollTop !== stood) holdInBox(list, { el: at!.el });
 }
 /**
  * The same for the field of a Reply in `el`, a Request or a decision: the end of `el` stays, and the field, its last row,
@@ -101,7 +115,7 @@ export function keepField(at: FieldStays | null): void {
  */
 export function replyStays(el: Element | null | undefined): FieldStays | null {
   const list = el && scrollerOf(el);
-  return list ? { el, was: { ...placeInList(el, el.getBoundingClientRect().bottom), end: true }, unread: unreadInSight(list).filter((x) => !el.contains(x)) } : null;
+  return list ? { el, was: { ...placeInList(el, el.getBoundingClientRect().bottom), end: true }, unread: unreadInSight(list).filter((x) => !el.contains(x)), line: lineAtMiddle(list, el) } : null;
 }
 
 /** The field he sent from, and how far down its message it stands: found there once the field is drawn no more. */
@@ -201,7 +215,8 @@ export function useFootSends(t: OrgThread, { slot, sent }: Pick<ReturnType<typeo
       const s = footSent(t, words, images, to, drawing);
       const card = cardNow(), end = card && endInList(card);
       const el = card && Array.from(card.querySelectorAll('textarea[data-draft-key]')).find((x) => x.getAttribute('data-draft-key') === key), list = el && scrollerOf(el), unread = list ? unreadInSight(list) : [];
-      if (card) stays.current = end || !el ? { s, el: card, was: end, unread } : { s, el, was: placeInList(el), unread };
+      const line = card && list && lineAtMiddle(list, card);
+      if (card) stays.current = end || !el ? { s, el: card, was: end, unread, line } : { s, el, was: placeInList(el), unread, line };
       setTall(true);
       slot.sent(s, true);
       return s;

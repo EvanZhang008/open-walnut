@@ -304,7 +304,9 @@ describe('a pull at the end of the range that no input made', () => {
     expect(hook).toContain("const pulledFrom = from === 'commit' ? { atEnd: held.atEnd, at: beforeAt.current.at } : held;")
     // Short of the end only on a commit, in its render's frame (quietSinceRender); a resize and a repick keep the end-only rule.
     expect(hook).toContain("const quiet = from === 'commit' && quietSinceRender(beforeAt.current, held, { marks: programmaticScrollCount(), frames: framesDrawn(false) });")
-    expect(hook).toContain(': since !== null && readingRef.current ? enginePull(pulledFrom, since, box.scrollTop, input.current, quiet) : 0;')
+    // As its width changes, any keep, its scroll event too: laid out shorter on the way, the box is pulled up short of its end as well.
+    expect(hook).toContain(': since !== null && readingRef.current ? resizePull(box, held, since) || enginePull(pulledFrom, since, box.scrollTop, input.current, quiet) : 0;')
+    expect(hook).toContain("if (!mine && held && readingRef.current && resizePull(box, held, held.scrollTop) > 0) return keep(box, 'mark');")
     expect(hook).toContain('beforeAt.current = { at: performance.now(), marks: programmaticScrollCount(), frames: framesDrawn(before.current !== null) };')
     // Two keeps as a commit: the render's own, and the page shown again (hidden Home, 2026-12-10), which
     // reads no pull: it clears the scroll read before the render first, so `since` is null there.

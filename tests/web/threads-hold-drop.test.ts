@@ -84,4 +84,20 @@ describe('what was under a still pointer at his last move', () => {
       expect(kept.onRow!(), `after ${JSON.stringify(key)}`).toBe(true)
     }
   })
+  // 2026-12-30: he scrolled, his pointer still; the card above left, his own was drawn over the pointer, and it slid up 594 px.
+  it('answers again once the scroll rests, by what it left under the pointer, whatever the layout says after', () => {
+    const frames: FrameRequestCallback[] = [], g = globalThis as unknown as Record<string, unknown>
+    g.requestAnimationFrame = (f: FrameRequestCallback) => frames.push(f)
+    g.cancelAnimationFrame = () => { frames.length = 0 }
+    const doc = document as unknown as { elementFromPoint: () => Element }, bare = doc.elementFromPoint
+    moveOnRow()
+    send('wheel')
+    expect(kept.onRow!(), 'while it scrolls the layout answers').toBe(false)
+    doc.elementFromPoint = () => row
+    for (let i = 0; i < 4; i++) frames.shift()?.(0)
+    expect(frames, 'it ends with the scroll').toHaveLength(0)
+    doc.elementFromPoint = bare
+    expect(kept.onRow!(), 'the row the scroll left under his pointer').toBe(true)
+    delete g.requestAnimationFrame
+  })
 })

@@ -228,6 +228,19 @@ const DROP_ON = ['wheel', 'touchmove', 'keydown'] as const;
 const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
 const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
 
+/** `then` once the scroll of `box` rests: a frame drawn with it where the frame before had it. A new `watch` starts over. */
+export function scrollRests(box: () => HTMLElement | null, then: () => void): { watch: () => void; stop: () => void } {
+  let frame = 0;
+  const stop = () => { if (frame) cancelAnimationFrame(frame); frame = 0; };
+  const look = (at: number | null) => {
+    const top = box()?.scrollTop ?? 0;
+    if (top !== at) { frame = requestAnimationFrame(() => look(top)); return; }
+    frame = 0;
+    then();
+  };
+  return { watch: () => { stop(); if (typeof requestAnimationFrame !== 'undefined') frame = requestAnimationFrame(() => look(null)); }, stop };
+}
+
 /**
  * The card of the list `root` he pressed on last, found again under its key when it was drawn anew (readCard `pressed`).
  * His press elsewhere in the list ends it, one outside the list does not; a finger that scrolls presses nothing. Once he
@@ -367,15 +380,26 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   useEffect(() => press.watch(), [press]);
   // A scroll by the wheel, a finger or a key moves the rows under a still pointer, and an engine may
   // send no move after it (2026-12-05 review: WebKit not shown either way): what was under it at his
-  // last move says nothing then, so the layout answers until his next move.
+  // last move says nothing then: the layout answers till the scroll rests, and then what it left under
+  // the pointer does, as after a move. Asked of the layout only once a card had gone, the pointer rested past the
+  // last row and the card he read slid up 594 px (2026-12-30: he had scrolled, and closed the card above it on another screen).
   useEffect(() => {
+    let left: Element | null = null;
+    const rest = scrollRests(() => boxRef.current, () => {
+      const el = pointer.current && document.elementFromPoint(pointer.current.x, pointer.current.y);
+      if (el && rootRef.current?.contains(el)) left = hit.current ??= el;
+    });
+    // It went on (a smooth scroll starts a frame or two after its key): asked again as that rests.
+    const goesOn = (e: Event) => { if (left && hit.current === left && e.target === boxRef.current) { left = hit.current = null; rest.watch(); } };
     const drop = (e: Event) => {
       if (e.type !== 'keydown' || SCROLL_KEYS.has((e as KeyboardEvent).key)) hit.current = null;
+      if (hit.current === null) rest.watch();
       // By the keyboard again: what has the focus is where he is, before what this key does is drawn.
       if (e.type === 'keydown' && moved.current && !MODIFIERS.has((e as KeyboardEvent).key) && rootRef.current?.contains(document.activeElement)) { moved.current = false; repick(); }
     };
     for (const t of DROP_ON) window.addEventListener(t, drop, { capture: true, passive: true });
-    return () => { for (const t of DROP_ON) window.removeEventListener(t, drop, true); };
+    window.addEventListener('scroll', goesOn, { capture: true, passive: true });
+    return () => { rest.stop(); window.removeEventListener('scroll', goesOn, true); for (const t of DROP_ON) window.removeEventListener(t, drop, true); };
   }, []);
   // A card folded by its × (or opened by Show) is drawn again in its own group: still his row.
   // A card he reads, cut by the list's top edge, holds the part of it he looks at (2026-12-13): THREAD_CARD_PARTS.

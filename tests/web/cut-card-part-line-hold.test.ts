@@ -122,6 +122,31 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     expect(cutReadTop(-900, 1200, 1320, 400, false, partSeen(held))).toBe(-1020)
   })
 
+  // The middle is under the last words of a part, among its time and keys: its own top held, and all between that and what he read moved him.
+  it.each([
+    ['the next line of the card holds, what comes in over it moves nothing', 230, true],
+    ['the last one over the middle holds when it is nearer', 320, false],
+    ['with no line under it, the last one over the middle holds', null, false],
+  ])('no line of the part at the middle or under it: %s', (_, below, next) => {
+    const card = el('div', 'org-thread', -300, 900)
+    const entry = el('div', 'org-thread-entry', 20, 190), last = el('p', null, 150, LINE)
+    const words = document.createTextNode('w'.repeat(LINE_CHARS)), under = document.createTextNode('v'.repeat(LINE_CHARS))
+    lineTops.set(words, 150)
+    last.appendChild(words)
+    entry.appendChild(last)
+    card.appendChild(entry)
+    const answer = el('div', 'org-thread-entry', 215, 200), p = el('p', null, below ?? 0, LINE)
+    lineTops.set(under, below ?? 0)
+    p.appendChild(under)
+    answer.appendChild(p)
+    if (below) card.appendChild(answer)
+    const held = readAnchor(list(card), ROWS, card, { parts: PARTS, pressed: [], middle: true })!
+    if (next) { lineTops.set(under, 330); p.at.top += 100; answer.at.top += 100 }
+    else { lineTops.set(words, 250); last.at.top += 100; entry.at.height += 100 }
+    card.at.height += 100
+    expect(partSeen(held)?.moved).toBe(100)
+  })
+
   it('words streamed at the part\'s end move nothing: the line at the edge did not move', () => {
     const { box, card, entry } = page()
     const held = readAnchor(box, ROWS, card, { parts: PARTS, pressed: [] })!
@@ -229,7 +254,7 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     expect(cutReadTop(-31, 422, 462, 673, false, partSeen(held, 0, 673))).toBe(-71)
   })
 
-  // Review of ab0143cd round 2 (F3): the stay label (stay-label.tsx, thread-ack-stay.css: position
+  // The stay label (stay-label.tsx, thread-ack-stay.css: position
   // absolute in the box it greys, drawn at his press and gone after) lies over the part's words. Its
   // words are not the ones he reads, and they go with it: the line held is the part's own.
   it('passes over a label laid over the part: the line at the edge is the part\'s own words', () => {
@@ -357,6 +382,26 @@ describe('the field at a card\'s end, the card ending in view', () => {
     expect(partSeen(held)?.moved).toBe(20)
     earlier.remove()
     expect(partSeen(held)?.moved, 'the nearest one gone, the next holds').toBe(20)
+  })
+  it.each([['over the middle', 400], ['across it', 340]])('a decision with his nine lines %s of the view: as he sends them the question over them holds, never what stood under them', (_, view) => {
+    const card = el('div', 'org-thread', -40, 735), decision = el('div', 'org-thread-entry', 60, 500)
+    const asked = el('p', null, 90, 20), field = el('div', 'reply-composer', 150, 114), key = el('svg', null, 240, 16), option = el('p', null, 280, 20)
+    for (const [e, text, top] of [[asked, 'Which day', 90], [option, 'On Monday', 280]] as const) {
+      const t = document.createTextNode(text)
+      lineTops.set(t, top)
+      e.appendChild(t)
+    }
+    const area = Object.assign(el('textarea', null, 150, 90) as unknown as HTMLTextAreaElement, { value: 'one of nine lines' })
+    field.append(area, key)
+    decision.append(asked, field, option)
+    card.appendChild(decision)
+    const held = readAnchor(list(card, view), ROWS, card, { parts: PARTS, pressed: [field], middle: true })!
+    // Sent: the field gives up its lines, the options under it go up by them, and his answer stands under those.
+    area.value = ''
+    field.at.height -= 81
+    for (const e of [key, option]) e.at.top -= 81
+    lineTops.set(option.firstChild!, 280 - 81)
+    expect(partSeen(held)?.moved).toBe(0)
   })
 })
 

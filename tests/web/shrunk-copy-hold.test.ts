@@ -54,7 +54,7 @@ describe('a copy that shrank to its line holds the edge he sees', () => {
     // The part is read with the box's view: one the box pins at its bottom is not read while the row ends below it (partSeen).
     expect(hook).toMatch(/: \(held\.read \|\| held\.foot !== undefined\) && place\.el === held\.el \? cutReadTop\(place\.top, held\.height, now, box\.clientHeight, hisStill\(held\), partSeen\(held, box\.getBoundingClientRect\(\)\.top, box\.clientHeight\)\) : place\.top;/)
     // His own doing: input of his since the row was read, or an act of his still being laid out on no part of a row (scroll-anchor-changes.ts hisActKeep).
-    expect(hook).toMatch(/const hisStill = \(held: Anchor\): boolean => \{\s*return hisActKeep\(hisSince\(held, input\.current\), !!acts\.current\?\.act\(\), pressed\.current\.length\);\s*\};/)
+    expect(hook).toMatch(/const hisStill = \(held: Anchor\): boolean => \{\s*const box = attached\.current\?\.box;\s*return hisActKeep\(hisSince\(held, input\.current\) && !\(box && rewraps\(box\)\), !!acts\.current\?\.act\(\), pressed\.current\.length\);\s*\};/)
     // The same test holds the copy through its own shrink with nothing of his read (the node's move, r13).
     expect(hook).toMatch(/\(kept && copyHeld\(held, place\)\)/)
     const motion = blankComments(fs.readFileSync('web/src/components/org/leave-motion.ts', 'utf8'))

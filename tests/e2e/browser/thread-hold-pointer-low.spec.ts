@@ -30,8 +30,9 @@ const FLAGS = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter
 const RAIL = '[data-testid="org-rail"]'
 const BOX = `${RAIL} .org-rail-body:has(> .org-threads)`
 const cardSel = (id: string) => `${RAIL} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`
-const WIDTHS = [1440, 800] as const
-const nodes = new Map<number, { project: string; lead: string; tall: string; short: string }>()
+// `wheel`: his wheel is his last act, no move of the pointer after it (2026-12-30: the card slid 594 px).
+const CASES = [{ width: 1440, last: 'move' }, { width: 800, last: 'move' }, { width: 1440, last: 'wheel' }] as const
+const nodes = new Map<(typeof CASES)[number], { project: string; lead: string; tall: string; short: string }>()
 const made: string[] = []
 
 test.describe.configure({ mode: 'default' })
@@ -48,7 +49,7 @@ test.beforeAll(async ({ request }) => {
     messages: [{ id: `${id.replace('th-', 'tm-')}`, at: at(minAgo + 10), text, via: 'chat', answer: { text: answer, at: at(minAgo + 8) }, readsNothing: true }],
   })
   const tallAnswer = Array.from({ length: 5 }, (_, i) => `Bed ${i + 1}: the soil is moist, the seedlings are up and the netting holds against the birds after the storm.`).join('\n')
-  for (const [i, width] of WIDTHS.entries()) {
+  for (const [i, c] of CASES.entries()) {
     const project = `Pointer low ${i} ${STAMP}`
     made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Beds ${i} ${STAMP}`, project, source: 'local' })).task.id)
     const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
@@ -61,7 +62,7 @@ test.beforeAll(async ({ request }) => {
     ]
     fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads }))
-    nodes.set(width, { project, lead, tall, short })
+    nodes.set(c, { project, lead, tall, short })
   }
 })
 
@@ -100,11 +101,12 @@ async function shown(page: Page, id: string): Promise<void> {
   await expect(card.getByTestId('org-thread-folded')).toHaveCount(0)
 }
 
-for (const width of WIDTHS) {
-  test(`${width} wide: the pointer low on the last, short card; a tall card above it goes in one commit; the card under the pointer moves 0 px`, async ({ page, request }) => {
+for (const c of CASES) {
+  const { width, last } = c
+  test(`${width} wide, last a ${last}: the pointer low on the last, short card; a tall card above it goes in one commit; the card under the pointer moves 0 px`, async ({ page, request }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
-    const n = nodes.get(width)!
+    const n = nodes.get(c)!
     await openRail(page, n.project, width)
     await shown(page, n.tall)
     await shown(page, n.short)
@@ -115,15 +117,18 @@ for (const width of WIDTHS) {
     expect(tallBox.y, 'the tall card is above the short one').toBeLessThan((await short.boundingBox())!.y)
     // The short card in view, less scrolled above it than the tall card takes: no scroll can hold
     // the short card once the tall one goes, only room at the top.
+    // First all of it is drawn: a row drawn late moves the card from under the place measured for the pointer.
+    await settled(page, BOX)
     await short.evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
     await framesDrawn(page, 2)
     const fit = await page.evaluate((b) => { const el = document.querySelector<HTMLElement>(b)!; return { scrollTop: el.scrollTop, scroll: el.scrollHeight, client: el.clientHeight } }, BOX)
-    console.log(`pointer low ${width} before`, JSON.stringify({ ...fit, tall: tallBox.height }))
+    console.log(`pointer low ${width} ${last} before`, JSON.stringify({ ...fit, tall: tallBox.height }))
     expect(fit.scrollTop, 'less scrolled above than the tall card takes').toBeLessThan(tallBox.height - 20)
     // The pointer rests low on the short card, as on a line he reads (his last move).
     const s = (await short.boundingBox())!
     await page.mouse.move(s.x + s.width / 2, s.y + s.height - 6, { steps: 6 })
-    await framesDrawn(page, 3)
+    if (last === 'wheel') await page.mouse.wheel(0, 2)
+    await framesDrawn(page, 20)
     const y0 = (await short.boundingBox())!.y
     await startSampling(page, BOX, cardSel(n.short))
     // The server takes the tall card away (his Acknowledge from another surface): one commit here.
@@ -135,7 +140,7 @@ for (const width of WIDTHS) {
     const ys = await stopSampling(page)
     const moved = ys.map((y) => Math.round((y - y0) * 10) / 10)
     const worst = moved.reduce((m, d) => (Math.abs(d) > Math.abs(m) ? d : m), 0)
-    console.log(`pointer low ${width}`, JSON.stringify({ frames: ys.length, worst, moves: [...new Set(moved)].slice(0, 20) }))
+    console.log(`pointer low ${width} ${last}`, JSON.stringify({ frames: ys.length, worst, moves: [...new Set(moved)].slice(0, 20) }))
     expect(ys.length, 'frames read').toBeGreaterThan(10)
     expect(ys.every((y) => Number.isFinite(y)), 'the short card stands in every frame').toBe(true)
     expect(Math.abs(worst), `the card under the pointer moved ${worst} px`).toBeLessThan(1)

@@ -8,7 +8,7 @@
  * update is sent once: to the card he reads, to those around it, and room that opens inside his card with no name at all,
  * so an update made later is held to the rule without an entry here.
  */
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page, type Locator } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { taskRowFromSearch } from './home-search-open'
@@ -63,9 +63,11 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => {
   await release?.(request)
   if (ids.sid) await request.post(`/api/v1/sessions/${ids.sid}/terminate`, { data: { force: true } })
-  for (const id of [ids.task, ids.other]) if (id) await request.delete(`/api/tasks/${id}?force=true`)
+  for (const id of [ids.task, ids.other, ...before]) if (id) await request.delete(`/api/tasks/${id}?force=true`)
 })
 
+/** The task the list was of before a test made one of its own. */
+const before: string[] = []
 const panel = () => `.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`
 const BOX = () => `${panel()} .session-threads-body`
 const CARD = '[data-testid="org-thread"]:not([data-copy])'
@@ -113,15 +115,22 @@ async function stood(page: Page, what: string): Promise<void> {
 /** What the list draws of a card, until the update sent shows in it. */
 const shows = (page: Page, id: string, text: string) => expect.poll(() => page.evaluate(({ box, id, text }) => [...document.querySelectorAll(`${box} [data-thread-id="${id}"]`)].some((e) => e.textContent!.includes(text)), { box: BOX(), id, text }), { timeout: 30_000 }).toBe(true)
 
+/** The field at the end of `card`: the card's own, or the one its last Request opens in the place of its Reply. */
+async function footOf(card: Locator): Promise<Locator> {
+  const field = card.locator('[data-testid="org-thread-follow-input"], [data-testid="org-thread-box-follow-input"]').filter({ visible: true }).last()
+  if (!(await field.count())) await card.getByTestId('org-thread-box-reply').filter({ visible: true }).last().click()
+  return field
+}
+
 /** His task's chat with its Threads list beside it, drawn whole. */
-async function open(page: Page): Promise<void> {
+async function open(page: Page, cards = 7): Promise<void> {
   await isolateUiPrefs(page)
   await seedColumns(page, [ids.sid])
   await loadHome(page)
   const chip = page.locator(panel()).getByTestId('session-threads-chip')
   await expect(chip).toBeVisible({ timeout: 30_000 })
   if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
-  await expect.poll(() => page.locator(`${BOX()} ${CARD}`).count(), { timeout: 40_000 }).toBeGreaterThanOrEqual(7) // eight; the one a test before was done with may stand under Done
+  await expect.poll(() => page.locator(`${BOX()} ${CARD}`).count(), { timeout: 40_000 }).toBeGreaterThanOrEqual(cards) // eight; the one a test before was done with may stand under Done
 }
 
 for (const where of ['his pointer on the card', 'his pointer in the chat', 'writing in the chat'] as const) {
@@ -194,6 +203,39 @@ test('the window gets narrower as he is at the top of the list: he stays at the 
   await page.setViewportSize({ width: 1500, height: 950 })
   await rests(page, 1500)
   expect(await list.evaluate((b) => b.scrollTop), 'and wide again').toBe(0)
+})
+
+// 2026-12-30: laid out for another width a list is shorter for a moment, and one read near its end was pulled up by the engine then: read as
+// his own scroll, that stayed (51 px at once, 446 px as the window's edge was dragged).
+for (const way of ['at once', 'by its edge'] as const) test(`the window is made narrower and wide again ${way} as he reads near the end of the list: the line he reads stays`, async ({ page }) => {
+  await open(page)
+  const list = page.locator(BOX())
+  await rests(page, 3800)
+  const at = (await list.boundingBox())!
+  await page.mouse.move(at.x + at.width * 0.4, at.y + at.height / 2)
+  await page.mouse.wheel(0, 20_000)
+  await rests(page, 1000)
+  await page.mouse.wheel(0, -120)
+  await rests(page, 1000)
+  // By a character of the line across the middle: its paragraph's top goes up as the words before it wrap to more lines.
+  await page.evaluate((sel) => {
+    const b = document.querySelector<HTMLElement>(sel)!, r = b.getBoundingClientRect(), mid = r.top + r.height / 2
+    const first = [...b.querySelectorAll('p')].flatMap((p) => { const t = p.firstChild; if (!(t instanceof Text) || !p.getClientRects().length) return []; const c = document.createRange(); return Array.from({ length: t.length }, (_, i) => { c.setStart(t, i); c.setEnd(t, i + 1); return { t, i, top: c.getBoundingClientRect().top } }) }).filter((c) => c.top >= mid - 1).sort((x, y) => x.top - y.top)[0]!
+    const mark = document.createRange()
+    mark.setStart(first.t, first.i); mark.setEnd(first.t, first.i + 1)
+    const s = ((window as unknown as { __rz: { far: number; end: number } }).__rz = { far: 0, end: 0 })
+    const see = () => { s.end = mark.getBoundingClientRect().top - first.top; if (Math.abs(s.end) > Math.abs(s.far)) s.far = s.end }
+    // After the paint: what a frame callback reads is before the observers that put the place back.
+    const look = () => { setTimeout(see, 0); requestAnimationFrame(look) }
+    look()
+  }, BOX())
+  const widths = way === 'at once' ? [900, 1500] : [1420, 1340, 1260, 1180, 1100, 1020, 940, 900, 940, 1020, 1100, 1180, 1260, 1340, 1420, 1500]
+  for (const width of widths) { await page.setViewportSize({ width, height: 950 }); await rests(page, way === 'at once' || width === 900 ? 1500 : 60) }
+  await rests(page, 1500)
+  const line = await page.evaluate(() => (window as unknown as { __rz: { far: number; end: number } }).__rz)
+  // One line up or down: the character is not the first of its line at every width.
+  expect(Math.abs(line.end), 'the line he reads, wide again (px)').toBeLessThanOrEqual(1)
+  expect(Math.abs(line.far), 'the farthest it was painted from its place (px)').toBeLessThanOrEqual(30)
 })
 
 test('he presses a group head with his pointer off the list: the head stays in his sight', async ({ page }) => {
@@ -373,7 +415,7 @@ test(`he leaves half a sentence in ${what} he is done with: its field stands whe
   const mine = page.locator(`${BOX()} ${CARD}[data-thread-id="${again ?? await page.locator(`${BOX()} ${CARD}`).nth(3).getAttribute('data-thread-id')}"]`)
   // The answer over the field is a line in its message, read before: drawn whole again as he comes back, 163 px taller.
   if (again) {
-    const foot = mine.getByTestId('org-thread-follow-input').last()
+    const foot = await footOf(mine)
     await foot.scrollIntoViewIfNeeded()
     await foot.click()
     await page.keyboard.type('Then put the netting on')
@@ -485,7 +527,6 @@ for (const where of ['at the very top', 'down the list'] as const) {
     const cards = page.locator(`${BOX()} ${CARD}`), at = top ? 0 : 3
     const id = (await cards.nth(at).getAttribute('data-thread-id'))!, next = (await cards.nth(at + 1).getAttribute('data-thread-id'))!
     const card = page.locator(`${BOX()} ${CARD}[data-thread-id="${id}"]`), beside = page.locator(`${BOX()} ${CARD}[data-thread-id="${next}"]`)
-    const field = card.getByTestId('org-thread-follow-input').last()
     const groupOf = () => card.first().evaluate((e) => e.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group, undefined, { timeout: 3_000 }).catch(() => 'a folded group')
     /** The top of each card and of each group's head in the list, from the list's own top; `h` the height of his card. */
     const places = () => page.evaluate(({ box, card, id }) => {
@@ -495,6 +536,7 @@ for (const where of ['at the very top', 'down the list'] as const) {
     }, { box: BOX(), card: CARD, id })
     const moved = (a: Record<string, number>, b: Record<string, number>) => Object.entries(a).filter(([k]) => k in b).map(([k, y]) => [k === id ? 'his card' : k === next ? 'the next card' : k, b[k]! - y] as const).filter(([, by]) => Math.abs(by) > 1)
     if (!top) await page.evaluate(({ box, card, id }) => { const b = document.querySelector<HTMLElement>(box)!, c = b.querySelector(`${card}[data-thread-id="${id}"]`)!; b.scrollTop += c.getBoundingClientRect().bottom - b.getBoundingClientRect().top - b.clientHeight * 0.7 }, { box: BOX(), card: CARD, id })
+    const field = await footOf(card)
     await field.click()
     await page.keyboard.type('Mulch them after the frost')
     await rests(page, 1000)
@@ -534,7 +576,7 @@ for (const where of ['at the very top', 'down the list'] as const) {
 }
 
 // 2026-12-29, his page: his Reply under an answer sent the words over the field 202 px down, and 2.4 s later, as the server answered, back.
-test('he replies under an answer whose Request has had news since: the words over his field stay where they are as he sends', async ({ page, request }) => {
+test('he replies under an answer whose Request has had news since: the words over his field make room for his own message as he sends, and for nothing else', async ({ page, request }) => {
   const id = await thread(request), k = n
   for (let i = 1; i <= 5; i++) await agent(request, id, { latest: `Bed ${k} news ${i}: the hose is moved`, reply: `News ${i} of bed ${k}: the hose is moved and the next row is being watered.`, state: 'working' })
   await open(page)
@@ -560,20 +602,27 @@ test('he replies under an answer whose Request has had news since: the words ove
     })
     mo.observe(el, { childList: true, subtree: true })
   })
+  const at = (await field.boundingBox())!.y, below = () => answer.evaluate((el) => [...el.querySelectorAll('[data-testid="org-thread-box-follow-input"]')].at(-1)!.getBoundingClientRect().y)
   await page.keyboard.press('Enter')
   await expect(answer.getByTestId('org-thread-box-reply-sent')).toContainText('Mulch them after the frost')
   await rests(page, 1500)
-  expect.soft(Math.abs((await seen(page)).far), 'the line at the middle, as his Send brought room over it (px)').toBeLessThanOrEqual(1)
+  // His message comes in at the end of the Request: the words over it make room for that message, and for nothing else.
+  const mine = async () => ({ moved: (await seen(page)).far, his: await answer.getByTestId('org-thread-box-reply-sent').evaluate((el) => el.getBoundingClientRect().height) + 24 })
+  const first = await mine()
+  expect.soft(first.moved, 'the line at the middle did not go down (px)').toBeLessThanOrEqual(1)
+  expect.soft(-first.moved, `it went up no further than his message is tall, ${first.his} px with its gaps`).toBeLessThanOrEqual(first.his)
   await rests(page, 4000)
-  expect(Math.abs((await seen(page)).far), 'the line at the middle, that room gone again (px)').toBeLessThanOrEqual(1)
+  expect(Math.abs((await mine()).moved - first.moved), 'the line at the middle, that room gone again (px)').toBeLessThanOrEqual(1)
+  // Up to its last px: an answer not read yet over it stays in sight.
+  expect(Math.abs((await below()) - at), 'his field (px)').toBeLessThanOrEqual(24)
 })
 
 // 2026-12-30, his page: he sent four lines from the foot of a card with answers he had not read. The field went back to one line, 82 px
 // shorter, and the words over it went down by that.
-test('he sends several lines from the foot of a card with answers on it: the words over the field stay where they are', async ({ page, request }) => {
+test('he sends several lines from the foot of a card with answers on it: the words over the field never go down, and up by no more than his message is taller than what the field gives up', async ({ page, request }) => {
   const id = await thread(request)
   await open(page)
-  const field = page.locator(`${BOX()} ${CARD}[data-thread-id="${id}"]`).first().getByTestId('org-thread-follow-input').last()
+  const field = await footOf(page.locator(`${BOX()} ${CARD}[data-thread-id="${id}"]`).first())
   await field.fill(['Mulch them after the frost', 'and water the far bed', 'then sweep the path', 'and close the gate'].join('\n'))
   await field.evaluate((el, sel) => { const b = document.querySelector<HTMLElement>(sel)!; b.scrollTop += el.getBoundingClientRect().bottom - b.getBoundingClientRect().top - b.clientHeight * 0.95 }, BOX())
   await field.focus()
@@ -584,7 +633,11 @@ test('he sends several lines from the foot of a card with answers on it: the wor
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await field.boundingBox())!.height, { timeout: 30_000 }).toBeLessThan(tall - 40)
   await rests(page, 5000)
-  expect(Math.abs((await seen(page)).far), 'the line at the middle (px)').toBeLessThanOrEqual(1)
+  const card = page.locator(`${BOX()} ${CARD}[data-thread-id="${id}"]`).first(), sent = card.locator('[data-testid="org-thread-box-reply-sent"], [data-message]').filter({ hasText: 'then sweep the path' }).filter({ visible: true }).last()
+  const his = (await sent.boundingBox({ timeout: 5_000 }))!.height + 24, gave = tall - (await field.boundingBox())!.height, { far } = await seen(page)
+  console.log('[his-lines]', JSON.stringify({ far, his, gave }))
+  expect(far, 'the line at the middle did not go down (px)').toBeLessThanOrEqual(1)
+  expect(-far, 'it went up for his message alone (px)').toBeLessThanOrEqual(Math.max(1, his - gave))
 })
 
 // 2026-12-30: the list came back in another order, the card he read a title still, and he was put where another card had been. His
@@ -695,4 +748,38 @@ test('a Request he acknowledged leaves by itself out of a card with more to read
   await rests(page, 1500)
   console.log('[request-left] from the next card', JSON.stringify(await seen(page)))
   expect(Math.abs((await seen(page)).far), 'the line he reads in the next card (px)').toBeLessThanOrEqual(1)
+})
+
+// Last: it moves to a task of its own. 2026-12-30: 808 px of blank room stood over the last card for good, in a list too short to scroll past it,
+// and with his wheel as his last act the card slid 594 px as the one above it was closed.
+test('every card above the one he reads is closed on another screen, his wheel his last act: it does not move, and the blank room goes by his own wheel down', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1500, height: 1700 })
+  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Pond ${STAMP}`, source: 'local' })
+  before.push(ids.task)
+  ids.task = task.id
+  await call(request, 'patch', `/api/tasks/${task.id}`, { threads_on: true })
+  await call(request, 'post', '/api/sessions/quick-start', { cwd: `${(await discoverBrowserFixture(PORT)).fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: task.id })
+  await expect.poll(async () => (ids.sid = (await (await request.get(`/api/tasks/${task.id}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  for (let i = 0; i < 5; i++) await thread(request, [])
+  await open(page, 5)
+  await rests(page, 3800)
+  const list = page.locator(BOX()), box = (await list.boundingBox())!
+  const order = await list.locator(CARD).evaluateAll((els) => els.filter((e) => e.getClientRects().length).map((e) => e.getAttribute('data-thread-id')!))
+  const card = list.locator(`[data-thread-id="${order.at(-1)}"]`).first(), top = async () => (await card.boundingBox())!.y
+  await list.evaluate((b, id) => { b.scrollTop += b.querySelector(`[data-thread-id="${id}"]`)!.getBoundingClientRect().top - b.getBoundingClientRect().top - 200 }, order.at(-1)!)
+  await rests(page, 500)
+  await page.mouse.move(box.x + box.width * 0.35, Math.max((await top()) + 60, box.y + 300))
+  await page.mouse.wheel(0, 2)
+  await rests(page, 1000)
+  const place = await top()
+  for (const id of order.slice(0, -1)) {
+    await call(request, 'patch', `/api/v1/tasks/${ids.task}/threads/${id}`, { close: 'acked' })
+    await rests(page, 1500)
+    expect.soft(Math.abs((await top()) - place), 'the card he reads, as one above it is closed (px)').toBeLessThanOrEqual(1)
+  }
+  const wheels = async (by: number) => { const was = await top(); await page.mouse.wheel(0, by); await rests(page, 1000); return Math.round(was - (await top())) }
+  expect(await list.evaluate((b) => b.scrollTop), 'no scroll is left, the room holds the card').toBe(0)
+  expect(await wheels(-120), 'a wheel up at the top').toBe(0)
+  expect(await wheels(60), 'a wheel down').toBe(60)
+  expect(await wheels(40), 'and one more').toBe(40)
 })

@@ -31,7 +31,7 @@ import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 import { jumpHoldOf, jumpInput } from './scroll-jump';
 import { aboveChanged, drawn, edgeRoom, followRedrawn, inOneLook, partSeen, pickAnchor, pickLine, pressedParts, readAnchor, rowsAbove, stillInOrder, type Anchor, type PartLook, type RowKey } from './scroll-anchor-rows';
 import { caretHold, fieldMoved, fieldOf, hasWords, type CaretHold } from './scroll-anchor-field';
-import { HIS_ACT_EVENTS, hisActKeep, watchHisAct, watchRowChanges, watchScrollInput } from './scroll-anchor-changes';
+import { HIS_ACT_EVENTS, hisActKeep, watchHisAct, watchRowChanges, watchScrollInput, SCROLL_INPUT_MS } from './scroll-anchor-changes';
 
 // The row pickers live beside the hook (scroll-anchor-rows.ts); their callers import them from here too.
 export { edgeRoom, firstReaching, firstWhole, followRedrawn, type Anchor, type RowKey } from './scroll-anchor-rows';
@@ -93,6 +93,14 @@ function framesDrawn(ask: boolean): number {
 
 /** A list just opened, not scrolled yet, draws its cards whole and its pictures in this time, its top in view. */
 const SETTLES_MS = 3000;
+/** How long after its width changed a box may still be laid out for it. */
+const RESIZES_MS = 600;
+/** How long a list may go on by itself after a finger let go of it. */
+const FLING_MS = 3000;
+/** A wheel's line, where an engine counts in them. */
+const WHEEL_LINE_PX = 16;
+/** Whether a part inside the box takes a wheel down for itself. */
+const scrollsDown = (el: Element): boolean => el.scrollHeight - el.clientHeight - el.scrollTop > 1 && /auto|scroll/.test(getComputedStyle(el).overflowY);
 
 export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean, still = false, parts?: string, topFree?: () => boolean, lines?: string, sight?: () => { top: number; bottom: number }): void {
   const anchor = useRef<Anchor | null>(null);
@@ -137,6 +145,15 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // Its time to settle, begun again (`attach` below), and the width its rows were last laid out for.
   const settle = useRef<(() => void) | null>(null);
   const width = useRef(0);
+  // As its width changes the box is laid out more than once, and one that is shorter on the way lets the engine pull it up, with no
+  // input of his and no scroll of the page's (2026-12-30, a window made narrower: 51 px, then 446 px, taken as his own scroll and never given back).
+  const widthAt = useRef(-Infinity), touchAt = useRef(-Infinity), marksAt = useRef(0);
+  const rewraps = (box: HTMLElement): boolean => stillRef.current && width.current > 0 && (box.clientWidth !== width.current || performance.now() - widthAt.current < RESIZES_MS);
+  /** How far it pulled the box up then, from `since`. A pointer held down is on the edge he drags, no scroll of this box. */
+  const resizePull = (box: HTMLElement, held: Anchor, since: number): number => {
+    const now = performance.now(), scrolls = now - input.current.at <= SCROLL_INPUT_MS || now - touchAt.current <= FLING_MS || programmaticScrollsIn(box) !== marksAt.current;
+    return rewraps(box) && !scrolls ? enginePull(held, since, box.scrollTop, { at: 0, down: false }, true) : 0;
+  };
   // His Send, by Enter or by its key, opens nothing under his finger: what it brings into the message over that line moves it by nothing.
   const laysOut = (): boolean => !!acts.current?.act() && !acts.current.sends() && !pressedField();
   const middle = (): boolean => stillRef.current && !laysOut() && (settled.current || (ref.current?.scrollTop ?? 0) > 0);
@@ -240,6 +257,20 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     trimBelow(box);
     glideDue.current = 0;
   };
+  // He wheels down in a list that has no scroll left for it: the room news made over its rows takes the wheel, and they go up by as
+  // much, as they would in a longer list (2026-12-30: four cards he had closed on another screen left 808 px of it for good).
+  const roomTakesWheel = (box: HTMLElement, e: WheelEvent) => {
+    if (e.ctrlKey || e.deltaY <= Math.abs(e.deltaX) || !roomStays(box)) return;
+    for (let at = e.target as Element | null; at && at !== box; at = at.parentElement) if (scrollsDown(at)) return;
+    const by = e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaMode === 2 ? box.clientHeight : e.deltaY;
+    // Where the list would stand after it. The browser may have scrolled for this very wheel before it is heard here, so from where it stood before.
+    const went = Math.max(box.scrollTop, (anchor.current?.scrollTop ?? box.scrollTop) + by);
+    if (went <= box.scrollHeight - box.clientHeight) return;
+    anchor.current = null;
+    room.top.set(box, Math.max(0, room.top.px - went));
+    trimBelow(box);
+    keep(box);
+  };
   // Whether the box sat at the end of its range as `a` was picked, and when (enginePull).
   const stampEnd = (box: HTMLElement, a: Anchor | null) => {
     if (a && readingRef.current) { a.atEnd = box.scrollTop >= box.scrollHeight - box.clientHeight - ANCHOR_SLOP_PX; a.at = performance.now(); }
@@ -291,7 +322,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // list's bar, a card's own keys): a part he pressed in holds to the pixel through every step, as
   // before (cutReadTop `seen`; his field as he sends from it, 2026-12-12).
   const hisStill = (held: Anchor): boolean => {
-    return hisActKeep(hisSince(held, input.current), !!acts.current?.act(), pressed.current.length);
+    // Another width wraps the rows over that line anew, whatever he did before (2026-12-30: he had wheeled on at the list's end, and it went down 120 px).
+    const box = attached.current?.box;
+    return hisActKeep(hisSince(held, input.current) && !(box && rewraps(box)), !!acts.current?.act(), pressed.current.length);
   };
   // What he sees of the box, from its top.
   const sightOf = (box: HTMLElement) => {
@@ -308,6 +341,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     // Another width wraps every row anew, over the middle and under it. At its very top a list is then as one just opened: it
     // stays there (2026-12-29: turned to a phone's width, the filter over the first card went up under the list's bar).
     const wide = stillRef.current ? box.clientWidth : 0, rewrapped = wide > 0 && wide !== width.current && width.current > 0;
+    if (rewrapped) widthAt.current = performance.now();
     if (wide > 0) width.current = wide;
     const topStays = rewrapped && !!held && !held.read && !acts.current?.act() && box.scrollTop <= 0 && held.scrollTop <= 0 && room.top.px === 0;
     if (topStays) settle.current?.();
@@ -340,7 +374,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       // Short of the end only on a commit in the frame its render began, nothing ours or his since (quietSinceRender).
       const quiet = from === 'commit' && quietSinceRender(beforeAt.current, held, { marks: programmaticScrollCount(), frames: framesDrawn(false) });
       const pull = from === 'putback' ? putBackPull(held, box.scrollTop, input.current, his)
-        : since !== null && readingRef.current ? enginePull(pulledFrom, since, box.scrollTop, input.current, quiet) : 0;
+        : since !== null && readingRef.current ? resizePull(box, held, since) || enginePull(pulledFrom, since, box.scrollTop, input.current, quiet) : 0;
       // The field he types in comes first: its own place, wherever its card's top is (fieldMoved).
       const inField = held.read && place.el === held.el ? fieldMoved(held, box, Math.abs(box.scrollTop - held.scrollTop + pull) >= ANCHOR_SLOP_PX) : undefined;
       // A copy cut by the top edge that shrank holds its bottom, its line in the box's view (shrunkCopyTop);
@@ -402,6 +436,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     // So is it at the scroll event of this hook's own write, which reads the row again (ownScroll).
     if ((kept || ownScroll.current) && wanted !== null && anchor.current && anchor.current.el === place!.el) anchor.current.top = carriedTop(wanted, anchor.current.top);
     seen.current = { scrollTop: box.scrollTop, at: performance.now() };
+    marksAt.current = programmaticScrollsIn(box);
     if (attached.current?.box === box) attached.current.kept();
   }
   // A row put back while another keeper holds the box (a close moving the rows below another card):
@@ -471,6 +506,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       // The engine's clamp at the end (a row below got shorter): put back from the mark, as a resize.
       const held = standsDown(box) ? null : anchor.current;
       if (!mine && held && readingRef.current && endClamp(held, box.scrollTop, box.scrollHeight - box.clientHeight, input.current)) return keep(box, 'mark');
+      if (!mine && held && readingRef.current && resizePull(box, held, held.scrollTop) > 0) return keep(box, 'mark');
       if (!mine && session.current) session.current.scrolled = true;
       // His own scroll ends a neighbour's standing in: the row is picked afresh, and the room at the
       // bottom shrinks as he scrolls up out of it (it never holds him there).
@@ -549,6 +585,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     };
     const onInput = (e: Event) => {
       jumped.current = stepJump(jumped.current, jumpInput(e));
+      if (e.type === 'wheel' && e.target instanceof Element && box.contains(e.target) && !away() && !standsDown(box)) roomTakesWheel(box, e as WheelEvent);
+      if (e.type.startsWith('touch')) touchAt.current = performance.now();
       if ((e.type === 'pointerdown' || e.type === 'keydown') && partsRef.current) {
         pressed.current = pressedParts(e.target instanceof Element ? e.target : null, partsRef.current);
         asked.current = false;

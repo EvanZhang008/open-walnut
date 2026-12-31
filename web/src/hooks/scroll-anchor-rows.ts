@@ -296,8 +296,13 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
   const part = i >= 0 ? list[i]! : null;
   // While he does nothing, the line at the middle of the view comes first: what grows in the part over that line moves it by
   // nothing, and it is found again by its words when the part is drawn anew (drawnAgain).
-  const addMiddle = (k: number): void => {
-    const line = at[k]!.top < view / 2 ? topLineIn(list[k]!, edge + view / 2, edge + view) : null;
+  const addMiddle = (k: number, end = edge + view): void => {
+    // None there from the middle down (it is under a message's last words, or in the head over them): the row's next line or the last
+    // one over the middle, the nearer. The part's own top moved the words he reads by what came in between (2026-12-30: 82, then 132 px).
+    const mid = edge + view / 2, from = at[k]!.top < view / 2 && mid < end, own = from ? topLineIn(list[k]!, mid, end) : null;
+    const next = from && !own ? topLineIn(row, mid, end) : null, last = from && !own ? linesOver(list[k]!, edge, mid, r.top)[0] : undefined;
+    const over = last && (!next || mid - (last.top + r.top) < next.top - mid), line = own ?? (over ? null : next);
+    if (over) holds.push(last);
     if (line && !line.node.parentElement?.closest(`[${OPENS_ABOVE}]`)) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
     add(k);
   };
@@ -319,19 +324,24 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
     for (let k = list.length - 1; k >= 0; k--) if (fieldOf(list[k]!, look.parts) || !(at[k]!.bottom > 0 && at[k]!.top < view)) drop(k);
     const words = looked();
     // The line at the middle first: what grows in that very part over it moves it by nothing.
-    if (words >= 0) { if (look.middle) addMiddle(words); else add(words); }
+    const over = part.getBoundingClientRect().top;
+    if (words >= 0) { if (look.middle) addMiddle(words, over); else add(words); }
+    // With his field over that line, the nearest line over the field: sent, the field gives up its lines, and all under it goes up by
+    // them (2026-12-30: nine lines in a decision's own answer took every card up 81 px, 69 at 390, as he sent them).
+    if (look.middle && over <= edge + view / 2 && fieldOf(part, look.parts)!.value) holds.unshift(...linesOver(row, edge, over, r.top));
     // That part may be drawn anew (the answer being written, once it is stored): the others in view hold then, the ones
     // above it first, never his empty field, which the whole answer pushed down (2026-12-24: 185 to 365 px at 390).
     for (let k = words - 1; k >= 0; k--) add(k);
     for (let k = words + 1; k < list.length; k++) add(k);
     // None of them in view, or all drawn anew: the row's own words over his field hold, the nearest first (2026-12-25, a card at
     // 390 px with its messages folded: its summary, cut by the top edge, got a line longer and pushed all he read down 20 px).
-    holds.push(...ownLines(row, look.parts, edge, Math.min(part.getBoundingClientRect().top, edge + view), r.top));
+    holds.push(...linesOver(row, edge, Math.min(over, edge + view), r.top, look.parts));
     // The field itself alone comes before the words, never the parts around it: sent, it is gone, and the top of the message it stood
     // in held then, so what his Send brought into that message moved the line he read by its height (2026-12-29, his page: 202 px).
-    const own = fieldOf(part, look.parts)!.value ? typed.map((h) => !!h.typed).lastIndexOf(true) + 1 : 0;
-    holds.unshift(...typed.slice(0, own));
-    holds.push(...typed.slice(own));
+    // Nor what stands in it under his words, its mic: that goes up by the lines it gives up (2026-12-30, 390 px: 69 px).
+    const own = typed.filter((h) => h.typed && fieldOf(part, look.parts)!.value);
+    holds.unshift(...own);
+    holds.push(...typed.filter((h) => !own.includes(h)));
   }
   const foot = footOf(row);
   if (!foot) return { part, foot: false, holds };
@@ -342,16 +352,16 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
 }
 
 /**
- * The lines of `row` itself in view between `edge` and `end` (on screen), in none of its `parts`, the lowest first: a card's
- * id, its description, its Load earlier. Not what is pinned or laid over it, which stands where the box puts it.
+ * The lines of `row` in view between `edge` and `end` (on screen), the lowest first; with `parts`, only its own, in none of them: a
+ * card's id, its description, its Load earlier. Not what is pinned or laid over it, which stands where the box puts it.
  */
-function ownLines(row: Element, parts: string, edge: number, end: number, top: number): PartHold[] {
+function linesOver(row: Element, edge: number, end: number, top: number, parts?: string): PartHold[] {
   const out: PartHold[] = [];
   const walker = document.createTreeWalker(row, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode(n) {
       if (n.nodeType === Node.TEXT_NODE) return (n as Text).data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       const b = (n as Element).getBoundingClientRect();
-      if ((n as Element).matches(parts) || (b.height > 0 && (b.bottom <= edge || b.top >= end))) return NodeFilter.FILTER_REJECT;
+      if ((parts && (n as Element).matches(parts)) || (b.height > 0 && (b.bottom <= edge || b.top >= end))) return NodeFilter.FILTER_REJECT;
       return ['sticky', 'fixed', 'absolute'].includes(getComputedStyle(n as Element).position) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
     },
   });

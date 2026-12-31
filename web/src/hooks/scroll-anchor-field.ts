@@ -44,7 +44,7 @@ export interface FieldHold {
 export const hasWords = (el: Element): boolean => ((el as HTMLTextAreaElement).value ?? el.textContent ?? '') !== '';
 
 /** Whether `pin` stands at the line where `box` pins it (its bottom edge less its padding and the row's own `bottom`), not at its own place in its card. */
-function atPin(box: HTMLElement, pin: Element): boolean {
+export function atPin(box: HTMLElement, pin: Element): boolean {
   const px = (v: string) => Number.parseFloat(v) || 0;
   const line = box.getBoundingClientRect().top + (box.clientTop || 0) + box.clientHeight - px(getComputedStyle(box).paddingBottom) - px(getComputedStyle(pin).bottom);
   return pin.getBoundingClientRect().bottom >= line - ANCHOR_SLOP_PX;
