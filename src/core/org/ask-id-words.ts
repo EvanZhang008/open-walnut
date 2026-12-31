@@ -100,6 +100,7 @@ export function withAskId<T extends OrgThread>(t: T, id: string, how: AskIdHow):
  *  - view: a read's projection, never stored.
  */
 export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' | 'carries' | 'clears' | 'view'; why: string }>> = {
+  'thread-ask-ids.ts#askIdGiven': { how: 'carries', why: 'the one-shape step ask_ids: a card and the message that asks its own question, by the record (that question stored, or filed when the card began to wait), take the id one of them holds, or one made from the card' },
   'answered-twins.ts#placeAsks': { how: 'view', why: 'the task\'s own question a card shows, read as an ask to compare it; nothing is stored' },
   'answered-twins.ts#endPlace': { how: 'carries', why: 'that question, kept on its card with the id its report gave it, once he answered it on another card' },
   'core/sessions/decision-twins.ts#reportAnswered': { how: 'view', why: 'a report read as a card that asks, to compare it; nothing is stored' },

@@ -697,6 +697,23 @@ function idsOf(threads: Worked['made']): NonNullable<ShapeReport['ids']> {
   return { threads: given.length, copies: given.reduce((n, { i }) => n + i.copies, 0), unnamed: its.reduce((n, { i }) => n + i.unnamed, 0), left: listed(its.flatMap(({ at, i }) => (i.left ? [{ ...at, why: i.left }] : []))) };
 }
 
+/** The cards whose decision got an id, and those that need one and stay. */
+function askIdsOf(threads: Worked['made']): NonNullable<ShapeReport['ask_ids']> {
+  const its = threads.flatMap(({ at, is }) => (is.askIds?.id || is.askIds?.left ? [{ at, a: is.askIds }] : []));
+  return { given: listed(its.flatMap(({ at, a }) => (a.left ? [] : [{ ...at, ask_id: a.id!, ...(a.was ? { was: a.was } : {}) }]))), left: listed(its.flatMap(({ at, a }) => (a.left ? [{ ...at, why: a.left }] : []))) };
+}
+
+/** A node whose task, or a task above it, is kept local (sync_hold): ask_ids leaves its cards, as no other task reads them (thread-popup.ts keptFrom). */
+async function keptLocalNode(node: string): Promise<boolean> {
+  const { orgTaskView } = await import('./org-store.js'), { keptLocal } = await import('../private-tasks/visibility.js'), { tasksByIdOf } = await import('../tasks-by-id.js');
+  const byId = tasksByIdOf(await orgTaskView()), seen = new Set<string>();
+  for (let t = byId.get(node); t && !seen.has(t.id); t = t.parent_task_id ? byId.get(t.parent_task_id) : undefined) {
+    if (keptLocal(t)) return true;
+    seen.add(t.id);
+  }
+  return false;
+}
+
 /** `rows`, those that are `first` before the others, and none of these left out of the list. */
 function allOfFirst<T>(rows: readonly T[], first: (x: T) => boolean): Listed<T> {
   const its = rows.filter(first), all = [...its, ...rows.filter((x) => !first(x))], shown = all.slice(0, Math.max(its.length, 50));
