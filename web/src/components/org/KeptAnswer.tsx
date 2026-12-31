@@ -45,10 +45,10 @@ type Box = CardBox<OrgThreadMessage>;
 export interface AnsweredHere { t: OrgThread; p: Box; key: string }
 const said = (p: Pick<Box, 'text'>): string => flat(ownPart(p.text ?? ''));
 /** Those he answered in the Request drawn with `pieces`: each stays as he left it for as long as the card is drawn, whatever the thread says of it since, unless it is asked again. */
-export function useAnsweredHere(): { held: <P extends { key: string; p: Box; gave?: OrgThread }>(x: P) => P; onGave: (a: AnsweredHere, on: boolean) => void } {
+export function useAnsweredHere(): { held: <P extends { key: string; p: Box; gave?: OrgThread; since?: Box }>(x: P) => P; onGave: (a: AnsweredHere, on: boolean) => void } {
   const [all, setAll] = useState<readonly AnsweredHere[]>([]);
   return {
-    held: (x) => { const a = all.length && x.p.text ? all.find((y) => said(y.p) === said(x.p) && x.p.at <= y.p.at) : undefined; return a ? { ...x, key: a.key, p: a.p, gave: a.t } : x; },
+    held: (x) => { const a = all.length && x.p.text ? all.find((y) => said(y.p) === said(x.p) && x.p.at <= y.p.at) : undefined; return a ? { ...x, key: a.key, p: a.p, gave: a.t, since: x.p } : x; },
     onGave: (a, on) => setAll((was) => [...was.filter((y) => y.key !== a.key), ...(on ? [a] : [])]),
   };
 }

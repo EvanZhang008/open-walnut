@@ -380,6 +380,10 @@
   /* Always two lines, its status and time over its keys, the first as tall with its time alone: wrapped by what the row held, it lost a
      line as a greyed card's keys and status went, and the cards under it moved (2026-12-23, QA: up to 36 px at 390). */
   .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta > .org-thread-box-end { flex: 1 0 100%; justify-content: flex-end; }
+  /* But the WIP of messages with no name to say it beside (RequestCard.tsx plainWip): it comes at his answer and goes with the agent's, so it stands
+     beside the Reply field, in the row that field has already. On a line of its own it took all under it 26 px down. */
+  .org-thread.is-keys-below .org-thread-box.is-request.is-plain > .org-thread-entry-meta:has(> .org-thread-entry-by > .is-under):has(> .org-thread-box-end > .reply-open) { flex-wrap: nowrap; }
+  .org-thread.is-keys-below .org-thread-box.is-request.is-plain > .org-thread-entry-meta:has(> .org-thread-entry-by > .is-under) > .org-thread-box-end:has(> .reply-open) { flex: 1 1 0; min-width: 0; }
   /* The keys' line of a decision is as tall as a key from the start and through his press (thread-decision-box.tsx keyLine), whichever of its keys goes. */
   .org-thread.is-keys-below:not(.thread-light) .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-end[data-key-line] { min-height: 28px; }
   /* A decision he answered, greyed alone (another part of its card is unread) or with its whole card: its row keeps its height to the pixel. The

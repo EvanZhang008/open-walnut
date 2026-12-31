@@ -14,6 +14,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PROD } from './thread-leave-stay-helpers'
 import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { moved, readsPlaces } from './goes-on-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -90,6 +91,18 @@ const bothCards = (lead: string, w: number): object[] => {
   return [as('two', bothId(w, 'here'), 'here', 6), as('two', bothId(w, 'there'), 'there', 7), sameId(as('alone', bothId(w, 'other'), 'there', 8))]
 }
 
+/** Two open decisions on one card, one of them answered: which, how, and where he looks. By words in each view; a pick in By time (CHANGES has the others). */
+const LOOKS = ['list', 'time', 'conversation'] as const, HOWS = ['words', 'option'] as const
+const ONE_OF_TWO = (['older', 'two'] as const).flatMap((k) => LOOKS.flatMap((v) => HOWS.flatMap((how) => (how === 'words' || v === 'time' ? [{ k, v, how }] : []))))
+const oneId = (w: number, i: number) => `th-0000000d${w === 390 ? 'd' : 'c'}00${i.toString(16)}`
+const PLANTS = ['fennel', 'borage', 'chervil', 'lovage', 'savory', 'tansy', 'yarrow', 'comfrey']
+const oneQ = (w: number, i: number) => ({ his: `Which pot for the ${PLANTS[i]}${w === 390 ? ' cuttings' : ''}?`, other: `Where does the ${PLANTS[i]} label go${w === 390 ? ' now' : ''}?` })
+const oneNodes = new Map<number, { lead: string; sid: string }>()
+const oneCard = (lead: string, w: number, i: number): object => {
+  const { k } = ONE_OF_TWO[i]!, q = oneQ(w, i), swap: Array<[string, string]> = [[changeId(w, 'list', k).slice(3), oneId(w, i).slice(3)], [changeQ(w, 'list', k), q.his], [`Where does the ${k === 'older' ? 'hose' : 'rake'} hang${w === 390 ? ' now' : ''}?`, q.other], [`Pots ${k}`, `Pots ${PLANTS[i]}`]]
+  return JSON.parse(swap.reduce((s, [a, b]) => s.split(a).join(b), JSON.stringify(changeCard(lead, w, 'list', k, i)))) as object
+}
+
 test.setTimeout(180_000)
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
@@ -120,6 +133,15 @@ test.beforeAll(async ({ request }) => {
     made.push(node)
     writeLeadThreads(walnutHome, node, bothCards(node, w))
     bothNodes.set(w, { lead: node, sid: await startNode(request, node) })
+    await send(request, 'patch', `/api/tasks/${node}`, { threads_only: true })
+  }
+  for (const w of WIDTHS) {
+    const at = `Labels ${w} ${STAMP}`
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Shelf ${at}`, project: at, source: 'local' })).task.id)
+    const node = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: at })).task.id
+    made.push(node)
+    writeLeadThreads(walnutHome, node, ONE_OF_TWO.map((_x, i) => oneCard(node, w, i)))
+    oneNodes.set(w, { lead: node, sid: await startNode(request, node) })
     await send(request, 'patch', `/api/tasks/${node}`, { threads_only: true })
   }
 })
@@ -399,5 +421,44 @@ for (const w of WIDTHS) for (const way of WAYS) {
     expect(after.options, 'its choices stand').toHaveLength(2)
     for (const [i, y] of after.options.entries()) expect(Math.abs(y - before.options[i]!), `no choice moved: ${before.options} to ${after.options}`).toBeLessThanOrEqual(1)
     expect(Math.abs(after.height - before.height), `the card keeps its height: ${before.height} to ${after.height}`).toBeLessThanOrEqual(1)
+  })
+}
+
+for (const w of WIDTHS) for (const [i, { k, v, how }] of ONE_OF_TWO.entries()) {
+  test(`one of two ${w} ${v} ${k} ${how}: his answer moves nothing on the card, also once it is filed`, async ({ page, request }) => {
+    const { lead, sid } = oneNodes.get(w)!, id = oneId(w, i), q = oneQ(w, i)
+    await page.setViewportSize({ width: w, height: 900 })
+    await isolateUiPrefs(page); await pinPageFlags(page, [...ON, 'threads_time_view'], []); await seedColumns(page, [sid])
+    await loadHome(page)
+    const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+    if (v !== 'list') {
+      await pane.getByTestId('org-threads-view-time').click()
+      await pane.getByTestId(`org-threads-time-${v === 'time' ? 'thread' : 'conversation'}`).click()
+    }
+    const c = v === 'conversation' ? pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id}"]`).filter({ has: page.getByText(q.his) }).first() : pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first()
+    // The older ones are drawn as the end of the list comes near.
+    await expect(async () => { if (!(await c.count())) await pane.locator('[data-testid="org-thread"], [data-testid="thread-time-item"]').last().scrollIntoViewIfNeeded(); expect(await c.count()).toBe(1) }).toPass({ timeout: 60_000 })
+    const show = c.getByTestId('org-thread-show')
+    if (v !== 'conversation' && await show.count()) await show.first().click()
+    const zinc = c.getByTestId('org-answer-option').filter({ hasText: 'Zinc' })
+    await expect(zinc).toBeVisible({ timeout: 30_000 })
+    await zinc.scrollIntoViewIfNeeded()
+    // Its own field stands under its options.
+    const field = zinc.locator('xpath=ancestor::*[.//textarea][1]').locator('textarea').first()
+    if (how === 'words') { await field.click(); await field.pressSequentially('The blue one by the door') }
+    await page.screenshot({ path: `${SHOTS}/one-${w}-${v}-${k}-${how}-0.png` })
+    await readsPlaces(page, `.main-page-session-column [data-thread-id="${id}"]`)
+    if (how === 'words') await page.keyboard.press('Enter'); else await zinc.click()
+    const served = async () => {
+      const { threads } = await (await request.get(`/api/v1/tasks/${lead}/threads`)).json() as { threads: Array<{ id: string; messages: Array<{ replies?: Array<{ ask?: string; acted?: object }> }> }> }
+      return threads.find((x) => x.id === id)?.messages.flatMap((m) => m.replies ?? []).filter((r) => r.acted).map((r) => r.ask)
+    }
+    await expect.poll(served, { timeout: 20_000 }).toEqual([q.his])
+    // What the page draws once it has read that: the older one's row says how he answered; the decision's own box, that his words went, or that another option can be his pick.
+    if (k === 'older') await expect(c.getByText(/Replied/).first()).toBeVisible({ timeout: 15_000 })
+    else if (how === 'words') await expect(c.getByTestId('thread-stay-sent').first()).toHaveText('Sent', { timeout: 15_000 })
+    else await expect(c.getByTestId('org-answer-option').filter({ hasText: 'Clay' })).toBeEnabled({ timeout: 15_000 })
+    await page.screenshot({ path: `${SHOTS}/one-${w}-${v}-${k}-${how}-1.png` })
+    expect(await moved(page), 'nothing moved').toEqual([])
   })
 }

@@ -404,6 +404,25 @@ describe('a question the thread keeps open', () => {
     expect(open.filter((x) => x === 'The new one'), 'asked again in the same words: his to answer, once').toHaveLength(1)
   })
 
+  // As the server names it, his pick is a message of the same Request: told apart from its question it stood once more, behind a line of its own that took all under it down.
+  it('beside another, his pick on the older one brings no line under it as it is filed in that Request', async () => {
+    const [a, b, his] = ['tm-0c0000000001', 'tm-0c0000000002', 'tm-0c0000000009'], text = 'The new one'
+    const served = (done: boolean, extra: object, ...more: unknown[]): Thread => ({ ...keeping(asked(1, 'Is the row netted?', { ...NET, askId: 'ask-net', ...extra }), asked(2, 'And the shed?', { ...SHED, askId: 'ask-shed' }), ...more),
+      requests: [{ ids: [a, ...(done ? [his] : [])], title: 'Is the row netted?' }, { ids: [b], title: 'And the shed?' }],
+      status5: { thread: 'decide', messages: { [a!]: 'acknowledged', [b!]: 'acknowledged', ...(done ? { [his!]: 'acknowledged' } : {}), [NET.id]: done ? 'acknowledged' : 'decide', [SHED.id]: 'decide' }, boxes: {}, ...(done ? { ended: { [NET.id]: 'replied' } } : {}) } })
+    await draw(served(false, {}))
+    const older = host.querySelector('[data-testid="org-thread-kept-answer"]')!, request = () => host.querySelector(`[data-request="${a}"]`)!
+    const parts = () => [...request().querySelectorAll('[data-testid="org-request-fold"], [data-message], [data-testid="org-request-response"]')].map((x) => x.getAttribute('data-message') ?? x.getAttribute('data-testid'))
+    const before = parts()
+    await act(async () => { older.querySelector('[data-testid="org-answer-option"]')!.dispatchEvent(event('click')) })
+    await later()
+    expect(parts(), 'at his pick').toEqual(before)
+    const now = new Date().toISOString()
+    await draw({ ...served(true, { acted: { how: 'choice', at: now, pick: { label: text } } }, { id: his, at: now, text, via: 'follow-up', re: a, reReplies: ['A20'], ownAnswer: true, inBox: true, readsNothing: true, notLive: true, reactsTo: { req: 1 }, replyTo: { thread: 'th-0c0000000001', id: NET.id } }), updatedAt: now })
+    await later()
+    expect(parts(), 'as the server has it').toEqual(before)
+  })
+
   it.each([['taken', true], ['refused', false]])('beside another, his answer to the older %s: the focus is where his next words go, never in the other question', async (_name, ok) => {
     vi.stubGlobal('MutationObserver', (dom.window as unknown as { MutationObserver: unknown }).MutationObserver)
     const stop = initComposerCaretKeep({ doc: document })
