@@ -12,6 +12,14 @@
  *        message of his that Walnut's record holds (private-tasks/release-consent.ts).
  *        { ask: true, with?: [ids] } from a session sends nothing: one letter asks the user about
  *        the task and those in `with`, and their press sends them (private-tasks/ask-to-send.ts).
+ *   POST /api/v1/tasks/:id/outside-only    {}
+ *        A task the model kept from outside services says, by its own session alone, that it holds nothing
+ *        private: other tasks may read it (private-tasks/agents-kept.ts) while its title and description are as
+ *        they are now; it still syncs nowhere. Any other hold needs his own words. -> { task, outside_only }
+ *   POST /api/v1/private-tasks/follows-parent [{ id, at }]
+ *        Marks holds that only followed their parent's choice (`chosen`, under a parent): whether other tasks may
+ *        read each follows its parent's hold. A session only; every hold is checked against `at` first, and one
+ *        that does not match writes none. -> { written }
  *   POST /api/v1/tasks/:id/outside-copy    { action: 'archive'|'neutralize' }
  *        Change the outside copy a task turned local left behind.
  *   POST /api/v1/projects/:name/make-local { outside?: 'archive'|'keep', limit? }
@@ -37,6 +45,7 @@ import { callerSidOrOutside } from './changed-by.js'
 import { sendV1Error as sendError } from './v1-control-relay.js'
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { clause } from '../../utils/format.js'
+import type { Task } from '../../core/types.js'
 
 export const privateTasksV1Router = Router()
 
@@ -139,6 +148,49 @@ privateTasksV1Router.post('/tasks/:id/sync-to-project', route(async (req, res) =
     service: await serviceName(out.task!.source),
     ...(out.syncResult && !out.syncResult.success ? { sync_error: out.syncResult.error } : {}),
   })
+}))
+
+/** The line of a hold's reason that says its task said it holds nothing private, put after the reason it had. */
+const SAID_NOTHING_PRIVATE = ' Its own session said'
+
+privateTasksV1Router.post('/tasks/:id/outside-only', route(async (req, res) => {
+  refuseOnReplica()
+  const task = await resolveTask(param(req.params.id))
+  const sid = callerSidOrOutside(req)
+  const { callerTaskOf } = await import('../../core/sessions/user-spoke.js')
+  if (sid === undefined || await callerTaskOf(sid) !== task.id) {
+    throw new RouteError(403, 'own_session_only', `Only a session of the task itself (${task.id}) may say it holds nothing private.`)
+  }
+  const { judgedTextHash, modelFoundPrivate } = await import('../../core/private-tasks/agents-kept.js')
+  const hold = task.sync_hold
+  if (!hold || !modelFoundPrivate(hold) || hold.from_parent || hold.follows_parent) {
+    throw new RouteError(409, 'user_decision', 'Only a task the model kept from outside services may say this itself. Any other private mark is lifted only with the user\'s own words: ask the user.')
+  }
+  const said = { at: new Date().toISOString(), sid, hash: judgedTextHash(task) }
+  const base = (hold.reason ?? '').split(SAID_NOTHING_PRIVATE)[0]!
+  const { setTaskSyncHold } = await import('../../core/task-manager.js')
+  // Its state, its time and its outside services stay: only what other tasks may read changes, and the reason he reads says who said it, when.
+  const written = await setTaskSyncHold(task.id, (t) => ({ ...t.sync_hold!, outside_only: said, reason: `${base}${SAID_NOTHING_PRIVATE} at ${said.at.slice(0, 16).replace('T', ' ')} UTC that it holds nothing private: other tasks may read it.` }),
+    (t) => t.sync_hold?.at === hold.at && modelFoundPrivate(t.sync_hold))
+  if (!written) throw new RouteError(409, 'hold_changed', 'Its private mark changed meanwhile: read the task again.')
+  log.web.info('private tasks: a task said it holds nothing private', { taskId: task.id, callerSid: sid, hash: said.hash })
+  res.json({ task: task.id, outside_only: said })
+}))
+
+privateTasksV1Router.post('/private-tasks/follows-parent', route(async (req, res) => {
+  refuseOnReplica()
+  const sid = callerSidOrOutside(req)
+  if (!header(req, 'x-walnut-caller-sid') || sid === undefined) throw new RouteError(403, 'session_only', 'Only a session may mark holds that follow their parent.')
+  const raw = Array.isArray(req.body) ? req.body : body(req).tasks
+  if (!Array.isArray(raw) || !raw.length || raw.some((r) => !r || typeof r.id !== 'string' || typeof r.at !== 'string')) throw new RouteError(400, 'bad_request', 'send a list of { id, at }: each task and the time of its hold')
+  const want = new Map((raw as Array<{ id: string; at: string }>).map((r) => [r.id, r.at]))
+  const { setTaskSyncHolds } = await import('../../core/task-manager.js')
+  // Each hold as listed: its time, a parent above it, a choice; one that is not makes the whole list write nothing.
+  const fits = (t: Readonly<Task>) => !!t.sync_hold && t.sync_hold.at === want.get(t.id) && !!t.parent_task_id && t.sync_hold.state === 'chosen'
+  const written = await setTaskSyncHolds([...want.keys()], (t) => ({ ...t.sync_hold!, follows_parent: true }), fits, { allOrNone: true })
+  if (written.length !== want.size) throw new RouteError(409, 'not_as_listed', 'Nothing was written: a task is missing, or its hold is not the listed one (its time, a chosen hold, a parent above it).')
+  log.web.info('private tasks: holds marked to follow their parent', { callerSid: sid, written: written.length, tasks: written.map((t) => t.id) })
+  res.json({ written: written.length })
 }))
 
 privateTasksV1Router.post('/tasks/:id/outside-copy', route(async (req, res) => {

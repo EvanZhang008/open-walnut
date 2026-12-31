@@ -1690,6 +1690,13 @@ export interface SyncHold {
    *  the parent is kept local, then the task is judged on its own (hold-tending.ts). Absent on
    *  holds an older Walnut wrote. */
   from_parent?: true;
+  /** Whether other tasks may read it follows its parent's hold, as `from_parent` does (private-tasks/agents-kept.ts):
+   *  set on a hold whose choice only followed its parent. Read nowhere else. */
+  follows_parent?: true;
+  /** Its own session said it holds nothing private (POST /tasks/:id/outside-only): other tasks may read it while the hold
+   *  is the model's (`state: 'private', by: 'model'`) and its title and description still hash to `hash`
+   *  (private-tasks/agents-kept.ts). It still keeps the task off every outside service. A new judgment drops it (ownHold). */
+  outside_only?: { at: string; sid: string; hash: string };
   /** `unjudged` because the model gave no answer (a timeout, an error), this many times in a row:
    *  the check runs again later (hold-tending.ts). Absent when asking again would change nothing
    *  (its text breaks the service's content rule) and on holds an older Walnut wrote. */

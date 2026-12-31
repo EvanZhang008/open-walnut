@@ -12028,17 +12028,19 @@ export async function setTaskSyncHold(
   return (await setTaskSyncHolds([id], hold, when))[0] ?? null;
 }
 
-/** setTaskSyncHold for several tasks in one write: a reader sees all of them set, or none. Returns those written. */
+/** setTaskSyncHold for several tasks in one write: a reader sees all of them set, or none. Returns those written.
+ *  `allOrNone`: unless every one of `ids` is there, local and passes `when`, nothing is written. */
 export async function setTaskSyncHolds(
   ids: readonly string[],
   hold: SyncHold | null | ((current: Readonly<Task>) => SyncHold | null),
   when?: (current: Readonly<Task>) => boolean,
+  opts: { allOrNone?: true } = {},
 ): Promise<Task[]> {
   const written = await withWriteLock(async () => {
     const store = await readStore();
     const wanted = new Set(ids);
     const tasks = store.tasks.filter((t) => wanted.has(t.id) && t.source === 'local' && (!when || when(t)));
-    if (!tasks.length) return tasks;
+    if (!tasks.length || (opts.allOrNone && tasks.length !== wanted.size)) return [];
     for (const task of tasks) {
       const next = typeof hold === 'function' ? hold(task) : hold;
       if (next) task.sync_hold = next;

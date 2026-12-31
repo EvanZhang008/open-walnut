@@ -37,7 +37,7 @@ export const PARENT_KEPT_LOCAL_REASON = 'Its parent task is kept local';
 /** The hold without the marks of how it came about (its parent's, or a check with no answer):
  *  what a new decision about this very task starts from. */
 export function ownHold(hold: SyncHold): SyncHold {
-  const { from_parent: _parent, no_answer: _tries, at_birth: _born, ...own } = hold;
+  const { from_parent: _parent, no_answer: _tries, at_birth: _born, outside_only: _said, ...own } = hold;
   return own;
 }
 

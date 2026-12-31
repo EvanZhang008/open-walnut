@@ -18,6 +18,8 @@ import { createForkSiblingTask } from '../../../src/core/sessions/session-contro
 import { privateFirstTime } from '../../../src/core/transfer/private-consent.js';
 import { keptFromHosts } from '../../../src/core/replication/host-private.js';
 import { keptFromProviders } from '../../../src/core/private-tasks/visibility.js';
+import { keptFromAgents } from '../../../src/core/private-tasks/agents-kept.js';
+import { listTasks } from '../../../src/core/task-manager.js';
 import { settleSyncGates } from '../../../src/core/private-tasks/sync-gate.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { registry } from '../../../src/core/integration-registry.js';
@@ -86,6 +88,8 @@ describe('a private task carries its mark in every project', () => {
         expect(await privateFirstTime(task, 'devbox')).toBe(true);
         expect(keptFromHosts(task)).toBe(true);
         expect(keptFromProviders(task, await getStoreProjects())).toBe(true);
+        // Kept from other agents too: a task its maker called private is never one that only stays local (agents-kept.ts).
+        expect(keptFromAgents(task, new Map((await listTasks()).map((t) => [t.id, t])))).toBe(true);
         await settleSyncGates();
         expect((await getTask(task.id)).sync_hold).toMatchObject({ state: 'chosen' });
         expect(sync.createTask).not.toHaveBeenCalled();
@@ -105,6 +109,7 @@ describe('a private task carries its mark in every project', () => {
         expect(task.sync_hold, `${project}: ${task.title}`).toBeUndefined();
         expect(await privateFirstTime(task, 'devbox')).toBe(false);
         expect(keptFromHosts(task)).toBe(false);
+        expect(keptFromAgents(task, new Map())).toBe(false);
       }
     }
   });
