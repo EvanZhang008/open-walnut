@@ -13,9 +13,10 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { createTransferCore, type TransferCoreDeps, type TransferError } from '../../../src/providers/transfer-core.js'
+import { SMALL_FIRST } from '../../../src/providers/link-upload-pace.js'
 import { DaemonNeedsUpgradeError } from '../../../src/core/daemon-file-reader.js'
 import {
-  __setTransferConnectionResolverForTesting, applyPack, fetchFromHost, relayFile, packWorkspace, probeHostFacts, scanWorkDir, writePart,
+  __setTransferConnectionResolverForTesting, applyPack, fetchFromHost, relayFile, packWorkspace, probeHostFacts, scanWorkDir, writePart, writeFileInParts, SMALL_FILE_BYTES,
   TransferCommandError, TransferHostOfflineError, TransferServerStoppingError, findTranscript, type TransferConn,
 } from '../../../src/core/transfer/daemon-transfer-client.js'
 import { markServerStopping, noteServerStopReason, resetServerStopping } from '../../../src/core/server-stopping.js'
@@ -89,6 +90,20 @@ describe('relayFile', () => {
     expect(progress).toEqual([1024, 2048, 3072, 4096, 5120, body.length])
     const last = b.sent[b.sent.length - 1].params
     expect(last).toMatchObject({ final: true, size: body.length, sha256: sha(body), offset: 5120 })
+  })
+
+  it('every part of a file of a few MB, relayed or written from here, passes the bulk uploads, and no part of a bigger one does', async () => {
+    for (const [size, first] of [[300, true], [SMALL_FILE_BYTES, true], [SMALL_FILE_BYTES + 1, false]] as const) {
+      const file = Buffer.alloc(size, 7)
+      const a = fakeHost({ file })
+      const b = fakeHost({})
+      useHosts({ a, b })
+      await relayFile('a', '/src/file.bin', 'b', path.join(tmp, 'first', `relayed-${size}`), {})
+      await writeFileInParts('b', path.join(tmp, 'first', `written-${size}`), file)
+      const marks = b.sent.filter((s) => s.cmd === 'fs.writePart').map((s) => (s.params as { [SMALL_FIRST]?: true })[SMALL_FIRST] === true)
+      expect(marks.length).toBeGreaterThanOrEqual(2)
+      expect(new Set(marks)).toEqual(new Set([first]))
+    }
   })
 
   it('a lost reply is retried and the receiver acknowledges without writing twice', async () => {

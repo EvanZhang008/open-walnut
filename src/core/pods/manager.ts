@@ -423,7 +423,7 @@ async function openNow(taskId: string): Promise<void> {
     const { restoreSaved } = await import('./saved.js')
     const { relayFile } = await import('../transfer/daemon-transfer-client.js')
     const kept = patienceSignal(setup, 'what was kept took too long to put back')
-    const files = await overLinks(b, pod.name, setup, by, () => restoreSaved(pod.name, copy.cwd, (from, to) => relayFile('__local__', from, pod.name, to, { smallFirst: true, signal: kept.signal }))).finally(() => kept.clear())
+    const files = await overLinks(b, pod.name, setup, by, () => restoreSaved(pod.name, copy.cwd, (from, to) => relayFile('__local__', from, pod.name, to, { signal: kept.signal }))).finally(() => kept.clear())
     // Nothing kept here (its disk was lost, not deleted): the copy outside the cluster.
     if (!files && pod.bucket) {
       const { restoreCopy } = await import('./bucket.js')

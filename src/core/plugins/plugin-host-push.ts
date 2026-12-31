@@ -326,7 +326,7 @@ export async function pushToPluginHost(pluginId: string, dataDir: string, alias:
         signal.throwIfAborted()
         startDeadline()
         return writeFileInParts(alias, to, parts, {
-          signal, smallFirst: true,
+          signal,
           finalPartTimeoutMs: FINAL_PART_BASE_MS + Math.ceil(parts.size / FINAL_PART_BYTES_PER_S) * 1000,
           onProgress: (p) => { sent = p.sent },
         })

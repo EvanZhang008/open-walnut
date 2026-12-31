@@ -17,7 +17,7 @@
  * (a `gap` names what the host holds, as a whole part's would). With no host link to yield to the
  * pace is off and a part goes whole, as before. WALNUT_UPLOAD_YIELD=0 turns this off with the rest.
  *
- * A part of a file its sender marks SMALL_FIRST (host_copy: a file of a few MB) goes before the takes of
+ * A part of a file its sender marks SMALL_FIRST (a file of a few MB: daemon-transfer-client.ts) goes before the takes of
  * the others, which keep a share (upload-pacer.ts). 2026-12-31: after a deploy about 17 hosts took a 40 MB
  * update each while the pace stood at 8 KB/s, and a copy of 1 KB waited behind them for up to 200 s. Only
  * marked: an update goes up as files of about 30 KB itself, so by size alone it would go first too.
@@ -32,7 +32,7 @@ import { sharedUploadYield, type UploadYield } from './upload-yield.js'
 export const LINK_SLICE_MIN_BYTES = 16 * 1024
 /** The largest: a daemon frame's cap for an upload part (ssh-upload-budget.ts MAX_UPLOAD_FRAME_BYTES). */
 export const LINK_SLICE_MAX_BYTES = 1024 * 1024
-/** Marks a part of a small file someone waits for (host_copy): it goes before the takes of the others. A symbol: JSON never carries it to the host. */
+/** Marks a part of a small file someone waits for: it goes before the takes of the others. A symbol: JSON never carries it to the host. */
 export const SMALL_FIRST: unique symbol = Symbol('small-file-first')
 /**
  * What its sender still says of a part that waits at the pace. `signal` ends the wait with its reason and

@@ -323,14 +323,21 @@ export async function hostClaudeVersion(host: string, opts: { timeoutMs?: number
   return r.claude?.found && typeof r.claude.version === 'string' ? r.claude.version : undefined
 }
 
+/**
+ * A file up to this goes up before the bulk uploads (a host's update of about 40 MB), whoever sends it
+ * (a host_copy, a task's move, a pod's start, a plugin's push): someone waits for it. On the shared pace
+ * by SMALL_FIRST (link-upload-pace.ts).
+ */
+export const SMALL_FILE_BYTES = 8 * 1024 * 1024
+
 export interface WritePartOptions {
   path: string; offset: number; data: Buffer | string; final?: boolean; size?: number; sha256?: string
   /** A private stage part ('transfer-private-v1'): the attempt's 32-hex token. */
   attempt?: string
   /** How long to wait for this part's answer (default 60 s); never sent. */
   timeoutMs?: number
-  /** Someone waits for this file: a small one goes before the bulk uploads on the shared pace (link-upload-pace.ts). */
-  smallFirst?: boolean
+  /** The whole file's size, on every part of it (`size` goes on the last one only); never sent. */
+  fileSize?: number
   /** Ends a wait at the uplink's pace too; nothing of the part goes after it. */
   signal?: AbortSignal
 }
@@ -341,7 +348,7 @@ export interface WritePartOptions {
  * one only, so no frame outlasts a daemon's keepalive on the paced bulk link.
  */
 export async function writePart(host: string, opts: WritePartOptions, gate?: SendGate): Promise<WritePartReply> {
-  const { attempt, timeoutMs, final, sha256, smallFirst, signal, data: _data, ...rest } = opts
+  const { attempt, timeoutMs, final, sha256, fileSize = opts.size, signal, data: _data, ...rest } = opts
   const bytes = typeof opts.data === 'string' ? Buffer.from(opts.data, 'base64') : opts.data
   const wait = timeoutMs ?? PART_RPC_MS
   let reply: WritePartReply | null = null
@@ -350,7 +357,7 @@ export async function writePart(host: string, opts: WritePartOptions, gate?: Sen
     const params = {
       ...rest, offset: opts.offset + at, data: bytes.subarray(at, at + MAX_UPLOAD_FRAME_BYTES).toString('base64'),
       ...(last && final !== undefined ? { final } : {}), ...(last && sha256 ? { sha256 } : {}),
-      ...(smallFirst ? { [SMALL_FIRST]: true } : {}),
+      ...(fileSize !== undefined && fileSize <= SMALL_FILE_BYTES ? { [SMALL_FIRST]: true } : {}),
       ...(signal || gate ? { [PART_GUARD]: { ...(signal ? { signal } : {}), ...(gate ? { check: () => gate(host, 'fs.writePart') } : {}) } } : {}),
     }
     reply = attempt !== undefined
@@ -383,8 +390,6 @@ export interface WriteInPartsOptions {
   finalPartTimeoutMs?: number
   /** Called after each part the receiver acknowledged. */
   onProgress?: (p: { sent: number; total: number }) => void
-  /** As WritePartOptions.smallFirst. */
-  smallFirst?: boolean
 }
 
 /**
@@ -412,7 +417,7 @@ export async function writeFileInParts(host: string, path: string, data: Buffer 
     if (bytes.length !== end - offset) throw new TransferCommandError(`${path}: read ${bytes.length} of ${end - offset} bytes at ${offset} here`, '__local__', 'read', 'source_changed')
     try {
       const reply = await writePart(host, {
-        path, offset, data: bytes, ...(opts.smallFirst ? { smallFirst: true } : {}),
+        path, offset, data: bytes, fileSize: size,
         ...(final ? { final: true, size, sha256, ...(opts.finalPartTimeoutMs !== undefined ? { timeoutMs: opts.finalPartTimeoutMs } : {}) } : {}),
       })
       opts.onProgress?.({ sent: end, total: size })
@@ -565,8 +570,6 @@ export async function assertHostLinked(host: string): Promise<void> {
 }
 
 export interface RelayOptions {
-  /** As WritePartOptions.smallFirst. */
-  smallFirst?: boolean
   /** The file's size; absent = the size the first fs.readRange reports. */
   size?: number
   /** The file's sha256; absent = hashed here from the bytes as they are relayed. */
@@ -669,8 +672,8 @@ export async function relayFile(fromHost: string, fromPath: string, toHost: stri
       // From a later offset only when no byte must pass through here in order (a hash built here, onBytes).
       sent = { final, end: offset + bytes.length, jump: !hasher && !opts.onBytes }
       const reply = await writePart(toHost, {
-        path: toPath, offset, data: bytes, ...(final ? { final: true, size: total, sha256 } : {}),
-        ...(opts.privateAttempt !== undefined ? { attempt: opts.privateAttempt } : {}), ...(opts.smallFirst ? { smallFirst: true } : {}), ...(opts.signal ? { signal: opts.signal } : {}),
+        path: toPath, offset, data: bytes, fileSize: total, ...(final ? { final: true, size: total, sha256 } : {}),
+        ...(opts.privateAttempt !== undefined ? { attempt: opts.privateAttempt } : {}), ...(opts.signal ? { signal: opts.signal } : {}),
         ...(final && opts.finalPartTimeoutMs !== undefined ? { timeoutMs: opts.finalPartTimeoutMs } : {}),
       }, gate)
       chunks++
