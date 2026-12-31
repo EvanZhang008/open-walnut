@@ -109,6 +109,7 @@ const HOLDERS: Record<string, How> = {
   'src/core/pods/manager.ts#quiet': { 'no-text': 'when each awake pod was last seen at work; after a restart its quiet is counted anew' },
   'src/core/pods/manager.ts#dozing': { 'no-text': 'pods on their way to sleep in this process' },
   'src/core/pods/manager.ts#savedTry': { 'no-text': 'when each pod\'s copy was last tried, to space the tries' },
+  'src/core/pods/sessions-back.ts#writing': { 'no-text': 'the write under way to a session\'s sent file, so the next one waits for it: the words are in that file' },
 };
 
 function srcFiles(dir: string): string[] {
