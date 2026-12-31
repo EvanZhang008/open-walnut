@@ -53,8 +53,6 @@ async function dropOld(now: number): Promise<void> {
   lookedAt = now
   const fs = await import('node:fs/promises')
   const d = await dir()
-  // Where 0.6.53's first builds kept them.
-  await fs.rm(path.join(d, '..', 'pods', 'sent'), { recursive: true, force: true }).catch(() => {})
   for (const f of await fs.readdir(d).catch(() => [] as string[])) {
     const st = await fs.stat(path.join(d, f)).catch(() => null)
     if (st && now - st.mtimeMs > KEEP_MS) await fs.rm(path.join(d, f), { force: true })
