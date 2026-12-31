@@ -118,6 +118,7 @@ describe('a count of his questions with no answer is the rule\'s', () => {
     'src/core/org/thread-reminded.ts': 'waitsOnNode: the threads\' reminder names no message the status calls answered (2026-12-26: it did, and the node answered it a second time)',
     'src/core/org/request-records.ts': 'recordsNow: which of his messages an older card says wait, as its Requests are first kept',
     'src/core/org/thread-decision-pairs.ts': 'backToWip: the check of a step, that no Request he has his answer to comes back to WIP by it',
+    'src/core/org/message-reactions.ts': 'withReactions: an emoji that settled none of his messages still waiting is told, never taken as their answer',
   }
 
   it('the refusals and the counts keep no judgement of their own: they ask the status rule', () => {

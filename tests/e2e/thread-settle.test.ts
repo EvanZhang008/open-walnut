@@ -7,15 +7,14 @@
  * answer he has not reacted to waits for him however long he chats on.
  *
  * He types in the chat of a task with Threads on (the phone's send route), the CLI takes it, the
- * session opens his message as a card, and the turn ends on its answer with a card line. He reacts
- * by typing a thanks on that card (the same route, the card named), and the turn it starts ends on
- * a courtesy reply whose line adds nothing new. Then:
+ * session opens his message as a card, and the turn ends on its answer with a card line. The standing
+ * threads are his thanks as an older release filed it, his act on the card. Then:
  *   - Threads turned on: the sweep closes the standing thread he thanked on, and only it: each
  *     thanked on alike, a thread whose result came later by thread_update stays, and so do one in
  *     needs and one the node opened;
  *   - he asks, reads the chat answer, asks something else: that closes nothing. He thanks on the
- *     card: when that turn ends (not when his message is filed) it is closed with its reason
- *     ("settled": "chat" on its close, read back by the route) and its answer known, the others open;
+ *     card, and the turn ends on the agent's emoji for it: no list of words says what his message is,
+ *     so his thanks is no act, and the sweep that closes a standing thread leaves this one open;
  *   - the sweep at start, after a restart, closes the standing thread he thanked on and only it.
  *
  * What's real: server, routes, task and threads stores, the send path, the card's opening, the turn
@@ -72,17 +71,17 @@ async function askAndAnswer(question: string, reply: string): Promise<string> {
 }
 
 /**
- * He thanks on card `id`, and the turn his words start ends on a courtesy reply. Filed, his thanks is
- * his act on the card, no new request, and it closes nothing yet: his turn still runs.
+ * He thanks on card `id`, and the turn his words start ends on the agent's emoji for them and a done line. No list of words
+ * says what his message is: filed, his thanks is words like any, and it closes nothing yet; the agent's emoji says it asks nothing.
  */
 async function thanksOn(id: string): Promise<void> {
   await say(THANKS, id)
   const rows = await cliTakes()
   const filed = await thread(id)
-  expect(filed.messages.at(-1)).toMatchObject({ text: THANKS, act: true })
-  expect(filed.state).toBe('answered')
+  expect(filed.messages.at(-1)).toMatchObject({ text: THANKS })
+  expect(filed.messages.at(-1)?.act).toBeUndefined()
   expect(filed.closed).toBeUndefined()
-  await turnEnds(rows, `You are welcome.\n\n<walnut-card thread="${id}" state="wip" needs="nothing"/>`)
+  await turnEnds(rows, `<walnut-card thread="${id}" state="done" needs="nothing" react="\ud83d\udc4d"/>`)
 }
 
 /** Threads written as they stood a while ago, beside his real ones. */
@@ -130,25 +129,26 @@ describe('a thread with nothing left for him closes by itself', () => {
     await allOpen(STAY)
   }, 60_000)
 
-  it('he reads the chat answer and asks something else, which closes nothing; he thanks on the card, and it closes with its reason and its answer known', async () => {
+  it('he reads the chat answer and asks something else, which closes nothing; he thanks on the card and the agent puts its emoji on it: no word of his closes the card', async () => {
     const pots = await askAndAnswer('How many clay pots fit on the porch shelf?', 'Twelve small pots, or eight medium ones.')
     const next = await askAndAnswer('Do the hedge clippers need sharpening?', 'Yes, once before spring.')
     expect(await cardsWritten(SID, 10_000)).toBe(true)
     await allOpen([pots])
-    // Not when his thanks is filed (thanksOn): at the end of the turn it started.
     await thanksOn(pots)
-    await vi.waitFor(async () => { expect((await thread(pots)).closed).toMatchObject({ how: 'acked', by: 'agent', settled: 'chat' }) }, { timeout: 10_000 })
-    const t = await thread(pots)
-    expect(t.known?.through).toBe(t.messages[t.messages.length - 1].id)
-    // Every answer of the node's is read; the reply under his thanks adds nothing to read (forAct).
-    expect(t.messages.every((m) => !m.answer || m.answer.forAct || (m.readAt && m.readAt >= m.answer.at))).toBe(true)
-    expect(t.messages.map((m) => !!m.answer?.forAct)).toEqual([false, true])
+    await vi.waitFor(async () => {
+      const t = await thread(pots)
+      expect([t.messages.at(-1)?.reactions?.map((r) => r.emoji), !!t.messages.at(-1)?.asksNothing]).toEqual([['\ud83d\udc4d'], true])
+    }, { timeout: 10_000 })
+    // A sweep runs (it closes a standing thread, his act as an older release filed it), and leaves his thanks of now open.
+    await seed([standing('th-5e7100c0')])
+    await threads(false)
+    await threads(true)
+    await vi.waitFor(async () => { expect((await thread('th-5e7100c0')).closed?.settled).toBe('chat') }, { timeout: 10_000 })
     // The route hands the reason to his closed row.
     const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads?closed=1`)
     const body = await res.json() as { threads: Array<{ id: string; closed?: { settled?: string } }> }
-    expect(body.threads.find((x) => x.id === pots)?.closed?.settled).toBe('chat')
-    // The answers he only wrote past stay, after this turn's pass too, and the standing ones still stand.
-    await allOpen([next, ...STAY])
+    expect(body.threads.find((x) => x.id === 'th-5e7100c0')?.closed?.settled).toBe('chat')
+    await allOpen([pots, next, ...STAY])
   }, 60_000)
 
   it('the sweep at start closes the standing threads he reacted to, and only them', async () => {
