@@ -1,5 +1,6 @@
 /** Claude Code owns its defaults. The requested Auto fallback applies only when
  * no settings layer names a mode; never rewrite the engine's settings files. */
+import { isCompanionMachine } from '../core/leader/companion-machine.js'
 import { readEngineSettings, type EngineSettingsView } from '../core/agents/engine-settings-service.js'
 import { DaemonFileReader } from '../core/daemon-file-reader.js'
 import { sessionModeFromCli, type SessionMode } from '../core/types.js'
@@ -67,22 +68,23 @@ export async function managedModePresent(read: (path: string) => Promise<Buffer 
   return answers.some(Boolean)
 }
 
-/** `host` names this machine: none, '__local__', or on a host replica its own key or any alias of it. */
+/** `host` names this machine: none, '__local__', on a host replica its own key or any alias of it, on the cloud companion the primary's name for its machine. */
 export function isThisMachine(host: string | null | undefined): boolean {
-  return !host || host === '__local__' || (isHostReplica() && (host === thisHostKey() || isSelfHost(host)))
+  return !host || host === '__local__' || (isHostReplica() && (host === thisHostKey() || isSelfHost(host))) || isCompanionMachine(host)
 }
 
 /**
  * The launch mode on `host` (none: this machine). On a host replica this machine's settings are
  * read from its own disk (core/local-file-reads.ts): '__local__' is refused there, and its follower
- * link answers the engine's config dir as not found, which would read as no setting at all.
+ * link answers the engine's config dir as not found, which would read as no setting at all. The cloud
+ * companion reads its own machine's from its own disk too, whoever leads it.
  * `model`: what the start names, undefined for Claude Code's own default. Required, so a caller that
  * knows its model cannot forget it: Auto would start where it is not checked.
  */
 export async function resolveClaudeLaunchMode(target: string | null | undefined, cwd: string | undefined, model: string | undefined): Promise<ClaudeLaunchMode> {
   const here = isThisMachine(target)
   const host = here ? '__local__' : target!
-  const replicaLocal = here && isHostReplica()
+  const replicaLocal = here && (isHostReplica() || isCompanionMachine(target))
   const reader = replicaLocal ? localFileReads : new DaemonFileReader(host)
   // The env the CLI gets: on a host's one service, its in-process runtime's (service-entry.ts
   // runtimeEnv, which a follower spec's env does not touch), else this process's.

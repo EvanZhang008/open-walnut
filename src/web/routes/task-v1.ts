@@ -548,6 +548,10 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
     // the SESSION_START emit would be a silent 200 no-op. POST /sessions reaches the
     // leader (the companion relays it over the bridge): point callers there.
     if (role() === 'replica') {
+      // To run on the companion's own machine: started there now, or kept with why not (leader/start-here.ts).
+      const { startOnOwnMachine } = await import('../../core/leader/start-here.js')
+      const own = await startOnOwnMachine({ ref: paramStr(req.params.id), body: (req.body ?? {}) as Record<string, unknown>, req })
+      if (own) { res.status(own.status).json(own.body); return }
       // A session's start of a task the cloud companion made while it leads (its task_create's own
       // start, or a task_start of it): kept for the Mac, which runs it when it is back (leader/start-kept.ts).
       const { requestCaller } = await import('../../core/sessions/request-caller.js')

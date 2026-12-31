@@ -72,7 +72,11 @@ export async function companionSessionList(): Promise<CompanionSessionList | nul
   const [{ readCompanionSessions }, { buildSessionProjection }, hostLabels, catalogs] = await Promise.all([
     import('./replication/kinds/sessions.js'), import('./session-projection.js'), copiedHostLabels(), hostModelCatalogs(),
   ])
-  const projection = await buildSessionProjection({ sessions: await readCompanionSessions(), ...(hostLabels ? { hostLabels } : {}) })
+  const copied = await readCompanionSessions()
+  // And the ones started on this machine while it leads, until the copy names them (leader/own-started.ts).
+  const inCopy = new Set(copied.map((s) => s.claudeSessionId))
+  const { ownStarted } = await import('./leader/own-started.js')
+  const projection = await buildSessionProjection({ sessions: [...copied, ...await ownStarted().rows((sid) => inCopy.has(sid))], ...(hostLabels ? { hostLabels } : {}) })
   // The view is as of the copy's round (the Mac's clock), not of this read.
   return { projection: { ...projection, exportedAt: new Date(asOf).toISOString(), ...(catalogs ? { host_model_catalogs: catalogs } : {}) }, asOf }
 }

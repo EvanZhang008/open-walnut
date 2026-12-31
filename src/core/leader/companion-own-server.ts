@@ -28,15 +28,11 @@ import { CLOUD_BOX_DEFAULT_LIMIT, CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-bo
 import { opsAnsweredHere } from '../../replica/away-op-decisions.js'
 import { NEEDS_LEADER_MESSAGE } from '../replication/needs-leader.js'
 import { LEADER_DELIVER_START_CAPABILITY } from '../../providers/leader-core.js'
-import { hasCapability } from '../capabilities.js'
-import { isFollower } from '../server-role.js'
+import { isCompanionMachine } from './companion-machine.js'
 
 export const OWN_MACHINE_EXPERIMENT = 'companion_own_machine' as const
 
-/** `host` is the primary's name for the machine this companion runs on: the follower that leads while the primary is away. False on every other server. */
-export function isCompanionMachine(host: string | null | undefined): boolean {
-  return host === CLOUD_BOX_HOST_ALIAS && isFollower() && hasCapability('backup-leader')
-}
+export { isCompanionMachine }
 
 /**
  * Whether a message this companion routes may start a session stopped on `host`: that host's process

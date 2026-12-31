@@ -56,14 +56,17 @@ export interface LedHostWorld {
   walnutId: string
   /** Every socket opened, for the test's teardown. */
   sockets: Set<WebSocket>
+  /** Each host's pairing token, for a test that links one again. */
+  tokens?: Map<string, string>
   /** The caller a frame names when the call does not: the session, and the task and title its host gives it. */
   callerOf: (alias: string) => { sid: string; taskId: string; title: string }
-  /** What this host answers a command the stand-in does not know (its fields after `ok`); undefined: a bare ok. */
-  answer?: (cmd: Record<string, any>, alias: string) => Record<string, unknown> | undefined
+  /** What this host answers a command the stand-in does not know (its fields after `ok`); undefined: a bare ok; null: its link ends with no answer. */
+  answer?: (cmd: Record<string, any>, alias: string) => Record<string, unknown> | null | undefined
 }
 
 export async function fakeLedHost(world: LedHostWorld, alias: string, capabilities: string[]): Promise<FakeLedHost> {
-  const token = (await createDevice(`bridge-${alias}`, { kind: 'machine' })).token
+  const token = world.tokens?.get(alias) ?? (await createDevice(`bridge-${alias}`, { kind: 'machine' })).token
+  world.tokens?.set(alias, token)
   const ws = new WebSocket(`ws://127.0.0.1:${world.port}/bridge`, { headers: { Authorization: `Bearer ${token}` }, handshakeTimeout: 20_000 })
   world.sockets.add(ws)
   ws.on('error', () => {})
@@ -92,7 +95,11 @@ export async function fakeLedHost(world: LedHostWorld, alias: string, capabiliti
       // A note for a session here, from the box that leads this host (offline-host-core.ts deliverFromLeader).
       delivered.push(cmd)
       send({ id: cmd.id, ok: true, result: { delivered: true, targetSessionId: cmd.delivery?.toSid, messageId: cmd.delivery?.messageId } })
-    } else send({ id: cmd.id, ok: true, ...world.answer?.(cmd, alias) })
+    } else {
+      const said = world.answer?.(cmd, alias)
+      if (said === null) { ws.terminate(); return }
+      send({ id: cmd.id, ok: true, ...said })
+    }
   })
   const registered = new Promise<void>((resolve) => {
     const off = addBridgeConnectedHandler((a) => { if (a === alias) { off(); resolve() } })

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { isDeepStrictEqual } from 'node:util';
 import { log } from '../logging/index.js';
 import { CONFIG_FILE, WALNUT_HOME } from '../constants.js';
@@ -363,6 +364,17 @@ function copyOfMerged(doc: Record<string, unknown>, discovered: ReadonlyMap<stri
 /** Who gets a copy of the config (a `view` copies nothing): `configReadBy` on every `memory sample` line. */
 const noteConfigRead = copyCallerCounter('configRead', 16, 2);
 
+const leaderConfigScope = new AsyncLocalStorage<true>();
+
+/**
+ * `fn` reads the leader's config (the copy, replicaConfig) where it asks for this server's: the cloud
+ * companion building what a host of the leader's would get, the start of a session on its own
+ * machine (leader/start-here.ts). Everything else in this process goes on reading its own.
+ */
+export function withLeaderConfig<T>(fn: () => Promise<T>): Promise<T> {
+  return leaderConfigScope.run(true, fn);
+}
+
 /**
  * Read config.yaml. Returns default config if file doesn't exist.
  * Also merges auto-discovered SSH hosts.
@@ -371,7 +383,7 @@ const noteConfigRead = copyCallerCounter('configRead', 16, 2);
  */
 export async function getConfig(o: { view?: boolean } = {}): Promise<Config> {
   if (!o.view) noteConfigRead();
-  if (isHostReplicaProgram()) return replicaConfig();
+  if (isHostReplicaProgram() || leaderConfigScope.getStore()) return replicaConfig();
   try {
     const read = await readConfigDoc({ shared: true });
     if (read.source === 'none') throw new Error('no config file and no backup');
@@ -426,7 +438,7 @@ export async function getConfig(o: { view?: boolean } = {}): Promise<Config> {
  * replica, no file and a file no backup covers go through getConfig itself.
  */
 export async function experimentalConfig(): Promise<{ experimental?: Config['experimental'] }> {
-  if (isHostReplicaProgram()) return getConfig();
+  if (isHostReplicaProgram() || leaderConfigScope.getStore()) return getConfig();
   try {
     const read = await readConfigDoc({ shared: true });
     // The file, or the backup answering for it (as getConfig reads them both); none or broken: getConfig.

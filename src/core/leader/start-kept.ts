@@ -11,6 +11,10 @@
  * Kept only for a session's start of a task made here (its create in this box's journal or queue, or
  * still on its way there), and only when the Mac drains the kind: an older Mac never gets one, and the
  * caller hears the old words (start it once your Mac answers).
+ *
+ * And never beside a start this companion made on its own machine (start-here.ts): a task has its session
+ * there or a kept start here, not both, so a start that went to that machine's process manager is noted
+ * (noteStartHere) and none is kept until it says that nothing was started.
  */
 
 import { askedStartArgs, askerHostLabel } from '../../lib/asked-start-args.js'
@@ -87,6 +91,7 @@ export async function journalKeptStart(taskId: string, body: unknown, caller: Ke
  */
 export async function journalStartAsked(input: { opId?: string; taskId: string; args: Record<string, unknown>; sid: string; unproven?: boolean; callerHost?: string }): Promise<AppendResult | null> {
   const [{ appendForMac }, { log }] = await Promise.all([import('../companion-journal.js'), import('../../logging/index.js')])
+  if (startedHere.has(input.taskId)) return null
   if (input.taskId) keptHere.add(input.taskId)
   const r = appendForMac({
     kind: 'start-asked', taskId: input.taskId, args: input.args,
@@ -105,6 +110,28 @@ export async function journalStartAsked(input: { opId?: string; taskId: string; 
  * then the call-off of a task whose start-asked is acked takes the cap like any write.
  */
 const keptHere = new Set<string>()
+
+/** Tasks whose start went to this machine's own process manager and may have started (start-here.ts). */
+const startedHere = new Set<string>()
+
+/** A start of the task goes to this machine's process manager now: false when one is kept already, and then it must not. */
+export function noteStartHere(taskId: string): boolean {
+  if (keptHere.has(taskId)) return false
+  startedHere.add(taskId)
+  return true
+}
+
+/** That start certainly started nothing: one may be kept for the Mac. */
+export function clearStartHere(taskId: string): void {
+  startedHere.delete(taskId)
+}
+
+/** Whether a start of the task is kept for the Mac now, by this process or in the journal, and not called off since. */
+export async function keptForPrimary(taskId: string): Promise<boolean> {
+  if (keptHere.has(taskId)) return true
+  const { companionJournalRecords } = await import('../companion-journal.js')
+  return companionJournalRecords().filter((r) => (r.kind === 'start-dropped' || r.kind === 'start-asked') && r.taskId === taskId).at(-1)?.kind === 'start-asked'
+}
 
 /**
  * A task this box kept a start for was closed here before the Mac took it: the start is called off

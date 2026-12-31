@@ -1171,9 +1171,19 @@ export const EXPERIMENTAL_FEATURES = [
     category: 'hosts',
     name: 'The cloud companion answers its own sessions while your Mac is away',
     summary: 'While your Mac is away, a session on the cloud companion\'s machine gets the same answers as one on your other machines.',
-    description: 'Your other machines each run a Walnut server that answers the sessions there from its copy while your Mac is away. On the cloud companion\'s machine the companion is that server. With this on, a session there can list all your tasks, read conversations, projects, your inbox and its own directory, and pin a task, without waiting for your Mac. What the companion keeps no copy of still says it needs your Mac, and a task you keep only on your Mac is never told there. That machine also keeps to the session limit you set for it while your Mac is away: what an agent starts past it waits for your Mac, and a message you send yourself always goes in. And a message from a session on another machine starts a stopped session again, on any of your machines. Starting a new session there and stopping one still wait for your Mac. Off: such a session gets fewer answers and a stopped one waits for your Mac, as before. It keeps its own switch: "every experiment on" does not turn it on.',
+    description: 'Your other machines each run a Walnut server that answers the sessions there from its copy while your Mac is away. On the cloud companion\'s machine the companion is that server. With this on, a session there can list all your tasks, read conversations, projects, your inbox and its own directory, and pin a task, without waiting for your Mac. What the companion keeps no copy of still says it needs your Mac, and a task you keep only on your Mac is never told there. That machine also keeps to the session limit you set for it while your Mac is away: what an agent starts past it waits for your Mac, and a message you send yourself always goes in. And a message from a session on another machine starts a stopped session again, on any of your machines. Starting a new session there has its own switch, and a session that asks to stop one still waits for your Mac. Off: such a session gets fewer answers and a stopped one waits for your Mac, as before. It keeps its own switch: "every experiment on" does not turn it on.',
     default: false,
     // It widens what a session reads and writes, and what a message starts, while the Mac is away: only its own switch turns it on.
+    ownSwitchOnly: true,
+  },
+  {
+    id: 'companion_starts_sessions',
+    category: 'hosts',
+    name: 'The cloud companion starts new work on its own machine while your Mac is away',
+    summary: 'While your Mac is away, a task for the cloud companion\'s machine starts there at once, not when your Mac is back.',
+    description: 'A task made while your Mac is away, by a session on the cloud companion\'s machine or by you on your phone, whose project (or the start itself) names that machine, starts there right away. You see its session on your phone, can write to it and stop it, and your Mac takes it over with all it did when it is back. It keeps to the session limit you set for that machine: past it, a start an agent asks for waits for your Mac, and the answer says why. It needs "The cloud companion answers its own sessions while your Mac is away" to be on too, and an up-to-date Walnut on your Mac. Off: every start waits for your Mac, as before; a session already running goes on. It keeps its own switch: "every experiment on" does not turn it on.',
+    default: false,
+    // It starts processes on that machine while the Mac is away: only its own switch turns it on.
     ownSwitchOnly: true,
   },
   {

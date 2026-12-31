@@ -39,6 +39,7 @@
  * Everything else needs the primary and says so, with a code for why (not-taken-why.ts).
  */
 
+import { sessionExistsWords } from '../sessions/one-session-per-task.js'
 import { log } from '../../logging/index.js'
 import { matchIdRef } from '../../lib/id-ref.js'
 import type { BackupLeader } from './backup-leader.js'
@@ -139,6 +140,10 @@ export interface BackupGatewayDeps {
    * Absent, or false: the host gets LEADER_OPS and the rest as every host does.
    */
   ownServerOf?: (host: string) => Promise<boolean>
+  /** A start of task `ref` is this companion's to answer for a session of its own machine (start-here.ts startsOnOwnMachine). */
+  startsHere?: (ref: string) => Promise<boolean>
+  /** The session this companion started of a task made here, or null (start-here.ts sessionHere). */
+  sessionStartedHere?: (taskId: string) => Promise<string | null>
   /**
    * Whether `host` may start a session stopped there with a message this box routes to it: its process
    * manager can, and the user's switch is on (companion-own-server.ts startsStoppedSessions). Absent, or
@@ -450,6 +455,9 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     if (!task || 'ambiguous' in task || !deps.madeWhileAway || !(await deps.madeWhileAway(task.id))) return needsPrimary('start', '"task_start"')
     // A session's start is kept for the primary, which starts it when it is back (2026-12-03: a
     // caller told to start it then never did): accepted, not started, and not to be started again.
+    // Started on this companion's machine already: it has its session, and no start of it is kept beside that.
+    const existing = await deps.sessionStartedHere?.(task.id)
+    if (existing) return { ok: false, code: 'internal', api: { status: 409, code: 'session_exists' }, message: sessionExistsWords(task).message, detail: { taskId: task.id, sessionId: existing } }
     const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
     const callId = isCallId(asRecord(frame.payload).callId) ? String(asRecord(frame.payload).callId) : undefined
     if (callerSid && !isExternalCallerSid(callerSid) && deps.keepStart
@@ -573,7 +581,9 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     const refusedTest = gatewayTakes(name) || added ? await testRunRefusal(name) : null
     if (refusedTest) return refusedTest
     if (name === 'task_send' || name === 'session_send') return routeSend(host, frame, args, ownServer)
-    if (name === 'task_start') return startWhileAway(host, frame, args)
+    // A session on this very machine, for a task to run here: the start route decides (start-here.ts). Any other is answered below.
+    const startsHere = name === 'task_start' && ownServer && !!deps.startsHere && await deps.startsHere(String(args.id ?? ''))
+    if (name === 'task_start' && !startsHere) return startWhileAway(host, frame, args)
     const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
     let ledProof: string | undefined
     let threadsHeld: string | undefined
@@ -596,7 +606,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       // A process manager from before it sent what it holds: an answer without that would pass for whole.
       if (!Array.isArray(frame.threadWrites)) return needsPrimary('op', `"${name}"`)
       threadsHeld = holdRelayedThreadWrites(frame.threadWrites, frame.threadWritesCut, threadsCopyAsOf())
-    } else if (!(LEADER_OPS as readonly string[]).includes(name) && !added) return needsPrimary('op', name ? `"${name}"` : 'That call')
+    } else if (!(LEADER_OPS as readonly string[]).includes(name) && !added && !startsHere) return needsPrimary('op', name ? `"${name}"` : 'That call')
     if (name in COMPANION_FIELD_OPS) {
       const planned = await planCompanionFieldCall(deps, name, args, frame, host)
       if ('notTaken' in planned) return needsPrimary('companion_field', planned.notTaken)
@@ -783,6 +793,8 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
       return ids.some((id) => privacy.tasks.has(id))
     },
     ownServerOf: async (h) => (await import('./companion-own-server.js')).answersAsOwnServer(h),
+    startsHere: async (ref) => !!ref && (await (await import('./start-here.js')).startsOnOwnMachine(ref)) !== null,
+    sessionStartedHere: async (id) => (await import('./start-here.js')).sessionHere(id),
     startsStoppedOn: async (h) => (await import('./companion-own-server.js')).startsStoppedSessions(h, registry.bridgeHasCapability),
     keptOffOwnMachine: async () => (await import('./companion-own-server.js')).keptOffOwnMachine(
       async () => (await (await import('../session-projection.js')).readSessionProjection())?.sessions ?? []),
