@@ -1,7 +1,7 @@
 /**
- * A task's triggers stop when the task completes (2026-11-02, the user: the trigger of a
- * completed task kept polling, its check script was deleted, it failed five times, and
- * Walnut wrote him a letter about it).
+ * A task's triggers stop when the task completes. A trigger left enabled on a completed task
+ * keeps polling, and once its check script is gone it fails repeatedly and causes a needless
+ * failure letter to the user.
  *
  * When a task moves to COMPLETE, every enabled TRIGGER aimed at it (a routine with a check
  * whose session executor targets the task; a plain timed routine stays as its maker set it)

@@ -22,10 +22,10 @@
  *
  * Parking ends that loop AT THE SOURCE: the row stays on disk and visible, and no
  * boot or reconnect picks it up again. A person's Retry (unparkMessage) puts it back
- * in line, or deleteMessage discards it; and since 2026-11-23 (the user: no message
- * is ever lost, an error is retried) sessions/delivery-retry.ts puts back, on a clock
- * that grows to once an hour, every park a retry can fix: not a Stop's, not a hold's,
- * not one only a person can fix (a deleted folder or session record, too large).
+ * in line, or deleteMessage discards it. Because no message may be lost to an error
+ * that can pass, sessions/delivery-retry.ts also puts back, on a clock that grows to
+ * once an hour, every park a retry can fix: not a Stop's, not a hold's, not one only
+ * a person can fix (a deleted folder or session record, too large).
  */
 
 import { dictationEventFields, type SentDictation } from './stt/dictation-ids.js';
@@ -219,9 +219,9 @@ export async function enqueueMessage(
     ...(opts?.dictation?.ids.length ? { dictation: opts.dictation } : {}),
     ...(opts?.asSent !== undefined && opts.sentBy === 'person' ? { asSent: opts.asSent } : {}),
   };
-  // Every row is on disk (synced) before its sender hears "queued" (2026-11-23, the user: a
-  // message is never lost, a restart or crash included). A row only the cache held, flushed a
-  // moment later, was lost by a crash in that moment while its sender had been told it was
+  // Every row is on disk (synced) before its sender hears "queued", so that no restart or
+  // crash can lose a message. A row held only in the cache and flushed a moment later would be
+  // lost by a crash in that moment, though its sender had been told it was
   // queued. A failed write is tried again; then the row goes to the spool (session-queue-spool.ts),
   // or, for a row whose fate goes with it (relayed, once-only), its sender is told
   // (QueueNotStoredError) and sends again.
@@ -1075,8 +1075,8 @@ export async function markNextProcessing(sessionId: string): Promise<QueuedMessa
     if (queue.some((message) => message.status === 'processing')) return null;
 
     const pending = queue.filter((message) => message.status === 'pending');
-    // What waited behind a person's Stop never runs ahead of the words that ended it: "carry on" from
-    // another task, one turn before his "drop that" (one prompt a turn: no line holds both).
+    // What waited behind a person's Stop never runs ahead of the message that ended it: that message may
+    // cancel the waiting work, and with one prompt a turn no line holds both, so it must go first.
     const next = (pending[0]?.afterStop && pending.find((message) => message.sentBy === 'person')) || pending[0];
     if (!next) return null;
 

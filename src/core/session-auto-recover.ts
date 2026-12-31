@@ -14,13 +14,12 @@
  *     only the leader holds, so the leader owns it; the facts it decides on
  *     (the fold of the session's stream file) come from the host's daemon.
  *
- * 2026-08-22 (inc-1787439819342): a remote host's patch reboot left a session in
- * 'error' for 3.5 hours on fully resumable work. 2026-10-26: the Mac rebooted
- * with 42 sessions on it and not one came back. Twelve tasks had work in flight
- * (an open turn, background commands, an armed wakeup) and all twelve were
- * handed back as NEED_ACTION, as if they waited on the user: the per-host
- * budget of 10 was spent in reconciler order on tasks already handed back, and
- * 30 s later the daemon's snapshot rewrote each record's status_reason, so the
+ * A host reboot must not leave a session in 'error' on fully resumable work.
+ * A task with work in flight (an open turn, background commands, an armed
+ * wakeup) must not be handed back as NEED_ACTION, as if it waited on the user.
+ * Two things can cause that: a per-host budget spent in reconciler order goes
+ * to tasks already handed back, and
+ * the daemon's next snapshot rewrites each record's status_reason, so the
  * few recoveries armed read as "not infra" and aborted.
  *
  * WHAT IS RESUMED is decided from recorded facts (sessions/restart-loss.ts) and
@@ -1058,11 +1057,11 @@ export class SessionAutoRecover {
 
   /**
    * The host could not take the resume: the same infra loss as a host that is
-   * offline, not a failed attempt. 2026-10-26: after the user's login on this Mac
-   * ended, its session daemon could not start for hours ("port file not created
-   * within 30s"); each resume burned an attempt and the tasks were handed back as
-   * if they waited on the user. Now the attempt is given back, the task stays
-   * held, and the queued message goes out when the daemon serves again.
+   * offline, not a failed attempt. A session daemon may be unable to start for a
+   * long time, for example when the OS login session has ended ("port file not
+   * created within 30s"). If each resume used up an attempt, the tasks would be
+   * handed back as if they waited on the user. So the attempt is given back, the
+   * task stays held, and the queued message goes out when the daemon serves again.
    */
   private async waitForHost(item: QueueItem, rec: SessionRecord, attempt: number, error: string, messageId?: string): Promise<void> {
     await this.deps.noteAttempt(item.sid, Math.max(0, attempt - 1), rec.status_reason)

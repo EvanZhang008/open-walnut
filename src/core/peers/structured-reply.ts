@@ -1,5 +1,5 @@
 /**
- * A structured reply to a request (2026-10-28, from the multi-agent tracking research, point 2):
+ * A structured reply to a request, so the outcome can be tracked across agents:
  * besides its text, `task_send` with `in_reply_to` may carry
  *
  *   result     one sentence: what came of the work;
@@ -24,7 +24,7 @@ export interface StructuredReply {
   score?: ReviewScore;
 }
 
-/** A review's scores out of 10 (2026-11-06: the user's bar is function 10, UX 9, UI 9). */
+/** A review's scores out of 10 (the target is function 10, UX 9, UI 9). */
 export interface ReviewScore {
   function?: number;
   ux?: number;

@@ -1,20 +1,20 @@
 /**
  * How one of an Org node's Threads reads (threads-model.ts): as its conversation, each of the
- * user's messages with the node's answer under it, numbered (2026-11-01, the user: "do it like
- * slack thread ... 1. what is small mode, then your explanation, 2. why, who asked you to do it").
+ * user's messages with the node's answer under it, numbered, so each answer reads next to the
+ * message it answers.
  *
  * The card shows only what he has not seen: the node's answers he has not reacted to that its
- * summary did not supersede, under that summary; what he already knew is gone from it (2026-11-01, the user: "I replied from the
- * first one to the ninth, so why still show the first to the eighth?"). The whole conversation
+ * summary did not supersede, under that summary; what he already knew is gone from it, since a reply
+ * to the latest answer also settles the ones before it. The whole conversation
  * stays one click away. He knows an answer once he reacted to it: wrote on the card that had drawn it,
  * the node marked it known for words of his in the chat it names (`known`, checked by the
- * model), or he acknowledged the thread. Silence is not knowing ("I had not replied ... so clearly
- * I had not acknowledged it").
+ * model), or he acknowledged the thread. Silence is not knowing: with no
+ * reaction, an answer stays unread.
  *
  * One reply of the node's can cover messages he sent to different threads in one turn (a message
  * that came in while it was working). Walnut cannot tell which part answers which, so that reply
- * stays out of every card and only reads in the whole conversation (2026-11-01: an unrelated long
- * answer sat under his "also in create new task UI" message); the node's summary carries the news.
+ * stays out of every card and only reads in the whole conversation (else a long answer
+ * could sit under a message it does not answer); the node's summary carries the news.
  *
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
@@ -283,14 +283,14 @@ export interface ThreadExchange<M extends ViewMessage = ViewMessage> {
 /**
  * A message of his that counts as his word on its thread: he wrote on it (since his Acknowledge, say:
  * lineWordsSinceAck, thread-known.ts quietSinceAck). One joined only for coming right after his last
- * message is not, until the node has checked it is this subject (2026-11-23, the user: his words on
- * another subject, joined to the card he had just read, made it read as known and leave his view:
- * "我随便一聊，它就直接就消失"). Whether it also says he read what came before it is
+ * message is not, until the node has checked it is this subject: words on
+ * another subject, joined to the card he had just read, would make it read as known and leave his
+ * view. Whether it also says he read what came before it is
  * readsWhatCameBefore. Pure.
  */
 export function readsAsReaction(m: Pick<ViewMessage, 'joined'>): boolean {
-  // Its mark on, however old: never read as his reaction unchecked (the threads inspection, item 6:
-  // a mark swept after a day read as his reaction, which could take an unread result out of his sight).
+  // Its mark on, however old: never read as his reaction unchecked (a mark swept
+  // by age alone would read as his reaction, which could take an unread result out of his sight).
   return m.joined !== 'recent';
 }
 
@@ -429,8 +429,8 @@ const keptCards = new WeakMap<object, object>();
  * for a read-only thread while its card's exchanges are the same object (the card is one object while
  * it shows the same messages, cardOnly; its exchanges are kept with it under the switches, exchangesOf).
  * summaryHost reads nothing else but the card's own summary fields, so the host is the host of those
- * exchanges, whatever switch was in force when they were worked out. Main's Threads read worked it out
- * for every thread on every read (2026-12-14, his data: 5 ms of a read).
+ * exchanges, whatever switch was in force when they were worked out. Kept because Main's Threads read
+ * needs it for every thread, and working it out again on every read is a measurable cost.
  */
 export function cardHost<M extends ViewMessage>(t: ViewThread<M>, now: number = Date.now()): ThreadExchange<M> | undefined {
   const hit = memo?.host.get(t);
@@ -499,7 +499,7 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
     let answer = markedAnswer(first);
     // The same answer (one reply to two messages sent in a row), or the unanswered tail; or one reply
     // filed whole under one and in part under the other (one-reply.ts oneReplyOf): one exchange, its
-    // answer the words that hold the other's, never the same words in two (2026-12-19, "only one").
+    // answer the words that hold the other's, so the same words never show in two exchanges.
     const joins = (m: M | undefined): boolean => {
       if (!m) return false;
       if (sameAnswer(answer, markedAnswer(m))) return true;
@@ -578,14 +578,13 @@ export interface CardView<M extends ViewMessage = ViewMessage> {
    * With the `reply` option only: the exchanges of `waiting` that still ask the node for an answer:
    * one on holding words, or his messages with none yet of which one asks an answer (asksAnswer: a
    * plain reaction, "ok, thanks", or a letter's message asks none). The boxed card draws only these
-   * as "No answer yet" (threads_card_boxes, review round 2, R2-1); the rest of his messages is history.
+   * as "No answer yet" (threads_card_boxes); the rest of his messages is history.
    */
   asks?: ThreadExchange<M>[];
 }
 
 /**
- * The line on top of every card (2026-11-08, the user, on a card with only the node's answer and the
- * Conversation toggle: "no summary at all ... I should not need to open it"): the node's summary,
+ * The line on top of every card, so it can be understood without opening the conversation: the node's summary,
  * else Walnut's own stand-in until the node writes one: the first sentence of the node's latest
  * answer (or its first post), else what he asks (`ask`) in the node's words, else that there is no
  * answer yet. Never empty.
@@ -668,8 +667,8 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
     // The answer itself stays on the card whole: the line is its headline, not a replacement.
     if (src && text) summary = { text, by: 'walnut', from: src.opener ? 'opener' : 'answer', exchange: src };
     else if (t.ask?.trim()) summary = { text: t.ask.trim(), by: 'walnut', from: 'ask' };
-    // Nothing from the node yet: say so, never echo his own words back (2026-11-01, the user: "you
-    // definitely haven't answered ... you don't need to put it in this thread").
+    // Nothing from the node yet: say so, never echo his own words back, which
+    // would read as an answer.
     else summary = { text: NO_ANSWER_YET, by: 'walnut', from: 'none' };
   }
   if (!opts.reply) return { summary, unread, waiting };
@@ -749,8 +748,8 @@ const NONE: ReadonlySet<string> = new Set();
 export const SUMMARY_COVERS_MS = 10 * 60_000;
 
 /**
- * The card shows the newest of the node's words, never an older answer under a newer summary
- * (2026-11-07, the user, on a card that showed the new summary and the superseded answer under it).
+ * The card shows the newest of the node's words, never an older answer under a newer summary:
+ * a superseded answer there would contradict it.
  * A summary written after his message covers the answer to it when the answer came before the
  * summary or in the same turn (within SUMMARY_COVERS_MS); a thread the node opened, once it wrote a
  * summary after its first post. The answer still reads in the conversation.
@@ -767,18 +766,17 @@ export function supersededBySummary(t: ViewThread, x: Pick<ThreadExchange, 'mess
   if (t.messages.some((m) => m.readAt) && s < x.answer.at) return false;
   // A thread no write has touched since replyAt existed: the node's last change stands in, newer
   // than the answer. Any write stamps replyAt first (stampLegacyReplyAt), so an answer that came
-  // later is judged by the stamped time, never by a state or title write after it (review
-  // 2026-11-07). Checked on the user's real threads: each answer this hides there is one the newer
-  // summary covers (his third card).
+  // later is judged by the stamped time, never by a state or title write after it.
+  // Each answer this hides is one the newer summary covers.
   if (!t.replyAt) return s > x.answer.at;
   const asked = x.messages[x.messages.length - 1]?.at ?? '';
   return s > asked && Date.parse(x.answer.at) - Date.parse(s) <= SUMMARY_COVERS_MS;
 }
 
 /**
- * No answer: one reply under messages of two threads is his to read on each, until he acts on that one (2026-12-29). It was
- * counted on neither (2026-11-01, when a reply was filed whole under every message of its turn), so with threads_conversation_status off a result he never read asked him nowhere, and
- * the Undo of a merge of two such cards was refused as if it read it.
+ * No answer: one reply under messages of two threads is his to read on each, until he acts on that one. Counted
+ * on neither, with threads_conversation_status off a result he never read would ask him nowhere, and
+ * the Undo of a merge of two such cards would be refused as if it read it.
  */
 export function sharedAnswers(_threads: ReadonlyArray<{ id: string; messages: readonly ViewMessage[] }>): Set<string> {
   return new Set();
@@ -786,8 +784,7 @@ export function sharedAnswers(_threads: ReadonlyArray<{ id: string; messages: re
 
 /**
  * Is this thread put aside now? Until its date, unless real news came since he snoozed it: a
- * message of his, or an answer of the node's (2026-11-02, the user: "in thread has a snoozed
- * section, also a snoozed button"). A move to needs or answered takes the snooze off in the model.
+ * message of his, or an answer of the node's. A move to needs or answered takes the snooze off in the model.
  * A node's own wait (thread-wait-time.ts) puts nothing away that he has not read, and no question he has not
  * answered: until he does, the card stands where it would with no snooze. His own press puts it aside, read or not.
  */
@@ -818,8 +815,8 @@ export function openNotWaiting(t: { closed?: unknown; movedTo?: unknown; state: 
 }
 
 /**
- * In his Watching group now (2026-11-23, the user: a watch is "its own category ... at the same time
- * it is in Watching", the way a task's watch is): open, here (not moved to another node), watched.
+ * In his Watching group now (a watch is a group of its own beside the thread's state group,
+ * the way a task's watch is): open, here (not moved to another node), watched.
  */
 export function watchedNow(t: Pick<ViewThread, 'watched' | 'closed'> & { movedTo?: unknown }): boolean {
   return !!t.watched && !t.closed && !t.movedTo;
@@ -857,10 +854,9 @@ export function setHisByActs(fn: typeof hisByActs): void { hisByActs = fn; }
  * Does his Threads view show this thread? With threads_conversation_status, whenever its status is Needs you: his acts
  * on its messages say so, never a read mark beside them (thread-status5.ts). Without: only when it has something for him: he must decide
  * (needs) or the result is in (answered). A new thread, one he just wrote in (working) and one in
- * progress are the node's move, out of his sight with the node's chat answer on it too (2026-11-01,
- * the user: "if i reply to a thread, it shoud go out of the thread immediately instead of just show
- * working"; 2026-11-07, of a working card showing only who took it: "before it replies, what is the
- * use?"), until it is overdue with something for him; pending stays out (the node judged it no news).
+ * progress are the node's move, out of his sight with the node's chat answer on it too (a thread
+ * he replies to leaves the view at once: a working card that shows only who took it gives him
+ * nothing to act on), until it is overdue with something for him; pending stays out (the node judged it no news).
  */
 export function shownToHim<M extends ViewMessage>(t: ViewThread<M> & { state: string }, shared: ReadonlySet<string> = NONE, now: number = Date.now()): boolean {
   if (t.closed) return false;
@@ -875,8 +871,8 @@ export function shownToHim<M extends ViewMessage>(t: ViewThread<M> & { state: st
   if (choiceLeftUnread(t, shared)) return true;
   if (t.state === 'pending') return false;
   if (t.state === 'answered') return hasThreadNews(t, shared);
-  // New or working: the node's move, out of sight even with its chat answer on it (2026-11-07, the
-  // user: about 20 s later the real reply comes, "before it replies, what is the use?"), until the
+  // New or working: the node's move, out of sight even with its chat answer on it (until the
+  // real reply comes the card has nothing for him to act on), until the
   // node has let it sit past the reminder and there is something for him on it.
   return overdueShown(t, shared, now);
 }
@@ -884,8 +880,8 @@ export function shownToHim<M extends ViewMessage>(t: ViewThread<M> & { state: st
 /**
  * A reply to words he typed that he has not read is on the thread
  * (thread-answer-facts.ts unreadReplyOf): the card stays in his sight and counts, whatever its state
- * (2026-12-03, the user: each follow-up he sends shows its own reply on the card, to be read or acted
- * on; a lead answered him with substance under a waiting line and its card stayed hidden). `onCard`:
+ * (each follow-up he sends shows its own reply on the card, to be read or acted on; a full answer
+ * under a waiting line must not leave its card hidden). `onCard`:
  * only one he typed on the card (a Follow up), what lists a thread of a task below above it. Off,
  * never. Pure but for the switch.
  */
@@ -912,7 +908,7 @@ export function unreadReplies<M extends ViewMessage>(t: ViewThread<M> & { closed
 /**
  * His choice on a decision read the decision's own box alone (threads_choice_reads_box, choice-reads.ts),
  * and a box his card drew for him then is still unread: the card stays in his sight, whatever its
- * state, until he acknowledges that box (2026-12-09, the user's model, paraphrased: words for him he
+ * state, until he acknowledges that box (words for him he
  * has not acknowledged stay for his information until he acts on them). Known from what is stored
  * (choice-card-at.ts onCardAtChoice): an unread entry written before his newest choice, of the card he
  * chose on (a merge since brings nothing onto it). An entry written after it is not his choice's to
@@ -943,9 +939,9 @@ export function threadReactionAt(t: ViewThread): string {
 
 /**
  * Its summary is a status line's, written after he acknowledged its result with no word of his since:
- * the node's routine words of each turn, never news for him, wherever it was placed (2026-11-23, the
- * user, of a card a line rewrote every turn after the node placed it Waiting: "I already ack, but how
- * it come back"). The line wrote it while `lineReplyAt` equals `replyAt` (a summary written before that
+ * the node's routine words of each turn, never news for him, wherever it was placed (else a
+ * card in Waiting that a line rewrites every turn would come back after each Acknowledge).
+ * The line wrote it while `lineReplyAt` equals `replyAt` (a summary written before that
  * mark existed: a line moved its state after the ack, `lineState`). Pure.
  */
 export function lineWordsSinceAck(t: ViewThread): boolean {
@@ -1057,16 +1053,15 @@ export interface ThreadOverdue {
 }
 
 /**
- * Has this thread waited too long for the node? (2026-11-07, the user: "one that has had no reply
- * for this long, something must be wrong: the AI should go and answer it, and if not, our system
- * reminds.") In the node's hands (new, working) REPLY_DUE_MS after the last thing on it, or waiting on
+ * Has this thread waited too long for the node? A long silence means the node may have missed it:
+ * the node should answer, and when it does not, Walnut reminds it. In the node's hands (new, working) REPLY_DUE_MS after the last thing on it, or waiting on
  * him (needs) NEEDS_QUIET_MS with nothing new: Walnut wakes the node once per stretch
  * (thread-recheck.ts), with at least a day between quiet checks. A linked task's deadline permits
  * one check in the day before it. OVERDUE_SHOW_MS later the card uses the same rule.
  * Answered waits on his reaction,
  * pending is the node's call and a snoozed thread is put aside: none is ever overdue, unless a question
- * of his there holds only holding words (heldOpen: owed whatever the state,
- * review round 3, M3) and the node has not answered the thread past them and past his last message
+ * of his there holds only holding words (heldOpen: owed whatever the state)
+ * and the node has not answered the thread past them and past his last message
  * since (answered-since.ts: then it owes nothing, and nothing reminds it). Null when not due yet. This is the record's schedule (what lists a card for him,
  * overdueShown, and the status line's picks): what is TOLD, the card's top line and the node's
  * reminder, is toldOverdue.
@@ -1213,10 +1208,9 @@ export function newsAt<M extends ViewMessage>(threads: ReadonlyArray<ViewThread<
   return last;
 }
 
-/** What a node's Threads hold for him, the one count every surface shows (2026-11-03, the user, on
- *  a VP's header that read "1 To read · 18 Working" while a thread waited on him: "this here should
- *  show need action ... also show thread and number"; on the Org list: "thread is better than need
- *  u ... thread should be the first one in the list"). Made by thread-groups.ts threadCounts, from
+/** What a node's Threads hold for him, the one count every surface shows, so
+ *  a node's header never lists only read and working counts while a thread waits on him, and the
+ *  Org list puts the thread count first. Made by thread-groups.ts threadCounts, from
  *  the threads his Threads draw in Needs you or Done, a result waiting for him (threadsForHim). */
 export interface ThreadCounts {
   /** Threads that wait on him (threadsForHim): the badge, the header's and the Threads tab's count, the top of the chat's N. */
@@ -1244,9 +1238,8 @@ export function replyOnItsWay(t: ViewThread): boolean {
 }
 
 /**
- * A thread of a task below is listed above it for one of two reasons, never mixed up (2026-11-21,
- * the user, after replying on such a card in the top of his VP's chat: "i send it, but the thread
- * don't go away"):
+ * A thread of a task below is listed above it for one of two reasons, never mixed up, so
+ * a card he replies to on the top of a node's chat leaves it at once:
  *   his      it waits on him there (needs): counted, in Needs you, on the top of the chat;
  *   on its way  his reply on it has not reached the task yet: the task's move, drawn in Working with
  *            his words (so the reply he sent does not vanish), never counted, never on the top.
@@ -1378,8 +1371,8 @@ export function listedAbove<M extends ViewMessage>(t: ViewThread<M> & { state: s
 /**
  * Of `listed` (listedForHim), the cards a plain list draws among the ones for him: a card of a task
  * below listed only while his reply to it is on its way is that task's move, drawn with the ones in
- * progress, as the groups draw it in Working (2026-11-23, the user, of such a card at the top of a
- * task's Threads: "why this is working but still show in the up there"). Pure.
+ * progress, as the groups draw it in Working: at the top of a
+ * task's Threads it would read as waiting on him. Pure.
  */
 export function forHimInList<T extends ViewThread & { state: string }>(listed: readonly T[], now: number = Date.now()): T[] {
   return listed.filter((t) => {
@@ -1414,8 +1407,8 @@ export function listsForHim<T extends ViewThread & { id: string; state: string }
 
 /**
  * The one order of his Threads, in every list and above the chat (top_thread): newest change first,
- * a decision and words to read alike (2026-12-24, the user: which of the two it is does not matter, it
- * needs him). A watch changes no place here: Watching is its own list (watchingOf). Pure.
+ * a decision and words to read alike (both need him, so the kind does
+ * not change the order). A watch changes no place here: Watching is its own list (watchingOf). Pure.
  */
 export function orderedForHim<T extends { state: string; updatedAt: string }>(threads: readonly T[]): T[] {
   const at = new Map(threads.map((t) => [t, changedForHimAt(t)] as const));

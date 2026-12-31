@@ -198,8 +198,8 @@ type HisMessage = Status5Thread['messages'][number];
 interface His { m: HisMessage; answers: (r: ThreadReply) => boolean; /** It acts on the request and is numbered in none (reactsTo). */ unnumbered?: true; /** A choice he pressed, with no words of his own beside it, or an answer the agent marked (ThreadMessage.quoted), which it has read and taken: it asks for an act, and for no answer in words. */ pick?: true }
 /**
  * His messages each request waits on: those numbered in it, and what he picked or wrote on a decision of it in the
- * decision's own field, which acts on the request and has no number (`reactsTo`; 2026-12-26: a question he typed back there
- * was owed by nobody, and the same decision was put before him again). Pure.
+ * decision's own field, which acts on the request and has no number (`reactsTo`): without it, a question typed there
+ * would be owed by nobody, and the same decision would be asked again. Pure.
  */
 function hisOf(t: Status5Thread, requests: readonly RequestView[]): ReadonlyMap<RequestView, readonly His[]> {
   const byId = messagesById(t), acts = new Map<string, HisMessage[]>();
@@ -308,7 +308,7 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], hisIn: Re
 
 /**
  * The node said this answer was wrong and gave the right one in the same Request (`corrects`): it stays to be seen as
- * history, and only the newest asks him (2026-12-27: he was asked to read both). Read off the correction each time, never
+ * history, and only the newest asks to be read, so a wrong answer never asks beside its correction. Read off the correction each time, never
  * stored, so with the correction gone the answer asks again. Words that only tell how the work goes correct nothing.
  */
 const corrected = (r: ThreadReply, replies: readonly ThreadReply[]): boolean => replies.some((x) => x !== r && !!x.corrects && x.replaces === r.name && !isTold(x));
@@ -528,7 +528,7 @@ export interface Work5 { working?: WorkingTasks; backing?: string }
 export function nodeStands(t: Status5Thread, { working, backing }: Work5): ThreadStatus5 {
   if (t.closed) return 'done';
   if (t.askedIn && !t.askedIn.answered) return 'wait';
-  // One question of his with no answer, and it is not over (2026-12-25: he acknowledged all he could read, and the card said Done over a question nobody had answered).
+  // One question with no answer, and it is not over: acknowledging every readable message must not show Done over an unanswered question.
   if (resultOver(t)) return !questionOwed(t) ? 'done' : unansweredOf(t).every((id) => withOthers(t).includes(id)) ? 'wait' : 'wip';
   const live = atWork(t, working);
   if (t.state !== 'pending') return !live && !!working && workingByTaskOn() && withTasks(t) && !nodeWorks(t, working, backing) && t.state !== 'needs' && t.state !== 'answered' ? 'wait' : 'wip';

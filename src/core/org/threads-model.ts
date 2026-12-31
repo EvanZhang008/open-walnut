@@ -1,8 +1,7 @@
 /**
  * The Threads of an Org node (Main, a VP, a lead): the user's own requests to it, one thread per
- * subject (2026-11-01, the user: "every user request becomes a thread ... I can acknowledge, or
- * do follow up actions ... this brief is focused on task, but this thread is my own request";
- * then "if my multiple ask is about the same thread, add it below that thread").
+ * subject. Each request can be acknowledged or followed up on its own, apart from the brief, which
+ * is about tasks. Several requests about one subject share its thread.
  *
  * Walnut files every message the user types into the node's chat as a thread message
  * (thread-capture.ts), so none is forgotten; the node keeps each thread current itself
@@ -13,37 +12,31 @@
  * Acknowledge on a thread whose work is still open means he knows: it goes pending (thread-ack.ts).
  *
  * Each message carries the node's answer to it (`answer`), which Walnut reads from the node's own
- * chat (thread-answers.ts), so a thread reads as its conversation (2026-11-01, the user: "do it
- * like slack thread, make it clear what is the conversation in this thread"). What he already
- * knows folds to one line of context (thread-view.ts). An answer counts as known only once he
- * reacted after it (2026-11-01, the user: "I had not replied ... so clearly I had not acknowledged
- * it"): a node may mark exchanges known (`known`) only then (`reactedSince`).
+ * chat (thread-answers.ts), so a thread reads as its conversation, like a thread in Slack. What he
+ * already knows folds to one line of context (thread-view.ts). An answer counts as known only once
+ * he reacted after it, since no reply is no acknowledgement: a node may mark exchanges known
+ * (`known`) only then (`reactedSince`).
  *
  * His view shows a thread only when it has something for him (thread-view.ts shownToHim): needs or
- * answered. His message in a thread makes it working, so it leaves his view at once (2026-11-01, the
- * user: "if i reply to a thread, it shoud go out of the thread immediately instead of just show
- * working"), and it stays out with the node's chat answer on it until the node gives it a state
- * (2026-11-07); `pending` stays hidden (a handoff the node judged no news: "if it is just assigned no
- * need to tell me ... thread pending, which is auto hide like closed"). A new summary written without
+ * answered. His message in a thread makes it working, so it leaves his view at once (the next move is
+ * the node's), and it stays out with the node's chat answer on it until the node gives it a state;
+ * `pending` stays hidden like a closed one (a handoff the node judged no news: work that is only
+ * assigned needs nothing from him). A new summary written without
  * a state is news: answered. A summary replaces the node's earlier answers on the card (`replyAt`,
  * thread-view.ts supersededBySummary). A thread left new or working, or in needs with nothing new,
  * too long wakes the node once (`recheck`, thread-recheck.ts), then shows to him saying so.
  *
  * A node may also open a thread itself for something that reached it the user must act on or asked
- * to follow (2026-11-01, the user: "you can also create a new thread even if it is not from me ...
- * some new message, from somewhere like mail"): its first post is the node's (`opener`), his reply
- * is filed under it like any follow-up.
+ * to follow, such as a new message from a connected source: its first post is the node's (`opener`),
+ * his reply is filed under it like any follow-up.
  *
- * He may put a thread aside until a time (`snoozed`, 2026-11-02, the user: "low priority, will follow
- * up later, actually in thread has a snoozed section, also a snoozed button"): it leaves his view for
- * a Snoozed section and comes back on its date, or earlier on real news (thread-view.ts snoozedNow).
+ * He may put a low priority thread aside until a time (`snoozed`): it leaves his view for a Snoozed
+ * section and comes back on its date, or earlier on real news (thread-view.ts snoozedNow).
  * His message in it, a move to needs or to answered takes the snooze off here; the node is not woken.
  *
- * He may watch a thread (`watched`; a pin from 2026-11-03, made a watch on 2026-11-23, the user,
- * translated: "turn it into a watch ... its own category ... of course it is still in working or
- * whatever, but at the same time it is in Watching ... the same idea as our tasks"): it is listed in
- * his Watching group (thread-view.ts watchingOf) as long as it is open, and stays in its own group
- * too; nothing else about it moves. The node may watch and unwatch too, but never ends a watch of
+ * He may watch a thread (`watched`), the same idea as a watched task: it is listed in his Watching
+ * group (thread-view.ts watchingOf) as long as it is open, and stays in its own group (working or
+ * any other) too; nothing else about it moves. The node may watch and unwatch too, but never ends a watch of
  * his: it cannot unwatch or close a thread he watches. A watch moves no clock (`updatedAt`); `watched.at` is its place in Watching, which he drags.
  *
  * A thread waiting on him to pick among choices carries them (`options`, thread-options.ts): his
@@ -184,8 +177,8 @@ const MATTER_HOMES: readonly MatterHome[] = ['quote', 'recent'];
 
 /**
  * A closed thread is kept this long, then deleted for good: long enough to undo a mistaken
- * Acknowledge, reopen it, or link a new ask back to it (2026-11-01, the user: "once I acknowledge
- * it, just delete it ... for me Open is enough").
+ * Acknowledge, reopen it, or link a new ask back to it. Open threads are the ones that matter, so
+ * closed ones are not kept as an archive.
  */
 export const CLOSED_KEEP_MS = 7 * 24 * 3600_000;
 
@@ -961,12 +954,12 @@ function latestAnswered(file: ThreadsFile, at: string): OrgThread | undefined {
 
 /**
  * His message reads nothing before it (`readsNothing`): it is not a plain reaction (plain-reaction.ts readsAsPlainReaction:
- * his "ok, thanks" or "looks good, thanks" still reads the answer; review round 3, S4). A follow-up is
- * another question, never his receipt for the answers before it (2026-12-03, the user, paraphrased:
- * every follow-up's answer must be read, not only the last). His answer to a decision waiting on him
+ * his "ok, thanks" or "looks good, thanks" still reads the answer). A follow-up is another question,
+ * never his receipt for the answers before it: every follow-up's answer must be read, not only the
+ * last. His answer to a decision waiting on him
  * (`into` in needs) is marked where it is filed, with what it reads there: the decision's own box (fileMessage). A Follow up typed on the
  * thread's card is marked too, for the node's other threads: on its own thread it is his receipt for
- * what the card showed (reads-nothing.ts readTo, 2026-12-04).
+ * what the card showed (reads-nothing.ts readTo).
  */
 export function readsNothingNow(text: string, into?: Pick<OrgThread, 'state'>): boolean {
   return !readsAsPlainReaction(text) && into?.state !== 'needs';
@@ -1066,9 +1059,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     return { file: replace(file, next, next.updatedAt), thread: next, message, created: false, duplicate: false };
   }
   // His reply on a closed card (his Follow up, his answer from it) opens that card again, whoever closed
-  // it and however long ago (2026-12-19, the owner's design: a thread is one request of his; a reply on
-  // a closed one once opened a new `follows` thread unless he closed it within 10 minutes or Walnut
-  // settled it). A card merged or moved away lives on elsewhere: his words go there (the store follows
+  // it and however long ago: a thread is one request of his, so a reply on it continues that request and
+  // never opens a new `follows` thread. A card merged or moved away lives on elsewhere: his words go there (the store follows
   // the id first: threads-store.ts fileThreadMessage; thread-capture.ts sends a moved one on).
   // His words with a letter answer open the letter's thread too, whether the letter settled it before they came or
   // after (held-thread-model.ts settleHeldThread only ends the letter on a working thread): the session still owes him the
@@ -1076,12 +1068,12 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const reopened = !!named && !!named.closed && !named.movedTo && !named.mergedInto;
   // Only the agent files his chat message (thread-agent-files.ts): no join for its timing or for a quote.
   // A bare reaction ("Done", "ok, thanks") is about the node's newest answer, never a subject of its own
-  // (2026-11-23: his "Done" became a third thread of one issue). His act on that
-  // answer joins too (actOnAnswered: a thanks or a receipt, several phrases in a row, "ok, understood,
-  // thanks." in Chinese, on an answered card that asks him nothing), where the older rule's two words at
-  // most made it a new request on a card of its own (QA r33). A card waiting on his decision (needs, an
+  // (filed alone it would add a needless thread about the same subject). His act on that
+  // answer joins too (actOnAnswered: an acknowledgement in any supported language, also one made of
+  // several short phrases, on an answered card with no open question): a limit of two words would make
+  // it a new request on a card of its own. A card waiting on his decision (needs, an
   // ask, options) or the node's turn (working) keeps the older path: his words answer it or stay his
-  // request (review r33 r1, M2). It joins only when that answer is the one in his sight he has not
+  // request. It joins only when that answer is the one in his sight he has not
   // reacted to yet (reactionHomeClear).
   const bare = !named && !!input.joinRecent && input.via === 'chat';
   const plain = bare && isPlainReaction(text);
@@ -1093,7 +1085,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // the reply route files with its writer: thread-reply.ts `delivery.by`) move the card as any reply
   // does (an agent may do what he does: its answer in his place settles the decision, a guard holds
   // it: tests/core/org/thread-choice-no-request.test.ts), but nothing of them is his: the card is
-  // written by that writer, no reaction, read or act of his is recorded (2026-12-15: an automated
+  // written by that writer, no reaction, read or act of his is recorded (for example, an automated
   // browser's press and a lead's reply each wrote the card `by: 'human'`, as his answer). On a closed
   // card (closed, or merged into one not here) they are refused: nothing would deliver them there
   // (thread-reply.ts deliverPending drops a reply on a closed thread unless it is his), and only his
@@ -1449,8 +1441,8 @@ const quotes = (text: string, quote: string): boolean => {
 
 /**
  * He asked the node in his own words to close the thread, or said it is done or no longer wanted
- * (2026-11-07: a VP was refused closing a thread on the user's 72-character "... close this
- * thread", which the 40-character acknowledgement test did not read as one). The node quotes them
+ * (a request to close can be longer than the 40 characters the acknowledgement test reads, so it
+ * needs a check of its own). The node quotes them
  * (`user_words`); they count when they are in a message of his in this thread (one filed elsewhere
  * is merged in first, so his words about one subject never close another) written after every
  * word the node said in it, except its own reply to that message, and after his every other
@@ -1519,14 +1511,13 @@ export function closeQuoteOf(file: ThreadsFile, t: OrgThread, words: string | un
 }
 
 /**
- * His words about a thread go with it (2026-11-26, a trial with a real session, 7 runs of 7: he wrote
- * "that first one is done, close it"; the thread he meant was closed, and his message, filed right
- * after another one and then taken out as a subject of its own, stayed as a card telling him the
- * thread was closed, waiting for his Acknowledge). When a node closes thread `id`, or merges into
+ * His words about a thread go with it: a message that only asks to close another thread, filed as a
+ * subject of its own, would otherwise stay as a card telling him that thread is closed, waiting for
+ * his Acknowledge. When a node closes thread `id`, or merges into
  * it, quoting words of his (`user_words`) that are in a message filed on ANOTHER open thread of this
  * node, that message moves under `id`: with its whole thread when it is the only message there,
  * else alone. Only a message quoted whole: one that says more keeps its thread, where the rest is
- * answered (2026-12-27: whether it also asked something was read from its words). `holds` says the words are where
+ * answered (whether it also asks something is not guessed from its words). `holds` says the words are where
  * they must be (default: some message of `id` holds them); the file as it was when they already
  * are, no such message is found, the move is refused, or `holds` still fails after it. Pure.
  */
@@ -1718,7 +1709,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const next = writeClosedLabel(cur, patch as { latest?: string; description?: string }, at);
     return { file: replace(file, next, cur.updatedAt), thread: next };
   }
-  // A close goes through with or without a TL;DR (the user, 12-21: freedom first; a close once needed one).
+  // A close goes through with or without a TL;DR: a missing summary is no reason to refuse it.
   // A status line never shows him again what he already has (thread-known.ts lineMay): every line path goes through here.
   if (opts.line && !lineMay(cur, patch)) {
     throw new ThreadError('he_has_it', 409, `Thread ${id}: he acknowledged its result. A status line only closes it (done); something new for him is your thread_update.`);
@@ -1726,7 +1717,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // A node's write on a card that is closed: news for him opens it, however long ago it was closed; a state alone or words
   // that only tell how the work goes are its latest line, the answer he read kept (thread-closed-by.ts closedUpdate). One he
   // closed keeps its close and the checks below. A close that closes nothing (the thread is closed that way already) with
-  // words is read as those words alone (review of 2026-12-17: with it they were written on his closed card). A card line
+  // words is read as those words alone (with the close they would be written on his closed card). A card line
   // comes judged by the same rule (status-thread-line.ts lineOutcome). A session's own write is by task, or `author`: its
   // door's (threads-store.ts ThreadDoor), which a session Walnut cannot place writes as 'agent' too.
   if (cur.closed && by !== 'human' && (by !== 'agent' || opts.author) && !opts.line) {
@@ -1743,10 +1734,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     throw new ThreadError('thread_closed', 409, `Thread ${id} moved to ${cur.movedTo!.title} (${cur.movedTo!.task}) with its work: it is open there.`);
   }
   // He closed it himself (Acknowledge, a drop, or a close on his word: thread-closed-by.ts closedByHim):
-  // it stays closed (2026-11-20, the user: a thread he closed stays closed, he already knows it). Only
-  // he opens it again (a Follow up on it); a node neither reopens it nor writes on it, as his card line
-  // is refused (2026-12-11: the line was refused while the op changed his closed card's words, and
-  // `reopen` went past the check). A node's news about it is a new thread.
+  // it stays closed, since he already knows what it says. Only he opens it again (a Follow up on it); a
+  // node neither reopens it nor writes on it, as its card line is refused: the line, the op's words and
+  // `reopen` all follow this one rule. A node's news about it is a new thread.
   const writesCard = patch.state !== undefined || isStr(patch.reply) || isStr(patch.latest) || patch.ask !== undefined || patch.options !== undefined;
   // Whatever close the call names: one of another kind would put the node's close in the place of his, with its words on his card.
   if (by !== 'human' && (patch.reopen || writesCard) && closedByHim(cur)) {
@@ -1924,8 +1914,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const named = by === 'human' ? undefined : opts.hisAt ?? hisQuoted(file, patch.user_words, true)?.at;
     const through = knownThrough(file, cur, upTo, by, named);
     // The user's own mark reads the thread up to there. The node's says he goes on from one answer: that one alone is
-    // read (its exchange: messages in a row that share it), and an earlier one he never opened stays his to read
-    // (2026-12-23, the user: "read is read, not read is not read").
+    // read (its exchange: messages in a row that share it), and an earlier one he never opened stays his to read:
+    // reading one answer is no proof that another was read.
     const goneOn = cur.messages[through].answer;
     const reads = (m: ThreadMessage, i: number): boolean => (by === 'human' ? i <= through : !!goneOn && m.answer?.at === goneOn.at && m.answer.text === goneOn.text);
     // Holding words he must read himself (heldForHisAct) take no mark of the node's: none is kept, or a reader of old marks would take it for the whole start of the thread.

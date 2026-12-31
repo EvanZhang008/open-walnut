@@ -299,19 +299,19 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
   tasksDoneSaid?: string;
   /**
    * The ids of the threads merged into this one, newest first (at most THREAD_WAS_MAX): a card line
-   * or an op that still names one means this thread (threadIdNow). 2026-11-27, real use: a thread
-   * handed to a task was merged into the task's own thread there, the task kept the id it had been
-   * given, and five of its card lines in a day were refused as naming no thread of its own.
+   * or an op that still names one means this thread (threadIdNow). A thread handed to a task can be
+   * merged into the task's own thread there while the task keeps the id it was given; without this
+   * list its card lines would be refused as naming no thread of its own.
    */
   was?: string[];
   /**
    * Who merged each id of `was` into it, when (a later write's `by` is not the merger: threads-held.ts), and
-   * the title it had: the merged thread's record goes after its week, and he still looks for the matter by
-   * that title (search/thread-docs.ts; 2026-12-24, the user: "I can't seem to find it").
+   * the title it had: the merged thread's record goes after its week, and a search for the matter by
+   * that title must still find it (search/thread-docs.ts).
    */
   wasBy?: Record<string, { by: ThreadWriter; at: string; title?: string }>;
   /**
-   * When its one message was taken out of another thread (splitThreadMessage): he, the node or one
+   * When its one message was taken out of another thread (splitThreadMessage): the user, the node or one
    * of Walnut's checks said it is its own subject, so no rule of Walnut's puts it back under
    * another (thread-one-reply.ts).
    */

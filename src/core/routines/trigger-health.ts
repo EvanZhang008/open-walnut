@@ -1,12 +1,12 @@
 /**
- * Telling the team a trigger's check is in trouble (2026-10-09: a check failed five
- * times in a row over one over-long item id, the trigger was switched off, and the
- * only sign of it was a bell nobody opened for 20 hours).
+ * Telling the team a trigger's check is in trouble. A small fault (one over-long item
+ * id) can fail every check until the trigger is switched off, and a bell notice alone
+ * can stay unopened, so the trouble is sent to a session that can fix it.
  *
  * A trigger is a task's own work, so its trouble goes to that task, never to the
- * user (2026-11-02, the user: a completed task's trigger lost its check script and
- * Walnut wrote him an English letter, "Trigger ... stopped after 5 failed checks";
- * the notice goes to the task that owns it or that task's lead). Who hears what,
+ * user: a letter about a failed check script gives the user nothing to act on, while
+ * the task that owns the trigger, or that task's lead, can repair it. This holds for
+ * a completed task's trigger too. Who hears what,
  * decided under the store lock in cron/trigger-apply.ts (`checkHealth`) and sent
  * from here:
  *   - the FIRST failure of a run tells the owning task's session, with the error,
@@ -455,7 +455,7 @@ export async function reportTriggerHealth(event: TriggerCheckedEvent, applied: A
     const told = await tellTriggerTeam({ ...base, reach: 'team', text: (a) => buildCheckFailureNotice(event, applied, 'disabled', a) });
     // The task waited on this trigger. Told, its session (or its lead) decides what comes next;
     // nobody told, it waits on nothing now and is handed back, quietly: no push, no unread
-    // (2026-11-02: a stopped trigger's trouble reached the user).
+    // (a stopped trigger's trouble is the team's to repair, so it must not reach the user).
     let handedBack = false;
     if (told.to !== 'owner') {
       const { handBackWaitingTaskOfDisabledTrigger } = await import('../task-wait-until.js');

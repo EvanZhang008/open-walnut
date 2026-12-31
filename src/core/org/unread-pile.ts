@@ -1,6 +1,6 @@
 /**
- * A card where many replies wait for him to read (2026-12-27, the user: three or more, and he wants one summary in place of
- * the pieces). Walnut counts them and tells the task that holds the card, with the call that puts one reply in their place
+ * A card where many replies wait for the user to read (PILE or more): one summary in place of the pieces is quicker to take
+ * in. Walnut counts them and tells the task that holds the card, with the call that puts one reply in their place
  * (thread_update `covers`, thread-covered.ts). What the summary says is the agent's: nothing here reads a reply's words, and
  * the hint quotes none.
  *
@@ -23,7 +23,7 @@ import type { OrgThread } from './threads-model.js';
 import { unreadHere } from './unread-here.js';
 import { standingLine } from '../hints/standing-lines.js';
 
-/** So many replies he has not read are a pile: his number. */
+/** So many replies the user has not read are a pile. */
 export const PILE = 3;
 /** At most so many cards in one hint: each is a summary to write beside the work the message is about. */
 export const PILES_TOLD_MAX = 2;
@@ -69,10 +69,9 @@ const minute = (at: string): string => at.slice(5, 16).replace('T', ' ');
 const where = (p: UnreadPile): string => p.parts.map((x) => `${x.req === undefined ? 'its first post' : `#${x.req}`}: ${x.at.length} (${x.at.map(minute).join(', ')})`).join('; ');
 
 /**
- * The hint's words for `piles`. A summary he can take in at a glance (2026-12-27, the user: what happened along the way "is
- * not needed", give him one summary; 2026-12-28, his lead: four things and no more). The words before asked for every number
- * and every point of an earlier summary, "rather longer than cut", and cards grew to 4,300 characters of steps, timings and
- * corrections. The replies it stands for stay on the card, folded, so nothing is lost by leaving the way there out. Pure.
+ * The hint's words for `piles`. They ask for a summary the user can take in at a glance: four things and no more, without what
+ * happened along the way. Asking for every number and every point of an earlier summary makes cards grow long with steps,
+ * timings and corrections. The replies it stands for stay on the card, folded, so nothing is lost by leaving the way there out. Pure.
  */
 export const PILE_HOW =
   'Write one there that takes their place: he wants to see at a glance where it stands, and the old ones stay folded on the card for when he wants the way there. '

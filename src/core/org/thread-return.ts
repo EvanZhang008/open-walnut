@@ -1,26 +1,24 @@
 /**
- * A thread he wrote in that comes back to him (2026-11-21, the user, of a thread whose card kept
- * asking a decision after he had written back three times, each time with a question: "I already
- * replied, why is it still there?").
+ * A thread the user wrote in that comes back to them. A card that keeps asking the same decision
+ * after a reply reads as if the reply was never seen.
  *
- * His message takes a thread out of needs (threads-model.ts fileMessage). A node that puts it back
- * in needs after it may say what it did about his message (`since_you_wrote`): Walnut puts that line
- * under the decision. Said nothing, the card says only what the node wrote, never his words again.
+ * The user's message takes a thread out of needs (threads-model.ts fileMessage). A node that puts it back
+ * in needs after it may say what it did about that message (`since_you_wrote`): Walnut puts that line
+ * under the decision. Said nothing, the card says only what the node wrote, never the user's words again.
  *
- * A question with its choices is put before him as it stands, asked before on this thread or not: the
- * newest one takes the place of the one before, under an id of its own (2026-12-23, the user, of a decision
- * dropped for a missing `decision`: "there is a decision already so next decision need some flag?").
+ * A question with its choices is put before the user as it stands, asked before on this thread or not: the
+ * newest one takes the place of the one before, under an id of its own. A new decision needs no flag, so
+ * none is dropped for a missing `decision`.
  * Live buttons of a letter or a Board choice are the one exception, for they stay when the words over
- * them change, and he would answer the other question: a write there that changes the summary or the
+ * them change, and the user would answer the other question: a write there that changes the summary or the
  * choices says whether it still asks that decision (`decision`: "same") or another ("new", its own
  * card). Read from the fields alone.
  *
- * threads_answer_before_ask (2026-12-23, the user, translated: "once I reply, that multiple choice question
- * is past. If you still want me to decide, give me another one. But you cannot just repeat it and not
- * answer my question"; as Claude Code reads typing instead of picking): any reply of his ends the decision,
- * whatever it says, so no word of his is classified. While what he said to it has no answer yet no decision goes on that card
- * again, but in the reply that answers him: his words, whatever is asked (wordsUnheard), his pick, that very question (pickUnheard).
- * Words he wrote there with no decision to answer are no reply to one: a question after them goes up, they stay "No reply yet"
+ * threads_answer_before_ask (as Claude Code reads typing instead of picking): any reply of the user ends the
+ * decision, whatever it says, so no word of it is classified. A further decision is a new question, never a repeat
+ * that leaves the reply unanswered. While what the user said to it has no answer yet no decision goes on that card
+ * again, but in the reply that answers them: for words, whatever is asked (wordsUnheard); for a pick, that very question (pickUnheard).
+ * Words written there with no decision to answer are no reply to one: a question after them goes up, they stay "No reply yet"
  * and the agent is told them (passedOver).
  * Guard: tests/core/org/thread-answer-first.test.ts.
  * Pure but for that switch; threads-model.ts updateThread calls it.
@@ -243,10 +241,9 @@ export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWrit
 }
 
 /**
- * The card's summary when it comes back after his words: the decision first, then what was done
- * since he wrote (`since`). Never his words again (2026-11-23, the user, on a card that opened with
- * his own voice message quoted: "it repeats my question completely ... summarize it, or just say the
- * matter").
+ * The card's summary when it comes back after the user's words: the decision first, then what was done
+ * since they wrote (`since`). Never the user's words again: a card that opens with a full quote of the
+ * message hides the matter it is about.
  */
 export function returnedReply(cur: Pick<OrgThread, 'messages'>, since: string, reply: string): string {
   const his = lastHisMessage(cur);

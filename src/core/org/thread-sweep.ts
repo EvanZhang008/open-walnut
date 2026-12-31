@@ -135,13 +135,12 @@ export interface SweepCard { t: SweepThread; group: ThreadGroup; shown: boolean;
 /**
  * Each a list of ids in the given order. recent: unseen since the switch came on; older: unseen from
  * before it; decisions: the cards that wait on his decision. Each card is in ONE of the three: a
- * decision that came with an answer he has not read is a decision (2026-12-23, the user's screen read
- * "6 decisions open" and "24 to acknowledge" over 28 cards).
+ * decision that came with an unread answer is a decision, never also one to acknowledge, so the counts
+ * at the top never add up to more than the cards.
  *
  * needs: the cards that still need him: the three lists together, in drawn order, and nothing else.
- * This is the one number of "still needs him" (2026-12-23: the tab read 20, the filter 21 and the bar 15
- * on one screen): the bar at the list's top, the Threads tab, the filter's chips and the head of Needs you
- * all read its length.
+ * This is the one number of "still needs him", so that no two places on one screen can disagree: the bar
+ * at the list's top, the Threads tab, the filter's chips and the head of Needs you all read its length.
  * No surface counts such cards another way (tests/web/threads-one-number-guard.test.ts).
  */
 export interface SweepCount { recent: string[]; older: string[]; decisions: string[]; needs: string[] }
@@ -199,7 +198,7 @@ export function sweepCount(cards: readonly SweepCard[], since: string | undefine
 export interface SweepAsks { decide: number; read: number }
 
 /**
- * What the two keys of the lighter bar count on one thread (threads_light_card; 2026-12-27, the page the user picked): its
+ * What the two keys of the lighter bar count on one thread (threads_light_card): its
  * messages whose status is to decide and to read, by the one status rule (`items`: thread-status5.ts statusItemsOf), however
  * long each is. One message is one, as its card draws it: a question kept as the thread's own and as its first post too is that
  * one question; an answer filed under two of his questions, or an older one whose words a newer one there says whole, is one answer. Pure.
@@ -224,8 +223,8 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
 export interface SweepWords { key: string | null; said: string | null; /** `said` is of a part of the list alone: nothing is over. */ part?: true }
 
 /**
- * The words of the head: ONE number (2026-12-24, the user: whether a card asks him to read or to decide
- * does not matter, it needs him), of every card that still needs him (sweepCount `needs`), the ones from
+ * The words of the head: ONE number (a card to read and a card to decide count alike, since both
+ * need him), of every card that still needs him (sweepCount `needs`), the ones from
  * before the switch too. "16 need you" / "1 needs you"; "All seen" only when there is none.
  * `all`: how many need him in the whole list while he looks at a part of it (the places he chose): the rest is said
  * beside the part's own, "13 of 43 need you", so a part with none left never reads as all of it.

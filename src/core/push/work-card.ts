@@ -10,7 +10,7 @@
  * locked: every change of the counts is sent to that token as a Live Activity content
  * update, and when nothing has worked for END_GRACE_MS the card is ended.
  *
- * SILENT BY CONSTRUCTION (the user's rule: the phone rings once, only when he must decide;
+ * SILENT BY CONSTRUCTION (the phone rings once, only when a decision is needed;
  * tests/core/push-producer-ratchet.test.ts guards the alert side). A card update is sent with
  * `apns-push-type: liveactivity` to the card's token, and its payload never carries `alert`,
  * `sound` or `badge` (workCardPayload; tests/core/work-card.test.ts fails on one). iOS then
@@ -19,7 +19,7 @@
  *
  * The numbers are the Org's, the same everywhere (org-tree.ts userStateOf over orgTasks):
  * Working = a turn is running; Needs you = Needs you plus To read, folded as the phone draws
- * them (since 2026-11-03 To read has no separate count); Completed = org work whose
+ * them (To read has no separate count); Completed = org work whose
  * completed_at is inside the current stretch. A stretch begins when something starts working
  * and ends when the card ends; it survives a restart (STRETCH_FILE).
  *

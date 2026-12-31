@@ -7,7 +7,7 @@
  *
  * Each reply keeps its way there on the message (`delivery`, threads-model.ts):
  *
- *   pending ──wake──▶ claimed (in the owner's queue; a task's reply after its running turn, his at once) ──read──▶ delivered
+ *   pending ──wake──▶ claimed (in the owner's queue; a task's reply after its running turn, the user's at once) ──read──▶ delivered
  *      │                                                                     └─▶ the leaders' line, once
  *      └─ an agent's reply whose thread closed before it went ──▶ dropped
  *
@@ -93,20 +93,20 @@ export interface ThreadReplyInput {
   /** The time its Acknowledge drew at his press: read with his words; and the switch off, the box refused (thread-capture.ts boxFields). */
   reAt?: string;
   boxOff?: true;
-  /** The viewer's session got his words already (a chat Follow up, thread-capture.ts): no line tells it again. */
+  /** The viewer's session got the user's words already (a chat Follow up, thread-capture.ts): no line tells it again. */
   viewerHeard?: true;
 }
 
-/** File his reply on the owner's thread, pending, and line up the owner's one wake. */
+/** File the reply on the owner's thread, pending, and line up the owner's one wake. */
 export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessageResult & { node: string }> {
   const store = await import('./threads-store.js');
   const cur = (await store.readThreads(input.node)).threads.find((t) => t.id === input.threadId);
   // Current: the needs the card stores, or the task's own question it holds (its place: the card reads
-  // needs under that id, thread-report-ask.ts withHeldAsk). 2026-12-15: his press on his request card
-  // holding the question read as stale, and the needs card asking that question kept asking.
+  // needs under that id, thread-report-ask.ts withHeldAsk). Without the second case, an answer on a request
+  // card holding the question reads as stale, and the needs card asking that question keeps asking.
   const asksNow = !!cur && !cur.closed && !cur.movedTo && ((cur.state === 'needs' && cur.askId === input.askId) || cur.reportAsk?.id === input.askId);
   const stale = !!input.askId && !asksNow;
-  // His reply goes after a gather window, outside this request: the app he sent it from goes with it (sessions/sent-from.ts).
+  // The user's reply goes after a gather window, outside this request: the app it was sent from goes with it (sessions/sent-from.ts).
   const { requestSentFrom, sentFromArg } = await import('../sessions/sent-from.js');
   const from = input.by === 'human' ? requestSentFrom() : null;
   // A stand-in's reply is filed as an agent's (thread-caller.ts): which stand-in goes with it too, for the same reason.
@@ -152,14 +152,14 @@ export async function takeBackReply(owner: string, key: string): Promise<void> {
   await store.noteWordsTakenBack(owner, key);
 }
 
-/** His words in the viewer's line, at most this many characters. */
+/** The user's words in the viewer's line, at most this many characters. */
 const VIEWER_WORDS_MAX = 160;
 
 /**
- * His reply on a card of another task's, typed in this node's Threads (`viewer`): the node hears at
- * once, in one line riding its next message (never a wake), that it went to that task and what he
- * said (2026-12-22: he replied under a child's card, the lead's chat showed nothing, and he asked the
- * lead three times whether it got his message). The leaders' line after delivery (tellAbove) still
+ * The user's reply on a card of another task's, typed in this node's Threads (`viewer`): the node
+ * hears at once, in one line riding its next message (never a wake), that it went to that task and
+ * what it said. Without this line the node's chat shows nothing of a reply under a child's card, and
+ * its session cannot tell where the reply went. The leaders' line after delivery (tellAbove) still
  * comes: it says the task read it. Never throws.
  */
 async function tellViewer(viewer: string, owner: string, t: Pick<OrgThread, 'id' | 'title'>, text: string): Promise<void> {
@@ -522,12 +522,12 @@ function noteOwnerChanged(owner: string): void {
 }
 
 /**
- * Rows written to a CLI that still holds them in its queue (written into a running turn): his words
- * reach the model only when the CLI takes the line (SESSION_USER_LINE) or the row leaves the queue
- * answered. Until then the reply stays unread, so nothing the owner writes in
- * the very turn his "wait, not done" was written into answers it (thread-requests-edit.ts unreadByNode),
- * and its close of that thread is refused (thread-owed.ts).
- * 2026-12-03 review of the at-once card reply: the write alone marked it delivered.
+ * Rows written to a CLI that still holds them in its queue (written into a running turn): the reply
+ * reaches the model only when the CLI takes the line (SESSION_USER_LINE) or the row leaves the queue
+ * answered. Until then the reply stays unread, so nothing the owner writes in the same turn the reply
+ * was written into counts as an answer to it (thread-requests-edit.ts unreadByNode), and its close of
+ * that thread is refused (thread-owed.ts). The write alone must not mark a reply delivered, because
+ * the model has not read it yet.
  */
 const writtenRows = new Set<string>();
 /** The session each written row went to (its delivered event's), named on its replies once it is taken (markDelivered). Row ids are unique, so one left here is never misread; bounded with writtenRows. */

@@ -86,15 +86,15 @@ export function projectProcessStatus(s: SessionSnapshot, nowMs?: number): Proces
   if (s.cliState === 'waiting') return 'running' // paused mid-turn on a prompt
   if (s.turnActive) return 'running'
   // A detached (run_in_background) task is real work in flight even though the
-  // CLI's turn ended around it — the session IS running (user decision
-  // 2026-08-28, inc-1787893885321: an idle badge over a live 40-min STT bench).
+  // CLI's turn ended around it — the session IS running, because
+  // an idle badge over a live background command would misreport it.
   // Checked before the error branch: an errored turn whose background command
   // keeps working is still working; the error re-surfaces at drain. Absent
   // field (pre-field daemon) = 0 = old behavior.
   if ((s.detachedBgCount ?? 0) > 0) return 'running'
-  // An armed ScheduleWakeup is the same product decision, third leg
-  // (2026-09-01, inc-1788284320937: a self-managed 15-min watch loop showed
-  // Idle between ticks): the model ended its turn ONLY to be re-invoked by
+  // An armed ScheduleWakeup follows the same rule, third leg (a self-managed
+  // watch loop must not show Idle between ticks):
+  // the model ended its turn ONLY to be re-invoked by
   // the timer, so the session is still on the job. Time-driven — an expired,
   // un-renewed wakeup reads as disarmed on the next projection (the 30s pull
   // lane re-projects even without new bytes). Same before-error placement as

@@ -1,13 +1,13 @@
 /**
- * merge_into across nodes: a thread merged into a thread another node holds, any node (2026-11-23,
- * the user's real data: threads about one issue on different tasks of one tree, and merge_into
- * answered no_thread for each; 2026-12-21: no longer only the caller's own task tree).
+ * merge_into across nodes: a thread merged into a thread another node holds, any node, not only one
+ * in the caller's own task tree. Threads about one issue can sit on different tasks, and a merge that
+ * looks only at the caller's own Threads would answer no_thread for each.
  *
  * The node holding the target is found by its id alone (thread-elsewhere.ts holdersOf). The thread
  * moves to that node (thread-follow.ts moveThreadTo: its copy here closes as moved, pointing there,
  * and the nodes are told) and is merged there under that node's lock (threads-store.ts mergeThread).
- * The merge is tried on a copy first, so one the target refuses (a closed target, his ask over the
- * node's own post) moves nothing.
+ * The merge is tried on a copy first, so one the target refuses (a closed target, the user's ask over
+ * the node's own post) moves nothing.
  */
 import type { Task } from '../types.js';
 import type { ThreadDoor } from './threads-store.js';
@@ -53,7 +53,7 @@ export async function mergeAcrossNodes(input: { from: Task | string; threadId: s
   const at = new Date().toISOString();
   const trial = moveThreadIn(await store.readThreads(holder.id), cur, { task: from.id, title: orgDisplayTitle(from) }, by, at);
   const { hisWords, ...opts } = input.opts ?? {};
-  // His words that ask for the merge, read on the caller's node where he wrote them, go with it (as threads-store.ts mergeThread carries them).
+  // The user's words that ask for the merge, read on the caller's node where they were written, go with it (as threads-store.ts mergeThread carries them).
   mergeThreads(hisWords && opts.userWords ? withHisWordsFrom(trial.file, threadId, opts.userWords, hisWords) : trial.file, threadId, intoId, by, at, opts);
   const { moveThreadTo, tellMergedIn } = await import('./thread-follow.js');
   const why = `merged into ${JSON.stringify(target.title)} there`;
@@ -64,9 +64,9 @@ export async function mergeAcrossNodes(input: { from: Task | string; threadId: s
   if (moved.to.task !== holder.id) throw new ThreadError('bad_input', 409, `Thread ${threadId} moved to ${moved.to.title} (${moved.to.task}), not to ${on.title}: merge it there with thread_update.`);
   try {
     // The merge leaves the same record here as any merge (thread-merged-record.ts), with the node it came
-    // from, so its Undo gives it back whole; the caller's node, where he saw it, points here (markMergedThere).
+    // from, so its Undo gives it back whole; the caller's node, where the user saw it, points here (markMergedThere).
     const thread = await store.mergeThread(holder.id, threadId, intoId, by, { ...opts, ...(hisWords ? { hisWords } : {}), home: from.id });
-    // His follow-up from a card of the old thread goes to the one it joined (review 2026-11-23).
+    // The user's follow-up from a card of the old thread goes to the one it joined.
     await store.markMergedThere(from.id, threadId, { id: intoId, title: thread.title, task: holder.id, taskTitle: on.title }, by).catch(() => undefined);
     await tellMergedIn(told, { id: intoId, title: thread.title });
     return { thread, on };

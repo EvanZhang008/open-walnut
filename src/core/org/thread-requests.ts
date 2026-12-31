@@ -1,6 +1,6 @@
 /**
- * Requests and replies: the stored shape of a thread as he asked for
- * it. A thread starts with a REQUEST (his message, or the node's first post for an agent, a cron job,
+ * Requests and replies: the stored shape of a thread.
+ * A thread starts with a REQUEST (the user's message, or the node's first post for an agent, a cron job,
  * a trigger or a mail), and every reply of the node hangs under one request. Each request has a
  * number on its node that never changes (#57), each reply a name that never changes (A1, A2; the
  * second round of the same thread B1, B2).
@@ -39,7 +39,7 @@ export type ReplyKind = typeof REPLY_KINDS[number];
 /**
  * How he acted on a reply: the only thing that reads it (one rule for read). `legacy`: read by the rules before the switch.
  * `done`: no act of his. The node said it is finished with nothing new for him (what he picked, carried out), so it is
- * stored acknowledged (2026-12-23, the user: he picks, it is done, he never acknowledges his own choice). It reads only
+ * stored acknowledged: a choice the user made needs no second acknowledgement once it is carried out. It reads only
  * the reply it came with and settles no decision; an older build drops it and shows that reply unread.
  * `told`: no act of his either. The words only tell how the work goes (ThreadReply `told`), nothing for him to press.
  */
@@ -156,8 +156,8 @@ export interface ThreadReply extends ReplyItemFields {
   replaces?: string;
   /**
    * With `replaces`: the agent said so (replaces="#57 A2": that answer was wrong), so the page may put the wrong one
-   * behind its updates. Absent: the store's own reading (a slot written again), and then both are answers he was given
-   * (2026-12-24: an answer to one question went off his page because the next one was written in the same slot).
+   * behind its updates. Absent: the store's own reading (a slot written again), and then both are answers that were given
+   * and both stay on the page: the next question's answer may be written in the same slot, and must not hide the earlier one.
    */
   corrects?: true;
   /** A decision that ended because another card asks it now: that card's id. Nothing else on this card changed with it. */
@@ -207,12 +207,12 @@ export interface ThreadReply extends ReplyItemFields {
 
 /**
  * A reply that answered him, not news on the way to one: told by where its words came from (a turn's own reply to him),
- * never by the label the agent gave them. "On it" was put on a 450-character answer, and it went off his page
- * (2026-12-24). A decision he acted on is what was said then. Pure.
+ * never by the label the agent gave them: a full answer can carry a progress label, and trusting the label would take it
+ * off the user's page. A decision the user acted on is what was said then. Pure.
  */
 export const isAnswerToHim = (r: Pick<ThreadReply, 'kind' | 'from' | 'acted'>): boolean => (r.kind === 'ask' ? !!r.acted : r.kind === 'answer' || r.from === 'answer');
 
-/** A decision that came with words to him: one message, which carries the choices (2026-12-24, the user: "it is just one message plus decision"). Pure. */
+/** A decision that came with words to the user: one message, which carries the choices, so the two are never shown apart. Pure. */
 export const carriesWords = (r: Pick<ThreadReply, 'kind' | 'from'>): boolean => r.kind === 'ask' && r.from === 'answer';
 
 /** Added to ThreadMessage and ThreadOpener (a message's number and the rest: thread-message-numbers.ts). */
@@ -710,7 +710,7 @@ export function openerReply(o: { text: string; at: string; sid?: string; host?: 
 }
 
 /**
- * THE rule of a first post that puts a question (2026-12-24, the user: "it is just one message plus decision"): its words
+ * THE rule of a first post that puts a question: its words
  * and the decision are one message, told by how they were written, never by their words. A card opened in needs, a letter's
  * and a Board choice's hold it as one reply from their first write (thread-requests-replies.ts fileOne). The card Walnut
  * opens for a task's question (held-marks.ts openedForAsk) is opened for that very item, so its first post is that question: written so

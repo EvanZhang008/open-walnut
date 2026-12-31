@@ -1,9 +1,9 @@
 /**
- * What an answer that names none of his Requests stands for (2026-12-26). An agent often answers with a thread_update alone,
- * which names no message of his. While one Request of his waits, that answer is its answer, wherever it waits in the thread,
- * or he reads "No reply yet" for ever and the card can never close. While several wait nobody can tell which it answers: it
- * stands for none of them, and the write tells the agent which wait and how to name one (whichText). A decision it asks him is an
- * answer like any other (2026-12-26, the user): the Request it answers waits for him then, and says Needs you.
+ * What an answer that names none of the user's Requests stands for. An agent often answers with a thread_update alone,
+ * which names no message of the user's. While one Request waits, that answer is its answer, wherever it waits in the thread,
+ * or the card says "No reply yet" for ever and can never close. While several wait nobody can tell which it answers: it
+ * stands for none of them, and the write tells the agent which wait and how to name one (whichText). A decision the agent asks
+ * for is an answer like any other: the Request it answers then waits for the user, and says Needs you.
  *
  * The same is told of words that did go under one of them while another still waits: a plain line answers the newest question
  * of its turn, and only the agent knows whether it meant the other, or both. Each waiting question is told of once
@@ -41,7 +41,7 @@ const handedBack = (t: Status5Thread): Status5Thread => (t.state === 'answered' 
 
 /**
  * `t` as an answer written now finds it: a question of his stored before the rule that says "No reply yet" needs an answer of
- * its own Request too (2026-12-26: an answer to another took it away). Not on a closed thread, nor where an answer the thread
+ * its own Request too, or an answer to another would take it away. Not on a closed thread, nor where an answer the thread
  * has stands for it once it is handed back. `t` itself where nothing changes. Pure.
  */
 export function asItWaits<T extends Pick<RequestThread, 'messages'>>(t: T): T {

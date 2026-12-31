@@ -1,12 +1,12 @@
 /**
- * Step `summary_reply`: a card's summary that no message says gets its own (2026-12-26, the user's rule: every message of
- * the node is one stored message with its own id and status). A write files a summary when it changes it, so one written
- * before the replies were kept was passed by for good: the card said Needs you for words that stood in no list of messages,
- * and a client that draws that list had nothing to press.
+ * Step `summary_reply`: a card's summary that no message says gets its own, because every message of the node is one stored
+ * message with its own id and status. A write files a summary only when it changes it, so one written before replies were
+ * kept would never be filed: the card would say Needs you for words that stand in no list of messages, and a client that
+ * draws that list would have nothing to press.
  *
  * The message is made as a write makes it (thread-requests-replies.ts fileSummary): the summary's words, time, session and
- * writer, an update, read or not as the summary is, under the last thing he had asked by then. Nothing else of the thread
- * changes: what he has to read, to decide and to hear an answer to stays as it was (his question there still waits:
+ * writer, an update, read or not as the summary is, under the last thing the user had asked by then. Nothing else of the thread
+ * changes: what the user has to read, to decide and to hear an answer to stays as it was (a question there still waits:
  * thread-requests.ts `noAnswer`). Where it would not, the summary stays as it is and is named. Pure.
  */
 import { asks } from './thread-merged-back.js';
@@ -29,7 +29,7 @@ export interface SummarySaid {
 
 export function summarySaid(kept: Raw, read: ReadBy, now: number): SummarySaid {
   const t = read(kept);
-  // His own words, as how he answered a letter, are no message of the node.
+  // The user's own words, such as a reply to a letter, are no message of the node.
   if (!t || t.reply_by === 'human' || isPointerThread(t) || !summaryUnsaid(t as unknown as Status5Thread)) return { made: kept };
   const to = place(kept, t);
   if (!to) return { made: kept, left: 'no_message' };
@@ -39,8 +39,8 @@ export function summarySaid(kept: Raw, read: ReadBy, now: number): SummarySaid {
 }
 
 /**
- * The same for the words of the card that are the user's own and in no message of his (thread-requests-replies.ts hisOwnWords): stored as his, read,
- * answering nothing. Part of the step `old_texts` (thread-text-said.ts). What he sees of the card stays, now and after the next write. Pure.
+ * The same for the words of the card that are the user's own and in no user message (thread-requests-replies.ts hisOwnWords): stored as the user's, read,
+ * answering nothing. Part of the step `old_texts` (thread-text-said.ts). What the user sees of the card stays, now and after the next write. Pure.
  */
 export function hisWordsSaid(kept: Raw, read: ReadBy, now: number): Omit<SummarySaid, 'left'> & { left?: SummarySaid['left'] | 'next_write' | 'decision'; length?: number } {
   const t = read(kept), words = t && !isPointerThread(t) ? hisOwnWords(t) : undefined;

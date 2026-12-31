@@ -1,8 +1,8 @@
 /**
- * The check on every push of new text to an outside service (2026-11-01, the user: "1) keyword
- * filter 2) ai post validate"): before a title, description, note, summary or conversation log
- * of a synced task leaves Walnut, the user's private words and the fast model read what is about
- * to be posted. sync-guard.ts calls it for every plugin method that carries text, so every push
+ * The check on every push of new text to an outside service, in two steps (a keyword filter, then
+ * a model check): before a title, description, note, summary or conversation log of a synced task
+ * leaves Walnut, it is matched against the user's private words and the fast model reads what is
+ * about to be posted. sync-guard.ts calls it for every plugin method that carries text, so every push
  * path, today's and a future one, goes through it.
  *
  *   - Only new text is judged: each task keeps, per field, the hash of the last text that may go

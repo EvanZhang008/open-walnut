@@ -8,10 +8,9 @@
  *
  * His last message is answered when an answer filed under a message came after it, OR the node's
  * summary was written after it: by the Threads rules that summary IS the reply on the card (his
- * message outdates it, and the node rewrites it). 2026-11-30: a working thread whose node rewrote
- * its summary four hours after his last message, in turns he did not start (so no answer was filed
- * under any of his five messages), was still read as "his last message has no reply", reminded
- * every 30 minutes for good, with the age of the node's own last write printed as his message's.
+ * message outdates it, and the node rewrites it). The summary has to count: a node may rewrite it in
+ * a turn the user did not start, where no answer is filed under any message. Reading only filed
+ * answers would keep such a thread at "no reply" and repeat its reminder without end.
  *
  * The summary's time is `replyAt` (moved only by a write that changed its words, threads-model.ts
  * updateThread), so a title, state or link write never makes it a reply; one he wrote himself
@@ -30,7 +29,7 @@ export interface StandingThread {
   messages: ReadonlyArray<{ at: string; answer?: { at: string }; arrivedAt?: string }>;
   reply?: string;
   replyAt?: string;
-  /** Who wrote `reply` (threads-model.ts OrgThread.reply_by); absent on summaries written before 2026-11-07. */
+  /** Who wrote `reply` (threads-model.ts OrgThread.reply_by); absent on summaries written before the field existed. */
   reply_by?: string;
   updatedAt?: string;
   by?: string;
@@ -112,11 +111,9 @@ export function hisLastUnanswered(t: StandingThread): boolean {
 }
 
 /**
- * He wrote in the thread after its summary was written (2026-11-08, the user, on a card that kept
- * the node's old summary after he had answered it: "I already replied, but this thread is not
- * updated at all ... Walnut needs to make sure it doesn't happen"): the summary no longer says where
- * it stands, whatever the node then said in its chat. A thread with no summary he wrote in owes one
- * too. A summary written before replyAt existed gets its time stamped at the first write after
+ * The user wrote in the thread after its summary was written: the summary no longer says where it
+ * stands, whatever the node then said in its chat, so the card must not show it as current. A
+ * thread with no summary that the user wrote in owes one too. A summary written before replyAt existed gets its time stamped at the first write after
  * (threads-model.ts stampLegacyReplyAt), so a state-only write never makes it current.
  */
 export function summaryBehindHim(t: StandingThread): boolean {

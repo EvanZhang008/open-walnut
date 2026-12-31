@@ -1,19 +1,19 @@
 /**
- * What a node holds on its Threads, told to its own AI (2026-11-29, the user, paraphrased: do not
- * decide by matching words whether a new thread repeats one; let it in, and above all let the node
- * know which threads it holds, after a compaction and again every so many turns, with each thread's
- * id and title and how many are done or wait on him, like a todo list it is reminded of; it fetches
- * the rest itself and judges a new subject by itself).
+ * What a node holds on its Threads, told to its own AI. Word matching cannot tell whether a new
+ * thread repeats an existing one, so a new thread is always let in and the node judges the subject
+ * itself. For that it must know which threads it holds: it is reminded after a compaction and again
+ * every so many turns, like a todo list, with each thread's id and title and how many are done or
+ * wait on the user; it fetches the rest itself.
  *
  * Three texts, all pure, all from the same rows:
- *   - the inventory (`threadsHeldText`): counts, then the open threads grouped by the status his page
+ *   - the inventory (`threadsHeldText`): counts, then the open threads grouped by the status the page
  *     shows (thread-status5.ts, judged as the page judges it: "answered" is the node's word on one reply,
- *     and told back to him as a thread's status it reads as finished, 2026-12-24), newest first, each `th-... "title"`, another task's (a task
+ *     and shown to the user as a thread's status it reads as finished), newest first, each `th-... "title"`, another task's (a task
  *     below's, or one handed to it: handedToTask) marked with that task, and its one line
  *     (TL;DR); rides the `threads-held` message hint (hint-registry.ts) whole at session start and after a
  *     compaction (the restatement goes through it). After them the other open threads of the tasks
- *     below (`beneath`): a lead opened a second thread for a matter a task below had one for, which no
- *     list of its had named. Every open thread is named: measured on made-up tasks with 40 open
+ *     below (`beneath`): without them a lead can open a second thread for a matter a task below
+ *     already has one for. Every open thread is named: measured on made-up tasks with 40 open
  *     threads, a list cut at 18 left a second thread for the same matter in 9 of 30 runs, one with
  *     every title in 6, and still 3 of 20 when a hundred messages had come after it;
  *   - what changed (`threadsHeldChangeText`): from then on only the rows that say something else, on
@@ -116,16 +116,15 @@ const markOf = (r: HeldRow, room: boolean): string => (r.gaps?.length && room ? 
 const tldrOf = (r: Pick<HeldRow, 'latest' | 'task'>): string => (r.latest ? `: ${cut(r.latest, LATEST_CUT)}` : r.task ? '' : `: ${NO_TLDR}`);
 /**
  * An own thread with no one line yet (opened before every thread got one at its open, or by his message): the list
- * says so, and its head asks the node to write each (2026-12-18, the user: "is this thread itself not
- * supposed to be updated ... like a task, regularly maintained? This TL;DR, at least?"). A thread of a
- * task below is that task's to keep.
+ * says so, and its head asks the node to write each, because a thread is maintained like a task and its
+ * TL;DR must stay current. A thread of a task below is that task's to keep.
  */
 export const NO_TLDR = '(no TL;DR yet)';
 /**
  * An own thread whose label lacks a description (opened before thread_create asked for one, or by
- * thread_file or thread_split, which take none) or whose TL;DR was cut to fit his card (2026-12-21: his
- * card showed a sentence ending in an ellipsis): its row carries one mark and a line of the list asks for
- * each, so every thread gets a whole label and keeps it (2026-12-19, #213 and #215 as relayed by ab0151cd).
+ * thread_file or thread_split, which take none) or whose TL;DR was cut to fit the card (which then
+ * shows a sentence ending in an ellipsis): its row carries one mark and a line of the list asks for
+ * each, so every thread gets a whole label and keeps it.
  */
 export const NO_DESCRIPTION = labelMark(['description']);
 /**
@@ -150,21 +149,21 @@ const tldrAsk = (rows: readonly HeldRow[]): string => {
   if (!rows.length) return '';
   const n = rows.filter((r) => !r.latest).length;
   // A line written before (an old status line, a line from before a combine) can say where it stood then:
-  // the node reads each and rewrites what no longer holds (QA 2026-12-18: three cards kept "not started yet" after the work).
-  // QA cw7 2026-12-18: rewrites at the list tied facts the replies only listed into a cause ("slugs holing the lettuce after rain").
+  // the node reads each and rewrites what no longer holds (else a card can keep "not started yet" after the work is done).
+  // A rewrite must not tie facts the replies only listed into a cause ("slugs holing the lettuce after rain").
   const stale = ' The line after each title of yours is its TL;DR: rewrite any that no longer says what it is and where it stands now, giving no cause the replies did not give.';
   return (n ? `${stale} ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now in your own words, never a reply's sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : `${stale} Rewrite one by thread_update {"id":"<id>","tldr":"..."}.`);
 };
 
-/** The list's groups, one per word of the page, most urgent first. Done here is one he read whose thread is still open. */
+/** The list's groups, one per word of the page, most urgent first. Done here is one already read whose thread is still open. */
 const GROUPS = [...new Set(THREAD_STATUSES5.map((status) => STATUS5_WORDS[status]))].map((word) => ({ of: THREAD_STATUSES5.filter((s) => STATUS5_WORDS[s] === word), head: word === STATUS5_WORDS.done ? `${word} (still open)` : word,
-  // 2026-12-25: a card nobody worked on any more still said WIP, and he waited for nothing.
+  // A WIP card tells the reader to wait, so one that nobody works on any more must be continued or given another status.
   ...(word === STATUS5_WORDS.wip ? { say: ' (he reads it as "wait for it": go on with each, or say it done or snoozed)' } : {}) }));
 
 /** The node's own rows, below rows and counts from its threads file and the threads shown on it from below. Pure. */
 export function heldStateOf(node: string, threads: readonly OrgThread[], below: ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>, now: number, tidy = false, held: (t: OrgThread) => boolean = heldAsChat, work: Work5 = {}): ThreadsHeldState {
-  // `held` (heldAsChat): his chat message Walnut holds on its own while the turn
-  // runs is no thread yet: never listed, never news (QA 2026-12-18: 2 to 5 such rows a list).
+  // `held` (heldAsChat): a chat message Walnut holds on its own while the turn
+  // runs is no thread yet: never listed, never news, so it does not fill the list with rows that are not threads.
   const own = threads.filter((t) => !t.closed && !t.movedTo && !held(t));
   let pile: StalePile | null | undefined, piles: UnreadPile[] | undefined;
   const stale = tidy ? () => (pile === undefined ? (pile = stalePileOf({ taskId: node, threads: threads as OrgThread[] }, now)) : pile) : undefined;
@@ -470,8 +469,8 @@ const HANDED_DEPTH_MAX = 20;
 /**
  * The open threads handed to `taskId` that list it, on the tasks that hand work on: its parent chain
  * and every open Org node (Main and the leads, of any team: a hand-off from another team stays on its
- * sender too). Work handed to it stays where it lives (thread-handoff-run.ts handOne; 2026-12-22, the
- * user: hand the thread over and the task updates it, no move). On the task's own list, so its lines
+ * sender too). Work handed to it stays where it lives (thread-handoff-run.ts handOne): the task that
+ * receives a thread updates it in place, with no move. On the task's own list, so its lines
  * go there and a new subject is checked against them. Never throws.
  */
 export async function handedToTask(taskId: string): Promise<OwnedThread[]> {

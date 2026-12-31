@@ -1,8 +1,8 @@
 /**
  * What a turn said on one card for more than one of his Requests. A line speaks for one place on a thread, the one it
  * names (thread-requests-said.ts); the turn's other answers there (CardTag `also`, turn-words.ts) are written here, each a
- * reply of its own under the Request its own line named (2026-12-26: two results for two Requests were joined into one
- * reply, under neither). One small write before the line's own, so they stand whatever that line then comes to (a decision
+ * reply of its own under the Request its own line named (results for two Requests joined into one reply
+ * would stand under neither). One small write before the line's own, so they stand whatever that line then comes to (a decision
  * the card asks already writes nothing). The line's own answer goes with them, for the line's write after it reads the
  * others as what he was answered last, and says the same words, which are stored once. A place that is none is told as any line's is, and its words stand under his
  * newest question. They are of the turn's end (`at`), not of the write: a message he sent since is answered by none of
@@ -34,7 +34,7 @@ type Unread = (t: OrgThread, m: ThreadMessage) => boolean;
 /**
  * The card as the turn that ended at `w.at` could read it: without what he wrote after, or what had not reached it. A message
  * with an answer was read. Of a Request a line names, what had reached the turn was; where none of it had, the turn knew it
- * from the card, up to the end (2026-12-27: a line he added while the agent worked read as answered by words written before
+ * from the card, up to the end (a line added while the agent works must not read as answered by words written before
  * the agent saw it). `late`: his newest is one of those left
  * out, and surely: where nothing says which of his lines the session took, only one he wrote after the end is. Pure.
  */
@@ -125,8 +125,8 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
 /**
  * The lines with the place of their own words named, where the turn answered other Requests of the card too and these words
  * name none: his newest question up to the turn's end, as `withAlso` files such words. Left to the card's own rule they
- * were stored nowhere once he wrote again before the end was read: the other answer, stored first, reads as the last one
- * he got. A place the line named and the card does not take goes to `told`. Pure.
+ * would be stored nowhere once a newer message arrives before the end is read: the other answer, stored first, reads as
+ * the last one given. A place the line named and the card does not take goes to `told`. Pure.
  */
 export function ownPlaces(threads: readonly OrgThread[], cards: readonly CardTag[], at: string, told: SaidRefusal[], unread?: Unread): CardTag[] {
   return cards.map((c) => {
@@ -169,10 +169,11 @@ export interface AlsoAfter { stored: ReadonlyMap<string, StoredAt>; opened: () =
  * threads: what was refused goes to `out.said`, each thread written to `out.changed`. A closed thread takes nothing yet, for
  * its line may open it.
  *
- * And a line's only answer, where he wrote after the turn could read it (2026-12-26: with an earlier Request answered it was
- * stored nowhere and nobody was told, for a card he wrote on since takes no state of the turn's; on another task's card it
- * stood under the question he asked after). He may write while the lines are written too: `kept` looks once more, and files
- * the words a line names a Request for that has none of them: said before for another, they changed nothing on the card.
+ * And a line's only answer, where a newer message came after the turn could read it: a card with a newer message takes no
+ * state of the turn's, so with an earlier Request answered the words would be stored nowhere and nobody told; on another
+ * task's card they would stand under the later question. A message may arrive while the lines are written too: `kept` looks
+ * once more, and files the words a line names a Request for that has none of them: said before for another, they change
+ * nothing on the card.
  */
 export async function writeAlso(node: string, cards: readonly CardTag[], at: string, out: { said: SaidRefusal[]; changed?: string[] }, opts: AlsoOpts = {}): Promise<AlsoAfter> {
   const { answersHis, ...how } = opts, closed: CardTag[] = [], stored = new Map<string, StoredAt>(), alone = cards.filter((c) => !c.also?.length && answersAlone(c));

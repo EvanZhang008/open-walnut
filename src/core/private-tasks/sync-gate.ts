@@ -1,7 +1,7 @@
 /**
- * The hook on task creation that keeps private tasks out of outside services (2026-11-01, the
- * user: "we define some rule and it is just a hook for the task creation, it will always create
- * local first and do these eval and then if error always warn user and also the CEO").
+ * The hook on task creation that keeps private tasks out of outside services. A task is always
+ * created locally first and judged after that, so nothing leaves this machine before the check
+ * has an answer.
  *
  * birth.ts decides where a new task starts; a task born `checking` comes here. The small model
  * (privacy-judge.ts) reads it; a task it judges to be work gets its project's source and its

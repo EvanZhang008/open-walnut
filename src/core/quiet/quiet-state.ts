@@ -271,10 +271,10 @@ let stopping = false
 /**
  * The server is stopping (a deploy, an update): a plugin's hold outlives it, so the next
  * server starts quiet and a focus block stays quiet through the restart. Without this the
- * plugin's disposal cleared the hold on the way down, and the new server was loud for the
- * seconds until the plugin set it again (2026-11-17: a host toast reached the user right after
- * a deploy, in the middle of a focus block). The plugin reads its kept hold when it starts and
- * keeps or clears it itself; a hold whose plugin did not load lets go
+ * plugin's disposal would clear the hold on the way down, and the new server would be loud
+ * until the plugin set it again, so a toast could interrupt a focus block right after a
+ * restart. The plugin reads its kept hold when it starts and keeps or clears it itself; a
+ * hold whose plugin did not load lets go
  * (`releaseUnclaimedPluginHolds`).
  */
 export function keepQuietThroughShutdown(): void {

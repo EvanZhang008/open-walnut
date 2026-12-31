@@ -380,8 +380,8 @@ export function youItemsLanguage(uiLang: string): string {
 
 /**
  * What the summary is told about the note's kept entries: they exist, they are not its to change, and
- * their newest KEPT_ENTRIES_SHOWN characters to read (2026-12-15 review: with none shown, a line the user
- * added in the Note box never reached the session; re-feeding them all every fire is what the budget is for).
+ * their newest KEPT_ENTRIES_SHOWN characters to read. With none shown, a line added in the Note box would
+ * never reach the session; the budget is there so that not all of them are fed again on every fire.
  */
 export function keptEntriesLine(entries: string): string {
   // From a line's start where the tail holds one; never from the middle of a character (text-cut.ts cutStart).
@@ -924,13 +924,13 @@ export async function keepTitleBeforeRename(taskId: string, from: string, to: st
 
 /**
  * Title drift, driven by the self-report's TITLE field — the SESSION judges its
- * own title as part of the one batched report (no separate cheap-model call;
- * user direction 2026-08-16). Directives:
+ * own title as part of the one batched report. There is no separate cheap-model
+ * call, because the session already knows what its work is about. Directives:
  *   `unchanged`            → nothing (the default, by far the common case)
  *   `topic: <1-3 words>`   → append after the stable head, REPLACING any previous
  *                            auto-topic (appendTopicToTitle — never stacks, head
  *                            untouchable). `prefix:` is the same directive under
- *                            the pre-2026-09-24 name, still honoured so a report
+ *                            its older name, still honoured so a report
  *                            written against the old prompt lands during a deploy.
  *   `rewrite: <new title>` → full replacement, for a title that got long/stale
  * A rename that drops words of the old title keeps it first (keepTitleBeforeRename).

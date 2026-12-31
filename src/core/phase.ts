@@ -281,7 +281,7 @@ export function phaseDerivedFields(
 /**
  * Migrate legacy phase values to current ones.
  *
- * WAIT was removed 2026-08-18 ("blocked/parked" is just TODO — the row stays
+ * WAIT no longer exists ("blocked/parked" is just TODO: the row stays
  * visible and actionable, and the 'wait' PIN TIER covers deliberate parking).
  * Its ancestors (AWAIT_HUMAN_ACTION, HUMAN_VERIFICATION) follow it to TODO.
  * It does NOT map to today's WAITING: a WAIT row meant "errored / needs a
@@ -289,10 +289,10 @@ export function phaseDerivedFields(
  * PEER_CODE_REVIEW / RELEASE_IN_PIPELINE pointed at the deleted
  * HUMAN_VERIFIED / POST_WORK_COMPLETED, so they land on NEED_ACTION.
  *
- * AGENT_COMPLETE was renamed NEED_ACTION 2026-09-01 (user call: the name has to
- * say what the human must DO, not what the agent finished — "agent complete"
- * read as "done" to both humans and agents and the ball-is-with-you meaning was
- * lost). Pure rename, same semantics, same red+unread treatment. This line is
+ * AGENT_COMPLETE is the old name of NEED_ACTION. The name has to say what the
+ * human must DO, not what the agent finished: "agent complete" reads as "done"
+ * to both humans and agents and hides that the next step is the human's.
+ * Pure rename, same semantics, same red+unread treatment. This line is
  * the read-side compat for any payload still carrying the old string: rows in
  * the local DB are rewritten by the v11 migration, but plugin sync, replayed
  * session events, and remote daemons on an older build all still send it.
@@ -441,7 +441,7 @@ export function isChatSendSource(source: string | undefined): boolean {
  * A send a person made: a reopening source that send-sent-by.ts counts as a person's. It ends a wait
  * for good and stamps the session's `humanInputAt` (the "a person wrote in it" fact task_complete
  * reads). Never a peer's, a task calling a person's route (`api-agent`), or a browser under
- * automation (2026-11-16: `api-agent` used to count, so an agent's call stamped the user's presence).
+ * automation (counting `api-agent` would let an agent's call stamp a person's presence).
  */
 export function isPersonSendSource(source: string | undefined): boolean {
   return sendSourceReopensTerminal(source) && queueSentBy(source) === 'person'
@@ -846,10 +846,10 @@ async function movePhase(
   // A standing routine between fires: a turn its trigger's fire started while the task stood
   // parked by its own choice ends cleanly, and that trigger keeps firing (armed, none stopped,
   // fired before, watching something outside the task: task-wait-wake.ts triggerHoldsPark), so the
-  // task goes back to the park it had, never on the user (2026-10-26: a pipeline watch read
-  // "needs you" after every fire while it was still working). It goes back to the clock it had when
+  // task goes back to the park it had, never on the user (otherwise a standing watch would
+  // read "needs you" after every fire while still working). It goes back to the clock it had when
   // the fire came (the default one when that has passed). Walnut only restores the task's own park,
-  // never makes one (2026-11-18), so its turn's report still decides: a concrete ask of the user
+  // never makes one, so its turn's report still decides: a concrete ask of the user
   // or its own work going on takes it out again (sessions/report-phase.ts), and a person's message
   // in the turn makes it theirs.
   let routine: { waitUntil: string | null } | null = null

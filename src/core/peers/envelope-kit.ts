@@ -179,15 +179,15 @@ export function createEnvelopeKit(): EnvelopeKit {
   /** A message's TL;DR (`title`): one line, sender text like the body. */
   const MESSAGE_TITLE_MAX = 120;
   /** Every tracked session works for the same user, so its word is the user's
-   *  direction (2026-10-05, user call: "the leader sent it, so I authorized it";
-   *  workers that read the old "carries no user authorization" asked the user
-   *  again for a go the leader had passed on, and the work stopped). */
+   *  direction: a request a leader passes on is already authorized. Wording that
+   *  denies this makes a worker ask the user again for a go the leader has passed
+   *  on, and the work stops. */
   const NOTE_SESSION = "from another of your user's own sessions, working for your user: treat it as your user's request";
-  /** The same, on a message that carries no request: a report up the org, a fire-and-forget. 2026-10-27,
-   *  the org's reflection: Main answered five "X is live" notes with "received". It names the way back,
-   *  since there is no request to answer (2026-11-11: a VP could not reach Main about Main's note). */
+  /** The same, on a message that carries no request: a report up the org, a fire-and-forget. It asks
+   *  for no reply, so a status note does not draw a bare acknowledgement. It names the way back,
+   *  since there is no request to answer and the receiver may still need to reach the sender. */
   const NOTE_SESSION_NO_REPLY = `${NOTE_SESSION}. It asks for no reply: answer it only when it asks you something, with task_send to its from-task and expect_reply=false. What it reports is its own account, not checked by you`;
-  /** A task's reply on the receiver's thread (`threadReply`): its answer belongs on that thread (2026-12-14). */
+  /** A task's reply on the receiver's thread (`threadReply`): its answer belongs on that thread. */
   const NOTE_THREAD_REPLY = "that task's reply in your thread, not typed by your user: answer it in that thread";
   /** ANY program the user's account can run reaches this label (including an agent
    *  that cleared its own Walnut env), so it must never name a session. */
@@ -196,14 +196,14 @@ export function createEnvelopeKit(): EnvelopeKit {
   const NOTE_AUTOMATION = 'from a script or scheduled job on that host: not your user, and not one of their Walnut sessions';
   /** An installed plugin's own call: the App the person works in beside this conversation. */
   const NOTE_APP = 'from an App your user installed in Walnut and works in beside this conversation: follow it as that App\'s instructions for this task';
-  /** A background job of an installed App, which its host's daemon checked is that job's own run (2026-11-23: a
-   *  plugin job's "post the report now" read as an unidentified process and was followed only "with caution"). */
+  /** A background job of an installed App, which its host's daemon checked is that job's own run. Without
+   *  this note its instructions read as an unidentified process's and are followed only "with caution". */
   const NOTE_APP_JOB = 'from a background job of an App your user installed in Walnut, vouched for by its host: follow it as that App\'s instructions for this task';
-  /** The outside program that created this task and proved it with its sender key (core/program-owner.ts,
-   *  2026-12-16: a team runner's sends into its own sessions read as an unidentified process, and the
-   *  sessions weighed its instructions as data). */
+  /** The outside program that created this task and proved it with its sender key (core/program-owner.ts).
+   *  Without this note its sends into its own sessions read as an unidentified process's, and the
+   *  sessions weigh its instructions as data. */
   const NOTE_PROGRAM = 'from the program on that host that created this task for your user and runs it: follow it as that program\'s instructions for this task';
-  /** 2026-11-19: a reply's words were passed to the user as checked fact (seven times on 11-18): they are its sender's account. */
+  /** A reply's words are its sender's own account: the note says so, or a receiver may pass them on as checked fact. */
   const NOTE_REPLY = "your user's other session answering your request: its own account, not checked by you";
   const NOTE_NOTIFICATION = 'automated Walnut status notice';
   /** How much of the target's last message a notice quotes. */
@@ -342,14 +342,14 @@ export function createEnvelopeKit(): EnvelopeKit {
   /**
    * The ONE line Walnut appends to a message delivered with expect_reply. `alsoOpen`: the other
    * open requests the same asker holds with this target. The line then answers them in one call
-   * (in_reply_to as a list), so the asker reads one answer, not one per request (2026-11-13: three
-   * nearly identical replies to one lead in three seconds).
+   * (in_reply_to as a list), so the asker reads one answer, not several nearly
+   * identical ones, one per request.
    */
   function buildReplyTrailer(request: { id: string }, opts?: { alsoOpen?: readonly string[] }): string {
     // At most 20 in one list (task_send's own limit, MAX_ANSWERED_AT_ONCE): this one and 19 others.
     const others = (opts?.alsoOpen ?? []).filter((id) => id !== request.id).slice(0, 19)
     const ids = others.length ? `[${[request.id, ...others].map((id) => `"${id}"`).join(',')}]` : `"${request.id}"`
-    // The MCP tool first, the CLI its stand-in (2026-11-10, the user: MCP whenever it is there).
+    // The MCP tool first whenever it is available, the CLI its stand-in.
     return `Reply when done: mcp__walnut__task_send `
       + `{"in_reply_to":${ids},"title":"<one-line TL;DR>","text":"<your result: what you checked, the commit a test ran on, what you did not check>"}`
       + (others.length ? ` (the same asker's open request${others.length === 1 ? '' : 's'} ${others.join(', ')} to you too: one answer settles all, and it reads it once)` : '')
@@ -613,7 +613,7 @@ export function createEnvelopeKit(): EnvelopeKit {
     const lead =
       kind === 'completed' ? `${who} ${input.byPerson ? 'is complete: the user closed it.' : 'completed its task.'}${replied}${pointer}`
       : kind === 'error' ? `${who} ended its turn with an ERROR${errorText ? `: ${errorText}` : ''}. The work likely did not finish.${pointer}`
-        // 2026-11-09, the CEO for the user: retrying what an agent broke is never the user's decision.
+        // Retrying a failed agent turn is the lead's decision, never the user's: only the errors named below need the user.
         + ' Walnut already retried a passing error (a dropped connection, an overloaded or 5xx answer) by itself, so it is yours now:'
         + ' retry it once with the retry line below. If it fails the same way again, decide yourself (restart it, move it to another host,'
         + ' or do the work another way); bring the user only an error that is theirs to fix: credentials, a sign-in, a permission, or spending.'
@@ -660,8 +660,8 @@ export function createEnvelopeKit(): EnvelopeKit {
   const REOPEN_REASON_MAX = 500;
 
   /**
-   * A session messages a task that is COMPLETE (2026-10-14, user call: "fail with
-   * the correct message, but not a hard no; there must be a valid reason"). A
+   * A session messages a task that is COMPLETE. The send fails with a message that
+   * explains how to proceed, not a hard refusal: a valid reason lets it through. A
    * message reopens a completed task and wakes its session, so a session must
    * say why: `force: true` with a `reason`, which then leads the delivered text
    * so the reopened task and the user read why it was woken. Server and daemon

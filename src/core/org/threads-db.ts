@@ -145,9 +145,8 @@ export interface NodeRow extends JsonMark { dirty: boolean }
 
 export function nodeRow(node: string): NodeRow | undefined {
   // Prepared once per handle (statements): every read of a node's threads asks for its row
-  // (threads-sync.ts syncFromJson), about 100 times in one Threads read of a lead with many tasks
-  // below: 8 ms of that read's 11 ms of stored-thread reads, 3.5 ms of it preparing the same
-  // statement again (2026-12-14, his data).
+  // (threads-sync.ts syncFromJson), so one Threads read of a lead with many tasks below asks many
+  // times, and preparing the same statement each time would be a large share of that read's cost.
   const r = statements(threadsDb()).nodeRow.get(node) as
     { json_hash: string | null; json_mtime: number | null; json_size: number | null; dirty: number } | undefined
   return r && { hash: r.json_hash, mtime: r.json_mtime, size: r.json_size, dirty: r.dirty === 1 }

@@ -6,12 +6,12 @@
  * child (core/task-search-agent.ts → providers/micro-claude*). That child is a
  * real Claude Code session — its transcript sits in
  * ~/.claude/projects/<encoded cwd>/<sessionId>.jsonl and `--resume <sessionId>`
- * from the same cwd continues it under the same id (verified 2026-09-16). So
+ * from the same cwd continues it under the same id. So
  * "open this search as a session" is a BOOKKEEPING act: mint the task, register
  * the existing session in its slot, and the user's first follow-up rides the
  * ordinary cold `--resume` path into the conversation that already has the
- * answer. Starting a fresh session instead made the UI look like it re-ran the
- * search from zero, which is exactly what the user reported.
+ * answer. Starting a fresh session instead would make the UI look like it re-ran
+ * the search from zero.
  *
  * Invariants this file encodes, each one a way the feature could quietly become
  * "a second agent redoing the work" again:
@@ -77,7 +77,7 @@ export { SEARCH_ASK_TAG } from '../task-junk.js';
 /**
  * Says what the row IS. Bare search words ("unit test") read as a todo the user
  * typed themselves — on the board, in the ask drawer and in the session header
- * alike (user report, 2026-09-17). Same `Label: value` shape as the other
+ * alike, so the prefix is required. Same `Label: value` shape as the other
  * machine-minted titles (`Routine: …`, `Fix Walnut: …`).
  */
 const SEARCH_ASK_TITLE_PREFIX = 'Search query: ';
@@ -402,7 +402,7 @@ async function claimSession(args: {
       // `--permission-mode bypassPermissions`, and a normal Ask Walnut launch
       // starts there too (no mode = bypass). Without it the resume falls back to
       // 'default' and the continued conversation asks Allow/Deny for the very
-      // search tool it had just used — the 2026-09-17 report.
+      // search tool it had just used.
       mode: 'bypass',
       // Without a reason, a stopped record classifies as "unknown" and the health
       // monitor keeps spending its rescue-probe budget on a session no daemon has

@@ -1,8 +1,7 @@
 /**
  * A trigger whose host is linked and that has not checked for more than two of its periods says
- * so to its owner (2026-11-25, the Operations VP: "a trigger that has not run its check for more
- * than two periods should report it itself, not wait for my clock to notice"). A trigger's checks
- * are reported by its host; while the host's link or this Walnut was down, no report could come,
+ * so to its owner, so that a stall is known without anyone having to watch the trigger's last
+ * check time. A trigger's checks are reported by its host; while the host's link or this Walnut was down, no report could come,
  * and those that ran then come with the next configure (providers/trigger-unsent-checks.ts): so
  * only a window in which the link was up the whole time and this machine never woke counts.
  * Told once per stall (until a newer check comes), the way a missed run is (missed-runs.ts).

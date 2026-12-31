@@ -236,16 +236,16 @@ export const TITLE_LANE_MIN_MATCHED = 2;
 // gap stays wide; the 3-row cap bounds whatever lands between.
 const TITLE_LANE_MIN_F1 = 0.4;
 
-/** Liveness penalty for COMPLETED tasks in ranked search (2026-08-28).
+/** Liveness penalty for COMPLETED tasks in ranked search.
  *
  * The engine's own recency component is 0.03-weighted with a 180-day
- * half-life — negligible — and phase never reaches the index, so pure text
- * relevance let 20x more finished history bury the one running task. This
- * additive penalty sinks stale completed matches WITHOUT the old binary
- * open-first partition (removed 2026-08-26 by user request): it applies at
- * the score level, below the coverage sort tier, so a full-coverage (exact)
- * completed match still wins — the "strong match is exempt" rule falls out
- * of the sort structure instead of a special case.
+ * half-life, which is negligible, and phase never reaches the index, so pure
+ * text relevance alone lets finished history bury a running task. This
+ * additive penalty sinks stale completed matches WITHOUT a binary open-first
+ * partition, which would rank weak open matches above exact completed ones.
+ * It applies at the score level, below the coverage sort tier, so a
+ * full-coverage (exact) completed match still wins: the "strong match is
+ * exempt" rule falls out of the sort structure instead of a special case.
  *
  * Freshly completed ≈ no penalty; half the max at 14 days; full 0.12 for old
  * history. Running/TODO/NEED_ACTION (awaiting the human) pay nothing. */
@@ -972,13 +972,12 @@ function publishHybridSegments(seg: QuerySegments): void {
 /**
  * Default search lanes when the caller doesn't pick.
  *
- * Sessions are IN by default (2026-08-15): "which task retired the star
- * system?" was unanswerable through every search front door because the
- * transcript content — the only place the answer lived — sat in a session
- * index no default query ever consulted. Task titles/summaries routinely
- * under-describe what actually happened (fork-inherited titles, one summary
- * field overwritten by later topics); the transcript is the ground truth, so
- * the default must include it.
+ * Sessions are IN by default: some answers exist only in transcript content,
+ * and a default query that skips the session index cannot find them through
+ * any search front door. Task titles/summaries routinely under-describe what
+ * actually happened (fork-inherited titles, one summary field overwritten by
+ * later topics); the transcript is the ground truth, so the default must
+ * include it.
  */
 export const DEFAULT_SEARCH_TYPES: ReadonlyArray<SearchType> = ['task', 'memory', 'session'];
 
@@ -1617,9 +1616,9 @@ async function searchInner(
   const nearlyFull = (r: SearchResult): boolean => holdsEveryWord.has(r) && effectiveCoverage(r) === FULL_TIER - 1;
   const sortTier = (r: SearchResult): number => (nearlyFull(r) ? FULL_TIER : effectiveCoverage(r));
 
-  // Among equally covering matches of a query of several words, the task he touched lately
-  // (created, opened or wrote in: his Recent list) comes first: "which task was I handling" is the
-  // search he makes, and a generic two-word query (2026-11-19) matched dozens of older tasks as
+  // Among equally covering matches of a query of several words, a task the user touched lately
+  // (created, opened or wrote in: the Recent list) comes first: a search often looks for current
+  // work, and a generic two-word query can match many older tasks just as
   // fully. Never above a better-covering match, only task rows (not their sessions), and only for
   // touches of the last RECENT_TOUCH_BOOST_MS. A one-word query has no coverage buckets, so there
   // the touch would outrank every score: it stays out.

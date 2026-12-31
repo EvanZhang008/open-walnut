@@ -6,10 +6,10 @@
  * somewhere between the two ends. The link is closed and dialed again, with why in the log, and
  * the rows asked on it are asked again once the new link has caught up.
  *
- * 2026-12-17: the Mac woke and linked clouddev at 03:07:46; it asked for one owed row 6 times from
- * 03:08:25 and clouddev ran every resync, yet no channel frame reached the Mac (its memory bursts
- * read channel-in 0) until the whole host link went silent and closed at 03:09:47. The row came at
- * 03:10:08, nearly two minutes late.
+ * Without this watch, a link opened as the leader's machine wakes can stay up while its channel frames
+ * are held: the host runs every resync, yet none of its frames reach the leader (channel-in stays 0),
+ * and an owed row waits until the whole host link goes silent and closes, far later than the bounds
+ * below allow.
  *
  *   pending   from the link's attach (the hello is owed) or the first ask after a frame, until any
  *             frame arrives on the link

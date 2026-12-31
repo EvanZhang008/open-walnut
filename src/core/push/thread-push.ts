@@ -1,16 +1,16 @@
 /**
- * A thread that waits on the user buzzes his phone.
+ * A thread that waits on the user buzzes the user's phone.
  *
- * 2026-11-04: a thread's news goes to the thread only, never also a letter (org/thread-rules.ts
- * THREAD_ONE_PLACE_RULE), and only letters buzzed the phone; so a decision on a thread while he was away
- * buzzed nothing. Walnut VP, for the user: "Evan wants no duplicates, not no reminders: a thread that
- * waits on his decision and does not buzz while he is away hides the decision." So when Main or a
+ * A thread's news goes to the thread only, never also a letter (org/thread-rules.ts
+ * THREAD_ONE_PLACE_RULE), so the letters' own buzz never covers a decision on a thread. Without a
+ * buzz of its own, a thread that waits on a decision while the user is away would hide it: one
+ * place for the news must not mean no reminder. So when Main or a
  * lead moves one of its threads into needs (threads-store.ts mutateThreads, the one write of a
- * threads file, hands every such move here), his phone gets a notification through the letters'
+ * threads file, hands every such move here), the phone gets a notification through the letters'
  * delivery (deliver.ts, the device modes of letter-push-policy.ts), with no letter made:
  *  - only needs; answered, working and pending never buzz. A thread that stays in needs buzzes once;
  *    one that leaves it and comes back buzzes again (threads-model.ts enteredNeeds);
- *  - never while he is in the node's chat (org/user-away.ts: not away);
+ *  - never while the user is in the node's chat (org/user-away.ts: not away);
  *  - one buzz per absence, shared with the away letters (human-inbox/away-thread.ts): quiet while an
  *    unread letter of the absence, or the buzz of another thread still in needs, is younger than
  *    DECISION_QUIET_MS, the same clock a decision letter of the absence uses. Each buzz is recorded on its thread
@@ -39,7 +39,7 @@ import type { PushContent } from './send.js'
 export const THREAD_PUSH_TYPE = 'org_thread'
 const TITLE_MAX = 100
 
-/** The notification for a thread that waits on him. Pure. */
+/** The notification for a thread that waits on the user. Pure. */
 export function threadPushContent(thread: Pick<OrgThread, 'id' | 'title' | 'state' | 'ask' | 'reply'>, node: Pick<Task, 'id' | 'org_role' | 'project'>): PushContent {
   const nodeKey = node.org_role === 'main' ? 'main' : (node.project || node.id)
   // A task with Threads on (keeps-threads.ts) is no Org node: its threads open beside its chat.
@@ -81,23 +81,23 @@ export function planThreadBuzz(input: {
   if (input.letters.some((l) => !l.read && !l.archived && recent(l.createdAt))) {
     return { buzz: false, reason: 'an unread letter of this absence buzzed lately' }
   }
-  // Like a letter he read: a thread he answered (out of needs) no longer holds the buzz.
+  // Like a read letter: an answered thread (out of needs) no longer holds the buzz.
   if (input.threads.some((t) => t.id !== input.threadId && stillBuzzing(t) && recent(Date.parse(t.needsBuzzedAt!)))) {
     return { buzz: false, reason: 'another thread of this absence buzzed lately' }
   }
   return { buzz: true }
 }
 
-/** What a buzz is judged by: when it buzzed, and whether he still owes the thread a decision. */
+/** What a buzz is judged by: when it buzzed, and whether the user still owes the thread a decision. */
 type Buzzed = Pick<OrgThread, 'needsBuzzedAt' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'askId' | 'messages' | 'opener'>>
 
-/** A thread whose buzz still stands: it buzzed and its decision still waits on him (like a letter he has not read), left open by a plain reply too (org/undecided.ts). */
+/** A thread whose buzz still stands: it buzzed and its decision still waits on the user (like an unread letter), left open by a plain reply too (org/undecided.ts). */
 function stillBuzzing(t: Buzzed): boolean {
   return !!t.needsBuzzedAt && asksDecision({ ...t, messages: t.messages ?? [] })
 }
 
 /**
- * The latest buzz after `since` (epoch ms) of the node's threads that still wait on him, or null:
+ * The latest buzz after `since` (epoch ms) of the node's threads that still wait on the user, or null:
  * away-thread.ts counts it as the absence's buzz, inside the same DECISION_QUIET_MS clock.
  */
 export function lastThreadBuzz(threads: readonly Buzzed[], since: number | null): number | null {
@@ -172,7 +172,7 @@ export interface ThreadPushDelivery {
 }
 
 /**
- * Hand a thread's notification to the devices that take a decision now (his device settings for
+ * Hand a thread's notification to the devices that take a decision now (the device settings for
  * a decision letter decide a decision thread too), unless quiet mode holds it. Never throws for a
  * device service's refusal; says what happened.
  */

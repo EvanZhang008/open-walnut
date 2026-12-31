@@ -1,6 +1,6 @@
 /**
- * Step `old_texts`: a first post or an answer that no message says gets its own (2026-12-27, the user's rule: every message of the
- * node is one stored message with its own id and status). Both were stored as words alone before replies were kept
+ * Step `old_texts`: a first post or an answer that no message says gets its own, because every message of the
+ * node is one stored message with its own id and status. Both were stored as words alone before replies were kept
  * (thread-unrecorded.ts tells which, and whether he has read them), and only an act of his on such a card filed them.
  *
  * The message is made as a write makes it: the text to the letter, its own time, session and writer, under his message or the first

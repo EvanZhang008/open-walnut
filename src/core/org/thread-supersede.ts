@@ -1,24 +1,23 @@
 /**
- * One matter is asked in one place (2026-11-21, the user, after a decision letter, the thread that
- * held it, and a VP's chat all asked him about one switch, the letter's old buttons still on the
- * thread under a new question: "I already replied, why is it still there?").
+ * One matter is asked in one place: when a decision letter, the thread that holds it and another chat
+ * all ask about the same thing, an answer given in one leaves the others open, and old buttons stay
+ * on the thread under a new question.
  *
- * A task that puts a thread before him (opens it in needs, or moves it there) while it still asks
- * him something else (another of its threads waiting on him, a decision letter of its own he has
+ * A task that puts a thread before the user (opens it in needs, or moves it there) while it still asks
+ * them something else (another of its threads waiting on them, a decision letter of its own they have
  * not answered) says which: `supersedes` names the asks this one replaces, and their questions end now,
  * marked with the card that asks instead (askElsewhere: nothing else on such a card changes; a letter, or the
- * letter a thread holds, is settled with a line naming that card). Naming none refuses nothing (2026-12-26): both stay. Only a task's
- * own asks are read: his own threads and other teams' asks are same-ask.ts's. A write that goes through is told of
+ * letter a thread holds, is settled with a line naming that card). Naming none refuses nothing: both stay. Only a task's
+ * own asks are read: the user's own threads and other teams' asks are same-ask.ts's. A write that goes through is told of
  * its other asks and the call that takes one off (`other_asks`, otherAsksNote).
  *
- * Every id `supersedes` names is acted on, or the answer says it took nothing off, never dropped without a word (2026-11-25, the
- * user, of two cards asking one decision, a task's and its lead's, "two threads for the same thing"; the task
- * had named its lead's card as replaced, the id was no ask of its own, so it was ignored and the write
- * still answered that `supersedes` changed). A thread named beyond the writer's own asks is found on
- * the Threads around it (namedElsewhere): one that waits on him and is the writer's to take off
- * ends its question there the same way (setAsideNamed); one that asks him nothing
- * now is left; a card with something of his on it is a 409 naming it. An id that is no open ask, or
- * any id on a write that asks him nothing, takes nothing off: the write goes through and says so (tookNothingOff).
+ * Every id `supersedes` names is acted on, or the answer says it took nothing off, never dropped without a word: a task
+ * may name its lead's card as replaced, and that id is no ask of its own. Ignoring it while the write
+ * answers that `supersedes` changed would leave two cards asking one decision. A thread named beyond the writer's own asks is found on
+ * the Threads around it (namedElsewhere): one that waits on the user and is the writer's to take off
+ * ends its question there the same way (setAsideNamed); one that asks the user nothing
+ * now is left; a card with something of the user's on it is a 409 naming it. An id that is no open ask, or
+ * any id on a write that asks the user nothing, takes nothing off: the write goes through and says so (tookNothingOff).
  */
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { movedAway, ThreadError } from './threads-model.js';

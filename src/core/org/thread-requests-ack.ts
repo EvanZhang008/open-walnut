@@ -10,8 +10,8 @@
  * answers, a first post to `opener`, a summary to `description`, also where an answer drawn after it
  * carries it as its `previous`: thread-answer-ack.ts nodeEntriesOn, the one lookup). A decision is
  * never read by an Acknowledge, but for a question in words when the caller asks it (`asksInWords`: his
- * own press with threads_conversation_status on; his design: "Need you to read (Acknowledge or a
- * reply-to it makes it Acknowledged)"; thread-status5.ts askInWords): read like any reply for him. A
+ * own press with threads_conversation_status on; such a question only needs reading, so an Acknowledge
+ * or a reply to it makes it Acknowledged; thread-status5.ts askInWords): read like any reply for him. A
  * decision with choices is still read only by his choice. Pure.
  */
 import type { OrgThread } from './threads-model.js';
@@ -97,7 +97,7 @@ export function replyBoxSeen(t: OrgThread, re: string, names: readonly string[],
 /**
  * The reply `r.id` of the thread, as he pressed Reply on it: null for one it does not hold, the first post, or one that says
  * more since the time his card drew (`at`). A decision is one too, answered or waiting: his words are about it, so nothing
- * beside it is read (2026-12-26: only the box was left, and a reply there he had not looked at was marked). Naming it answers
+ * beside it is read (with only the box to go by, a reply there the user has not looked at would be marked). Naming it answers
  * nothing: what answers a decision is as without the id. Pure.
  */
 export function replyNamed(t: OrgThread, r: { id: string; at?: string }): { id: string; n: NamedReply } | null {
@@ -122,7 +122,7 @@ export function namesReplyOn(t: OrgThread, re: string, said: { reReply?: { id: s
 /**
  * The old entry to read with each reply `ns` his words reply to: the one of its time (namedRepliesRead), else the answer in
  * its request that says the same words within a minute. One turn's words can be filed by two writers, each with its own
- * time (2026-12-25: the summary at :01.753, the answer at :01.722), and the old card would keep the reply unread. Pure.
+ * time (the summary some milliseconds after the answer), and the old card would keep the reply unread. Pure.
  */
 export function repliedSeen(t: OrgThread, ns: readonly NamedReply[], shared?: ReadonlySet<string>): Array<Required<AckSeen>> {
   const said = (text: string): string => norm(splitEarlier(text).head || text), requests = requestsOf(t as unknown as RequestThread);
@@ -143,7 +143,7 @@ export const requestSeen = (t: OrgThread, its: readonly ThreadRequestView[], by:
 
 /**
  * The one reply the box `box` drew on his card when its Acknowledge read `at`: his words from there reply to it, and read it
- * alone (2026-12-25: he replied to an update, the answer beside it was marked in its place, and the update stayed unread).
+ * alone (else a reply to an update could mark the answer beside it in its place and leave the update unread).
  * Two of one time: the box's own answer. Null: the box drew none the thread keeps under that time (it changed since), a
  * decision, or the first post. Pure.
  */
@@ -161,7 +161,7 @@ export function replyDrawn(t: OrgThread, box: string, at: string): { id: string;
  * decision the thread waits on: one of the named replies of the box's request is that decision (its
  * id, or neither has one). The old layer then reads them as his answer, as the request layer does
  * (thread-requests-write.ts boxAsk), so the thread leaves needs and no later write of the node asks it
- * again (round 3). Pure.
+ * again. Pure.
  */
 export function boxAnswersDecision(t: OrgThread, re: string, names: readonly string[]): boolean {
   if (t.state !== 'needs' || t.closed) return false;

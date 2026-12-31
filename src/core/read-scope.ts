@@ -1,11 +1,11 @@
 /**
  * One read, as a scope: what a read asks the file system for once, it gets once.
  *
- * A read of Main's Threads (GET /api/v1/tasks/:id/threads) asked about the same few files again
- * and again: each node's threads file about 25 times quiet and 48 under load (threads-sync.ts
- * syncFromJson, its stat), config.yaml 9 to 12 times (config-store.ts readConfigDoc, an open, a
- * stat and a close each). Every one of those is a trip to the thread pool and back, and on a loaded
- * host each way back waits for a CPU again: about 1.1 s of a 1.3 s read (2026-12-15, his data).
+ * Without a scope, a read of Main's Threads (GET /api/v1/tasks/:id/threads) asks about the same few
+ * files again and again: each node's threads file (threads-sync.ts syncFromJson, its stat) and
+ * config.yaml (config-store.ts readConfigDoc, an open, a stat and a close each). Every one of those
+ * is a trip to the thread pool and back, and on a loaded host each way back waits for a CPU again,
+ * so the repeats can take most of the read's time.
  *
  * Inside a scope, `onceInRead(key, gen, read)` runs `read` once per key and generation and hands
  * every later caller in the same scope the same promise; `forgetInRead` drops a value no later caller

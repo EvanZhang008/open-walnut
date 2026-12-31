@@ -10,16 +10,15 @@
  * The CLI's turn-lifecycle events (`result`, `session_state_changed`, `task_*`)
  * are STDOUT stream-json output. They are captured ONLY into the daemon's stream
  * file (STREAMS_DIR/<sid>.jsonl); the canonical ~/.claude/projects JSONL contains
- * ZERO of them (verified across all four incidents + 10 live sessions). A v1 of
- * this module read the canonical JSONL via recoverStateFromJsonl() — its
- * workStatus was therefore ALWAYS undefined on real data and the convergence
- * never fired. Do not regress to a canonical-JSONL evidence source.
+ * ZERO of them. Reading the canonical JSONL via recoverStateFromJsonl() would
+ * leave workStatus ALWAYS undefined on real data, so the convergence would
+ * never fire. Do not regress to a canonical-JSONL evidence source.
  *
  * ── The stream file is authoritative for turn ENDS, but BLIND to turn STARTS ──
  * The CLI never echoes stdin user messages to its stream-json stdout, so a turn
  * started by a plain-text FIFO send leaves NO anchor line. Two compensations,
- * both required (this module's SECOND incomplete-evidence incident — the first
- * was the canonical-JSONL regression above; inc-1783644415695 was this one:
+ * both required (there are two incomplete-evidence failure modes: the
+ * canonical-JSONL one above, and this one:
  * the backward anchor scan landed on a PREVIOUS turn and force-converged a
  * working session to a day-old error, three times in one day):
  *   1. The daemon appends a walnut-injected marker line at every FIFO delivery
@@ -132,8 +131,8 @@ export interface SessionTailFold {
   cronJob?: CronJobFacts & { toolUseId?: string; cron?: string }
   /** Latest confirmed ScheduleWakeup fire time in the window (epoch ms).
    *  Matched unpaired on `tool_use_result.scheduledFor` — unique to the tool.
-   *  While in the future the session is deliberately mid-job (user decision
-   *  2026-09-01, inc-1788284320937), so the reconciler must not converge its
+   *  While in the future the session is deliberately mid-job (the timer will
+   *  re-invoke the model), so the reconciler must not converge its
    *  'running' record to idle (mirrors daemon-fold's wakeupAt and the
    *  snapshot projection). Best-effort like cronActive: a schedule in an
    *  earlier-than-window turn is invisible, but the arming line always sits
@@ -1039,14 +1038,14 @@ export async function reconcileProcessStatus(
 
   if (!fold.turnEnded) return { converged: false, reason: 'turn-not-terminal' }
   // A detached (run_in_background) task is real work in flight: the record's
-  // 'running' is TRUTHFUL even though the turn settled around it (user decision
-  // 2026-08-28, inc-1787893885321). Converging it to idle here would fight the
+  // 'running' is TRUTHFUL even though the turn settled around it.
+  // Converging it to idle here would fight the
   // snapshot lane, which projects detachedBgCount>0 as 'running'.
   if (fold.detachedBgCount > 0) {
     return { converged: false, reason: 'detached-bg-running' }
   }
-  // An armed ScheduleWakeup is the same shape (user decision 2026-09-01,
-  // inc-1788284320937): the model ended its turn only to be re-invoked by the
+  // An armed ScheduleWakeup is the same shape:
+  // the model ended its turn only to be re-invoked by the
   // timer, so the record's 'running' is truthful. Converging it here would
   // fight the snapshot lane's clock-driven projection. An expired wakeup does
   // not veto — that is exactly the "never fired" debt this function collects.

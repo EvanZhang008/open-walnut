@@ -7,9 +7,8 @@
  * only removes a row when a manifest stops naming it, under the half rule
  * (replication/kind.ts): a manifest that removes most of the copy is refused,
  * because the leader may have lost its store. A copy that missed rounds for a
- * day or two (its server was down) then holds only rows the Mac pruned since,
- * and every round was refused, forever (2026-10-26 to 10-28: 413 of 413 rows
- * on clouddev, about 340 refusals a day). The manifest now carries the
+ * long time (its server was down) can then hold only rows the Mac pruned since,
+ * and every round would be refused, forever. The manifest therefore carries the
  * leader's window (`requestsWindowOf`) and the copy works out which rows it
  * would remove that this retention explains (`prunedByLeader`). Those go
  * without counting toward the half rule; the rest still do, so a leader that
@@ -17,9 +16,9 @@
  *
  * "A full store" is counted in the leader's rows, not in the manifest's: a host's
  * manifest leaves out the rows of tasks kept local (host-private.ts), so a full
- * store of 500 named 363 to a host, the copy took it for a store under its cap
- * and refused every round again (2026-12-19 to 12-22: 467 of 467 rows on a
- * laptop that had been away).
+ * store can name fewer than MAX_REQUESTS rows to a host. Counting only the named
+ * rows would make the copy take it for a store under its cap, and a host that
+ * was offline for a while would refuse every round.
  *
  * No imports with side effects: the requests copy kind loads this on every
  * follower.

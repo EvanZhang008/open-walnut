@@ -368,8 +368,8 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
       if (r.kind !== 'ask' || r.undecided) return r;
       if (takenOff) {
         if (answer && !answer.onQuestion?.thanks && !r.keptOpen && askStands(r, before)) { changed = true; return settledBy(r, answer); }
-        // It asks nothing any more, so it is no longer his to read either (2026-12-24, the user's own card: a
-        // question the node had taken back, its choices gone, still read "Need you to read" above the words that took it back).
+        // It asks nothing any more, so it is no longer his to read either: a question the node took back, its choices
+        // gone, must not still read "Need you to read" above the words that took it back.
         if (history && !r.acted && !r.keptOpen && askStands(r, before)) { changed = true; return wasAsked(r, at); }
         if (!r.keptOpen) return r;
         changed = true;
@@ -997,14 +997,14 @@ export function numbersDue(t: OrgThread): boolean {
 /**
  * Mark the replies he acted on: `all` (the whole card), or each box he named: a message of his, `opener`
  * (the first post), `description` (the summary's replies); only replies said by the time he saw (`at`).
- * A message's box reads the words it shows, not all its request holds (saidIn; 2026-12-24, the user's card: his reply
- * to one answer marked the update beside it, which then said Acknowledged with no press of his). `named`: the press names its
- * replies too, so a box beside them reads what was said at that very time and nothing older: his Acknowledge of the newest
- * update read one he had not seen, on another item (2026-12-25).
+ * A message's box reads the words it shows, not all its request holds (saidIn): a reply to one answer must not mark the
+ * update beside it, which would then say Acknowledged with no press. `named`: the press names its
+ * replies too, so a box beside them reads what was said at that very time and nothing older: an Acknowledge of the newest
+ * update must not read an unseen one on another item.
  */
 function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, shared: () => ReadonlySet<string>, only?: (r: ThreadReply) => boolean, pressed = false, named = false): void {
   if (seen !== 'all' && !seen.length) return;
-  // The requests whose replies answer another one too, looked for once: with every request read again for each name, a thousand held the server 11 s.
+  // The requests whose replies answer another one too, looked for once: with every request read again for each name, a thousand names would hold the server for seconds.
   const linked = e.keys().filter((k) => e.head(k)?.replies().some((r) => r.for?.length));
   if (seen === 'all') { for (const key of e.keys()) stampRequest(e, key, undefined, at, how, only, pressed, linked); return; }
   // Marking a reply changes no exchange: they are worked out once for all he named.
@@ -1029,12 +1029,12 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, sh
  * place, a summary or the first post, only when they are that answer's own, or it is the summary now. An answer the write's read marks leave
  * unread (it changed after he saw it) stays his to read. One that stands on another thread's card (`shared`) has no box
  * here to read it by, so it is read with the rest. A close reads all of it. `away`: the reply is under another request
- * that one answer covered together with this box's: only that answer itself is read there, never its older words (2026-12-25:
- * his line under one item read three answers under another, which then folded away). Pure.
+ * that one answer covered together with this box's: only that answer itself is read there, never its older words:
+ * a line under one item must not read other answers under another, which would then fold away. Pure.
  */
 function saidIn(t: OrgThread, box: string, shared: () => ReadonlySet<string>, all: ReturnType<typeof exchangesOf<OrgThread['messages'][number]>>): (r: ThreadReply, away?: boolean) => boolean {
   if (box === 'description') {
-    // Up to the summary he saw: one that came while he typed is not read by his words (2026-12-24, the user: "he read it or he did not").
+    // Up to the summary he saw: one that came while he typed was not on screen, so his words do not mark it read.
     const read = t.closed ? undefined : t.entriesRead?.description ?? '';
     return (r) => r.from === 'summary' && (read === undefined || r.at <= read);
   }

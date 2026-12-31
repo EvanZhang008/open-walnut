@@ -1,29 +1,29 @@
 /**
- * A session's waiting is a snooze (2026-12-24, the user: wait and snooze are the same, a session and a
- * person both use it, and when it runs out the session is told to look again). So a thread a session leaves
+ * A session's waiting is a snooze: wait and snooze are one mechanism, used by a session and a person alike,
+ * and when it runs out the session is told to look again. So a thread a session leaves
  * waiting (pending) always has a time: the one it gave (thread_update `snooze`, a card line's `until`), the
  * one that still runs, or a default. At that time the session is woken (thread-snooze-wake.ts), so nothing
  * waits with nobody to look at it.
  *
  * THE one place that says which times are a default (ThreadSnoozed.byDefault) and what one is worth. A time
- * nobody chose costs its session a turn and says nothing of when the work can go on (2026-12-25), so:
- *  - it is one fixed time, a day, whatever the thread says (three steps to choose from until 2026-12-27);
- *  - it goes on until something changes (his message, words for him, work on it, a time that was chosen): each
+ * nobody chose costs its session a turn and says nothing of when the work can go on, so:
+ *  - it is one fixed time, a day, whatever the thread says;
+ *  - it goes on until something changes (the user's message, words for the user, work on it, a time that was chosen): each
  *    wake, a chosen time's too, leaves the next one on the thread, so a session with nothing new writes
  *    nothing, and a thread it left without a word is not forgotten;
  *  - the defaults of one session end together, at the earliest of them: one wake, not one each, and none waits past
- *    its time (at the latest of them, new ones coming all day held the old ones for ever);
+ *    its time (ending at the latest of them would let new ones hold the old ones for ever);
  *  - a task that is parked (WAITING) has a clock or a trigger of its own that brings it back: its defaults take
  *    that time (`clock`) and wake nobody, so the park stays (thread-wait-settle.ts);
- *  - its task complete, or stopped by him, it ends in silence, and no other task is ever woken for it. Only when its
- *    session failed or is gone does the card say so: he does not know that yet.
- * A snooze of his is his: no write of a session changes one that still runs (threads-model.ts hisSnoozeRuns).
+ *  - its task complete, or stopped by the user, it ends in silence, and no other task is ever woken for it. Only when its
+ *    session failed or is gone does the card say so: the user does not know that yet.
+ * A snooze the user set is the user's: no write of a session changes one that still runs (threads-model.ts hisSnoozeRuns).
  *
  * Asked by the store for every write that is a session's own word (threads-store.ts: a thread_create or
  * thread_update of its own, a card line, a line of its status answer), whatever door it came through. Not a
  * wait of the session's: a write of Walnut's own that sets a thread aside, one that waits while another task
- * asks him, the card Walnut opened for the task's own question while it holds it (it waits on him), one folded under a new decision, one whose work the node says goes on (placed so since his Acknowledge, and he wrote nothing since: isKnown). Whatever else left a
- * thread waiting with no time (one from before this rule, his Acknowledge of the news on it), the step of the
+ * asks the user, the card Walnut opened for the task's own question while it holds it (it waits on the user), one folded under a new decision, one whose work the node says goes on (placed so since the user's Acknowledge, with nothing written by the user since: isKnown). Whatever else left a
+ * thread waiting with no time (one stored without a time, the user's Acknowledge of the news on it), the step of the
  * snoozes finds it and gives it one (waitsUntimed, thread-wait-settle.ts), so none is ever without.
  */
 import { holdsItsAsk } from './held-marks.js';

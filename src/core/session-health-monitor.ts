@@ -1518,14 +1518,13 @@ export class SessionHealthMonitor {
       // expensive probes. Forget the episode too, so the NEXT one warns again
       // (either activity recovered or this session was never close).
       //
-      // Ordering, not throttling, is the fix. The idle thresholds are 1-2
-      // HOURS, but this loop used to run `isBackgroundWorkActive` — a daemon
-      // RPC (reconcileFromDaemon) — for EVERY session before it ever looked at
-      // how idle the session was. Serial, ~90ms each: at 71 live sessions the
-      // idleTimeout phase alone measured 6.0-6.6s of a 10s check(), and
-      // check() runs on the web event loop every 30s. That is what "I type and
-      // Walnut freezes for a second" was (2026-09-01: 206 of 220 event-loop
-      // stalls named health-monitor.check, worst 2.7s). The daemon pull is NOT
+      // Ordering, not throttling, is what keeps this cheap. The idle thresholds
+      // are 1-2 HOURS, while `isBackgroundWorkActive` is a daemon RPC
+      // (reconcileFromDaemon). Running it for EVERY session before looking at
+      // how idle the session is would be serial, so its cost grows with the
+      // number of live sessions and can reach seconds per check(). check() runs
+      // on the web event loop every 30s, so that cost stalls the event loop and
+      // makes typing in the UI lag. The daemon pull is NOT
       // lost: reconcilePendingBackgroundTasks() already runs it for every
       // session, in PARALLEL, earlier in the same tick (one still running past its
       // probe ceiling counts as outliving work above, so it is never reaped on it).

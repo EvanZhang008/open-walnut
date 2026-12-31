@@ -85,11 +85,11 @@ const CARD_PEOPLE = 'Write to him as "you", others by role. ';
 const CARD_REST = CARD_ID + CARD_SEEN
   // Its kind, why and 1 to 5 options are said, not left to the refusal, which comes only after the turn.
   + 'A decision he must make, no state: needs="you" ask="<question>" options="Larch; Oak" (1 to 5, your pick first) kind="<user_kind>" why="<why that kind>". '
-  // 2026-12-24, the user: a decision is one message with options. Its words were written, and said again in ask= or on a card of their own.
-  // 2026-12-28: an update that says to wait and, an hour later, the decision that says it all again are two messages to read for one choice (ask-beside-reply.ts).
-  // Trial, 5 made-up cards on the model sessions run on: the old sentence took the update off 0 of 10 times and 3 decisions left out a point still
-  // true; this one 15 of 15, none left out. "Its matter" or "its Request" said another question's unread message again, 18 of 20 times; "that question, no other" 0 of 10.
-  // 2026-12-27: no question is read out of his card's words any more, so the line gives it.
+  // A decision is one message with options: its words are not said again in ask= or on a card of their own, or one choice is read twice.
+  // An update that says to wait and a later decision that says it all again are two messages to read for one choice (ask-beside-reply.ts).
+  // The sentence says "all unread" so that the decision replaces the update and leaves out no point still true. It says "that question, no other"
+  // because "its matter" or "its Request" makes a session say another question's unread message again.
+  // No code reads a question out of the card's words, so the line gives it.
   + 'Its words hold all unread of that question, no other (covers="yes"): he reads one. '
   // An answered question is not asked again. Said with its why, never enforced by a refusal. "Never ask again"
   // alone lets a session go ahead on terms nobody agreed to, so changed terms are asked again.

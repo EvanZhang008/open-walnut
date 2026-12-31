@@ -1,27 +1,27 @@
 /**
- * A thread put aside until a time wakes a session at that time, so its work goes on (2026-12-24, the
- * user: a session can set a thread to wait, and be woken when the time comes). Before it only the card
- * came back, and a pending one with nothing unread not even that.
+ * A thread put aside until a time wakes a session at that time, so its work goes on: a session can set
+ * a thread to wait and rely on being woken. Bringing back only the card would not be enough, since
+ * nothing resumes the work, and a pending card with nothing unread would not come back at all.
  *
  * Due: the snooze's time passed on an open thread with nothing new since it was set (thread-view.ts
- * newsSince, the rule that ends a snooze early). So a close, an unsnooze, his message or an answer in
+ * newsSince, the rule that ends a snooze early). So a close, an unsnooze, a user message or an answer in
  * between needs no code here, and each snooze is dealt with once (`ended`, on the snooze itself: a new
  * snooze has none).
  *
- * Who is woken: the task that set it, else (he set it, or that task cannot be woken) the task that holds
- * the thread. A task that is COMPLETE, in a team he stopped or with a session he stopped is never woken. A
+ * Who is woken: the task that set it, else (the user set it, or that task cannot be woken) the task that holds
+ * the thread. A task that is COMPLETE, in a team the user stopped or with a session the user stopped is never woken. A
  * session in a turn is not told: that turn may close or answer the thread, so it is judged again a minute
  * later. One that failed and may come back (a host, a retry) has its snooze wait for it. Where the threads of the
  * holding task are off nobody can write on the card, so nobody is woken.
- *   - His own snooze wakes it too (2026-12-24, the user: when it runs out the session is told to check it
- *     again). The card is back in his sight (backToHim), and the note says so: the session looks whether it still holds.
- *   - Nobody can be woken and the card is not back in his sight: it says so in a message of its own, unread, so
- *     it stands where his other ended snoozes come back, and never stays put aside unknown to anyone. What
+ *   - A snooze set by the user wakes it too, because the thread may be out of date by then. The card is back
+ *     in the user's sight (backToHim), and the note says so: the session checks whether it still holds.
+ *   - Nobody can be woken and the card is not back in the user's sight: it says so in a message of its own, unread,
+ *     so it stands where other ended snoozes come back, and never stays put aside unknown to anyone. What
  *     the card said before stays on it.
- *   - The woken session's next write places the card: a result or a question brings it to him, `working`
- *     keeps it out of his sight, a new snooze starts over.
+ *   - The woken session's next write places the card: a result or a question brings it to the user, `working`
+ *     keeps it out of sight, a new snooze starts over.
  * Several threads due for one session are one note, so one turn. A step starts at most WAKES_PER_STEP
- * sessions, the longest due first, and the rest wait WAKE_GAP_MS: a start after a night off is no crowd.
+ * sessions, the longest due first, and the rest wait WAKE_GAP_MS: a start after a long downtime is no crowd.
  *
  * No clock of its own: thread-recheck.ts runs this on its pass, and plans its next run at nextSnoozeEnd
  * when that is sooner. The times are kept (thread-snooze-times.ts) from every write of

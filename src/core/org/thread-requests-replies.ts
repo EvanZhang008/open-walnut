@@ -2,21 +2,21 @@
  * Replies of the requests write layer (thread-requests-write.ts): the node's words a write put in a
  * thread become ONE reply under ONE request.
  *
- * - An answer slot on a message (or on his reaction, for the request it reacts to) not marked filed
+ * - An answer slot on a message (or on a user reaction, for the request it reacts to) not marked filed
  *   (RequestFields.answerFiled) and whose words no reply of that request holds is a new reply, on any
  *   write that is no move: so an answer written while the switch was off, or by an older release, is
- *   filed at the next write (review 2026-12-08, finding 3). The mark, never the words, says it was
- *   filed, so a split or a merge never files it again (round 2, N3, N6, N7).
+ *   filed at the next write. The mark, never the words, says it was
+ *   filed, so a split or a merge never files it again.
  * - One answer on several requests is one reply under the newest, naming the others, also when its doors
  *   file it in several writes (storedOnce: every answer and summary a write files goes through it).
  * - The node's summary, when this write changed it and it is not made only of the summaries of the
  *   threads a merge or split in this write moved messages between (a carried note is no new words),
- *   under the thread's newest request; a longer summary over a reply he acted
- *   on is a new reply (review round 2, N2).
- * - A decision put to him (entered, changed, or kept by no reply yet) as an ask reply; the same question
- *   again while he has not answered it, that same reply; asked again in other words, a reply that
- *   replaces the old asking, which stays behind it, read (2026-12-23: it was overwritten); a new
- *   decision after he answered one is a new reply, whatever its words (finding 1).
+ *   under the thread's newest request; a longer summary over a reply the user
+ *   acted on is a new reply.
+ * - A decision put to the user (entered, changed, or kept by no reply yet) as an ask reply; the same question
+ *   again while it is unanswered, that same reply; asked again in other words, a reply that
+ *   replaces the old asking, which stays behind it, read, so it is never overwritten; a new
+ *   decision after an answered one is a new reply, whatever its words.
  * - A reply never holds the card's earlier note: its older words are a reply already, or become one of
  *   their own before it (withoutNote, fileOlder).
  * - The first post's own words given again with it (thread-one-body.ts) are the first post: a decision
@@ -107,14 +107,13 @@ function saidLater(e: Edit, r: ThreadReply, says: ReplySays & { said?: true }): 
 }
 
 /**
- * THE ONE RULE for two texts, and where a reply stands (2026-12-23). The place of a reply was guessed
- * from pieces of text, and each guess lost words or moved a reply: "No" to his second question was read
- * as said by the answer to his first ("Nothing changed..."), and a summary that went on from an answer
- * took that answer away from the message it answers. So:
- *  - ACROSS his messages a name joins or moves, never words. Answers named to two of his messages are
+ * THE ONE RULE for two texts, and where a reply stands. Pieces of text cannot say where a reply
+ * belongs: a short answer to one question can be a prefix of the answer to another, and a summary that
+ * goes on from an answer would take that answer away from the message it answers. So:
+ *  - ACROSS the user's messages a name joins or moves, never words. Answers named to two messages are
  *    two replies, but the part and the whole of one chat message: its id (sameWrite) says they are one,
  *    and that the part stands in the whole confirms it. The reply then goes under the later message.
- *  - WITHIN one message of his, in one session, a text that stands in a fuller one as whole sentences
+ *  - WITHIN one user message, in one session, a text that stands in a fuller one as whole sentences
  *    (thread-text-stands.ts standsIn) is that reply, whichever came first, and the fuller text is kept.
  *    Two doors of one write in other words are one reply too, the longer and what only the other says.
  *  - A write that names no message and begins with an unread reply of its session is that reply grown:
@@ -261,7 +260,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   const came = before ? (t.was ?? []).filter((id) => !before.was?.includes(id)).flatMap((id) => were.get(id) ?? []) : [];
   if (came.length) carried = [...(carried ?? []), ...[before!, ...came].flatMap((x) => [descriptionOf(x) ?? '', x.opener?.text ?? ''])];
   if (base && latest) {
-    // A decision is a reply like any other (2026-12-26, the user): of the requests its line names, else of the one that waits, else of none of several.
+    // A decision is filed as a reply like any other, so it always has a request: of the requests its line names, else of the one that waits, else of none of several.
     const askedAt = (given: Filing): [string, Filing] => {
       const ev: Filing = said?.alone ? { ...given, alone: true } : given;
       if (place && !place.replaces) return [place.key, { ...ev, ...(place.for ? { for: place.for } : {}) }];
@@ -995,20 +994,20 @@ function besideAsked(e: Edit, ev: ReplyEvent, before?: OrgThread | null): (r: Th
 const putsAgain = (ev: ReplyEvent, before?: OrgThread | null) => (r: ThreadReply): boolean => r.kind === 'ask' && r.askId !== before?.askId
   && ((!!r.askId && r.askId === ev.askId) || sameDecisionExactly({ ask: r.ask ?? r.text, options: choicesOf(r).map((c) => c.label) }, { ask: ev.ask ?? ev.text, options: choicesOf(ev).map((c) => c.label) }));
 /**
- * `ev` puts such a question again, one left open or one he answered, while the card's own waits (in needs, or left open): that one waits on, for the agent put no other in
+ * `ev` puts such a question again, one left open or one the user answered, while the card's own waits (in needs, or left open): that one waits on, for the agent put no other in
  * its place. Read before `ev` is filed, which
  * ends the earlier asking under the same message. Pure.
  */
 const ownWaitsOn = (e: Edit, ev: ReplyEvent, before?: OrgThread | null): boolean => !!before?.askId && before.askId !== ev.askId && asksDecision(before) && !sameQuestionText(before, ev)
   && e.keys().some((k) => e.head(k)!.replies().some((r) => putsAgain(ev, before)(r) && (decisionSettled(r) ? hisOwnAct(r.acted?.how) : !!r.undecided)));
 /**
- * The thread asks one decision at a time, so the one asked now takes over each other asking he has not
- * answered: the same decision under an older request of his (his question about it came between), and
- * one with another id, on any request, also when the new one has none (another task's line, 2026-12-26: he had two to decide). Each stays, history, read (askStands ends it by its id too, but
- * only while the new id is on the thread). Both open, one decision counted as two (2026-12-23). `own`: the id of the
+ * The thread asks one decision at a time, so the one asked now takes over each other unanswered
+ * asking: the same decision under an older request (a question about it came between), and
+ * one with another id, on any request, also when the new one has none (another task's line), or two would wait at once. Each stays, history, read (askStands ends it by its id too, but
+ * only while the new id is on the thread). Both left open, one decision would count as two. `own`: the id of the
  * decision the thread asked before this one. A question it keeps open already, asked again word for word with its choices, is that one asked
  * once more: it takes its own earlier asking alone, and the thread's own (`before`) is left open beside it (undecided-write.ts
- * keepUndecided), for the agent put no other in its place (2026-12-27).
+ * keepUndecided), for the agent put no other in its place.
  */
 function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string, other: (r: ThreadReply) => boolean, waited: boolean, before?: OrgThread | null): void {
   let words = false;

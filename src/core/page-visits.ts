@@ -1,9 +1,9 @@
 /**
  * Local page-use counts: which web pages and Settings panes the user opens, and when.
  *
- * Why (2026-10-31, the user): Settings had grown panes nobody opened in a year, and
- * pruning them was guesswork. Every page and Settings pane now records a visit here, so
- * the next pruning reads facts ("Page use" in Settings > Diagnostics).
+ * Why: without counts, deciding which Settings panes are unused is guesswork. Every page
+ * and Settings pane records a visit here, so pruning can rely on facts ("Page use" in
+ * Settings > Diagnostics).
  *
  * Rules, all on purpose:
  * - Machine-local and private: `WALNUT_HOME/local/page-visits.json` (`/local/` is out of

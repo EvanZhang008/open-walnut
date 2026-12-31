@@ -1,7 +1,7 @@
 /**
- * What the user hears about tasks Walnut kept out of a service: one line a day, to Main
- * (2026-11-02, from the user's 12-hour review: three decision letters in four hours, all unread,
- * though the safe choice was applied and nothing waited on him).
+ * What the user hears about tasks Walnut kept out of a service: one line a day, to Main. A letter
+ * per task would only add noise, since the safe choice is already applied and nothing waits on
+ * the user.
  *
  * A task the rules keep local is already safe: it stays in Walnut with all of its content, and its
  * Sync row (the task menu) sends it whenever the user wants. So nothing asks the user. Each kept

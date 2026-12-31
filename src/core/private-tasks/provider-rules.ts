@@ -1,9 +1,8 @@
 /**
- * What a task must pass before it syncs to each task provider (2026-11-01, the user: "a task
- * provider section ... for all the task plugins we automatically support this, so it shows each
- * plugin and the user can define the rules, hard rules or AI rules, for it to eval and just
- * return pass or fail, with reasons"). Earlier the same day the check ran for every service and
- * pulled the user's own tasks out of his personal list.
+ * What a task must pass before it syncs to each task provider. Every task plugin gets its own
+ * rules automatically, hard rules and an AI rule; a check returns pass or fail, with reasons.
+ * The rules are per provider because one check for every service would also pull the user's own
+ * tasks out of a list only the user reads.
  *
  * Per provider (`private_tasks.providers[<plugin id>]`, Settings > Task providers):
  *   - `check`: whether anything is checked. Default = the plugin manifest's `syncAudience`: off
@@ -54,10 +53,9 @@ export function resolveSyncRules(
   const legacy = cfg?.audience?.[provider];
   const set = typeof own.check === 'boolean' ? own.check : legacy === 'self' ? false : legacy === 'shared' ? true : undefined;
   const words = Array.isArray(own.words) ? own.words : cfg?.words ?? [];
-  // Walnut's default AI rule is written for a service others read (it keeps out the user's own
-  // matters, a side project included): for one only the user reads it would fail their own work
-  // (2026-11-02: every Walnut task was pulled out of the user's personal list once its check was
-  // on), so there it starts off; the user can still turn it on.
+  // DEFAULT_AI_RULE is written for a service others read, so it fails every topic it lists. In a
+  // service only the user reads, those tasks belong in the list, and the rule would pull them out
+  // once the check is on. So there it starts off; the user can still turn it on.
   const ai = typeof own.ai === 'boolean' ? own.ai : cfg?.model_check !== false && checkDefault;
   const aiRule = typeof own.ai_rule === 'string' && own.ai_rule.trim() ? own.ai_rule.trim() : DEFAULT_AI_RULE;
   return { provider, check: set ?? checkDefault, checkSet: set !== undefined, checkDefault, words: words.filter((w) => typeof w === 'string'), ai, aiRule };

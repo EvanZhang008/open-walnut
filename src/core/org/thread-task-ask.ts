@@ -1,8 +1,8 @@
 /**
  * A thread that waits on him (needs) for a decision a task of the node's team already asks him is
- * a pointer to that task's ask, never a second ask (2026-11-15: a lead's thread in needs repeated,
- * in other words, the review question its linked task already held in Needs you, so he saw one
- * decision twice and the counts said two).
+ * a pointer to that task's ask, never a second ask: a lead's thread in needs that repeats, in other
+ * words, the question its linked task already holds in Needs you would show one decision twice and
+ * count it as two.
  *
  * Projected on every read, never stored: the read shows the thread as `pending` with `askedIn`
  * naming the task (every client, an older phone included, already keeps pending out of his sight,
@@ -13,13 +13,12 @@
  * Only the node says so, because a pointer hides an ask: it named the task (patch `ask_owner`, stored as
  * `askOwner` with that task's decision id and words then), and that holds while that task asks the same
  * decision (the same decision id, else its question word for word as named). The words of the thread and of
- * a task it is linked to are never compared (2026-12-28): "Go ahead?" of a lead and of its subtask are two
+ * a task it is linked to are never compared: "Go ahead?" of a lead and of its subtask are two
  * decisions until the lead says they are one, and with no word both show.
  * A thread whose result waits to be read (answered) asks nothing, so holding it hides no ask
- * (thread-subject-pairs.ts, `via: 'thread'`): 2026-11-24, the user: "why the fuck there are so many dupciated
- * thread". His VP's card was his own request with the designs' result on it, beside the card of the
- * task it was handed to, which asked him to pick; he answered on the VP's and the task's kept
- * waiting. While a linked task asks him on a thread of its own Threads, the node's result nearest
+ * (thread-subject-pairs.ts, `via: 'thread'`). Shown side by side, a node's result card and the card
+ * of the task the work was handed to look like duplicates, and an answer given on the node's card
+ * leaves the task's waiting. While a linked task asks him on a thread of its own Threads, the node's result nearest
  * that thread's title waits behind it, and stays there once he answered it there, until the node
  * writes it again. Two asks never hide one another this way: both show.
  * Such a pointer stays, quiet (`answered`) once the decision was settled in that task and it
@@ -179,8 +178,7 @@ export function askOwnerKept(before: Pick<OrgThread, 'ask' | 'title'>, next: Pic
 /**
  * The task `ref` (an id or a unique prefix of one) names for ask_owner: one of `around` (the node's
  * tree, task-tree-index.ts treeAround), or for a task with Threads on that is no Org node any task
- * below it (2026-11-23: such a task naming its own subtask was refused). None when nothing or
- * several match. Pure.
+ * below it, so such a task can name its own subtask. None when nothing or several match. Pure.
  */
 export function askOwnerTask<T extends Pick<Task, 'id' | 'parent_task_id'>>(ref: string, node: Pick<Task, 'id' | 'org_role'>, around: readonly T[], all: readonly T[]): T | undefined {
   const pool = new Map(around.map((t) => [t.id, t] as const));
@@ -209,7 +207,7 @@ export function askOwnerOf(taskId: string, node: AreaScoped, task: AskTask | und
   }
   const ask = askOf(task);
   // It asks him on a card of its own Threads: no question of its status to follow, and saying it
-  // "asks nothing" sent a lead away with two cards for one decision (2026-11-25).
+  // "asks nothing" would leave a lead with two cards for one decision.
   if (!ask && asksOnThread(task)) {
     const th = task.user_status?.threads;
     throw new Error(`Task ${taskId} asks the user on a thread of its own${th?.id ? ` (${th.id}${th.title ? ` "${th.title.slice(0, 80)}"` : ''})` : ''}, and ask_owner follows only a `

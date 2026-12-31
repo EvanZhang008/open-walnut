@@ -1,10 +1,9 @@
 /**
- * A routine run that ended with nothing for the user closes itself (2026-11-02, the user through
- * Main: two finished Inbox Triage runs, "Triage · 13:38" and "Triage · 16:38", sat in Needs you
- * with no letter and no hand-off until Main completed them by hand).
+ * A routine run that ended with nothing for the user closes itself. Otherwise a finished run with
+ * no letter and no hand-off would stay in Needs you until it is completed by hand.
  *
  * The triage bookkeeping (triage/runs.ts) closes a run on its session's `session:result`, but a
- * turn can end without one: the 13:38 run's process died at spawn, came back, and its turn end was
+ * turn can end without one: when a run's process dies at spawn and comes back, its turn end may be
  * seen only by the 30-second snapshot pull, which hands the task back without that event. So the
  * close keys off the task's own status, the one every surface reads: a run task (made by a routine,
  * `routine_start`) standing in NEED_ACTION whose status asks the user nothing (ToRead `result` or

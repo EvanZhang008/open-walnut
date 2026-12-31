@@ -1,6 +1,6 @@
 /**
- * What an agent, or Walnut, did to a thread that he can take back with one press (2026-12-24, the
- * user: merging and moving is done by the AI only, and can be undone). One function reads a thread and
+ * What an agent, or Walnut, did to a thread that the user can take back with one press. Only the AI
+ * merges and moves threads, so each such change needs an Undo. One function reads a thread and
  * the records of its node into those changes, newest first; the thread list serves them on each row
  * (`undoable`, additive), the card draws the newest with who did it and one Undo
  * (web ThreadUndoLine.tsx, ThreadParentLine.tsx), and the Undo's own door

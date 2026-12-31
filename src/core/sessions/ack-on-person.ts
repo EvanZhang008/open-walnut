@@ -3,13 +3,13 @@
  *
  * The agent-ack line (`<walnut-turn status="agent-ack"/>`, lib/turn-end-marker.ts) is how a session
  * answers a notice between agents that needs nothing; the prompt says it is never for a turn the
- * user started. 2026-12-03, a lead's chat: his words from his phone came in one line under a status
- * notice, and twice the session answered with that line alone, so he got no answer. Words first
+ * user started. A person's words can share one line with a status notice, and a session that answers
+ * such a line with the agent-ack line alone leaves the person with no answer. Words first
  * (person-words-first.ts) makes that rarer; this makes it never stay so, whatever the line held.
  *
- * Kept per row of his, never per session: he may send a second message while the first one's turn
+ * Kept per person's row, never per session: a second message may be sent while the first one's turn
  * runs, and the CLI may hold it for the next turn; each row is judged by the turn that took it.
- *   1. A row of his (ack-on-person-rows.ts) reported delivered (`session:messages-delivered`, every
+ *   1. A person's row (ack-on-person-rows.ts) reported delivered (`session:messages-delivered`, every
  *      runner's proof the CLI has the line) is remembered, with the turn generation the runner
  *      expects to answer it.
  *   2. Which turn took it is the CLI's own word where it gives one (`session:user-line`, the line's
@@ -18,7 +18,7 @@
  *      (`lineLifecyclePid` of its live process).
  *   3. At the Stop hook (GET /api/v1/me/open?hook=stop, ackOnPersonAtStop): a row the buffered turn
  *      took, after whose line it wrote only the agent-ack line, sends the turn back with
- *      ACK_ON_PERSON_REASON, and the CLI goes on in the same turn to answer him. Once per row.
+ *      ACK_ON_PERSON_REASON, and the CLI goes on in the same turn to answer the person. Once per row.
  *   4. At the turn's end (`session:result`): the rows that turn took are taken out at once, before
  *      anything awaits (a line taken meanwhile belongs to the next turn, and a second result finds
  *      none), then judged; a row still waiting in the CLI stays for its own turn. One that still

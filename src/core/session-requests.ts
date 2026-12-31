@@ -1081,11 +1081,11 @@ const CLOCK_FILE = path.join(WALNUT_HOME, 'local', 'session-request-clock.json')
 export const DOWNTIME_GAP_MS = 3 * 60_000;
 
 /**
- * Walnut was not running from the last sweep to `now` (stopped, or the Mac asleep): no target
+ * Walnut was not running from the last sweep to `now` (stopped, or the machine asleep): no target
  * could answer then, so that time does not count against any deadline. Every pending request
  * still running its clock then gets its deadline moved by the gap, and an overdue one not yet
- * reminded gets its reminder moved too. 2026-11-06: the Mac and Walnut were away 02:37 to 06:46
- * UTC, and five OVERDUE notices went out within 12 s of coming back. Returns the gap credited
+ * reminded gets its reminder moved too. Without this, every deadline that passed during a long
+ * gap would send its OVERDUE notice at once on the first sweep after it. Returns the gap credited
  * (0 when there was none). The first sweep ever only starts the clock.
  */
 export async function creditDowntime(now = Date.now(), clockFile = CLOCK_FILE, startedAt = PROCESS_STARTED_AT): Promise<number> {
@@ -1093,7 +1093,7 @@ export async function creditDowntime(now = Date.now(), clockFile = CLOCK_FILE, s
   const last = Number(clock?.aliveAt);
   const gap = Number.isFinite(last) && last > 0 && now - last > DOWNTIME_GAP_MS ? now - last : 0;
   if (gap > 0) {
-    // Away until this process started (a restart), or until now (the Mac asleep, this process
+    // Away until this process started (a restart), or until now (the machine asleep, this process
     // paused). A row gets only the part of it that it lived through: one asked after the restart
     // gets none.
     const awayEnd = startedAt > last ? Math.min(startedAt, now) : now;

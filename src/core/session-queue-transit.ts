@@ -1,9 +1,9 @@
 /**
- * Rows on their way from one session's queue to another place (2026-11-23, the user: a message is
- * never lost, a restart or crash included). An engine switch or a move takes the old session's
- * waiting rows and puts them on the new session minutes later; a host hand takes a session's lines
- * and keeps them until its host says it took them. Taken into the code's memory, a crash or a
- * failed write between the take and the put left a row in no queue at all.
+ * Rows on their way from one session's queue to another place. A message must never be lost, a
+ * restart or crash included. An engine switch or a move takes the old session's waiting rows and
+ * puts them on the new session minutes later; a host hand takes a session's lines and keeps them
+ * until its host says it took them. If the rows were held only in memory, a crash or a failed
+ * write between the take and the put would leave a row in no queue at all.
  *
  * So the rows wait in the queue file itself (QueueStore.transit), under the move's id: the take is
  * one strict write (out of the queue, into the transit), the put is one strict write (out of the

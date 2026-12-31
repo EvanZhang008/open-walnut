@@ -1,17 +1,17 @@
 /**
- * A task's own ask lives on its thread (2026-11-20, the user, on a task that keeps Threads: its one
- * thread read "Done" in the Threads pane while the chat above held the task's ask card waiting for
- * his answer, "the same thing shows twice, one says Done and the other waits for him"). For a task
- * the status question asks about its threads and that is no Org node (status-threads.ts placesAskOnThread), what the task asks
- * him IS that thread's needs state: one card, one decision.
+ * A task's own ask lives on its thread. Kept apart, one matter would show twice with two states: the
+ * thread as Done in the Threads pane, and the task's ask card in the chat still waiting for an
+ * answer. For a task the status question asks about its threads and that is no Org node
+ * (status-threads.ts placesAskOnThread), what the task asks the user IS that thread's needs state:
+ * one card, one decision.
  *
- * The place is stored, the state is read. When a report asks him something (a real FOR_USER_ASK,
+ * The place is stored, the state is read. When a report asks the user something (a real FOR_USER_ASK,
  * with its decision id), Walnut puts that decision on one open thread (`reportAsk` on it): the one
- * the status answer names (FOR_USER_ASK_THREAD), else the thread his newest message was filed to,
+ * the status answer names (FOR_USER_ASK_THREAD), else the thread the user's newest message was filed to,
  * else the only open thread, else none (the ask stays a plain ask, as before). On every read
  * (threads-store.ts withTaskAsks) that thread reads `needs`, with `askId` = the decision id, its
  * summary leading with the question, and `heldAsk` beside it, while the task's own Action needed
- * item still asks that decision; the moment it asks no more (his answer, a newer report, a snooze,
+ * item still asks that decision; the moment it asks no more (an answer, a newer report, a snooze,
  * another decision) the thread reads its stored state again, which its FOR_USER_THREAD lines kept
  * current meanwhile. Nothing is stored as needs, so no phone buzz of its own (the task's ask has
  * its own), no overdue clock of its own (thread-view.ts threadOverdue), and its `needs` count
@@ -209,17 +209,16 @@ export async function markThreadDecision(taskId: string, threadId: string, id: s
 /** The task's question may be put on it: never on a card where his words ended a decision and have no answer yet, whatever the question says (thread-return.ts). */
 const takesAsk = (t: OrgThread): boolean => openNotWaiting(t) && !endedUnanswered(t);
 
-/** The card is another decision's: Walnut opened it for that one, or its letter or Board choice still waits on him. */
+/** The card is another decision's: Walnut opened it for that one, or its letter or Board choice still waits on the user. */
 const notForIt = (t: OrgThread, words: DecisionWords): boolean => askThreadOfAnother(t, words) || notItsItem(t, words);
 
 /**
- * The thread an ask goes on, or null: the one named (if it can take it), else the open thread his
- * newest message was filed to, else the only open thread. `since` (when the decision began to be
- * asked): only what he wrote up to then counts, because an ask older than his message is not about
- * it (2026-11-26, a live trial: a session's standing "send me the next one", asked before he wrote,
- * was put on each thread he then opened, and every answered card read Needs you). So his newest
- * message is the newest one not after it, and the only open thread takes it unless every message
- * of his there came after it. A thread named takes it whatever the times. `decision`: the ask being
+ * The thread an ask goes on, or null: the one named (if it can take it), else the open thread the
+ * user's newest message was filed to, else the only open thread. `since` (when the decision began to
+ * be asked): only what the user wrote up to then counts, because an ask older than a message is not
+ * about it (otherwise a session's standing request for more input would be put on each thread opened
+ * later, and every answered card would read Needs you). So the user's newest message is the newest
+ * one not after it, and the only open thread takes it unless every user message there came after it. A thread named takes it whatever the times. `decision`: the ask being
  * placed; a thread that is another decision's never takes it, nor counts as the only open
  * one (notForIt). Pure.
  */

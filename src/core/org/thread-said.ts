@@ -2,7 +2,7 @@
  * What the node said on a card, for everyone who only wants its words: its answer to a message of the user's (`answerTo`), and the
  * words the card stands on (`cardSays`; `descriptionOf`: the same words whole, however long). Each is a message of the node, stored with its own id and status, and a copy of it is kept
  * where it stood before every message was one (`answer` on his message, `reply` on the card). This module alone knows which of the
- * two is read, so the copies can go without a reader noticing (2026-12-28, the user's rule: every message of the node is one stored
+ * two is read, so the copies can go without a reader noticing (every message of the node is one stored
  * message). A reader that needs a message's id or status asks the messages themselves (thread-requests.ts requestsOf).
  * No other code may read the copies: tests/core/org/old-text-places-ratchet.test.ts. Pure.
  */
@@ -45,7 +45,7 @@ export interface Described { reply?: string; replyWhole?: string; replyEarlier?:
  * A short digest of `reply` (FNV-1a over its UTF-16 units, 8 hex digits). The whole and the earlier
  * note are kept with the digest of the `reply` they were written beside (`replyKey`): a `reply`
  * written since by any other way (an older version's writer, a rollback, a writer that went round
- * the store's) no longer matches, and they read as absent (review round 1, M3). Pure.
+ * the store's) no longer matches, and they read as absent. Pure.
  */
 export function replyKeyOf(reply: string | undefined): string {
   let h = 0x811c9dc5;
@@ -69,8 +69,8 @@ export function descriptionOf(t: Described): string | undefined {
 
 /**
  * The message the card's words are (OrgThread.last), found by its id, where it is on the card still. So whether those words are stored is
- * known by which message they are: the two texts can differ (a turn's end says its block without the question under it), and compared,
- * the words of a decision he had answered came back as a new unread message (2026-12-29). Pure.
+ * known by which message they are: the two texts can differ (a turn's end says its block without the question under it), and comparing them
+ * would bring the words of an answered decision back as a new unread message. Pure.
  */
 export function lastMessageOf<R extends { id?: string }>(t: { last?: string; messages: ReadonlyArray<{ replies?: unknown }>; opener?: unknown }): R | undefined {
   if (!t.last) return undefined;

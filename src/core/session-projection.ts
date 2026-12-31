@@ -565,24 +565,24 @@ export interface ProjectedTranscriptMessage {
   reactions?: Array<{ emoji: string; at: string }>
   /** A `person` row that also carries envelopes (a notice, another session's mail): only the words outside them. */
   personText?: string
-  /** A `person` row (additive, 2026-12-20): the app he sent it from and how he entered it, as its
-   *  `sent-from` hint says (core/sessions/sent-from.ts). Absent on rows sent before it, and when no hint rode. */
+  /** `person` rows only (additive): the app the message was sent from and how it was entered, as its
+   *  `sent-from` hint says (core/sessions/sent-from.ts). Absent on rows that carry no hint, older rows included. */
   sentFrom?: SentFrom
-  /** User rows only (additive, 2026-12-29): the row brings the report of a task whose work ended (core/sessions/line-taken.ts). */
+  /** User rows only (additive): the row brings the report of a task whose work ended (core/sessions/line-taken.ts). */
   taskReport?: true
-  /** User text rows only (additive, 2026-11-06): the queue row id (`qm-…`) this line delivered, when
+  /** User text rows only (additive): the queue row id (`qm-…`) this line delivered, when
    *  Walnut bound it (echo-claims.ts), the same id a client posted the message under, so its waiting
    *  bubble or queue card is replaced by this row by id rather than by text. */
   walnutMessageId?: string
-  /** `aside` rows only (additive, 2026-12-29): said-aloud-row.ts. */
+  /** `aside` rows only (additive): said-aloud-row.ts. */
   saidFor?: string
   saidInstead?: string[]
   saidParts?: SaidPart[]
   /** User text rows only (additive, 2026-10-29): what Walnut added to the row besides
    *  its notes in front (which a client splits from `text` itself): the context blocks
    *  Walnut put first. A client shows them on every message (`ui.show_walnut_additions`,
-   *  default on) or on request. Message hints are never among them since 2026-11-01 (the
-   *  user: "just remove this"): they are for the model. Absent when none. */
+   *  default on) or on request. Message hints are never among them: they are written
+   *  for the model, not for a reader. Absent when none. */
   added?: WalnutAddedItem[]
   /** With `added` context blocks: `text` without them (its notes in front kept), the
    *  person's words to draw. `text` stays whole for an older client. */
