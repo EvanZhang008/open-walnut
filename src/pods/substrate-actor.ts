@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import type net from 'node:net'
 import tls from 'node:tls'
+import { setAwakeTimeout } from '../lib/awake-deadline.js'
 import { QUIET_PORT, type QuietAnswer } from './quiet.js'
 
 export interface RouterOptions {
@@ -83,12 +84,12 @@ export async function getQuiet(socket: net.Socket, actor: string): Promise<numbe
 async function overRouter<T>(o: RouterOptions, actor: string, port: number, answerMs: number, use: (socket: net.Socket) => Promise<T>): Promise<T> {
   const pem = fs.readFileSync(o.credentialFile)
   const socket = tls.connect({ host: o.host, port: o.port, servername: o.serverName, ca: fs.readFileSync(o.caFile), key: pem, cert: pem, ALPNProtocols: ['http/1.1'] })
-  const over = setTimeout(() => socket.destroy(new Error(`the Substrate router did not answer in ${answerMs / 1000} s`)), answerMs)
+  const over = setAwakeTimeout(() => socket.destroy(new Error(`the Substrate router did not answer in ${answerMs / 1000} s`)), answerMs)
   try {
     await new Promise<void>((resolve, reject) => { socket.once('secureConnect', resolve); socket.once('error', reject) })
     await tunnel(socket, o.atespace, actor, port)
     return await use(socket)
-  } finally { clearTimeout(over); socket.on('error', () => {}); socket.destroy() }
+  } finally { over.clear(); socket.on('error', () => {}); socket.destroy() }
 }
 
 export const sendInvite = (o: RouterOptions, actor: string, invite: string): Promise<boolean> =>

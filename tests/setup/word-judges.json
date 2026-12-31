@@ -161,6 +161,7 @@
     "src/model/providers/local-provider.ts#sameLocalModel same",
     "src/ops/day-review.ts#reasonOf words",
     "src/ops/tasks.ts#? words",
+    "src/pods/substrate-driver.ts#NOT_STORED_RE words",
     "src/providers/acp-worker/worker.ts#AUTH_REJECTION_RE words",
     "src/providers/claude-code-session.ts#ClaudeCodeSession words",
     "src/providers/cli-argv-files-core.ts#createCliArgvFiles floor",
