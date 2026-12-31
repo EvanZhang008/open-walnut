@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import { requestsField, servedRequests } from '../../../src/core/org/requests-served.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
 import type { RequestThread } from '../../../src/core/org/thread-requests.js'
 import { _resetThreadsDeltaForTesting, deltaAnswer } from '../../../src/web/routes/threads-delta-answer.js'
@@ -149,5 +150,57 @@ describe('a title that changed is another answer', () => {
     const held = JSON.parse(knownAnswerText(JSON.stringify(body('Move the roses')), '')) as { digest: string }
     expect(knownAnswerText(JSON.stringify(body('Move the roses')), held.digest)).toContain('"unchanged":true')
     expect(knownAnswerText(JSON.stringify(body('Prune the roses')), held.digest)).toContain('"title":"Prune the roses"')
+  })
+})
+
+describe('where each Request stands, on a card that keeps its Requests', () => {
+  const NOW = Date.parse('2026-12-21T08:00:00.000Z')
+  const read = { acted: { how: 'ack', by: 'human', at: at(9) } }
+  /** His message in Request `in`, the agent's answer under it read by him or not, or no answer. */
+  const mine = (n: number, inReq: string, answer: 'read' | 'unread' | 'none', more: object = {}) => his(n, {
+    in: inReq, replies: answer === 'none' ? [] : [{ id: `rp-00000${n}`, name: 'A1', from: 'answer', at: at(n), filedAt: at(n), text: `Answer ${n}.`, kind: 'answer', in: inReq, ...(answer === 'read' ? read : {}) }], ...more,
+  })
+  const rec = (id: string, n: number, said: 'wip' | 'done' | 'snoozed', more: object = {}) => ({ id, n, said, ...more })
+  const kept = (reqs: object[], ...messages: object[]) => ({ ...thread(...messages), reqs }) as unknown as RequestThread
+  const served = (t: RequestThread) => requestsField(t, status5Of(t as never, NOW), NOW)
+  const facts = (t: RequestThread) => { const f = served(t); return [...(f.requests ?? []), ...(f.requests_untitled ?? [])].map((r) => [r.ids[0], r.says, r.at_work, r.unread, r.choices]) }
+
+  it('a Request whose message of his waits is at work, whatever its record said', () => {
+    const t = kept([rec('tm-000001', 1, 'done'), rec('tm-000002', 2, 'done')], mine(1, 'tm-000001', 'read', { asks: 'The gate' }), mine(2, 'tm-000002', 'none', { asks: 'The path' }))
+    expect(facts(t)).toEqual([['tm-000001', 'done', false, 0, 0], ['tm-000002', 'wip', true, 0, 0]])
+  })
+
+  it('says what is there to read, and that the agent said it is at work', () => {
+    const t = kept([rec('tm-000001', 1, 'wip'), rec('tm-000002', 2, 'done')], mine(1, 'tm-000001', 'read', { asks: 'The gate' }), mine(2, 'tm-000002', 'unread', { asks: 'The path' }))
+    expect(facts(t)).toEqual([['tm-000001', 'wip', true, 0, 0], ['tm-000002', 'read', false, 1, 0]])
+  })
+
+  it('a decision that waits counts where it was asked', () => {
+    const t = { ...kept([rec('tm-000001', 1, 'done'), rec('tm-000002', 2, 'done')], mine(1, 'tm-000001', 'read', { asks: 'The gate' }), his(2, { in: 'tm-000002', asks: 'The path', replies: [{ ...ask, in: 'tm-000002' }] })), state: 'needs', askId: 'ak-1' } as unknown as RequestThread
+    expect(facts(t)).toEqual([['tm-000001', 'done', false, 0, 0], ['tm-000002', 'decide', false, 0, 1]])
+  })
+
+  it('one nobody titled is served apart, with the same facts, and the tasks it went to', () => {
+    const t = kept([rec('tm-000001', 1, 'done'), rec('tm-000002', 2, 'wip', { with: ['t-9'] })], mine(1, 'tm-000001', 'read', { asks: 'The gate' }), mine(2, 'tm-000002', 'read'))
+    expect(served(t)).toEqual({
+      requests: [{ ids: ['tm-000001'], title: 'The gate', id: 'tm-000001', n: 1, says: 'done', unread: 0, choices: 0, at_work: false }],
+      requests_untitled: [{ ids: ['tm-000002'], id: 'tm-000002', n: 2, says: 'wip', unread: 0, choices: 0, at_work: true, with: ['t-9'] }],
+    })
+  })
+
+  it('a choice of his, or words he typed in the decision\'s field, the agent has not acted on yet: that Request is at work', () => {
+    const asked = { id: 'rp-0000a1', name: 'A1', from: 'ask', at: at(2), filedAt: at(2), text: 'Larch or oak?', kind: 'ask', ask: 'Larch or oak?', askId: 'ak-1', options: ['Larch', 'Oak'], in: 'tm-000001', acted: { at: at(3), how: 'choice' } }
+    const card = (his: object) => ({ ...kept([rec('tm-000001', 1, 'done'), rec('tm-000002', 2, 'done')], mine(1, 'tm-000001', 'read', { asks: 'The frame', replies: [asked] }), mine(2, 'tm-000002', 'read', { asks: 'The path' }), { id: 'tm-000009', at: at(3), via: 'follow-up', readsNothing: true, in: 'tm-000001', ...his }), state: 'working' }) as unknown as RequestThread
+    // His pick acts on the Request (reactsTo); words typed in the field are a message of his in it, as the store files them.
+    for (const his of [{ text: 'Oak', answers: { ask_id: 'ak-1' }, picked: true, reactsTo: { req: 1 } }, { text: 'Neither, I look in the shed.', chose: true, notLive: true, req: 1, round: 'B' }]) {
+      expect(facts(card(his)), JSON.stringify(his)).toEqual([['tm-000001', 'wip', true, 0, 0], ['tm-000002', 'done', false, 0, 0]])
+    }
+  })
+
+  it('a closed card is done in each, and a card stored before the records says none of it', () => {
+    const t = kept([rec('tm-000001', 1, 'wip')], mine(1, 'tm-000001', 'none', { asks: 'The gate' }))
+    expect(facts({ ...t, closed: { how: 'done', at: at(9), by: 'human' } } as never)).toEqual([['tm-000001', 'done', false, 0, 0]])
+    const { reqs: _none, ...before } = t as unknown as { reqs: unknown }
+    expect(served(before as never)).toEqual({ requests: [{ ids: ['tm-000001'], title: 'The gate' }] })
   })
 })

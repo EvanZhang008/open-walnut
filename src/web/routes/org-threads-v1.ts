@@ -115,7 +115,7 @@ import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { entryInputsFor, threadGroupFields } from '../../core/org/thread-group-fields.js'
 import { conversationStatusNow } from '../../core/org/conversation-status-switch.js'
 import type { Work5 } from '../../core/org/thread-status5.js'
-import { conversationStatusOn, status5Adder, withStatus5Answer } from '../../core/org/thread-status5-served.js'
+import { conversationStatusOn, status5Adder, withStatus5Answer, type Status5Field } from '../../core/org/thread-status5-served.js'
 import { LIVE_SEND_MS } from '../../core/org/reads-nothing.js'
 import { doneForNothing, threadCounts, threadStateOf, backingNode, threadsForHim, workingTaskIds } from '../../core/org/thread-groups.js'
 import { followerName, isFollower } from '../../core/server-role.js'
@@ -176,7 +176,9 @@ function shapeAnswer(req: Request, res: Response, work: Work5): void {
   // `rows=lean` (thread_list, an agent's read): the page's threads as rows, made of them as everything below shaped them.
   answerPageWhenAsked(req, res)
   // threads_conversation_status: every thread an answer carries gets its status5, judged once (thread-status5-served.ts), on the copy sent.
-  const add = status5Adder(undefined, work)
+  // Kept by the copy it was judged for: the Requests are read off it first (drawnBody), and the answer sends the same.
+  const judged = new WeakMap<object, Status5Field>(), first = status5Adder(undefined, work)
+  const add = first && ((t: object) => judged.get(t) ?? first(t))
   const sent = res.json.bind(res)
   // A decision it keeps while the agent goes on is served to him as the card asks it (kept-served.ts), judged first as stored. An agent reads what is stored: its own write's receipt says what it wrote.
   const his = !header(req, 'x-walnut-caller-sid')
@@ -189,7 +191,7 @@ function shapeAnswer(req: Request, res: Response, work: Work5): void {
   // And its task's question says what the report said last under it, on a card an older version left with the words before (report-said.ts).
   // How far the card goes (request-replied.ts drawnTo): a client sends it back with what he does on the card, so what came after it stays his to read.
   const worded = (body: unknown) => (his ? onThreads(body, (t) => ({ ...newestWords(saidNewest(t as OrgThread)), drawn_to: drawnTo(t as OrgThread) })) : body)
-  res.json = (body: unknown) => json(drawn ? drawnBody(withoutOwnMarks(worded(body))) : withoutOwnMarks(worded(body)))
+  res.json = (body: unknown) => json(drawn ? drawnBody(withoutOwnMarks(worded(body)), add, judged) : withoutOwnMarks(worded(body)))
 }
 
 /**
@@ -219,14 +221,18 @@ export function route(fn: (req: Request, res: Response) => Promise<void>) {
 }
 
 /** A read's `thread` and each of its `threads` as a client draws them (drawnSummary, withoutSaidAsk, requestsField). Copies only what changes. */
-function drawnBody(body: unknown): unknown {
+function drawnBody(body: unknown, add: ((t: object) => Status5Field) | null, judged: WeakMap<object, Status5Field>): unknown {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return body
   const b = body as { thread?: unknown; threads?: unknown }
   const one = (t: unknown) => {
     if (!t || typeof t !== 'object') return t
-    const drawn = withoutSaidAsk(typeof (t as Described).reply === 'string' ? drawnSummary(t as Described) : t)
-    const named = requestsField(drawn)
-    return named.requests ? { ...drawn, ...named } : drawn
+    const drawn = withoutSaidAsk(typeof (t as Described).reply === 'string' ? drawnSummary(t as Described) : t) as object
+    // Its status, judged once: what each Request says is read off it, and the answer sends the same.
+    const five = add?.(drawn), named = requestsField(drawn, five?.status5)
+    if (!named.requests && !named.requests_untitled) return drawn
+    const out = { ...drawn, ...named }
+    if (five) judged.set(out, five)
+    return out
   }
   const thread = one(b.thread)
   const threads = Array.isArray(b.threads) ? b.threads.map(one) : b.threads

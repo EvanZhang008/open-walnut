@@ -33,7 +33,7 @@ describe('the one serializer', () => {
   it('is applied where route() shapes every answer, before the handler runs, and no other route judges status5', () => {
     const threads = readFileSync(join(ROUTES, 'org-threads-v1.ts'), 'utf8')
     const shape = threads.slice(threads.indexOf('function shapeAnswer(req: Request, res: Response, work: Work5): void {'), threads.indexOf('export function route('))
-    expect(shape).toMatch(/const add = status5Adder\(undefined, work\)/)
+    expect(shape).toMatch(/first = status5Adder\(undefined, work\)/)
     expect(shape).toMatch(/asked = \(body: unknown\) => sent\([\s\S]*asked\(withStatus5Answer\(body, add\)\)/)
     const route = threads.slice(threads.indexOf('export function route('), threads.indexOf('function drawnBody('))
     expect(route.indexOf('shapeAnswer(req, res,')).toBeGreaterThan(0)
