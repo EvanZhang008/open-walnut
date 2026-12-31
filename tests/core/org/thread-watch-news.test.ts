@@ -74,6 +74,17 @@ describe('the red dot of a watched thread', () => {
     expect(hasWatchNews(thread(write(first, id, { ack_answer: next }, 'human', 8), id))).toBe(false)
   })
 
+  it('goes with the last new thing he dealt with, whatever older one stands unread beside it', () => {
+    const { f, id, msg } = one()
+    const two = fileMessage(write(f, id, { watch: true }, 'human', 1), { text: 'and the docs?', via: 'thread', threadId: id, at: at(2) } as never)
+    const next = thread(two.file, id).messages.find((m) => m.id !== msg)!.id
+    const old = write(stampWatchNews(two.file, setAnswers(two.file, new Map([[msg, { text: 'Option 2.', at: at(5) }]])).file, at(5)), id, { watch_seen: true }, 'human', 6)
+    const lit = stampWatchNews(old, setAnswers(old, new Map([[next, { text: 'They are in the guide.', at: at(9) }]])).file, at(9))
+    expect(hasWatchNews(thread(lit, id))).toBe(true)
+    expect(hasWatchNews(thread(write(lit, id, { ack_answer: msg }, 'human', 10), id)), 'the older one read, the new one not').toBe(true)
+    expect(hasWatchNews(thread(write(lit, id, { ack_answer: next }, 'human', 10), id)), 'the new one read, the older one not').toBe(false)
+  })
+
   it('is lit by an agent\'s words on a card he wrote last', () => {
     const { f, id } = one()
     const his = write(write(f, id, { watch: true }, 'human', 1), id, { title: 'Routing' }, 'human', 2)

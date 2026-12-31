@@ -129,6 +129,8 @@ test('what he does on the card, and what he sees while it is open, puts the dot 
   await open(page, 2300)
   await nodeSays(request, look!.lead, SHORT, { state: 'answered', reply: 'They come on Friday.' })
   await expect(key(page, SHORT)).toHaveAttribute('data-news', '')
+  // A key for several reads those that were on the screen: the card is brought there first.
+  await card(page, SHORT).scrollIntoViewIfNeeded()
   await card(page, SHORT).getByRole('button', { name: /^Acknowledge all/ }).last().click()
   await expect(key(page, SHORT), 'acknowledged in the list').not.toHaveAttribute('data-news', '')
 
@@ -184,6 +186,24 @@ test('on a phone words under the pinned rows of their Request are not seen, and 
   await shot(page, 'read-11-half-typed')
   expect(await clear(field), 'his half typed words are not under the card\'s last rows').toBe(true)
   expect(await clear(float.getByText('One coat is on.').last()), 'nor is what they answer').toBe(true)
+})
+
+// Nothing new since: opened at the card's first message, what he had begun to write under its last one was far below, as if lost.
+for (const light of [false, true]) for (const width of [1568, 390]) test(`a reply he half typed at the end of a long card is what it opens at again, ${width} px${light ? ', lighter cards' : ''}`, async ({ page }) => {
+  await open(page, 1568, ...(light ? ['threads_light_card'] : []))
+  const float = page.getByTestId('thread-watch-card'), said = `Oil it ${width}${light ? ' light' : ''}`
+  await openAt(page, width, LONG, 'Water the beds')
+  await float.getByTestId('org-thread-box-reply').last().click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type(said)
+  await float.getByTestId('thread-watch-close').click()
+  await expect(float).toHaveCount(0)
+  await openAt(page, width, LONG, 'Water the beds')
+  const field = float.getByTestId('org-thread-box-follow').locator('textarea').last()
+  await expect(field).toHaveValue(said)
+  await shot(page, `read-18-half-${light ? 'light-' : ''}${width}`)
+  await expect(field).toBeInViewport({ ratio: 0.99 })
+  expect(await clear(field), 'under nothing pinned').toBe(true)
 })
 
 test('a lighter card opened at new words says whose they are, once its own name is out of sight', async ({ page, request }) => {

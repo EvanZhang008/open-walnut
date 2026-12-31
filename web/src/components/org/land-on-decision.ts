@@ -10,7 +10,7 @@
  * above it loads), until his first input.
  *
  * A card opened to be read (`since`: a watched thread's, a clicked link's) shows what he has not read: the first message for him
- * written since then, else his decision, else the first message for him (2026-12-29: a watched thread opened at its old talk, the new
+ * written since then, else a reply he half typed, else his decision, else the first message for him (2026-12-29: a watched thread opened at its old talk, the new
  * answer 1772 px down, and its red dot was out). It goes down only as far as shows all of it, with what stood before it over it, and
  * no room is laid under the card for that (2026-12-29: one new line at the top of 521 px of nothing); more than the card has room
  * for starts at the first of it.
@@ -118,8 +118,16 @@ const NONE_HAD: ReadonlySet<string> = new Set();
 /** What a card he opens to read shows, from the first to the last of it. `since`: what is new to him is from then on; '': nothing is. A latest line alone is new at the card's own top. `had`: what of it he has had in sight. */
 function unreadOf(card: HTMLElement, since: string, had: ReadonlySet<string>): HTMLElement[] {
   if (since) { const news = newsIn(card, since), left = news.filter((el) => !had.has(newsKey(el))); return left.length ? left : news; }
-  const one = card.querySelector<HTMLElement>(DECISION) ?? card.querySelector<HTMLElement>(FOR_HIM) ?? card.querySelector<HTMLElement>(DRAFT);
+  const one = halfAnswered(card) ?? card.querySelector<HTMLElement>(DECISION) ?? card.querySelector<HTMLElement>(FOR_HIM);
   return one ? [one] : [];
+}
+/** The message he left a reply to half typed, the last such on the card: with nothing new to read he goes on with that, and at the first
+ * message of the card his words looked lost. (The field is drawn as the card opens only while it holds words; a decision's own goes with it.) */
+function halfAnswered(card: HTMLElement): HTMLElement | null {
+  const draft = [...card.querySelectorAll<HTMLElement>(DRAFT)].filter((el) => !el.closest(DECISION)).pop();
+  if (!draft) return null;
+  const own = [...draft.closest('[data-request]')?.querySelectorAll<HTMLElement>(SAID) ?? []];
+  return own.filter((el) => el.contains(draft) || !!(el.compareDocumentPosition(draft) & Node.DOCUMENT_POSITION_FOLLOWING)).pop() ?? draft;
 }
 /** The row of keys a message's own Request pins under it, and how far its fade and the one of the card's last rows reach over the words (thread-keys-below.css). */
 export const REQUEST_KEYS = '.org-thread-entry-meta';
@@ -232,7 +240,8 @@ export function landOnDecision(box: HTMLElement, since?: string, had: ReadonlySe
     if (unread.length) {
       // As far down as its last words need to be whole over what is pinned under them, never past the start of its first.
       const last = unread[unread.length - 1]!, past = Math.max(endOf(last) + keysUnder(last), draftEnd(card, last)) - end;
-      to = Math.max(0, Math.min(start, box.scrollTop + past));
+      // To a reply he half typed: his words are in sight, however long what they answer is.
+      to = Math.max(0, !since && halfAnswered(card) === last ? box.scrollTop + past : Math.min(start, box.scrollTop + past));
     } else to = top < view.top + head - 1 || endOf(decision) > end + 1 || draftEnd(card, decision) > end + 1 || box.scrollTop > 0 ? start : 0;
     fillTo(box, card, to);
     if (Math.abs(to - box.scrollTop) <= 1) return;

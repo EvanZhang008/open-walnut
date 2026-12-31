@@ -1,12 +1,12 @@
 /**
  * The marks behind the red dot of a watched thread (thread-watch-news.ts reads them). `watched.newsAt` is stamped by the one write
  * of a threads file (threads-store.ts mutateThreads), so every door that writes on a card counts; `watched.seenAt` when he opens it
- * in the bar (`watch_seen`), and here once nothing on it waits for him any more.
+ * in the bar (`watch_seen`), and here once nothing new on it waits for him any more.
  *
  * News is what he would read: its latest line, its words, a decision put to him, an answer or a reply. What he does himself, a
  * read mark, a new place or state alone is none, nor are words a merge or a split only moved. What he does on the card, wherever he
- * does it (Acknowledge, a choice, a reply), puts the dot out with the last thing that waited for him there (2026-12-29: it stayed
- * lit after his Acknowledge), never with one of two; a message he puts aside until later waits no more, a card he snoozes does. An older version keeps both fields unread.
+ * does it (Acknowledge, a choice, a reply), puts the dot out with the last new thing that waited for him there, whatever older
+ * stands unread beside it, never with one of two new ones; a message he puts aside until later waits no more, a card he snoozes does. An older version keeps both fields unread.
  */
 import { waitingDecisions } from './thread-decision-waits.js';
 import { answerTo, cardSays, markedAnswer } from './thread-said.js';
@@ -37,11 +37,14 @@ function newOn(was: OrgThread, t: OrgThread): { from?: string } | null {
   return fresh.length ? { ...(from ? { from } : {}) } : null;
 }
 
-/** Something on it waits for him: a message to read, or a decision to make. */
-const waitsForHim = (t: OrgThread, at: string): boolean => !t.closed && (!!t.reportAsk || waitingDecisions(t).asked.length > 0 || unreadHere(t, Date.parse(at)).read.length > 0);
+/** Something new to him on it (said at `from` or later; '': whatever stands there) waits for him: a message to read, or a decision to make. One with no time on record counts. */
+const waitsForHim = (t: OrgThread, at: string, from: string): boolean => {
+  const fresh = (when: string | undefined): boolean => !when || when >= from;
+  return !t.closed && ((!!t.reportAsk && fresh(t.reportAsk.explainedAt ?? t.reportAsk.at)) || waitingDecisions(t).asked.some(fresh) || unreadHere(t, Date.parse(at)).read.some((w) => fresh(w.at)));
+};
 
 /**
- * `after`, with the marks of each watched thread this write put words on, or took the last thing off that waited for him; the same
+ * `after`, with the marks of each watched thread this write put words on, or took the last new thing off that waited for him; the same
  * object when there is none. `his`: he wrote it. Never for a write that only moves what is there (a merge, a split, their Undo). Pure.
  */
 export function stampWatchNews(before: ThreadsFile, after: ThreadsFile, at: string, his = false): ThreadsFile {
@@ -52,7 +55,8 @@ export function stampWatchNews(before: ThreadsFile, after: ThreadsFile, at: stri
     // A thread that came in with its record (a move) brings its own marks.
     if (!was || was === t) return t;
     const news = !his && !t.closed ? newOn(was, t) : null;
-    if (!news && !(hasWatchNews(t) && waitsForHim(was, at) && !waitsForHim(t, at))) return t;
+    const since = t.watched.newsFrom ?? '';
+    if (!news && !(hasWatchNews(t) && waitsForHim(was, at, since) && !waitsForHim(t, at, since))) return t;
     changed = true;
     // Lit already: from the first he has not seen, whichever of them was filed first (a turn's words can be filed after later ones).
     const from = [hasWatchNews(t) ? t.watched.newsFrom : undefined, news?.from].flatMap((x) => (x ? [x] : [])).sort()[0];
