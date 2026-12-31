@@ -46,7 +46,7 @@ import { answerFor, answersOf } from '../same-ask.js';
 import { statusReportAt } from '../report-written.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { mayPlaceAsk } from './ask-place-brake.js';
-import { askedElsewhere, askNotPlaced, holdsKept, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, reportQuestion, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
+import { askedElsewhere, askNotPlaced, askThreadAsOpened, holdsKept, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, reportQuestion, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
 
 export { repliedSinceAsk };
 import { askThreadsNow, threadsOnNow } from './keeps-threads.js';
@@ -685,17 +685,20 @@ export async function askScopeNow(task: Parameters<typeof askScopeOf>[0] & Pick<
 
 /**
  * What a completed task asked him is moot: the question of its report (`id`) and each one a refused close kept (sessions/hold-items.ts)
- * off its cards, the ones opened for them closed with that as their reason, but for one that had ended with a reason of its own. Never throws.
+ * off its cards, the ones opened for them closed with that as their reason, but for one that had ended with a reason of its own. The completion is
+ * the task's last word: no report comes after it, so what the user wrote before it waits for no answer on such a card. Never throws.
  */
-export async function endAskOnCompletion(task: Pick<Task, 'id' | 'org_role' | 'threads_on' | 'status_report' | 'result_report'>, id = task.status_report?.ask_id): Promise<boolean> {
+export async function endAskOnCompletion(task: Pick<Task, 'id' | 'org_role' | 'threads_on' | 'status_report' | 'result_report' | 'completed_at'>, id = task.status_report?.ask_id): Promise<boolean> {
   const scope = askScopeOf(task, task.status_report);
   if (!scope) return false;
   const { kept: _kept, ended: ends = [], ...rest } = scope, moot = { why: COMPLETE_CLOSE_WHY, at: new Date().toISOString() };
   // The close itself settles the rest of the hold: a lead's word on it is their reason, a person's close says no more than that the task is done.
   const whole = task.result_report?.owed?.settled, ended = whole && !whole.by?.startsWith('task:') ? ends.filter((e) => e.at !== whole.at || e.why !== whole.note) : ends;
   const left = Object.values(task.result_report?.owed?.ids ?? {}).filter((x) => x !== id && !ended.some((e) => e.id === x));
-  if (!id && !left.length && !ended.length) return false;
-  return (await import('./threads-store.js')).placeTaskAsk(task.id, null, { ...rest, ...(id ? { over: { id, ...moot } } : {}), ended: [...ended, ...left.map((x) => ({ id: x, ...moot }))] });
+  const store = await import('./threads-store.js'), last = task.completed_at;
+  // One whose question had ended before still has its card open, while an answer on it was unread.
+  if (!id && !left.length && !ended.length && !(await store.readThreads(task.id)).threads.some((t) => askThreadAsOpened(t) && !t.closed)) return false;
+  return store.placeTaskAsk(task.id, null, { ...rest, ...(last && !(rest.reportAt && rest.reportAt > last) ? { reportAt: last } : {}), ...(id ? { over: { id, ...moot } } : {}), ended: [...ended, ...left.map((x) => ({ id: x, ...moot }))] });
 }
 
 /**
@@ -706,6 +709,19 @@ export async function endAskOnCompletion(task: Pick<Task, 'id' | 'org_role' | 't
 export async function endAskPlacedLate(taskId: string, id: string): Promise<void> {
   const task = await (await import('../task-manager.js')).getTask(taskId).catch(() => null);
   if (task?.phase === 'COMPLETE') await endAskOnCompletion(task, id);
+}
+
+/**
+ * A card of the task changed. No status pass looks at a completed task, so a card opened for its question that stayed open over an unread answer is
+ * looked at again here: the user's Acknowledge would leave it at work for good. Any other task's cards are its status pass's. Never throws.
+ */
+export async function endAskCardsOfCompleted(taskId: string): Promise<void> {
+  try {
+    const task = await (await import('../task-manager.js')).getTask(taskId);
+    if (task?.phase !== 'COMPLETE') return;
+    const open = (await (await import('./threads-store.js')).readThreads(taskId)).threads.some((t) => askThreadAsOpened(t) && !t.closed);
+    if (open) await endAskOnCompletion(task);
+  } catch (err) { rethrowFrozenWrite(err); }
 }
 
 /**

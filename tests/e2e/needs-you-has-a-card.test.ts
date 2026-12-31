@@ -30,6 +30,7 @@ import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
 import { noteClosesTold, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { completeArchiveIdle } from '../../src/core/human-inbox/complete-archive.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { threadsDbOnNow } from '../../src/core/org/threads-backend.js'
 import { boxWire, pressWire } from '../../src/core/org/box-ref.js'
@@ -326,10 +327,35 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     bus.emit(EventNames.SESSION_RESULT, { sessionId: w.sid, taskId: w.id, result: words, isError: false }, ['*'], { source: 'session-runner' })
     await vi.waitFor(async () => expect(JSON.stringify(await stored(w, T))).toContain(words), SOON); await settled(w)
   }
+  /** He acknowledges every reply on the card. */
+  async function acks(w: Node, T: string): Promise<void> {
+    const drawn = await cardOf(w, T), ack_replies = [drawn.opener, ...drawn.messages].flatMap((m) => ((m as { req?: number; replies?: Array<{ kind: string; name: string; acted?: unknown }> } | undefined)?.replies ?? []).filter((r) => r.kind !== 'ask' && !r.acted).map((r) => ({ req: (m as { req?: number }).req ?? 1, name: r.name })))
+    went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { ack_replies }))
+  }
   const five = async (w: Node, T: string) => (await cardOf(w, T) as OrgThread & { status5?: { thread: string } }).status5?.thread
   const THEN: Record<string, (w: Node) => Promise<unknown>> = {
     'nothing more': async () => {}, 'that it works on': (w) => call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'working', next: 'I water the beds.' }, w.sid), 'that it is done': (w) => call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'done' }, w.sid),
   }
+  const completes = async (w: Node): Promise<void> => { went(await call('POST', `/api/v1/tasks/${w.id}/complete`, {})); await completeArchiveIdle(); await settled(w) }
+  const FINISHED: Record<string, (w: Node, T: string) => Promise<void>> = {
+    'answers, and is completed': async (w, T) => { await answersInChat(w, T, LEFT); await completes(w); expect((await stored(w, T)).closed, 'unread').toBeUndefined(); expect(await five(w, T)).toBe('read'); await acks(w, T) },
+    'answers and says it is done, and is completed': async (w, T) => { await answersInChat(w, T, LEFT); await THEN['that it is done']!(w); await completes(w); expect(await five(w, T)).toBe('read'); await acks(w, T) },
+    'is completed with no answer': async (w) => { await reads(w); await completes(w) },
+    'is completed, and answers after that': async (w, T) => { await completes(w); await answersInChat(w, T, LEFT); await acks(w, T) },
+  }
+  it.each(Object.keys(FINISHED))('a card Walnut opens for it: he presses a choice, the task %s: the card is done once nothing on it is unread', async (how) => {
+    const [w, T] = await asked('a card Walnut opens for it')
+    await says(w, T, 'Apple'); await FINISHED[how]!(w, T)
+    await vi.waitFor(async () => { await settled(w); expect(await five(w, T)).toBe('done') }, SOON)
+    // An answer that came after the completion opened the card again: it is an ordinary answered card from then, read as done.
+    if (!how.includes('after that')) expect((await stored(w, T)).closed).toMatchObject({ how: 'dropped' })
+  })
+  it('a card Walnut opens for it: what he writes on it after the task was completed keeps it open', async () => {
+    const [w, T] = await asked('a card Walnut opens for it')
+    await says(w, T, 'Apple'); await answersInChat(w, T, LEFT); await completes(w)
+    await send(w, 'Which soil is it?', { threadId: T }); await reads(w); await settled(w); await acks(w, T); await settled(w); await settled(w)
+    expect((await stored(w, T)).closed).toBeUndefined()
+  })
   it.each(Object.keys(ON).flatMap((on) => [true, false].flatMap((again) => Object.keys(THEN).map((then) => [on, again ? 'asks the same again and is refused, then' : 'then', then, again] as const))))('%s: he presses a choice, the task answers in its chat, %s reports %s: the answer he has not read keeps the card before him', async (on, _how, then, again) => {
     const [w, T] = await asked(on)
     await says(w, T, 'Apple'); await answersInChat(w, T, LEFT)
@@ -340,8 +366,7 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     expect(card.closed, JSON.stringify(card.closed)).toBeUndefined()
     expect(await five(w, T)).toBe('read')
     // Once he has acknowledged it, nothing keeps the card.
-    const drawn = await cardOf(w, T), ack_replies = [drawn.opener, ...drawn.messages].flatMap((m) => ((m as { req?: number; replies?: Array<{ kind: string; name: string; acted?: unknown }> } | undefined)?.replies ?? []).filter((r) => r.kind !== 'ask' && !r.acted).map((r) => ({ req: (m as { req?: number }).req ?? 1, name: r.name })))
-    went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { ack_replies }))
+    await acks(w, T)
     await vi.waitFor(async () => { await settled(w); expect(['done', 'wip']).toContain(await five(w, T)); if (on !== 'a card of the task') expect((await stored(w, T)).closed).toMatchObject({ how: 'dropped' }) }, SOON)
   })
 
@@ -379,6 +404,22 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     for (const words of [LEFT.slice(0, 20), TREE.ask, 'Apple', p.id]) expect(text).not.toContain(words)
     expect(JSON.stringify([(await readThreads(a.id)).threads, (await readThreads(b.id)).threads, (await readThreads(p.id)).threads])).toBe(before)
     expect(JSON.parse((await call('GET', '/api/v1/thread-closed-unread?totals=1')).text)).not.toHaveProperty('threads')
+  })
+
+  it('the count of open cards that nothing holds open on a completed task: none with an answer unread or words written after it, and none of an open task', async () => {
+    const count = async () => { const r = await call('GET', '/api/v1/thread-closed-unread?totals=1'); went(r); return (JSON.parse(r.text) as { stuck_open: { last_7_days: number; older: number } }).stuck_open }
+    const was = await count()
+    /** A card he answered on a completed task, as an older Walnut left it: the task is marked complete with no word to its cards. */
+    const left = async (done: boolean, answer: boolean, more: (w: Node, T: string) => Promise<void> = async () => {}): Promise<void> => {
+      const [w, T] = await asked('a card Walnut opens for it')
+      await says(w, T, 'Apple'); if (answer) await answersInChat(w, T, LEFT); else { await reads(w); await settled(w) }
+      if (done) await updateTaskRaw(w.id, { phase: 'COMPLETE', status: 'done', completed_at: new Date().toISOString() } as never, { source: 'test' })
+      await more(w, T)
+      expect((await stored(w, T)).closed).toBeUndefined()
+    }
+    await left(true, false); await left(true, true); await left(false, false)
+    await left(true, false, async (w, T) => { await send(w, 'Which soil is it?', { threadId: T }); await reads(w) })
+    expect(await count()).toEqual({ last_7_days: was.last_7_days + 1, older: was.older })
   })
 
   it('an agent closes the card he has not answered: the question stands on another card', async () => {

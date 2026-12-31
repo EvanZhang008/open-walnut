@@ -8,6 +8,8 @@
  * over, or the user for an answer on the card. A session's own close marks what was unread as handled with it and names it (`closed.unread`,
  * thread-close-handled.ts), so none of its cards is here. The user's press on Close gives no reason.
  *
+ * Beside them, the open cards of completed tasks that the same close would take and that nothing asked it for.
+ *
  * Ids and numbers only. A task that is kept local, or stands under one that is, gives one total and no id. Whether the user opened such a
  * card after the close is stored nowhere, so it is said to be not recorded.
  *
@@ -22,6 +24,7 @@ import type { OrgThread } from './threads-model.js';
 import { ASK_OVER } from '../ask-decision.js';
 import { keptLocal } from '../private-tasks/visibility.js';
 import { tasksByIdOf } from '../task-tree-index.js';
+import { endedAskThread } from './ask-threads.js';
 import { isAskThread } from './ask-thread-mark.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { closedBy } from './thread-closed-by.js';
@@ -58,8 +61,10 @@ export interface ClosedUnreadCount {
   opened_after_the_close: 'not recorded';
   read: CardsRead;
   threads: Array<{ task: string; thread: string; closed_at: string; replies: number }>;
-  /** Of tasks kept local, in `total` nowhere. */
-  kept_local: { cards: number };
+  /** The other way round: cards still open on a completed task that nothing holds open (stuckOpen), by the day the task was completed. */
+  stuck_open: { last_7_days: number; older: number };
+  /** Of tasks kept local, in the numbers above nowhere. */
+  kept_local: { cards: number; stuck_open: number };
 }
 
 const nothingRead = (): CardsRead => ({ nodes: 0, cards: 0, closed: 0, for_a_question: 0, for_a_question_closed: { its_question: 0, user: 0, session: 0, rule: 0, moved_or_merged: 0 }, answered_after_the_user: 0, acts: {} });
@@ -106,6 +111,12 @@ function countedIn(to: CardsRead, t: OrgThread): void {
   for (const r of after) { const how = r.acted?.how ?? 'none'; to.acts[how] = (to.acts[how] ?? 0) + 1; }
 }
 
+/**
+ * `t` is a card opened for a question, open on a task completed at `completedAt`, with its question over, nothing on it unread and nothing on its
+ * way: the close Walnut makes would take it (ask-threads.ts endedAskThread), and nothing asked for that close. Pure.
+ */
+export const stuckOpen = (t: OrgThread, completedAt: string | undefined, now: number): boolean => endedAskThread(t, completedAt, now);
+
 function add(to: ClosedUnread, x: ClosedUnread): void { for (const k of Object.keys(to) as Array<keyof ClosedUnread>) to[k] += x[k]; }
 
 /** The task, or one above it, is kept local. */
@@ -119,12 +130,15 @@ function keptWith(id: string, byId: ReadonlyMap<string, Task>): boolean {
 export async function countClosedUnread(now = Date.now()): Promise<ClosedUnreadCount> {
   const [{ listThreadNodes, readThreads }, { taskStoreSnapshot }] = await Promise.all([import('./threads-store.js'), import('../task-manager.js')]);
   const byId = tasksByIdOf(await taskStoreSnapshot());
-  const out: ClosedUnreadCount = { at: new Date(now).toISOString(), total: none(), last_7_days: none(), by_day: {}, older: none(), older_holds: OLDER_HOLDS, opened_after_the_close: 'not recorded', read: nothingRead(), threads: [], kept_local: { cards: 0 } };
+  const out: ClosedUnreadCount = { at: new Date(now).toISOString(), total: none(), last_7_days: none(), by_day: {}, older: none(), older_holds: OLDER_HOLDS, opened_after_the_close: 'not recorded', read: nothingRead(), threads: [], stuck_open: { last_7_days: 0, older: 0 }, kept_local: { cards: 0, stuck_open: 0 } };
   for (const node of (await listThreadNodes()).sort()) {
-    const { threads } = await readThreads(node);
     // A node whose task is gone says nothing of who may know of it.
-    const kept = !byId.has(node) || keptWith(node, byId);
+    const { threads } = await readThreads(node), task = byId.get(node), kept = !task || keptWith(node, byId);
     if (!kept) { out.read.nodes += 1; for (const t of threads) countedIn(out.read, t); }
+    if (task?.phase === 'COMPLETE') {
+      const n = threads.filter((t) => stuckOpen(t, task.completed_at, now)).length;
+      if (kept) out.kept_local.stuck_open += n; else out.stuck_open[now - Date.parse(task.completed_at ?? '') <= 7 * DAY ? 'last_7_days' : 'older'] += n;
+    }
     for (const t of threads) {
       const one = closedUnreadOf(t, threads, now);
       if (!one) continue;

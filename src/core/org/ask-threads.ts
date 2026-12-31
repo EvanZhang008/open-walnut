@@ -127,7 +127,7 @@ export function askThreadAsOpened(t: OrgThread): boolean {
  * answer on it, or a report written after it), and no message he has not acted on: the task's answer in its chat is filed under his words
  * and is no write of a session on the card, and a closed card reads Done over it. Pure.
  */
-function endedAskThread(t: OrgThread, reportAt: string | undefined, now: number): boolean {
+export function endedAskThread(t: OrgThread, reportAt: string | undefined, now: number): boolean {
   if (!askThreadAsOpened(t) || t.closed || t.movedTo || t.reportAsk || watchedNow(t)) return false;
   return !t.messages.some((m) => deliveryOpen(m) || (waitsForAnswer(t, m) && (!reportAt || m.at > reportAt))) && !holdsForHim(t as unknown as Status5Thread, now);
 }

@@ -2457,6 +2457,8 @@ function onEvent(event: { name: string; data: unknown; source?: string; late?: t
       // Acted on by hand (the Org page, the phone, a node's own op): the fast lane, its dot moves now.
       // (threads_pop_up: the nodes above a task hear its change as their own: org/thread-reply.ts.)
       if (typeof d.taskId === 'string') { threadsChanged(d.taskId); markNow(d.taskId); } else { threadsChanged(); markAll(); }
+      // A completed task has no pass: a card opened for its question closes once what he has not read is gone.
+      if (typeof d.taskId === 'string') void import('./org/thread-report-ask.js').then((m) => m.endAskCardsOfCompleted(d.taskId as string)).catch(() => {});
       // A node whose thread names that task may list its result (org/thread-subject-pairs.ts carried).
       if (typeof d.taskId === 'string' && popUpNow()) ownerThreadsChanged(d.taskId, mark);
       // A fold under a decision its thread carries reads that thread (org/thread-held-decision.ts).
