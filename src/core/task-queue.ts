@@ -562,15 +562,17 @@ const CREATE_PLACEMENT = new Set(['project', 'group_id', 'parent_task_id', 'focu
 const CREATE_SKIPPED = new Set(['status', 'pin_order', 'unread']);
 
 /**
- * A task born here, as a host's `task-create` names it: the fields set on the row (a
+ * A task born here, as a host's `task-create` names it: the fields set on the row, and its pin (another
  * born default, an empty value, the born TODO phase are left to the Mac's create), and
  * where it goes. Exported for the tests.
  */
 export function createRecordOf(task: Task): { fields: Record<string, unknown>; placement: { parentTaskId?: string; project?: string; groupId?: string; tier?: string } } {
   const row = task as unknown as Record<string, unknown>;
-  const fields: Record<string, unknown> = { title: task.title };
+  // On the board or not is said either way: a create with no word of it is pinned by the Mac's default, or
+  // takes the pin its maker's task has when the record gets there, not the one its maker was told here.
+  const fields: Record<string, unknown> = { title: task.title, pinned: task.pinned === true };
   for (const f of MERGEABLE) {
-    if (f === 'title' || CREATE_PLACEMENT.has(f) || CREATE_SKIPPED.has(f)) continue;
+    if (f === 'title' || f === 'pinned' || CREATE_PLACEMENT.has(f) || CREATE_SKIPPED.has(f)) continue;
     const v = row[f];
     if (v === undefined || v === null || v === '' || v === false || (Array.isArray(v) && v.length === 0)) continue;
     if (f === 'phase' && v === 'TODO') continue;

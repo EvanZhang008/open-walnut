@@ -30,8 +30,9 @@ vi.mock('../../../src/core/sessions/session-send-core.js', async (importOriginal
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { startServer, stopServer } from '../../../src/web/server.js'
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
-import { addTask, createFolder, getTask, type Task } from '../../../src/core/task-manager.js'
+import { addTask, createFolder, getTask, updateTaskRaw, type Task } from '../../../src/core/task-manager.js'
 import { createSessionRecord, getSessionByClaudeId } from '../../../src/core/session-tracker.js'
+import { createRecordOf } from '../../../src/core/task-queue.js'
 import { _resetHostClocksForTesting } from '../../../src/core/offline-merge/host-clock.js'
 import { registerPluginKeepsTasks } from '../../../src/core/plugins/plugin-task-visibility.js'
 
@@ -108,6 +109,23 @@ beforeEach(() => {
   _resetOfflineHandoverForTesting()
   _resetHostClocksForTesting()
   _setHandoverBackoffForTesting([1, 1])
+})
+
+describe('a task made on the companion', () => {
+  it('stays off the pinned board when it was made so, whatever its caller\'s task is when the record arrives', async () => {
+    const lead = (await addTask({ title: 'Orchard lead', project: 'Acme', pinned: false })).task
+    const sid = '44444444-5555-4666-8777-0000000000aa'
+    await createSessionRecord(sid, lead.id, 'Acme', '/repo/acme', { title: 'Orchard lead' })
+    await updateTaskRaw(lead.id, { pinned: true })
+    const made = (pinned: boolean) => createRecordOf({ title: 'Count the crates', project: 'Acme', parent_task_id: lead.id, pinned } as Task)
+    // A session's, and one with no maker named (the phone's, or a session's in another project).
+    for (const actor of [{ kind: 'session', sid }, undefined]) {
+      for (const pinned of [false, true]) {
+        const r = made(pinned)
+        expect({ actor: actor?.kind, pinned: !!(await drained(actor as Record<string, unknown>, r.fields, r.placement)).pinned }).toEqual({ actor: actor?.kind, pinned })
+      }
+    }
+  })
 })
 
 describe('a task made away lands where the same caller\'s create lands online', () => {
