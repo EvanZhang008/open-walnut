@@ -8,6 +8,7 @@ import type { Config } from '../types.js'
 import type { PodRepoConfig } from './types.js'
 import { linkIsDown } from '../transfer/link-wait.js'
 import { patience } from './patience.js'
+import { POD_QUIET_CAPABILITY } from '../../pods/quiet.js'
 import { DROP_PACK, linesOf, MAKE_COPY, PICK_BASE, SEED_HEAD, START_SETUP, WHAT_RUNS } from './scripts.js'
 
 /** Pods on their way in, by the name they join with: the row's mark (net-rows.ts asks). */
@@ -113,8 +114,20 @@ async function run(host: string, script: string, args: string[], timeoutMs: numb
   return runScriptOnHost(host, { script, args, timeoutMs, maxOutputBytes: 64 * 1024 })
 }
 
-/** What runs in it besides Walnut itself; null: it did not say. */
+/**
+ * A pod whose Walnut server is too old to say that it is idle is updated now. Else it waits for 2 hours of
+ * running (daemon-update-gap.ts), and a pod that sleeps and wakes is never up for that long: with this
+ * machine away it would stay awake, and paid for, with nothing in it.
+ */
+async function wantsToSay(name: string): Promise<void> {
+  const [{ getConnectedDaemonConnection }, { needCapability }] = await Promise.all([import('../../providers/daemon-connection.js'), import('../../providers/daemon-capability-need.js')])
+  const conn = getConnectedDaemonConnection(name)
+  if (conn?.capabilitiesKnown) needCapability(conn, POD_QUIET_CAPABILITY)
+}
+
+/** What runs in it besides Walnut itself, asked once a minute of each that is awake; null: it did not say. */
 export async function whatRunsIn(name: string): Promise<string[] | null> {
+  await wantsToSay(name).catch(() => {})
   try {
     const r = await run(name, WHAT_RUNS, [], 15_000)
     return r.code === 0 ? r.stdout.split('\n').map((l) => l.trim()).filter(Boolean) : null

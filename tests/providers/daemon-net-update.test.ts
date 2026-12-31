@@ -508,6 +508,22 @@ describe('NetDaemonUpdater', () => {
     lacks.u.stop(); plain.u.stop()
   })
 
+  it('a task pod that only cannot say yet that it is idle waits for its turn, and not for two hours of running', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const { POD_QUIET_CAPABILITY } = await import('../../src/pods/quiet.js')
+    const { capabilityByBuild, daemonUpdateGapHold } = await import('../../src/providers/daemon-update-gap.js')
+    expect(capabilityByBuild(POD_QUIET_CAPABILITY)).toBe(true)
+    expect(daemonUpdateGapHold({ host: 'pod-woke', ageMs: 60_000, gapMs: 2 * 3_600_000, needs: POD_QUIET_CAPABILITY })).toBeNull()
+    const ends = Array.from({ length: POD_UPDATES_AT_ONCE }, (_, i) => takePodUpdateTurn(`pod-held-${i}`)!)
+    expect(hostUpdateGap('pod-woke').need(POD_QUIET_CAPABILITY, OLD)).toBe(true)
+    const woke = updater({}, link({ host: 'pod-woke' }))
+    woke.u.schedule(0)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(woke.u.state).toMatchObject({ phase: 'skipped', skip: 'pod-turn' })
+    for (const e of ends) e()
+    woke.u.stop()
+  })
+
   // 2026-12-09: an update's upload right after a wake took the links a person waits on (daemon-update-settle.ts).
   it('right after a wake or a network change an automatic update waits for the network to settle; a request does not', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })

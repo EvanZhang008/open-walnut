@@ -1424,6 +1424,10 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // it may be put here (core/skill-sync.ts), and `skills.sync` takes `retired` (daemon-skills.ts). Optional:
   // a host without it keeps the other skills and never hears of this one.
   'search-web-v1',
+  // 'pod-quiet-v1' (pods/quiet.ts POD_QUIET_CAPABILITY, daemon-pod-quiet.ts): in a Kubernetes pod it says
+  // whether anything runs there, so its controller can put it to sleep while the leader is away. Optional:
+  // a pod whose server lacks it stays awake then, so the leader asks for its update (core/pods/host.ts).
+  'pod-quiet-v1',
 ] as const
 
 export type DaemonCapability = typeof REQUIRED_DAEMON_CAPABILITIES[number]

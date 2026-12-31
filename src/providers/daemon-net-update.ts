@@ -59,6 +59,7 @@ import type { ServesAs, ServiceModeAsk } from './one-service-mode.js'
 import { netDaemonSource, type NetUpdateSource } from './daemon-net-update-source.js'
 import { macosOneServiceWanted, serveSlotWhy } from './one-service-targets.js'
 import { isTestPod } from '../core/pods/test-pod-name.js'
+import { POD_QUIET_CAPABILITY } from '../pods/quiet.js'
 import { POD_UPDATE_WAIT_MS, POD_UPDATE_WHY, takePodUpdateTurn } from '../core/pods/update-turns.js'
 import { claimDaemonUpdate, daemonUpdateHeldBy, noteUpdateRunnerAtWork, peerUpdatingWhy, type ClaimEnd } from './daemon-update-claim.js'
 import { serviceSetWords, setWordsDue, type LinkStanding, type SetAsk } from './service-set-leader.js'
@@ -572,8 +573,9 @@ export class NetDaemonUpdater {
     // An automatic try waits until the link outlived any dark wake; someone's own request (and its retries) goes now.
     const youngMs = trigger === 'auto' && !this.gap.asked(expected) ? await this.darkWakeHoldMs() : 0
     if (youngMs > 0) return this.postpone(DARK_WAKE_HOLD_WHY, youngMs + 5_000)
-    // One that lacks what this server needs cannot be used until it is updated: it waits for no turn.
-    if (trigger === 'auto' && !facts.capNeeded) {
+    // One that lacks what this server needs cannot be used until it is updated: it waits for no turn. One
+    // that only cannot say yet that it is idle works as before, and every pod of an older build is one.
+    if (trigger === 'auto' && (!facts.capNeeded || facts.capNeeded === POD_QUIET_CAPABILITY)) {
       this.endTurn = takePodUpdateTurn(c.host)
       if (!this.endTurn) return this.skipped({ go: false, skip: 'pod-turn', why: POD_UPDATE_WHY, retryInMs: POD_UPDATE_WAIT_MS }, trigger)
     }

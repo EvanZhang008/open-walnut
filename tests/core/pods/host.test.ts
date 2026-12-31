@@ -18,7 +18,10 @@ vi.mock('../../../src/core/net/net-mac.js', () => ({
   removeMachine: async (n: string) => { net.steps.push(`remove ${n}`); delete (doc.now.hosts as Record<string, unknown>)[n] },
 }))
 vi.mock('../../../src/core/config-manager.js', async (orig) => ({ ...await orig<object>(), getConfig: async () => doc.now }))
-const { freePodName, unlistPodInPlugins, markPodRow, setPodRowOn } = await import('../../../src/core/pods/host.js')
+const link = vi.hoisted(() => ({ has: [] as string[], needs: [] as string[] }))
+vi.mock('../../../src/providers/daemon-connection.js', async (orig) => ({ ...await orig<object>(), getConnectedDaemonConnection: (h: string) => (h === 'pod-a' ? { capabilitiesKnown: true, hasCapability: (c: string) => link.has.includes(c), noteCapabilityNeed: (c: string) => { link.needs.push(c) } } : null) }))
+vi.mock('../../../src/core/hosts/host-script.js', () => ({ runScriptOnHost: async () => ({ code: 0, stdout: 'make all\n', stderr: '' }) }))
+const { freePodName, unlistPodInPlugins, markPodRow, setPodRowOn, whatRunsIn } = await import('../../../src/core/pods/host.js')
 
 beforeEach(() => { doc.writes = 0 })
 
@@ -29,6 +32,17 @@ describe('a pod in the plugins\' settings', () => {
     expect(doc.now).toEqual({ plugins: { proxy: { enabled: true, endpoints: [{ name: 'desk', host: 'desk' }, { name: 'url', url: 'http://x' }], names: ['pod-a'] }, other: { enabled: false } } })
     expect(await unlistPodInPlugins('pod-a')).toBe(false)
     expect(doc.writes).toBe(1)
+  })
+})
+
+describe('what runs in it', () => {
+  it('is asked, and a pod too old to say by itself that it is idle is updated for it', async () => {
+    expect(await whatRunsIn('pod-a')).toEqual(['make all'])
+    expect(link.needs).toEqual(['pod-quiet-v1'])
+    link.has = ['pod-quiet-v1']
+    await whatRunsIn('pod-a')
+    expect(await whatRunsIn('pod-off')).toEqual(['make all'])
+    expect(link.needs).toHaveLength(1)
   })
 })
 

@@ -9,6 +9,8 @@
  *
  * Anything missing, old or unclear reads as at work.
  */
+/** What a process manager that can say so advertises. */
+export const POD_QUIET_CAPABILITY = 'pod-quiet-v1'
 export const QUIET_FILE = '/tmp/walnut-pod-quiet'
 /** The file says "idle" for this long after it was written. */
 export const QUIET_FRESH_S = 30

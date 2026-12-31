@@ -213,6 +213,8 @@ three are updated at once and the rest wait on the build they run (`src/core/pod
 A test pod is updated once a day at most (`TEST_POD_UPDATE_EVERY_MS`), counted from when its build was first
 seen on it, and only while no test runs there: an older server runs tests as well, and a release comes
 several times a day. One that lacks a capability this server needs is updated at once.
+A pod too old to say that it is idle (Asleep without the leader) waits neither for that day nor for the usual
+2 hours of running, once: it takes the next turn.
 
 ## Permissions
 
