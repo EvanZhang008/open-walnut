@@ -144,23 +144,33 @@ test('the CEO in a wide pane: a column of VPs; one opens to its projects; a pick
   await page.getByTestId('thread-places-ticks').click()
   await page.getByTestId('thread-places-show-hidden').click()
   await expect(card(page, KITCHEN_CARD)).toBeVisible()
-  // The line he reads stands still as the column goes and comes.
-  await card(page, SLATE).scrollIntoViewIfNeeded()
-  await framesDrawn(page, 30)
-  const line = await page.evaluateHandle(() => {
-    const at = document.querySelector('.org-thread')!.getBoundingClientRect(), pane = document.querySelector('[data-testid="org-rail"]')!.getBoundingClientRect()
-    for (const down of [0, 16, -16, 32, -32]) { const el = document.elementFromPoint(at.left + at.width / 3, (pane.top + pane.bottom) / 2 + down)?.closest('p, li'); if (el) return el }
-    return document.querySelector('.org-thread p')!
-  })
-  const lineY = () => line.evaluate((el) => (el as Element).getBoundingClientRect().top)
-  const y = await lineY()
-  await page.getByTestId('thread-places-away').click()
-  await framesDrawn(page, 60)
-  expect(Math.abs((await lineY()) - y), 'as the column goes').toBeLessThan(1.5)
-  await page.getByTestId('thread-places-key').click()
-  await page.getByTestId('thread-places-column-on').click()
-  await framesDrawn(page, 60)
-  expect(Math.abs((await lineY()) - y), 'as it comes back').toBeLessThan(1.5)
+  // The line he reads stands still as the column goes and comes, wherever the middle of the pane falls: the letter there, not its box.
+  for (const share of [0.1, 0.25, 0.33, 0.4, 0.5, 0.58, 0.66, 0.75, 0.83, 0.9]) {
+    await page.locator(RAIL).evaluate((el, f) => { const box = el.closest('[data-testid="org-rail"]') ?? el; const s = [box, ...Array.from(box.querySelectorAll('*'))].find((b) => b.scrollHeight > b.clientHeight + 40 && getComputedStyle(b).overflowY !== 'visible')!; s.scrollTop = (s.scrollHeight - s.clientHeight) * f; s.setAttribute('data-test-pane', '') }, share)
+    await framesDrawn(page, 30)
+    const letter = await page.evaluateHandle(() => {
+      const at = document.querySelector('.org-thread')!.getBoundingClientRect(), pane = document.querySelector('[data-test-pane]')!.getBoundingClientRect()
+      for (let down = 0; Math.abs(down) <= 160; down = down > 0 ? -down : 8 - down) {
+        const r = document.caretRangeFromPoint(at.left + at.width / 3, (Math.max(pane.top, 0) + Math.min(pane.bottom, innerHeight)) / 2 + down)
+        // A card's head and foot stick to the list's edges: they stand still whatever happens to the words.
+        let stuck = false
+        for (let p = r?.startContainer.parentElement ?? null; p; p = p.parentElement) if (getComputedStyle(p).position === 'sticky') stuck = true
+        if (stuck) continue
+        if (r && r.startContainer.nodeType === Node.TEXT_NODE && (r.startContainer.textContent ?? '').trim()) { r.setEnd(r.startContainer, Math.min(r.startOffset + 1, r.startContainer.textContent!.length)); return r }
+      }
+      return null
+    })
+    const letterY = () => letter.evaluate((r) => (r ? (r as Range).getBoundingClientRect().top : NaN))
+    const y = await letterY()
+    if (Number.isNaN(y)) continue
+    await page.getByTestId('thread-places-away').click()
+    await framesDrawn(page, 60)
+    expect(Math.abs((await letterY()) - y), `as the column goes, ${share} down`).toBeLessThan(1.5)
+    await page.getByTestId('thread-places-key').click()
+    await page.getByTestId('thread-places-column-on').click()
+    await framesDrawn(page, 60)
+    expect(Math.abs((await letterY()) - y), `as it comes back, ${share} down`).toBeLessThan(1.5)
+  }
   // The column put away: the key stands in the bar, with the same list.
   await page.getByTestId('thread-places-away').click()
   await expect(column).toHaveCount(0)
@@ -224,6 +234,14 @@ for (const theme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width, height: 775 })
       await stillAsItIsPressed(page, width)
     }
+    // A new size of the window with the popover open: it hangs under the key where the bar put it.
+    await page.setViewportSize({ width: 960, height: 820 })
+    await page.getByTestId('thread-places-key').click()
+    await page.setViewportSize({ width: 1070, height: 820 })
+    await framesDrawn(page, 40)
+    const [keyBox, menuBox] = [await page.getByTestId('thread-places-key').boundingBox(), await page.getByTestId('thread-places-menu').boundingBox()]
+    expect(menuBox!.y, 'the popover covers no part of its key').toBeGreaterThanOrEqual(keyBox!.y + keyBox!.height - 0.5)
+    await page.keyboard.press('Escape')
     await page.setViewportSize({ width: 1256, height: 775 })
     await page.getByTestId('thread-places-key').click()
     await place(page, `${name('Garden')} VP`).getByTestId('thread-place-name').click()

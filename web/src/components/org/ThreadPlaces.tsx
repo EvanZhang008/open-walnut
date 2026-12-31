@@ -23,6 +23,7 @@ import { keepAt, placeInList, type Place as StoodAt } from '@/hooks/scroll-jump'
 import { isBoolean, usePageView, usePageViewOf } from '@/utils/view-memory';
 import { frameLater } from '@/utils/frame-later';
 import { scrollBoxOf } from '@/utils/open-at-newest';
+import { caretFromPoint } from '@/utils/thread-mark-hit';
 import { NO_CHOICE, covers, hiddenPlaces, kidsOf, placeAt, placeTick, showHiddenHere, tickPlace, type Place, type PlaceChoice } from './thread-places';
 import type { ThreadPlaces } from './useThreadPlaces';
 import '@/styles/thread-places.css';
@@ -117,23 +118,56 @@ function PlaceList({ node, p, onPlaces }: { node: string; p: ThreadPlaces; onPla
 }
 
 /** Whether the list's pane has room for the column, and whether he keeps it there. The pane's height is set on the list's root: the column is as tall. */
-/** The line he reads: of the words across the middle of the list as his window shows it. */
-function lineRead(root: HTMLElement | null): { el: Element; at: StoodAt } | null {
+function letterAt(x: number, y: number): Range | null {
+  const at = caretFromPoint(document, x, y), text = at?.node.nodeType === Node.TEXT_NODE ? (at.node as Text) : null;
+  if (!text || !text.data.trim()) return null;
+  const from = Math.min(at!.offset, text.data.length - 1), letter = document.createRange();
+  letter.setStart(text, from);
+  letter.setEnd(text, from + 1);
+  return letter;
+}
+
+/** A card's head and foot stick to the edges of the list: where they stand says nothing of how far it is scrolled. */
+function sticks(el: Element, root: HTMLElement): boolean {
+  for (let at: Element | null = el; at && at !== root; at = at.parentElement) if (/sticky|fixed/.test(getComputedStyle(at).position)) return true;
+  return false;
+}
+
+/** The letter he reads: the word nearest the middle of the list as his window shows it, or the box there when no word is near (a field alone). */
+function letterRead(root: HTMLElement | null): { el: Element; at: StoodAt; letter: Range | null } | null {
   const card = root?.querySelector('.org-thread'), view = root && scrollBoxOf(root)?.getBoundingClientRect();
   if (!card || !view || typeof document.elementFromPoint !== 'function') return null;
   const { left, width } = card.getBoundingClientRect(), middle = (Math.max(view.top, 0) + Math.min(view.bottom, window.innerHeight)) / 2;
-  for (const down of [0, 16, -16, 32, -32]) {
-    const el = document.elementFromPoint(left + width / 3, middle + down)?.closest('p, li, h1, h2, h3, h4, h5, h6, pre, tr, .org-thread');
-    if (el && root.contains(el)) return { el, at: placeInList(el) };
+  let box: Element | null = null;
+  for (let off = 0; off <= 160; off += 10) {
+    for (const y of off ? [middle + off, middle - off] : [middle]) {
+      // Words stand at the left of a card or, his own, at its right.
+      for (const x of [left + width / 3, left + width * 0.85]) {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || hit === root || !root.contains(hit) || !hit.closest('.org-thread') || sticks(hit, root)) continue;
+        if (!hit.matches('.org-thread')) box ??= hit;
+        const letter = letterAt(x, y), el = letter?.startContainer.parentElement;
+        const r = letter && el && root.contains(el) && !sticks(el, root) ? letter.getBoundingClientRect() : null;
+        // The caret of a point beside the words is of a line that may be far from it.
+        if (r && r.height > 0 && r.top <= y + 4 && r.bottom >= y - 4) return { el: el!, at: placeInList(el!, r.top), letter };
+      }
+    }
   }
-  return null;
+  return box && { el: box, at: placeInList(box), letter: null };
+}
+
+/** What was read stands where it stood: its letter, for the words of its box wrap anew. */
+function keepRead({ el, at, letter }: NonNullable<ReturnType<typeof letterRead>>): void {
+  if (!el.isConnected) return;
+  const inBox = letter?.startContainer.isConnected ? letter.getBoundingClientRect().top - el.getBoundingClientRect().top : 0;
+  keepAt(el, { ...at, top: at.top - inBox });
 }
 
 export function usePlacesSeat(root: RefObject<HTMLElement | null>, on: boolean): { column: boolean; room: boolean; setColumn: (on: boolean) => void } {
   const [kept, keepColumn] = usePageView('org', 'threads.placesColumn', true, isBoolean);
   // The cards get narrower or wider by his press, and their words wrap anew: the line he reads stays where it is.
-  const read = useRef<ReturnType<typeof lineRead>>(null);
-  const setColumn = (to: boolean) => { read.current = lineRead(root.current); keepColumn(to); };
+  const read = useRef<ReturnType<typeof letterRead>>(null);
+  const setColumn = (to: boolean) => { read.current = letterRead(root.current); keepColumn(to); };
   const [room, setRoom] = useState(false);
   useLayoutEffect(() => {
     const el = root.current;
@@ -150,7 +184,7 @@ export function usePlacesSeat(root: RefObject<HTMLElement | null>, on: boolean):
     return () => { ro.disconnect(); later.cancel(); el.style.removeProperty('--places-pane'); };
   }, [root, on]);
   const column = on && room && kept;
-  useLayoutEffect(() => { const was = read.current; read.current = null; if (was?.el.isConnected) keepAt(was.el, was.at); }, [column]);
+  useLayoutEffect(() => { const was = read.current; read.current = null; if (was) keepRead(was); }, [column]);
   return { column, room, setColumn };
 }
 
@@ -159,8 +193,18 @@ export function PlacesColumn({ node, p, onPlaces }: { node: string; p: ThreadPla
   return <div className="thread-places-rail"><nav className="thread-places-column" aria-label="Threads by where they come from" data-testid="thread-places-column"><PlaceList key={node} node={node} p={p} onPlaces={onPlaces} /></nav></div>;
 }
 
+/** How long after the last change of the window's size the popover follows its key. */
+const RESIZE_SETTLE_MS = 400;
+
+/** What the bar says beside the count where the key has no room for the name: the place he looks at whole, else what he left out. */
+export function whereWords({ choice, tree }: ThreadPlaces): string {
+  if (choice.only !== null) return `in ${placeAt(tree, choice.only)?.label ?? 'one place'}`;
+  const hides = hiddenPlaces(tree, choice.hidden);
+  return hides ? `${hides} ${hides === 1 ? 'place' : 'places'} hidden by you` : '';
+}
+
 /** What the key says: the place he looks at, else what he left out. */
-export function keyWords({ choice, tree }: ThreadPlaces): string {
+function keyWords({ choice, tree }: ThreadPlaces): string {
   const hides = hiddenPlaces(tree, choice.hidden);
   const kind = choice.kind === 'all' ? [] : [choice.kind === 'decide' ? 'To decide' : 'To read'];
   const place = choice.only !== null ? [placeAt(tree, choice.only)?.label ?? 'One place'] : hides && !kind.length ? [`${hides} hidden`] : [];
@@ -182,11 +226,19 @@ export function PlacesKey({ node, p, seat, onPlaces }: { node: string; p: Thread
   // Where the key stood as it was pressed: a longer name moves the key, and the popover stays under his pointer.
   const [at, setAt] = useState<{ x: number; y: number; bottom: number; right: number; align: 'start' | 'right' } | null>(null);
   const press = () => { setAt(standsAt(holder.current)); setOpen(!open); };
+  // A new size of the window lays the bar out again, some of it a render or two later: the key is read again each frame until it settled.
   useEffect(() => {
     if (!open) return undefined;
-    const again = () => setAt(standsAt(holder.current));
+    let frame = 0, until = 0;
+    const read = () => {
+      frame = 0;
+      const now = standsAt(holder.current);
+      setAt((was) => (was && now && Math.abs(was.x - now.x) < 0.5 && Math.abs(was.y - now.y) < 0.5 && was.align === now.align ? was : now));
+      if (performance.now() < until) frame = requestAnimationFrame(read);
+    };
+    const again = () => { until = performance.now() + RESIZE_SETTLE_MS; if (!frame) frame = requestAnimationFrame(read); };
     window.addEventListener('resize', again);
-    return () => window.removeEventListener('resize', again);
+    return () => { window.removeEventListener('resize', again); if (frame) cancelAnimationFrame(frame); };
   }, [open]);
   const placement = useMenuPlacement(open && !seat.column, holder, box, { anchorPoint: at, align: at?.align, minHeight: 240 });
   useOverlayLayer({ open: open && !seat.column, refs: [box, holder], onClose: (reason) => close(reason === 'escape') });

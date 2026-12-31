@@ -70,7 +70,7 @@ function useOnceDrawn(on: boolean): boolean {
 
 function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
   const { words } = sweep, light = useLightCard();
-  const note = <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && sweep.note !== OPEN_FIRST && <>{' \u00b7 '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}{!sweep.note && !light && sweep.where && <span className="thread-sweep-where">in {sweep.where}</span>}</span>;
+  const note = <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && sweep.note !== OPEN_FIRST && <>{' \u00b7 '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}{!sweep.note && !light && sweep.where && <span className="thread-sweep-where">{sweep.where}</span>}</span>;
   const olderLine = useOnceDrawn(sweep.older > 0);
   // What an Undo brought back, said until the list has it: the line never reads 0 in between.
   const [brought, setBrought] = useState(0);

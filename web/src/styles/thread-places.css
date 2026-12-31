@@ -53,7 +53,8 @@
   .thread-list-bar.has-filter > .thread-watch-bar { grid-column: 2 / -1; }
   .thread-list-bar.has-filter .thread-places-key { margin-right: auto; }
   .thread-list-bar.has-filter .thread-places-word { max-width: 96px; }
-  .thread-list-bar.has-filter .thread-sweep-where { display: inline; }
+  /* Whole, up to two lines: a long name wraps under the count instead of being cut. */
+  .thread-list-bar.has-filter .thread-sweep-where { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
 }
 
 .thread-places-menu { width: min(340px, calc(100vw - 16px)); box-sizing: border-box; padding: 6px; overflow: hidden auto; overscroll-behavior: contain; }
