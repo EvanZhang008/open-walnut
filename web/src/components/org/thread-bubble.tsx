@@ -22,15 +22,15 @@ export function Bubble({ m, t, onShow, onTurn, lead, children }: { onTurn?: () =
   // No way to the chat (the Org page): his words, and nothing to press (review round 2, R2-3).
   if (!onShow) return <div className="org-thread-q"><div className="session-msg session-msg-user org-thread-bubble is-static" data-testid="org-thread-bubble" data-message-id={m.id}>{words}{children}</div></div>;
   const show = (e: MouseEvent) => {
-    // A selection made in the bubble is his, not a click on it; a link in his words opens the link.
+    // A selection made in the bubble is his, not a click on it; a link in his words opens the link, a key in it does its own work.
     if ((window.getSelection?.()?.toString() ?? '').trim()) return;
-    if (e.target instanceof Element && e.target.closest('a')) return;
+    if (e.target instanceof Element && e.target.closest('a, button')) return;
     onShow(m);
   };
   return (
     <div className="org-thread-q">
       <div className="session-msg session-msg-user org-thread-bubble" role="button" tabIndex={0} data-hover-tip="Show this message in the chat" data-testid="org-thread-bubble" data-message-id={m.id}
-        onClick={show} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onShow(m); } }}>
+        onClick={show} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onShow(m); } }}>
         {words}
         {children}
       </div>

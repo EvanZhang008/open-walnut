@@ -53,18 +53,20 @@
 .org-request-asked { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 4px var(--request-edge) 6px; }
 /* What he was answered before a decision, a row of its own over it: no name line and no last row, so their room is its own. */
 .org-thread-box.is-request > .org-request-asked:only-child { padding-block: 12px 12px; }
-/* Clear of the shade over the pinned last row. */
-.org-request-asked:has(+ .org-thread-box-last) { padding-bottom: 16px; }
+/* Clear of the shade over the pinned last row, with the emoji on his bubble's corner (message-reactions.css). */
+.org-request-asked:has(+ .org-thread-box-last) { padding-bottom: 26px; }
 /* What he sent from here, over the row with its field: as far under the message before it as once it is filed, or all over it moved then. */
-.org-request-asked.org-request-sent { box-sizing: border-box; padding-block: 4px 16px; }
+.org-request-asked.org-request-sent { box-sizing: border-box; padding-block: 4px 26px; }
 /* The edge a cut text goes on over, wherever he sent it from: its end. */
 .org-thread-box-sent[data-cut] > .org-thread-box-sent-words, .thread-stay-said[data-cut] { mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
 .org-sent-whole.org-sent-whole { font-size: var(--font-size-sm); }
 /* On the time's own line: as tall as it, so the two stand level. */
 .org-request-when > .org-sent-whole.org-sent-whole { margin-inline-start: 10px; min-height: 18px; line-height: 18px; vertical-align: top; }
 .org-request-top { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-/* His words: grey, as wide as the card, on every card that draws them as boxes (the one above a chat and a decision's too). */
-.org-thread-boxes-ground.is-stacked .org-thread-box .session-msg-user { width: 100%; max-width: 100%; margin: 0; border-radius: var(--radius-sm); } /* shape: his words as one block, not a key */
+/* His words: the chat's own bubble at the right edge, no wider than they are, on every card that draws them as boxes (the one above a chat and a decision's too), with room at the left that says whose they are. */
+.org-thread-boxes-ground.is-stacked .org-thread-box .session-msg-user { position: relative; max-width: 86%; margin: 0 0 0 auto; }
+/* In it, under its words: when he said it. */
+.org-thread-bubble > .org-request-when { display: block; }
 .org-request-said { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .org-request-name { margin-inline-end: 4px; font-weight: 500; color: var(--fg-muted); white-space: nowrap; }
 .org-request-when { font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
@@ -104,8 +106,8 @@
 .org-thread.is-keys-below .org-thread-box.is-request > .org-thread-entry-meta { margin-inline: 0; padding: 0 10px 0 var(--request-edge); }
 /* As tall as a key, with one in it or its menu alone: the Acknowledge of a lone answer goes to that answer's row once its reply has an id, and without this the row would give up 4 px on cards nobody pressed. */
 .org-thread.is-keys-below .org-thread-box.is-request > .org-thread-entry-meta > .org-thread-box-end { min-height: 28px; }
-/* Under the field, the room his words take more as a message with their time: sending them moves nothing below, on a card and in an item of its own (Time by conversation): 26 px. */
-:is(.org-thread.is-keys-below, .thread-time-item) .org-thread-box.is-request > .org-thread-box-reply { margin: 2px var(--request-edge, 0px) 26px; }
+/* Under the field, the room his words take more as a message with their time: sending them moves nothing below, on a card and in an item of its own (Time by conversation): 32 px. */
+:is(.org-thread.is-keys-below, .thread-time-item) .org-thread-box.is-request > .org-thread-box-reply { margin: 2px var(--request-edge, 0px) 32px; }
 
 /* --- a decision is a message of its Request, by its time, with choices under its words: no box in the box. */
 .org-request-decision { margin: 0 var(--request-edge, 0px); padding: 0; list-style: none; }

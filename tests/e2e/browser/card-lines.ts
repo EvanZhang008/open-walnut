@@ -7,13 +7,13 @@ import { expect, type Locator } from '@playwright/test'
 
 /** The rows of a card's head, which start on one line. */
 const HEAD = { title: '.org-thread-title, .thread-time-head, .chat-thread-card-head', line: '.org-thread-tldr:not(.org-request-about)' }
-/** The rows of its messages, which start on one line. */
+/** The rows of its messages, which start on one line; his own stand at the right, as in a chat, and only end on one. */
 const ROWS = {
-  name: '.org-request-title', about: '.org-request-about', his: '.org-request-said .session-msg-user', words: '.org-request-words', time: '.org-request-foot > .org-request-when, .org-request-said > .org-request-when',
+  name: '.org-request-title', about: '.org-request-about', words: '.org-request-words', time: '.org-request-foot > .org-request-when',
   /* A card in the chat has one edge for its head and its words. */ chat: '.chat-thread-card-head', handled: '.org-request-fold-key', choices: '[data-testid="org-answer-option"]', question: '[data-testid="org-thread-decision-question"]', said: '[data-testid="chat-thread-card-words"], [data-testid="org-thread-compact-words"]',
 }
 /** Those of them that run to the end of the message, and its keys: they end on one line. */
-const ENDS = { his: ROWS.his, words: ROWS.words, keys: '.org-request-foot-end', choices: ROWS.choices }
+const ENDS = { his: '.org-request-said .session-msg-user', words: ROWS.words, keys: '.org-request-foot-end', choices: ROWS.choices }
 /** Drawn as a block of its own colour: the block's edge is what he sees. */
 const BLOCKS = ['his', 'choices']
 

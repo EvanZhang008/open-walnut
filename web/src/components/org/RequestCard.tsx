@@ -82,7 +82,7 @@ const Name = ({ h }: { h: RequestHead }) => <><span className="org-request-name"
 /** What a Request with no title is called where its words are not in sight: the first of them. */
 const nameOf = (h: RequestHead, t: OrgThread, b: Box): string => { const m = t.messages.find((x) => x.id === h.id) ?? b.messages[0]; return h.title ?? opening(m ? hisWords(m, t) : b.text ?? ''); };
 
-/** THE drawing of his messages, wherever a card draws them as Requests: each with its time under it and no word on whether it is answered (what is still to come, its Request says: WIP); over a decision the Request it is of is named (`shown`: the one the card's head names already). */
+/** THE drawing of his messages, wherever a card draws them as Requests: each in its bubble at the right, its time in it, and no word on whether it is answered (what is still to come, its Request says: WIP); over a decision the Request it is of is named (`shown`: the one the card's head names already). */
 export function RequestAsked({ bubbles, heads, shown, t, now, onShow, pictures, rest, alone }: { /** No answer of its own stands under one. */ alone?: (m: OrgThreadMessage) => boolean; /** What opens the rest of words he just sent, beside their time (sent-whole.tsx). */ rest?: ReactNode; bubbles: readonly OrgThreadMessage[]; heads: Heads; shown?: string; t: OrgThread; now: number; onShow: Show | null; /** The pictures of words he just sent, as they were in the field. */ pictures?: SentInPlace['images'] }) {
   let at = shown;
   const light = useLightCard();
@@ -94,8 +94,7 @@ export function RequestAsked({ bubbles, heads, shown, t, now, onShow, pictures, 
       <div key={m.id} className="org-request-top">
         {starts && h.n > 0 && <h4 className="org-request-head"><Name h={h} /></h4>}
         {light ? <div className="org-request-said" data-message={m.id}><LightSaid m={m} t={t} onShow={onShow} waits={!!alone?.(m)} sent={rest !== undefined} lead={<><LightTime at={m.at} now={now} you rest={rest} />{reactionsOf(m)}</>}>{pictures && <Pictures images={pictures} />}</LightSaid></div> : <div className="org-request-said" data-message={m.id}>
-          <Bubble m={m} t={t} onShow={onShow}>{pictures && <Pictures images={pictures} />}</Bubble>
-          <span className="org-request-when" title={fullTime(m.at)}>{clock(m.at, now)}{rest}{reactionsOf(m)}</span>
+          <Bubble m={m} t={t} onShow={onShow}>{pictures && <Pictures images={pictures} />}<span className="org-request-when" title={fullTime(m.at)}>{clock(m.at, now)}{rest}</span>{reactionsOf(m, true)}</Bubble>
         </div>}
       </div>
     );

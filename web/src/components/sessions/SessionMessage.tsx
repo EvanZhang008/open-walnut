@@ -1889,6 +1889,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
       </div>
       </ThreadInPlaceContext.Provider>
       {attached}
+      {isUser && personWords && reactionsOf(message, true)}
       {rowMenu.state && (
         <ContextMenu
           point={rowMenu.state.point}
@@ -1906,8 +1907,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   // Hidden parts in place (experiment chat_hidden_parts): the hints Walnut sent with his words, under them.
   const hintsLine = isUser && inPlace.on && !noHiddenLines && message.hints?.length
     ? <HiddenHintsFold hints={message.hints} disclosureId={disclosureIds.hints(message.walnutMessageId ?? message.msgId ?? message.timestamp)} /> : null;
-  const reacted = isUser && personWords ? reactionsOf(message, true) : null;
-  const userLine = reacted || threadLine || hintsLine ? <ThreadInPlaceContext.Provider value={refs.open}>{reacted}{threadLine}{hintsLine}</ThreadInPlaceContext.Provider> : null;
+  const userLine = threadLine || hintsLine ? <ThreadInPlaceContext.Provider value={refs.open}>{threadLine}{hintsLine}</ThreadInPlaceContext.Provider> : null;
   const leadShown = !!riderSegments && !ridersFolded && !(personWords && !showAdded);
   // The notes after the words: the history places them in the fold of the turn they start
   // (SessionChatHistory `trailingFolded`); drawn here only when it did not.

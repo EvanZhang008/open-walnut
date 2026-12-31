@@ -1,8 +1,8 @@
 /**
  * An emoji on his message in place of words that only say it was received (src/core/org/message-reactions.ts). He says something
- * that asks for nothing; the agent puts one emoji on it. In the chat it stands under his bubble, live and loaded again, with no
- * bubble and no card of its own; in a Request on the Threads page nothing is left for him: no "No reply yet", no Acknowledge, no
- * empty box, and his message stored with the emoji. A question the agent only took in so far keeps saying "No reply yet".
+ * that asks for nothing; the agent puts one emoji on it. In the chat it stands on his bubble's lower left corner, live and loaded again, with no
+ * bubble and no card of its own; in a Request on the Threads page nothing is left for him: no Acknowledge, no
+ * empty box, and his message stored with the emoji. A question the agent only took in so far still waits for its answer.
  * Real server and real clicks at both widths; the CLI is the mock. Invented garden data.
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -71,8 +71,15 @@ const stored = async (request: APIRequestContext, task: string, id: string) => (
 const agentSays = (request: APIRequestContext, sid: string, text: string) =>
   request.post(`/api/v1/sessions/${sid}/messages`, { data: { text: `stream-partial-say:${Buffer.from(text).toString('base64url')}` }, headers: { 'x-walnut-caller-sid': sid } }).then(async (r) => expect(r.ok(), await r.text()).toBe(true))
 
+/** Where the emoji of `in_` stands: on the lower left corner of the last bubble that matches, over its edge, or how far from it. */
+const corner = (in_: Locator, bubble: string) => in_.evaluate((el, sel) => {
+  const its = el.querySelector('[data-testid="message-reactions"]')?.getBoundingClientRect(), his = [...el.querySelectorAll(sel)].filter((x) => x.getBoundingClientRect().height > 0).at(-1)?.getBoundingClientRect()
+  if (!its || !his) return 'not drawn'
+  return Math.abs(his.left - its.left - 12) < 3 && its.top < his.bottom && its.bottom > his.bottom && its.bottom < his.bottom + 14 ? 'on its lower left corner' : `left ${its.left - his.left}, top ${its.top - his.bottom}, bottom ${its.bottom - his.bottom}`
+}, bubble)
+
 for (const s of SIZES) for (const light of [false, true]) test(`Threads page: an emoji on what he said leaves nothing to answer or press, a question still waits, ${s.w}${light ? ', lighter card' : ''}`, async ({ page, request }) => {
-  const lead = leads.get(`${light ? 'light' : 'page'}${s.w}`)!, id = threadOf(s), NO_REPLY = /no reply yet/i, when = light ? '.org-request-lead' : '.org-request-when'
+  const lead = leads.get(`${light ? 'light' : 'page'}${s.w}`)!, id = threadOf(s), when = light ? '.org-request-lead' : '.org-request-when'
   const card = (p: Locator) => p.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first()
   const box = (p: Locator) => card(p).locator('[data-request][data-n="1"]')
   const open = async () => {
@@ -101,7 +108,6 @@ for (const s of SIZES) for (const light of [false, true]) test(`Threads page: an
 
   const told = await reply(TOLD)
   const acks = await card(pane).getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).count()
-  await expect(said(TOLD).locator(when)).toContainText(NO_REPLY)
   // He may be looking at it as the emoji comes: his words and the line under them keep their height, so nothing below moves.
   const tall = async () => ({
     words: (await said(TOLD).boundingBox())?.height, line: (await said(TOLD).locator(when).boundingBox())?.height,
@@ -116,7 +122,7 @@ for (const s of SIZES) for (const light of [false, true]) test(`Threads page: an
     // The emoji stands on his own words, and on none of the others.
     await expect(said(TOLD).getByTestId('message-reactions'), at).toHaveText(UP, { timeout: 30_000 })
     await expect(card(pane).getByTestId('message-reactions'), at).toHaveCount(1)
-    await expect(card(pane).getByText(NO_REPLY), at).toHaveCount(0)
+    if (!light) expect(await corner(said(TOLD), '.org-thread-bubble'), at).toBe('on its lower left corner')
     await expect(card(pane).getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), `${at}: nothing new to press`).toHaveCount(acks)
     // Nothing is drawn for a reply that says nothing.
     for (const r of await card(pane).locator('[data-testid="org-request-response"]').filter({ visible: true }).all()) expect((await r.innerText()).trim(), at).not.toBe('')
@@ -142,11 +148,10 @@ for (const s of SIZES) for (const light of [false, true]) test(`Threads page: an
   const asked = await reply(ASKED)
   await agentSays(request, lead.sid, `<walnut-card thread="${id}" state="wip" react="${UP}" owed="yes" continues="#${asked}" latest="Counting the rows"/>`)
   await expect.poll(async () => (await mine(ASKED)).reactions?.[0]?.emoji, { timeout: 60_000 }).toBe(UP)
-  await expect(card(pane).getByText(NO_REPLY).first()).toBeVisible()
   expect((await stored(request, lead.task, id)).status5.unanswered).toEqual([(await mine(ASKED)).id])
 })
 
-for (const s of SIZES) test(`chat: the emoji stands under his bubble with no answer of its own, live and loaded again, ${s.w}`, async ({ page }) => {
+for (const s of SIZES) test(`chat: the emoji stands on his bubble with no answer of its own, live and loaded again, ${s.w}`, async ({ page }) => {
   const lead = leads.get(`chat${s.w}`)!
   let panel = await openPanel(page, s, lead.sid)
   const line = `stream-partial-say:${Buffer.from(`<walnut-card react="${UP}"/>`).toString('base64url')} stored`
@@ -166,15 +171,10 @@ for (const s of SIZES) test(`chat: the emoji stands under his bubble with no ans
   const shows = async (when: string) => {
     await expect(mark(), when).toHaveText(UP, { timeout: 60_000 })
     await expect(mark(), when).toBeVisible()
-    // His message is the last one in the chat: the turn that only took it in drew nothing under it. The emoji is right below it.
+    // His message is the last one in the chat: the turn that only took it in drew nothing under it. The emoji is on it.
     await expect(rows().last(), when).toContainText(line)
     // Both read at one moment: his bubble becomes a stored row as the turn ends.
-    const below = () => panel.evaluate((el) => {
-      const its = el.querySelector('[data-testid="message-reactions"]')?.getBoundingClientRect(), his = [...el.querySelectorAll('.session-msg')].filter((x) => x.getBoundingClientRect().height > 0).at(-1)?.getBoundingClientRect()
-      return its && his ? its.top - his.bottom : null
-    })
-    await expect.poll(below, when).toBeLessThan(24)
-    await expect.poll(below, when).toBeGreaterThan(-24)
+    await expect.poll(() => corner(panel, '.session-msg'), when).toBe('on its lower left corner')
     // Nothing new for him: the box says no "not read yet".
     await expect(mainComposer(panel), when).not.toHaveAttribute('placeholder', /not read yet/)
     // An emoji is an answer: no notice that the session said nothing.

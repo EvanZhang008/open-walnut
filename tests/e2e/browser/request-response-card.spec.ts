@@ -355,7 +355,7 @@ const faults = (card: Locator) => card.evaluate((el) => {
   const out: string[] = []
   for (const box of Array.from(el.querySelectorAll('[data-request]'))) {
     const b = box.getBoundingClientRect()
-    const parts = Array.from(box.querySelectorAll('.org-request-head, .org-request-meta, .org-request-said > .org-request-when, .org-thread-bubble, .org-request-words'))
+    const parts = Array.from(box.querySelectorAll('.org-request-head, .org-request-meta, .org-thread-bubble, .org-request-words'))
     const said = (x: Element) => (x.textContent ?? '').slice(0, 30)
     for (const p of parts) { const r = p.getBoundingClientRect(); if (r.left < b.left || r.right > b.right) out.push(`"${said(p)}" is outside its card`) }
     for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
@@ -403,9 +403,13 @@ for (const w of WIDTHS) {
     await expect(cardN(card, 4).getByTestId('org-thread-box-reply').getByRole('textbox')).toBeVisible()
     await expect(card.locator('.is-card-field')).toHaveCount(0)
     expect(await faults(card)).toEqual([])
-    // One column at every width: his words and each Response start on one line down the card and have its whole width (its name shares its row with its status).
-    const edges = await card.locator('[data-request] :is(.org-request-said .session-msg-user, .org-request-words)').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(), b = el.closest('[data-request]')!.getBoundingClientRect(); return [Math.round(r.left - b.left), Math.round(b.right - r.right)].join() }))
-    expect([...new Set(edges)]).toHaveLength(1)
+    // As in a chat, at every width: each Response has the whole width of the card, his words end at its right edge with room at the left, and their time is in their bubble.
+    const edges = (of: string) => card.locator(`[data-request] ${of}`).evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(), b = el.closest('[data-request]')!.getBoundingClientRect(); return { left: Math.round(r.left - b.left), right: Math.round(b.right - r.right) } }))
+    const answers = await edges('.org-request-words'), his = await edges('.org-request-said .session-msg-user')
+    expect([...new Set(answers.map((e) => `${e.left},${e.right}`))]).toHaveLength(1)
+    expect([...new Set(his.map((e) => e.right))]).toEqual([answers[0]!.right])
+    for (const e of his) expect(e.left).toBeGreaterThan(answers[0]!.left + 30)
+    await expect(card.locator('.org-request-said .session-msg-user > .org-request-when')).toHaveCount(his.length)
     await still(page, card, '1-card', w)
 
     // A press inside the list may scroll it first: where the cards stand is read from the first one's top.

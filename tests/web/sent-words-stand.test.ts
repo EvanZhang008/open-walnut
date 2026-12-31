@@ -270,7 +270,7 @@ describe.each([['List', false], ['Time', true]] as const)('a sentence he sends i
     const served = (messages: object[], min: number) => { const x = row({ state: 'working', updatedAt: iso(min), messages }); return { ...x, status5: status5Of({ ...x, id: threadNow() } as never, now) } as Thread }
     const none = (n: number, min: number, more: object = {}) => ({ id: `rp-0c000000002${n}`, name: `A${n}`, at: iso(min), filedAt: iso(min), kind: 'answer', text: `All rows were counted, part ${n}.`, from: 'answer', noAnswer: true, ...more })
     const TWO = 'and how old is it', waits = [WORDS, TWO]
-    const his = () => [...request(1).querySelectorAll('.org-request-said .org-thread-q')].map((x) => x.textContent!).filter((w) => waits.includes(w))
+    const his = () => [...request(1).querySelectorAll('.org-request-said .org-thread-q')].flatMap((x) => waits.filter((w) => x.textContent!.startsWith(w))) // their time comes after them
     const says = (when: string) => { expect([his(), times('WIP', request(1)), times('No reply yet', request(1))], `${when}: ${request(1).textContent}`).toEqual([waits, 1, 0]) }
     await draw(served(MESSAGES, -10))
     await (await openReply(() => request(1)))(WORDS)

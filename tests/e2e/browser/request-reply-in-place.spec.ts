@@ -151,8 +151,8 @@ for (const s of SIZES) {
 
     const mine = box.locator('.org-request-said').filter({ hasText: words })
     await expect(mine).toHaveCount(1)
-    await expect(mine.getByTestId('org-thread-bubble')).toHaveText(words)
-    await expect(mine.locator('.org-request-when'), 'its time, as under his other messages').toHaveText(/\d+:\d\d/)
+    await expect(mine.getByTestId('org-thread-bubble').locator('.org-thread-words')).toHaveText(words)
+    await expect(mine.locator('.org-request-when'), 'its time, as in his other messages').toHaveText(/\d+:\d\d/)
     const place = async () => ({ mine: (await mine.boundingBox())!, row: (await row.boundingBox())!, last: (await box.getByText('One had a torn fin').boundingBox())! })
     // Read once all three are drawn: his words are the server's own a moment after his press.
     let now = await place()

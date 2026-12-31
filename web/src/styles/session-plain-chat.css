@@ -41,7 +41,7 @@ html body .session-panel.is-plain-chat .session-msg-bare:focus-within .session-m
 /* The person's bubble keeps its actions beside it (in the empty side of the row), so the bubble
    holds only their words and nothing shifts when the actions come. */
 .session-panel.is-plain-chat .session-msg-user { position: relative; }
-.session-panel.is-plain-chat .session-msg-user .session-msg-actions { position: absolute; right: 100%; bottom: 2px; margin: 0 6px 0 0; }
+.session-panel.is-plain-chat .session-msg-user .session-msg-actions { position: absolute; right: 100%; bottom: 2px; margin: 0 var(--beside-bubble, 6px) 0 0; }
 .draft-session-panel.is-plain-chat .draft-intent-stack { align-items: stretch; margin: 0; max-width: none; }
 .draft-session-panel.is-plain-chat .ask-object-quote { max-width: none; }
 
@@ -54,7 +54,7 @@ html body .session-panel.is-plain-chat .msg-more-btn {
   opacity: 0;
   pointer-events: none;
 }
-html body .session-panel.is-plain-chat .session-msg-user .msg-more-btn { right: 100%; bottom: 2px; margin-right: 6px; }
+html body .session-panel.is-plain-chat .session-msg-user .msg-more-btn { right: 100%; bottom: 2px; margin-right: var(--beside-bubble, 6px); }
 html body .session-panel.is-plain-chat .session-msg-assistant .msg-more-btn { right: 0; top: 0; }
 html body .session-panel.is-plain-chat .session-msg:hover .msg-more-btn,
 html body .session-panel.is-plain-chat .session-msg:focus-within .msg-more-btn,

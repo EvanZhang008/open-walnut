@@ -1,17 +1,22 @@
 /* The emoji the agent put on his message (message-reactions.tsx). In a line of small words it takes no more height than they do. */
 .message-reactions { display: inline-flex; gap: 4px; vertical-align: middle; }
 .message-reaction { font-size: var(--font-size-lg); line-height: 18px; }
-/* Under his chat bubble: at its right edge, close enough to read as part of it. */
-.message-reactions--under { display: flex; justify-content: flex-end; width: fit-content; margin: -2px 0 6px auto; }
-.message-reactions--under > .message-reaction {
-  padding: 2px 8px;
+/* On his bubble's lower left corner, over its edge, clear of its words: in no line of its own, so nothing moves as it comes. */
+/* `--beside-bubble`: how far what stands beside a bubble in a side panel keeps from it (session-plain-chat.css). */
+.session-msg-user:has(> .message-reactions--corner) { position: relative; --beside-bubble: 18px; }
+.message-reactions--corner { position: absolute; left: -12px; bottom: -10px; }
+.message-reactions--corner > .message-reaction {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 26px;
+  height: 26px;
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
   background: var(--bg);
   color: var(--fg);
 }
-/* On a thread's card, beside the time of his words: after it, or between it and the words where the time leads them. Shorter than
-   the line of small words it stands in, with room to draw past it, so the line keeps its height as the emoji comes. */
-.org-request-when > .message-reactions, .org-request-lead + .message-reactions { height: 12px; align-items: center; }
-.org-request-when > .message-reactions { margin-inline-start: 6px; }
+/* On the lighter card, between the time that leads his words and the words. Shorter than the line of small words it stands in,
+   with room to draw past it, so the line keeps its height as the emoji comes. */
+.org-request-lead + .message-reactions { height: 12px; align-items: center; }
 .org-request-lead + .message-reactions { margin-inline-end: 6px; }
