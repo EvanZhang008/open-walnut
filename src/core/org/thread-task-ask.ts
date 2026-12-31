@@ -38,6 +38,7 @@ import { threadAskText, type ThreadAskedIn } from './thread-view.js';
 import type { OrgThread, ThreadAskOwner } from './threads-model.js';
 import { askTasksById, asksOnThread, subjectPairs, type CarriedResult } from './thread-subject-pairs.js';
 import { clockAt, type ViewClock } from './view-clock.js';
+import { holdsDecisionIdCertainly } from './ask-id-words.js';
 import { matchIdRef } from '../../lib/id-ref.js';
 
 export type AskTask = Pick<Task, 'id' | 'title' | 'phase' | 'status' | 'user_status' | 'router_area_id'>
@@ -66,6 +67,19 @@ function askOf(t: AskTask | undefined): string | null {
   const s = t.user_status;
   return s?.state === 'needs' && s.ask?.trim() && s.source && FOLDABLE_SOURCES.has(s.source) ? s.ask : null;
 }
+
+/**
+ * The question of the task's report that his own act on its card ended, an answer or a close, while the report still remembers it so
+ * (`last_ask.over.asked`, gone once he takes that act back). Null for a finished task.
+ */
+function endedByHim(t: AskTask | undefined): { id?: string; ask: string } | null {
+  const was = t?.phase === 'COMPLETE' || t?.status === 'done' ? undefined : t?.status_report?.last_ask?.over?.asked;
+  return was?.ask?.trim() ? { ...(was.ask_id ? { id: was.ask_id } : {}), ask: was.ask } : null;
+}
+
+/** The card asks that very question: by the id it holds for certain, never by words. A card taken for it by mistake would hide a question he never answered; one not taken is only asked beside it. */
+const asksThatOne = (card: CardAsk | undefined, q: { id?: string }): boolean => !!card && !!q.id && holdsDecisionIdCertainly(card, q.id);
+type CardAsk = Pick<OrgThread, 'askId' | 'askIdByWords'>;
 
 /** The decision id the task's shown ask carries (its session's, or a Board choice's): ask-decision.ts. */
 const decisionOf = (t: AskTask): string | undefined => statusDecision(t.user_status)?.id;
@@ -121,7 +135,7 @@ function settledThere(task: AskTask, ask: string, decision: string | undefined, 
  * `node` is the thread's node (its area bounds every task read here).
  */
 export function threadAskedIn(
-  t: Pick<OrgThread, 'state' | 'closed' | 'askOwner'>,
+  t: Pick<OrgThread, 'state' | 'closed' | 'askOwner'> & CardAsk,
   node: AreaScoped,
   byId: ReadonlyMap<string, AskTask>,
   facts: AskPointerFacts = {},
@@ -131,8 +145,11 @@ export function threadAskedIn(
   const task = byId.get(o.task);
   if (!task || task.id === node.id || !sameTaskArea(node, task)) return null;
   const point = (ask: string, decision?: string): ThreadAskedIn => ({ task: task.id, title: task.title, ask, via: 'owner', ...(decision ? { decision } : {}) });
-  const ask = askOf(task);
-  if (ask) return ownerHolds(o, task, ask) ? point(ask, decisionOf(task)) : null;
+  const ask = askOf(task), ended = endedByHim(task);
+  if (ask && ownerHolds(o, task, ask)) return point(ask, decisionOf(task));
+  // He ended it there: a quiet pointer.
+  if (ended && asksThatOne(t, ended)) return { ...point(o.ask ?? ended.ask, o.decision), answered: true };
+  if (ask) return null;
   const held = askBehindPrompt(task);
   if (held && o.ask && (o.decision && held.id ? held.id.toLowerCase() === o.decision.toLowerCase() : askedInWords(o.ask, held.ask))) return point(held.ask, held.id);
   // Settled there: a quiet pointer. It asks him nothing now (another decision there is his own ask here).
@@ -199,14 +216,17 @@ export function askOwnerTask<T extends Pick<Task, 'id' | 'parent_task_id'>>(ref:
 
 /**
  * The owner as the store keeps it (patch `ask_owner`): that task must ask him something now, in
- * the node's area. Throws a plain message the store turns into a 409; `quotes`: it may name that task's card by its
- * title (false when that task's threads are kept from the reader: its id alone). Pure.
+ * the node's area, or have asked the very question of this thread (`card`) that his own act just ended (endedByHim).
+ * Throws a plain message the store turns into a 409; `quotes`: it may name that task's card by its title and quote its
+ * question (false when that task's threads are kept from the reader: its id alone). Pure.
  */
-export function askOwnerOf(taskId: string, node: AreaScoped, task: AskTask | undefined, by: ThreadAskOwner['by'], at: string, quotes = true): ThreadAskOwner {
+export function askOwnerOf(taskId: string, node: AreaScoped, task: AskTask | undefined, by: ThreadAskOwner['by'], at: string, quotes = true, card?: CardAsk): ThreadAskOwner {
   if (!task || task.id === node.id || !sameTaskArea(node, task)) {
     throw new Error(`No task ${taskId} in this node's team to point the thread at: name a task above, below or beside yours (its id or a unique prefix), never your own.`);
   }
   const ask = askOf(task);
+  const ended = ask ? null : endedByHim(task);
+  if (ended && asksThatOne(card, ended)) return { task: task.id, decision: ended.id!, ask: ended.ask, at, by };
   // It asks him on a card of its own Threads: no question of its status to follow, and saying it
   // "asks nothing" would leave a lead with two cards for one decision.
   if (!ask && asksOnThread(task)) {
@@ -215,6 +235,7 @@ export function askOwnerOf(taskId: string, node: AreaScoped, task: AskTask | und
       + 'question in a task\'s status. When that card asks this decision, take this thread off his Needs you instead: thread_update with state snoozed '
       + 'and a summary of this thread\'s own result (or have that task write its card with supersedes naming this thread).');
   }
+  if (ended) throw new Error(`Task ${taskId} asks the user nothing now. He answered its question${quotes ? ` "${ended.ask.replace(/\s+/g, ' ').trim().slice(0, 160)}"` : ended.id ? ` ${ended.id}` : ''} there, or closed its card: when this thread asks that same thing, take its ask off with that answer, else it stays the user's own ask.`);
   if (!ask) throw new Error(`Task ${taskId} asks the user nothing now: the thread stays his own ask.`);
   const decision = decisionOf(task);
   return { task: task.id, ...(decision ? { decision } : {}), ask, at, by };

@@ -1880,8 +1880,9 @@ async function derivePass(
     // Its ask, newly shown, goes on its thread when no thread holds it yet (org/thread-report-ask.ts).
     // ask_threads: one that stopped asking too, so the thread opened for it closes (org/ask-threads.ts).
     // A reopened task's first status too: what its report asked before the close is gone (ask-taken-report.ts reportAfterReopen), so its places go.
-    // And one whose question he ended: it was off the report before the task had read his answer, and the card opened for it closes once it has.
-    if (next.state === 'needs' || next.actions?.length || (askThreadsNow() && (prior?.state === 'needs' || (!prior && !!task.reopens) || !!task.status_report?.last_ask?.over?.asked) && !task.org_role)) {
+    // And one whose question he ended, on its report or in what a refused close holds: it was over before the task had read his answer, and the
+    // card opened for it closes once it has.
+    if (next.state === 'needs' || next.actions?.length || (askThreadsNow() && (prior?.state === 'needs' || (!prior && !!task.reopens) || !!task.status_report?.last_ask?.over?.asked || !!task.result_report?.owed?.ended?.length) && !task.org_role)) {
       void import('./org/thread-report-ask.js').then((m) => m.keepAskOnThread({ ...task, user_status: next })).catch(() => {});
     }
     // A letter or a Board choice its close left him, once over, leaves the hold (sessions/hold-places.ts).

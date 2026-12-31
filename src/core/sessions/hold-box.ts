@@ -20,7 +20,7 @@
  * (user-status.ts askAnswerText) says which of the two they answer, word for word.
  */
 import { log } from '../../logging/index.js';
-import { askedElsewhere, endHeldItems, heldAgain, heldItems, heldWords, isItemBox, itemOfBox } from './hold-items.js';
+import { askedElsewhere, endHeldItems, heldAgain, heldItems, heldWords, isItemBox, itemOfBox, withForms } from './hold-items.js';
 import { answerLetterInBox, letterOfItem } from './hold-places.js';
 import { inputSpeaksTo } from './person-input-stamp.js';
 import { asksByName } from './person-inputs.js';
@@ -129,7 +129,7 @@ export async function endedOnCard(taskId: string, { id, said, closed: _how, plac
       // Said on that very card, his words are there already, and are taken back there.
       const onIt = asked?.id.toLowerCase() === id.toLowerCase();
       there = asked && !onIt ? { item: over[0]!, asked } : undefined;
-      const next = endHeldItems(cur.result_report, over, { ...end, ...(said && !onIt ? { row: said.id } : {}), ...(asked ? { asked } : {}) });
+      const next = endHeldItems(withForms(cur.result_report, over, cur.status_report), over, { ...end, ...(said && !onIt ? { row: said.id } : {}), ...(asked ? { asked } : {}) });
       return next.result_report ? next : null;
     }, { emitEvent: true, source: 'status-report' });
     if (changed && there) await answerOnCard(taskId, { ...said!, sessionId: '' }, there, end.at);

@@ -1141,7 +1141,7 @@ describe('the report asks another thing while the close still holds the question
     expect(kept(await report(w, { state: 'working', next: 'sowing' }))).toBe(alone)
     expect(kept(await report(w, { state: 'working', next: 'watering' }))).toBe(short)
   })
-  it.each([['the report asks', 'Lupins', false], ['the close still holds beside another', 'Teasels', true]])('he answers on its card a question that %s: the card is done once the task read it and reports, with no turn end', async (_how, name, beside) => {
+  it.each([['the report asks', 'Lupins', false, false], ['the close still holds beside another', 'Teasels', true, false], ['the report asks, and its status moved on before it reports', 'Larkspurs', false, true], ['the close still holds beside another, and its status moved on before it reports', 'Thistles', true, true]])('he answers on its card a question that %s: the card is done once the task read it and reports, with no turn end', async (_how, name, beside, passed) => {
     const D: Decision = { ask: `Which bed for the ${name.toLowerCase()}?`, picks: PICKS }
     const w = beside ? (await reworded(name)).w : await node(name)
     if (!beside) went(await reportAsks(w, D))
@@ -1151,6 +1151,7 @@ describe('the report asks another thing while the close still holds the question
     const { id } = await reportCard(w, D)
     await says(w, id, PICKS[0]!)
     await reads(w, PICKS[0]!)
+    if (passed) { await allPasses(w); expect(await onHim(w)).toEqual([]) }
     await works(w)
     // The clock's own passes go on: one may come before the last write of his answer's delivery.
     await vi.waitFor(async () => { await allPasses(w); const t = await stored(w, id); expect(t.closed, JSON.stringify([t, (await getTask(w.id)).status_report, (await getTask(w.id)).result_report])).toMatchObject({ how: 'dropped' }) }, SOON)

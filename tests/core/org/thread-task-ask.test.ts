@@ -144,6 +144,22 @@ describe('owner: the node named the task', () => {
     expect(threadAskedIn({ ...unlike, askOwner: incomplete }, NODE, byId(task('t-owner')))).toBeNull();
   })
 
+  it('a question he ended on the owner\'s card counts for a thread that holds its id, and for no other', () => {
+    const asked = { ask: REVIEW_ASK, ask_id: 'ask-aaaaaa' }
+    const t = task('t-owner', { user_status: { state: 'working' }, status_report: { state: 'working', at: iso(1), last_ask: { id: 'ask-aaaaaa', ask: REVIEW_ASK, at: iso(1), over: { why: 'You answered it on this card.', at: iso(2), asked } } } } as unknown as Partial<Task>)
+    const its = { askId: 'ask-aaaaaa' }, owner = askOwnerOf('t-owner', NODE, t, 'agent', iso(3), true, its)
+    expect(owner).toMatchObject({ task: 't-owner', decision: 'ask-aaaaaa', ask: REVIEW_ASK })
+    expect(threadAskedIn({ state: 'needs', askOwner: owner, ...its }, NODE, byId(t), { nowMs: NOW })).toMatchObject({ answered: true })
+    for (const card of [undefined, {}, { askId: 'ask-bbbbbb' }]) {
+      expect(() => askOwnerOf('t-owner', NODE, t, 'agent', iso(3), true, card)).toThrow(REVIEW_ASK.slice(0, 40))
+      expect(threadAskedIn({ state: 'needs', askOwner: owner, ...card }, NODE, byId(t), { nowMs: NOW })).toBeNull()
+    }
+    // Its threads kept from the reader: the id of the question, and none of its words.
+    const said = (() => { try { askOwnerOf('t-owner', NODE, t, 'agent', iso(3), false, {}); return '' } catch (e) { return (e as Error).message } })()
+    expect(said).toContain('ask-aaaaaa')
+    expect(said).not.toContain(REVIEW_ASK.slice(0, 20))
+    expect(() => askOwnerOf('t-owner', NODE, { ...t, phase: 'COMPLETE' } as never, 'agent', iso(3), true, its)).toThrow(/asks the user nothing now: the thread/)
+  })
   it('askOwnerOf records the decision id and words, and refuses a task that asks nothing or is out of the area', () => {
     expect(askOwnerOf('t-owner', NODE, task('t-owner'), 'task:lead-1', iso(0))).toEqual({ task: 't-owner', decision: 'ask-aaaaaa', ask: REVIEW_ASK, at: iso(0), by: 'task:lead-1' })
     expect(() => askOwnerOf('t-owner', NODE, task('t-owner', { user_status: { state: 'working' } } as Partial<Task>), 'agent', iso(0))).toThrow(/asks the user nothing/)

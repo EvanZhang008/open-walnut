@@ -204,6 +204,15 @@ describe('the line', () => {
     // Told by ids alone, nothing of his words is said, so nothing is said about acting on them.
     expect(repeatLine(answer({ chose: 'wait' }), 'Vegetable garden lead', false)).toContain('act on his choice')
   })
+  it('a card closed on his words: its reader is told them and judges, one who may not be told them learns where they are, and a close with no words says he answered nothing', () => {
+    const shut = answer({ chose: 'The late sowing. And close this card', closed: true }), line = repeatLine(shut, 'Vegetable garden lead')
+    expect(line).toContain('He wrote: "The late sowing. And close this card"')
+    expect(line).not.toContain('without')
+    const kept = repeatLine(shut, 'Vegetable garden lead', false)
+    expect(kept).not.toContain('sowing')
+    expect(kept).toContain(shut.threadId)
+    expect(repeatLine(answer({ chose: '', closed: true }), 'Vegetable garden lead')).toContain('without answering its question')
+  })
 
   it('of an answer that stands: act on it, and the ways on it is given; one line, bytes bounded', () => {
     const line = repeatLine(answerOf({ pick: 'Wait for the rain', node: '5f0c2a8e-1111-4222-8333-444455556666' }), 'Vegetable garden lead', true, 'The two ways on.')

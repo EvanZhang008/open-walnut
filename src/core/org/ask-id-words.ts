@@ -280,6 +280,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/report-said.ts#sayUnderQuestion': { how: 'own', why: 'the card\'s own question, whose message says the report\'s words' },
   'src/core/org/report-said.ts#settleReport': { how: 'own', why: 'the same card\'s question before the write, whose message says the report\'s words no more, but for a write that asks another one' },
   'src/core/org/thread-report-ask.ts#overByHisAct': { how: 'own', why: 'the message that asks the report\'s question, on any card of the task, by its id' },
+  'src/core/org/his-answers.ts#closedAsksOn': { how: 'own', why: 'the question his own words on this card ended, by the id his message kept of it, held to the card with holdsDecisionId' },
   'src/core/org/thread-report-ask.ts#spokeSince': { how: 'own', why: 'his act on the message that asks the report\'s question, on the card that act was found on' },
   'src/core/org/thread-report-ask.ts#offByHisAct': { how: 'own', why: 'the same message: whether his close of the card ended it' },
   'src/core/org/thread-report-ask.ts#askingLast': { how: 'own', why: 'the newest message of the task\'s own cards that asks its report\'s question, by its id' },

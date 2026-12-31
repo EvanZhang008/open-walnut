@@ -973,10 +973,12 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
         const { treeAround } = await import('../same-ask-tree.js');
         const node = all.find((t) => t.id === taskId) ?? { id: taskId };
         const task = askOwnerTask(want, node, treeAround(taskId, all).map((row) => row.task), all);
-        // Its refusal names the card it asks on only to a reader its threads are not kept from (thread-kept-from.ts).
+        // Its refusal names the card it asks on, or quotes its question, only to a reader its threads are not kept from (thread-kept-from.ts).
         const reader = door.asker ?? (by.startsWith('task:') ? by.slice(5).split(' ')[0]! : undefined);
         const quotes = !task || reader === undefined || !(await (await import('./thread-kept-from.js')).keptNodeFrom(reader, task.id));
-        owner = askOwnerOf(want, node, task, by, at, quotes);
+        // The question the card asks once this is written: another one in the same write is not the one whose id it holds.
+        const card = (await readThreads(taskId)).threads.find((t) => t.id === id);
+        owner = askOwnerOf(want, node, task, by, at, quotes, rest.ask === undefined || rest.ask.trim() === card?.ask?.trim() ? card : undefined);
       } catch (err) {
         throw new ThreadError('bad_input', 409, err instanceof Error ? err.message : String(err));
       }

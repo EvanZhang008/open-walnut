@@ -101,9 +101,14 @@ export const picksNone = (a: Pick<AnsweredAsk, 'pick' | 'options' | 'marked' | '
 /** He closed the card on `r` and answered nothing. */
 const shutUnanswered = (r: ThreadReply): boolean => r.acted?.how === 'close' && !r.acted.ended;
 
-/** The answer the asking message `r` of `t` keeps, or null; `shut`: his close of it, in place of an answer. */
+/** The message of his that a session quoted as it closed `t` for him; none when he took it back. */
+const closingWords = (t: OrgThread): ThreadMessage | undefined => t.messages.find((m) => m.id === t.closed?.quoted?.message && hisOwnMessage(m));
+/** His words that ended `r` picked no choice and are the very words `t` was closed on: he asked for the close with them, so it ended as his own close ends it. */
+const shutByWords = (t: OrgThread, r: ThreadReply): boolean => r.acted?.how === 'reply' && !!r.acted.ended && closingWords(t)?.at === r.acted.at && pickLabelOf(r, t) === undefined;
+
+/** The answer the asking message `r` of `t` keeps, or null; `shut`: his close of it, in place of an answer, which the caller judged. */
 function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[], shut = false): AnsweredAsk | null {
-  if (!r.acted || !(shut ? shutUnanswered(r) : answeredByHim(r))) return null;
+  if (!r.acted || !(shut || answeredByHim(r))) return null;
   const { at } = r.acted, said = t.messages.find((m) => m.at === at);
   if (said && !hisOwnMessage(said)) return null;
   const its = words(r);
@@ -124,7 +129,7 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[], shut =
   if (asks.some((x) => x !== r && later(x.at, at) && ((!!id && idOf(x).toLowerCase() === id.toLowerCase()) || sameDecisionExactly(words(x), its)))) return null;
   if (later(t.needsAt, at) && ((!!id && (holdsDecisionId(t, id) || wordsOnlyAskId(t) === id)) || sameDecisionExactly({ ask: t.ask, options: t.options?.map((o) => o.label) }, its))) return null;
   const certain = !!id && !r.askIdAlike && !marksAskId(t.askIdByWords, id) && !marksAskId(said?.took?.askIdByWords, id);
-  return { ask, options: its.options, decision: id, certain, ...(pick ? { pick } : ackedWithoutPick(r) ? { acked: true as const } : marked ? { marked: true as const } : {}), ...(shut ? { closed: true as const } : {}), chose: chose ?? '', at };
+  return { ask, options: its.options, decision: id, certain, ...(pick ? { pick } : ackedWithoutPick(r) ? { acked: true as const } : marked ? { marked: true as const } : {}), ...(shut ? { closed: true as const } : {}), chose: chose ?? '', at: shut ? t.closed!.at : at };
 }
 
 /** The newest answer of `t` that its asking message does not keep (an older format), read from the user's message `m`; undefined: not this one. */
@@ -166,9 +171,17 @@ export function answeredAsksOn(t: OrgThread): AnsweredAsk[] {
   return out;
 }
 
-/** Every decision of `t` he closed the card on and answered nothing: over for him, and no answer to act on. Asked again since, it is none (kept). */
+/**
+ * Every decision of `t` he closed the card on and answered nothing: over for him, and no answer to act on. Asked again since, it is none (kept).
+ * One his words ended counts too where a session closed the card on those words: read as a reply that picks nothing, it was asked of him again.
+ */
 export function closedAsksOn(t: OrgThread): AnsweredAsk[] {
   if (!t.closed || t.letter || t.choice || t.askOwner || t.movedTo || t.mergedInto) return [];
-  const asks = asksOf(t);
-  return asks.filter(shutUnanswered).flatMap((r) => kept(t, r, asks, true) ?? []);
+  const asks = asksOf(t), out = asks.filter((r) => shutUnanswered(r) || shutByWords(t, r)).flatMap((r) => kept(t, r, asks, true) ?? []);
+  // Words that named no question ended the card's own: the card holds it, and no message of it says so.
+  const said = closingWords(t), id = said?.took && said.onQuestion?.askId;
+  if (id && t.ask?.trim() && holdsDecisionId(t, id) && !later(t.needsAt, said.at) && !asks.some((r) => idOf(r).toLowerCase() === id.toLowerCase())) {
+    out.push({ ask: t.ask, decision: id, certain: holdsDecisionIdCertainly(t, id), closed: true, chose: said.text, at: t.closed.at });
+  }
+  return out;
 }

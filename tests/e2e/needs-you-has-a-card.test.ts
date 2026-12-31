@@ -264,10 +264,10 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     went(await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'working', next: 'I water the beds.' }, w.sid)); await settled(w)
     await vi.waitFor(async () => { await settled(w); expect((await stored(w, T)).closed, 'Walnut closed it').toBeDefined() }, SOON)
         await takesBack(w, T)
-    // The item of a held question names no card in the status, so its card is looked at here by itself.
     const asks = async (): Promise<void> => {
       await settled(w)
-      expect((await statusOf(w))?.state).toBe('needs')
+      const s = await statusOf(w), its = (s?.actions ?? []).filter((i) => i.kind === 'ask')
+      expect([s?.state, its.map((i) => [i.threadId, i.summary, i.options?.map((o) => o.label)])], 'the status leads to the card').toEqual(['needs', [[T, TREE.ask, TREE.picks]]])
       expect((await cardsOf(w)).filter((t) => stateOf(t) === 'needs' && !t.closed).map((t) => [t.id, t.ask])).toEqual([[T, TREE.ask]])
     }
     await vi.waitFor(asks, SOON); await asks()
@@ -300,6 +300,16 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { close: 'dropped', why: 'You asked to close it.', user_words: words }, w.sid)); await settled(w)
     await wait(w, NONE, 'closed')
     for (let i = 0; i < 2; i++) { const no = await puts(w); expect(no.status, no.text.slice(0, 200)).toBe(409); expect(no.text).toContain('The user closed the card \\"') }
+    expect((await puts(w, { same_ask_reason: CHANGED })).status).toBe(200); await wait(w, ASKED, 'asked anew')
+  })
+
+  it.each(Object.keys(ON).flatMap((on) => [[on, 'in its box'], [on, 'on the card']]))('%s: his words %s ask to close it, and its session closes it quoting them: the question is refused until the report says what changed', async (on, where) => {
+    const [w, T] = await asked(on), words = where === 'in its box' ? 'A plum it is. And close this one please.' : 'Close this one please, it is over.'
+    if (where === 'in its box') await says(w, T, words); else await send(w, words, { threadId: T })
+    await reads(w); await settled(w)
+    went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { close: 'dropped', why: 'You asked to close it.', user_words: words }, w.sid)); await settled(w)
+    await wait(w, NONE, 'closed')
+    for (let i = 0; i < 2; i++) { const no = await puts(w); expect(no.status, no.text.slice(0, 200)).toBe(409); expect(no.text).toContain(`He wrote: \\"${words}\\"`); expect(no.text).not.toContain('without') }
     expect((await puts(w, { same_ask_reason: CHANGED })).status).toBe(200); await wait(w, ASKED, 'asked anew')
   })
 

@@ -240,6 +240,8 @@ export function repeatLine(a: HisAnswer, nodeTitle: string, told = true, ways?: 
   // Words of his own that pick no choice are told as what he wrote, never as a choice (a reply that only postpones
   // the decision must not read as `he chose`), and whole enough to keep a condition put under a choice.
   const typed = a.pick === undefined;
+  // Closed on words of his: they may answer it too, or ask something, so its reader is told them and judges.
+  if (a.closed && a.chose) return `The user asked to close ${card} at ${a.at.slice(5, 16).replace('T', ' ')} UTC${told ? `, which asked "${clip(a.ask, LINE_ASK_MAX)}". He wrote: "${clip(a.chose, HIS_WORDS_MAX)}"` : ` in words of his own (${readsPlace(placeOf(a, ''))} reads them)`}. That ends the question: act on what his words say of it, and on nothing they do not say. ${ways ?? ''}`.trim();
   if (a.closed) return `The user closed ${card} at ${a.at.slice(5, 16).replace('T', ' ')} UTC without answering${told ? ` its question "${clip(a.ask, LINE_ASK_MAX)}"` : ` (${readsPlace(placeOf(a, ''))} reads it)`}. That ends it: go on without his answer. ${ways ?? ''}`.trim();
   return `The user already answered this ${where} at ${a.at.slice(5, 16).replace('T', ' ')} UTC${told ? `: asked "${clip(a.ask, LINE_ASK_MAX)}", ${typed ? 'he wrote' : 'he chose'} "${clip(hisChoice(a), HIS_WORDS_MAX)}"` : ` (${readsPlace(placeOf(a, ''))} reads it)`}. `
     + (ways ? `Act on it, only for what that card asked. ${ways}` : `${typed && told

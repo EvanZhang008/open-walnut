@@ -40,6 +40,7 @@ import type { ThreadWriter } from './thread-message-types.js';
 import { openOwed, type TaskResultReport } from '../peers/structured-reply.js';
 import { log } from '../../logging/index.js';
 import { askThreadsNow, holdsAskThreads, keepsThreads, setAskThreads, type ThreadKeeper } from './keeps-threads.js';
+import { stillAsks } from './ask-alike.js';
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
 import { deliveryOpen, mayAnswer, waitsForAnswer } from './thread-answer-facts.js';
 import { typedInBox } from './reads-nothing.js';
@@ -158,14 +159,15 @@ export const askedElsewhere = (scope: AskScope | undefined, id: string | undefin
   scope && id ? { ...scope, over: { id, why: ASK_OVER.elsewhere, at, ...(card ? { card } : {}) } } : scope;
 
 /** What askPlacesOf reads of the task: who it is, and when its report (its ask) was written. */
-type PlacedTask = ThreadKeeper & { status_report?: { at?: string } | null; user_status?: { at?: string } | null };
+type PlacedTask = ThreadKeeper & { status_report?: { at?: string } | null; user_status?: { at?: string } | null; result_report?: TaskResultReport };
 
 /**
  * The thread holding each of the task's asks now, by decision id, as its served threads read it and
  * as the held read shows it (thread-report-ask.ts withHeldAsk): open, not waiting on him already, not
  * put aside, and not answered by him there since the ask (his answer is the session's to read, and
  * the row shows the ask as before until his turn moves it). The status names it on the ask's item
- * (user-status-sync.ts), so a row draws that thread's card. Pure.
+ * (user-status-sync.ts), so a row draws that thread's card. One a refused close holds is also on the card that asks it by a message
+ * of its own, with no place for it: he took his answer back there. Pure.
  */
 export function askPlacesOf(task: PlacedTask | null | undefined, threads: readonly OrgThread[], nowMs = Date.now()): Map<string, string> {
   const out = new Map<string, string>();
@@ -173,6 +175,10 @@ export function askPlacesOf(task: PlacedTask | null | undefined, threads: readon
     if (!t.reportAsk || !openNotWaiting(t) || snoozedNow(t, nowMs) || out.has(t.reportAsk.id)) continue;
     if (repliedSinceAsk(t, task?.status_report?.at ?? task?.user_status?.at ?? t.reportAsk.at)) continue;
     out.set(t.reportAsk.id, t.id);
+  }
+  for (const id of Object.values(openOwed(task?.result_report)?.ids ?? {})) {
+    const on = out.has(id) ? undefined : threads.find((t) => !t.closed && !t.movedTo && !t.mergedInto && !snoozedNow(t, nowMs) && stillAsks(t, id));
+    if (on) out.set(id, on.id);
   }
   return out;
 }

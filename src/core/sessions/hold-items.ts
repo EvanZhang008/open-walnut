@@ -68,6 +68,19 @@ export const askedBeside = (r: StatusReport | null | undefined, taken: ReadonlyA
 export const endHeld = (report: TaskResultReport | undefined, q: HeldQuestion, end: Omit<HeldItemEnd, 'item' | 'id'>): HoldChange =>
   endHeldItems(report, heldItems(openOwed(report), q), end);
 
+/**
+ * The hold as it is before `items` end while the report `r` asks them, or has just ended them: each keeps its question's form, its choices too.
+ * A hold holds none while the report asks, so an answer he takes back would leave him the bare question.
+ */
+export function withForms(report: TaskResultReport | undefined, items: readonly string[], r: Asked | null | undefined): TaskResultReport | undefined {
+  const owed = openOwed(report), was = r?.state === 'needs' && r.ask ? r : r?.last_ask?.over?.asked;
+  if (!report || !owed || !was?.ask) return report;
+  const its = items.filter((i) => !owed.forms?.[i] && isHeldItem(owed, i, questionOf(was)));
+  if (!its.length) return report;
+  const form = askFormFrom(was.ask, was.ask_kind, was.ask_options, was.ask_more);
+  return { ...report, owed: { ...owed, forms: { ...owed.forms, ...Object.fromEntries(its.map((i) => [i, form])) } } };
+}
+
 /** Those items of the open hold are over (endHeld). */
 export function endHeldItems(report: TaskResultReport | undefined, over: readonly string[], end: Omit<HeldItemEnd, 'item' | 'id'>): HoldChange {
   const owed = openOwed(report);

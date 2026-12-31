@@ -43,6 +43,7 @@ import { askAgainIfRepeat, asksOnceOn } from '../../src/core/ask-repeat.js'
 import { shareDecision } from '../helpers/share-decision.js'
 import type { StatusReport } from '../../src/core/user-status.js'
 import { boxWire } from '../../src/core/org/box-ref.js'
+import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
 
 const KIND = { user_kind: 'user_own', user_kind_why: 'He works in the garden himself' }
@@ -294,20 +295,49 @@ describe('the same question word for word goes through at once', () => {
 
 describe('he answered the subtask, and the parent\'s card names it', () => {
   const D: Decision = { ask: 'Which wood is the new garden bench made of?', picks: ['Larch from the mill', 'The old oak boards'] }
-  it('the card stays pending and says where it is decided', async () => {
-    const shed = await node('Shed')
-    const bench = await node('Bench', shed.id)
+  /** The subtask's question, which he ended on its card, off its report. */
+  async function ended(closes: boolean): Promise<{ shed: Node; bench: Node }> {
+    const shed = await node('Shed'), bench = await node('Bench', shed.id)
     expect((await reportAsks(bench, D)).status).toBe(200)
-    await pick(bench, (await reportCard(bench, D)).id, D.picks[0])
-    const id = await plainCard(shed, 'The garden bench')
-    const r = await cardAsks(shed, id, D, { ask_owner: bench.id })
-    expect(r.status, r.text).toBe(200)
+    const asking = (await reportCard(bench, D)).id
+    if (closes) went(await call('PATCH', `/api/v1/tasks/${bench.id}/threads/${asking}`, { close: 'dropped' })); else await pick(bench, asking, D.picks[0])
+    await vi.waitFor(async () => { await settleUserStatusSync(); await syncUserStatuses(new Set([bench.id])); expect((await getTask(bench.id)).status_report?.ask).toBeUndefined() }, { timeout: 15_000, interval: 100 })
+    return { shed, bench }
+  }
+  it('the subtask is private and kept from it: the refusal names the ended question by its id, and says none of its words', async () => {
+    const { shed, bench } = await ended(false), id = await plainCard(shed, 'The shed door'), askId = (await getTask(bench.id)).status_report!.last_ask!.id!
+    await updateTaskRaw(bench.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: new Date().toISOString() } } as never, { source: 'test' })
+    const r = await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${id}`, { ask_owner: bench.id }, shed.sid)
+    expect(r.status, r.text).toBe(409)
+    expect(r.text).toContain(askId)
+    for (const words of ['garden bench made of', ...D.picks]) expect(r.text).not.toContain(words)
+  })
+  it('it named the task while that one asked: the card stays pending and says where it is decided', async () => {
+    const shed = await node('Shed'), bench = await node('Bench', shed.id)
+    expect((await reportAsks(bench, D)).status).toBe(200)
+    const asking = (await reportCard(bench, D)).id, id = await plainCard(shed, 'The garden bench')
+    went(await cardAsks(shed, id, D, { ask_owner: bench.id }))
+    await pick(bench, asking, D.picks[0])
     const card = await cardOf(shed, id)
     expect(asksHim(card)).toBe(false)
     expect(card).toMatchObject({ state: 'pending', askedIn: { task: bench.id, ask: D.ask } })
     // The subtask reports again and asks nothing: he is not asked on the card.
     await goesOn(bench)
     expect(asksHim(await cardOf(shed, id))).toBe(false)
+  })
+  const PAINT: Decision = { ask: 'Which paint for the shed door?', picks: ['The green one', 'The grey one'] }
+  it.each([
+    ['another question, and he answered the subtask', PAINT, false], ['another question, and he closed the subtask\'s card', PAINT, true], ['the same words, and no id says it is that question', D, false],
+  ])('it asks %s: naming the task is refused with the question he ended there, and the card goes on asking him', async (_what, asks, closes) => {
+    const { shed, bench } = await ended(closes), id = await plainCard(shed, 'The shed door')
+    went(await cardAsks(shed, id, asks))
+    const r = await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${id}`, { ask_owner: bench.id }, shed.sid)
+    expect(r.status, r.text).toBe(409)
+    expect(r.text).toContain(D.ask)
+    for (let i = 0; i < 2; i++) { await syncUserStatuses(new Set([shed.id, bench.id])); await settleUserStatusSync() }
+    const card = await cardOf(shed, id)
+    expect(asksHim(card)).toBe(true)
+    expect(card).not.toHaveProperty('askedIn')
   })
 })
 
