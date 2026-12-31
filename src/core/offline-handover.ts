@@ -407,9 +407,10 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
   if (stops) {
     stopsToRun.delete(conn.hostKey);
     try {
-      const { sessionStops } = await import('./sessions/session-stop.js');
+      const [{ sessionStops }, { judgeOf }] = await Promise.all([import('./sessions/session-stop.js'), import('./sessions/judge-of.js')]);
       for (const [sid, stop] of stops) {
-        if (!stop.resumedAfter) continue;
+        // One its host judges is that host's to settle, as the flush leaves it.
+        if (!stop.resumedAfter || judgeOf(sid) === 'host') continue;
         // The host started it again after that stop, so the stop is done and is not sent: a host of an
         // older build would end what runs now. The rescue below attaches to it.
         const now = await conn.send('status', { sid }).catch(() => null);
