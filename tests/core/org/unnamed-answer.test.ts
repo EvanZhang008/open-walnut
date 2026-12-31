@@ -368,6 +368,45 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect([await waits(), await asked()]).toEqual([[], [[q.tulips, false, [q.b]]]])
   })
 
+  /** The bell's answer is taken off beside a decision, and he picks one of its choices. */
+  const pickedBesideOne = async () => {
+    const bell = await ask('and who hears the bell', 1)
+    await setThreadAnswers(N, new Map([[bell.id, { text: WORDS, at: new Date().toISOString(), sid: SID }]]) as never)
+    await update({ ...ASKS, reply: undefined })
+    await patchThread(N, ID, { answer_off: bell.id } as never, BY)
+    await fileThreadMessage(N, { text: 'Steel', at: new Date().toISOString(), via: 'follow-up', threadId: ID, sid: SID, chose: true } as never)
+    return bell
+  }
+  it.each([['a thread_update', (reply: string) => update({ reply, state: 'answered' })], ['a line of the pick\'s own turn', (reply: string) => line([], reply)]])('he picked, and a question waits beside it: words by %s that name none are no answer to it, and the write says it waits', async (_how, say) => {
+    const bell = await pickedBesideOne()
+    expect(await waits()).toEqual([bell.id])
+    const STEEL = 'The steel hinge goes on the gate.'
+    expect(await say(STEEL)).toEqual([expect.stringMatching(new RegExp(`${bell.id}\\) waits for an answer; these words name none`))])
+    expect([await waits(), (await stands(STEEL)).map(([, none]: Raw) => none)]).toEqual([[bell.id], [true]])
+    // The choice was taken up by those words, so it holds nothing more: named, the question has its answer.
+    expect(pickedOf(await thread() as never)).toEqual([])
+    expect(await line([bell.req], 'The house at the corner hears it.')).toEqual([])
+    expect(await waits()).toEqual([])
+  })
+
+  it('beside a choice he pressed, a close refused for the question says how to name it, and a merge\'s note takes no choice up', async () => {
+    const bell = await pickedBesideOne()
+    const { closed, message } = await patchThread(N, ID, { close: 'acked' } as never, BY).then(() => ({ closed: true, message: '' }), (e: Error) => ({ closed: false, message: e.message }))
+    expect([closed, message]).toEqual([false, expect.stringContaining(`request="${bell.id}"`)])
+    const t = await thread(), pick = pickedOf(t as never)
+    expect(pick).toHaveLength(1)
+    const noted = withMergeSaid(t as never, { id: 'th-00000000000b', title: 'The hedge' } as never, BY, new Date(Date.now() + 1000).toISOString()) as Raw
+    expect(noted.messages.flatMap((m: Raw) => (m.replies ?? []).filter((r: Raw) => r.mergeOf))).toHaveLength(1)
+    expect(pickedOf(noted as never)).toEqual(pick)
+    expect(unnamedAnswer(noted as never)).toMatchObject({ to: [], which: [{ id: bell.id }] })
+  })
+  it('a choice pressed on a letter counts the same', async () => {
+    const bell = await ask('and who hears the bell', 1), t = await thread()
+    expect(unnamedAnswer(t as never)?.which).toEqual([])
+    const press = { id: tm(9), text: 'Steel', at: new Date(Date.now() + 1000).toISOString(), via: 'letter', picked: true }
+    expect(unnamedAnswer({ ...t, messages: [...t.messages, press] } as never)).toMatchObject({ to: [], which: [{ id: bell.id }] })
+  })
+
   it('the very same decision sent again after he asked another question is not filed twice, and the write says which waits', async () => {
     await ask('and the tulips', 2)
     await update(ASKS)
