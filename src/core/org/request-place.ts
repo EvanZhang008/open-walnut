@@ -7,31 +7,17 @@
  * message that opened it. Nothing else moves: no number, word, time, reply or mark, so taking it off gives back what was there. It is
  * written once, at the end of the turn that read the message, and only on one that has no place yet: older messages stay where they are.
  */
-import { drawnRequests, FIRST_POST, type DrawnRequest } from './request-groups.js';
+import { FIRST_POST } from './request-groups.js';
 import { withNumbers } from './request-by-id.js';
 import { askedKey } from './request-titles.js';
-import { headsOf } from './same-question.js';
+import { postOf as post, requestsOn, type PlacedRequest } from './request-list.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
-import { validReplies, type RequestThread } from './thread-requests.js';
+import { validReplies } from './thread-requests.js';
 import { requestAt } from './thread-requests-said.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 
-/** A Request by what heads it: `no` is the number an agent names it by. `title`: none, the first post's with none of its own. */
-export interface PlacedRequest { head: string; /** Headed by a message the agent opened it with: no number of his is under it. */ own?: true; /** The first post's. */ post?: true; no?: number; title?: string; ids: readonly string[] }
-
-type Post = { id?: string; req?: number; replies?: unknown };
-const post = (t: OrgThread): Post | undefined => t.opener as Post | undefined;
-
-function placed(t: OrgThread, r: DrawnRequest): PlacedRequest {
-  const own = t.messages.find((m) => r.ids.includes(m.id)) as Msg | undefined, opened = r.first ? undefined : r.ids.find((id) => id.startsWith('rp-'));
-  const head = r.first ? post(t)?.id ?? FIRST_POST : opened ?? headsOf(t.messages as readonly Msg[]).get(own!.id) ?? own!.id;
-  const by = opened ? [...(t.messages as readonly Msg[]).flatMap((m) => m.replies ?? []), ...validReplies(post(t)?.replies)].find((x) => x.id === opened)?.n : r.first ? post(t)?.req : (t.messages.find((m) => m.id === head) as Msg | undefined)?.req;
-  return { head, ...(opened ? { own: true as const } : {}), ...(r.first ? { post: true as const } : {}), ...(by === undefined ? {} : { no: by }), ...(r.title ? { title: r.title } : {}), ids: r.ids };
-}
-
-/** The Requests of `t`, by when each was first asked; words of his no agent titled are in none. Pure. */
-export const requestsOn = (t: OrgThread): PlacedRequest[] => drawnRequests(t as unknown as RequestThread).filter((r) => r.n > 0).map((r) => placed(t, r));
+export { requestsOn, type PlacedRequest } from './request-list.js';
 
 /** When something was last said in `r`. */
 function lastSaid(t: OrgThread, r: PlacedRequest): string {
