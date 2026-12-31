@@ -27,6 +27,7 @@ const SCRATCH: Record<string, string> = {
   images: 'pasted and attached images; gigabytes, the temp cleanup is wanted here',
   pastes: 'oversized pastes spilled to disk, the same lifecycle as images',
   'heap-snapshots': 'heap snapshots, hundreds of MB each, taken for a live look',
+  'wake-room': 'space held while the battery runs out, no data in it: a reboot must take it (wake-reserve.ts)',
   'stall-samples': 'stack samples of one slow call, read while the stall is fresh',
   'stall-profiles': 'CPU profiles held around a stall, read while the stall is fresh',
   'exit.log': 'the exit trace of an isolated server (server.ts scratchExitTraceFile): a test or ephemeral server\'s ends with it; a host replica\'s LOG dir is its run dir under $HOME (replica/boot-guard.ts), not /tmp',
