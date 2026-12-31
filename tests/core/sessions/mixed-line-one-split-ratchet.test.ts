@@ -58,6 +58,7 @@ const ALLOWED_UNITS: Record<string, string> = {
   "src/core/sessions/line-taken.ts :: export function bringsReport(row: { message: string; sentBy?: 'person' | 'agent' }): boolean {": 'whether a line brings a task\'s report: none of his does; it hands no text on',
   'src/core/history-reactions.ts :: function hisRow(rows: readonly ReactedRow[], r: { no?: number; sent: boolean }, isChild: (i: number)': 'answers which row an emoji goes on, by its place; hands no text on',
   // Where a line is written: the readers above split it.
+  'src/core/session-message-queue.ts :: export async function enqueueMessage(': 'writes the row, in its edited words when an edit came first; hands no text on as his',
   'src/core/session-message-queue.ts :: export async function sendMessageToSession(': 'writes the line (person-words-first.ts composeLine puts Walnut\'s notes after his words); every reader splits it',
   'src/core/session-message-queue.ts :: export async function markProcessing(': 'orders the rows that go out as one line, his first; hands no text on as his',
   'src/core/session-message-queue.ts :: export async function markNextProcessing(sessionId: string): Promise<QueuedMessage[]> {': 'takes the next rows to deliver; hands no text on as his',

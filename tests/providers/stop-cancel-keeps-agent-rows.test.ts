@@ -95,7 +95,8 @@ describe('a Stop that cancels a queued line', () => {
   it('cancelled by the CLI: the agent rows stay parked with Retry, only the person\'s row goes back to the composer', async () => {
     const h = await queuedLine()
     h.inner.handleStreamLine(JSON.stringify({ type: 'command_lifecycle', command_uuid: h.uuid, state: 'cancelled' }))
-    await vi.waitFor(() => expect(h.returned).toHaveLength(1))
+    // The first return of the file also loads what it imports late: longer than the default second on a busy machine.
+    await vi.waitFor(() => expect(h.returned).toHaveLength(1), { timeout: 15_000 })
     await vi.waitFor(() => expect(h.inner._cancelReturnsInFlight.size).toBe(0))
     expect(h.returned).toEqual([{ sessionId: SID, messageIds: [h.person.id], messages: ['use plan B'], asSent: ['plan B, as he typed it'] }])
     const queue = await getQueue(SID)
