@@ -152,7 +152,7 @@ test.beforeAll(async ({ request }) => {
     // The same, as stored before the mark existed: each follow-up reads the answer above it, as before.
     {
       id: T.before, title: `Orchard gate hinges ${STAMP}`, titled: true, state: 'answered', createdAt: at(110), updatedAt: at(102), reply: R3, replyAt: at(102), replyIs: 'reply',
-      messages: [m('tm-00000000e061', 110, 'Which orchard gates need hinges?', [R1, 109]), m('tm-00000000e062', 107, 'Where do we get them?', [R2, 106]), m('tm-00000000e063', 103, 'Then order them, and a latch.', [R3, 102])],
+      messages: [{ ...m('tm-00000000e061', 110, 'Which orchard gates need hinges?', [R1, 109]), readAt: at(107) }, { ...m('tm-00000000e062', 107, 'Where do we get them?', [R2, 106]), readAt: at(103) }, m('tm-00000000e063', 103, 'Then order them, and a latch.', [R3, 102])],
     },
     // One question answered; case 7 types the follow-up on it.
     // q1 answered by its part, q2 only on holding words: as the write side stores a part from a line at work.
@@ -488,8 +488,9 @@ test('ask, read, ask again: every answer stays an entry until he acknowledges it
   await expect(card.getByTestId('org-thread-ack')).toHaveText('Acknowledge all · 3')
   await card.scrollIntoViewIfNeeded()
   await shot(card, 'ask-read-ask-again')
-  // The same exchanges stored before the mark: each follow-up read the answer above it, so only a3. The start gave those two
-  // their mark (thread-old-reads.ts), so the line counts them as it counts every answer with one.
+  // The same exchanges stored before the mark: each follow-up read the answer above it, so only a3. They are written with the read
+  // marks the first start of this version gives them (thread-old-reads.ts): that goes once over the nodes there are, and a server
+  // that ran another spec before this one has done it. The line counts them as it counts every answer with one.
   const before = cardIn(rail, T.before)
   await expect(entriesOf(before)).toHaveCount(1)
   await expect(entriesOf(before).nth(0)).toHaveAttribute('data-entry', 'tm-00000000e063')
