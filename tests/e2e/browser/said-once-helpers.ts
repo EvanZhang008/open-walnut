@@ -8,6 +8,13 @@ export type SaidView = (typeof SAID_VIEWS)[number]
 export const saidCards = (pane: Locator, id: string, view: SaidView): Locator =>
   pane.locator(`[data-testid="${view === 'conversation' ? 'thread-time-item' : 'org-thread'}"][data-thread-id="${id}"]:not([data-copy])`)
 
+/** How often a message of `card` says "Acknowledged" of itself: the one line of what he is through with is named so (request-folds.tsx AckLine), and is left out. */
+export async function saysAcknowledged(card: Locator): Promise<number> {
+  const count = (text: string) => text.split('Acknowledged').length - 1
+  const lines = await card.getByTestId('org-request-read').filter({ visible: true }).allInnerTexts()
+  return count(await card.innerText()) - lines.reduce((n, x) => n + count(x), 0)
+}
+
 export async function toView(pane: Locator, view: SaidView): Promise<void> {
   await pane.getByTestId(view === 'list' ? 'org-threads-view-list' : 'org-threads-view-time').click()
   if (view !== 'list') await pane.getByTestId(`org-threads-time-${view}`).click()

@@ -13,6 +13,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { saysAcknowledged } from './said-once-helpers'
 import { PROD } from './thread-leave-stay-helpers'
 import { chatForThread, nodeOpens, nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -49,9 +50,17 @@ const nodes = new Map<string, Node>()
 const made: string[] = []
 let release: RestoreServerFlags | undefined
 
-const report = (request: APIRequestContext, n: Omit<Node, 'card'>, more: string) =>
-  request.put(`/api/v1/tasks/${n.task}/report`, { data: { state: 'needs', ask: n.ask, ask_more: more, ask_kind: 'single', ask_options: ['Larch', 'Oak'], ...KIND }, headers: { 'x-walnut-caller-sid': n.sid } })
-    .then(async (res) => { expect(res.ok(), await res.text()).toBe(true) })
+const put = (request: APIRequestContext, n: Omit<Node, 'card'>, more: string, changed?: string) =>
+  request.put(`/api/v1/tasks/${n.task}/report`, { data: { state: 'needs', ask: n.ask, ask_more: more, ask_kind: 'single', ask_options: ['Larch', 'Oak'], ...KIND, ...(changed ? { same_ask_reason: changed } : {}) }, headers: { 'x-walnut-caller-sid': n.sid } })
+const report = (request: APIRequestContext, n: Omit<Node, 'card'>, more: string, changed?: string) =>
+  put(request, n, more, changed).then(async (res) => { expect(res.ok(), await res.text()).toBe(true) })
+/** The question he answered, asked anew: refused as it is, and asked once the task says what changed since (ask-repeat.ts). */
+const CHANGED = 'The larch turned out to have knots.'
+const askAnew = async (request: APIRequestContext, n: Omit<Node, 'card'>, more: string): Promise<void> => {
+  const res = await put(request, n, more)
+  expect([res.status(), await res.text()], 'he answered it: refused').toEqual([409, expect.stringContaining('same_ask')])
+  await expect(async () => report(request, n, more, CHANGED)).toPass({ timeout: 60_000 })
+}
 /** The task as the server has it: its report's words are told from it, however the card shows them. */
 const taskNow = async (request: APIRequestContext, task: string): Promise<unknown> => (await request.get(`/api/tasks/${task}`)).json()
 type Row = { reportAsk?: { explained?: string; explainedAt?: string }; id: string; title: string; state: string; closed?: unknown; heldAsk?: unknown; ask?: string; opener?: { replies?: Reply[] }; messages: Array<{ replies?: Reply[] }> }
@@ -221,8 +230,9 @@ for (const [s, [w, h]] of SIZES.entries()) for (const how of ANSWERED) test(`he 
   await box.getByTestId('org-answer-option').filter({ hasText: 'Oak' }).click()
   await expect.poll(answered, { timeout: 60_000, message: 'his answer is on the card' }).toEqual([[FIRST, 'Oak']])
   await hold(request, walnutHome, how !== 'same')
-  // Refused until a pass of the server saw his answer; accepted, it is sent once.
-  await expect(async () => report(request, { ...n, ask }, now)).toPass({ timeout: 60_000 })
+  // The next question is refused until a pass of the server saw his answer; accepted, it is sent once.
+  if (how === 'same') await askAnew(request, n, now)
+  else await expect(async () => report(request, { ...n, ask }, now)).toPass({ timeout: 60_000 })
   await expect.poll(async () => (await cardNow()).reportAsk?.explained, { timeout: 20_000, message: 'the question is asked anew on the card' }).toBe(now)
   await page.reload()
   for (const view of VIEWS) {
@@ -239,12 +249,14 @@ for (const [s, [w, h]] of SIZES.entries()) for (const how of ANSWERED) test(`he 
     for (const x of partsOf(FIRST)) check((await times(card, x)) <= 1, `${view}: what he decided on, "${x.slice(0, 40)}", stands ${await times(card, x)} times`)
     check((await decision.getByTestId('org-answer-option').allInnerTexts()).join() === 'Larch,Oak', `${view}: its options`)
   }
-  // What he decided on is behind the line of its Request, which says his answer; opened, line by line, it is there.
+  // What he decided on is behind the one line of its Request, which says only that he is through with it; opened, it is there with his answer.
   await go('list')
   const card = asks('list'), shut = card.locator('[data-testid="org-thread-box-line"][aria-expanded="false"], [data-testid="org-request-read"][aria-expanded="false"]').filter({ visible: true })
-  await expect(shut.first(), 'its line says his answer').toContainText('Chose Oak')
+  await expect(shut.first(), 'the line of what he is through with').toHaveText('Acknowledged')
   for (let i = 0; i < 4 && await shut.count() && !(await card.getByText(partsOf(FIRST)[1]).count()); i++) { await shut.first().click(); await framesDrawn(page, 10) }
   await expect(asks('list').getByText(partsOf(FIRST)[1]).first(), 'what he decided on is reached on the card').toBeVisible({ timeout: 15_000 }).catch(() => check(false, 'what he decided on is not reached on the card'))
+  await expect(asks('list').getByText('Replied (Chose Oak)').filter({ visible: true }), 'it says his answer').toHaveCount(1, { timeout: 15_000 }).catch(() => check(false, 'what he decided on does not say his answer'))
+  await expect(asks('list').locator('[data-testid="org-answer-option"][data-chosen="true"]'), 'his pick is marked').toHaveText(/^Oak/, { timeout: 15_000 }).catch(() => check(false, 'his pick is not marked'))
   await shot(page, `${w}-${how}-list-2-earlier`)
   check(JSON.stringify(await answered()) === JSON.stringify([[FIRST, 'Oak']]), `his answer and what he decided on: ${JSON.stringify(await answered())}`)
   expect(faults).toEqual([])
@@ -286,7 +298,8 @@ for (const [s, [w, h]] of SIZES.entries()) test(`he picks on his own thread on t
     await shot(page, `${w}-own-${step}`)
     for (const x of partsOf(FIRST)) check((await times(card, x)) === 1, `${step}: what he decided on, "${x}", stands ${await times(card, x)} times, not once`)
     const text = (await card.innerText()).replace(/\s+/g, ' ')
-    check(!/Acknowledged|No longer asked|Answer to "/.test(text), `${step}: the card says: ${text.slice(0, 500)}`)
+    // His answer is its word; "Acknowledged" is only the name of the line it opened from.
+    check((await times(card, 'Replied (Chose Oak)')) === 1 && !(await saysAcknowledged(card)) && !/No longer asked|Answer to "/.test(text), `${step}: the card says: ${text.slice(0, 500)}`)
     check((await times(card, n.ask)) >= 1, `${step}: the question he answered is not on the card`)
   }
 
@@ -302,7 +315,7 @@ for (const [s, [w, h]] of SIZES.entries()) test(`he picks on his own thread on t
   await expect(card).toBeVisible({ timeout: 60_000 })
   await decidedOn('2-picked-drawn-anew')
   await nodeSays(request, n.task, n.card, { state: 'answered', reply: 'Oak it is, the boards come on Friday.' })
-  await expect(async () => report(request, n, now)).toPass({ timeout: 60_000 })
+  await askAnew(request, n, now)
   await expect.poll(async () => (await cardNow()).reportAsk?.explained, { timeout: 20_000, message: 'the question is asked anew on the card' }).toBe(now)
   await page.reload()
   await expect(box).toContainText(partsOf(now)[1], { timeout: 60_000 })
