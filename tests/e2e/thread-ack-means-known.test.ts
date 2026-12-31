@@ -213,11 +213,24 @@ describe('his Acknowledge means he knows', () => {
   it('on: even a card the rule would close goes to Acknowledged first, and the node hears the rule says closed', async () => {
     const sign = await newTask('Paint the shop sign')
     const id = await answeredThread('Tell me how the oven timer went', [sign])
+    // The task it lists is over: nothing holds the card.
+    await updateTaskRaw(sign, { phase: 'COMPLETE', status: 'done' } as never, { emitEvent: true })
     const r = await ack(id)
     expect(r.json.thread.closed).toBeUndefined()
     expect(inAcknowledged(await threadOf(id))).toBe(true)
     expect(ridingLine(sid, `thread-ack:${id}`)).toContain('Walnut reads it as closed: nothing on it is still open, so it closes;')
     pendingRiding(sid)?.markTold()
+  })
+
+  it('on: a task it lists that still runs holds it, however its title reads beside the card\'s', async () => {
+    const window = await newTask('Clean the shop window')
+    const id = await answeredThread('Tell me how the oven timer went', [window])
+    await ack(id)
+    expect(inAcknowledged(await threadOf(id))).toBe(true)
+    expect(ridingLine(sid, `thread-ack:${id}`)).toContain(`Walnut reads it as working: work on it still runs ("Clean the shop window" (${window}))`)
+    pendingRiding(sid)?.markTold()
+    // Over again, so the cases after this one meet no work of it.
+    await updateTaskRaw(window, { phase: 'COMPLETE', status: 'done' } as never, { emitEvent: true })
   })
 
   it('the node decides first: its place wins, the card says where and why, and Walnut never moves it after', async () => {

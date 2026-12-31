@@ -48,10 +48,13 @@ describe('a decision he answered, on the chat card that asked it', () => {
     expect(decidedOn(t, ASK, HERE)?.ended).toEqual({ how: 'replied' })
   })
 
-  it('says the question where the card does not say it already, and never twice', () => {
-    const q = 'org-thread-decided-question'
-    expect(drawn(thread('15 November'))).not.toContain(q)
-    expect(drawn(thread('15 November'), ['The soil is ready on both days.'])).toContain(q)
+  it('says the question once, and not at all under words of the card that are that very question', () => {
+    const times = (said: string[]) => drawn(thread('15 November'), said).split('data-testid="org-thread-decided-question"').length - 1
+    expect(times([ASK])).toBe(0)
+    expect(times([`**Which day** do we\nplant the bulbs?`])).toBe(0)
+    expect(times(['The soil is ready on both days.'])).toBe(1)
+    // Words that say more than the question are not read for it: a repeat costs a glance, a hidden question is lost.
+    expect(times([WORDS])).toBe(1)
   })
 
   it('answered by his words in the chat while the card is drawn: it stands greyed as it asked him, and no press is counted', () => {

@@ -141,9 +141,11 @@ describe('the one-decision rule on a report holding two decisions cards took', (
     return withTakenCarried(asks, takenOff(withoutOwnAsk(b), b, 'th-c0mp0001', at(25)))
   }
   // The two cards that took them, out of needs now (their wait on him is judged by ask-taken.ts, not here).
-  const takers = (): OrgThread[] => [
-    card({ id: 'th-1eek5001', title: 'Leeks', ask: LEEKS, options: undefined, askId: 'ask-1eek5', state: 'pending' }),
-    card({ id: 'th-c0mp0001', title: 'Compost', ask: COMPOST, options: undefined, askId: 'ask-c0mp0st', state: 'pending' }),
+  // What he wrote on each came before it asked: a word of his after the ask settles it.
+  const wrote = (id: string, text: string, m = -5) => [{ id, at: at(m), text, via: 'chat' }] as OrgThread['messages']
+  const takers = (leeks = wrote('tm-1eek5001', 'The leeks are up.')): OrgThread[] => [
+    card({ id: 'th-1eek5001', title: 'Leeks', ask: LEEKS, options: undefined, askId: 'ask-1eek5', state: 'pending', messages: leeks }),
+    card({ id: 'th-c0mp0001', title: 'Compost', ask: COMPOST, options: undefined, askId: 'ask-c0mp0st', state: 'pending', messages: wrote('tm-c0mp0001', 'The heap is low.') }),
   ]
   beforeEach(() => {
     vi.mocked(updateTaskRaw).mockImplementation((async (id: string, fn: (cur: unknown) => Record<string, unknown> | null) => {
@@ -181,5 +183,14 @@ describe('the one-decision rule on a report holding two decisions cards took', (
     const task = tasks.get(t) as never
     for (const e of takenAsksOf(stored)) expect(takenAskHeld(task, threads, e), e.thread).toBe('asks')
     expect(takenAsksOf(stored)).toHaveLength(2)
+  })
+
+  it('one he wrote on since it was asked is settled even while the report asks another; the one beside it still waits', async () => {
+    const t = node()
+    await put(t, [card(), ...takers([...wrote('tm-1eek5001', 'The leeks are up.'), ...wrote('tm-1eek5002', 'The south bed.', 10)])])
+    asking(t, twoTaken(report({ ask_id: undefined })))
+    const threads = (await store.readThreads(t)).threads
+    const task = tasks.get(t) as { status_report: StatusReport }
+    expect(takenAsksOf(task.status_report).map((e) => [e.thread, takenAskHeld(task as never, threads, e)])).toEqual([['th-1eek5001', 'his_word'], ['th-c0mp0001', 'asks']])
   })
 })

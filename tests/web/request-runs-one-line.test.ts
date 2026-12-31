@@ -168,12 +168,17 @@ it('words with no title are drawn in the same box with no number, count for no R
   expect(order()).toEqual(before)
   expect(his.querySelector('.org-request-head')!.textContent).toBe('Request 1 Bed 4 planted')
   expect(his.querySelector('[data-testid="org-request-about"]')!.textContent).toBe('The one by the wall, before the frost.')
-  // Another title and a description that only says it again: the head line alone changes.
-  t.messages[3] = { ...t.messages[3], asks: 'Bed 4 planted early', asksAbout: 'Bed 4 planted early.' } as never
+  // Another title and a description that is that very title: the head line alone changes.
+  t.messages[3] = { ...t.messages[3], asks: 'Bed 4 planted early', asksAbout: 'Bed 4 planted early' } as never
   await draw({ ...t, messages: [...t.messages] })
   expect(card(4)).toBe(his)
   expect(his.querySelector('.org-request-head')!.textContent).toBe('Request 1 Bed 4 planted early')
   expect(his.querySelector('[data-testid="org-request-about"]')).toBeNull()
+  // Any other description stands as written, however near the title it reads.
+  t.messages[3] = { ...t.messages[3], asksAbout: 'Bed 4 planted early.' } as never
+  await draw({ ...t, messages: [...t.messages] })
+  expect(card(4)).toBe(his)
+  expect(his.querySelector('[data-testid="org-request-about"]')!.textContent).toBe('Bed 4 planted early.')
 })
 
 // Since 2026-12-29 nothing folds by itself while the page is open (request-folds.tsx FOLDS_BY_ITSELF): these hold it off.

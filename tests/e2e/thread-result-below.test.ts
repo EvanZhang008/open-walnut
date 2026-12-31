@@ -8,8 +8,9 @@
  * With threads_pop_up on, the task's result is listed on the VP's Threads as the task's own record
  * (`owner`, `carries`: GET .../threads `shown`, `counted`, `shown_count`, and the VP's
  * `user_status.threads`), and the VP's card waits behind it (`askedIn` result). His Acknowledge on
- * the VP's list closes it on the task, and nothing of the subject is left for him. A VP card on
- * another subject naming the same task is untouched.
+ * the VP's list closes it on the task, and nothing of the subject is left for him. A VP card naming
+ * another task is untouched. The two cards are paired by the records alone, never by their words: once a
+ * second card of the VP names the same task, nothing says which one the result is about, and none is paired.
  *
  * What's real: server, task store, threads store, status sync. Mocked: constants, the CLI.
  */
@@ -32,7 +33,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 let server: Server
 let port: number
-const ids = { main: '', vp: '', fix: '', his: '', other: '', result: '' }
+const ids = { main: '', vp: '', fix: '', seeds: '', his: '', other: '', result: '' }
 
 async function api<T = Record<string, unknown>>(method: string, p: string, body?: unknown): Promise<{ status: number; json: T }> {
   const res = await fetch(`http://127.0.0.1:${port}${p.startsWith('/api/') ? '' : '/api/v1'}${p}`, {
@@ -73,15 +74,16 @@ beforeAll(async () => {
   ids.vp = (await ensureProjectLead('Orchard')).id
   ids.fix = (await addTask({ title: 'Panel flash fix', project: 'Orchard', parent_task_id: ids.vp })).task.id
   await updateTaskRaw(ids.fix, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
+  ids.seeds = (await addTask({ title: 'Seed order', project: 'Orchard', parent_task_id: ids.vp })).task.id
   // His request to the VP, handed to the task, then set aside while the task works: out of his sight.
-  const request = async (title: string, reply: string) => {
-    const id = (await openNodeThread(ids.vp, { title, text: reply, reply, from: 'node', state: 'answered', tasks: [ids.fix] }, `task:${ids.vp}`)).id
+  const request = async (title: string, reply: string, task: string) => {
+    const id = (await openNodeThread(ids.vp, { title, text: reply, reply, from: 'node', state: 'answered', tasks: [task] }, `task:${ids.vp}`)).id
     await patchThread(ids.vp, id, { state: 'pending' }, `task:${ids.vp}`)
     return id
   }
-  ids.his = await request('Threads panel flashes when opened on the lead page', 'The flash comes from the list sorting again while it opens.')
-  // Another request of his handed to the same task.
-  ids.other = await request('Spring seed budget for the orchard rows', 'Forty trays cover the east rows this spring.')
+  ids.his = await request('Threads panel flashes when opened on the lead page', 'The flash comes from the list sorting again while it opens.', ids.fix)
+  // Another request of his, handed to another task.
+  ids.other = await request('Spring seed budget for the orchard rows', 'Forty trays cover the east rows this spring.', ids.seeds)
 }, 120_000)
 
 afterAll(async () => {
@@ -132,6 +134,17 @@ describe('the task\'s result on the subject he asked the VP about', () => {
     const own = (await readThreads(ids.vp)).threads
     expect((await nodeView(ids.vp, own, undefined, { carry: false })).carried).toEqual([])
     expect((await nodeView(ids.vp, own)).carried.map((c) => c.thread.id)).toEqual([ids.result])
+  })
+
+  it('while a second card of the VP names the same task, neither is paired: the result stays on the task, and comes back when that link goes', async () => {
+    await patchThread(ids.vp, ids.other, { tasks: [ids.fix] }, `task:${ids.vp}`)
+    const two = await vpReads()
+    expect(two.result).toBeUndefined()
+    expect([two.his?.askedIn, two.other?.askedIn]).toEqual([undefined, undefined])
+    const own = (await api<{ threads: Listed[] }>('GET', `/tasks/${ids.fix}/threads`)).json.threads.find((t) => t.id === ids.result)
+    expect(own).toMatchObject({ shown: true, counted: true })
+    await patchThread(ids.vp, ids.other, { drop_tasks: [ids.fix] } as never, `task:${ids.vp}`)
+    expect((await vpReads()).inSight).toEqual([ids.result])
   })
 
   it('his Acknowledge on the VP\'s list closes it on the task, and nothing of the subject is left for him', async () => {

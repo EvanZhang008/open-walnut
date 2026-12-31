@@ -122,7 +122,8 @@ let app: express.Express
 /** The VP waits on four beds; each bed's own thread holds its result (results the VP carries). */
 async function scene(): Promise<void> {
   const at = iso(Date.now() - 2 * DAY)
-  await writeThreadsFor(VP, (cur) => ({ file: { ...cur, threads: [{ id: 'th-ro-carry', title: SUBJECT, state: 'pending', tasks: BELOW, messages: m('carry', at), createdAt: at, updatedAt: at }] as unknown as OrgThread[] }, out: null }))
+  // A card for each bed: a result is paired with the one card that names its task alone (thread-subject-pairs.ts).
+  await writeThreadsFor(VP, (cur) => ({ file: { ...cur, threads: BELOW.map((bed) => ({ id: `th-ro-carry-${bed}`, title: `${SUBJECT}: ${bed}`, state: 'pending', tasks: [bed], messages: m(`carry-${bed}`, at), createdAt: at, updatedAt: at })) as unknown as OrgThread[] }, out: null }))
   for (const [i, bed] of BELOW.entries()) {
     const done = iso(Date.now() - 60_000 * (i + 1))
     await writeThreadsFor(bed, (cur) => ({ file: { ...cur, threads: [{ id: `th-ro-${bed}`, title: `${SUBJECT}: ${bed} is dug`, state: 'answered', reply: `The ${bed} bed is dug and edged.`, reply_by: `task:${bed}`, replyAt: done, tasks: [bed], messages: m(bed, done), createdAt: done, updatedAt: done }] as unknown as OrgThread[] }, out: null }))
