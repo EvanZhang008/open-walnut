@@ -190,6 +190,8 @@ export interface NetUpdateState {
 }
 
 const MAX_BACKOFF_MS = 6 * 3600_000
+/** Skips that end by themselves in an update over this link; every other one leaves the update to nobody here. */
+const WAITS_ITS_TIME: ReadonlySet<NetUpdateSkip> = new Set(['recent', 'test-pod', 'pod-turn'])
 /** Uploads the link cut while the host stays on one build before the next cut is a failure (Walnut Health's "3 times or more"). */
 export const LINK_CUTS_BEFORE_FAILURE = 3
 /** How soon an update that waits for the look at this Walnut's own service there is decided again. */
@@ -268,6 +270,18 @@ export class NetDaemonUpdater {
   /** What its update waits for now (none once the host runs that build); fields only, as `view`. */
   get wait(): DaemonUpdateWait | null {
     return this.waiting && updateStillDue(this.waiting.expected, this.d.conn.daemonVersion, this.d.conn.fileBuildGap ?? null) ? this.waiting : null
+  }
+
+  /**
+   * Whether this link has its server's update in hand: it runs, waits its time, or was not looked at
+   * yet. False once it declined for a reason that does not pass by itself, or its try failed: then
+   * another name of the server may update it (daemon-connection.ts updateGoesOverNet).
+   */
+  get carries(): boolean {
+    if (this.stopped || this.d.testServer()) return false
+    const { phase, skip } = this.state
+    // No skip named: the host was not connected at the last look, and a new link looks again.
+    return phase === 'skipped' ? !skip || WAITS_ITS_TIME.has(skip) : phase !== 'held' && phase !== 'failed'
   }
 
   /** The link came up: decide once it settled (a new link's first seconds carry its copies). */

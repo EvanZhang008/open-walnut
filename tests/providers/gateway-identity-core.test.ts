@@ -235,3 +235,32 @@ describe('gateway identity: a link that missed a beat gives way to one of its ru
     expect(pick(tiered(['old', A, 'run-a', 'suspect'], ['legacy', undefined, undefined, 'fresh']))).toBe('old')
   })
 })
+
+describe('gateway identity: a link over SSH gives way to one of its run that is not', () => {
+  const pick = (...rows: Array<[S, string | undefined, string, 'ssh' | 'net' | undefined, 'fresh' | 'suspect']>) => {
+    const g = createGatewayIdentity()
+    g.noteRun('run-a', A)
+    g.noteRun('run-next', A)
+    return g.pick(rows.map(([socket, bound, run, way, tier]) => ({ socket, bound, run, tier, viaSsh: way === 'ssh' })), A, { pinned: true, allowUnidentified: true }).target
+  }
+
+  it('the incident: the SSH name dialled last, and the host network link keeps the calls', () => {
+    expect(pick(['net', A, 'run-a', 'net', 'fresh'], ['ssh', A, 'run-a', 'ssh', 'fresh'])).toBe('net')
+    expect(pick(['ssh', A, 'run-a', 'ssh', 'fresh'], ['net', A, 'run-a', 'net', 'fresh'])).toBe('net')
+    // The newest of those that are not SSH.
+    expect(pick(['net', A, 'run-a', 'net', 'fresh'], ['net-2', A, 'run-a', 'net', 'fresh'], ['ssh', A, 'run-a', 'ssh', 'fresh'])).toBe('net-2')
+  })
+
+  it('SSH takes the calls when it is the only link, or the other one does not answer now', () => {
+    expect(pick(['ssh', A, 'run-a', 'ssh', 'fresh'])).toBe('ssh')
+    expect(pick(['net', A, 'run-a', 'net', 'suspect'], ['ssh', A, 'run-a', 'ssh', 'fresh'])).toBe('ssh')
+    expect(pick(['ssh', A, 'run-a', 'ssh', 'fresh'], ['net', A, 'run-a', 'net', 'suspect'])).toBe('ssh')
+  })
+
+  it('never a link of another run, nor the bulk channel; servers that say no way keep the newest', () => {
+    // A link left from before its server restarted: nobody is behind it.
+    expect(pick(['old-net', A, 'run-a', 'net', 'fresh'], ['ssh', A, 'run-next', 'ssh', 'fresh'])).toBe('ssh')
+    expect(pick(['ssh', A, 'run-a', 'ssh', 'fresh'], ['bulk', undefined, 'run-a', undefined, 'fresh'])).toBe('ssh')
+    expect(pick(['one', A, 'run-a', undefined, 'fresh'], ['two', A, 'run-a', undefined, 'fresh'])).toBe('two')
+  })
+})

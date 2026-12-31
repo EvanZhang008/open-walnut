@@ -106,6 +106,10 @@ describe('a server hello names its read-only ops', () => {
     // Only a server that binds keeps run ids for a relay to send again (gateway-core.ts relayMayResendTo).
     expect(serverHello(false).resendIds).toBe(true)
     expect(serverHello(true).resendIds).toBeUndefined()
+    // What the link goes over, for a host linked under two names; a server that answers no relay says none.
+    expect(serverHello(false, 'ssh').way).toBe('ssh')
+    expect(serverHello(false)).not.toHaveProperty('way')
+    expect(serverHello(true, 'ssh')).not.toHaveProperty('way')
   })
 
   it('the real server has its registry before its first hello: it loads the ops at import', () => {

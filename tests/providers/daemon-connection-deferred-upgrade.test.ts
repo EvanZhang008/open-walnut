@@ -69,6 +69,7 @@ afterEach(() => {
   for (const c of conns) { state(c)._connected = false; c.disconnect() }
   conns = []
   setPooledConnectionForTest('devbox', null)
+  setPooledConnectionForTest('greenhouse', null)
   managedUpdate.mockReset()
   resetBusyRetryForTest()
   vi.useRealTimers()
@@ -124,6 +125,32 @@ describe('a connect serves the live daemon as it is', () => {
   })
 })
 
+describe('the hello says how the link reached the host', () => {
+  // The host answers its sessions' calls over a link that is not SSH while it has one (gateway-identity-core.ts).
+  it.each([
+    ['ssh', TARGET],
+    ['net', { ...TARGET, via: 'net' as const }],
+  ])('%s', async (way, target) => {
+    const c = new DaemonConnection('devbox', target as typeof TARGET)
+    conns.push(c)
+    const hello = vi.spyOn(priv(c), '_sendHandshake').mockResolvedValue({ ok: true, capabilities: [], version: EXPECTED })
+    await priv(c).verifyCapabilities()
+    expect(hello).toHaveBeenCalledWith('hello', expect.objectContaining({ way }))
+  })
+})
+
+/** `other`: the connection of a second name of devbox's Walnut server. Undone with the test's other pool rows. */
+function withTwin(c: DaemonConnection, other: Record<string, unknown>) {
+  resetDaemonUpdateClaims()
+  stub(c, { probe: MANAGED, version: OLD })
+  vi.spyOn(log.session, 'warn').mockImplementation(() => {})
+  vi.spyOn(priv(c), 'serviceDaemonSource').mockResolvedValue({ binary: '/fixture/daemon' })
+  vi.spyOn(priv(c), 'sameDaemonHosts').mockResolvedValue(['devbox', 'greenhouse'])
+  managedUpdate.mockRejectedValue(new Error('the new daemon did not answer its trial run'))
+  setPooledConnectionForTest('greenhouse', { host: 'greenhouse', liveInstanceId: null, fenceFileChanges: () => {}, ...other } as never)
+  return vi.spyOn(log.session, 'info').mockImplementation(() => {})
+}
+
 describe('the background update of a service-managed daemon', () => {
   const live = (c: DaemonConnection) => { state(c)._connected = true }
 
@@ -175,7 +202,7 @@ describe('the background update of a service-managed daemon', () => {
     vi.spyOn(log.session, 'warn').mockImplementation(() => {})
     vi.spyOn(log.session, 'info').mockImplementation(() => {})
     vi.spyOn(priv(c), 'serviceDaemonSource').mockResolvedValue({ binary: '/fixture/daemon' })
-    vi.spyOn(priv(c), 'sameDaemonHosts').mockResolvedValue(['devbox', 'devbox-net'])
+    vi.spyOn(priv(c), 'sameDaemonHosts').mockResolvedValue(['devbox', 'greenhouse'])
     managedUpdate.mockRejectedValue(Object.assign(new Error(message), name ? { name } : {}))
     live(c)
     await priv(c).recheckPostponedUpgrade()
@@ -183,8 +210,8 @@ describe('the background update of a service-managed daemon', () => {
     // This name asks again later, whether the host refused it or its own link failed.
     if (name || keptOff) expect(state(c).upgradeRecheckTimer).not.toBeNull()
     // Kept off by the server's busy clock, never by this name's claim.
-    expect(busyRetryLeftMs(updateServerName('devbox-net', ['devbox']), OLD) > 0).toBe(keptOff)
-    const other = await claimDaemonUpdate('devbox-net', async () => ['devbox', 'devbox-net'])
+    expect(busyRetryLeftMs(updateServerName('greenhouse', ['devbox']), OLD) > 0).toBe(keptOff)
+    const other = await claimDaemonUpdate('greenhouse', async () => ['devbox', 'greenhouse'])
     expect('heldBy' in other ? other.heldBy : null).toBeNull()
     priv(c).clearUpgradeRecheck()
     resetDaemonUpdateClaims()
@@ -205,6 +232,39 @@ describe('the background update of a service-managed daemon', () => {
     expect(state(c)._handoverUntil).toBe(0)
     expect(state(c).upgradeRecheckTimer).not.toBeNull()
     expect(state(c)._lastUpgradeAttempt).toBeNull()
+  })
+
+  it.each([
+    ['has the update in hand: nothing goes up over SSH', { connected: true, setLinkKind: 'net', updatesOverNet: true }, [0, 0, 0, 0]],
+    ['declined it (a setting, a failure): SSH updates it, as before', { connected: true, setLinkKind: 'net', updatesOverNet: false }, [1]],
+    ['is down: SSH waits two asks for it, then goes', { connected: false, setLinkKind: 'net', updatesOverNet: true }, [0, 0, 1]],
+    ['is another SSH name: this one updates it, as before', { connected: true, setLinkKind: 'ssh', updatesOverNet: false }, [1]],
+  ])('the same Walnut server under a host network name that %s', async (_what, other, uploadsByAsk) => {
+    // 2026-12-31: the SSH name's 40 MB went up a path that was cut 45 times in one try, while the
+    // host network link of the same server waited for its claim.
+    const c = make()
+    const info = withTwin(c, other)
+    live(c)
+    for (const uploads of uploadsByAsk) {
+      await priv(c).recheckPostponedUpgrade()
+      expect(managedUpdate).toHaveBeenCalledTimes(uploads)
+      if (uploads === 0) expect(state(c).upgradeRecheckTimer).not.toBeNull()
+    }
+    if (uploadsByAsk[0] === 0) expect(JSON.stringify(info.mock.calls)).toContain('greenhouse reaches the same Walnut server over the host network')
+  })
+
+  it('the host network link has it in hand and does not get it done: SSH goes once the update is overdue', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const c = make()
+    withTwin(c, { connected: true, setLinkKind: 'net', updatesOverNet: true })
+    live(c)
+    let hours = 0
+    for (; hours < 6 && managedUpdate.mock.calls.length === 0; hours += 0.5) {
+      await priv(c).recheckPostponedUpgrade()
+      vi.setSystemTime(Date.now() + 30 * 60_000)
+    }
+    expect(managedUpdate).toHaveBeenCalledTimes(1)
+    expect(hours * 3600_000).toBeGreaterThan(DAEMON_UPDATE_BEHIND_MAX_MS)
   })
 
   it.each([['managed', MANAGED], ['unmanaged', probe()]])('host_exec runs on a %s host hold the update before anything is uploaded or stopped; it goes ahead once they end', async (_kind, probeReply) => {
@@ -498,7 +558,7 @@ describe('the background update of a service-managed daemon', () => {
       expect(early.retryInMs).toBe(60_000)
       expect(managedUpdate).toHaveBeenCalledTimes(8)
       // That wait tried nothing, so it took no claim: another name of the daemon is not held off by it.
-      const other = await claimDaemonUpdate('devbox-net', async () => ['devbox-net', 'devbox'])
+      const other = await claimDaemonUpdate('greenhouse', async () => ['greenhouse', 'devbox'])
       expect('heldBy' in other).toBe(false)
       if (!('heldBy' in other)) other.release(false)
       // Once it ends, the next try waits longer again.

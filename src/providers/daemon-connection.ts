@@ -252,8 +252,10 @@ const SERVER_RUN_ID = crypto.randomUUID()
  * it is read-only, so it is not listed; a read-only mount of a remote (a test
  * server) lists none, since it answers no relay, and neither does a host replica's own-sessions
  * link, which never binds (`bindsNone` for both). No list before the registry loads.
+ * `way`: what the main link goes over, so a host linked under two names gives its calls to the one
+ * that is not SSH (gateway-identity-core.ts). An older host ignores it.
  */
-export function serverHello(bindsNone: boolean): Record<string, unknown> {
+export function serverHello(bindsNone: boolean, way: 'ssh' | 'net' | null = null): Record<string, unknown> {
   if (bindsNone) return { run: SERVER_RUN_ID }
   const readOps = opNames({ readonly: true }).filter((name) => getOpOwner(name) === 'core')
   // `binds`: this server names its Walnut on this host (leader.configure) after the hello, so
@@ -261,7 +263,7 @@ export function serverHello(bindsNone: boolean): Record<string, unknown> {
   // `resendIds`: this server keeps the job ids it sent (core/hosts/host-exec-sent-ids.ts) and answers a
   // host_exec under its own job_id that an earlier run saw with that run, so a daemon may send such a relay
   // to this run whatever run it first went to (gateway-core.ts relayMayResendTo). An older server says none.
-  return readOps.length > 0 ? { run: SERVER_RUN_ID, readOps, binds: true, resendIds: true } : { run: SERVER_RUN_ID, binds: true, resendIds: true }
+  return { run: SERVER_RUN_ID, ...(readOps.length > 0 ? { readOps } : {}), binds: true, resendIds: true, ...(way ? { way } : {}) }
 }
 /**
  * How the kept daemon is written in the update records (daemon-update-store.ts): the shape an older
@@ -2158,7 +2160,7 @@ export class DaemonConnection {
   get bootStart(): BootStartView | null { return this._bootStart?.state ?? null }
   /** Probe the host's boot start now, and set it up when due (the Overview's Set up button). */
   checkBootStart(): Promise<void> { return this._bootStart?.check() ?? Promise.resolve() }
-  /** The links a service set is for: an SSH host, or a host network host; none for any other kind. */
+  /** What this link goes over: SSH or the host network; none for any other kind. The links a service set is for. */
   private get setLinkKind(): 'ssh' | 'net' | null {
     return this.isNetHost ? 'net' : this.linkKind === 'ssh' && !this.noSsh ? 'ssh' : null
   }
@@ -7050,6 +7052,35 @@ export class DaemonConnection {
     return true
   }
 
+  /**
+   * This SSH link leaves its server's update to another name of it that is linked over the host
+   * network and has the update in hand (NetDaemonUpdater.carries). The file is some 40 MB, and a
+   * relayed SSH path is cut for uploads: 2026-12-31, this name's try was cut 45 times and took the
+   * calls on the link with it, while the host network link of the same server waited for this
+   * name's claim. A host network link that is down (a server start brings the two up seconds
+   * apart; a blip) is waited for NET_LINK_ASKS asks. Not when someone asked this name, and not once
+   * the update is overdue: then the other link did not get it done, and this one goes.
+   */
+  private async updateGoesOverNet(key: string, remoteVersion: string, isAsked: boolean): Promise<boolean> {
+    if (this.setLinkKind !== 'ssh' || isAsked || this._gap.asked(key) || this._overdueMs > 0 || this._overBusyAsked) return false
+    const others = (await this.daemonNamesOrOwn()).filter((name) => name !== this.hostKey).map((name) => pooledFor(name))
+      .filter((conn): conn is DaemonConnection => conn?.setLinkKind === 'net')
+    const carrier = others.find((conn) => conn.connected && conn.updatesOverNet)
+    const down = !carrier && others.length > 0 && others.every((conn) => !conn.connected)
+    this._netDownAsks = down ? this._netDownAsks + 1 : 0
+    if (!carrier && (!down || this._netDownAsks > DaemonConnection.NET_LINK_ASKS)) { this._netDownAsks = 0; return false }
+    const name = (carrier ?? others[0]!).host
+    this.postponeUpgrade(carrier
+      ? `${name} reaches the same Walnut server over the host network and updates it`
+      : `${name} reaches the same Walnut server over the host network and is not linked now; waiting for it a little`, key, remoteVersion, { steady: true })
+    return true
+  }
+  private static readonly NET_LINK_ASKS = 2
+  /** How many times in a row the ask above found the host network link down. */
+  private _netDownAsks = 0
+  /** The host network updater of this link has its server's update in hand, or decides it soon. */
+  get updatesOverNet(): boolean { return this.netUpdater?.carries === true }
+
   /** Claim this daemon's update for this call before the first byte goes up; true: another name holds it. */
   private async claimOrHold(expected: string, remoteVersion: string, held: { claim: UpdateClaim | null }): Promise<boolean> {
     if (held.claim) return false
@@ -7169,6 +7200,7 @@ export class DaemonConnection {
         if (drift || modeDue) {
           if (await this.holdUpgrade(gate, key, remoteVersion)) return false
           if (await this.execRunsOpen(key, remoteVersion)) return false
+          if (await this.updateGoesOverNet(key, remoteVersion, isAsked)) return false
           // Before the claim: a wait that tries nothing holds no other name of the daemon.
           if (!isAsked && this.busyClockHolds(key, remoteVersion)) return false
           if (await this.claimOrHold(key, remoteVersion, held)) return false
@@ -8372,7 +8404,7 @@ export class DaemonConnection {
     this._helloConfirmed = false
     try {
       const helloAt = Date.now()
-      const res = await this._sendHandshake('hello', serverHello(this.isReadOnlyRemote || this.ownSessionsOnly))
+      const res = await this._sendHandshake('hello', serverHello(this.isReadOnlyRemote || this.ownSessionsOnly, this.setLinkKind))
       this.recordRoundTrip(Date.now() - helloAt)
       if (!res.ok) {
         log.session.warn('DaemonConnection: hello returned !ok', {

@@ -35,6 +35,12 @@
  *   when it has itself missed a beat (`tier` suspect): a link left from before its server's sleep,
  *   open on the host's side with nobody behind it, where a call would sit while the server's new
  *   link is up. Only the same run: the same server, which answers on all of them.
+ * - And when it goes over SSH (`viaSsh`), it gives way to the newest bound socket of its run that
+ *   does not and answers now. One host may be linked under two names, its host network one and an
+ *   SSH one, and "the newest bound" is whichever dialled last: 2026-12-31, the SSH name signed in
+ *   again and took every call of the host for three hours. Their answers are what a relayed SSH
+ *   path is cut for, each redial made it the newest again, and it was cut 98 times that day while
+ *   the host network link stayed up.
  * - A result for a call whose Walnut is known is taken only from a socket of that
  *   Walnut (`mayAnswer`).
  *
@@ -60,6 +66,8 @@ export interface GatewaySocketFacts<S> {
   fresh?: boolean
   /** How lately it was heard (relay-link-core.ts linkTier); absent reads as answering now. */
   tier?: LinkTier
+  /** It said in its hello that it goes over SSH (`way`); absent for an older server, which says nothing. */
+  viaSsh?: boolean
 }
 
 export interface GatewayPick<S> {
@@ -146,6 +154,7 @@ export function createGatewayIdentity(): GatewayIdentity {
     const ofWalnut = new Map<S, GatewaySocketFacts<S>>()
     const answeringOfRun = new Map<string, S>()
     const answeringBoundOfRun = new Map<string, S>()
+    const answeringBoundNotSsh = new Map<string, S>()
     let unidentifiedCount = 0
     let identifying = 0
     let otherWalnut = 0
@@ -163,6 +172,7 @@ export function createGatewayIdentity(): GatewayIdentity {
       if (home && norm(walnut) === home) {
         ofWalnut.set(c.socket, c)
         if (c.run && (c.tier ?? 'fresh') === 'fresh') (norm(c.bound) === home ? answeringBoundOfRun : answeringOfRun).set(c.run, c.socket)
+        if (c.run && !c.viaSsh && (c.tier ?? 'fresh') === 'fresh' && norm(c.bound) === home) answeringBoundNotSsh.set(c.run, c.socket)
         // The newest bound socket wins (a redial replaces the one before), as before.
         if (norm(c.bound) === home) bound = c.socket
         else if (linked === null) linked = c.socket
@@ -177,7 +187,8 @@ export function createGatewayIdentity(): GatewayIdentity {
       const facts = ofWalnut.get(chosen)
       // A socket that missed a beat gives way to one of its run that answers now (the header's rule).
       const answering = facts?.tier === 'suspect' && facts.run ? answeringBoundOfRun.get(facts.run) ?? answeringOfRun.get(facts.run) : undefined
-      return { target: answering ?? chosen, otherWalnut, unidentified: 0, identifying: 0 }
+      const better = facts?.viaSsh && facts.run ? answeringBoundNotSsh.get(facts.run) : undefined
+      return { target: better ?? answering ?? chosen, otherWalnut, unidentified: 0, identifying: 0 }
     }
     if (!opts.pinned && opts.allowUnidentified) {
       return unidentified !== null

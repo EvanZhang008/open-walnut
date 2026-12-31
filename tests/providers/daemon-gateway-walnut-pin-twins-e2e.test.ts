@@ -125,7 +125,7 @@ async function boot(): Promise<number> {
  * A server socket: says hello (naming `run` when given), binds `home` when given, and
  * answers the daemon's pings until `stall` (autoPong off, so a stalled link says nothing).
  */
-async function open(port: number, name: string, walnut: Sock['walnut'], run?: string, home?: string, binds = true): Promise<Sock> {
+async function open(port: number, name: string, walnut: Sock['walnut'], run?: string, home?: string, binds = true, way?: 'ssh' | 'net'): Promise<Sock> {
   const ws = await new Promise<WebSocket>((resolve, reject) => {
     const w = new WebSocket(`ws://127.0.0.1:${port}`, { autoPong: false })
     w.on('open', () => resolve(w))
@@ -140,7 +140,7 @@ async function open(port: number, name: string, walnut: Sock['walnut'], run?: st
   s.pinger = setInterval(() => { try { ws.send(JSON.stringify({ id: rpcId++, cmd: 'ping' })) } catch { /* closed */ } }, Math.round(BEAT / 2))
   socks.push(s)
   // A server of today names its run and says it binds; an older one names neither.
-  expect((await rpc(ws, { cmd: 'hello', ...(run ? { run, ...(binds ? { binds: true } : {}) } : {}) })).ok).toBe(true)
+  expect((await rpc(ws, { cmd: 'hello', ...(run ? { run, ...(binds ? { binds: true } : {}), ...(way ? { way } : {}) } : {}) })).ok).toBe(true)
   if (home) {
     const r = await rpc(ws, { cmd: 'leader.configure', home, walnutId: walnutIdOf(home), backup: false })
     expect(r.ok, JSON.stringify(r)).toBe(true)
@@ -418,6 +418,38 @@ describe.skipIf(!BUN)('a session\'s call stays with its own Walnut, standalone d
     } finally {
       await rpc(mainA.ws, { cmd: 'acpStop', sid: runtimeId }, 10_000).catch(() => undefined)
     }
+  }, 60_000)
+
+  it('one host under two names: its calls go over the host network link, and over SSH only while that is down', async () => {
+    const port = await boot()
+    const answered = async (on: Sock, sid: string): Promise<void> => {
+      const before = on.requests.length
+      const answer = call(sid, 'task_list', 8_000)
+      expect(await waitFor(() => on.requests.length > before, 8_000), `the call reached ${on.name}`).toBe(true)
+      expect((await rpc(on.ws, { cmd: 'gateway-result', relayId: on.requests[before]!.relayId, result: { over: on.name } })).ok).toBe(true)
+      expect(await answer).toMatchObject({ ok: true, result: { over: on.name } })
+    }
+    const net1 = await open(port, 'net-1', 'A', 'run-a', HOME_A, true, 'net')
+    const sidA = await startSession(net1, HOME_A)
+    // The SSH name signs in after it, and dials again and again: always the newest link.
+    const ssh1 = await open(port, 'ssh-1', 'A', 'run-a', HOME_A, true, 'ssh')
+    await answered(net1, sidA)
+    cut(ssh1)
+    const ssh2 = await open(port, 'ssh-2', 'A', 'run-a', HOME_A, true, 'ssh')
+    await answered(net1, sidA)
+    expect(ssh1.requests.length + ssh2.requests.length).toBe(0)
+    // The host network link goes: SSH takes the next call, and is cut with its answer still owed.
+    cut(net1)
+    expect(await waitFor(() => net1.ws.readyState === WebSocket.CLOSED)).toBe(true)
+    await answered(ssh2, sidA)
+    const before = ssh2.requests.length
+    const owed = call(sidA, 'task_list', 12_000)
+    expect(await waitFor(() => ssh2.requests.length > before, 8_000)).toBe(true)
+    const net2 = await open(port, 'net-2', 'A', 'run-a', HOME_A, true, 'net')
+    cut(ssh2)
+    expect(await waitFor(() => net2.requests.length === 1, 8_000)).toBe(true)
+    expect((await rpc(net2.ws, { cmd: 'gateway-result', relayId: net2.requests[0]!.relayId, result: { over: 'net-2' } })).ok).toBe(true)
+    expect(await owed).toMatchObject({ ok: true, result: { over: 'net-2' } })
   }, 60_000)
 
   it('with no server of its Walnut connected, the call fails at once, retryable, naming why', async () => {

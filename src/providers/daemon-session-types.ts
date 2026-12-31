@@ -242,6 +242,8 @@ export interface WsData {
   missedBeats?: number
   /** The server process behind this socket, from its hello (`run`): a relay goes again only to the run it went to. */
   serverRun?: string
+  /** Its hello said the link goes over SSH (`way`): it takes a call only when no other link of its run answers. */
+  viaSsh?: boolean
   /** When its hello named that run and said its server binds: until it does, a moment of grace (gatewayCandidates). */
   helloAt?: number
   /** When it opened: one that has named no run yet is `fresh` for the same grace (gatewayCandidates). */

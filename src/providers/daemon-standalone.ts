@@ -2428,6 +2428,7 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
       // that names no run (a diagnostic probe on the same socket) changes neither.
       if (typeof cmd.run === 'string' && cmd.run && ws.data) {
         ws.data.serverRun = cmd.run.slice(0, 80)
+        ws.data.viaSsh = cmd.way === 'ssh'
         ws.data.readOps = helloReadOps(cmd.readOps)
         if (ws.data.readOps && isServerClient(ws)) namedReadOps = ws.data.readOps
         ws.data.resendsRunIds = cmd.resendIds === true
@@ -5202,7 +5203,7 @@ function gatewayCandidates(withQuiet: boolean): Array<GatewaySocketFacts<ServerW
     const connectedAt = client.data?.connectedAt
     const pending = !bound && !!run && helloAt !== undefined && now - helloAt < GATEWAY_BIND_GRACE_MS
     const fresh = !bound && !run && connectedAt !== undefined && now - connectedAt < GATEWAY_BIND_GRACE_MS
-    out.push({ socket: client, bound, run, ...(pending ? { pending } : {}), ...(fresh ? { fresh } : {}), tier: trustedTier(client, now) })
+    out.push({ socket: client, bound, run, ...(pending ? { pending } : {}), ...(fresh ? { fresh } : {}), tier: trustedTier(client, now), ...(client.data?.viaSsh ? { viaSsh: true } : {}) })
   }
   return out
 }

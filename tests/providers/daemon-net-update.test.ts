@@ -212,6 +212,30 @@ function updater(over: Partial<NetUpdaterDeps> = {}, conn = link()) {
 describe('NetDaemonUpdater', () => {
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
+  // An SSH name of the same server asks this before it uploads (daemon-connection.ts updateGoesOverNet).
+  it.each<[string, Partial<NetDaemonUpdater['state']>, boolean]>([
+    ['it was not looked at yet', { phase: 'idle' }, true],
+    ['it runs', { phase: 'running' }, true],
+    ['it waits for the host', { phase: 'postponed' }, true],
+    ['it was tried a moment ago', { phase: 'skipped', skip: 'recent' }, true],
+    ['the host was away at the last look', { phase: 'skipped' }, true],
+    ['a setting has it off', { phase: 'skipped', skip: 'turned-off' }, false],
+    ['no service runs there', { phase: 'skipped', skip: 'unmanaged' }, false],
+    ['its try failed', { phase: 'failed' }, false],
+    ['the build is held', { phase: 'held' }, false],
+  ])('the link has the update in hand when %s: %j -> %s', (_what, state, carries) => {
+    const { u } = updater()
+    Object.assign(u.state, { skip: undefined }, state)
+    expect(u.carries).toBe(carries)
+  })
+
+  it('a test server and a stopped link have no update in hand', () => {
+    expect(updater({ testServer: () => true }).u.carries).toBe(false)
+    const { u } = updater()
+    u.stop()
+    expect(u.carries).toBe(false)
+  })
+
   // The update gap (daemon-update-gap.ts): 2 h at most, decided again every 15 min so the 3 h bound stays seen.
   it('a young daemon waits out the gap with its end said, asked again within 15 min; a capability needed lets it go', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
