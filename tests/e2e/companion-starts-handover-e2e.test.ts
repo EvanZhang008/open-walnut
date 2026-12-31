@@ -7,6 +7,10 @@
  * While it is away: a start from the phone's route and one from a session's own `task_create`, both in the
  * phone's list, one written to, one stopped, and the companion restarted between. When it is back: one task
  * and one session each, what the sessions wrote there is written once, and neither journal holds anything.
+ *
+ * And a task whose project runs on another machine, started for the companion's: while the restarted companion
+ * does not lead its own machine yet, a session of that other machine (a stand-in link, devbox) asks for its
+ * start too. It keeps none, and the Mac, back and reading the companion's journal first, starts none.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -24,6 +28,9 @@ import { addTask, getTask, listTasks, setProjectMetadata } from '../../src/core/
 import { getSessionByClaudeId, listSessions } from '../../src/core/session-tracker.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../../src/core/hosts/cloud-box-host.js'
 import { refreshCloudBoxHost } from '../../src/core/hosts/cloud-box-probe.js'
+import { getInstanceId } from '../../src/core/device-auth.js'
+import { fakeLedHost, type FakeLedHost } from '../helpers/led-asks-host.js'
+import type { WebSocket } from 'ws'
 
 let base = ''; let isolation: SshIsolation | null = null; let replica: CloudBoxReplica; let primaryPort = 0
 let proxy: net.Server | null = null; let macAway = false
@@ -68,6 +75,13 @@ const boxHolds = (part: string): boolean => {
   }
   return walk(path.join(replica.box.data, 'cache', 'replica')) || walk(path.join(replica.box.data, 'tasks'))
 }
+/** Another machine's link to the companion as it runs now, and one task_start its session makes. */
+const FAR_SID = '11111111-2222-4333-8444-555555555903'
+const farSockets = new Set<WebSocket>()
+const linkFar = async (): Promise<FakeLedHost> => fakeLedHost({
+  port: replica.port, walnutId: await getInstanceId(), sockets: farSockets, tokens: new Map([['devbox', replica.tokens.otherMachine]]), apart: true,
+  callerOf: () => ({ sid: FAR_SID, taskId: 'mtaskfar-0001', title: 'Sail lead' }),
+}, 'devbox', ['leader-v1'])
 /** The kinds of the records about `taskId` that a journal still holds: written, and neither acked nor replaced. */
 const holds = (dir: string, taskId: string): string[] => {
   const lines: Array<Record<string, any>> = []
@@ -111,18 +125,20 @@ beforeAll(async () => {
   await new Promise<void>((r) => proxy!.listen(0, '127.0.0.1', r))
   await fsp.mkdir(path.dirname(TASKS_FILE), { recursive: true })
   await fsp.writeFile(TASKS_FILE, JSON.stringify({ version: 1, tasks: [] }))
-  await fsp.writeFile(path.join(WALNUT_HOME, 'config.yaml'), 'version: 1\nuser:\n  name: Tester\ndefaults:\n  priority: none\nexperimental:\n  companion_own_machine: true\n  companion_starts_sessions: true\nsession_limits:\n  __cloudbox__: 4\n')
+  await fsp.writeFile(path.join(WALNUT_HOME, 'config.yaml'), 'version: 1\nuser:\n  name: Tester\ndefaults:\n  priority: none\nhosts:\n  devbox:\n    hostname: devbox.invalid\nexperimental:\n  companion_own_machine: true\n  companion_starts_sessions: true\nsession_limits:\n  __cloudbox__: 4\n')
   await seedPrimaryPairing(WALNUT_HOME, `127.0.0.1:${(proxy.address() as net.AddressInfo).port}`, replica.tokens)
   isolation = isolateFromRealSsh(base)
   primaryPort = ((await startServer({ port: 0, dev: true })).address() as net.AddressInfo).port
 }, 420_000)
-afterAll(async () => { try { await stopServer() } catch { /* down */ } macLeaves(); proxy?.close(); await replica?.stop(); isolation?.restore() }, 60_000)
+afterAll(async () => { for (const ws of farSockets) ws.terminate(); try { await stopServer() } catch { /* down */ } macLeaves(); proxy?.close(); await replica?.stop(); isolation?.restore() }, 60_000)
 
 describe('new work on the companion\'s own machine, the Mac away', () => {
   let lead = ''
   it('a session the Mac started there, and the companion has its own copies', async () => {
     await refreshCloudBoxHost()
     const { task } = await addTask({ title: 'Dock lead', project: 'Dock' })
+    await addTask({ title: 'Sail lead', project: 'Sails' })
+    await setProjectMetadata('Sails', { default_host: 'devbox', default_cwd: '/home/user/sails' })
     await setProjectMetadata('Dock', { default_host: CLOUD_BOX_HOST_ALIAS, default_cwd: path.join(replica.box.projects, 'alpha') })
     const r = await waitFor(async () => {
       const a = await fetch(`http://127.0.0.1:${primaryPort}/api/v1/tasks/${task.id}/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: 'snapshot-clean-turn:ready' }) })
@@ -209,5 +225,44 @@ describe('new work on the companion\'s own machine, the Mac away', () => {
     const on = await fetch(`http://127.0.0.1:${primaryPort}/api/v1/sessions/${b}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messageId: `qm-mobile-after-${later.length}`, text: 'snapshot-clean-turn:and-stowed' }) })
     expect(on.status).toBeLessThan(300)
     await waitFor(() => stream(b).includes('"result":"and-stowed"'), 60_000, 'the Mac\'s message to it')
+  }, 900_000)
+
+  it('a start named for this machine, the companion restarted, another machine\'s session asks too, the companion\'s journal read first: one session, never ended', async () => {
+    macLeaves()
+    await waitFor(leads, 90_000, 'the companion to lead its machine')
+    const recorded = await phone('POST', '/api/v1/tasks', { title: 'Mend the far sail', project: 'Sails' })
+    const id = String(recorded.body.task?.id)
+    const started = await phone('POST', `/api/v1/tasks/${id}/start`, { message: 'snapshot-long-turn:900000', host: CLOUD_BOX_HOST_ALIAS, cwd: path.join(replica.box.projects, 'alpha') })
+    expect(started, JSON.stringify(started)).toMatchObject({ status: 200, body: { started: true } })
+    const sid = String(started.body.sessionId)
+    await waitFor(() => stream(sid).includes('"state":"running"'), 60_000, 'it to run')
+
+    await replica.restart()
+    const devbox = await linkFar()
+    const heard: Array<Record<string, any>> = []
+    await waitFor(async () => {
+      const r = await devbox.call('task_start', { id })
+      // Not led yet at all: that machine's own answer, and nothing was taken.
+      if (r.code !== 'hub_unreachable') heard.push(r)
+      return r.api?.code === 'session_exists'
+    }, 120_000, 'the other machine to hear that it runs')
+    expect(heard.filter((r) => r.ok || !['start_not_known', 'session_exists'].includes(String(r.api?.code)))).toEqual([])
+    expect(heard.at(-1)!.detail).toMatchObject({ sessionId: sid })
+    expect(companionHolds(id)).toEqual(['task-create'])
+
+    // The Mac is back, and cannot read this machine's journal yet.
+    macReturns(MACHINE_DOOR)
+    await waitFor(() => getTask(id).catch(() => null), 120_000, 'the task to come')
+    await new Promise((r) => setTimeout(r, 5_000))
+    expect((await listSessions()).filter((s) => s.taskId === id)).toEqual([])
+    macReturns()
+    await waitFor(async () => (await getSessionByClaudeId(sid))?.taskId === id, 180_000, 'the Mac to take it over')
+    await waitFor(() => !holds(path.join(replica.daemonDirOf(), 'offline-host'), id).length && !companionHolds(id).length, 120_000, 'both to have nothing of it left')
+    expect((await listSessions()).filter((s) => s.taskId === id).map((s) => s.claudeSessionId)).toEqual([sid])
+    expect(await getTask(id)).toMatchObject({ session_id: sid })
+    // The very process that was started: one start, no end, still in its turn.
+    expect(count(stream(sid), '"subtype":"init"')).toBe(1)
+    expect(count(stream(sid), '"type":"result"')).toBe(0)
+    expect((await getSessionByClaudeId(sid))!.process_status).toBe('running')
   }, 900_000)
 })

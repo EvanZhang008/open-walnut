@@ -60,6 +60,8 @@ export interface LedHostWorld {
   tokens?: Map<string, string>
   /** The caller a frame names when the call does not: the session, and the task and title its host gives it. */
   callerOf: (alias: string) => { sid: string; taskId: string; title: string }
+  /** The companion is another process: its registry is not here to say that the link is up (its first command says it). */
+  apart?: true
   /** What this host answers a command the stand-in does not know (its fields after `ok`); undefined: a bare ok; null: its link ends with no answer. */
   answer?: (cmd: Record<string, any>, alias: string) => Record<string, unknown> | null | undefined
 }
@@ -101,7 +103,7 @@ export async function fakeLedHost(world: LedHostWorld, alias: string, capabiliti
       send({ id: cmd.id, ok: true, ...said })
     }
   })
-  const registered = new Promise<void>((resolve) => {
+  const registered = world.apart ? new Promise<void>((resolve) => { ws.once('message', () => resolve()) }) : new Promise<void>((resolve) => {
     const off = addBridgeConnectedHandler((a) => { if (a === alias) { off(); resolve() } })
   })
   await new Promise<void>((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject) })
