@@ -14,7 +14,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { looksThrough, answer, key, moved } from './thread-light-helpers'
+import { looksThrough, answer, key, moved, wheelToMiddle } from './thread-light-helpers'
 import { cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { cardBase, holdSweepMoment, settle, threadsOf } from './thread-sweep-helpers'
@@ -107,11 +107,8 @@ for (const w of WIDTHS) {
     await page.setViewportSize(size)
     await framesDrawn(page, 10)
 
-    // By his wheel to the middle of the list, for it holds the place he had against a scroll that is none of his: under the bar at its top the press itself would scroll.
-    const off = await turn.evaluate((el) => { const v = el.closest('.org-threads')!.parentElement!.getBoundingClientRect(), r = el.getBoundingClientRect(); return { x: v.left + v.width / 2, y: (v.top + v.bottom) / 2, by: (r.top + r.bottom) / 2 - (Math.max(v.top, 0) + v.bottom) / 2 } })
-    await page.mouse.move(off.x, off.y)
-    await page.mouse.wheel(0, off.by)
-    await framesDrawn(page, 20)
+    // Under the bar at the list's top the press itself would scroll the list.
+    await wheelToMiddle(turn)
     const over = [card.getByTestId('org-thread-head'), answer(card, FIRST), long.getByText(SAYS)]
     expect(await moved(page, over, async () => { await turn.click(); await expect(long.getByText(END)).toBeVisible() })).toEqual([0, 0, 0])
     await expect(turn).toHaveText('Show less')

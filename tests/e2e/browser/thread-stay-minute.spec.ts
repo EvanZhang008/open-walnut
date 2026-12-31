@@ -24,7 +24,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { stopCopies, watchCopies } from './thread-close-copies'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { endTimer, press } from './thread-leave-stay-helpers'
-import { crowded, key, looksThrough } from './thread-light-helpers'
+import { crowded, key, looksThrough, wheelToMiddle } from './thread-light-helpers'
 import { firstTurnOver, removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
@@ -339,8 +339,9 @@ test('the ring stands right after the word on the card without the lighter look,
   await loadHome(page)
   const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
   await expect(pane.getByTestId('org-thread').first()).toBeVisible({ timeout: 60_000 })
-  const id2 = id('th', ABOVE, THREE), many = pane.locator(`[data-testid="org-thread"][data-thread-id="${id2}"]`).first(), one = pane.locator(`[data-testid="org-thread"]:not([data-thread-id="${id2}"], [data-thread-id="${id('th', ABOVE, LONG)}"], [data-ack-stay])`).filter({ has: page.getByRole('button', { name: /^Acknowledge/ }) }).last()
-  const oneId = (await one.getAttribute('data-thread-id'))!, single = pane.locator(`[data-testid="org-thread"][data-thread-id="${oneId}"]`).first()
+  const id2 = id('th', ABOVE, THREE), many = pane.locator(`[data-testid="org-thread"][data-thread-id="${id2}"]`).first()
+  // The question has an Acknowledge too (close it with nothing chosen), so the card of one answer is named, not found by its key.
+  const single = pane.locator(`[data-testid="org-thread"][data-thread-id="${id('th', ABOVE, CARDS - 1)}"]`).first()
   for (const card of [single, many]) {
     await looksThrough(card)
     await center(card)
@@ -351,16 +352,17 @@ test('the ring stands right after the word on the card without the lighter look,
   const long = pane.locator(`[data-testid="org-thread"][data-thread-id="${id('th', ABOVE, LONG)}"]`).first(), title = long.locator('.org-request-head').first()
   const lines = () => title.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); const at = Array.from(r.getClientRects()).filter((x) => x.width > 1).map((x) => x.bottom); return at.length ? 1 + Math.round((Math.max(...at) - Math.min(...at)) / 22) : 0 })
   let fits = 0
-  for (let width = 1568; width >= 1000; width -= 6) {
+  for (let width = 1568; width >= 1000; width -= 12) {
     await page.setViewportSize({ width, height: 900 })
     // In view: a card out of it is not laid out.
-    await center(long)
+    await wheelToMiddle(long)
+    await expect(title).toBeInViewport()
     if (await lines() > 1) break
     fits = width
   }
   expect(fits, 'there is a width where it breaks').toBeGreaterThan(1004)
   await page.setViewportSize({ width: fits, height: 900 })
-  await center(long)
+  await wheelToMiddle(long)
   await expect.poll(lines, { message: `on one line at ${fits}` }).toBe(1)
   const was = (await long.boundingBox())!.height
   await long.getByRole('button', { name: /^Acknowledge/ }).last().click()

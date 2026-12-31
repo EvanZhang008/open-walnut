@@ -20,6 +20,20 @@ export async function looksThrough(card: Locator): Promise<void> {
   }).toPass({ timeout: 20_000, intervals: [50] })
 }
 
+/** `el` to the middle of its list by his wheel: the list holds the place he had against a scroll that is none of his, after a new width of the window too. */
+export async function wheelToMiddle(el: Locator): Promise<void> {
+  const page = el.page()
+  const to = await el.evaluate((x) => {
+    let box = x.parentElement!
+    while (box.parentElement && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement
+    const v = box.getBoundingClientRect(), r = x.getBoundingClientRect(), mid = (v.top + v.bottom) / 2
+    return { x: v.left + v.width / 2, y: mid, by: (r.top + r.bottom) / 2 - mid }
+  })
+  await page.mouse.move(to.x, to.y)
+  await page.mouse.wheel(0, to.by)
+  await framesDrawn(page, 20)
+}
+
 /** Where each of `els` stands on every frame while `during` runs: the most any edge of it was off. */
 export async function moved(page: Page, els: Locator[], during: () => Promise<void>): Promise<number[]> {
   const hs = await Promise.all(els.map((x) => x.elementHandle()))
