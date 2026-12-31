@@ -17,6 +17,7 @@ vi.mock('../../../src/core/config-manager.js', () => ({
 }))
 vi.mock('../../../src/core/pods/status.js', () => ({ polledStatus: async () => ({ capabilities: w.caps }) }))
 vi.mock('../../../src/core/pods/client.js', () => ({ podsClient: () => ({ fileUrl: async (sha: string) => ({ url: `${w.base}/files/${sha}`, expiresAt: '' }) }) }))
+const { podDelivery } = await import('../../../src/core/pods/pod-delivery.js')
 const { PART_BYTES, relayShared, sendShared, setSharedFileForTest, SHARED_MAX_BYTES, SHARED_MIN_BYTES } = await import('../../../src/core/pods/shared-file.js')
 
 const store = new Map<string, Buffer>()
@@ -57,6 +58,14 @@ describe('a file many pods need', () => {
     expect(await Promise.all(['a', 'b', 'c'].map((n) => sendShared(`pod-${n}`, at(`${n}/bin`), source)))).toEqual([true, true, true])
     expect(seen.filter((s) => s === 'PUT')).toHaveLength(1)
     for (const n of ['a', 'b', 'c']) expect(fs.readFileSync(at(`${n}/bin`)).equals(bytes)).toBe(true)
+  })
+  it('of an update is put together once for the pods that wait for it, not once for each', async () => {
+    let reads = 0
+    const held = { size: bytes.length, read: () => { reads++; return bytes } }
+    expect(await Promise.all(['a', 'b', 'c'].map((n) => podDelivery(`pod-${n}`)!.bytes(at(`${n}/held`), sha256, held)))).toEqual([true, true, true])
+    expect(await podDelivery('pod-a')!.bytes(at('later/held'), sha256, held)).toBe(true)
+    expect(reads).toBe(1)
+    expect(fs.readFileSync(at('c/held')).equals(bytes)).toBe(true)
   })
   it('is not sent again by a Walnut that restarted', async () => {
     await sendShared('pod-a', at('r1'), source)

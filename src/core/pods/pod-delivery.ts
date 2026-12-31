@@ -9,6 +9,6 @@ export function podDelivery(host: string): RemoteDaemonUpdateIo['cloud'] {
   return {
     build: async (to, sha256) => (await import('./shared-build.js')).takeSharedBuild(host, to, sha256),
     bytes: async (to, sha256, bytes) => (await import('./shared-file.js'))
-      .sendShared(host, to, { size: bytes.length, sha256, held: true, read: async (at, n) => bytes.subarray(at, at + n) }),
+      .sendShared(host, to, { size: bytes.size, sha256, held: true, read: async (at, n) => bytes.read().subarray(at, at + n) }),
   }
 }

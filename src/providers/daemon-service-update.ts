@@ -33,6 +33,9 @@ export interface ServiceUpdateSpec {
   set?: string
 }
 
+/** Bytes this process can put together when they are read, and how many they are. */
+export interface HeldBytes { size: number; read(): Buffer }
+
 export interface RemoteDaemonUpdateIo {
   run(command: string, timeoutMs?: number): Promise<string>
   chunk(data: Buffer, directory: string, index: number): Promise<boolean>
@@ -46,10 +49,11 @@ export interface RemoteDaemonUpdateIo {
   /**
    * The host's way to big files that does not go over this machine's uplink (a task pod's:
    * core/pods/pod-delivery.ts). `build`: the unpacked executable of that sha256, from another machine
-   * that runs it. `bytes`: these bytes, uploaded once for every host that asks for the same. Each puts
-   * the file at `to`, checked, or answers false and it goes up the usual way.
+   * that runs it. `bytes`: these bytes, uploaded once for every host that asks for the same; only that
+   * upload reads them, so a hundred hosts waiting for it hold no copy each. Each puts the file at
+   * `to`, checked, or answers false and it goes up the usual way.
    */
-  cloud?: { build(to: string, sha256: string): Promise<boolean>; bytes(to: string, sha256: string, bytes: Buffer): Promise<boolean> }
+  cloud?: { build(to: string, sha256: string): Promise<boolean>; bytes(to: string, sha256: string, bytes: HeldBytes): Promise<boolean> }
   /** How many pieces go up at once (PIECE_WINDOW by default). */
   pieceWindow?: number
   /** The host's piece store (PIECE_STORE by default; a test file keeps one of its own). */
@@ -149,7 +153,7 @@ interface StagePayload {
   pieces?: readonly NamedPiece[]
   checksum: string
   /** The payload's bytes in one, where they are in memory already (RemoteDaemonUpdateIo.cloud). */
-  held?: () => Buffer
+  held?: HeldBytes
   /** The sh that turns the checked gz (`gz`) into `executable`; a base that proves to differ prints BASE_WRONG. */
   build(gz: string, executable: string, directory: string): string
   timeoutMs: number
@@ -198,7 +202,7 @@ async function stageRemoteDaemonBinary(
     } else {
       const bytes = payload.gz
       gz = () => bytes
-      whole = { kind: 'gz', checksum: await sha256Of({ gz: bytes }), chunks: slices(bytes), held: () => bytes, build: unpackWhole, timeoutMs: 30_000 }
+      whole = { kind: 'gz', checksum: await sha256Of({ gz: bytes }), chunks: slices(bytes), held: { size: bytes.length, read: () => bytes }, build: unpackWhole, timeoutMs: 30_000 }
     }
     const tried = `${base}\0${expectedVersion}`
     // The gz's sum keys the plan every host with the same base shares (delta-plan-share.ts).
@@ -242,7 +246,7 @@ async function planHostDelta(io: RemoteDaemonUpdateIo, base: string, gz: () => B
   const baseWrong = failWith(BASE_WRONG)
   return {
     kind: 'delta', checksum: plan.payloadSha256, timeoutMs: 180_000,
-    ...(plan.pieces ? { pieces: plan.pieces, chunks: [], held: () => Buffer.concat(plan.pieces!.map((p) => p.gz)) } : { chunks: slices(plan.payload!), held: () => plan.payload! }),
+    ...(plan.pieces ? { pieces: plan.pieces, chunks: [], held: { size: payloadBytes, read: () => Buffer.concat(plan.pieces!.map((p) => p.gz)) } } : { chunks: slices(plan.payload!), held: { size: payloadBytes, read: () => plan.payload! } }),
     build: (deltaGz, executable, directory) => {
       const raw = `${directory}/delta.raw`
       const lines = [
@@ -285,7 +289,7 @@ async function sendThroughCloud(payload: StagePayload, io: RemoteDaemonUpdateIo)
   if (!io.cloud || !payload.held) return null
   const directory = (await io.run(SWEPT_STAGING)).trim()
   if (!STAGING.test(directory)) throw new Error('Invalid Walnut update staging directory')
-  const there = await io.cloud.bytes(`${directory}/daemon.gz`, payload.checksum, payload.held()).catch(() => false)
+  const there = await io.cloud.bytes(`${directory}/daemon.gz`, payload.checksum, payload.held).catch(() => false)
   if (there) return directory
   await removeStaging(io, directory)
   return null

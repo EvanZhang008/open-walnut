@@ -192,7 +192,7 @@ describe('the host network update io', () => {
     expect(asked).toEqual([sha256])
     expect(fs.existsSync(old)).toBe(false)
     // None runs it yet: this server's own bytes, by that way.
-    expect(await go({ build: async () => false, bytes: async (to, sum, bytes) => { asked.push(sum); fs.writeFileSync(to, bytes); return true } })).toEqual([])
+    expect(await go({ build: async () => false, bytes: async (to, sum, bytes) => { asked.push(sum); expect(bytes.size).toBe(bytes.read().length); fs.writeFileSync(to, bytes.read()); return true } })).toEqual([])
     expect(asked[1]).toBe(createHash('sha256').update(gz).digest('hex'))
     // Another build under that name, and no way for the bytes either: the usual chunks.
     const wrong = fakeDaemon({ version: 'walnut-daemon-000000000000' })
