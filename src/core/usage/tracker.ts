@@ -46,6 +46,9 @@ const USAGE_LATE_INDEXES: LateIndex[] = [{
   warm: 'SELECT max(duration_ms) FROM usage NOT INDEXED',
 }];
 
+/** How much of its log usage.sqlite keeps on the disk once it was copied: a big rewrite left 800 MB there for good. */
+export const WAL_KEEP_BYTES = 64 * 1024 * 1024;
+
 export class UsageTracker {
   private db: DatabaseType | null = null;
   private dbPath: string;
@@ -71,6 +74,7 @@ export class UsageTracker {
     const db = new Database(this.dbPath);
     db.pragma('journal_mode = WAL');
     db.pragma('busy_timeout = 5000');
+    db.pragma(`journal_size_limit = ${WAL_KEEP_BYTES}`);
 
     db.exec(`
       CREATE TABLE IF NOT EXISTS usage (

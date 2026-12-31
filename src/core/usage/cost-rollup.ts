@@ -65,7 +65,7 @@ export interface DayBucket {
 // 250 rows is under 1 ms typical and ~25 ms at p99 on a cold file at load 70
 // (1,000 rows: p99 99 ms; 5,000 held the loop for 0.9 s).
 const BATCH = 250;
-/** Sums written or removed a statement: 2,000 with their three indexes hold the loop 24 ms on average, over the 25 ms a call may take in 1 of 3. */
+/** Sums written in one commit: with their three indexes, 2,000 hold the loop 24 ms on average, over the 25 ms a call may take in 1 of 3. */
 const WRITE_BATCH = 150;
 
 /** Set once the copies of one response stored under several names of one machine were removed. */
@@ -343,9 +343,7 @@ export class CostRollup {
         for (const r of read.all(cursor, cursor + BATCH) as SummedResponse[]) if (!frozen || r.date > through) this.fold(sums, r, thresholds);
         await setImmediate();
       }
-      const all = [...sums.values()];
-      await this.deleteClaudeRows(frozen ? through : '');
-      await this.writeRows(all);
+      await this.replaceSums(sums, frozen ? through : '');
       this.setMeta('claude_built', key);
       this.setMeta(ARCHIVE_BUILT_KEY, frozen ? `kept:${key}` : key);
     });
@@ -364,9 +362,7 @@ export class CostRollup {
         input_tokens, output_tokens, cache_read_tokens, cache_write_5m, cache_write_1h, cache_creation_tokens
         FROM response_usage WHERE session_id=? AND date=?`);
       const stored = this.db.prepare("SELECT rowid, * FROM usage_rollup WHERE engine='claude' AND session_id=? AND date=?");
-      const drop = this.db.prepare('DELETE FROM usage_rollup WHERE rowid=?');
-      const update = this.db.prepare(`UPDATE usage_rollup SET task_id=@taskId, calls=@calls, input=@input, output=@output, cache_read=@cacheRead,
-        cache_w5m=@cacheWrite5m, cache_w1h=@cacheWrite1h, unknown=@unknown WHERE rowid=@rowid`);
+      const settle = this.settler();
       // A copy of a response this pair already holds (stored under another name of its machine) goes as it is summed.
       const dropCopy = this.db.prepare('DELETE FROM response_usage WHERE rowid=?');
       // Written in chunks of about BATCH rows read, with a yield between them; a
@@ -392,14 +388,7 @@ export class CostRollup {
           for (const id of copies) dropCopy.run(id);
           // A sum that stands is left as it is and one that grew is written in place: deleted and inserted
           // again, each took a page of the table and one of each of its three indexes, twice (2026-12-22).
-          for (const p of batch) for (const r of stored.all(p.sessionId, p.date) as StoredSum[]) {
-            const key = rowKey({ ...r, sessionId: r.session_id });
-            const now = sums.get(key);
-            sums.delete(key);
-            if (!now) drop.run(r.rowid);
-            else if (!sameSums(r, now)) update.run({ rowid: r.rowid, taskId: now.taskId, calls: now.calls, input: now.input, output: now.output,
-              cacheRead: now.cacheRead, cacheWrite5m: now.cacheWrite5m, cacheWrite1h: now.cacheWrite1h, unknown: now.unknown });
-          }
+          for (const p of batch) for (const r of stored.all(p.sessionId, p.date) as StoredSum[]) settle(r, sums);
           this.insertAll([...sums.values()]);
         })();
         await setImmediate();
@@ -508,9 +497,32 @@ export class CostRollup {
     for (const row of rows) insert.run(row);
   }
 
-  private async deleteClaudeRows(after: string): Promise<void> {
-    const drop = this.db.prepare(`DELETE FROM usage_rollup WHERE rowid IN (SELECT rowid FROM usage_rollup WHERE engine='claude' AND date > ? LIMIT ${WRITE_BATCH})`);
-    while (drop.run(after).changes > 0) await setImmediate();
+  /** The stored sums become `sums`, for the days after `after`: only the rows that differ are written, so the page reads whole sums meanwhile. */
+  private async replaceSums(sums: Map<string, RollupRow>, after: string): Promise<void> {
+    const read = this.db.prepare(`SELECT rowid, * FROM usage_rollup WHERE rowid > ? AND engine='claude' AND date > ? ORDER BY rowid LIMIT ${BATCH}`);
+    const settle = this.settler();
+    for (let last = 0; ;) {
+      const page = read.all(last, after) as StoredSum[];
+      if (!page.length) break;
+      last = page[page.length - 1].rowid;
+      this.db.transaction(() => { for (const r of page) settle(r, sums); })();
+      await setImmediate();
+    }
+    await this.writeRows([...sums.values()]);
+  }
+
+  /** Makes one stored sum what it is now in `sums`, and takes it from there: what stays in `sums` has no row yet. */
+  private settler(): (r: StoredSum, sums: Map<string, RollupRow>) => void {
+    const drop = this.db.prepare('DELETE FROM usage_rollup WHERE rowid=?');
+    const update = this.db.prepare(`UPDATE usage_rollup SET task_id=@taskId, calls=@calls, input=@input, output=@output, cache_read=@cacheRead,
+      cache_w5m=@cacheWrite5m, cache_w1h=@cacheWrite1h, unknown=@unknown WHERE rowid=@rowid`);
+    return (r, sums) => {
+      const key = rowKey({ ...r, sessionId: r.session_id }), now = sums.get(key);
+      sums.delete(key);
+      if (!now) drop.run(r.rowid);
+      else if (!sameSums(r, now)) update.run({ rowid: r.rowid, taskId: now.taskId, calls: now.calls, input: now.input, output: now.output,
+        cacheRead: now.cacheRead, cacheWrite5m: now.cacheWrite5m, cacheWrite1h: now.cacheWrite1h, unknown: now.unknown });
+    };
   }
 
   private async writeRows(rows: RollupRow[]): Promise<void> {

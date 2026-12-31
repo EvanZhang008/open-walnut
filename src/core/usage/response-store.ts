@@ -8,6 +8,7 @@ import type { scanHostUsage } from '../../providers/usage-host-core.js';
 import { CostRollup, BILLED_DAY_RESPONSE_CLAUSE } from './cost-rollup.js';
 import { clause } from '../../utils/format.js';
 import { readOffThread } from '../../lib/sqlite-read-worker.js';
+import { WAL_KEEP_BYTES } from './tracker.js';
 import { ID_DIGEST, ID_TIME, ResponseArchive, responseDigest, responseRowId } from './response-archive.js';
 
 type HostEvidence = Awaited<ReturnType<typeof scanHostUsage>>;
@@ -65,6 +66,7 @@ export class ResponseUsageStore {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     this.db = new Database(dbPath);
     this.db.pragma('journal_mode = WAL');
+    this.db.pragma(`journal_size_limit = ${WAL_KEEP_BYTES}`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS response_usage (
       id TEXT PRIMARY KEY, host TEXT NOT NULL, response_id TEXT NOT NULL, timestamp TEXT NOT NULL,
       date TEXT NOT NULL, source TEXT NOT NULL, model TEXT NOT NULL, session_id TEXT NOT NULL,

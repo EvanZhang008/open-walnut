@@ -4,7 +4,7 @@
  * Each case compares with a twin store that got the same imports and never archived.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ResponseUsageStore, type UsageEvidence } from '../../../src/core/usage/response-store.js';
@@ -419,6 +419,33 @@ describe('archive of old responses', () => {
     await s.importHost('box', evidence(Array.from({ length: 100 }, (_, i) => record(`day${i}`, new Date(NOW - (91 - i) * DAY).toISOString())).slice(0, 91)), owners);
     for (let i = 0; i < 12; i++) await round(s, { firstDays: 3, now: NOW + i * DAY });
     expect(s.archive.lastN()).toBe(3);
+  });
+
+  it('sums built again write only the rows that differ', async () => {
+    const { s, twin } = await pair();
+    s.database.exec("DELETE FROM usage_rollup WHERE date = '2026-12-30' AND session_id = 'session-two'");
+    s.database.exec("UPDATE usage_rollup SET calls = calls + 1 WHERE date = '2026-08-05'");
+    s.database.exec("INSERT INTO usage_rollup SELECT '2026-08-09', host, source, engine, session_id, task_id, model, agent, band, calls, input, output, cache_read, cache_w5m, cache_w1h, unknown FROM usage_rollup WHERE date = '2026-08-05'");
+    const written = () => (s.database.prepare('SELECT total_changes() n').get() as { n: number }).n;
+    s.rollup.redoSums();
+    const before = written();
+    await s.rollup.backfill();
+    // One put back, one put right, one taken out, and the marks that say so.
+    expect(written() - before).toBeLessThanOrEqual(3 + 2);
+    await same(s, twin);
+  });
+
+  it('a log that grew big gives its room back once it was copied', async () => {
+    const { s } = await pair();
+    s.database.pragma('journal_size_limit = 100000');
+    const log = () => statSync(`${file('usage.sqlite')}-wal`).size;
+    s.database.exec('CREATE TABLE filler (b BLOB); INSERT INTO filler WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200) SELECT randomblob(4000) FROM n');
+    expect(log()).toBeGreaterThan(800_000);
+    s.database.pragma('wal_checkpoint(PASSIVE)');
+    s.database.exec('DELETE FROM filler WHERE rowid = 1');
+    expect(log()).toBeLessThanOrEqual(100_000);
+    // The store's own bound.
+    expect(new ResponseUsageStore(file('twin.sqlite')).database.pragma('journal_size_limit', { simple: true })).toBe(64 * 1024 * 1024);
   });
 
   it('an archive from before a batch was made again is not taken for the later one', async () => {
