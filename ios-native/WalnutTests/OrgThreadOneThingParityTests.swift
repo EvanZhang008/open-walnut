@@ -43,7 +43,9 @@ final class OrgThreadOneThingParityTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(f.cases.filter { $0.expected.press != nil }.count, 7)
         let now = try XCTUnwrap(WalnutTask.parseISO(f.now))
         for c in f.cases {
-            let t = c.thread
+            var t = c.thread
+            // The server marks such words as only acting on another message; the shared cases hold them without the mark.
+            for i in t.messages.indices where t.messages[i].text == "thanks" { t.messages[i].reactsTo = .init() }
             let xs = OrgThreadEntries.exchanges(t)
             let e = c.expected
             XCTAssertEqual(OrgThreadEntries.summaryHost(t, xs, sharedToo: true)?.messages.first?.id, e.reply_of, "\(c.name): reply_of")

@@ -8,25 +8,20 @@ struct OrgLightBar: View {
     let watched: [OrgThread]
     /// Closes the sheet the page is in; nil where the page has the chat's own bar.
     let onClose: (() -> Void)?
+    /// Opens the Card view (`OrgCardScreen`); nil: there is none.
+    let onCard: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .footnote) private var height: CGFloat = 43
 
     var body: some View {
         HStack(spacing: 8) {
             if let onClose {
-                Button(action: onClose) {
-                    Image(systemName: "xmark").font(.body.weight(.semibold)).foregroundStyle(Theme.tint)
-                        .frame(width: height, height: height)
-                        .background(OrgLightLook.floating, in: Circle())
-                        .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("task.threads.done")
-            } else if !watched.isEmpty { seat }
+                OrgLightRoundKey(symbol: "xmark", label: "Close", id: "task.threads.done", action: onClose)
+            } else if onCard != nil { cardKey } else if !watched.isEmpty { seat }
             // Between two like seats the count stands in the middle, so it does not move as the eye comes.
             count.frame(maxWidth: .infinity)
-            if !watched.isEmpty { OrgLightWatchKey(look: page.look, watched: watched, side: height) } else if onClose != nil { seat }
+            if onClose != nil { cardKey }
+            if !watched.isEmpty { OrgLightWatchKey(look: page.look, watched: watched, side: height) } else if (onClose != nil) != (onCard != nil) { seat }
         }
         .padding(.horizontal, 15.5)
         .padding(.top, onClose == nil ? 6 : 14)
@@ -35,6 +30,8 @@ struct OrgLightBar: View {
     }
 
     private var seat: some View { Color.clear.frame(width: height, height: 1) }
+    @ViewBuilder
+    private var cardKey: some View { if let onCard { OrgLightRoundKey(symbol: "rectangle.stack", label: "Card view", id: "org.threads.look", action: onCard) } }
 
     @ViewBuilder
     private var count: some View {
@@ -58,6 +55,28 @@ struct OrgLightBar: View {
             .accessibilityValue(look.listOpen ? "Open" : "")
             .accessibilityIdentifier("org.threads.count")
         }
+    }
+}
+
+/// A round key of the bar.
+struct OrgLightRoundKey: View {
+    let symbol: String
+    let label: String
+    let id: String
+    let action: () -> Void
+    @ScaledMetric(relativeTo: .footnote) private var side: CGFloat = 43
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.body.weight(.semibold)).foregroundStyle(Theme.tint)
+                .frame(width: side, height: side)
+                .background(OrgLightLook.floating, in: Circle())
+                .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+                .walnutTouchTarget()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
+        .accessibilityIdentifier(id)
     }
 }
 

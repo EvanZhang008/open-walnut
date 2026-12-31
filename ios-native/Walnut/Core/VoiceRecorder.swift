@@ -241,6 +241,7 @@ final class VoiceRecorder: NSObject {
         ensureRegistered()
         ensureObservers()
         errorMessage = nil
+        VoiceHistoryDetailModel.stopPlaying()
         // Asked first in a silent run too: the permission is TCC only and opens no audio
         // hardware, so a denied microphone reads the same as on a phone. A take whose words a test
         // gave asks nobody: there is nothing to listen to.
@@ -321,6 +322,7 @@ final class VoiceRecorder: NSObject {
         ensureRegistered()
         ensureObservers()
         errorMessage = nil
+        VoiceHistoryDetailModel.stopPlaying()
         // A stand-in opens no microphone: nothing to ask for, and its sound is recorded.
         if !duplex.isStandIn {
             guard await Self.requestPermission() else {
@@ -570,7 +572,7 @@ final class VoiceRecorder: NSObject {
             refreshPending()
             tellOtherBoxes()
             VoiceHistorySync.shared.kick()
-            settle(words == nil ? .failed : .landed)
+            settle(words.map(SendFinish.landed) ?? .failed)
         }
         // Saved with the recording first, as `transcribeOne` does; its upload follows by itself.
         let found = await ahead?(url)
@@ -596,8 +598,8 @@ final class VoiceRecorder: NSObject {
         /// them in the box (no other path will).
         case words(String)
         /// The take's own transcription, started by a Stop tap, finished with
-        /// words, and the Stop path has put them in the box.
-        case landed
+        /// these words, and the Stop path puts them in the box.
+        case landed(String)
         /// A retry of saved takes (an automatic drain, a Retry tap, the recovery of
         /// a take a call cut off) finished with words the person has not read yet:
         /// they are in the box, but must not leave it unread.

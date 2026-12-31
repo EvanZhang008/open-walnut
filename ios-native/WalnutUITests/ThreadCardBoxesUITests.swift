@@ -275,7 +275,7 @@ final class ThreadCardBoxesUITests: XCTestCase {
         XCTAssertTrue(bringIntoSight(app, dup), "the seed order card is not in sight")
         // A box holding no control is no element of its own to XCUITest: read its words and footer instead.
         let texts = inside(dup, "org.thread.box.text")
-        XCTAssertTrue(poll(10) { inside(dup, "org.thread.box.noAnswer").count == 1 }, "not one box for the holding words")
+        XCTAssertTrue(poll(10) { inside(dup, "org.thread.box.time").count == 1 }, "not one box for the holding words")
         XCTAssertEqual(inside(dup, "org.thread.box.update").count, 0, "the same words are drawn twice")
         let opening = texts.allElementsBoundByIndex.filter { $0.label.contains("check the seed list before the watering") }
         XCTAssertEqual(opening.count, 1, "the reply's words are drawn once")

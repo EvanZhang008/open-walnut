@@ -37,12 +37,16 @@ extension OrgThreadItems {
         guard t.one_card == true, t.state == "needs", t.status5?.messages?.values.contains("wait") == true,
               let items = of(t), let card = cards(items, t), card.status == "wait",
               let other = items.last(where: { besides($0, card) }), let r = other.reply, let re = other.head, let name = r.name else { return (t, own) }
+        return (asking(t, r), .init(id: r.askId, to: .init(re: re, at: nil, reply: name)))
+    }
+    /// `t` with question `r` as the one its card waits on.
+    static func asking(_ t: OrgThread, _ r: OrgThreadReply) -> OrgThread {
         var t = t
         t.ask = r.ask ?? r.text
         t.askId = r.askId
         t.options = offered(r)
         t.replyAt = r.at
-        return (t, .init(id: r.askId, to: .init(re: re, at: nil, reply: name)))
+        return t
     }
 
     /// `x` waits for an answer of its own beside `card`, the question the card waits on: another decision, not an earlier

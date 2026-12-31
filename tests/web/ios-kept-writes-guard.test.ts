@@ -138,6 +138,18 @@ describe('the phone keeps every write of a thread card on disk until it is answe
     expect(carries.sort()).toEqual([ACK, STORE])
   })
 
+  it('what the Card view sends is kept from the press, by the same one hold and the same one loop', () => {
+    const page = read('Views/Org/OrgCardPage.swift')
+    const holds = body(page, 'func holds(')
+    expect(holds, 'pressed with what is kept of it').toMatch(/OrgDecisionAcks\.Press\([^\n]*words: \{[^\n]*makes\(/)
+    expect(holds, 'what is made of a recording is kept as soon as it is words').toMatch(/press\.made = [\s\S]*return \.init\(words: makes\(/)
+    expect(holds, 'what he wrote leaves its field only once it is on disk').toMatch(/press\.kept = \{[^\n]*leaves\(\)/)
+    expect(body(page, 'private func cardSend('), 'the kept words go, to what he pressed on').toMatch(/words\.text[\s\S]*words\.text/)
+    const src = read(STORE)
+    expect(body(src, 'private func followUpSent('), 'the send takes the kept write over').toMatch(/if let w = OrgDecisionAcks\.shared\.going\([\s\S]*KeptWrites\.keep\(/)
+    expect(body(src, 'func carried(_ w: KeptWrites.Write, _ words'), 'a late one goes only while that stands as he saw it').toMatch(/if late, let card = words\.card \{[\s\S]*card\.stands\(on: now\)/)
+  })
+
   it('what an ended run left goes on at launch and each time the app is in front', () => {
     const setup = read('Talk/TalkSetupView.swift')
     expect(body(setup, 'func sendWhatWaits()')).toContain('OrgThreadsStore.resumeKept()')

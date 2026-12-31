@@ -42,6 +42,7 @@ struct MarkdownTableView: View {
                         grid(fits: false, page: page.size.width).tableEdgeFades(Color(.secondarySystemBackground))
                     }
                     .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    .modifier(SaysSideways())
                     .scrollIndicatorsFlash(onAppear: true)
                     .clipShape(Theme.Radius.shape(Theme.Radius.sm))
                 }

@@ -43,23 +43,66 @@ final class OrgThreadEntriesTests: XCTestCase {
         for e in body.entries {
             XCTAssertTrue(OrgThreadEntries.entryAcknowledges(e, thread: t, entries: 3, holding: 0))
         }
-        // Without the mark the next message reads the answer before it, as before: only a3 is news.
+        // Nor does a message of his read the answer before it where the server says nothing of that.
         let plain = try thread(state: "working", messages: threeApart(readsNothing: false))
-        XCTAssertEqual(OrgThreadEntries.body(plain, shared: [], now: Self.now).entries.map(\.text), ["a3"])
+        XCTAssertEqual(OrgThreadEntries.body(plain, shared: [], now: Self.now).entries.map(\.text), ["a1", "a2", "a3"])
     }
 
-    func testAMessageThatReadsNothingDoesNotReadTheAnswersBeforeIt() throws {
-        func unread(_ readsNothing: Bool) throws -> Int {
-            let t = try thread(messages: list(
-                msg("tm-1", "2026-12-03T09:00:00Z", answer: ("a1", "2026-12-03T09:00:30Z")),
-                msg("tm-2", "2026-12-03T09:05:00Z", "and also this", readsNothing: readsNothing)))
-            return OrgThreadModel.unread(t, replyIsCard: true).count
+    /// Read is what a record says. That he wrote later says nothing of what he read, whatever the time between and however short the words.
+    func testHisLaterWordsReadNoAnswerBeforeThem() throws {
+        for readsNothing in [true, false] {
+            for later in ["2026-12-03T09:00:31Z", "2026-12-03T09:05:00Z", "2026-12-20T09:00:00Z"] {
+                let t = try thread(messages: list(
+                    msg("tm-1", "2026-12-03T09:00:00Z", answer: ("a1", "2026-12-03T09:00:30Z")),
+                    msg("tm-2", later, "and also this", readsNothing: readsNothing)))
+                XCTAssertEqual(OrgThreadModel.unread(t).map(\.id), ["tm-1"], later)
+            }
         }
-        XCTAssertEqual(try unread(true), 1)
-        XCTAssertEqual(try unread(false), 0)
-        // A message joined only for its timing is no reaction either way.
-        let joined = try thread(messages: #"[{"id":"tm-1","at":"2026-12-03T09:00:00Z","text":"q","answer":{"text":"a1","at":"2026-12-03T09:00:30Z"}},{"id":"tm-2","at":"2026-12-03T09:05:00Z","text":"x","joined":"recent"}]"#)
-        XCTAssertEqual(OrgThreadModel.unread(joined, replyIsCard: true).count, 1)
+        // Nor does it read the first post.
+        let opened = #","opener":{"text":"The gate is shut.","at":"2026-12-03T08:30:00Z","from":"task","by":"task:lead"}"#
+        let t = try thread(messages: list(msg("tm-1", "2026-12-03T09:00:00Z", "ok")), extra: opened)
+        XCTAssertEqual(OrgThreadModel.exchanges(t).map(\.known), [false, false])
+    }
+
+    /// Each record that reads an answer, and what an older server leaves out: not seen.
+    func testOnlyARecordReadsAnAnswer() throws {
+        func known(_ extra: String, readAt: String? = nil) throws -> Bool? {
+            try OrgThreadModel.exchanges(thread(messages: list(msg("tm-1", "2026-12-03T09:00:00Z", answer: ("a1", "2026-12-03T09:00:30Z"), readAt: readAt)), extra: extra)).first?.known
+        }
+        XCTAssertEqual(try known(""), false, "an older server says nothing")
+        XCTAssertEqual(try known("", readAt: "2026-12-03T09:01:00Z"), true)
+        XCTAssertEqual(try known(#","ackedAt":"2026-12-03T09:01:00Z""#), true)
+        XCTAssertEqual(try known(#","ackedAt":"2026-12-03T09:00:00Z""#), false, "acknowledged before the answer came")
+        XCTAssertEqual(try known(#","known":{"through":"tm-1","at":"2026-12-03T09:01:00Z"}"#), true)
+        XCTAssertEqual(try known(#","closed":{"how":"acked","at":"2026-12-03T09:01:00Z","by":"human"}"#), true)
+        XCTAssertEqual(try known(#","closed":{"how":"done","at":"2026-12-03T09:01:00Z","by":"node"}"#), false)
+    }
+
+    /// The first post: read by its own mark, his Acknowledge after it, or his answer to what it asks.
+    func testOnlyARecordReadsTheFirstPost() throws {
+        func known(_ extra: String = "", replies: String = "") throws -> Bool? {
+            let opener = #","opener":{"text":"Oak or pine?","at":"2026-12-03T08:30:00Z","from":"task","by":"task:lead"\#(replies)}"#
+            return try OrgThreadModel.exchanges(thread(messages: "[]", extra: opener + extra)).first?.known
+        }
+        func ask(_ acted: String) -> String {
+            #","replies":[{"id":"rp-1","name":"A1","at":"2026-12-03T08:30:00Z","text":"Oak or pine?","kind":"ask"\#(acted)}]"#
+        }
+        XCTAssertEqual(try known(), false)
+        XCTAssertEqual(try known(#","entriesRead":{"opener":"2026-12-03T08:30:00Z"}"#), true)
+        XCTAssertEqual(try known(#","ackedAt":"2026-12-03T08:40:00Z""#), true)
+        XCTAssertEqual(try known(replies: ask("")), false)
+        XCTAssertEqual(try known(replies: ask(#","acted":{"how":"choice","at":"2026-12-03T08:40:00Z"}"#)), true)
+    }
+
+    /// The summary: read by its own mark or his press after it, never by words he wrote later.
+    func testOnlyARecordReadsTheSummary() throws {
+        func unread(_ extra: String = "") throws -> Bool {
+            let summary = #","reply":"The beds are planted.","replyAt":"2026-12-03T09:00:00Z""#
+            return OrgThreadEntries.descriptionUnread(try thread(messages: list(msg("tm-1", "2026-12-03T09:30:00Z", "and the hedge?")), extra: summary + extra))
+        }
+        XCTAssertTrue(try unread())
+        XCTAssertFalse(try unread(#","ackedAt":"2026-12-03T09:10:00Z""#))
+        XCTAssertFalse(try unread(#","known":{"through":"tm-1","at":"2026-12-03T09:10:00Z","by":"human"}"#))
     }
 
     func testReadAtAfterTheAnswerReadsItAndBeforeItDoesNot() throws {
@@ -72,21 +115,6 @@ final class OrgThreadEntriesTests: XCTestCase {
         XCTAssertEqual(OrgThreadEntries.body(early, shared: [], now: Self.now).entries.map(\.text), ["a1"])
     }
 
-    func testAMessageSecondsAfterALongAnswerHasNotReadIt() throws {
-        let long = String(repeating: "word ", count: 120) // 600 characters: 24 s to read
-        let quick = try thread(messages: list(
-            msg("tm-1", "2026-12-03T09:00:00Z", answer: (long, "2026-12-03T09:00:30Z")),
-            msg("tm-2", "2026-12-03T09:00:40Z", "next")))
-        XCTAssertEqual(OrgThreadModel.unread(quick, replyIsCard: true).count, 1)
-        // The same message after he could have read it does read it.
-        let slow = try thread(messages: list(
-            msg("tm-1", "2026-12-03T09:00:00Z", answer: (long, "2026-12-03T09:00:30Z")),
-            msg("tm-2", "2026-12-03T09:01:30Z", "next")))
-        XCTAssertEqual(OrgThreadModel.unread(slow, replyIsCard: true).count, 0)
-        XCTAssertEqual(OrgThreadEntries.readMs("ab"), 2000)
-        XCTAssertEqual(OrgThreadEntries.readMs(long), 24000)
-    }
-
     func testAnInterimAnswerIsAHoldingRowWithNoAcknowledge() throws {
         let t = try thread(state: "working", messages: list(
             msg("tm-1", "2026-12-03T09:00:00Z", "q1", answer: ("a1 whole", "2026-12-03T09:00:30Z")),
@@ -95,7 +123,7 @@ final class OrgThreadEntriesTests: XCTestCase {
         XCTAssertEqual(body.entries.map(\.text), ["a1 whole"])
         XCTAssertEqual(body.holding.map(\.id), ["tm-2"])
         // Holding words are never an unread answer.
-        XCTAssertEqual(OrgThreadModel.unread(t, replyIsCard: true).map(\.id), ["tm-1"])
+        XCTAssertEqual(OrgThreadModel.unread(t).map(\.id), ["tm-1"])
         // The answer beside it keeps its own key (the card's would close the card), even on an answered card.
         var answered = t
         answered.state = "answered"
@@ -138,20 +166,6 @@ final class OrgThreadEntriesTests: XCTestCase {
         var working = done
         working.state = "working"
         XCTAssertNil(OrgThreadModel.optimistic(working, .edit(.ackAnswer(id: "tm-1", at: "2026-12-03T09:00:30Z")), now: Self.now).closed)
-    }
-
-    func testSwitchOffReadsExactlyAsBefore() throws {
-        // readsNothing and readAt change nothing: a later message of his is the old rule's reaction.
-        let t = try thread(messages: list(
-            msg("tm-1", "2026-12-03T09:00:00Z", answer: ("a1", "2026-12-03T09:00:30Z")),
-            msg("tm-2", "2026-12-03T09:05:00Z", "and also this", readsNothing: true)))
-        XCTAssertEqual(OrgThreadModel.exchanges(t).map(\.known), [true, false])
-        XCTAssertEqual(OrgThreadModel.exchanges(t, replyIsCard: true).map(\.known), [false, false])
-        XCTAssertEqual(OrgThreadModel.exchanges(t), OrgThreadModel.exchanges(t, replyIsCard: false))
-        // A holding answer is an answer to the old rule.
-        let held = try thread(messages: list(msg("tm-1", "2026-12-03T09:00:00Z", answer: ("on it", "2026-12-03T09:00:30Z"), interim: true)))
-        XCTAssertEqual(OrgThreadModel.unread(held).count, 1)
-        XCTAssertEqual(OrgThreadModel.unread(held, replyIsCard: true).count, 0)
     }
 
     func testInForceNeedsTheExperimentAndTheOnesItNeeds() {

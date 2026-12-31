@@ -17,10 +17,12 @@ struct OrgConversationStatus: View {
     var word: String? = nil
     /// Its time, where the conversation has no line of his words to carry it.
     var time: String? = nil
+    /// He is through with it by what he did; else nothing is checked.
+    var his = true
 
     var body: some View {
         HStack(spacing: 4) {
-            if status == .acknowledged {
+            if status == .acknowledged, his {
                 Image(systemName: "checkmark").font(.caption2.weight(.semibold)).accessibilityHidden(true)
             }
             Text(word ?? status.word)
@@ -51,10 +53,14 @@ struct OrgChoiceAnswered: ViewModifier {
     let answer: String?
     let label: String
     let taken: Bool
+    /// Another of them can be his still.
+    var changes = false
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if let answer {
+        if changes, answer != nil, !taken {
+            content.accessibilityHint("Changes your choice")
+        } else if let answer {
             content
                 .overlay(alignment: .topTrailing) {
                     if taken {
@@ -93,13 +99,15 @@ struct OrgDraftWatch: View {
     }
 }
 
-/// A field where a card draws none (a closed one, or one with a field in every box), while it holds words that came back not sent.
+/// A field where a card draws none, while it holds words of his: on one with a field in every box those that came back not sent, on a
+/// closed one all he had not sent (`OrgThreadFollowUpDraft.closes`).
 struct OrgWordsBack<Field: View>: View {
     let keys: [String]
+    var closed = false
     @ViewBuilder let field: () -> Field
     @State private var drafts = ComposerDrafts.shared
 
-    var body: some View { if keys.contains(where: { drafts.returnNote($0) != nil }) { field() } }
+    var body: some View { if keys.contains(where: { drafts.returnNote($0) != nil || (closed && OrgLight.hasWords($0)) }) { field() } }
 }
 
 /// His words that were not taken and have no field to go back to now (`KeptBacks`), each by itself: why, what they are, and what he
@@ -138,6 +146,7 @@ struct OrgBackLines: View {
 
 /// "Acknowledge n replies" (`OrgKeysBelow.ackAll`), a view of its own.
 struct OrgAckAllKey: View {
+    let thread: String
     let boxes: OrgThreadBoxes.Boxes?
     let served: [String: String]?
     /// The conversation being written now, by its box key.
@@ -149,7 +158,7 @@ struct OrgAckAllKey: View {
     let onAck: ([OrgThreadAckSeen]) -> Void
 
     var body: some View {
-        switch OrgKeysBelow.ackAll(boxes, closed: closed, greyed: greyed, served: served, writing: writing) {
+        switch OrgKeysBelow.ackAll(boxes, closed: closed, greyed: greyed, served: served, writing: writing, had: { OrgHadOnScreen.shared.had($0, on: thread) }) {
         case .reads(let seen)?:
             Button { OrgThreadsPerf.tapped(); onAck(seen) } label: { label(OrgKeysBelow.ackAllLabel(seen.count)) }
                 .buttonStyle(.walnut(.ink, size: .small, fullWidth: fullWidth))

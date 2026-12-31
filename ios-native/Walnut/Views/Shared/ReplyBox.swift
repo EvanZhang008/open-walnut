@@ -57,6 +57,8 @@ struct ReplyBox: View {
     var focusRequest = 0
     /// A new value turns its mic on (`VoiceDictationField.starts`), with no keyboard until the words are in.
     var micRequest = 0
+    /// He is in the field.
+    var onEnter: (() -> Void)? = nil
     /// He left the field (the keyboard went).
     var onLeave: (() -> Void)? = nil
     /// He left it with nothing in it, and nothing of its own (its picker, a take) had him leave: the owner may put it away.
@@ -71,6 +73,10 @@ struct ReplyBox: View {
     var roomBelow: CGFloat = 0
     /// The keys stand on a row of their own under a taller field, this first in it (a writing sheet's Close). Nil: beside the field.
     var under: AnyView? = nil
+    /// His send while his words are still being made does not wait here: right before it, its owner gets what gives the words
+    /// of that recording once they are heard, and how that ended.
+    var handsOver: ((@escaping Spoken) -> Void)? = nil
+    typealias Spoken = @MainActor () async -> DictationSendGate.Heard
     let onSend: (String, [SelectedImage]) async -> Bool
 
     @Environment(TasksStore.self) private var store: TasksStore?
@@ -149,7 +155,46 @@ struct ReplyBox: View {
         answers?.add(key, owner: gate, .init(
             holds: { gate.isDictating || gate.isWaiting || !drafts.images(key).isEmpty
                 || !drafts.draft(key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
-            press: { option in gate.sendInstead { waited in send(waited: waited, option: option) } }))
+            press: { option in
+                if handsOver != nil, gate.isDictating { return goesOn(option) }
+                gate.sendInstead { waited in send(waited: waited, option: option) }
+            }))
+    }
+
+    private func pressSend() {
+        if handsOver != nil, gate.isDictating { return goesOn() }
+        gate.send { waited in send(waited: waited) }
+    }
+
+    /// The words that are typed go to the owner now, with his pictures; the spoken ones follow (`handsOver`).
+    private func goesOn(_ option: AnswerFields.Send? = nil) {
+        guard !sending else { return }
+        sending = true
+        Task { @MainActor in
+            defer { sending = false }
+            let typed = await field.commitAndRead(fallback: drafts.draft(draftKey)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if let landing = await gate.handsOver() {
+                // The box may be gone by then: its draft is not.
+                let drafts = drafts, key = draftKey
+                handsOver? {
+                    let heard = await landing.value
+                    // They are the send's alone; his own Stop puts them in the box a moment after it says so.
+                    if heard.inBox {
+                        for _ in 0..<50 where !drafts.draft(key).hasSuffix(heard.words) { await Task.yield() }
+                        drafts.setDraft(Self.without(heard.words, drafts.draft(key)), key: key)
+                    }
+                    return heard
+                }
+            }
+            _ = await (option ?? onSend)(suggest.outgoing(typed), acceptsPictures ? drafts.images(draftKey) : [])
+        }
+    }
+
+    /// `draft` without `words`, just added at its end (`VoiceDictationText.appending`). Pure.
+    nonisolated static func without(_ words: String, _ draft: String) -> String {
+        guard !words.isEmpty, draft.hasSuffix(words) else { return draft }
+        let rest = draft.dropLast(words.count)
+        return String(rest.last == " " ? rest.dropLast() : rest)
     }
 
     var body: some View {
@@ -228,7 +273,7 @@ struct ReplyBox: View {
             if holds, let drew { drafts.begins(draftKey, on: drew(), anew: onItsWay != nil) }
         }
         .onChange(of: focused) { _, isFocused in
-            if isFocused { OrgThreadsPerf.tapped(); picking = false; suggest.prefetchCommands() } else { onLeave?(); leftEmpty() }
+            if isFocused { OrgThreadsPerf.tapped(); picking = false; suggest.prefetchCommands(); onEnter?() } else { onLeave?(); leftEmpty() }
         }
         .onChange(of: letsGo) { _, away in if away, focused { focused = false } }
         // The keyboard can go while his words are still on their way: the box he left is empty once they went.
@@ -264,7 +309,7 @@ struct ReplyBox: View {
             if keysShown {
                 LetterSendButton(
                     enabled: canSend || sending, waiting: sending || gate.isWaiting,
-                    identifier: "\(idPrefix).send", action: { gate.send { waited in send(waited: waited) } }
+                    identifier: "\(idPrefix).send", action: pressSend
                 )
             }
         }
@@ -280,7 +325,7 @@ struct ReplyBox: View {
                     ReplyPictureButton(images: pictures, notice: $pictureNotice, idPrefix: idPrefix, disabled: blocked, onWillPresent: { field.endEditing() })
                 }
                 if let mic { mic }
-                Button { gate.send { waited in send(waited: waited) } } label: {
+                Button(action: pressSend) {
                     // The word keeps its room under the wheel.
                     Text("Send").opacity(sending || gate.isWaiting ? 0 : 1).overlay { if sending || gate.isWaiting { ProgressView().controlSize(.small).tint(Color(uiColor: .systemBackground)) } }
                 }

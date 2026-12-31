@@ -1,17 +1,13 @@
 /**
- * Guard, the class "a phone line says a message still waits by a reading of its own" (2026-12-10, the
- * web's 2189afde1a; reported 2026-12-08, paraphrased: a box said "Still working" though the work had
- * come back). The server judges it once on the whole thread and sends `result_since`
- * (src/core/org/still-waits.ts); the web's readers are listed in
- * tests/core/org/still-waits-readers-guard.test.ts. On the phone, read from the Swift source:
+ * Guard, the class "a line of the phone's thread card says whether a sentence of his is answered". A Request is a stretch of
+ * chat: what shows is what he has not read, what waits for his choice, and what is worked on, each by the server's word. On
+ * the phone, read from the Swift source:
  *
- *  1. Every file of the thread card that writes "No answer yet", "Still working" or "Still waiting" in
- *     code is listed here with the reader that decides it; a new one fails until it is listed.
- *  2. Each listed reader asks the told reading (OrgThreadEntries.toldWaits, the mark), never only the
- *     record: the box's time line by `b.waits`, set from toldWaits in `OrgThreadBoxes.of`; the holding
- *     row's footer by `waits:` from toldWaits.
- *  3. toldWaits is the mark over the record (`result_since != true && waitsForAnswer`), and the mark
- *     is decoded as sent.
+ *  1. No file writes "No reply yet", "No answer yet", "Still working" or "Still waiting" on a thread's message; a file that
+ *     uses such words for another thing is listed here.
+ *  2. Nothing there reads his words by a list of words.
+ *  3. Which of his messages still wait, where an older server says no more, is its mark over the record
+ *     (`result_since != true && waitsForAnswer`), and the mark is decoded as sent.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -32,43 +28,33 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-/** The files that say a message still waits, and the reader that decides it. */
-const TELLS: Record<string, string> = {
-  [`${ORG}/OrgThreadBoxes.swift`]: 'a box\'s time line (foot), by Box.waits',
-  [`${ORG}/OrgThreadEntryViews.swift`]: 'the holding row of a card without boxes (OrgThreadHoldingRow.footer)',
-  [`${ORG}/OrgThreadBoxViews.swift`]: 'reads the foot OrgThreadBoxes.foot wrote (its "No answer yet" look), never a reading of its own',
-}
-
 /** Files that use the same words for another thing, never a thread's message. */
 const OTHER: Record<string, string> = {
+  'ios-native/Walnut/Core/PeerMessagePresentation.swift': 'one task asked another and no reply came in time, no thread',
   'ios-native/Walnut/TalkShared/VoiceActivityAttributes.swift': 'voice mode listens while the session runs a step (VoiceWorks.line), no thread',
   'ios-native/Walnut/Views/Inbox/EmailItemCard.swift': 'a mail action\'s status poll ("Still working. Check status."), no thread',
 }
 
-describe('the phone says a message still waits only by the server\'s mark', () => {
-  it('every file that says it is listed', () => {
-    // The app, the widgets and every other target: a thread's waiting words anywhere are listed.
+describe('the phone never says whether a sentence of his is answered', () => {
+  it('no file says it of a thread', () => {
+    // The app, the widgets and every other target.
     const says = walk('ios-native').filter((f) => !/\/(WalnutTests|WalnutUITests)\//.test(f))
-      .filter((f) => /"[^"\n]*(No answer yet|Still working|Still waiting)/.test(code(f)) || /\bnoAnswerWords\b/.test(code(f)))
+      .filter((f) => /"[^"\n]*(No reply yet|No answer yet|has not answered yet|Still working|Still waiting)/.test(code(f)))
       .sort()
-    expect(says).toEqual([...Object.keys(TELLS), ...Object.keys(OTHER)].sort())
+    expect(says).toEqual(Object.keys(OTHER).sort())
   })
 
-  it('the box\'s time line reads Box.waits, set from the told reading', () => {
+  it('his words are read by no list of words', () => {
+    expect(walk('ios-native/Walnut').filter((f) => /PlainReaction/.test(code(f)))).toEqual([])
+  })
+
+  it('the boxes read the mark, never the record alone', () => {
     const src = code(`${ORG}/OrgThreadBoxes.swift`)
-    expect(src).toMatch(/let waits = !earlier && \(b\.kind == \.waiting \|\| b\.kind == \.holding\) && b\.waits/)
     expect(src).toMatch(/toldWaits: \{ ex in ex\.messages\.contains \{ OrgThreadEntries\.toldWaits\(t, \$0\) \} \}/)
     // Every plain box of his is built with the told reading, never the default alone.
     const built = src.match(/plainBox\([^)]*\)/g) ?? []
     expect(built.length).toBeGreaterThanOrEqual(3)
     for (const b of built) expect(b, b).toMatch(/waits:/)
-  })
-
-  it('the holding row\'s footer reads the told reading', () => {
-    const src = code(`${ORG}/OrgThreadEntryViews.swift`)
-    expect(src).toMatch(/let waits = exchange\.messages\.contains \{ OrgThreadEntries\.toldWaits\(thread, \$0\) \}/)
-    expect(src).toMatch(/Self\.footer\(thread: thread, answer: a, waits: waits, taskOf: taskOf\)/)
-    expect(src).toMatch(/guard waits else \{ return nil \}/)
   })
 
   it('a write\'s answer drawn in place of the list\'s thread keeps the last read\'s marks', () => {

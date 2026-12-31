@@ -57,7 +57,7 @@ enum OrgThreadGroupFolds {
     /// you"). Pure.
     static func hasNews(_ t: OrgThread, shared: Set<String>, replyIsCard: Bool) -> Bool {
         if t.shown == false { return false }
-        if !OrgThreadModel.unread(t, shared: shared, replyIsCard: replyIsCard).isEmpty { return true }
+        if !OrgThreadModel.unread(t, shared: shared).isEmpty { return true }
         return replyIsCard && t.closed == nil && OrgThreadEntries.descriptionUnread(t)
     }
 

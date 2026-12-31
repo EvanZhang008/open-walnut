@@ -125,6 +125,20 @@ enum OrgThreadPlaces {
         fileprivate var placed: [Placed]
         fileprivate var needs: Set<String>
 
+        /// What is said of his choice where cards are missing for it, and the choice its key makes.
+        struct Note: Equatable { let words: String; let key: String; let id: String; let choice: Choice }
+        /// Nothing for him in what he chose: that and no more, and the way back. `waiting`: how many approvals wait on the cards below it.
+        func emptyNote(waiting: Int) -> Note? {
+            if choice.picks { return Note(words: noneWords(tree, choice, waiting: waiting), key: "Show all", id: "org.threads.places.none", choice: .init(hidden: choice.hidden)) }
+            guard choice.narrows, hiddenHere == 0 else { return nil }
+            return Note(words: waiting > 0 ? "\(OrgThreadApprovalsModel.waitingWords(waiting)) below." : "Nothing for you outside what you hid.",
+                        key: waiting > 0 ? "Show what is hidden" : "Show it", id: "org.threads.places.none", choice: showHiddenHere(choice))
+        }
+        var hiddenNote: Note? {
+            guard hiddenHere > 0 else { return nil }
+            return Note(words: "\(hiddenHere) \(hiddenHere == 1 ? "thread" : "threads") hidden by you.", key: "Show them", id: "org.threads.places.hidden", choice: showHiddenHere(choice))
+        }
+
         /// The cards that a choice of `c` brings.
         func brings(_ c: Choice) -> [String] {
             let had = Set(OrgThreadPlaces.shown(placed, choice: choice, needs: needs).map(\.id))

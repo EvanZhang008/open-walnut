@@ -90,10 +90,8 @@ extension OrgThreadHeadings {
     /// The boxes of `drawn` (what stands open on the card now, in order) that hold an input box: the last of each
     /// Request, one that is in none being a Request of its own. None for `cardField`, the one the card's own field
     /// under them takes the words of: two boxes one under the other would ask for the same thing. Pure.
-    static func fields(_ drawn: [OrgThreadBoxes.Box], in requests: [OrgThreadRequest], cardField: String?) -> Set<String> {
-        var at: [String: Int] = [:]
-        for (i, r) in requests.enumerated() { for id in r.ids where at[id] == nil { at[id] = i } }
-        let of = drawn.map { b in b.messages.lazy.compactMap { at[$0.id] }.last ?? at[b.named?.re ?? ""] }
+    static func fields(_ drawn: [OrgThreadBoxes.Box], in requests: OrgRequests, cardField: String?) -> Set<String> {
+        let of = drawn.map { b in b.messages.lazy.compactMap { requests.place($0.id) }.last ?? requests.answer(b) }
         var out: Set<String> = []
         for (i, b) in drawn.enumerated() where of[i] == nil || i + 1 == drawn.count || of[i + 1] != of[i] { out.insert(b.key) }
         if let cardField, drawn.last?.key == cardField { out.remove(cardField) }

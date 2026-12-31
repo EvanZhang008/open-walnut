@@ -31,7 +31,10 @@ final class AnswerFields {
     /// A box on screen under one of `keys` has something to send.
     func holds(_ keys: [String]) -> Bool { keys.contains { fields[$0]?.field.holds() == true } }
 
-    /// The user pressed an option. `keys`: the drafts whose words answer this decision now; words begun for
+    /// Any of them does.
+    var writing: Bool { fields.values.contains { $0.field.holds() } }
+
+    /// He pressed an option. `keys`: the drafts whose words answer this decision now; words begun for
     /// something else (a reply to another message) are not among them and stay where they are. `send`
     /// gets the words, the pictures and the draft they are in (nil: none typed).
     func press(_ keys: [String], send: @escaping @MainActor (String, [SelectedImage], String?) async -> Bool) {

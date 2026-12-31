@@ -56,16 +56,16 @@ enum ViewMemory {
 
     /// A kept id (the session a page shows), or nil.
     static func readId(
-        _ page: String, _ name: String, defaults: UserDefaults = AppPrefs.defaults
+        _ page: String, _ name: String, id: String? = nil, defaults: UserDefaults = AppPrefs.defaults
     ) -> String? {
-        defaults.string(forKey: key(page, name)).flatMap { $0.isEmpty ? nil : $0 }
+        defaults.string(forKey: key(page, name, id: id)).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     static func writeId(
-        _ id: String?, _ page: String, _ name: String, defaults: UserDefaults = AppPrefs.defaults
+        _ value: String?, _ page: String, _ name: String, id: String? = nil, defaults: UserDefaults = AppPrefs.defaults
     ) {
-        let key = key(page, name)
-        if let id, !id.isEmpty { defaults.set(id, forKey: key) } else { defaults.removeObject(forKey: key) }
+        let key = key(page, name, id: id)
+        if let value, !value.isEmpty { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
     }
 
     /// Keeps `value`; nil forgets the choice (the sub-page was closed).

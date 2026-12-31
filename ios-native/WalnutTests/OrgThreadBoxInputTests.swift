@@ -67,7 +67,6 @@ final class OrgThreadBoxInputTests: XCTestCase {
         var t = try thread()
         let m = try JSONDecoder().decode(OrgThreadMessage.self, from: Data(#"{"id":"tm-aaaa03","at":"2026-12-04T09:30:00.000Z","text":"and the tap?","via":"chat","inBox":true}"#.utf8))
         XCTAssertTrue(OrgThreadEntries.typedInBox(m))
-        XCTAssertFalse(OrgThreadEntries.readsWhatCameBefore(m), "a box message is no receipt for what came before it")
         let kept = try JSONDecoder().decode(OrgThreadMessage.self, from: Data(#"{"id":"tm-aaaa04","at":"2026-12-04T09:31:00.000Z","text":"thanks","via":"chat","re":"tm-aaaa01"}"#.utf8))
         XCTAssertTrue(OrgThreadEntries.typedInBox(kept))
         t.messages.append(m)

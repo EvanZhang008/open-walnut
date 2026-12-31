@@ -299,7 +299,7 @@ describe('the phone\'s cards take the button family', () => {
     const field = /private var cardField: some View \{[\s\S]*?\n {4}\}\n/.exec(card)?.[0] ?? '';
     expect(field).toContain('followUpBox');
     expect(last.indexOf('cardField')).toBeGreaterThan(-1);
-    expect(last.indexOf('cardField')).toBeLessThan(last.search(/\n {8}(?:(?:let row = )?Group \{ if keysBelow \{ lastRow \} else \{ )?tools\b/));
+    expect(last.lastIndexOf('cardField')).toBeLessThan(last.search(/\n {8}(?:(?:let row = )?Group \{ if keysBelow \{ lastRow \} else \{ )?tools\b/));
     // The watch eye is a tool on the last line, never in the header.
     const header = /private var headerButtons: some View \{[\s\S]*?\n {4}\}\n/.exec(card)?.[0] ?? '';
     expect(header).not.toMatch(/org\.thread\.(watch|pin)/);

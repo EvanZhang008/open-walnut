@@ -390,28 +390,8 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     static let asking = keys + ["org.thread.box.status"]
     static let words = ["org.thread.box.asks", "org.thread.box.bubble", "org.thread.box.text"]
 
-    /// `push`: the thread the tapped notification names.
-    func launch(_ data: WalkData, push: String = D.long) throws {
-        fixture = try data.serve()
-        let token = "chat-place-fixture"
-        app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
-                                   "-walnut.debugThreadPush", "\(D.taskID) \(push)"])
-        app.pairIfAsked(token)
-        XCTAssertTrue(el("session.menu").waitForExistence(timeout: 45), "the task's chat did not open")
-    }
-
-    func el(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
     func el(_ card: String, _ id: String) -> XCUIElement { element(card).descendants(matching: .any).matching(identifier: id).firstMatch }
     var count: String { readOnce(el("org.threads.count"))?.label ?? "" }
-    func says(_ id: String, _ words: String) -> Bool { pollUntil(timeout: 8) { (readOnce(self.el(id))?.label ?? "").contains(words) } }
-
-    func press(_ id: String) {
-        let key = el(id)
-        XCTAssertTrue(key.isThere(within: 8), "not there: \(id)")
-        // One a finger does not reach yet (a sheet on its way out) gets a second.
-        _ = pollUntil(timeout: 1) { key.isHittable }
-        key.tap()
-    }
 
     func menuRow(_ id: String) {
         press("session.menu")

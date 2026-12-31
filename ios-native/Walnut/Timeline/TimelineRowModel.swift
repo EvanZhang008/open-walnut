@@ -910,6 +910,8 @@ enum TimelineCardAct {
     case ackDecision(TimelineCardFoot)
     /// He pressed an option of its decision.
     case choose(TimelineCardOptions, OrgThread.Option)
+    /// The words over this foot have been on his screen (`OrgHadOnScreen`).
+    case saw(TimelineCardFoot)
     /// He touched the box: the real field takes its place (the timeline's own, never the page's).
     /// The box of that card: to type in it, or to speak.
     case write(TimelineCardFoot, speaks: Bool)

@@ -59,7 +59,7 @@ final class ChatCardsModel {
             made = nil
             facts = (named, list, switches, Self.facts(named, in: list, byReply: settings.acksByReply, now: AppClock.now()))
             for fact in Set(facts!.cards.values) where met.insert(fact.threadId).inserted {
-                for a in fact.answers where a.acknowledged { folded.insert(TimelineCards.foldKey(fact.threadId, a.key)) }
+                for a in fact.answers where (a.acknowledged || a.over != nil) && !a.wip { folded.insert(TimelineCards.foldKey(fact.threadId, a.key)) }
             }
         }
         let acks = OrgDecisionAcks.shared.stages, waiting = OrgDecisionAcks.shared.waiting, takesAck = settings.takesDecisionAck
@@ -133,7 +133,7 @@ final class ChatCardsModel {
                 key: b.key, words: words, at: ChatCardFact.milliseconds(b.answer?.at ?? b.at),
                 answersHim: b.answer != nil, cut: b.cut, ackAt: decides || earlier ? nil : b.ack?.at,
                 // An older update that newer words took the place of was not read for that.
-                acknowledged: said == .acknowledged && !b.history && !decides,
+                acknowledged: said == .acknowledged && !b.history && !decides && b.asksNoMore == nil, wip: b.wip, over: b.asksNoMore,
                 decides: decides, question: question,
                 choice: decides && reads.waitsOnHim ? .init(ask: Self.askKey(asked, t), words: words, question: question, options: reads.choices) : nil)
         }
@@ -159,6 +159,8 @@ final class ChatCardsModel {
         case .undo(let foot): Task { await undo(foot) }
         case .choose(let row, let option): choose(row, option)
         case .ackDecision(let foot): ackDecision(foot)
+        case .saw(let foot):
+            if let answer = foot.answer, let t = thread(foot.threadId), let box = Self.box(answer, on: t, in: threads.threads ?? []), let r = OrgHadOnScreen.Reply(box, on: t.id) { OrgHadOnScreen.shared.saw(r) }
         case .write: break // the timeline's own (`TimelineCardField`)
         }
     }
@@ -208,7 +210,10 @@ final class ChatCardsModel {
     /// His Undo of the Acknowledge he pressed on this card, as on the Threads page: the server puts it back. One of a
     /// question has not left the phone yet.
     func undo(_ foot: TimelineCardFoot) async {
-        if presses[foot.foldKey] == nil, let key = ackKey(foot.threadId)?.key { return OrgDecisionAcks.shared.undo(key) }
+        if presses[foot.foldKey] == nil, let key = ackKey(foot.threadId)?.key {
+            _ = OrgDecisionAcks.shared.undo(key)
+            return
+        }
         guard let press = presses[foot.foldKey], let t = thread(foot.threadId), undoing.insert(foot.foldKey).inserted else { return }
         defer { undoing.remove(foot.foldKey) }
         notes[foot.foldKey] = nil

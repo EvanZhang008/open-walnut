@@ -31,6 +31,8 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
         /// When the server filed it, beside its transcript time `at` (additive): the later of the two
         /// says whether holding words came after threads_holding_ack was switched on (`OrgHoldingAck`).
         var filedAt: String? = nil
+        /// The Request it is in (`OrgThreadRequest.id`, additive).
+        var `in`: OrgThreadIn? = nil
 
         init(text: String, at: String, about: [String]? = nil, clipped: Bool? = nil, sid: String? = nil, host: String? = nil,
              part: Bool? = nil, interim: Bool? = nil, handedTo: [String]? = nil, filedAt: String? = nil) {
@@ -38,7 +40,7 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
             self.part = part; self.interim = interim; self.handedTo = handedTo; self.filedAt = filedAt
         }
 
-        private enum CodingKeys: String, CodingKey { case text, at, about, clipped, sid, host, part, interim, handedTo, filedAt }
+        private enum CodingKeys: String, CodingKey { case text, at, about, clipped, sid, host, part, interim, handedTo, filedAt, `in` }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -53,6 +55,7 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
             // A value that is not a list of ids is dropped, the holding words kept (as the server reads it).
             handedTo = (try? c.decodeIfPresent([String].self, forKey: .handedTo)) ?? nil
             filedAt = (try? c.decodeIfPresent(String.self, forKey: .filedAt)) ?? nil
+            `in` = try c.decodeIfPresent(OrgThreadIn.self, forKey: .in)
         }
     }
 
@@ -110,6 +113,8 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     /// The node's messages stored under it, each with its own id (additive, 2026-12-23: `OrgThreadItems`),
     /// the request it is part of, and whether it only reacts to one (an ok, a choice).
     var replies: OrgThreadReplies? = nil
+    /// The Request it is in (`OrgThreadRequest.id`, additive).
+    var `in`: OrgThreadIn? = nil
     var req: Int? = nil
     var reqNode: String? = nil
     var reactsTo: OrgThreadPresence? = nil
@@ -146,6 +151,8 @@ struct OrgThreadReply: Codable, Equatable {
         var pick: Pick? = nil
         /// He took it on another card.
         var there: OrgThreadPresence? = nil
+        /// It answered the question for good (server ThreadReply.acted).
+        var ended: OrgThreadPresence? = nil
     }
     var id: String? = nil
     var name: String? = nil
@@ -181,8 +188,10 @@ struct OrgThreadReply: Codable, Equatable {
     /// Who wrote it, and when it was filed.
     var by: String? = nil
     var filedAt: String? = nil
+    /// The Request it is in (`OrgThreadRequest.id`, additive).
+    var `in`: OrgThreadIn? = nil
 
-    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, ask, askId, options, choices, voidWhy, snoozed, told, by, filedAt }
+    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, ask, askId, options, choices, voidWhy, snoozed, told, by, filedAt, `in` }
 
     /// Read leniently: choices of another shape are none, never a reply that cannot be read.
     struct Choices: Codable, Equatable {
@@ -199,15 +208,51 @@ struct OrgThreadReply: Codable, Equatable {
 
 /// One question of his on a thread: his messages (`tm-`) that ask it, in order, what the agent calls it,
 /// and one line about it where that says more than the title. `first` (additive, 2026-12-28): the one the agent opened the card
-/// with, which has the card's own title.
-struct OrgThreadRequest: Codable, Equatable { let ids: [String]; let title: String; var about: String? = nil; var first: Bool? = nil }
+/// with, which has the card's own title. `id` (additive): what the `in` of a message and of an answer names. `says` (additive):
+/// what it says of itself; `atWork`: it is worked on, whatever else it says. A word this build does not know is none, and so are `ids` of another shape.
+/// No `title`: no agent has named it yet (`requests_untitled`).
+struct OrgThreadRequest: Codable, Equatable {
+    enum Says: String, Codable { case decide, read, wip, wait, done }
+    var ids: [String]; var title: String? = nil; var about: String? = nil; var first: Bool? = nil
+    var id: String? = nil; var says: Says? = nil; var atWork: Bool? = nil
 
-/// A thread's `requests`, read leniently: a list of another shape is none, never a thread that cannot be read.
+    private enum CodingKeys: String, CodingKey { case ids, title, about, first, id, says, atWork = "at_work" }
+}
+
+extension OrgThreadRequest {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(ids: (try? c.decode([String].self, forKey: .ids)) ?? [], title: try? c.decode(String.self, forKey: .title),
+                  about: try? c.decode(String.self, forKey: .about), first: try? c.decode(Bool.self, forKey: .first),
+                  id: try? c.decode(String.self, forKey: .id), says: try? c.decode(Says.self, forKey: .says), atWork: try? c.decode(Bool.self, forKey: .atWork))
+        // With neither, nothing says which Request it is.
+        guard title != nil || id != nil else { throw DecodingError.dataCorruptedError(forKey: .id, in: c, debugDescription: "No id and no title") }
+    }
+}
+
+/// `Status5.ended`, read leniently: an entry of another shape is dropped, never the thread.
+struct OrgThreadEnded: Codable, Equatable {
+    var how: [String: String]
+    init(_ how: [String: String]) { self.how = how }
+    init(from decoder: Decoder) throws {
+        how = ((try? decoder.singleValueContainer().decode([String: OrgThreadIn].self)) ?? [:]).compactMapValues(\.id)
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(how)
+    }
+}
+
+/// A thread's `requests` or `requests_untitled`, read leniently: an entry of another shape is dropped, never the thread.
 struct OrgThreadRequests: Codable, Equatable {
     var list: [OrgThreadRequest]
     init(_ list: [OrgThreadRequest]) { self.list = list }
     init(from decoder: Decoder) throws {
-        list = (try? decoder.singleValueContainer().decode([OrgThreadRequest].self)) ?? []
+        struct Lenient: Decodable {
+            let request: OrgThreadRequest?
+            init(from decoder: Decoder) throws { request = try? OrgThreadRequest(from: decoder) }
+        }
+        list = ((try? decoder.singleValueContainer().decode([Lenient].self)) ?? []).compactMap(\.request)
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.singleValueContainer()
@@ -373,7 +418,9 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// `unrecorded`: the words of the node no message of the list holds (additive, 2026-12-27; server
     /// thread-status5.ts), by the id his Acknowledge names them by (his message's, `opener`, `description`): read or
     /// acknowledged. Only on a card that has some; an older server sends none.
-    struct Status5: Codable, Equatable { var thread: String? = nil; var boxes: [String: String]? = nil; var messages: [String: String]? = nil; var unrecorded: [String: String]? = nil }
+    /// `ended`: how a question that waits no more ended, by the same keys as `messages` (additive): `replied` by him, or `history`,
+    /// taken back or replaced with no answer of his. `messages` says acknowledged for both, for a phone from before.
+    struct Status5: Codable, Equatable { var thread: String? = nil; var boxes: [String: String]? = nil; var messages: [String: String]? = nil; var unrecorded: [String: String]? = nil; var ended: OrgThreadEnded? = nil }
     var status5: Status5? = nil
     /// Where its work sits in the org (`OrgThreadPlaces`; the server's list read alone says it). Absent: it names no one place, or an older server.
     var `where`: OrgThreadWhere? = nil
@@ -381,6 +428,8 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// experiment threads_request_response; server core/org/requests-served.ts, which alone decides which
     /// messages are one). Absent: none has a title, the switch is off, or an older server.
     var requests: OrgThreadRequests? = nil
+    /// Those no agent gave a title yet (additive). They say of themselves what the others say, and nothing is drawn over them.
+    var requests_untitled: OrgThreadRequests? = nil
     /// What the request is and why, its own words (additive, experiment threads_conversation_status), never a reply's.
     var description: String? = nil
     /// The thread it branched from (additive, experiment threads_layers; server thread-layers.ts):
@@ -427,8 +476,7 @@ struct OrgThread: Codable, Equatable, Identifiable {
     var replyEarlier: String? = nil
     var replyKey: String? = nil
     /// The digest (`replyKeyOf`) of the stored `reply` whose earlier note a merge wrote from words he had
-    /// already read, or from progress: his reaction then reads the summary by the words above the note
-    /// alone (server thread-view.ts summaryReadText). A later write of the summary leaves it stale by
+    /// already read, or from progress. A later write of the summary leaves it stale by
     /// itself. Additive; absent on every card a merge did not write.
     var seenNote: String? = nil
     /// When a merge put a result he had not read on top as this summary (`key`: replyKeyOf of that `reply`):
@@ -474,6 +522,16 @@ extension OrgThread {
             t.replyKey = t.replyKey ?? whole.replyKey
         }
         return t
+    }
+}
+
+/// The Request a message or an answer is in, by its id. Another shape reads as none, never a message that cannot be read.
+struct OrgThreadIn: Codable, Equatable {
+    let id: String?
+    init(from decoder: Decoder) throws { id = try? decoder.singleValueContainer().decode(String.self) }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(id)
     }
 }
 
@@ -919,12 +977,13 @@ extension WalnutAPI {
         )
         return sessionSendReceipt(session: sessionId, text: text, pictures: !images.isEmpty, messageId: accepted.messageId, queued: accepted.queued)
     }
-    /// His answer to a choice on the Board of `owner`: an option, words, or both.
-    func answerBoardChoice(owner: String, choiceId: String, option: String?, text: String?, images: [ImagePayload], pressedAgo: Int? = nil) async throws {
-        struct Body: Encodable { let option: String?; let text: String?; let images: [ImagePayload]?; let pressed_ago: Int? }
+    struct BoardAnswerBody: Encodable { let option: String?; let text: String?; let images: [ImagePayload]?; let pressed_ago: Int?; let threadDrewTo: String? }
+    /// His answer to a choice on the Board of `owner`: an option, words, or both. `drew`: how far the thread's card he gave it on went.
+    func answerBoardChoice(owner: String, choiceId: String, option: String?, text: String?, images: [ImagePayload], pressedAgo: Int? = nil, drew: String?) async throws {
         struct Taken: Decodable {}
         let _: Taken = try await send("PUT", "/tasks/\(escape(owner))/board/choices/\(escape(choiceId))",
-                                      body: Body(option: option, text: text, images: images.isEmpty ? nil : images, pressed_ago: pressedAgo), timeout: 45)
+                                      body: BoardAnswerBody(option: option, text: text, images: images.isEmpty ? nil : images, pressed_ago: pressedAgo, threadDrewTo: drew),
+                                      timeout: 45)
     }
     struct ThreadFollowUpBody: Encodable {
         let text: String; let images: [ImagePayload]?; let messageId: String; let threadId: String

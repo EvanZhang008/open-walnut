@@ -120,6 +120,43 @@ final class DictationSendGateTests: XCTestCase {
         XCTAssertEqual(r.gate.lastOutcome, .sentNow)
     }
 
+    // MARK: - A screen that goes on at once
+
+    /// The Card view of Threads: the mic is closed as soon as it goes on, no Send waits on the screen, and the words are for the
+    /// one who sends them, not for the box.
+    func testHandedOverTheWordsAreTheSendsAndNoSendWaits() async throws {
+        let r = rig()
+        let none = await r.gate.handsOver()
+        XCTAssertNil(none, "nothing is dictated")
+        r.box.text = "Typed first"
+        let capture = beginTake(r.voice)
+        let given = await r.gate.handsOver()
+        let landing = try XCTUnwrap(given)
+        XCTAssertTrue(capture.stopped)
+        XCTAssertNotEqual(r.voice.state, .recording, "a box that leaves now does not keep its take unheard")
+        XCTAssertFalse(r.gate.isWaiting)
+        await waitUntil("the upload") { r.transcriber.isWaiting }
+        r.transcriber.answer("then spoken")
+        let how = await landing.value
+        XCTAssertEqual(how, .init(words: "then spoken"))
+        XCTAssertEqual(r.box.text, "Typed first")
+        XCTAssertEqual(r.box.inserts, 0)
+    }
+
+    func testHandedOverATakeWithNoWordsIsKeptAndTheTypedOnesStay() async throws {
+        let r = rig()
+        r.box.text = "Typed first"
+        beginTake(r.voice)
+        let given = await r.gate.handsOver()
+        let landing = try XCTUnwrap(given)
+        await waitUntil("the upload") { r.transcriber.isWaiting }
+        r.transcriber.fail()
+        let how = await landing.value
+        XCTAssertEqual(how, .init(how: .failed))
+        XCTAssertEqual(r.box.text, "Typed first")
+        XCTAssertEqual(store.pending().map(\.surface), ["test:box"], "it is there to play and to try again, for the box he spoke into")
+    }
+
     // MARK: - Send while recording
 
     func testSendWhileRecordingStopsWaitsInsertsAndSendsOnceInOrder() async throws {

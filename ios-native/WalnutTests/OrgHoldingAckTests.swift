@@ -4,7 +4,7 @@ import XCTest
 /// Holding words he can read get their own Acknowledge on the phone (experiment threads_holding_ack,
 /// `OrgHoldingAck`), as the server and the web read them (swift-holdack-1207.md rules 1 to 8).
 /// Every request made of him needs a button that settles it (2026-12-08). A box of a card in Needs you with
-/// words of the node on it he has not read draws its Acknowledge, never "No answer yet" with nothing to press.
+/// words of the node on it he has not read draws its Acknowledge.
 final class OrgHoldingAckTests: XCTestCase {
     private static let now = WalnutTask.parseISO("2026-12-08T09:00:00Z")!
     private static let moment = "2026-12-08T06:00:00.000Z"
@@ -42,8 +42,8 @@ final class OrgHoldingAckTests: XCTestCase {
         OrgThreadBoxes.of(t, shared: [], decision: false, now: Self.now)
     }
 
-    private func foot(_ b: OrgThreadBoxes.Box, state: String) -> String {
-        OrgThreadBoxes.foot(b, earlier: false, state: state) { "T(\($0))" }
+    private func foot(_ b: OrgThreadBoxes.Box) -> String {
+        OrgThreadBoxes.foot(b) { "T(\($0))" }
     }
 
     // MARK: - When it is in force
@@ -88,15 +88,14 @@ final class OrgHoldingAckTests: XCTestCase {
 
     // MARK: - The box
 
-    /// Rules 1 to 3: words he can read on holding words have their own Acknowledge and say "Still working".
+    /// Rules 1 to 3: words he can read on holding words have their own Acknowledge.
     func testHoldingWordsHeCanReadHaveTheirOwnAcknowledgeAndSayStillWorking() throws {
         let t = try thread(messages: "[" + msg("tm-a10001", "2026-12-08T07:00:00Z", words: Self.held, answerAt: "2026-12-08T07:05:00Z") + "]")
         let b = try XCTUnwrap(boxes(t).open.first)
         XCTAssertEqual(b.kind, .holding)
         XCTAssertEqual(b.ack, OrgThreadAckSeen(id: "tm-a10001", at: "2026-12-08T07:05:00Z"), "the box has no Acknowledge of its own")
         XCTAssertNil(b.seen, "an Acknowledge to press, never a seen mark")
-        XCTAssertEqual(foot(b, state: "working"), "Still working \u{00B7} T(2026-12-08T07:05:00Z)")
-        XCTAssertEqual(foot(b, state: "pending"), "Still waiting \u{00B7} T(2026-12-08T07:05:00Z)")
+        XCTAssertEqual(foot(b), "T(2026-12-08T07:05:00Z)")
         XCTAssertEqual(OrgThreadBoxes.ref(b), OrgThreadBoxes.Ref(re: "tm-a10001", at: "2026-12-08T07:05:00Z"), "its field reads the words as its Acknowledge does")
         XCTAssertTrue(OrgThreadBoxes.inputBoxes(boxes(t)).contains { $0.key == b.key }, "the box has no Follow up field")
     }
@@ -107,30 +106,30 @@ final class OrgHoldingAckTests: XCTestCase {
         let b = try XCTUnwrap(boxes(t).open.first)
         XCTAssertNotNil(b.ack)
         XCTAssertEqual(b.handedTo, ["task-pump"])
-        XCTAssertEqual(foot(b, state: "pending"), "T(2026-12-08T07:05:00Z)")
-        // A hand-off that names no task: "Still waiting".
+        XCTAssertEqual(foot(b), "T(2026-12-08T07:05:00Z)")
+        // A hand-off that names no task: the same.
         let none = try thread(messages: "[" + msg("tm-a10003", "2026-12-08T07:00:00Z", words: Self.held, answerAt: "2026-12-08T07:05:00Z", handedTo: []) + "]")
-        XCTAssertEqual(foot(try XCTUnwrap(boxes(none).open.first), state: "working"), "Still waiting \u{00B7} T(2026-12-08T07:05:00Z)")
+        XCTAssertEqual(foot(try XCTUnwrap(boxes(none).open.first)), "T(2026-12-08T07:05:00Z)")
     }
 
     /// The one rule (2026-12-08): words are words. "On it." and holding words with no part have their
-    /// Acknowledge; only a box with no words of the node says "No answer yet" (a hand-off with no
-    /// words: its line and the time); words filed before the moment read as read.
-    func testAnyWordsOfTheNodeHaveTheirAcknowledgeAndOnlyNoWordsSayNoAnswerYet() throws {
+    /// Acknowledge, only a box with no words of the node has none; words filed before the moment read as read.
+    /// Whatever it holds, its last line is its time.
+    func testAnyWordsOfTheNodeHaveTheirAcknowledgeAndNoWordsHaveNone() throws {
         let bare = try thread(messages: "[" + msg("tm-a10004", "2026-12-08T07:00:00Z", words: Self.bare, answerAt: "2026-12-08T07:05:00Z") + "]")
         let b = try XCTUnwrap(boxes(bare).open.first)
         XCTAssertNotNil(b.ack, "short holding words have no Acknowledge")
-        XCTAssertEqual(foot(b, state: "working"), "Still working \u{00B7} T(2026-12-08T07:05:00Z)")
+        XCTAssertEqual(foot(b), "T(2026-12-08T07:05:00Z)")
         let noPart = try thread(messages: "[" + msg("tm-a10005", "2026-12-08T07:00:00Z", words: Self.held, answerAt: "2026-12-08T07:05:00Z", part: false) + "]")
         XCTAssertNotNil(try XCTUnwrap(boxes(noPart).open.first).ack, "holding words with no part have no Acknowledge")
         let blank = try thread(messages: "[" + msg("tm-a10010", "2026-12-08T07:00:00Z", words: "  ", answerAt: "2026-12-08T07:05:00Z") + "]")
         let e = try XCTUnwrap(boxes(blank).open.first)
         XCTAssertNil(e.ack, "a box with no words of the node has an Acknowledge")
-        XCTAssertEqual(foot(e, state: "working"), "No answer yet \u{00B7} T(2026-12-08T07:00:00Z)")
+        XCTAssertEqual(foot(e), "T(2026-12-08T07:05:00Z)")
         let handed = try thread(state: "pending", messages: "[" + msg("tm-a10011", "2026-12-08T07:00:00Z", words: "", answerAt: "2026-12-08T07:05:00Z", handedTo: ["task-pump"]) + "]")
         let h = try XCTUnwrap(boxes(handed).open.first)
         XCTAssertNil(h.ack, "a hand-off with no words has an Acknowledge")
-        XCTAssertEqual(foot(h, state: "pending"), "T(2026-12-08T07:05:00Z)", "under a hand-off's line: the time alone")
+        XCTAssertEqual(foot(h), "T(2026-12-08T07:05:00Z)", "under a hand-off's line: the time alone")
         let old = try thread(messages: "[" + msg("tm-a10006", "2026-12-08T05:00:00Z", words: Self.held, answerAt: "2026-12-08T05:30:00Z") + "]")
         XCTAssertTrue(OrgThreadEntries.exchanges(old).first?.known == true, "words filed before the switch came on read as read")
         XCTAssertNil(try XCTUnwrap(boxes(old).open.first, "the old question is not drawn").ack, "an old box brings back an Acknowledge")
@@ -148,14 +147,13 @@ final class OrgHoldingAckTests: XCTestCase {
         XCTAssertTrue(OrgHoldingAck.heldBefore(answer("soon")), "a time that does not parse is old")
     }
 
-    /// Off: as before, the seen mark and "No answer yet".
+    /// Off: as before, the seen mark.
     func testOffReadsAsBefore() throws {
         OrgHoldingAck.since = nil
         let t = try thread(messages: "[" + msg("tm-a10007", "2026-12-08T07:00:00Z", words: Self.held, answerAt: "2026-12-08T07:05:00Z") + "]")
         let b = try XCTUnwrap(boxes(t).open.first)
         XCTAssertNil(b.ack)
         XCTAssertNotNil(b.seen)
-        XCTAssertTrue(foot(b, state: "working").hasPrefix("No answer yet"))
         let handed = try thread(messages: "[" + msg("tm-a10008", "2026-12-08T07:00:00Z", words: Self.held, answerAt: "2026-12-08T07:05:00Z", handedTo: ["task-pump"]) + "]")
         XCTAssertNil(try XCTUnwrap(boxes(handed).open.first).seen, "a hand-off's row is never for him with the switch off")
     }
@@ -181,7 +179,7 @@ final class OrgHoldingAckTests: XCTestCase {
         XCTAssertEqual(working.state, "working")
         XCTAssertNil(working.closed)
         XCTAssertNil(boxes(working).open.first?.ack, "the box keeps its Acknowledge after it was read")
-        XCTAssertTrue(foot(try XCTUnwrap(boxes(working).open.first), state: "working").hasPrefix("Still working"), "the box lost its time line")
+        XCTAssertTrue(foot(try XCTUnwrap(boxes(working).open.first)).hasPrefix("T("), "the box lost its time line")
     }
 
     // MARK: - Read only by his own act
@@ -239,10 +237,10 @@ final class OrgHoldingAckTests: XCTestCase {
         XCTAssertEqual(try known(byMark).model, false)
         let b = try XCTUnwrap(OrgThreadBoxes.of(byLater, shared: [], decision: false, now: tomorrow).open.first { $0.ack?.id == "tm-a20001" },
                               "the box lost its Acknowledge")
-        // Before the rule's moment the same later message reads them, as ever.
+        // Before the rule's moment the same later message reads none of them either: only a record of his says he did.
         let old = try thread(messages: "[" + msg("tm-a20003", "2026-12-08T07:00:00Z", words: Self.held, answerAt: "2026-12-08T07:05:00Z")
                              + #",{"id":"tm-a20004","at":"2026-12-08T08:30:00Z","text":"and the peppers?","via":"chat"}]"#)
-        XCTAssertTrue(try XCTUnwrap(OrgThreadEntries.exchanges(old).first { $0.messages.first?.id == "tm-a20003" }).known)
+        XCTAssertFalse(try XCTUnwrap(OrgThreadEntries.exchanges(old).first { $0.messages.first?.id == "tm-a20003" }).known)
         // His press on the box reads them, on both paths, the question still owed.
         let pressed = OrgThreadModel.optimistic(byLater, .edit(.ackAnswers([try XCTUnwrap(b.ack)])), now: tomorrow)
         XCTAssertEqual(try known(pressed).entries, true, "his own Acknowledge did not read them")

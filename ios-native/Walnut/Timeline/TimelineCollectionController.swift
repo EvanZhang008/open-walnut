@@ -739,6 +739,11 @@ extension TimelineCollectionController: UICollectionViewDataSource, UICollection
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell,
                         forItemAt indexPath: IndexPath) {
         if let code = cell as? TimelineCodeCell { pinHeader(of: code) }
+        watchCard(cell, at: indexPath)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        OrgHadOnScreen.shared.leaves(ObjectIdentifier(cell))
     }
 
     /// A long code block keeps its header (Copy, Wrap) on screen while the

@@ -3,7 +3,7 @@ import SwiftUI
 /// The card's body with "the reply is the card" on (experiment threads_reply_is_card; the web's
 /// `thread-reply-entries.tsx`): every question of his whose answer he has not read, with its own
 /// answer whole, oldest first, each to acknowledge on its own, and his messages that hold only
-/// holding words as "Still waiting for its answer". The rules are `OrgThreadEntries`.
+/// holding words. The rules are `OrgThreadEntries`.
 struct OrgThreadEntriesBlock: View {
     let thread: OrgThread
     let parts: OrgThreadEntries.Body
@@ -117,6 +117,7 @@ struct OrgThreadEntryRow: View {
             }
             OrgFoldedMarkdown(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(entry.text), listHidden: ServerClientSettings.shared.listHidden),
                               budget: OrgThreadCardLayout.summaryBudget, id: "org.thread.entry.body", source: source)
+                .modifier(OrgSightMark(thread.id, .init(thread: thread.id, ids: [entry.ackId ?? entry.kind.rawValue], at: entry.at)))
             if acknowledges, boxStayed {
                 HStack {
                     Spacer(minLength: 0)
@@ -182,8 +183,8 @@ struct OrgThreadEntryNote: View {
     }
 }
 
-/// His message whose answer is only holding words (a line still at work): the words, and that it
-/// still waits, or who has it when the turn handed it on (`handedTo`). Holding words with words for
+/// His message whose answer is only holding words (a line still at work): the words, and who has it
+/// when the turn handed it on (`handedTo`). Holding words with words for
 /// him he has not read have their own Acknowledge, which reads them and leaves the question waiting.
 struct OrgThreadHoldingRow: View {
     @Environment(\.orgAckStayed) private var stayed
@@ -197,15 +198,9 @@ struct OrgThreadHoldingRow: View {
     let taskOf: (String) -> (title: String, working: Bool)?
     let onEdit: (OrgThreadEdit) -> Void
 
-    /// The footer: who has it (handed on) or that it still waits, "working on it" only on a card at work;
-    /// nil once it no longer waits as he is told (`waits`: `OrgThreadEntries.toldWaits`, the server's
-    /// `result_since`), so the row shows its time alone (web thread-reply-entries.tsx).
-    static func footer(thread t: OrgThread, answer a: OrgThreadMessage.Answer, waits: Bool = true,
-                       taskOf: (String) -> (title: String, working: Bool)?) -> String? {
-        guard let ids = a.handedTo else {
-            guard waits else { return nil }
-            return "Still waiting for its answer\(t.state == "working" ? " \u{00B7} working on it" : "")"
-        }
+    /// The footer: who has it. Nil: it was not handed on, so the row shows its time alone.
+    static func footer(answer a: OrgThreadMessage.Answer, taskOf: (String) -> (title: String, working: Bool)?) -> String? {
+        guard let ids = a.handedTo else { return nil }
         if ids.isEmpty { return "Waiting for the result" }
         let known = ids.compactMap(taskOf)
         let names = ids.map { taskOf($0)?.title ?? $0 }.joined(separator: ", ")
@@ -236,21 +231,20 @@ struct OrgThreadHoldingRow: View {
                         .handlingFilePathLinks()
                 }
                 // The footer names the tasks that have it by their titles, agent words: Markdown, paths open.
-                let waits = exchange.messages.contains { OrgThreadEntries.toldWaits(thread, $0) }
-                let said = Self.footer(thread: thread, answer: a, waits: waits, taskOf: taskOf)
+                let said = Self.footer(answer: a, taskOf: taskOf)
                 Text(MarkdownParser.inline(said.map { "\($0) \u{00B7} \(entryClock(a.at, now: now))" } ?? entryClock(a.at, now: now)))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .handlingFilePathLinks()
-                    .accessibilityIdentifier(a.handedTo != nil ? "org.thread.entry.handed" : said == nil ? "org.thread.entry.time" : "org.thread.entry.waits")
+                    .accessibilityIdentifier(said == nil ? "org.thread.entry.time" : "org.thread.entry.handed")
                 if acknowledges, let edit = OrgThreadEntries.holdAckEdit(exchange) {
                     HStack {
                         Spacer(minLength: 0)
                         Button { onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
                             .buttonStyle(.walnut(primary ? .primary : .secondary, size: .small))
                             .disabled(busy)
-                            .accessibilityLabel("Acknowledge this reply. The question stays open until its answer comes.")
+                            .accessibilityLabel("Acknowledge this message")
                             .accessibilityIdentifier("org.thread.entry.holding.ack")
                             .modifier(OrgAckStayHidden())
                     }

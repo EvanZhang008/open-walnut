@@ -28,12 +28,14 @@ extension OrgThreadBoxes {
 
         /// What the box's own Acknowledge reads, when it draws one (nil: nothing is read).
         var seen: OrgThreadAckSeen? { readsNone ? nil : at.map { OrgThreadAckSeen(id: ack ?? re, at: $0, copies: copies) } }
+        /// Every id of the reply it names.
+        var names: [String?] { [reply, ack] + copies.flatMap(\.ids) }
         /// None of a reply that said more after what his card drew then (`drew`): the server leaves it his to read.
         @MainActor
         func seen(upTo drew: String?, on t: OrgThread?) -> OrgThreadAckSeen? {
             guard let drew, let seen else { return seen }
             let filed = t.flatMap { OrgThreadItems.reply(seen.id, on: $0)?.filedAt } ?? seen.at
-            return max(seen.at, filed) <= drew ? seen : nil
+            return max(seen.at, filed) <= OrgDrew.time(drew) ? seen : nil
         }
     }
 

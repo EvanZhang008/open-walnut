@@ -192,8 +192,8 @@ final class OrgThreadBoxesTests: XCTestCase {
         XCTAssertNil(b.earlier.first?.ack)
     }
 
-    /// A question with no answer yet says so; a plain "ok, thanks" asks for none and is no box of its own.
-    func testOnlyAQuestionSaysNoAnswerYet() throws {
+    /// Any words of his with nothing after them wait, a plain thanks too; one the server marks as only acting on another waits for none.
+    func testAnyWordsOfHisWaitButOneTheServerMarksAsActingOnAnother() throws {
         let asked = try thread(state: "working", messages: list(
             msg("tm-1", "2026-12-05T09:00:00Z", "q1", answer: ("a1", "2026-12-05T09:00:30Z"), readAt: "2026-12-05T09:01:00Z"),
             msg("tm-2", "2026-12-05T09:05:00Z", "and the roots?")))
@@ -202,20 +202,21 @@ final class OrgThreadBoxesTests: XCTestCase {
         let thanks = try thread(state: "working", messages: list(
             msg("tm-1", "2026-12-05T09:00:00Z", "q1", answer: ("a1", "2026-12-05T09:00:30Z"), readAt: "2026-12-05T09:01:00Z"),
             msg("tm-2", "2026-12-05T09:05:00Z", "ok thanks")))
-        XCTAssertTrue(boxes(thanks).open.isEmpty)
-        XCTAssertEqual(boxes(thanks).earlier.count, 2)
+        XCTAssertEqual(boxes(thanks).open.map(\.kind), [.waiting])
+        var marked = thanks
+        marked.messages[1].reactsTo = .init()
+        XCTAssertTrue(boxes(marked).open.isEmpty)
+        XCTAssertEqual(boxes(marked).earlier.count, 2)
     }
 
     /// A first post the user wrote is read from the start (server hisOpener): no Acknowledge, not unread,
-    /// under both read rules, and said as the user's; the node's own first post keeps its Acknowledge.
+    /// and said as the user's; the node's own first post keeps its Acknowledge.
     func testAFirstPostHeWroteIsReadFromTheStart() throws {
         let opener = { (by: String) in #","opener":{"text":"Look at the seed list.","at":"2026-12-05T09:00:00Z","from":"task","by":"\#(by)"}"# }
         let his = try thread(state: "working", messages: "[]", extra: opener("human"))
         let nodes = try thread(state: "working", messages: "[]", extra: opener("task:lead"))
-        for replyIsCard in [true, false] {
-            XCTAssertEqual(OrgThreadModel.exchanges(his, replyIsCard: replyIsCard).map(\.known), [true])
-            XCTAssertEqual(OrgThreadModel.exchanges(nodes, replyIsCard: replyIsCard).map(\.known), [false])
-        }
+        XCTAssertEqual(OrgThreadModel.exchanges(his).map(\.known), [true])
+        XCTAssertEqual(OrgThreadModel.exchanges(nodes).map(\.known), [false])
         XCTAssertTrue(boxes(his).open.isEmpty)
         XCTAssertEqual(boxes(his).earlier.map(\.key), ["opener"])
         XCTAssertNil(boxes(his).earlier.first?.ack)
@@ -240,16 +241,5 @@ final class OrgThreadBoxesTests: XCTestCase {
             seen.formUnion(b.open.map(\.kind) + [b.decision?.kind].compactMap { $0 })
         }
         XCTAssertEqual(seen, Set(OrgThreadBoxes.Kind.allCases))
-    }
-
-    // MARK: - Plain reactions (server plain-reaction.ts)
-
-    func testPlainReactionsReadAsTheServerReadsThem() {
-        for s in ["ok", "OK thanks!", "looks good to me", "\u{1F44D}", "\u{1F44D}\u{1F3FD}", "\u{597D}\u{7684}", "\u{8C22}\u{8C22}\u{554A}", "lgtm."] {
-            XCTAssertTrue(OrgPlainReaction.reads(s), s)
-        }
-        for s in ["ok?", "ok but what about the roots", "\u{597D}\u{7684}\u{FF0C}\u{90A3}\u{6839}\u{5462}", "", "token", String(repeating: "ok ", count: 30)] {
-            XCTAssertFalse(OrgPlainReaction.reads(s), s)
-        }
     }
 }

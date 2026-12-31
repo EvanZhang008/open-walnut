@@ -107,19 +107,17 @@ final class OrgThreadUnreadReplyTests: XCTestCase {
         XCTAssertEqual(a.handedTo, ["t-a", "t-b"])
         XCTAssertFalse(OrgThreadEntries.holdAcknowledges(h, thread: t, entries: 0, holding: 1))
         let titles: [String: (title: String, working: Bool)] = ["t-a": ("iOS app", true), "t-b": ("Server", false)]
-        XCTAssertEqual(OrgThreadHoldingRow.footer(thread: t, answer: a, taskOf: { titles[$0] }), "Waiting for the result from iOS app, Server")
-        XCTAssertEqual(OrgThreadHoldingRow.footer(thread: t, answer: a, taskOf: { titles[$0].map { ($0.title, false) } }),
+        XCTAssertEqual(OrgThreadHoldingRow.footer(answer: a, taskOf: { titles[$0] }), "Waiting for the result from iOS app, Server")
+        XCTAssertEqual(OrgThreadHoldingRow.footer(answer: a, taskOf: { titles[$0].map { ($0.title, false) } }),
                        "Handed to iOS app, Server, no longer working")
         // A task not loaded here reads by its id, and nobody known stopped.
-        XCTAssertEqual(OrgThreadHoldingRow.footer(thread: t, answer: a, taskOf: { _ in nil }), "Waiting for the result from t-a, t-b")
+        XCTAssertEqual(OrgThreadHoldingRow.footer(answer: a, taskOf: { _ in nil }), "Waiting for the result from t-a, t-b")
         var none = a
         none.handedTo = []
-        XCTAssertEqual(OrgThreadHoldingRow.footer(thread: t, answer: none, taskOf: { _ in nil }), "Waiting for the result")
-        // Not handed on: it still waits, "working on it" only on a card at work.
+        XCTAssertEqual(OrgThreadHoldingRow.footer(answer: none, taskOf: { _ in nil }), "Waiting for the result")
+        // Not handed on: its time alone.
         none.handedTo = nil
-        XCTAssertEqual(OrgThreadHoldingRow.footer(thread: t, answer: none, taskOf: { _ in nil }), "Still waiting for its answer \u{00B7} working on it")
-        let pending = try working(answer: held("On it."), state: "pending")
-        XCTAssertEqual(OrgThreadHoldingRow.footer(thread: pending, answer: none, taskOf: { _ in nil }), "Still waiting for its answer")
+        XCTAssertNil(OrgThreadHoldingRow.footer(answer: none, taskOf: { _ in nil }))
     }
 
     func testAHandedToThatIsNotAListOfIdsIsDroppedAndTheThreadStillReads() throws {

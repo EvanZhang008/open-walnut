@@ -18,6 +18,9 @@ const shared = 'Views/Org/OrgOptionButtons.swift';
 const ways: Record<string, string[]> = {
   'Views/Org/OrgThreadsView.swift': ['answerFields.press(', 'answers: answerFields'],
   'Views/Tasks/ActionNeededView.swift': ['answerFields.press(', 'answers: answerFields'],
+  // One Request at a time (the Card view of Threads): its pick takes the words of the field under it. The page holds its fields
+  // (`OrgCardPage.fields`), so words he typed keep their thing in front too.
+  'Views/Org/OrgCardPiece.swift': ['page.fields.press([acts.draft(part)]', 'answers: page.fields'],
   // The note under a letter's choices is read by its own answer.
   'Views/Inbox/LetterReaderView.swift': ['decisionNote'],
   // A question's words and a permission's note are read when the user submits.
@@ -43,6 +46,8 @@ describe('an option pressed on the phone takes the words typed for it', () => {
   });
 
   it('a screen with option rows and a words box sends them by that box', () => {
-    for (const f of drawn.filter((d) => source(d).includes('ReplyBox('))) expect(source(f), f).toContain('answerFields.press(');
+    for (const f of drawn.filter((d) => source(d).includes('ReplyBox('))) expect(source(f), f).toMatch(/\b(?:answerFields|page\.fields)\.press\(/);
+    // Both names are that one send of the boxes.
+    expect(source('Views/Org/OrgCardPage.swift')).toContain('let fields = AnswerFields()');
   });
 });

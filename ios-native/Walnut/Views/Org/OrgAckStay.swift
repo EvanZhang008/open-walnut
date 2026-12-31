@@ -187,6 +187,8 @@ enum OrgAckStay {
         let word: String
         let was: String
         let before: [Stay]
+        /// When it is his again.
+        var until: Date? = nil
     }
 
     /// The greyed cards and boxes of one list, and the presses that set its timer.
@@ -271,9 +273,9 @@ enum OrgAckStay {
         }
 
         /// His Snooze of `row`: the card greys whole where it stands. Returns the press's key.
-        mutating func snooze(_ row: OrgThread, word: String, was: String, at: Date) -> String {
+        mutating func snooze(_ row: OrgThread, word: String, was: String, until: Date? = nil, at: Date) -> String {
             var s = Stay(row: row, base: OrgAckStay.readBase(row), pressed: at, pending: true)
-            s.snoozed = Snoozed(word: word, was: was, before: stays[row.id].map { [$0] } ?? [])
+            s.snoozed = Snoozed(word: word, was: was, before: stays[row.id].map { [$0] } ?? [], until: until)
             stays[row.id] = s
             return counted(row.id, at: at)
         }
@@ -420,7 +422,7 @@ enum OrgAckStay {
                     var b = b
                     b.row = OrgThreadItems.snoozing(b.row, id: reply, until: until, now: now)
                     return b
-                })
+                }, until: z.until)
             }
             stays[id] = s
         }
@@ -502,7 +504,7 @@ enum OrgAckStay {
         /// greyed box's own question takes that box out, and his own reply on the card all of them;
         /// the rest of the card is drawn live.
         mutating func settle(_ live: [OrgThread], place: (String) -> String? = { _ in nil },
-                             listed: (OrgThread) -> Bool = { $0.shown == true }) {
+                             listed: (OrgThread) -> Bool = { $0.shown == true }, now: Date = Date()) {
             for (id, var s) in stays {
                 // His Undo is out: its answer ends the stay for that press (`undone`), never a read meanwhile.
                 if s.undoing { continue }
@@ -514,8 +516,10 @@ enum OrgAckStay {
                     continue
                 }
                 guard let row = found else { stays[id] = nil; continue }
-                if s.snoozed != nil {
-                    if OrgAckStay.newerForHim(row, was: s.row) { stays[id] = nil }
+                if let z = s.snoozed {
+                    // Its time is over too: it is his again.
+                    let over = !s.pending && z.until.map { $0 <= now } == true && !OrgThreadModel.snoozedNow(row, now: now)
+                    if over || OrgAckStay.newerForHim(row, was: s.row) { stays[id] = nil }
                     continue
                 }
                 if s.whole {

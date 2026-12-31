@@ -88,6 +88,8 @@ enum KeptWrites {
         var drawn: OrgThreadMessage? = nil
         /// They are his Acknowledge of a decision (`OrgDecisionAcks`): what he pressed on. `attempt` is that decision's key.
         var ack: OrgDecisionAck.Pressed? = nil
+        /// They went from the Card view of Threads, and left their field at the press.
+        var card: OrgCardSend? = nil
     }
 
     // MARK: - On disk

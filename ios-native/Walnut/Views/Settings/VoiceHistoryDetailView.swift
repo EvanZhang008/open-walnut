@@ -8,7 +8,10 @@ import UIKit
 final class VoiceHistoryDetailModel {
     private(set) var entry: VoiceHistoryEntry
     private(set) var working = false
-    private(set) var playing = false
+    private(set) var playing = false { didSet { if playing { Self.heard = self } } }
+    /// The one that plays now, on any screen: a new take ends it (`VoiceRecorder.start`), or the microphone would hear it.
+    private static weak var heard: VoiceHistoryDetailModel?
+    static func stopPlaying() { heard?.stop(); heard = nil }
     private(set) var notice: String?
     private(set) var audioURL: URL?
     @ObservationIgnored private var player: AVAudioPlayer?

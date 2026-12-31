@@ -60,7 +60,7 @@ final class OrgThreadsDrawPerfTests: XCTestCase {
         let shared = OrgThreadModel.sharedAnswers(all)
         let s = OrgThreadModel.sections(all, now: now, doneKinds: kinds, shared: shared)
         _ = OrgThreadLayers.parentLines(all, walnutOn: true)
-        for t in s.open { _ = OrgThreadModel.unread(t, shared: shared, replyIsCard: true) }
+        for t in s.open { _ = OrgThreadModel.unread(t, shared: shared) }
     }
 
     func testOneDrawDoesNotGrowWithTheAnswersWords() throws {

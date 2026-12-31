@@ -33,7 +33,9 @@ extension OrgThreadsView {
         lightPage.feed = feed
         lightPage.visit = stay
         let open = OrgThreadModel.openGroups.flatMap { OrgThreadModel.openCards($0, in: s, now: now) }
-        let all = open + s.triage.filter { lightCard($0, shared: shared, now: now).waits }
+        let unplaced = s.triage.filter { lightCard($0, shared: shared, now: now).waits }
+        // As the list has them: with its folds off, today's page has the threads not placed yet first.
+        let all = lightPageOn || ServerClientSettings.shared.isOn(OrgThreadGroupFolds.experimentID) ? open + unplaced : unplaced + open
         let lead = lightPage.ordered(all).map { (thread: $0, card: lightCard($0, shared: shared, now: now)) }
         let here = Set(lead.map(\.thread.id)), written = OrgThreadFollowUpDraft.threads(nodeId: store.taskId)
             .union(KeptBacks.shared.all.filter { $0.node == store.taskId }.map(\.thread))
@@ -140,11 +142,12 @@ extension OrgThreadsView {
                                                                writes: sessionId != nil && t.closed == nil && c.requests < 2 ? OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: id) : nil,
                                                                clears: c.handled, onEdit: { lightAct(t, .edit($0)) },
                                                                onWrite: { lightAct(t, .write(nil)) }, onClear: { lightAct(t, .clear) }),
-                                            pinned: true)
+                                            pinned: true, news: t.closed == nil ? OrgNewsKey(thread: t, boxes: c.rows.map(\.box), his: stay.card(t.id), ground: OrgLightLook.card) : nil)
+                                .environment(\.orgLightPage, lightPage)
                         }
                     }
                 }
-                .safeAreaInset(edge: .top, spacing: 0) { OrgLightBar(page: lightPage, watched: watched, onClose: onClose) }
+                .safeAreaInset(edge: .top, spacing: 0) { OrgLightBar(page: lightPage, watched: watched, onClose: onClose, onCard: toCard) }
                 .modifier(OrgLightWatchReads(store: store))
                 .modifier(OrgLightWriteSheet(page: lightPage, scope: .init(selfTaskId: store.taskId, commands: sessionId != nil, commandsCwd: drawn.place.cwd, commandsHost: drawn.place.host),
                                              drew: { lightThread($0.card)?.drawn_to }, onSend: lightSend))
@@ -301,16 +304,22 @@ extension OrgThreadsView {
             return
         }
         lightPage.pressed(OrgLight.id(t.id, row.box.key))
+        lightPage.look.writing = lightWriting(t, row)
+    }
+
+    /// What words he writes on `row` answer, and the draft they are kept in.
+    func lightWriting(_ t: OrgThread, _ row: OrgLightCard.Row) -> OrgLightWriting {
+        let card = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id)
         let answers = row.state == .decides, asked = answers ? row.decision?.question : nil, draft = OrgThreadFollowUpDraft.boxKey(card: card, box: row.box.key)
         // Words left there for a question that is over are none for this one.
         OrgThreadFollowUpDraft.rehomeAnswer(card: card, open: OrgThreadReads(thread: t, shared: [], now: Date()).decisionLock)
         OrgThreadFollowUpDraft.setLock(answers ? OrgKeysBelow.decisionLock(asked) : row.box.key, card: draft)
         let words = MessageAboutTag.strip(CardTagLines.strip(row.titled.text ?? row.box.text ?? ""))
-        lightPage.look.writing = .init(what: answers ? .answer : .reply, card: t.id, box: row.box.key, reply: OrgLightCard.drawn(row.box, t),
-                                       title: answers ? row.name : OrgLight.firstSentence(words) ?? row.name, asked: asked, names: answers ? row.decision?.asked : nil,
-                                       // Asked with no question of its own, its whole words stand there.
-                                       question: answers ? [asked ?? words].first { !$0.isEmpty && !OrgThreadRequestTitle.same($0, row.name) } : nil,
-                                       draftKey: draft)
+        return .init(what: answers ? .answer : .reply, card: t.id, box: row.box.key, reply: OrgLightCard.drawn(row.box, t),
+                     title: answers ? row.name : OrgLight.firstSentence(words) ?? row.name, asked: asked, names: answers ? row.decision?.asked : nil,
+                     // Asked with no question of its own, its whole words stand there.
+                     question: answers ? [asked ?? words].first { !$0.isEmpty && !OrgThreadRequestTitle.same($0, row.name) } : nil,
+                     draftKey: draft)
     }
 
     /// His words from the writing sheet, to what he began them on (`OrgLightCard.takes`).

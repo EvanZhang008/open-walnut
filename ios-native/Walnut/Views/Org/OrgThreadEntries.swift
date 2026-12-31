@@ -1,8 +1,8 @@
 import Foundation
 
 /// "The reply is the card" (experiment `threads_reply_is_card`), the phone's side. The rules ported,
-/// pure, from the server's `src/core/org/thread-view.ts` (`exchangesOf`, `readAfter`, `readMsFor`,
-/// `readsWhatCameBefore`, `summaryUnread`), `thread-card-entries.ts` (`cardEntriesOf`),
+/// pure, from the server's `src/core/org/thread-view.ts` (`exchangesOf`,
+/// `summaryUnread`), `thread-card-entries.ts` (`cardEntriesOf`),
 /// `thread-reply-view.ts` (`descriptionOf`, `splitEarlier`, `answerIsDescription`) and
 /// `thread-answer-facts.ts` (`isInterim`); pinned in `OrgThreadEntriesTests`.
 ///
@@ -24,33 +24,10 @@ enum OrgThreadEntries {
         isOn(experimentID) && needs.allSatisfy(isOn)
     }
 
-    // MARK: - When he could have read a word
-
-    static let readCharsPerSecond = 25.0
-    static let readMinMs = 2000.0
-
-    /// How long reading `text` takes him at least, in ms (server readMsFor).
-    static func readMs(_ text: String?) -> Double {
-        let n = Double(text?.unicodeScalars.count ?? 0)
-        return max(readMinMs, (n / readCharsPerSecond * 1000).rounded(.up))
-    }
-
-    /// His message at `hisAt` came long enough after the word written at `at` to have read it:
-    /// a message seconds after a long answer, typed while it was still being written, read nothing.
-    static func readAfter(at: String, text: String?, hisAt: String?) -> Bool {
-        guard let hisAt, !hisAt.isEmpty else { return false }
-        guard let a = WalnutTask.parseISO(at), let h = WalnutTask.parseISO(hisAt) else { return hisAt > at }
-        return (h.timeIntervalSince(a) * 1000).rounded() >= readMs(text)
-    }
+    // MARK: - His words
 
     /// His word on its thread: not one joined only for its timing and unchecked (server readsAsReaction).
     static func readsAsReaction(_ m: OrgThreadMessage) -> Bool { m.joined != "recent" }
-
-    /// His message says he read what came before it: a reaction, and not filed as reading nothing
-    /// (server readsWhatCameBefore, read only while the switch is in force).
-    static func readsWhatCameBefore(_ m: OrgThreadMessage) -> Bool {
-        readsAsReaction(m) && m.readsNothing != true && !typedInBox(m)
-    }
 
     /// Typed in one box of its card (threads_box_input): it reads that box alone, as the server
     /// filed it, never what came before it, whatever the switches (server typedInBox). Pure.
@@ -104,23 +81,30 @@ enum OrgThreadEntries {
         !x.known && answerForHim(x.answer) && x.messages.contains { $0.via != "letter" && personsReply($0) }
     }
 
+    /// The first post is a question he answered: his answer read it (server opener-answered.ts). One the node took back is no
+    /// answer of his, nor are words another task sent in his place or a merge brought. Pure.
+    static func openerAnswered(_ t: OrgThread) -> Bool {
+        guard let o = t.opener, let end = o.replies?.list.first(where: { $0.kind == "ask" && $0.at == o.at })?.acted else { return false }
+        return end.how == "choice" || end.ended != nil
+            || t.messages.contains { personsReply($0) && $0.mergedAt == nil && $0.at >= o.at && $0.at <= end.at }
+    }
+
     // MARK: - Exchanges
 
-    /// The server's current `exchangesOf`: an exchange is known (context, not news) when a later
-    /// message of his read it after he could (`readAfter`), he acknowledged this answer (`readAt`),
-    /// his Acknowledge or close came after it, or the node's known mark covers it.
+    /// The server's `exchangesOf`: an exchange is known (context, not news) only where a record says so: his read mark on this
+    /// answer (`readAt`), his Acknowledge or close after it, or the node's known mark over it. That he wrote later says nothing
+    /// of what he read, nor does how long the words are. What the server does not say is not seen.
     static func exchanges(_ t: OrgThread) -> [OrgThreadModel.Exchange] {
         var out: [OrgThreadModel.Exchange] = []
         let m = t.messages
         let knownThrough = t.known.flatMap { k in m.firstIndex { $0.id == k.through } } ?? -1
         let ackedByHim = t.closed?.by == "human"
-        let reacted = t.reactedAt.flatMap { $0.isEmpty ? nil : $0 }
+        let reacted = t.reactedAt?.isEmpty == false
         if let o = t.opener {
             let read = o.isHis || ackedByHim
                 || (t.ackedAt.map { $0 >= o.at } ?? false)
                 || t.entriesRead?.opener == o.at
-                || readAfter(at: o.at, text: o.text, hisAt: reacted)
-                || m.contains { readsWhatCameBefore($0) && readAfter(at: o.at, text: o.text, hisAt: $0.at) }
+                || openerAnswered(t)
             out.append(.init(n: 0, messages: [], answer: nil, opener: o, known: read))
         }
         var n = 1
@@ -144,10 +128,9 @@ enum OrgThreadEntries {
             if let answer {
                 // On this card since: what he did here before a merge brought it never read it (server joinedCardAt).
                 let joined = first.mergedAt ?? ""
-                let later = m[j...].contains { readsWhatCameBefore($0) && $0.at > joined && readAfter(at: answer.at, text: answer.text, hisAt: $0.at) }
                 // His own Acknowledge of this answer (`ack_answer`) marks its message read.
                 let read = messages.contains { ($0.readAt.map { !$0.isEmpty && $0 >= seenFrom(answer) }) ?? false }
-                let marked = reacted == nil && !m.contains { !($0.readAt ?? "").isEmpty } && knownThrough >= i
+                let marked = !reacted && !m.contains { !($0.readAt ?? "").isEmpty } && knownThrough >= i
                     && (t.known?.at.map { $0 >= seenFrom(answer) } ?? true) && (joined.isEmpty || (t.known?.at ?? "") > joined)
                 // His Acknowledge covers every answer given before it.
                 let beforeAck = t.ackedAt.map { $0 >= answer.at && $0 > joined } ?? false
@@ -156,11 +139,10 @@ enum OrgThreadEntries {
                 // later one is read by exactly the rules above, as an answer is.
                 let passed = answer.interim == true && OrgHoldingAck.inForce && OrgHoldingAck.heldBefore(answer)
                 // Holding words with real words (heldForHisAct): read only by his own act on their box,
-                // its read mark, his Acknowledge or close of the card; never by a later message of his
-                // elsewhere (`later`) nor the node's known mark (`marked`).
+                // its read mark, his Acknowledge or close of the card; never by the node's known mark (`marked`).
                 isKnown = OrgHoldingAck.heldForHisAct(answer)
                     ? read || ackedByHim || beforeAck || holdReplaced(t, first)
-                    : later || read || ackedByHim || marked || beforeAck || holdReplaced(t, first) || passed
+                    : read || ackedByHim || marked || beforeAck || holdReplaced(t, first) || passed
             }
             out.append(.init(n: n, messages: messages, answer: answer, opener: nil, known: isKnown))
             n += messages.count
@@ -283,11 +265,6 @@ enum OrgThreadEntries {
     /// mark has no time here).
     static func describedAt(_ t: OrgThread) -> String? { summaryAt(t) }
 
-    /// His last reaction on the thread (server threadReactionAt).
-    static func reactionAt(_ t: OrgThread) -> String {
-        t.messages.reduce(t.reactedAt ?? "") { last, m in readsWhatCameBefore(m) && m.at > last ? m.at : last }
-    }
-
     /// When a merge put the summary on this card, "" for one written here (server summaryJoinedAt).
     static func summaryJoinedAt(_ t: OrgThread) -> String {
         t.replyJoined.flatMap { $0.key == replyKeyOf(t.reply) ? $0.at : nil } ?? ""
@@ -302,10 +279,8 @@ enum OrgThreadEntries {
     /// A merge put a result he has not read under this summary, and he has not read it since (server joinedNoteUnread).
     static func joinedNoteUnread(_ t: OrgThread) -> Bool {
         let joined = summaryJoinedAt(t)
-        guard !joined.isEmpty, !noteSeen(t), let note = carriedNoteText(t), let at = describedAt(t),
+        guard !joined.isEmpty, !noteSeen(t), carriedNoteText(t) != nil, let at = describedAt(t),
               t.entriesRead?.description != at else { return false }
-        let last = reactionAt(t)
-        if last > joined, readAfter(at: joined, text: note, hisAt: last) { return false }
         if t.known?.by == "human", let k = t.known?.at, k > joined { return false }
         return true
     }
@@ -322,8 +297,8 @@ enum OrgThreadEntries {
         return t.lineState.map { $0 >= acked } ?? false
     }
 
-    /// The description is newer than what he read of it: his reaction after he could read it, or
-    /// his own Acknowledge, and not a status line's routine words since his Acknowledge (server summaryUnread).
+    /// No mark says that he read the description: its own, or his press on the whole card after it; and it is not a status
+    /// line's routine words since his Acknowledge (server summaryUnread).
     static func descriptionUnread(_ t: OrgThread) -> Bool {
         // One reply is one thing: a summary that is an answer there (its host) is read when that answer
         // is, and holding words are never news. His own reads only: an agent's known mark reads no summary.
@@ -333,20 +308,17 @@ enum OrgThreadEntries {
             // Unless a merge put another card's result under it: that is read by its own Acknowledge.
             if let host = hostOf(his, exchanges(his)) { return (!host.known && !isInterim(host)) || joinedNoteUnread(t) }
         }
-        // A summary no answer holds (the node's own update) is read only by him: its own Acknowledge,
-        // a whole-card press or his reaction after it; reading a later answer never reads it.
+        // What he answered a letter or a Board choice with is his own; a note of the node's that it carries is not.
+        if t.reply_by == "human", carriedNoteText(t) == nil { return false }
+        // A summary no answer holds (the node's own update) is read only by him: its own mark or
+        // a whole-card press; reading a later answer never reads it.
         let reply = (t.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !reply.isEmpty, let summary = describedAt(t) else { return false }
         // He acknowledged this description on its own (its box): read while it is still the one of that time.
         if t.entriesRead?.description == summary { return false }
         // What he did here before a merge brought it never read it (server summaryJoinedAt).
-        let joined = summaryJoinedAt(t)
-        let last = reactionAt(t)
-        let reaction = last > joined ? last : ""
-        let reacted = readAfter(at: summary, text: summaryReadText(t), hisAt: reaction) ? reaction : ""
-        var read = reacted
-        if t.known?.by == "human", let at = t.known?.at, !at.isEmpty, at > joined, at > reacted { read = at }
-        return summary > read && (t.replyAt != nil || (t.known == nil && t.reactedAt == nil)) && !lineWordsSinceAck(t)
+        let pressed = [t.known?.by == "human" ? t.known?.at : nil, t.ackedAt].compactMap { $0 }.max() ?? ""
+        return summary > (pressed > summaryJoinedAt(t) ? pressed : "") && (t.replyAt != nil || (t.known == nil && t.reactedAt == nil)) && !lineWordsSinceAck(t)
     }
 
     /// The grey line under the title: the server's `latest` while it is not older than the description.

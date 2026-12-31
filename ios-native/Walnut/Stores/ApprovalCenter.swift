@@ -21,6 +21,10 @@ final class ApprovalCenter {
     nonisolated static let actionDeny = "APPROVAL_DENY"
 
     private(set) var pending: [Approval] = []
+    /// The server answered once: `pending` is all there are.
+    private(set) var isRead = false
+    /// Those he answered on this phone since the app was opened.
+    @ObservationIgnored private(set) var answeredHere: Set<String> = []
     /// The approval the sheet shows; set by a tapped push or when the app comes forward.
     var presented: Approval?
     /// Closed by the person: not shown again on its own (a push tap still opens it).
@@ -60,6 +64,7 @@ final class ApprovalCenter {
             let r = try await api.approvals()
             let waiting = r.approvals.filter(\.isPending)
             if waiting != pending { pending = waiting }
+            if !isRead { isRead = true }
             if let shown = presented, !pending.contains(where: { $0.id == shown.id }) {
                 // Answered elsewhere or expired: the sheet shows its end state from the fetch.
                 presented = (try? await api.approval(id: shown.id)) ?? shown
@@ -112,6 +117,7 @@ final class ApprovalCenter {
             device: .init(name: Self.deviceName, kind: "iphone")
         )
         let done = try await api.answerApproval(id: approval.id, body: body)
+        answeredHere.insert(approval.id)
         pending.removeAll { $0.id == approval.id }
         if presented?.id == approval.id { presented = done }
         AppLog.info("approvals", "answered", ["approvalId": approval.id, "decision": decision])

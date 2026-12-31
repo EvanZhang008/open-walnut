@@ -168,6 +168,20 @@ final class OrgAckStayTests: XCTestCase {
         XCTAssertEqual(s.drawn([later]), [later])
     }
 
+    /// Its time over, the card is his again without leaving the page; not while the server has not heard of the Snooze.
+    func testASnoozeEndsWithItsTime() throws {
+        let row = try thread(), until = t0.addingTimeInterval(3600)
+        var s = S()
+        let k = s.snooze(row, word: "Snoozed", was: "", until: until, at: t0)
+        s.settle([row], now: until.addingTimeInterval(1))
+        XCTAssertTrue(s.greyed(row.id), "it is on its way")
+        s.landed(row.id, press: k, live: row, place: "open")
+        s.settle([row], now: until.addingTimeInterval(-1))
+        XCTAssertTrue(s.greyed(row.id))
+        s.settle([row], now: until.addingTimeInterval(1))
+        XCTAssertFalse(s.greyed(row.id))
+    }
+
     /// Taken back or refused, the card stands as before his Snooze: what he acknowledged on it stays greyed.
     func testASnoozeTakenBackPutsBackWhatStoodBeforeIt() throws {
         let row = try twoAnswers()

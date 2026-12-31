@@ -46,7 +46,7 @@ final class ThreadsPlacesUITests: XCTestCase {
             let path = String(target.split(separator: "?", maxSplits: 1).first ?? "")
             switch (method, path) {
             case ("GET", "/api/v1/config"):
-                return (200, ["config": ["experimental": ["threads_modes": true, "threads_by_place": true, "threads_fold_by_state": true]]])
+                return (200, ["config": ["experimental": ["threads_modes": true, "threads_by_place": true, "threads_card_view": true, "threads_fold_by_state": true]]])
             case ("GET", "/api/v1/tasks"): return (200, ["tasks": [row], "syncedAt": "2026-12-04T10:00:00.000Z"])
             case ("GET", "/api/v1/tasks/\(Self.task)"): return (200, ["task": row])
             case ("GET", "/api/v1/tasks/\(Self.task)/threads"): return (200, ["threads": threads, "closed_count": 0, "shown_count": 3])
@@ -98,6 +98,17 @@ final class ThreadsPlacesUITests: XCTestCase {
         XCTAssertTrue(card(app, Self.shelf).exists, "a card of the chosen project is gone")
         XCTAssertEqual(app.buttons["org.threads.places"].firstMatch.label, "Filter: Kitchen")
         shot(app, "3-kitchen")
+
+        // The Card view, from the same row, goes through the chosen project alone.
+        let look = app.buttons["org.threads.look"].firstMatch
+        XCTAssertEqual(look.frame.midY, app.buttons["org.threads.places"].firstMatch.frame.midY, accuracy: 8, "the two keys are not on one row")
+        look.tap()
+        let left = app.descendants(matching: .any)["org.card.left"].firstMatch
+        XCTAssertTrue(left.waitForExistence(timeout: 10), "no Card view")
+        XCTAssertEqual(left.label, "2 left", "it goes through threads he left out")
+        shot(app, "3-one-at-a-time")
+        app.buttons["org.threads.look"].firstMatch.tap()
+        XCTAssertTrue(card(app, Self.shelf).waitForExistence(timeout: 10), "the list did not come back")
 
         UITestLaunch.terminate()
         app = try launch(Self.door, keeps: true)

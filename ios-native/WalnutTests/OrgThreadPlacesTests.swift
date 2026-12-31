@@ -134,6 +134,20 @@ final class OrgThreadPlacesTests: XCTestCase {
         XCTAssertEqual(n.brings(.none), ["a", "e", "f", "g", "new"])
     }
 
+    /// The words over an empty list, and what their key brings: the list and the Card view draw these.
+    func testWhatIsSaidWhereNothingIsLeftAndTheWayBack() {
+        XCTAssertNil(now(rows).emptyNote(waiting: 0))
+        XCTAssertNil(now(rows).hiddenNote)
+        XCTAssertEqual(now(rows, kitchenOnly).emptyNote(waiting: 1)?.words, "1 approval waits for you in Kitchen now.", "never nothing while one waits below")
+        let picked = now(rows, .init(only: "p:kitchen", hidden: ["p:garden"])).emptyNote(waiting: 0)
+        XCTAssertEqual([picked?.words, picked?.key], ["Nothing for you in Kitchen now.", "Show all"])
+        XCTAssertEqual(picked?.choice, .init(hidden: ["p:garden"]), "what he hid stays hidden")
+        let hid = now(rows, .init(hidden: ["p:garden"]))
+        XCTAssertNil(hid.emptyNote(waiting: 0), "the line on what he hid says it")
+        XCTAssertEqual([hid.hiddenNote?.words, hid.hiddenNote?.key], ["1 thread hidden by you.", "Show them"])
+        XCTAssertEqual(hid.hiddenNote?.choice, P.Choice.none)
+    }
+
     func testAWritesAnswerWithNoPlaceKeepsTheLastOne() {
         let m = P.Memory()
         _ = placed(rows, .main, m)

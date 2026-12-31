@@ -270,7 +270,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.status") == ["Needs you", "Needs you"] },
                       "the conversations say \(labels(app, Self.hose, "org.thread.box.status"))")
         XCTAssertEqual(labels(app, Self.hose, "org.thread.status"), ["Needs you"], "the card's own status")
-        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.waits"), ["No reply yet"], "his question nobody answered says nothing of it")
+        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.waits"), [], "his question says whether it is answered")
         // The one at work is whole too: he looks for its answer there.
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.line"), [])
         // The last one's words go in the card's own field, right under it.
@@ -296,7 +296,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertEqual(card.frame.height, height, accuracy: 2, "his press pulled up what is under the card")
         shot(app, "3-both-acknowledged")
         XCTAssertEqual(labels(app, Self.hose, "org.thread.ackAll.off"), [], "All acknowledged, with a question of his unanswered")
-        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.waits"), ["No reply yet"])
+        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.waits"), [])
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.line"), [], "his press folded one")
         XCTAssertEqual(labels(app, Self.hose, "org.thread.boxes.earlier"), [], "his press put one away")
 
@@ -369,9 +369,9 @@ final class ThreadKeysBelowUITests: XCTestCase {
         // It stands after two other conversations: it says which one it replies to.
         XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.replyTo") == ["Reply to: How long a hose for the\u{2026}"] },
                       "his reply names \(labels(app, Self.hose, "org.thread.box.replyTo"))")
-        // Not in the box of the question before it, which waits for an answer of its own.
-        XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.waits") == ["No reply yet", "No reply yet"] },
-                      "it shares a box with another question: \(labels(app, Self.hose, "org.thread.box.waits"))")
+        // Not in the box of the question before it: four boxes of his words.
+        XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.time").count == 4 },
+                      "it shares a box with another question: \(labels(app, Self.hose, "org.thread.box.time"))")
         shot(app, "3-sent")
     }
 

@@ -5,8 +5,8 @@ import XCTest
 /// the shared cases (`tests/fixtures/thread-handed-result/cases.json`, pinned on the server by
 /// `tests/core/org/thread-handed-result-parity.test.ts`). Each held message the server reads as
 /// replaced carries `hold_replaced`, as the threads route sends it; the phone reads that mark, so
-/// which held questions are still owed, which exchanges are known and which questions still say
-/// "No answer yet" are the server's, field for field.
+/// which held questions are still owed, which exchanges are known and which questions still
+/// wait are the server's, field for field.
 final class OrgThreadHandedResultParityTests: XCTestCase {
     private struct Expected: Decodable { let heldOpen: [Bool]; let known: [Bool]; let asks: [String] }
     private struct Case: Decodable { let name: String; let thread: OrgThread; let expected: Expected }

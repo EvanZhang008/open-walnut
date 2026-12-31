@@ -28,6 +28,10 @@ struct ChatCardFact: Hashable, Sendable {
         var ackAt: String?
         /// He is through with it.
         var acknowledged = false
+        /// The last of a Request that is worked on (`OrgThreadBoxes.Box.wip`).
+        var wip = false
+        /// What it says where it asks him no more and he did nothing on it (`OrgThreadBoxes.Box.asksNoMore`).
+        var over: String?
         /// It is the question the thread waits on him with; the question's own words, where these do not say it.
         var decides = false
         var question: String?

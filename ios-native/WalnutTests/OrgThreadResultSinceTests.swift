@@ -1,7 +1,7 @@
 import XCTest
 @testable import Walnut
 
-/// What a box's time line and a holding row TELL him still waits, by the server's mark (2026-12-10,
+/// Which of his messages a card takes as still waiting, by the server's mark (2026-12-10,
 /// web 2189afde1a): the server judges once, on the whole thread, which of his messages the node has
 /// since answered past and sends `result_since` on them (src/core/org/still-waits.ts); the phone
 /// reads the mark (`OrgThreadEntries.toldWaits`), never its own copy of the thread. Reported on
@@ -44,10 +44,6 @@ final class OrgThreadResultSinceTests: XCTestCase {
         return try XCTUnwrap((b.open + b.earlier).first { $0.messages.contains { $0.id == id } }, "no box holds \(id)")
     }
 
-    private func foot(_ b: OrgThreadBoxes.Box, _ t: OrgThread) -> String {
-        OrgThreadBoxes.foot(b, earlier: false, state: t.state) { "T(\($0))" }
-    }
-
     func testTheMarkIsReadAsSent() throws {
         let json = #"{"id":"tm-1","at":"2026-12-10T07:00:00Z","text":"q","result_since":true}"#
         XCTAssertEqual(try JSONDecoder().decode(OrgThreadMessage.self, from: Data(json.utf8)).result_since, true)
@@ -65,58 +61,20 @@ final class OrgThreadResultSinceTests: XCTestCase {
         }
     }
 
-    /// Holding words the node answered past: the box's time line is its time alone, never "Still working".
-    func testHoldingWordsAnsweredPastSayOnlyTheirTime() throws {
+    /// Holding words the node answered past wait no more; without the mark (an older server) the record's reading stands.
+    func testHoldingWordsAnsweredPastWaitNoMore() throws {
         let c = try case_("holding words answered past")
         let held = try box(sent(c), holding: "tm-sw0101")
         XCTAssertEqual(held.kind, .holding)
-        XCTAssertEqual(foot(held, sent(c)), "T(2026-12-10T07:05:00.000Z)")
-        // Without the mark (an older server) the record's reading stands, as before.
-        let before = try box(c.thread, holding: "tm-sw0101")
-        XCTAssertEqual(foot(before, c.thread), "Still working \u{00B7} T(2026-12-10T07:05:00.000Z)")
+        XCTAssertFalse(held.waits)
+        XCTAssertTrue(try box(c.thread, holding: "tm-sw0101").waits)
+        // A result for an earlier message leaves the newer one waiting.
+        XCTAssertTrue(try box(sent(case_("a result filed for an earlier message")), holding: "tm-sw0202").waits)
+        // A question the node's own summary answered.
+        XCTAssertFalse(try box(sent(case_("a question with no answer")), holding: "tm-sw0301").waits, "the box does not read the mark")
     }
 
-    /// A result for an earlier message: the newer one still waits, and says so.
-    func testAnEarlierResultLeavesTheNewerWaiting() throws {
-        let c = try case_("a result filed for an earlier message")
-        XCTAssertEqual(foot(try box(sent(c), holding: "tm-sw0202"), sent(c)), "Still working \u{00B7} T(2026-12-10T07:05:00.000Z)")
-    }
-
-    /// A question with no answer the server marked answered past (the node's own summary on a card it
-    /// calls answered): the box says no "No answer yet", where the box is drawn.
-    func testAQuestionTheSummaryAnsweredSaysNoNoAnswerYet() throws {
-        let c = try case_("a question with no answer")
-        let t = sent(c)
-        let b = OrgThreadBoxes.of(t, shared: [], decision: false, now: Self.now)
-        let inOpen = b.open.contains { $0.messages.contains { $0.id == "tm-sw0301" } }
-        let x = try XCTUnwrap((b.open + b.earlier).first { $0.messages.contains { $0.id == "tm-sw0301" } }, "no box holds the question")
-        XCTAssertFalse(x.waits, "the box does not read the mark")
-        XCTAssertFalse(OrgThreadBoxes.foot(x, earlier: !inOpen, state: t.state) { "T(\($0))" }.hasPrefix(OrgThreadBoxes.noAnswerWords))
-    }
-
-    /// The time line itself: a waiting box says "No answer yet" while it waits as told, its time alone once not.
-    func testAWaitingBoxSaysNoAnswerYetOnlyWhileItWaits() {
-        let m = OrgThreadMessage(id: "tm-sw0901", at: "2026-12-10T07:00:00.000Z", text: "when should I cut the hedge?")
-        var b = OrgThreadBoxes.Box(key: "tm-sw0901", kind: .waiting, messages: [m], at: m.at, asked: m.at)
-        XCTAssertEqual(OrgThreadBoxes.foot(b, earlier: false, state: "working") { "T(\($0))" }, "No answer yet \u{00B7} T(2026-12-10T07:00:00.000Z)")
-        b.waits = false
-        XCTAssertEqual(OrgThreadBoxes.foot(b, earlier: false, state: "working") { "T(\($0))" }, "T(2026-12-10T07:00:00.000Z)")
-    }
-
-    /// The holding row of a card without boxes: "Still waiting for its answer" only while it does;
-    /// a hand-off row names who has it whatever the mark says.
-    func testTheHoldingRowSaysItWaitsOnlyWhileItDoes() throws {
-        let c = try case_("holding words answered past")
-        let t = sent(c)
-        let a = try XCTUnwrap(t.messages[0].answer)
-        XCTAssertNil(OrgThreadHoldingRow.footer(thread: t, answer: a, waits: false, taskOf: { _ in nil }))
-        XCTAssertEqual(OrgThreadHoldingRow.footer(thread: t, answer: a, waits: true, taskOf: { _ in nil }), "Still waiting for its answer \u{00B7} working on it")
-        let h = try case_("a hand-off row")
-        let ha = try XCTUnwrap(sent(h).messages[0].answer)
-        XCTAssertEqual(OrgThreadHoldingRow.footer(thread: sent(h), answer: ha, waits: false, taskOf: { _ in nil }), "Waiting for the result from task-pump")
-    }
-
-    /// An answer's box never reads the mark, even one the mark were on: its time line is its time.
+    /// An answer's box never reads the mark, even one the mark were on.
     func testAnAnswerBoxIgnoresTheMark() throws {
         let c = try case_("holding words answered past")
         var t = sent(c)
@@ -127,6 +85,5 @@ final class OrgThreadResultSinceTests: XCTestCase {
         let x = try XCTUnwrap((b.open + b.earlier).first { $0.messages.contains { $0.id == "tm-sw0102" } })
         XCTAssertEqual(x.kind, .answer)
         XCTAssertTrue(x.waits, "an answer's box read the mark")
-        XCTAssertEqual(foot(x, t), "T(2026-12-10T07:30:00.000Z)")
     }
 }

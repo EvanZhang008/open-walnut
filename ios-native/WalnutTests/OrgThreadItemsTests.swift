@@ -289,7 +289,7 @@ final class OrgThreadItemsTests: XCTestCase {
     }
 
     /// His own words in a Request read all of it he had not read by then; a question that waits for his choice too. A later reply
-    /// and another Request stay. A plain thanks, or a picked option, reads only the one reply, since neither speaks to the rest.
+    /// and another Request stay. Any words count, a plain thanks too.
     func testHisWordsReadTheWholeRequest() throws {
         var t = try thread("answered", "decide", served: ["rp-000000000051": "read", "rp-000000000052": "read", "rp-000000000053": "decide", "rp-000000000054": "read", "rp-000000000055": "read"],
                            his("eeee01", "09:00", "Is the gate dry?", req: 1, reply("51", "A1", "09:10", "It is dry."), reply("52", "A2", "09:11", "The hinge is not."),
@@ -306,7 +306,7 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertEqual(read("09:40"), ["rp-000000000051", "rp-000000000052", "rp-000000000053", "rp-000000000054"])
         XCTAssertEqual(read(nil), ["rp-000000000051"])
         XCTAssertEqual(OrgThreadItems.reach("Oil the hinge too", pick: nil, on: t)?.decisions, true)
-        XCTAssertNil(OrgThreadItems.reach("ok, thanks", pick: nil, on: t))
+        XCTAssertEqual(OrgThreadItems.reach("ok, thanks", pick: nil, on: t)?.decisions, true)
     }
 
     /// An option he pressed reads the replies of its Request that stood there, and nothing else: another question there waits on, as
@@ -322,7 +322,7 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertEqual(OrgThreadItems.besides("ask-oil", OrgThreadItems.reach("Yes", pick: "Yes", on: t), on: t), ["#1 A1"])
         XCTAssertEqual(OrgThreadItems.besides("ask-oil", OrgThreadItems.reach("No", pick: nil, on: t), on: t), ["#1 A1"], "the option's name typed is the option")
         XCTAssertEqual(OrgThreadItems.besides("ask-oil", OrgThreadItems.reach("Yes\n\nwith linseed", pick: "Yes", on: t), on: t), ["#1 A1", "#1 A2"], "words of his own are for all of it")
-        XCTAssertEqual(OrgThreadItems.besides("ask-oil", OrgThreadItems.reach("ok, thanks", pick: nil, on: t), on: t), [])
+        XCTAssertEqual(OrgThreadItems.besides("ask-oil", OrgThreadItems.reach("ok, thanks", pick: nil, on: t), on: t), ["#1 A1", "#1 A2"])
         let after = OrgThreadModel.optimistic(t, .answered(ask: "ask-oil", reach: OrgThreadItems.reach("Yes", pick: "Yes", on: t)), now: Self.now)
         XCTAssertEqual(after.status5?.messages, ["rp-000000000061": "acknowledged", "rp-000000000062": "decide", "rp-000000000063": "decide", "rp-000000000064": "read"])
         XCTAssertEqual(OrgThreadModel.optimistic(t, .answered(), now: Self.now).status5?.messages, t.status5?.messages, "words to the thread name no Request")
@@ -334,7 +334,7 @@ final class OrgThreadItemsTests: XCTestCase {
                            his("eeee01", "09:00", "Is the gate dry?", req: 1, reply("71", "A1", "09:10", "It is dry."), reply("72", "A2", "09:11", "It creaks."),
                                reply("73", "A3", "09:20", "The hinge is loose.")))
         t.requests = .init([.init(ids: ["tm-eeee01"], title: "The gate")])
-        let drew = "2026-12-23T09:12:00.000Z", reads = { (drew: String?) in OrgThreadItems.reach("Oil it", pick: nil, on: t, drew: drew).map { OrgThreadItems.ofRequest(t, of: ["#1 A1"], $0) } }
+        let drew = "2026-12-23T09:12:00.000Z", reads = { (drew: String?) in OrgThreadItems.ofRequest(t, of: ["#1 A1"], OrgThreadItems.reach("Oil it", pick: nil, on: t, drew: drew)!) }
         XCTAssertEqual(reads(nil), ["#1 A1", "#1 A3"], "a server that says no time: all that stands there")
         XCTAssertEqual(reads(drew), ["#1 A1"])
         t.drawn_to = drew

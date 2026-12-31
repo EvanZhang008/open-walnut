@@ -110,13 +110,13 @@ struct OrgThreadBoxStack: View {
 
     /// The boxes that are of no Request (`OrgThreadHeadings.plain`), by key.
     private var plain: Set<String> {
-        guard below != nil, case let requests = OrgThreadHeadings.requests(of: thread), !requests.isEmpty else { return [] }
+        guard below != nil, case let requests = OrgThreadHeadings.requests(of: thread), !requests.list.isEmpty else { return [] }
         return Set((openList + boxes.earlier).filter { OrgThreadHeadings.plain($0, in: requests) }.map(\.key))
     }
 
     /// Where each box drawn in `rows` stands among his Requests, for its heading (`OrgThreadHeadings`).
     private func places(_ rows: [OrgBoxRow]) -> [String: OrgThreadHeadings.Place] {
-        guard below != nil, case let requests = OrgThreadHeadings.requests(of: thread), !requests.isEmpty else { return [:] }
+        guard below != nil, case let requests = OrgThreadHeadings.requests(of: thread), !requests.list.isEmpty else { return [:] }
         return OrgThreadHeadings.places(card: thread.title, line: OrgThreadEntries.latestLine(thread), rows.flatMap { r -> [OrgThreadBoxes.Box] in
             switch r {
             case .one(let b, _): return [b]
@@ -282,7 +282,7 @@ struct OrgThreadBoxStack: View {
             list?.hold(card: row)
             withAnimation(.snappy) { his.set(keys, open: !open) }
         } label: {
-            OrgFoldLabel(words: OrgStatusWords.acknowledged, open: open)
+            OrgFoldLabel(words: OrgStatusWords.fold(run), open: open)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .walnutTouchTarget()
                 // In line with the card's title and its Description.
@@ -405,7 +405,7 @@ struct OrgThreadBoxRow: View {
     let name: String
     let now: Date
     let busy: Bool
-    /// Behind Earlier: white, no Acknowledge, no "No answer yet".
+    /// Behind Earlier: white, no Acknowledge.
     let earlier: Bool
     let taskOf: (String) -> (title: String, working: Bool)?
     let onEdit: (OrgThreadEdit) -> Void
@@ -475,8 +475,8 @@ struct OrgThreadBoxRow: View {
         return couldBeLine(below)
     }
     /// He is done with it: grey wherever it is drawn whole, so what he pressed never turns white again when
-    /// the agent's next message ends the press's own hold (`OrgAckStay`), and grey means one thing.
-    private var handled: Bool { below.map { status($0) == .acknowledged } == true && live == nil && !snoozed && !line }
+    /// the agent's next message ends the press's own hold (`OrgAckStay`), and grey means one thing: never one that asks no more by itself.
+    private var handled: Bool { below.map { status($0) == .acknowledged } == true && box.asksNoMore == nil && live == nil && !snoozed && !line }
 
     /// Never the one he just acknowledged: it greys where it stands. Nor one that says why it asks no more: nothing else
     /// on the card tells him.
@@ -486,12 +486,9 @@ struct OrgThreadBoxRow: View {
     /// (they wait a moment for the stored answer, which brings its own).
     private var showsFoot: Bool { box.kind != .decision && (live?.writing ?? true) }
 
-    /// Its foot says it waits for its answer (no words of the node's on it to read yet).
-    private var noAnswer: Bool { live == nil && foot.hasPrefix(OrgThreadBoxes.noAnswerWords) }
-
     private var foot: String {
         if let live { return live.writing ? "Writing\u{2026}" : "" }
-        return OrgThreadBoxes.foot(box, earlier: earlier, state: thread.state, word: below != nil) { orgBoxClock($0, now: now) }
+        return OrgThreadBoxes.foot(box) { orgBoxClock($0, now: now) }
     }
 
     var body: some View {
@@ -559,6 +556,7 @@ struct OrgThreadBoxRow: View {
                 .markdownBodyFont(.subheadline)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("org.thread.box.text")
+                .modifier(OrgSightMark(thread.id, box))
         }
         if let over = box.over {
             Text(MarkdownParser.inline(over)).font(.footnote).foregroundStyle(Theme.secondaryOnCard)
@@ -664,6 +662,7 @@ struct OrgThreadBoxRow: View {
             if let question {
                 Text(MarkdownParser.inline(question)).font(.subheadline.weight(.semibold))
                     .handlingFilePathLinks().accessibilityIdentifier("org.thread.box.question")
+                    .modifier(OrgSightMark(thread.id, box))
             }
             // Under his own words, the answer says it is one, and when it came.
             // While it is being written too, or its words would slide down when they are filed.
@@ -797,15 +796,26 @@ struct OrgThreadBoxRow: View {
                                                       finished: thread.status5?.thread == "done")
     }
 
-    @ViewBuilder
+    /// Its status, and that its Request is worked on, beside it: on his own last words that is their status.
     private func belowStatus(_ k: OrgBoxBelow, timed: Bool = true) -> some View {
+        HStack(spacing: 8) {
+            ownStatus(k, timed: timed)
+            if box.wip, box.kind != .waiting, live?.writing != true {
+                Text(OrgStatusWords.wip).font(.footnote).foregroundStyle(Theme.secondaryOnCard).accessibilityIdentifier("org.thread.box.wip")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func ownStatus(_ k: OrgBoxBelow, timed: Bool) -> some View {
         // His own words carry the time above them; the node's own words have it here.
-        let time = timed && box.messages.isEmpty ? OrgThreadBoxes.foot(box, earlier: true, state: thread.state) { orgBoxClock($0, now: now) } : nil
-        // His words still at work say nothing of it but that no reply came: WIP is the card's to say, at its head
-        // (web `onMessage`).
+        let time = timed && box.messages.isEmpty ? OrgThreadBoxes.foot(box) { orgBoxClock($0, now: now) } : nil
+        // His words with nothing after them say how far they got, and where the server says their Request is worked on, that.
+        // Never that he acknowledged them: they are his own.
         // On a card he just snoozed the card's last row says so, and its boxes no longer ask.
-        if status(k) == .wip || snoozed, !boxStayed, live?.writing != true {
-            if let word = box.sending?.word ?? (live == nil && status(k) == .wip && OrgKeysBelow.owed(in: [box]) ? OrgKeysBelow.noReplyWords : nil) {
+        let s = status(k)
+        if s == .wip || snoozed || (box.kind == .waiting && s == .acknowledged), !boxStayed, live?.writing != true {
+            if let word = live == nil ? box.waitsWord : box.sending?.word {
                 Text(word).font(.footnote).foregroundStyle(Theme.secondaryOnCard).accessibilityIdentifier("org.thread.box.waits")
             } else if let time, !time.isEmpty { Text(time).font(.caption).foregroundStyle(Theme.secondaryOnCard) }
         } else if boxStayed || (stayed && !snoozed) {
@@ -816,14 +826,14 @@ struct OrgThreadBoxRow: View {
                     .accessibilityIdentifier(replied ? "org.thread.acked" : "org.thread.box.status")
             } else {
                 // With no time: beside this longer word it took a line of its own, and the card under it slid down.
-                OrgConversationStatus(status: .acknowledged, word: boxFollowed ? OrgStatusWords.replied : boxStayed ? nil : box.did?.word(short: !timed))
+                OrgConversationStatus(status: .acknowledged, word: boxFollowed ? OrgStatusWords.replied : boxStayed ? nil : box.did?.word(short: !timed), his: boxStayed || box.asksNoMore == nil)
                     .inRoom(of: box.ack == nil ? nil : OrgConversationStatus(status: .read, time: time))
                     .accessibilityIdentifier("org.thread.acked")
             }
         } else {
-            let writing = live?.writing == true, s = status(k)
+            let writing = live?.writing == true
             OrgConversationStatus(status: s, word: writing ? "Writing\u{2026}" : statusWord(s, line: !timed),
-                                  time: writing || (s == .wait && box.snoozedUntil != nil) ? nil : time)
+                                  time: writing || (s == .wait && box.snoozedUntil != nil) ? nil : time, his: box.asksNoMore == nil)
                 .accessibilityIdentifier(writing ? "org.thread.box.writing" : "org.thread.box.status")
         }
     }
@@ -869,7 +879,7 @@ struct OrgThreadBoxRow: View {
                 Text(foot + (box.shared ? " \u{00B7} one reply to this and another thread" : ""))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .accessibilityIdentifier(live != nil ? "org.thread.box.writing" : noAnswer ? "org.thread.box.noAnswer" : "org.thread.box.time")
+                    .accessibilityIdentifier(live != nil ? "org.thread.box.writing" : "org.thread.box.time")
                 Spacer(minLength: 0)
                 if !earlier, live == nil, boxStayed {
                     // Greyed after his Acknowledge of this box alone: the word in its key's place,

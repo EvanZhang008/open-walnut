@@ -182,6 +182,27 @@ final class KeptWritesTests: XCTestCase {
         }
     }
 
+    /// A press he can still take back holds its own send alone: other words go at once, though they read the same and stand in the same
+    /// field, and its Undo leaves them sent.
+    func testWordsBesideAPressHeldForItsUndoAreSentAndStay() async throws {
+        let r = try run(nil), acks = OrgDecisionAcks.shared, cards = OrgThreadFollowUpDraft.key(nodeId: node, threadId: id), under = OrgThreadFollowUpDraft.boxKey(card: cards, box: "tm-1")
+        let box = OrgThreadBoxes.Ref(re: "tm-1", at: "2026-12-29T09:01:00.000Z"), key = "card test\n\(UUID().uuidString)"
+        defer { ComposerDrafts.shared.clear(under); acks.undo(key) }
+        for words in ["words one", "words two"] {
+            let held = r.store.sendWords(id, sessionId: "s", "words one", pictures: [], box: box, press: nil, question: nil, typedIn: under, typed: "words one", asMessage: true, drew: nil)
+            acks.press(key, .init(on: nil, node: node, thread: id, words: { _ in held }, send: { _ in XCTFail("he took it back") }))
+            XCTAssertEqual(KeptWrites.all().count, 1)
+            r.words = []
+            let went = await r.store.followUpBox(id, sessionId: "s", box: box, draftKey: under, text: words)
+            XCTAssertEqual(went, .taken)
+            XCTAssertEqual(r.words.map(\.text), [words], "said to be sent, and it was")
+            XCTAssertEqual(acks.stages[key], .undoable, "nothing it did took the press with it")
+            XCTAssertTrue(acks.undo(key))
+            XCTAssertEqual(r.words.map(\.text), [words])
+            XCTAssertEqual(KeptWrites.all(), [])
+        }
+    }
+
     /// Walnut away while the app runs: his words leave the field at once and stand on the card, the next ones go after them.
     func testHisWordsLeaveTheFieldAndGoInTheirOrder() async throws {
         let r = try run(away)

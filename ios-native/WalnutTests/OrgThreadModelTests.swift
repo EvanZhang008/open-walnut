@@ -78,14 +78,14 @@ final class OrgThreadModelTests: XCTestCase {
         XCTAssertEqual(OrgThreadModel.afterHisFollowUp(th).counted, false)
     }
 
-    func testAnAnswerIsNewsUntilHeReactsAfterIt() throws {
+    func testAnAnswerIsNewsUntilItIsRead() throws {
         let fresh = try t("a", messages: answeredOnce)
         XCTAssertEqual(OrgThreadModel.unread(fresh).map(\.n), [1])
-        // He wrote again after the answer: it is context now, and only his new message waits.
-        let reacted = try t("a", state: "working", messages: #"[{"id":"m1","at":"2026-11-04T09:00:00Z","text":"x","answer":{"text":"y","at":"2026-11-04T09:05:00Z"}},{"id":"m2","at":"2026-11-04T09:10:00Z","text":"more"}]"#)
+        // He read it: it is context now, and only his new message waits.
+        let reacted = try t("a", state: "working", messages: #"[{"id":"m1","at":"2026-11-04T09:00:00Z","text":"x","readAt":"2026-11-04T09:06:00Z","answer":{"text":"y","at":"2026-11-04T09:05:00Z"}},{"id":"m2","at":"2026-11-04T09:10:00Z","text":"more"}]"#)
         XCTAssertTrue(OrgThreadModel.unread(reacted).isEmpty)
         XCTAssertEqual(OrgThreadModel.exchanges(reacted).map(\.n), [1, 2])
-        // The node marked it known after he reacted elsewhere.
+        // The node marked it known.
         let known = try t("a", messages: answeredOnce, extra: #","known":{"through":"m1"}"#)
         XCTAssertTrue(OrgThreadModel.unread(known).isEmpty)
     }

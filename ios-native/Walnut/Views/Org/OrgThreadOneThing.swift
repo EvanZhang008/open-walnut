@@ -61,7 +61,7 @@ extension OrgThreadEntries {
     /// His message still waits as he is TOLD (server still-waits.ts toldWaits): as the record holds it,
     /// unless the server marked it answered past (`result_since`). The phone never judges that from
     /// its own copy of the thread, which can be a window of it; an older server sends no mark and the
-    /// record's reading stands. Only what a box's time line and a holding row say read it. Pure.
+    /// record's reading stands. Read by the boxes, only where the server does not say what a Request says. Pure.
     static func toldWaits(_ t: OrgThread, _ m: OrgThreadMessage) -> Bool {
         m.result_since != true && waitsForAnswer(t, m)
     }
@@ -132,31 +132,6 @@ extension OrgThreadEntries {
             .reversed().drop(while: \.isWhitespace).reversed())
         let writers = kept.map { flat($0).hasPrefix(cut) || cut.hasPrefix(flat($0)) } ?? true
         return writers ? split : ((t.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines), nil)
-    }
-
-    /// The words his reaction must have had time to read for the summary to read as read (server
-    /// summaryReadText): the summary above the note when a merge marked the note as one he had read
-    /// (`seenNote` names this very `reply`); else the summary and its earlier note joined as the
-    /// writer joins them, the same text whether the note came inside `reply` (as stored) or beside
-    /// it in `replyEarlier` (as a client is sent it); else `reply` as is. Pure.
-    static func summaryReadText(_ t: OrgThread) -> String {
-        let (head, note) = carriedNote(t)
-        if let mark = t.seenNote, !mark.isEmpty, mark == replyKeyOf(t.reply) { return head }
-        if let kept = earlierNote(t) ?? note, !kept.isEmpty, !head.isEmpty { return joinedNote(head, kept) }
-        return t.reply ?? ""
-    }
-
-    /// `head` with `note` under it, as the writer joins them: a blank line, the label in the card's
-    /// language, the note (server joinedNote). Pure.
-    static func joinedNote(_ head: String, _ note: String) -> String {
-        "\(head)\n\n\(earlierLabel(head, note)) \(note)"
-    }
-
-    /// The earlier note's label in the card's own language: Chinese when the words hold a CJK
-    /// ideograph, else English (server earlierHeadFor). Pure.
-    static func earlierLabel(_ main: String, _ before: String) -> String {
-        let cjk = (main + before).unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
-        return cjk ? "**\u{8FD9}\u{5F20}\u{5361}\u{4E4B}\u{524D}\u{FF1A}**" : "**Earlier on this card:**"
     }
 
     /// The earlier note that goes with the summary: the one kept beside it, else the one in its end

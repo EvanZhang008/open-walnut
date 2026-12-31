@@ -1,15 +1,14 @@
 import XCTest
 @testable import Walnut
 
-/// His reading time of a summary is judged on the same words on both shapes a thread comes in
+/// Whether he read a summary is judged the same on both shapes a thread comes in
 /// (`tests/fixtures/thread-read-text/cases.json`, pinned on the server by
 /// `tests/core/org/thread-read-text-parity.test.ts`): the stored one, its earlier note inside
 /// `reply`, and the one a client is sent (the server's drawnSummary: `reply` the summary alone, the
-/// note in `replyEarlier`, a merge's marks rebased onto it). 2026-12-07: the phone timed a short
-/// summary alone, so a quick reply read a long unread earlier result as read.
+/// note in `replyEarlier`, a merge's marks rebased onto it).
 final class OrgThreadReadTextParityTests: XCTestCase {
     private struct Drawn: Decodable, Equatable { let reply: String?; let replyEarlier: String?; let seenNote: String? }
-    private struct Expected: Decodable { let summaryUnread: Bool; let readText: String; let drawn: Drawn }
+    private struct Expected: Decodable { let summaryUnread: Bool; let drawn: Drawn }
     private struct Case: Decodable { let name: String; let thread: OrgThread; let expected: Expected }
     private struct File: Decodable { let now: String; let cases: [Case] }
 
@@ -36,14 +35,12 @@ final class OrgThreadReadTextParityTests: XCTestCase {
         return out
     }
 
-    func testTheSharedCasesTimeTheSameWordsOnBothShapes() throws {
+    func testTheSharedCasesReadTheSameOnBothShapes() throws {
         let f = try JSONDecoder().decode(File.self, from: try file("thread-read-text"))
         XCTAssertGreaterThanOrEqual(f.cases.count, 13)
         for c in f.cases {
             let d = drawn(c.thread)
             XCTAssertEqual(Drawn(reply: d.reply, replyEarlier: d.replyEarlier, seenNote: d.seenNote), c.expected.drawn, "\(c.name): the client's shape")
-            XCTAssertEqual(OrgThreadEntries.summaryReadText(c.thread), c.expected.readText, "\(c.name): readText as stored")
-            XCTAssertEqual(OrgThreadEntries.summaryReadText(d), c.expected.readText, "\(c.name): readText as sent")
             XCTAssertEqual(OrgThreadEntries.descriptionUnread(c.thread), c.expected.summaryUnread, "\(c.name): summaryUnread as stored")
             XCTAssertEqual(OrgThreadEntries.descriptionUnread(d), c.expected.summaryUnread, "\(c.name): summaryUnread as sent")
         }
@@ -66,7 +63,6 @@ final class OrgThreadReadTextParityTests: XCTestCase {
                 let thread = try JSONDecoder().decode(OrgThread.self, from: JSONSerialization.data(withJSONObject: t))
                 let label = "\(name), \(c["name"] as? String ?? "?")"
                 let d = drawn(thread)
-                XCTAssertEqual(OrgThreadEntries.summaryReadText(d), OrgThreadEntries.summaryReadText(thread), "\(label): readText")
                 XCTAssertEqual(OrgThreadEntries.descriptionUnread(d), OrgThreadEntries.descriptionUnread(thread), "\(label): summaryUnread")
             }
         }

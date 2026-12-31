@@ -97,17 +97,21 @@ extension WalnutAPI {
     func answerLetter(
         id: String, actionId: String, freeText: String?, images: [ImagePayload]
     ) async throws -> LetterActionResult {
-        struct Body: Encodable {
-            let actionId: String
-            let freeText: String?
-            let images: [ImagePayload]?
-        }
+        try await answerLetter(id: id, actionId: actionId, freeText: freeText, images: images, drew: nil)
+    }
+
+    struct LetterAnswerBody: Encodable { let actionId: String; let freeText: String?; let images: [ImagePayload]?; let threadDrewTo: String? }
+
+    /// `drew`: how far the thread's card he pressed it on went. Nil: the letter's own page.
+    func answerLetter(
+        id: String, actionId: String, freeText: String?, images: [ImagePayload], drew: String?
+    ) async throws -> LetterActionResult {
         let trimmed = freeText?.trimmingCharacters(in: .whitespacesAndNewlines)
         return try await send(
             "POST", "/human-inbox/\(escape(id))/answer",
-            body: Body(
+            body: LetterAnswerBody(
                 actionId: actionId, freeText: (trimmed?.isEmpty ?? true) ? nil : trimmed,
-                images: images.isEmpty ? nil : images
+                images: images.isEmpty ? nil : images, threadDrewTo: drew
             ),
             timeout: 45
         )

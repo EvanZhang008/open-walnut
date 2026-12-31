@@ -259,6 +259,26 @@ final class ComposerDrafts {
     func sends(_ key: String, whenTaken settle: (@MainActor () -> Void)?) { whenTaken[key] = settle }
     func taken(_ key: String) { whenTaken.removeValue(forKey: key)?() }
 
+    /// What he sent from the box `key` (`words`, `pictures`) is kept with its send: it leaves the box, and what he wrote there since stays.
+    func leaves(_ key: String, _ words: String, _ pictures: [SelectedImage]) {
+        let after = ReplyBox.afterReceipt(sent: words, sentPictures: pictures.map(\.id), draft: draft(key), draftPictures: images(key).map(\.id))
+        if after.words.isEmpty, after.pictures.isEmpty { return clear(key) }
+        setImages(images(key).filter { after.pictures.contains($0.id) }, key: key)
+        setDraft(after.words, key: key)
+        persistNow()
+    }
+    /// It is in the box again, before what he wrote there since.
+    func returns(_ key: String, _ words: String, _ pictures: [SelectedImage]) {
+        setDraft(VoiceDictationText.appending(draft(key), to: words) ?? words, key: key)
+        setImages(pictures + images(key), key: key)
+        persistNow()
+    }
+    /// The words of a recording, for the box `key` though it is not on the screen.
+    func adds(_ words: String, to key: String) {
+        setDraft(VoiceDictationText.appending(words, to: draft(key)) ?? draft(key), key: key)
+        persistNow()
+    }
+
     /// Every file any draft holds, so a launch-time sweep keeps their copies.
     var heldFileIDs: Set<String> { Set(files.values.flatMap { $0.map(\.id) }) }
 

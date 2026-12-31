@@ -186,7 +186,7 @@ final class ThreadCardStreamUITests: XCTestCase {
         let card = element(app, "org.thread.\(Self.threadID)")
         XCTAssertTrue(card.waitForExistence(timeout: 45), "no card for the thread")
         XCTAssertTrue(poll(15) { inside(card, "org.thread.box.bubble").count == 1 }, "the card is not drawn as boxes with his question")
-        XCTAssertTrue(poll(15) { inside(card, "org.thread.box.noAnswer").count == 1 }, "his question is not drawn waiting")
+        XCTAssertTrue(poll(15) { inside(card, "org.thread.box.time").count == 1 }, "his question is not drawn with its time")
         let server = try XCTUnwrap(fixture)
         XCTAssertTrue(poll(30) { server.sessionStreamConnected(Self.sessionID) }, "the session's stream never opened")
         try push("snapshot", ["blocks": [] as [Any], "isStreaming": false, "completedLen": 0, "processStatus": "idle"])
@@ -260,7 +260,6 @@ final class ThreadCardStreamUITests: XCTestCase {
         // 3. The stored answer in the same box, its words once; nothing live or written is left.
         XCTAssertEqual(inside(card, "org.thread.box.ack").count, 1, "not one answer box with its Acknowledge")
         XCTAssertEqual(inside(card, "org.thread.box.time").count, 1, "the stored answer has no time under it")
-        XCTAssertEqual(inside(card, "org.thread.box.noAnswer").count, 0, "his question still reads as waiting")
         XCTAssertFalse(writing.exists, "a Writing line under the stored answer")
         let texts = inside(card, "org.thread.box.text")
         XCTAssertEqual(texts.allElementsBoundByIndex.filter { $0.label.contains(Self.firstPhrase) }.count, 1,
@@ -334,7 +333,7 @@ final class ThreadCardStreamUITests: XCTestCase {
         // Two reads of the stream's moment at least: no live words, his question still waiting.
         XCTAssertFalse(poll(3) { inside(card, "org.thread.box.live").firstMatch.exists }, "live words with the switch off")
         XCTAssertFalse(inside(card, "org.thread.box.writing").firstMatch.exists, "a Writing line with the switch off")
-        XCTAssertEqual(inside(card, "org.thread.box.noAnswer").count, 1, "his question no longer reads as waiting")
+        XCTAssertEqual(inside(card, "org.thread.box.time").count, 1, "his question is not drawn as it was")
         XCTAssertEqual(labelled(card, containing: Self.firstPhrase).count, 0, "the reply's words are on the card")
         shot(app, "switch-off-no-live-words")
     }

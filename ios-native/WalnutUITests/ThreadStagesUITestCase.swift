@@ -80,6 +80,25 @@ class ThreadStagesUITestCase: XCTestCase {
         _ = toCard(card)
     }
 
+    /// The invented threads (`WalkData`). `push`: the thread the tapped notification names.
+    func launch(_ data: WalkData, push: String = WalkData.long) throws {
+        fixture = try data.serve()
+        let token = "chat-place-fixture"
+        app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
+                                   "-walnut.debugThreadPush", "\(WalkData.taskID) \(push)"])
+        app.pairIfAsked(token)
+        XCTAssertTrue(el("session.menu").waitForExistence(timeout: 45), "the task's chat did not open")
+    }
+
+    func el(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+    func says(_ id: String, _ words: String) -> Bool { pollUntil(timeout: 8) { (readOnce(self.el(id))?.label ?? "").contains(words) } }
+
+    func press(_ id: String) {
+        let key = el(id)
+        XCTAssertTrue(key.waitForExistence(timeout: 8), "not there: \(id)")
+        key.tap()
+    }
+
     /// The server's threads are the next ones, and it says so till the phone has read them.
     func moves(_ data: Served, to stage: String) {
         data.go(to: stage)

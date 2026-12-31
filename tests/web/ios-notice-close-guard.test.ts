@@ -141,6 +141,7 @@ const OWN_XMARK: Record<string, { count: number; why: string }> = {
   'Views/Chat/PillSheet.swift': { count: 1, why: 'a sheet\'s toolbar close' },
   'Views/Org/OrgLightBar.swift': { count: 1, why: 'the lighter Threads sheet\'s own way out, the round X of its bar' },
   'Views/Org/OrgThreadPlacesView.swift': { count: 1, why: 'beside the Filter key, takes his choice of places back: a key of a row of keys, no notice\'s close' },
+  'Views/Org/OrgCardScreen.swift': { count: 1, why: 'the same way out of that sheet, in the bar of its Card view' },
   'Talk/TalkPanel.swift': { count: 1, why: 'the Talk panel\'s close, a sheet of its own' },
   'Markdown/FormatDrawer.swift': { count: 1, why: 'the format drawer\'s close, a panel over the keyboard' },
   'Views/Shared/ComposerSuggestList.swift': { count: 1, why: 'closes the suggestion list, a menu' },

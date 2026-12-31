@@ -13,6 +13,12 @@ final class OrgListVisit {
         var opened: Bool?
         /// Its messages (by box key) and its other folds (`Fold`).
         var open: Set<String> = []
+        /// When each reply the card had as it was first drawn in this visit was said (`OrgNewsKey`).
+        @ObservationIgnored private var first: Set<String>?
+        func drawnWith(_ t: OrgThread) -> Set<String> {
+            if first == nil { first = OrgHadOnScreen.said(t) }
+            return first ?? []
+        }
         nonisolated init() {}
 
         subscript(_ fold: Fold) -> Bool {

@@ -103,6 +103,18 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
               sent: { [weak self] in self?.carryLeftWords() }, speaks: speaks)
     }
 
+    /// Words of a card that ask him to read or decide are watched till he has had them; its head and its keys are no words of it.
+    func watchCard(_ cell: UICollectionViewCell, at path: IndexPath) {
+        guard rows.indices.contains(path.item), rows[path.item].card != nil else { return OrgHadOnScreen.shared.leaves(ObjectIdentifier(cell)) }
+        if case .threadCard = rows[path.item].content { return OrgHadOnScreen.shared.leaves(ObjectIdentifier(cell)) }
+        OrgHadOnScreen.shared.watch(cell, sees: { [weak cell] in cell.map { OrgHadOnScreen.sees($0) } ?? false }) { [weak self, weak cell] in
+            guard let self, let cell, let at = collectionView.indexPath(for: cell), rows.indices.contains(at.item), let card = rows[at.item].card else { return true }
+            guard let foot = feet.first(where: { $0.foot.card == card.id })?.foot else { return false }
+            onAction(.card(.saw(foot)))
+            return true
+        }
+    }
+
     private var feet: [(id: String, foot: TimelineCardFoot)] { rows.compactMap { row in row.cardFoot.map { (row.id, $0) } } }
 
     /// He touched a card's box: the real field takes its place, at its height, with the keyboard.

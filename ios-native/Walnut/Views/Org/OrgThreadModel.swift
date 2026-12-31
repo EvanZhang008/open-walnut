@@ -65,64 +65,16 @@ enum OrgThreadModel {
 
     // MARK: - Exchanges
 
-    /// `replyIsCard`: the experiment threads_reply_is_card is in force (`OrgThreadEntries.inForce`):
-    /// the server's current read rules (`OrgThreadEntries.exchanges`). Off, the rules below, as ever.
-    static func exchanges(_ t: OrgThread, replyIsCard: Bool = false) -> [Exchange] {
-        if replyIsCard { return OrgThreadEntries.exchanges(t) }
-        var out: [Exchange] = []
-        let knownThrough = t.known.flatMap { k in t.messages.firstIndex { $0.id == k.through } } ?? -1
-        let ackedByHim = t.closed?.by == "human"
-        if let o = t.opener {
-            out.append(Exchange(n: 0, messages: [], answer: nil, opener: o,
-                                known: o.isHis || ackedByHim || t.messages.contains { $0.at > o.at }))
-        }
-        let m = t.messages
-        var n = 1
-        var i = 0
-        while i < m.count {
-            let first = m[i]
-            var j = i + 1
-            while j < m.count && sameAnswer(first.answer, m[j].answer) { j += 1 }
-            if let answer = first.answer {
-                // A message whose reply was not found, sent before the same reply covered a later
-                // one, was covered by it too.
-                var k = j
-                while k < m.count && m[k].answer == nil && m[k].at < answer.at {
-                    if k + 1 < m.count, sameAnswer(answer, m[k + 1].answer) { j = k + 2 }
-                    k += 1
-                }
-                while j < m.count && sameAnswer(answer, m[j].answer) { j += 1 }
-            }
-            let messages = Array(m[i..<j])
-            let answer = first.answer
-            let later = answer.map { a in m[j...].contains { $0.at > a.at } } ?? false
-            // Holding words with real words are read only by his own act (OrgHoldingAck.heldForHisAct):
-            // his read mark on them, his Acknowledge after them, or his close, as OrgThreadEntries reads them.
-            let byHisAct = answer.map { a in
-                ackedByHim || (t.ackedAt.map { $0 >= a.at } ?? false)
-                    || messages.contains { ($0.readAt.map { !$0.isEmpty && $0 >= OrgThreadEntries.seenFrom(a) }) ?? false }
-            } ?? false
-            let hisActOnly = OrgHoldingAck.heldForHisAct(answer)
-            out.append(Exchange(n: n, messages: messages, answer: answer, opener: nil,
-                                known: answer != nil && (hisActOnly ? byHisAct : later || ackedByHim || knownThrough >= i)))
-            n += messages.count
-            i = j
-        }
-        return out
-    }
-
-    private static func sameAnswer(_ a: OrgThreadMessage.Answer?, _ b: OrgThreadMessage.Answer?) -> Bool {
-        guard let a, let b else { return a == nil && b == nil }
-        return a.at == b.at && a.text == b.text
-    }
+    /// His messages with the answers that cover them, and which of those he has read (server `exchangesOf`).
+    static func exchanges(_ t: OrgThread) -> [Exchange] { OrgThreadEntries.exchanges(t) }
 
     /// The answers (and the node's first post) he has not reacted to, minus a reply shared with
     /// another thread, which reads only in the whole conversation.
-    static func unread(_ t: OrgThread, shared: Set<String> = [], replyIsCard: Bool = false) -> [Exchange] {
-        exchanges(t, replyIsCard: replyIsCard).filter { x in
+    static func unread(_ t: OrgThread, shared: Set<String> = []) -> [Exchange] {
+        exchanges(t).filter { x in
             (x.answer != nil || x.opener != nil) && !x.known && !x.messages.contains { shared.contains($0.id) }
                 // Holding words are no answer to read (OrgThreadEntries.isInterim).
-                && !(replyIsCard && OrgThreadEntries.isInterim(x))
+                && !OrgThreadEntries.isInterim(x)
         }
     }
 
@@ -232,7 +184,9 @@ enum OrgThreadModel {
         if ["answered", "needs", "pending"].contains(t.state) { t.state = "working" }
         // The server's group was drawn before his message: the phone's own rule reads it until the next read.
         t.group = nil
-        if t.status5?.messages?.values.contains(OrgKeysBelow.Status.read.rawValue) == true { return t }
+        let left = t.status5?.messages.map { Array($0.values) } ?? []
+        // One question among them is the one he answered; another waits on.
+        if left.contains(OrgKeysBelow.Status.read.rawValue) || left.filter({ $0 == OrgKeysBelow.Status.decide.rawValue }).count > 1 { return t }
         // The node's move now: never counted (server thread-groups.ts threadsForHim).
         t.shown = false
         t.counted = false

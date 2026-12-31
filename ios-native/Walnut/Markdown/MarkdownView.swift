@@ -12,6 +12,7 @@ struct MarkdownView: View {
     /// The paragraph, list and quote text style; `.markdownBodyFont(_:)` sets it for a compact
     /// place (a thread card), everything else keeps `.body`.
     @Environment(\.markdownBodyFont) private var bodyFont
+    @Environment(\.markdownWhole) private var whole
     /// The chat's greys when drawn in a chat (`WalnutPalette`), the app's brown elsewhere.
     @Environment(\.walnutPalette) private var palette
     /// Lazy only where this view is a scroll view's own content (a long plan). Inside a card, a
@@ -185,7 +186,7 @@ struct MarkdownView: View {
     /// Wrapping, row-ruled grid that scrolls sideways only when it must
     /// (`MarkdownTableView`).
     private func tableView(header: [AttributedString], rows: [[AttributedString]]) -> some View {
-        let rendered = rows.count > Self.maxRenderedTableRows
+        let rendered = !whole && rows.count > Self.maxRenderedTableRows
             ? Array(rows.prefix(Self.maxRenderedTableRows))
             : rows
         return MarkdownTableView(header: header, rows: rendered, omitted: rows.count - rendered.count)
@@ -201,6 +202,23 @@ extension EnvironmentValues {
     var markdownBodyFont: Font {
         get { self[MarkdownBodyFontKey.self] }
         set { self[MarkdownBodyFontKey.self] = newValue }
+    }
+}
+
+extension EnvironmentValues {
+    /// A page of its own shows the text: every row of a table is drawn.
+    @Entry var markdownWhole = false
+    /// Told while his finger moves a table or code sideways, for a page that has a swipe of its own.
+    @Entry var movesSideways: (@MainActor (Bool) -> Void)? = nil
+}
+
+/// On what scrolls sideways in a text (`movesSideways`).
+struct SaysSideways: ViewModifier {
+    @Environment(\.movesSideways) private var says
+    func body(content: Content) -> some View {
+        content.onScrollPhaseChange { _, phase, context in
+            says?(phase != .idle && context.geometry.contentSize.width > context.geometry.containerSize.width + 1)
+        }
     }
 }
 
@@ -307,6 +325,7 @@ struct MarkdownCodeBlockView: View {
                         .textSelection(.enabled)
                         .padding(12)
                 }
+                .modifier(SaysSideways())
             }
         }
         .background(Color(.secondarySystemBackground), in: Theme.Radius.shape(Theme.Radius.sm))

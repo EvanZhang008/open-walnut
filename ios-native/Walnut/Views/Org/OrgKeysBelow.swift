@@ -46,7 +46,7 @@ enum OrgKeysBelow {
     static func status(_ b: OrgThreadBoxes.Box, earlier: Bool, closed: Bool, writing: Bool = false, served: [String: String]? = nil, finished: Bool = false) -> Status {
         // The user's words on their way are at work, whatever the thread was till now.
         if b.sending != nil { return .wip }
-        if !writing, !earlier, !closed, b.stillWaits, b.ack == nil { return waiting(b, served: served, finished: finished) }
+        if !writing, !earlier, !closed, b.stillWaits, b.ack == nil { return b.says ?? waiting(b, served: served, finished: finished) }
         // The one message it draws says its own.
         if !writing, let own = b.status ?? (b.named == nil ? nil : "acknowledged") { return keyed(Status(rawValue: own) ?? .acknowledged, b) }
         if !writing, let s = servedWord(b, served) { return keyed(s, b) }
@@ -85,15 +85,6 @@ enum OrgKeysBelow {
         return said.isSubset(of: ["wait", "acknowledged"]) ? .wait : .wip
     }
 
-    /// The last thing he asked in `run` has no answer yet: it says so where its status stands (the web's
-    /// request-more-answers.ts owedIn). His short word on an answer asks nothing. Pure.
-    static func owed(in run: [OrgThreadBoxes.Box]) -> Bool {
-        func says(_ b: OrgThreadBoxes.Box) -> Bool { !(b.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        let asked = run.flatMap(\.messages).filter { $0.reactsTo == nil || $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.map(\.at).max() ?? ""
-        return !run.contains { says($0) && $0.at > asked } && run.contains { !says($0) && !$0.messages.isEmpty && ($0.handedTo ?? []).isEmpty && $0.waits }
-    }
-    static let noReplyWords = "No reply yet"
-
     /// The card's own status: the server's (`status5`), made to agree with its conversations: it asks
     /// him to read exactly when one of them does, or the card draws a key outside them
     /// (`cardKey`). `decided`: he answered its decision just now, and the row still says as before his
@@ -114,8 +105,8 @@ enum OrgKeysBelow {
 
     /// A conversation he is done with (acknowledged, put aside) is one line till he opens it, never a
     /// decision (2026-12-23: acknowledged conversations were still drawn whole), nor a
-    /// question of his still at work: he looks for its answer there (web quietBox). Pure.
-    static func quiet(_ b: OrgThreadBoxes.Box, status: Status) -> Bool { b.kind != .decision && !status.asksHim && status != .wip }
+    /// question of his still at work: he looks for its answer there (web quietBox), nor the last of a Request at work. Pure.
+    static func quiet(_ b: OrgThreadBoxes.Box, status: Status) -> Bool { b.kind != .decision && !status.asksHim && status != .wip && !b.wip }
 
     /// A card that asks nothing of him is one line, whatever it holds and in every group (2026-12-23, web
     /// thread-fold). `status`: the card's own. Never one he just answered (`answered`: its choice is
@@ -141,20 +132,22 @@ enum OrgKeysBelow {
 
     /// The card's "Acknowledge n replies": the conversations that ask him to read, less those he greyed
     /// (`greyed`); one drawn as a line, or being
-    /// written now (`writing`), has no key of its own and is not counted (web CardAckAll). Nil: no
-    /// key (fewer than two, or a closed card). Pure.
-    static func ackAll(_ boxes: OrgThreadBoxes.Boxes?, closed: Bool, greyed: Set<String>, served: [String: String]? = nil, writing: String? = nil) -> AckAll? {
+    /// written now (`writing`), has no key of its own and is not counted (web CardAckAll), nor is one that has not been on his screen
+    /// (`had`, `OrgHadOnScreen`). Nil: no key (fewer than two, or a closed card). Pure.
+    static func ackAll(_ boxes: OrgThreadBoxes.Boxes?, closed: Bool, greyed: Set<String>, served: [String: String]? = nil, writing: String? = nil,
+                       had: (OrgThreadBoxes.Box) -> Bool = { _ in true }) -> AckAll? {
         guard !closed, let boxes else { return nil }
-        let all = boxes.open.filter { b in
+        let asks = boxes.open.filter { b in
             guard b.key != writing else { return false }
             return b.ack.map { greyed.contains($0.id) } == true || !quiet(b, status: status(b, earlier: false, closed: false, served: served))
-        }.compactMap(\.ack)
+        }.filter { $0.ack != nil }
+        let seen = asks.filter { b in b.ack.map { greyed.contains($0.id) } == true || had(b) }, all = seen.compactMap(\.ack)
         guard all.count >= ackAllMin else { return nil }
         let left = all.filter { !greyed.contains($0.id) }
         var named = 0
-        // He is through with none of it while something he asked there has no answer.
-        let owes = boxes.open.contains { owed(in: [$0]) && status($0, earlier: false, closed: false, served: served) == .wip }
-        return left.isEmpty ? (owes ? nil : .done) : .reads(Array(left.prefix(while: { named += $0.ids.count; return named <= ackAllMax })))
+        // He is not through with the card while his last words there are at work.
+        let owes = boxes.open.contains { $0.kind == .waiting && status($0, earlier: false, closed: false, served: served) == .wip }
+        return left.isEmpty ? (owes || seen.count < asks.count ? nil : .done) : .reads(Array(left.prefix(while: { named += $0.ids.count; return named <= ackAllMax })))
     }
 
     static func ackAllLabel(_ n: Int) -> String { "Acknowledge \(n) \(n == 1 ? "reply" : "replies")" }

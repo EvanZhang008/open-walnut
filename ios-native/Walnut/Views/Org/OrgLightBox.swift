@@ -35,6 +35,8 @@ struct OrgLightBox: View {
     var live: OrgCardStreamLive.BoxLive? = nil
     var taskOf: (String) -> (title: String, working: Bool)? = { _ in nil }
     let acts: OrgLightActs
+    /// Its words alone, for a page that draws its name, its ground and its keys itself (`OrgCardPiece`).
+    var bare = false
 
     @OrgOpened private var his
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -47,8 +49,12 @@ struct OrgLightBox: View {
     private var saidKey: String { "\nsaid\n\(box.key)" }
 
     var body: some View {
+        if bare { VStack(alignment: .leading, spacing: 8) { words }.frame(maxWidth: .infinity, alignment: .leading) } else { whole }
+    }
+
+    private var whole: some View {
         let _ = OrgThreadsPerf.count(.boxRow)
-        VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) { words }
                 .padding(.horizontal, row.plain && ended == nil ? 0 : 11)
                 .padding(.top, 10)
@@ -69,21 +75,22 @@ struct OrgLightBox: View {
     @ViewBuilder
     private var words: some View {
         let titled = row.titled
-        if titled.title != nil || titled.about != nil { heading(titled.title, about: titled.about, first: true) }
+        let title = bare ? nil : titled.title, called = bare ? row.name : titled.title
+        if title != nil || titled.about != nil { heading(title, about: titled.about, first: true) }
         ForEach(box.messages, id: \.drawnId) { m in
             let later = row.later[m.id]
             if let later { heading(later.title, about: later.about, first: false).padding(.top, 4) }
             if let to = row.replyTo[m.id] { note("Reply to: \(to)", id: "org.thread.box.replyTo").lineLimit(1) }
-            if !OrgThreadRequestTitle.isTitle(m, later?.title ?? (m.id == box.messages.first?.id ? titled.title : nil)) {
+            if !OrgThreadRequestTitle.isTitle(m, later?.title ?? (m.id == box.messages.first?.id ? called : nil)) {
                 OrgLightHisWords(message: m, time: orgBoxClock(m.at, now: now), open: his.isOpen([wordsKey + m.id])) {
                     his.set([wordsKey + m.id], open: !his.isOpen([wordsKey + m.id]))
                 }
             }
             MessageReactionChips(reactions: m.reactions)
         }
-        if let question = box.asks(on: thread) {
+        if let question = box.asks(on: thread), !bare || (row.state != .decides && !OrgThreadRequestTitle.same(question, row.name)) {
             Text(MarkdownParser.inline(question)).font(.headline).fixedSize(horizontal: false, vertical: true)
-                .handlingFilePathLinks().accessibilityIdentifier("org.thread.box.question")
+                .handlingFilePathLinks().accessibilityIdentifier("org.thread.box.question").modifier(OrgSightMark(thread.id, box))
         }
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -91,6 +98,7 @@ struct OrgLightBox: View {
                     .font(.footnote)
                     .foregroundStyle(OrgLightLook.quiet)
                     .accessibilityIdentifier("org.thread.box.time")
+                if box.wip, live == nil { OrgLightWip(draft: acts.draft(row), dot: true).font(.footnote) }
                 Spacer(minLength: 0)
                 if live == nil { menu }
             }
@@ -99,12 +107,13 @@ struct OrgLightBox: View {
             .zIndex(1)
             if let live {
                 OrgCardLiveWords(slot: live.slot, sid: live.sid)
-            } else if let text = box.text, !text.isEmpty {
+            } else if let text = box.text, !text.isEmpty, !bare || row.asks(on: thread).map({ OrgThreadRequestTitle.same($0, text) }) != true {
                 LetterMarkdownBody(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(text), listHidden: ServerClientSettings.shared.listHidden))
                     .linked(from: source)
                     .markdownBodyFont(.body)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("org.thread.box.text")
+                    .modifier(OrgSightMark(thread.id, box))
             }
         }
         if let over = box.over { note(over, id: "org.thread.box.over") }
@@ -164,6 +173,14 @@ struct OrgLightBox: View {
     private var foot: some View {
         if let d = row.decision, row.state == .decides || ended != nil {
             decision(d)
+        } else if case .over(let why) = row.state {
+            OrgLightStatus(words: why, asks: false)
+                .foregroundStyle(OrgLightLook.quiet)
+                .accessibilityIdentifier("org.thread.box.status")
+                .modifier(OrgLightKeyRoom())
+                .padding(EdgeInsets(top: 7, leading: 11, bottom: 8, trailing: 11))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(OrgLightFoot(handled: false))
         } else if row.state != .plain, row.state != .words {
             VStack(alignment: .leading, spacing: 6) {
                 // Its keys keep their room, whatever stands in it.
@@ -419,6 +436,19 @@ struct OrgLightReplyKey: View {
             .buttonStyle(.orgLight(holds ? .tinted : .quiet))
             .accessibilityValue(holds ? "Holds words you have not sent" : "")
             .accessibilityIdentifier("org.thread.box.reply")
+        }
+    }
+}
+
+/// Its Request is worked on. Never beside words of his there that did not go.
+struct OrgLightWip: View {
+    let draft: String
+    /// It stands after a time.
+    var dot = false
+    @Environment(\.orgLightPage) private var page
+    var body: some View {
+        if page?.look.unsent.contains(draft) != true {
+            Text("\(dot ? "\u{00B7} " : "")\(OrgStatusWords.wip)").foregroundStyle(OrgLightLook.quiet).accessibilityIdentifier("org.thread.box.wip")
         }
     }
 }

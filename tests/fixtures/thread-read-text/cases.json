@@ -1,5 +1,5 @@
 {
-  "about": "Whether he read a summary is judged the same on the stored thread and on what a client is sent (thread-reply-view.ts drawnSummary): by its read mark (entriesRead) on the server and the page. The phone app still times his reading too, on expected.readText. Invented garden data; read by tests/core/org/thread-read-text-parity.test.ts and meant for the phone parity test too.",
+  "about": "Whether he read a summary is judged the same on the stored thread and on what a client is sent (thread-reply-view.ts drawnSummary): by its read mark (entriesRead), on the server, the page and the phone. Invented garden data; read by tests/core/org/thread-read-text-parity.test.ts and meant for the phone parity test too.",
   "now": "2026-12-01T10:00:00.000Z",
   "cases": [
     {

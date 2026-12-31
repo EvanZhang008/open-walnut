@@ -62,24 +62,24 @@ enum OrgThreadHeld: Equatable {
         }
     }
 
-    /// Sends it. `pressedAgo`: how long ago he pressed it, for one that waited here. `letter`: the letter as the server has it then. A refusal says why in the words the card shows (`Not sent: ...`).
-    static func send(_ way: Way, images: [ImagePayload], messageId: String, pressedAgo: Int? = nil,
+    /// Sends it. `pressedAgo`: how long ago he pressed it, for one that waited here. `drew`: how far the thread's card he sent it from went. `letter`: the letter as the server has it then. A refusal says why in the words the card shows (`Not sent: ...`).
+    static func send(_ way: Way, images: [ImagePayload], messageId: String, pressedAgo: Int? = nil, drew: String?,
                      letter: @MainActor (LetterActionResult) -> Void = { _ in }) async throws -> OrgDecisionAck.Receipt {
         do {
             switch way {
             case .letterOption(let id, let action, let words):
                 // The option is on the letter whatever became of the message that tells its task.
-                let r = try await WalnutAPI().answerLetter(id: id, actionId: action, freeText: words, images: images)
+                let r = try await WalnutAPI().answerLetter(id: id, actionId: action, freeText: words, images: images, drew: drew)
                 return r.delivery?.isHeldForMac == true ? .queued : .taken
             case .letterWords(let id, let text):
                 guard !text.isEmpty else { throw refusal("Not sent: add a few words to go with the picture.") }
-                let r = try await WalnutAPI().replyToLetter(id: id, text: text, clientId: messageId, images: images), receipt = OrgDecisionAck.receipt(r.delivery)
+                let r = try await WalnutAPI().replyToLetter(id: id, text: text, clientId: messageId, images: images, drew: drew), receipt = OrgDecisionAck.receipt(r.delivery)
                 await letter(r)
                 if receipt == .failed { throw notHandedOn }
                 return receipt
             case .board(let owner, let id, let option, let text):
                 guard option != nil || text != nil else { throw refusal("Not sent: add a few words to go with the picture.") }
-                try await WalnutAPI().answerBoardChoice(owner: owner, choiceId: id, option: option, text: text, images: images, pressedAgo: pressedAgo)
+                try await WalnutAPI().answerBoardChoice(owner: owner, choiceId: id, option: option, text: text, images: images, pressedAgo: pressedAgo, drew: drew)
                 return .taken
             }
         } catch let error as APIError {

@@ -90,7 +90,7 @@ enum OrgThreadItems {
             for r in replies?.list ?? [] {
                 guard let id = idOf(r, first: t.opener?.id), let name = nameOf(r, req, node) else { return false }
                 out.append(Item(id: id, at: r.at, reply: r, head: head, req: req, reqNode: node, name: name,
-                                status: served[id] ?? (r.acted != nil || r.onlyTells ? "acknowledged" : "read")))
+                                status: asksNoMore(r, in: t) != nil ? "acknowledged" : served[id] ?? (r.acted != nil || r.onlyTells ? "acknowledged" : "read")))
             }
             return true
         }
@@ -183,7 +183,9 @@ enum OrgThreadItems {
     /// `aside`: each question that waits stands as itself (the lighter page).
     static func boxes(_ t: OrgThread, decides: Bool, bodyless: Bool = false, question: String? = nil, sending: [OrgThreadSent] = [], aside: Bool = false, unlisted: Bool = false) -> OrgThreadBoxes.Boxes? {
         guard let items = of(t, unlisted: unlisted) else { return nil }
-        let picks = Self.picks(items)
+        let picks = Self.picks(items), requests = OrgThreadHeadings.requests(of: t)
+        /// The last box of each Request.
+        var last: [String: String] = [:]
         let closed = t.closed != nil
         let node = items.filter { $0.message == nil }
         let newest = node.last?.id, newestWords = node.last { $0.reply?.onlyTells != true }?.id
@@ -196,9 +198,9 @@ enum OrgThreadItems {
             if let m = x.message { his.append(m); continue }
             let working = x.reply?.onlyTells == true
             // Progress says nothing for him, and his question still waits for what comes after it.
-            let (lines, passed) = working && x.id != newest ? ([], []) : said(&his, before: x, on: t)
+            let (lines, passed) = working && x.id != newest ? ([], []) : said(&his, before: x, on: t, requests)
             // Asked before these and answered past, with no reply of its own: never in another question's box.
-            out.earlier += waiting(passed, [], on: t)
+            out.earlier += waiting(passed, [], on: t, requests)
             let unread = !closed && (x.status == "read" || x.status == "wait")
             var b = OrgThreadBoxes.Box(key: lines.first?.id ?? x.id, kind: kind(x.reply), messages: lines,
                                        text: x.reply?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? question, at: x.at, asked: lines.first?.at)
@@ -209,12 +211,13 @@ enum OrgThreadItems {
             b.status = closed ? "acknowledged" : x.status
             if b.status == "acknowledged" { b.did = did(x.reply, in: t) }
             if b.status == "wait" { b.snoozedUntil = (x.reply?.snoozed ?? (x.reply?.from == "opener" ? t.opener?.snoozed : nil))?.until }
-            b.named = .init(re: x.head ?? "description", reply: x.reply?.name, copies: x.copies.map(ack))
+            b.named = .init(re: x.head ?? "description", reply: x.reply?.name, id: x.id, copies: x.copies.map(ack))
             b.named?.asksToo = x.id == put || (x.reply?.kind == "ask" && x.status == "wait") || (aside && besides(x, card))
             b.answer = x.reply.map { .init(text: $0.text, at: $0.at, sid: $0.sid, host: $0.host, interim: working ? true : nil, handedTo: $0.handedTo) }
             b.handedTo = x.reply?.handedTo.flatMap { $0.isEmpty ? nil : $0 }
             b.waits = !working || (x.id == newest && !closed)
             b.cut = x.cut || (x.reply == nil && OrgThreadEntries.descriptionCut(t))
+            if let its = requests.of(x.id, under: x.head) { last[its] = b.key }
             if decides, x.decision {
                 // Another that stands beside the card's own is its words: the card's choices are none of its.
                 guard x.id == card?.id else { out.open.append(b.asUpdate); continue }
@@ -227,12 +230,19 @@ enum OrgThreadItems {
             // folds that behind Earlier, where the phone draws no key).
             if b.ack != nil || x.id == newest || x.id == newestWords { out.open.append(b) } else { out.earlier.append(b) }
         }
-        out.open += waiting(his, sending, on: t).map { b in
+        let left = waiting(his, sending, on: t, requests).map { b in
             var b = b
             b.picked = picks.intersection(b.messages.map(\.id))
             return b
         }
-        if decides, out.decision == nil, put == nil {
+        for b in left where !b.onlyPicked { if let its = b.messages.lazy.compactMap(requests.of).first { last[its] = b.key } }
+        // A Request that is worked on says so on its last box, which stands in sight.
+        let works = closed ? [] : Set(last.filter { requests[$0.key]?.works == true }.values)
+        for b in out.earlier where works.contains(b.key) { out.open.insert(b, at: out.open.firstIndex { $0.at > b.at } ?? out.open.count) }
+        out.earlier.removeAll { works.contains($0.key) }
+        out.open = (out.open + left).map { b in var b = b; b.wip = works.contains(b.key); return b }
+        if let d = out.decision { out.decision?.wip = works.contains(d.key) }
+        if decides, out.decision == nil, put == nil, card?.reply.flatMap({ asksNoMore($0, in: t) }) == nil {
             var b = OrgThreadBoxes.Box(key: OrgAckStay.decisionBox, kind: .decision, messages: [], text: question, at: t.replyAt ?? "")
             b.status = "decide"
             b.cut = OrgThreadEntries.descriptionCut(t)
@@ -243,7 +253,7 @@ enum OrgThreadItems {
             if let d = out.decision { out.open.append(d.asUpdate); out.decision = nil }
             out.earlier += out.open.filter { $0.ack == nil && $0.sending == nil }
             out.open.removeAll { $0.ack == nil && $0.sending == nil }
-        } else if out.decision == nil, !out.open.contains(where: { $0.ack != nil || $0.stillWaits || $0.sending != nil }) {
+        } else if out.decision == nil, !out.open.contains(where: { $0.ack != nil || $0.stillWaits || $0.sending != nil || $0.wip }) {
             // Nothing on it is open.
             out.earlier += out.open
             out.open = []
@@ -254,7 +264,7 @@ enum OrgThreadItems {
     /// Whether his line `m` goes on in the box of `lines`, the ones right before it: one he typed in no box, or in
     /// theirs, of the same request. What he writes under another question is a question of its own, whatever stands
     /// before it (server same-question.ts joinsAfter). 2026-12-26: his Reply on an answered question stood in the box
-    /// of the next one, which had no answer yet, under its time and its one "No reply yet". Pure.
+    /// of the next one, under its time. Read only for one the server puts in no Request. Pure.
     static func together(_ lines: some BidirectionalCollection<OrgThreadMessage>, _ m: OrgThreadMessage) -> Bool {
         if let re = m.re, !lines.contains(where: { $0.id == re || ($0.re == re && $0.replyTo == m.replyTo) }) { return false }
         if m.reactsTo != nil { return true }
@@ -262,11 +272,17 @@ enum OrgThreadItems {
         return before.req == req && before.reqNode == m.reqNode
     }
 
-    /// His lines nothing came after, `his` and those on their way, one box for each question (`together`). Pure.
-    static func waiting(_ his: [OrgThreadMessage], _ sending: [OrgThreadSent], on t: OrgThread) -> [OrgThreadBoxes.Box] {
+    /// His lines nothing came after, `his` and those on their way, one box for each Request the server puts
+    /// them in, or for each question (`together`). Pure.
+    static func waiting(_ his: [OrgThreadMessage], _ sending: [OrgThreadSent], on t: OrgThread, _ requests: OrgRequests) -> [OrgThreadBoxes.Box] {
+        func request(_ m: OrgThreadMessage) -> String? { requests.served.isEmpty ? nil : requests.of(m) }
         var runs: [[OrgThreadMessage]] = []
         // His Acknowledge of a decision asks nothing: no words of his wait there, and no work of the agent's.
         for m in his + sending.compactMap(\.message) where !OrgDecisionAck.reads(m.text) {
+            if let its = request(m) {
+                if let i = runs.firstIndex(where: { request($0[0]) == its }) { runs[i].append(m) } else { runs.append([m]) }
+                continue
+            }
             if let last = runs.last, together(last, m) { runs[runs.count - 1].append(m) } else { runs.append([m]) }
         }
         return runs.map { lines in
@@ -274,7 +290,8 @@ enum OrgThreadItems {
             let filed = lines.last { m in !own.contains { $0.message?.id == m.id } }
             var b = OrgThreadBoxes.Box(key: lines[0].id, kind: .waiting, messages: lines, text: nil, at: lines.last!.at, asked: lines[0].at)
             b.named = .init(re: (filed ?? lines.last!).id, reply: nil)
-            b.waits = t.closed == nil && lines.contains { $0.reactsTo == nil && OrgThreadEntries.toldWaits(t, $0) }
+            b.says = requests[lines.lazy.compactMap(request).first]?.waits
+            b.waits = t.closed == nil && (b.says.map { $0 != .acknowledged } ?? lines.contains { $0.reactsTo == nil && OrgThreadEntries.toldWaits(t, $0) })
             b.sending = own.map(\.stage).min { $0.rawValue < $1.rawValue }
             return b
         }
@@ -284,12 +301,30 @@ enum OrgThreadItems {
     /// both as his answer, at the time of his message). One he answered on another card has no message of his here:
     /// the option is the question's own record. Nil: a plain Acknowledge, or nothing.
     static func did(_ r: OrgThreadReply?, in t: OrgThread) -> OrgStatusWords.Did? {
+        if let r, let why = asksNoMore(r, in: t) { return .over(why) }
         guard let r, let acted = r.acted else { return nil }
         if acted.how == "reply" { return .replied }
         guard acted.how == "choice" else { return nil }
         guard let said = t.messages.first(where: { $0.at == acted.at })?.text else { return .chose(acted.pick?.label) }
         // An option takes the words he typed with it: they stand under it in his message.
         return r.options?.first { said == $0 || said.hasPrefix("\($0)\n") }.map { .chose($0) } ?? .replied
+    }
+
+    /// What `r` says of itself where the server says it waits no more with no answer of his (`Status5.ended`), in the web's words
+    /// (decision-ended.ts endedOf, endedWord): the same question put again elsewhere, another put after it here, or taken back. Nil: not so. Pure.
+    static func asksNoMore(_ r: OrgThreadReply, in t: OrgThread) -> String? {
+        guard let ended = t.status5?.ended, let id = idOf(r, first: t.opener?.id), ended.how[id] == "history" else { return nil }
+        let all = ([t.opener?.replies] + t.messages.map(\.replies)).map { $0?.list ?? [] }
+        let home = all.firstIndex { $0.contains { idOf($0, first: t.opener?.id) == id } }
+        func after(_ x: OrgThreadReply) -> Bool { x.kind == "ask" && x.at > r.at }
+        if let ask = r.askId, all.indices.contains(where: { i in i != home && all[i].contains { after($0) && $0.askId == ask } }) { return OrgStatusWords.askedAgain }
+        let newer = home.map { all[$0].filter(after) } ?? []
+        guard !newer.isEmpty else { return OrgStatusWords.noLongerAsked }
+        // One letter or Board choice the thread still holds, known by its very choices.
+        let held = [t.letter.flatMap { $0.done == true || $0.off == true ? nil : $0.options.map(\.label) },
+                    t.choice.flatMap { $0.done == true || $0.off == true ? nil : $0.options.map(\.label) }].compactMap { $0 }
+        func item(_ x: OrgThreadReply) -> Bool { x.choices.map { held.contains($0.list.map(\.label)) } ?? false }
+        return newer.contains(where: item) && (r.choices == nil || item(r)) ? OrgStatusWords.askedAnew : OrgStatusWords.replaced
     }
 
     /// Why the question of `r` asks him no more, in the web's words (request-decided.ts `over`): the server's one
@@ -321,23 +356,28 @@ enum OrgThreadItems {
 
     /// Takes off `his` the lines the node's message `x` follows: up to the last of its own request, or
     /// of one it answers too (`for`), with an "ok, thanks" after them. A question of another request that
-    /// still waits for its own reply stays, asked before those or after; `passed`: one the node answered past.
-    private static func said(_ his: inout [OrgThreadMessage], before x: Item, on t: OrgThread) -> (lines: [OrgThreadMessage], passed: [OrgThreadMessage]) {
-        func asked(_ m: OrgThreadMessage) -> Bool { m.reactsTo == nil && m.req != nil }
+    /// still waits for its own reply stays, asked before those or after; `passed`: one the node answered past. Where the server puts
+    /// both a line and `x` in a Request, that alone says whether they go together.
+    private static func said(_ his: inout [OrgThreadMessage], before x: Item, on t: OrgThread, _ requests: OrgRequests) -> (lines: [OrgThreadMessage], passed: [OrgThreadMessage]) {
+        let served = !requests.served.isEmpty, its = served ? Set(([x] + x.copies).compactMap { requests.of($0.id, under: $0.head) }) : []
+        func named(_ m: OrgThreadMessage) -> String? { its.isEmpty ? nil : requests.of(m.id) }
+        func asked(_ m: OrgThreadMessage) -> Bool { named(m) != nil || (m.reactsTo == nil && m.req != nil) }
         func own(_ m: OrgThreadMessage) -> Bool {
-            ([x] + x.copies).contains { x in
+            if let one = named(m) { return its.contains(one) }
+            return ([x] + x.copies).contains { x in
                 m.id == x.head || (asked(m) && m.reqNode == x.reqNode && ((x.head != "opener" && m.req == x.req) || x.reply?.answers?.contains(m.req!) == true))
             }
         }
         var upTo = his.count, others: [OrgThreadMessage] = []
-        if let head = x.head, head != "description" {
+        if !its.isEmpty || (x.head ?? "description") != "description" {
             upTo = (his.lastIndex(where: own) ?? -1) + 1
             while upTo < his.count, !asked(his[upTo]) { upTo += 1 }
             others = his.prefix(upTo).filter { asked($0) && !own($0) }
         }
         let lines = his.prefix(upTo).filter { m in !others.contains { $0.id == m.id } && !OrgDecisionAck.reads(m.text) }
-        his = others.filter { OrgThreadEntries.toldWaits(t, $0) } + his.dropFirst(upTo)
-        return (lines, others.filter { !OrgThreadEntries.toldWaits(t, $0) })
+        func stays(_ m: OrgThreadMessage) -> Bool { named(m) != nil || OrgThreadEntries.toldWaits(t, m) }
+        his = others.filter(stays) + his.dropFirst(upTo)
+        return (lines, others.filter { !stays($0) })
     }
 
     // MARK: - His Acknowledge, before the server answers
@@ -406,19 +446,20 @@ enum OrgThreadItems {
         return t
     }
 
-    /// What the user sends in a Request is for all that the card drew there (server request-replied.ts): every reply up to `upTo` is read
+    /// What the user sends from a card is for all that it drew in that Request (server request-replied.ts): every reply up to `upTo` is read
     /// by it, and `decisions`, the other questions that wait there too.
-    struct Reach: Equatable { let upTo: String; let decisions: Bool }
+    /// What he says in the chat and an agent files here is no send of a card: it ends a question only where the server says so (`status5`).
+    /// `not`: what of it had not been on his screen (`OrgHadOnScreen`).
+    struct Reach: Equatable { let upTo: String; var not: Set<String> = []; let decisions: Bool }
 
-    /// How far `words` reach on `t`. Typed words are for all of the Request, for the agent asks again what
-    /// it still needs; a pressed option (`pick`), or its name alone, with no words beside it, answers its one question, and the others wait on.
-    /// Nil: a plain "ok, thanks", for the one reply. `drew`: how far the card on screen went (`drawn_to`).
+    /// How far `words` reach on `t`. The user's own words, whatever they are, are for all of the Request, for the agent asks again what
+    /// it still needs; an option he pressed (`pick`), or its name alone, with no words beside it, answers its one question, and the others wait on.
+    /// Nil: his Acknowledge of one question, which is for that one. `drew`: how far the card before him went (`drawn_to`).
     static func reach(_ words: String, pick: String?, on t: OrgThread, drew: String? = nil) -> Reach? {
-        // An Acknowledge of one question is for that one.
         if OrgDecisionAck.reads(words) { return nil }
         let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
         let named = said == pick || t.options?.contains { $0.label == said } == true || of(t)?.contains { $0.reply?.options?.contains(said) == true } == true
-        return !named && OrgPlainReaction.reads(words) ? nil : .init(upTo: drew ?? OrgThreadModel.stamp(Date()), decisions: !named)
+        return .init(upTo: drew.map(OrgDrew.time) ?? OrgThreadModel.stamp(Date()), not: OrgDrew.not(drew), decisions: !named)
     }
 
     /// What his answer to the question `ask` reads beside it. None for a letter's or a Board's: that answer is no message in a Request.
@@ -431,17 +472,24 @@ enum OrgThreadItems {
     /// `ids`, and with them what `reach` reads of the same Request. A reply he put aside stays.
     static func ofRequest(_ t: OrgThread, of ids: [String], _ reach: Reach) -> [String] {
         func names(_ i: Item) -> [String] { ([i] + i.copies).compactMap(\.name) }
-        let all = of(t) ?? []
-        guard let head = all.first(where: { names($0).contains(where: ids.contains) })?.head,
-              let request = OrgThreadHeadings.requests(of: t).first(where: { $0.ids.contains(head) }) else { return ids }
-        let rest = all.filter { i in (i.status == "read" || (reach.decisions && i.status == "decide")) && max(i.at, i.reply?.filedAt ?? i.at) <= reach.upTo && i.head.map(request.ids.contains) == true }
+        let all = of(t) ?? [], requests = OrgThreadHeadings.requests(of: t)
+        func request(_ i: Item) -> String? { requests.of(i.id, under: i.head) }
+        guard let its = all.first(where: { names($0).contains(where: ids.contains) }).flatMap(request) else { return ids }
+        let rest = all.filter { i in (i.status == "read" || (reach.decisions && i.status == "decide")) && max(i.at, i.reply?.filedAt ?? i.at) <= reach.upTo && !reach.not.contains(i.id) && request(i) == its }
         return ids + rest.flatMap(names).filter { !ids.contains($0) }
     }
 
     /// The thread once the server took his words on the reply `ids` names, its copies with it (server
     /// boxFollowUpOn): that one read, and with nothing left to read it is the node's turn.
     static func afterWords(_ t: OrgThread, on ids: [String], now: String) -> OrgThread {
+        /// The question its card waits on.
+        func asks(_ t: OrgThread) -> Bool { t.state == "needs" && of(t).flatMap { cards($0, t) }?.status == "decide" }
+        let asked = asks(t)
         var t = reading(t, ids: Set(ids), now: now, how: "reply")
+        if asked, !asks(t) {
+            // They ended it: the card waits on another that is open, or what is left is his to read.
+            if let r = of(t)?.last(where: \.decision)?.reply { t = asking(t, r) } else { t.state = "answered" }
+        }
         if let left = left(t), left != "wait" { t.status5?.thread = left; return t }
         t.state = "working"
         t.status5?.thread = "wip"
@@ -508,6 +556,8 @@ extension OrgThreadBoxes.Box {
     struct Named: Equatable {
         let re: String
         let reply: String?
+        /// The message it draws (`OrgThreadItems.Item.id`).
+        var id: String? = nil
         /// The same reply where it is filed too: his words read it there as well.
         var copies: [OrgThreadAckSeen] = []
         /// A question of its own beside the card's, or the card's put aside: never words that only say the card's again.
@@ -523,6 +573,8 @@ extension OrgThreadBoxes.Box {
         if b.messages.isEmpty { b.asked = nil }
         return b
     }
+    /// What it says of itself where it asks him no more and he did nothing on it.
+    var asksNoMore: String? { if case .over(let why)? = did { return why }; return nil }
     /// Nothing of it is left to draw till its answer comes; it still counts as his words waiting.
     var onlyPicked: Bool { kind == .waiting && !messages.isEmpty && drawn.messages.isEmpty }
 
@@ -533,6 +585,9 @@ extension OrgThreadBoxes.Box {
     }
     /// A decision drawn as its words, its choices elsewhere.
     fileprivate var asUpdate: Self { var b = self; b.kind = .update; return b }
+    /// What stands under his words that nothing came after: how far their send got, or that their Request is worked on, where
+    /// the server says so.
+    var waitsWord: String? { sending?.word ?? (wip ? OrgStatusWords.wip : nil) }
     /// His lines, or holding words, with the answer still to come.
     var stillWaits: Bool { waits && (kind == .waiting || kind == .holding) }
 }

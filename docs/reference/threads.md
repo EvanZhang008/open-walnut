@@ -916,6 +916,8 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   fewer than two are left to read together that key is not there, nor any room for it: one that comes takes no width of the Reply field. On
   today's card, which draws an answer as it comes, the head says "1 new" of what came since the card was drawn (the same `NewsKey`), and a
   press goes to it. On the lighter card, once its head is over the view, the bar says it beside the card's name (`ThreadLightWhere.tsx`).
+  The phone goes by the rule below and sends the same field, on every look of its cards and in the chat (`OrgHadOnScreen.swift`,
+  `OrgHadOnScreenTests`).
   **His pick and his Reply go by the same record**, in the list, the Card view and the chat: what stood on his screen of that Request before
   his act is read with it and greys at once; what did not stays unread and keeps its key; another Request is not touched. The send says how
   far the card went and names what of it was not on his screen, in one field (`drewTo`, `src/core/org/box-ref.ts` `drewLess`; the page fills
@@ -2859,7 +2861,10 @@ project's leaders; on a VP the projects; on a leader the tasks below it. It read
   of cards that still need him, without what is hidden; the foot says how many are hidden.
 - **On the phone** (`OrgThreadPlaces.swift`, pure; `OrgThreadPlacesView.swift`): one Filter key at the top of
   the list opens the same places in a sheet. `OrgThreadPlaces.now` narrows the groups every view of the list
-  draws. Pending triage stays whole, and the thread his own words just went to stays in sight.
+  draws. Pending triage stays whole, and the thread his own words just went to stays in sight. The key of the Card view
+  (`threads_card_view`, the same switch as the web's)
+  stands at the right of the same row, and that view goes through the same threads: with nothing left there it says what
+  the list says, with the same way back, and another choice keeps what he did there and what still waits for its Undo.
 
 **Card** (2026-12-30, `threads_card_view`, off by default and on its own switch; `OneCardView.tsx`): one
 thing at a time, filling the pane. It draws the list's own parts (an item of By conversation, or a whole

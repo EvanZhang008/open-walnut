@@ -23,7 +23,7 @@ struct OrgThreadSent: Equatable {
     var asks = false
 
     /// What he did on one reply: his words, or the choice he took.
-    struct On: Equatable {
+    struct On: Codable, Equatable {
         /// The box it stands in, and which reply that box drew then: a box can come to draw another.
         let box: String
         let reply: String
@@ -34,6 +34,8 @@ struct OrgThreadSent: Equatable {
         var visit: UUID? = nil
         /// That reply's own id; nil: a question no reply holds.
         var id: String? = nil
+        /// The one thing it answers (`OrgLightCard.thing`).
+        var thing: String? = nil
 
         /// `t` still lists it as his to decide.
         func asks(on t: OrgThread) -> Bool {
@@ -57,7 +59,7 @@ struct OrgThreadSent: Equatable {
     var stage: Stage { held ? .held : takenAt == nil ? .sending : .taken }
 
     /// One the server holds, as it was drawn at his press.
-    init(held message: OrgThreadMessage, key: String) { row = message.id; self.message = message; self.key = key; held = true }
+    init(held message: OrgThreadMessage, key: String, on: On? = nil) { row = message.id; self.message = message; self.key = key; held = true; self.on = on }
 
     /// `text` as a message of `t`, the newest there. `ref`: what he wrote it on.
     init(_ text: String, on t: OrgThread?, ref: OrgThreadBoxes.Ref?, says: On? = nil, now: Date) {

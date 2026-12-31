@@ -28,14 +28,18 @@ extension WalnutAPI: LetterReplyTransport {
     func replyToLetter(
         id: String, text: String, clientId: String, images: [ImagePayload] = []
     ) async throws -> LetterActionResult {
-        struct Body: Encodable {
-            let text: String
-            let clientId: String
-            let images: [ImagePayload]?
-        }
+        try await replyToLetter(id: id, text: text, clientId: clientId, images: images, drew: nil)
+    }
+
+    struct LetterReplyBody: Encodable { let text: String; let clientId: String; let images: [ImagePayload]?; let threadDrewTo: String? }
+
+    /// `drew`: how far the thread's card he wrote it on went. Nil: the letter's own page.
+    func replyToLetter(
+        id: String, text: String, clientId: String, images: [ImagePayload], drew: String?
+    ) async throws -> LetterActionResult {
         return try await send(
             "POST", "/human-inbox/\(escape(id))/human-reply",
-            body: Body(text: text, clientId: clientId, images: images.isEmpty ? nil : images),
+            body: LetterReplyBody(text: text, clientId: clientId, images: images.isEmpty ? nil : images, threadDrewTo: drew),
             timeout: 45
         )
     }

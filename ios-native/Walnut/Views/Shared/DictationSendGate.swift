@@ -119,29 +119,9 @@ final class DictationSendGate {
         isWaiting = true
         pending = action
         AppLog.info("voice", "send waits for dictation", ["boxes": String(busy.count)])
-        // Every box is told to finish at once (a take still recording stops now,
-        // not after another box's words came back); the words go in box by box.
-        let finishing = busy.map { box in
-            (box, Task { @MainActor in await box.voice.finishForSend() })
-        }
+        let landing = lands(busy)
         return Task { @MainActor [weak self] in
-            var outcome: Outcome = .sentAfterWords
-            for (box, finish) in finishing {
-                switch await finish.value {
-                case .words(let words):
-                    // Always into the box, cancelled or not: the take is spoken.
-                    box.insert(words)
-                case .landed:
-                    break
-                case .drained:
-                    if outcome == .sentAfterWords { outcome = .heldForReview }
-                case .failed, .idle:
-                    // `.idle` here means the take ended some other way between the
-                    // tap and now (a call cut it off and kept it for a retry): no
-                    // words from this tap.
-                    outcome = .failed
-                }
-            }
+            let outcome = await landing.value.how
             guard let self, mine == self.ticket, self.isWaiting else { return .cancelled }
             if outcome == .sentAfterWords {
                 // Keep the wait cancellable through the final render turn: a
@@ -161,6 +141,58 @@ final class DictationSendGate {
             action?(true)
             return outcome
         }
+    }
+
+    /// How the takes ended: `.sentAfterWords` when the words of this tap are all there.
+    struct Heard: Equatable {
+        var how = Outcome.sentAfterWords
+        /// What he said in them.
+        var words = ""
+        /// His own Stop ended one: that puts its words in the box itself.
+        var inBox = false
+    }
+
+    /// The takes of `busy` end now, and their words go into their boxes, unless he who asked takes them himself (`inserts`).
+    private func lands(_ busy: [Box], inserts: Bool = true) -> Task<Heard, Never> {
+        // Every box is told to finish at once (a take still recording stops now,
+        // not after another box's words came back); the words go in box by box.
+        let finishing = busy.map { box in
+            (box, Task { @MainActor in await box.voice.finishForSend() })
+        }
+        return Task { @MainActor in
+            var heard = Heard()
+            for (box, finish) in finishing {
+                switch await finish.value {
+                case .words(let words):
+                    // Always into the box, cancelled or not: the take is spoken.
+                    if inserts { box.insert(words) }
+                    heard.words = VoiceDictationText.appending(words, to: heard.words) ?? heard.words
+                case .landed(let words):
+                    heard.inBox = true
+                    heard.words = VoiceDictationText.appending(words, to: heard.words) ?? heard.words
+                case .drained:
+                    if heard.how == .sentAfterWords { heard.how = .heldForReview }
+                case .failed, .idle:
+                    // `.idle` here means the take ended some other way between the
+                    // tap and now (a call cut it off and kept it for a retry): no
+                    // words from this tap.
+                    heard.how = .failed
+                }
+            }
+            return heard
+        }
+    }
+
+    /// For a screen that goes on at once (the Card view of Threads): no Send waits here, the one who sends waits for what this
+    /// gives, whose words are his send's and go into no box. Nil: nothing is dictated. It returns once no box records any more: a box that
+    /// leaves the screen while it does keeps its take unheard.
+    func handsOver() async -> Task<Heard, Never>? {
+        let busy = boxes.values.filter { $0.voice.state != .idle }
+        guard !busy.isEmpty else { return nil }
+        AppLog.info("voice", "send goes on without its words", ["boxes": String(busy.count)])
+        let landing = lands(busy, inserts: false)
+        for _ in 0..<50 where busy.contains(where: { $0.voice.state == .recording }) { await Task.yield() }
+        return landing
     }
 
     /// `send` for a key that names its own answer (an option beside the box): pressed while words are

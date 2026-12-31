@@ -99,7 +99,7 @@ extension ThreadsLightUITests {
         let data = WalkData(light: true, acks: true)
         try launch(data, push: D.counter)
         rest(2)
-        goes(to: "Which top should I order for the kitchen counter?")
+        goes(to: "All three fit the space")
         let key = el(D.counter, "org.thread.decision.ack"), undo = el(D.counter, "org.thread.ackUndo")
         XCTAssertTrue(key.waitForExistence(timeout: 10) && key.isHittable, "the question has no Acknowledge")
         shot("90-a-question-to-acknowledge")

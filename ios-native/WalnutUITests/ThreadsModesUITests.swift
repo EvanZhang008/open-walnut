@@ -642,11 +642,10 @@ final class ThreadsModesUITests: XCTestCase {
         XCTAssertEqual(entries.count, 3, "the card should draw a1, a2 and a3, one entry each")
         for words in ["Answer one", "Answer two", "Answer three"] { XCTAssertTrue(text(words).exists, "\(words) is not drawn whole on the card") }
         XCTAssertEqual(acks.count, 3, "each answer has its own Acknowledge, and the holding row has none")
-        // The question still on holding words: waiting, no key.
+        // The question still on holding words: its time, no key.
         let holding = element(app, "org.thread.entry.holding")
         XCTAssertTrue(holding.exists, "the question on holding words has no row")
-        let waits = holding.descendants(matching: .any)["org.thread.entry.waits"]
-        XCTAssertTrue(waits.exists && waits.label.contains("Still waiting for its answer"), "the holding row does not say it still waits")
+        XCTAssertTrue(holding.descendants(matching: .any)["org.thread.entry.time"].exists, "the holding row has no time")
         XCTAssertEqual(holding.buttons.count, 0, "the holding row has an Acknowledge")
         // What is newest, one grey line under the title.
         let latest = card.staticTexts["org.thread.latest"]

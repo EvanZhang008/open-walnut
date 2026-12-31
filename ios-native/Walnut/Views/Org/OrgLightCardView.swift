@@ -33,6 +33,7 @@ extension OrgThreadCard {
                     lightLines
                     lightTasks
                 }
+                .overlay(alignment: .bottomTrailing) { if !closed { OrgNewsKey(thread: t, boxes: c.rows.map(\.box), his: his, ground: OrgLightLook.card) } }
                 // A key never takes a tap from the line over it, nor the grey line one from the three dots.
                 .walnutTouchRoom(WalnutTouchRoom(top: 1))
             }
@@ -57,7 +58,7 @@ extension OrgThreadCard {
                 if !c.past.isEmpty { OrgLightPast(thread: t, past: c.past, now: now, busy: busy, canReply: canFollowUp, taskOf: handedTask, acts: lightActs) }
                 if canFollowUp {
                     let reply = OrgLightThreadReply(draft: followUpKey) { onLight(.write(nil)) }
-                    if !closed, c.requests > 1 { reply } else { OrgWordsBack(keys: [followUpKey]) { reply } }
+                    if !closed, c.requests > 1 { reply } else { OrgWordsBack(keys: [followUpKey], closed: closed) { reply } }
                 }
             }
             .padding(.horizontal, 3.5)
@@ -178,12 +179,14 @@ struct OrgLightHeading: View {
     let done: Bool
     let menu: OrgLightMenu
     var pinned = false
+    /// "1 new" of a card whose own head is over the view; it stands in the line of the pinned one.
+    var news: OrgNewsKey<Color>? = nil
     var focus: AccessibilityFocusState<Bool>.Binding? = nil
     @Environment(\.orgLightFold) private var fold
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
-            words.frame(maxWidth: .infinity, alignment: .leading)
+            words.frame(maxWidth: .infinity, alignment: .leading).overlay(alignment: .trailing) { news }
             if let fold {
                 Button(action: fold) { Image(systemName: "chevron.up").font(.caption.weight(.semibold)).foregroundStyle(OrgLightLook.quiet).walnutTouchTarget() }
                     .buttonStyle(.plain)
@@ -304,7 +307,7 @@ struct OrgLightRows: View {
     }
 }
 
-/// His words with no reply yet, on the card's own ground.
+/// His words with nothing of the agent's after them, on the card's own ground.
 private struct OrgLightWaiting: View {
     let row: OrgLightCard.Row
     let now: Date
@@ -340,9 +343,9 @@ private struct OrgLightWaiting: View {
                 MessageReactionChips(reactions: m.reactions)
             }
             HStack(spacing: 6) {
-                if let word = row.box.sending?.word ?? (OrgKeysBelow.owed(in: [row.box]) ? OrgKeysBelow.noReplyWords : nil) {
+                if let word = row.box.sending?.word {
                     Text(word).font(.subheadline).foregroundStyle(OrgLightLook.quiet).accessibilityIdentifier("org.thread.box.waits")
-                }
+                } else if row.box.wip { OrgLightWip(draft: acts.draft(row)).font(.subheadline) }
                 Spacer(minLength: 0)
                 tools
             }
@@ -386,8 +389,8 @@ private struct OrgLightCardAck: View {
     }
 }
 
-/// The handled Requests: an arrow and "Acknowledged", with no number. Opened, a row for each Request; a row opens that Request. One alone opens at once.
-private struct OrgLightPast: View {
+/// What the user is done with: an arrow and "Acknowledged", with no number. Opened, a row for each Request; a row opens that Request. One alone opens at once.
+struct OrgLightPast: View {
     let thread: OrgThread
     let past: [OrgLightCard.Past]
     let now: Date
@@ -395,18 +398,22 @@ private struct OrgLightPast: View {
     let canReply: Bool
     let taskOf: (String) -> (title: String, working: Bool)?
     let acts: OrgLightActs
+    /// Its rows stand open, with no line over them.
+    var listed = false
     @OrgOpened private var his
     @Environment(\.orgFeedHold) private var list
     @Environment(\.orgFeedRow) private var row
     private static let key = "\npast"
 
     var body: some View {
-        let one = past.count == 1, open = one ? his.isOpen(past[0].keys) : his.isOpen([Self.key])
+        let one = past.count == 1 && !listed, open = listed || (one ? his.isOpen(past[0].keys) : his.isOpen([Self.key]))
         VStack(alignment: .leading, spacing: 0) {
-            Button { toggle(one ? past[0].keys : [Self.key], open) } label: { OrgLightFold(words: OrgStatusWords.acknowledged, open: open, leads: true).walnutTouchRoom(WalnutTouchRoom(bottom: 0)) }
-                .buttonStyle(.plain)
-                .accessibilityValue(open ? "Shown" : "Hidden")
-                .accessibilityIdentifier("org.thread.boxes.earlier")
+            if !listed {
+                Button { toggle(one ? past[0].keys : [Self.key], open) } label: { OrgLightFold(words: OrgStatusWords.fold(past.flatMap(\.rows).map(\.box)), open: open, leads: true).walnutTouchRoom(WalnutTouchRoom(bottom: 0)) }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(open ? "Shown" : "Hidden")
+                    .accessibilityIdentifier("org.thread.boxes.earlier")
+            }
             if open {
                 ForEach(past) { p in
                     if !one { line(p) }

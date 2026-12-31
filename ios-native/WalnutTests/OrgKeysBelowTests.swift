@@ -254,29 +254,6 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(OrgKeysBelow.headStatus(served: "wait", boxes: boxes([box("tm-aaaa01")]), closed: false, snoozed: false, cardKey: false, whole: true), .wait)
     }
 
-    /// The web's owedIn: the last thing he asked has no answer, and nothing was said after it.
-    func testAQuestionNobodyAnsweredSaysNoReplyYet() {
-        func his(_ id: String, _ at: String, _ extra: String = "") -> OrgThreadMessage {
-            try! JSONDecoder().decode(OrgThreadMessage.self, from: Data(#"{"id":"\#(id)","at":"2026-12-04T\#(at):00.000Z","text":"Words"\#(extra)}"#.utf8))
-        }
-        func ask(_ at: String, _ extra: String = "", waits: Bool = true) -> Box {
-            var b = Box(key: "q\(at)", kind: .waiting, messages: [his("q\(at)", at, extra)], text: nil, at: "2026-12-04T\(at):00.000Z")
-            b.waits = waits
-            return b
-        }
-        func said(_ at: String) -> Box { Box(key: "a\(at)", kind: .answer, messages: [his("h\(at)", "09:00")], text: "Words", at: "2026-12-04T\(at):00.000Z") }
-        XCTAssertTrue(OrgKeysBelow.owed(in: [ask("09:10")]))
-        XCTAssertTrue(OrgKeysBelow.owed(in: [said("09:05"), ask("09:10")]), "an answer to the one before is none to this")
-        XCTAssertFalse(OrgKeysBelow.owed(in: [ask("09:10"), said("09:12")]), "answered past it")
-        XCTAssertTrue(OrgKeysBelow.owed(in: [ask("09:10"), said("09:12"), ask("09:14")]))
-        XCTAssertFalse(OrgKeysBelow.owed(in: [said("09:05")]))
-        XCTAssertFalse(OrgKeysBelow.owed(in: [ask("09:10", waits: false)]), "a short word on an answer waits for nothing")
-        var handed = ask("09:10")
-        handed.handedTo = ["mx1"]
-        XCTAssertFalse(OrgKeysBelow.owed(in: [handed]), "its line says who has it")
-        XCTAssertFalse(OrgKeysBelow.owed(in: []))
-    }
-
     func testAcknowledgeNRepliesReadsWhatAsksHimToRead() {
         let three = boxes([box("tm-aaaa01"), box("tm-aaaa02"), box("tm-aaaa03"), box("tm-aaaa04", .waiting, ack: false)])
         func all(_ b: OrgThreadBoxes.Boxes?, greyed: Set<String> = [], served: [String: String]? = nil, closed: Bool = false) -> OrgKeysBelow.AckAll? {

@@ -7,10 +7,9 @@ import Foundation
 /// drawing (`OrgThreadBoxStack`) reads only this.
 ///
 ///   answer    an unread answer to his messages: its own Acknowledge
-///   holding   his messages on holding words ("still looking"): no Acknowledge, "No answer yet";
-///             threads_holding_ack in force (`OrgHoldingAck`), words he can read there he has not
-///             read: their own Acknowledge, "Still working" or "Still waiting" with their time
-///   waiting   his messages with no answer yet: "No answer yet", no Acknowledge
+///   holding   his messages on holding words ("still looking"): no Acknowledge; threads_holding_ack in force
+///             (`OrgHoldingAck`), words he can read there he has not read: their own Acknowledge
+///   waiting   his messages with nothing of the node's after them: no Acknowledge
 ///   update    the node's own news that answers no question of his, with its own Acknowledge
 ///   opener    the node's first post on a thread it opened, with its own Acknowledge while unread
 ///   decision  on a card waiting on his decision: the first box, its question
@@ -73,8 +72,12 @@ enum OrgThreadBoxes {
         /// The words came cut by the list read (an answer's `clipped`, or the summary's head alone): the card reads its thread whole.
         var cut = false
         /// A box of his that still waits as he is told (`OrgThreadEntries.toldWaits`); false: the server
-        /// marked it answered past, so its time line is its time alone (web CardBox.waits).
+        /// marked it answered past (web CardBox.waits).
         var waits = true
+        /// What the Request of his words says of them (`OrgThreadRequest.waits`), with nothing after them; nil: an older server.
+        var says: OrgKeysBelow.Status?
+        /// The server says its Request is worked on, and it is the last box of it.
+        var wip = false
         /// The status of the one message it draws, and what a reply on it names (`OrgThreadItems`); nil
         /// from a server that reads no reply by its own id.
         var status: String?
@@ -94,7 +97,7 @@ enum OrgThreadBoxes {
             a.key == b.key && a.kind == b.kind && a.messages == b.messages && a.text == b.text && a.question == b.question && a.over == b.over && a.at == b.at
                 && a.asked == b.asked && a.ack == b.ack && a.seen == b.seen && a.handedTo == b.handedTo
                 && a.history == b.history && a.before == b.before && a.unread == b.unread
-                && a.shared == b.shared && a.answer == b.answer && a.cut == b.cut && a.waits == b.waits
+                && a.shared == b.shared && a.answer == b.answer && a.cut == b.cut && a.waits == b.waits && a.says == b.says && a.wip == b.wip
                 && a.status == b.status && a.named == b.named && a.did == b.did && a.snoozedUntil == b.snoozedUntil && a.sending == b.sending
         }
     }
@@ -154,10 +157,9 @@ enum OrgThreadBoxes {
         return waiting.filter { $0.answer != nil || $0.messages.contains(where: asksAnswer) }
     }
 
-    /// His message asks an answer: not one of a letter, not a plain reaction (server asksAnswer), nor his Acknowledge of a decision.
-    static func asksAnswer(_ m: OrgThreadMessage) -> Bool {
-        m.via != "letter" && !OrgPlainReaction.reads(m.text) && !OrgDecisionAck.reads(m.text)
-    }
+    /// His message asks an answer: not one of a letter, nor one the server marks as only acting on another (`reactsTo`), nor his
+    /// Acknowledge of a decision.
+    static func asksAnswer(_ m: OrgThreadMessage) -> Bool { m.via != "letter" && m.reactsTo == nil && !OrgDecisionAck.reads(m.text) }
 
     // MARK: - The boxes
 
@@ -193,26 +195,9 @@ enum OrgThreadBoxes {
         return b
     }
 
-    /// A box's time line (web boxFootOf), the ONE place it is decided for every kind: a box of his
-    /// still waiting says so with when he asked, except, with threads_holding_ack in force, a box with
-    /// any words of the node or a hand-off: there "Still working" or "Still waiting" (the card waits,
-    /// `state` pending, or the row handed it on to no known task) with their time, and the time alone
-    /// under a hand-off's "Waiting for the result from" line (`handedTo`). A box of his that no longer
-    /// waits (`waits` false: the server marked it answered past) says none of these: its time alone,
-    /// and so does one with words of the node that draws its status word (`word`).
-    /// Every other box: its time, else "before" the summary it sits under. Pure but for the switch.
-    static let noAnswerWords = "No answer yet"
-
-    static func foot(_ b: Box, earlier: Bool, state: String?, word: Bool = false, clock: (String) -> String) -> String {
-        let waits = !earlier && (b.kind == .waiting || b.kind == .holding) && b.waits
-        // In force: "No answer yet" only where no words of the node are (web boxFootOf hasNodeWords).
-        if waits, b.kind == .holding, let held = b.answer, OrgHoldingAck.inForce,
-           OrgThreadEntries.hasNodeWords(held.text) || !(b.handedTo ?? []).isEmpty {
-            if word || !(b.handedTo ?? []).isEmpty { return clock(b.at) }
-            return "\(state == "pending" || held.handedTo != nil ? "Still waiting" : "Still working") \u{00B7} \(clock(b.at))"
-        }
-        if waits { return "\(noAnswerWords) \u{00B7} \(clock(b.asked ?? b.at))" }
-        // The carried earlier note has no time of its own: when it was, before the summary it sits under.
+    /// A box's time line, one for every kind: its time. The carried earlier note has none of its own: "before" the summary
+    /// it sits under. Pure.
+    static func foot(_ b: Box, clock: (String) -> String) -> String {
         if b.at.isEmpty, let before = b.before { return "before \(clock(before))" }
         return clock(b.at)
     }
@@ -454,7 +439,7 @@ enum OrgThreadBoxes {
             out.open = out.open.map(asking)
             out.earlier = out.earlier.map(asking)
         }
-        out.open += OrgThreadItems.waiting([], sending, on: t)
+        out.open += OrgThreadItems.waiting([], sending, on: t, OrgThreadHeadings.requests(of: t))
         out.clippedBesideUpdate = out.open.contains { $0.kind == .update } && xs.contains { cut($0.answer) }
         return decision && !bodyless ? withoutRepeats(out, title: t.title, question: t.ask) : out
     }

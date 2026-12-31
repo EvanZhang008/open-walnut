@@ -4,9 +4,9 @@ extension View {
     /// `.onChange(of:)` for a value of a store that the page itself does not show. Read in the page's own body,
     /// each change of it draws the whole page again: with a long Threads list on it that is a long frame, also
     /// when nothing on the page is different. Here `value` is read in a view of its own.
-    func onChange<Value: Equatable>(beside value: @escaping @MainActor () -> Value,
+    func onChange<Value: Equatable>(beside value: @escaping @MainActor () -> Value, initial: Bool = false,
                                     _ action: @escaping @MainActor (Value, Value) -> Void) -> some View {
-        background { ChangeWatch(value: value, action: action) }
+        background { ChangeWatch(value: value, initial: initial, action: action) }
     }
 
     /// `drag` beside whatever scrolls or is tapped under it. `over` runs when its touch is over, also of a drag the
@@ -26,11 +26,12 @@ struct DrawnApart<Content: View>: View {
 
 private struct ChangeWatch<Value: Equatable>: View {
     let value: @MainActor () -> Value
+    let initial: Bool
     let action: @MainActor (Value, Value) -> Void
 
     var body: some View {
         Color.clear
-            .onChange(of: value()) { action($0, $1) }
+            .onChange(of: value(), initial: initial) { action($0, $1) }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

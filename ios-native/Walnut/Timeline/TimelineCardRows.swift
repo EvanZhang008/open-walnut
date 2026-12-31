@@ -32,9 +32,9 @@ extension TimelineRowBuilder {
                 let id = "\(namespace)#card\(i)"
                 let answer = fact.part(words: words, at: message.createdAt)
                 let key = TimelineCards.foldKey(fact.threadId, answer?.key)
-                let folds = answer?.acknowledged == true && cards.folded.contains(key)
+                let folds = (answer?.acknowledged == true || answer?.over != nil) && cards.folded.contains(key)
                 if folds, !expandedRowIDs.contains(id) {
-                    rows.append(foldedRow(id: id, fact: fact, width: width))
+                    rows.append(foldedRow(id: id, fact: fact, word: answer?.over ?? OrgStatusWords.acknowledged, width: width))
                     continue
                 }
                 let place = TimelineCardPlace(id: id, greyed: (answer?.acknowledged == true && !folds) || answer?.choice?.word != nil)
@@ -108,9 +108,14 @@ extension TimelineRowBuilder {
                              revision: revision, firstIndex: index)
     }
 
-    private func headRow(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, folds: Bool, width: CGFloat) -> TimelineRow {
+    /// What a card says of itself.
+    private static func word(_ fact: ChatCardFact, _ answer: ChatCardFact.Answer?) -> (word: String, asks: Bool) {
         let asks = answer.map { $0.choice?.word == nil && ($0.ackAt != nil || $0.decides) } ?? false
-        let word = answer?.choice?.word ?? (answer?.acknowledged == true ? OrgStatusWords.acknowledged : asks ? OrgStatusWords.needsYou : fact.word)
+        return (answer?.choice?.word ?? answer?.over ?? (answer?.acknowledged == true ? OrgStatusWords.acknowledged : asks ? OrgStatusWords.needsYou : fact.word), asks)
+    }
+
+    private func headRow(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, folds: Bool, width: CGFloat) -> TimelineRow {
+        let (word, asks) = Self.word(fact, answer)
         let row = TimelineCardRow(part: .head(folds: folds), threadId: fact.threadId, title: fact.title, word: word, asks: asks)
         let font = TimelineCardLook.titleFont()
         let room = TimelineCardLook.width(width) - TimelineMetrics.hMargin * 2 - (folds ? TimelineCardLook.foldKey : 0)
@@ -119,8 +124,8 @@ extension TimelineRowBuilder {
         return TimelineRow(id: place.id, revision: folds ? 1 : 0, content: .threadCard(row), height: height, card: place)
     }
 
-    private func foldedRow(id: String, fact: ChatCardFact, width: CGFloat) -> TimelineRow {
-        let row = TimelineCardRow(part: .line, threadId: fact.threadId, title: fact.title, word: OrgStatusWords.acknowledged)
+    private func foldedRow(id: String, fact: ChatCardFact, word: String, width: CGFloat) -> TimelineRow {
+        let row = TimelineCardRow(part: .line, threadId: fact.threadId, title: fact.title, word: word)
         let font = TimelineTextStyler.subheadlineFont
         let room = TimelineCardLook.width(width) - TimelineMetrics.hMargin * 2 - font.lineHeight * 1.5
         let lines = max(1, wrappedLineCount(Self.foldedText(row), font: TimelineCardLook.titleFont(), width: room))
@@ -142,9 +147,11 @@ extension TimelineRowBuilder {
             : answer?.decides == true && undoable ? .undo : !takesWords ? .openThread
             // His answer to its question handled these words too.
             : (answer?.choice?.word == nil ? answer?.ackAt : nil).map { .acknowledge(at: $0) } ?? (undoable ? .undo : .none)
+        // Said once on a card, at its head where that says it.
+        let works = answer?.wip == true && Self.word(fact, answer).word != OrgStatusWords.wip
         let foot = TimelineCardFoot(
             card: place.id, threadId: fact.threadId, title: fact.title, answer: answer?.key,
-            line: note ?? Self.clock(message.createdAt), draftKey: keys.draftKey(fact.threadId, answer?.key),
+            line: note ?? ([Self.clock(message.createdAt)] + (works ? [OrgStatusWords.wip] : [])).filter { !$0.isEmpty }.joined(separator: " \u{00B7} "), draftKey: keys.draftKey(fact.threadId, answer?.key),
             cardKey: keys.draftKey(fact.threadId, nil), said: TimelineCardFoot.said(words),
             rowAt: ChatCardPieces.isSaved(message) ? message.createdAt : nil, asks: asks, key: key, takesWords: takesWords,
             stacked: OrgThreadCardLayout.actionsStack(Self.typeSize(TimelineTextStyler.adoptedCategory)),

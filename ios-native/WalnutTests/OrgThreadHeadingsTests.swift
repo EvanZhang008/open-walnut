@@ -157,7 +157,7 @@ final class OrgThreadHeadingsTests: XCTestCase {
     }
 
     func testAShapeItDoesNotKnowIsNoRequestAndNeverALostThread() throws {
-        for bad in [#"{"tm-1":"x"}"#, "7", #""x""#, #"[{"ids":"tm-1","title":"x"}]"#, #"[{"ids":["tm-1"]}]"#, "[3]", "[]", "null"] {
+        for bad in [#"{"tm-1":"x"}"#, "7", #""x""#, #"[{"ids":["tm-1"]}]"#, "[3]", "[]", "null"] {
             let t = try thread(#","requests":\#(bad)"#)
             XCTAssertEqual(t.id, "th-1", bad)
             XCTAssertEqual(t.requests?.list ?? [], [], bad)

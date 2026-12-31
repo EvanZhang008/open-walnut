@@ -2,9 +2,9 @@ import XCTest
 
 /// Holding words the user can read get their own Acknowledge on the phone (experiment threads_holding_ack):
 /// everything that waits on the user needs a control to answer it (Acknowledge, a choice or a reply), so
-/// a working card the server lists for the user (`group` "read") for unread words of the node
-/// draws that box's Acknowledge and "Still working", never "No answer yet" with nothing to press;
-/// the Acknowledge sends `ack_answers` for that box and the question stays owed, the card back with
+/// a working card the server lists for him (`group` "read") for words of the node he has not read
+/// draws that box's Acknowledge;
+/// his Acknowledge sends `ack_answers` for that box and the question stays owed, the card back with
 /// its work.
 ///
 /// Paired to `ChatPlaceFixtureServer` (a loopback server this runner hosts: no Walnut, nobody's data).
@@ -148,8 +148,7 @@ final class ThreadsHoldingAckUITests: XCTestCase {
         let root: XCUIElementSnapshot
         var card: XCUIElementSnapshot? { root.first(id: "org.thread.\(ThreadsHoldingAckUITests.held)") }
         var keys: Int { card.map { $0.allNodes.filter { $0.identifier == "org.thread.box.ack" }.count } ?? -1 }
-        var feet: [String] { card.map { $0.allNodes.filter { ["org.thread.box.time", "org.thread.box.noAnswer"].contains($0.identifier) }.map(\.label) } ?? [] }
-        var noAnswer: Bool { card?.allNodes.contains { $0.identifier == "org.thread.box.noAnswer" } ?? false }
+        var feet: [String] { card.map { $0.allNodes.filter { $0.identifier == "org.thread.box.time" }.map(\.label) } ?? [] }
     }
     private func moment() throws -> Moment { Moment(root: try XCTUnwrap(app).snapshot()) }
 
@@ -160,19 +159,18 @@ final class ThreadsHoldingAckUITests: XCTestCase {
         let card = element(app, "org.thread.\(Self.held)")
         XCTAssertTrue(card.waitForExistence(timeout: 45), "no card for the seedlings")
 
-        // Unread words of the node: their own Acknowledge, "Still working", never "No answer yet".
-        XCTAssertTrue(poll { (try? self.moment()).map { $0.keys == 1 && !$0.noAnswer } == true },
-                      "the box with words for him has no Acknowledge, or says No answer yet: \((try? self.moment())?.feet ?? [])")
-        // A hand-off of four words: its own Acknowledge too, never "No answer yet".
+        // Words of the node he has not read: their own Acknowledge.
+        XCTAssertTrue(poll { (try? self.moment()).map { $0.keys == 1 } == true },
+                      "the box with words for him has no Acknowledge: \((try? self.moment())?.feet ?? [])")
+        // A hand-off of four words: its own Acknowledge too.
         let other = element(app, "org.thread.\(Self.handed)")
         XCTAssertTrue(other.waitForExistence(timeout: 15), "no card for the pump")
         XCTAssertTrue(poll {
             guard let c = (try? self.moment())?.root.first(id: "org.thread.\(Self.handed)") else { return false }
             return c.allNodes.filter { $0.identifier == "org.thread.box.ack" }.count == 1
-                && !c.allNodes.contains { $0.identifier == "org.thread.box.noAnswer" }
-        }, "the short hand-off has no Acknowledge, or says No answer yet")
+        }, "the short hand-off has no Acknowledge")
         let rest = try moment()
-        XCTAssertTrue(rest.feet.contains { $0.hasPrefix("Still working") }, "the box's last line is not Still working: \(rest.feet)")
+        XCTAssertFalse(rest.feet.isEmpty, "the box has no time")
         XCTAssertNotNil(rest.root.first(id: "org.threads.group.needs"), "the card is not under Needs you")
         shot(app, "1-holding-words-with-acknowledge")
 

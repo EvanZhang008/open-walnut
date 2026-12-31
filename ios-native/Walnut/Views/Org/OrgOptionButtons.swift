@@ -11,6 +11,8 @@ struct OrgOptionButtons: View {
     /// The id of the one he pressed.
     var picked: String? = nil
     var disabled = false
+    /// He chose, and can choose another.
+    var changes = false
     var idPrefix = "org.thread.option"
     let onPick: (OrgThread.Option) -> Void
 
@@ -27,7 +29,7 @@ struct OrgOptionButtons: View {
                 .buttonStyle(.walnut(.option(recommended: o.id == taken)))
                 .disabled(answered == nil && disabled)
                 .accessibilityIdentifier("\(idPrefix).\(o.id)")
-                .modifier(OrgChoiceAnswered(answer: answered, label: o.label, taken: o.id == taken))
+                .modifier(OrgChoiceAnswered(answer: answered, label: o.label, taken: o.id == taken, changes: changes))
             }
         }
     }

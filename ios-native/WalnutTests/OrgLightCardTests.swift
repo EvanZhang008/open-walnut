@@ -105,7 +105,7 @@ final class OrgLightCardTests: XCTestCase {
             his("1", "09:00", "How often in the heat?", req: 1, reply("1", "A1", "09:05", "Morning or evening?", kind: "ask", more: #","acted":{"at":"2026-12-23T09:10:00.000Z","how":"choice"}"#)),
             his("9", "09:10", "Evening", req: 9, reply("2", "A1", "09:15", "By hand or by hose?", kind: "ask")),
         ])
-        XCTAssertEqual(OrgThreadHeadings.requests(of: t)[0].ids, ["tm-1", "tm-9"])
+        XCTAssertEqual(OrgThreadHeadings.requests(of: t).list[0].ids, ["tm-1", "tm-9"])
         XCTAssertEqual(OrgLightCard.of(input(t, first: true)).replies(of: t).filter(\.waits).map(\.name), ["Watering the beds"])
     }
 
@@ -115,7 +115,7 @@ final class OrgLightCardTests: XCTestCase {
             his("9", "09:10", "In the evening, by hand", req: 9),
         ])
         t.requests = .init([.init(ids: ["opener"], title: "The garden", first: true)])
-        XCTAssertEqual(OrgThreadHeadings.requests(of: t)[0].ids, ["opener", "description", "tm-9"])
+        XCTAssertEqual(OrgThreadHeadings.requests(of: t).list[0].ids, ["opener", "description", "tm-9"])
         let c = OrgLightCard.of(input(t))
         XCTAssertEqual(Set((c.rows + c.past.flatMap(\.rows)).map(\.request)), [0])
         XCTAssertEqual(c.rows.filter(\.state.waits).map(\.name), ["The garden"], "what waits in the Request is not drawn in it")
@@ -127,7 +127,7 @@ final class OrgLightCardTests: XCTestCase {
             his("2", "09:10", "And the posts?", req: 2, reply("2", "A1", "09:15", "Chestnut ones.")),
         ])
         t.requests = .init([.init(ids: [], title: "The garden, all of it", first: true), .init(ids: ["tm-2"], title: "Which posts to buy")])
-        XCTAssertEqual(OrgThreadHeadings.requests(of: t)[0].ids, ["opener", "description"])
+        XCTAssertEqual(OrgThreadHeadings.requests(of: t).list[0].ids, ["opener", "description"])
         let rows = OrgLightCard.of(input(t, first: true)).rows
         XCTAssertEqual(rows.map(\.titled.title), [nil, "Which posts to buy"])
         XCTAssertEqual(rows.map(\.name), ["The garden, all of it", "Which posts to buy"])

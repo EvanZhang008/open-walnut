@@ -97,8 +97,8 @@ final class WalkData: @unchecked Sendable {
 
     /// `snoozed`: one card is all there is, its reply put aside for three hours.
     /// `held`: the kitchen counter's question is a decision letter's, and the boat's name a choice on a Board.
-    /// `acks`: the server closes a question he acknowledges, and says so.
-    init(light: Bool = false, only: Bool = true, snoozed: Bool = false, held: Bool = false, acks: Bool = false) {
+    /// `keeps`: the only cards there are. `acks`: the server closes a question he acknowledges, and says so.
+    init(light: Bool = false, only: Bool = true, snoozed: Bool = false, held: Bool = false, acks: Bool = false, keeps: [String]? = nil) {
         self.held = held
         self.acks = acks
         self.light = light
@@ -106,6 +106,7 @@ final class WalkData: @unchecked Sendable {
         threadsOn = only
         cards = invented()
         if light { cards = lighter(cards) }
+        if let keeps { cards = cards.filter { keeps.contains($0.id) } }
         guard snoozed else { return }
         cards = cards.filter { $0.id == Self.bike }
         cards[0].asked[0].replies[0].snoozed = Self.iso(-180)
@@ -548,7 +549,7 @@ final class WalkData: @unchecked Sendable {
                     "threads_reply_is_card": true, "threads_reply_tag": true, "threads_one_matter": true,
                     "threads_card_boxes": true, "threads_ack_stays": true,
                     "threads_box_input": true, "threads_keys_below": true, "threads_feed_stable": true,
-                    "threads_conversation_status": true, "threads_ack_clear": true, "threads_phone_light": data.light,
+                    "threads_conversation_status": true, "threads_ack_clear": true, "threads_phone_light": data.light, "threads_card_view": true,
                 ]], "sendCapabilities": ["thread-box-v1"] + (data.acks ? ["decision-ack-v1"] : [])] as [String: Any])
             case ("GET", "/api/v1/tasks"):
                 return (200, ["tasks": [data.taskRow()] + (data.only ? [] : [data.workerRow()]), "syncedAt": Self.iso(0)] as [String: Any])
