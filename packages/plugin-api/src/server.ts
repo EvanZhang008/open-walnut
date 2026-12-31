@@ -223,6 +223,11 @@ export interface HostInfo {
   local: boolean
   /** False when the user hid the host from the session path picker. */
   enabled: boolean
+  /** True on a machine that runs no session (the controller of a cluster of task pods, a pod that
+   *  only runs tests): scripts of many tasks may run there under one account, so a plugin that sets
+   *  up each new machine leaves no key on it. Absent on every other host, and on a Walnut older
+   *  than 2027-01-01. */
+  noSessions?: true
   hostname?: string
   user?: string
   port?: number

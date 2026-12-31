@@ -14,7 +14,7 @@
 
 import { spawn } from '../../lib/spawn-off-thread.js'
 import { getConfig } from '../config-manager.js'
-import { isChecksRow } from '../pods/rows.js'
+import { isChecksRow, runsNoSessions } from '../pods/rows.js'
 import { allHubPortRules, hubForwardsFileOf, hubPortStatus, ownWalnutPorts, type HubPortRule, type HubPortStatus } from '../hosts/hub-ports.js'
 import { checkScriptInput, runBoundedScript, SCRIPT_STDERR_TAIL, type ScriptInput, type ScriptResult } from '../../providers/host-script-core.js'
 
@@ -33,6 +33,8 @@ export interface PluginHostInfo {
   label?: string
   local: boolean
   enabled: boolean
+  /** True on a machine that runs no session (a pod cluster's controller, a test pod): leave no key there. */
+  noSessions?: true
   hostname?: string
   user?: string
   port?: number
@@ -144,7 +146,10 @@ function configuredHosts(config: Awaited<ReturnType<typeof getConfig>>): Row[] {
   const hosts = (config.hosts ?? {}) as Record<string, HostDef>
   return [
     { alias: LOCAL_HOST_ALIAS, local: true, enabled: true },
-    ...Object.entries(hosts).filter(([alias, def]) => alias !== LOCAL_HOST_ALIAS && !isChecksRow(def as { pod?: unknown })).map(([alias, def]) => hostInfo(alias, def ?? {})),
+    ...Object.entries(hosts).filter(([alias, def]) => alias !== LOCAL_HOST_ALIAS && !isChecksRow(def as { pod?: unknown })).map(([alias, def]) => ({
+      ...hostInfo(alias, def ?? {}),
+      ...(runsNoSessions(alias, def as { pod?: unknown }, config.pods) ? { noSessions: true as const } : {}),
+    })),
   ]
 }
 

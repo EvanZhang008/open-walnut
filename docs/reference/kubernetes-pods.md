@@ -399,7 +399,9 @@ root through `sudo`.
        head -c 32 /dev/urandom | od -An -vtx1 | tr -d ' \n' > ~/.open-walnut/local/pods/<backend>.token
        shasum -a 256 ~/.open-walnut/local/pods/<backend>.token
 
-4. Settings > Remote Hosts > Add a machine, named `k8s-pods`, and within its 10 minutes
+4. First name `k8s-pods` as the `host` of the backend in `config.yaml` (step 5), so that no plugin takes it for a
+   machine that runs sessions and leaves a key there; when it joins again after its disk was lost, remove its old row
+   first, or it joins under another name. Then Settings > Remote Hosts > Add a machine, named `k8s-pods`, and within its 10 minutes
    `TASK_IMAGE=... LINK_IMAGE=... INVITE=... TOKEN_SHA256=... infra/kubernetes/pods/install.sh`.
    The caps and prices are in `infra/kubernetes/pods/config.json` (`CONFIG` names your own).
    Where machines reach the internet through a paid NAT gateway, let them reach the image registry

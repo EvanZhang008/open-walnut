@@ -1,4 +1,4 @@
-import { POD_NAME_RE } from '../../pods/protocol.js'
+import { isTestPod, POD_NAME_RE } from '../../pods/protocol.js'
 
 /**
  * The host rows of pods (`hosts.<alias>.pod`): a task's pod and a backend's controller are hosts
@@ -13,6 +13,16 @@ export function isPodRow(def: { pod?: unknown } | null | undefined): boolean {
 export const CHECKS_MARK = 'checks'
 export function isChecksRow(def: { pod?: unknown } | null | undefined): boolean {
   return isPodRow(def) && (def!.pod as { backend?: unknown }).backend === CHECKS_MARK
+}
+
+/**
+ * A machine the pods need that runs no session: a cluster's controller (also one that just joined and has no
+ * mark yet, once `pods.backends` names it), the checks machine, a test pod. Nothing on it calls a model.
+ */
+export function runsNoSessions(alias: string, def: { pod?: unknown } | null | undefined, pods?: { backends?: unknown } | null): boolean {
+  if (isPodRow(def) && (def!.pod as { controller?: unknown }).controller === true) return true
+  if (isChecksRow(def) || isTestPod(alias)) return true
+  return Array.isArray(pods?.backends) && pods.backends.some((b: { host?: unknown } | null) => b?.host === alias)
 }
 
 /** A host that is a task's pod, or was: its row went with it, and only its name still says so. */

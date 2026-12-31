@@ -23,6 +23,7 @@ vi.mock('../../src/providers/daemon-connection.js', async (importOriginal) => ({
 }))
 
 import { WALNUT_HOME } from '../../src/constants.js'
+import { getConfig } from '../../src/core/config-manager.js'
 import { IntegrationRegistry } from '../../src/core/integration-registry.js'
 import { validateManifest } from '../../src/core/integration-loader.js'
 import { PluginContext, type PluginLogger } from '../../src/core/plugins/plugin-context.js'
@@ -35,6 +36,7 @@ import { createTestPluginApi } from './plugin-test-utils.js'
 
 const logger: PluginLogger = { trace: vi.fn(), debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), fatal: vi.fn(), child: vi.fn(() => logger) }
 const contexts: PluginContext[] = []
+const base = vi.mocked(getConfig).getMockImplementation()!
 
 afterEach(async () => {
   for (const context of contexts.splice(0)) await context.dispose().catch(() => undefined)
@@ -133,5 +135,20 @@ describe('platform on walnut.hosts', () => {
     // No plugin sets up the machine every pod's checks share: what it leaves there, all of them read.
     expect(rows.map((r) => r.alias)).toEqual(['__local__', 'home-pc', 'lab'])
     expect(await getPluginHost('checks-box')).toBeNull()
+  })
+
+  it('says which machines run no session: a controller, marked or only named by its backend, and a test pod; never a task\'s pod', async () => {
+    vi.mocked(getConfig).mockResolvedValue({
+      hosts: {
+        desk: {}, 'pod-0a1b': { pod: { backend: 'k8s', task: '0a1b' } }, 'pod-test-1': { pod: { backend: 'k8s', task: 'test-1' } },
+        'k8s-pods': { pod: { backend: 'k8s', controller: true } }, 'k8s-new': {},
+      },
+      pods: { backends: [{ id: 'new', host: 'k8s-new' }] },
+    } as never)
+    try {
+      expect((await listPluginHosts()).filter((r) => r.noSessions).map((r) => r.alias)).toEqual(['pod-test-1', 'k8s-pods', 'k8s-new'])
+      expect(await getPluginHost('k8s-pods')).toMatchObject({ noSessions: true })
+      expect(await getPluginHost('pod-0a1b')).not.toHaveProperty('noSessions')
+    } finally { vi.mocked(getConfig).mockReset().mockImplementation(base) }
   })
 })
