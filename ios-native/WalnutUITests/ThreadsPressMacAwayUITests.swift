@@ -46,7 +46,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
     func testAPressWhileTheMacIsAwayStaysGreyedAndIsKeptAndHandledRepliesFold() throws {
         data.described = true
         try open()
-        let delivery = "The timber yard moved the delivery"
+        let model = "The paper lighthouse model now has a blue lamp room"
 
         // 1. What he handled stands as one line on each side of the one reply he has not read.
         try toCard(D.long)
@@ -54,7 +54,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         let before = try XCTUnwrap(moment(D.long))
         XCTAssertEqual(before.lines.count, 2, "the handled replies are not one line on each side: \(before.lines)")
         XCTAssertTrue(before.lines.allSatisfy { $0.contains("Acknowledged") }, "\(before.lines)")
-        XCTAssertTrue(before.says(delivery), "the unread reply was folded away")
+        XCTAssertTrue(before.says(model), "the unread reply was folded away")
         XCTAssertFalse(before.says("The slab is level and dry"), "a handled reply stands open")
         shot("1-handled-replies-are-one-line")
         let about = card(D.long).buttons["org.thread.description"].firstMatch, handled = card(D.long).buttons["org.thread.boxes.earlier"].firstMatch
@@ -91,14 +91,14 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         XCTAssertTrue(pollUntil(timeout: 10) { (self.moment(D.long)?.lines.count ?? 0) == 1 },
                       "what he handled is not one line: \(moment(D.long)?.lines ?? [])")
         let after = try XCTUnwrap(moment(D.long))
-        XCTAssertFalse(after.says(delivery), "the reply he handled still stands open")
+        XCTAssertFalse(after.says(model), "the reply he handled still stands open")
         XCTAssertTrue(after.says("Two hold the weight"), "the unread reply is out of sight")
         XCTAssertEqual(after.waiting, 1)
         shot("5-back-on-the-page-one-line")
         let line = card(D.long).buttons["org.thread.boxes.earlier"].firstMatch
         try bring(line, "the line of handled replies")
         line.tap()
-        XCTAssertTrue(pollUntil(timeout: 5) { self.moment(D.long)?.says(delivery) == true }, "the line does not open on his tap")
+        XCTAssertTrue(pollUntil(timeout: 5) { self.moment(D.long)?.says(model) == true }, "the line does not open on his tap")
         shot("6-the-line-open")
         try bring(about, "the line of the card's Description")
         about.tap()

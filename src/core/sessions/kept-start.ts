@@ -12,12 +12,12 @@
  * session uses both up.
  */
 import type { SessionMode, Task } from '../types.js';
-import type { StartChoices } from './start-choices.js';
+import type { StartChoices } from './task-record-types.js';
 import type { SessionStartParams } from './task-start.js';
 import { normalizeHost } from '../transfer/planner.js';
 import { startHostOf } from '../hosts/this-machine-row.js';
 
-export type { StartChoices } from './start-choices.js';
+export type { StartChoices } from './task-record-types.js';
 
 type Kept = Pick<Task, 'start_host' | 'start_choices' | 'workspace'>;
 

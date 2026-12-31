@@ -15,7 +15,7 @@ final class ThreadDecisionStaysUITests: ThreadStagesUITestCase {
     private struct Question { let title: String, ask: String?, words: String, choices: [String] }
     private static let bed = Question(title: "Wood for the raised bed", ask: "Larch or oak for the raised bed?",
                                       words: "Larch costs 90 and lasts about ten years", choices: ["Larch", "Oak"])
-    private static let fence = Question(title: "Fence for the orchard", ask: "Wire or wood for the fence?", words: "Wire is 300 and up in a day",
+    private static let fence = Question(title: "Fence for the orchard", ask: "Wire or wood for the fence?", words: "Wire is low and up in a day",
                                         choices: ["Wire", "Wood"])
     private static let pump = Question(title: "Water for the garden", ask: "New pump or repair the old one?", words: "The plan waits on the well",
                                        choices: ["Repair", "New pump"])
@@ -113,7 +113,7 @@ final class ThreadDecisionStaysUITests: ThreadStagesUITestCase {
         shot("2a-2-asked-on-the-second-card")
         try picks("Wire", on: picked, data, to: "after-his-pick")
         shot("2a-3-after-his-pick")
-        let there = #"Reason: You answered this on "Spring planting": Wire."#
+        let there = #"Reason: You answered this on "Spring budget": Wire."#
         asksNoMore(other, "after his pick", data)
         brings(other, from: "finished")
         shot("2a-4-the-first-card-after-his-pick")
