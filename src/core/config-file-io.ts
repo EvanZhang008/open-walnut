@@ -53,7 +53,7 @@ export async function statFileId(file: string): Promise<FileStamp | null> {
  * costs about 250 us, nine times a plain walk, and getConfig runs some 20 times a second on
  * the live server (2026-11-25 stall profiles: 8.9 s of 395 s of loop CPU was this one clone).
  */
-let lastParsed: { content: string; doc: Record<string, unknown> } | null = null
+let lastParsed: { content: string; doc: Record<string, unknown>; shares: boolean } | null = null
 
 /**
  * A deep copy of what js-yaml loads: plain mappings, lists, scalars and Dates (a YAML
@@ -62,34 +62,92 @@ let lastParsed: { content: string; doc: Record<string, unknown> } | null = null
  * Like structuredClone, a value reached twice is copied once: an alias (`*x`) stays one shared
  * object in the copy, and an anchor that names itself (`a: &x {b: *x}`) stays a cycle, never a
  * stack overflow (which read a valid file as unparseable) nor an alias bomb expanded.
+ *
+ * `seen` null: the value reaches nothing twice (reachesTwice said so of the kept mapping), so nothing
+ * is noted on the way. That note was more than half of each copy: 62 us against 26 on a 97 KB config
+ * of 868 objects (2026-12-30), a config read again for nearly every request and host message.
  */
-export function cloneYamlData<T>(value: T, seen: Map<object, unknown> = new Map()): T {
+export function cloneYamlData<T>(value: T, seen: Map<object, unknown> | null = new Map()): T {
   if (value === null || typeof value !== 'object') return value
-  const held = seen.get(value)
+  const held = seen?.get(value)
   if (held !== undefined) return held as T
   if (value instanceof Date) {
     const copy = new Date(value.getTime())
-    seen.set(value, copy)
+    seen?.set(value, copy)
     return copy as T
   }
   if (Array.isArray(value)) {
     const out: unknown[] = new Array(value.length)
-    seen.set(value, out)
+    seen?.set(value, out)
     for (let i = 0; i < value.length; i++) out[i] = cloneYamlData(value[i], seen)
     return out as T
   }
   const proto = Object.getPrototypeOf(value)
   if (proto !== Object.prototype && proto !== null) {
     const copy = structuredClone(value)
-    seen.set(value, copy)
+    seen?.set(value, copy)
     return copy
   }
   const out: Record<string, unknown> = {}
-  seen.set(value, out)
+  seen?.set(value, out)
   for (const key of Object.keys(value)) {
     const v = cloneYamlData((value as Record<string, unknown>)[key], seen)
     if (key === '__proto__') Object.defineProperty(out, key, { value: v, enumerable: true, writable: true, configurable: true })
     else out[key] = v
+  }
+  return out as T
+}
+
+/** Whether an object is reached twice in what js-yaml loaded (an alias, or an anchor that names itself). */
+export function reachesTwice(value: unknown, seen: Set<object> = new Set()): boolean {
+  if (value === null || typeof value !== 'object') return false
+  if (seen.has(value)) return true
+  seen.add(value)
+  for (const v of Array.isArray(value) ? value : Object.values(value)) if (reachesTwice(v, seen)) return true
+  return false
+}
+
+/** A section of this many objects is copied when it is first read (copyConfigDoc). */
+const COPY_WHEN_READ_OBJECTS = 24
+
+/** How many objects a value reaches (one with no alias: reachesTwice). */
+function objectsIn(value: unknown): number {
+  if (value === null || typeof value !== 'object') return 0
+  let n = 1
+  for (const v of Array.isArray(value) ? value : Object.values(value)) n += objectsIn(v)
+  return n
+}
+
+/** What copyConfigDoc needs to know of a mapping, asked once for one that is copied often. */
+export interface CopyPlan { shares: boolean; late: ReadonlySet<string> }
+export function copyPlanOf(doc: Record<string, unknown>): CopyPlan {
+  const shares = reachesTwice(doc)
+  return { shares, late: new Set(shares ? [] : Object.keys(doc).filter((k) => k !== '__proto__' && objectsIn(doc[k]) >= COPY_WHEN_READ_OBJECTS)) }
+}
+
+/**
+ * A deep copy of a mapping nobody changes, its large sections copied when they are first read. The
+ * reader sees an ordinary object: its own keys in order, each section its own to edit, replace or
+ * delete. With 186 machines in the config the `hosts` and `net` sections were most of its 160 KB, and a
+ * reader of one setting copied both (2026-12-30: 5% of the loop's time went to these copies).
+ */
+export function copyConfigDoc<T extends object>(doc: T, plan: CopyPlan): T {
+  if (plan.shares) return cloneYamlData(doc)
+  const out: Record<string, unknown> = {}
+  for (const key of Object.keys(doc)) {
+    const value = (doc as Record<string, unknown>)[key]
+    const own = (v: unknown): void => { Object.defineProperty(out, key, { value: v, enumerable: true, writable: true, configurable: true }) }
+    if (plan.late.has(key)) {
+      let copy: unknown
+      Object.defineProperty(out, key, {
+        enumerable: true,
+        configurable: true,
+        // The copy is held here too: a frozen config keeps this accessor.
+        get: () => { copy ??= cloneYamlData(value, null); if (!Object.isFrozen(out)) own(copy); return copy },
+        set: own,
+      })
+    } else if (key === '__proto__') own(cloneYamlData(value, null))
+    else out[key] = cloneYamlData(value, null)
   }
   return out as T
 }
@@ -99,12 +157,12 @@ export function cloneYamlData<T>(value: T, seen: Map<object, unknown> = new Map(
  * switches, config-manager.ts experimentalConfig): never change it, every later reader gets it.
  */
 export function parseConfigMapping(content: string, opts: { shared?: boolean } = {}): { doc: Record<string, unknown> | null; error?: string } {
-  if (lastParsed && lastParsed.content === content) return { doc: opts.shared ? lastParsed.doc : cloneYamlData(lastParsed.doc) }
+  if (lastParsed && lastParsed.content === content) return { doc: opts.shared ? lastParsed.doc : cloneYamlData(lastParsed.doc, lastParsed.shares ? undefined : null) }
   try {
     const parsed = yaml.load(content)
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      lastParsed = { content, doc: cloneYamlData(parsed as Record<string, unknown>) }
-      return { doc: parsed as Record<string, unknown> }
+      lastParsed = { content, doc: cloneYamlData(parsed as Record<string, unknown>), shares: reachesTwice(parsed) }
+      return { doc: opts.shared ? lastParsed.doc : parsed as Record<string, unknown> }
     }
     return { doc: null, error: 'not a YAML mapping' }
   } catch (err) {

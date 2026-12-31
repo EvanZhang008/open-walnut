@@ -9,9 +9,10 @@ import {
 } from './types.js';
 import { MODEL_CATALOG } from '../model/providers/model-catalog.js';
 import { KNOWN_PROVIDERS } from '../model/providers/defaults.js';
-import { scanSshConfig } from './ssh-config-scanner.js';
+import { scanSshConfig, type DiscoveredHost } from './ssh-config-scanner.js';
+import { cloneYamlData, copyConfigDoc, copyPlanOf, type CopyPlan } from './config-file-io.js';
 import { realSshReachAllowed } from '../lib/real-ssh-guard.js';
-import { injectCloudBoxHost, withoutCloudBoxHost } from './hosts/cloud-box-host.js';
+import { getCloudBoxState, injectCloudBoxHost, withoutCloudBoxHost } from './hosts/cloud-box-host.js';
 import { isFollower, isHostReplicaProgram } from './server-role.js';
 import { COMPANION_ALIAS, migrateLegacyCompanionKeep } from './replication/companion-keep.js';
 import { applyFoundHostAnswers, askingAboutFoundHosts, mergeFoundHosts } from './hosts/found-hosts.js';
@@ -19,6 +20,7 @@ import { keepNotOfferedRows } from './hosts/found-host-offer.js';
 import { withoutAddresslessNewHosts } from './net/net-hosts.js';
 import { newHostsKeepNoNotes } from './hosts/new-host-keep.js';
 import { noteRequestTagConfig } from './sessions/request-tag.js';
+import { copyCallerCounter } from './observability/memory-ledger.js';
 import { firstRunStampAllowed, homeHoldsWork, stampFirstRun } from './first-run.js';
 import { writeConfigSection, type ConfigWriteOptions } from './config-section-write.js';
 import { dropCopyOnlyConfigKeys, isCopyOnlyConfigKey } from './replication/copy-only-keys.js';
@@ -313,25 +315,60 @@ export function isFallbackConfig(config: object): boolean {
   return fallbackConfigs.has(config);
 }
 
+/** What getConfig answers for a parsed config.yaml, made on a copy of it. */
+function mergedConfig(doc: Record<string, unknown>, discovered: ReadonlyMap<string, DiscoveredHost> | null): Config {
+  const config = normalizeReadConfig({ ...DEFAULT_CONFIG, ...cloneYamlData(doc) as unknown as Config });
+  // A key only the config copy says (a host replica's) means nothing in the leader's own file.
+  dropCopyOnlyConfigKeys(config);
+  mergeSshDiscoveredHosts(config, discovered);
+  // The paired cloud box, reached over the daemon tunnel (in memory only:
+  // saveConfig / updateConfig strip it again, see withoutCloudBoxHost).
+  injectCloudBoxHost(config, isFollower());
+  return config;
+}
+
+/**
+ * The merged config kept for what it was made from, and a copy of it for each caller. The merge walks
+ * every host, and each caller of getConfig walked them again: with 186 of them a wave of reads held
+ * the event loop 1.6 s, most of it in that walk (2026-12-31 01:11Z).
+ */
+let kept: { from: readonly unknown[]; config: Config; plan: CopyPlan } | null = null;
+let merges = 0;
+/** Tests: how many times a config was merged with its hosts. */
+export const _configMergesForTesting = (): number => merges;
+function copyOfMerged(doc: Record<string, unknown>, discovered: ReadonlyMap<string, DiscoveredHost> | null): Config {
+  // Everything the merge reads beside constants: the file's parse, ~/.ssh/config's, the companion as
+  // last known (each replaced whole when it changes), this server's role, the run's experiments, the model a config with none gets.
+  const from = [doc, discovered, getCloudBoxState(), isFollower(), runExperimentIds().join(), (MODEL_CATALOG.bedrock ?? [])[0]?.id];
+  if (!kept || kept.from.some((v, i) => v !== from[i])) {
+    const config = mergedConfig(doc, discovered);
+    merges++;
+    kept = { from, config, plan: copyPlanOf(config as unknown as Record<string, unknown>) };
+  }
+  return copyConfigDoc(kept.config, kept.plan);
+}
+
+/** Who reads the whole config, each read a copy of it: `configReadBy` on every `memory sample` line. */
+const noteConfigRead = copyCallerCounter('configRead', 16, 2);
+
 /**
  * Read config.yaml. Returns default config if file doesn't exist.
  * Also merges auto-discovered SSH hosts.
  */
 export async function getConfig(): Promise<Config> {
+  noteConfigRead();
   if (isHostReplicaProgram()) return replicaConfig();
   try {
-    const read = await readConfigDoc();
+    const read = await readConfigDoc({ shared: true });
     if (read.source === 'none') throw new Error('no config file and no backup');
     if (read.source === 'broken') throw new Error(`config.yaml is ${read.state}${read.error ? `: ${read.error}` : ''}`);
-    const parsed = read.doc as unknown as Config;
-    const config = normalizeReadConfig({ ...DEFAULT_CONFIG, ...parsed });
-    // A key only the config copy says (a host replica's) means nothing in the leader's own file.
-    dropCopyOnlyConfigKeys(config);
-    // Merge auto-discovered SSH hosts
-    await mergeSshDiscoveredHosts(config);
-    // The paired cloud box, reached over the daemon tunnel (in memory only:
-    // saveConfig / updateConfig strip it again, see withoutCloudBoxHost).
-    injectCloudBoxHost(config, isFollower());
+    // The ~/.ssh/config hosts. A server under test reads no real ~/.ssh/config: its hosts would be
+    // swept over real ssh at startup (src/lib/real-ssh-guard.ts).
+    // No ssh config is a new empty map at each scan: null, so what is kept (copyOfMerged) stays kept.
+    const scan = realSshReachAllowed() ? await scanSshConfig() : null;
+    const discovered = scan?.size ? scan : null;
+    // The backup answering for the file is read afresh each time: its config is this caller's own.
+    const config = read.source === 'primary' ? copyOfMerged(read.doc, discovered) : mergedConfig(read.doc, discovered);
     // A backup answering for a file that does not parse runs the system on the
     // last good settings, but says nothing about what the user's newest text
     // holds: a caller that acts on something being absent must not act on it.
@@ -403,14 +440,9 @@ setExperimentConfigReader(experimentalConfig, () => withConfigReadKept(experimen
  * with the same port, already exists in config (the user's entry IS that machine).
  * Then the read rule: a found host without the yes is off.
  */
-async function mergeSshDiscoveredHosts(config: Config): Promise<void> {
-  // A server under test reads no real ~/.ssh/config: its hosts would be swept
-  // over real ssh at startup (src/lib/real-ssh-guard.ts).
-  if (realSshReachAllowed()) {
-    const discovered = await scanSshConfig();
-    // `companion` names the cloud companion (replication/companion-keep.ts): no host takes it.
-    mergeFoundHosts(config, discovered, { reserved: new Set([COMPANION_ALIAS]), asking: askingAboutFoundHosts(config) });
-  }
+function mergeSshDiscoveredHosts(config: Config, discovered: ReadonlyMap<string, DiscoveredHost> | null): void {
+  // `companion` names the cloud companion (replication/companion-keep.ts): no host takes it.
+  if (discovered) mergeFoundHosts(config, discovered, { reserved: new Set([COMPANION_ALIAS]), asking: askingAboutFoundHosts(config) });
   applyFoundHostAnswers(config.hosts);
 }
 

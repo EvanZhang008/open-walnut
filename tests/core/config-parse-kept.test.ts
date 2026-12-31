@@ -60,6 +60,25 @@ describe('the kept mapping is copied by a plain walk', () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
+  // Noting every object against an alias was more than half of each copy (62 us against 26 on a
+  // 97 KB config, 2026-12-30); a text with no alias in it needs none.
+  it('a text no alias shares an object in is copied with nothing noted, one with an alias keeps it shared', () => {
+    const text = realisticConfigText()
+    parseConfigMapping(text)
+    const noted = vi.spyOn(Map.prototype, 'set')
+    const copy = parseConfigMapping(text).doc
+    const calls = noted.mock.calls.length
+    noted.mockRestore()
+    expect(calls).toBe(0)
+    expect(copy).toEqual(yaml.load(text))
+
+    const aliased = 'a: &x\n  n: 1\nb: *x\nlist: [*x]\n'
+    parseConfigMapping(aliased)
+    const kept = parseConfigMapping(aliased).doc as { a: object; b: object; list: object[] }
+    expect(kept.b).toBe(kept.a)
+    expect(kept.list[0]).toBe(kept.a)
+  })
+
   it('the copy keeps what YAML loads: timestamps, a __proto__ key, binary, nesting', () => {
     const text = 'at: 2026-11-25T10:00:00Z\n__proto__:\n  polluted: yes\nbin: !!binary aGVsbG8=\nlist:\n  - a: 1\n'
     const first = parseConfigMapping(text).doc!
