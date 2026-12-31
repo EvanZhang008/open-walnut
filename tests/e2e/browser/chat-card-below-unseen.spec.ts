@@ -7,13 +7,12 @@
  *  - once it has been on his screen, his next click takes the box's line away; its own Acknowledge reads it.
  * A real mock session writes every reply and the server files them. Invented garden data.
  */
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
-import { chatsOf } from './chat-card-news-helpers'
+import { chatsOf, part, wheelTo } from './chat-card-news-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { framesDrawn } from './thread-close-motion-helpers'
 import { removeTask } from './thread-reply-card-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -33,21 +32,6 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id).catch(() => {})
   if (release) await release(request)
 })
-
-const part = (words: string, latest: string) => ['<walnut-card open="{it}"/>', words, `<walnut-card thread="{it}" state="done" latest="${latest}"/>`]
-
-/** His wheel over the chat till `el` ends `room` px over the message box, whose glass the chat runs on behind. */
-async function wheelTo(page: Page, hist: Locator, el: Locator, room: number) {
-  const box = (await hist.boundingBox())!, end = box.y + box.height - await hist.evaluate((e) => parseFloat(getComputedStyle(e).getPropertyValue('--sp-composer-h')) || 0)
-  await page.mouse.move(box.x + 12, box.y + box.height / 3)
-  const off = async () => { const r = (await el.boundingBox())!; return Math.round(r.y + r.height + room - end) }
-  await expect(async () => {
-    const by = await off()
-    if (Math.abs(by) > 10) await page.mouse.wheel(0, by)
-    await framesDrawn(page, 6)
-    expect(Math.abs(await off())).toBeLessThan(11)
-  }).toPass({ timeout: 20_000 })
-}
 
 for (const look of ['today', 'lighter'] as const) for (const [width, height] of [[1568, 900], [390, 844]] as const) for (const act of ['Acknowledge', 'Reply'] as const) {
   test(`${look}, ${width}: his ${act} on a card leaves the one under it, never on his screen, to be read`, async ({ page }, info) => {

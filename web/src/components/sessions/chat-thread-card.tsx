@@ -101,6 +101,7 @@ import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
 import { ChatCardHoldContext, useCardReply } from './chat-card-reply';
 import { CHOSE_BEFORE_MS, SEEN_BY, answeredWord, cardAckOf, cardGreyOf, chosenOn, greyedHead, headOverChoice } from './chat-thread-card-grey';
+import { useAskHeld, useNoteAsking } from './chat-card-ask-held';
 import { CHOSEN_LOOK_MAX, askedHere, chosenHere, chosenLook, saysItsQuestion } from './chat-card-chosen';
 import { DecidedOnCard } from './chat-card-decided';
 import { lostChoiceOf, takenBackOf } from '@/components/org/lost-choice';
@@ -211,6 +212,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   }, [t, shared, now, row, inTurn, belowSays, piece.tag, piece.closed, byReply]);
   // By the row's own id, as its seen mark: two replies can carry one time, and his press on one was then a press on both.
   const key = pressKey(piece.thread, rowId || rowAt, nth);
+  const cardRef = useRef<HTMLElement>(null);
   // A light card asks nothing of him: never an Acknowledge, and greyed. Light from its own
   // end line on, on a thread the chat reads here (one of another task keeps the foot that says whose it is, `bare`: its part's own state, and no key).
   const bare = !!t && lightPartOf(piece, words, standing), light = bare && !!here;
@@ -246,7 +248,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   // So it is too where another card of the same reply says the thread's state (rowPlacesOf).
   // `decided`: it asked here on this page, and stays while it says what he chose, whatever the turn does.
   const decided = useSyncExternalStore(askedHere.subscribe, () => askedHere.has(askKey));
-  const past = headElsewhere || newerSpeaks(cardsDrawn.newer, decided, !!saidKeys);
+  // Nor while he looks at what it asks (chat-card-ask-held.ts): the card stays as it is till it has left his screen.
+  const askSeen = useAskHeld(key, t);
+  const past = headElsewhere || (!askSeen && newerSpeaks(cardsDrawn.newer, decided, !!saidKeys));
   const badgeNow = useHeadBadge(fullBadge, useHeadStatus(bare ? undefined : t));
   // Until the turn's end stores this part, the thread's state and line are those of the reply before: its head
   // says neither, from its opening line on (2026-12-23: "Need you to read" over a new question, with nothing to
@@ -364,7 +368,6 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   const undelivered = useContext(ChatUndelivered);
   const lostNow = t && chose !== undefined ? lostChoiceOf(t, piece.tag?.ask, newerAt, undelivered) : null;
   const lost = useLostChoice(lostNow, chose !== undefined);
-  const cardRef = useRef<HTMLElement>(null);
   // Its answer, for what his pick or his reply reads (had-on-screen.ts): the chat draws each unread answer on a card of its own.
   const toRead = standing?.foot === 'ack' ? standing.answer : null;
   useHadOnScreen(cardRef, t && byReply && toRead ? { thread: t.id, ids: toRead.replies?.length ? toRead.replies.map((r) => r.id) : [toRead.ack?.id], ...(toRead.also ? { also: toRead.also.map((a) => a.id) } : {}), at: [toRead.ack, ...(toRead.also ?? []), ...(toRead.replies ?? [])].flatMap((x) => (x ? [x.at] : [])).sort().at(-1), each: true } : null);
@@ -401,6 +404,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   // The message it came in: whether that asked what the thread asks now is read from what the thread stored of it (same-ask.ts).
   const asked = piece.tag && piece.tag.state !== 'needs' ? null : { ...(rowId ? { row: rowId } : {}) };
   useLayoutEffect(() => { if (decides) askedHere.add(askKey); }, [decides, askKey]);
+  useNoteAsking(key, cardRef, t, decides);
   // His choice holds the chat where it stands, as his Reply from a card does: his words, a new row at its end, moved the card he pressed on.
   const holdAtCard = useContext(ChatCardHoldContext);
   const lookNow = useRef({ words, head: lookThen?.head, status: lookThen?.status ?? null });
@@ -428,9 +432,10 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null, questions: t && decides ? questionsDrawn(t, !t.heldAsk, t.heldAsk?.ask) : [] });
   const lineNow = useHeadLine(t, { drawn: headDrawn, desc: headDesc });
   const lineThen = names && piece.tag?.latest && !sameWords(piece.tag.latest, shown) ? piece.tag.latest : null;
-  // One he chose on keeps the line it had at his press, whatever its thread says since.
+  // One he chose on keeps the line it had at his press, whatever its thread says since; so does one he looks at as it asks: the thread has
+  // the next reply's line a moment before that reply's card stands below.
   const lineAsked = useRef<string | null | undefined>(undefined);
-  const over = chose !== undefined || chosen;
+  const gavePick = chose !== undefined || chosen, over = gavePick || askSeen;
   // Nor the thread's while that is still the line of the reply before (lineBeforeReply).
   const lineLive = past || going || (lineThen && t && lineBeforeReply(t, rowAt, lineThen)) ? lineThen : lineNow;
   if (!over) lineAsked.current = lineLive;
@@ -449,7 +454,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   // Once he answered, the line that asked him leaves the head, its room kept on the card he pressed on, and so does one that says
   // what he chose, which the head's own word says (thread-tldr.ts reads it off his message too). One written since
   // stays, and so does one its words leave to the head alone: the question is said nowhere else then.
-  const lineAsks = over || (!!answered && [piece.tag?.ask && piece.tag.latest, answered.ask, answered.ended.pick && choseWord(answered.ended.pick)].some((s) => sameWords(s, headLine)));
+  const lineAsks = gavePick || (!!answered && [piece.tag?.ask && piece.tag.latest, answered.ask, answered.ended.pick && choseWord(answered.ended.pick)].some((s) => sameWords(s, headLine)));
   const lineOver = lineAsks && drawnWords === shown;
   // Once he chose, the decision's last row holds the card's Reply beside what he chose: a foot of its own grew the card at his press (2026-12-23, QA).
   const keyInBox = chose !== undefined && asksIt;

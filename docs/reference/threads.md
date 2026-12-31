@@ -917,7 +917,9 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   In the chat each act is of the one card he does it on: a card is known by its row's message id (`chat-thread-card-model.ts` `pressKey`),
   for two rows can carry one time. A click or a key there marks the task read, but not while a reply's card stands under his view that has
   not been on his screen (`unseenBelow`), so the message box goes on saying "New reply above, not read yet"; what stands behind the glass
-  of that box is not on his screen. `tests/e2e/browser/chat-card-below-unseen.spec.ts`
+  of that box is not on his screen. `tests/e2e/browser/chat-card-below-unseen.spec.ts`. A card that asks him keeps its question, its
+  options and its line while it is on his screen, though a newer card of its thread asks the same below (`chat-card-ask-held.ts`, by the
+  question's id); once it has left, the newest one alone asks. `tests/e2e/browser/chat-card-asks-while-seen.spec.ts`
 - **By conversation** (`thread-light-conversation.tsx`): one quiet line over the Request's title (its thread, that
   thread's latest, "1 to decide", the thread's menu, whose "Description and tasks" shows them in place:
   `thread-light-item-details.tsx`); the foot only where the Request holds more than one answer, for

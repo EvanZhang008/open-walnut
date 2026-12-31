@@ -4,9 +4,10 @@
  * writes every reply. Invented garden data.
  */
 import fs from 'node:fs'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { api, gates as gatesOf, helperWithThreads, sayDirective } from './card-stream-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
 
 type Served = { id: string; closed?: unknown; ackUndo?: Array<{ at: string; boxes: string[] }>; messages: Array<{ id: string; text: string; replyTo?: { id: string }; replies?: Array<{ id: string; text: string }> }>; status5: { messages: Record<string, string> } }
 
@@ -46,6 +47,22 @@ export function chatsOf(stamp: string, made: string[]) {
     return { panel, card, thread, unread, tell, comes, close, takeBack }
   }
   return chatOf
+}
+
+/** A reply on the chat's thread, for `comes`; `asks`: it ends on a question, `state="needs"` and the rest. */
+export const part = (words: string, latest: string, asks = 'state="done"') => ['<walnut-card open="{it}"/>', words, `<walnut-card thread="{it}" ${asks} latest="${latest}"/>`]
+
+/** His wheel over the chat till `el` ends `room` px over the message box, whose glass the chat runs on behind. */
+export async function wheelTo(page: Page, hist: Locator, el: Locator, room: number) {
+  const box = (await hist.boundingBox())!, end = box.y + box.height - await hist.evaluate((e) => parseFloat(getComputedStyle(e).getPropertyValue('--sp-composer-h')) || 0)
+  await page.mouse.move(box.x + 12, box.y + box.height / 3)
+  const off = async () => { const r = (await el.boundingBox())!; return Math.round(r.y + r.height + room - end) }
+  await expect(async () => {
+    const by = await off()
+    if (Math.abs(by) > 10) await page.mouse.wheel(0, by)
+    await framesDrawn(page, 6)
+    expect(Math.abs(await off())).toBeLessThan(11)
+  }).toPass({ timeout: 20_000 })
 }
 
 /**
