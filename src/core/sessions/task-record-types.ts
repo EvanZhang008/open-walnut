@@ -23,6 +23,20 @@ export interface LaunchSourceRecord {
   started?: { engine: SessionEngine; model?: string; mode?: SessionMode };
 }
 
+// kept-start.ts
+
+export interface StartChoices {
+  engine?: SessionEngine;
+  model?: string;
+  effort?: SessionEffort;
+  mode?: SessionMode;
+  create_cwd?: true;
+  /** A person picked the folder (org-own-folder.ts). */
+  cwd_chosen?: true;
+  workspace?: { provider: string; inputs?: unknown };
+  no_workspace?: true;
+}
+
 // ../program-owner.ts
 
 /** The owner as a task stores it. `key_hash` is hex SHA-256 of the key; it proves nothing alone. */
