@@ -62,7 +62,9 @@ export async function companionRequest(
     // Awake time: a Mac that slept through the call does not fail it the moment it wakes.
     signal: awakeTimeoutSignal(init.timeoutMs ?? CALL_TIMEOUT_MS),
   })
-  const body = await res.json().catch(() => ({})) as Record<string, unknown>
+  // `null` is JSON too: a companion that is restarting answers it, and every caller reads `body.error`.
+  const said = await res.json().catch(() => null) as unknown
+  const body = (said && typeof said === 'object' ? said : {}) as Record<string, unknown>
   const retryAfter = res.headers.get('retry-after')
   return { status: res.status, body, ...(retryAfter ? { retryAfter } : {}) }
 }

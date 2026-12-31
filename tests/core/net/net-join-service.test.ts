@@ -5,7 +5,7 @@
  * every test missed it because each joined with a daemon already running.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { installFailure, joinFailWords, keepRunning, serviceInstall, type KeepRunningIo } from '../../../src/commands/net.js'
+import { askToJoin, errText, installFailure, joinFailWords, keepRunning, serviceInstall, type KeepRunningIo } from '../../../src/commands/net.js'
 
 const FILE = '/Users/a/.local/share/open-walnut/versions/0.7.0/walnut'
 let out = ''
@@ -107,5 +107,32 @@ describe('a join by ticket that the Mac did not answer', () => {
     expect(joinFailWords('no_answer', 'public')).not.toContain('Public relays')
     expect(joinFailWords('invalid_code', 'none')).not.toContain('Public relays')
     expect(joinFailWords('some other reason', 'none')).toBe('some other reason')
+  })
+})
+
+/** 2026-12-31: a companion restarted for seven seconds as ten pods asked to join; each asked once and stayed out. */
+describe('asking the companion to let this machine in', () => {
+  const base = new URL('https://companion.example')
+  const says = (status: number, body: string) => async () => new Response(body, { status })
+  const down = async () => { throw new TypeError('connection refused') }
+  const ask = (answers: Array<() => Promise<Response>>, waits = [0, 0, 0]) => {
+    let n = 0
+    const got = askToJoin(base, { code: 'ABCD-EFGH-JKLM' }, { fetch: (async () => answers[Math.min(n++, answers.length - 1)]()) as typeof fetch, waits })
+    return got.then((r) => ({ ...r, asked: n }))
+  }
+  const IN = says(200, '{"name":"pod-a","members":[]}')
+
+  it.each([['refuses the connection', down], ['answers null', says(502, 'null')], ['answers null with a 200', says(200, 'null')], ['answers a page of its proxy', says(503, '<html>')], ['answers an error of its own', says(500, '{"error":"starting"}')]])('goes on asking while it %s, and joins once it is back', async (_n, away) => {
+    expect(await ask([away, away, IN])).toMatchObject({ ok: true, body: { name: 'pod-a' }, asked: 3 })
+  })
+  it('takes a refusal of the invite at once: more wrong codes would only be counted', async () => {
+    const r = await ask([says(400, '{"error":{"code":"invalid_code","message":"This invite is not valid any more"}}'), IN])
+    expect(r).toMatchObject({ ok: false, asked: 1 })
+    expect(errText(r.body)).toContain('not valid any more')
+  })
+  it('gives up after its waits, and says what it met', async () => {
+    const r = await ask([down])
+    expect(r).toMatchObject({ ok: false, asked: 4 })
+    expect(errText(r.body)).toBe('your cloud companion could not be reached: connection refused')
   })
 })

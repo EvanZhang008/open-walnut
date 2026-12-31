@@ -105,8 +105,10 @@ printf "%s\n" "$tab" | sed -n "/%/d; s/^[[:space:]]*\(\*[[:space:]]\{1,\}\)\{5\}
   env -i HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" SHELL=/bin/sh PATH=/usr/bin:/bin /bin/sh -c "$line" </dev/null >/dev/null 2>&1 &
 done' &
 
-# 4. Join once. An invite is one use: a failed join is not tried again until the pod restarts
-# with a new one (Settings > Remote Hosts > Add a machine makes it).
+# 4. Join. An invite is one use, and stays good while nobody used it: a join that got no answer (the
+# companion restarts, the download is cut) is tried again within a minute or so. One the invite itself
+# was refused for is not, until the pod restarts with a new one (Settings > Remote Hosts > Add a
+# machine makes it): wrong codes from one address are counted.
 if [ -s "$NET_CONFIG" ]; then
   log "joined before: this host keeps its network key in $H"
 elif [ -s "$JOIN_FILE" ] || [ -n "${WALNUT_POD_INVITE:-}" ]; then
@@ -125,8 +127,17 @@ elif [ -s "$JOIN_FILE" ] || [ -n "${WALNUT_POD_INVITE:-}" ]; then
     # pipefail: a download that fails must fail the join, not hand sh an empty script.
     # In the background, waited on: a stop during the join runs stop_all at once, so the
     # join's processes get TERM too.
-    as_user "set -o pipefail; $cmd" &
-    if wait "$!"; then log "joined"; else log "the join failed; make a new invite, put it in the secret and restart the pod"; fi
+    JOIN_OUT="$(mktemp /run/walnut-join.XXXXXX)"
+    for pause in 5 20 0; do
+      (set -o pipefail; as_user "set -o pipefail; $cmd" 2>&1 | tee "$JOIN_OUT") &
+      if wait "$!"; then log "joined"; break; fi
+      if [ "$pause" = 0 ] || grep -qE 'not valid any more|Too many (tries|wrong)' "$JOIN_OUT"; then
+        log "the join failed; make a new invite, put it in the secret and restart the pod"; break
+      fi
+      log "the join got no answer; trying again in ${pause}s"
+      sleep "$pause" & wait "$!"
+    done
+    rm -f "$JOIN_OUT"
   fi
 else
   log "not joined yet and no invite at $JOIN_FILE"

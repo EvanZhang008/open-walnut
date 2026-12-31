@@ -298,6 +298,33 @@ async function joinWithTicket(t: JoinTicket): Promise<number> {
   }
 }
 
+/** Between tries of a join the companion did not answer: about a minute in all, a restart's length many times over. */
+const JOIN_RETRY_MS = [2_000, 5_000, 10_000, 20_000, 30_000]
+
+/**
+ * The join asked of the companion, again while it has no answer: a companion that restarts (an update of
+ * its own) refuses the connection, or answers 5xx or nothing, for a few seconds, and a machine nobody is
+ * at, such as a pod, asked once and stayed out (2026-12-31: ten of forty pods). What it does answer stands.
+ */
+export async function askToJoin(base: URL, ask: Record<string, unknown>, io: { fetch: typeof fetch; waits?: readonly number[] } = { fetch }): Promise<{ ok: boolean; body: Record<string, unknown> }> {
+  const waits = io.waits ?? JOIN_RETRY_MS
+  for (let i = 0; ; i++) {
+    let failed: { error: string }
+    try {
+      const res = await io.fetch(new URL('/api/v1/net/join', base), {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...callerHeaders(), ...ownTestRunHeader() },
+        body: JSON.stringify(ask), signal: AbortSignal.timeout(20_000),
+      })
+      const said = await res.json().catch(() => null) as Record<string, unknown> | null
+      if (said && typeof said === 'object' && res.status < 500) return { ok: res.ok, body: said }
+      failed = { error: said && typeof said === 'object' ? errText(said) : `your cloud companion did not answer (${res.status})` }
+    } catch (err) { failed = { error: `your cloud companion could not be reached: ${(err as Error).message}` } }
+    if (i >= waits.length) return { ok: false, body: failed }
+    step(3, 'Join', 'waiting for your cloud companion to answer')
+    await new Promise((r) => setTimeout(r, waits[i]))
+  }
+}
+
 /** 3/3 with the companion: this machine's key (made here, it never leaves), then the invite. */
 async function joinWithCompanion(base: URL, code: string): Promise<number> {
   try {
@@ -305,13 +332,8 @@ async function joinWithCompanion(base: URL, code: string): Promise<number> {
     if (!(hello.capabilities as string[] | undefined)?.includes('net-v1')) { step(3, 'Join', 'this Walnut server is too old to join. Run `walnut update`, then this again.'); return 1 }
     const ident = await netIdentity()
     if (ident.ok !== true || typeof ident.endpointId !== 'string') { step(3, 'Join', `no network key: ${errText(ident)}`); return 1 }
-    const res = await fetch(new URL('/api/v1/net/join', base), {
-      method: 'POST', headers: { 'Content-Type': 'application/json', ...callerHeaders(), ...ownTestRunHeader() },
-      body: JSON.stringify({ code, endpointId: ident.endpointId, hostname: os.hostname(), platform: `${process.platform}-${process.arch}` }),
-      signal: AbortSignal.timeout(20_000),
-    })
-    const body = await res.json().catch(() => ({})) as Record<string, unknown>
-    if (!res.ok) { step(3, 'Join', errText(body)); return 1 }
+    const { ok, body } = await askToJoin(base, { code, endpointId: ident.endpointId, hostname: os.hostname(), platform: `${process.platform}-${process.arch}` })
+    if (!ok) { step(3, 'Join', errText(body)); return 1 }
     const conf = await daemonRpc('net.configure', { relays: body.relays, relayRoots: body.relayRoots, members: body.members }, 30_000)
     if (conf.ok !== true) { step(3, 'Join', `joined, but the network did not start here: ${errText(conf)}`); return 1 }
     return done(String(body.name))

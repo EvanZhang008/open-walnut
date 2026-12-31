@@ -257,6 +257,22 @@ describe('a pod\'s start', () => {
     expect(['reboot', 'five', 'nightly', 'off', 'percent'].filter(there)).toEqual([])
   })
 
+  /** The entrypoint's join, with a stand-in for the join itself: each word of `ends` is how one try ends. */
+  const join = (ends: string[]) => {
+    const entry = fs.readFileSync(new URL('../../../infra/kubernetes/entrypoint.sh', import.meta.url), 'utf8')
+    const loop = /    JOIN_OUT=[^]*?rm -f "\$JOIN_OUT"\n/.exec(entry)![0].replace('/run/', `${root}/`).replace(/sleep "\$pause"/, 'sleep 0')
+    fs.writeFileSync(path.join(root, 'ends'), `${ends.join('\n')}\n`)
+    const as = `as_user() { n=$(cat '${root}/n' 2>/dev/null || echo 0); n=$((n + 1)); echo $n > '${root}/n'; case "$(sed -n "$n"p '${root}/ends')" in in) return 0 ;; used) echo '  3/3  Join ... This invite is not valid any more (used)'; return 1 ;; *) echo 'null is not an object'; return 1 ;; esac; }`
+    const said = execFileSync('bash', ['-c', `set -u; cmd=x; log() { echo "LOG $*"; }; ${as}\n${loop}`], { encoding: 'utf8', env: ENV })
+    return { tries: Number(fs.readFileSync(path.join(root, 'n'), 'utf8')), last: said.trim().split('\n').filter((l) => l.startsWith('LOG')).pop() }
+  }
+  it('asks to join again when it got no answer, and is in once the companion is back', () => {
+    expect(join(['down', 'down', 'in'])).toEqual({ tries: 3, last: 'LOG joined' })
+  })
+  it.each([['the invite is refused', ['used', 'in'], 1], ['nothing answers', ['down', 'down', 'down', 'in'], 3]])('gives the join up when %s', (_n, ends, tries) => {
+    expect(join(ends)).toMatchObject({ tries, last: expect.stringContaining('the join failed') })
+  })
+
   it('leaves a crontab with variables of its own to cron, which knows them', () => {
     start([`* * * * * touch ${root}/up`])
     expect(there('up')).toBe(true)
