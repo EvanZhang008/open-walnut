@@ -84,7 +84,9 @@ test.afterAll(async ({ request }) => {
 
 const shot = async (page: Page, file: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${file}.png` }) }
 const card = (page: Page, title: string) => page.locator(cardSel(threadId[title]!))
-const place = (page: Page, label: string) => page.getByTestId('thread-place').filter({ has: page.locator('.thread-place-label', { hasText: label }) })
+// A popover he closed fades out as a copy (utils/overlay-exit.ts): its rows are no rows to press.
+const place = (page: Page, label: string) => page.locator('[data-testid="thread-place"]:not([data-overlay-exit] *)').filter({ has: page.locator('.thread-place-label', { hasText: label }) })
+const openMenu = (page: Page) => page.locator('[data-testid="thread-places-menu"]:not([data-overlay-exit])')
 const KITCHEN_CARD = ORG.Garden!.Kitchen![0]!, PLUM = ORG.Garden!.Orchard![0]!, SLATE = ORG.House!.Roof![0]!
 
 async function openCeo(page: Page): Promise<void> {
@@ -175,7 +177,7 @@ test('the CEO in a wide pane: a column of VPs; one opens to its projects; a pick
   await page.getByTestId('thread-places-away').click()
   await expect(column).toHaveCount(0)
   await page.getByTestId('thread-places-key').click()
-  await expect(page.getByTestId('thread-places-menu')).toBeVisible()
+  await expect(openMenu(page)).toBeVisible()
   await shot(page, 'ceo-5-key')
   await page.getByTestId('thread-places-column-on').click()
   await expect(column).toBeVisible()
@@ -208,7 +210,7 @@ test('a press on a place chooses in every view of the list', async ({ page }) =>
 /** The popover stands where it opened while the key above it says a longer and a shorter name. */
 async function stillAsItIsPressed(page: Page, width: number): Promise<void> {
   await page.getByTestId('thread-places-key').click()
-  const menu = page.getByTestId('thread-places-menu')
+  const menu = openMenu(page)
   const at = async () => { const b = (await menu.boundingBox())!; return [b.x, b.y] as const }
   let was: readonly [number, number] = [-1, -1]
   await expect.poll(async () => { const before = was; was = await at(); return Math.hypot(was[0] - before[0], was[1] - before[1]) < 0.1 }, { timeout: 10_000 }).toBe(true)
@@ -239,7 +241,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByTestId('thread-places-key').click()
     await page.setViewportSize({ width: 1070, height: 820 })
     await framesDrawn(page, 40)
-    const [keyBox, menuBox] = [await page.getByTestId('thread-places-key').boundingBox(), await page.getByTestId('thread-places-menu').boundingBox()]
+    const [keyBox, menuBox] = [await page.getByTestId('thread-places-key').boundingBox(), await openMenu(page).boundingBox()]
     expect(menuBox!.y, 'the popover covers no part of its key').toBeGreaterThanOrEqual(keyBox!.y + keyBox!.height - 0.5)
     await page.keyboard.press('Escape')
     await page.setViewportSize({ width: 1256, height: 775 })
@@ -259,8 +261,8 @@ for (const theme of ['light', 'dark'] as const) {
     expect(keys.x).toBeGreaterThanOrEqual(0)
     expect(keys.x + keys.width).toBeLessThanOrEqual(390)
     await key.click()
-    await expect(page.getByTestId('thread-places-menu')).toBeVisible()
-    const menuX = async () => (await page.getByTestId('thread-places-menu').boundingBox())!.x
+    await expect(openMenu(page)).toBeVisible()
+    const menuX = async () => (await openMenu(page).boundingBox())!.x
     // Its opening motion is over: it stands still.
     let at = -1
     await expect.poll(async () => { const was = at; at = await menuX(); return Math.abs(at - was) < 0.1 }, { timeout: 10_000 }).toBe(true)
