@@ -1,7 +1,7 @@
 /**
  * The host side of `host_mcp` (src/core/hosts/host-mcp.ts): call an MCP server
- * configured on THIS host for a task on another host (the user, 2026-10-31: a task
- * routes the work "to the host that has it", an MCP server included), so its
+ * configured on THIS host for a task on another host (a task routes work to the
+ * host that has what it needs, and an MCP server counts as such), so its
  * sign-in, its files and its config values never leave this machine.
  *
  * Which servers there are comes from the files Claude Code itself reads: the

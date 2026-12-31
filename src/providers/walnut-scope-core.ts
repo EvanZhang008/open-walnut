@@ -1,8 +1,8 @@
 /**
  * One daemon, several Walnuts: which Walnut a pushed setting belongs to, and where
- * that Walnut's copy is kept (2026-11-03: a host shared by the user's own Walnut and
- * another person's had one trigger set, one hook set and one bridge for both, and
- * each push replaced the other's).
+ * that Walnut's copy is kept. Several Walnuts can share one host: with a single
+ * trigger set, hook set and bridge for all of them, each push would replace the
+ * settings of the others.
  *
  * A Walnut is named by its data dir (`home`), as the offline host, the leader book,
  * the host replica and the plugin jobs already key it. Every per-Walnut setting a

@@ -200,7 +200,7 @@ export function sourceFacts(
   where: { cloud?: boolean; sourcesUnavailable?: boolean } = {},
 ): { facts: SourceFact[]; note?: PlainNote } {
   const path = (value: string): SourceFact['value'] => shortenHome(value, homeDir)
-  // "Its code": the folder the plugin's code is in (2026-11-29, the user: renamed from "Runs from").
+  // "Its code": the folder the plugin's code is in.
   const itsCode = (dir: string | undefined): SourceFact[] =>
     dir ? [{ label: 'Its code', value: path(dir), mono: true, copy: dir }] : []
   const facts: SourceFact[] = []

@@ -2,7 +2,7 @@
  * The Apps home screen's model (experiment `apps_home`): every installed thing, built in or a
  * plugin, as ONE kind of item, and the rules that decide what the Installed view shows.
  *
- * Two levels (Evan, 2026-11-23, design option A): the Sidebar is the first level, the apps he
+ * Two levels: the Sidebar is the first level, the apps the user
  * keeps at hand; the Apps page's Installed is the second, everything installed, like Launchpad,
  * opening on Recently used. Each item has ONE main action (Open, or Set up / Settings when it has
  * nothing to open now) and the same menu; its details page holds everything else.

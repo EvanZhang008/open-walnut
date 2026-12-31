@@ -2,8 +2,8 @@
  * Warm micro-Claude — pre-booted `claude -p --input-format stream-json`
  * children for the minimum-Claude pattern (micro-claude.ts).
  *
- * Why: CLI boot is ~2-2.5s of every micro-Claude call (POC 2026-08-30:
- * cold send→result 4.6s, pre-booted child 2.0s). A plain `-p` child can't
+ * Why: CLI boot is ~2-2.5s of every micro-Claude call (measured cold
+ * send→result 4.6s, pre-booted child 2.0s). A plain `-p` child can't
  * be pre-spawned (empty stdin makes it exit within ~5s), but a stream-json
  * child waits for input indefinitely — the same long-running shape the
  * session daemon runs on. So we keep ONE pre-booted child per spec (model +
@@ -22,9 +22,9 @@
  * file builds the spawn and reads the stream. A daemon older than that runs
  * the same core in this process (oneshot-client.ts).
  *
- * Tool budgets are the PROMPT's job, not this runner's (user decision
- * 2026-08-30: a mid-run watchdog injection was tried and reverted as
- * over-engineering). The caller's timeoutMs stays the only hard backstop.
+ * Tool budgets are the PROMPT's job, not this runner's: a mid-run watchdog
+ * injection adds complexity the prompt makes unnecessary. The caller's
+ * timeoutMs stays the only hard backstop.
  */
 
 import { createHash } from 'node:crypto';

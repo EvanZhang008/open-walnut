@@ -1,16 +1,16 @@
 /**
- * A request from this computer counts as the person only with something only his own clients send.
+ * A request from this computer counts as the person only with something only the person's own clients send.
  *
  * Loopback alone proved nothing: any process of the user's on this computer (a session's own Bash
  * `curl localhost:3456`, a host_exec, a subagent, an MCP server) sent none of Walnut's caller marks
- * and passed every person-only route as the person: answering an approval, posting in his name
- * through a plugin console (2026-11-28: a Slack console route was found open this way).
+ * and would pass every person-only route as the person: answering an approval, posting in the
+ * person's name through a plugin console.
  *
- * What his clients send, and a bare local process does not:
+ * What the person's clients send, and a bare local process does not:
  *   - a browser (the Mac app's web view, any browser on this computer): `Sec-Fetch-Site:
  *     same-origin` or `none` on every request, and `Origin` on every WebSocket and every write. A
  *     foreign Origin is already refused before this (local-trust.ts), so a present one is ours;
- *   - the `walnut` CLI the person runs at his terminal: the op executor's `x-walnut-op-call` mark
+ *   - the `walnut` CLI the person runs at a terminal: the op executor's `x-walnut-op-call` mark
  *     with no session and no automation mark (cli-sender.ts: a session's call names its session,
  *     a call with no terminal is an automation's);
  *   - the Mac app's own native calls (quick capture, dictation, App Intents): URLSession's
@@ -48,10 +48,9 @@ const CALLER_KIND_HEADER = 'x-walnut-caller-kind'
 
 let mode: LocalProofMode = 'off'
 /**
- * The person's own install: enforce (2026-11-30). Observe ran first (2026-11-28 to 11-30): his Mac
- * app's web view and native calls logged no call without proof, and his phone's calls through this
- * server's forward carried the proof on all 18 routes it used. `WALNUT_LOCAL_PERSON_PROOF=observe`
- * goes back to logging only.
+ * The person's own install: enforce. The Mac app's web view and native calls carry a proof, and a
+ * paired device's calls through this server's forward carry the forward proof, so enforce refuses
+ * none of them. `WALNUT_LOCAL_PERSON_PROOF=observe` goes back to logging only.
  */
 export const DEFAULT_REAL_INSTALL_MODE: LocalProofMode = 'enforce'
 
@@ -130,8 +129,8 @@ function note(kind: 'local' | 'claimed-remote' | 'no-session' | 'forward-ok', re
   logged.set(key, now)
   if (logged.size > 2000) logged.clear()
   // Info, never warn: these lines are the record observe exists to collect, and in enforce the
-  // expected turn-away of an agent's plain request; Walnut Health counts warnings (2026-11-28: about
-  // 30 an hour set off its log-spike alarm). A route that refuses one logs its own refusal.
+  // expected turn-away of an agent's plain request; Walnut Health counts warnings,
+  // so routine lines would set off its log-spike alarm. A route that refuses one logs its own refusal.
   log.web.info(kind === 'forward-ok' ? 'paired-device forward carried this server\'s proof'
     : mode === 'enforce' ? 'local request not counted as the person: no proof' : 'local request would not count as the person: no proof', {
     mode, kind, method: req.method ?? '', path, ua,
@@ -175,7 +174,7 @@ export function claimedRemoteStands(req: ProofRequest, opts: { quiet?: boolean }
 }
 
 /**
- * For a decision that read a missing session id as the person before 2026-11-28 (a caller's sid
+ * For a decision that under the old rule reads a missing session id as the person (a caller's sid
  * handed to a core rule, a route's sender source, an action card's or inbox item's run, a socket
  * send): in enforce, the caller must be the person (`isPerson`, person-caller.ts); outside it the
  * old reading holds, so observe changes nothing, and observe logs each kind of call the switch would

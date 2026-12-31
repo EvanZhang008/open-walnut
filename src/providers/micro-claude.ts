@@ -1,5 +1,5 @@
 /**
- * Micro Claude — the "minimum Claude Code" pattern (user decision 2026-08-28).
+ * Micro Claude: the "minimum Claude Code" pattern.
  *
  * When a feature needs a quick model turn, run it on Claude Code itself, NOT
  * a hand-rolled API loop: the CLI already owns credentials (subscription or
@@ -85,8 +85,8 @@ type OnceResult = MicroClaudeResult & { refused?: 'reply' | 'result' | 'classifi
 /**
  * Run one slim claude -p turn. Throws on a failed/killed child. A turn the model's safeguards refuse, or
  * whose response the safety classifier stopped part way, is asked again on the next model family of this
- * machine's Claude Code menu, as sendMessage does (model/refusal-fallback.ts; 2026-12-10: Walnut's own
- * calls outside sendMessage had no fallback). Every family refused: ModelRefusedError, or a stopped
+ * machine's Claude Code menu, as sendMessage does (model/refusal-fallback.ts), because these
+ * calls run outside sendMessage and need their own fallback. Every family refused: ModelRefusedError, or a stopped
  * response's own answer when it had one.
  */
 export async function runMicroClaude(opts: MicroClaudeOptions): Promise<MicroClaudeResult> {

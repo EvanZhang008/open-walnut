@@ -96,11 +96,11 @@ export const answeredMarksOf = (taskId: string): Readonly<Record<string, Answere
 /**
  * An ask answered from a place that is not the task's own block: the thread card that holds it
  * (org/ThreadAskCard.tsx). The same mark the block writes, so when the row draws the ask again (the
- * thread stops holding it once he wrote there, and the status keeps the ask until the task's turn
- * moves it) the block reads it answered, never as an open question with its buttons back
- * (2026-12-01, a walk on a copy of real data: the session's host was away, and the question he had
- * just answered on the thread card came back under the row as a plain card). Returns the undo for a
- * send that failed.
+ * thread stops holding it once a reply is written there, and the status keeps the ask until the
+ * task's turn moves it) the block reads it answered, never as an open question with its buttons
+ * back. This matters most while the session's host is away: the turn cannot move, so without the
+ * mark the answered ask would return under the row as a plain card. Returns the undo for a send
+ * that failed.
  */
 export function markAskAnswered(taskId: string, item: ActionItem, all: readonly ActionItem[], said?: string): () => void {
   const cur = kept.get(taskId) ?? NONE;
@@ -125,7 +125,7 @@ export interface AskPages {
   show: (id: string) => void;
   /** Answered from here: kept, marked, with what was said. */
   answer: (item: ActionItem, said?: string) => void;
-  /** Its send failed: open again where it is (the page shown stays the one he is on). */
+  /** Its send failed: open again where it is (the page shown does not change). */
   reopen: (id: string) => void;
 }
 
@@ -172,8 +172,8 @@ export function useAskPages(taskId: string, all: readonly ActionItem[], accepts:
     write({ at: { id: item.id, index: i }, answered: { ...now.answered, [item.id]: { item, index: i, peers, ...(said?.trim() ? { said: said.trim() } : {}) } } });
   }, []);
   const reopen = useLeanCallback((id: string) => {
-    // A send that fails late, while he is on another page, never pulls him back: the page says
-    // "1 not sent" and the failed one shows its reason when he comes to it.
+    // A send that fails late, while another page is shown, never changes the page: it says
+    // "1 not sent" and the failed one shows its reason when it is opened.
     const { [id]: _gone, ...rest } = now.answered;
     write({ ...now, answered: rest });
   }, []);

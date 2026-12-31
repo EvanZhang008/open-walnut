@@ -17,12 +17,12 @@ const AGE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /**
  * The day a stamp older than a week prints (`dayDate`: `Nov 20`, `Nov 20, 2025`), kept per local day.
  *
- * Every row of the dense grouped inbox asks for one, and building the words is the expensive part
- * (2026-11-10, a CPU profile of the 3,000 mail draw: 360 to 460 ms of main-thread CPU in
- * `formatMailTime`, when each call built a new date formatter). `dayDate`'s words depend only on the
- * stamp's local day and today's, so the cache is keyed by both and a few hundred days serve every row.
+ * Every row of the dense grouped inbox asks for one, and building the words is the expensive part:
+ * a new date formatter per call would dominate the main-thread cost of drawing a long list.
+ * `dayDate`'s words depend only on the stamp's local day and today's, so the cache is keyed by both
+ * and a small set of days serves every row.
  * It is dropped when the browser's language changes and whenever the page comes back into view (the
- * moment a time zone change, such as a laptop waking up after a flight, can first be seen).
+ * moment a time zone change made while the page was hidden can first be seen).
  */
 const dayWords = new Map<string, string>();
 
@@ -100,14 +100,14 @@ export function senderLabel(from: MailAddress | undefined): string {
  * The ROW's answer to the question a sent list is scanned for: who it went to.
  *
  * The first recipient and how many more there were, never the whole list joined: a row has one line for
- * this and a sent list to a mailing list would spend it on eleven names. `senderLabel` is the wrong
- * answer in these folders, and the visible one was worse than wrong: it printed this account's own name
- * on every row, twice per row while the account chip was also a name.
+ * this and a message to many people would spend it all on names. `senderLabel` is the wrong answer in
+ * these folders: it would print this account's own name on every row, and repeat it when the account
+ * chip is also a name.
  */
 export function rowRecipientLabel(to: MailAddress[] | undefined): string {
   const first = to?.[0];
-  // EMPTY, not a stand-in: the row puts the word `To` in front of whatever this returns, and a live sent
-  // folder does hold messages whose cached recipients are empty, which read as "To No recipient".
+  // EMPTY, not a stand-in: the row puts the word `To` in front of whatever this returns, and a message's
+  // cached recipients can be empty, so a stand-in would read as "To No recipient".
   if (!first) return '';
   const name = first.name?.trim() || first.address || 'Unknown recipient';
   return to && to.length > 1 ? `${name} +${to.length - 1}` : name;
@@ -121,10 +121,10 @@ export function recipientLabel(to: MailAddress[]): string {
 /**
  * A count as a person reads it: grouped by the browser's own locale, and never capped.
  *
- * The cap was the bug. A folder row reading "Inbox 99+" beside a list header reading "5 unread"
- * cannot be reconciled by looking at it, and the human's conclusion (correctly) was that one of the
- * two numbers is lying. Exact numbers can be compared, so the badge prints 1,284 and the header
- * prints the same figure. Rounded and floored, because it is a provider-declared number: one
+ * A capped folder badge ("99+") cannot be compared with the exact count in a list header, so a
+ * mismatch between them could not be told from a rounding. Exact numbers can be compared, so the
+ * badge and the header print the same figure in full (1,000, not "99+").
+ * Rounded and floored at zero, because it is a provider-declared number: one
  * non-integer would render as "3.0001", and a negative one is not a count of anything.
  */
 export function formatCount(count: number): string {
@@ -149,7 +149,7 @@ const saysMailCameFromOutside = (words: string) => CAME_FROM_OUTSIDE.test(words)
 
 /**
  * Whether a preview's first sentence is that warning. An alarm word alone never makes it one
- * ("External audit report attached." is a mail's own sentence): what follows the word has to say
+ * ("External shelf labels attached." is a mail's own sentence): what follows the word has to say
  * the mail came from outside, or the sentence is the label "External email" with nothing after it
  * but more warning.
  */
@@ -167,11 +167,11 @@ function isOutsideWarning(sentence: string): boolean {
 
 /**
  * The words a row shows under the subject: never a tag or a style sheet (some senders' plain text
- * part is their HTML, and a row read `Quarterly update <img title="7559" alt="7559" src="https://...`
+ * part is their HTML, so a row could read `Seed list <img title="0000" alt="0000" src="https://...`
  * or `#outlook a {padding:0;}body{width:100% !important;...`). With `skipWarning`, a preview that opens with the warning
  * an organization puts on top of mail from outside ("CAUTION: This email originated from outside of
- * the organization. Do not click links...") starts at the message's own first words: on such an
- * account every row's preview was the same sentence. Only the row's words change; the snippet and
+ * the organization. Do not click links...") starts at the message's own first words: otherwise every
+ * outside mail on such an account would preview as the same sentence. Only the row's words change; the snippet and
  * the reader keep the warning. A preview that is nothing but the warning stays as it is.
  */
 export function previewText(snippet: string | undefined | null, skipWarning: boolean): string {

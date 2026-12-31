@@ -1,8 +1,8 @@
 /**
- * The Board's Status view, its default (2026-10-25, the user's pick "C" of three designs):
+ * The Board's Status view, its default:
  * a brief in plain words that names what needs the user and counts the rest, the four
  * state chips that filter (a task with only a result or an answer to look at is under Needs
- * you, its line saying what to do with it: 2026-11-03), and one table of the team: status,
+ * you, its line saying what to do with it), and one table of the team: status,
  * task, where it stands, next and who, when. Every word comes from the one user status (src/core/user-status.ts), which
  * the server keeps on each task, so the numbers here are the Org page's, the task list's
  * and the phone's. Nothing here is written by the lead by hand.

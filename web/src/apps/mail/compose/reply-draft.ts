@@ -76,7 +76,7 @@ const mineKey = (accountAddress: string): string => accountAddress.trim().toLowe
 
 /**
  * Whether the account itself wrote this message: a Sent row, or a conversation whose newest mail is
- * the user's own answer. False while the sender is only a display name, which is no proof of anything.
+ * the account's own answer. False while the sender is only a display name, which is no proof of anything.
  */
 function sentByAccount(message: ReplyTargetMessage, accountAddress: string): boolean {
   const mine = mineKey(accountAddress);
@@ -88,9 +88,9 @@ function sentByAccount(message: ReplyTargetMessage, accountAddress: string): boo
  *
  * `Reply-To` when the sender asked for one (that header exists precisely to redirect an answer), the
  * `From` otherwise. A message the account sent itself is answered to the people it went to, as every
- * mail client does: 2026-12-24, a conversation whose newest mail was the user's own answer opened a
- * reply with nobody in `To`, because its sender is the one address a reply leaves out. A note to
- * oneself, which went to nobody else, is answered to oneself.
+ * mail client does: its sender is the one address a reply leaves out, so answering the sender would
+ * open a reply with nobody in `To` whenever the newest mail of a conversation is the account's own.
+ * A note to oneself, which went to nobody else, is answered to oneself.
  */
 function answered(message: ReplyTargetMessage, accountAddress: string): MailAddress[] {
   if (sentByAccount(message, accountAddress)) {

@@ -288,8 +288,8 @@ export const AskCard = memo(function AskCard(props: AskCardProps) {
  *  variant shows one ask at a time, the same pages. */
 export const ActionNeeded = memo(function ActionNeeded({ task, variant = 'row', sessionId, accepts, onHide }: {
   task: Task; variant?: 'row' | 'strip' | 'card'; sessionId?: string;
-  /** The strip only: its card's ×, which folds it to one line above the chat (2026-11-23, the user,
-   *  on a question card that took half his small screen: asking for a way to collapse it). */
+  /** The strip only: its card's ×, which folds it to one line above the chat, because a tall
+   *  question card can cover much of a small screen. */
   onHide?: () => void;
   /** Only the task's items this place shows (the strip above a top thread leaves out the ones that
    *  are threads); answered pages kept from another place obey it too. */

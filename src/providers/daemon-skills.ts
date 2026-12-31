@@ -111,9 +111,9 @@ export function createDaemonSkills<W>(deps: DaemonSkillsDeps) {
 
   function cmdSkillsSync(cmd: Record<string, unknown>): Answer {
     // A service set's daemon writes none of the account's engine skill places, as it writes no user
-    // PATH shim: they are one per OS account, and on a shared machine the default service is another
-    // person's Walnut (2026-11-24). Answered, never refused; a probe reads held, so the skills never
-    // cross again. With no default service on the account (its config files gone), the set is the
+    // PATH shim: they are one per OS account, and the default service there can belong to a separate
+    // Walnut install, whose skills must not be overwritten. Answered, never refused; a probe reads
+    // held, so the skills never cross again. With no default service on the account (its config files gone), the set is the
     // only Walnut there and writes them.
     if (SET_ID && defaultServiceInstalled()) {
       const kept = { skipped: 'default-service', why: "kept by the default service: the account's engine skill places (distributed-skills and the engines' skill links) are written only by the default set" }

@@ -5,8 +5,8 @@
  * The big answers (/api/tasks, /api/sessions, a session's history) are megabytes of repetitive JSON,
  * and packing them (brotli for a browser that offers it, else gzip) cuts what a phone or a tunnel
  * carries several times over. Over this machine's own loopback there is nothing to save, and packing
- * is at least half of the answer's time: a chat's open asks for its last 400 rows, and on a loaded test
- * host 1.3 MB of them took 15 ms plain and 70 ms as brotli, 0.76 MB took 15 ms and 30 ms. It also
+ * is at least half of the answer's time: a chat's open asks for its last 400 rows, which can be about a
+ * megabyte, and brotli takes several times as long on a busy host as sending them plain. It also
  * comes out in pieces, each one a job on the four threads the file reads use too and a turn of this
  * event loop, so a busy server makes the answer wait its queue once a piece. Plain, it is one write.
  *
@@ -17,8 +17,8 @@
  * browser names another system than this server's (a Mac's browser on a Linux server).
  *
  * A call the companion forwards comes in over loopback too (v1-forward/stream-door.ts), and its answer goes
- * up the user's own home line: the door marks it, and it is packed (2026-12-25: a phone reading one list
- * again and again took 250 MB up that line in ten minutes, all of it plain).
+ * out over this machine's uplink: the door marks it, and it is packed, since a client that polls one list
+ * would otherwise fill that link with the same plain JSON again and again.
  *
  * Limit: a forward that keeps the port number, between two machines of the same system, cannot be told
  * from a local browser and gets its answers plain. The README's command carries `-C` for it: ssh then

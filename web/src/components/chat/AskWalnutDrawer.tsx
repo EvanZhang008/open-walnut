@@ -15,9 +15,8 @@
  * and leaves the drawer open — it is a filter, not a destination. With a single
  * agent the title is plain text.
  *
- * Deliberately NOT a launcher for anything else (user, 2026-09-07): there is one
- * concept, a task that may have a session, and one place to create one, the
- * draft column. So no "+ Task" / "+ Session" rows, no separate finder overlay
+ * Deliberately NOT a launcher for anything else: there is one concept, a task
+ * that may have a session, and one place to create one, the draft column. So no "+ Task" / "+ Session" rows, no separate finder overlay
  * (the search box filters THIS list), and no "hide" row (the panel's own × does
  * that, as in every column).
  *

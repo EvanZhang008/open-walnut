@@ -22,8 +22,8 @@ interface OpenWork { t: OrgThread; work: Set<string> }
 /**
  * Each task's parent and each open thread's work, read once per list. Every thread card asks for its
  * approvals on every draw of the list, with the same task list and the same threads, and nearly
- * always with no approval at all (2026-12-11, his data: 2 minutes of the Org page under live traffic
- * spent 2 s here, each card indexing his whole task list to place no approval).
+ * always with no approval at all: without this cache each card would index the whole task list again
+ * to place no approval, which adds up on a page that redraws under live traffic.
  */
 const parentsOf = new WeakMap<readonly object[], ParentOf>();
 const openWorkOf = new WeakMap<readonly OrgThread[], readonly OpenWork[]>();
@@ -106,7 +106,7 @@ export function waitingOn(list: readonly OrgThread[], waiting: ReadonlyMap<strin
 }
 
 /**
- * A line of the Threads view that would say nothing there is for him, when approvals wait on its
+ * A line of the Threads view that would say nothing there is for the user, when approvals wait on its
  * cards: it says they do instead ("2 in progress, 1 approval waits for you"; the phone's
  * OrgThreadApprovalsModel.waitingWords). Every such line goes through this
  * (tests/web/thread-approvals.test.ts).
@@ -115,7 +115,7 @@ export function waitingWords(n: number): string {
   return n === 1 ? '1 approval waits for you' : `${n} approvals wait for you`;
 }
 
-/** The empty list's title: approvals waiting on the cards below it, else that nothing is for him. */
+/** The empty list's title: approvals waiting on the cards below it, else that nothing is for the user. */
 export function quietTitle(waiting: number): string {
   return waiting ? `${waitingWords(waiting)} below` : 'Nothing for you now';
 }

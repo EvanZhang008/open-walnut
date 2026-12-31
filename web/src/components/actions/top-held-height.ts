@@ -1,12 +1,12 @@
 /**
- * The top of a chat keeps its height while he pages through its cards (2026-12-23, his walk: the first
- * eight cards stood 390, 613, 557, 483, 596, 407, 375 and 375 px tall, and the chat below moved at each).
- * From his first step on, the top's box keeps the height it had: a shorter card leaves the rest of it
- * empty, a taller one lies over the chat's first rows (data-held, top-thread.css). The same from his
- * caret in the card's field on (SessionActionStrip useTopRoom): his lines make a card with room to grow
- * taller, over the chat, whose words stand (2026-12-27: his first line pushed a short chat down by it, and
- * sent a chat left above its end back there, 44 to 113 px under his eyes). It takes each card's
- * own height again once he turns to the chat (a wheel, a finger moving there or a key that scrolls it), its size changes, or
+ * The top of a chat keeps its height while the user pages through its cards: cards differ in height, and
+ * the chat below would otherwise move at each step.
+ * From the first step on, the top's box keeps the height it had: a shorter card leaves the rest of it
+ * empty, a taller one lies over the chat's first rows (data-held, top-thread.css). The same applies once
+ * the caret is in the card's field (SessionActionStrip useTopRoom): typed lines make a card with room to
+ * grow taller, over the chat, whose words stay in place (otherwise a new line would push a short chat down,
+ * and send a chat scrolled above its end back there). It takes each card's
+ * own height again once the user turns to the chat (a wheel, a finger moving there or a key that scrolls it), its size changes, or
  * the top shows no card.
  */
 const SCROLL_KEYS: ReadonlySet<string> = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
@@ -30,7 +30,7 @@ export function freeHeld(top: HTMLElement): void {
 }
 
 /** After a fit: the held height back on the top, its card as it was fitted (left to
- * fill the box, a card cut short stood whole, its bar changed, and the fit ran again without end). */
+ * fill the box, a card cut short would stand whole, its bar would change, and the fit would run again without end). */
 export function keepHeld(top: HTMLElement): void {
   const height = held.get(top);
   if (height === undefined) return;
@@ -42,7 +42,7 @@ export function keepHeld(top: HTMLElement): void {
   top.dataset.held = '';
 }
 
-/** Let the held height go when he turns to the chat or its room changes, then `fit` again. Answers its stop. */
+/** Let the held height go when the user turns to the chat or its room changes, then `fit` again. Returns its stop function. */
 export function releaseHeld(top: HTMLElement, body: HTMLElement, fit: () => void): () => void {
   const release = () => {
     if (!held.has(top)) return;

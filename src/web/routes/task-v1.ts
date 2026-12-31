@@ -640,18 +640,18 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
         callerUnproven: trust.callerUnproven,
         startAttemptId: str('start_attempt_id'),
         source: programSource ?? startRouteSource('api-v1', req),
-        // An agent's start answers once its session is up or the start failed (a sync call,
-        // 2026-11-06, the user): never a start left to come up later unseen.
+        // An agent's start is a sync call: it answers once its session is up or the start failed,
+        // so a start never comes up later unseen.
         ...(callerSid ? { answerWithinMs: AGENT_START_ANSWER_MS } : {}),
       })
       // One of the starter's Threads goes with the work it handed on (core/org/thread-follow.ts),
       // also when the start is still coming up: the work went there either way.
-      // A start that names no thread is told the threads his waiting messages are on (one still
+      // A start that names no thread is told the threads its caller's waiting messages are on (one still
       // waiting for a host slot too), unless its create already handed one on (`thread_handed`).
       const { handOffThread } = await import('../../core/org/thread-handoff-run.js')
       const threadHandoff = await handOffThread({ callerSid, target: started.taskId, threadId: str('thread'), handsOn: !!str('hands_on'), asks: (!!started.requestId || !!started.queued) && b.thread_handed !== true, ...(started.requestId ? { requestId: started.requestId } : {}) })
-      // An agent's start is a sync call (2026-11-06, the user: "if it did not start, it must be an
-      // error"): one whose session did not confirm in time answers an error, never a 202 the caller
+      // An agent's start is a sync call, so a start that did not happen must read as an error:
+      // one whose session did not confirm in time answers an error, never a 202 the caller
       // reads as started. The start itself goes on: it may still come up.
       if (callerSid && started.started !== true && !started.continued && !started.preparing && !started.queued) {
         sendError(res, 504, 'start_unconfirmed', `Task ${started.taskId} did not confirm it started within `

@@ -208,11 +208,11 @@ apiV1Router.post('/devices/self', async (req: Request, res: Response, next: Next
  * which the primary computes itself. 'host-exec-pinned-v1' = this server serves
  * POST /api/v1/host-exec/grants/:id/exec (a run under one named grant, rechecked
  * before it is sent); a REPLICA answers it 404 leader_only like every host_exec route.
- * 'thread-ack-by-name' = his Acknowledge may name one reply (`ack_replies` of a thread's PATCH), and
+ * 'thread-ack-by-name' = the user's Acknowledge may name one reply (`ack_replies` of a thread's PATCH), and
  * reads that one alone; the phone draws a key by each unread reply only then (ios OrgThreadItems).
  * 'thread-ack-by-reply' = the same, the reply named by its id in `ack_answers`: what the phone builds up to
  * 357 ask for. Without it they draw one answer of each message, its key off the old `readAt` and its words
- * off `status5`, so a card said "Needs you" with no key (2026-12-25, the user). Both names are the server's for good.
+ * off `status5`, so a card can say "Needs you" with no key. Both names are the server's for good.
  */
 const V1_CAPABILITIES: readonly string[] = ['asks', 'host-exec-pinned-v1', 'thread-ack-by-name', 'thread-ack-by-reply']
 
@@ -4285,12 +4285,12 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
     // ONE build per request, and that is load-bearing rather than tidy. The first
     // version of this route got the fields by ALSO building with `{ full: true }`
     // and harvesting from it, because `full` was the only flag that produced them.
-    // Measured end to end over HTTP (n=40, real session JSONLs): fine under the
+    // Measured end to end over HTTP (n=40, session JSONLs): fine under the
     // reader's 4 MB ceiling (3.1 → 5.2 ms p50, zero extra reads — the mtime parse
     // cache serves the second call), but OVER it the reads double (19.9 → 29.7 ms
     // p50, 3.99 → 7.98 MiB per request) because readSessionHistoryTailWindow
     // deliberately writes no cache entry. Those are DAEMON reads, so on a remote
-    // whale it shipped the same 4 MB across the tunnel twice per phone refetch.
+    // host it ships the same 4 MB across the tunnel twice per phone refetch.
     // `rich` exists so this route never has to do that; keep it at one build.
     const buildOpts = {
       rich: wantRich,

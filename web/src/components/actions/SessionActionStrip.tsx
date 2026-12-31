@@ -1,7 +1,7 @@
 /**
- * The strip under a session's title bar (experiment action_needed_everywhere; 2026-11-19, the user:
- * asking that a task's needs-you show right in its title bar or under it): its task's Action
- * needed items, the same ones as its row, answered and snoozed in place. This session's own live
+ * The strip under a session's title bar (experiment action_needed_everywhere), so what a task needs
+ * is seen without leaving its session: its task's Action needed items, the same ones as its row,
+ * answered and snoozed in place. This session's own live
  * prompt only points at its card in the chat below (ActionNeeded variant="strip").
  *
  * Experiment top_thread: a task that keeps Threads (Main, a lead, a task with Threads on) shows its
@@ -65,8 +65,8 @@ export const SessionActionStrip = memo(function SessionActionStrip({ task, sessi
 /**
  * The × of the strip's card and of the top thread folds everything above the chat to one line each,
  * kept in the view memory for every chat (TOP_HIDDEN_VIEW), so a question that comes later stays folded too, its
- * words in the line (2026-11-23, the user, on a question card that took half his small screen:
- * asking for a way to collapse it).
+ * words in the line. A question card can take half of a small screen, so it must be possible to
+ * collapse it.
  */
 function useTopHidden(): [boolean, (v: boolean) => void] {
   return usePageView(TOP_HIDDEN_VIEW.page, TOP_HIDDEN_VIEW.name, false, isBoolean);
@@ -249,10 +249,10 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     // Each room is tried on the page: the chat under it stands where it stood.
     const fit = () => tryingSizes([el], fitTop);
     const fitTop = () => {
-      // Where he was in the words and the options: the fit measures them whole, which starts them again at the top.
+      // Keeps the scroll place in the words and the options: the fit measures them whole, which starts them again at the top.
       const back = keepScrolls(el);
-      // And the chat keeps its height: a measure draws the top shorter for a moment, the chat got that room, and a chat near its end
-      // was scrolled up by it for good (2026-12-27: 44 px at a page on, 60 px as he emptied the field).
+      // And the chat keeps its height: a measure draws the top shorter for a moment, which would give the chat that room, and a chat
+      // near its end would stay scrolled up by it (on a page to the next thread, or when the field is emptied).
       const chat = body.querySelector<HTMLElement>('.session-history'), most = chat?.style.maxHeight ?? '';
       if (chat) chat.style.maxHeight = `${chat.getBoundingClientRect().height}px`;
       freeHeld(el);
@@ -495,8 +495,8 @@ type Going = RefObject<(() => void) | null>;
 
 /**
  * Changes the room the timeline keeps under the top (`write`) with its rows where they stood on the
- * screen (2026-12-23, QA: he chose on a card in the chat, the top's row went, and the card jumped up by
- * its 44 px under his eyes; one that comes pushed the chat down). A chat at its end stays there by itself,
+ * screen: without this, a choice on a card in the chat that drops the top's row makes the card jump up by
+ * that row's height, and a row that comes pushes the chat down. A chat at its end stays there by itself,
  * and one that shows its first row has nothing above to scroll to.
  */
 function rowsStay(body: HTMLElement, write: () => void): void {
@@ -601,8 +601,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   follow(paged);
   // A decision a listed thread holds is drawn there, once (on another thread, the top's bar points to
   // it). Hidden, it stays its thread's: the one line names it (hiddenAsk), and the strip never draws it
-  // again (2026-11-23, the user, on a hidden top under the same question in the strip, asking to merge
-  // the two into one).
+  // again: a hidden top under the same question in the strip would show one question twice.
   const all = task.user_status?.actions ?? [];
   // What he snoozed leaves the top of his chat until its time (stripItems; its row keeps it greyed).
   const items = actions && task.phase !== 'COMPLETE' ? stripItems(all, list, at) : [];

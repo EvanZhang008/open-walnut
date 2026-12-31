@@ -355,7 +355,7 @@ export async function fetchOrgThread(taskId: string, threadId: string): Promise<
   } catch (err) { return err instanceof ApiError && err.status === 404 && errorBodyCode(err.body) === 'no_thread' ? null : undefined; }
 }
 
-/** How long his Snooze of one message lasts (his design: Snooze 10 min). */
+/** How long the Snooze of one message lasts: 10 minutes. */
 export const REPLY_SNOOZE = '10m';
 
 export interface OrgThreadPatch {

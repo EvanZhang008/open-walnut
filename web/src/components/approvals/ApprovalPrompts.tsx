@@ -13,8 +13,8 @@
  *  - the system notification itself, raised by the store when a new approval arrives.
  *
  * Every request is Approve / Deny with one tap, in a browser and in the Mac app alike, as on
- * every device the person is signed in on (2026-11-21, the user: no signing key; a signed-in
- * device approves). Approve is never greyed out for want of a device.
+ * every device the person is signed in on: being signed in is enough to approve, no signing key
+ * is needed. Approve is never greyed out for want of a device.
  * Live through the `approval:changed` event; a reconnect re-reads the list.
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
@@ -472,8 +472,8 @@ function ApprovalDialog({ s, now, id }: { s: ApprovalsState; now: number; id: st
 }
 
 /**
- * The corner's × on a waiting request (2026-11-27, the user's rule: every card in front of him has a
- * visible close). It never answers: the requests waiting then leave the corner, in every window,
+ * The corner's × on a waiting request: every card that covers the page has a visible close, so it
+ * can be put aside. It never answers: the requests waiting then leave the corner, in every window,
  * and stay in the notification center and on the Needs you line; a request that comes later brings
  * the card back (with every one still waiting in its count). Keys in notice-dismiss.ts, one per id.
  */

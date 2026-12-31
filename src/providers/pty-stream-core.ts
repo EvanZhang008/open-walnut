@@ -3,7 +3,7 @@
  * server linked here, carried as a stream on that link (stream-relay-core.ts).
  * What `ssh -tt host CMD` gives a host reached over SSH, for every other kind of
  * link (the host network, the cloud box): the terminal is an abstraction over the
- * connection, never an SSH feature (the user, 2026-11-18).
+ * connection, never an SSH feature.
  *
  *   server ──stream.open {sid, to: 'pty', command, cols, rows, env?}──▶ daemon
  *          ◀──stream-accept {sid, pid}──────────────────────────────── (the pty runs)
@@ -14,8 +14,8 @@
  * The daemon runs `<shell> -c <command>` on a pty, what sshd runs for `ssh host CMD`:
  * the passwd shell, as sshd takes it (a daemon started from cron has SHELL=/bin/sh),
  * read by uid with `getent passwd` (Linux) or `id -P` (macOS) once and kept, since bun's
- * os.userInfo() gives the env's SHELL instead (2026-11-18: clouddev's terminal came up
- * in sh, not the user's zsh); an open waits for that first read. The server reads the
+ * os.userInfo() gives the env's SHELL instead (a terminal would come up in sh when the
+ * passwd shell is zsh); an open waits for that first read. The server reads the
  * same entry with src/lib/account.ts, synchronously; a daemon may not block its loop on a
  * child, and its source twin inlines this factory, so the read here is its own, async. Unless it is unusable (nologin, false, not an executable file: the cloud box's
  * service user is /usr/sbin/nologin), then the env's SHELL if it is usable, then

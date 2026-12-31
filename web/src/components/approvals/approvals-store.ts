@@ -9,7 +9,7 @@
  * in a row takes the card, the row and the notification off together.
  *
  * Every approval is answered with one tap here, as on every device the person is signed in on
- * (src/core/approvals/types.ts; 2026-11-21, the user: no signing key, a signed-in device approves).
+ * (src/core/approvals/types.ts): being signed in is what lets a device approve, no signing key is needed.
  */
 import { useSyncExternalStore } from 'react';
 import { answerApproval, getApproval, listApprovals, setApprovalsAskMe, type Approval } from '@/api/approvals';

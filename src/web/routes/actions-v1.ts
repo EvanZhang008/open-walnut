@@ -66,7 +66,7 @@ function body(req: Request): Record<string, unknown> {
 /**
  * The caller's session id. A call that carries one is a session's, never a person's click: the op
  * runs as that session, so every rule a session meets applies (the charter's approval rules among
- * them). 2026-10-27: every call ran as the user, so a session could run an op here as the user.
+ * them). Running every call as the user would let a session run an op here with the user's authority.
  */
 function callerSid(req: Request): string | undefined {
   const raw = req.headers['x-walnut-caller-sid']
@@ -159,9 +159,9 @@ actionsV1Router.post('/actions/invoke', async (req: Request, res: Response, next
     const startedAt = Date.now()
     const outcome = await executeOp(tool, parsed.args, {
       apiBase: apiBaseFor(req),
-      // A card click runs as the person only when the request is his (person-caller.ts): a call with
-      // no session that is not his (a local process, a script) runs as an automation, never laundered
-      // into his own call by this route (2026-11-28 review).
+      // A card click runs as the person only when the request comes from a person (person-caller.ts):
+      // any other call with no session (a local process, a script) runs as an automation, so this
+      // route never launders it into a person's own call.
       ...(sid ? { callerMode: 'session' as const, callerSid: sid }
         : noSessionIsPerson(req) ? { callerMode: 'human' as const } : { sender: senderOf(req) }),
       origin,

@@ -1,21 +1,20 @@
 /**
- * A press or words of his on a thread, kept in this browser until the server took it.
+ * A press or words of the user on a thread, kept in this browser until the server took it.
  *
- * 2026-12-28: Walnut was down for ten minutes, he pressed Acknowledge, and the press came back with
- * "Walnut could not reach the server. Try again.": every write of a thread card was sent once and
- * dropped. Now each one is stored here BEFORE it is sent (localStorage, one key per write), and goes
- * when the server answered it:
+ * A write of a thread card must survive a server that cannot be reached: sent only once, it would be
+ * lost and the user would have to repeat it. So each one is stored here BEFORE it is sent
+ * (localStorage, one key per write), and is removed when the server answered it:
  *  - while the server cannot be reached it is sent again, at once when the socket is back and every
- *    few seconds besides; its promise stays open meanwhile, so the card stays as he left it;
+ *    few seconds besides; its promise stays open meanwhile, so the card stays as the user left it;
  *  - a reload or a closed tab loses nothing: the next page of this browser takes over what an ended
  *    page left (resumeKeptWrites; a Web Lock per write says whose page still carries it);
  *  - it is applied once: every try carries the one op id (src/web/middleware/op-id.ts answers a
  *    repeated id with the first answer), a session send its one user line (core/sessions/send-once.ts);
- *  - a late one never lands on what he did not see: from the second try on it says when he pressed
+ *  - a late one never lands on news the user did not see: from the second try on it says how long ago the press was
  *    (`pressed_ago`), and the server refuses it when the card has news since (core/org/held-press.ts);
- *  - two writes of one thread go in the order he made them.
+ *  - two writes of one thread go in the order they were made.
  *  - one that was said and sent before its words were ready is heard first (voice/kept-voice.ts); one
- *    that cannot be heard stays kept, with its recording, till he hears it again or types it.
+ *    that cannot be heard stays kept, with its recording, till the user has it heard again or types it.
  * Only an answer of the server's ends it as not saved, and then the card says so.
  *
  * Every write of a thread card goes through here: tests/web/kept-writes-guard.test.ts.

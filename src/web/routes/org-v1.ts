@@ -233,7 +233,7 @@ orgV1Router.post('/org/vp', async (req: Request, res: Response, next: NextFuncti
 
 // Make a project with its own VP, or a VP to put projects under, and name or instruct a VP or
 // the CEO (src/core/org/org-node-edit.ts; the org chart's "+ New VP", "+ New project" and ⋯).
-// The user or any agent may (2026-10-27, the user: "all human action can be done by agent also"):
+// The user or any agent may, since every action open to a person is open to an agent too:
 // a create names what it makes, so it brings a deleted project back for either; the instructions
 // record who wrote them, which the Org page shows.
 export async function nodeCaller(req: Request): Promise<{ human: boolean; writer: OrgWriter }> {

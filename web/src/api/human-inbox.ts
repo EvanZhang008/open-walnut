@@ -452,16 +452,16 @@ const LETTER_TYPE_LABEL: Record<LetterType, string> = {
 
 /**
  * The reader offers the letter's choices. A task's answer for the user stays theirs to change. One settled asks nothing
- * any more (its task completed, its sender said why, another question took its place): its choices stood there lit and a
- * press was refused (2026-12-25), so none is offered; Unarchive makes it ask again. With `replyEnds`
- * (threads_answer_before_ask, the server's rule) his words written back ended it: a new decision comes as a new one.
+ * any more (its task completed, its sender said why, another question took its place): the server refuses
+ * a press on its choices, so none is offered; Unarchive makes it ask again. With `replyEnds`
+ * (threads_answer_before_ask, the server's rule) a written reply ends it: a new decision comes as a new one.
  */
 export const takesDecision = (l: LetterEnvelope, replyEnds: boolean): boolean =>
   l.type === 'action_required' && !!l.actions?.length && !l.settled && (!l.answered || !!l.answered.by) && !(replyEnds && userWroteBack(l));
 
 /**
  * What a letter's badge says, and the kind its colour is of: its kind, or, for a decision that no longer
- * waits, how it ended. "Action needed" over one he wrote back on told him to do what he had done (2026-12-24).
+ * waits, how it ended. A letter with a written reply must not say "Action needed": that asks for a step already taken.
  * The phone's copy: Letter.endedWord (ModelsInbox.swift).
  */
 export function letterBadge(l: LetterEnvelope): { label: string; type: LetterType } {

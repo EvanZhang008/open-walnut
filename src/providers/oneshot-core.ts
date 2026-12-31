@@ -3,7 +3,7 @@
  * (capability 'oneshot-v1').
  *
  * Every `claude -p` Walnut starts runs as daemon work, also the ones Walnut never
- * shows as a session (user rule 2026-10-26): micro-Claude (AI search, the direct
+ * shows as a session, so one process owns every child: micro-Claude (AI search, the direct
  * route of `ai.run`), inline subagents, and the claude-cli model adapter (titles,
  * summaries, `model.fastText`). The server builds the whole spawn (command,
  * argv, env, cwd, stdin) exactly as it did in-process and sends it here; the

@@ -429,13 +429,12 @@ async function publishErrorNotification(input: {
 /**
  * Retire the error cards for conditions that just recovered.
  *
- * The user's complaint this exists for: an error notification describes a
- * CONDITION (plugin auth expired, git auto-commit failing, backup failing, disk
- * full), and conditions recover — but the feed was fire-and-forget, so after the
- * user re-authenticated a plugin the wall of red stayed forever and the Errors
- * rail became something to scroll past instead of read. Every success point
- * signals here with the key it owns; everything unresolved under that key turns
- * quiet and leaves the rail.
+ * An error notification describes a CONDITION (plugin auth expired, git
+ * auto-commit failing, backup failing, disk full), and conditions recover. A
+ * fire-and-forget feed would keep showing the error after the recovery, and an
+ * Errors rail full of stale cards no longer points at what is still broken.
+ * Every success point signals here with the key it owns; everything unresolved
+ * under that key turns quiet and leaves the rail.
  *
  * Callers MUST gate on a failure→success TRANSITION, not call this on every
  * healthy tick: a 30s poll would otherwise pay for a locked read-modify-write of

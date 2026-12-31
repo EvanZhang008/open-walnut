@@ -2,8 +2,8 @@
  * Hub forwards on THIS machine ('hub-forward-v1', docs/reference/host-network.md, "Reaching a
  * port on the primary"): a 127.0.0.1 port here whose every connection goes, over the daemon link
  * the primary (the Mac) already holds to this daemon, to ONE port on the primary's own loopback.
- * A machine's coderelay sends its model requests to its local port, and they reach the Mac's
- * coderelay, which listens on the Mac's loopback only.
+ * For example, a model relay on this machine sends its requests to its local port, and they reach
+ * the relay on the primary, which listens on the primary's loopback only.
  *
  * Two keys, both off until set:
  *  - this machine names what it forwards, in its own file (`hub-forwards.json` in its net state
@@ -21,7 +21,7 @@
  * A forward listens only while a primary link would take its connections (`pick`). With none (the
  * Mac asleep, no Walnut leading here, two leading here and the forward naming neither) its port is
  * not bound, so a connection there is REFUSED by TCP, never accepted and then closed: a client
- * that falls back to another hub (coderelay) knows for sure nothing was sent, and moves at once.
+ * that can fall back to another hub knows for sure nothing was sent, and moves at once.
  * The status says why (`waiting`). The twins call `linksChanged()` when a leader link binds or
  * closes; the links are checked again every LINK_CHECK_MS (a link that went quiet with its socket
  * open, a Mac asleep; one heard again), and the file every RELOAD_MS (a change, a port that could

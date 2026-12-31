@@ -1,7 +1,7 @@
 /**
- * A card that waits on the user, folded by its × (NoticeClose) to one line (2026-11-23, the user, of
- * a question card that kept showing over his chat: asking for a way to collapse it). Closing never
- * answers: the line says what still waits and Show opens the card again where it was.
+ * A card that waits on the user, folded by its × (NoticeClose) to one line, so an open question
+ * does not keep covering the chat. Closing never answers: the line says what still waits and Show
+ * opens the card again where it was.
  *
  * One line for every such fold: the strip above a chat (SessionActionStrip), a task row's Action
  * needed, the Org page's Needs you rows and thread cards, a Board card's prompt. Its look is the top
@@ -71,7 +71,7 @@ export function keepAskFolds(place: string, max: number): void {
  * `news` (a Threads card with threads_holding_ack in force): the unread words on it, a token each
  * ('' for none, thread-fold-default.ts unreadNewsOf). His fold is kept with them and holds for what the
  * card showed then: any unread words not among them open the card again, whatever their time (a turn
- * end heard late keeps its own time; 2026-12-08, the lead's ruling: new words are new content for him),
+ * end heard late keeps its own time, and new words are new content for the user),
  * and his Acknowledge of some of them keeps it folded (what is kept narrows to what is left). A fold kept
  * without them (written before this) covers what the card shows now, and is kept from then on with
  * them. A kept value's news part is never a reason to lose his fold: read with no `news` (the switch
@@ -101,7 +101,7 @@ export function useAskFold(place: string, id: string, signature: string, same: (
   useEffect(() => { if (dropOpened) clearOpened(); }, [dropOpened, clearOpened]);
   // Show and fold run this render's values whenever they are called (useLeanCallback): a holder that keeps
   // Show past his fold (the stay's Undo of his x, useAckStay `unfolds`) called a Show made before the fold,
-  // which saw no fold to clear and left the card folded (QA 2026-12-14: back from its grey as one line, 900 px to 50 px).
+  // which saw no fold to clear and left the card folded (back from its grey as one line instead of the full card).
   const fold = useLeanCallback(() => { if (!id || !signature) return; setAt(value); if (byRule && opened !== '') clearOpened(); }, [id, signature, value, byRule, opened, setAt, clearOpened]);
   const show = useLeanCallback(() => {
     if (!id) return;

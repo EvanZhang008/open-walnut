@@ -13,8 +13,8 @@
  * The 5xx line is deliberately SHAPED DIFFERENTLY from the others: it carries no
  * latency and no query string in the message, because it becomes a notification
  * card and the log-error bridge fingerprints the message. See the ERROR-LINE
- * IDENTITY block below — nine cards for one broken endpoint is what the old
- * shape produced.
+ * IDENTITY block below: variable parts in the message would produce several
+ * cards for one broken endpoint.
  *
  * Two 5xx shapes are exempt: 501 is this codebase's `not_supported_cloud` degradation, a
  * deliberate answer rather than a failure, so it logs at warn and never becomes a
@@ -328,10 +328,10 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
     // On a host replica, who answered: `replica` is an away answer (a journaled write).
     const opId = req.headers['x-walnut-op-id']
     if (typeof opId === 'string' && opId && method !== 'GET' && method !== 'HEAD') meta.opId = opId.slice(0, 80)
-    // Who wrote: a test window's label and the client, so a write nobody remembers
-    // (2026-10-31: the task panel hidden in the user's synced prefs) can be traced.
-    // A big answer names who asked, GET included (2026-12-10: GET /api/tasks with no query answered
-    // 53 MB every few minutes on the Mac and its log line could not say which client sent it).
+    // Who wrote: a test window's label and the client, so an unexpected write
+    // (such as a changed synced preference) can be traced to its source.
+    // A big answer names who asked, GET included: an unfiltered GET /api/tasks can be very large,
+    // and a client that repeats it can only be found if the log line identifies it.
     if ((method === 'GET' || method === 'HEAD') && typeof meta.respBytes === 'number' && meta.respBytes >= BIG_ANSWER_BYTES) {
       const ua = req.headers['user-agent']
       meta.ua = typeof ua === 'string' && ua ? ua.slice(0, 160) : '(none)'

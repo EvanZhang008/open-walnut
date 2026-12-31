@@ -27,8 +27,8 @@ interface Props extends ClassicDrawingPadProps {
  * pad stays mounted either way, so a sketch it holds survives the experiment being switched.
  *
  * Beside the chat (the bar's button, when the Drawing App can be a session pane) moves the drawing
- * to the session's App view, its tab beside the chat (2026-11-20, the user: "sometime I want to be
- * able to chat while I draw"): the dialog closes and the same drawing opens there.
+ * to the session's App view, its tab beside the chat, because the modal dialog blocks the chat and
+ * drawing and chatting must work side by side: the dialog closes and the same drawing opens there.
  *
  * The dialog closes with its × button, Escape outside the editor, or a press that begins and ends
  * outside it (a stroke or a text selection dragged out of it never closes it). Closing unmounts

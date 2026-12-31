@@ -1,5 +1,5 @@
 /**
- * The Apps page as a home screen (experiment `apps_home`; Evan's pick A of 2026-11-23). Two
+ * The Apps page as a home screen (experiment `apps_home`). Two
  * halves on one switch: Installed, every built-in app and installed plugin together, and Store,
  * what you can add. Installed opens on Recently used (what you opened last, most recent first),
  * All beside it sorted by name or category; Icons or List; chips narrow it to plugins, built-ins,

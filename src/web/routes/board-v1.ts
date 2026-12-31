@@ -23,10 +23,10 @@
  *   PUT    /tasks/:id/board/seen/:section    { hash }                → { seen | null }
  *   DELETE /tasks/:id/board                  → 204 (the file is kept in boards/.deleted/, newest 5 per task)
  *
- * The caller comes from `x-walnut-caller-sid`: none = the person, only for his own request
+ * The caller comes from `x-walnut-caller-sid`: none = the person, only for their own request
  * (person-caller.ts; any other caller with none is an outside agent). Every write is
- * open to every caller, the user and any session alike (2026-10-27, the user:
- * "all human action can be done by agent also"); the writer is recorded
+ * open to every caller, the user and any session alike, so that an agent can do
+ * every action a person can do on the Board; the writer is recorded
  * (board-team.ts), and a read tick, a choice answer or a section seen by an
  * agent carries `by` / `by_name`, which the Board shows. What the user did stays
  * theirs until an agent says the user asked for the change (`override_user`,

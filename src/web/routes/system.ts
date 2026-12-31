@@ -159,8 +159,8 @@ systemRouter.get('/desktop-update', async (req, res) => {
   }))
 })
 
-// A session on this machine may restart the app as the person may (2026-10-27, the
-// user: "all human action can be done by agent also"); the call is logged with it.
+// A session on this machine may restart the app as the person may, because actions
+// open to a person are open to an agent too; the call is logged with the session.
 // `force` is the page's word that the person checked every open window, which a
 // session cannot do: a session's restart always goes through the open-windows
 // guard, and the answer says when its `force` was ignored.

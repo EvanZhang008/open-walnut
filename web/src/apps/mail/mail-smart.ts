@@ -184,12 +184,12 @@ export const TAIL_TITLE_COLLAPSED = 'Folders you have not opened lately. Anythin
 export const TAIL_TITLE_EXPANDED = 'Hide the folders you have not opened lately.';
 
 /**
- * The collapse row's words. Pure, because every one of them was got wrong once and each is now pinned.
+ * The collapse row's words. Pure, so that each of them can be pinned by a test.
  *
- * `more` stays in both cases: this account has 64 folders and six are drawn above the line, so `58
- * folders` printed a remainder as if it were a total. The second clause NAMES ITS UNIT (`6 with unread`),
- * because a bare `6 unread` beside a first clause counting folders is read as six unread messages while
- * the row in fact stands over 202 of them.
+ * `more` stays in both cases: the count covers only the folders below the line, so a bare `N folders`
+ * would print a remainder as if it were a total. The second clause NAMES ITS UNIT (`N with unread`),
+ * because a bare `N unread` beside a first clause counting folders reads as N unread messages, while
+ * those folders can hold any larger number of them.
  */
 export function tailLabel(hidden: number, expanded: boolean): string {
   if (expanded) return 'Show fewer folders';

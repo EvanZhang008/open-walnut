@@ -2,11 +2,11 @@
 
 **Before you change anything the user can see, read [`.claude/skills/walnut-ui-requirements/SKILL.md`](../../.claude/skills/walnut-ui-requirements/SKILL.md)**:
 the rules every UI change must meet (keep every existing feature, walk the core flows, few states in
-the user's words, a new design ships after review and tests and he hears after, layout, look, proof), each with its real incident.
+the user's words, a new design ships after review and tests and is reported afterwards, layout, look, proof), each with its reason.
 
 **Full implementation details: `.claude/skills/walnut-web-frontend/SKILL.md`** (single-timeline
 model, optimistic dedup, UX patterns, file structure). **Load that skill BEFORE touching session
-chat, turn boundaries, or streaming block rendering** — that area has an incident history.
+chat, turn boundaries, or streaming block rendering** — that area regresses easily.
 
 **Task/session search:** the backend is the hybrid index
 ([`src/lib/hybrid-search/README.md`](../../src/lib/hybrid-search/README.md)). Read
@@ -296,11 +296,11 @@ show inline after the open ones, other completed hits that show the query fold i
   app's undo stack, 5s, also on mod+z: next item) says "Task completed" + the task title + Undo, then
   the caret goes on to the next task that needs the person (`advance-after-complete.ts`; Settings >
   Tasks turns it off): its column when it is already open, else its row in the list. A completion
-  NEVER opens a column, in the closed one's place or anywhere (decided 2026-11-24: a completed column
+  NEVER opens a column, in the closed one's place or anywhere (a completed column
   just closes; the advance's deps hold no way to open one). With nothing to go on to, the caret goes to the column that
   takes the closed one's place, never back to the row that opened it. There is deliberately NO custom close animation:
-  a clip-path roll-up into the header strip shipped first (2026-10-04) and the person asked for the
-  ordinary fade back. A locked column closes too (2026-10-05 user call: completing it from its own
+  no clip-path roll-up into the header strip, so every close looks the same, the
+  ordinary fade. A locked column closes too (completing it from its own
   header means done with it), and its Undo brings it back locked, in its place among the pins (the
   slot and index are read when it closes, so a pin or unpin during the tick is what comes back). A
   task that is no longer COMPLETE (refused, or the ring clicked again) cancels the close. A refusal that lands AFTER the close (a failed write is retried with backoff before the
@@ -406,7 +406,7 @@ show inline after the open ones, other completed hits that show the query fold i
   every panel locked opens a column instead of the old "All session panels are locked" toast (now
   only at 5 pins). The moment an open uses that grant, `openSessionOrToast` (MainPage) WRITES the
   new width into the setting (`setMode`, Auto becomes the number): a strip of 3 under a picker
-  still saying "2" misreported the width (2026-10-02), so every picker shows what is on screen and
+  still saying "2" would misreport the width, so every picker shows what is on screen and
   the strip is back to "size = setting". Nothing else reads the grant: the trim effect, the triage
   open and `fitRestoredColumns` fit the bare count (pins are never cut; a free column saved over
   the count goes), so the only wider-than-count strip is the one an unlock leaves (unlocking closes
@@ -414,10 +414,10 @@ show inline after the open ones, other completed hits that show the query fold i
   placeholder falling edge (a Start from a draft), so that strip never loses two panels on one
   click; a capacity change (count, resize) trims all the way. Spec:
   `tests/e2e/browser/session-panel-lock-grant.spec.ts`.
-  **Shrinking back is the user's own move, never a heuristic** (decided 2026-10-01 against an
-  idle/"finished" auto-fold; since 2026-10-02 a strip that has grown keeps its new width until the
-  user lowers it): close a column, or pick a lower count. What the strip owes them is
-  finding that count: the grow moment raises a `hint` toast, two short lines ("Panels
+  **The strip shrinks only on an explicit action, never by a heuristic** (no idle/"finished"
+  auto-fold, because a guess could close a panel still in use; a strip that has grown keeps its
+  new width until the count is lowered): close a column, or pick a lower count. The UI must make
+  that count easy to find: the grow moment raises a `hint` toast, two short lines ("Panels
   auto-increased from 3 to 4" / "All 3 were pinned, so the new session needed its own"; kind
   `hint` in `contexts/notifications/types.ts`, ephemeral, 8s) whose "See your setting" button
   opens the picker the user ALREADY HAS beside the strip, the task panel's Display menu
@@ -802,8 +802,8 @@ show inline after the open ones, other completed hits that show the query fold i
   (`COMPOSER_INSERT_EVENT`, mode `append`). **The composer names its target**
   (`ComposerThreadPill`, `threads.composerTarget`, Conversation Mode only): `Replying in [n] title`
   or `Asking about title`, the title reopening the card and × sending to the main conversation. The
-  user asked to see and take back the choice the placeholder alone hid. **The card reads like the
-  chat (2026-10-27):** `ThreadCardConversation` draws each question as the chat's blue bubble
+  placeholder alone hides that choice, so the pill shows it and lets it be taken back. **The card reads like the
+  chat:** `ThreadCardConversation` draws each question as the chat's blue bubble
   (`.session-msg-user` with `StableMarkdownBody`, inside `.thread-card-q`) and each answer as an
   assistant `SessionMessage`; no row there carries `data-message-id` (the marks find passages by
   it). While a question waits for its first words the card says so (`data-waiting`, head word
@@ -853,8 +853,8 @@ show inline after the open ones, other completed hits that show the query fold i
   expands in place**: its ⤢
   keeps the card's top below its passage and grows it to the owner's `place.grown` (left, width up
   to `CARD_GROWN_WIDTH`, max height; `useThreadCardPlace` and `placeFileCard` compute it), gliding
-  only while `is-sizing`; Esc brings it back to its size, × closes. A first version lifted it over
-  the panel on a backdrop, which the user read as a different place, not the card made bigger.
+  only while `is-sizing`; Esc brings it back to its size, × closes. It is never lifted over
+  the panel on a backdrop, because that reads as a different place, not the card made bigger.
   The card shows the question's turns
   (`cardTurnsOf`: the question without the quote block it was sent with, `questionBodyOf`, then the
   reply's FINAL text row alone with `answerOnly`: no tools, no thinking, no words between steps;
@@ -972,12 +972,12 @@ show inline after the open ones, other completed hits that show the query fold i
   keeps the passage's row where it was selected for `ASK_HOLD_MS` while the folds and turn labels
   settle), `Ask in Tree` from Conversation Mode switches to Tree Mode onto the new page
   (`utils/ask-mode.ts`; `tests/web/ask-mode-guard.test.ts` lists every view switch). `Quote` and `Comment` keep
-  the passage for the MAIN conversation's next message, never as text in its box (2026-11-01,
-  the user's sketch): a `passage_comments` entry on the session record (`useSessionComments`,
+  the passage for the MAIN conversation's next message, never as text in its box:
+  a `passage_comments` entry on the session record (`useSessionComments`,
   `utils/passage-comments.ts`) that `PassageCommentMarks` paints on the words (orange
   `walnut-comment`, a chip at the passage's end, a card on press) and `PendingCommentsTray`
   lists above the composer (three rows in view, a row's click jumps there). Until it is sent its
-  words are edited in its card (2026-11-06: Edit, a click on them, or the row's pencil, which jumps
+  words are edited in its card (Edit, a click on them, or the row's pencil, which jumps
   there and opens the card in its editor, at the row when the passage cannot be shown): `update`
   stamps `updatedAt` on the same whole-list PATCH. Save, Enter or a press outside (the composer's
   Send included, saved before its click) keeps the new words, Cancel or Esc the old ones. A sent one
@@ -995,7 +995,7 @@ show inline after the open ones, other completed hits that show the query fold i
   (Conversation Mode), so the question keeps its own draft. Only a
   timeline with a composer passes `onQuoteInChat`. Ratchet:
   `tests/e2e/browser/session-quote-in-chat.spec.ts`.
-   **A document gets Google Docs style comments** (2026-11-01): the user comments in the document,
+   **A document gets Google Docs style comments**: the user comments in the document,
    and the AI replies there and resolves the comment, shown beside the text. `Comment` in the WYSIWYG bubble menu and in
   `SelectionAskPill` (the Files tab inside a session; not the HTML preview, not a sidecar) opens a
   draft card in `DocCommentsLayer` (`components/common/`). The comments live in a SIDECAR beside
@@ -1072,17 +1072,17 @@ show inline after the open ones, other completed hits that show the query fold i
   (`stripInputDecorations` in `tests/providers/mock-claude.mjs`: no `> quote`, no `(Back to …)`,
   no reminder lines, and with `MOCK_CLAUDE_PLAIN_ECHO=1` from the browser fixture no spawn-flag
   suffixes), so an e2e that needs proof of WHAT was sent reads the record's anchor, not the echo.
-  **The file on show has its own question rail (2026-10-02)**: `FileQuestionRail`
+  **The file on show has its own question rail**: `FileQuestionRail`
   (`components/common/FileQuestionRail.tsx`, rows from `fileQuestionRows` in `utils/file-thread.ts`)
   is the narrow column's rail again (same `.thread-map-mark` lines, `railMarks`, `MapRow`), one
   mark per question about THIS file plus the draft, pinned by the layer at the top-left of the
   file area just under the Preview/Source toolbar (`.fv-file-rail`, measured against
   `.fv-html-toolbar`), never inside the HTML iframe. A click on it opens "In this file" (never a hover or a focus, like the map); a row
-  calls `requestCard(key, 'file-rail')`. The user asked for it after not knowing what they had
+  calls `requestCard(key, 'file-rail')`. The rail shows at a glance which questions were
   asked in a document. Every open brings its passage on screen when it is off it: the once-per-key
   guard (`scrolledForRef`) resets when the card closes, because kept per key a reopen after the
-  reader scrolled away docked the card at the bottom edge over unrelated content (a real long
-  explainer page, 2026-10-03; pinned by `cache-handbook.html` in the browser fixture). Drafts kept
+  reader scrolled away docked the card at the bottom edge over unrelated content (most visible on a long
+  explainer page; pinned by `cache-handbook.html` in the browser fixture). Drafts kept
   with words show on the rail and the passage too (dashed). The rail pitch is `MAP_RAIL_PITCH` = 10px (was 14: two marks read as two
   unrelated dashes); `.thread-map-mark { height }` must match it.
   Ratchets: `tests/web/file-thread.test.ts`, `tests/e2e/browser/session-file-questions.spec.ts`.

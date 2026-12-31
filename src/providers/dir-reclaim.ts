@@ -1,13 +1,13 @@
 /**
  * A production dir taken by a process that has no right to it goes back to its owner without anyone's help.
  *
- * 2026-12-28: a test script held the dir for 10 minutes; every start of the user's own Walnut was refused, the
- * one put back included, and the user had to open another tool to learn why. daemon-dir-owner.ts keeps today's
- * code out of the dir, but a program built from older code (a clone, an old release) still can take it.
+ * While such a process holds the dir, every start of the owner's Walnut is refused, a restored one included, and
+ * Walnut is not up to show the reason. daemon-dir-owner.ts keeps current code out of the dir, but a program built
+ * from older code (a clone, an old release) still can take it.
  *
  * Only on a record, never on a guess: the dir's own record names THIS server's data dir, and the live holder says
  * (its lock banner, from the process itself) that it runs another one, which the owner check itself would refuse
- * (a Walnut the user opened with the default data dir is allowed there, so it is never ended). The holder is then
+ * (a Walnut opened with the default data dir is allowed there, so it is never ended). The holder is then
  * ended by its pid: SIGTERM, and SIGKILL if it still holds the dir after TERM_WAIT_MS, hung ones included. The sessions it had taken over are processes of their
  * own and go on; the start that follows adopts them. In every other case nothing is signalled and the start is
  * refused as before: no record (an install not started on this version yet), a holder that names no data dir or

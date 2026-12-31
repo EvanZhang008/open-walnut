@@ -7,7 +7,7 @@
  *   DELETE /triage/routing-rules/:id         → { deleted }
  *   POST   /triage/routing-rules/:id/route   { item, text, source? } → 202 { rule, delivered }
  *
- * Writers are a person, Main and any VP (decided 2026-11-05): a request with no
+ * Writers are a person, Main and any VP: a request with no
  * `x-walnut-caller-sid` is a person's; a session's is Main's or a VP's (its task's `org_role` is
  * main or lead), anyone else gets 403 `routing_rule_writer` naming who can. `route` is the run's
  * hand-off, open to any session: it sends to the rule's task through the one send path
@@ -89,7 +89,7 @@ async function writer(req: Request, res: Response): Promise<RoutingRuleAuthor | 
     return { by: 'task', taskId: caller.task.id, name: caller.task.title }
   }
   sendError(res, 403, 'routing_rule_writer', caller.task?.triage
-    // A triage run is where the user most often says "mail about X goes to task Y" (2026-11-05).
+    // A routing rule is often stated inside a triage run, which cannot write one, so the error names the hand-off to Main.
     ? 'Routing rules are written by the user, Main or a VP. Pass the user\'s words to Main (org_send), '
       + 'naming the sender or subject and the task the items go to, and tell the user it is on its way; '
       + 'they can also add it in Settings > Inbox Triage > Routing rules.'

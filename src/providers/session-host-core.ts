@@ -286,9 +286,9 @@ export interface SessionHostStartFacts {
  * dir. A host that is STILL RUNNING proves nothing of the kind (its daemon may
  * be seconds from writing the port file), so that case never starts a
  * competitor: it earns ONE longer wait (waiting starts nothing), then fails
- * loudly. On a loaded machine at deploy the daemon wrote its port file about
- * 1.5s past the first budget (2026-10-05), and the give-up told the user local
- * sessions would fail while that daemon went on to serve them for hours.
+ * loudly. On a loaded machine a healthy daemon can write its port file shortly
+ * after the first budget ends, and giving up at that point would report local
+ * sessions as unavailable while that daemon goes on to serve them.
  */
 export function classifySessionHostStart(facts: SessionHostStartFacts): SessionHostStart {
   if (facts.portFileSeen) return { verdict: 'started', reason: 'port_file_written' };

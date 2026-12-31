@@ -2,8 +2,7 @@
  * The host side of `host_http` (src/core/hosts/host-http.ts): one HTTP request
  * made FROM this host for a task on another host, so the task reaches a web
  * service only this machine can (a dev server on its localhost, a service on its
- * own network) without a tunnel or an open port (the user, 2026-10-31: "a web
- * service ... we can call it directly").
+ * own network) directly, without a tunnel or an open port.
  *
  * The server decides WHETHER a task may (the user's grant for the task and
  * host); this file only makes the request, bounded: http and https only, a

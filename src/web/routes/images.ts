@@ -63,8 +63,8 @@ export const MAX_SESSION_IMAGES = 20
 /**
  * Why a message's pictures cannot go as sent. Thrown BEFORE anything is sent,
  * so the sender's words stay in the composer with the reason beside them:
- * a picture is never dropped while the words go on without it (2026-11-23, the
- * user: messages, and what they carry, are never lost).
+ * a picture is never dropped while the words go on without it, because a message
+ * and everything it carries must never be lost.
  *
  * `status` is the HTTP answer (the express error handler and the v1 routes read
  * it); a WS RPC answers with the message.

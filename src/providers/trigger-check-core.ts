@@ -663,8 +663,8 @@ export function fireBudgetNextAtMs(def: TriggerDef, state: TriggerHostState, now
  * An id the script still reports stays remembered. A seen id was stamped only when it was first
  * delivered, so an item a script reports on every run (a standing alert, an open issue it lists
  * each time) aged out after SEEN_TTL_MS, or fell out of the SEEN_MAX newest, while the script
- * still printed it, and was delivered again as if new (2026-11-16, a pipeline watch with 1,013
- * seen ids, several of them reported on every run for weeks). Every run that reads the script's
+ * still printed it, and was delivered again as if new. A watch with more than SEEN_MAX seen ids, or
+ * one that lists the same item for weeks, would hit this. Every run that reads the script's
  * items stamps the ones already seen with its own time, whatever it decides; only an id the
  * script stopped reporting ages out.
  */
@@ -886,16 +886,16 @@ function namesItem(line: string, n: ItemNames): boolean {
 }
 
 /**
- * A fire's `input` without what an earlier fire already told (2026-11-12, the org reflection: a
- * queue-result watch printed every result it still saw, newest first, so a fire for 1 new item
- * carried 13 results, three of them delivered hours before; 5 fires, 39.7K chars). The daemon
- * already drops seen items from `items`; the script's own words about them went out again in full.
+ * A fire's `input` without what an earlier fire already told. A script may print every item it
+ * still sees, so a fire for one new item would also carry the ones delivered before. The daemon
+ * already drops seen items from `items`; without this, the script's own words about them would go
+ * out again in full.
  * A line naming an item the session was already given, and no new one, is dropped, with the
  * indented lines under it; a line naming no item (the script's own words) stays. Nothing left: no
  * input. A line names an item by its id (SEEN_ID_MATCH_MIN chars or more) or by its title
- * (titleWords): 2026-11-16, a pipeline watch wrote each item's line as "[clear] <short id>
- * <title>", never the item's id, so three issues it had reported days before came back in the
- * text of every fire for a day and read as delivered again.
+ * (titleWords): a script may write an item's line as "[open] <short id> <title>", never the
+ * item's full id, and matching on the id alone would let items already reported come back in the
+ * text of every fire and read as delivered again.
  */
 export function inputForNewItems(input: string, newItems: readonly TriggerItem[], seenItems: readonly TriggerItem[]): string | undefined {
   const freshIds = new Set(newItems.map((it) => it.id));

@@ -1,7 +1,7 @@
 /**
  * The one card for a thing a task asks of the user, wherever it shows: a task's row and its
  * session's strip (ActionNeeded), a node's Needs you list (OrgTaskRail), and a task's ask threads.
- * An ask is just a thread. The card stays as minimal as possible, top to bottom (2026-11-20): the
+ * An ask is just a thread. The card stays as minimal as possible, top to bottom: the
  * title, its description, the question, the input box on the line below, and snooze on the last row.
  *
  * Top to bottom: its title (the task, where the list mixes tasks), what it asks, a line of why, then
@@ -35,7 +35,7 @@ export function OneCardFrame({ testId, children, onClose, closeLabel, closeTestI
   );
 }
 
-/** What else a close left him while the question over it waits (ActionItem.also): read here, with no box until that question is over. */
+/** What else a close left the user while the question over it waits (ActionItem.also): read here, with no box until that question is over. */
 export const LeftToo = ({ also }: { also: readonly string[] }) => (
   <div className="ask-card-status" data-testid="action-left-too">{leftTooLine(also)}</div>
 );
@@ -69,14 +69,14 @@ export function AskCardFrame({ title, question, detail, status, answer, tools, c
   closeLive?: boolean;
 }) {
   // Its question and why are cut to a few lines; when they are, Show more under them shows them
-  // whole in the card (2026-11-21, UI audit: a Yes / No card's why ended in an ellipsis with no way
-  // to read the rest before answering). The one fold of every card (common/TextFold.tsx).
+  // whole in the card, so a Yes / No card's why that ends in an ellipsis can be read in full
+  // before answering. The one fold of every card (common/TextFold.tsx).
   // Words being edited in place (input-box.css, "Over the words") are whole: their mic hangs out of the box, which is no cut.
   const text = useTextFold({ parts: ':scope > .ask-card-question:not(:has(.mic-field-over)), :scope > .ask-card-detail' });
   return (
     // A card with a box to type in (utils/truncation-peek-row.ts growsDown): hovering opens nothing,
-    // its cut text shows as a tooltip and Show more shows it whole (2026-11-24, the user: only a
-    // task's title in the task panel widens; truncation-peek-find.ts peekAllowed).
+    // its cut text shows as a tooltip and Show more shows it whole (only a task's title in the
+    // task panel widens; truncation-peek-find.ts peekAllowed).
     <div className={`ask-card${text.whole ? ' is-whole' : ''}${onClose ? ' has-close' : ''} ${className}`.trim()} ref={text.ref} data-testid={testId} data-peek-row="" data-peek-grow="down" {...data}>
       {onClose && <NoticeClose onClose={onClose} label={closeLabel ?? CLOSE_LABEL} testId={closeTestId} className="ask-card-close" live={!!closeLive} />}
       {title ? <div className="ask-card-title">{title}</div> : null}

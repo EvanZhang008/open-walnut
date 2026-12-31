@@ -299,9 +299,9 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
       ...(str(body.why, 400) ? { why: str(body.why, 400) } : {}),
     })
     // An explicit ask (`walnut approve` in a script, hook or CI step, or approval_request) always
-    // asks the person, whatever the Approvals switch says: the person put it there to be asked
-    // (2026-11-12, the user). The switch covers only Walnut's own asks (core/approvals/ask-me.ts),
-    // so its card offers no "stop asking me" (`outsideSwitch`).
+    // asks the person, whatever the Approvals switch says: the ask is a deliberate step of that script,
+    // so skipping it would defeat its purpose. The switch covers only Walnut's own asks
+    // (core/approvals/ask-me.ts), so its card offers no "stop asking me" (`outsideSwitch`).
     // A copy of this write (its answer lost on the way, sent again with its call id) is the same ask (ask-again.ts).
     const { opIdOf } = await import('../middleware/op-id.js')
     const askKey = opIdOf(req)

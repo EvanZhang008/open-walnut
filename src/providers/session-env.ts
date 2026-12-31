@@ -5,10 +5,10 @@
  * CLAUDECODE, CLAUDE_CODE_CHILD_SESSION, CLAUDE_CODE_SESSION_ID and CLAUDE_PID on every Bash
  * child) and Walnut's (WALNUT_SESSION_ID, WALNUT_CALL_TOKEN, the task dir, the secrets the user
  * let sessions have, the page silencer in NODE_OPTIONS). A process that outlives the session and
- * becomes the user's own kept all of it (2026-11-29: an iTerm2 an agent opened with `open -a`,
- * macOS hands the caller's env to the app, gave every new window of the user's terminal those
- * variables, so his own `claude` said "Transcript saving is off: inherited
- * CLAUDE_CODE_CHILD_SESSION marker" and his `walnut` would have spoken as that agent).
+ * becomes the user's own must not keep any of it. With `open -a`, macOS hands the caller's env to
+ * the app, so a terminal app opened by an agent would pass those variables to every new window: a
+ * `claude` started there reports "Transcript saving is off: inherited CLAUDE_CODE_CHILD_SESSION
+ * marker", and a `walnut` started there speaks as that agent.
  *
  * Two rules, one per kind of process:
  *

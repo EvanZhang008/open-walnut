@@ -112,11 +112,11 @@ export const FORWARD_WRITE_TIMEOUT_MS = 25_000
 const UNSUPPORTED_REST_MS = 10 * 60_000
 /**
  * A bridge that dropped is soon back: in 1 to 1.5 s when the line broke, in 4 to 15 s (half within 5.3)
- * when the Mac's server restarted for a deploy (104 drops of 2026-12-25); after a restart its daemon dials
+ * when the Mac's server restarts for a deploy; after a restart its daemon dials
  * in a moment before its server can take a call ("no primary server connected"). A call only the Mac can
  * answer (policy.ts onlyLeaderAnswers) waits this long in all for both when the drop is this fresh, rather
  * than be refused by a box that holds nothing to answer it from. A Mac gone longer is not waited for.
- * That day his Acknowledge on the phone was refused five times in the 9 s after one drop.
+ * Without the wait, every such call (an Acknowledge on the phone) is refused until the bridge is back.
  */
 const MAC_BACK_MS = 15_000
 const FRESH_DROP_MS = 20_000

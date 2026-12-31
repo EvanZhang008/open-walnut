@@ -36,10 +36,10 @@ export interface SessionSnapshot {
   /** Non-backgrounded, non-terminal background tasks (#870 semantics). */
   gatingBgCount: number
   /** Backgrounded (is_backgrounded:true), non-terminal tasks — detached from
-   *  turn-over gating (incident ab0132cd: the CLI's own turn-end does not wait
-   *  for them) but still REAL WORK IN FLIGHT. The status projection maps
-   *  count>0 to 'running' (user decision 2026-08-28: a session with a live
-   *  background command is running, not idle). Optional so snapshots from
+   *  turn-over gating (the CLI's own turn-end does not wait for them) but
+   *  still REAL WORK IN FLIGHT. The status projection maps count>0 to
+   *  'running', because a session with a live background command is still
+   *  working, not idle. Optional so snapshots from
    *  pre-field daemons (absent = undefined) keep the old idle behavior. */
   detachedBgCount?: number
   /** Background tasks that ended after the model's turn, with no turn since (FoldState.untoldBg): the
@@ -68,9 +68,9 @@ export interface SessionSnapshot {
    *  "Next wakeup scheduled for …" tool_result carries tool_use_result
    *  .scheduledFor). While this is in the future the model is deliberately
    *  mid-job — it ended its turn only to be re-invoked by the timer — so the
-   *  projection maps an armed wakeup to 'running' (user decision 2026-09-01,
-   *  inc-1788284320937: a self-managed 15-min watch loop showed Idle between
-   *  ticks). Never cleared: the fire itself writes new stream bytes (a fresh
+   *  projection maps an armed wakeup to 'running' (otherwise a self-paced
+   *  loop would show Idle between ticks).
+   *  Never cleared: the fire itself writes new stream bytes (a fresh
    *  fold), and an un-renewed past value simply reads as disarmed — time is
    *  the clearing mechanism. Optional so snapshots from pre-field daemons
    *  keep the old behavior. */

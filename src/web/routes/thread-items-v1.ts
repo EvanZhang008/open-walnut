@@ -1,7 +1,7 @@
 /**
- * The fields of one thread's messages a door sets by id (stage 1 of his
- * thread design, core/org/thread-message-numbers.ts): a reply's TL;DR, reply-to or snooze, a message
- * of his reply-to, the thread's artifacts. Written by the requests layer in the thread's one write
+ * The fields of one thread's messages a door sets by id (stage 1 of the
+ * thread design, core/org/thread-message-numbers.ts): a reply's TL;DR, reply-to or snooze, a user
+ * message's reply-to, the thread's artifacts. Written by the requests layer in the thread's one write
  * (threads-store.ts mutateThreads, `items`), under the node's lock; nothing else of the card moves.
  *
  *   POST /api/v1/org/thread-items { node, thread, check?, artifacts?, replies?, messages? } -> { thread }
@@ -11,7 +11,7 @@
  *     check: true checks it all and writes nothing (thread_update asks it before its own write).
  *
  * The fields are set where the thread lives now (thread-id-place.ts livesOn: a thread moved to another
- * node, or merged into another, is written there, 2026-12-21). 409 thread_changed when it moved or merged under the write (naming
+ * node, or merged into another, is written there). 409 thread_changed when it moved or merged under the write (naming
  * where); 404 when the thread or a
  * named message is not on that node. The check runs under the node's lock, inside the write
  * (thread-message-fields.ts itemsRefusal), and the answer is 200 only when the stored thread holds
@@ -95,10 +95,10 @@ function onceEach(key: string, list: ReadonlyArray<{ id: string }> | undefined):
 }
 
 /**
- * The thread PATCH's `snooze_replies` (threads_conversation_status: his Snooze of the node's messages,
+ * The thread PATCH's `snooze_replies` (threads_conversation_status: the user's Snooze of the node's messages,
  * thread-status5.ts reads each as Wait until then) as this door's stamps of thread `thread`: 1 to
  * ITEMS_MAX items, each `{ id: 'rp-...', for }`, `for` a duration ("10m", "4h", "3d") or an ISO time, or
- * null to take the snooze off, and `words`, the message as his card drew it (other words now: 409
+ * null to take the snooze off, and `words`, the message as the card drew it (other words now: 409
  * thread_changed, nothing written): read as `replies[].snooze` is (stampsOf), so both doors refuse alike.
  */
 export function snoozeStampsOf(v: unknown, thread: string, by: ItemStamps['by'], at: string): ItemStamps & { replies: NonNullable<ItemStamps['replies']> } {

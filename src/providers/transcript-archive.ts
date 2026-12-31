@@ -1,10 +1,11 @@
 /**
  * Session history archive: Claude Code transcripts nobody has touched for a
  * while are compressed in place on their own host, and come back the moment
- * a session is opened to run (the user, 2026-11-10, whole in core/transcript-archive-sweep.ts:
- * "60 days, say", compressed past that, decompressed on open; the age is a setting).
- * A read never brings one back: it answers the real bytes from the archive (transcript-read-through.ts; 2026-12-14, one
- * reader restored 664 sessions, 7.6 GB written, in a morning). What restores:
+ * a session is opened to run (the age is a setting, 60 days by default; the
+ * full rule is in core/transcript-archive-sweep.ts).
+ * A read never brings one back: it answers the real bytes from the archive
+ * (transcript-read-through.ts), because a reader that walks many sessions would
+ * otherwise restore them all and write gigabytes to disk. What restores:
  * a start, resume or fork (restoreForStart), the `transcript.restore` command,
  * and a change of the files themselves (a move to another folder, a line added
  * to the transcript: restoreArchivedAt). The list of callers is held by

@@ -1,6 +1,6 @@
 /**
- * The pictures of a user line go to the CLI as image blocks (2026-11-01, the user:
- * "if we can directly input it to AI that is one round less"). Pure and
+ * The pictures of a user line go to the CLI as image blocks, which saves the model
+ * the extra round of a Read call for each picture. Pure and
  * self-contained: daemon-core.ts imports it, and NOTHING here references
  * module scope, imports, or helpers.
  *

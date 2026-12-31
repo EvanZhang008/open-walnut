@@ -1,9 +1,9 @@
 /**
  * The host side of `host_exec` (src/core/hosts/host-exec.ts): run one command
  * on THIS host for a task on another host, with the user's login environment,
- * and hand back its exit code and output (the user, 2026-10-31: "use the Mac's
- * login", so a task on a Linux box runs `gh` or `xcodebuild` here and no token
- * ever leaves this machine).
+ * and hand back its exit code and output. The command uses this host's own
+ * login, so a task on a Linux box runs `gh` or `xcodebuild` here and no token
+ * ever leaves this machine.
  *
  * The server decides WHETHER a command may run (the user's grant for the task
  * and host, the read-only gh rule, the concurrency caps); this file only runs

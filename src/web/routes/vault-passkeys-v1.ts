@@ -27,8 +27,8 @@ const body = (req: Request) => (req.body ?? {}) as Record<string, unknown>
 /**
  * This request is the extension's, on this computer, holding an unlock the person typed the master
  * password for, whose one pass is unused (sessions.ts typedPass): one Touch ID key may be added
- * without typing the password again, for as long as that unlock lasts (2026-11-29: the password was
- * asked twice in a row; the person then asked for the unlock's own length). `take` spends it.
+ * without typing the password again, for as long as that unlock lasts, so the password is never
+ * asked for twice in a row and the pass needs no time limit of its own. `take` spends it.
  */
 async function typedUnlock(req: Request, take = false): Promise<boolean> {
   const device = joiningDevice(req)

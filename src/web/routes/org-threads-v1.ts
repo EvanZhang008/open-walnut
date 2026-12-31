@@ -1,8 +1,8 @@
 /**
  * An Org node's Threads: the user's own requests to Main, a VP or a lead, one thread per subject
  * (core/org/threads-model.ts). Walnut files each message he sends there (core/org/thread-capture.ts);
- * the node and the user both change them here, the same way (2026-10-27, the user: "all human
- * action can be done by agent also").
+ * the node and the user both change them here, the same way: every action open to a person is
+ * open to an agent too.
  *
  *   GET   /api/v1/tasks/:id/threads[?open=1|closed=1][&limit=N][&answer_max=N][&known=<digest>]
  *                                                        (`known`, opt-in: the same bytes as the client holds answer { unchanged: true, digest },
@@ -536,7 +536,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', fromCopyOr(leaderOnly), route(async
   if (cardStreamNow()) queuedServed(task.id, queued, threads.map((t) => t.id))
   // The phone reads the one-card switch off each thread (org/one-card.ts): its buttons, no
   // Acknowledge while it waits on him, and To read. Additive; absent means off. Set on each row as it
-  // is made, the last field, as a copy of every row made it (2026-12-14, his data: 6 ms of a read).
+  // is made, the last field, where a copy of every row would put it, without the cost of that copy on each read.
   const { oneCardOn } = await import('../../core/org/one-card.js')
   const oneCardField = await oneCardOn() ? { one_card: true as const } : {}
   const went = await wentP
@@ -807,7 +807,7 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
     }, { message: { id: r.message.id }, created: r.created, duplicate: r.duplicate }))
     return
   }
-  // Freedom first (the user, 12-21): a filing always goes through on its first call, whatever is open.
+  // Freedom first: a filing always goes through on its first call, whatever is open.
   const filer = await writerOf(req)
   // The agent says his words answer the decision waiting there: read against what he wrote, never filed to pass (core/org/answer-said.ts).
   let unended: string | undefined
@@ -970,7 +970,7 @@ async function openForHisChat(res: Response, taskId: string, b: Record<string, u
   const input = { title: str(b, 'title') ?? '', tldr: str(b, 'tldr') ?? '', ...(given?.trim() ? { description: given } : {}) }
   const refused = open.chatOpenRefusal(input)
   if (refused) throw new RouteError(400, 'bad_request', refused)
-  // Freedom first (the user, 12-21): it always opens on its first call; its receipt lists the other open
+  // Freedom first: it always opens on its first call; its receipt lists the other open
   // threads, so the session merges it if it judges them one matter. A reason given is kept as its word
   // that it is apart from those (OrgThread.apart); none is asked for.
   const reasoned = open.separateReasonGiven(b.separate_reason)
@@ -1177,7 +1177,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   const heard: { skipped?: AckSkipped } = {}
   const told = (s: AckSkipped) => { heard.skipped = s }
   // A thread of another node: changed on its one record, where it lives. Any node may write any
-  // thread, whoever holds it (2026-12-19, the user: "every task can change the thread status"); one
+  // thread, whoever holds it, so a thread's status can be changed from every task; one
   // this node does not hold and no view of it shows is found by its id alone (thread-holder-find.ts).
   const writes = Object.keys(patch).length > 0 || !!snoozes || !!titles
   const there = named !== undefined && !mergeInto ? (writes ? named : null) : writes && !mergeInto ? await threadWhereItLives(task.id, id, !!(patch.reopen || patch.watch)) : null

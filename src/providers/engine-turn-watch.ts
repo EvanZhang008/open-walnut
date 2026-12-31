@@ -1,9 +1,9 @@
 /**
  * The bound on a turn an engine keeps open without getting anywhere, for every engine Walnut runs.
  *
- * An engine may retry its model request by itself with no upper limit (2026-11-24: Codex sent
- * "Reconnecting... waiting for network" every minute for 7 hours to a proxy that was not listening,
- * and the session read Running all that time). Each retry notice proves the engine is alive, so a
+ * An engine may retry its model request by itself with no upper limit (Codex repeats
+ * "Reconnecting... waiting for network" for as long as its proxy is not listening, and the session
+ * reads Running all that time). Each retry notice proves the engine is alive, so a
  * watchdog that counts every event as progress never fires. This module is the one policy:
  *
  *   progress      any event of the turn that is not a retry notice: the clocks start again
@@ -253,9 +253,9 @@ export function transportsOf(engine: string, runtimeKind: string): TurnTransport
  * has wins (and a value in the user's own Claude Code settings wins inside the CLI).
  *
  * An exception to "Walnut never sets an engine's own defaults", as CLAUDE_CODE_MAX_RETRIES beside it
- * is: both are safety ceilings, never a model or behaviour choice, and the user asked that an engine
- * retrying with no limit becomes an error after one (2026-11-24). The CLI counts only its backoff
- * waits against it, so the wall time of a stopped turn is somewhat longer than the limit.
+ * is: both are safety ceilings, never a model or behaviour choice. Without a limit, an engine that
+ * keeps retrying never ends its turn, so the limit turns it into an error. The CLI counts only its
+ * backoff waits against it, so the wall time of a stopped turn is somewhat longer than the limit.
  */
 export function claudeRetryEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   if (env.CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS) return {}

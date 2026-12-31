@@ -320,9 +320,9 @@ interface ChatInputProps {
   /**
    * LIGHT composer: the text box, the mic and send, nothing else. No "+" menu
    * and no controls slot (mode, model): a page of Tree Mode other than the main
-   * conversation sends with the session's settings as they are (2026-11-05, the
-   * user: "only main chat have the + the bypass the model selection, other just
-   * voice and send"). Pasting a picture still attaches it.
+   * conversation sends with the session's settings as they are, so attachment,
+   * mode and model controls belong to the main conversation only. Pasting a
+   * picture still attaches it.
    */
   light?: boolean;
   showCommands?: boolean;
@@ -2060,19 +2060,19 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
    * ⚠️ A DRAFT CHANGES THE TEXT AND NOTHING ELSE. Focus and the caret move only
    * when the FINAL text lands (in a box the person is in, a draft puts the caret
    * back where the engine's write took it from, and that is all). `focus()` on this textarea collapses the document
-   * selection in both engines (measured 2026-09-10, Chromium and WebKit) — so when
-   * every draft focused, a passage the user had selected in a reply survived the
-   * mic press and then vanished a few seconds into speaking, at the first draft,
-   * and "it still deselects while I'm talking" came back the same day the press had
-   * been fixed. Writing the VALUE of an unfocused box leaves the selection alone
-   * (measured, both engines), which is all a draft needs: it is a preview of words
+   * selection in both engines (Chromium and WebKit), so if every draft focused,
+   * a passage selected in a reply would survive the mic press and then vanish at
+   * the first draft, while the person is still speaking. The selection must last
+   * through the drafts as well as the press.
+   * Writing the VALUE of an unfocused box leaves the selection alone
+   * (in both engines), which is all a draft needs: it is a preview of words
    * in flight, and the caret is placed once, when there is something final to
    * place it after.
    */
   /**
    * The one place a dictation writes the box: the text, then the selection, then the focus, in
-   * one task, and only then is the text taken in. A caret placed a frame later left a letter
-   * typed in between behind it (2026-12-18). And handleChange reads the caret for "@" and "/":
+   * one task, and only then is the text taken in. A caret placed a frame later leaves a letter
+   * typed in between behind it. And handleChange reads the caret for "@" and "/":
    * read while the engine still had it at the end of the box, it closed the popup of someone
    * typing "@fo" when a draft landed.
    */
@@ -2779,7 +2779,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
               )}
               {moreShown && (
                 <ComposerMoreMenu>
-                  {/* The camera lives in More (Evan, 2026-11-20: "put in more under +"). */}
+                  {/* The camera lives in More, under "+", which keeps the top level of the menu short. */}
                   <CameraMenuRow camera={camera} disabled={atAttachLimit || !!disabled} />
                   {promptRecallKey && (() => {
                     const untouched = !!recallRef.current && recallRef.current.text === value && !hasAttachments;

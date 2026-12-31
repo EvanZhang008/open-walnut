@@ -23,7 +23,7 @@ function clean(raw: string): string {
  * Pure: the label for a page, given its URL, its stored label and whether automation drives it.
  * An automated window's label names its browser context (`browser`, kept in its localStorage),
  * so the layout one automated run writes stays that run's (src/core/test-run-prefs.ts) and the
- * next fresh browser opens on the user's own (2026-10-31).
+ * next fresh browser opens on the user's own layout.
  */
 export function decideTestRun(
   href: string,
@@ -97,10 +97,10 @@ export function automatedWindow(): boolean {
 }
 
 /**
- * Whether this window may write what the person did without a click of his (the time he spends on a
- * page, a read mark of words his card showed him): never under automation, whose looks are an
- * agent's (2026-08-30: overnight checks banked hours of fake time on the live console), unless a
- * spec about that write opts in with `optInKey` set to "1" in localStorage.
+ * Whether this window may record passive activity, written without a click (time spent on a page,
+ * a read mark for words a card showed): never under automation, whose page views are an agent's
+ * and would count as false reading time, unless a spec about that write opts in with `optInKey`
+ * set to "1" in localStorage.
  */
 export function passiveWritesAllowed(optInKey: string): boolean {
   if (!automatedWindow()) return true;

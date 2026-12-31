@@ -331,9 +331,9 @@ export function classifyRelayReply(reply: Record<string, unknown>): RelayFailure
   }
   // "no primary server connected" = daemon alive but its walnut server is
   // down; nothing can answer. Same user remedy as bridge-down. Name the
-  // PRIMARY explicitly: during the 2026-08-20 incident the user read this
-  // family of errors as "clouddev is unreachable" when clouddev was fine and
-  // the Mac was the missing hop.
+  // PRIMARY explicitly: a generic message in this family of errors reads as
+  // "the session's host is unreachable" when that host is fine and the
+  // primary is the missing hop.
   if (reason.includes('no primary server connected')) {
     // The daemon answers this before forwarding anything (it found no server to
     // forward to), so the action did not run: notSent.
