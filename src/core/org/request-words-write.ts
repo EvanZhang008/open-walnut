@@ -23,7 +23,7 @@
  *   refused continues gets (thread-requests-said.ts notHere), told once at the turn's end.
  *   The line itself is written all the same.
  */
-import { withAnswerToo } from './answers-too.js';
+import { namedStillWaits, withAnswerToo } from './answers-too.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { goingOn, requestNamed, withHisPlaces, withPlace, type HisInTurn } from './request-place.js';
 import { headsOf } from './same-question.js';
@@ -31,7 +31,7 @@ import { requestResponseNow } from './request-response-switch.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { askedKey, groupOf, titledNow, titleOwnHead, titleRequest, writeTitles } from './request-titles.js';
 import { isPointerThread, splitRequestKey, type RequestThread } from './thread-requests.js';
-import { leftWaiting } from './unnamed-answer.js';
+import { leftWaiting, waitsSaid } from './unnamed-answer.js';
 import { keyOf, meantWords, notHere, requestAt, requestHomes, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
 import { ThreadError, threadIdNow, type OrgThread, type ThreadMessage } from './threads-model.js';
 
@@ -287,10 +287,14 @@ export async function writeRequestWords(taskId: string, cards: readonly CardTag[
   }
   for (const [thread, of] of lines) {
     for (const { answersToo } of of) if (answersToo) await writeTitles(taskId, thread, (home) => { const now = withAnswerToo(home, answersToo); return new Map(now ? [[home, now]] : []); }).catch(noThread);
+    // The step may run again: what its last run read is told.
+    let on = thread, which: ReturnType<typeof namedStillWaits> = [];
     await writeTitles(taskId, thread, (home) => {
       const now = shut(home, closing.has(thread)) ? home : withPassed(withHisPlaces(home, { opens: of.some((c) => c.request === 'new'), joins: of.some((c) => !!c.follows?.length), along: of.find((c) => c.alongTo !== undefined)?.alongTo }, his(home)), waiting);
+      [on, which] = [home.id, of.flatMap((c) => namedStillWaits(now, c))];
       return new Map(now === home ? [] : [[home, now]]);
     }).catch(noThread);
+    if (which.length) refused.push(waitsSaid(on, { which, how: 'again' }));
   }
   return refused;
 }

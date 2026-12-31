@@ -5,16 +5,17 @@
  * it is drawn once, where it stands.
  *
  * Only where one of those named has an answer and another, asked before it, waits: what was said before he asked is no answer to it. Else the line is
- * one whose words the turn said before it (reply-card-earlier.ts). Pure.
+ * one whose words the turn said before it (reply-card-earlier.ts). Pure but for the time.
  */
 import type { CardTag } from '../../lib/card-tag.js';
+import { replyPartText } from './reply-part.js';
 import { withNumbers } from './request-by-id.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { isAnswerToHim, isPointerThread, isTold, requestKey, splitRequestKey, type ThreadReply } from './thread-requests.js';
 import { requestAt } from './thread-requests-said.js';
 import { reachedAt } from './thread-reply-standing.js';
 import type { OrgThread } from './threads-model.js';
-import { waitsOnceBack } from './unnamed-answer.js';
+import { namedAlone, waitsOnceBack, type WaitingRequest } from './unnamed-answer.js';
 
 /** The numbers line `c`, one of no words, names where it says so on `t`; else none. */
 export function namesToo(t: OrgThread | undefined, c: CardTag): number[] | undefined {
@@ -22,8 +23,15 @@ export function namesToo(t: OrgThread | undefined, c: CardTag): number[] | undef
   return nos && nos.length > 1 && withAnswerToo(t, nos) ? nos : undefined;
 }
 
-/** `t` with the answer that stands under one of his messages `nos` said to answer those of them that wait and were asked before it; null: none has one, or there is none such. */
-export function withAnswerToo(t: OrgThread, nos: readonly number[]): OrgThread | null {
+/** Of the messages line `c`, one of no words that ends its Request, names with others, those that still wait: no answer that stands there was said after them. */
+export function namedStillWaits(t: OrgThread, c: CardTag): WaitingRequest[] {
+  const nos = (c.state === 'done' || c.state === 'answered') && !replyPartText(c.part) ? withNumbers(t, c).continues ?? [] : [], keys = nos.length > 1 ? new Set(nos.flatMap((n) => requestAt(new Edit(t), n)?.key ?? [])) : new Set<string>();
+  const its = (t.messages as readonly Msg[]).filter((m) => m.req !== undefined && keys.has(requestKey(m.req, m.reqNode))), waits = new Set(waitsOnceBack(t as never, its.map((m) => m.id)));
+  return [...new Map(its.filter((m) => waits.has(m.id)).map((m) => [requestKey(m.req!, m.reqNode), { req: m.req!, id: m.id }])).values()];
+}
+
+/** `t` with the answer that stands under one of his messages `nos` said to answer those of them that wait and were asked before it; null: none has one, or there is none such. `at`: when it is said so. */
+export function withAnswerToo(t: OrgThread, nos: readonly number[], at = new Date().toISOString()): OrgThread | null {
   if (t.closed || isPointerThread(t)) return null;
   const e = new Edit(t), keys = [...new Set(nos.flatMap((n) => requestAt(e, n)?.key ?? []))];
   const stands = (r: ThreadReply): boolean => isAnswerToHim(r) && r.kind !== 'ask' && !r.noAnswer && !isTold(r);
@@ -34,5 +42,6 @@ export function withAnswerToo(t: OrgThread, nos: readonly number[]): OrgThread |
   if (!more.length) return null;
   const head = e.head(said.key)!, named = [...new Set([...(said.r.for ?? []), ...more])].sort((a, b) => a - b);
   head.set({ replies: head.replies().map((r) => (r.name === said.r.name ? { ...r, for: named } : r)) });
+  namedAlone(e, t as never, [{ keys: [said.key, ...named.map((n) => requestKey(n, node))], named: true }], at);
   return e.t;
 }

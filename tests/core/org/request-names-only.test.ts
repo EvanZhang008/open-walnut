@@ -110,6 +110,46 @@ describe('a line that names an older message of his', () => {
   })
 })
 
+describe('two older ones the agent passed over in one turn', () => {
+  /** The gate, in a Request; then the roof, typed in the chat, and the hedge, typed on the gate: two numbers, both read and left waiting by one turn. */
+  async function passedOver(): Promise<M[]> {
+    another()
+    await he('Is the gate shut?'); await turn(['It is.', `state="done" ${NEW('Walk round the garden')}`])
+    await he('Is the roof dry?'); await he('What of the hedge?', { via: 'follow-up', re: (await his())[0]!.id }); await turn(['', 'state="wip"'])
+    expect((await his()).map((m) => m.req)).toEqual([1, 2, 3])
+    return his()
+  }
+  // Two messages passed over by one write have one time: written in two moments they would be two questions by luck.
+  const together = async (): Promise<void> => { const at = (await his()).map((m) => (m as { passedAt?: string }).passedAt); if (at[1] !== at[2]) await store.rewriteThreads(node, (file) => ({ file: { ...file, threads: file.threads.map((t) => ({ ...t, messages: t.messages.map((m, i) => (i ? { ...m, passedAt: at[1] } : m)) })) }, ids: new Set([id]) }) as never) }
+
+  it.each([[1, 2], [2, 1]])('an answer that names one of them leaves the other waiting: number %i', async (named, other) => {
+    const m = await passedOver(); await together()
+    const told = await turn(['It is seen to.', `state="done" request="#${m[named]!.req}"`])
+    expect((await said())[named]).toEqual(['It is seen to.'])
+    expect(await waits()).toEqual([other + 1])
+    expect(told).toEqual([`${id}: these words went to #${m[named]!.req}; #${m[other]!.req} (${m[other]!.id}) waits for an answer. If they answer it too, end with a line there of no words: request="#${m[named]!.req} #${m[other]!.req}".`])
+    // And the line it is told of answers it.
+    expect(await turn(['', `state="done" request="#${m[named]!.req} #${m[other]!.req}"`])).toEqual([])
+    expect([(await said()).flat().length, await waits()]).toEqual([2, []])
+  })
+
+  it('words that name none, or both, answer both', async () => {
+    for (const both of [false, true]) {
+      const m = await passedOver(); await together()
+      expect(await turn(['All is well.', `state="done"${both ? ` request="#${m[1]!.req} #${m[2]!.req}"` : ''}`])).toEqual([])
+      expect(await waits(), String(both)).toEqual([])
+    }
+  })
+
+  it('a line of no words that names a third with one of them leaves the other waiting', async () => {
+    const m = await passedOver(); await together()
+    await turn(['It is oiled too.', `state="done" request="#${m[0]!.req}"`])
+    expect(await waits()).toEqual([2, 3])
+    await turn(['', `state="done" request="#${m[0]!.req} #${m[2]!.req}"`])
+    expect(await waits()).toEqual([2])
+  })
+})
+
 describe('words that answer both', () => {
   it('are one answer on a line that names both', async () => {
     const [, m, roof] = await roofAsked('answered')
@@ -147,10 +187,11 @@ describe('words that answer both', () => {
 
   describe('an answer said before he asked is none to it', () => {
     /** The turn ends with a line of no words that names `names`; `earlier`: what it said before that. */
-    const ends = async (names: M[], earlier?: string): Promise<void> => {
+    const ends = async (names: M[], earlier?: string): Promise<string[]> => {
       const line = `<walnut-card thread="${id}" state="done" request="${names.map((m) => `#${m.req}`).join(' ')}" latest="Pond: looked at"/>`, endedAt = tick()
-      await applyReplyCards({ task: { id: node, title: 'Pond', threads_on: true } as never, sessionId: `sid-${n}`, reply: line, replies: [...(earlier ? [earlier] : []), line], endedAt, turn: { after: lastEnd, upTo: endedAt } as never })
+      const res = await applyReplyCards({ task: { id: node, title: 'Pond', threads_on: true } as never, sessionId: `sid-${n}`, reply: line, replies: [...(earlier ? [earlier] : []), line], endedAt, turn: { after: lastEnd, upTo: endedAt } as never })
       lastEnd = endedAt
+      return [...res.refused, ...res.notes].map((r) => (r as { reason: string }).reason)
     }
     beforeEach(() => { live = true })
 
@@ -162,7 +203,7 @@ describe('words that answer both', () => {
 
     it('with no words in the turn, the new one goes on waiting', async () => {
       const [, m, roof] = await roofAsked('answered')
-      await ends([m!, roof!])
+      expect(await ends([m!, roof!])).toEqual([`${id}: these words were there already and are not filed again; #${roof!.req} (${roof!.id}) waits for an answer. If they answer it, say them over a line with request="<its id>", one for each.`])
       expect([await said(), await waits()]).toEqual([[['Old timer.'], ['It is cut.'], []], [3]])
     })
 

@@ -670,7 +670,9 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   Words above `request="#57"` stand in #57's Request and answer #57 alone (`request-place.ts` requestLines, 2026-12-31): a new message of his
   that no line of the turn takes goes on waiting, in #57's Request where nothing waited there, else in the one going on when he wrote it, and
   the turn's end tells the agent so. `request="#57 #61"` answers both, at once; on a later line of no words it says that the answer #57 has is
-  #61's too (`answers-too.ts`: the stored reply names both, and is drawn once).
+  #61's too (`answers-too.ts`: the stored reply names both, and is drawn once), where he asked #61 before it was said; else #61 goes on waiting
+  and the agent is told so. An older question left waiting beside #57 by the same turn goes on waiting too (`unnamed-answer.ts` namedAlone);
+  words that name none answer both.
   Only the agent says it, but for the box he typed in (below); nothing reads his words for it. Stored on his message (`asks`, `sameAs`,
   `followsTo`) by one write of its own at the turn's end (`request-words-write.ts` writeRequestWords),
   after the turn's replies are filed: his words, his numbers and every answer stay where they are, so

@@ -53,7 +53,7 @@ import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
 import { answerMayAttach } from './thread-answer-off.js';
 import { sameDoor, sameEnd, type FromWrite } from './one-reply.js';
 import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, hisOwnAct, isTold, sayingNow, TOLD, wasQuestion, requestKey, requestOn, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type RequestThread, type ThreadReply } from './thread-requests.js';
-import { keepAsWaited, stillWaiting, toldAt, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
+import { keepAsWaited, namedAlone, stillWaiting, toldAt, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
 import { passedInSilence, passedOver } from './thread-return.js';
 import { saysNothingNew } from './ask-words.js';
 import { recordsInto } from './thread-merged-record.js';
@@ -326,7 +326,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     // The decision that stands there, asked again with nothing new in it, files nothing, and passes his words over all the same.
     if (asks && (again || said?.kind === 'ask') && passes()) unheard = true;
   }
-  const filed: Array<{ key: string; name: string }> = [];
+  const filed: Array<{ key: string; name: string; keys: string[]; named?: true }> = [];
   // The replaced words stand on the newest request whatever request the new ones are placed on.
   for (const [key, older] of notes) if (!events.has(key) && e.head(key)) for (const words of new Set(older)) fileOlder(e, key, words, at, at, were);
   for (const [key, evs] of events) {
@@ -341,11 +341,12 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       const now = asked?.name === name ? e.head(key)!.replies().find((r) => r.name === name) : undefined;
       if (now?.wordedAt === at) e.replaceOpener({ ...e.opener!, text: now.text });
       if (ev.card) marksCard(e, { key, name });
-      if (ev.now && !isTold(ev) && ev.acted?.how !== 'reply') filed.push({ key, name });
+      if (ev.now && !isTold(ev) && ev.acted?.how !== 'reply') filed.push({ key, name, keys: [key, ...(ev.for ?? []).map((n) => requestKey(n, splitRequestKey(key).node))], ...(ev.named ? { named: true as const } : {}) });
       if (beside) { saidAgain(e, key, name); askedHere(e, key, ev, at, beside, waited, before); }
     }
   }
   if (place && !place.replaces && said?.kind === 'ask') askToItsPlace(e, place, at, filed);
+  if (before) namedAlone(e, before as unknown as RequestThread, filed, at);
   if (before && filed.length) keepAsWaited(e, before as unknown as RequestThread, at, readTo);
   return tellWaiting(e, was, filed, { none, again, unheard, named: !!place && !none && !said?.kept }, at, asked?.began);
 }

@@ -171,6 +171,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const start = at(30), bell = await ask('and who hears the bell', 1); await later()
     const tulips = await ask('and the tulips', 2); await later()
     const night = await ask('and who hears it at night', 1); await later()
+    // It asks the bell again, so an answer that names it stands for the bell too; with nothing said it would not (the next test).
+    expect(await writeRequestWords(N, [{ thread: ID, same: [await req(bell.id)] } as never], () => true)).toEqual([])
     await turnEnd(start, [await req(night.id)]); await later()
     await turnEnd(new Date().toISOString(), [await req(tulips.id)], 'The tulips are fine, all of them stand.')
     expect(await waits()).toEqual([])
@@ -183,6 +185,15 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await turnEnd(new Date().toISOString(), [await req(lilies.id)], 'The lilies are up, white ones first.')
     expect(await waits()).toEqual([])
     expect((await thread()).messages.some((m: Raw) => m.passedAt)).toBe(false)
+  })
+
+  it('an answer that names one of two questions of a Request leaves the other waiting', async () => {
+    const start = at(30), bell = await ask('and who hears the bell', 1); await later()
+    await ask('and the tulips', 2); await later()
+    const night = await ask('and who hears it at night', 1); await later()
+    await turnEnd(start, [await req(night.id)])
+    expect(await waits()).toContain(bell.id)
+    expect(await waits()).not.toContain(night.id)
   })
 
   it.each(['in no box', 'in the box of the first one\'s Request'])('the same question asked again %s, and the agent says same=: one answer is both\'s', async (where) => {
