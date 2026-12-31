@@ -414,6 +414,8 @@ export function startDiskWatermarkMonitor(opts: {
   intervalMs?: number;
   /** The interval while critical (CRITICAL_POLL_INTERVAL_MS; at least 1 s, never longer than intervalMs). */
   criticalIntervalMs?: number;
+  /** After each look (a wake brings one within seconds): what core/wake-reserve.ts decides on. */
+  afterLook?: (look: { availBytes: number; imageCreditBytes: number; hibernates: boolean }) => void;
   dir?: string;
 } = {}): DiskWatermarkHandle {
   const intervalMs = opts.intervalMs ?? DEFAULT_POLL_INTERVAL_MS;
@@ -428,7 +430,8 @@ export function startDiskWatermarkMonitor(opts: {
     polling = true;
     if (timer) clearTimeout(timer);
     try {
-      await pollDiskWatermarkOnce(opts.notify, dir, opts.onRecovered, opts.onWritesResumed);
+      const s = await pollDiskWatermarkOnce(opts.notify, dir, opts.onRecovered, opts.onWritesResumed);
+      if (!stopped && s.checkedAt) opts.afterLook?.({ availBytes: s.availBytes, imageCreditBytes: s.imageCreditBytes, hibernates: imageTracker.baseline !== null });
     } finally {
       polling = false;
       if (!stopped) {

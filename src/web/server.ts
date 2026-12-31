@@ -5156,7 +5156,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // companion, but the primary box has the same failure mode. Not in a leader switch's trial
     // (its trial column): a timer that notifies, and the commit start watches the disk.
     const { startDiskWatermarkMonitor } = await import('../core/disk-watermark.js')
+    // Room held while the battery runs out, given back at the wake (core/wake-reserve.ts); null off a Mac.
+    const wakeReserve = bootPolicy('disk-watermark') ? await (await import('../core/wake-reserve.js')).startWakeReserve() : null
     if (bootPolicy('disk-watermark')) diskWatermarkHandle = startDiskWatermarkMonitor({
+      afterLook: (look) => { void wakeReserve?.look(look) },
       // Both levels share the 'disk' condition: freeing space fixes them
       // together, so one recovery signal retires whichever card is showing.
       notify: (title, body, dedupScope) => {

@@ -1222,6 +1222,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'mac_wake_room',
+    category: 'hosts',
+    name: 'Keep disk space for when my Mac wakes from an empty battery',
+    summary: 'Holds up to 8 GB while the battery runs out, and gives it back the moment the Mac wakes.',
+    description: 'When the battery is empty, macOS saves its memory to the disk and turns off. On a Mac with Apple silicon it takes nearly all the free space for that, so for about a minute after the wake the disk is full and apps can fail to save. With this on, at 8% battery and not charging, Walnut holds up to 8 GB of free space (always leaving 20 GB for macOS), so macOS cannot take it, and frees it within seconds of the wake. It also frees it as soon as the Mac charges. It changes no macOS setting and writes no data. Off: nothing is held, as before.',
+    default: false,
+  },
+  {
     id: 'mac_charger_blink',
     category: 'hosts',
     name: 'Keep my plugged-in Mac awake when its charger blinks',
