@@ -246,6 +246,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-unmerge.ts#unmergeThread': { how: 'own', why: 'the kept card still asks what it asked when the merge was made: its id now against the one the record kept' },
   'src/core/org/thread-popup-rules.ts#stampAskIds': { how: 'own', why: 'keeps or mints the card\'s own id' },
   'src/core/org/thread-popup-rules.ts#keepThreadDecisions': { how: 'own', why: 'the same card asking another question gets a new id' },
+  'src/core/org/split-ask-id.ts#splitAskId': { how: 'own', why: 'whether the card names the question that waits on it, so a card split from its message takes the message\'s id' },
   'src/core/org/choice-reads.ts#questionMessage': { how: 'own', why: 'the card\'s own message that asked the question it shows, by that question\'s id' },
   'src/core/org/card-pointer.ts#splitOut': { how: 'other', why: 'the card a split put the pointed question on: a stored question with that id, never one given by its words, that says it was on the card pointed at' },
   'src/core/org/card-pointer.ts#answersPointed': { how: 'own', why: 'which of the questions of one card his reply there is to: the id his reply names or was filed on, against the ids of that card\'s questions, and two wordings of one question there; whether a question is the pointed one is asked of the id shown (cardDecisionIdOf)' },
