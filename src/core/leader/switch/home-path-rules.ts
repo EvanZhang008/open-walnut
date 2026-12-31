@@ -136,7 +136,7 @@ const RULES: readonly PathRule[] = [
       'memory', 'memory-legacy', 'artifacts', 'notes', 'global-notes-legacy', 'knowledge-legacy', 'agent-memory-legacy', 'agent-skills-legacy',
       'conversations', 'chat-history', 'session-queue', 'session-queue-spool', 'session-saved', 'session-requests', 'session-audit', 'user-asks', 'side-questions', 'subtask-notices',
       'human-inbox', 'topics', 'topic-mail', 'org', 'org.threads-db', 'org.threads-before-wip', 'org-reflection', 'boards', 'drawings', 'notifications',
-      'approvals', 'host-exec-grants', 'usage-db', 'op-calls', 'offline-conflicts', 'offline-conflicts.log', 'private-tasks',
+      'approvals', 'host-exec-grants', 'usage-db', 'usage-archive', 'op-calls', 'offline-conflicts', 'offline-conflicts.log', 'private-tasks',
       'time-tracking', 'time-tracking.outside', 'time-tracking.day', 'time-tracking.outside.day', 'time-tracking.outside.detail', 'time-tracking.outside.calls',
       'browser-replays', 'browser-replays.index', 'voice-archive', 'pods-saved', 'data-repo', 'data-repo-ignore', 'repositories', 'obsidian-config',
       'cron-state', 'cron-audit', 'routine-state', 'triage-state', 'triage', 'cache.leader-op-outcomes', 'cache.leader-op-runs', 'cache.leader-op-redelivered', 'cache.solo-send-ledger', 'cache.leader-takeover', 'cache.suggest-accuracy', 'cache.agent-actions', 'cache.held-notices', 'cache.status-riding',
