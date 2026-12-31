@@ -38,6 +38,7 @@ const DIRECT_SENDS: Record<string, string> = {
   'src/core/hosts/local-network-alert.ts': 'Walnut\'s local network alert, once by opKey',
   'src/core/sessions/machine-stop.ts': 'Walnut\'s letter about a machine whose sessions all stopped, once by opKey',
   'src/core/battery-alert.ts': 'Walnut\'s low battery alert, once by opKey',
+  'src/core/private-tasks/ask-to-send.ts': 'Walnut\'s own letter asking to send kept tasks: a task with an open ask refuses a second one (asked_send), so a session cannot repeat it',
   'src/integrations/git-sync-secrets.ts': 'Walnut\'s secret-held notice, once by opKey',
 };
 
@@ -48,6 +49,7 @@ const REPLIES: Record<string, 'guarded' | string> = {
   'src/core/human-inbox/away-thread.ts': 'a fold of a session\'s send: guarded when the send is (refuseDuplicate from the caller)',
   'src/core/plugins/plugin-letters.ts': 'a plugin\'s reply in its own letter',
   'src/core/hosts/ssh-cert-expiry-alert.ts': 'Walnut\'s one expired turn in its own certificate letter, once (expiredTold)',
+  'src/core/private-tasks/ask-to-send.ts': 'Walnut\'s one turn after the person\'s press, naming what stayed',
 };
 
 function sources(dir: string): string[] {

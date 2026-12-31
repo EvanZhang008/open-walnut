@@ -30,6 +30,7 @@ const WRITERS: Record<string, 'reads joined' | string> = {
   'src/core/org/morning-report.ts': 'Walnut\'s scheduled report, never a sign-in ask',
   'src/core/usage/session-budget.ts': 'Walnut\'s budget notice, never a sign-in ask',
   'src/core/leader/switch/takeover-settle.ts': 'Walnut\'s takeover letter, never a sign-in ask',
+  'src/core/private-tasks/ask-to-send.ts': 'Walnut\'s own letter asking to send kept tasks, never a sign-in ask, and a letter under another id is refused there',
   'src/core/offline-merge/letter.ts': 'Walnut\'s drain conflict letter, never a sign-in ask',
 };
 

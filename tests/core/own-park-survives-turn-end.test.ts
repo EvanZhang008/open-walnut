@@ -276,6 +276,7 @@ describe('guard: one rule for an open decision letter', () => {
     'src/core/human-inbox/credential-ask.ts': 'a sign-in ask, which only the credential answers',
     'src/core/hosts/exec-grants.ts': 'an approval of a command on another host, which only a pick grants',
     'src/core/private-tasks/sync-gate.ts': 'an approval to sync a private task, which only a pick grants',
+    'src/core/private-tasks/ask-to-send.ts': 'the same approval, for a batch: an open letter only a pick answers',
     'src/core/human-inbox/duplicate-letter.ts': 'a letter its sender withdrew, not whether it waits',
     'src/core/user-status-sync.ts': 'a review letter, answered by its pick only (decisions ask open-decision.ts on the line above)',
     'web/src/components/inbox/LetterView.tsx': 'whether its option buttons can still be pressed, not whether it waits',

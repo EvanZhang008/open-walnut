@@ -95,6 +95,7 @@ describe('every write that asks the user is checked', () => {
       'src/core/hosts/host-exec-grant.ts': 'Walnut\'s own approval of a host command, no task\'s decision',
       'src/core/hosts/local-network-alert.ts': 'Walnut\'s own letter: macOS blocks the local network',
       'src/core/sessions/machine-stop.ts': 'Walnut\'s own letter: the sessions of one machine all stopped on one error',
+      'src/core/private-tasks/ask-to-send.ts': 'Walnut\'s own letter asking to send kept tasks: a task with an open ask refuses a second one',
       'src/core/battery-alert.ts': 'Walnut\'s own letter: the Mac runs low on battery',
       'src/core/hosts/ssh-cert-expiry-alert.ts': 'Walnut\'s own letter: the SSH certificate runs out, no task asks it',
       'src/core/org/morning-report.ts': 'a report the user asked for, not a decision',

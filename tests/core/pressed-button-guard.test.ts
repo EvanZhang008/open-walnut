@@ -45,6 +45,7 @@ const READS: Record<string, string> = {
   'src/core/org/his-answers.ts': 'which decisions he answered, for the task that asks one again: a refusal says it there (ask-repeat.ts)',
   'src/core/boards/board-choice-answer.ts': 'records the answer and delivers buildChoicePrompt\'s text',
   'src/core/boards/board-items.ts': 'the Board\'s own record',
+  'src/core/private-tasks/sync-gate.ts': 'acts on the press itself (sends or keeps the task); the asking session hears it as any letter\'s answer',
   'src/core/human-inbox/duplicate-letter.ts': 'whether a letter still waits',
   'src/core/human-inbox/replica-state.ts': 'whether a turn is the same answer',
   'src/core/human-inbox/store.ts': 'a refusal to whoever answers twice',
