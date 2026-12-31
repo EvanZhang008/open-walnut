@@ -11,7 +11,7 @@
 
 /** Kind rules, first match wins: [pattern over "from subject", group name]. */
 const KINDS = [
-  [/\b(page|pager|on-?call|sensor|offline|gauge)\b/i, 'Pager alerts'],
+  [/\b(page|pager|on-?call|sensor|lamp|offline|gauge)\b/i, 'Pager alerts'],
   [/\b(ticket|change \d+|approval)\b/i, 'Ticket updates'],
   [/\b(pull request|review desk|code host|comment on)\b/i, 'Code reviews'],
   [/\b(build|deploy|pipeline)\b/i, 'Build results'],

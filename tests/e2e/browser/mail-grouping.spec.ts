@@ -574,7 +574,7 @@ test.describe('the model down from the start', () => {
     // A person writing to Robin directly is Important; a pager alert sits in its sender's group.
     const important = await allGroupMessages(fixture, 'important')
     expect(important.some((one) => one.messageId === ROW.direct)).toBe(true)
-    const pager = groups.groups.find((one: { topSenders: Array<{ label: string }> }) => one.topSenders.some((s) => s.label === 'Pager'))
+    const pager = groups.groups.find((one: { topSenders: Array<{ label: string }> }) => one.topSenders.some((s) => s.label === 'Lantern'))
     expect(pager).toBeTruthy()
     await expect(groupLine(page, pager.id).getByTestId('mail-group-name')).toHaveText(pager.label)
     // A sender group opens like any other (its id carries the sender's address).

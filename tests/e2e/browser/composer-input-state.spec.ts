@@ -76,6 +76,8 @@ async function openComposer(page: Page, cwd = '/fixture', host?: string) {
   }))
   await page.route('**/__composer-input-test.js', route => route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script }))
   await page.route('**/api/stt/status', route => route.fulfill({ json: { available: false } }))
+  // The shared server also has the picker's test sources (mention-sources-fixture.ts); this page has none of its own.
+  await page.route(/\/api\/mention-sources$/, route => route.fulfill({ json: { sources: [] } }))
   await page.route('**/api/files/list?**', route => {
     const dir = new URL(route.request().url()).searchParams.get('path')
     return route.fulfill({ json: { path: dir, entries: dir === '/fixture' ? [{ name: 'src', type: 'dir' }] : [{ name: 'sample.ts', type: 'file', size: 12 }] } })

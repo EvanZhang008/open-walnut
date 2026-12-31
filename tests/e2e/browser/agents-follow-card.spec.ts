@@ -209,7 +209,7 @@ test('example B: all moved, the records four ways; What stayed (2) unfolds its t
   await calendarFold.click()
   await expect(calendarFold).toHaveAttribute('aria-expanded', 'true')
   const list = agentRow(page, AGENTS.calendar.id).getByTestId('agents-follow-stayed-list')
-  await expect(list.locator('.settings-row-more-line')).toHaveText(['Memory file notes/trip.md', 'Plan calendar-cleanup.md'])
+  await expect(list.locator('.settings-row-more-line')).toHaveText(['Memory file notes/seed.md', 'Plan calendar-cleanup.md'])
   await shot(dialog(page), 'b-dialog-what-stayed')
 
   // Escape closes it, and the focus is back on Details.
