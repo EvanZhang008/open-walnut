@@ -43,14 +43,14 @@ describe('when the room is taken', () => {
     expect(step({ battery: batt(3, true, true) }).do).toBe('nothing');
   });
   it('always leaves the space the image needs', () => {
-    expect(step({ free: LEAVE_BYTES + 5.5 * PIECE_BYTES })).toEqual({ do: 'take', pieces: 5 });
+    expect(step({ free: LEAVE_BYTES + 6.5 * PIECE_BYTES })).toEqual({ do: 'take', pieces: 5 });
     expect(step({ free: LEAVE_BYTES + 1.9 * PIECE_BYTES }).do).toBe('nothing');
     expect(step({ free: 5 * GiB }).do).toBe('nothing');
   });
   it('a Mac with more memory leaves more, and gives back sooner: its image needs more', () => {
     const memory = 128 * GiB;
     expect(step({ memory, free: 45 * GiB }).do).toBe('nothing');
-    expect(step({ memory, free: leaveBytes(memory) + 3 * PIECE_BYTES })).toEqual({ do: 'take', pieces: 3 });
+    expect(step({ memory, free: leaveBytes(memory) + 4 * PIECE_BYTES })).toEqual({ do: 'take', pieces: 3 });
     expect(step({ memory, held: 3, free: 25 * GiB }).do).toBe('release');
     // A small Mac keeps the same least numbers.
     expect(leaveBytes(16 * GiB)).toBe(20 * GiB);
@@ -73,7 +73,7 @@ describe('a charger too weak for the load, while macOS says "charging"', () => {
   it('takes the room, and keeps it', async () => {
     const battery = await read(6, io(18));
     expect(battery).toMatchObject({ pct: 6, onAc: true, charging: true, chargerW: 18 });
-    expect(step({ battery, free: 22.9 * GiB })).toEqual({ do: 'take', pieces: 2 });
+    expect(step({ battery, free: 22.9 * GiB })).toEqual({ do: 'take', pieces: 1 });
     expect(step({ battery, held: PIECES, free: 23 * GiB }).do).toBe('nothing');
   });
   it('a strong charger, or one that says no watts, gives it back', async () => {
@@ -256,6 +256,17 @@ describe('a whole empty battery', () => {
     expect(mac.pieces.length).toBe(PIECES - 3);
   });
 
+  it.each([0.5, 0.9, 5])('a look while the image has grown by %d GiB gives nothing back', async (grown) => {
+    const mac = new FakeMac(24 * GiB);
+    const r = mac.reserve();
+    await r.look(mac.look());
+    expect(mac.pieces.length).toBe(3);
+    mac.image += grown * GiB;
+    mac.now += 60_000;
+    await r.look({ ...mac.look(), imageCreditBytes: grown >= 1 ? grown * GiB : 0 }); // under 1 GiB it is not told from anything else
+    expect(mac.pieces.length).toBe(3);
+  });
+
   it('a server that starts again finds the pieces and gives them back once charging', async () => {
     const mac = new FakeMac(31 * GiB);
     await mac.reserve().look(mac.look());
@@ -301,7 +312,7 @@ describe('a whole empty battery', () => {
     const l = mac.look();
     mac.otherUse += 7 * GiB; // written after the look
     await r.look(l);
-    expect(mac.pieces.length).toBe(4);
+    expect(mac.pieces.length).toBe(3);
     expect(mac.free()).toBeGreaterThanOrEqual(LEAVE_BYTES);
   });
 

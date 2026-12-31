@@ -54,10 +54,13 @@ export const MAKE_PCT = 9;
 export const CLEAR_PCT = 12;
 /** Free space left whatever it takes, so the image always fits: 20 GiB on 48 GiB of memory. */
 export const leaveBytes = (memory: number): number => Math.max(20 * GiB, (memory * 5) / 12);
+/**
+ * A take leaves a piece more than that: the first of the image's growth, too small to be told from
+ * anything else, then gives nothing back.
+ */
+const takeLeaves = (memory: number): number => leaveBytes(memory) + PIECE_BYTES;
 /** Under this the room goes back: 12 GiB on 48 GiB of memory. */
 export const releaseFreeBytes = (memory: number): number => Math.max(12 * GiB, memory / 4);
-/** Fewer pieces than this are not worth starting for. */
-const MIN_PIECES = 2;
 /** After giving the room back, it is not taken again for this long (a loose charger cable). */
 export const REMAKE_AFTER_MS = 5 * 60_000;
 const BATTERY_EVERY_MS = 55_000;
@@ -100,8 +103,8 @@ export function reserveStep(i: ReserveInput): ReserveStep {
   if (!i.enabled || !i.hibernates || i.imageOut || i.battery === null || charging || i.battery.pct > MAKE_PCT) return { do: 'nothing' };
   if (i.sinceRelease !== null && i.sinceRelease < REMAKE_AFTER_MS) return { do: 'nothing' };
   // A take the Mac's sleep cut short is topped up.
-  const pieces = Math.min(PIECES - i.held, Math.floor((i.free - leaveBytes(i.memory)) / PIECE_BYTES));
-  return pieces >= (i.held > 0 ? 1 : MIN_PIECES) ? { do: 'take', pieces } : { do: 'nothing' };
+  const pieces = Math.min(PIECES - i.held, Math.floor((i.free - takeLeaves(i.memory)) / PIECE_BYTES));
+  return pieces >= 1 ? { do: 'take', pieces } : { do: 'nothing' };
 }
 
 export interface ReserveFiles {
@@ -171,7 +174,7 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
     for (; n < pieces; n++) {
       // The room is taken over half a minute: stop once the Mac slept, or something else took space.
       const free = await deps.free();
-      if (stopped || wokeAfter(began) || free === null || free - PIECE_BYTES < leaveBytes(deps.memory)) break;
+      if (stopped || wokeAfter(began) || free === null || free - PIECE_BYTES < takeLeaves(deps.memory)) break;
       try {
         await deps.files.take();
       } catch (err) {
