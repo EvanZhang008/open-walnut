@@ -141,6 +141,9 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   const liveRecord = (t: OrgThread) => !isPointerThread(t) && !movedAway(t);
   const curThreadOf = new Map<string, string>();
   for (const t of cur.threads) if (liveRecord(t)) for (const m of t.messages) curThreadOf.set(m.id, t.id);
+  // The mark a live card here gives each message it holds (undefined: this node's own number).
+  const heldHere = new Map<string, string | undefined>();
+  for (const t of cur.threads) if (liveRecord(t)) for (const m of t.messages) heldHere.set(m.id, m.reqNode);
   const curMsgs = new Set<string>();
   const curAnswers = new Set<string>();
   for (const t of cur.threads) for (const m of t.messages) { curMsgs.add(m.id); if (m.answer) curAnswers.add(`${m.id} ${answerMark(m.answer)}`); }
@@ -193,8 +196,11 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     if (from) {
       movedIn.add(e);
       // From another node: its numbers stay that node's; the thread takes back its number here when it
-      // had one (it comes back over its own pointer or closed copy), else gets a new one.
-      e.msgs.forEach((m, i) => { if (!curMsgs.has(m.id) && m.req !== undefined && !m.reqNode) e.setMessage(i, { reqNode: from }); });
+      // had one (it comes back over its own pointer or closed copy), else gets a new one. A message a live
+      // card here holds already keeps the mark it has there; any other is an arrival, the copy a move left
+      // here included: its bare number is the other node's now (read as this node's, it made one Request
+      // of two on a merge).
+      e.msgs.forEach((m, i) => { const node = heldHere.has(m.id) ? heldHere.get(m.id) : from; if (node && m.req !== undefined && !m.reqNode) e.setMessage(i, { reqNode: node }); });
       const back = !was || isPointerThread(was) || movedAway(was);
       if (back && e.opener?.req !== undefined && !e.opener.reqNode) e.setOpener({ reqNode: from });
       if (back) {
