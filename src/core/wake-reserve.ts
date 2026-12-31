@@ -20,6 +20,8 @@
  *     since free space was last seen over it counts: the Mac may wake for a moment while the battery
  *     runs out, and that wake must not give the room to the image that comes after it;
  *   - free space is under it with no hibernation under way: something here needs the room;
+ *   - free space is under leaveBytes() with no hibernation under way: as many pieces as bring it back
+ *     over (memory pushed out to swap takes gigabytes at once), so the image still fits;
  *   - a charger strong enough charges it, or the charge is over CLEAR_PCT, or the experiment is off;
  *   - the server stops (a restart takes them again): nothing is left behind by an uninstall.
  * While the image grows and no wake was seen, the Mac is going to sleep: they stay.
@@ -80,7 +82,7 @@ export interface ReserveInput {
   sinceRelease: number | null;
 }
 
-export type ReserveStep = { do: 'nothing' } | { do: 'take'; pieces: number } | { do: 'release'; why: string };
+export type ReserveStep = { do: 'nothing' } | { do: 'take'; pieces: number } | { do: 'release'; why: string; /** This many; none given: all. */ pieces?: number };
 
 /** What to do now. Pure, for tests. */
 export function reserveStep(i: ReserveInput): ReserveStep {
@@ -92,6 +94,8 @@ export function reserveStep(i: ReserveInput): ReserveStep {
     if (low && !i.imageOut) return { do: 'release', why: 'free space is low' };
     if (charging) return { do: 'release', why: 'charging' };
     if (i.battery !== null && i.battery.pct >= CLEAR_PCT) return { do: 'release', why: 'battery is up' };
+    const short = Math.ceil((leaveBytes(i.memory) - i.free) / PIECE_BYTES);
+    if (short > 0 && !i.imageOut) return { do: 'release', why: 'the image needs the space', pieces: Math.min(short, i.held) };
   }
   if (!i.enabled || !i.hibernates || i.imageOut || i.battery === null || charging || i.battery.pct > MAKE_PCT) return { do: 'nothing' };
   if (i.sinceRelease !== null && i.sinceRelease < REMAKE_AFTER_MS) return { do: 'nothing' };
@@ -153,12 +157,12 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
   };
   const wokeAfter = (t: number): boolean => { const w = wokeAt(); return w !== undefined && w > t; };
 
-  const release = async (why: string): Promise<void> => {
-    const files = held ?? [];
-    for (const f of files) await deps.files.remove(f);
+  const release = async (why: string, pieces?: number): Promise<void> => {
+    const had = held ?? [];
+    for (const f of pieces === undefined ? had : had.slice(-pieces)) await deps.files.remove(f);
     held = await deps.files.list();
     releasedAt = now();
-    log.web.info('wake room: given back', { why, pieces: files.length - held.length, left: held.length });
+    log.web.info('wake room: given back', { why, pieces: had.length - held.length, left: held.length });
   };
 
   const take = async (pieces: number): Promise<void> => {
@@ -197,7 +201,7 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
       // At a wake the room goes back before anything else runs: no battery read in front of it.
       const urgent = held.length > 0 ? reserveStep({ ...base, battery: null }) : null;
       const step = urgent?.do === 'release' ? urgent : reserveStep({ ...base, battery: await battery() });
-      if (step.do === 'release') await release(step.why);
+      if (step.do === 'release') await release(step.why, step.pieces);
       else if (step.do === 'take') await take(step.pieces);
     } catch (err) {
       log.web.warn('wake room: look failed', { error: err instanceof Error ? err.message : String(err) });

@@ -234,6 +234,28 @@ describe('a whole empty battery', () => {
     expect(mac.pieces).toEqual([]);
   });
 
+  it('swap grows by 4 GiB while it is held: pieces go back until the image fits again, and stay back', async () => {
+    const mac = new FakeMac(29 * GiB);
+    const r = mac.reserve();
+    await r.look(mac.look());
+    expect(mac.pieces.length).toBe(PIECES);
+    mac.swapped = 4 * GiB;
+    mac.now += 60_000;
+    await r.look(mac.look()); // 17 GiB free
+    expect(mac.pieces.length).toBe(PIECES - 3);
+    expect(mac.free()).toBeGreaterThanOrEqual(LEAVE_BYTES);
+    mac.swapped = 0;
+    mac.now += 60_000;
+    await r.look(mac.look());
+    expect(mac.pieces.length).toBe(PIECES - 3);
+    // Not once the image grows: the Mac goes to sleep, and what goes back now is gone at the wake.
+    mac.image += 7 * GiB;
+    mac.now += 60_000;
+    await r.look(mac.look());
+    expect(mac.free()).toBeLessThan(LEAVE_BYTES);
+    expect(mac.pieces.length).toBe(PIECES - 3);
+  });
+
   it('a server that starts again finds the pieces and gives them back once charging', async () => {
     const mac = new FakeMac(31 * GiB);
     await mac.reserve().look(mac.look());
