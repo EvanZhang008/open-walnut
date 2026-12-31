@@ -325,7 +325,7 @@ export async function startHostWakeRedial(hosts: () => Record<string, HostDef>):
       // A confirmed wake (a dark one turned full) is looked at even seconds after the dark wake's look.
       const confirmed = isConfirmedWake(detail)
       void import('./net-link.js')
-        .then(async (m) => { if (signal === 'network') await m.netNetworkChanged({ onRestarted: redialOnNewNet }); else await m.netWakeLook({ onRestarted: redialOnNewNet, confirmed }) })
+        .then(async (m) => { if (signal === 'network') await m.netNetworkChanged({ onRestarted: redialOnNewNet }); else await m.netWakeLook({ onRestarted: redialOnNewNet, confirmed, slept: detail.slept === true }) })
         .catch(() => { /* never breaks the signal */ })
       const at = Date.now()
       void import('../../providers/daemon-connection.js')

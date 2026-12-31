@@ -29,11 +29,12 @@ export async function netForwardPort(endpoint: string, host: string): Promise<nu
 const STATUS_TIMEOUT_MS = 5_000
 /**
  * How long the server waits for `net.recheck`: the process manager's worst case is its first look
- * (the cue, 3 s, or a wake's hello, 5 s), the hello after it (5 s) and the wait for the next walnut-net
- * (15 s, net-core-commands.ts), 25 s; with room over it, so the answer that lets links redial early is
+ * (the cue, 3 s, or a wake's hello, 5 s), the hellos after it (30 s without an answer, NET_SILENT_END_MS,
+ * and the one under way then, 5 s) and the wait for the next walnut-net (15 s, net-core-commands.ts),
+ * 50 s; with room over it, so the answer that lets links redial early is
  * never cut off just before it comes (tests/core/hosts/net-link.test.ts pins the relation).
  */
-export const RECHECK_TIMEOUT_MS = 30_000
+export const RECHECK_TIMEOUT_MS = 60_000
 /**
  * A wake's look runs one at a time and at most once in this long: a loop stall read as a wake never
  * asks walnut-net more often. A network change's cue is never dropped (a wake's address often comes
@@ -42,7 +43,7 @@ export const RECHECK_TIMEOUT_MS = 30_000
  * judgment at a time and never of one 30 s young.
  */
 export const NET_SIGNAL_LOOK_MIN_MS = 15_000
-const lastLook = new Map<string, { at: number; inFlight: boolean; pending: (() => void) | null }>()
+const lastLook = new Map<string, { at: number; inFlight: boolean; slept: boolean; pending: (() => void) | null }>()
 
 /** Tests: forget the last looks. */
 export function _resetNetSignalLooksForTest(): void { lastLook.clear() }
@@ -70,13 +71,15 @@ export async function netNetworkChanged(opts: { onRestarted?: () => void } = {})
  * true}`, capability net-wake-check-v1), not told of a network change (it sees its own sleep). One
  * that does not answer two looks is ended and started again by this machine's process manager, and
  * `onRestarted` runs once the next is up. walnut-net can hang through a sleep's dark wakes, and
- * without this look only the hold's two missed looks, 5 s apart, would end it, well after the wake.
+ * without this look only the hold (net-adopt.ts) would end it, well after the wake.
  */
-export function netWakeLook(opts: { onRestarted?: () => void; confirmed?: boolean } = {}): Promise<NetSignalLook | null> {
-  return netSignalLook('wake', 'net-wake-check-v1', { wake: true }, opts.onRestarted, opts.confirmed === true)
+export function netWakeLook(opts: { onRestarted?: () => void; confirmed?: boolean; slept?: boolean } = {}): Promise<NetSignalLook | null> {
+  return netSignalLook('wake', 'net-wake-check-v1', { wake: true, ...(opts.slept || opts.confirmed ? { slept: true } : {}) }, opts.onRestarted, opts.confirmed === true)
 }
 
 /**
+ * `slept` (in params): a sleep was seen behind the wake, so its links are gone and two misses end a hung
+ * walnut-net; with none seen it may be a loop stall on a starved machine (net-core-commands.ts).
  * `confirmed`: a wake the clocks or macOS confirm (host-wake-signal.ts HostSignalDetail), never a loop
  * stall: NET_SIGNAL_LOOK_MIN_MS does not hold it back (a lid can open within that time of a dark
  * wake's look, and a walnut-net that stopped answering in between must be looked at again at once).
@@ -87,14 +90,16 @@ async function netSignalLook(signal: 'wake' | 'network', cap: string, params: Re
     if (!local.hasCapability(cap)) return null
     const last = lastLook.get(signal)
     const now = Date.now()
-    if (last?.inFlight) {
+    // A wake from a sleep never waits on the look of one with none seen, which may go on for 30 s: it hurries that one.
+    const slept = params.slept === true
+    if (last?.inFlight && !(slept && !last.slept)) {
       // A network change, or a confirmed wake (a lid opened while the dark wake's look still waits on a
       // walnut-net that stopped answering), goes once the look in flight answers (one, however many came).
       if (signal === 'network' || confirmed) last.pending = () => { void netSignalLook(signal, cap, params, onRestarted, confirmed) }
       return null
     }
-    if (signal === 'wake' && !confirmed && last && now - last.at < NET_SIGNAL_LOOK_MIN_MS) return null
-    const entry: { at: number; inFlight: boolean; pending: (() => void) | null } = { at: now, inFlight: true, pending: null }
+    if (signal === 'wake' && !confirmed && !last?.inFlight && last && now - last.at < NET_SIGNAL_LOOK_MIN_MS) return null
+    const entry: { at: number; inFlight: boolean; slept: boolean; pending: (() => void) | null } = { at: now, inFlight: true, slept, pending: null }
     lastLook.set(signal, entry)
     let r: { sent?: boolean; refreshed?: number; why?: string; restarted?: boolean; ready?: boolean }
     try {

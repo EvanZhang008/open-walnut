@@ -34,7 +34,7 @@ import { createNetCommands } from './net-core-commands.js'
 import { createNetFetch } from './net-fetch.js'
 import { netChildEnv, netConfigTextHere, previousNetBinary, pruneNetBinaries } from './net-config-core.js'
 import { controlInode, ensurePrivateDir, LEASE_PROTOCOL, NetConfigRefused, netControlCall, netControlPath, netKeyId, unlinkControlSocket, writeFileAtomic, type NetStatus } from './net-control.js'
-import { defaultAdoptIo, holdNet, isAdoptedNet, NET_HOLD_MS, NET_LEASE_SECS, netLogTail, RESTART_EXIT_MS, rotateNetLog, runningFile, sha256Text, STUCK_AFTER_KILL_MS, type AdoptedNet, type AdoptIo, type NetFound } from './net-adopt.js'
+import { defaultAdoptIo, holdNet, isAdoptedNet, NET_HOLD_MS, NET_LEASE_SECS, NET_SILENT_END_MS, netLogTail, RESTART_EXIT_MS, rotateNetLog, runningFile, sha256Text, STUCK_AFTER_KILL_MS, type AdoptedNet, type AdoptIo, type NetFound } from './net-adopt.js'
 import { createLingering, endChild } from './net-end.js'
 import { takeOverRunning } from './net-takeover.js'
 
@@ -78,6 +78,8 @@ export interface NetDeps {
   /** The lease walnut-net is started on (default 45 s) and how often it is held (default 5 s). */
   leaseSecs?: number
   holdMs?: number
+  /** How long walnut-net answers nothing before it is ended as hung (default NET_SILENT_END_MS). */
+  silentEndMs?: number
   /** Process reads and signals for a walnut-net this daemon did not start (tests stand in). */
   adoptIo?: AdoptIo
 }
@@ -118,6 +120,7 @@ export function createNetSupervisor(deps: NetDeps) {
   const leaseSecs = deps.leaseSecs ?? NET_LEASE_SECS
   // Held at least three times a lease, so one late hold never ends it (a 5 s lease in a test too).
   const holdMs = deps.holdMs ?? Math.min(NET_HOLD_MS, Math.floor((leaseSecs * 1000) / 3))
+  const silentEndMs = deps.silentEndMs ?? NET_SILENT_END_MS
   const io = deps.adoptIo ?? defaultAdoptIo
   // The experiment for this host: the runtime's own word (the Mac's server, an env), or the one the
   // leader last sent in net.configure (`survivesRestart`), kept beside the config for the next start.
@@ -410,7 +413,7 @@ export function createNetSupervisor(deps: NetDeps) {
   function takeOver(): Promise<void> {
     const bin = deps.bin()
     return takeOverRunning({
-      control, stateDir, io, holdMs, survives: survives(), bin, previousBin, identity, log,
+      control, stateDir, io, holdMs, silentEndMs, survives: survives(), bin, previousBin, identity, log,
       stopping: () => stopping, hasConfig: () => fs.existsSync(configFile),
       onTick: () => { void rotateNetLog(logFile, LOG_MAX_BYTES) }, fetchNew: fetchThenSpawn, backoff: scheduleRestart, install,
       linger: (pid, start) => {
@@ -536,7 +539,7 @@ export function createNetSupervisor(deps: NetDeps) {
   const commands = createNetCommands({
     configFile, goodFile, keyFile, portFile: deps.portFile, control,
     get child() { return child }, get ready() { return ready }, get protocol() { return protocol }, get id() { return id },
-    get restarts() { return restarts }, get lastExit() { return lastExit }, get startedAt() { return childStartedAt }, now, get leased() { return leased }, get adopted() { return adopted },
+    get restarts() { return restarts }, get lastExit() { return lastExit }, get startedAt() { return childStartedAt }, now, silentEndMs, get leased() { return leased }, get adopted() { return adopted },
     get lastError() { return lastError }, set lastError(v) { lastError = v },
     get rolledBack() { return rolledBack }, set rolledBack(v) { rolledBack = v },
     get taking() { return taking },

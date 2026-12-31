@@ -23,7 +23,7 @@ import { HOST_BUSY_METRIC } from '../hosts/busy-count.js'
 import { HOST_SHELL_BROKEN_METRIC } from '../hosts/shell-broken-count.js'
 import { LINKS_CUT_METRIC } from '../hosts/links-cut-count.js'
 import { POD_WAIT_METRIC } from '../pods/pod-wait-metric.js'
-import { LOST_IN_UPDATE_LOG_LINE } from '../../providers/link-lost-metric.js'
+import { LINK_CLOSED_LOG_LINE, LOST_IN_UPDATE_LOG_LINE, LOST_TOGETHER_LOG_LINE } from '../../providers/link-lost-metric.js'
 
 /**
  * The stalls the event-loop monitor logs. The probe line is the event the two stall
@@ -87,7 +87,7 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     description: 'How often the link to a host is lost in an hour. A few a day is a network; this many is a bug or a broken route.',
     metric: 'host.link.lost{host=*}', kind: 'counter', stat: 'sum', periodMin: 60, comparison: '>', threshold: 6,
     evaluationPeriods: 2, datapointsToAlarm: 2, missing: 'notBreaching',
-    unit: 'per hour', action: { autoFix: 'host-reconnect', then: 'fix-task', graceMin: 60 }, logLines: [signatureKey('session', LOST_IN_UPDATE_LOG_LINE)],
+    unit: 'per hour', action: { autoFix: 'host-reconnect', then: 'fix-task', graceMin: 60 }, logLines: [LINK_CLOSED_LOG_LINE, LOST_IN_UPDATE_LOG_LINE].map((l) => signatureKey('session', l)),
   },
   {
     // The losses host.link leaves out ('after-signal'): 2026-12-23, nine sleeps in 90 minutes, no alarm.
@@ -108,6 +108,16 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     metric: `${LINKS_CUT_METRIC}{cause=network}`, kind: 'counter', stat: 'sum', periodMin: 60, comparison: '>', threshold: 6,
     evaluationPeriods: 2, datapointsToAlarm: 2, missing: 'notBreaching',
     unit: 'per hour', action: { then: 'fix-task' },
+  },
+  {
+    // host.link counts each host's own losses, so a machine that drops all of them a few times an hour
+    // read OK everywhere (links-lost-together.ts). One cut is a bad moment; three in an hour is a fault.
+    id: 'host.links_together',
+    title: 'All host links keep dropping at once',
+    description: 'Links to five or more hosts were lost within two minutes, again and again within an hour, with no sleep or network change of this computer behind it. The hosts are not at fault: look at what the links share. On this computer that is its load (the event-loop stall records name a starved machine), walnut-net (its log and why it last ended) and the network; for pods, the cluster they run on.',
+    metric: `${LINKS_CUT_METRIC}{cause=together}`, kind: 'counter', stat: 'sum', periodMin: 60, comparison: '>', threshold: 2,
+    evaluationPeriods: 1, datapointsToAlarm: 1, missing: 'notBreaching',
+    unit: 'per hour', action: { then: 'fix-task' }, logLines: [signatureKey('session', LOST_TOGETHER_LOG_LINE)],
   },
   {
     // Counted once per refused call and per cap (core/hosts/busy-count.ts), never from the request log's level:

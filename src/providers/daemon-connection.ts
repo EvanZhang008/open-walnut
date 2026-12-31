@@ -197,7 +197,7 @@ import { creditCurrentRead } from '../core/hosts/read-progress.js'
 import { LinkNamedGate } from './link-named-gate.js'
 import { linkFailureFields, linkFailureKind, markLinkFailure, markLinkSilent } from './link-failure.js'
 import { DoorOnlyHostError } from '../core/hosts/host-transports.js'
-import { countLinkLost, judgeHeldLoss, type HeldLinkLoss, type LinkLossNotCounted } from './link-lost-metric.js'
+import { countLinkLost, judgeHeldLoss, LINK_CLOSED_LOG_LINE, type HeldLinkLoss, type LinkLossNotCounted } from './link-lost-metric.js'
 import { linkEndOver } from '../core/hosts/planned-link-end.js'
 import { SocketBacklogs } from './link-backlog.js'
 import { SWAP_AHEAD_EVENT, waitsOutSleep } from './daemon-repeatable-commands.js'
@@ -10250,7 +10250,7 @@ export class DaemonConnection {
           }
           const wsUrl = this._lastWsUrl
           // A loss with a reason (link-lost-metric.ts) is no warning; one held for an update warns there when it was not the update's.
-          this.handleConnectionLost((planned) => log.session[planned ? 'info' : 'warn']('DaemonConnection: WebSocket closed', {
+          this.handleConnectionLost((planned) => log.session[planned ? 'info' : 'warn'](LINK_CLOSED_LOG_LINE, {
             host: this.hostKey, wsUrl, localDaemonPidAlive, ...(planned ? { planned } : {}),
           }))
         } else if (this.noSsh && this.ws === ws) {

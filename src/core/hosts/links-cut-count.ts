@@ -5,6 +5,9 @@
  * it went on and on: 2026-12-23, a plugged-in Mac set to never sleep slept nine times in 90 minutes,
  * every link was cut each time, and no alarm rang.
  *
+ * A third cause, 'together', is counted by link-lost-metric.ts: many links lost at once with no signal
+ * from this machine (links-lost-together.ts).
+ *
  * One count per cut, not per host: every link goes down together. A sleep counts only when it went
  * against the Mac's own setting: on power, set to never sleep there, and not by a closed lid. Every
  * other sleep is one somebody meant, and one that cannot be judged (a read failed, another system)

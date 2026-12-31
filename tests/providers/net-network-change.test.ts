@@ -18,6 +18,7 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import type { ChildProcess } from 'node:child_process'
 import { createNetSupervisor, type NetDeps, type NetSupervisor } from '../../src/providers/net-core.js'
+import { NET_SILENT_END_MS } from '../../src/providers/net-adopt.js'
 import { HUNG_GRACE_MS } from '../../src/providers/net-core-commands.js'
 import { ADVERTISED_DAEMON_CAPABILITIES } from '../../src/providers/daemon-capabilities.js'
 import { DOOR_CAPABILITIES } from '../../src/providers/daemon-update-gap.js'
@@ -88,13 +89,13 @@ function fakeNet(protocol: number) {
 const clock = { shift: 0 }
 afterEach(() => { clock.shift = 0 })
 
-async function running(name: string, protocol: number) {
+async function running(name: string, protocol: number, silentEndMs = 0) {
   const dir = path.join(root, name)
   const portFile = path.join(dir, 'daemon.port')
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(portFile, '1\n')
   const fake = fakeNet(protocol)
-  const s = createNetSupervisor({ spawn: fake.spawn, stateDir: path.join(dir, 'net'), portFile, bin: () => '/fake/walnut-net', now: () => Date.now() + clock.shift })
+  const s = createNetSupervisor({ spawn: fake.spawn, stateDir: path.join(dir, 'net'), portFile, bin: () => '/fake/walnut-net', now: () => Date.now() + clock.shift, silentEndMs })
   open.push(s)
   const r = await s.configure({ relayMode: 'none', members: [] })
   expect(r.running).toBe(true)
@@ -158,6 +159,55 @@ describe('the look after a signal ends only a hung walnut-net', () => {
     expect(runs).toHaveLength(1)
     expect(ops.filter((o) => o === 'hello')).toHaveLength(2)
   }, 30_000)
+
+  it('after a network change, one that misses more than two looks and answers again before NET_SILENT_END_MS is not ended', async () => {
+    const { s, runs, ops } = await running('starved', 5, NET_SILENT_END_MS)
+    clock.shift = HUNG_GRACE_MS + 1_000
+    runs[0]!.silent = true
+    const looked = s.networkChange()
+    // The second hello goes only once the cue and the first hello were both missed.
+    await vi.waitFor(() => expect(ops.filter((o) => o === 'hello')).toHaveLength(2), { timeout: 20_000, interval: 50 })
+    runs[0]!.silent = false
+    expect(await looked).toEqual({ sent: false, why: 'walnut-net answered late' })
+    expect(runs[0]!.killed).toEqual([])
+    expect(runs).toHaveLength(1)
+  }, 40_000)
+
+  it('after a network change, one that never answers is ended once it has been silent long enough, not before', async () => {
+    const { s, runs, ops } = await running('hung-long', 5, 10_000)
+    clock.shift = HUNG_GRACE_MS + 1_000
+    runs[0]!.silent = true
+    expect(await s.networkChange()).toMatchObject({ restarted: true, ready: true })
+    // The cue (3 s) and one hello (5 s) are under 10 s; the second hello's miss is past it.
+    expect(ops.filter((o) => o === 'hello')).toHaveLength(2)
+    expect(runs[0]!.killed).toEqual(['SIGTERM'])
+  }, 40_000)
+
+  it('a wake from a sleep while a network change is still judged ends a hung one at its next miss', async () => {
+    const { s, runs } = await running('hung-wake', 5, 10 * 60_000)
+    clock.shift = HUNG_GRACE_MS + 1_000
+    runs[0]!.silent = true
+    const looked = s.networkChange()
+    await expect(s.networkChange({ wake: true, slept: true })).rejects.toThrow(/did not answer/)
+    expect(await looked).toMatchObject({ restarted: true, ready: true })
+    expect(runs[0]!.killed).toEqual(['SIGTERM'])
+  }, 40_000)
+
+  // This server's own loop held up on a machine with no CPU to give is told as a wake with no sleep seen.
+  it('a wake with no sleep seen behind it waits as long as a network change, one from a sleep ends it on two misses', async () => {
+    const slow = await running('stall-as-wake', 5, NET_SILENT_END_MS)
+    clock.shift = HUNG_GRACE_MS + 1_000
+    slow.runs[0]!.silent = true
+    const looked = slow.s.networkChange({ wake: true })
+    await vi.waitFor(() => expect(slow.ops.filter((o) => o === 'hello')).toHaveLength(3), { timeout: 20_000, interval: 50 })
+    slow.runs[0]!.silent = false
+    expect(await looked).toEqual({ sent: false, why: 'walnut-net answered late' })
+    expect(slow.runs[0]!.killed).toEqual([])
+
+    slow.runs[0]!.silent = true
+    expect(await slow.s.networkChange({ wake: true, slept: true })).toMatchObject({ restarted: true })
+    expect(slow.runs[0]!.killed).toEqual(['SIGTERM'])
+  }, 60_000)
 
   it('a walnut-net just started (or just ended) is spared: signals that keep coming end it at most once', async () => {
     const { s, runs, next } = await running('flap', 4)

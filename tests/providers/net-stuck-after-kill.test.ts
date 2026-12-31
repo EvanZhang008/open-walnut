@@ -32,7 +32,7 @@ import { PassThrough } from 'node:stream'
 import type { ChildProcess } from 'node:child_process'
 import { createNetSupervisor, type NetDeps } from '../../src/providers/net-core.js'
 import { controlInode, unlinkControlSocket } from '../../src/providers/net-control.js'
-import { defaultAdoptIo, netHello, RESTART_EXIT_MS, STUCK_AFTER_KILL_MS, type AdoptIo } from '../../src/providers/net-adopt.js'
+import { defaultAdoptIo, netHello, NET_SILENT_END_MS, RESTART_EXIT_MS, STUCK_AFTER_KILL_MS, type AdoptIo } from '../../src/providers/net-adopt.js'
 import { HUNG_GRACE_MS } from '../../src/providers/net-core-commands.js'
 
 const SELF = 'e'.repeat(64)
@@ -57,6 +57,8 @@ interface FakeNet {
   stuckOnKill: boolean
   /** It answers `stop` and goes on running. */
   ignoreStop: boolean
+  /** The hellos it was sent, answered or not. */
+  hellos: number
   signals: string[]
   /** The SIGKILL it outlived finally takes it. */
   finish: () => void
@@ -90,7 +92,7 @@ function machine() {
     const running = path.join(path.dirname(configFile), 'running.json')
     const binSha = sha(fs.readFileSync(cmd))
     const startedAt = Date.now()
-    const me: FakeNet = { pid, bin: cmd, alive: true, answering: true, stuckOnKill: next.stuckOnKill, ignoreStop: next.ignoreStop, signals: [], finish: () => {} }
+    const me: FakeNet = { pid, bin: cmd, alive: true, answering: true, stuckOnKill: next.stuckOnKill, ignoreStop: next.ignoreStop, hellos: 0, signals: [], finish: () => {} }
     Object.assign(p, { pid })
     procs.set(pid, me)
     const conns = new Set<net.Socket>()
@@ -103,6 +105,7 @@ function machine() {
       if (!me.alive) { sock.destroy(); return }
       sock.on('data', (d: string) => {
         const req = JSON.parse(d.slice(0, d.indexOf('\n'))) as { op: string }
+        if (req.op === 'hello') me.hellos++
         if (!me.answering) return
         const answer = (v: Record<string, unknown>) => sock.end(JSON.stringify(v) + '\n')
         if (req.op === 'hello') return answer({ ok: true, version: '0.4.0', protocol: 5, pid, startedAt, binary: { path: cmd, sha256: leased ? binSha : null }, configSha256: sha(cfgText), lease: leased ? { secs: 45, leftMs: 45_000 } : null })
@@ -198,7 +201,7 @@ function machine() {
   return { spawn: wrapped, io, procs, runs, refused, next, reloads }
 }
 
-function setup(name: string, opts: { survives: boolean }) {
+function setup(name: string, opts: { survives: boolean; silentEndMs?: number }) {
   const dir = path.join(root, name)
   fs.mkdirSync(dir, { recursive: true })
   const portFile = path.join(dir, 'daemon.port')
@@ -212,7 +215,7 @@ function setup(name: string, opts: { survives: boolean }) {
   const clock = { shift: 0 }
   const supervisor = (bin = binA) => {
     const s = createNetSupervisor({
-      spawn: m.spawn, stateDir: path.join(dir, 'net'), portFile, bin: () => bin, survivesRestart: opts.survives, holdMs: 40, adoptIo: m.io,
+      spawn: m.spawn, stateDir: path.join(dir, 'net'), portFile, bin: () => bin, survivesRestart: opts.survives, holdMs: 40, silentEndMs: opts.silentEndMs ?? 0, adoptIo: m.io,
       now: () => Date.now() + clock.shift,
       log: (_level, msg, fields) => { logs.push({ msg, fields }) },
     })
@@ -225,6 +228,32 @@ function setup(name: string, opts: { survives: boolean }) {
 
 const BESIDE = 'walnut-net did not exit after SIGKILL; a new one starts beside it'
 const LATE_EXIT = 'walnut-net that did not exit after SIGKILL has now exited'
+
+// 2026-12-31 20:43Z: a Mac with no CPU to give kept walnut-net from running for 14.5 s. Two hellos missed,
+// so it was ended just after it ran again, and all 66 host links dropped with it.
+describe('a walnut-net that is only starved is not ended', () => {
+  it('one taken over that misses more than two looks and answers again before NET_SILENT_END_MS keeps running, never signalled', async () => {
+    const { m, supervisor } = setup('starved', { survives: true, silentEndMs: NET_SILENT_END_MS })
+    const a = supervisor()
+    await a.configure({ relayMode: 'none', members: [] })
+    const [first] = m.runs()
+    await a.shutdown()
+    const b = supervisor()
+    b.start()
+    await vi.waitFor(async () => expect(await b.status()).toMatchObject({ running: true, pid: first!.pid, adopted: true }))
+
+    first!.answering = false
+    const since = first!.hellos
+    // The third unanswered hello is sent only after two were missed.
+    await vi.waitFor(() => expect(first!.hellos - since).toBeGreaterThanOrEqual(3), { timeout: 20_000, interval: 50 })
+    first!.answering = true
+    const back = first!.hellos
+    await vi.waitFor(() => expect(first!.hellos - back).toBeGreaterThanOrEqual(3), { timeout: 10_000, interval: 20 })
+    expect(first!.signals).toEqual([])
+    expect(await b.status()).toMatchObject({ running: true, pid: first!.pid, adopted: true })
+    expect(m.runs()).toHaveLength(1)
+  }, 40_000)
+})
 
 describe('a walnut-net that outlives its SIGKILL never holds up the next one', () => {
   it('one taken over that hangs (the 2026-12-17 wake): ended by the hold, the next answers on the same socket at once, its late exit changes nothing', async () => {

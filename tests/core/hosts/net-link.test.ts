@@ -9,12 +9,13 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const net = vi.hoisted(() => ({ status: null as unknown, throws: false, caps: [] as string[], sent: [] as string[], recheck: { sent: true, refreshed: 1 } as unknown, hold: null as Promise<void> | null }))
+const net = vi.hoisted(() => ({ status: null as unknown, throws: false, caps: [] as string[], sent: [] as string[], params: [] as unknown[], recheck: { sent: true, refreshed: 1 } as unknown, hold: null as Promise<void> | null }))
 vi.mock('../../../src/core/hosts/link.js', () => ({
   link: async () => ({
     hasCapability: (c: string) => net.caps.includes(c),
-    send: async (cmd: string) => {
+    send: async (cmd: string, params?: unknown) => {
       net.sent.push(cmd)
+      net.params.push(params)
       if (net.throws) throw new Error('daemon not answering')
       if (cmd === 'net.recheck') { if (net.hold) await net.hold; return net.recheck }
       if (cmd !== 'net.status') throw new Error(`unexpected ${cmd}`)
@@ -24,7 +25,8 @@ vi.mock('../../../src/core/hosts/link.js', () => ({
 }))
 
 import { _resetNetSignalLooksForTest, explainNetDialFailure, NET_SIGNAL_LOOK_MIN_MS, netNetworkChanged, netPeerConnection, netPeerLinked, netWakeLook, RECHECK_TIMEOUT_MS } from '../../../src/core/hosts/net-link.js'
-import { HUNG_HELLO_MS, HUNG_RESTART_WAIT_MS, SIGNAL_LOOK_MS } from '../../../src/providers/net-core-commands.js'
+import { NET_SILENT_END_MS } from '../../../src/providers/net-adopt.js'
+import { HUNG_HELLO_MS, HUNG_RESTART_WAIT_MS } from '../../../src/providers/net-core-commands.js'
 import { netLinkUp } from '../../../src/core/net/net-link-up.js'
 import { classifyHostConnectError } from '../../../src/core/sessions/host-connect-hint.js'
 
@@ -32,7 +34,7 @@ const ME = '0123456789abcdef0123456789abcdef01234567'
 const RESET = new Error('WebSocket connection failed: ECONNRESET (host=box-one, url=ws://127.0.0.1:59788)')
 const peer = (link?: Record<string, unknown>) => ({ node: { peers: [{ id: 'someone-else', link: { path: 'direct' } }, { id: ME, ...(link ? { link } : {}) }] } })
 
-beforeEach(() => { net.status = null; net.throws = false; net.caps = []; net.sent = []; net.recheck = { sent: true, refreshed: 1 }; net.hold = null; _resetNetSignalLooksForTest() })
+beforeEach(() => { net.status = null; net.throws = false; net.caps = []; net.sent = []; net.params = []; net.recheck = { sent: true, refreshed: 1 }; net.hold = null; _resetNetSignalLooksForTest() })
 
 describe('netPeerLinked', () => {
   it('a live link (direct or through a relay) is true; no link, path none or no peer row is false', async () => {
@@ -172,6 +174,23 @@ describe('netNetworkChanged', () => {
     expect(net.sent).toEqual(['net.recheck'])
   })
 
+  it('a wake from a sleep says so, and never waits on the look of a wake with none seen', async () => {
+    net.caps = ['net-v1', 'net-wake-check-v1']
+    let answer: () => void = () => {}
+    net.hold = new Promise<void>((r) => { answer = r })
+    const stall = netWakeLook()
+    await vi.waitFor(() => expect(net.sent).toHaveLength(1))
+    const slept = netWakeLook({ slept: true })
+    await vi.waitFor(() => expect(net.sent).toHaveLength(2))
+    // One of its kind at a time all the same.
+    expect(await netWakeLook({ slept: true })).toBeNull()
+    expect(net.sent).toHaveLength(2)
+    expect(net.params).toEqual([{ wake: true }, { wake: true, slept: true }])
+    net.hold = null
+    answer()
+    await Promise.all([stall, slept])
+  })
+
   // After a wake the address can change in two steps 10 s apart (network not up yet, then the new
   // address). A rate limit would drop the second cue, the one that matters, and walnut-net would
   // keep a dead path until QUIC's 30 s idle timeout. A network cue is never dropped.
@@ -202,7 +221,7 @@ describe('netNetworkChanged', () => {
   })
 
   it('the server waits longer for net.recheck than the process manager\'s worst case, so the redial answer is never cut off', () => {
-    const worst = Math.max(SIGNAL_LOOK_MS, HUNG_HELLO_MS) + HUNG_HELLO_MS + HUNG_RESTART_WAIT_MS
+    const worst = NET_SILENT_END_MS + HUNG_HELLO_MS + HUNG_RESTART_WAIT_MS
     expect(RECHECK_TIMEOUT_MS).toBeGreaterThanOrEqual(worst + 5_000)
   })
 

@@ -23,7 +23,7 @@ import { BUILTIN_ALARMS, logLineOwners } from '../../../src/core/health-monitor/
 import { healthSeriesNamesOf, RESUME_MACHINE_METRIC } from '../../../src/core/health-monitor/collect.js'
 import { LINKS_CUT_METRIC } from '../../../src/core/hosts/links-cut-count.js'
 import { POD_WAIT_METRIC } from '../../../src/core/pods/pod-wait-metric.js'
-import { LINK_LOST_METRIC, LOST_IN_UPDATE_LOG_LINE } from '../../../src/providers/link-lost-metric.js'
+import { LINK_CLOSED_LOG_LINE, LINK_LOST_METRIC, LOST_IN_UPDATE_LOG_LINE, LOST_TOGETHER_LOG_LINE } from '../../../src/providers/link-lost-metric.js'
 import { HOST_BUSY_METRIC } from '../../../src/core/hosts/busy-count.js'
 import { HOST_SHELL_BROKEN_METRIC } from '../../../src/core/hosts/shell-broken-count.js'
 import { parseSeriesKey } from '../../../src/core/health-monitor/evaluate.js'
@@ -60,7 +60,9 @@ const CONSTANTS: Record<string, string> = {
   ...Object.fromEntries(Object.entries(stallCause).filter(([, v]) => typeof v === 'string')) as Record<string, string>,
   RESUME_MACHINE_METRIC,
   LINK_LOST_METRIC,
+  LINK_CLOSED_LOG_LINE,
   LOST_IN_UPDATE_LOG_LINE,
+  LOST_TOGETHER_LOG_LINE,
   LINKS_CUT_METRIC,
   HOST_BUSY_METRIC,
   HOST_SHELL_BROKEN_METRIC,
@@ -165,6 +167,20 @@ describe('log lines an alarm already judges', () => {
   it('every INDEPENDENT_LINES entry is still logged with an alarm metric', () => {
     const stale = Object.keys(INDEPENDENT_LINES).filter((sig) => !near.some((f) => f.sig === sig))
     expect(stale).toEqual([])
+  })
+
+  // The emission and the line can be in two files: daemon-connection.ts logs a loss in the callback that
+  // hears how link-lost-metric.ts judged it. 2026-12-31: that line rang the log spike alarm on its own.
+  it('every warn a judged link loss is logged with belongs to an alarm', () => {
+    const text = fs.readFileSync(path.join(repoRoot, 'src/providers/daemon-connection.ts'), 'utf-8')
+    const judged = [...text.matchAll(/handleConnectionLost\(\((\w+)\) => /g)].map((m) => text.slice(m.index! + m[0].length, m.index! + m[0].length + 300))
+    expect(judged.length).toBeGreaterThan(0)
+    const sigs = judged.map((body) => {
+      const m = [...body.matchAll(LOG)][0]
+      const msg = m ? m[2] ?? m[3] ?? m[4] ?? (m[5] ? CONSTANTS[m[5]] : undefined) : undefined
+      return m && msg !== undefined ? signatureKey(m[1]!, msg) : `unresolved: ${body.slice(0, 80)}`
+    })
+    expect(sigs.filter((sig) => !owners.has(sig))).toEqual([])
   })
 
   it('every logLines entry is a line some log call writes', () => {

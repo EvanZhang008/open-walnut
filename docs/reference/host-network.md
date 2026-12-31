@@ -519,6 +519,13 @@ when it is removed is not told, but it can no longer reach anything.
   fresh after a sleep. Otherwise a lane that hears bytes on the
   fresh connection could keep a silent link open far longer than a redial takes.
   A host op's check meanwhile answers `judging`, not `silent`, and the op waits for the redial.
+- walnut-net is ended as hung only after 30 s with no answer (`NET_SILENT_END_MS`, `net-adopt.ts`),
+  except after a wake with a sleep seen behind it, when every link is dialled fresh anyway (the server's
+  own loop held up reads as a wake too, and then walnut-net is starved, not hung). Ending it drops every link at once,
+  and one starved of CPU for a few seconds comes back with its links up.
+- Five or more hosts lost within two minutes, with no wake, network change or plan behind it, are one
+  cut (`core/hosts/links-lost-together.ts`): one log line, one count for the "All host links keep
+  dropping at once" alarm, and each kind of warn about those links told once.
 - A reconnect dial begun before a wake or network change is cut at the signal and made again at
   once inside the same attempt, at most twice per attempt; only the reconnect loop's own dial is cut
   (`providers/dial-cut.ts`; it otherwise

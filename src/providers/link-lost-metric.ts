@@ -23,7 +23,8 @@
  */
 import { count } from '../core/observability/metrics.js'
 import { isServerStopping } from '../core/server-stopping.js'
-import { ONE_CUT_MS, noteLinksCut } from '../core/hosts/links-cut-count.js'
+import { LINKS_CUT_METRIC, ONE_CUT_MS, noteLinksCut } from '../core/hosts/links-cut-count.js'
+import { noteLinkLost } from '../core/hosts/links-lost-together.js'
 import { linkEndPlanned } from '../core/hosts/planned-link-end.js'
 import { log } from '../logging/index.js'
 import { hostWokeWithin } from './daemon-reconnect-cause.js'
@@ -31,6 +32,12 @@ import { hostWokeWithin } from './daemon-reconnect-cause.js'
 export const LINK_LOST_METRIC = 'host.link.lost'
 /** The warn of a loss held for an update that was not the update's. */
 export const LOST_IN_UPDATE_LOG_LINE = 'host link lost during an update that did not replace its Walnut server'
+
+/** The close of a link this server holds: at warn exactly when its loss is counted here (daemon-connection.ts). */
+export const LINK_CLOSED_LOG_LINE = 'DaemonConnection: WebSocket closed'
+
+/** Many hosts' links lost at once: one cut of what they share (core/hosts/links-lost-together.ts). */
+export const LOST_TOGETHER_LOG_LINE = 'host links lost together'
 
 export type LinkLossNotCounted = 'server-stopping' | 'ending' | 'after-signal' | 'held-for-update'
 
@@ -61,6 +68,12 @@ export function countLinkLost(host: string, facts: LinkLossFacts = {}): LinkLoss
   }
   if (facts.updatedBy) return 'held-for-update'
   count(LINK_LOST_METRIC, 1, { host })
+  // Not from judgeHeldLoss: it hears of a loss when the link is back, which says nothing of what went down together.
+  const together = noteLinkLost(host)
+  if (together !== null) {
+    count(LINKS_CUT_METRIC, 1, { cause: 'together' })
+    log.session.warn(LOST_TOGETHER_LOG_LINE, { hosts: together, lastHost: host })
+  }
   return null
 }
 

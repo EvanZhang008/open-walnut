@@ -19,6 +19,7 @@ export interface TakeOverDeps {
   stateDir: string
   io: AdoptIo
   holdMs: number
+  silentEndMs: number
   survives: boolean
   bin: string | null
   previousBin: () => string | null
@@ -59,7 +60,7 @@ export async function takeOverRunning(t: TakeOverDeps): Promise<void> {
       const held = await netControlCall(control, { op: 'hold' }, 3_000)
       if (held.ok !== true) throw new Error('it did not take a hold')
       if (t.stopping()) return
-      t.install(adoptNet({ control, pid: found.hello.pid, start: found.start, holdMs: t.holdMs, io, onTick: t.onTick }), found, me)
+      t.install(adoptNet({ control, pid: found.hello.pid, start: found.start, holdMs: t.holdMs, silentEndMs: t.silentEndMs, io, onTick: t.onTick }), found, me)
       if (found.previous) t.fetchNew()
       return
     } catch (err) {

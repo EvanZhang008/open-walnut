@@ -9,6 +9,7 @@
 import fs from 'node:fs'
 import type { ChildProcess } from 'node:child_process'
 import { nothingListens } from '../lib/nothing-listens.js'
+import { awakeMs, NET_SILENT_END_MS } from './net-adopt.js'
 import { netConfigFileText, netConfigTextHash, parseNetConfig, type NetConfigureRequest } from './net-config-core.js'
 import {
   endpointArg, inviteList, JOIN_PROTOCOL, joinRequest, NETWORK_CHANGE_PROTOCOL, NetConfigRefused, netControlCall,
@@ -30,6 +31,8 @@ export interface NetCore {
   readonly lastExit: NetStatus['lastExit']
   /** The child runs on a lease; `adopted`: a previous daemon started it. */
   readonly leased: boolean
+  /** How long no answer means hung with the machine awake (NET_SILENT_END_MS). */
+  readonly silentEndMs?: number
   readonly adopted: boolean
   lastError: string | null
   /** The last start rolled the config back to the last one that came up. */
@@ -65,7 +68,10 @@ export interface NetCore {
  * no answer to end it, so links came back 19 s after the wake. Now the signal looks at once, and two
  * looks with no answer end it. The first is the network-change cue itself (SIGNAL_LOOK_MS; it waits
  * for iroh's own network check, so a miss alone proves nothing) or, after a wake, a `hello`; the second
- * is always a `hello`, which takes no lock in walnut-net (HUNG_HELLO_MS). A walnut-net that started or
+ * is always a `hello`, which takes no lock in walnut-net (HUNG_HELLO_MS). After a network change, or
+ * a wake with no sleep seen behind it, its links may still be up, so the hellos go on until it has answered
+ * nothing for NET_SILENT_END_MS (net-adopt.ts): two misses alone also come from a machine with no CPU to
+ * give. A walnut-net that started or
  * ended within HUNG_GRACE_MS is never judged (a busy start, or a flap), one judgment runs at a time,
  * and its end is a failure that waits out the supervisor's backoff.
  */
@@ -95,7 +101,8 @@ type Joined = { joined: boolean; name?: string; error?: string }
 export function createNetCommands(c: NetCore) {
   let configChain: Promise<unknown> = Promise.resolve()
   // One hung judgment at a time: a signal during one never starts a second.
-  let judging = false
+  // `endAt` (awakeMs): the next miss after it ends the child.
+  let judging: { endAt: number } | null = null
   const clock = () => c.now?.() ?? Date.now()
 
   async function look(op: string, ms: number): Promise<{ res: Record<string, unknown> } | { err: unknown }> {
@@ -114,17 +121,24 @@ export function createNetCommands(c: NetCore) {
     return !(c.lastExit && t - c.lastExit.at < HUNG_GRACE_MS)
   }
 
-  /** The first look got no answer: a `hello` decides; a second miss ends `proc` if it is still the child. */
-  async function judgeHung(proc: ChildProcess): Promise<{ sent: boolean; why: string; restarted?: boolean; ready?: boolean }> {
-    judging = true
+  /**
+   * The first look got no answer: a `hello` decides; a second miss ends `proc` if it is still the child,
+   * once `endAt` (awakeMs) has come: until then it is asked again. A wake meanwhile brings it to now.
+   */
+  async function judgeHung(proc: ChildProcess, endAt: number): Promise<{ sent: boolean; why: string; restarted?: boolean; ready?: boolean }> {
+    const judgment = { endAt }
+    judging = judgment
     try {
-      const again = await look('hello', HUNG_HELLO_MS)
-      if (!('err' in again)) return { sent: false, why: 'walnut-net answered late' }
-      if (!timedOut(again.err)) { c.lookNow?.(); throw again.err }
+      for (;;) {
+        const again = await look('hello', HUNG_HELLO_MS)
+        if (!('err' in again)) return { sent: false, why: 'walnut-net answered late' }
+        if (!timedOut(again.err)) { c.lookNow?.(); throw again.err }
+        if (awakeMs() >= judgment.endAt || c.child !== proc) break
+      }
       if (!c.endHung!(proc)) return { sent: false, why: 'walnut-net was replaced or is stopping, so it was not ended' }
       return { sent: false, why: 'walnut-net did not answer two looks, so it was ended and started again', restarted: true, ready: await nextReady(proc) }
     } finally {
-      judging = false
+      judging = null
     }
   }
 
@@ -270,14 +284,20 @@ export function createNetCommands(c: NetCore) {
      * look above (two misses end it, `restarted` with `ready` once the next one is up). Never waits for
      * a walnut-net that is not up.
      */
-    async networkChange(req: { wake?: unknown } = {}): Promise<{ sent: boolean; refreshed?: number; why?: string; restarted?: boolean; ready?: boolean }> {
+    async networkChange(req: { wake?: unknown; slept?: unknown } = {}): Promise<{ sent: boolean; refreshed?: number; why?: string; restarted?: boolean; ready?: boolean }> {
       const proc = c.child
       if (!proc || !c.ready) return { sent: false, why: 'walnut-net is not running' }
       const cue = req.wake !== true && c.protocol >= NETWORK_CHANGE_PROTOCOL
+      // Only a wake the clocks or macOS saw a sleep behind is quick (`slept`): this server's own loop held up on a
+      // machine with no CPU to give reads as a wake too, and that is when walnut-net is slow, not hung.
+      const slept = req.wake === true && req.slept === true
+      const lookedAt = awakeMs()
       const first = await look(cue ? 'network-change' : 'hello', cue ? SIGNAL_LOOK_MS : HUNG_HELLO_MS)
       if ('err' in first) {
+        // A wake's own miss while a network change is still judged: its links are gone anyway, so no more waiting.
+        if (slept && judging && timedOut(first.err)) judging.endAt = 0
         if (!timedOut(first.err) || !mayJudge()) { c.lookNow?.(); throw first.err }
-        return judgeHung(proc)
+        return judgeHung(proc, slept ? 0 : lookedAt + (c.silentEndMs ?? NET_SILENT_END_MS))
       }
       if (!cue) return { sent: false, why: req.wake === true ? 'a wake: walnut-net answered' : 'walnut-net is older than the network-change op' }
       const res = first.res

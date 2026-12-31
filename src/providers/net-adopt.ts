@@ -40,6 +40,17 @@ export const NET_LEASE_SECS = 45
 export const NET_HOLD_MS = 5_000
 /** A hello this slow counts as no answer. */
 const HELLO_MS = 3_000
+/**
+ * How long walnut-net must have answered nothing before it is ended as hung (after a wake its own look
+ * is quicker, net-core-commands.ts: every link is dialled fresh then anyway). Ending it drops every host
+ * link at once, while QUIC keeps a silent link for 30 s: before that, one that was only slow comes back
+ * with its links up, and after it there is nothing left to save. 2026-12-31 20:43Z: on a Mac with no CPU
+ * to give (load 370) walnut-net ran nothing for 14.5 s, two hellos went unanswered, and it was ended
+ * 0.3 s after it ran again: 66 links dropped, and the next one, as starved, needed two minutes.
+ */
+export const NET_SILENT_END_MS = 30_000
+/** The clock silence is measured by: setting the machine's time never moves it. */
+export const awakeMs = (): number => performance.now()
 /** How long a walnut-net that is not taken over is given to go away before a new one starts. */
 const GONE_WAIT_MS = 10_000
 /**
@@ -334,7 +345,8 @@ export function isAdoptedNet(p: ChildProcess): p is AdoptedNet {
 /**
  * Takes over the walnut-net that `found` names. Every `holdMs`: `hello` (the same pid must answer)
  * and `hold`. Its pid gone (or another process under it) is its exit ('exit' with code null, or 75
- * after expectRestart, and `endedWhy`). Two missed hellos in a row: it is hung, so it is ended
+ * after expectRestart, and `endedWhy`). Two missed hellos in a row and no answer for
+ * `silentEndMs` (NET_SILENT_END_MS): it is hung, so it is ended
  * (`stop` on its socket, SIGTERM to its pid after the start check, SIGKILL 3 s later) and its exit
  * is told only once its pid is gone; one that keeps its pid STUCK_AFTER_KILL_MS after the SIGKILL is
  * told 'stuck' (it runs no code again, so the supervisor starts the next one beside it).
@@ -342,12 +354,15 @@ export function isAdoptedNet(p: ChildProcess): p is AdoptedNet {
  * signals the pid after the start check. While it is asked to end it is looked at every 200 ms.
  * `lookNow()` asks only whether its pid is still there, so a gone one's exit is told at once.
  */
-export function adoptNet(opts: { control: string; pid: number; start: ProcStart; holdMs: number; io: AdoptIo; onTick?: () => void }): AdoptedNet {
+export function adoptNet(opts: { control: string; pid: number; start: ProcStart; holdMs: number; silentEndMs?: number; io: AdoptIo; onTick?: () => void }): AdoptedNet {
+  const silentEndMs = opts.silentEndMs ?? NET_SILENT_END_MS
   const { control, pid, start, io } = opts
   const proc = new EventEmitter() as AdoptedNet
   proc.endedWhy = null
   proc.startedAs = start
   let misses = 0
+  // Its last answer (the takeover's own hold at first), by awakeMs: a clock set anew ends nothing.
+  let answeredAt = awakeMs()
   let done = false
   let restartAsked = false
   let fast = false
@@ -405,9 +420,10 @@ export function adoptNet(opts: { control: string; pid: number; start: ProcStart;
       if (done) return
       if (h && h !== 'old' && h.pid === pid) {
         misses = 0
+        answeredAt = awakeMs()
         await netControlCall(control, { op: 'hold' }, HELLO_MS).catch(() => {})
         opts.onTick?.()
-      } else if (++misses >= 2) {
+      } else if (++misses >= 2 && awakeMs() - answeredAt >= silentEndMs) {
         // Hung (or another process holds its socket): ended here, its exit told once its pid is gone.
         why = 'it stopped answering on its control socket, so it was ended'
         fast = true

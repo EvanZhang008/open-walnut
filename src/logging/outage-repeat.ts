@@ -59,13 +59,19 @@
  * (history-remote/credential-failure.ts), so a warn carrying it is folded, keyed
  * `storage:remote-history`.
  *
+ * Many hosts' links lost at once are one outage of what they share (core/hosts/links-lost-together.ts).
+ * On 2026-12-31 a starved Mac lost 66 links in one minute, and each kind of line about it ("reconnect
+ * failed, will retry", "task dir sweep failed") was news once per host. While such a cut lasts, a warn
+ * about the link of a host it took is keyed `links-together:<when it began>` in place of its host.
+ *
  * The memory lives on globalThis, as the logger's sink and tap do (subsystem.ts):
  * a plugin bundle has its own copy of this module and must share one outage.
  * The error-cause helpers it reads are pure.
  */
-import { causeKeyForError, linkCauseKey, namesLinkDown } from '../core/notifications/error-cause.js';
+import { causeKeyForError, hostOfCauseKey, linkCauseKey, namesLinkDown } from '../core/notifications/error-cause.js';
 import { ownWakeExplains } from '../providers/daemon-reconnect-cause.js';
 import { isLinkFailureKind } from '../providers/link-failure.js';
+import { cutOfHost } from '../core/hosts/links-lost-together.js';
 import { REMOTE_CREDENTIALS_FAILED } from '../core/history-remote/credential-failure.js';
 
 /** What a repeat of the remote history storage's credential failure is marked with (`outageRepeat`). */
@@ -73,6 +79,9 @@ export const REMOTE_STORAGE_CAUSE = 'storage:remote-history';
 
 /** What a link failure that this machine's own wake explains is marked with (`outageRepeat`). */
 export const OWN_WAKE = 'own-wake';
+
+/** What a warn about one of many links lost at once is marked with (`outageRepeat`). */
+export const LINKS_TOGETHER = 'links-together';
 
 /** How long one told line covers its repeats. Past it the outage is told again (twice an hour at most per kind). */
 export const OUTAGE_REPEAT_WINDOW_MS = 30 * 60_000;
@@ -164,20 +173,27 @@ export function outageRepeatOf(
   if (level === 'error' && !inHostCard(subsystem, meta)) return null;
   const hostHint = typeof meta?.host === 'string' ? meta.host : undefined;
   const linkFailure = meta?.linkFailure;
+  /** The outage a warn about this host's link belongs to: the host's own, or the cut that took many. An error keeps its host's card. */
+  const outageOf = (cause: string | undefined): string | undefined => {
+    const lost = cause && level === 'warn' ? hostOfCauseKey(cause) : null;
+    const cutAt = lost ? cutOfHost(lost, now) : null;
+    return cutAt === null ? cause : `${LINKS_TOGETHER}:${cutAt}`;
+  };
   if (typeof linkFailure === 'string') {
-    const cause = linkCauseKey(hostHint);
+    const cause = outageOf(linkCauseKey(hostHint));
     // A dial that failed in the seconds after this machine's own wake or network change is the
     // machine waking (its network still down), not news about the host: at info, and NOT
     // recorded as told, so the first failure past the grace is still told at warn. The host's
     // status still says the cause (daemon-reconnect-cause.ts). Errors keep their level (cards).
     if (cause && level === 'warn' && ownWakeExplains(now)) return OWN_WAKE;
-    const sameCause = sameCauseText(linkFailure);
+    // One telling for every host of a cut: its own name in the text is no new cause.
+    const sameCause = sameCauseText(cause?.startsWith(LINKS_TOGETHER) && hostHint ? linkFailure.replaceAll(hostHint, '#') : linkFailure);
     return cause ? toldRepeat(`${cause}\u0000${level}\u0000${subsystem}\u0000${message}\u0000${sameCause}`, cause, now) : null;
   }
   // A warn about work a host link failed (linkFailureFields): one outage per host, whatever the kind.
   // The Mac's own daemon dialled by URL (`direct:<ws url>`) is local: its failure is no host outage.
   if (level === 'warn' && isLinkFailureKind(meta?.linkDown) && !hostHint?.startsWith('direct:')) {
-    const cause = linkCauseKey(hostHint);
+    const cause = outageOf(linkCauseKey(hostHint));
     if (cause && ownWakeExplains(now)) return OWN_WAKE;
     if (cause) return toldRepeat(`${cause}\u0000${level}\u0000${subsystem}\u0000${message}`, cause, now);
   }
@@ -185,7 +201,7 @@ export function outageRepeatOf(
   // The bridge's own test for a host card (log-error-bridge.ts): the text says the link is
   // down, not just an errno one command can hit on a connected host (that stays its session's).
   if (namesLinkDown(text)) {
-    const cause = causeKeyForError({ text, ...(hostHint ? { host: hostHint } : {}) });
+    const cause = outageOf(causeKeyForError({ text, ...(hostHint ? { host: hostHint } : {}) }));
     // By level too: a quiet warn told first must not quiet the error that raises the card.
     if (cause) return toldRepeat(`${cause}\u0000${level}\u0000${subsystem}\u0000${message}`, cause, now);
   }

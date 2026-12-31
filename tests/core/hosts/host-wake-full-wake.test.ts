@@ -178,7 +178,7 @@ describe('what a full wake gives', () => {
   it('a confirmed wake during a look in flight goes once that look answers', async () => {
     let release: () => void = () => {}
     net.hold = new Promise<void>((r) => { release = r })
-    const first = netWakeLook()
+    const first = netWakeLook({ slept: true })
     await vi.waitFor(() => expect(net.sent).toEqual(['net.recheck']))
     expect(await netWakeLook({ confirmed: true })).toBeNull()
     net.hold = null

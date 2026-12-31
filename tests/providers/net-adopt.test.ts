@@ -125,7 +125,7 @@ function setup(name: string) {
   const stateDir = path.join(dir, 'net')
   const logs: Array<{ msg: string; fields?: Record<string, unknown> }> = []
   const supervisor = (opts: { survives: boolean; bin?: string | null; previousBin?: string }) => createNetSupervisor({
-    spawn: m.spawn, stateDir, portFile, bin: () => (opts.bin === undefined ? binA : opts.bin), survivesRestart: opts.survives, holdMs: 40, adoptIo: m.io,
+    spawn: m.spawn, stateDir, portFile, bin: () => (opts.bin === undefined ? binA : opts.bin), survivesRestart: opts.survives, holdMs: 40, silentEndMs: 0, adoptIo: m.io,
     log: (_level, msg, fields) => { logs.push({ msg, fields }) },
     ...(opts.previousBin ? { previousBin: () => opts.previousBin!, fetchBin: () => new Promise<string>(() => {}) } : {}),
   })

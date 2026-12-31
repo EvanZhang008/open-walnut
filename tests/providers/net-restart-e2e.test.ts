@@ -115,6 +115,31 @@ describe.skipIf(!NET_BIN || !BUN)('a restart of the host daemon (net_survives_re
     expect(await host2.rpc({ cmd: 'net.status' })).toMatchObject({ pid: netPid })
   }, 240_000)
 
+  // 2026-12-31: a Mac with no CPU to give kept walnut-net from running for 14.5 s; it was ended as hung
+  // and every host link dropped. SIGSTOP is that, for one process. 21 s: past the 19 s in which two missed
+  // hellos and a stop nobody answers used to end it, and under QUIC's 30 s.
+  it('a walnut-net taken over that runs nothing for 21 s keeps its pid and the link; one that never runs again is replaced', async () => {
+    const dir = path.join(root, 'starved')
+    const { host, mac, hostId, port } = await linked(dir, SURVIVES)
+    const netPid = await netPidOf(host)
+    const conn0 = await until(() => macConn(mac, hostId), "the Mac's link to the host")
+    await stopDaemon(host)
+    const host2 = await boot(path.join(dir, 'h'), SURVIVES)
+    await until(async () => { const s = await host2.rpc({ cmd: 'net.status' }); return s.running && s.adopted ? s : null }, 'the next daemon to take walnut-net over', 60_000)
+
+    process.kill(netPid, 'SIGSTOP')
+    await new Promise((r) => setTimeout(r, 21_000))
+    process.kill(netPid, 'SIGCONT')
+    expect(await throughForward(port, 'after the freeze')).toBe((await host2.rpc({ cmd: 'hello' })).instanceId)
+    expect(await macConn(mac, hostId)).toBe(conn0)
+    expect(await netPidOf(host2)).toBe(netPid)
+
+    process.kill(netPid, 'SIGSTOP')
+    const next = await until(async () => { const s = await host2.rpc({ cmd: 'net.status' }); return s.running && s.pid !== netPid ? s : null }, 'a hung walnut-net to be replaced', 90_000)
+    await notePid(next.pid)
+    expect(await throughForward(port, 'after the replacement')).toBe((await host2.rpc({ cmd: 'hello' })).instanceId)
+  }, 300_000)
+
   it('off: the restart ends walnut-net and the Mac\'s link is a new one, as before', async () => {
     const dir = path.join(root, 'drops')
     const { host, mac, hostId, port } = await linked(dir, {})
