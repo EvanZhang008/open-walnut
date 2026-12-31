@@ -123,13 +123,16 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
     );
   }
   const close = <NoticeClose onClose={onClose ?? fold.fold} label={FOLD_LABEL} testId="thread-ask-close" className="thread-ask-card-close" />;
+  // One element in both forms (its key): the thread is answered a commit before the status says so, and a head mounted anew beside
+  // the card that fades waits unseen (leave-motion.ts holdBeside), its line of room gone under the card.
+  const headLine = head ? <div key="head" className="ask-card-title thread-ask-card-head">{head}</div> : null;
   // Not read yet, unreadable, or none of its threads waits now: one line of the thread's words.
   if (!t) {
     // Only its own thread's Needs you (askThreadOf) comes here: a held ask returned above.
     return (
       <div ref={rootRef} className="thread-ask-card is-line has-close" data-testid="thread-ask-card" {...data} data-loading={all ? undefined : 'true'}>
         {close}
-        {head ? <div className="ask-card-title thread-ask-card-head">{head}</div> : null}
+        {headLine}
         <AgentText compact inline {...taskTextSource(task, 'needs')} text={ref.ask} shortLinks testId="thread-ask-line" />
       </div>
     );
@@ -169,7 +172,7 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
       {/* Drawn where the room holds its question to a few lines (top-thread.css): with Threads off there is no Threads view to read it whole in. */}
       {above && <DisclosureButton expanded={whole} className="thread-ask-card-whole" data-testid="thread-ask-whole" onClick={() => setWholeAsk(whole ? null : asking)}>{whole ? 'Show less' : 'Show all'}</DisclosureButton>}
       {barred ? <div className="top-thread-bar is-strip-bar">{bar}{others > 0 && <WaitsKey words={waitsWords(others, !!bar)} testId="top-thread-more-asked" className="is-asked-key" title="Another decision on this card waits on you: open its thread whole" onShow={() => openThread(task.id, t.id, undefined, { beside: true })} />}</div> : null}
-      {head ? <div className="ask-card-title thread-ask-card-head">{head}</div> : null}
+      {headLine}
       {/* The same folds as the card of a chat with Threads (a long answer opens in the block of its words), and its form: the list's own, a Request with
           its keys pinned under it, has no room there (2026-12-29: its choices and field were not drawn, or lay over the chat). */}
       <CardTextFolds.Provider value={above}><KeysBelowPlace.Provider value={!above}>
