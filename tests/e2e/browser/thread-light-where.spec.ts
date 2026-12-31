@@ -110,6 +110,8 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width} ${view}: th
     expect(l.inside).toBe(true)
     if (narrow) { expect(l.height).toBe(30); expect(Math.abs(l.top + 2)).toBeLessThanOrEqual(1) } else expect(l.bottom, 'in the bar itself').toBeLessThanOrEqual(0)
     expect(await where(page).evaluate((el) => [...el.querySelectorAll('.thread-light-where-name, .thread-light-where-request')].every((s) => s.getBoundingClientRect().width > 24)), 'each has room for some of it').toBe(true)
+    // Its number and a word of it at least: "R..." named no Request.
+    expect(await where(page).locator('.thread-light-where-request').evaluate((el) => el.getBoundingClientRect().width), 'the Request can be told').toBeGreaterThan(90)
     await page.screenshot({ path: `${OUT}/${width}-${view}-${r}.png` })
   }
   await wheelTo(page, part(page, 1, 1).locator('xpath=ancestor::*[contains(@class,"org-thread ") or contains(@class,"thread-time-item")][1]'), narrow ? 36 : 8)
@@ -132,7 +134,9 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width} ${view}: th
   const landed = async (el: Locator, what: string) => {
     const room = await page.locator('[data-testid="org-rail"] [data-thread-list-bar]').evaluate((b) => Number(b.getAttribute('data-bar-line')) || 0)
     expect(room).toBe(narrow ? 28 : 0)
-    await expect.poll(async () => { const ys = await el.evaluate((x) => { const end = document.querySelector('[data-testid="org-rail"] [data-thread-list-bar]')!.getBoundingClientRect().bottom; return [x, x.closest('.is-request'), x.closest('.org-thread:not(.thread-decision-only), .thread-time-item')].map((e) => (e ? e.getBoundingClientRect().top - end : -1e4)) }); return ys[0]! >= room - 0.5 && ys.some((y) => y >= room - 0.5 && y <= room + 24) }, { message: what }).toBe(true)
+    // At the list's start, its card's name in sight, that line is not there and covers nothing: the card stands clear of the bar alone.
+    const need = (await where(page).isVisible()) ? room : 0
+    await expect.poll(async () => { const ys = await el.evaluate((x) => { const end = document.querySelector('[data-testid="org-rail"] [data-thread-list-bar]')!.getBoundingClientRect().bottom; return [x, x.closest('.is-request'), x.closest('.org-thread:not(.thread-decision-only), .thread-time-item')].map((e) => (e ? e.getBoundingClientRect().top - end : -1e4)) }); return ys[0]! >= need - 0.5 && ys.some((y) => y >= need - 0.5 && y <= room + 24) }, { message: what }).toBe(true)
   }
   const request = part(page, last, 1).locator('xpath=ancestor::*[contains(@class,"is-request")][1]'), card = part(page, last, 1).locator('xpath=ancestor::*[contains(@class,"org-thread ") or contains(@class,"thread-time-item")][1]')
   await landed(request, 'the Request it names')
