@@ -7,7 +7,7 @@
  * panel) goes through `markdownKeepingSource` instead: tiptap-markdown does not
  * round-trip byte for byte, so the raw serializer output rewrites lines nobody
  * touched (`|---|` becomes `| --- |`, `#` becomes `\#`, blank lines go). See
- * source-blocks.ts for how, and tests/web/markdown-save-keeps-source.test.ts
+ * markdownKeepingSource for how, and tests/web/markdown-save-keeps-source.test.ts
  * for the guard that keeps every saving surface on this path.
  */
 import { createDocument, type Editor } from '@tiptap/core';
@@ -16,7 +16,8 @@ import { normalizeForEditor } from './notes-content-preprocess';
 import { entityRefsToMarkdownLinks } from '@/utils/markdown';
 import { keepUntouchedSource } from '@/utils/markdown-keep-source';
 import { log } from '@/utils/log';
-import { sameDocument, sourceAroundEdits, sourceWithEdits, wordsShown, type Markdown } from './source-blocks';
+import { shownDifference } from './shown-difference';
+import { sourceAroundEdits, sourceWithEdits, type Markdown } from './source-blocks';
 import { settleRawText } from './unsaved-words';
 
 /** The document `body` loads as: the parse setContent runs. */
@@ -35,7 +36,7 @@ export function serializeUntouched(ed: Editor, body: string): string {
 const spell = (ed: Editor, content: Doc | Fragment): string => ed.storage.markdown.serializer.serialize(content) as string;
 
 interface KeepCache {
-  /** serializeUntouched(seed), computed once per seed. */
+  /** serializeUntouched(seed), computed once per seed: the base of the merge by lines. */
   seed: string;
   untouched: string | null;
   /** The last document saved and what it became, so a save and the draft or
@@ -45,47 +46,43 @@ interface KeepCache {
 }
 const caches = new WeakMap<Editor, KeepCache>();
 /**
- * The document each editor's last text stands for: what a seed loads as, or, for a
- * text a save made, the document it was made from. That one still has what a load
- * drops (two spaces in a row, a space last), so the next save does not take it for
- * an edit.
+ * The document an editor's last text was built from. A load drops two spaces in a row
+ * and a space last; this document still has them, so the next save does not take them
+ * for an edit.
  */
-const loaded = new WeakMap<Editor, { body: string; doc: Doc }>();
+const lastBuilt = new WeakMap<Editor, { body: string; doc: Doc }>();
 
-function documentOf(ed: Editor, body: string): Doc {
-  const known = loaded.get(ed);
-  if (known?.body === body) return known.doc;
-  const doc = loadDocument(ed, body);
-  loaded.set(ed, { body, doc });
-  return doc;
-}
+/** How many texts each way of saving made since the page was loaded. */
+export const saves = { byLines: 0, byBlocks: 0, aroundEdits: 0, respelled: 0 };
 
 function cacheOf(ed: Editor, seed: string): KeepCache {
   let c = caches.get(ed);
-  if (!c || c.seed !== seed) caches.set(ed, c = { seed, untouched: null });
+  if (!c || c.seed !== seed) {
+    let untouched: string | null = null;
+    try { untouched = serializeUntouched(ed, seed); } catch { /* no merge base */ }
+    caches.set(ed, c = { seed, untouched });
+  }
   return c;
 }
 
 /** serializeUntouched(ed, seed), cached per editor and seed; null when it throws. */
-export function untouchedMarkdown(ed: Editor, seed: string): string | null {
-  const c = cacheOf(ed, seed);
-  try { c.untouched ??= spell(ed, documentOf(ed, seed)); } catch { /* not readable */ }
-  return c.untouched;
-}
+export const untouchedMarkdown = (ed: Editor, seed: string): string | null => cacheOf(ed, seed).untouched;
 
 /**
- * The editor's Markdown with every block the user did not edit in `seed`'s bytes,
- * where `seed` is the body the editor was loaded from (the bytes on disk,
- * frontmatter split off). No seed: the editor's own spelling.
+ * The editor's Markdown with what the user did not edit in `seed`'s bytes, where
+ * `seed` is the body the editor was loaded from (the bytes on disk, frontmatter split
+ * off). No seed: the editor's own spelling.
  *
- * Built block by block from the document itself (source-blocks.ts), so the answer
- * never turns on whether a whole text reads back as another one. It did until
- * 2026-12-31: a merge by lines was used only when it loaded and serialized to the
- * editor's text, or to what that text loads and serializes to. Neither holds in a
- * note the serializer spells differently each time (a list next to a list of
- * another kind) while the person has two spaces in a row or a space last, which a
- * load drops: the whole note was then written in the editor's spelling, without
- * its comments and tags.
+ * Three ways, the first that is right:
+ *   1. The merge by lines (keepUntouchedSource), when it loads and serializes as the
+ *      editor's text does.
+ *   2. That never holds in a note the serializer spells differently each time (a list
+ *      next to a list of another kind) while the person has two spaces in a row or a
+ *      space last, which a load drops. Until 2026-12-31 the whole note was then written
+ *      in the editor's spelling, without its comments and tags. Such a note is built
+ *      block by block (source-blocks.ts), and the result is used only when it loads as
+ *      the very document shown (shown-difference.ts).
+ *   3. The editor's own spelling, which has every word shown. It is logged.
  */
 export function markdownKeepingSource(ed: Editor, seed: string | null | undefined): string {
   settleRawText(ed);
@@ -94,35 +91,56 @@ export function markdownKeepingSource(ed: Editor, seed: string | null | undefine
   const c = cacheOf(ed, seed);
   const doc = ed.state.doc;
   if (c.doc === doc) return c.text!;
-  const text = built(ed, seed, doc) ?? mergedByLines(ed, seed, spelled());
+  const current = spelled();
+  c.text = mergedByLines(ed, seed, c.untouched, current) ?? builtByBlocks(ed, seed, doc) ?? current;
   c.doc = doc;
-  c.text = text;
-  loaded.set(ed, { body: text, doc });
-  return text;
+  return c.text;
 }
 
-/**
- * The first text that reads as every word shown, once and in order, or as the
- * editor's own spelling reads (some words no Markdown of the serializer's reads back
- * as). Null when none does: a text not shown to be right is never saved, because
- * lost or doubled words are worse than a respelled line.
- */
-function built(ed: Editor, seed: string, doc: Doc): string | null {
-  const reads = (text: string): string => wordsShown(loadDocument(ed, text));
-  const words = wordsShown(doc);
-  const tried: Array<{ text: string; words: string }> = [];
-  const failed: string[] = [];
-  for (const build of [sourceWithEdits, sourceAroundEdits]) {
+/** The merge by lines; null when it does not load as the document whose Markdown is `current`. */
+function mergedByLines(ed: Editor, seed: string, untouched: string | null, current: string): string | null {
+  if (untouched === null) return null;
+  try {
+    const kept = keepUntouchedSource(seed, untouched, current);
+    if (kept !== current) {
+      const loaded = serializeUntouched(ed, kept);
+      if (loaded !== current && loaded !== serializeUntouched(ed, current)) return null;
+    }
+    saves.byLines++;
+    return kept;
+  } catch { return null; }
+}
+
+/** The text built block by block from `seed`; null when none loads as `doc`. */
+export function builtByBlocks(ed: Editor, seed: string, doc: Doc): string | null {
+  let was: Doc | null = null;
+  const wrong: string[] = [];
+  for (const [way, build] of [['byBlocks', sourceWithEdits], ['aroundEdits', sourceAroundEdits]] as const) {
     try {
-      const text = build(markdownOf(ed), seed, documentOf(ed, seed), doc);
-      tried.push({ text, words: reads(text) });
-      if (tried[tried.length - 1]!.words === words) return text;
-    } catch (err) { failed.push(`${build.name}: ${String(err)}`); }
+      was ??= documentOf(ed, seed, doc);
+      const text = build(markdownOf(ed), seed, was, doc);
+      const difference = shownDifference(loadDocument(ed, text), doc);
+      if (difference) { wrong.push(`${way}: ${difference}`); continue; }
+      saves[way]++;
+      if (way === 'aroundEdits') log.info('notes', 'saved with every block from the first edit to the last respelled', { edit: shownDifference(was, doc), wrong, saves: { ...saves } });
+      lastBuilt.set(ed, { body: text, doc });
+      return text;
+    } catch (err) { wrong.push(`${way}: ${err instanceof Error ? err.name : 'threw'}`); }
   }
-  const own = tried.length ? reads(spell(ed, doc)) : '';
-  const right = tried.find((t) => t.words === own);
-  if (!right) log.warn('notes', 'an edit could not be put into the source: saved by lines', { failed });
-  return right?.text ?? null;
+  saves.respelled++;
+  log.warn('notes', 'an edit could not be put into the source: the whole note is respelled', { edit: was && (shownDifference(was, doc) ?? 'spaces only'), wrong, saves: { ...saves } });
+  return null;
+}
+
+/** What `body` was built from, while `now` still has a block of it; else (`body` was put in the editor again) what it loads as. */
+function documentOf(ed: Editor, body: string, now: Doc): Doc {
+  const built = lastBuilt.get(ed);
+  if (built?.body !== body) return loadDocument(ed, body);
+  const blocks = new Set<Doc>();
+  built.doc.descendants((n) => { if (n.isTextblock) blocks.add(n); });
+  let left = false;
+  now.descendants((n) => { left ||= blocks.has(n); return !left; }); // an edit leaves every other block the very same object
+  return left ? built.doc : loadDocument(ed, body);
 }
 
 function markdownOf(ed: Editor): Markdown {
@@ -136,15 +154,6 @@ function markdownOf(ed: Editor): Markdown {
       return ed.storage.markdown.parser.md.parse(normalizeForEditor(count(read) === count(body) ? read : body), {});
     },
   };
-}
-
-/** For a source whose blocks cannot be told: the merge by lines, when it loads as what the editor shows. */
-function mergedByLines(ed: Editor, seed: string, current: string): string {
-  try {
-    const kept = keepUntouchedSource(seed, untouchedMarkdown(ed, seed) ?? current, current);
-    if (kept === current || sameDocument(loadDocument(ed, kept), loadDocument(ed, current))) return kept;
-  } catch { /* the editor's spelling has every word */ }
-  return current;
 }
 
 /** `content` loads as the document whose Markdown is `currentMd`: an external

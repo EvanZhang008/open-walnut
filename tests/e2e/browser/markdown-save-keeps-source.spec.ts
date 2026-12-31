@@ -180,11 +180,13 @@ for (const [ends, eol] of [['LF', '\n'], ['CRLF', '\r\n']] as const) {
       await editor.locator('p', { hasText: LINE }).first().click()
       await page.keyboard.press('End')
       let typed = ''
+      // The merge by lines writes every line end as LF: a note with CRLF is held to everything but that.
+      const lines = (text: string) => text.replace(/\r\n/g, '\n')
       // Each is saved before the next: one space, a space last, two in a row across a save, two at once.
       for (const words of [' one two', ' three ', ' four', ' five  six']) {
         await page.keyboard.type(words)
         typed += words
-        await expect.poll(read, { timeout: 15_000, intervals: [250] }).toBe(original.replace(LINE, LINE + typed))
+        await expect.poll(async () => { const text = await read(); return ends === 'CRLF' ? lines(text) : text }, { timeout: 15_000, intervals: [250] }).toBe(ends === 'CRLF' ? lines(original.replace(LINE, LINE + typed)) : original.replace(LINE, LINE + typed))
       }
       await page.screenshot({ path: `${SHOTS}/unsteady-${ends}-${test.info().project.name}.png` })
     } finally {

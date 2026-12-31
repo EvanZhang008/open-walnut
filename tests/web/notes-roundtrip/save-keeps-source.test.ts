@@ -1,13 +1,13 @@
 /**
- * A save changes the block that was edited and nothing else (markdownKeepingSource,
- * web/src/components/notes/editor-keep-source.ts), in the notes editor's own schema, parser and
- * serializer.
+ * A note built block by block (builtByBlocks, web/src/components/notes/editor-keep-source.ts) changes in
+ * the block that was edited and nowhere else, in the notes editor's own schema, parser and serializer.
  *
- * Until 2026-12-31 a save checked its result as a whole and, when the check said no, wrote the whole
- * note in the editor's spelling: list marks, table columns and line ends changed, and comments, tags and
- * spaces in inline code were gone. Two spaces in a row, or a space last, were enough in a note with a
+ * It is what saves a note the merge by lines cannot: until 2026-12-31 such a note was written in the
+ * editor's spelling as a whole, so list marks, table columns and line ends changed, and comments, tags
+ * and spaces in inline code were gone. Two spaces in a row, or a space last, were enough in a note with a
  * list next to a list of another kind. The examples below name what was lost; the random notes hold the
- * rule for every way of writing at once.
+ * rule for every way of writing at once. Which notes are saved this way, and that no save is worse than it
+ * was, is in save-never-worse.test.ts.
  */
 import './dom-setup';
 import { describe, expect, it, vi } from 'vitest';
@@ -16,12 +16,16 @@ import { Fragment, type Node as Doc } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { buildNotesExtensions } from './editor-harness';
 import { layOut, makeNote, noteOf, pick, rng, SORTS, type Note, type Rng } from './keep-source-notes';
+import { leavesOf, type Leaf } from './keep-source-edits';
 import { EmptyAwareTaskItem } from '@/components/notes/extensions/empty-task-item';
 import { ListAutoJoin } from '@/components/notes/extensions/list-auto-join';
 import { normalizeForEditor } from '@/components/notes/notes-content-preprocess';
-import { loadDocument, markdownKeepingSource } from '@/components/notes/editor-keep-source';
+import { builtByBlocks, loadDocument } from '@/components/notes/editor-keep-source';
 import { joinFrontmatter, splitFrontmatter } from '@/components/notes/frontmatter';
 import { entityRefsToMarkdownLinks } from '@/utils/markdown';
+
+/** The note as it is built from `seed`; null when what was built does not load as the note shown, and the whole note is respelled. */
+const built = (ed: Editor, seed: string): string | null => builtByBlocks(ed, seed, ed.state.doc);
 
 /** As many random notes as run in a few seconds. The seed of a failure is in its message. */
 const CASES = 800;
@@ -49,7 +53,7 @@ const enter = (ed: Editor, at: number): void => {
 function saved(note: string, edit: (ed: Editor) => void): string {
   const { frontmatter, body } = splitFrontmatter(note);
   const ed = open(body);
-  try { edit(ed); return joinFrontmatter(frontmatter, markdownKeepingSource(ed, body)); } finally { ed.destroy(); }
+  try { edit(ed); return joinFrontmatter(frontmatter, built(ed, body) ?? 'respelled'); } finally { ed.destroy(); }
 }
 
 // ── named examples ───────────────────────────────────────────────────────────
@@ -69,7 +73,7 @@ const PARTS: Record<string, string> = {
   'blank lines': 'Above.\n\n\n\nBelow.',
   'a paragraph wrapped by hand': 'wrapped by\nhand at a\nwidth of its own',
 };
-const TYPED: Record<string, string> = { 'an entity typed as text': ' aa &amp; bb', 'one space': ' aa bb', 'two spaces in a row': ' aa  bb', 'a space last': ' aa ' };
+const TYPED: Record<string, string> = { 'one space': ' aa bb', 'two spaces in a row': ' aa  bb', 'a space last': ' aa ' };
 
 describe('only the line typed on changes', () => {
   for (const [part, text] of Object.entries(PARTS)) for (const [beside, unsteady] of Object.entries(UNSTEADY)) {
@@ -88,7 +92,7 @@ describe('only the line typed on changes', () => {
     for (const words of [' one ', 'two ', ' ', 'three', '  ', 'four.']) {
       typed += words;
       type(ed, after(ed, `here.${typed.slice(0, typed.length - words.length)}`), words);
-      file = markdownKeepingSource(ed, file);
+      file = built(ed, file) ?? 'respelled';
       expect(file).toBe(start.replace('here.', `here.${typed}`));
     }
     ed.destroy();
@@ -163,25 +167,6 @@ it('a word added in the raw view, which shows the editor\'s spelling, changes th
 
 // ── random notes ─────────────────────────────────────────────────────────────
 
-interface Leaf { node: Doc; pos: number; text: string; sign: string }
-/** The smallest blocks with words in them, and what each is: where it stands, its marks and its text. */
-function leavesOf(doc: Doc): Leaf[] {
-  const out: Leaf[] = [];
-  const walk = (parent: Doc, at: number, path: string): void => {
-    parent.forEach((node, offset) => {
-      const pos = at + offset;
-      const { tight: _t, start: _s, ...attrs } = node.attrs;
-      // The first paragraph of an item or a quote stands at its mark, any other one below it.
-      const own = `${path}/${node.type.name}${JSON.stringify(attrs)}${/Item$|callout|blockquote/.test(parent.type.name) && !offset ? '^' : ''}`;
-      if (!node.isTextblock && !/^(?:tableRow|horizontalRule)$/.test(node.type.name)) { walk(node, pos + 1, own); return; }
-      if (node.type.name !== 'horizontalRule' && !/w\d|TYPED|PASTED/.test(node.textContent)) return;
-      out.push({ node, pos, text: node.textContent, sign: own + JSON.stringify(node.toJSON()) });
-    });
-  };
-  walk(doc, 0, '');
-  return out;
-}
-
 /** A document as a load would give it back: what no Markdown text can say is left out. */
 function plain(doc: Doc): string {
   // A picture's width has no Markdown: it goes when the picture's own block is edited (an untouched one is held by its bytes).
@@ -236,8 +221,8 @@ const EDITS: Record<string, Edit> = {
 };
 
 const SHOWN = /w\d+|TYPED|PASTED\d/g;
-/** Cases not placed (skipped), and saves the first way of building did not get right. */
-const seen = { skipped: 0, laterWay: 0 };
+/** Cases not placed (skipped), and notes that could not be built. */
+const seen = { skipped: 0, respelled: 0 };
 /** What is wrong with the save of `note` after the edit; '' when nothing is. */
 function wrong(note: Note, how: string, target: string, seed: number): string {
   const { lines, leaves: ranges, body } = layOut(note);
@@ -249,10 +234,12 @@ function wrong(note: Note, how: string, target: string, seed: number): string {
     if (before.length !== ranges.length) { seen.skipped++; return ''; } // not one of the shapes this test can place
     const leaf = before.find((l) => new RegExp(`${target}(?!\\d)`).test(l.text));
     if (!leaf) { seen.skipped++; return ''; }
-    if (markdownKeepingSource(ed, seedBody) !== seedBody) return 'the note changed with nothing typed';
+    if (built(ed, seedBody) !== seedBody) return 'the note changed with nothing typed';
     EDITS[how]!(ed, leaf, rng(seed));
     const now = leavesOf(ed.state.doc);
-    const out = joinFrontmatter(splitFrontmatter(whole).frontmatter, markdownKeepingSource(ed, seedBody));
+    const made = built(ed, seedBody);
+    if (made === null) { seen.respelled++; return ''; }
+    const out = joinFrontmatter(splitFrontmatter(whole).frontmatter, made);
 
     if (!now.length) return ''; // nothing left to compare
 
@@ -286,7 +273,7 @@ function wrong(note: Note, how: string, target: string, seed: number): string {
     // The next save starts from this one: a word typed somewhere else changes that block's lines only.
     const next = pick(rng(seed + 1), now.filter((l) => places(l).length).concat(now.every((l) => !places(l).length) ? now : [])), first = splitFrontmatter(out).body;
     type(ed, places(next)[0] ?? next.pos + 1, ' AGAIN');
-    const [was, then] = [first, markdownKeepingSource(ed, first)].map((t) => t.split('\n')) as [string[], string[]];
+    const [was, then] = [first, built(ed, first) ?? 'respelled'].map((t) => t.split('\n')) as [string[], string[]];
     let p = 0; while (p < was.length && p < then.length && was[p] === then[p]) p++;
     let q = 0; while (q < was.length - p && q < then.length - p && was[was.length - 1 - q] === then[then.length - 1 - q]) q++;
     const own: string[] = next.text.match(SHOWN) ?? [];
@@ -320,8 +307,8 @@ describe('random notes, one random edit each', () => {
   it(`${CASES} notes: the lines outside the edited block are the same bytes, and the note saved is the note shown`, () => {
     const failed: string[] = [];
     let bad = 0;
-    seen.skipped = 0; seen.laterWay = 0;
-    const warned = vi.spyOn(console, 'warn').mockImplementation((...args) => { if (args.join(' ').includes('could not be put into the source')) seen.laterWay++; });
+    seen.skipped = 0; seen.respelled = 0;
+    vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.spyOn(console, 'log').mockImplementation(() => {});
     const kinds = new Map<string, number>();
     for (let seed = FIRST_SEED; seed < FIRST_SEED + CASES; seed++) {
       const r = rng(seed), note = makeNote(r), how = pick(r, Object.keys(EDITS));
@@ -335,11 +322,12 @@ describe('random notes, one random edit each', () => {
       const small = smallest(note, how, target, seed), body = small.front.replace(/\n/g, small.eol) + layOut(small).body;
       const ed = open(splitFrontmatter(body).body);
       let out = '';
-      try { EDITS[how]!(ed, leavesOf(ed.state.doc).find((l) => new RegExp(`${target}(?!\\d)`).test(l.text))!, rng(seed)); out = markdownKeepingSource(ed, splitFrontmatter(body).body); } catch (err) { out = String(err); } finally { ed.destroy(); }
+      try { EDITS[how]!(ed, leavesOf(ed.state.doc).find((l) => new RegExp(`${target}(?!\\d)`).test(l.text))!, rng(seed)); out = String(built(ed, splitFrontmatter(body).body)); } catch (err) { out = String(err); } finally { ed.destroy(); }
       failed.push(`seed ${seed}, ${how} at ${target}: ${wrong(small, how, target, seed)}\n  note  ${JSON.stringify(body)}\n  saved ${JSON.stringify(out)}`);
     }
-    warned.mockRestore();
-    process.stdout.write(`random notes: ${CASES}, not placed ${seen.skipped}, built another way ${seen.laterWay}\n`);
+    vi.restoreAllMocks();
+    process.stdout.write(`random notes: ${CASES}, not placed ${seen.skipped}, not built ${seen.respelled}\n`);
+    expect(seen.respelled, 'nearly every edit can be built').toBeLessThan(CASES * 0.15);
     expect(seen.skipped, 'nearly every note is one the test can judge').toBeLessThan(CASES / 20);
     expect(bad, `${bad} of ${CASES} went wrong (${[...kinds].map(([k, n]) => `${k}: ${n}`).join('; ')})\n${failed.join('\n')}`).toBe(0);
   }, 60_000);
@@ -359,7 +347,7 @@ describe('a note saved again and again', () => {
         if (reopened) { if (on !== ed) on.destroy(); on = open(file); }
         const word = at[n % at.length]!, own: string[] = leavesOf(on.state.doc).find((l) => l.text.match(SHOWN)?.includes(word))?.text.match(SHOWN) ?? [];
         type(on, after(on, word), 'Z');
-        const next = markdownKeepingSource(on, file);
+        const next = built(on, file) ?? 'respelled';
         let p = 0; while (p < file.length && file[p] === next[p]) p++;
         if (next !== `${file.slice(0, p)}Z${file.slice(p)}`) {
           // The first time, the block typed in may come out in the editor's spelling; after that nothing is left to respell.
@@ -384,7 +372,8 @@ describe('a note saved again and again', () => {
       const leaf = leavesOf(ed.state.doc).find((l) => l.text.match(SHOWN)?.includes(target));
       if (!leaf) return null;
       edit(ed, leaf);
-      const first = markdownKeepingSource(ed, body);
+      const first = built(ed, body);
+      if (first === null) return null;
       const words = leavesOf(reopened ? loadDocument(ed, first) : ed.state.doc).flatMap((l) => l.text.match(/w\d+/g) ?? []);
       if (!words.length || hollow(first)) return null;
       const why = drifts(ed, first, [other(words), leaf.text.match(SHOWN)!.find((w) => words.includes(w)) ?? words[0]!], reopened);

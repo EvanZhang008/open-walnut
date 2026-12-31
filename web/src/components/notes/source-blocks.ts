@@ -11,9 +11,10 @@
  *   - a removed block is not written.
  * A list item, a table row and a block in a quote are blocks of their own, at any depth.
  *
- * Every block shown is written once and in its place whatever the source looks like, so no text can
- * come back or come twice. A merge by lines of text cannot promise that: it may pair up the wrong
- * blank line, and its result then has to be checked as a whole and dropped as a whole.
+ * A merge by lines of text can only be taken or dropped as a whole; here one block that cannot be put
+ * into its lines costs that block. What a source block loads as is told by its words, and old lines may
+ * mean something else in a new place, so the caller loads the result and compares it with the document
+ * shown before it is saved (editor-keep-source.ts).
  */
 import { diffArrays, diffChars, diffWordsWithSpace } from 'diff';
 import { Fragment, type Node as Doc } from '@tiptap/pm/model';
@@ -47,6 +48,8 @@ const LISTS = new Set(['bulletList', 'orderedList', 'taskList']);
 const ITEM = /^([ \t]*)(?:([-*+])|(\d{1,9})([.)]))([ \t]*)/;
 /** Nothing but comments and closing tags. A comment ends at its first `-->`, so words between two comments are words. */
 const NO_TEXT_HTML = /^(?:\s|<!--(?:(?!-->)[\s\S])*-->|<\/[\w-]+\s*>)*$/;
+/** What stands before a callout's words. */
+const CALLOUT = /^\[![\w-]+\][+-]?[ \t]*\n?/;
 const DIFF_STEPS = 4_000;
 
 /** What two spellings of one text share. An entity typed as text (`&amp;`) is left out: Markdown reads it as the character. */
@@ -215,15 +218,24 @@ function editsOf(base: string, text: string, diff: typeof diffChars): Edit[] | n
     if (!open) out.push(open = { from: at, to: at, text: '' });
     if (p.added) open.text += p.value; else { at += p.value.length; open.to = at; }
   }
-  // `a |b |` is ` b` put in after `a`: a space the change shares with the text goes in front.
-  for (const e of out) while (e.from === e.to && /[ \t]$/.test(e.text) && base[e.from - 1] === e.text.at(-1)) { e.text = e.text.at(-1)! + e.text.slice(0, -1); e.from--; e.to--; }
   return out;
+}
+
+const sharesWord = (a: string, b: string): boolean => { const words = new Set(a.match(/[\p{L}\p{N}]+/gu)); return (b.match(/[\p{L}\p{N}]+/gu) ?? []).some((w) => words.has(w)); };
+
+/** `a |b |` is ` b` put in after `a`: a space the change shares with the text goes in front, unless a tag of the source ends there. */
+function spaceFirst(base: string, e: Edit, source: Edit[] = []): Edit {
+  let { from, text } = e;
+  while (e.from === e.to && /[ \t]$/.test(text) && base[from - 1] === text.at(-1)) { text = text.at(-1)! + text.slice(0, -1); from--; }
+  return source.some((o) => o.from === from && /^<\//.test(o.text)) ? e : { ...e, from, to: e.to - (e.from - from), text };
 }
 
 /** `source` with the change from `was` to `now` made in it; null when both change the same words (or letters, by `diff`). */
 function mergeWords(was: string, now: string, source: string, diff: typeof diffChars): string | null {
-  const ours = editsOf(was, now, diff), theirs = editsOf(was, source, diff);
-  if (!ours || !theirs) return null;
+  const [change, spelling] = [editsOf(was, now, diff), editsOf(was, source, diff)];
+  if (!change || !spelling) return null;
+  const theirs = spelling.map((e) => spaceFirst(was, e));
+  const ours = change.map((e) => spaceFirst(was, e, theirs));
   const kept = theirs.filter((t) => !ours.some((o) => (o.from === t.from && o.to === t.to && o.text === t.text)
     // Spaces the source has where the person typed: what they see there is theirs alone.
     || (t.from === t.to && !t.text.trim() && t.from >= o.from && t.from <= o.to)));
@@ -276,7 +288,8 @@ export function sourceWithEdits(md: Markdown, source: string, was: Doc, now: Doc
   const lines = sourceLines(source);
   const texts = lines.map((l) => l.text);
   const src = sourceBlocks(md.tokens(source), texts);
-  const defs = texts.filter((t) => /^ {0,3}\[[^\]]+\]:\s*\S/.test(t)).join('\n');
+  // Not a footnote's `[^1]: ...`: the editor shows that as a paragraph.
+  const defs = texts.filter((t) => /^ {0,3}\[(?!\^)[^\]]+\]:\s*\S/.test(t)).join('\n');
   const load = (body: string): Unit[] => unitsOf(md.load(defs ? `${defs}\n\n${body}` : body));
   const spellUnits = (units: Unit[]): string => {
     const nodes: Doc[] = [];
@@ -328,6 +341,8 @@ export function sourceWithEdits(md: Markdown, source: string, was: Doc, now: Doc
       const x = a.node.textContent, y = b.node.textContent, most = Math.min(x.length, y.length);
       let p = 0; while (p < most && x[p] === y[p]) p++;
       let q = 0; while (q < most - p && x[x.length - 1 - q] === y[y.length - 1 - q]) q++;
+      // Two texts with nothing in common are two blocks: the tags of one are not put around the words of the other.
+      if (a.node.isTextblock && p + q < most / 2 && !sharesWord(x, y)) return -1;
       let kids = 0;
       if (!a.node.isTextblock) {
         const mine = unitsOf(a.node).map(unitShape), theirs = unitsOf(b.node).map(unitShape);
@@ -420,6 +435,7 @@ export function sourceWithEdits(md: Markdown, source: string, was: Doc, now: Doc
       if (marker && (head === null || g.from !== from)) marker.base = raw.slice(0, raw.length - text.trimStart().length);
       return marker;
     };
+    const bulleted = (list: object): boolean => { const g = groups.find((x) => x.src[0]!.list === list); return !!g && markerOf(view.text[g.from]!, false)?.number == null; };
     const startsAs = (at: number, u: Unit): boolean => {
       const old = groups[at]!.units.length === 1 ? before[groups[at]!.units[0]!]! : null;
       return !!old?.list && !!old.node.firstChild && !!u.node.firstChild && shapeOf(old.node.firstChild) === shapeOf(u.node.firstChild);
@@ -466,7 +482,7 @@ export function sourceWithEdits(md: Markdown, source: string, was: Doc, now: Doc
       if (!prev) { if (open.length && head === null) out.push(...linesOf(gaps[open[0]!]!)); return; }
       const fit = [...open].reverse().find((i) => i > 0 && hasBlank(gaps[i]!));
       if (needs) out.push(...(fit !== undefined ? linesOf(gaps[fit]!) : [blankLine]));
-      else if (oneList && target > 0 && !hasBlank(gaps[target]!)) out.push(...linesOf(gaps[target]!));
+      else if (oneList && target > 0 && !hasBlank(gaps[target]!) && !hasText(gaps[target]!)) out.push(...linesOf(gaps[target]!));
     };
 
     const nextOld: Array<Entry | undefined> = []; // the entry with lines of its own at or after each
@@ -509,7 +525,7 @@ export function sourceWithEdits(md: Markdown, source: string, was: Doc, now: Doc
           else if (!marker.box || /[xX]/.test(marker.box) !== checked) marker.box = checked ? '[x] ' : '[ ] ';
           else if (!e.keep && !/\s$/.test(marker.box)) marker.box += ' ';
         }
-        if (marker && marker.number !== null && list) {
+        if (marker && marker.number !== null && list && !bulleted(list)) {
           // A numbered list written 1, 2, 3 stays so when an item comes or goes, as the editor shows it.
           let count = counts.get(list);
           if (!count) {
@@ -636,9 +652,6 @@ export function sourceWithEdits(md: Markdown, source: string, was: Doc, now: Doc
   function placed(own: Known, head: string, rest: string): Line[] {
     const lead = columns(/^[ \t]*/.exec(own.text)![0]);
     const list = ITEM.test(own.text);
-    // Indented a little more than its new place is still that place: nothing of it changes.
-    const deep = columns(/^[ \t]*/.exec(own.lines[0]!.text)![0]) - columns(rest);
-    if (head === rest && !rest.trim() && deep >= 0 && deep < 4 && own.lines[0]!.text.trimStart() === own.text.split('\n')[0]!.trimStart()) return own.lines;
     const text = list ? own.text.split('\n').map((l) => dedent(l, 0, lead).text).join('\n') : own.text;
     const lines = put(text, head, rest);
     if (lines[0]!.text === own.lines[0]!.text) return own.lines;
@@ -661,21 +674,22 @@ export function sourceWithEdits(md: Markdown, source: string, was: Doc, now: Doc
       const made = level(inner, g.from, g.to, src.kids, unitsOf(was), unitsOf(now), base + headOf({ ...marker, lead: '' }), restOf(base, marker));
       if (made) return made;
     }
-    // A callout's first paragraph also has the callout's kind: taken apart only when that one stays.
-    const kids = [was, now].map(unitsOf) as [Unit[], Unit[]];
-    const quote = was.type.name === 'blockquote' || (was.type.name === 'callout' && was.hasMarkup(now.type, now.attrs) && !!kids[0][0] && !!kids[1][0] && same(kids[0][0], kids[1][0]));
-    if (one && src.kind === 'blockquote' && quote && now.type === was.type) {
+    if (one && src.kind === 'blockquote' && /^(?:blockquote|callout)$/.test(was.type.name) && was.hasMarkup(now.type, now.attrs)) {
       const { inner, sign } = inQuote(view, g);
-      const made = level(inner, g.from, g.to, src.kids, unitsOf(was), unitsOf(now), lead + sign, rest + (sign.endsWith(' ') ? sign : `${sign} `));
-      if (made) return made;
+      // A callout's kind is on the line of its first paragraph: with another block there it has a line of its own.
+      const kind = was.type.name === 'callout' && was.firstChild!.type !== now.firstChild!.type ? CALLOUT.exec(inner.text[g.from]!)?.[0].trimEnd() : undefined;
+      const more = rest + (sign.endsWith(' ') ? sign : `${sign} `);
+      const made = level(inner, g.from, g.to, src.kids, unitsOf(was), unitsOf(now), kind ? more : lead + sign, more);
+      if (made) return kind ? [{ text: lead + sign + kind }, ...made] : made;
     }
     if (one && src.kind === 'table' && now.type === was.type) {
       const rows = tableRows(view.text.slice(g.from, g.to), was, now);
       if (rows) return put(rows.join('\n'), lead, rest);
     }
     const text = view.text.slice(g.from, g.to).join('\n');
-    const result = wordsIn(text, spelled(old), spelled(units), units);
-    return put(result, lead, rest);
+    // A callout's kind stands before the words of its first paragraph, which the editor shows without it.
+    const kind = was.type.name === 'paragraph' && !was.textContent.startsWith('[!') ? CALLOUT.exec(text)?.[0] ?? '' : '';
+    return put(kind + wordsIn(text.slice(kind.length), spelled(old), spelled(units), units), lead, rest);
   }
 
   /** A table's rows, each its own line of the source unless it was edited; null when its columns changed. */
@@ -749,20 +763,3 @@ export function sourceAroundEdits(md: Markdown, source: string, was: Doc, now: D
   const tail = !bottom ? (closed || !lines.length ? eol : '') : edited.length || /^[ \t]*[\r\n]/.test(bottom) ? eol : eol + eol;
   return top + lead + middle + tail + bottom;
 }
-
-/**
- * Every word, picture and embed of a document, in order: what a save must not lose, bring back or write
- * twice.
- */
-export function wordsShown(doc: Doc): string {
-  let out = '';
-  doc.descendants((n) => {
-    if (n.isText) out += n.text!;
-    else if (n.isTextblock) out += ' ';
-    else if (n.isLeaf && n.isInline && n.type.name !== 'hardBreak') out += `${n.type.name}${n.attrs.src ?? n.attrs.target ?? n.attrs.name ?? ''}`;
-  });
-  return letters(out);
-}
-
-/** `a` and `b` are one document, but for what a load does not keep (see shapeOf). */
-export const sameDocument = (a: Doc, b: Doc): boolean => a.eq(b) || shapesOf(unitsOf(a)) === shapesOf(unitsOf(b));

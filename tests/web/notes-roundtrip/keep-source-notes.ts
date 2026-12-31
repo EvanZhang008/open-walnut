@@ -109,6 +109,19 @@ const KINDS: Record<string, (w: Writer) => void> = {
   reference: (w) => { w.leaf([`${w.w()} [${w.w()}][r${w.id.n}] ${w.w()}`]); w.lines.push('', `[r${w.id.n - 1}]: https://example.com/${w.h()} "Ref"`); },
 };
 
+/** What the kinds above leave out: definitions, blocks with several blocks in them, tables without outer bars, pictures written as HTML. */
+const MORE: Record<string, (w: Writer) => void> = {
+  footnote: (w) => w.leaf([`[^1]: ${w.words(2)}`]),
+  calloutFull: (w) => { w.leaf([`[!note] ${w.words(2)}`, w.inline()], '> ', '> '); w.lines.push('>'); w.leaf([w.inline()], '> '); w.lines.push('>'); w.leaf([w.words(1)], '> * '); w.leaf([w.inline()], '> * '); },
+  tableBare: (w) => { w.leaf([`${w.w()} | ${w.w()}`]); w.lines.push('---|---'); for (let i = 0; i < 2; i++) w.leaf([`${w.w()} | ${w.w()} <!-- ${w.h()} -->`]); },
+  twoImages: (w) => { w.lines.push(`<img src="pics/${w.h()}.png" width="200">`, '', `<img src="pics/${w.h()}.png" width="300">`); },
+  imageInText: (w) => w.leaf([`${w.w()} <img src="pics/${w.h()}.png" width="50"> ${w.w()}`]),
+  tagged: (w) => w.leaf([`${w.w()} <kbd>${w.w()}</kbd> ${w.w()} <!-- ${w.h()} --> \`${w.w()}   ${w.w()}\``]),
+  taggedList: (w) => { const c = pick(w.r, ['- ', '* ', '1. ', '- [ ] ']), deep = c === '1. ' ? '   ' : pick(w.r, ['  ', '    ']); w.leaf([w.inline()], c); w.leaf([`${w.w()} <kbd>${w.w()}</kbd>`], deep + c); w.leaf([w.inline()], deep + c); w.leaf([w.inline()], c.replace('1', '2')); },
+  commentInList: (w) => { w.leaf([w.words(2)], '- '); w.lines.push(`<!-- ${w.h()} -->`); w.leaf([w.words(2)], '- '); },
+};
+export const ALL_KINDS = [...Object.keys(KINDS), ...Object.keys(MORE)];
+
 /** One kind for each sort of block there is, for tests that take every two of them. */
 export const SORTS = ['paragraph', 'wrapped', 'heading', 'star', 'dash', 'dot', 'tasks', 'tableTight', 'fence', 'tilde', 'indented', 'longFence', 'quote', 'quoteList', 'callout', 'math', 'details', 'div', 'htmlImage', 'comment'];
 /** A note with one block of each of `kinds`, in order. */
@@ -118,13 +131,13 @@ export function noteOf(r: Rng, kinds: string[]): Note {
   return { blocks, eol: '\n', tail: '\n', front: '' };
 }
 
-export function makeNote(r: Rng): Note {
+export function makeNote(r: Rng, kinds = Object.keys(KINDS)): Note {
   const id = { n: 0 }, blocks: Block[] = [];
-  const kinds = Object.keys(KINDS), n = 3 + Math.floor(r() * 7);
+  const n = 3 + Math.floor(r() * 7);
   for (let i = 0; i < n; i++) {
     const kind = i === n - 1 && !blocks.some((b) => b.leaves.length) ? 'paragraph' : pick(r, kinds);
     const w = new Writer(r, id);
-    KINDS[kind]!(w);
+    (KINDS[kind] ?? MORE[kind])!(w);
     blocks.push({ kind, lines: w.lines, leaves: w.leaves, gap: pick(r, [1, 1, 1, 1, 2, 3]) });
   }
   // A heading right above its text, with no blank line between.

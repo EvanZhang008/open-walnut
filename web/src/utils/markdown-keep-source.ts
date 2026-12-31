@@ -17,8 +17,8 @@
  *
  * A line diff may pair up the wrong one of two blank lines, and the result then has a
  * paragraph twice or a deleted one back, so the caller checks that it means the same
- * document as `current`. An editor's save works block by block instead
- * (components/notes/source-blocks.ts) and comes here only when it cannot.
+ * document as `current` (components/notes/editor-keep-source.ts, which builds the note
+ * block by block when it does not).
  */
 import { threeWayMerge } from '@open-walnut/three-way-merge';
 
