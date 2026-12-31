@@ -359,9 +359,125 @@ describe('a pod\'s copy', () => {
         const out = net(a, SAVE_BUILD, [String(1024 ** 3)])
         expect([out.badwork, out.shortwork]).toEqual([undefined, `the commits of ${T}/demo: it cannot be read whole there`])
       })
-      it('a checkout on a branch with no commit yet is said to be missing its others', () => {
-        add(a, ra, 'mine'); g(a, ra, 'checkout', '-q', '--orphan', 'fresh')
-        expect(net(a, SAVE_BUILD, [String(1024 ** 3)]).shortwork).toBe(`the branches of ${T}/demo (it is on one with no commit yet): it cannot be read whole there`)
+      it.each([['whose files stand on a commit the clone has', false], ['whose files stand on a commit made here', false], ['whose files stand on nothing in the copy', true]])('a checkout on a branch with no commit yet comes back with its others, what is staged and what is not, %s', (n, loose) => {
+        const own = n.includes('made here')
+        const mine = add(a, ra, 'mine'); g(a, ra, 'branch', 'side'); write(path.join(ra, 'one'), 'put away\n'); g(a, ra, 'stash', 'push', '-qm', 'away')
+        if (loose) { g(a, ra, 'checkout', '-q', '--detach'); add(a, ra, 'on no branch') } else if (!own) g(a, ra, 'checkout', '-q', 'main')
+        g(a, ra, 'checkout', '-q', '--orphan', 'fresh'); g(a, ra, 'rm', '-q', '--cached', 'one'); fs.rmSync(path.join(ra, 'one'))
+        write(path.join(ra, 'staged'), 's\n'); g(a, ra, 'add', 'staged'); write(path.join(ra, 'staged'), 's, changed\n'); write(path.join(ra, 'loose'), 'l\n')
+        const state = (h: string, d: string) => [refs(h, d), g(h, d, 'symbolic-ref', 'HEAD'), g(h, d, 'status', '--short'), g(h, d, 'ls-files', '-s'), g(h, d, 'stash', 'list', '--format=%H'), fs.readFileSync(path.join(d, 'staged'), 'utf8'), fs.readdirSync(d).sort()]
+        const were = state(a, ra); const out = net(a, SAVE_BUILD, [String(1024 ** 3)])
+        expect([out.badwork, out.shortwork]).toEqual([undefined, undefined])
+        expect(restore(save())).toEqual({ back: '1' })
+        expect(state(b, rb)).toEqual(were); expect(g(b, rb, 'rev-parse', 'side')).toBe(mine)
+      })
+      it('what is staged in a repository with no commit at all comes back', () => {
+        const d = path.join(T, 'new'); execFileSync('git', ['init', '-q', '-b', 'start', path.join(a, d)]); write(path.join(a, d, 'x'), '1\n'); g(a, path.join(a, d), 'add', 'x'); write(path.join(a, d, 'x'), '2\n')
+        expect(restore(save())).toEqual({ back: '2' })
+        expect([g(b, path.join(b, d), 'show', ':x'), fs.readFileSync(path.join(b, d, 'x'), 'utf8'), g(b, path.join(b, d), 'symbolic-ref', '--short', 'HEAD')]).toEqual(['1', '2\n', 'start'])
+      })
+      it.each([['begun at a lead\'s commit that never landed', false], ['landed once, under other names', true]])('what is handed over after a loss is its own commits alone: a copy %s', (_n, landed) => {
+        // The hand-over is `walnut.base`..HEAD (start.ts); a new checkout begins at the newest main.
+        const own = path.join(a, 'repos/demo'); g(a, own, 'checkout', '-qb', 'lead'); const lead = add(a, own, 'of the lead')
+        if (landed) { add(a, ra, 'landed'); g(a, ra, 'config', 'walnut.base', g(a, ra, 'rev-parse', 'HEAD')) } else { fs.rmSync(path.join(a, T), { recursive: true }); net(a, MAKE_COPY, ['demo', URL_, lead, '', path.join(a, T), TASK]) }
+        add(a, ra, 'mine'); const handed = (h: string, d: string) => g(h, d, 'log', '--format=%s', `${g(h, d, 'config', 'walnut.base')}..HEAD`)
+        expect(handed(a, ra)).toBe('mine')
+        expect(restore(save()).lost).toBeUndefined()
+        expect(handed(b, rb)).toBe('mine')
+      })
+      it('uncommitted work of every shape comes back as it was', () => {
+        const own = path.join(a, 'repos/demo'); const at = (h: string) => [path.join(h, T, 'demo'), path.join(h, 'repos/demo')]
+        for (const d of at(a)) {
+          write(path.join(d, 'same'), 'x\n'.repeat(10)); write(path.join(d, 'deep/er/gone'), 'g\n'); write(path.join(d, 'other'), 'o\n'); write(path.join(d, 'moved from'), 'm\n'.repeat(9)); write(path.join(d, 'crlf'), 'a\r\nb\r\n'); fs.symlinkSync('one', path.join(d, 'link'))
+          g(a, d, 'update-index', '--add', '--cacheinfo', `160000,${g(a, d, 'rev-parse', 'HEAD')},sub`); fs.mkdirSync(path.join(d, 'sub')); g(a, d, 'add', 'same', 'deep', 'other', 'moved from', 'crlf', 'link'); g(a, d, 'commit', '-qm', 'files')
+          // Its reverse fits as well: ten lines the same, and one more.
+          write(path.join(d, 'same'), 'x\n'.repeat(11)); g(a, d, 'add', 'same')
+          g(a, d, 'rm', '-q', '--cached', 'sub'); fs.rmdirSync(path.join(d, 'sub')); fs.rmSync(path.join(d, 'deep'), { recursive: true }); g(a, d, 'mv', 'moved from', 'moved to')
+          write(path.join(d, 'one'), 'ends in spaces   \n'); fs.chmodSync(path.join(d, 'other'), 0o755); write(path.join(d, 'crlf'), 'a\r\nc\r\n'); fs.rmSync(path.join(d, 'link')); fs.symlinkSync('other', path.join(d, 'link'))
+          write(path.join(d, 'na\u00efve \n"x"'), 'odd\n'); g(a, d, 'add', 'na\u00efve \n"x"'); write(path.join(d, 'na\u00efve \n"x"'), 'odd, changed\n'); write(path.join(d, '.work-back-notes.md'), 'mine\n'); write(path.join(d, 'x/.copying/f'), 'mine\n')
+        }
+        expect(own).toBe(at(a)[1]); g(b, rb, 'config', 'apply.whitespace', 'error')
+        const state = (d: string, h: string) => [g(h, d, 'status', '--porcelain', '-uall'), g(h, d, 'ls-files', '-s'), g(h, d, 'diff', '--no-ext-diff'), fs.existsSync(path.join(d, 'deep')), fs.statSync(path.join(d, 'other')).mode & 0o111, fs.readlinkSync(path.join(d, 'link')), fs.readFileSync(path.join(d, '.work-back-notes.md'), 'utf8')]
+        const were = at(a).map((d) => state(d, a))
+        expect(restore(save())).toEqual({ back: '2' })
+        expect(at(b).map((d) => state(d, b))).toEqual(were)
+      })
+      it('a staged change whose reverse fits as well is staged', () => {
+        write(path.join(ra, 'same'), 'x\n'.repeat(10)); g(a, ra, 'add', 'same'); g(a, ra, 'commit', '-qm', 'same'); write(path.join(ra, 'same'), 'x\n'.repeat(11)); g(a, ra, 'add', 'same')
+        expect(restore(save())).toEqual({ back: '1' })
+        expect(g(b, rb, 'diff', '--cached', '--name-status')).toBe('M\tsame'); expect(g(b, rb, 'diff', '--name-only')).toBe('')
+      })
+      it('an edit the new image came with, in a file the copy does not change, stays', () => {
+        const own = path.join(a, 'repos/demo'); add(a, own, 'two'); write(path.join(own, 'two'), 'changed\n')
+        const back = path.join(b, 'repos/demo'); write(path.join(back, 'one'), 'by the image\n')
+        expect(restore(save())).toEqual({ back: '2' })
+        expect(['one', 'two'].map((f) => fs.readFileSync(path.join(back, f), 'utf8'))).toEqual(['by the image\n', 'changed\n'])
+      })
+      it('a clone whose commits did not come back has its files, none of them read as deleted', () => {
+        const side = path.join(T, 'side'); clone(a, URL_, path.join(a, side)); const sha = add(a, path.join(a, side), 'big'); const at = save()
+        fs.rmSync(path.join(saved(at, side)!, 'commits.bundle'))
+        expect(restore(at).lost).toContain(sha)
+        expect(g(b, path.join(b, side), 'status', '--short')).toBe(''); expect(fs.existsSync(path.join(b, side, 'one'))).toBe(true)
+      })
+      it('a commit in another worktree of a copy begun at a lead\'s commit is in the copy', () => {
+        const own = path.join(a, 'repos/demo'); g(a, own, 'checkout', '-qb', 'lead'); const lead = add(a, own, 'of the lead'); fs.rmSync(path.join(a, T), { recursive: true }); net(a, MAKE_COPY, ['demo', URL_, lead, '', path.join(a, T), TASK])
+        g(a, ra, 'worktree', 'add', '-q', '-b', 'beside', path.join(a, T, 'wt')); const sha = add(a, path.join(a, T, 'wt'), 'mine')
+        expect(restore(save()).lost).toBeUndefined()
+        expect(g(b, path.join(b, T, 'wt'), 'log', '--format=%H', '-2')).toBe(`${sha}\n${lead}`)
+      })
+      it('a clone on a branch with no commit, its main deleted, comes back with no main', () => {
+        const side = path.join(T, 'side'); clone(a, URL_, path.join(a, side)); g(a, path.join(a, side), 'checkout', '-q', '--orphan', 'fresh'); g(a, path.join(a, side), 'branch', '-D', 'main')
+        expect(restore(save())).toEqual({ back: '2' })
+        expect([g(b, path.join(b, side), 'for-each-ref', 'refs/heads'), g(b, path.join(b, side), 'symbolic-ref', '--short', 'HEAD'), g(b, path.join(b, side), 'status', '--short')]).toEqual(['', 'fresh', 'A  later\nA  one'])
+      })
+      it('a copy that does not say where its own commits begin has the task told', () => {
+        const at = save(); fs.rmSync(path.join(saved(at, `${T}/demo`)!, 'base'))
+        expect(restore(at).lost).toBe(`where its own commits begin (set walnut.base before you hand them over) of ${T}/demo`)
+      })
+      describe('its machine goes in the middle of a restore, and it is run again', () => {
+        /** `tool` (with `word` among its arguments) does its work, then leaves `half` of it (sh, in the folder it worked in) and ends the script as a lost machine does. */
+        const cutAt = (tool: string, word: string, half: string, script: string, args: string[], where = '') => {
+          const bin = path.join(root, 'bin'); fs.mkdirSync(bin, { recursive: true }); const real = execFileSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim()
+          fs.writeFileSync(path.join(bin, tool), `#!/bin/sh\n${real} "$@"; code=$?\ncase " $* " in *" ${word} "*) ;; *) exit $code ;; esac\n[ $code = 0 ] || exit $code\nin=.; last=''; for x; do [ "$last" != -C ] || in=$x; last=$x; done\n[ ${tool} != git ] || [ ${word} != clone ] || in=$last\ncase "$in" in *"${where}") ;; *) exit 0 ;; esac\ncd "$in" && { ${half}; }\ntouch "$CUT_MARK"; kill -9 "$CUT_PID"\n`, { mode: 0o755 })
+          const mark = path.join(root, 'cut'); fs.rmSync(mark, { force: true })
+          spawnSync('sh', ['-c', `CUT_PID=$$; export CUT_PID; ${script}`, 'sh', ...args], { env: { ...env(b), GIT_CONFIG_GLOBAL: path.join(b, 'gitconfig'), CUT_MARK: mark, PATH: `${bin}:${process.env.PATH}` } })
+          expect(fs.existsSync(mark)).toBe(true)
+        }
+        it.each([['checkout'], ['checkout-index']])('while a clone whose commits are not in the copy is put back (%s): it is as one that was not cut off', (word) => {
+          const side = path.join(T, 'side'); clone(a, URL_, path.join(a, side)); write(path.join(a, side, 'half-old'), 'o\n'); add(a, path.join(a, side), 'half-one'); g(a, path.join(a, side), 'push', '-q', 'origin', 'HEAD:main')
+          const sha = add(a, path.join(a, side), 'big'); write(path.join(a, side, 'one'), 'changed\n'); write(path.join(a, side, 'half-old'), 'changed\n'); const at = save(); fs.rmSync(path.join(saved(at, side)!, 'commits.bundle'))
+          execFileSync('tar', ['-C', at, '-czf', path.join(root, 'copy.tgz'), '.'])
+          cutAt('git', word, word === 'checkout' ? `${shorten}; rm -f .git/index; : > .git/index.lock` : locked, RESTORE_WORK, [`file://${root}/copy.tgz`, rb], '/side')
+          const back = restore(at); expect(back.lost).toContain(sha); expect(back.lost).not.toContain('uncommitted')
+          expect(g(b, path.join(b, side), 'status', '--short')).toBe('M half-old\n M one'); expect(['half-one', 'half-old', 'one'].map((f) => fs.readFileSync(path.join(b, side, f), 'utf8'))).toEqual(['half-one\n', 'changed\n', 'changed\n'])
+        })
+        const shorten = 'find . -name "half*" -type f | while read -r f; do printf cut > "$f"; done'
+        const locked = `${shorten}; : > .git/index.lock`
+        it('a conversation is whole', () => {
+          const f = '.claude/projects/-d/half.jsonl'; write(path.join(a, f), '{"type":"user"}\n'.repeat(50)); const text = fs.readFileSync(path.join(a, f), 'utf8')
+          const out = net(a, SAVE_BUILD, [String(1024 ** 3)]); const args = [`file://${out.dir}/talk.tgz`]
+          cutAt('tar', '-C', shorten, RESTORE_TALK, args); net(b, RESTORE_TALK, args)
+          expect(fs.readFileSync(path.join(b, f), 'utf8')).toBe(text)
+        })
+        it.each([
+          ['the task\'s own files are unpacked', 'tar', '-C', shorten],
+          ['a clone is made', 'git', 'clone', 'rm -rf .git/objects/pack .git/refs/heads .git/packed-refs'],
+          ['the checkout is written', 'git', 'checkout', locked],
+          ['the changes are written', 'git', 'apply', locked],
+          ['the changes are written by way of the index', 'git', 'checkout-index', locked],
+        ])('while %s: every file is whole and nothing is called lost', (_n, tool, word, half) => {
+          const side = path.join(T, 'side'); clone(a, URL_, path.join(a, side)); add(a, path.join(a, side), 'half-kept')
+          add(a, ra, 'half-committed'); write(path.join(ra, 'half-changed'), 'one\n'); g(a, ra, 'add', '-A'); g(a, ra, 'commit', '-qm', 'two')
+          write(path.join(ra, 'half-changed'), 'one, and changed after\n'); write(path.join(ra, 'half-added'), 'staged\n'); g(a, ra, 'add', 'half-added'); write(path.join(ra, 'half-new'), 'not added\n'); write(path.join(a, T, 'half-note.md'), 'a note\n')
+          const files = (h: string) => [path.join(T, 'demo'), side, T].map((d) => fs.readdirSync(path.join(h, d)).filter((f) => !f.startsWith('.')).sort().map((f) => [f, fs.statSync(path.join(h, d, f)).isFile() ? fs.readFileSync(path.join(h, d, f), 'utf8') : '']))
+          const state = (h: string) => [files(h), ...[`${T}/demo`, side].flatMap((d) => [refs(h, path.join(h, d)), g(h, path.join(h, d), 'status', '--short')])]
+          const were = state(a); const at = save(); execFileSync('tar', ['-C', at, '-czf', path.join(root, 'copy.tgz'), '.'])
+          cutAt(tool, word, half, word === '-C' ? RESTORE_WORK.replace(/^mkdir "\$D\/w"; tar -C/m, (m) => m.replace('tar', 'command -p tar')) : RESTORE_WORK, [`file://${root}/copy.tgz`, rb])
+          expect(restore(at)).toEqual({ back: '2' })
+          expect(state(b)).toEqual(were)
+          // What the run that was cut off had unpacked is gone: a clone among it would read as unsaved work.
+          expect(fs.readdirSync(b).filter((n) => n.startsWith('.walnut-restore'))).toEqual([])
+        })
       })
       it('a second loss: a restore cut off and run again does not take the first one\'s mark for its own', () => {
         add(a, ra, 'mine'); write(path.join(a, T, 'note.md'), 'kept\n')
