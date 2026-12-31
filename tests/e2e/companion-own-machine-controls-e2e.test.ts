@@ -72,6 +72,16 @@ beforeAll(async () => {
 }, 420_000)
 afterAll(async () => { try { await stopServer() } catch { /* down */ } macLeaves(); proxy?.close(); await replica?.stop(); isolation?.restore() }, 60_000)
 
+/**
+ * The companion's own copy of the sessions names `sid`. While the Mac answers, the phone's reads are the Mac's,
+ * so a 200 there does not say so; a session whose copy never got here before the Mac left is one the companion
+ * cannot place on a host, and its controls go the Mac's way.
+ */
+const boxHolds = (sid: string): boolean => {
+  const has = (...p: string[]) => { try { return fs.readFileSync(path.join(replica.box.data, 'cache', ...p), 'latin1').includes(sid) } catch { return false } }
+  const copied = has('replica', 'home', 'sessions.sqlite') || has('replica', 'home', 'sessions.sqlite-wal')
+  return fs.existsSync(path.join(replica.box.data, 'cache', 'replica', 'config.json')) ? copied : has('projections', 'sessions.json')
+}
 const count = (text: string, part: string) => text.split(part).length - 1
 const leads = async () => JSON.stringify((await phone('GET', '/api/leader')).body.leading ?? []).includes(CLOUD_BOX_HOST_ALIAS)
 
@@ -82,6 +92,7 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
     for (const s of [a, b, c]) {
       await waitFor(() => stream(s).includes('"state":"running"'), 60_000, 'running')
       await waitFor(async () => (await phone('GET', `/api/v1/sessions/${s}`)).status === 200, 120_000, 'phone sees it')
+      await waitFor(() => boxHolds(s), 120_000, 'the companion\'s own copy of the session')
     }
     await waitFor(async () => JSON.stringify((await phone('GET', '/api/v1/status')).body).includes(CLOUD_BOX_HOST_ALIAS), 60_000, 'box link')
 
