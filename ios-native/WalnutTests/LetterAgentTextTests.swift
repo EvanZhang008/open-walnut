@@ -310,7 +310,8 @@ final class LetterAgentTextTests: XCTestCase {
         let branch = try section(try source("Views/Inbox/LetterThreadView.swift"),
                                  from: "else if let text = entry.text", to: "else if entry.bodyFile")
         let human = try section(branch, from: "if entry.isPersonWritten", to: "} else {")
-        XCTAssertTrue(human.contains("Text(text)"), "the human's words must stay plain text:\n\(human)")
+        // `said` puts the fixed line an Acknowledge sends in the reader's words; any other text is drawn as written.
+        XCTAssertTrue(human.contains("Text(OrgDecisionAck.said(text))"), "the human's words must stay plain text:\n\(human)")
         XCTAssertTrue(human.contains("\"inbox.letter.humanTurn\""))
         XCTAssertFalse(human.contains("LetterMarkdownBody"))
         let agent = try XCTUnwrap(branch.components(separatedBy: "} else {").dropFirst().first,
@@ -318,7 +319,7 @@ final class LetterAgentTextTests: XCTestCase {
         XCTAssertTrue(agent.contains("LetterMarkdownBody(markdown: text)"),
                       "an agent's plain turn must take the shared renderer:\n\(agent)")
         XCTAssertTrue(agent.contains("\"inbox.letter.agentTurn\""))
-        XCTAssertFalse(agent.contains("Text(text)"), "an agent's turn drawn as plain text again")
+        XCTAssertFalse(agent.contains(" Text("), "an agent's turn drawn as plain text again")
     }
 
     /// Every Swift file of the app, relative to `Walnut/`, in a fixed order.
