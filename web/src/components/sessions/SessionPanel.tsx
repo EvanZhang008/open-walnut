@@ -2866,11 +2866,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
       const picked = engineSwitch.pick;
       engineSwitch.clear();
       const ok = await send(sessionId, message, images, origin ? { ...switchOpts, draftOrigin: origin } : switchOpts);
-      if (ok) engineSwitch.markSent(); else engineSwitch.setPick((now) => now ?? picked);
+      if (ok) engineSwitch.markSent(); else engineSwitch.putBack(picked);
       return ok;
     }
     return sendAnchored(message, images, false, targetKey, origin);
-  }, [sendAnchored, send, sessionId, engineSwitch.sendOptions, engineSwitch.pick, engineSwitch.clear, engineSwitch.setPick, engineSwitch.markSent]);
+  }, [sendAnchored, send, sessionId, engineSwitch.sendOptions, engineSwitch.pick, engineSwitch.clear, engineSwitch.putBack, engineSwitch.markSent]);
   // Main's quick actions ride its own composer's "+", not a bar of their own.
   // Waiting = deriveDisplayStatus's rule (a live process holds the prompt); a stopped
   // Main with a stale prompt on its record takes a typed message, so it takes these too.

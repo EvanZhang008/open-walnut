@@ -182,6 +182,8 @@ export function useEngineSwitchPick(opts: {
   return {
     enabled, pick, setPick, onProviderSwitch, providerLockReason, armed, sendOptions, server, markSent, commit, refused, sending,
     clear: useCallback(() => { pickRef.current = null; setPick(null); setRefused(null); }, []),
+    /** The pick of a send that did not go out is picked again, unless another was made since. */
+    putBack: useCallback((was: EngineSwitchPick | null) => { if (!pickRef.current) setPick(was); }, []),
   };
 }
 
