@@ -163,7 +163,10 @@ describe.skipIf(!RUN)('a long conversation moved to another machine as text', ()
     expect(await plan()).toEqual({ carries: 'whole' })
     const row = (await h.c.mac('GET', `/api/sessions/${third}`)).json as Row
     const cwd = (row.session ?? row).cwd as string
-    growJson(cliTranscriptPath(path.join(h.c.base, 'hh'), cwd, third), third, cwd)
+    const file = cliTranscriptPath(path.join(h.c.base, 'hh'), cwd, third)
+    // L2 ended on the words sent. Their answer names its parent, so one written after the rows would leave them on a branch the conversation does not go on in.
+    await waitFor(async () => fs.readFileSync(file, 'utf8').includes('"text":"echo: BACK on the host'), 120_000, 'the answer to the last words, in its file').catch(fail)
+    growJson(file, third, cwd)
     expect(await plan(), say('the plan')).toEqual({ carries: 'summary', why: 'too_long' })
     const fourth = await moveTo('__local__', third, 'ONCE MORE on the mac')
     const text = await carriedTo('mac', fourth, 'ONCE MORE on the mac')
