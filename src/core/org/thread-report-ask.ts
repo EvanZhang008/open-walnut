@@ -456,6 +456,9 @@ function onePlace(file: ThreadsFile, id: string, takes: (t: OrgThread) => boolea
   return { ...file, threads: file.threads.map((t) => (t.reportAsk?.id === id && t !== keep ? withoutPlace(t) : t)) };
 }
 
+/** `t`, closed at `shut` for its own matter alone, without the place of the task's question `id`; itself when it is open again. Pure. */
+export const placeGivenBack = (t: OrgThread, id: string, shut: string): OrgThread => (t.closed?.at === shut && t.reportAsk?.id === id ? withoutPlace(t) : t);
+
 function freeClosedPlace(file: ThreadsFile, id: string): ThreadsFile {
   if (!file.threads.some((t) => placeFreed(t, id))) return file;
   return { ...file, threads: file.threads.map((t) => (placeFreed(t, id) ? withoutPlace(t) : t)) };

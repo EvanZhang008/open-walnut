@@ -33,6 +33,7 @@ import { sameEnd, twoTurns } from './one-reply.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { decisionPick } from './choice-reads.js';
 import { heldAskSeen, openedForAsk } from './held-marks.js';
+import { closedOnHisWord } from './thread-report-ask.js';
 import { choicesAsked, withChoices } from './thread-ask-choices.js';
 import { pickedIn, settledBy } from './thread-picked.js';
 import { readTo } from './reads-nothing.js';
@@ -773,13 +774,13 @@ function keepAnswered(e: Edit, before: OrgThread | undefined, at: string): void 
 }
 
 /**
- * His close of the card Walnut opened for the task's question ends it as his answer does: the question is filed as the message it was, closed
+ * His close of the card Walnut opened for the task's question, or one that rests on his word (closedOnHisWord), ends it as his answer does: the question is filed as the message it was, closed
  * by him, as one of the card's own is. Without that no record said he had ended it. A card of something else may not have shown it as he closed it:
  * sessions/decision-twins.ts judges that and writes the same (questionShut).
  */
 function keepShut(e: Edit, before: OrgThread | undefined, at: string): void {
   const held = before?.reportAsk, shut = e.t.closed;
-  if (!held?.ask || before!.closed || shut?.by !== 'human' || e.t.movedTo || e.t.mergedInto || openedForAsk(e.t) !== held.id) return;
+  if (!held?.ask || before!.closed || !shut || !closedOnHisWord(e.t) || e.t.movedTo || e.t.mergedInto || openedForAsk(e.t) !== held.id) return;
   fileShut(e, held, shut.at, at);
 }
 
@@ -791,7 +792,7 @@ function fileShut(e: Edit, held: NonNullable<OrgThread['reportAsk']>, shut: stri
 
 /** `t`, which he closed at `shut` with the task's question `held` before him: that question filed on it, closed by him. Itself when it is open again. Pure. */
 export function questionShut(t: OrgThread, held: NonNullable<OrgThread['reportAsk']>, shut: string, at: string): OrgThread {
-  if (!held.ask || t.closed?.by !== 'human' || t.closed.at !== shut || t.movedTo || t.mergedInto) return t;
+  if (!held.ask || !closedOnHisWord(t) || t.closed!.at !== shut || t.movedTo || t.mergedInto) return t;
   const e = new Edit(t);
   fileShut(e, held, shut, at);
   return e.t;
@@ -802,7 +803,7 @@ export function questionShut(t: OrgThread, held: NonNullable<OrgThread['reportAs
  * task asks it there again (thread-report-ask.ts askAgainIfTakenBack). A message of his that opens it, or an agent, takes nothing back.
  */
 function openShut(e: Edit, before: OrgThread | undefined): void {
-  const at = before?.closed?.by === 'human' && !e.t.closed ? before.closed.at : undefined;
+  const at = before?.closed && closedOnHisWord(before) && !e.t.closed ? before.closed.at : undefined;
   if (!at || !((e.t.reopenedByHim ?? '') > at || (before!.ackUndo?.length ?? 0) > (e.t.ackUndo?.length ?? 0))) return;
   const his = (r: ThreadReply): boolean => r.kind === 'ask' && r.askId !== e.t.askId && r.acted?.how === 'close' && !r.acted.ended && r.acted.at === at;
   for (const k of e.keys()) { const head = e.head(k)!; if (head.replies()?.some(his)) head.set({ replies: head.replies()!.map((r) => { if (!his(r)) return r; const { acted: _shut, ...open } = r; return open; }) }); }

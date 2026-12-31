@@ -278,6 +278,7 @@ describe.each(Object.entries(WAYS))('a card of the task asks him, and beside it 
     await shows(w, 'one more', hedgeAlone)
     await setAWhileAgo(w)
     await says(w, hedge, 'Monday', from)
+    await shows(w, 'he answered it, before any turn', { needs: [], cards: { [fence]: 'working', [hedge]: 'working' }, report: undefined })
     await turnWithNoReport(w)
     await shows(w, 'he answered the hedge question too', { needs: [], cards: { [fence]: 'working', [hedge]: 'working' }, report: undefined })
   })

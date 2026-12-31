@@ -15,6 +15,8 @@ import { storedOptions } from '../ask-options.js';
 import { THREAD_STATES } from './threads-model-facts.js';
 import type { OnQuestion, ThreadMessage, TookDecision } from './thread-message-types.js';
 import { wentAs } from './thread-answer-facts.js';
+import { closedByWalnut } from './ask-threads.js';
+import { reopened } from './thread-closed-by.js';
 import { pickBefore } from './thread-picked.js';
 import { answerTakenBack } from './undecided-write.js';
 import { isDecisionAck } from './decision-ack.js';
@@ -73,10 +75,10 @@ export function decisionBack(t: OrgThread): OrgThread | null {
     const { acted: _answered, ...rest } = r;
     return rest;
   };
-  const reopened = <T extends { replies?: ThreadReply[] }>(x: T): T => (x.replies?.some((r) => open(r) !== r) ? { ...x, replies: x.replies.map(open) } : x);
+  const asking = <T extends { replies?: ThreadReply[] }>(x: T): T => (x.replies?.some((r) => open(r) !== r) ? { ...x, replies: x.replies.map(open) } : x);
   const { ask: _k, askId: _i, askIdByWords: _w, needsAt: _n, options: _o, userKind: _u, ...rest } = t;
   const { state = 'needs', ...asked } = took;
-  return { ...rest, ...asked, state, ...(t.opener ? { opener: reopened(t.opener) } : {}), messages: t.messages.map(reopened) };
+  return { ...rest, ...asked, state, ...(t.opener ? { opener: asking(t.opener) } : {}), messages: t.messages.map(asking) };
 }
 
 /**
@@ -90,8 +92,10 @@ export function wordsTakenBack(cur: ThreadsFile, row: string, at: string): Threa
     if (!t.messages.some((m) => wentAs(m, row) && !m.answer && (!m.delivery || m.delivery.withdrawn))) continue;
     const marked: OrgThread = t.messages.some((m) => wentAs(m, row) && !m.delivery && !m.answer)
       ? { ...t, messages: t.messages.map((m) => (wentAs(m, row) && !m.delivery && !m.answer ? { ...m, delivery: { state: 'dropped' as const, at, withdrawn: true as const } } : m)) } : t;
+    // Walnut closed the card it had opened for the question, as he had answered it: open again with that answer gone, or the question waits on him nowhere.
+    const card = closedByWalnut(marked) ? { ...reopened(marked, at), by: 'human' as const } : marked;
     // Another pick he took back leaves the decision made, with the pick before it.
-    const back = decisionBack(marked) ?? pickBefore(marked);
+    const back = decisionBack(card) ?? pickBefore(card);
     let next = threads.map((x) => (x.id === t.id ? back : x));
     // What they ended anywhere else, or on a question left open here, waits again too.
     for (const m of marked.messages) if (wentAs(m, row) && m.delivery?.withdrawn && !m.answer) next = answerTakenBack(next, t, next.find((x) => x.id === t.id)!, m, at);

@@ -26,7 +26,7 @@ import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { noteClosesTold, readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { threadsDbOnNow } from '../../src/core/org/threads-backend.js'
@@ -232,6 +232,75 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
       await turnWithNoReport(w); await wait(w, ASKED, 'after a turn that reports nothing')
       await says(w, T, 'Pear'); await answers(w, T); await wait(w, NONE, 'answered after all')
     })
+  })
+
+  it.each(Object.keys(ON))('%s: he closes it while a turn runs: the question ends with it, or stands on one open card, before and after the turn', async (on) => {
+    const [w, T] = await asked(on), held = !!(await stored(w, T)).reportAsk && on === 'a card of the task'
+    await updateSessionRecord(w.sid, { process_status: 'running', provider: 'sdk' } as never); await settled(w)
+    await close(w, T)
+    await updateSessionRecord(w.sid, { process_status: 'stopped' } as never); await settled(w)
+    // The card that takes the question over is opened behind the derive that asks it.
+    if (held) await wait(w, ASKED, 'the turn is over')
+    const left = await vi.waitFor(async () => { await settled(w); return waits(w) }, SOON)
+    expect([NONE, ASKED]).toContainEqual(left)
+    await turnWithNoReport(w); await wait(w, left, 'after a turn that reports nothing')
+  })
+
+  it.each(['Apple', 'A plum, if one is left'])('he answers "%s" on the card Walnut opened, the task reports on and Walnut closes the card, and he takes his answer back: it asks him again', async (words) => {
+    const [w, T] = await asked('a card Walnut opens for it')
+    await says(w, T, words); await settled(w)
+    went(await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'working', next: 'I water the beds.' }, w.sid)); await settled(w)
+    await vi.waitFor(async () => { await settled(w); expect((await stored(w, T)).closed, 'Walnut closed it').toBeDefined() }, SOON)
+    await takesBack(w, T); await wait(w, ASKED, 'taken back')
+    expect((await cardsOf(w)).filter((t) => stateOf(t) === 'needs').map((t) => t.id)).toEqual([T])
+    await turnWithNoReport(w); await wait(w, ASKED, 'after a turn that reports nothing')
+    await says(w, T, 'Pear'); await answers(w, T); await wait(w, NONE, 'answered after all')
+  })
+
+  it('the same where a refused close of the task still held the question', async () => {
+    const [w, T] = await asked('a card Walnut opens for it')
+    expect((await call('POST', `/api/v1/tasks/${w.id}/complete`, {}, w.sid)).status).toBe(409); await settled(w);
+    await says(w, T, 'Apple'); await settled(w)
+    went(await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'working', next: 'I water the beds.' }, w.sid)); await settled(w)
+    await vi.waitFor(async () => { await settled(w); expect((await stored(w, T)).closed, 'Walnut closed it').toBeDefined() }, SOON)
+        await takesBack(w, T)
+    // The item of a held question names no card in the status, so its card is looked at here by itself.
+    const asks = async (): Promise<void> => {
+      await settled(w)
+      expect((await statusOf(w))?.state).toBe('needs')
+      expect((await cardsOf(w)).filter((t) => stateOf(t) === 'needs' && !t.closed).map((t) => [t.id, t.ask])).toEqual([[T, TREE.ask]])
+    }
+    await vi.waitFor(asks, SOON); await asks()
+  })
+
+  const OTHERS: Record<string, (w: Node, T: string) => Promise<void>> = {
+    'he closes': close,
+    'its session closes': async (w, T) => { went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { close: 'dropped', close_why: 'The garden is done.' }, w.sid)) },
+    'another task closes': async (w, T) => { went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { close: 'dropped', close_why: 'The garden is done.' }, (await node('Shed')).sid)) },
+    'its session, quoting him, closes': async (w, T) => {
+      const words = 'Close the card of the garden, please.'
+      await send(w, words); await settled(w)
+      went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { close: 'dropped', why: 'You asked to close it.', user_words: words }, w.sid))
+    },
+  }
+  it.each(Object.keys(OTHERS))('he answers on the card Walnut opened, %s it, the task is told, and he takes his answer back: the card stays closed and nothing waits on him', async (who) => {
+    const [w, T] = await asked('a card Walnut opens for it')
+    await says(w, T, 'Apple'); await settled(w)
+    await OTHERS[who]!(w, T); await settled(w)
+    await noteClosesTold(w.id, [T])
+    expect((await stored(w, T)).closed).toMatchObject({ told: true })
+    await takesBack(w, T)
+    expect((await stored(w, T)).closed, 'still closed').toBeDefined()
+    await wait(w, NONE, 'taken back')
+  })
+
+  it.each(Object.keys(ON))('%s: its session closes it quoting his words: that is his close, so the question is refused until the report says what changed', async (on) => {
+    const [w, T] = await asked(on), words = 'Close the card of the garden, please.'
+    await send(w, words); await reads(w); await settled(w)
+    went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { close: 'dropped', why: 'You asked to close it.', user_words: words }, w.sid)); await settled(w)
+    await wait(w, NONE, 'closed')
+    for (let i = 0; i < 2; i++) { const no = await puts(w); expect(no.status, no.text.slice(0, 200)).toBe(409); expect(no.text).toContain('The user closed the card \\"') }
+    expect((await puts(w, { same_ask_reason: CHANGED })).status).toBe(200); await wait(w, ASKED, 'asked anew')
   })
 
   it('an agent closes the card he has not answered: the question stands on another card', async () => {

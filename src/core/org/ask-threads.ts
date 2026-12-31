@@ -129,6 +129,13 @@ function endedAskThread(t: OrgThread, reportAt: string | undefined): boolean {
 }
 
 /**
+ * Walnut closed the card it had opened for a question, as he had answered it there (closeEndedAskThreads). By the reason alone: every close is
+ * marked as told once a message of his reached the task, and a held question's close is stored as his, as his answer ended it. Any other close
+ * is someone's own, and stands when he takes that answer back. Pure.
+ */
+export const closedByWalnut = (t: OrgThread): boolean => !!t.askThread && t.closed?.how === 'dropped' && t.closed.why === ASK_OVER.card && !t.movedTo && !t.mergedInto;
+
+/**
  * The file with every ended ask thread closed, saying why (`closed.why`): how its report's question ended (`over`), by the
  * task that said so, else `left`, what the caller knows of where the question went. The same file when none ended. Pure.
  */

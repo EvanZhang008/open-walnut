@@ -38,7 +38,7 @@ import { askThreadsServed, isCardOfAsk } from '../org/ask-threads.js';
 import { asksOwn, reportWords } from '../org/card-decision.js';
 import { cardAsk, isKeyOf, pointerTo, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
-import { cardsShowAsks, placeWhereItStands, withHeldAsk } from '../org/thread-report-ask.js';
+import { cardsShowAsks, placeGivenBack, placeWhereItStands, withHeldAsk } from '../org/thread-report-ask.js';
 import { eachMessageRead } from '../org/reads-nothing.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey, sameAskReasonOf } from '../same-ask.js';
@@ -63,12 +63,12 @@ let line: Promise<unknown> = Promise.resolve();
 /** His answers on the cards of `node` changed (threads-store.ts, after the write): carried to every other place that asks the same. Never throws. */
 export function answersMovedOn(node: string, moved: AnswersMoved, held?: HeldOnCard | null): Promise<void> {
   // Read as the write is made, not when its turn in the line comes: a turn that ends in between changes what the card shows.
-  const ends = held?.over.length ? endsShown(node, held.over) : undefined;
+  const all = held?.over ?? [], ends = all.length ? endsShown(node, all) : undefined;
   ends?.catch(() => {});
   const run = async (): Promise<void> => {
     if (held && ends) held = { ...held, over: await ends };
     await heldMoved(moved, held).catch(failed('what a task left him at its close was not read', node));
-    if (held) await shutOnCards(node, held.over).catch(failed('the question he closed a card on was not kept on it', node));
+    if (held) await shutOnCards(node, all, held.over).catch(failed('the question he closed a card on was not kept on it', node));
     if (held) await closedOnReport(node, held).catch(failed('the report was not told that its card was closed', node));
     if (!eachMessageRead() || !(await asksOnceOn())) return;
     if (moved.back.length) await takeBack(node, moved.back);
@@ -91,15 +91,20 @@ async function endsShown(node: string, ends: readonly HeldCardEnd[]): Promise<He
   return ends.filter((e) => !e.closed || !e.place?.lent || !!withHeldAsk(task, [e.place.lent])[0]?.heldAsk);
 }
 
-/** Each question of `ends` he closed on a card of something else is kept on that card as closed by him, so the same question asked again is known for it (ask-repeat.ts). */
-async function shutOnCards(node: string, ends: readonly HeldCardEnd[]): Promise<void> {
-  const his = ends.filter((e) => e.closed && e.by === 'human' && e.place?.lent?.reportAsk);
-  if (!his.length) return;
+/**
+ * Each card of something else in `all` that he closed with the task's question on it. Before him as he closed it (`shown`), the question is kept
+ * there as closed by him, so the same one asked again is known for it (ask-repeat.ts). Else the question goes on, and the closed card gives its
+ * place back: kept there, the task reads Needs you with no card that asks. One write judges both, or a pass in between asks it on a second card.
+ */
+async function shutOnCards(node: string, all: readonly HeldCardEnd[], shown: readonly HeldCardEnd[]): Promise<void> {
+  const his = all.filter((e) => e.closed && e.by === 'human' && e.place?.lent?.reportAsk);
+  if (!his.length || !cardsShowAsks()) return;
   const [{ writeThreadsFor }, { questionShut }] = await Promise.all([import('../org/threads-store.js'), import('../org/thread-requests-write.js')]);
   const at = new Date().toISOString();
   await writeThreadsFor(node, (cur) => {
-    const threads = cur.threads.map((t) => his.filter((e) => e.place!.lent!.id === t.id).reduce((x, e) => questionShut(x, e.place!.lent!.reportAsk!, e.at, at), t));
-    return { file: threads.some((t, i) => t !== cur.threads[i]) ? { ...cur, threads } : cur, out: undefined };
+    const threads = cur.threads.map((t) => his.filter((e) => e.place!.lent!.id === t.id).reduce((x, e) => (shown.includes(e) ? questionShut(x, e.place!.lent!.reportAsk!, e.at, at) : placeGivenBack(x, e.id, e.at)), t));
+    const changed = threads.find((t, i) => t !== cur.threads[i]);
+    return { file: changed ? { ...cur, threads } : cur, out: undefined, ...(changed ? { changed: { kind: 'updated' as const, threadId: changed.id } } : {}) };
   });
 }
 
