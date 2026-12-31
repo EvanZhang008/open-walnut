@@ -75,7 +75,7 @@
       "FOLLOW_USUAL_OVER": "3ccab92257d1",
       "FOLLOW_GAP_MOST": "763781d1a219",
       "FOLLOW_AFTER": "25bc21f9ac5f",
-      "EchoSubtractor": "b073e042f6e6",
+      "EchoSubtractor": "2a5071c19d7a",
       "echo-delay:SUBTRACT_RATE": "7e3ff5d7c7e6",
       "echo-delay:LAG_WINDOW": "54724907173f",
       "echo-delay:LAG_FIRST_EVERY": "ea6e40086554",
@@ -116,7 +116,7 @@
       "echo-before:PICK_OVER": "15a1f5bc8959",
       "echo-before:SEAM": "3a44e161d766",
       "echo-before:SOUND_OVER": "d903410358fb",
-      "echo-before:FiltersBefore": "0db72553f96f"
+      "echo-before:FiltersBefore": "998ba31378aa"
     },
     "stop-word": {
       "BLOCK": "ef31eccbdf6a",
@@ -1944,7 +1944,7 @@
       "takes": 22,
       "heard": 21,
       "date": "2026-12-31",
-      "commit": "83cfafd60f"
+      "commit": "6a3207f3bf"
     },
     {
       "what": "the first three answers of a conversation with nobody talking (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)",
@@ -1959,7 +1959,7 @@
       "takes": 14,
       "heard": 0,
       "date": "2026-12-31",
-      "commit": "83cfafd60f"
+      "commit": "6a3207f3bf"
     },
     {
       "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)",
@@ -1974,7 +1974,7 @@
       "takes": 6,
       "heard": 0,
       "date": "2026-12-31",
-      "commit": "83cfafd60f"
+      "commit": "6a3207f3bf"
     },
     {
       "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says still, stop, wait and start read aloud (\"still\"), the waiting cue a second before the answer)",
@@ -1989,7 +1989,7 @@
       "takes": 5,
       "heard": 0,
       "date": "2026-12-31",
-      "commit": "83cfafd60f"
+      "commit": "6a3207f3bf"
     },
     {
       "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer of short sentences of stop, wait, start and still read aloud (\"words\"), the waiting cue a second before the answer)",
@@ -2004,7 +2004,7 @@
       "takes": 5,
       "heard": 0,
       "date": "2026-12-31",
-      "commit": "83cfafd60f"
+      "commit": "6a3207f3bf"
     }
   ],
   "notTested": [
@@ -2149,6 +2149,7 @@
     "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says still, stop, wait and start read aloud (\"still\"), the waiting cue a second before the answer)\": the speech engine took 7.5 s over one clip",
     "the runs that name commit 72dce9cec4 were made on a tree whose voice code is that of 6bb3efc745 (the same change before a rebase; 72dce9cec4 itself is on no branch)",
     "on 83cfafd60f, a Chinese answer that says its words for stop and wait with nobody talking: 5 takes on the real page, 1 that counts (the audio fell behind the clock in the other 4), the answer stopped in 0 of the 5 and was held in 0: too few takes for a run",
-    "on 83cfafd60f, a lone \"Stop.\" from 1 m over the first answer on the real page, and the simulated rooms: not run (the measuring time ended first)"
+    "on 83cfafd60f, a lone \"Stop.\" from 1 m over the first answer on the real page, and the simulated rooms: not run (the measuring time ended first)",
+    "the runs that name commit 6a3207f3bf were made on a tree whose voice code is that of 83cfafd60f; 6a3207f3bf after it only renames one method of the echo filter keeper (heard to took), nothing that is heard"
   ]
 }
