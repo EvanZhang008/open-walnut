@@ -775,6 +775,8 @@ function buildGateHarness(): GateHarness {
     sendOk: (_ws: unknown, id: number, data: Record<string, unknown>) => { replies.push({ id, ok: true, data }) },
     sendError: (_ws: unknown, id: number, error: string) => { replies.push({ id, ok: false, error }) },
   }
+  // The start command starts it in the machine's place for it (start-places.ts), the same start.
+  injected.startInItsPlace = injected.startSessionProcess
   const names = Object.keys(injected)
   const args = names.map((n) => injected[n])
 

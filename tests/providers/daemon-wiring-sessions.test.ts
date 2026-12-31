@@ -276,7 +276,10 @@ describe('daemon wiring: session reap, registry, orphan poll, send paths and str
     const isJournalSid = (sid: unknown) => typeof sid === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(sid)
     // leader-switch-home-stop-v1: the handed-over home guard comes first, for an adoption too (no marker here).
     const refuseHandedOverHome = vi.fn(async () => {})
-    const run = new Function('sessions', 'process', 'fs', 'core', 'chainFifoWrite', 'addSubscriber', 'sendOk', 'sendError', 'logMsg', 'Buffer', 'sessionStartGate', 'sessionStopVersions', 'cronRuntime', 'ensureWatcher', 'handleSendCommand', 'hostRuntime', 'isJournalSid', 'requireBudgetAllowance', 'cliArgvFiles', 'demoQuiesce', 'shellSetupOfStart', 'passwdReady', 'refuseHandedOverHome',
+    // The machine's place of a session while it starts (start-places.ts), left again however the start ends.
+    const leavePlace = vi.fn()
+    const holdPlace = vi.fn(() => leavePlace)
+    const run = new Function('sessions', 'process', 'fs', 'core', 'chainFifoWrite', 'addSubscriber', 'sendOk', 'sendError', 'logMsg', 'Buffer', 'sessionStartGate', 'sessionStopVersions', 'cronRuntime', 'ensureWatcher', 'handleSendCommand', 'hostRuntime', 'isJournalSid', 'requireBudgetAllowance', 'cliArgvFiles', 'demoQuiesce', 'shellSetupOfStart', 'passwdReady', 'refuseHandedOverHome', 'holdPlace',
       js + '\nreturn cmdStart')(
       sessions, { kill, env: {} }, { existsSync: () => true }, { handleSendCommand: send }, fifo,
       addSubscriber, sendOk, sendError, () => {}, Buffer,
@@ -285,7 +288,7 @@ describe('daemon wiring: session reap, registry, orphan poll, send paths and str
       // The start's args go through the real inline step (hook-files-v1) first.
       createCliArgvFiles({ fs, path, crypto, dir: '/nonexistent/argv' }), { fenced: false },
       // The host's shell_setup and the passwd read the replace path asks before its gate (session-shell.ts).
-      () => '', async () => {}, refuseHandedOverHome,
+      () => '', async () => {}, refuseHandedOverHome, holdPlace,
     )
     const command = { sid: 'sid', args: ['fixture-cli'], cwd: '/fixture', resume: true, message: '' }
     const result = await run({}, 1, { ...command, deferMessage: true })
@@ -302,6 +305,8 @@ describe('daemon wiring: session reap, registry, orphan poll, send paths and str
     expect(refuseHandedOverHome).toHaveBeenCalledExactlyOnceWith('sid', '/fixture')
     await expect(run({}, 2, command)).rejects.toThrow('replace path reached')
     expect(ensureClaude).toHaveBeenCalledOnce()
+    expect(holdPlace.mock.calls).toEqual([['sid'], ['sid']])
+    expect(leavePlace).toHaveBeenCalledTimes(2)
   })
 
   it("daemon: spawn the CLI's stdout fd in append mode (marker-clobber defense)", () => {

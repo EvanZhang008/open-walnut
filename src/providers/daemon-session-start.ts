@@ -6,7 +6,7 @@
  * the registry write-ahead and the first message.
  *
  * Created once per runtime by createDaemonRuntime (daemon-standalone.ts), at the place this code
- * had in its body; every native start comes through startSessionProcess (the start command, turn
+ * had in its body; every native start comes through startInItsPlace, its startSessionProcess to the runtime (the start command, turn
  * retries, host and bridge resumes, offline asks). The code is the runtime's as it was; deps carry
  * the runtime's own names.
  */
@@ -167,7 +167,7 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     const result = await sessionStartGate.run(sid, () => {
       if (!cmd.resume && fs.existsSync(cancelledStartPath(sid))) throw new Error('Initial start was cancelled; retry task_start on the same task')
       if (!current()) throw Object.assign(new Error('start: stop request superseded this start'), { code: 'SESSION_STOP_SUPERSEDED' })
-      return startSessionProcess(cmd, undefined, current)
+      return startInItsPlace(cmd, undefined, current)
     })
       .catch((error) => {
         if (error?.code === 'SESSION_STOP_SUPERSEDED') return null
@@ -206,12 +206,12 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
   }
 
   /** Every native start comes here, so each one is counted while it is under way (start-places.ts). */
-  async function startSessionProcess(cmd: Record<string, unknown>, isCurrent?: () => boolean, canStart?: () => boolean) {
+  async function startInItsPlace(cmd: Record<string, unknown>, isCurrent?: () => boolean, canStart?: () => boolean) {
     const leave = holdPlace(String(cmd.sid ?? ''))
-    try { return await startProcess(cmd, isCurrent, canStart) } finally { leave() }
+    try { return await startSessionProcess(cmd, isCurrent, canStart) } finally { leave() }
   }
 
-  async function startProcess(cmd: Record<string, unknown>, isCurrent?: () => boolean, canStart?: () => boolean) {
+  async function startSessionProcess(cmd: Record<string, unknown>, isCurrent?: () => boolean, canStart?: () => boolean) {
     // A template's hook texts (hook-files-v1) go back into its settings: the registry keeps the inline
     // form an older daemon re-spawns after a rollback (cli-argv-files-core.ts inlineArgs).
     if (Array.isArray(cmd.args)) cmd = { ...cmd, args: cliArgvFiles.inlineArgs(cmd.args.map(String)) }
@@ -797,5 +797,5 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     throw Object.assign(new Error(refusal.error), refusal)
   }
 
-  return { cmdStart, startSessionProcess }
+  return { cmdStart, startSessionProcess: startInItsPlace }
 }
