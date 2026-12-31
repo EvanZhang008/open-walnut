@@ -72,10 +72,11 @@ export function repliesOf(t: OrgThread, said: PartRow): readonly KeptReply[] {
   }
   const own = of(row.replies), beside = of(row.beside), its = named([...own, ...beside]);
   if (its.length) return its;
-  if (!own.length) return beside.length === 1 ? beside : [];
+  const gone = [...(row.replies ?? []), ...(row.beside ?? [])].some((id) => !byId.has(id));
+  if (!own.length) return !gone && beside.length === 1 ? beside : [];
   // Its Request holds none of the turn's several answers now: only the turn's last card is surely its own words.
   const last = !row.below?.some((k) => k.startsWith(`${Date.parse(row.turnAt ?? row.at)}|`));
-  return !reqs.size || !beside.length || last ? own : [];
+  return !reqs.size || (!gone && (!beside.length || last)) ? own : [];
 }
 
 /** What a card says, as the cards above it in the chat hear it: each reply it is, and the turn that said it. Pure. */

@@ -226,7 +226,7 @@ const ackRead = (t: OrgThread, ackId: string, at: number): boolean => boxReadByH
 export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: number, row: PartRow, part: { closed: boolean }, byReply = false): PartStanding {
   if (!row.at || row.streaming || !part.closed) return { answer: null, foot: null };
   const all = foundBoxesOf(t, shared, now);
-  const reply = cardReplyOf(t, row), hit = hitOf(t, all, row, reply), kept = byReply ? reply : undefined, said = kept && { said: kept.said, of: kept.id };
+  const reply = cardReplyOf(t, row), hit = byReply && !reply && (row.replies || row.beside) ? undefined : hitOf(t, all, row, reply), kept = byReply ? reply : undefined, said = kept && { said: kept.said, of: kept.id };
   if (kept?.named) {
     const [ack = null, ...also] = kept.acks, { key, ref } = kept.named;
     const answer: PartAnswer = { box: hit?.b.key ?? key.id, ack, ...(also.length ? { also } : {}), names: [key.id, ...also.map((k) => k.id)], ...(hit && hit.b.ackId !== hit.b.key ? { ackId: hit.b.ackId } : {}), replies: [ref] };
@@ -248,6 +248,7 @@ export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: n
     if (answer.ack) return { answer, foot: 'ack', filedAt: filedAt(hit.b), ...said };
     const ids = [hit.b.ackId, ...(answer.names ?? [])];
     const acked = ids.some((id) => ackRead(t, id, filedAt(hit.b)));
+    if (kept && !kept.end) return { answer, foot: 'kept', ...said };
     if (!hit.open) return { answer, foot: 'read', how: acked ? 'acknowledged' : 'read' };
     // Open with nothing to press: read where the store records his read of it (his press, which may
     // close the card; an answer's known mark), else its words are on the card with no key.

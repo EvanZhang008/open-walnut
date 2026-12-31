@@ -16,7 +16,7 @@ import type { OrgThread } from '@/api/org-threads';
 import type { ServedStatus5 } from '@/components/org/conversation-status';
 import type { SessionHistoryMessage } from '@/types/session';
 import { hisWordsOn } from './chat-card-reply-model';
-import { repliesOf } from './chat-card-stored-reply';
+import { keepsReply, repliesOf } from './chat-card-stored-reply';
 import { cardThreadsOf, filedOn, rowThreadsOf } from './chat-thread-card-model';
 import { threadNow } from './hidden-card-lines-model';
 import type { cardRowsOf } from './kept-cards';
@@ -41,6 +41,7 @@ export interface OlderFolded { read: boolean; copies: number[]; handled: number[
 /** Every reply row `m` said on `thread`, as `t` keeps them: a row folds only once all of them are over. */
 const keptBy = (t: OrgThread, m: SessionHistoryMessage, thread: string) => {
   const { replies, beside, ...when } = filedOn(cardThreadsOf(m), t.id, thread);
+  if ([...(replies ?? []), ...(beside ?? [])].some((id) => !keepsReply(t, [id]))) return [];
   return repliesOf(t, { at: m.timestamp ?? '', id: replyIdOf(m), streaming: false, ...when, ...(replies || beside ? { replies: [...(replies ?? []), ...(beside ?? [])] } : {}) }).map((x) => x.r);
 };
 

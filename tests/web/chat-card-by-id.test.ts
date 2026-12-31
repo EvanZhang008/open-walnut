@@ -9,6 +9,7 @@ import { status5Of } from '../../src/core/org/thread-status5'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { cardGreyOf } from '../../web/src/components/sessions/chat-thread-card-grey'
 import { NOTHING_WORD, answeredItsAsk, keepsReply, saidKeysOf, type PartRow } from '../../web/src/components/sessions/chat-card-stored-reply'
+import { olderFolded } from '../../web/src/components/sessions/card-rows'
 import { filedOn, lightPartOf, partStandingOf, type PartStanding } from '../../web/src/components/sessions/chat-thread-card-model'
 
 const NOW = Date.parse('2026-01-05T12:00:00.000Z')
@@ -189,5 +190,37 @@ describe('what a card says is what the server says of its reply', () => {
   it('one he snoozed waits, with its time', () => {
     const until = new Date(NOW + 3_600_000).toISOString()
     expect(card(thread([[reply(1, 40, 'Bed one is dug.', { snoozed: { at: at(3), until } })]]), { replies: [ID(1)] }).said).toMatchObject({ status: 'wait', until })
+  })
+})
+
+describe('one of the turn\'s replies is not on this thread any more: the one that is left is not taken for it', () => {
+  const both = { replies: [ID(1)], beside: [ID(2)], turnAt: at(40) }
+
+  it('the other left with a split: its card says nothing and presses nothing, read or not', () => {
+    for (const act of [{}, his('ack')]) {
+      const t = thread([[reply(1, 40, 'Bed one is dug.', act)]])
+      const s = card(t, { ...both, of: { continues: [2] } })
+      expect(s.answer).toBeNull()
+      expect(s.foot).toBe('kept')
+      expect(card(thread([[reply(2, 40, 'Bed two is raked.', act)]]), both), 'its own left').toEqual({ answer: null, foot: 'kept' })
+    }
+  })
+
+  it('and its row does not fold as handled', () => {
+    const t = thread([[reply(1, 40, 'Bed one is dug.', his('ack'))]])
+    const older = [{ key: 0, thread: t.id, words: 'Bed two is raked.', span: { from: Date.parse(at(41)), to: Date.parse(at(40)) }, again: [], oneTurn: false }]
+    const rows = (over: object) => [{ role: 'assistant', text: 'x', timestamp: at(41), msgId: 'msg-1', wrote: [{ id: t.id, title: 'Beds', ...over }] }]
+    const folds = (over: object) => olderFolded(older as never, rows(over) as never, [t]).handled
+    expect(folds({ replies: [ID(1)], turnAt: at(40) }), 'all of the row is here and handled').toEqual([0])
+    expect(folds(both)).toEqual([])
+  })
+
+  it('a row from before the ids that may be either of two is not told by the box of its time', () => {
+    const a = (min: number, text: string) => ({ answer: { text, at: at(min), part: true, filedAt: at(min) } })
+    for (const act of [{}, his('ack')]) {
+      const t = thread([[reply(1, 40, 'Bed one is dug.'), reply(3, 10, 'Bed one is watered.')], [reply(2, 40, 'Bed two is raked.', act)]])
+      Object.assign(t.messages[0]!, a(10, 'Bed one is watered.')); Object.assign(t.messages[1]!, a(40, 'Bed two is raked.'))
+      expect(card(t, { beside: [ID(1), ID(2)], turnAt: at(40) }), 'white, and its key marks this card alone').toEqual({ answer: null, foot: 'updated' })
+    }
   })
 })
