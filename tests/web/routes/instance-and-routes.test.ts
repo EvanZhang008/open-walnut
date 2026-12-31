@@ -336,6 +336,15 @@ describe('server.devices.* relayed from the companion (primary side)', () => {
       .toEqual({ ok: true, result: { name: null, revoked: false, refused: false } })
   })
 
+  it('revoke-by-hash that overtakes its adopt (a slow relay, the companion\'s queue running meanwhile): the late adopt is refused, the token stays out', async () => {
+    const token = crypto.randomBytes(16).toString('hex')
+    expect(await handleSessionControlRelay('server.devices.revoke-by-hash', '__server__', { tokenHash: sha(token) }))
+      .toEqual({ ok: true, result: { name: null, revoked: false, refused: false } })
+    expect(await handleSessionControlRelay('server.devices.adopt', '__server__', { name: 'late-phone', tokenHash: sha(token), platform: 'ios' }))
+      .toMatchObject({ ok: false, error: 'this pairing was revoked here', errorKind: 'bad_request' })
+    expect((await get('/api/v1/tasks', bearer(token))).status).toBe(401)
+  })
+
   it('revoke-by-hash of the oldest pairing here, a Mac paired over the LAN, removes it: this Mac has no owner but itself (F-B)', async () => {
     const file = path.join(WALNUT_HOME, 'auth.json')
     const saved = await fs.readFile(file, 'utf-8')

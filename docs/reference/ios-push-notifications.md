@@ -365,6 +365,8 @@ the queue: the same `auth.json` write that removes a pairing records its token
 hash in `revokedHashes`, on each box that removes it. That token never
 authenticates there again, and the hash is never adopted back, even when the
 other box kept its copy (its removal was refused, or given up on after seven days).
+A box asked to remove a copy it does not have records the hash the same way: the
+copy may still be on its way, and is refused when it arrives after its own removal.
 The sidecar `auth.json.bak` carries the list too, and a lost `auth.json` is
 recovered from it even when no pairing is left on the box.
 

@@ -54,8 +54,9 @@ export async function handleDevicesRelayAction(
         // The revoke removes the push rows the phone registered here as itself
         // (over the LAN route) too: device-auth.ts revokePairing owns that for
         // every revoke. When nothing was removed, `refused` says whether the
-        // twin is still here with its token working (the companion must not
-        // count that done) or is simply not here (done).
+        // companion must ask again (the twin is still here with its token
+        // working, or its hash could not be recorded as revoked) or it is
+        // simply not here, and refused from now on (done).
         const { name, refused } = await revokeAdopted(p.tokenHash)
         return name !== null ? { name, revoked: true } : { name, revoked: false, refused }
       }

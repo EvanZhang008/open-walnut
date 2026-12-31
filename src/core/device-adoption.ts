@@ -15,11 +15,15 @@
  *    existing record is never replaced, rotated or renamed;
  *  - never a machine credential, and neither a phone nor an API key can adopt
  *    (the same rule as pairing a new device: deviceChangeDecision 'create');
- *  - never a hash revoked here (auth.json `revokedHashes`), however long ago.
+ *  - never a hash revoked here or by the other box (auth.json `revokedHashes`),
+ *    however long ago.
  *
  * Revoking works by hash in the other direction: a revoke on one box removes
  * the twin on the other, so "remove this phone" holds everywhere. Each box
  * records the hash as revoked in the same write, so neither ever takes it back.
+ * The box asked for a twin it does not have records the hash too: the adoption
+ * may still be on its way, and one that landed after its own removal would keep
+ * the revoked token working here with nothing left to remove it.
  */
 
 import { isCompanion } from './server-role.js'
@@ -32,6 +36,7 @@ import {
   deviceChangeDecision, hasOwnerRights, newDeviceId, platformFromInfo,
   type DeviceActor, type DevicePlatform,
 } from './device-actor.js'
+import { recordRevokedUnlessPaired } from './device-store.js'
 import type { PushRevokeOutcome } from './push/device-revoke.js'
 import { twinRemovalPending } from './devices/revoke-queue.js'
 
@@ -189,15 +194,27 @@ export async function revokeAdoptedByHash(tokenHash: unknown): Promise<string | 
  * the owner's rights (device-actor.ts hasOwnerRights: on a companion that is
  * the Mac itself, and removing it would cut the Mac's git sync and bridge; on
  * the Mac, the rule of the builds before owners were recorded, the pairing that
- * owns machine credentials there). A pairing that is not here is done; a
- * refusal is not, and says so (`refused`), so the box that asked does not take
- * it for a removal.
+ * owns machine credentials there). A pairing that is not here is done once its
+ * hash is recorded as revoked, so it cannot arrive later; a refusal is not done,
+ * and says so (`refused`), so the box that asked does not take it for a removal.
  */
 export async function revokeAdopted(tokenHash: unknown): Promise<RevokeByHashOutcome & { push: PushRevokeOutcome | null }> {
   if (!isTokenHash(tokenHash)) throw new AdoptionError('token_hash must be 64 lowercase hex characters')
   const reg = await readDeviceRegistry()
   const record = reg.devices.find((d) => d.tokenHash === tokenHash)
-  if (!record) return { name: null, refused: false, push: null }
+  if (!record) {
+    let noted: Awaited<ReturnType<typeof recordRevokedUnlessPaired>> | 'failed' = 'failed'
+    try {
+      noted = await recordRevokedUnlessPaired(tokenHash)
+    } catch (err) {
+      log.web.warn('device-adoption: could not record a pairing the other box revoked', { error: err instanceof Error ? err.message : String(err) })
+    }
+    // Its copy landed since the read above.
+    if (noted === 'paired') return revokeAdopted(tokenHash)
+    // Not recorded is not done: said as a refusal, which the other box asks again after (it takes
+    // an error over the bridge for a final answer, device-twins.ts revokeOnPrimary).
+    return { name: null, refused: noted !== 'recorded', push: null }
+  }
   if (record.kind === 'machine' || hasOwnerRights(reg, record, isCompanion())) {
     log.web.warn('device-adoption: a revoke by hash was refused: that pairing is not a twin this box may remove', {
       name: record.name, machine: record.kind === 'machine',

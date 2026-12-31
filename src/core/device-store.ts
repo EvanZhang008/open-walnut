@@ -234,6 +234,10 @@ export interface AuthFile {
    * locked write that removes it. Such a token never authenticates here again,
    * and the other box's copy of it is never adopted back (device-adoption.ts):
    * that box may still hold it when its removal was refused or given up on.
+   * Also a hash the other box revoked before its copy ever got here
+   * (recordRevokedUnlessPaired). Kept for good, a choice of ours: a copy can be
+   * on its way for as long as this box sleeps, so no age is safe to forget at,
+   * and the list grows by one line per revoke.
    */
   revokedHashes?: string[]
 }
@@ -591,6 +595,28 @@ export async function readAuthForCheck(): Promise<{ auth: AuthFile; from: 'auth'
   if (main.kind === 'ok') return { auth: main.auth, from: 'auth' }
   const bak = await readAuthFile(authBackupPath())
   return bak.kind === 'ok' && holdsSomething(bak.auth) ? { auth: bak.auth, from: 'backup' } : null
+}
+
+/**
+ * The other box revoked `hash`, and no pairing here has it: record it as revoked, so a copy of that
+ * pairing still on its way is refused when it lands (device-adoption.ts). The look and the write
+ * share one lock, so a copy lands either before (`paired`: the caller revokes it) or after (refused).
+ * `unreadable`: auth.json does not parse, or only its .bak reads, so "no pairing has it" is not
+ * known. Nothing is written then: a removal the other box repeats every minute must not be what sets
+ * aside a file an operator may recover (updateAuth would).
+ */
+export async function recordRevokedUnlessPaired(hash: string): Promise<'recorded' | 'paired' | 'unreadable'> {
+  return withFileLock(authFilePath(), async () => {
+    const loaded = await loadAuth()
+    if (loaded.devices.some((d) => d.tokenHash === hash)) return 'paired'
+    if (unreadableLoads.has(loaded) || backupLoads.has(loaded)) return 'unreadable'
+    if (loaded.revokedHashes?.includes(hash)) return 'recorded'
+    upgrade(loaded)
+    const auth: LockedAuth = { ...loaded, owner: loaded.owner ?? null }
+    tombstone(auth, [hash])
+    await saveAuth(fileOf(auth))
+    return 'recorded'
+  })
 }
 
 /** Run `fn` holding the auth.json lock (every writer takes it). `timeoutMs`: as withFileLock. */

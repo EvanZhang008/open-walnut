@@ -4,7 +4,8 @@
  *
  * The rules pinned here: the same hash twice changes nothing; a taken name gets
  * a suffix and the existing record is never touched; a phone cannot adopt; a
- * revoke by hash removes exactly that pairing and is heard like any revoke.
+ * revoke by hash removes exactly that pairing and is heard like any revoke; one
+ * that arrives before the copy it is meant for keeps that copy out.
  * auth.json lives in the mocked WALNUT_HOME, written fresh for every case.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -19,6 +20,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import {
   createDevice, getInstanceId, listDevices, onCredentialsRevoked, verifyDeviceToken, _resetDeviceAuthForTesting,
 } from '../../src/core/device-auth.js'
+import { withAuthLock } from '../../src/core/device-store.js'
 import { AdoptionError, adoptDeviceRecord, revokeAdopted, revokeAdoptedByHash } from '../../src/core/device-adoption.js'
 
 const sha = (t: string) => crypto.createHash('sha256').update(t, 'utf-8').digest('hex')
@@ -204,6 +206,86 @@ describe('revokeAdoptedByHash', () => {
     expect(await revokeAdopted(sha(machineTok))).toMatchObject({ name: null, refused: true })
     expect(await records()).toHaveLength(1)
     await expect(revokeAdoptedByHash('nope')).rejects.toBeInstanceOf(AdoptionError)
+  })
+})
+
+describe('a revoke by hash that arrives before the copy it is meant for', () => {
+  const NOT_HERE = { name: null, refused: false, push: null }
+  const onDisk = async () => JSON.parse(await raw()) as { devices: Rec[]; revokedHashes?: string[] }
+
+  for (const adoptedFrom of ['cloud', 'primary'] as const) {
+    it(`the late copy from the ${adoptedFrom} is refused, for good, and its token never works here`, async () => {
+      const keep = await createDevice('keep-phone')
+      const token = tok()
+      expect(await revokeAdopted(sha(token))).toEqual(NOT_HERE)
+      const late = { name: 'my-phone', tokenHash: sha(token), adoptedFrom }
+      await expect(adoptDeviceRecord(late)).rejects.toThrow(/revoked here/)
+      _resetDeviceAuthForTesting() // a restart: the answer is on disk
+      await expect(adoptDeviceRecord(late)).rejects.toBeInstanceOf(AdoptionError)
+      expect(await verifyDeviceToken(token)).toBeNull()
+      expect((await records()).map((d) => d.name)).toEqual(['keep-phone'])
+      // Nobody else pays for it.
+      expect(await verifyDeviceToken(keep.token)).toEqual({ name: 'keep-phone' })
+      expect(await adoptDeviceRecord({ ...late, tokenHash: sha(tok()) })).toEqual({ name: 'my-phone', adopted: true })
+    })
+  }
+
+  it('on a box with no pairing at all; asked again it writes nothing', async () => {
+    const token = tok()
+    expect(await revokeAdopted(sha(token))).toEqual(NOT_HERE)
+    expect(await onDisk()).toMatchObject({ devices: [], revokedHashes: [sha(token)] })
+    const before = await raw()
+    expect(await revokeAdopted(sha(token))).toEqual(NOT_HERE)
+    expect(await raw()).toBe(before)
+  })
+
+  it('a copy that lands while the revoke is looking is removed, not left', async () => {
+    await createDevice('keep-phone')
+    const token = tok()
+    const read = vi.spyOn(fs, 'readFile')
+    let revoking!: ReturnType<typeof revokeAdopted>
+    try {
+      await withAuthLock(async () => {
+        const auth = await onDisk()
+        read.mockClear()
+        revoking = revokeAdopted(sha(token))
+        // It has looked and found nothing; now it waits for the lock, and the copy lands first.
+        await read.mock.results[0].value
+        auth.devices.push({ name: 'my-phone', id: 'd00000000000000c3', tokenHash: sha(token), createdAt: new Date().toISOString(), adoptedFrom: 'cloud' })
+        await fs.writeFile(`${authFile()}.new`, JSON.stringify(auth), { mode: 0o600 })
+        await fs.rename(`${authFile()}.new`, authFile())
+      })
+      expect(await revoking).toMatchObject({ name: 'my-phone', refused: false })
+    } finally {
+      read.mockRestore()
+    }
+    expect(await verifyDeviceToken(token)).toBeNull()
+    expect((await records()).map((d) => d.name)).toEqual(['keep-phone'])
+  })
+
+  it('what cannot be recorded is not done: refused, so the other box asks again', async () => {
+    await createDevice('keep-phone')
+    const token = tok()
+    const rename = vi.spyOn(fs, 'rename').mockRejectedValue(new Error('disk full'))
+    try {
+      expect(await revokeAdopted(sha(token))).toMatchObject({ name: null, refused: true })
+    } finally {
+      rename.mockRestore()
+    }
+    expect(await revokeAdopted(sha(token))).toEqual(NOT_HERE)
+    await expect(adoptDeviceRecord({ name: 'my-phone', tokenHash: sha(token), adoptedFrom: 'cloud' })).rejects.toThrow(/revoked here/)
+  })
+
+  it('an auth.json that does not parse: not known to be absent, so refused, and the file is left for the operator', async () => {
+    await createDevice('keep-phone')
+    const backup = await fs.readFile(`${authFile()}.bak`, 'utf-8')
+    await fs.writeFile(authFile(), '{ not json', { mode: 0o600 })
+    expect(await revokeAdopted(sha(tok()))).toMatchObject({ name: null, refused: true }) // only the .bak reads
+    await fs.rm(`${authFile()}.bak`)
+    expect(await revokeAdopted(sha(tok()))).toMatchObject({ name: null, refused: true }) // nothing reads
+    expect(await raw()).toBe('{ not json')
+    expect((await fs.readdir(WALNUT_HOME)).filter((n) => n.includes('unreadable'))).toEqual([])
+    expect(backup).toContain('keep-phone')
   })
 })
 
