@@ -84,6 +84,9 @@ SOURCES=(
   src/providers/daemon-cron-replay.ts
   src/providers/daemon-session-replay.ts
   src/providers/daemon-idle-scan.ts
+  src/providers/daemon-pod-quiet.ts
+  src/providers/pod-what-runs.ts
+  src/pods/quiet.ts
   src/providers/daemon-cloud-bridge.ts
   src/providers/daemon-bridge-relays.ts
   src/providers/daemon-spawn-journal.ts

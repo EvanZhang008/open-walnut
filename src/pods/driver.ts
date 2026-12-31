@@ -28,6 +28,11 @@ export interface PodDriver {
   wake(name: string): Promise<void>
   /** Back to the last state kept, awake. Only with the 'recover' capability. */
   recover?(name: string): Promise<void>
+  /**
+   * How long each of these awake pods has had nothing to do, in ms, asked now (quiet.ts). One at work, one
+   * that cannot say and one that did not answer are left out: none of them may be put to sleep unasked.
+   */
+  quietFor?(names: string[]): Promise<Map<string, number>>
   /** Delete it and everything it kept, for good. */
   close(name: string): Promise<void>
   /** A small text kept in the cluster across the controller's restarts (the month's estimate). */

@@ -5,7 +5,6 @@
   "awakeUsdPerHour": 0.28,
   "keptUsdPerGbMonth": 0.08,
   "tailMinutes": 3,
-  "leaderGoneMinutes": 120,
   "namespace": "walnut-tasks",
   "spec": {
     "failedPodPolicy": "Recreate",

@@ -113,7 +113,7 @@ async function run(host: string, script: string, args: string[], timeoutMs: numb
   return runScriptOnHost(host, { script, args, timeoutMs, maxOutputBytes: 64 * 1024 })
 }
 
-/** What runs in it besides Walnut itself (at most 5 lines); null: it did not say. */
+/** What runs in it besides Walnut itself; null: it did not say. */
 export async function whatRunsIn(name: string): Promise<string[] | null> {
   try {
     const r = await run(name, WHAT_RUNS, [], 15_000)

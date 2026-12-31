@@ -9,7 +9,7 @@ import { Workers } from '../../../src/pods/substrate-workers.js'
 const MIN = 60_000
 
 /** A Substrate that keeps actors in memory and records what it was asked. */
-function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: boolean; scaling?: boolean; paused?: (t: number) => void } = {}) {
+function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: boolean; quiet?: (actor: string) => Promise<number>; scaling?: boolean; paused?: (t: number) => void } = {}) {
   const actors = new Map<string, { state: string; worker?: string; crash?: string; stored?: boolean; uploading?: boolean }>()
   /** What a resume says of a snapshot it cannot read, as often as `left`. */
   let unread: { why: string; left: number } | undefined
@@ -59,6 +59,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
     ...(opts.scaling ? { workers: new Workers({ namespace: 'tasks', pool: 'tasks', spare: 1, downAfterMinutes: 5 }, kube, () => {}, () => clock.t) } : {}),
     ate, atespace: 'tasks', template: 'task-1', egressRules: [{ any: 1 }], snapshotGb: 2, saveEveryMs: opts.saveEveryMs ?? 15 * MIN, firstSaveMs: opts.firstSaveMs ?? 5 * MIN,
     notes: { load: async (k) => notes.get(k) ?? null, save: async (k, t) => { notes.set(k, t) } }, log: () => {}, now: () => clock.t, pause: async (ms) => { await onPause?.(); clock.t += ms; opts.paused?.(clock.t) },
+    ...(opts.quiet ? { askQuiet: opts.quiet } : {}),
     sendInvite: async (_actor, invite) => { invites.push(invite); return opts.invited !== true },
   })
   const driver = start()
@@ -85,6 +86,18 @@ describe('the Substrate backend', () => {
     const f = fake()
     await expect(f.driver.open('pod-abc-123', { ...REQ, taskId: 'ABC_123' })).rejects.toThrow('does not fit')
     expect(f.calls).toEqual([])
+  })
+
+  it('asks how long a pod is idle only of one that runs with no change under way: a question would wake any other', async () => {
+    const asked: string[] = []
+    const f = fake({ quiet: async (a) => { asked.push(a); if (a === 'pod-old') throw new Error('refused'); return a === 'pod-busy' ? 0 : 5 * MIN } })
+    for (const n of ['pod-idle', 'pod-busy', 'pod-old', 'pod-going']) f.actors.set(n, { state: 'ACTOR_STATE_RUNNING', worker: 'w1' })
+    f.actors.set('pod-asleep', { state: 'ACTOR_STATE_SUSPENDED' })
+    f.holdCalls(); await f.driver.sleep('pod-going'); await f.settle()
+    const all = [...f.actors.keys(), 'pod-gone']
+    expect([...await f.driver.quietFor(all)]).toEqual([['pod-idle', 5 * MIN]])
+    expect(asked.sort()).toEqual(['pod-busy', 'pod-idle', 'pod-old'])
+    f.release(); await f.settle()
   })
 
   it('sleeps, and wakes', async () => {

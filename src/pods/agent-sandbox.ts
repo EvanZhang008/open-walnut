@@ -11,6 +11,7 @@ import { randomInt } from 'node:crypto'
 import { PodsError, type OpenRequest, type PodState } from './protocol.js'
 import type { DriverPod, PodDriver } from './driver.js'
 import type { Kube } from './kube.js'
+import { QUIET_FILE, QUIET_FRESH_S } from './quiet.js'
 
 const API = '/apis/agents.x-k8s.io/v1beta1'
 const TASK = 'openwalnut.dev/task'
@@ -25,9 +26,10 @@ export interface AgentSandboxConfig {
 
 interface Meta { name: string; creationTimestamp?: string; deletionTimestamp?: string; labels?: Record<string, string>; annotations?: Record<string, string> }
 interface Condition { type: string; status: string; reason?: string; message?: string; lastTransitionTime?: string }
-interface Sandbox { metadata: Meta; spec?: { operatingMode?: string }; status?: { conditions?: Condition[] } }
+interface Container { name?: string; image?: string; [k: string]: unknown }
+interface Sandbox { metadata: Meta; spec?: { operatingMode?: string; podTemplate?: { spec?: { containers?: Container[] } } }; status?: { conditions?: Condition[] } }
 interface ContainerState { waiting?: { reason?: string; message?: string }; terminated?: { reason?: string } }
-interface Pod { metadata: Meta & { uid?: string; ownerReferences?: Array<{ name: string }> }; status?: { phase?: string; conditions?: Condition[]; containerStatuses?: Array<{ state?: ContainerState }> } }
+interface Pod { metadata: Meta & { uid?: string; ownerReferences?: Array<{ name: string }> }; status?: { phase?: string; conditions?: Condition[]; containerStatuses?: Array<{ name?: string; ready?: boolean; state?: ContainerState }> } }
 interface Claim { metadata: Meta; spec?: { resources?: { requests?: { storage?: string } } }; status?: { phase?: string; capacity?: { storage?: string } } }
 interface SeLinux { seLinuxOptions?: { level?: string } }
 interface KubeEvent { involvedObject?: { uid?: string }; message?: string; firstTimestamp?: string; lastTimestamp?: string; eventTime?: string }
@@ -38,6 +40,8 @@ const DISK_GONE = /\bInvalidVolume\.NotFound\b/
 const DISK_GONE_MS = 60_000
 /** The cluster tries the attach again every two minutes at most: an older answer is of a disk since put right. */
 const ANSWER_OLD_MS = 5 * 60_000
+/** The list is read every minute at least (controller.ts tick). */
+const UNREAD_MS = 3 * 60_000
 const STUCK = 'Its disk no longer exists in the cloud.'
 
 /** Waiting for its disk this long: whether the disk still exists is worth asking. */
@@ -75,6 +79,38 @@ export function gb(q: string | undefined): number | undefined {
   switch (m[2]) { case 'Ti': case 'T': return n * 1024; case 'Mi': case 'M': return n / 1024; case undefined: return n / 1024 ** 3; default: return n }
 }
 
+const QUIET = 'walnut-quiet'
+/**
+ * The second container of a pod: it does nothing, and is ready unless the pod says it is idle (quiet.ts).
+ * So the pod list this program reads anyway tells an idle pod from one at work, with no way into the pod
+ * and no new permission. A pod whose process manager says nothing (an older one, one that stopped) is
+ * ready: at work. It shares only /tmp, and names no SELinux level: the pod's own holds for it.
+ */
+function quietContainer(containers: Container[]): Container | null {
+  const image = containers[0]?.image
+  if (!image || containers.some((c) => c.name === QUIET)) return null
+  return {
+    name: QUIET, image, command: ['/usr/bin/tini', '--', 'sleep', 'infinity'],
+    resources: { requests: { cpu: '10m', memory: '16Mi' }, limits: { memory: '64Mi' } },
+    securityContext: { runAsUser: 1000, runAsNonRoot: true, readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
+    readinessProbe: {
+      exec: { command: ['sh', '-c', `[ -z "$(find ${QUIET_FILE} -newermt '-${QUIET_FRESH_S} seconds' 2>/dev/null)" ]`] },
+      // Three in a row: one that ran out of time on a loaded machine says nothing.
+      periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3, successThreshold: 1,
+    },
+    volumeMounts: [{ name: 'tmp', mountPath: '/tmp', readOnly: true }],
+  }
+}
+
+/** Not ready for the one reason that it is idle. */
+function idle(pod: Pod): boolean {
+  if (pod.status?.phase !== 'Running' || pod.metadata.deletionTimestamp) return false
+  const all = pod.status.containerStatuses ?? []
+  const ready = pod.status.conditions?.find((c) => c.type === 'Ready')
+  return ready?.status === 'False' && ready.reason === 'ContainersNotReady' && all.length > 1
+    && all.every((c) => (c.name === QUIET ? c.ready === false && !!(c.state as { running?: unknown } | undefined)?.running : c.ready === true))
+}
+
 /** What a Sandbox and its pod say together. */
 export function stateOf(sb: Sandbox, pod: Pod | undefined): { state: PodState; since?: string; message?: string } {
   if (sb.metadata.deletionTimestamp) return { state: 'closing', since: sb.metadata.deletionTimestamp }
@@ -86,7 +122,8 @@ export function stateOf(sb: Sandbox, pod: Pod | undefined): { state: PodState; s
   const cond = (t: string) => pod.status?.conditions?.find((c) => c.type === t)
   const ready = cond('Ready')
   if (ready?.status === 'True') return { state: 'awake', since: ready.lastTransitionTime }
-  const waiting = pod.status?.containerStatuses?.[0]?.state?.waiting
+  if (idle(pod)) return { state: 'awake' }
+  const waiting = (pod.status?.containerStatuses?.find((c) => c.name !== QUIET) ?? pod.status?.containerStatuses?.[0])?.state?.waiting
   if (waiting?.reason && /ErrImagePull|ImagePullBackOff|InvalidImageName|CreateContainer\w*Error|CrashLoopBackOff/.test(waiting.reason)) return { state: 'failed', since, message: `${waiting.reason}: ${waiting.message ?? 'the pod cannot start'}`.slice(0, 300) }
   if (cond('PodScheduled')?.status !== 'True') return { state: coming, since, message: 'Waiting for a machine.' }
   if (pod.status?.phase !== 'Running') return { state: coming, since, message: 'Its machine is up; the image and the disk are being made ready.' }
@@ -96,7 +133,15 @@ export function stateOf(sb: Sandbox, pod: Pod | undefined): { state: PodState; s
 export class AgentSandboxDriver implements PodDriver {
   readonly backend = 'agent-sandbox'
   readonly capabilities = []
-  constructor(private readonly kube: Kube, private readonly cfg: AgentSandboxConfig) {}
+  /** Since when each pod reads as idle, as this program saw it. */
+  private readonly idleSince = new Map<string, number>()
+  private listedAt = 0
+  constructor(private readonly kube: Kube, private readonly cfg: AgentSandboxConfig, private readonly now: () => number = Date.now) {}
+
+  async quietFor(names: string[]): Promise<Map<string, number>> {
+    await this.list()
+    return new Map(names.flatMap((n) => { const since = this.idleSince.get(n); return since === undefined ? [] : [[n, this.now() - since] as const] }))
+  }
 
   /** Its own disks, by their exact names (`<template>-<sandbox>`): one pod's name can end another's. */
   private claimOf(c: Claim, name: string): boolean {
@@ -112,7 +157,10 @@ export class AgentSandboxDriver implements PodDriver {
       this.kube.get<{ items: Pod[] }>(`/api/v1${this.ns}/pods`),
       this.kube.get<{ items: Claim[] }>(`/api/v1${this.ns}/persistentvolumeclaims`),
     ])
-    const now = Date.now()
+    const now = this.now()
+    // Not read for a while: a pod may have worked in between.
+    if (now - this.listedAt > UNREAD_MS) this.idleSince.clear()
+    this.listedAt = now
     // An install whose role may not read events yet says nothing of a lost disk, as before.
     const events = pods.items.some((p) => waitsForDisk(p, now))
       ? await this.kube.get<{ items: KubeEvent[] }>(`/api/v1${this.ns}/events?fieldSelector=${encodeURIComponent('reason=FailedAttachVolume')}`).then((r) => r.items, () => [])
@@ -125,6 +173,9 @@ export class AgentSandboxDriver implements PodDriver {
       const kept = disks
         .reduce((n, c) => n + (gb(c.status?.capacity?.storage ?? c.spec?.resources?.requests?.storage) ?? 0), 0)
       const st = stateOf(s, pod)
+      if (st.state !== 'awake' || !idle(pod!)) this.idleSince.delete(name)
+      // The pod's own time of its last change too: work between two looks at the list shows only there.
+      else this.idleSince.set(name, Math.max(this.idleSince.get(name) ?? now, Date.parse(pod!.status!.conditions!.find((c) => c.type === 'Ready')!.lastTransitionTime ?? '') || 0))
       if (st.state === 'awake') void this.dropInvite(name)
       // `Lost`: the cluster's own record of the disk is gone.
       const lost = st.state !== 'awake' && st.state !== 'closing' && (disks.some((c) => c.status?.phase === 'Lost') || (waitsForDisk(pod, now) && diskGone(pod!, events, now)))
@@ -145,11 +196,13 @@ export class AgentSandboxDriver implements PodDriver {
     this.dropped.delete(name)
     await this.kube.del(`/api/v1${this.ns}/secrets/${secret}`)
     await this.kube.post(`/api/v1${this.ns}/secrets`, { apiVersion: 'v1', kind: 'Secret', metadata: { name: secret }, stringData: { invite: req.invite } })
-    const spec = structuredClone(this.cfg.spec) as { podTemplate: { metadata?: { labels?: Record<string, string> }; spec: { volumes?: Array<{ name: string }>; securityContext?: SeLinux } } }
+    const spec = structuredClone(this.cfg.spec) as { podTemplate: { metadata?: { labels?: Record<string, string> }; spec: { containers?: Container[]; volumes?: Array<{ name: string }>; securityContext?: SeLinux } } }
     const volumes = (spec.podTemplate.spec.volumes ?? []).filter((v) => v.name !== 'join')
     spec.podTemplate.spec.volumes = [...volumes, { name: 'join', secret: { secretName: secret, optional: true } } as { name: string }]
     const own = spec.podTemplate.spec.securityContext
     spec.podTemplate.spec.securityContext = { ...own, seLinuxOptions: { level: ownLevel(), ...own?.seLinuxOptions } }
+    const quiet = this.canSay(volumes) && quietContainer(spec.podTemplate.spec.containers ?? [])
+    if (quiet) spec.podTemplate.spec.containers!.push(quiet)
     spec.podTemplate.metadata = { ...spec.podTemplate.metadata, labels: { ...spec.podTemplate.metadata?.labels, 'openwalnut.dev/pod': 'task' } }
     try {
       await this.kube.post(`${API}${this.ns}/sandboxes`, {
@@ -163,11 +216,20 @@ export class AgentSandboxDriver implements PodDriver {
     }
   }
 
-  private mode(name: string, operatingMode: 'Running' | 'Suspended', woken: string | null): Promise<unknown> {
-    return this.kube.patch(`${API}${this.ns}/sandboxes/${name}`, { metadata: { annotations: { [WOKEN]: woken } }, spec: { operatingMode } })
+  /** The file is in a /tmp that both containers mount and that goes with the pod. */
+  private canSay(volumes: Array<{ name: string }> | undefined): boolean { return !!volumes?.some((v) => v.name === 'tmp') }
+
+  private mode(name: string, operatingMode: 'Running' | 'Suspended', woken: string | null, spec: object = {}): Promise<unknown> {
+    return this.kube.patch(`${API}${this.ns}/sandboxes/${name}`, { metadata: { annotations: { [WOKEN]: woken } }, spec: { operatingMode, ...spec } })
   }
   async sleep(name: string): Promise<void> { await this.mode(name, 'Suspended', null) }
-  async wake(name: string): Promise<void> { await this.mode(name, 'Running', new Date().toISOString()) }
+  async wake(name: string): Promise<void> {
+    // One opened before pods could say that they are idle gets its second container with the new pod.
+    const pod = (await this.kube.get<Sandbox>(`${API}${this.ns}/sandboxes/${name}`)).spec?.podTemplate?.spec as { containers?: Container[]; volumes?: Array<{ name: string }> } | undefined
+    const quiet = this.canSay(pod?.volumes) && quietContainer(pod?.containers ?? [])
+    // A merge patch takes a list whole; everything else of the template stays as it is.
+    await this.mode(name, 'Running', new Date().toISOString(), quiet ? { podTemplate: { spec: { containers: [...pod!.containers!, quiet] } } } : {})
+  }
 
   async close(name: string): Promise<void> {
     await this.kube.del(`${API}${this.ns}/sandboxes/${name}`)

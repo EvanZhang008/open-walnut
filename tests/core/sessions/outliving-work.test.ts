@@ -200,6 +200,7 @@ const RAW_READERS: Record<string, string> = {
   'src/providers/daemon-standalone.ts': 'the daemon: folds and adopts',
   'src/providers/remote-session-manager.ts': 'nothingToCut asks the daemon whether a restart onto a newer Claude Code would cut a team or a task that an armed cron hides in its keep-alive verdict',
   'src/providers/daemon-idle-scan.ts': 'the daemon\'s keep-alive verdict (deriveSessionProtection) and the idle scan read the fold\'s signals',
+  'src/providers/daemon-pod-quiet.ts': 'whether a pod is idle, for its controller: any of the signals keeps it awake, a /loop included (a sleep ends the CLI it fires in)',
   'src/providers/daemon-session-snapshot.ts': 'the daemon\'s snapshot: the fold\'s cronActive, armed too by the crons on disk',
   'src/providers/stream-fold-core.ts': 'the daemon stream fold',
   'src/core/session-reconcile.ts': 'the server-side fold of a stream tail',

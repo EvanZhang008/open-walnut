@@ -38,7 +38,7 @@ export function podServer(controller: PodController, tokenSha256: string): http.
     void (async () => {
       if (!tokenMatches(req.headers.authorization, tokenSha256)) throw new PodsError(401, 'unauthorized', 'A token is needed')
       const url = new URL(req.url ?? '/', 'http://localhost')
-      if (req.method === 'GET' && url.pathname === '/v1/pods') { const s = await controller.status(); controller.heard(); return s }
+      if (req.method === 'GET' && url.pathname === '/v1/pods') { const s = await controller.status(url.searchParams.get('idle') ?? undefined); controller.heard(); return s }
       const file = /^\/v1\/files\/([^/]+)\/url$/.exec(url.pathname)
       if (req.method === 'POST' && file) { controller.heard(); return controller.fileUrl(file[1], await bodyOf(req) as unknown as FileUrlRequest) }
       const m = /^\/v1\/pods\/([^/]+)\/(open|sleep|wake|recover|close|save-url)$/.exec(url.pathname)

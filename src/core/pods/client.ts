@@ -5,7 +5,7 @@
  */
 import { DEFAULT_CONTROLLER_PORT, PodsError, type PodsErrorCode, type PodsStatus, type FileUrlRequest, type PodView, type SaveUrl, type SaveUrlRequest } from '../../pods/protocol.js'
 import type { PodBackendConfig } from './types.js'
-import { podTokenFile } from './config.js'
+import { DEFAULT_IDLE_SLEEP_MIN, podTokenFile } from './config.js'
 
 const CALL_MS = 20_000
 
@@ -66,7 +66,8 @@ export function podsClient(b: PodBackendConfig): PodsClient {
   }
   const at = (name: string, what: string) => `/v1/pods/${encodeURIComponent(name)}/${what}`
   return {
-    status: () => call('GET', '/v1/pods'),
+    // The controller goes by the same minutes while this machine is away.
+    status: () => call('GET', `/v1/pods?idle=${b.idle_sleep_minutes ?? DEFAULT_IDLE_SLEEP_MIN}`),
     open: (name, req) => call('POST', at(name, 'open'), req),
     sleep: (name) => call('POST', at(name, 'sleep'), {}),
     wake: (name) => call('POST', at(name, 'wake'), {}),

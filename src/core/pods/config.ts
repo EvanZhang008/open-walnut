@@ -1,9 +1,10 @@
 /** config.pods, read. */
 import path from 'node:path'
+import { DEFAULT_IDLE_MINUTES } from '../../pods/protocol.js'
 import type { Config } from '../types.js'
 import type { PodBackendConfig, PodRepoConfig } from './types.js'
 
-export const DEFAULT_IDLE_SLEEP_MIN = 30
+export const DEFAULT_IDLE_SLEEP_MIN = DEFAULT_IDLE_MINUTES
 export const DEFAULT_DELETE_AFTER_DAYS = 2
 
 type PodsPart = Pick<Config, 'pods' | 'experimental'>

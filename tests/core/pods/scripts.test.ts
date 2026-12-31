@@ -159,11 +159,11 @@ describe('a pod\'s working copy', () => {
 
 describe('what runs in a pod', () => {
   /** The script's awk, on a process list made here. */
-  const said = (rows: string[]) => {
+  const said = (rows: string[], ids = '') => {
     const bin = path.join(root, 'bin'); fs.mkdirSync(bin, { recursive: true })
     fs.writeFileSync(path.join(root, 'ps.txt'), rows.join('\n') + '\n')
     fs.writeFileSync(path.join(bin, 'ps'), `#!/bin/sh\ncat ${path.join(root, 'ps.txt')}\necho "$PPID 900 /bin/sh -c this script"\necho "900 91 /bin/sh -c IFS= read -r gate"\n`, { mode: 0o755 })
-    return execFileSync('/bin/sh', ['-c', WHAT_RUNS], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }).trim()
+    return execFileSync('/bin/sh', ['-c', WHAT_RUNS], { encoding: 'utf8', env: { ...process.env, WALNUT_IDS: ids, PATH: `${bin}:${process.env.PATH}` } }).trim()
   }
   const OWN = [
     '25 24 /bin/sh -c /bin/sh \'/home/w/.local/share/open-walnut/daemon/daemon-boot.sh\' >/dev/null 2>&1 # open-walnut-daemon',
@@ -176,6 +176,12 @@ describe('what runs in a pod', () => {
     expect(said([...OWN, '200 91 /home/w/.local/share/claude/versions/2.1/claude -p --settings /home/w/.local/share/open-walnut/hooks.json'])).toContain('claude')
     expect(said([...OWN, '201 91 bash -c cd ~/open-walnut && bun run test'])).toContain('bun run test')
     expect(said([...OWN, '202 92 sleep 600'])).toContain('sleep 600')
+    // Built by the task in its own folder, which is in one of Walnut's.
+    expect(said([...OWN, '203 1 /home/w/.local/state/open-walnut/tasks/t1/marina/target/debug/server --port 1'])).toContain('debug/server')
+    expect(said([...OWN, '204 91 claude -p'], '1')).toBe('204 91 claude -p')
+    // Many open sessions hide nothing behind them.
+    const claudes = Array.from({ length: 40 }, (_, i) => `${300 + i} 91 claude -p --session-id s${i}`)
+    expect(said([...OWN, ...claudes, '400 91 make all'])).toContain('make all')
   })
 })
 

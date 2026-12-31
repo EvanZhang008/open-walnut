@@ -347,6 +347,19 @@ describe('sleeping', () => {
       expect(cluster.pods.get('pod-t1')!.state).toBe('asleep')
     } finally { vi.useRealTimers() }
   })
+  it('one its controller put to sleep reads as asleep here too, and stays so', async () => {
+    cluster.pods.get('pod-t1')!.state = 'asleep'; await sweepPods()
+    expect([podOf().state, w.rows.get('pod-t1')!.on, podOf().wants]).toEqual(['asleep', false, undefined])
+  })
+  it('is woken once when it worked on after this machine went away, and not in a moment\'s wake of a laptop', async () => {
+    cluster.pods.get('pod-t1')!.state = 'asleep'
+    cluster.note = JSON.stringify({ month: new Date().toISOString().slice(0, 7), usd: 1, at: Date.now(), perPod: {}, unseen: ['pod-t1'] })
+    w.slept = 2 * 60_000; await sweepPods()
+    expect(cluster.pods.get('pod-t1')!.state).toBe('asleep')
+    w.slept = 0; await sweepPods()
+    await vi.waitFor(() => expect(podOf()).toMatchObject({ state: 'awake' }))
+    expect(JSON.parse(cluster.note!).unseen).toEqual([])
+  })
   it('a host row left behind by a deleted pod goes with the next pass, so what is kept of it is read; one opened again keeps its own', async () => {
     const saved = { at: 'T', sessions: 1, files: 1, bytes: 1 }
     put({ state: 'closed', saved }, 't2'); put({ state: 'closed', saved, wants: 'open' }, 't3')

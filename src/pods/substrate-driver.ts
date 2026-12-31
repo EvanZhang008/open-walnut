@@ -20,6 +20,8 @@ export interface SubstrateOptions {
   ate(args: string[], input?: string): Promise<string>
   /** Hands a new actor its invite; false when that actor had one before. */
   sendInvite(actor: string, invite: string): Promise<boolean>
+  /** How long a running actor has had nothing to do, in ms. Asking one that is suspended would resume it. */
+  askQuiet?(actor: string): Promise<number>
   /** Small texts kept in the cluster: the month's estimate, and which pods a save is putting back (below). */
   notes: { load(key: NoteKey): Promise<string | null>; save(key: NoteKey, text: string): Promise<void> }
   atespace: string
@@ -177,6 +179,23 @@ export class SubstrateDriver implements PodDriver {
     await this.jobs.get(name)?.run
     const failure = this.failures.get(name)
     if (failure) throw new Error(failure.message)
+  }
+
+  /**
+   * Only what runs with no change under way, read right before: the router resumes a suspended actor to
+   * bring it a request. A save that begins meanwhile resumes it anyway; a sleep waits for this (controller.ts).
+   */
+  async quietFor(names: string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>()
+    const ask = this.o.askQuiet
+    if (!ask) return out
+    const running = new Set((await this.actors()).filter((a) => a.status?.state === 'ACTOR_STATE_RUNNING').map((a) => a.metadata?.name))
+    await Promise.all(names.map(async (name) => {
+      if (!running.has(name) || this.jobs.has(name)) return
+      const ms = await ask(name).catch(() => 0)
+      if (ms > 0) out.set(name, ms)
+    }))
+    return out
   }
 
   loadNote(): Promise<string | null> { return this.o.notes.load('note') }

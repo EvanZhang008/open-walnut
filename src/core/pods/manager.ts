@@ -8,6 +8,7 @@
  * (start.ts), a message waits in its session's queue, and both go on once the pod is linked.
  */
 import { notePodReady, notePodWaiting } from '../../providers/host-link-ledger.js'
+import { isClaudeLine } from '../../providers/pod-what-runs.js'
 import { log } from '../../logging/index.js'
 import { awakeBetween } from '../../lib/sleep-ledger.js'
 import { clause, errClause } from '../../utils/format.js'
@@ -51,6 +52,8 @@ const INVITE_RETRY_MS = 5_000
 const POLL_MS = 3_000
 /** Pods looked at together in the minute's pass: each is a few seconds of asking what runs there. */
 const SWEEP_AT_ONCE = 12
+/** This machine is up for good, not for a moment of a sleeping laptop: only then is a pod woken with nobody asking. */
+const UP_MS = 3 * 60_000
 const now = () => new Date().toISOString()
 const configNow = async () => (await import('../config-manager.js')).getConfig()
 
@@ -633,7 +636,7 @@ export async function busyReason(name: string, live: boolean): Promise<string | 
   }
   const runs = await whatRunsIn(name)
   if (!runs) return 'it did not say what runs in it'
-  const others = live ? runs.filter((r) => !/(^|\/)claude/.test(r)) : runs
+  const others = live ? runs.filter((r) => !isClaudeLine(r)) : runs
   return others.length ? `still running: ${others[0]}` : null
 }
 
@@ -814,6 +817,8 @@ async function sweepOne(b: PodBackendConfig, was: Task, status: PodsStatus, live
     if (pod.state !== view.state) await say(task.id, { state: view.state, message: undefined })
     // Asleep by the controller's own hand (the leader was away) with a message waiting: woken.
     if (view.state === 'asleep' && await hasPending(pod.name)) await wakeForHost(pod.name, 'a message waits')
+    // It worked on while this machine was away: woken once, so its sessions' ends are read and its copy is made.
+    else if (view.state === 'asleep' && view.unseen && awakeBetween(Date.now() - UP_MS, Date.now()) >= UP_MS - 5_000) await wakeForHost(pod.name, 'it worked while this machine was away')
     return
   }
   if (view.state !== 'awake') return

@@ -97,15 +97,92 @@ describe('PodController', () => {
     await expect(c.recover('pod-a')).rejects.toMatchObject({ code: 'unsupported' })
   })
 
-  it('with no word from the leader for the limit, awake pods go to sleep; with it, they stay', async () => {
-    const c = make({ leaderGoneMinutes: 120 })
-    await open(c, 'a')
-    t += 1 * HOUR; await c.tick()
-    expect(d.pods.get('pod-a')!.state).toBe('awake')
-    c.heard(); t += 1.5 * HOUR; await c.tick()
-    expect(d.pods.get('pod-a')!.state).toBe('awake')
-    t += 1 * HOUR; await c.tick()
-    expect(d.pods.get('pod-a')!.state).toBe('asleep')
+})
+
+describe('with the leader away', () => {
+  const MIN = 60_000
+  let t: number
+  let d: FakeDriver & { quiet: Map<string, number>; asked: number; quietFor?: PodDriver['quietFor'] }
+  let c: PodController
+  const make = () => new PodController(d, { maxAwake: 9, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0, now: () => t })
+  /** Minutes go by; `idle` pods are quiet all along, the others at work. */
+  const pass = async (minutes: number, idle: string[], heard = false) => {
+    for (let i = 0; i < minutes; i++) {
+      t += MIN
+      for (const n of d.pods.keys()) { if (idle.includes(n)) d.quiet.set(n, (d.quiet.get(n) ?? 0) + MIN); else d.quiet.delete(n) }
+      if (heard) { await c.status('10'); c.heard() }
+      await c.tick()
+    }
+  }
+  const state = (id: string) => d.pods.get(`pod-${id}`)!.state
+  beforeEach(async () => {
+    t = Date.parse('2026-03-10T00:00:00Z')
+    d = Object.assign(new FakeDriver(() => t), { quiet: new Map<string, number>(), asked: 0 })
+    d.quietFor = async (names) => { d.asked++; return new Map([...d.quiet].filter(([n]) => names.includes(n) && d.pods.get(n)!.state === 'awake')) }
+    c = make()
+    for (const id of ['idle', 'busy']) await c.open(`pod-${id}`, { taskId: id, invite: 'x' })
+    await c.status('10'); c.heard()
+  })
+
+  it('an idle pod sleeps after the leader\'s own minutes; one at work, or that cannot say, never does', async () => {
+    await pass(9, ['pod-idle'])
+    expect(state('idle')).toBe('awake')
+    await pass(1, ['pod-idle'])
+    expect(state('idle')).toBe('asleep')
+    await pass(24 * 60, [])
+    expect(state('busy')).toBe('awake')
+  })
+  it('the minutes are kept over its own restart; told none, it puts nothing to sleep', async () => {
+    c = make()
+    await pass(10, ['pod-idle'])
+    expect(state('idle')).toBe('asleep')
+    d.note = null; c = make()
+    await pass(24 * 60, ['pod-busy'])
+    expect(state('busy')).toBe('awake')
+  })
+  it('leaves idle pods to a leader that is there, however long it lets them be', async () => {
+    await pass(24 * 60, ['pod-idle'], true)
+    expect(state('idle')).toBe('awake')
+  })
+  it('steps in for a leader that asks now and then, and never gets to it', async () => {
+    const fitful = async (rounds: number) => { for (let i = 0; i < rounds; i++) { await pass(3, ['pod-idle']); await pass(1, ['pod-idle'], true) } }
+    await fitful(9)
+    expect(state('idle')).toBe('awake')
+    await fitful(3)
+    expect(state('idle')).toBe('asleep')
+    expect(state('busy')).toBe('awake')
+  })
+  it('asks once more right before the sleep: work that came meanwhile keeps it', async () => {
+    await pass(9, ['pod-idle'])
+    const quiet = d.quietFor!
+    let n = 0
+    d.quietFor = async (names) => (n++ ? new Map() : quiet(names))
+    await pass(1, ['pod-idle'])
+    expect(n).toBe(2)
+    expect(state('idle')).toBe('awake')
+  })
+  it('says which it put to sleep after work the leader has not seen, until the leader wakes it', async () => {
+    const view = async (id: string) => (await c.status()).pods.find((p) => p.name === `pod-${id}`)!
+    await pass(3, []); await pass(10, ['pod-busy'])
+    expect([state('busy'), (await view('busy')).unseen]).toEqual(['asleep', true])
+    c = make()
+    expect((await view('busy')).unseen).toBe(true)
+    await c.wake('pod-busy')
+    expect((await view('busy')).unseen).toBeUndefined()
+  })
+  it('says so too when it began again itself between that work and the sleep', async () => {
+    await pass(3, []); await pass(5, ['pod-busy'])
+    c = make(); await pass(10, ['pod-busy'])
+    expect([state('busy'), (await c.status()).pods.find((p) => p.name === 'pod-busy')!.unseen]).toEqual(['asleep', true])
+  })
+  it('one idle since before the leader went has nothing new to say', async () => {
+    await pass(3, ['pod-idle'], true); await pass(7, ['pod-idle'])
+    expect([state('idle'), (await c.status()).pods.find((p) => p.name === 'pod-idle')!.unseen]).toEqual(['asleep', undefined])
+  })
+  it('a backend whose pods cannot say is left alone', async () => {
+    d.quietFor = undefined
+    await pass(24 * 60, ['pod-idle'])
+    expect(state('idle')).toBe('awake')
   })
 })
 
@@ -178,6 +255,59 @@ describe('agent-sandbox', () => {
     const kube = { get: async (p: string) => answer(p), post: async () => ({}), patch: async () => ({}), del: async () => {} } as unknown as Kube
     const [view] = await new AgentSandboxDriver(kube, { namespace: 'tasks', spec: { volumeClaimTemplates: [{ metadata: { name: 'home' } }] } }).list()
     expect(view.lost).toBe(lost)
+  })
+
+  describe('an idle pod', () => {
+    const host = { name: 'host', image: 'r/task:t1', resources: { requests: { cpu: '3' } } }
+    const spec = { podTemplate: { spec: { containers: [host], volumes: [{ name: 'tmp', emptyDir: {} }], securityContext: { fsGroup: 1000 } } } }
+    const running = { running: { startedAt: 'T' } }
+    const at = (quiet: boolean | null, o: { host?: boolean; reason?: string; since?: string } = {}) => ({
+      metadata: { name: 'pod-a' },
+      status: {
+        phase: 'Running',
+        conditions: [{ type: 'PodScheduled', status: 'True' }, { type: 'Ready', status: quiet || o.host === false || o.reason ? 'False' : 'True', reason: o.reason ?? (quiet || o.host === false ? 'ContainersNotReady' : undefined), lastTransitionTime: o.since }],
+        containerStatuses: [{ name: 'host', ready: o.host !== false, state: running }, ...(quiet === null ? [] : [{ name: 'walnut-quiet', ready: !quiet, state: running }])],
+      },
+    })
+    it('is still awake to everybody; one whose own container or machine is not ready is not', () => {
+      expect(stateOf(sb('Running'), at(true)).state).toBe('awake')
+      expect(stateOf(sb('Running'), at(false)).state).toBe('awake')
+      expect(stateOf(sb('Running'), at(true, { host: false })).state).toBe('opening')
+      expect(stateOf(sb('Running'), at(false, { reason: 'NodeLost' })).state).toBe('opening')
+    })
+    it('is quiet since it was first read so; work, a gap in the reading and a sleep start it anew', async () => {
+      let t = 1e12, mode = 'Running'
+      let pod: unknown = at(true)
+      const kube = { get: async (p: string) => ({ items: p.endsWith('/sandboxes') ? [sb(mode)] : p.endsWith('/pods') ? (pod ? [pod] : []) : [] }), del: async () => {} } as unknown as Kube
+      const drv = new AgentSandboxDriver(kube, { namespace: 'tasks', spec }, () => t)
+      const quiet = async () => (await drv.quietFor(['pod-a'])).get('pod-a')
+      expect(await quiet()).toBe(0)
+      t += 60_000; expect(await quiet()).toBe(60_000)
+      pod = at(false); t += 60_000; expect(await quiet()).toBeUndefined()
+      pod = at(true); t += 60_000; expect(await quiet()).toBe(0)
+      // Work between two looks: only the time of the pod's last change tells.
+      t += 60_000; pod = at(true, { since: new Date(t - 20_000).toISOString() }); expect(await quiet()).toBe(20_000)
+      t += 10 * 60_000; expect(await quiet()).toBe(0)
+      mode = 'Suspended'; pod = undefined; t += 60_000; expect(await quiet()).toBeUndefined()
+      mode = 'Running'; pod = at(null); t += 60_000; expect(await quiet()).toBeUndefined()
+    })
+    it('can say so from its open on; one opened before gets the container at its next wake, and nothing else of it changes', async () => {
+      const sent: Array<{ spec: { operatingMode: string; podTemplate?: { spec: { containers: Array<Record<string, unknown>> } } } }> = []
+      let now: unknown = { spec: { podTemplate: spec.podTemplate } }
+      const kube = { get: async (p: string) => (p.endsWith('/sandboxes/pod-a') ? now : { items: [] }), post: async (p: string, b: never) => { if (p.endsWith('/sandboxes')) sent.push(b) }, patch: async (_p: string, b: never) => { sent.push(b) }, del: async () => {} } as unknown as Kube
+      const drv = new AgentSandboxDriver(kube, { namespace: 'tasks', spec })
+      await drv.open('pod-a', { taskId: 'a', invite: 'x' }); await drv.wake('pod-a')
+      for (const s of sent) {
+        const [first, second] = s.spec.podTemplate!.spec.containers
+        expect(first).toEqual(host)
+        expect(second).toMatchObject({ name: 'walnut-quiet', image: host.image, volumeMounts: [{ name: 'tmp', readOnly: true }] })
+        expect(JSON.stringify(second)).not.toContain('seLinux')
+      }
+      expect(Object.keys(sent[1].spec.podTemplate!.spec)).toEqual(['containers'])
+      now = { spec: { podTemplate: sent[0].spec.podTemplate } }
+      await drv.wake('pod-a')
+      expect(sent[2].spec).toEqual({ operatingMode: 'Running' })
+    })
   })
 
   it('opens with the invite in a secret only the pod mounts, sleeps and wakes by the mode, and closes with its disk', async () => {

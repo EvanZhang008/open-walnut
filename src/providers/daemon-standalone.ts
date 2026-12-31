@@ -148,6 +148,7 @@ import { createDaemonLineChecks, type DaemonLineChecks } from './daemon-line-che
 import { createDaemonSessionTailer, type DaemonSessionTailer } from './daemon-session-tailer.js'
 import { CRON_CURSOR_KEEP_BYTES } from './daemon-cron-replay.js'
 import { createDaemonIdleScan } from './daemon-idle-scan.js'
+import { createDaemonPodQuiet } from './daemon-pod-quiet.js'
 import { createDaemonCloudBridge } from './daemon-cloud-bridge.js'
 import { createDaemonBridgeRelays } from './daemon-bridge-relays.js'
 import { createDaemonSpawnJournal } from './daemon-spawn-journal.js'
@@ -7591,6 +7592,11 @@ const idleScan = createDaemonIdleScan({ daemonEnv, HOME_DIR, SERVICE_MODE, STREA
   startOrphanPoll, streamEpochOf, logMsg })
 const { SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, SESSION_SCAN_INTERVAL_MS, SESSION_IDLE_SCAN_MS, hasRecentSchedulerFiring, deriveSessionProtection,
   scanIdleSessions, recordAdoptedOwners, cleanupOrphanedProcessGroups } = idleScan
+// In a Kubernetes pod: whether anything runs, for the pod's controller (daemon-pod-quiet.ts).
+const podQuiet = createDaemonPodQuiet({ daemonEnv, HOME_DIR, sessions, assembleSessionSnapshot, deriveSessionProtection, commandsRunning: () => hostExec.running(),
+  acpRunning: () => [...acp.workers.values()].filter((e) => e.state === 'running').length,
+  readPrograms: (script) => new Promise((resolve) => { childUse.execFile('/bin/sh', ['-c', script], { encoding: 'utf-8', timeout: 15_000 }, (error, stdout) => resolve(error ? null : String(stdout))) }),
+  setInterval, logMsg })
 
 // ── Cleanup ──
 /** `registrySaved`: the stop wrote the registry just before (stopDaemon). */
@@ -8440,6 +8446,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
 
   // Start session idle scanner (every 60s)
   setInterval(scanIdleSessions, SESSION_IDLE_SCAN_MS)
+  if (IS_PROD_DAEMON_DIR) podQuiet.start()
   // An older build started beside this one writes its own check over the host's (killGuardKeeper).
   if (IS_PROD_DAEMON_DIR && killGuardOn) setInterval(killGuardReady, KILL_GUARD_LOOK_MS)
   setInterval(() => { void handedOverSweep.sweep() }, SESSION_IDLE_SCAN_MS)

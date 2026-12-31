@@ -1,6 +1,6 @@
 /**
  * The pod controller's core, the same for every backend (protocol.ts): the caps, the month's
- * estimate, and what happens when the leader is gone. It holds nothing of its own but the
+ * estimate, and the sleep of idle pods while the leader is away. It holds nothing of its own but the
  * estimate: the pods are read from the cluster every time (driver.ts).
  *
  * The estimate: every tick adds each pod's machine time and kept space since the last one, at
@@ -21,13 +21,24 @@ export interface ControllerOptions {
   fixedUsdPerMonth?: number
   /** Minutes a machine is paid for after its pod left. */
   tailMinutes?: number
-  /** With no word from the leader this long, every awake pod is put to sleep: nobody would wake or stop it. 0: never. */
-  leaderGoneMinutes?: number
   now?: () => number
   log?: (line: string) => void
 }
 
-interface Estimate { month: string; usd: number; at: number; perPod: Record<string, number> }
+/** Kept over a restart of this program: `idle`, the leader's idle minutes as last told; `heard`, when the leader last asked; `unseen`, PodView's. */
+interface Estimate { month: string; usd: number; at: number; perPod: Record<string, number>; idle?: number; heard?: number; unseen?: string[] }
+
+/** The leader asks once a minute. With no word this long it is away, and idle pods are this program's to put to sleep. */
+export const LEADER_AWAY_MS = 5 * 60_000
+/**
+ * Idle this much longer than its limit, a pod sleeps though the leader was heard from, if the leader fell
+ * silent while it was idle (LEADER_GAP_MS): a laptop that wakes for a moment every few minutes asks, and
+ * never counts a pod's idle minutes to the end. One that asks every minute has its reasons, and is left alone.
+ */
+export const LEADER_LATE_MS = 30 * 60_000
+const LEADER_GAP_MS = 3 * 60_000
+/** With the leader there, pods are asked only this often. */
+const ASK_EVERY_MS = 5 * 60_000
 
 const HOUR = 3_600_000
 const monthOf = (t: number) => new Date(t).toISOString().slice(0, 7)
@@ -35,7 +46,13 @@ const startOfMonth = (month: string) => Date.parse(`${month}-01T00:00:00Z`)
 
 export class PodController {
   private est: Estimate | null = null
+  /** When the leader last asked, or this program began: an empty silence is no reason to act at once. */
   private heardAt: number
+  /** When it last asked, over a restart of this program too. */
+  private wordAt: number | null = null
+  /** When it was last back after a silence. */
+  private gapAt = -Infinity
+  private askedAt = 0
   /** One change at a time: two opens at once would both see the last free place. */
   private line: Promise<unknown> = Promise.resolve()
   private readonly now: () => number
@@ -74,7 +91,11 @@ export class PodController {
     this.est = {
       month: typeof kept.month === 'string' ? kept.month : monthOf(now),
       usd: Number(kept.usd) || 0, at: Number(kept.at) || now, perPod: kept.perPod ?? {},
+      heard: this.wordAt ?? (Number(kept.heard) || undefined),
+      ...(idleOf(kept.idle) ? { idle: idleOf(kept.idle) } : {}), ...(Array.isArray(kept.unseen) ? { unseen: kept.unseen } : {}),
     }
+    if (this.wordAt !== null && Number(kept.heard) && this.wordAt - Number(kept.heard) > LEADER_GAP_MS) this.gapAt = this.wordAt
+    this.wordAt ??= this.est.heard ?? null
     return this.est
   }
 
@@ -109,7 +130,7 @@ export class PodController {
   }
 
   private view(p: DriverPod, e: Estimate): PodView {
-    return { ...p, monthUsd: round(e.perPod[p.name] ?? 0) }
+    return { ...p, monthUsd: round(e.perPod[p.name] ?? 0), ...(e.unseen?.includes(p.name) ? { unseen: true as const } : {}) }
   }
 
   /** Not in line with the changes: it touches no pod, and many ask at once. */
@@ -125,11 +146,19 @@ export class PodController {
   }
 
   /** The leader asked something: it is there. */
-  heard(): void { this.heardAt = this.now() }
+  heard(): void {
+    const now = this.now()
+    if (this.wordAt !== null && now - this.wordAt > LEADER_GAP_MS) this.gapAt = now
+    this.heardAt = this.wordAt = now
+    if (this.est) this.est.heard = now
+  }
 
-  async status(): Promise<PodsStatus> {
+  /** `idle`: the minutes the leader lets a pod stay awake with nothing in it. */
+  async status(idle?: unknown): Promise<PodsStatus> {
     return this.serial(async () => {
       const pods = await this.pods()
+      const told = idleOf(idle)
+      if (told) (await this.estimate()).idle = told
       const e = await this.count(pods)
       return {
         protocol: PODS_PROTOCOL, backend: this.driver.backend, capabilities: [...this.driver.capabilities, ...(this.signer ? ['save' as const, 'files' as const] : [])],
@@ -197,6 +226,7 @@ export class PodController {
         if (pod.state !== 'sleeping') this.place(pods)
         await this.count(pods)
         await this.driver.wake(name)
+        await this.unseen(name, false)
         this.log(`woke ${name}`)
       }
       return this.after(name, 'waking', pod.taskId)
@@ -224,6 +254,7 @@ export class PodController {
       if (pod) {
         await this.count(pods)
         await this.driver.close(name)
+        await this.unseen(name, false)
         if (AWAKE_STATES.has(pod.state)) await this.addTail(name)
         this.log(`closed ${name} and deleted what it kept`)
       }
@@ -231,17 +262,65 @@ export class PodController {
     })
   }
 
-  /** Once a minute: count, and with the leader gone too long put every awake pod to sleep. */
+  private async unseen(name: string, on: boolean): Promise<void> {
+    const e = await this.estimate()
+    const was = e.unseen ?? []
+    if (was.includes(name) === on) return
+    e.unseen = on ? [...was, name] : was.filter((n) => n !== name)
+    await this.driver.saveNote(JSON.stringify(e))
+  }
+
+  /**
+   * Once a minute: count, and put to sleep what has been idle for its minutes while the leader is away.
+   * Only a pod that says itself that it is idle: one at work stays awake however long the leader is gone,
+   * and so does one that cannot say. The leader, when it is there, does this itself, after a copy of
+   * what changed (core/pods/manager.ts); here the pod's own disk or snapshot is what keeps it.
+   */
   async tick(): Promise<void> {
-    await this.status()
-    const limit = this.o.leaderGoneMinutes ?? 0
-    if (!limit || this.now() - this.heardAt < limit * 60_000) return
-    for (const p of await this.pods()) {
-      if (!AWAKE_STATES.has(p.state) || p.state === 'sleeping') continue
-      this.log(`no word from Walnut for ${limit} minutes: ${p.name} goes to sleep`)
-      await this.sleep(p.name).catch((err: unknown) => this.log(`could not put ${p.name} to sleep: ${(err as Error).message}`))
+    const { pods } = await this.status()
+    if (!this.driver.quietFor) return
+    const now = this.now()
+    if (now - this.heardAt < LEADER_AWAY_MS && now - this.askedAt < ASK_EVERY_MS) return
+    this.askedAt = now
+    const awake = pods.filter((p) => p.state === 'awake').map((p) => p.name)
+    if (!awake.length) return
+    // In line with the changes: a question that comes after a sleep would wake a Substrate pod again.
+    const first = await this.serial(() => this.driver.quietFor!(awake))
+    for (const [name, ms] of first) {
+      if (!this.due(ms)) continue
+      await this.sleepIdle(name).catch((err: unknown) => this.log(`could not put ${name} to sleep: ${(err as Error).message}`))
     }
   }
+
+  private due(quietMs: number): boolean {
+    // A leader that never said its minutes (an older one) may let its pods stay for longer.
+    if (!this.est?.idle) return false
+    const limit = this.est.idle * 60_000, now = this.now()
+    if (quietMs < limit) return false
+    return now - this.heardAt >= LEADER_AWAY_MS || (quietMs >= limit + LEADER_LATE_MS && now - this.gapAt <= quietMs)
+  }
+
+  /** Asked once more in the same turn of the line as the sleep: work may have come, or the leader. */
+  private sleepIdle(name: string): Promise<void> {
+    return this.serial(async () => {
+      const ms = (await this.driver.quietFor!([name])).get(name)
+      if (ms === undefined || !this.due(ms)) return
+      const pods = await this.pods()
+      if (pods.find((p) => p.name === name)?.state !== 'awake') return
+      await this.count(pods)
+      await this.driver.sleep(name)
+      await this.addTail(name)
+      // Quiet for less than the leader is gone: it worked after that.
+      if (this.now() - ms > (this.wordAt ?? this.heardAt)) await this.unseen(name, true)
+      this.log(`${name} had nothing to do for ${Math.round(ms / 60_000)} minutes, and Walnut was last heard from ${Math.round((this.now() - this.heardAt) / 60_000)} minutes ago: put to sleep`)
+    })
+  }
+}
+
+/** A number of minutes someone may have meant, or undefined. 0 is the least: a minute. */
+function idleOf(v: unknown): number | undefined {
+  const n = typeof v === 'string' && v.trim() ? Number(v) : v
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.min(Math.max(n, 1), 7 * 24 * 60) : undefined
 }
 
 function round(usd: number): number { return Math.round(usd * 100) / 100 }

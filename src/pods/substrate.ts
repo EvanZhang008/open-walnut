@@ -2,7 +2,7 @@
 import { PodsError } from './protocol.js'
 import type { Kube } from './kube.js'
 import { ateCli, SubstrateDriver, type NoteKey } from './substrate-driver.js'
-import { sendInvite, type RouterOptions } from './substrate-actor.js'
+import { askQuiet, sendInvite, type RouterOptions } from './substrate-actor.js'
 import { Workers, type WorkersConfig } from './substrate-workers.js'
 
 const NOTE = 'walnut-pods-estimate'
@@ -38,6 +38,7 @@ export function substrateDriver(c: Partial<SubstrateConfig>, kube: Kube, log: (l
   const driver = new SubstrateDriver({
     ate: ateCli('kubectl-ate', ['--endpoint=api.ate-system.svc:443', `--token-file=${dir}/token`]),
     sendInvite: (actor, invite) => sendInvite(router, actor, invite),
+    askQuiet: (actor) => askQuiet(router, actor),
     notes: {
       load: async (key) => {
         try { return (await kube.get<{ data?: Partial<Record<NoteKey, string>> }>(`${path}/${NOTE}`)).data?.[key] ?? null } catch (err) {

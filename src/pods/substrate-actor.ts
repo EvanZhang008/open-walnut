@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import type net from 'node:net'
 import tls from 'node:tls'
+import { QUIET_PORT, type QuietAnswer } from './quiet.js'
 
 export interface RouterOptions {
   host: string
@@ -20,11 +21,13 @@ export interface RouterOptions {
 
 const ACTOR_PORT = 8080
 const ANSWER_MS = 30_000
+/** Changes wait while pods are asked, so a pod that says nothing holds them up no longer than this. */
+const QUIET_MS = 8_000
 
 /** Turn a connection to the router into one to the actor. The actor speaks only when spoken to, so nothing follows the head. */
-export function tunnel(socket: net.Socket, atespace: string, actor: string): Promise<void> {
+export function tunnel(socket: net.Socket, atespace: string, actor: string, port = ACTOR_PORT): Promise<void> {
   return new Promise((resolve, reject) => {
-    const target = `${actor}:${ACTOR_PORT}`
+    const target = `${actor}:${port}`
     let head = ''
     const done = (err?: Error) => {
       socket.off('data', read); socket.off('error', done); socket.off('close', closed)
@@ -59,13 +62,36 @@ export async function postInvite(socket: net.Socket, actor: string, invite: stri
   return true
 }
 
-export async function sendInvite(o: RouterOptions, actor: string, invite: string): Promise<boolean> {
+/** How long the actor has had nothing to do, in ms (providers/daemon-pod-quiet.ts); 0: it is at work. Throws when it did not say. */
+export async function getQuiet(socket: net.Socket, actor: string): Promise<number> {
+  const text = await new Promise<string>((resolve, reject) => {
+    const req = http.request({ method: 'GET', path: '/quiet', host: actor, createConnection: () => socket, headers: { connection: 'close' } }, (res) => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', (c: string) => { body += c; if (body.length > 4096) req.destroy(new Error('its answer is too long')) })
+      res.once('error', reject)
+      res.once('end', () => { if (res.statusCode === 200) resolve(body); else reject(new Error(`it answered ${res.statusCode}`)) })
+    })
+    req.once('error', reject)
+    req.end()
+  })
+  const ms = (JSON.parse(text) as Partial<QuietAnswer>).quietMs
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) throw new Error('it did not say how long')
+  return ms
+}
+
+async function overRouter<T>(o: RouterOptions, actor: string, port: number, answerMs: number, use: (socket: net.Socket) => Promise<T>): Promise<T> {
   const pem = fs.readFileSync(o.credentialFile)
   const socket = tls.connect({ host: o.host, port: o.port, servername: o.serverName, ca: fs.readFileSync(o.caFile), key: pem, cert: pem, ALPNProtocols: ['http/1.1'] })
-  socket.setTimeout(ANSWER_MS, () => socket.destroy(new Error(`the Substrate router did not answer in ${ANSWER_MS / 1000} s`)))
+  const over = setTimeout(() => socket.destroy(new Error(`the Substrate router did not answer in ${answerMs / 1000} s`)), answerMs)
   try {
     await new Promise<void>((resolve, reject) => { socket.once('secureConnect', resolve); socket.once('error', reject) })
-    await tunnel(socket, o.atespace, actor)
-    return await postInvite(socket, actor, invite)
-  } finally { socket.destroy() }
+    await tunnel(socket, o.atespace, actor, port)
+    return await use(socket)
+  } finally { clearTimeout(over); socket.on('error', () => {}); socket.destroy() }
 }
+
+export const sendInvite = (o: RouterOptions, actor: string, invite: string): Promise<boolean> =>
+  overRouter(o, actor, ACTOR_PORT, ANSWER_MS, (s) => postInvite(s, actor, invite))
+export const askQuiet = (o: RouterOptions, actor: string): Promise<number> =>
+  overRouter(o, actor, QUIET_PORT, QUIET_MS, (s) => getQuiet(s, actor))

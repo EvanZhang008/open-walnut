@@ -1,7 +1,7 @@
 import http from 'node:http'
 import net from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
-import { postInvite, tunnel } from '../../../src/pods/substrate-actor.js'
+import { getQuiet, postInvite, tunnel } from '../../../src/pods/substrate-actor.js'
 
 const servers: Array<{ close(): void }> = []
 afterEach(() => { servers.splice(0).forEach((s) => s.close()) })
@@ -49,5 +49,23 @@ describe('an invite handed to an actor through the router', () => {
   it('says when the router refuses', async () => {
     const t = await setup('HTTP/1.1 503 Service Unavailable\r\n\r\n')
     await expect(tunnel(await t.connect(), 'tasks', 'pod-a')).rejects.toThrow('refused the connection to pod-a (503)')
+  })
+})
+
+describe('how long an actor has been idle, asked through the router', () => {
+  const ask = async (status: number, body: string) => {
+    const actor = http.createServer((req, res) => { res.writeHead(req.url === '/quiet' ? status : 404).end(body) })
+    const port = await listen(actor)
+    const socket = await new Promise<net.Socket>((r) => { const s = net.connect(port, '127.0.0.1', () => r(s)) })
+    return getQuiet(socket, 'pod-a')
+  }
+  it('is what it answers, and anything unclear is no answer', async () => {
+    expect(await ask(200, '{"quietMs":61000}')).toBe(61_000)
+    for (const [s, b] of [[404, '{}'], [200, '{}'], [200, '{"quietMs":"9"}'], [200, '{"quietMs":-1}'], [200, 'x']] as const) await expect(ask(s, b)).rejects.toThrow()
+  })
+  it('asks its own port, not the one for the invite', async () => {
+    const t = await setup()
+    await tunnel(await t.connect(), 'tasks', 'pod-a', 18491)
+    expect(t.asked()).toContain('CONNECT pod-a:18491 HTTP/1.1')
   })
 })

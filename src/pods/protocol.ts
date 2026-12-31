@@ -7,7 +7,7 @@
  * network, with a token. One cluster is one backend: each has its own controller, caps and
  * price, and a task remembers which backend its pod is in.
  *
- *   GET  /v1/pods                  -> PodsStatus
+ *   GET  /v1/pods[?idle=<minutes>] -> PodsStatus   (idle: how long a pod may stay awake with nothing in it; kept, see controller.ts tick)
  *   POST /v1/pods/<name>/open      OpenRequest  -> PodView
  *   POST /v1/pods/<name>/sleep     {}           -> PodView
  *   POST /v1/pods/<name>/wake      {}           -> PodView
@@ -24,6 +24,8 @@
 
 export const PODS_PROTOCOL = 1
 export const DEFAULT_CONTROLLER_PORT = 18490
+/** Minutes a pod stays awake with nothing in it, where `idle_sleep_minutes` says nothing. Walnut's own number. */
+export const DEFAULT_IDLE_MINUTES = 30
 
 /**
  * opening  : asked for, not ready yet (a machine starts, the image is pulled, the home is filled)
@@ -53,6 +55,11 @@ export interface PodView {
   keptGb?: number
   /** Estimated cost of this pod in the current month, US dollars. */
   monthUsd?: number
+  /**
+   * The controller put it to sleep by itself, and it had worked after the leader was last heard from: what
+   * came of that work is on it alone, until the leader wakes it once.
+   */
+  unseen?: true
 }
 
 export interface PodsStatus {

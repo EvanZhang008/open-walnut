@@ -113,30 +113,7 @@ if [ -n "$7" ] && [ ! -e "$5/.setup-done" ]; then
 fi
 `
 
-/** The script that keeps Walnut's own process manager running there, as a pattern of awk's. */
-const BOOT_SCRIPT = 'daemon-boot[.]sh'
-
-/**
- * On a pod: what runs there besides Walnut's own programs, one line each (none: it may sleep).
- * Idle shells do not count; a shell's child does.
- */
-export const WHAT_RUNS = `
-me=$$
-ps -u "$(id -u)" -o pid= -o ppid= -o args= | awk -v me="$me" '
-  { pid=$1; par[pid]=$2; exe[pid]=$3; $1=""; $2=""; sub(/^ +/, ""); a[pid]=$0 }
-  END {
-    # This very run: its shell, and what started it.
-    for (x=me; x in par && !(x in up); x=par[x]) up[x]=1
-    for (p in a) {
-      s=a[p]; e=exe[p]
-      if (p in up || par[p]==me) continue
-      if (e ~ /\\/(walnut-net|coderelay)[^\\/]*$/ || e ~ /\\/\\.?open-walnut(-host)?\\// || e ~ /(^|\\/)(tini|dtach|cron)$/) continue
-      if (e ~ /(^|\\/)-?(ba|z|da)?sh$/ && (s ~ /${BOOT_SCRIPT}|walnut-pod-entrypoint/ || s !~ / [^-]/)) continue
-      if (e=="sleep" && a[par[p]] ~ /${BOOT_SCRIPT}/) continue
-      print substr(s, 1, 120)
-    }
-  }' | head -5
-`
+export { WHAT_RUNS } from '../../providers/pod-what-runs.js'
 
 /** The `key=value` lines of a script's output. */
 export function linesOf(stdout: string): Record<string, string> {

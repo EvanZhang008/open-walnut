@@ -18,7 +18,8 @@ A task pod is such a host too, made and removed by Walnut, and left out of every
 | The leader's side | `src/core/pods/` | Which start gets a pod (`start.ts`), open, wake and sleep (`manager.ts`), how long a step may take (`patience.ts`), an open that failed in one cluster and goes to the next (`another-cluster.ts`), the pod as a host and its copy of the repository (`host.ts`, `scripts.ts`), save and delete (`saved.ts`, `closing.ts`), reading what was kept once a pod is gone (`saved-link.ts`), the clock (`watch.ts`) |
 | The protocol | `src/pods/protocol.ts` | What the leader and a controller say: `open`, `sleep`, `wake`, `recover`, `close`, and the list |
 | Test pods | `src/core/pods/test-pods.ts` | Pods lent to a queue of test runs, one borrower at a time |
-| The controller | `src/pods/controller.ts`, `http.ts`, `main.ts` | The one program that may touch pods: the caps, the month's estimate, the token. It runs in the cluster and runs no agent |
+| Is it idle | `src/providers/daemon-pod-quiet.ts`, `src/pods/quiet.ts` | The pod's own word on whether anything runs in it, and how the controller reads it |
+| The controller | `src/pods/controller.ts`, `http.ts`, `main.ts` | The one program that may touch pods: the caps, the month's estimate, the token, the sleep of idle pods while the leader is away. It runs in the cluster and runs no agent |
 | A backend | `src/pods/driver.ts`, `agent-sandbox.ts`, `substrate.ts` | What one kind of cluster does for the five verbs |
 | The cluster | `infra/kubernetes/pods/`, for Agent Substrate `infra/kubernetes/substrate/` | The namespace, quota, machines, network policy, the controller and its permissions |
 | The image | `infra/kubernetes/task-pod/` | The host image with a coding task's tools and your repositories checked out |
@@ -91,8 +92,32 @@ minute inside the pod, such as a model proxy, starts with it (`entrypoint.sh`), 
 While a pod wakes, its cluster is read about every second (`WAKE_POLL_MS` in `status.ts`), so Walnut links to
 it as soon as it is up; it is not dialled before, since a dial to a machine that is down hangs for half a minute.
 
-A controller that hears nothing from the leader for `leaderGoneMinutes` puts every awake pod to
-sleep, so a computer that is off costs no machines.
+### Asleep without the leader
+
+The leader's computer may be asleep or off. Then the controller does this part by itself, by the same
+minutes: the leader names `idle_sleep_minutes` with every look, and the controller keeps the last number it
+heard (told none, by a leader older than this, it puts nothing to sleep). The number is Walnut's own (30 where none is set), not the cluster's: change it in `config.yaml`,
+under the backend, and the controller has it a minute later.
+
+- **Who judges.** The pod itself (`src/providers/daemon-pod-quiet.ts`), every 5 seconds, since only it
+  knows. At work are: a turn, a message not answered yet, a permission that waits, a background command or
+  subagent, an agent team, a wakeup or /loop, a session of another engine, a command run there for another
+  machine, and any program that is not Walnut's own. What cannot be told is at work. A session that rests
+  between turns is idle: its process gets the usual stop and its conversation goes on after the wake.
+- **How the controller reads it**, with no new permission and no way into the pod. On agent-sandbox the pod
+  writes a file while it is idle, and a small second container (`walnut-quiet`) is ready only without it, so
+  the pod list says it. A pod opened before this gets that container at its next wake. On Agent Substrate the
+  controller asks the actor over the router, on a port only its own identity reaches.
+- **When.** After 5 minutes with no word from the leader, a pod idle for its minutes sleeps. Idle 30 minutes
+  longer than that, it sleeps though the leader was heard, if the leader fell silent for 3 minutes or more
+  meanwhile: a laptop that wakes for moments asks, and never counts the minutes to the end. (`LEADER_AWAY_MS`, `LEADER_LATE_MS` in `src/pods/controller.ts`.)
+- **What stays awake.** One at work, for as long as it works, and one that cannot say (its Walnut server is
+  older than this): there is no time after which every pod is put to sleep. `monthUsd` stops new pods, not these.
+- **What is kept.** The pod's own disk or snapshot holds all of it. The copy outside the cluster (below) is
+  made by the leader, so work that ended while it was away has none until the leader is back: it then wakes
+  each such pod once (`unseen`), reads how its sessions ended, makes the copy, and lets it sleep again.
+
+The controller never wakes a pod: that is the leader's, for a message or a person.
 
 ## Test pods
 
@@ -128,8 +153,8 @@ cloud account. A task whose pod is gone with nothing kept on the leader (its dis
 is opened again from this copy on the next message, over a new checkout of the newest main. The disk counts
 as lost when the pod's Sandbox is gone, when its claim reads `Lost`, or when every attach was answered
 `InvalidVolume.NotFound` for a minute (AWS; the controller's role reads events for this): then what is
-left of the pod is deleted first. A disk that is only slow, or in a zone that is down, is waited for. Lines with
-the leader's computer away are not copied: the next turn after it is back is.
+left of the pod is deleted first. A disk that is only slow, or in a zone that is down, is waited for. What came
+while the leader's computer was away is copied once it is back (Asleep without the leader).
 
 The controller's `config.json` takes `save: { bucket, region, prefix?, endpoint? }`; its identity needs
 `s3:PutObject` and `s3:GetObject` on `<bucket>/<prefix>*` (prefix `pods/`), on EKS with Pod Identity for
@@ -230,7 +255,6 @@ root through `sudo`.
 | `maxAwake`, `monthUsd` | At most this many awake (200); no new pod from this month's estimate on (5000). A pod that exists still wakes, and its disk is still paid for, so a month can end above it |
 | `awakeUsdPerHour`, `keptUsdPerGbMonth`, `fixedUsdPerMonth` | What the estimate is made from: your prices |
 | `tailMinutes` | How long a machine is paid for after its pod left |
-| `leaderGoneMinutes` | Above; 0 turns it off |
 | `spec` | The Sandbox a new pod is made from: image, size, disk |
 
 ### How many at once, and what stops them
