@@ -81,7 +81,7 @@ export async function execRunsProven(
   link: Pick<ExecRunsLink, 'hasCapability' | 'send'>, timeoutMs: number,
 ): Promise<number | null> {
   if (!link.hasCapability('host-exec-v1')) return 0
-  const reply = await link.send('exec.list', {}, timeoutMs)
+  const reply = await link.send('exec.list', { running: true }, timeoutMs)
   return Array.isArray((reply as { jobs?: unknown } | null)?.jobs) ? runningJobs(reply) : null
 }
 
@@ -114,7 +114,7 @@ export async function execRunsHold(link: ExecRunsLink, host: string, timeoutMs =
   if (!link.connected || !link.hasCapability('host-exec-v1')) return null
   let n = 0
   try {
-    n = holdingJobs(await link.send('exec.list', {}, timeoutMs))
+    n = holdingJobs(await link.send('exec.list', { running: true }, timeoutMs))
   } catch {
     return null
   }

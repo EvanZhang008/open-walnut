@@ -488,7 +488,7 @@ async function refreshRunning(pred: (r: Slot) => boolean, within: number): Promi
     const gen = lookGeneration()
     // The host away throws: the look failed, its count stands until the jobs' own deadlines.
     const conn = await dial(h, LOOK_DIAL_MS)
-    const reply = await conn.send('exec.list', {}, LIST_MS) as { ok?: boolean; jobs?: Array<{ jobId: string; running: boolean; ms?: number; outputBytes?: number; detached?: boolean }> }
+    const reply = await conn.send('exec.list', { running: true }, LIST_MS) as { ok?: boolean; jobs?: Array<{ jobId: string; running: boolean; ms?: number; outputBytes?: number; detached?: boolean }> }
     if (!reply.ok || !Array.isArray(reply.jobs)) throw new Error('no list')
     if (gen !== lookGeneration()) return
     const live = new Map(reply.jobs.filter((j) => j.running).map((j) => [j.jobId, j]))

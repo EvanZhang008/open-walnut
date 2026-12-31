@@ -1088,8 +1088,12 @@ export function createHostExec(deps: HostExecDeps) {
     return await view(j)
   }
 
-  /** Every job here, or one task's (`taskId`), newest first. */
-  async function list(req: { taskId?: unknown } = {}): Promise<JobView[]> {
+  /**
+   * Every job here, or one task's (`taskId`), newest first. With `running: true` only those still
+   * going, for an asker that only counts them: a busy host's list of an hour's ended runs was 0.8 MB,
+   * asked for about thirty times in ten minutes. A host that does not know the field sends all.
+   */
+  async function list(req: { taskId?: unknown; running?: unknown } = {}): Promise<JobView[]> {
     prune()
     await adopter.adoptOrphans()
     const task = typeof req.taskId === 'string' && req.taskId ? req.taskId : null
@@ -1097,7 +1101,8 @@ export function createHostExec(deps: HostExecDeps) {
     // Filtered again after the read: a run recorded while it ran is listed once, as this daemon's.
     const earlier = (await recall.list(ours)).filter((j) => !ours(j.id))
     // A run that never started is no job, from the turn that was decided in (endNeverStarted).
-    return Promise.all([...jobs.values(), ...earlier].filter((j) => !j.neverStarted && (task === null || j.taskId === task)).sort((a, b) => b.startedAt - a.startedAt).map(view))
+    const views = await Promise.all([...jobs.values(), ...earlier].filter((j) => !j.neverStarted && (task === null || j.taskId === task)).sort((a, b) => b.startedAt - a.startedAt).map(view))
+    return req.running === true ? views.filter((v) => v.running) : views
   }
 
   /**
@@ -1207,7 +1212,7 @@ export function createHostExec(deps: HostExecDeps) {
     detachedScripts: scripts.detachedCount,
     read: (req: Parameters<typeof read>[0], gone?: AbortSignal) => thrown(read(req, gone)),
     kill: (req: { jobId?: unknown; taskId?: unknown }) => thrown<JobView>(stopJob(req)),
-    list: async (req: { taskId?: unknown } = {}) => ({ jobs: await list(req) }),
+    list: async (req: { taskId?: unknown; running?: unknown } = {}) => ({ jobs: await list(req) }),
     running,
     holding,
     /**

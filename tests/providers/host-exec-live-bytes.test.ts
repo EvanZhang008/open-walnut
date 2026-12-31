@@ -68,10 +68,14 @@ describe('outputBytes while a run still writes', () => {
       expect(atEnd).toMatchObject({ running: true, output: '', offset: 4, nextOffset: 4, outputBytes: 4 })
       const listed = (await c.list({ taskId: TASK })).jobs.find((j) => j.jobId === jobId)
       expect(listed?.outputBytes).toBe(4)
+      // An asker that only counts the runs going on gets those alone.
+      expect((await c.list({ running: true })).jobs.map((j) => j.jobId)).toEqual([jobId])
       const stopped = await c.kill({ jobId, taskId: TASK }) as unknown as Answer
       expect(stopped.outputBytes).toBe(4)
       const end = await until(() => c.read({ jobId, taskId: TASK, wait: 3_000 }) as Promise<Answer>, (a) => !a.running)
       expect(end.outputBytes).toBe(end.nextOffset)
+      expect((await c.list({ running: true })).jobs).toEqual([])
+      expect((await c.list({})).jobs.map((j) => j.jobId)).toContain(jobId)
     }, 30_000)
   }
 })

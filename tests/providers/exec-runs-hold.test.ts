@@ -42,7 +42,7 @@ describe('execRunsReason, execRunsHold', () => {
   it('asks a live daemon with host_exec, counts only the running jobs, and holds nothing on a failed ask', async () => {
     const send = vi.fn(async () => ({ ok: true, jobs: [{ running: true }, { running: false }, { running: true }] }))
     expect(await execRunsHold({ connected: true, hasCapability: (c) => c === 'host-exec-v1', send }, 'h')).toBe('2 host_exec runs on the host would end when its Walnut server restarts')
-    expect(send).toHaveBeenCalledWith('exec.list', {}, 10_000)
+    expect(send).toHaveBeenCalledWith('exec.list', { running: true }, 10_000)
     expect(await execRunsHold({ connected: true, hasCapability: () => true, send: async () => ({ ok: true, jobs: [] }) }, 'h')).toBeNull()
     expect(await execRunsHold({ connected: true, hasCapability: () => true, send: async () => { throw new Error('timed out') } }, 'h')).toBeNull()
     const never = vi.fn()

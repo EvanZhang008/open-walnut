@@ -223,7 +223,7 @@ describe('the background update of a service-managed daemon', () => {
     state(c)._capabilities = ['host-exec-v1']
     live(c)
     await priv(c).recheckPostponedUpgrade()
-    expect(send).toHaveBeenCalledWith('exec.list', {}, expect.any(Number))
+    expect(send).toHaveBeenCalledWith('exec.list', { running: true }, expect.any(Number))
     expect(destructive(seen)).toEqual([])
     expect(managedUpdate).not.toHaveBeenCalled()
     expect(state(c).upgradeRecheckTimer).not.toBeNull()
