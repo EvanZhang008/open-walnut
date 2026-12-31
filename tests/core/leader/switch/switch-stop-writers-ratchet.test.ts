@@ -42,6 +42,7 @@ const STOPS: Record<string, [Kind, string]> = {
   'standbyHandle.stop': ['settled', 'its periodic batches: stopped at the entry, not waited for (its side here writes only tmp/, rebuildable); an apply of its last batch on the other machine is waited out by the final batch'],
   // ---- awaited later in stopServer ----
   'leaderPermitHandle.stop': ['none', 'its promise is awaited at the end (leader permit release); witness records, never the home'],
+  stopDiskWriteTap: ['none', 'puts node\'s fs functions back as they were, in memory; writes nothing'],
   stopInProcessDaemon: ['none', 'its promise is awaited at "in-process daemon"; the daemon dir is daemon state, not leader data'],
   // ---- short: an in-process tick in flight may land one store write in leader data ----
   'leaderLoopHandle.stop': ['short', 'the test-run sweep deletes tasks, the task-dir sweep writes cache/task-dir-size-notices.json'],
