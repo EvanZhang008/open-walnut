@@ -236,7 +236,7 @@ describe('trigger_list filters, limit and compact rows', () => {
   })
 
   it('name finds one trigger by a piece of its name, id or description, in any case', async () => {
-    const out = await list({ name: 'REFLECTION' })
+    const out = await list({ name: 'INVENTORY' })
     expect(out.triggers.map((t) => t.id)).toEqual(['t77'])
     expect(out).toMatchObject({ count: 1 })
     expect('more' in out).toBe(false)
