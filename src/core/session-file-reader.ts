@@ -15,6 +15,7 @@ import { log } from '../logging/index.js';
 import { sortedNames } from '../lib/dir-order.js';
 import { isByteCeilingError } from './byte-ceiling.js';
 import { linkFailureKind } from '../providers/link-failure.js';
+import { isHostAwayError } from './hosts/remote-read-error.js';
 import { firstHeldOrKept, prefixFirst } from '../providers/fs-find-core.js';
 import { MANIFEST_SUFFIX } from '../providers/transcript-archive-names.js';
 
@@ -669,7 +670,9 @@ export async function readWorkflowManifest(
     let entries: string[];
     try {
       entries = await reader.listDir(dir);
-    } catch {
+    } catch (err) {
+      // A remote host that is away did not say "no workflow ran": its failure is the caller's to answer.
+      if (host && host !== '__local__' && isHostAwayError(err)) throw err;
       continue;
     }
     const names = workflowManifestNames(entries);

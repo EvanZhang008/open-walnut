@@ -203,6 +203,13 @@ export function servesWhileAway(e: KeptAnswer | undefined): e is KeptAnswer {
   return e.diskUsedAt === undefined || (!e.rewound && usedLately(e.diskUsedAt, e.member))
 }
 
+/** The kept answer of a read that may stand in for its host now (servesWhileAway), from memory or its copy on disk. */
+export async function copyWhileAway(host: string, sid: string, member: HostHistoryRead, extra: readonly unknown[] = []): Promise<KeptAnswer | undefined> {
+  const key = hostReadKey(sid, member, extra)
+  const held = kept.peek(key) ?? await heldFromDisk(host, sid, member, key)
+  return servesWhileAway(held) ? held : undefined
+}
+
 /**
  * Whether `sid` was ever rewound in place, by its row here (the host's cuts are on the leader's copy:
  * session-tracker.ts applyHostChannelBatch, host-judged-controls.ts takeAnsweredCuts).

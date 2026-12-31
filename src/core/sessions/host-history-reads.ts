@@ -431,12 +431,14 @@ async function waitBackForJob(host: string, job: ReadWait, first?: Promise<unkno
 /**
  * How long a read of `host`, which does not answer reads now, waits for it (0: answer degraded now):
  * up to staleWaitMs while it is back soon, never past what the request has left (ReadAsk), and not at
- * all for a page's read with a copy kept here, which shows that copy and reads again. 2026-12-05: a
+ * all for a page's read with a copy kept here, which shows that copy and reads again, or for one whose
+ * page asks again by itself (ReadAsk noHostWait). 2026-12-05: a
  * delta with a 4.5 s ceiling waited 4 s here, and a request that came in late answered 503.
  */
 function staleWaitFor(host: string, key: string): number {
   if (!backSoon(host)) return 0
   const ask = currentReadAsk()
+  if (ask?.noHostWait) return 0
   if (ask?.preferCopy && servesWhileAway(kept.peek(key))) return 0
   const left = (ask?.answerByAt ?? Infinity) - Date.now() - STALE_ANSWER_MARGIN_MS
   return Math.max(0, Math.min(staleWaitMs, left))
@@ -510,17 +512,19 @@ async function recovered(host: string): Promise<void> {
 
 /**
  * The host cannot answer now: the last answer kept here, else the reader's failed read. The whole
- * history always throws, so its callers say "stale" over the copy they find (getCachedSessionHistory).
+ * history always throws, so its callers say "stale" over the copy they find (getCachedSessionHistory),
+ * and so does the workflow panel: its null means "no workflow ran", which a host that is out never said.
  */
+const CALLER_FINDS_COPY: ReadonlySet<HostHistoryRead> = new Set(['readSessionHistory', 'reconstructWorkflowProgress'])
 async function unavailable(sid: string, host: string, key: string, member: HostHistoryRead, why: string, unreachable = false, o: { gateShut?: boolean; link?: LinkFailureKind | null } = {}): Promise<unknown> {
   // A restart while the host is away still has the answer it kept on disk (servesWhileAway says how old).
   if (member !== 'readSessionHistory' && !kept.has(key)) await heldFromDisk(host, sid, member, key)
   const held = kept.peek(key)
   const serves = !jobReadsOf(host) && servesWhileAway(held)
   await noteDegraded(host, member, why, serves)
-  if (member !== 'readSessionHistory' && serves) return held.value
+  if (!CALLER_FINDS_COPY.has(member) && serves) return held.value
   switch (member) {
-    case 'readSessionHistoryTailWindow': case 'extractPlanContent': case 'reconstructWorkflowProgress': case 'readHistoryReachingAnchor':
+    case 'readSessionHistoryTailWindow': case 'extractPlanContent': case 'readHistoryReachingAnchor':
       return null
     case 'readSessionRowToolResult':
       return undefined

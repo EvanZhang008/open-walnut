@@ -85,7 +85,12 @@ export function creditCurrentRead(credit: () => number): void {
  * is away (a page that takes a stale answer and reads again). A wait inside the read (a host that
  * is back in seconds, host-history-reads.ts) takes no more than the request has left.
  */
-export interface ReadAsk { answerByAt: number; preferCopy: boolean }
+export interface ReadAsk {
+  answerByAt: number
+  preferCopy: boolean
+  /** A host that is out is not waited for at all, copy or not: the page is told so and asks again by itself. */
+  noHostWait?: boolean
+}
 
 const askStore = new AsyncLocalStorage<ReadAsk>()
 

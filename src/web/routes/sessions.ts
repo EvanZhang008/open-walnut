@@ -2732,6 +2732,8 @@ sessionsRouter.get('/:sessionId/subagent/:agentId/history', async (req: Request,
 // GET /api/sessions/:sessionId/workflow — reconstruct the dynamic-workflow progress
 // panel from the on-disk run manifest. Lets the panel survive page reload / server
 // restart, when the live in-memory session state is gone. 204 = no workflow ran.
+// 503 host_reconnecting = its host cannot say yet (`stale: true` on a 200: the last panel
+// that host gave, while it is out): the page asks again.
 // Core logic (incl. the 5s route-level deadline that saved the browser's
 // connection pool from wedged daemons) lives in core/sessions/session-extras.ts.
 sessionsRouter.get('/:sessionId/workflow', async (req: Request, res: Response, next: NextFunction) => {
@@ -2743,6 +2745,10 @@ sessionsRouter.get('/:sessionId/workflow', async (req: Request, res: Response, n
     }
     res.json(payload)
   } catch (err) {
+    if (err instanceof SessionControlError) {
+      sendControlError(res, err)
+      return
+    }
     next(err)
   }
 })

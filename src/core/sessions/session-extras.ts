@@ -297,15 +297,14 @@ export async function removeSessionSideQuestion(sessionId: string, id: string): 
 // ── Workflow reconstruction ──────────────────────────────────────────────────
 
 /**
- * Route-level deadline: every session panel mount fetches this, and for a
- * remote session the manifest read rides the daemon connection — a wedged
- * daemon held this request for minutes (measured 382s worst case). Timing out
+ * Route-level deadline of a session here (a remote one: remoteWorkflowPayload):
+ * every session panel mount fetches this, and a wedged daemon held this request for minutes (measured 382s worst case). Timing out
  * answers null ("no workflow to restore"); a live run is driven by the event
  * stream, not this read.
  */
 const WORKFLOW_RECONSTRUCT_TIMEOUT_MS = 5_000;
 
-/** Reconstruct the dynamic-workflow progress panel from the on-disk manifest (null = none). */
+/** Reconstruct the dynamic-workflow progress panel from the on-disk manifest (null = none ran). Throws HostReconnectingError when its host cannot say now. */
 export async function getSessionWorkflowPayload(sessionId: string): Promise<Record<string, unknown> | null> {
   // A live process is the ledger's owner: plain background agents exist only
   // in its memory (no manifest is written for them), and a tab that opens after
@@ -323,10 +322,13 @@ export async function getSessionWorkflowPayload(sessionId: string): Promise<Reco
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const record = await getSessionByClaudeId(sessionId);
   const { reconstructWorkflowProgress } = await import('../session-history.js');
+  const [{ isRemoteHost }, { isSelfHost }] = await Promise.all([import('../hosts/remote-read-bound.js'), import('../../replica/self-host.js')]);
+  const read = () => reconstructWorkflowProgress(sessionId, record?.cwd, record?.host) as Promise<unknown>;
+  if (isRemoteHost(record?.host) && !isSelfHost(record.host)) return remoteWorkflowPayload(sessionId, record.host, read);
   // withDeadline clears its clock when the read settles: the warning means the
   // read really outran the deadline (a bare race logged it after every read).
   const payload = await withDeadline<unknown>(
-    reconstructWorkflowProgress(sessionId, record?.cwd, record?.host),
+    read(),
     WORKFLOW_RECONSTRUCT_TIMEOUT_MS,
     () => {
       log.web.warn('workflow reconstruct timed out — answering empty', { sessionId, host: record?.host });
@@ -334,6 +336,44 @@ export async function getSessionWorkflowPayload(sessionId: string): Promise<Reco
     },
   );
   return (payload as Record<string, unknown> | null) ?? null;
+}
+
+/**
+ * A remote session's panel answers by here (our own number, under the 2 s this route is held to): its
+ * read asks the host once, and a panel mount does not wait on a host that is out or a slow link.
+ */
+const WORKFLOW_REMOTE_ANSWER_MS = 1_500;
+
+/**
+ * The panel of a session on another host. Three answers, told apart: the payload, null (its host said no
+ * workflow ran), and "not known yet" while the host is out or slow: the last panel it gave, marked
+ * `stale`, else 503 host_reconnecting. The page asks again on both (web/src/hooks/useBackgroundTasks.ts).
+ *
+ * 2026-12-31: every request over 2 s in two days (18 of 238) ended 7 to 11 s after a server start: each panel
+ * waited up to 4 s for its host to report, and one still out by then was answered 204, "none".
+ */
+async function remoteWorkflowPayload(sessionId: string, host: string, read: () => Promise<unknown>): Promise<Record<string, unknown> | null> {
+  const [{ boundSharedHostRead, hostAwayAnswer, HostReconnectingError }, { currentReadAsk, runWithReadAsk }, { historyChangeSeq }] = await Promise.all([
+    import('../hosts/remote-read-bound.js'), import('../hosts/read-progress.js'), import('./host-history-inflight.js'),
+  ]);
+  try {
+    const noHostWait = () => runWithReadAsk({ answerByAt: Infinity, preferCopy: true, ...currentReadAsk(), noHostWait: true }, read);
+    // Shared: a read past the ceiling goes on, and the page's next ask takes it instead of starting over.
+    const key = `workflow\u0000${sessionId}\u0000${historyChangeSeq(sessionId, host)}`;
+    return ((await boundSharedHostRead(host, key, noHostWait, { answerByMs: WORKFLOW_REMOTE_ANSWER_MS, preferCopy: true })) as Record<string, unknown> | null) ?? null;
+  } catch (err) {
+    const { HistoryReadFailedError } = await import('../session-history.js');
+    let away = await hostAwayAnswer(err, host);
+    if (!away && err instanceof HistoryReadFailedError) {
+      // Its host answered, but not with the panel (busy, say): not "none" either.
+      away = new HostReconnectingError(host, await (await import('../hosts/host-display-name.js')).hostDisplayNameFor(host));
+    }
+    if (!away) throw err;
+    const { copyWhileAway } = await import('./host-history-kept.js');
+    const copy = (await copyWhileAway(host, sessionId, 'reconstructWorkflowProgress'))?.value as Record<string, unknown> | null | undefined;
+    if (copy) return { ...copy, stale: true };
+    throw away;
+  }
 }
 
 // ── Plan read ────────────────────────────────────────────────────────────────

@@ -413,6 +413,13 @@ sessionExtrasV1Router.get('/sessions/:id/workflow', async (req: Request, res: Re
     }
     res.json(payload)
   } catch (err) {
+    // Its host cannot say yet: the documented code, and the designed answer (as runLocal's).
+    const { HostReconnectingError } = await import('../../core/hosts/remote-read-bound.js')
+    if (err instanceof HostReconnectingError) {
+      markHandledFailure(res)
+      sendError(res, err.statusCode, 'host_reconnecting', err.message)
+      return
+    }
     next(err)
   }
 })
