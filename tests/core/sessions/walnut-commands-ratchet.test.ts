@@ -61,8 +61,8 @@ describe('the raw passes of the send framing', () => {
     // Every return of every function that frames a send: a new one fails here until it is read.
     const returns = (name: string) => fn(name).split('\n').filter((l) => /\breturn\b/.test(l)).map((l) => l.trim());
     expect(returns('frameAsWalnut')).toEqual([
-      // Text an envelope already frames.
-      'if (!readsAsPerson(text)) return text;',
+      // Text an envelope already frames, a block Walnut's sender composed beside it or none (upstream-blocks.ts).
+      'if (!wordsReadAsPerson(text)) return text;',
       // The user's own hook or routine command: his words.
       "if (text.trimStart().startsWith('/') && /^(hook:|routine)/.test(source ?? '')) return text;",
       // Walnut's own commands, each saying in its words that Walnut sent it.
