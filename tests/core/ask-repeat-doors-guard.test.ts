@@ -11,7 +11,7 @@
  *  4. the card door (a card opened in needs, moved there, or put up by a card line) reads none of it: a
  *     card names no decision of another card, and its words are never compared, since a decision turned away can
  *     cost him the question and one shown twice a look;
- *  5. the lookup runs the privacy rule on its inputs before any text is built, and only the op doors
+ *  5. the lookup decides who is told on its inputs before any text is built, and only the op doors
  *     and the turn-end store call it.
  */
 import { describe, it, expect } from 'vitest'
@@ -81,13 +81,12 @@ describe('every door that asks him a decision reads what he answered', () => {
     expect(writers, 'a new writer of status_report: wire it to ask-repeat.ts or list it in NO_NEW_ASK with why').toEqual(known)
   })
 
-  it('the lookup runs the privacy rule on its inputs before any text is built', () => {
+  it('the lookup decides who is told on its inputs before any text is built', () => {
     const src = code('src/core/ask-repeat.ts')
-    // The one read of the answers filters them (answersFor: privacyAllows, which tells a writer under the private mark nothing of another's).
+    // The one read of the answers filters them (answersFor: areaAllows, by areas alone: tests/core/local-task-told-guard.test.ts).
     const lookup = src.slice(src.indexOf('async function lookup('), src.indexOf('export async function refuseRepeat('))
-    expect(lookup).toMatch(/const answers = await hisAnswersNow\(everything, opts\), projects = await getStoreProjects\(\);\s*return \{ answers: answersFor\(writer, answers, byId, projects, opts\.reader\), byId, projects \};/)
-    expect(src.slice(src.indexOf('export function answersFor('), src.indexOf('export function repeatLine('))).toMatch(/privacyAllows\(writer, a, byId, projects\)/)
-    expect(src.slice(src.indexOf('export function privacyAllows('), src.indexOf('export function answersFor('))).toMatch(/\{\s*if \(keptFromProviders\(writer, projects\)\) return false;/)
+    expect(lookup).toMatch(/return \{ answers: answersFor\(writer, await hisAnswersNow\(everything, opts\), byId, opts\.reader\), byId \};/)
+    expect(src.slice(src.indexOf('export function answersFor('), src.indexOf('export function repeatLine('))).toMatch(/areaAllows\(writer, a\.tasks, byId\)/)
     // Every reader of answers (the id, the line) reads the filtered ones only.
     // Beside it, a card of the asking task's own that its report names (answeredOnNamed): read on that task's cards alone.
     expect(src.match(/\banswersOn\(/g)?.length, 'answersOn is called by the lookup and for a card the report names').toBe(3)

@@ -230,15 +230,14 @@ describe('an ask to do what another team reported on (the switch back)', () => {
   })
 })
 
-describe('what another team says or asks on the matter, where its words may not leave its project', () => {
+describe('what another team says or asks on the matter, kept local', () => {
   const PRIVATE = { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } }
 
   it.each([
-    ['the same project: in full', 'Garden Works', true],
-    ['another project: by its id and the call that reads it', 'Garden Notes', false],
-  ])('the note about its news, and the refusal and status question about its letter, to a task of %s', async (_why, project, told) => {
+    ['the same project', 'Garden Works', 'EXAMPLE-3301'],
+    ['another project', 'Garden Notes', 'EXAMPLE-3302'],
+  ])('the note about its news, and the refusal and status question about its letter, to a task of %s: in full', async (_why, project, ticket) => {
     for (const t of await listTasks()) await updateTaskRaw(t.id, { phase: 'COMPLETE' } as never, { source: 'test' })
-    const ticket = told ? 'EXAMPLE-3301' : 'EXAMPLE-3302'
     const asker = await making('Pond pump repair', 'Garden Works', [`ticket:${ticket}`])
     // Its own subtask, so no lead or parent is above both.
     const top = await making('Pond notes desk', project)
@@ -253,9 +252,9 @@ describe('what another team says or asks on the matter, where its words may not 
     expect(await runMatterNews(Date.now())).toContain(asker.id)
     const note = sent.find((m) => m.sid === asker.sid)!.text
     expect(note).toContain(other.id)
-    expect(note.includes('the reeds were cut')).toBe(told)
-    expect(note.includes('Pond pump watch')).toBe(told)
-    expect(note.includes(`task_get {"id":"${other.id}"} reads it`)).toBe(!told)
+    expect(note).toContain('the reeds were cut')
+    expect(note).toContain('Pond pump watch')
+    expect(note).not.toContain(`task_get {"id":"${other.id}"} reads it`)
     // Told once, in words or by its id.
     expect(await runMatterNews(Date.now())).not.toContain(asker.id)
 
@@ -267,10 +266,10 @@ describe('what another team says or asks on the matter, where its words may not 
     const why = (await held.json() as { error?: string; message?: string }), text = JSON.stringify(why).replaceAll('\\"', '"')
     expect(text).toContain(id)
     expect(text).toContain(other.id)
-    expect(text.includes('May the reeds be cut')).toBe(told)
-    expect(text.includes('Pond pump watch')).toBe(told)
-    expect(text.includes(`human_inbox_get {"id":"${id}"} reads it`)).toBe(!told)
+    expect(text).toContain('May the reeds be cut')
+    expect(text).toContain('Pond pump watch')
+    expect(text).not.toContain(`human_inbox_get {"id":"${id}"} reads it`)
     const q = await sameAskQuestionFor(asker.id)
-    for (const words of [id, other.id, 'May the reeds be cut', 'Pond pump watch']) expect(q.includes(words), words).toBe(told)
+    for (const words of [id, other.id, 'May the reeds be cut', 'Pond pump watch']) expect(q, words).toContain(words)
   })
 })

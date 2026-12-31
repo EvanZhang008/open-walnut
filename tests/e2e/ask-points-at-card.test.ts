@@ -609,7 +609,7 @@ describe('only his answer to the pointed decision tells the subtask', () => {
   })
 
   for (const pointerOnly of [false, true]) {
-    it(`a card moved to another task ${pointerOnly ? 'leaving a pointer' : 'leaving a copy'}: only his words from before, under the old holder's name`, async () => {
+    it(`a card moved to a task of another area ${pointerOnly ? 'leaving a pointer' : 'leaving a copy'}: only his words from before, under the old holder's name`, async () => {
       await setSwitches({ threads_pop_up: pointerOnly })
       await vi.waitFor(() => expect(threadsPopUpNow()).toBe(pointerOnly), { timeout: 5000 })
       const threadId = pointerOnly ? 'th-ca0d0056' : 'th-ca0d0055'
@@ -619,7 +619,7 @@ describe('only his answer to the pointed decision tells the subtask', () => {
       await settle()
       await new Promise((r) => setTimeout(r, 10))
       const other = (await addTask({ title: `Private greenhouse plan ${threadId}` } as never)).task.id
-      await updateTaskRaw(other, { threads_on: true, phase: 'IN_PROGRESS', sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(1) } } as never, { source: 'test' })
+      await updateTaskRaw(other, { threads_on: true, phase: 'IN_PROGRESS', router_area_id: 'area-kitchen' } as never, { source: 'test' })
       await moveThread({ threadId, from: { task: lead, title: 'Lead' }, to: { task: other, title: 'Private greenhouse plan' }, by: `task:${lead}`, kind: 'hand' })
       expect((await readThreads(lead)).threads.find((t) => t.id === threadId)?.messages.length === 0).toBe(pointerOnly)
       await changeCard(other, threadId, { title: 'Heating for the private plan' })

@@ -242,20 +242,20 @@ async function readTree(taskId: string, withTree: boolean, matterText?: string):
  * Whether `reader` may be told the words of a place around it (an ask, a card, another team's report), by the
  * one rule (sessions/card-end.ts mayBeToldIn). A listed task that was deleted since counts for nothing between two
  * tasks of one project: the rule of a note refuses it, and the team would no longer read its own card.
- * A task BELOW `reader` (relation `descendant`) is told to it whatever the mark, as a lead is told of the note of
- * a task under it: the rule alone refused a lead in the Inbox, which is no project, the ask of its own subtask.
+ * A task BELOW `reader` (relation `descendant`) is told to it, as a lead is told of the note of a task under it,
+ * also when its card lists a task deleted since.
  * Read from the reader's own tree, never from the ask's `relation`, which may be to another task (a Board choice's).
  * An area stays a wall for what such a card lists.
  */
 export async function toldIn(reader: Task, everything: readonly Task[]): Promise<(a: Pick<TreeAsk, 'taskId' | 'lists'>) => boolean> {
-  const [{ mayBeToldIn }, { isInboxProject, sameProject }, { getStoreProjects }] = await Promise.all([import('./sessions/card-end.js'), import('./inbox-project.js'), import('./task-manager.js')]);
-  const now = { byId: tasksByIdOf(everything), projects: await getStoreProjects() };
+  const [{ mayBeToldIn }, { isInboxProject, sameProject }] = await Promise.all([import('./sessions/card-end.js'), import('./inbox-project.js')]);
+  const byId = tasksByIdOf(everything);
   const below = new Set(treeAround(reader.id, everything).flatMap((r) => (r.relation === 'descendant' ? [r.task.id] : [])));
-  const walled = (id: string): boolean => { const t = now.byId.get(id); return !!t && !sameTaskArea(reader, t); };
+  const walled = (id: string): boolean => { const t = byId.get(id); return !!t && !sameTaskArea(reader, t); };
   return (a) => {
     if (a.taskId === reader.id || (below.has(a.taskId) && !a.lists?.some(walled))) return true;
-    const team = !isInboxProject(reader.project) && sameProject(reader.project, now.byId.get(a.taskId)?.project);
-    return mayBeToldIn(reader, a.taskId, team ? a.lists?.filter((id) => now.byId.has(id)) : a.lists, now);
+    const team = !isInboxProject(reader.project) && sameProject(reader.project, byId.get(a.taskId)?.project);
+    return mayBeToldIn(reader, a.taskId, team ? a.lists?.filter((id) => byId.has(id)) : a.lists, byId);
   };
 }
 

@@ -220,8 +220,8 @@ const report = (id: string, sid: string, ask: string, more: Record<string, unkno
   call('PUT', `/api/v1/tasks/${id}/report`, { state: 'needs', ask, ask_more: REPLY, ask_kind: 'single', ask_options: [{ label: 'I am at the computer (recommended)' , recommended: true, detail: 'It stops at once' }, { label: 'Not tonight', detail: 'It runs until morning' }], ...KIND, ...more }, sid)
 const statusOfNow = async (id: string) => { await syncUserStatuses(new Set([id])).catch(() => {}); await settleUserStatusSync(); return (await getTask(id)).user_status }
 /** `w` follows what `node` asks now. */
-async function follow(title: string, node: string, threadId = '', team = false): Promise<{ id: string; sid: string }> {
-  const w = await (team ? taskWithSession(title, 'Orchard', orchardLead) : taskWithSession(title, 'Allotment', allotmentLead))
+async function follow(title: string, node: string, threadId = ''): Promise<{ id: string; sid: string }> {
+  const w = await taskWithSession(title, 'Allotment', allotmentLead)
   await followPlaceOf(w.id, node, threadId)
   return w
 }
@@ -429,11 +429,11 @@ describe('the mark of a standing ask: it outlives the first note, copies no othe
   })
 
   for (const wrote of [false, true]) {
-    it(`the card lists a private task by the time it ends${wrote ? ', and he wrote there' : ''}: the note names it by ids, with none of its words and the call that reads it`, async () => {
+    it(`the card lists a task of another area by the time it ends${wrote ? ', and he wrote there' : ''}: the note names it by ids, with none of its words and the call that reads it`, async () => {
       const [card, askId] = wrote ? ['th-c0090001', 'ak-herb0001'] : ['th-c0090002', 'ak-herb0002']
       const k = await taskWithSession(wrote ? 'Herb spiral' : 'Herb box', 'Orchard', orchardLead)
       const p = await taskWithSession('Lighthouse model', 'Orchard', orchardLead)
-      await updateTaskRaw(p.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(60) } } as never, { source: 'test' })
+      await updateTaskRaw(p.id, { router_area_id: 'area-kitchen' } as never, { source: 'test' })
       const ASK = wrote ? 'Lay the herb spiral with the old bricks, or order round stones from the quarry?' : 'Hang the herb box under the south window, or set it on the terrace wall for spring?'
       await putCard(k.id, needsCard(k.id, card!, askId!, ASK))
       const w = await follower(wrote ? 'Thyme cuttings' : 'Basil pots', card!)
@@ -454,13 +454,13 @@ describe('the mark of a standing ask: it outlives the first note, copies no othe
     })
   }
 
-  it('a follower of the same project reads the end of a private task\'s card, which lists a private task, in the very words of a card with no mark at all', async () => {
+  it('a follower of another project reads the end of the card of a task kept local, which lists another kept local, in the very words of a card with no mark at all', async () => {
     const told: string[] = []
     for (const [i, marked] of [true, false].entries()) {
       const card = `th-c00a000${i}`
       const [k, p] = [await taskWithSession('Berry nets', 'Orchard', orchardLead), await taskWithSession('Lighthouse model', 'Orchard', orchardLead)]
       await putCard(k.id, needsCard(k.id, card, `ak-nets000${i}`, 'Hang the berry nets on new posts, or tie them to the old fence?'))
-      const w = await follow('Raspberry canes', k.id, card, true)
+      const w = await follow('Raspberry canes', k.id, card)
       if (marked) for (const t of [k, p]) await updateTaskRaw(t.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(60) } } as never, { source: 'test' })
       await changeCard(k.id, card, { closed: { how: 'dropped', at: new Date().toISOString(), by: 'agent' }, state: 'answered', options: undefined, title: 'Paper-boat race plan', tasks: [p.id] } as never)
       expect(await pass()).toEqual([w.id])
@@ -538,7 +538,7 @@ describe('the mark of a standing ask: it outlives the first note, copies no othe
       expect((await report(k.id, k.sid, ASK, { same_ask_reason: 'asked in the status from now on' })).status).toBe(200)
       expect((await statusOfNow(k.id))?.state).toBe('needs')
     }
-    await updateTaskRaw(k.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(1) } } as never, { source: 'test' })
+    await updateTaskRaw(k.id, { router_area_id: 'area-kitchen' } as never, { source: 'test' })
     const first = { key: askKey(ASK), ask: ASK, text: 'Leave it as it lies', by: orchardLead, byTitle: 'Orchard lead', at: new Date().toISOString() }
     const later = { key: askKey('Which seed?'), ask: 'Which seed?', text: 'Clover', by: 'human', byTitle: 'The user', at: new Date(Date.now() + 5).toISOString() }
     await updateTaskRaw(k.id, { ask_answered: later, asks_answered: [first, later], status_report: { ...(await getTask(k.id)).status_report, state: 'working', ask: undefined } } as never, { source: 'test' })
@@ -635,12 +635,12 @@ describe('the mark of a standing ask: it outlives the first note, copies no othe
     expect(sent[0]!.text).not.toContain('no answer of his')
   })
 
-  it('the followed task became private since: neither its title of now nor its words are told', async () => {
+  it('the followed task is of another area since: neither its title of now nor its words are told', async () => {
     const k = await taskWithSession('Pear trees', 'Orchard', orchardLead)
     const ASK = 'Prune the pear trees before the frost with the tall ladder, or leave them until March?'
     await putCard(k.id, needsCard(k.id, 'th-e0040001', 'ak-pear0001', ASK))
     const w = await follower('Ladder loan', 'th-e0040001')
-    await updateTaskRaw(k.id, { title: 'Winter seed order', sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(1) } } as never, { source: 'test' })
+    await updateTaskRaw(k.id, { title: 'Winter seed order', router_area_id: 'area-kitchen' } as never, { source: 'test' })
     await closeCard(k.id, 'th-e0040001')
     expect(await pass()).toEqual([w.id])
     expect(sent[0]!.text).not.toContain('Winter seed')

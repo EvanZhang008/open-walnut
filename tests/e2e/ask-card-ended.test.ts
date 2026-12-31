@@ -13,10 +13,10 @@
  * A new ending goes in ENDINGS: the class fails while one leaves the subtask waiting with no note and
  * no ask back to the user.
  *
- *   READERS  the card listed another task and took another title after the subtask pointed at it. A subtask
- *            of another project, with a private task on the card: every note and line names it by ids alone,
- *            with the call that reads it in place of its words. One of the holder's own project: today's words, and the very
- *            same ones whether the holder and that task carry the private mark or not
+ *   READERS  the card listed another task and took another title after the subtask pointed at it. With a task
+ *            of another area on the card: every note and line names it by ids alone, with the call that reads it
+ *            in place of its words. Else today's words, and the very same ones whether the reader is of another
+ *            project and the holder and that task are kept local or not
  *
  * What's real: server, task store, threads store, the report route, the status sync. Mocked:
  * constants, the Claude CLI (no session runs), the send into a session (kept, to read the note).
@@ -153,6 +153,7 @@ async function told(named = true): Promise<Case> {
 /** The subtask's session cannot be told, until it is back (`hears`). */
 const away = (c: Case) => updateSessionRecord(c.s.sid, { archived: true } as never)
 
+const WALLED = { router_area_id: 'area-kitchen' }
 const PRIVATE = { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } }
 const closes = (closed: () => NonNullable<OrgThread['closed']>) => (c: Case) => editCard(c.holder, c.th, (t) => ({ ...t, closed: closed() }))
 const moves = (over: Record<string, unknown>, pointerOnly: boolean) => async (c: Case) => {
@@ -197,8 +198,8 @@ const ENDINGS: Ending[] = [
   },
   { how: 'moved to another task leaving a pointer', back: true, end: moves({}, true), says: /, was moved to "Greenhouse plan th-ce0d\d{4}" \(/ },
   { how: 'moved to another task leaving a copy', end: moves({}, false), says: /, was moved to "Greenhouse plan th-ce0d\d{4}" \(/ },
-  { how: 'moved to a private task leaving a pointer', back: true, end: moves(PRIVATE, true), says: MOVED_BY_IDS, quiet: true },
-  { how: 'moved to a private task leaving a copy', end: moves(PRIVATE, false), says: MOVED_BY_IDS, quiet: true },
+  { how: 'moved to a task kept local leaving a pointer', back: true, end: moves(PRIVATE, true), says: /, was moved to "Greenhouse plan th-ce0d\d{4}" \(/ },
+  { how: 'moved to a task of another area leaving a copy', end: moves(WALLED, false), says: MOVED_BY_IDS, quiet: true },
   { how: 'moved to a task of another area', back: true, end: moves({ router_area_id: 'area-mail' }, true), says: MOVED_BY_IDS, quiet: true },
   {
     how: 'handed to the task that waits on it',
@@ -379,7 +380,7 @@ describe('a card merged twice', () => {
   })
 
   it('the same into a place it may not be told: named by ids, with the call that reads what he wrote there', async () => {
-    const hidden = await keeper('Greenhouse surprise', PRIVATE, false)
+    const hidden = await keeper('Greenhouse surprise', WALLED, false)
     const c = await told(false)
     await writesUnheard(c, 'Garlic, all of it.')
     await toAnotherProject(c)
@@ -480,19 +481,19 @@ describe('the notes of an ended card', () => {
 
 const TITLE = 'Surprise bed plan'
 const SECRET = 'Buy the swing for the surprise bed.'
-/** Who reads the card: `stranger` is of another project than its holder, and the card lists a private task; `team` is of the holder's, and that task and the holder are private; `plain` is of it, and nothing is. */
-type Reader = 'stranger' | 'team' | 'plain'
+/** Who reads the card: `stranger` is of another project than its holder, and the card lists a task of another area; `local` is of another project too, and that task and the holder are kept local; `plain` is of the holder's, and nothing is. */
+type Reader = 'stranger' | 'local' | 'plain'
 const READERS: Array<{ who: Reader; hides: boolean; which: string }> = [
-  { who: 'stranger', hides: true, which: 'of another project, where the card lists a private task,' },
-  { who: 'team', hides: false, which: 'of the same project, where the holder and a listed task are private,' },
-  { who: 'plain', hides: false, which: 'of the same project, where nothing is private,' },
+  { who: 'stranger', hides: true, which: 'of another project, where the card lists a task of another area,' },
+  { who: 'local', hides: false, which: 'of another project, where the holder and a listed task are kept local,' },
+  { who: 'plain', hides: false, which: 'of the same project, where nothing is kept local,' },
 ]
 const toAnotherProject = (c: Case) => updateTaskRaw(c.s.id, { project: 'Hedges' } as never, { source: 'test' })
 /** The card gains a task, and a title that says that matter. */
 async function lists(c: Case, who: Reader, over: Partial<OrgThread> = {}): Promise<void> {
-  const other = await keeper('Swing for the surprise', who === 'plain' ? {} : PRIVATE, false)
-  if (who === 'team') await updateTaskRaw(c.holder, PRIVATE as never, { source: 'test' })
-  if (who === 'stranger') await toAnotherProject(c)
+  const other = await keeper('Swing for the surprise', who === 'plain' ? {} : who === 'local' ? PRIVATE : WALLED, false)
+  if (who === 'local') await updateTaskRaw(c.holder, PRIVATE as never, { source: 'test' })
+  if (who !== 'plain') await toAnotherProject(c)
   await editCard(c.holder, c.th, (t) => ({ ...t, title: TITLE, tasks: [c.s.id, other], ...over }))
 }
 /** The question of the task's own report, as a note to it names it. */
@@ -758,11 +759,11 @@ describe('a card that lists another task and has another title since', { timeout
     if (pointer) tellsNothing(notes(c)[1]!)
   })
 
-  it.each([false, true])('a private card was merged into it, with his words on that (then it into a third: %s): only what names its decision is quoted', async (third) => {
+  it.each([false, true])('a card of a task of another area was merged into it, with his words on that (then it into a third: %s): only what names its decision is quoted', async (third) => {
     const c = await pointing()
     await away(c)
     await toAnotherProject(c)
-    const other = await keeper('Swing for the surprise', PRIVATE, false)
+    const other = await keeper('Swing for the surprise', WALLED, false)
     const from = c.th.replace('ce0d', 'ce7d')
     await tick()
     await putCard(c.holder, card(c.holder, from, 'Which swing?', { title: TITLE, tasks: [other], state: 'working', messages: [{ id: `tm-${from.slice(3)}`, at: now(), text: SECRET, via: 'follow-up' }] as never }))

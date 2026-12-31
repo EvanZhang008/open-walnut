@@ -373,9 +373,9 @@ describe('nothing is hidden on a guess', () => {
   })
 })
 
-describe('the place turned private since it was told', () => {
+describe('the place was kept local since it was told', () => {
   for (const team of [false, true]) {
-    it(`it gives way, and no word of what that place asks is copied onto it, ${team ? 'its title only, to a task of the same project' : 'nor its title to a task of another project'}`, async () => {
+    it(`it gives way, no word of what that place asks is copied onto it, and its title is told to a task of ${team ? 'the same' : 'another'} project`, async () => {
       const ASK = team ? 'Have the thatcher mend the summer house, or lay felt on it ourselves?' : 'Book the village carpenter for the shed roof before the rains, or patch it ourselves?'
       const { keeper, follower } = await told(`th-5ced000${team ? 2 : 1}`, ASK, team ? 'Summer house' : 'Shed roof')
       await updateTaskRaw(keeper.id, { title: 'Cedar plan', sync_hold: { reason: 'private', at: new Date().toISOString() } } as never, { source: 'test' })
@@ -385,23 +385,22 @@ describe('the place turned private since it was told', () => {
       await gaveWay(follower, keeper)
       const t = await getTask(follower.id)
       const copied = JSON.stringify([t.user_status, t.status_report])
-      expect(copied.includes('Cedar plan')).toBe(team)
+      expect(copied).toContain('Cedar plan')
       expect(copied).not.toMatch(/village carpenter|thatcher/)
-      if (!team) expect(t.user_status?.waitingOn).toContain(keeper.id)
     })
   }
 })
 
 describe('the title of the place it gave way to is judged each time its line is written', () => {
-  it('that place turned private after: its title is told no more to a task of another project, and is again once the mark is off', async () => {
+  it('that place came into another area after: its title is told no more, and is again once it left; kept local, it is told all along', async () => {
     const { keeper, follower } = await givenWay('th-5ced0003', 'Have the well rope renewed before the summer, or keep the old one until it frays?', 'Well rope')
     const line = async () => { await settle(); return (await getTask(follower.id)).user_status }
     expect((await line())?.waitingOn).toContain('Well rope keeper')
-    await updateTaskRaw(keeper.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(1) } } as never, { source: 'test' })
+    await updateTaskRaw(keeper.id, { router_area_id: 'area-kitchen', sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(1) } } as never, { source: 'test' })
     const hidden = await line()
     expect(JSON.stringify(hidden)).not.toContain('Well rope keeper')
     expect(hidden?.waitingOn).toContain(`the task ${keeper.id}`)
-    await updateTaskRaw(keeper.id, { sync_hold: null } as never, { source: 'test' })
+    await updateTaskRaw(keeper.id, { router_area_id: null } as never, { source: 'test' })
     expect((await line())?.waitingOn).toContain('Well rope keeper')
   })
 

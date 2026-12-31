@@ -1,11 +1,12 @@
 /**
  * The lookup of a decision he answered on a card (src/core/ask-repeat.ts): how his answer is read
- * from a thread record, that a write names it by its id alone, the 7-day window, the privacy rule
+ * from a thread record, that a write names it by its id alone, the 7-day window, who is told,
  * on the lookup's inputs, and the line's text and bytes. Pure parts only; the doors are held by
  * tests/e2e/ask-repeat-answered.test.ts. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { answerNamed, answersFor, answersOn, inWindow, namesAnswered, privacyAllows, repeatLine, type HisAnswer } from '../../src/core/ask-repeat.js'
+import { answerNamed, answersFor, answersOn, inWindow, namesAnswered, repeatLine, type HisAnswer } from '../../src/core/ask-repeat.js'
+import { areaAllows } from '../../src/core/router/same-area.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 
@@ -131,47 +132,38 @@ describe('a write names the decision he answered', () => {
   })
 })
 
-describe('the privacy rule, on the lookup\'s inputs', () => {
-  const PROJECTS = { Garden: { source: 'local' as const }, Allotment: { source: 'tracker' as never } }
+describe('who is told, on the lookup\'s inputs', () => {
   const task = (id: string, over: Partial<Task> = {}): Task => ({ id, title: id, project: 'Garden', source: 'local', ...over } as Task)
   const byId = (...ts: Task[]) => new Map(ts.map((t) => [t.id, t] as const))
 
-  it('both sides plain, one area: allowed', () => {
-    expect(privacyAllows(task('w'), { tasks: ['node-a'] }, byId(task('w'), task('node-a')), PROJECTS)).toBe(true)
-  })
-
-  it('(a) a private writer is never told; a private card task\'s words never cross', () => {
-    const held = { sync_hold: { target: 'tracker', state: 'chosen', by: 'user', reason: 'Kept local', at: ago(1) } } as Partial<Task>
-    expect(privacyAllows(task('w', held), { tasks: ['node-a'] }, byId(task('w', held), task('node-a')), PROJECTS)).toBe(false)
-    expect(privacyAllows(task('w'), { tasks: ['node-a', 'sub'] }, byId(task('w'), task('node-a'), task('sub', held)), PROJECTS)).toBe(false)
-    // A local task in a project that syncs is local on purpose: private too.
-    expect(privacyAllows(task('w'), { tasks: ['node-a'] }, byId(task('w'), task('node-a', { project: 'Allotment', source: 'local' })), PROJECTS)).toBe(false)
-  })
-
-  it('(b) words from a project that syncs nowhere never reach a task that syncs out; the other way is allowed', () => {
-    const out = task('w', { project: 'Allotment', source: 'tracker' as never })
-    expect(privacyAllows(out, { tasks: ['node-a'] }, byId(out, task('node-a')), PROJECTS)).toBe(false)
-    const outNode = task('node-a', { project: 'Allotment', source: 'tracker' as never })
-    expect(privacyAllows(task('w'), { tasks: ['node-a'] }, byId(task('w'), outNode), PROJECTS)).toBe(true)
+  const HOLD = { sync_hold: { target: 'tracker', state: 'chosen', by: 'user', reason: 'Kept local', at: ago(1) } } as Partial<Task>
+  /** Every way a task is kept off an outside service, and one that is not. */
+  const KINDS: Array<[string, Partial<Task>]> = [
+    ['a local project', {}], ['the Inbox', { project: 'Inbox' }], ['kept local by a hold', HOLD], ['kept local as private', { sync_hold: { ...HOLD.sync_hold!, state: 'private' } }],
+    ['local in a project that syncs', { project: 'Allotment' }], ['held in a project that syncs', { project: 'Allotment', ...HOLD }], ['synced', { project: 'Allotment', source: 'tracker' as never }],
+  ]
+  it.each(KINDS.flatMap(([w, writer]) => KINDS.map(([h, holder]) => [w, h, writer, holder] as const)))('the writer is %s, the card\'s task %s: told', (_w, _h, writer, holder) => {
+    const [w, a, sub] = [task('w', writer), task('node-a', holder), task('sub', HOLD)]
+    expect(answersFor(w, [answer({ tasks: ['node-a', 'sub'] })], byId(w, a, sub)).map((x) => x.threadId)).toEqual(['th-a1b2c3'])
   })
 
   it('an answer on the writer\'s own Threads needs no such rule, and says it is its own', () => {
     const all = [answer({ node: 'w', threadId: 'th-00000a', tasks: ['w'], pick: 'Wait for the rain', options: ['Water now', 'Wait for the rain'] }), answer({ node: 'node-a', threadId: 'th-00000b' })]
-    expect(answersFor(task('w'), all, byId(task('w'), task('node-a')), PROJECTS).map((a) => [a.threadId, a.own])).toEqual([['th-00000a', true], ['th-00000b', undefined]])
+    expect(answersFor(task('w'), all, byId(task('w'), task('node-a'))).map((a) => [a.threadId, a.own])).toEqual([['th-00000a', true], ['th-00000b', undefined]])
     // Words of his that pick nothing, written to the writer: told to it too, answered or not.
     const CHOICES = ['Water now', 'Wait for the rain'], mine = (over: Partial<HisAnswer>) => answer({ node: 'w', threadId: 'th-00000d', tasks: ['w'], ...over })
-    for (const over of [{ options: CHOICES }, { options: CHOICES, unanswered: true as const }, { options: [] }, {}]) expect(answersFor(task('w'), [mine(over)], byId(task('w')), PROJECTS).map((a) => a.own)).toEqual([true])
+    for (const over of [{ options: CHOICES }, { options: CHOICES, unanswered: true as const }, { options: [] }, {}]) expect(answersFor(task('w'), [mine(over)], byId(task('w'))).map((a) => a.own)).toEqual([true])
     // His Acknowledge said nothing: told to a task that writes for it alone.
-    expect(answersFor(task('w'), [mine({ options: CHOICES, acked: true })], byId(task('w')), PROJECTS)).toEqual([])
-    expect(answersFor(task('w'), [mine({ options: CHOICES, acked: true })], byId(task('w'), task('node-a')), PROJECTS, 'node-a').map((a) => a.own)).toEqual([true])
-    // The privacy rule still runs on another's; the shared list is never marked.
-    expect(answersFor(task('w'), all, byId(task('w'), task('node-a', { router_area_id: 'home' } as never)), PROJECTS).map((a) => a.threadId)).toEqual(['th-00000a'])
+    expect(answersFor(task('w'), [mine({ options: CHOICES, acked: true })], byId(task('w')))).toEqual([])
+    expect(answersFor(task('w'), [mine({ options: CHOICES, acked: true })], byId(task('w'), task('node-a')), 'node-a').map((a) => a.own)).toEqual([true])
+    // The area still counts for another's; the shared list is never marked.
+    expect(answersFor(task('w'), all, byId(task('w'), task('node-a', { router_area_id: 'home' } as never))).map((a) => a.threadId)).toEqual(['th-00000a'])
     expect(all.some((a) => a.own)).toBe(false)
   })
 
   it('another area, or a card task gone from the store: nothing', () => {
-    expect(privacyAllows(task('w'), { tasks: ['node-a'] }, byId(task('w'), task('node-a', { router_area_id: 'home' } as never)), PROJECTS)).toBe(false)
-    expect(privacyAllows(task('w'), { tasks: ['gone'] }, byId(task('w')), PROJECTS)).toBe(false)
+    expect(areaAllows(task('w'), ['node-a'], byId(task('w'), task('node-a', { router_area_id: 'home' } as never)))).toBe(false)
+    expect(areaAllows(task('w'), ['gone'], byId(task('w')))).toBe(false)
   })
 })
 

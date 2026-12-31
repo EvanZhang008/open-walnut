@@ -9,8 +9,7 @@
  * on a report and on a card, three days after his answer and while a card asks him it now, and the
  * task is told nothing (2026-12-27: equal words refused questions that were other decisions). A report
  * that names his decision by its id is refused once (409 same_ask) naming his card and his choice, and
- * the same write again goes through; a private task on either side is refused nothing, and no words of the private
- * side reach the other; the switch off is today's behaviour; an answer older than 7 days is nothing.
+ * the same write again goes through; a task kept local, on either side, is refused and told like any other; the switch off is today's behaviour; an answer older than 7 days is nothing.
  *
  * What's real: server, task store, threads store, the routes, the switches. Mocked: constants and the
  * Claude CLI (no session runs). Invented garden data.
@@ -220,30 +219,32 @@ describe('another team names the decision he answered', () => {
     expect(changed.status, changed.text).toBe(200)
   })
 
-  it('a private writer: nothing refused, nothing told', async () => {
+  it('a task kept local that names his decision: refused and told like any other', async () => {
     const hold = { sync_hold: { target: 'tracker', state: 'chosen', by: 'user', reason: 'Kept local when it was created', at: ago(5) } }
-    const w = await taskWithSession('Private greenhouse notes', 'Beans', await teamOf('Beans'), hold)
+    const w = await taskWithSession('Local greenhouse notes', 'Beans', await teamOf('Beans'), hold)
     const r = await report(w, ASK, PUMP_PICKS, decided)
-    expect(r.status, r.text).toBe(200)
-    expect(r.text).not.toMatch(/he (?:chose|wrote) /)
-    expect(r.text).not.toContain('Greenhouse pump restart')
+    expect(r.status, r.text).toBe(409)
+    expect(r.text).toContain('Greenhouse pump restart')
   })
 
-  it('a private card: its words reach no other task', async () => {
-    const hold = { sync_hold: { target: 'tracker', state: 'chosen', by: 'user', reason: 'Kept local when it was created', at: ago(5) } }
-    const secret = await taskWithSession('Private pump', 'Orchard', orchardLead, hold)
-    const ask = 'Cover the private fig tree with fleece tonight, or leave it open to the frost?'
-    const card = needsCard(secret.id, 'th-feed0002', 'ak-pump0002', ask)
-    await writeThreadsFor(secret.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...card, title: 'Private seal' }] }, out: null }))
-    const askId = await shownId(secret.id, card.id)
+  it.each([
+    ['kept local: its words reach the task of another team that names the decision', { sync_hold: { target: 'tracker', state: 'chosen', by: 'user', reason: 'Kept local when it was created', at: ago(5) } }, true, 2],
+    ['of another area: its words reach no task outside it', { router_area_id: 'area-kitchen' }, false, 3],
+  ])('a card of a task %s', async (_what, over, told, n) => {
+    const own = await taskWithSession(`Fig pump ${n}`, 'Orchard', orchardLead, over)
+    const ask = `Cover the fig tree ${n} with fleece tonight, or leave it open to the frost?`
+    const card = needsCard(own.id, `th-feed000${n}`, `ak-pump000${n}`, ask)
+    await writeThreadsFor(own.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...card, title: 'Fig fleece' }] }, out: null }))
+    const askId = await shownId(own.id, card.id)
     expect((await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: 'Cover it', thread: card.id, ask_id: askId })).status).toBeLessThan(300)
     // His press is on the record (so the case below proves the rule, not an empty record).
-    expect((await readThreads(secret.id)).threads.find((t) => t.id === card.id)?.messages.at(-1)).toMatchObject({ text: 'Cover it', answers: { ask_id: askId } })
-    const w = await taskWithSession('Fig tree in the yard', 'Figs', await teamOf('Figs'))
+    expect((await readThreads(own.id)).threads.find((t) => t.id === card.id)?.messages.at(-1)).toMatchObject({ text: 'Cover it', answers: { ask_id: askId } })
+    const w = await taskWithSession(`Fig tree in the yard ${n}`, 'Figs', await teamOf(`Figs ${n}`))
     const r = await report(w, 'Fleece over the fig tree tonight?', ['Fleece on', 'No fleece'], askId)
-    expect(r.status, r.text).toBe(200)
-    expect(r.text).not.toContain('Private seal')
-    expect(r.text).not.toContain('Cover it')
+    expect(r.status, r.text).toBe(told ? 409 : 200)
+    // Words that pick no choice are quoted with the card's id and question, not its title.
+    for (const word of [card.id, ask, 'Cover it']) expect(r.text.includes(word), word).toBe(told)
+    expect(r.text).not.toContain('Fig fleece')
   })
 
   it('he asked back instead of choosing: no answer of his, another team\'s ask goes through', async () => {

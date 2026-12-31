@@ -13,8 +13,8 @@
  * out, and the session told in its conversation where he answered (a Walnut note to a live session,
  * a line on the next message of one with no CLI); the same ask stored and never asked about again
  * when the session keeps it, at an op door either; the first answer kept when the second does not
- * parse; an answer given while a turn runs not stored; told once across restarts; a private task
- * and the switch off asked once.
+ * parse; an answer given while a turn runs not stored; told once across restarts; a task kept
+ * local told like any other; the switch off asked once.
  *
  * What's real: server, task store, threads store, the status question. Mocked: constants and the
  * Claude CLI (a fake session answers the status question). Invented garden data.
@@ -306,12 +306,12 @@ describe('a turn ends naming a decision he answered in another team', () => {
     expect(side).toHaveBeenCalledTimes(3)
   })
 
-  it('a private task is told nothing: asked once, stored as said', async () => {
-    const w = await asker('Private greenhouse notes', 'Dill', { sync_hold: { target: 'tracker', state: 'chosen', by: 'user', reason: 'Kept local when it was created', at: ago(5) } })
+  it('a task kept local is told like any other: asked once more, and what he answered is not put on him', async () => {
+    const w = await asker('Local greenhouse notes', 'Dill', { sync_hold: { target: 'tracker', state: 'chosen', by: 'user', reason: 'Kept local when it was created', at: ago(5) } })
     const side = w.answer([asking(ASK), WORKING])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
-    expect(side).toHaveBeenCalledTimes(1)
-    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
+    expect(side).toHaveBeenCalledTimes(2)
+    expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
   })
 
   it('a second answer that does not parse: what he answered is not put on him, and the session is told so', async () => {

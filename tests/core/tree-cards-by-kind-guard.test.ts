@@ -124,14 +124,15 @@ describe('a card is read only where its words may be told to the writer (session
   const ALL = ['list', 'status question']
 
   it.each([
-    ['the holder keeps its words from other projects (the private mark)', { project: 'Sheds' }, PRIVATE, {}],
-    ['the holder\'s project syncs nowhere and the writer\'s task came from a service', { project: 'Greenhouses' }, {}, { source: 'tracker', sync_hold: undefined }],
-    ['the writer carries the private mark, in another project', { project: 'Sheds' }, {}, PRIVATE],
-  ])('not told: %s', async (_why, at, above, below) => {
+    ['the holder carries the private mark, in another project', { project: 'Sheds' }, PRIVATE, {}, ALL],
+    ['the holder\'s project syncs nowhere and the writer\'s task came from a service', { project: 'Greenhouses' }, {}, { source: 'tracker', sync_hold: undefined }, ALL],
+    ['the writer carries the private mark, in another project', { project: 'Sheds' }, {}, PRIVATE, ALL],
+    ['the holder is of another area', { project: 'Sheds' }, { router_area_id: 'area-kitchen' }, {}, []],
+  ])('two projects, %s', async (_why, at, above, below, doors) => {
     await ensureProject('Greenhouses', 'tracker' as never)
     const holder = await plain('Shed roof', { threads_on: true, project: 'Roofs', ...above })
     const writer = await plain('Shed gutter', { ...at, ...below }, holder)
-    expect(await doorsOf(holder, await card(holder, [writer]), writer)).toEqual([])
+    expect(await doorsOf(holder, await card(holder, [writer]), writer)).toEqual(doors)
   })
 
   it.each([

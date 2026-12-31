@@ -314,22 +314,23 @@ describe('a task leaves its decision to a card of another team', () => {
 
   it('what he says in the box a close left him goes on that card only where its lead may be told it', async () => {
     const HOLD = { target: 'local', state: 'private', by: 'user', at: ago(1) }
-    for (const [n, own] of [false, true].entries()) {
+    for (const [n, over] of [{}, { sync_hold: HOLD }, { router_area_id: 'area-kitchen' }].entries()) {
+      const own = 'router_area_id' in over
       const s = await subtask(`Thyme path ${n}`), id = `th-0c0d00d${n}`
       await putCard(card(id, `ask-thym000${n}`, `Lay the thyme path ${n}?`, [s.id]))
       expect((await pointAt(s, id)).status).toBe(200)
       await waitsThere(s, id)
       const r = (await getTask(s.id)).status_report!, item = r.ask!
-      await updateTaskRaw(s.id, { ...(own ? { sync_hold: HOLD } : {}), result_report: { result: 'Dug.', at: ago(2), by: `task:${s.id}`, not_done: [item], owed: { items: [item], ask: item, at: ago(2), by: `task:${s.id}`, ids: { [item]: r.ask_id! }, item_ids: { [item]: `hold-00000000000${n}` } } } } as never, { source: 'test' })
+      await updateTaskRaw(s.id, { ...over, result_report: { result: 'Dug.', at: ago(2), by: `task:${s.id}`, not_done: [item], owed: { items: [item], ask: item, at: ago(2), by: `task:${s.id}`, ids: { [item]: r.ask_id! }, item_ids: { [item]: `hold-00000000000${n}` } } } } as never, { source: 'test' })
       expect(await saidInHoldBox(s.id, { id: `qm-thyme-${n}`, sessionId: s.sid, text: 'Lay it in flat stones.' }, { ask: `hold-00000000000${n}` } as never)).toBe(true)
       const now = await cardOf(id)
-      expect(JSON.stringify(now).includes('flat stones'), `private: ${own}`).toBe(!own)
+      expect(JSON.stringify(now).includes('flat stones'), JSON.stringify(over)).toBe(!own)
       // Not said there, the question is still before him on the card: it is never lost.
-      expect(now.state === 'needs' && !now.closed, `private: ${own}`).toBe(own)
+      expect(now.state === 'needs' && !now.closed, JSON.stringify(over)).toBe(own)
     }
   })
 
-  it('a lead kept local: the task is told of the card by ids and of his answer, never of the card\'s words', async () => {
+  it('a lead kept local: the task is told of its card and his answer in full, like of any other', async () => {
     const s = await subtask('Hazel hedge')
     await putCard(card('th-0c0d000a', 'ask-haze0001', 'Lay the hazel along the lane?', [s.id]))
     await updateTaskRaw(other, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(1) } } as never, { source: 'test' })
@@ -337,13 +338,11 @@ describe('a task leaves its decision to a card of another team', () => {
       expect((await pointAt(s, 'th-0c0d000a')).status).toBe(200)
       await waitsThere(s, 'th-0c0d000a')
       const t = await getTask(s.id)
-      expect(t.user_status?.sameAsk?.title).toBe(`the task ${other}`)
-      expect(JSON.stringify(t)).not.toMatch(/along the lane|Orchard/)
+      expect(t.user_status?.sameAsk?.title).toContain('Orchard')
       await replyOnThread({ viewer: other, node: other, threadId: 'th-0c0d000a', text: 'Along the lane, both sides.', askId: 'ask-haze0001', by: 'human', at: new Date().toISOString() })
       await settle()
       await vi.waitFor(() => expect(sentTo(s.sid)).toHaveLength(1), { timeout: 10_000 })
-      expect(sentTo(s.sid)[0]!.text).toContain(`card th-0c0d000a of the task ${other}`)
-      expect(sentTo(s.sid)[0]!.text).not.toMatch(/Lay the hazel|Orchard/)
+      for (const word of ['card th-0c0d000a "', 'Orchard', 'Along the lane, both sides.']) expect(sentTo(s.sid)[0]!.text).toContain(word)
     } finally { await updateTaskRaw(other, { sync_hold: null } as never, { source: 'test' }) }
     await settle()
     expect((await getTask(s.id)).user_status?.sameAsk).toMatchObject({ answered: true, title: expect.stringContaining('Orchard') })

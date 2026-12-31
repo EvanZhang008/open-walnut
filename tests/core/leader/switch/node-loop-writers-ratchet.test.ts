@@ -60,10 +60,7 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
   'src/core/human-inbox/letter-threads.ts': [['short', 'syncAllLetterThreads: store writes of letters and threads']],
   'src/core/boards/choice-threads.ts': [['short', 'syncAllChoiceThreads: store writes of Board choices\' threads']],
   'src/core/decision-owner.ts': [['short', 'cardInReach: reads the threads of the nodes in the asker\'s reach for the one card a pointer names, reads only']],
-  'src/core/ask-repeat.ts': [
-    ['short', 'hisAnswersNow: reads each node\'s threads for the decisions he answered, a few nodes at a time, reads only'],
-    ['short', 'hisAnswersNow: the few nodes of one batch, read at once, reads only'],
-  ],
+  'src/core/ask-repeat.ts': [['short', 'hisAnswersNow: reads each node\'s threads for the decisions he answered, a few nodes at a time, reads only']],
   'src/core/search/thread-index.ts': [
     ['short', 'syncThreadNodes: reads each named node\'s threads, writes only the thread index'],
     ['short', 'sweepThreadDocs: one sync a group of nodes, a yield between, thread index writes only'],

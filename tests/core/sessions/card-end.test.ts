@@ -66,32 +66,24 @@ describe('how a card a task waits on ended', () => {
 })
 
 describe('whether a note may tell a task the words of a card', () => {
-  const PROJECTS = { Garden: { source: 'local' as const }, Orchard: { source: 'local' as const }, Allotment: { source: 'tracker' as never } }
   const task = (id: string, over: Partial<Task> = {}): Task => ({ id, title: id, project: 'Garden', source: 'local', ...over } as Task)
   const MARK = { sync_hold: { target: 'local', state: 'private', by: 'user', at } } as Partial<Task>
   const told = (writer: Task, holder: Task | undefined, listed: Task[] = [], tasks: string[] | null = listed.map((t) => t.id)) =>
-    mayBeToldIn(writer, 'holder', tasks, { byId: new Map([writer, ...(holder ? [holder] : []), ...listed].map((t) => [t.id, t] as const)), projects: PROJECTS })
+    mayBeToldIn(writer, 'holder', tasks, new Map([writer, ...(holder ? [holder] : []), ...listed].map((t) => [t.id, t] as const)))
 
-  const HOLDERS: Array<[string, Partial<Task>, Partial<Task>, { plain: boolean; marked: boolean }]> = [
-    ['the same project', {}, {}, { plain: true, marked: true }],
-    ['the same project in another case', {}, { project: 'gARDEN ' }, { plain: true, marked: true }],
-    ['another project', {}, { project: 'Orchard' }, { plain: true, marked: false }],
-    // The Inbox is where a task with no project lives: two such tasks are in no project together.
-    ['no project, both', { project: '' }, { project: '' }, { plain: true, marked: false }],
-    ['the Inbox, both', { project: 'Inbox' }, { project: 'inbox' }, { plain: true, marked: false }],
-    ['no project, the holder alone', {}, { project: '' }, { plain: true, marked: false }],
+  const HOLDERS: Array<[string, Partial<Task>, Partial<Task>]> = [
+    ['the same project', {}, {}],
+    ['another project', {}, { project: 'Orchard' }],
+    ['the Inbox, both', { project: 'Inbox' }, { project: 'inbox' }],
+    ['no project, the holder alone', {}, { project: '' }],
+    ['a local holder in a project that syncs, a synced reader', { project: 'Allotment', source: 'tracker' as never }, { project: 'Allotment' }],
+    ['a local project, a synced reader', { project: 'Allotment', source: 'tracker' as never }, {}],
   ]
-  it.each(HOLDERS)('%s: without the mark, and with it on the holder, on a task the card lists, or on the reader', (_, writer, holder, want) => {
-    expect(told(task('w', writer), task('holder', holder))).toBe(want.plain)
-    expect(told(task('w', writer), task('holder', { ...holder, ...MARK }))).toBe(want.marked)
-    expect(told(task('w', writer), task('holder', holder), [task('listed', { project: 'Orchard', ...MARK })])).toBe(want.marked)
-    expect(told(task('w', { ...writer, ...MARK }), task('holder', holder))).toBe(want.marked)
-  })
-
-  it('a project that syncs: its lead is kept from the service, and its own team is told the lead\'s cards all the same', () => {
-    const lead = task('holder', { project: 'Allotment' })
-    expect(told(task('w', { project: 'Allotment', source: 'tracker' as never }), lead)).toBe(true)
-    expect(told(task('w'), lead)).toBe(false)
+  it.each(HOLDERS)('%s: told, with and without the mark on the holder, on a task the card lists, or on the reader', (_, writer, holder) => {
+    expect(told(task('w', writer), task('holder', holder))).toBe(true)
+    expect(told(task('w', writer), task('holder', { ...holder, ...MARK }))).toBe(true)
+    expect(told(task('w', writer), task('holder', holder), [task('listed', { project: 'Orchard', ...MARK })])).toBe(true)
+    expect(told(task('w', { ...writer, ...MARK }), task('holder', holder))).toBe(true)
   })
 
   it('the holder is gone from the store, or a task its card lists is: what that task was is not known, and it is not told', () => {
@@ -112,9 +104,5 @@ describe('whether a note may tell a task the words of a card', () => {
 
   it('nothing says which tasks the card listed: not told, in the same project and in another', () => {
     for (const project of ['Garden', 'Orchard']) expect(told(task('w'), task('holder', { project }), [], null)).toBe(false)
-  })
-
-  it('the reader is gone from the store: no project is known to be theirs', () => {
-    expect(mayBeToldIn(task('w'), 'holder', [], { byId: new Map([['holder', task('holder', MARK)]]), projects: PROJECTS })).toBe(false)
   })
 })

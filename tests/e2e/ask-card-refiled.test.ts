@@ -168,13 +168,19 @@ async function pair(name: string): Promise<{ th: string; follower: Worker; since
   await behind(follower, lead, since)
   return { th, follower, since }
 }
-/** A task under the private mark. */
+/** A task of another area. */
+async function walledTask(title = 'Surprise bed'): Promise<Worker> {
+  const t = await worker(title)
+  await updateTaskRaw(t.id, { router_area_id: 'area-kitchen' } as never, { source: 'test' })
+  return t
+}
+/** A task kept local. */
 async function privateTask(title = 'Surprise bed'): Promise<Worker> {
   const t = await worker(title)
   await updateTaskRaw(t.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: at(-60) } } as never, { source: 'test' })
   return t
 }
-/** It is of another project than the lead from here on: a card that lists a private task may not be told it. */
+/** It is of another project than the lead from here on. */
 const toAnotherProject = (t: Worker) => updateTaskRaw(t.id, { project: 'Hedges' } as never, { source: 'test' })
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -319,10 +325,10 @@ describe('a lead files its card again, and nothing links the new one to the old'
     })
   }
 
-  for (const [what, listsPrivate, hides] of [
-    ['lists a task under the private mark, the follower of another project', true, true],
-    ['lists a task under the private mark, the follower of the lead\'s own', true, false],
-    ['lists another task it may be told of', false, false],
+  for (const [what, listedAs, hides] of [
+    ['lists a task of another area', walledTask, true],
+    ['lists a task kept local, the follower of another project', privateTask, false],
+    ['lists another task it may be told of', worker, false],
   ] as const) {
     it(`the card asks another matter in the end and ${what}, he answers that and it closes: the note has the call that reads it, and the call works${hides ? ', with no title and no word of it' : ''}`, async () => {
       const { th, follower } = await pair('Told, then another matter')
@@ -330,8 +336,8 @@ describe('a lead files its card again, and nothing links the new one to the old'
       await settle()
       await vi.waitFor(() => expect(sentTo(follower)).toHaveLength(1), { timeout: 5000 })
       await vi.waitFor(async () => expect((await getTask(follower.id)).card_follows).toHaveLength(1), { timeout: 5000 })
-      const listed = await (listsPrivate ? privateTask() : worker('Surprise bed'))
-      if (hides) await toAnotherProject(follower)
+      const listed = await listedAs('Surprise bed')
+      if (listedAs === privateTask) await toAnotherProject(follower)
       const askId = `ask-${th.slice(3)}9`
       // In a turn it is not told yet: by then the card is closed.
       await updateSessionRecord(follower.sid, { process_status: 'running' } as never)
@@ -679,13 +685,13 @@ describe('the card was merged into another card of the lead', () => {
     for (const id of [closed, th]) expect(await report(follower, id)).toEqual({ status: 409, said: `${ENDED(id)} ${ASK_OWN}` })
   })
 
-  it('the card it went into lists a task under the private mark: the refusal names it by its id with the call that reads it, to whoever asks, and a private lead by its id alone to a task of another project', async () => {
-    const hidden = await privateTask()
+  it('the card it went into lists a task of another area: the refusal names it by its id with the call that reads it, to whoever asks', async () => {
+    const hidden = await walledTask()
     const th = cardId()
     await putCard(lead, card(lead, th, FIRST))
     const into = await merged(th, { askId: 'ask-90189004', tasks: [hidden.id] })
     await update(into, { reply: 'The office is open until six on Fridays, by the way.' }, 0)
-    const [team, stranger] = [await worker('Names a private one'), await worker('Names it from another project')]
+    const [team, stranger] = [await worker('Names a walled one'), await worker('Names it from another project')]
     await toAnotherProject(stranger)
     const INTO = `It was merged into ${into}, which asks him now: read it (thread_get {"id":"${into}","task":"${lead}"}), and if that is your decision, pass its id as same_as. Else ask`
     for (const t of [team, stranger]) {
@@ -693,17 +699,6 @@ describe('the card was merged into another card of the lead', () => {
       expect({ status, said }).toEqual({ status: 409, said: expect.stringContaining(`${ENDED(th)} ${INTO}`) })
       expect(await runRead(said, t)).toMatchObject({ id: into, ask: AGAIN })
     }
-    const was = (await getTask(lead)).sync_hold
-    await updateTaskRaw(lead, { sync_hold: { target: 'local', state: 'private', by: 'user', at: at(-60) } } as never, { source: 'test' })
-    try {
-      expect((await report(team, th)).said).toContain(ENDED(th))
-      const { said } = await report(stranger, th)
-      expect(said).toContain(`Card ${th} of the task ${lead} is closed or no longer asks him: it is no pointer. ${INTO}`)
-      expect(said).not.toContain(`${PROJECT} VP`)
-      // And that id is a pointer for it all the same.
-      expect((await report(stranger, into)).status).toBe(200)
-      expect(await pointerOf(stranger)).toMatchObject({ taskId: lead, thread: into })
-    } finally { await updateTaskRaw(lead, { sync_hold: was ?? null } as never, { source: 'test' }) }
   })
 
   it('merged twice, settled in between: the first id is no pointer to what the last card asks', async () => {

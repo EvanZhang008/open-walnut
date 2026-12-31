@@ -305,15 +305,14 @@ describe('he answered the subtask, and the parent\'s card names it', () => {
     await vi.waitFor(async () => { await settleUserStatusSync(); await syncUserStatuses(new Set([bench.id])); expect((await getTask(bench.id)).status_report?.ask).toBeUndefined() }, { timeout: 15_000, interval: 100 })
     return { shed, bench, decision }
   }
-  it('the subtask is private and kept from it: the refusal names the ended question by its id, and says none of its words', async () => {
+  it('the subtask is kept local: the refusal names the ended question by its id and its words, as of any other task', async () => {
     const { shed, bench } = await ended(false), id = await plainCard(shed, 'The shed door'), askId = (await getTask(bench.id)).status_report!.last_ask!.id!
     await updateTaskRaw(bench.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: new Date().toISOString() } } as never, { source: 'test' })
     const r = await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${id}`, { ask_owner: bench.id }, shed.sid)
     expect(r.status, r.text).toBe(409)
-    expect(r.text).toContain(askId)
-    for (const words of ['garden bench made of', ...D.picks]) expect(r.text).not.toContain(words)
+    for (const words of [askId, 'garden bench made of']) expect(r.text).toContain(words)
   })
-  it('the subtask is private and kept from it: the line of the write that links it names the question by its id, and says none of its words', async () => {
+  it('the subtask is kept local: the line of the write that links it says its question, as of any other task', async () => {
     const shed = await node('Shed'), bench = await node('Bench', shed.id)
     expect((await reportAsks(bench, D)).status).toBe(200)
     await reportCard(bench, D)
@@ -321,8 +320,7 @@ describe('he answered the subtask, and the parent\'s card names it', () => {
     await updateTaskRaw(bench.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: new Date().toISOString() } } as never, { source: 'test' })
     const r = await cardAsks(shed, id, PAINT, { ask_owner: bench.id }), note = (JSON.parse(r.text) as { card_note?: string }).card_note ?? ''
     went(r)
-    expect(note).toContain(`Linked to the question ${(await getTask(bench.id)).status_report!.ask_id} of ${bench.id}.`)
-    for (const words of ['garden bench made of', ...D.picks]) expect(r.text).not.toContain(words)
+    expect(note).toContain(`Linked to the question of ${bench.id}: "${D.ask}"`)
   })
   it('it named the task while that one asked: the card stays pending and says where it is decided', async () => {
     const shed = await node('Shed'), bench = await node('Bench', shed.id)
@@ -565,12 +563,12 @@ const boardAsks = (on: Node, d: Decision, about?: Node): Promise<Answer> => call
   { html: `<html><body><walnut-choice id="c1" title="${d.ask}" options="${d.picks.map((label, i) => `o${i}:${label}`).join(',')}"${about ? ` task="${about.id}"` : ''}></walnut-choice></body></html>` }, on.sid)
 
 /** One task writes for another: who reads the refusal is not whose answer it is. */
-describe('what he answered a private task, told to another task that writes about it', () => {
+describe('what he answered a task, told to another task that writes about it', () => {
   const WORDS = 'Rosebud, and tell nobody'
-  it('a report another task writes for it, naming that decision, is refused with the ids and the call that reads the card, and none of the words', async () => {
+  it('a report a task of another area writes for it, naming that decision, is refused with the ids and the call that reads the card, and none of the words', async () => {
     const D: Decision = { ask: 'Which rose stands behind the hidden gate?', picks: ['The white rose', 'The red rose'] }
     const t = await answered('Rose gate', D, WORDS)
-    await updateTaskRaw(t.w.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } } as never, { source: 'test' })
+    await updateTaskRaw(t.w.id, { router_area_id: 'area-kitchen' } as never, { source: 'test' })
     await goesOn(t.w)
     const r = await reportAsks(t.w, D, { ask_id: t.askId }, await node('Rose list'))
     expect(r.status, r.text).toBe(409)
@@ -580,9 +578,10 @@ describe('what he answered a private task, told to another task that writes abou
     for (const word of [WORDS, 'Rose gate', D.ask]) expect(r.text).not.toContain(word)
   })
 
-  it('without the mark the other task is told his words, as on a card of its own', async () => {
+  it.each([['', {}], [', and kept local', { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } }]])('of one area%s: the other task is told his words, as on a card of its own', async (_what, over) => {
     const D: Decision = { ask: 'What name goes on the front gate plaque?', picks: ['The old name', 'No name'] }
     const t = await answered('Front plaque', D, WORDS)
+    await updateTaskRaw(t.w.id, over as never, { source: 'test' })
     refused(await reportAsks(t.w, D, { ask_id: t.askId }, await node('Front plan')), WORDS)
   })
 })

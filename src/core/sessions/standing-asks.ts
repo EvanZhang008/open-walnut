@@ -255,11 +255,11 @@ export async function runStandingEnded(nowMs = Date.now()): Promise<string[]> {
 async function endedPass(nowMs: number): Promise<string[]> {
   const woken: string[] = [];
   try {
-    const { taskStoreSnapshot, getStoreProjects, updateTaskRaw } = await import('../task-manager.js');
+    const { taskStoreSnapshot, updateTaskRaw } = await import('../task-manager.js');
     const everything = await taskStoreSnapshot();
     const follows = everything.filter((t) => t.phase !== 'COMPLETE' && t.status !== 'done' && t.standing_asks?.some((m) => m.node && !m.ended));
     if (!follows.length) return woken;
-    const now = { byId: tasksByIdOf(everything), projects: await getStoreProjects() };
+    const byId = tasksByIdOf(everything);
     const { getSessionsForTask } = await import('../session-tracker.js');
     const { pickDeliverySession } = await import('../routines/session-target.js');
     const { personInputAtOf } = await import('./person-inputs.js');
@@ -284,7 +284,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
           continue;
         }
         const node = there.node!;
-        const keeper = now.byId.get(node);
+        const keeper = byId.get(node);
         // A task's own question may be on one of its cards by now.
         const rows = threads ?? await threadsOf(node);
         if (!rows) continue;
@@ -302,7 +302,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
         const card = threads?.find((x) => x.id === there.threadId);
         const gone = there.threadId && ended.how === 'gone' ? cardEnd(card, keeper, false) : null;
         const signIn = gone && card ? await signInCardOver(task, card).catch(() => 'unknown' as const) : null;
-        const words = mayBeToldIn(task, node, [m.node, ...(card?.tasks ?? [])], now);
+        const words = mayBeToldIn(task, node, [m.node, ...(card?.tasks ?? [])], byId);
         // That his words are there stays on the mark: its own ask, left to that place, is read as answered there (standing-pointer.ts).
         const how = keeper && (ended.how === 'answered' || ended.how === 'spoke') ? { how: ended.how } : {};
         if (!(await write(task.id, (list) => list.map((k) => (samePlace(k, m) ? { ...k, ended: at, ...how } : k))))) break;

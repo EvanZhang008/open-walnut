@@ -42,7 +42,6 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { executeOp } from '../../src/ops/index.js'
 import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
@@ -204,11 +203,11 @@ const MOVES: Record<string, (keeper: Worker) => Promise<unknown>> = {
   },
 }
 
-const makePrivate = (t: Worker) => updateTaskRaw(t.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(5) } } as never, { source: 'test' })
-/** A private keeper, and a follower of another project that left its decision to it: the one may not be told the other's words. */
+const keepLocal = (t: Worker) => updateTaskRaw(t.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(5) } } as never, { source: 'test' })
+/** A keeper kept local, and a follower of another project that left its decision to it. */
 async function strangers(name: string): Promise<{ keeper: Worker; follower: Worker }> {
   const two = await pair(name)
-  await makePrivate(two.keeper)
+  await keepLocal(two.keeper)
   await updateTaskRaw(two.follower.id, { project: 'Hedges' } as never, { source: 'test' })
   await settle()
   return two
@@ -357,35 +356,24 @@ describe('he answered the decision it named', () => {
   }
 })
 
-describe('a task that may not be told the words of the other', () => {
-  /** The one task_get of `text`, run as it is written by the session of `t`. */
-  async function reads(text: string, t: Worker): Promise<string> {
-    const [, json, id] = /task_get (?:(\{.*?\})|([0-9a-z-]+))/.exec(text)!
-    const got = await executeOp('task_get', json ? JSON.parse(json) : { id }, { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: t.sid, forAgent: 'mcp' })
-    expect(got.ok, JSON.stringify(got)).toBe(true)
-    return JSON.stringify(got)
-  }
-
-  it('answered at a task it may not be told of: by its id, with the call that reads the answer, and no word of either', async () => {
-    const { keeper, follower } = await strangers('Unseen')
+describe('a keeper kept local, and a follower of another project', () => {
+  it('answered there: the follower is told the question and his answer, as of any other task', async () => {
+    const { keeper, follower } = await strangers('Local')
     await answered(keeper, FIRST)
     await clock()
     expect(sentTo(follower)).toHaveLength(1)
     const [note] = sentTo(follower)
-    expect(note).toContain(`Your ask of the user ("${MINE}") was the same as the one of the task ${keeper.id}, beside you in your team, and it was answered there.`)
-    expect(note).toContain(`The user answered it there: read the answer (task_get {"id":"${keeper.id}","fields":["ask_answered","asks_answered"]}).`)
-    for (const w of [keeper.title, FIRST, 'Signed this morning']) expect(note).not.toContain(w)
-    expect(await reads(note!, follower)).toContain('Signed this morning')
+    for (const w of [keeper.title, keeper.id, 'Signed this morning']) expect(note).toContain(w)
+    expect(note).not.toContain('read the answer (task_get')
   })
 
-  it('it asks nothing any more, kept local and in another project: why its own ask is back says so by its id, with the call that reads it', async () => {
-    const { keeper, follower } = await strangers('Unseen end')
+  it('it asks nothing any more: why its own ask is back names it', async () => {
+    const { keeper, follower } = await strangers('Local end')
     await asksNothing(keeper)
     await onHim(follower)
     const question = await sameAskQuestionFor(follower.id)
     const why = question.split('\n').find((l) => l.startsWith('You had left this decision to')) ?? ''
-    // A task kept local is read like any other: the call that reads it, and that it asks nothing now.
-    expect(why).toBe(`You had left this decision to task ${keeper.id} (task_get ${keeper.id} reads it). That task asks him nothing now, so your own ask is before him again: keep it only if you still need it.`)
+    expect(why).toBe(`You had left this decision to "${keeper.title}" (${keeper.id}). That task asks him nothing now, so your own ask is before him again: keep it only if you still need it.`)
   })
 })
 

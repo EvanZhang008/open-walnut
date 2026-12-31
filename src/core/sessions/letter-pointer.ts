@@ -23,6 +23,7 @@ import { LETTER_ID_SRC } from '../../lib/letter-id-shape.js';
 import { asksHim } from '../org/ask-alike.js';
 import { hisRepliesSince, type DecisionPointer, type PointedAsk } from '../org/card-pointer.js';
 import type { OrgThread } from '../org/threads-model.js';
+import { areaAllows } from '../router/same-area.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
 import type { Task } from '../types.js';
 
@@ -193,7 +194,7 @@ async function asksSignInOf(l: LetterRecord, mine: string, onCard: boolean): Pro
 
 /**
  * Whether `task` may be told of the letter: Walnut's or a plugin's own, or another task's, and every
- * task it is from or names within the privacy rule (ask-repeat.ts privacyAllows). Never a letter of a
+ * task it is from or names in its area (router/same-area.ts areaAllows). Never a letter of a
  * script or of a session with no task: nobody can say whose matter it is, unless the main agent's
  * sign-in card shows it (`onCard`), where it is the user's own sign-in, told without its words (letterTitle).
  */
@@ -202,8 +203,7 @@ export async function mayPointAt(task: Task, l: LetterRecord, all: readonly Task
   if (!onCard && (kind === 'script' || kind === 'session')) return false;
   const tasks = [...new Set([...(l.sender.taskId ? [l.sender.taskId] : []), ...(l.taskRefs ?? [])])].filter((id) => id !== task.id);
   if (!tasks.length) return true;
-  const [{ privacyAllows }, { getStoreProjects }] = await Promise.all([import('../ask-repeat.js'), import('../task-manager.js')]);
-  return privacyAllows(task, { tasks }, tasksByIdOf(all), await getStoreProjects());
+  return areaAllows(task, tasks, tasksByIdOf(all));
 }
 
 /**

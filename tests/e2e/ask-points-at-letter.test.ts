@@ -430,16 +430,20 @@ describe('an answer another task gave in his place', () => {
     expect(notes(s)[0]).toContain(`The task "Yew lead" (${other.id}) answered there in his place too. Its answer: "Bark" Where the two differ, his own words count.`)
   })
 
-  it('a private task that answered is not named', async () => {
+  it.each([
+    ['of another area is not named', { router_area_id: 'area-kitchen' }, false],
+    ['kept local is named like any other', { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(1) } }, true],
+  ])('a task that answered, %s', async (_what, over, named) => {
     const from = await worker('Hop planner')
-    const other = await worker('Private hop plan', { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(1) } })
+    const other = await worker('Shed hop plan', over)
     const l = await decisionLetter(from, 'Hops on wire or string?')
     const s = await pointing('Hop training', l)
     await humanReplyAndDeliver(l.id, { text: 'On string.', ...inHisPlace(other, 'string') })
     await settle()
     await vi.waitFor(() => expect(notes(s)).toHaveLength(1), { timeout: 5000 })
-    expect(notes(s)[0]).toContain(`Another task, not he himself, answered the letter ${l.id}`)
-    expect(notes(s)[0]).not.toContain('Private hop plan')
+    expect(notes(s)[0]).toContain(`the letter ${l.id}`)
+    expect(notes(s)[0]!.includes('Shed hop plan')).toBe(named)
+    expect(notes(s)[0]!.includes('Another task, not he himself')).toBe(!named)
   })
 })
 
@@ -507,9 +511,9 @@ describe('a letter that is no place to leave a decision to', () => {
     await refused(s, { ...plain, id: 'lt-gone0001-abcd' }, 'There is no letter lt-gone0001-abcd in his inbox.')
   })
 
-  it('a private task\'s letter named at a turn\'s end: the ask shows, its session hears why once, and the log has ids alone', async () => {
-    const hidden = await worker('Private seed plan', { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(1) } })
-    const l = await decisionLetter(hidden, 'Words of the private plan?')
+  it('a letter of a task of another area named at a turn\'s end: the ask shows, its session hears why once, and the log has ids alone', async () => {
+    const hidden = await worker('Walled seed plan', { router_area_id: 'area-kitchen' })
+    const l = await decisionLetter(hidden, 'Words of the walled plan?')
     const s = await worker('Seed order')
     const rows = vi.spyOn(log.task, 'info')
     expect(await turnEnds(s, l.id)).toBeTruthy()
@@ -517,7 +521,7 @@ describe('a letter that is no place to leave a decision to', () => {
     const line = ridingLine(s.sid, `same-as:${s.id}`)
     expect(line).toContain(`You named ${l.id} as the place that already asks the user your decision, and it does not hold: Letter ${l.id} is not one this task may point at.`)
     expect(line).toContain('Your own ask is before him now.')
-    expect(line).not.toContain('private plan')
+    expect(line).not.toContain('walled plan')
     const logged = rows.mock.calls.filter(([msg]) => msg === 'same_as named no place to leave the decision to').map(([, d]) => d)
     expect(logged).toEqual([{ taskId: s.id, kind: 'letter', named: l.id, reason: 'letter_not_told' }])
     // The same ask naming the same place again at the next turn's end: logged, not told again.

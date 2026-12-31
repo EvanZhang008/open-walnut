@@ -867,7 +867,7 @@ export const EXPERIMENTAL_FEATURES = [
     category: 'teams',
     name: 'A decision is put to you once, in any team',
     summary: 'A task with a question for you hears once what you answered in the last 7 days, so it need not ask that again.',
-    description: 'You answer a decision on one task\'s card, and another task needs the same one. With this on, a task that has a question for you is given the answers of the last 7 days it may know once, at the end of a turn, so it can go by them, and is shown which cards of the tasks above it wait on you, so it can say that one asks its question already. A task that puts a decision before you naming one you answered (by its id) is held back once and told where: the card, what it asked and what you chose; asked again, it goes through. The wording of two questions is never compared, so a question no agent says is the same is always put to you, at worst a second time. Nothing on a private task\'s card is told to another task.',
+    description: 'You answer a decision on one task\'s card, and another task needs the same one. With this on, a task that has a question for you is given the answers of the last 7 days it may know once, at the end of a turn, so it can go by them, and is shown which cards of the tasks above it wait on you, so it can say that one asks its question already. A task that puts a decision before you naming one you answered (by its id) is held back once and told where: the card, what it asked and what you chose; asked again, it goes through. The wording of two questions is never compared, so a question no agent says is the same is always put to you, at worst a second time. A task you keep local tells and is told like any other.',
     default: false,
   },
   {

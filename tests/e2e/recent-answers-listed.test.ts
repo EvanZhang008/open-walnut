@@ -9,8 +9,7 @@
  * the server's memory is empty and the task is read back from the disk; the next answer is listed alone; one
  * the task may not be told is in none; a question that failed to reach the session marks nothing; a question of its
  * own in an answered card's very words is stored all the same; the newest come first within the cap, and the heading says how many
- * are not shown; the switch off lists nothing. An answer in a local project is listed only inside that project or the card's own task
- * tree. A session that ends its question on the list finds the same lines in its conversation (the question is a side question).
+ * are not shown; the switch off lists nothing. An answer on a local task's card, or in a local project, is listed like any other. A session that ends its question on the list finds the same lines in its conversation (the question is a side question).
  * Only a task with a question for him is given any: one that asks nothing is told nothing and nothing is marked, so the first
  * turn end where it asks lists them (a card line of that very turn: recent-answers-asking-turn.test.ts).
  *
@@ -46,12 +45,11 @@ import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { __resetAskRepeat, answersToldTo, asksOnceOn, type HisAnswer } from '../../src/core/ask-repeat.js'
-import { RECENT_ANSWERS_MAX_BYTES, answersSection, inScope, recentAnswersFor } from '../../src/core/recent-answers.js'
+import { RECENT_ANSWERS_MAX_BYTES, answersSection, recentAnswersFor } from '../../src/core/recent-answers.js'
 import { pendingRiding } from '../../src/core/sessions/status-riding.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
-import type { Task } from '../../src/core/types.js'
 
 const HEAD = 'The user answered these on cards of other tasks in the last 7 days'
 const RULE = 'An answer counts only for the very thing it was asked about, which that card\'s task carries out: do not ask that again or do it a second time, but never take it as his yes to another matter, or to the same step for another person, thing, amount or day, however close: ask him that one.'
@@ -257,43 +255,41 @@ describe('what he answered elsewhere, in the question at a turn\'s end', () => {
     expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
   })
 
-  it('what it may not be told is in no question: an answer on a private task\'s card, and any answer for a private task', async () => {
+  it('a task kept local tells and is told like any other; one of another area is in no question', async () => {
     const hold = { sync_hold: { target: 'tracker', state: 'chosen', by: 'user', reason: 'Kept local when it was created', at: ago(5) } }
-    const secret = (await addTask({ title: 'Secret seeds', project: 'Orchard', parent_task_id: orchardLead } as never)).task.id
-    await updateTaskRaw(secret, { phase: 'IN_PROGRESS', threads_on: true, ...hold } as never, { source: 'test' })
-    await heAnswers('th-feed0203', 'Hidden seeds', 'Sow the hidden seeds in the shed, or in the open?', 'Restart it now', secret)
-    const w = await worker('Leek rows', 'Orchard')
-    const asked = await w.turnEnd()
-    expect(asked).toContain('th-feed0202')
-    expect(asked).not.toMatch(/th-feed0203|[Hh]idden seeds|Secret seeds/)
-    expect(await (await worker('Private notes', 'Orchard', hold)).turnEnd()).not.toContain(HEAD)
+    const card = async (id: string, title: string, ask: string, over: Record<string, unknown>) => {
+      const t = (await addTask({ title, project: 'Orchard', parent_task_id: orchardLead } as never)).task.id
+      await updateTaskRaw(t, { phase: 'IN_PROGRESS', threads_on: true, ...over } as never, { source: 'test' })
+      await heAnswers(id, title, ask, 'Restart it now', t)
+    }
+    await card('th-feed0a03', 'Local seeds', 'Sow the local seeds in the shed, or in the open?', hold)
+    await card('th-feed0a04', 'Walled seeds', 'Sow the walled seeds in the shed, or in the open?', { router_area_id: 'area-kitchen' })
+    for (const w of [await worker('Leek rows', 'Orchard'), await worker('Leek notes', 'Orchard', hold)]) {
+      const asked = await w.turnEnd()
+      expect(asked).toContain('card th-feed0a03 "Local seeds"')
+      expect(asked).not.toMatch(/th-feed0a04|[Ww]alled seeds/)
+    }
   })
 
-  it('an answer in a local project is told to the tasks of that project, never to a task of another one with a question of its own', async () => {
+  it('an answer in a local project is told to a task of another one with a question of its own, once', async () => {
     const herbs = await addTask({ title: 'Herb bed visit', project: 'Herbs', local: true } as never)
     await updateTaskRaw(herbs.task.id, { phase: 'IN_PROGRESS', threads_on: true, parent_task_id: orchardLead } as never, { source: 'test' })
     await heAnswers('th-feed0302', 'Herb bed visit', 'Tell the visitors about the nettles, or wait for the gardener?', 'Tell the visitors', herbs.task.id, ['Tell the visitors', 'Wait'])
     const other = await worker('Public readme', 'Openrepo')
-    expect(await other.turnEnd()).not.toMatch(/th-feed|nettles|Tell the visitors|Herb bed/)
-    expect((await getTask(other.id)).answers_listed_at).toBeUndefined()
+    expect(await other.turnEnd()).toContain('card th-feed0302 "Herb bed visit"')
+    expect(await other.turnEnd()).not.toContain('th-feed0302')
     expect(await (await worker('Herb tea', 'Herbs')).turnEnd()).toContain('card th-feed0302 "Herb bed visit"')
   })
 
-  it('who shares a local answer: one project that is not the Inbox, or one task tree; Main, a VP or a lead above two tasks makes them none', () => {
-    const t = (id: string, project: string, over: Record<string, unknown> = {}) => ({ id, project, source: 'local', ...over }) as unknown as Task
-    const rows = [
-      t('me', 'Repo', { parent_task_id: 'top' }), t('top', 'Repo', { parent_task_id: 'vp' }), t('vp', 'Inbox', { org_role: 'lead' }),
-      t('repo', 'repo '), t('home', 'Herbs', { parent_task_id: 'vp' }), t('under', 'Herbs', { parent_task_id: 'top' }), t('mine', 'Herbs', { parent_task_id: 'me' }),
-      t('box', 'Inbox'), t('box2', 'Inbox'), t('boxkid', 'Inbox', { parent_task_id: 'box' }), t('sync', 'Tracker', { source: 'svc-a' }),
-    ]
-    const byId = new Map(rows.map((r) => [r.id, r]))
-    const sees = (who: string, ...tasks: string[]) => inScope(byId.get(who)!, { tasks }, byId, (x) => x.source !== 'local')
-    expect(['repo', 'top', 'under', 'mine', 'sync'].filter((id) => !sees('me', id))).toEqual([])
-    expect(['home', 'box', 'vp', 'gone'].filter((id) => sees('me', id))).toEqual([])
-    expect([sees('box2', 'box'), sees('boxkid', 'box'), sees('box', 'boxkid')]).toEqual([false, true, true])
-    expect(sees('vp', 'home')).toBe(true)
-    // Each task the card lists, not the one that holds it alone.
-    expect(sees('me', 'repo', 'home')).toBe(false)
+  it('an older answer of its own project comes before newer ones of others, which would push it out of the section for good', async () => {
+    const figs = (await addTask({ title: 'Fig yard', project: 'Figs', parent_task_id: orchardLead } as never)).task.id
+    await updateTaskRaw(figs, { phase: 'IN_PROGRESS', threads_on: true } as never, { source: 'test' })
+    await heAnswers('th-feed0b01', 'Fig fleece', 'Cover the fig tree with fleece tonight, or leave it open?', 'Restart it now', figs)
+    for (const n of [2, 3, 4, 5, 6]) await heAnswers(`th-feed0b0${n}`, `Pump part ${n} of the greenhouse`, `Order the spare part ${n} for the greenhouse pump this week, or wait for the sale?`, 'Restart it now')
+    const asked = await (await worker('Fig pruning', 'Figs')).turnEnd()
+    expect(asked).toContain('card th-feed0b01 "Fig fleece"')
+    expect(asked.indexOf('th-feed0b01')).toBeLessThan(asked.indexOf('th-feed0b06'))
+    expect(asked).toMatch(/; \d+ more (is|are) not shown\)/)
   })
 
   it('an answer on its own card is not listed: it reached it as his message', async () => {
@@ -334,7 +330,7 @@ describe('what he answered elsewhere, in the question at a turn\'s end', () => {
       const long = (i: number) => answered(i, { title: ch.repeat(500), ask: ch.repeat(900), pick: undefined, chose: ch.repeat(900) })
       const { block } = answersSection([long(0), long(1), long(2)], (s) => s)
       expect(block).toMatch(/card th-feed0500 ".+\u2026" \(task c+\): ".+\u2026" He wrote ".+\u2026"\.\n/)
-      expect(block).toContain('(each is told to you once; 2 older ones are not shown)')
+      expect(block).toContain('(each is told to you once; 2 more are not shown)')
       expect(Buffer.byteLength(block)).toBeLessThanOrEqual(1000)
     }
     expect(RECENT_ANSWERS_MAX_BYTES).toBe(1000)
@@ -355,10 +351,10 @@ describe('what he answered elsewhere, in the question at a turn\'s end', () => {
     expect(answersSection([], (s) => s).block).toBe('')
   })
 
-  it('the heading says how many older ones are not shown', () => {
+  it('the heading says how many more are not shown', () => {
     const { block, lines } = answersSection(Array.from({ length: 30 }, (_, i) => answered(i)), (s) => s)
     const shown = lines.trim().split('\n').length
-    expect(block).toContain(`(each is told to you once; ${30 - shown} older ones are not shown):`)
+    expect(block).toContain(`(each is told to you once; ${30 - shown} more are not shown):`)
     expect(Buffer.byteLength(block)).toBeLessThanOrEqual(1000)
   })
 

@@ -4,29 +4,23 @@
  *
  * No code and no model judges whether a question of this task is one he answered elsewhere (same-ask.ts, ask-repeat.ts):
  * the session that asks knows. So it is given the answers of the last 7 days it may be told (ask-repeat.ts
- * answersFor: the private mark, areas, projects that sync out), and leaves out a question one of them settles.
+ * answersFor: those of its area), and leaves out a question one of them settles.
  * Nothing is refused for it. An answer on a card of its own is not listed: it reached the task as his message.
- *
- * One on a card about a task in a project that syncs nowhere, or in the Inbox, is listed only inside that project or that
- * task's own tree (inScope): no mark says which local tasks he keeps private (ask-repeat.ts), and nothing says the two
- * questions have to do with each other (2026-12-28, a review: an answer in one local project was read by a task of every other).
  *
  * Only to a task that has a question for him (asksHimNow): one that asks nothing is given none, no other task's cards are
  * read for it and nothing is marked, so they are listed the first time it does ask.
  *
  * Once: Task.answers_listed_at keeps the time of the newest answer listed, on the task, since a restart
- * would list them all again. Nothing newer: no section, not a byte. The newest first, within
- * RECENT_ANSWERS_MAX_BYTES; an older one that did not fit is not listed later, and the heading counts those.
+ * would list them all again. Nothing newer: no section, not a byte. Those of its own project first, then the newest, within
+ * RECENT_ANSWERS_MAX_BYTES; one that did not fit is not listed later, and the heading counts those.
  *
  * To a native session that question is a side question, which never enters its conversation. So when it ends its question
  * on what it read there, the same lines go into its conversation once its report is stored (toldAfter).
  */
 import type { Task } from './types.js';
-import type { HisAnswer, Projects } from './ask-repeat.js';
+import type { HisAnswer } from './ask-repeat.js';
 import type { StatusReport } from './user-status.js';
 import { hisChoice } from './org/his-answers.js';
-import { isInboxProject, sameProject } from './inbox-project.js';
-import { teamKeysOf, type TasksById } from './task-tree-index.js';
 import { truncateUtf8 } from './outside-content.js';
 import { log } from '../logging/index.js';
 
@@ -42,7 +36,7 @@ const LINE_MAX = 200, NAME_MAX = 90, CHOICE_MAX = 300, ASK_MIN = 60;
 const LINES_TRIED = 12;
 
 const head = (hidden: number): string =>
-  `\n\nThe user answered these on cards of other tasks in the last 7 days (each is told to you once${hidden ? `; ${hidden} older ${hidden === 1 ? 'one is' : 'ones are'} not shown` : ''}):\n`;
+  `\n\nThe user answered these on cards of other tasks in the last 7 days (each is told to you once${hidden ? `; ${hidden} more ${hidden === 1 ? 'is' : 'are'} not shown` : ''}):\n`;
 export const RECENT_ANSWERS_RULE = 'An answer counts only for the very thing it was asked about, which that card\'s task carries out: do not ask that again or do it a second time, but never take it as his yes to another matter, or to the same step for another person, thing, amount or day, however close: ask him that one.';
 
 const bytes = (s: string): number => Buffer.byteLength(s);
@@ -58,7 +52,7 @@ function lineOf(a: HisAnswer, masked: (s: string) => string): { before: string; 
 }
 
 /**
- * The section of `answers`, the newest first: as many as fit with their questions cut short, and the room left goes to the
+ * The section of `answers`, in the order given: as many as fit with their questions cut short, and the room left goes to the
  * questions, in that order. `masked`: hides a credential, before any cut. `lines`: the answers alone; '' for none. Pure.
  */
 export function answersSection(answers: readonly HisAnswer[], masked: (s: string) => string): { block: string; lines: string } {
@@ -75,25 +69,6 @@ export function answersSection(answers: readonly HisAnswer[], masked: (s: string
     return `${l.before}${ask}${l.after}`;
   }).join('');
   return { block: `${head(answers.length - n)}${text}${RECENT_ANSWERS_RULE}`, lines: text };
-}
-
-/** `t` is of the task tree of `task`: under one top-level task with it (teamKeysOf: Main, a VP or a lead is no top of a tree), or below it. Pure. */
-function sameTree(task: Task, t: Task, byId: TasksById): boolean {
-  const root = (x: Task): string | undefined => teamKeysOf(x, byId, []).find((k) => k.startsWith('root:'));
-  if (root(task) === root(t)) return true;
-  for (let up = t.parent_task_id, hops = 0; up && hops < 12; up = byId.get(up)?.parent_task_id, hops += 1) if (up === task.id) return true;
-  return false;
-}
-
-/**
- * Whether the answer `a` has to do with `task` where no outside service sees its card: every task of the card is in a project
- * that syncs, or in `task`'s own project (the Inbox is none: two tasks there share nothing), or of its tree. Beside privacyAllows, never in its place. Pure.
- */
-export function inScope(task: Task, a: Pick<HisAnswer, 'tasks'>, byId: TasksById, syncsOut: (t: Task) => boolean): boolean {
-  return a.tasks.every((id) => {
-    const t = byId.get(id);
-    return !!t && (syncsOut(t) || (!isInboxProject(t.project) && sameProject(task.project, t.project)) || sameTree(task, t, byId));
-  });
 }
 
 /** What the task has for him now: `card`, the question of a card of its own that waits on him; `report`, the one its report asks. */
@@ -153,16 +128,20 @@ async function toldAfter(task: Task, asking: Asking, { lines, at }: { lines: str
 /** Never throws: with nothing new, no question for him, the switch off, or a record that cannot be read in time, there is no section and nothing is marked. */
 export async function recentAnswersFor(task: Task, nowMs = Date.now()): Promise<RecentAnswers> {
   try {
-    const { answersToldTo, asksOnceOn, inWindow, syncsOut } = await import('./ask-repeat.js');
+    const { answersToldTo, asksOnceOn, inWindow } = await import('./ask-repeat.js');
     // Its own records first: a task that asks nothing, the usual one, costs no read of every task's cards.
     const asking = await asksOnceOn() ? await asksHimNow(task) : null;
     const read = asking && await answersToldTo(task.id);
     if (!asking || !read) return NOTHING;
-    const since = task.answers_listed_at ?? '', projects: Projects = read.projects;
-    const news = read.answers.filter((a) => !a.own && a.at > since && inWindow(a, nowMs) && inScope(task, a, read.byId, (t) => syncsOut(t, projects))).sort((a, b) => (a.at < b.at ? 1 : -1));
+    const since = task.answers_listed_at ?? '';
+    const news = read.answers.filter((a) => !a.own && a.at > since && inWindow(a, nowMs)).sort((a, b) => (a.at < b.at ? 1 : -1));
     if (!news.length) return NOTHING;
+    // The section holds a few: those on a card about its own project first, else newer ones of other projects push them out for good.
+    const { sameProject } = await import('./inbox-project.js');
+    const near = (a: HisAnswer): boolean => a.tasks.some((id) => sameProject(read.byId.get(id)?.project, task.project));
+    const shown = [...news.filter(near), ...news.filter((a) => !near(a))];
     const { quoted } = await import('./sessions/card-end.js');
-    const { block, lines } = answersSection(news, (s) => quoted(s, Infinity));
+    const { block, lines } = answersSection(shown, (s) => quoted(s, Infinity));
     const at = news[0]!.at;
     return {
       block,

@@ -42,19 +42,12 @@
  * meanwhile) that names such a decision is not stored: that turn's own end is asked. The summary
  * fallback of a session that cannot be asked a status question (session-hooks/builtins.ts) is not wired.
  *
- * Privacy, on the lookup's inputs before any text is built (privacyAllows): a task the private mark
- * covers (private-tasks/visibility.ts keptFromProviders: any sync_hold, or a local task in a project
- * that syncs) is never an asker that is told and never a place whose words are told (here, at the write
- * alone: a note about a card also tells the tasks of its own project, sessions/card-end.ts mayBeToldIn); words never
- * cross from a task in a project that syncs nowhere into a task in a project that syncs to an outside
- * service; and never across areas (router/same-area.ts). The writer's own Threads need none of it while the
+ * Who is told, on the lookup's inputs before any text is built (router/same-area.ts areaAllows): a task of the same area
+ * as every task of the card. A task or project kept off an outside service tells and is told like any other. The writer's own Threads need none of it while the
  * writer reads the refusal; where another task does (a choice on its Board about this one, a report it
  * writes for it), that task is told the words by the rule of a card's words (same-ask-tree.ts toldTo), else the
- * ids and the call that reads them, and the once-only count is that task's. The marks cannot tell a task created
- * `local: true` in a local project before 2026-12-30 from any other task there (private-tasks/birth.ts marks one made since),
- * so such an old task's words may still be told to another local project's task. Two more things the
- * marks cannot say: a lead's or Main's card that retells a private subtask without listing it, and
- * his own typed words (`chose`) on a card that is not private: both are read by the task that is told.
+ * ids and the call that reads them, and the once-only count is that task's. His own typed
+ * words (`chose`) are read by the task that is told.
  *
  * Cost: for a write that names no id, the writer's own threads. Else, as for each status question, one read of every node's threads (shared, version-checked,
  * READ_BATCH at a time) and a pass over their cards whose result is kept per parsed list; that lookup has a deadline
@@ -64,7 +57,7 @@
 import { tasksByIdOf } from './task-tree-index.js';
 import { log } from '../logging/index.js';
 import { markerRe, wordOnAll } from './sessions/status-marker.js';
-import type { ProjectRecord, Task } from './types.js';
+import type { Task } from './types.js';
 import { THREAD_ID_RE, threadIdNow, type OrgThread } from './org/threads-model.js';
 import { asksHim } from './org/ask-alike.js';
 import { withoutOwnAsk } from './org/ask-taken-report.js';
@@ -76,9 +69,7 @@ import { endedUnanswered } from './org/thread-return.js';
 import { ASK_ANSWER_HOLD_MS, SameAskError, askKey, askedInWords, outletVerb, askByIds, readsPlace, taskNamed, type AnswerDecision, type AskOutlet, type TreeAsk } from './same-ask.js';
 import type { StatusReport } from './user-status.js';
 import { ASK_OVER, memoryOf, readDeclared } from './ask-decision.js';
-import { sameTaskArea } from './router/same-area.js';
-import { keptFromProviders } from './private-tasks/visibility.js';
-import { isInboxProject } from './inbox-project.js';
+import { areaAllows } from './router/same-area.js';
 import { experimentCache } from './experimental-cache.js';
 import { clause } from '../utils/format.js';
 
@@ -117,7 +108,7 @@ export interface HisAnswer {
   /** His words as filed (the pressed label, or what he typed). */
   chose: string;
   at: string;
-  /** The tasks the card is about (the node, and the tasks it lists): the privacy rule reads each. */
+  /** The tasks the card is about (the node, and the tasks it lists): each one's area is read (areaAllows). */
   tasks: readonly string[];
 }
 
@@ -161,44 +152,16 @@ export const stillStands = (answers: readonly HisAnswer[], asking: readonly Aski
 /** The question the report `r` asks, as an asking: since that report, as a card's answer is read against it too (same-ask-tree.ts ownAskNow). Its id only when the session named it. Pure. */
 const reportAsking = (r: StatusReport): Asking => ({ at: r.at, ask: r.ask, options: (r.ask_options ?? []).map((o) => o.label), ...(r.ask_said ? { id: r.ask_id } : {}) });
 
-export type Projects = Record<string, Pick<ProjectRecord, 'source'>>;
-
-/** The project of `t` syncs to an outside service (or the task itself came from one). */
-export function syncsOut(t: Pick<Task, 'source' | 'project'>, projects: Projects): boolean {
-  if (t.source && t.source !== 'local') return true;
-  if (isInboxProject(t.project)) return false;
-  const name = (t.project ?? '').trim().toLowerCase();
-  const key = Object.keys(projects).find((k) => k.toLowerCase() === name);
-  const source = key ? projects[key]!.source : undefined;
-  return !!source && source !== 'local';
-}
-
-/**
- * Whether the words of the answer's card may be told to `writer` (see the file's comment): neither
- * side under the private mark, the same area, and no task of the card in a project that syncs
- * nowhere while the writer's syncs out. A card task gone from the store is unknown: not told. Pure.
- */
-export function privacyAllows(writer: Task, a: Pick<HisAnswer, 'tasks'>, byId: ReadonlyMap<string, Task>, projects: Projects): boolean {
-  if (keptFromProviders(writer, projects)) return false;
-  const out = syncsOut(writer, projects);
-  for (const id of a.tasks) {
-    const t = byId.get(id);
-    if (!t || keptFromProviders(t, projects) || !sameTaskArea(writer, t)) return false;
-    if (out && !syncsOut(t, projects)) return false;
-  }
-  return true;
-}
-
 /**
  * The answers `writer` may be told of: each on its own Threads, marked `own`, and another's only where the
- * privacy rule allows (privacyAllows). `reader`: the task that writes the ask, when it
+ * area allows (areaAllows). `reader`: the task that writes the ask, when it
  * writes it for `writer`. Words of his that pick none of the choices are told to the task he wrote them to as well, once, also after it answered
  * them: else the question stands before him again under his own words, as if he had said nothing. Whether they decide it is the task's to judge.
  * His Acknowledge of a question says nothing on it, so the task that asked is told none. Pure.
  */
-export function answersFor(writer: Task, answers: readonly HisAnswer[], byId: ReadonlyMap<string, Task>, projects: Projects, reader = writer.id): HisAnswer[] {
+export function answersFor(writer: Task, answers: readonly HisAnswer[], byId: ReadonlyMap<string, Task>, reader = writer.id): HisAnswer[] {
   const own = (a: HisAnswer): HisAnswer[] => (reader === writer.id && a.acked ? [] : [{ ...a, own: true }]);
-  return answers.flatMap((a): HisAnswer[] => (a.node === writer.id ? own(a) : privacyAllows(writer, a, byId, projects) ? [a] : []));
+  return answers.flatMap((a): HisAnswer[] => (a.node === writer.id ? own(a) : areaAllows(writer, a.tasks, byId) ? [a] : []));
 }
 
 /**
@@ -292,8 +255,8 @@ export async function answeredAlready(
   return answer ? { answer, nodeTitle: read!.byId.get(answer.node)?.title ?? answer.node } : null;
 }
 
-/** Those answers, with the rows and the projects they were judged by. */
-interface AnswersTold { answers: HisAnswer[]; byId: ReadonlyMap<string, Task>; projects: Projects }
+/** Those answers, with the rows they were judged by. */
+interface AnswersTold { answers: HisAnswer[]; byId: ReadonlyMap<string, Task> }
 
 /**
  * The answers of his that `writerId` may be told of (answersFor), of every age, or null: the experiment off, a task
@@ -339,13 +302,12 @@ export async function hisAnswersNow(everything: readonly Task[], { nodes: only, 
 
 /** The answers `writerId` may be told of, as the store and the thread records hold them now. */
 async function lookup(writerId: string, opts: Read): Promise<AnswersTold | null> {
-  const { taskStoreSnapshot, getStoreProjects } = await import('./task-manager.js');
+  const { taskStoreSnapshot } = await import('./task-manager.js');
   const everything = opts.everything ?? await taskStoreSnapshot();
   const byId = tasksByIdOf(everything);
   const writer = byId.get(writerId);
   if (!writer) return null;
-  const answers = await hisAnswersNow(everything, opts), projects = await getStoreProjects();
-  return { answers: answersFor(writer, answers, byId, projects, opts.reader), byId, projects };
+  return { answers: answersFor(writer, await hisAnswersNow(everything, opts), byId, opts.reader), byId };
 }
 
 /** What an op door is asked: the decision as it will be stored, and a report's question (`words`), for one that names no id. */

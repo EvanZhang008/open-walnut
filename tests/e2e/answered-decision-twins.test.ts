@@ -31,7 +31,7 @@ import { decisionOf as decisionAt, shareDecision } from '../helpers/share-decisi
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
-import { mergeThread, readThreads } from '../../src/core/org/threads-store.js'
+import { mergeThread, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { answeredAsksOn, hisChoice } from '../../src/core/org/his-answers.js'
 import { choicesOf } from '../../src/core/org/thread-ask-choices.js'
 import { validReplies, type ThreadReply } from '../../src/core/org/thread-requests.js'
@@ -563,20 +563,34 @@ describe('the task above and the task below', () => {
     expect(await waits(beside, other)).toBe(true)
   })
 
-  it('a private task\'s words stay with it: the card above is decided by ids alone, and so is the note', async () => {
+  it('a card that lists a task of another area keeps its words: the card above is decided by ids alone, and so is the note', async () => {
     const D: Decision = { ask: 'What is hidden under the rose bed?', picks: ['The old key', 'Nothing'] }
     const shed = await node('Shed'), rose = await node('Rosebed', shed.id)
-    await updateTaskRaw(rose.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } } as never, { source: 'test' })
+    const walled = await node('Kitchen')
+    await updateTaskRaw(walled.id, { router_area_id: 'area-kitchen' } as never, { source: 'test' })
     const above = await asking(shed, 'The roses', D), below = await asking(rose, 'Secret bed', D)
     await oneDecision([rose, below], [shed, above])
+    await writeThreadsFor(rose.id, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === below ? { ...t, tasks: [walled.id] } : t)) }, out: null }))
     await says(rose, below, D.picks[0]!)
     await ended(shed, above)
     const r = await question(shed, above, D)
     const note = await vi.waitFor(async () => { const [m] = await notesOn(shed, above); expect(m).toBeDefined(); return m! }, SOON)
-    for (const told of [r.voidWhy!, JSON.stringify(r.acted), note]) for (const word of [D.picks[0]!, 'Secret bed', rose.title]) expect(told).not.toContain(word)
+    for (const told of [r.voidWhy!, JSON.stringify(r.acted), noteOf(note)]) for (const word of [D.picks[0]!, 'Secret bed', rose.title]) expect(told).not.toContain(word)
     expect(r.voidWhy).toContain(below)
     expect(note).toContain(`thread_get {"id":"${below}","task":"${rose.id}"}`)
     console.info(`NOTE BY IDS ${Buffer.byteLength(noteOf(note))} bytes: ${noteOf(note)}`)
+  })
+
+  it('a task kept local tells the card above like any other', async () => {
+    const D: Decision = { ask: 'What grows under the rose bed?', picks: ['The old bulbs', 'Moss'] }
+    const shed = await node('Shed'), rose = await node('Rosebed', shed.id)
+    await updateTaskRaw(rose.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } } as never, { source: 'test' })
+    const above = await asking(shed, 'The roses', D), below = await asking(rose, 'Bulb bed', D)
+    await oneDecision([rose, below], [shed, above])
+    await says(rose, below, D.picks[0]!)
+    await ended(shed, above)
+    const note = await vi.waitFor(async () => { const [m] = await notesOn(shed, above); expect(m).toBeDefined(); return m! }, SOON)
+    for (const word of [D.picks[0]!, 'Bulb bed']) expect(note).toContain(word)
   })
 })
 

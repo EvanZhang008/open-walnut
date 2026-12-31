@@ -2,11 +2,9 @@
  * Whether a note Walnut writes may tell a task the words of a card is asked in one place
  * (src/core/sessions/card-end.ts mayBeTold, mayBeToldIn), read from the SOURCE.
  *
- * 2026-12-25: each note asked the rule of the private mark itself (ask-repeat.ts privacyAllows). That mark
- * says a task is not sent to the service its project syncs to, never that the tasks beside it may not
- * read it, so a lead's own team was told of its cards by ids alone. The team's half of the rule is in the
- * one helper: a note that asks privacyAllows itself lacks it, and fails here until it calls the helper
- * or is listed with why it is no note about a card.
+ * The rule is an area (router/same-area.ts areaAllows). A note that asks areaAllows itself, and not the helper, may
+ * leave out the holder or a card nobody can say the tasks of, and fails here until it calls the helper or is
+ * listed with why it is no note about a card.
  *
  * 2026-12-26: several more texts had asked nothing at all. So every file that writes one through a known
  * writer (WRITES: a call by name, or thread_get written out with a task) is in WRITERS with how it asks, and a
@@ -29,10 +27,10 @@ function srcFiles(dir: string): string[] {
 /** Code without comments, so a mention in a doc line is no call. */
 const bare = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 const code = (rel: string) => bare(fs.readFileSync(path.join(ROOT, rel), 'utf8'))
-const callsIn = (rel: string) => code(rel).match(/\bprivacyAllows\(/g)?.length ?? 0
+const callsIn = (rel: string) => code(rel).match(/\bareaAllows\(/g)?.length ?? 0
 const FILES = [...srcFiles('src/core/sessions'), 'src/core/decision-owner.ts']
 
-/** The files that call privacyAllows, how often, and why each call is no note about a card. */
+/** The files that call areaAllows, how often, and why each call is no note about a card. */
 const CALLS: Record<string, { calls: number; why: string }> = {
   'src/core/sessions/card-end.ts': { calls: 1, why: 'the one rule itself (mayBeToldIn)' },
   'src/core/sessions/letter-pointer.ts': { calls: 1, why: 'a letter, which no task holds: whether a task may leave its decision to it' },
@@ -55,24 +53,24 @@ const WRITERS: Record<string, { asks: 'the rule' | 'asked before' | 'a stricter 
   'src/core/sessions/standing-asks.ts': { asks: 'the rule', why: 'as a place ends' },
   'src/core/decision-owner.ts': { asks: 'the rule', why: 'of the title of the task a refused same_as names; the card it was merged into is named by its id and the call alone' },
   'src/core/sessions/letter-answered.ts': { asks: 'a stricter one', why: 'a letter, which no task holds (letter-pointer.ts mayPointAt)' },
-  'src/core/ask-repeat.ts': { asks: 'a stricter one', why: 'an answer elsewhere is looked up only where privacyAllows (answersFor); one on the writer\'s own Threads is told to the writer. Another task that reads the refusal (a choice on its Board, a report or card it writes for the writer) is asked for itself, by the rule (same-ask-tree.ts toldTo), and told ids alone where it may not' },
+  'src/core/ask-repeat.ts': { asks: 'a stricter one', why: 'an answer elsewhere is looked up only where areaAllows (answersFor); one on the writer\'s own Threads is told to the writer. Another task that reads the refusal (a choice on its Board, a report or card it writes for the writer) is asked for itself, by the rule (same-ask-tree.ts toldTo), and told ids alone where it may not' },
   'src/core/sessions/owed-note-lines.ts': { asks: 'none needed', why: 'a lead is told of the note of a task under it' },
   'src/core/same-ask.ts': { asks: 'asked before', why: 'by same-ask-tree.ts refuseSameAsk, which hands a refusal the ask by its ids alone (askByIds) where the reader may not be told it; else it names the writer\'s own ask and the card of its own task he answered it on (ownAskMessage)' },
-  'src/core/same-ask-tree.ts': { asks: 'the rule', why: 'of each place around a task (toldIn), but of one below the reader, which is told whatever the mark, as a lead is told of the note of a task under it: a refusal names one it may not tell by ids and the call that reads it, the question at a turn\'s end (sameAskQuestionFor) leaves it out, and a fold there gives its task\'s id alone' },
+  'src/core/same-ask-tree.ts': { asks: 'the rule', why: 'of each place around a task (toldIn), but of one below the reader, which is told, as a lead is told of the note of a task under it: a refusal names one it may not tell by ids and the call that reads it, the question at a turn\'s end (sameAskQuestionFor) leaves it out, and a fold there gives its task\'s id alone' },
   'src/core/sessions/ask-withdraw.ts': { asks: 'the rule', why: 'of the ask whose answer was taken back, for a task folded under it (owner-answered.ts foldMayBeTold), as the note is written (noteOf)' },
   'src/core/sessions/answer-taken-back.ts': { asks: 'none needed', why: 'the task is told of its own card, and of words it had read there' },
   'src/core/sessions/matter-news.ts': { asks: 'the rule', why: 'of the task that reported, once a note, before it is recorded and sent' },
 }
 
 describe('whether a note may tell a task a card is asked in one place', () => {
-  it('nothing else in the notes asks the rule of the private mark itself', () => {
+  it('nothing else in the notes asks the rule of areas itself', () => {
     const found = Object.fromEntries(FILES.map((f) => [f, callsIn(f)] as const).filter(([, n]) => n))
-    expect(found, 'a new call of privacyAllows: a note asks card-end.ts mayBeTold (or mayBeToldIn) instead; anything else is listed in CALLS with why')
+    expect(found, 'a new call of areaAllows: a note asks card-end.ts mayBeTold (or mayBeToldIn) instead; anything else is listed in CALLS with why')
       .toEqual(Object.fromEntries(Object.entries(CALLS).map(([f, c]) => [f, c.calls])))
   })
 
   it('nor takes it under another name', () => {
-    expect(FILES.filter((f) => /\bprivacyAllows\s*(as\b|:)/.test(code(f)))).toEqual([])
+    expect(FILES.filter((f) => /\bareaAllows\s*(as\b|:)/.test(code(f)))).toEqual([])
   })
 
   it('every file that calls a known writer of such a text is listed with how it asks', () => {

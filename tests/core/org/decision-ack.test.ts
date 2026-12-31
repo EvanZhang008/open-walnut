@@ -219,7 +219,7 @@ describe.each([['files', false], ['the database', true]] as const)('a decision o
     const [a] = answeredAsksOn(t as never)
     expect(a).toMatchObject({ acked: true, chose: DECISION_ACK_TEXT })
     expect(a!.pick).toBeUndefined()
-    expect(answersFor(task, [{ ...a!, node: N, threadId: id, title: t.title, tasks: [N] }] as never, new Map([[N, task]]), {} as never)).toEqual([])
+    expect(answersFor(task, [{ ...a!, node: N, threadId: id, title: t.title, tasks: [N] }] as never, new Map([[N, task]]))).toEqual([])
     expect((await userWordsIn(task)).map((w) => w.text)).not.toContain(DECISION_ACK_TEXT)
     expect((await verifyUsersWords(task as never, N, DECISION_ACK_TEXT, [task] as never, 'ask', null)).ok).toBe(false)
     // Asked again with something new, it waits on him again.

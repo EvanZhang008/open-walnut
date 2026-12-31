@@ -9,16 +9,14 @@
  * The end is read from what the card, its task and the record it left SHOW, never from who wrote it:
  * a new way to close, merge or move a card ends it here too (tests/core/sessions/card-end.test.ts).
  */
-import { privacyAllows, type Projects } from '../ask-repeat.js';
 import { withoutCredentials } from '../credential-text.js';
-import { isInboxProject, sameProject } from '../inbox-project.js';
 import { asksHim } from '../org/ask-alike.js';
 import { hisRepliesSince, pointerNow, type DecisionPointer } from '../org/card-pointer.js';
 import { repliesToDecision } from '../org/thread-picked.js';
 import { closedByHim } from '../org/thread-closed-by.js';
 import { keptFromIn } from '../org/thread-kept-from.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
-import { sameTaskArea } from '../router/same-area.js';
+import { areaAllows } from '../router/same-area.js';
 import { foldOf } from '../same-ask.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
 import type { Task } from '../types.js';
@@ -147,24 +145,17 @@ function asLeft(now: OrgThread | undefined, threadId: string, left: OrgThread | 
 
 /**
  * Whether a note may tell `task` the words of the place `node` whose card lists `tasks` (null: nothing says
- * which, so no): the one rule of every note (tests/core/told-card-one-rule-guard.test.ts). A task of the
- * holder's own project may, whatever mark the card carries: the private mark says that a task is not sent
- * to the service its project syncs to, never that the team beside it may not read it (else a lead's
- * own team would be told of its cards by ids alone). The Inbox is no project here. An area is a wall of its own
- * (router/same-area.ts): so only where the holder and every task the card lists are known and of the
- * reader's area. Any other task may where privacyAllows does. Pure.
+ * which, so no): the one rule of every note (tests/core/told-card-one-rule-guard.test.ts). An area is a wall
+ * (router/same-area.ts areaAllows): the holder and every task the card lists are known and of the reader's area.
+ * That one of them is kept off an outside service is no reason to keep it from the user's other tasks. Pure.
  */
-export function mayBeToldIn(task: Task, node: string, tasks: readonly string[] | null | undefined, now: { byId: ReadonlyMap<string, Task>; projects: Projects }): boolean {
-  if (tasks === null) return false;
-  const [own, holder] = [now.byId.get(task.id), now.byId.get(node)];
-  const oneArea = (t: Task | undefined): boolean => !!own && !!t && sameTaskArea(own, t);
-  if (own && holder && !isInboxProject(own.project) && sameProject(own.project, holder.project) && oneArea(holder) && (tasks ?? []).every((id) => oneArea(now.byId.get(id)))) return true;
-  return privacyAllows(task, { tasks: [...new Set([node, ...(tasks ?? [])])] }, now.byId, now.projects);
+export function mayBeToldIn(task: Task, node: string, tasks: readonly string[] | null | undefined, byId: ReadonlyMap<string, Task>): boolean {
+  return tasks !== null && areaAllows(byId.get(task.id) ?? task, [node, ...(tasks ?? [])], byId);
 }
 
 /** mayBeToldIn over the store as it is now. */
 export async function mayBeTold(task: Task, node: string, tasks: readonly string[] | null | undefined, all: readonly Task[]): Promise<boolean> {
-  return mayBeToldIn(task, node, tasks, { byId: tasksByIdOf(all), projects: await (await import('../task-manager.js')).getStoreProjects() });
+  return mayBeToldIn(task, node, tasks, tasksByIdOf(all));
 }
 
 /** The place a card went to (CardEnd): the card `threadId` of `node`, `now` as it is there. `readIt`: the call that reads it. */

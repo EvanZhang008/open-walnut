@@ -22,3 +22,14 @@ export function sameTaskArea(from: AreaScoped, to: AreaScoped): boolean {
 export function sameAreaTasks<T extends AreaScoped>(owner: AreaScoped, tasks: readonly T[]): T[] {
   return tasks.filter((t) => sameTaskArea(owner, t));
 }
+
+/**
+ * Whether `reader` may be told words of a card or letter that involves the tasks `ids`: each is known (one gone from the
+ * store is not) and of its area. The one thing asked. That a task is kept off an outside service (a sync_hold, a local
+ * task or project, the Inbox) says nothing about the user's other tasks: they read it like any other, on whatever host
+ * their session runs. What a plugin sends to a service is checked there (private-tasks/sync-guard.ts, push-check.ts).
+ * Guard: tests/core/local-task-told-guard.test.ts.
+ */
+export function areaAllows(reader: AreaScoped, ids: readonly string[], byId: ReadonlyMap<string, AreaScoped>): boolean {
+  return ids.every((id) => { const t = byId.get(id); return !!t && sameTaskArea(reader, t); });
+}
