@@ -51,6 +51,9 @@ describe('appendTopicToTitle', () => {
   it('returns null when the title would stay as it is; a topic near it is the session\'s word, taken as said', () => {
     expect(appendTopicToTitle('Shed plan \u00b7 Paint', 'Paint')).toBeNull();
     expect(appendTopicToTitle('anything', '')).toBeNull();
+    // The title's own name as its topic: never "Fix Gate + Fix Gate".
+    expect(appendTopicToTitle('Fix Gate', 'Fix Gate')).toBeNull();
+    expect(appendTopicToTitle('Fix Gate \u00b7 Paint', 'Fix Gate')).toBeNull();
     expect(appendTopicToTitle('\u82b1\u56ed\u8ba1\u5212', 'Paint')).toBe('\u82b1\u56ed\u8ba1\u5212 \u00b7 Paint');
   });
 

@@ -222,7 +222,7 @@ const LEGACY_STACKED_MIN_SEGMENTS = 3;
  * on its next drift and no sooner.
  *
  * Whether the topic changed is the session's word (its report's TITLE line says `unchanged` when it
- * did not): null only when the title would stay as it is.
+ * did not): null only when the title would stay as it is, or say its own name twice.
  */
 export function appendTopicToTitle(title: string, label: string): string | null {
   const trimmed = (title ?? '').trim();
@@ -231,6 +231,7 @@ export function appendTopicToTitle(title: string, label: string): string | null 
   // name stays whole, while a dangling `Head ·` or `· Head` yields no empty part.
   const parts = trimmed.split(/(?:^|\s)·(?:\s|$)/).map((p) => p.trim()).filter(Boolean);
   const head = parts.length >= LEGACY_STACKED_MIN_SEGMENTS ? parts[parts.length - 1] : parts[0];
+  if (head === label) return null;
   const next = head ? `${head}${TOPIC_SEP}${label}` : label;
   return next === trimmed ? null : next;
 }
