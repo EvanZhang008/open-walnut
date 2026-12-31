@@ -41,6 +41,18 @@ describe('the line while the summary is written', () => {
   })
 })
 
+describe('a panel whose switch was followed at once by another', () => {
+  it('goes to the task\'s session, and stays while its own switch is the task\'s', async () => {
+    const { switchedPast } = await import('../../web/src/components/sessions/EngineSwitch')
+    const task = (from: string, now: string) => ({ session_id: now, engine_switch: { from_session_id: from } }) as never
+    expect(switchedPast(task('sid-second', 'sid-second'), 'sid-first')).toBe('sid-second')
+    expect(switchedPast(task('sid-second', 'sid-third'), 'sid-first')).toBe('sid-third')
+    expect(switchedPast(task('sid-first', 'sid-second'), 'sid-first')).toBeUndefined()
+    expect(switchedPast(task('sid-zero', 'sid-first'), 'sid-first')).toBeUndefined()
+    expect(switchedPast(undefined, 'sid-first')).toBeUndefined()
+  })
+})
+
 describe('a pick that waits behind another switch', () => {
   const at = '2026-11-24T00:00:00.000Z'
   const waiting = [{ id: 'ep-1', at, source: 'ui', to: { engine: 'antigravity' }, message: 'Water the seedlings.' }]

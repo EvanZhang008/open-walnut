@@ -171,6 +171,14 @@ export function useEngineSwitchPick(opts: {
     log.info('engine-switch', 'panel follows the task to its new session', { sessionId, newSessionId: newSid, taskId: task?.id });
     onSessionReplaced(sessionId, newSid);
   }, [onSessionReplaced, newSid, sessionId, server?.state, server?.session_id, task?.id]);
+  // Two switches back to back (a pick that waited, a restart between them): the task's record names the second one already,
+  // from a session this panel never showed, so the first one's `done` is never seen here.
+  const passedTo = switchedPast(task, sessionId);
+  useEffect(() => {
+    if (!onSessionReplaced || !passedTo || !watched.current) return;
+    log.info('engine-switch', 'panel follows the task past the switch it watched', { sessionId, newSessionId: passedTo, taskId: task?.id });
+    onSessionReplaced(sessionId, passedTo);
+  }, [onSessionReplaced, passedTo, sessionId, task?.id]);
   // Opened on a session a switch replaced (a plugin page keeps its own session id, a link, a
   // reload): the task's current session is the one to show.
   const replacedBy = session?.archive_reason?.startsWith('engine_switched:') && session.taskId === task?.id ? newSid : undefined;
@@ -186,6 +194,12 @@ export function useEngineSwitchPick(opts: {
     /** The pick of a send that did not go out is picked again, unless another was made since. */
     putBack: useLeanCallback((was: EngineSwitchPick | null) => { if (!pickRef.current) setPick(was); }, []),
   };
+}
+
+/** The task's session once a later switch, from another session than `sessionId`, has the task's record. */
+export function switchedPast(task: Pick<Task, 'session_id' | 'engine_switch'> | null | undefined, sessionId: string): string | undefined {
+  const from = task?.engine_switch?.from_session_id;
+  return from && from !== sessionId && task.session_id && task.session_id !== sessionId ? task.session_id : undefined;
 }
 
 function engineName(catalog: readonly EngineCatalogEntry[], engine: string | undefined): string {

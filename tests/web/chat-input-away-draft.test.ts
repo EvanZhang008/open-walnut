@@ -295,7 +295,8 @@ describe('the draft survives the composer going away', () => {
         return e
       }
       // The old box still has the caret, and may go in the middle of this very key press: kept too.
-      expect(press('Backspace').preventDefault).not.toHaveBeenCalled()
+      expect(press('Backspace').preventDefault).toHaveBeenCalled()
+      press('e')
       expect(press('d').preventDefault).toHaveBeenCalled()
       // Another field he went to keeps its keys.
       at = doc.createElement('input')

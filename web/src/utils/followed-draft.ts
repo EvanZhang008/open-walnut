@@ -29,13 +29,15 @@ const CATCH_MS = 5_000;
  */
 function catchKeys(from: string, key: string): CaughtKeys {
   let words = '';
+  /** Backspaces with nothing kept to take back: they take from the end of the draft. */
+  let erase = 0;
   const onKey = (e: KeyboardEvent) => {
     const at = document.activeElement;
     const old = at?.getAttribute('data-draft-key') === from ? at as HTMLTextAreaElement : null;
     // Not another field he went to, nor the middle of the old text: those keys land where they are.
     if ((at && at !== document.body && !old) || (old && old.selectionStart < old.value.length)) return;
     if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === 'Backspace' && words) words = words.slice(0, -1);
+    if (e.key === 'Backspace') { if (words) words = Array.from(words).slice(0, -1).join(''); else erase++; }
     else if (e.key.length === 1) words += e.key;
     else return;
     e.preventDefault();
@@ -45,14 +47,19 @@ function catchKeys(from: string, key: string): CaughtKeys {
   const land = (el: HTMLTextAreaElement | null) => {
     clearTimeout(timer);
     window.removeEventListener('keydown', onKey, true);
-    const typed = words;
+    const typed = words, cut = erase;
     words = '';
-    if (!typed) return;
+    erase = 0;
+    if (!typed && !cut) return;
+    const shorter = (text: string) => (cut ? Array.from(text).slice(0, -cut).join('') : text);
     // As typed there: the box's own change handler runs, and undo takes it back.
-    if (el && document.activeElement === el && document.execCommand('insertText', false, typed)) return;
+    if (el && document.activeElement === el) {
+      if (cut) el.setSelectionRange(shorter(el.value).length, el.value.length);
+      if (document.execCommand(typed ? 'insertText' : 'delete', false, typed)) return;
+    }
     // The old draft is still to be moved (no box came yet): onto that, so it moves whole.
     const at = follows.get(key)?.from ?? key;
-    writeDraft(at, shownDraft(at) + typed);
+    writeDraft(at, shorter(shownDraft(at)) + typed);
   };
   // No box came for it (the panel closed): kept with the draft.
   const timer = setTimeout(() => land(null), CATCH_MS);
