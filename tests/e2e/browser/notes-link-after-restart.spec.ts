@@ -354,6 +354,9 @@ test('a list opened in a note stands beside the line; six pages with one open re
         await expect.poll(() => page.locator(rows).count(), `${what}: its rows`).toBeGreaterThanOrEqual(least)
         await expect.configure({ soft: true }).poll(() => stands(typed, list), `${what}, ${where}`).toEqual(WELL)
         if (open) {
+          // The checks above can pass within a frame of the list's showing (the whole watch is some 50 ms): a frame with
+          // the list in it has to have been read before the watch ends, or there is nothing to judge.
+          await expect.poll(() => page.evaluate(() => (window as unknown as { __over: boolean[] }).__over.length), 'frames were seen').toBeGreaterThan(0)
           const over = await stopFrames()
           expect(over.length, 'frames were seen').toBeGreaterThan(0)
           expect.soft(over.filter(Boolean).length, `${what}, ${where}: over the line, of ${over.length} frames`).toBe(0)
