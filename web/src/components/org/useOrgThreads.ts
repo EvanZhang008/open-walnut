@@ -18,14 +18,14 @@ import { runWhenVisible } from '@/utils/page-visibility';
 import { pageRests, runNowOrWhenShown } from '@/utils/page-rests';
 import { afterPaint } from '@/utils/after-paint';
 import { paintedBeforeWrite } from '@/utils/write-after-paint';
-import { keepEqual } from '@/utils/keep-equal';
 import { pageNow, isAfter } from './page-clock';
 import { letGoOf } from './ack-stay-release';
 import { foldsWithFirstRead } from './fold-as-he-leaves';
 import { hearCardsRead, resetCardsReadForTest } from './cards-read';
+import { hearQueued, resetQueuedForTest, takeQueued, type NodeQueued } from './queued-now';
 import { LEFT_HOLD_MS, drawLeft, leftAnswered, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { readEnded, readGoesOut, readsShown, type ReadsInFlight } from './reads-in-flight';
-import { heardOn, keptOpen, nextSnoozeEnd, optimistic, repliedOn, waitsEnded, withQueued, type HeardBox } from './thread-drawn-now';
+import { heardOn, keptOpen, nextSnoozeEnd, optimistic, repliedOn, waitsEnded, type HeardBox } from './thread-drawn-now';
 import { leftByHimAt } from './leave-motion-parts';
 import { whenMotionReports, type MotionReport } from './leave-motion-report';
 import { FADE_MS, SETTLE_MAX_MS } from './close-motion';
@@ -81,8 +81,7 @@ interface NodeThreads {
   failed: boolean;
   /** Surfaces showing the node now: a node nobody shows is not read for a listed task's change. */
   surfaces: number;
-  /** org-threads:queued (core/org/turn-queued.ts): the last list heard, and how many were heard; a read that started before the last one keeps it. */
-  queuedHeard?: Record<string, Record<string, string[]>>;
+  /** How many org-threads:queued lists were heard (core/org/turn-queued.ts): a read that started before the last one says nothing of it (queued-now.ts). */
   queuedSeq: number;
   /** The threads he just took out of his sight himself (thread-left.ts), until a read shows it. */
   left: Map<string, LeftMark>;
@@ -111,18 +110,15 @@ function nodeOf(taskId: string): NodeThreads {
 }
 /**
  * org-threads:queued: the node's list of his messages its sessions' running turns do not answer
- * changed (core/org/turn-queued.ts). Laid over the threads drawn now, with no read: the live words
- * move to the box of the message the turn took. Kept over a read that started before it.
+ * changed (core/org/turn-queued.ts). No read, and no row of it is new: the cards with words being written
+ * hear it (queued-now.ts), and those words move to the box of the message the turn took. Kept over a read
+ * that started before it.
  */
-function heardQueued(taskId: string, queued: Record<string, Record<string, string[]>>): void {
+function heardQueued(taskId: string, queued: NodeQueued): void {
   const node = nodes.get(taskId);
-  // Every surface of the node hears the one event (one object): the first lays it over.
-  if (!node || node.queuedHeard === queued) return;
+  if (!node) return;
   node.queuedSeq++;
-  node.queuedHeard = queued;
-  if (!node.read) return;
-  node.read = keepEqual(node.read, withQueued(node.read, queued));
-  redraw(taskId);
+  hearQueued(taskId, queued);
 }
 
 /** Recompute what a node's surfaces draw, and tell them. */
@@ -286,10 +282,11 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     // The marks this read overtook (his action filed, news after it, out of his sight anyway): the server's row now.
     let dropped = false;
     for (const id of overtaken(node.left, next)) { dropLeft(node, id); dropped = true; }
-    // A list heard while this read was on its way is newer than its `queued`.
+    // Off the rows (queued-now.ts); a list heard while this read was on its way is newer than its own.
+    const { rows: fresh, queued } = takeQueued(next);
+    if (node.queuedSeq === queuedAt) hearQueued(taskId, queued);
     // A thread that did not change keeps its object (takeRows), so its card and what is cached by it stay;
     // a snooze's end still gets a new list (below), its threads kept. No list read yet (null): the answer as it came.
-    const fresh = node.queuedSeq !== queuedAt && node.queuedHeard ? withQueued(next, node.queuedHeard) : next;
     const kept = node.read ? takeRows(node.read, fresh) : fresh;
     const read = kept === node.read && whys.has('snooze-ended') ? kept.slice() : kept;
     // A re-read that brought nothing new (every reconnect reads each node again) keeps the drawn
@@ -442,7 +439,7 @@ export function useOrgThreadsTitle(taskId: string | undefined): string | undefin
 export function resetOrgThreadsForTest(): void {
   for (const n of nodes.values()) { if (n.ownerTimer) clearTimeout(n.ownerTimer); for (const t of n.leftTimers.values()) clearTimeout(t); }
   nodes.clear(); listeners.clear(); leftListeners.clear(); heardTasks.clear();
-  forgetHeldThreads(); resetCardsReadForTest();
+  forgetHeldThreads(); resetCardsReadForTest(); resetQueuedForTest();
 }
 
 /**
@@ -501,7 +498,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
   });
   // threads_card_stream: which of his messages the running turn does not answer, with no read (core/org/turn-queued.ts).
   useEvent('org-threads:queued', (data) => {
-    const d = data as { taskId?: string; queued?: Record<string, Record<string, string[]>> } | null;
+    const d = data as { taskId?: string; queued?: NodeQueued } | null;
     if (!enabled || !taskId || d?.taskId !== taskId || !d.queued) return;
     heardQueued(taskId, d.queued);
   });

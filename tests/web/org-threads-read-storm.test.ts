@@ -56,6 +56,7 @@ vi.mock('@/contexts/TasksContext', () => ({ useTaskStoreActions: () => null }))
 vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 
 const { useOrgThreads, resetOrgThreadsForTest, OWNER_READ_GAP_MS, ownerReadWait } = await import('../../web/src/components/org/useOrgThreads')
+const { onQueue } = await import('../../web/src/components/org/queued-now')
 const { liveAnswers } = await import('../../web/src/components/org/card-live-thread')
 
 const NODE = 'vp-node-1'
@@ -66,7 +67,12 @@ const thread = (title: string): OrgThread => ({
 
 let root: ReturnType<typeof createRoot> | undefined
 let surfaces: Array<ReturnType<typeof useOrgThreads>> = []
-function Surface({ i }: { i: number }) { surfaces[i] = useOrgThreads(NODE, true); return null }
+/** A surface as it stands now: its rows with the queue's list on them, as the words being written read a row (queued-now.ts onQueue). */
+function Surface({ i }: { i: number }) {
+  const state = useOrgThreads(NODE, true)
+  surfaces[i] = { ...state, get threads() { return state.threads?.map((t) => onQueue(t)) ?? null } }
+  return null
+}
 /** The Org page's node, its chat's Threads pane and its top thread: three surfaces of one node. */
 async function mount(n = 3) {
   await act(async () => { root!.render(createElement('div', null, ...Array.from({ length: n }, (_, i) => createElement(Surface, { key: i, i })))) })

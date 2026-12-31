@@ -61,8 +61,8 @@ const WAYS: Record<string, (target: string) => Promise<void>> = {
   },
 }
 
-/** The ways that change no thread: the card's own field draws, the card itself need not. */
-const KEYS_ONLY = new Set(['the first character typed in a card\'s field'])
+/** The ways that change no thread: the card's own field draws, the card itself need not; the queue's list draws no card with nothing being written (below). */
+const KEYS_ONLY = new Set(['the first character typed in a card\'s field', 'org-threads:queued'])
 
 describe('a card keeps what it drew only by rules that cover it', () => {
   it('every prop of ThreadItem has its rule (thread-item-same.ts ITEM_PROPS), and the list hands its cards the memoized item', async () => {
@@ -261,6 +261,63 @@ for (const [label, set] of SWITCHES) {
       counted(3)
       await read()
       expect(seen).toEqual(['the stored card, The bed is mulched.'])
+    })
+
+    describe('his messages in the session\'s queue (org-threads:queued)', () => {
+      const A = 'th-garden0007', SID = 'sess-garden-1', FIRST = 'tm-garden-q1', SECOND = 'tm-garden-q2'
+      const queue = (...ids: string[]) => emit('org-threads:queued', { taskId: NODE, queued: ids.length ? { [A]: { [SID]: ids } } : {} })
+      /** Two questions of his on thread A with no answer yet, the pane at rest beside the stream of its session. */
+      async function mountAsked() {
+        const { CardStreamContext, LiveStore } = await import('../../web/src/components/org/card-stream')
+        const ask = (id: string, minute: number, text: string) => ({ id, at: at(minute), text, via: 'chat' })
+        api.list = (api.list as OrgThread[]).map((t) => (t.id === A ? { ...t, state: 'working', messages: [ask(FIRST, 9, 'How deep is the mulch?'), ask(SECOND, 8, 'And the path beside it?')] } as OrgThread : t))
+        const store = new LiveStore(), stream = { sid: SID, store }
+        await act(async () => { rig.root!.render(createElement(CardStreamContext.Provider, { value: stream }, createElement(Pane))) })
+        await atRest()
+        const write = (words: string) => act(async () => { store.put(new Map([[A, { thread: A, words, writing: true }]])) })
+        return { write, begin: () => store.begin(Date.now()) }
+      }
+      /** The entries of A that hold the words being written, by the message each is of. */
+      const wordsAt = () => [...cardOf(A).querySelectorAll('[data-testid="org-thread-live"]')].map((w) => w.closest('[data-testid="org-thread-entry"]')?.getAttribute('data-entry') ?? 'no entry')
+
+      it('nothing being written: a message that joins the queue and leaves it draws nothing, and neither does the read after it', async () => {
+        await mountAsked()
+        const rows = rig.state!.threads
+        cardsDrawn(); listDraws()
+        for (const k of Object.keys(counts())) delete counts()[k]
+        await queue(SECOND)
+        await queue(FIRST, SECOND)
+        await queue()
+        expect(counts(), 'every part of the page that counts its draws').toEqual({})
+        expect(rig.state!.threads, 'the node\'s rows').toBe(rows)
+        // The server's own list says the same of the queue: the field alone makes no row new.
+        api.list = (api.list as OrgThread[]).map((t) => (t.id === A ? { ...t, queued: { [SID]: [SECOND] } } as OrgThread : t))
+        await emit('org-threads:changed', { taskId: NODE })
+        await atRest()
+        expect(cardsDrawn()).toEqual([])
+        expect(rig.state!.threads).toBe(rows)
+      })
+
+      // Words are written on a card only where the reply is the card (threads_reply_is_card), which is off as the switches ship.
+      it.runIf(label === 'every experiment on')('words being written stand in the box of the message the turn answers, and move with the queue, in that card alone', async () => {
+        const { write, begin } = await mountAsked()
+        // The queue moved while nothing was written: the first words already know it.
+        await queue(SECOND)
+        begin()
+        await write('Five centimetres')
+        await atRest()
+        const boxed = wordsAt()
+        expect(boxed).toEqual([FIRST])
+        cardsDrawn()
+        await queue(FIRST)
+        expect(wordsAt(), 'at once, with no read').toEqual([SECOND])
+        expect(cardsDrawn()).toEqual([A])
+        // The same list again moves nothing.
+        await queue(FIRST)
+        expect(cardsDrawn()).toEqual([])
+        await queue(SECOND)
+        expect(wordsAt()).toEqual([FIRST])
+      })
     })
 
     it('a pushed change shows on its card at once', async () => {

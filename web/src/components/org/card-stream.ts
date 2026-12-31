@@ -46,6 +46,7 @@ import { pageNow } from './page-clock';
 import type { OrgThread } from '@/api/org-threads';
 import { useAckStaysOf } from './ack-stay-store';
 import { cardsReadOf, subscribeCardsRead } from './cards-read';
+import { onQueue, subscribeQueued, useOnQueue } from './queued-now';
 import { cardStreamIn, END_WAIT_MS, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, NONE, STREAM_READ_MS, storedTookOver, watchStep, type LiftState, type LiveCard, type LiveCards, type TurnWatch } from './card-stream-model';
 
 export type { LiveCard, LiveCards } from './card-stream-model';
@@ -74,8 +75,8 @@ export class LiveStore {
     if (this.readTurn !== this.turn) { this.readTurn = this.turn; this.read = read; }
     return this.read;
   }
-  /** Told of the words, and of a turn end written (cards-read.ts): each reader's own slice says whether it is about it. */
-  subscribe = (cb: () => void): (() => void) => { this.subs.add(cb); const off = subscribeCardsRead(cb); return () => { this.subs.delete(cb); off(); }; };
+  /** Told of the words, of a turn end written (cards-read.ts) and of a queue that moved (queued-now.ts): each reader's own slice says whether it is about it. */
+  subscribe = (cb: () => void): (() => void) => { this.subs.add(cb); const offs = [subscribeCardsRead(cb), subscribeQueued(cb)]; return () => { this.subs.delete(cb); for (const off of offs) off(); }; };
   card = (thread: string): LiveCard | undefined => this.cards.get(thread);
   /** The threads whose words are being written now, sorted, as one string: a snapshot that changes only when the set does. */
   idsKey = (): string => this.ids;
@@ -158,9 +159,9 @@ export function useLiveFor(t: OrgThread): LiveFor | null {
     const [, writing, ends, seen, at] = slice.split(' ');
     return { writing: writing === '1', at: at ?? '', seen: seen ? Number(seen) : Number.NaN, ...(ends === '1' ? { ends: true } : {}) };
   }, [slice]);
-  const read = useCountRead(t, store, sid);
+  const read = useCountRead(t, store, sid), row = useOnQueue(t, !!live);
   if (!live || !store) return null;
-  return storedTookOver(live, t, store.turnAt, store.readAtStart(read), read, sid) ? null : live;
+  return storedTookOver(live, row, store.turnAt, store.readAtStart(read), read, sid) ? null : live;
 }
 
 /**
@@ -173,7 +174,7 @@ export function useLiveSwapped(t: OrgThread): boolean {
   const read = useCountRead(t, store, sid);
   return useSyncExternalStore(store?.subscribe ?? noSub, () => {
     const c = cardOf(store, t);
-    return !!c && !!store && storedTookOver(c, t, store.turnAt, store.readAtStart(read), read, sid);
+    return !!c && !!store && storedTookOver(c, onQueue(t), store.turnAt, store.readAtStart(read), read, sid);
   });
 }
 
@@ -193,7 +194,7 @@ export function useLiveForKey(all: readonly OrgThread[] | null): string {
   return useSyncExternalStore(store?.subscribe ?? noSub, () => (store && all ? all.filter((t) => {
     const c = cardOf(store, t);
     const read = cardsReadOf(t, sid);
-    return !!c && !storedTookOver(c, t, store.turnAt, store.readAtStart(read), read, sid);
+    return !!c && !storedTookOver(c, onQueue(t), store.turnAt, store.readAtStart(read), read, sid);
   }).map((t) => t.id).join(' ') : ''));
 }
 

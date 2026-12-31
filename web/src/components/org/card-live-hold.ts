@@ -34,6 +34,7 @@ import type { OrgThread } from '@/api/org-threads';
 import type { LiveFor } from './card-stream';
 import { liveAnswers } from './card-live-thread';
 import { isLocalWords } from './thread-drawn-now';
+import { useOnQueue } from './queued-now';
 import { readThreadsAfter, subscribeOrgThreads, threadsReadKey } from './useOrgThreads';
 import { isAfter } from './page-clock';
 
@@ -63,7 +64,7 @@ export function useLiveShown(t: OrgThread, live: LiveFor | null, sid: string | u
   // The node's read key only while it has words to hold: every read moves that key, and every card
   // subscribed to it drew again for every thread's change (thread-item-same.ts).
   const key = useSyncExternalStore(subscribeOrgThreads, () => (live ? threadsReadKey(node) : null));
-  const held = liveHeld(t, live, heldReadOf(key), sid);
+  const held = liveHeld(useOnQueue(t, !!live), live, heldReadOf(key), sid);
   const since = held ? live!.seen : null;
   useEffect(() => { if (since !== null && node) readThreadsAfter(node, since); }, [since, node]);
   return held ? null : live;

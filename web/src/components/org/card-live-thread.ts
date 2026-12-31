@@ -36,6 +36,7 @@ import { useMemo } from 'react';
 import { itsRequestOnly, partMessageIds, partWords, REPLY_PART_MAX } from '../../../../src/core/org/reply-part';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { LiveFor } from './card-stream';
+import { useOnQueue } from './queued-now';
 
 /** A row of the card's models that is the answer being written: its words are the stream's, read by StreamWords alone. */
 export interface LiveMark { live?: true }
@@ -170,6 +171,6 @@ export function liveBoxes<B extends object, X extends { decision: B | null; open
 /** The rows thread while a reply is written (liveRowsThread), null when nothing is. */
 export function useLiveRowsThread(t: OrgThread, live: LiveFor | null, sid: string | undefined): LiveRowsThread | null {
   const at = live?.at;
-  const ends = !!live?.ends;
-  return useMemo(() => (at !== undefined ? liveRowsThread(t, { at, ends }, sid) : null), [t, at, ends, sid]);
+  const ends = !!live?.ends, row = useOnQueue(t, !!live);
+  return useMemo(() => (at !== undefined ? liveRowsThread(row, { at, ends }, sid) : null), [row, at, ends, sid]);
 }

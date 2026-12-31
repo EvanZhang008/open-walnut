@@ -151,7 +151,7 @@ export interface OrgThread {
   was?: string[];
   /** Each of them by id: who merged it here, when, and its title then (core/org/thread-types.ts OrgThread.wasBy). */
   wasBy?: Record<string, { by: string; at: string; title?: string }>;
-  /** threads_card_stream: his messages still waiting in each session's queue, by session (core/org/turn-queued.ts): the live words answer none of them. */
+  /** threads_card_stream: his messages still waiting in each session's queue, by session (core/org/turn-queued.ts): the live words answer none of them. On the rows as read alone: the node's store takes it off them (web queued-now.ts). */
   queued?: Record<string, string[]>;
   follows?: string;
   createdAt: string;

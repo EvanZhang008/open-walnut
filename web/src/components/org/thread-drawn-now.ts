@@ -1,7 +1,7 @@
 /**
  * A node's threads as the page draws them before the server answers (useOrgThreads.ts): his words
  * filed (heardOn), a patch of his drawn (optimistic), the server's answer to an Acknowledge it kept
- * open (keptOpen), the queue list laid over a read (withQueued), and when the next snooze ends
+ * open (keptOpen), and when the next snooze ends
  * (nextSnoozeEnd) and what its messages are then (waitsEnded). Pure.
  */
 import { nextWaitEnd, status5Of, type Status5Thread } from '../../../../src/core/org/thread-status5';
@@ -223,15 +223,4 @@ export function nextSnoozeEnd(list: readonly OrgThread[] | null, now: number): n
     see(nextWaitEnd(t as Parameters<typeof nextWaitEnd>[0], now));
   }
   return soonest;
-}
-
-/** `threads` with each one's `queued` as `heard` says (none when it names none). Pure. */
-export function withQueued(threads: OrgThread[], heard: Record<string, Record<string, string[]>>): OrgThread[] {
-  return threads.map((t) => {
-    const q = heard[t.id];
-    if (q) return { ...t, queued: q };
-    if (!t.queued) return t;
-    const { queued: _gone, ...rest } = t;
-    return rest;
-  });
 }
