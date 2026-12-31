@@ -161,7 +161,7 @@ interface CancellationScope {
   /** The cancellation is confirmed, in memory (this process finished it) or durably (its backup on disk). */
   confirmedCancelled?: boolean
 }
-import { interruptedByShutdown } from '../core/server-stopping.js'
+import { interruptedByShutdown, isServerStopping } from '../core/server-stopping.js'
 import { offerStartDeath, setUnreadFirstLineProbe, startRecoveryOwns, withdrawStartDeath } from '../core/sessions/start-recovery.js'
 import { classifySessionError } from '../core/session-error-kind.js'
 import { lineUuidFor, lineCarriedAs, noteTurnUserUuid, pickBatchUuid, rowsCarriedBy, turnUserUuid } from './batch-uuid.js'
@@ -6973,7 +6973,9 @@ export class ClaudeCodeSession {
       if (heldAfterWithdraw && (await settleStartRecoveryHeld(sid, 'deliver')).length > 0) this.kickQueue(sid)
       return
     }
-    if (startRecoveryOwns(sid)) return
+    // A stopping server's recovery is unhooked before this write lands: no owner here is no answer. The rows
+    // stay held and the next boot settles them (resumeUnfinished sends the line again, or parks it).
+    if (isServerStopping() || startRecoveryOwns(sid)) return
     const parked = await settleStartRecoveryHeld(sid, { park: 'Not delivered: the session\'s process ended before it read this message, and Walnut did not start it again. Retry it.' })
     if (parked.length > 0) log.session.warn('start recovery: rows held after its recovery ended, parked for a Retry', { sessionId: sid, messageIds: parked })
   }

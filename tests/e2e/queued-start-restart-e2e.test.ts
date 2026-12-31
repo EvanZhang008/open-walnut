@@ -134,11 +134,13 @@ describe('a start that waits for a slot', () => {
     await drainStartQueue()
     // Every one runs on its own words, once, with nobody asking again.
     await vi.waitFor(() => { for (const n of [1, 2, 3, 4]) expect(ran(`Survey dock ${n}`), `dock ${n}`).toHaveLength(1) }, { timeout: 30_000, interval: 100 })
-    for (const id of ids) {
+    for (const [i, id] of ids.entries()) {
       const t = await getTask(id)
       expect(t.start_queue ?? null).toBeNull()
       // As it was asked: the one the stop cut short too, which named no mode and reads the host's again.
       const sid = t.session_ids.at(-1)!
+      // On its own session: the words named in another one's message are no start of it.
+      expect(ran(`Survey dock ${i + 1}`).map((c) => c.payload.sid), t.title).toEqual([sid])
       expect((await getSessionByClaudeId(sid))?.mode, t.title).toBe('bypass')
       const args = daemon.getCommandHistoryFor('start').filter((c) => c.payload.sid === sid).map((c) => JSON.stringify(c.payload))
       for (const a of args) expect(a, t.title).not.toContain('"--permission-mode","default"')

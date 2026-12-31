@@ -34,6 +34,7 @@ import { bus, EventNames } from '../../src/core/event-bus.js';
 import { resetContextWindowCaches, rememberModelWindow, recallModelWindow } from '../../src/providers/context-window.js';
 import { log } from '../../src/logging/index.js';
 import { setStartDeathHandler } from '../../src/core/sessions/start-recovery.js';
+import { markServerStopping, resetServerStopping } from '../../src/core/server-stopping.js';
 import { SendOutcomeUnknownError } from '../../src/providers/delivery-failure.js';
 import type { BusEvent } from '../../src/core/event-bus.js';
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js';
@@ -4869,6 +4870,20 @@ describe('handleRemoteProcessExit — daemon-reported exit is not always an erro
       const parked = (await getQueue('start-dropped')).filter((m) => m.status === 'parked');
       expect(parked.map((m) => m.message)).toEqual(['never stranded']);
       expect(parked[0].parkedReason).toMatch(/Retry it\.$/);
+    }, 10_000);
+
+    it('a server that stops lets go of recovery while the line is being written: it stays held for the next boot, never parked for a Retry', async () => {
+      owns = false;
+      markServerStopping();
+      try {
+        const session = booting('start-cut-by-stop', 'Survey the dock.');
+        exit(session, -1);
+        setStartDeathHandler(null);
+        expect(offers).toEqual(['start-cut-by-stop']);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        await (session as any)._spawnLineRow;
+        expect((await heldRows('start-cut-by-stop')).map((m) => m.message)).toEqual(['Survey the dock.']);
+      } finally { resetServerStopping(); }
     }, 10_000);
 
     it('a start killed while booting with only the managed-settings advisory on stderr is still offered', () => {
