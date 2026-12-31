@@ -45,7 +45,7 @@ type Kind = 'checks' | 'wake-recheck' | 'local' | 'no-send'
 const SENDERS: Record<string, { calls: number; kind: Kind; why: string }> = {
   // Asks a quiet link first.
   'src/core/hosts/host-exec.ts': { calls: 3, kind: 'checks', why: 'dial() itself: every run, read and list here follows its quiet check (a door link is pinged by its host instead)' },
-  'src/core/pods/host.ts': { calls: 2, kind: 'no-send', why: 'learnPod reads only the machine id off the link its probe just answered on; the probe and every script on a pod go through their own checked calls' },
+  'src/core/pods/host.ts': { calls: 2, kind: 'no-send', why: 'helloOf hands out the link to read what its hello said (the machine id, whether it can say it is idle); the probe and every script on a pod go through their own checked calls' },
   'src/core/pods/shared-build.ts': { calls: 2, kind: 'no-send', why: 'only looks which machines are connected and which file their Walnut server runs; every script on them goes through host-script.ts, whose dialDaemon() checks the link' },
   'src/core/transfer/fetch-left-work.ts': { calls: 2, kind: 'no-send', why: 'only asks whether the host a move just left is connected again; the copy goes through the transfer client\'s own checked calls' },
   'src/core/transfer/left-memory.ts': { calls: 2, kind: 'no-send', why: 'only asks whether both hosts of an earlier move are connected; the copy goes through the records\' own checked calls, and one that fails is tried at the next connect' },

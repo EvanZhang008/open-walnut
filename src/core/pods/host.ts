@@ -28,12 +28,16 @@ export async function describePod(name: string): Promise<void> {
   await updateHostProfile(name, (p) => { p.probed ??= { os: { platform: 'linux', release: '' }, arch: 'x64', probedAt: new Date(0).toISOString() } as NonNullable<typeof p.probed> })
 }
 
+/** The pod's link, to read what its hello said (its machine id, what it can do): nothing is ever sent on it here. */
+async function helloOf(name: string) {
+  const { getConnectedDaemonConnection } = await import('../../providers/daemon-connection.js')
+  return getConnectedDaemonConnection(name)
+}
+
 export async function learnPod(name: string): Promise<void> {
-  const [{ getConnectedDaemonConnection }, { probeHostFacts }, { recordProbedFacts }] = await Promise.all([
-    import('../../providers/daemon-connection.js'), import('../transfer/daemon-transfer-client.js'), import('../hosts/host-profile.js'),
-  ])
+  const [{ probeHostFacts }, { recordProbedFacts }] = await Promise.all([import('../transfer/daemon-transfer-client.js'), import('../hosts/host-profile.js')])
   const facts = await probeHostFacts(name, { network: false })
-  if (facts?.os && await podRowThere(name)) await recordProbedFacts(name, facts, getConnectedDaemonConnection(name)?.helloMachineId)
+  if (facts?.os && await podRowThere(name)) await recordProbedFacts(name, facts, (await helloOf(name))?.helloMachineId)
 }
 
 type Row = Record<string, unknown> & { pod?: { backend: string; task?: string; controller?: boolean }; enabled?: boolean }
@@ -120,8 +124,7 @@ async function run(host: string, script: string, args: string[], timeoutMs: numb
  * machine away it would stay awake, and paid for, with nothing in it.
  */
 async function wantsToSay(name: string): Promise<void> {
-  const [{ getConnectedDaemonConnection }, { needCapability }] = await Promise.all([import('../../providers/daemon-connection.js'), import('../../providers/daemon-capability-need.js')])
-  const conn = getConnectedDaemonConnection(name)
+  const [conn, { needCapability }] = await Promise.all([helloOf(name), import('../../providers/daemon-capability-need.js')])
   if (conn?.capabilitiesKnown) needCapability(conn, POD_QUIET_CAPABILITY)
 }
 
