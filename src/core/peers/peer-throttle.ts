@@ -6,12 +6,14 @@
  * SessionAutoContinue.firesInWindow — timestamps array, filter on read):
  *  1. per-sender send cap: max PEER_SEND_MAX_PER_WINDOW sends per
  *     PEER_SEND_WINDOW_MS, regardless of target.
- *  2. one send tried twice (send-retry.ts): the same message id again within PEER_DUP_WINDOW_MS, or,
- *     where neither send has an id, the same bytes within seconds. The same words under a new id are
+ *  2. one send tried twice (send-retry.ts): the same message id and bytes again within PEER_DUP_WINDOW_MS,
+ *     or, where neither send has an id, the same bytes within seconds. The same words under a new id are
  *     a new message: a loop of them is held by the cap of 1 and by PEER_PENDING_CAP, never by its words.
+ *     Other words under an id already used are a new message too (`idTaken`): the id is the agent's own choice.
  *
  * `now` is injectable so L1 tests can drive the clock.
  */
+import { createHash } from 'node:crypto';
 import { isRetryOf, RETRY_WINDOW_MS, type Sent } from '../send-retry.js';
 
 export const PEER_SEND_WINDOW_MS = 60_000; // per-sender rolling window
@@ -50,8 +52,10 @@ export type ThrottleDecision =
    * `undo` takes back a send that was never delivered (its delivery threw): its slot in the window and
    * its mark go, so the sender's retry is admitted, not refused as a repeat of a message that never
    * arrived (2026-11-23: a failed delivery must stay retryable, or it is lost).
+   * `idTaken`: its id named another message lately. It goes under a new one: what is keyed by the id
+   * (the queue's row, a held note) would take it for that message and drop it.
    */
-  | { allowed: true; undo: () => void }
+  | { allowed: true; undo: () => void; idTaken?: true }
   /**
    * `repeat`: refused as a send this target has already, not for the sender's rate.
    * `duplicate` (with it): known by its message id.
@@ -63,7 +67,7 @@ export class PeerThrottle {
   private sends = new Map<string, number[]>();
   /** Per-sender timestamps of admitted gateway writes (its own budget). */
   private writes = new Map<string, number[]>();
-  /** Sender and target → the sends admitted lately (pruned on read). */
+  /** Sender and target → the sends admitted lately, their words by a hash (pruned on read). */
   private admitted = new Map<string, Sent[]>();
 
   constructor(private readonly now: () => number = Date.now) {}
@@ -80,9 +84,10 @@ export class PeerThrottle {
 
     // 1. A retry, before the window: it takes no slot, and its refusal says what it is whatever the
     // sender's rate (a held journal's replay reads it, offline-handover.ts).
-    const sent: Sent = { ...(messageId ? { id: messageId } : {}), text, at: t };
+    const sent: Sent = { ...(messageId ? { id: messageId } : {}), text: createHash('sha1').update(text).digest('hex'), at: t };
     const lately = this.lately(senderSid, targetSid, t);
-    const first = lately.find((s) => isRetryOf(sent, s));
+    const tries = lately.filter((s) => isRetryOf(sent, s));
+    const first = tries.find((s) => s.text === sent.text);
     if (first) {
       this.sends.set(senderSid, live);
       const until = first.at + (first.id ? PEER_DUP_WINDOW_MS : RETRY_WINDOW_MS);
@@ -100,20 +105,18 @@ export class PeerThrottle {
 
     live.push(t);
     this.sends.set(senderSid, live);
-    // Told by its id, a message's words are not kept.
-    const kept: Sent = sent.id ? { ...sent, text: '' } : sent;
     const pair = pairKey(senderSid, targetSid);
-    this.admitted.set(pair, [...lately, kept]);
+    this.admitted.set(pair, [...lately, sent]);
     this.prune(t);
     const undo = (): void => {
       const list = this.admitted.get(pair) ?? [];
-      if (!list.includes(kept)) return;
-      this.admitted.set(pair, list.filter((s) => s !== kept));
+      if (!list.includes(sent)) return;
+      this.admitted.set(pair, list.filter((s) => s !== sent));
       const slots = this.sends.get(senderSid);
       const slot = slots?.lastIndexOf(t) ?? -1;
       if (slots && slot >= 0) slots.splice(slot, 1);
     };
-    return { allowed: true, undo };
+    return { allowed: true, undo, ...(tries.length ? { idTaken: true as const } : {}) };
   }
 
   /**

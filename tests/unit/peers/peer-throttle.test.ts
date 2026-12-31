@@ -114,6 +114,15 @@ describe('PeerThrottle — one send tried twice', () => {
     expect(throttle.admit('sender', 'target', 'go on', 'qm-1').allowed).toBe(true);
   });
 
+  it('other words under an id already used are a new message, which must go under a new id', () => {
+    const { throttle } = makeThrottle();
+    expect(throttle.admit('sender', 'target', 'water the beans', 'note-1')).not.toHaveProperty('idTaken');
+    expect(throttle.admit('sender', 'target', 'water the peas', 'note-1')).toMatchObject({ allowed: true, idTaken: true });
+    for (const words of ['water the beans', 'water the peas']) {
+      expect(throttle.admit('sender', 'target', words, 'note-1')).toMatchObject({ allowed: false, duplicate: true });
+    }
+  });
+
   it('a loop of the same words, each under a new id, stops at the cap', () => {
     const { throttle } = makeThrottle();
     const said = Array.from({ length: PEER_SEND_MAX_PER_WINDOW + 5 }, (_, i) => throttle.admit('sender', 'target', 'go on', `qm-${i}`));

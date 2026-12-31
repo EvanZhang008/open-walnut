@@ -1121,6 +1121,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
         { retryAfterMs: decision.retryAfterMs, ...(decision.repeat ? { repeat: true } : {}), ...(decision.duplicate ? { duplicate: true } : {}) });
     }
     throttled.undo = decision.undo;
+    if (decision.idTaken) input = { ...input, messageId: undefined };
     const { getQueue } = await import('../session-message-queue.js');
     const queueDepth = (await getQueue(targetSid)).length;
     if (queueDepth >= PEER_PENDING_CAP) {

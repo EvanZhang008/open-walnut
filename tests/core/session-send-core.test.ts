@@ -615,10 +615,16 @@ describe('performSessionSend — who is speaking decides the envelope', () => {
     // What a held journal's replay reads (offline-handover.ts), through the executor's wording of the answer.
     expect(isSameMessageRefusal(`Walnut API error (throttled): ${copy.message}`)).toBe(true);
     await performSessionSend({ to: 'sess-target-1', text: 'the numbers are in', callerSid: 'sess-caller-4', messageId: 'qm-numbers-2' });
+    // Other words under an id already used are another message: they go, under an id of their own, or the queue would keep the first row alone.
+    await performSessionSend({ to: 'sess-target-1', text: 'one number was wrong', callerSid: 'sess-caller-4', messageId: 'qm-numbers-1' });
+    const own = sendMessageToSession.mock.calls.map((c) => (c[2] as { messageId?: string }).messageId);
+    expect(own.slice(0, 2)).toEqual(['qm-numbers-1', 'qm-numbers-2']);
+    expect(own[2]).toMatch(/^qm-/);
+    expect(own[2]).not.toBe('qm-numbers-1');
     // Neither wording on another code, or outside the executor's opening, counts.
     expect(isSameMessageRefusal(`Walnut API error (conflict): ${copy.message}`)).toBe(false);
     expect(isSameMessageRefusal(copy.message)).toBe(false);
-    expect(sendMessageToSession).toHaveBeenCalledTimes(2);
+    expect(sendMessageToSession).toHaveBeenCalledTimes(3);
   });
 });
 
