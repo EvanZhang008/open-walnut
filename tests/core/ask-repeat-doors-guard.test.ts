@@ -63,8 +63,9 @@ describe('every door that asks him a decision reads what he answered', () => {
     expect(body).toMatch(/matterReportMessage\([\s\S]*refuseRepeat\(/)
     // Only the explicit reason, a tree hit or an unreadable tree return before it.
     expect(body.slice(body.indexOf('refuseRepeat(')).match(/\breturn\b/g) ?? []).toEqual([])
+    expect(body.slice(0, body.indexOf('refuseRepeat(')).match(/\breturn\b/g)?.length, 'the three below, and the one that calls it').toBe(4)
     // A return added before it would skip the lookup for some ask: the three of today (no text, the tree unreadable, the reason given) and no more.
-    expect(body.slice(0, body.indexOf('refuseRepeat(')).match(/\breturn;/g)?.length, 'a new early return in refuseSameAsk: say here why that ask needs no lookup').toBe(3)
+    expect(body.slice(0, body.indexOf('refuseRepeat(')).match(/\breturn false;|\breturn;|\breturn \(await import\('\.\/ask-repeat\.js'\)\)\.askedOnPurpose\(/g)?.length, 'a new early return in refuseSameAsk: say here why that ask needs no lookup').toBe(3)
   })
 
   it('every outlet of an ask is one of the op doors', () => {

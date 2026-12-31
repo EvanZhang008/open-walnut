@@ -163,9 +163,9 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const made = await openNodeThread(id, { title: 'Paint or oil for the gate?', text: 'Paint lasts longer, oil is quicker.', from: 'task', state: 'needs', options: OPTIONS.map((label) => ({ label })), ...KIND } as Any, `task:${id}` as Any)
     expect((await threads()).filter((t) => t.state === 'needs').map((t) => t.id).sort()).toEqual([U, made.id].sort())
     for (const what of ['letter', 'choice'] as const) {
-      await expect(refuseSameAsk(id, 'Which lock for the gate?', what)).resolves.toBeUndefined()
+      await expect(refuseSameAsk(id, 'Which lock for the gate?', what)).resolves.toBe(false)
       // Nor is it turned away in the very words he answered: only an id says it is that decision (ask-repeat.ts).
-      await expect(refuseSameAsk(id, OTHER, what)).resolves.toBeUndefined()
+      await expect(refuseSameAsk(id, OTHER, what)).resolves.toBe(false)
     }
   })
 

@@ -188,6 +188,9 @@ export interface StatusReport {
   /** needs: when this decision (its ask_id) began to be asked without a break, however reworded
    *  (sessions/user-spoke.ts askSinceStamp): the time the user's own words for it must follow. */
   ask_since?: string;
+  /** needs: the task asks it knowing what he wrote to it: it was told his words, or said what changed since (ask-repeat.ts); kept while it goes on asking
+   *  it (open-ask-kept.ts heardCarried). Words of his that wait for an answer on its card hold such a question back no more (org/card-decision.ts decisionOn). */
+  ask_heard?: true;
   /** The turn it reports on answered a message a person sent (sessions/report-phase.ts
    *  answeredPerson): its words are for the user to read, so it never parks the task. */
   answered_person?: boolean;

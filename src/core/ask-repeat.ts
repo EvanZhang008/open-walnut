@@ -357,17 +357,17 @@ const askedAtDoor = (decision: DoorDecision): NamedDecision =>
 /**
  * The op doors' part (same-ask-tree.ts refuseSameAsk, after its other checks): a write that asks a decision he answered
  * is refused, naming where he answered and what he chose: every time when that answer stands (answerStands), else once, and the same write again goes through.
- * Throws only the SameAskError.
+ * Throws only the SameAskError. True: let through though he answered it (StatusReport.ask_heard).
  */
 export async function refuseRepeat(
   taskId: string, what: AskOutlet, decision: DoorDecision, everything: readonly Task[],
   /** The task that reads the refusal, when it is not `taskId` (refuseSameAsk). */
   readerId = taskId,
-): Promise<void> {
+): Promise<boolean> {
   const found = await answeredAlready(taskId, askedAtDoor(decision), { everything, reader: readerId });
-  if (!found) return;
+  if (!found) return false;
   const { answer } = found, key = spentKey(readerId, answer), stands = answerStands(answer);
-  if (!stands && spent.has(key)) { log.task.info('ask-repeat: asked again after it was refused, let through', { taskId, threadId: answer.threadId, what }); await followHisPick(taskId, answer, false); return; }
+  if (!stands && spent.has(key)) { log.task.info('ask-repeat: asked again after it was refused, let through', { taskId, threadId: answer.threadId, what }); await followHisPick(taskId, answer, false); return true; }
   spend(key);
   await followHisPick(taskId, answer, true);
   log.task.info('ask-repeat: refused, he answered it already', { taskId, node: answer.node, threadId: answer.threadId, what, stands });
@@ -376,9 +376,10 @@ export async function refuseRepeat(
 }
 
 /** The write says which term changed (`same_ask_reason`) and goes through: its decision is another one than he answered, so another pick of his there is none of its news. Never throws. */
-export async function askedOnPurpose(taskId: string, decision: DoorDecision, everything: readonly Task[]): Promise<void> {
+export async function askedOnPurpose(taskId: string, decision: DoorDecision, everything: readonly Task[]): Promise<boolean> {
   const found = await answeredAlready(taskId, askedAtDoor(decision), { everything });
   if (found) await followHisPick(taskId, found.answer, false);
+  return !!found;
 }
 
 /** The refusal that says where he answered, with his words only where `readerId` may be told them (`told`: that is known already); `goes`: how the write goes through all the same, null when his answer stands; `sent`: the question it asks. */
@@ -520,6 +521,8 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     const found = named ?? await answeredAlready(opts.taskId, saidId ? { id: saidId, said: true } : { words: r.ask });
     if (!found) return keep;
     const stands = answerStands(found.answer);
+    /** The question kept though he wrote to it: asked knowing those words. */
+    const knowing = <T extends StatusReport>(x: T): T => ({ ...x, ask_heard: true as const });
     /** `x` asks the question whose answer stands, and says nothing new about it, nor that it is another decision: he is not asked it again. */
     const repeats = (x: StatusReport): boolean => stands && !!x.ask?.trim() && !x.ask_distinct && !readDeclared(undefined, x.ask_new).newFact
       && (x.ask_id ? namesAnswered({ id: x.ask_id, said: true }, found.answer) : askedInWords(x.ask, found.answer.ask));
@@ -529,9 +532,9 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     if (named && spent.has(key)) return { report: withoutOwnAsk(r) as R };
     // Told of an answer that stands, and it says nothing new about the question: it is off this report too.
     if (stands && spent.has(key) && repeats(r)) return { report: withoutOwnAsk(r) as R };
-    if (spent.has(key)) { await followHisPick(opts.taskId, answer, false); return keep; }
+    if (spent.has(key)) { await followHisPick(opts.taskId, answer, false); return { report: knowing(r) }; }
     // It says at once what is new about it: asked anew.
-    if (stands && !named && !repeats(r)) { await followHisPick(opts.taskId, answer, false); return keep; }
+    if (stands && !named && !repeats(r)) { await followHisPick(opts.taskId, answer, false); return { report: knowing(r) }; }
     if (opts.midTurn || opts.turnRunning?.()) {
       log.session.info('ask-repeat: a status answer given while a turn runs asks a decision he answered, not stored', ids);
       return null;
@@ -561,10 +564,10 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     const lost = unread && !repeats({ ...said!, ask: unread }) ? unread : undefined;
     const stillAsks = !!adopted && adopted.state === 'needs' && !!adopted.ask?.trim();
     log.session.info('ask-repeat: the status answer names a decision he answered, asked once more', { ...ids, kept: takenOff ? 'taken off' : adopted ? (stillAsks ? 'the ask' : 'no ask') : 'the first answer' });
-    if (!adopted) return apart === 'different' && unsaidAsk(said) && (named || !r.same_as) ? { report: { ...apartFromCard(r), ask_distinct: true } } : { report: apartFromCard(r) };
+    if (!adopted) return apart === 'different' && unsaidAsk(said) && (named || !r.same_as) ? { report: { ...knowing(apartFromCard(r)), ask_distinct: true } } : { report: knowing(apartFromCard(r)) };
     // The second answer keeps the ask, or asks it in words that say how it differs.
     if (stillAsks && named) spent.delete(key);
-    if (stillAsks) return { report: apartFromCard(adopted), lines: again };
+    if (stillAsks) return { report: knowing(apartFromCard(adopted)), lines: again };
     // It left the ask out: a native session heard that only in a side question, so it is told in its
     // conversation, once the report is stored (the turn that note starts reads the stored status).
     // Its status is put right each time; told once of that answer, it hears it no second time.

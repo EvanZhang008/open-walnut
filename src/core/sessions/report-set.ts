@@ -17,7 +17,7 @@ import { askSinceStamp, needsSinceOf, settleCheck, type UserSaid } from './user-
 import { answerContextOf, readDeclared, stampSaidDecision } from '../ask-decision.js';
 import { openOwed } from '../peers/structured-reply.js';
 import { ANSWERED_THERE, endHeld, heldAfterReport, heldAgain, heldItems, idBesideHeld, keptQuestion, saidOfAnother, type HoldChange, type SaidOver } from './hold-items.js';
-import { asksItAgain, askStamped, keepOpenQuestion } from '../open-ask-kept.js';
+import { asksItAgain, askStamped, heardCarried, keepOpenQuestion } from '../open-ask-kept.js';
 import { placesAskOnThread } from './status-threads.js';
 import { SameAskError, sameAskReasonOf } from '../same-ask.js';
 import { askSnoozeCarried, wordsItemId } from '../action-needed.js';
@@ -288,9 +288,9 @@ async function saveTaskReport(
   const known = setter && 'taskId' in setter ? setter : null;
   const by: StatusLineBy = !setter ? 'human' : !known ? 'unknown' : known.taskId === task.id ? 'self' : `task:${known.taskId}`;
   /** An ask its tree asks already, or one he answered, is refused (same-ask.ts); `names`: the decision id the caller said. */
-  const refuseAsked = async (report: StatusReport, names: string | undefined): Promise<void> => {
+  const refuseAsked = async (report: StatusReport, names: string | undefined): Promise<boolean | void> => {
     const { refuseSameAsk } = await import('../same-ask-tree.js');
-    await refuseSameAsk(task.id, report.ask, 'report', raw as Record<string, unknown>, [], { ...answerContextOf(report, task.due_date), ...(names ? { names } : {}) }, known?.taskId).catch(asReportError);
+    return refuseSameAsk(task.id, report.ask, 'report', raw as Record<string, unknown>, [], { ...answerContextOf(report, task.due_date), ...(names ? { names } : {}) }, known?.taskId).catch(asReportError);
   };
   const given = reportOfChange(raw, by, known && by !== 'self' ? known.title : undefined, nowMs);
   let parsed = given;
@@ -312,10 +312,12 @@ async function saveTaskReport(
   if (parsed.ask && by !== 'human' && !parsed.same_as && sameAskReasonOf(raw as Record<string, unknown>)) parsed = { ...parsed, ask_distinct: true };
   // A card of its own threads, named or asking it already: that card's decision alone (org/thread-report-ask.ts askOnNeedsThread).
   if (parsed.same_as || (by !== 'human' && placesAskOnThread(task))) {
-    const asks = parsed;
+    const asks = parsed = heardCarried(parsed, task.status_report);
     parsed = await (await import('../org/thread-report-ask.js')).askOnNeedsThread(task.id, parsed);
     // Not named as that card's: one he answered already is told his answer, whichever card has it.
-    if (!asks.same_as && asks.ask && !parsed.ask) await refuseAsked(stampSaidDecision(asks, task.status_report), asks.ask_id);
+    const heard = !asks.same_as && asks.ask && !parsed.ask ? await refuseAsked(stampSaidDecision(asks, task.status_report), asks.ask_id) : false;
+    // Asked all the same, knowing his words: the card that waits to answer them asks nothing, so the question stays the report's.
+    if (heard) parsed = { ...asks, ask_heard: true };
   }
   if (parsed.same_as) {
     const { listTasks } = await import('../task-manager.js');
@@ -343,7 +345,7 @@ async function saveTaskReport(
   const decided: StatusReport = askStamped(needsSince ? { ...changed, needs_since: needsSince } : changed, prev, open, beside);
   // When that decision began to be asked: the user's words for it must follow (user-spoke.ts).
   const askSince = askSinceStamp(decided, task.status_report);
-  const report: StatusReport = askSince ? { ...decided, ask_since: askSince } : decided;
+  let report: StatusReport = askSince ? { ...decided, ask_since: askSince } : decided;
   // Another task taking the ask off the user's Needs you (any line but the same ask) reads his words
   // in the task first, and passes back any he wrote since it asked (user-spoke.ts).
   let userSaid: UserSaid | undefined;
@@ -366,7 +368,8 @@ async function saveTaskReport(
   // Nor one kept from the report before: it passed these when it was asked.
   if (report.state === 'needs' && by !== 'human' && !report.decision_owner && !open.kept) {
     // Its own question word for word is that decision, as if it had said the id (open-ask-kept.ts asksItAgain).
-    await refuseAsked(report, rest.ask_id ?? (asksItAgain(given, prev) ? report.ask_id : undefined));
+    const heard = await refuseAsked(report, rest.ask_id ?? (asksItAgain(given, prev) ? report.ask_id : undefined));
+    if (heard) report = { ...report, ask_heard: true };
   }
   // The ask a card took off the stored report goes on with this one while it asks nothing itself,
   // his own too; `task.status_report` is what this one was made from (org/ask-taken-report.ts withTakenCarried).

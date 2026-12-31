@@ -84,6 +84,13 @@ export function asksItAgain(given: StatusReport, was: StatusReport | null | unde
   return !!before && !!given.ask?.trim() && (sameDecisionId(readDeclared(given.ask_id, undefined).id, before.id) || sameDecisionExactly(wordsOf(given), before));
 }
 
+/**
+ * `given` with the mark that the task asks it knowing his words (StatusReport.ask_heard), where it puts the question `prev` asks: while a report asks a
+ * question, his words to it are no answer any more (ask-repeat.ts), so the doors say nothing of them the next time it is said. Pure.
+ */
+export const heardCarried = (given: StatusReport, prev: StatusReport | null | undefined): StatusReport =>
+  prev?.ask_heard && !given.ask_heard && openQuestion(prev) && asksItAgain(given, prev) ? { ...given, ask_heard: true } : given;
+
 /** `given` put the question `prev` asks (asksItAgain), or its card took it under that id. Pure. */
 const asksThatAgain = (given: StatusReport, report: StatusReport, prev: StatusReport & { ask: string }): boolean =>
   asksItAgain(given, prev) || (!!given.ask?.trim() && sameDecisionId(askTakenOf(report)?.ask.ask_id, prev.ask_id));

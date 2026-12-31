@@ -241,6 +241,7 @@ async function saveStatusAnswer(
   // Asked inside a running turn (a watch, task-watch.ts): no turn ended, so the last turn's end
   // stays the boundary, and that turn's end asks again.
   const prev = current.status_report;
+  report = (await import('../open-ask-kept.js')).heardCarried(report, prev);
   // A turn that ended on an emoji alone left him nothing to read; one after it that says something answers what it left owed.
   const { turnLeftAt } = await import('../org/message-reactions.js');
   const { answered, reacted } = opts.midTurn ? { answered: !!prev?.answered_person, reacted: prev?.reacted } : personsAnswer(rec?.humanInputAt, turnEndedMs, prev, turnLeftAt(sessionId, turnEndedMs));
@@ -269,7 +270,7 @@ async function saveStatusAnswer(
   const { askSnoozeCarried } = await import('../action-needed.js');
   // But one that asks him what he answered on its card since says where the turn stood before his answer: the turn's own words say it now.
   // So it is once that question was taken off it: kept, a question the turn asks again would be dropped with it and never shown.
-  const askGone = prev?.state === 'needs' && !prev.ask?.trim() && !!prev.last_ask && !askTakenOf(prev) && !!settled.ask?.trim();
+  const askGone = !prev?.ask?.trim() && !!settled.ask?.trim() && (!!settled.ask_heard || (prev?.state === 'needs' && !!prev.last_ask && !askTakenOf(prev)));
   if (ownWriteOfTurn(prev, sessionId, bound, turnEndedMs) && !askGone && !(prev.state === 'needs' && await (await import('../org/thread-report-ask.js')).reportAskAnswered(taskId, prev))) {
     log.session.info('status answer kept the session\'s own write of this turn', { taskId, sessionId, state: prev.state, answerState: settled.state });
     report = stamp(keepOwnTurnWrite(prev, settled));

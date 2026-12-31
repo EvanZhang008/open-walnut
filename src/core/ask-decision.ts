@@ -252,6 +252,8 @@ export interface DecisionWords {
   id?: string | null; ask?: string | null; options?: readonly string[];
   /** The asker's own word that this is another decision than any it was told of. */
   distinct?: true;
+  /** Asked knowing what he wrote to it (StatusReport.ask_heard). */
+  heard?: true;
 }
 
 /**

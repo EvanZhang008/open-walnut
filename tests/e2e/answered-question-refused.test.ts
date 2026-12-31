@@ -199,12 +199,13 @@ type How = (typeof HOWS)[number]
 /** The task's session takes what waits in its queue, as its CLI does: no turn runs in this file. */
 const reads = async (w: Node): Promise<void> => { const rows = await markProcessing(w.sid); await removeProcessed(w.sid, rows.map((r) => r.id)) }
 /** The task asks TREE by its report, he answers it `how`, the task reads it, and answers him on that card. */
-async function answered(w: Node, how: How): Promise<void> {
-  await openCard(w, 'The garden')
+async function answered(w: Node, how: How, { replied = true, own = true } = {}): Promise<void> {
+  if (own) await openCard(w, 'The garden')
   expect((await puts(w)).status).toBe(200)
   const on = await vi.waitFor(async () => { const t = (await cardsOf(w)).find((x) => stateOf(x) === 'needs' && !x.closed && x.ask === TREE.ask); expect(t, 'a card asks it').toBeDefined(); return t!.id }, SOON)
   if (how === HOWS[1]) { await send(w, IN_THE_CHAT); await settled(w) } else await says(w, on, how === HOWS[0] ? 'Apple' : TYPED)
   await reads(w); await settled(w)
+  if (!replied) return
   went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${on}`, { state: 'answered', reply: 'Good.', ...(how === HOWS[1] ? { user_words: IN_THE_CHAT } : {}) }, w.sid))
   await settled(w)
 }
@@ -280,6 +281,41 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     expect(await needsYou(w), 'nothing is put on him yet').toEqual(waited)
     for (let i = 0; i < 2; i++) expect((await puts(w, more)).status).toBe(200)
     expect(await needsYou(w)).toHaveLength(1)
+  })
+
+  // His words on that card still wait for a reply of the task: what it asks knowing them must not be held behind that reply, or it is asked nowhere.
+  const CARDS = [['a card of the task', true], ['a card Walnut opened', false]] as const
+  it.each(CARDS.flatMap(([on, own]) => Object.keys(AGAIN).map((what) => [on, what, own] as const)))('he types words of his own on %s, and before the task replies its report puts it again (%s): told once, and sent again it is before him, once', async (_on, what, own) => {
+    const w = await node('Garden'); await answered(w, HOWS[2], { replied: false, own })
+    const more = await AGAIN[what]!(w), no = await puts(w, more)
+    expect(no.status, no.text.slice(0, 300)).toBe(409); expect(no.text).toContain(TYPED)
+    expect((await puts(w, more)).status).toBe(200)
+    await vi.waitFor(async () => { await settled(w); expect(await needsYou(w)).toHaveLength(1) }, SOON)
+    await turnWithNoReport(w); await settled(w); expect(await needsYou(w)).toHaveLength(1)
+    // Said once more, by the report and at a turn's end, it stays.
+    for (let i = 0; i < 2; i++) { expect((await puts(w, more)).status).toBe(200); await settled(w); expect(await needsYou(w), 'said once more').toHaveLength(1) }
+    await setAWhileAgo(w); await turnTold(w, atEnd(), atEnd()); await settled(w); expect(await needsYou(w), 'at the end of a later turn').toHaveLength(1)
+  })
+  it.each(CARDS.flatMap(([on, own]) => [true, false].map((shown) => [on, shown ? 'after' : 'before', own, shown] as const)))('he types words of his own on %s, and more words there %s the question is before him again: the question is asked, and not hidden by them', async (_on, _when, own, shown) => {
+    const w = await node('Garden'); await answered(w, HOWS[2], { replied: false, own })
+    const on = (await cardsOf(w)).find((t) => t.messages.some((m) => m.text === TYPED))!.id, more = async () => { await send(w, 'And the shed has pine.', { threadId: on }); await reads(w); await settled(w) }
+    if (!shown) await more()
+    for (let i = 0; i < 3 && (await puts(w)).status !== 200; i++);
+    await vi.waitFor(async () => { await settled(w); expect(await needsYou(w)).toHaveLength(1) }, SOON)
+    if (shown) { await more(); expect((await puts(w)).status).toBe(200) }
+    await settled(w); expect(await needsYou(w)).toHaveLength(1)
+    await turnWithNoReport(w); await settled(w); expect(await needsYou(w)).toHaveLength(1)
+  })
+  it.each(CARDS)('he presses a choice on %s, and before the task replies its report says what changed: it is before him, once', async (_on, own) => {
+    const w = await node('Garden'); await answered(w, HOWS[0], { replied: false, own })
+    expect((await puts(w)).status).toBe(409)
+    expect((await puts(w, { same_ask_reason: CHANGED })).status).toBe(200)
+    await vi.waitFor(async () => { await settled(w); expect(await needsYou(w)).toEqual([said(TREE.ask, TREE.picks)]) }, SOON)
+  })
+  it.each(CARDS)('he types words of his own on %s, and before the task replies its turn ends asking it again: told once, and kept, it is before him, once', async (_on, own) => {
+    const w = await node('Garden'); await answered(w, HOWS[2], { replied: false, own })
+    expect((await turnTold(w, atEnd(), atEnd())).length).toBe(2)
+    await vi.waitFor(async () => { await settled(w); expect(await needsYou(w)).toEqual([said(TREE.ask, TREE.picks)]) }, SOON)
   })
 
   it.each([['a later turn', true], ['the turn it asked in', false]] as const)('he types words of his own on the card; the end of %s asks it again: told once what he wrote, and kept, it waits on him', async (_turn, later) => {

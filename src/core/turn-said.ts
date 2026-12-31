@@ -13,7 +13,7 @@ import { askKey } from './same-ask.js';
 import { OWN_ASK_FIELDS } from './sessions/own-ask-write.js';
 
 /** Every field that makes a report's ask: the ones a session may write itself, and what stamping adds (ask-decision.ts, user-spoke.ts). */
-export const ASK_FIELDS = [...OWN_ASK_FIELDS, 'ask_rev', 'ask_said', 'ask_since', 'ask_legacy_key'] as const satisfies ReadonlyArray<keyof AskFields>;
+export const ASK_FIELDS = [...OWN_ASK_FIELDS, 'ask_rev', 'ask_said', 'ask_since', 'ask_heard', 'ask_legacy_key'] as const satisfies ReadonlyArray<keyof AskFields>;
 /** The question's fields of the report `r`, as they are, for one asked again later. Pure. */
 export const askFieldsOf = (r: StatusReport): AskFields => Object.fromEntries(ASK_FIELDS.flatMap((f) => (r[f] === undefined ? [] : [[f, r[f]]])));
 
