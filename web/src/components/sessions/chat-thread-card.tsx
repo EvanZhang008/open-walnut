@@ -76,6 +76,7 @@ import { TaskChips } from '@/components/org/ThreadTaskChips';
 import { useWordsEdit, WordsField, WordsPencil } from '@/components/org/thread-words-edit';
 import { CardHeadName, ConversationWord, LineRoom, useCardNames, useConversations, useHeadBadge, useHeadLine, useHeadStatus } from '@/components/org/ConversationStatus';
 import { CardChoiceSaid, CardHeadStatus, CardReplyKey, MESSAGE_KEYS } from '@/components/org/message-keys';
+import { useHadOnScreen } from '@/components/org/had-on-screen';
 import { boxStatusOf, onMessage, STATUS_LOOK } from '@/components/org/conversation-status';
 import { CardIdWordsOf } from '@/components/org/card-id-words';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard, sameWords } from '@/components/org/thread-tldr';
@@ -98,7 +99,7 @@ import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
 import { ChatCardHoldContext, useCardReply } from './chat-card-reply';
 import { CHOSE_BEFORE_MS, SEEN_BY, answeredWord, cardAckOf, cardGreyOf, chosenOn, greyedHead, headOverChoice } from './chat-thread-card-grey';
-import { CHOSEN_LOOK_MAX, askedHere, chosenHere, chosenLook } from './chat-card-chosen';
+import { CHOSEN_LOOK_MAX, askedHere, chosenHere, chosenLook, saysItsQuestion } from './chat-card-chosen';
 import { DecidedOnCard } from './chat-card-decided';
 import { lostChoiceOf, takenBackOf } from '@/components/org/lost-choice';
 import { markCardSeenHere, unmarkCardSeenHere, useCardSeenMarks, useCardSeenSince } from './chat-card-seen';
@@ -352,6 +353,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   const lostNow = t && chose !== undefined ? lostChoiceOf(t, piece.tag?.ask, newerAt, undelivered) : null;
   const lost = useLostChoice(lostNow, chose !== undefined);
   const cardRef = useRef<HTMLElement>(null);
+  // Its answer, for what his pick or his reply reads (had-on-screen.ts): the chat draws each unread answer on a card of its own.
+  const toRead = standing?.foot === 'ack' ? standing.answer : null;
+  useHadOnScreen(cardRef, t && byReply && toRead ? { thread: t.id, ids: toRead.replies?.length ? toRead.replies.map((r) => r.id) : [toRead.ack?.id], ...(toRead.also ? { also: toRead.also.map((a) => a.id) } : {}), at: [toRead.ack, ...(toRead.also ?? []), ...(toRead.replies ?? [])].flatMap((x) => (x ? [x.at] : [])).sort().at(-1), each: true } : null);
   const reply = useCardReply({ card: cardRef, t: here, threads: chatThreads, chat: host?.chat, field: host?.replyField, target, rowAt, rowId, turnAt, box: answer?.box ?? null, replyRefs: replies ?? (byReply ? NO_REPLIES : undefined), cardKey: key, partThread: piece.thread, above: !!rowCards && rowCards.split(' ').pop() !== piece.thread, chose: chose !== undefined });
   // Folded under a newer card of its thread drawn below that says the same again (chat-card-fold.ts):
   // never while his Reply row is open on it, nor while his Acknowledge on it can still be undone, nor while his Reply's stay on it runs.
@@ -443,7 +447,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   // Greyed in place (chat-thread-card-grey.ts): his Reply on any kind of card, his press here, or a read
   // the store records (his press here or in the Threads list, or read another way), after a reload too.
   const kind = decides ? null : light ? 'light' : t && !bare ? standing?.foot ?? null : null;
-  const grey = cardGreyOf(kind, { replied: reply.replied || standing?.how === 'replied' || (!!answered && standing?.foot !== 'ack'), pressed: !!press, read: standing?.foot === 'read', acknowledged: standing?.how === 'acknowledged', mark: mark ?? null, earlier, boxFiledAt: standing?.foot === 'ack' ? standing.filedAt ?? null : null, noBox: !!standing?.noBox });
+  // His answer on it is to the words over it as well, so they grey with it; an answer drawn here that it leaves unread (another Request's) stays, with its key.
+  const grey = cardGreyOf(kind, { replied: reply.replied || (keyInBox && (standing?.foot !== 'ack' || boxSays || saysItsQuestion(t, standing.answer))) || standing?.how === 'replied' || (!!answered && standing?.foot !== 'ack'), pressed: !!press, read: standing?.foot === 'read', acknowledged: standing?.how === 'acknowledged', mark: mark ?? null, earlier, boxFiledAt: standing?.foot === 'ack' ? standing.filedAt ?? null : null, noBox: !!standing?.noBox });
   const greyed = !!grey;
   // The head's word as it read before his press or his choice: the new one takes its room, so the title beside it wraps as it did.
   // One he chose on, drawn anew: as it stood at his press (chosenLook), unless its thread asks him this again.
@@ -500,13 +505,14 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   const inLine = !!away && !!line;
   // Its box's Acknowledge, kept under the greyed label of that foot; else the card's own seen mark's.
   const boxKey = boxAck || grey?.seat === 'foot' ? <button type="button" className={MESSAGE_KEYS.ack} data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button> : null;
-  const footAck = keyInBox ? null : boxKey, keysRow = !inLine && !!footAck;
+  // On the card he answered it stands in the decision's last row, beside its Reply, for as long as the words are his to read: live in the greyed box (thread-ack-stay.css [data-needs-him]).
+  const footAck = keyInBox ? null : boxKey, keysRow = !inLine && !!footAck, ackInBox = !keyInBox ? null : !greyed ? boxKey && <span data-needs-him="">{boxKey}</span> : press && <StayLabel on scope={CHAT_CARD_ROWS} place="end" clear={null} {...(pressUndo ? { undo: () => void onUndo() } : {})} />;
   const markKey = markAck && asks.ack ? <button type="button" className={MESSAGE_KEYS.ack} data-testid="chat-thread-card-ack" data-seen-mark="" onClick={() => void onMark()}>Acknowledge</button> : null;
   const rowLook = light || folded;
   const rename = useWordsEdit<HTMLButtonElement>();
   const asksHere = decided && asksIt && t && Decision && host?.chat;
   // The decision the card asks, with the room of its own last row for the card's Reply. The lighter card says the status there alone.
-  const decision = asksHere && <CardChoiceSaid.Provider value={lighter && !lost ? chose : undefined}><CardHeadStatus.Provider value={lighter ? undefined : wordWas ?? headBadge?.label}><CardReplyKey.Provider value={(keyInBox && cardReply) || (lighter && wordsStand) ? <>{wordsStand && <FootStanding>{wordsStand}</FootStanding>}{keyInBox && cardReply}</> : null}><LostChoiceContext.Provider value={lost}><Decision key={takenBack} viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: saidThen, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></LostChoiceContext.Provider></CardReplyKey.Provider></CardHeadStatus.Provider></CardChoiceSaid.Provider>;
+  const decision = asksHere && <CardChoiceSaid.Provider value={lighter && !lost ? chose : undefined}><CardHeadStatus.Provider value={lighter ? undefined : wordWas ?? headBadge?.label}><CardReplyKey.Provider value={(keyInBox && cardReply) || ackInBox || (lighter && wordsStand) ? <>{wordsStand && <FootStanding>{wordsStand}</FootStanding>}{keyInBox && cardReply}{ackInBox}</> : null}><LostChoiceContext.Provider value={lost}><Decision key={takenBack} viewer={host.chat} node={t.owner?.task_id ?? holder!} id={t.id} below={!!t.owner || below} decisionOnly={{ said: saidThen, keep: askKey, ...(past ? { past } : {}), ...(asked ? { asked } : {}), onSays: setBox }} /></LostChoiceContext.Provider></CardReplyKey.Provider></CardHeadStatus.Provider></CardChoiceSaid.Provider>;
   const wordsOf = (text: string, testId: string, at = scope) => <div className="chat-thread-card-words" data-testid={testId}>{text && <RichMarkdown text={text} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={at} />}</div>;
   const drawLighter = lighter && !rowLook;
   const failure = failed ?? markFailed ? <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} /> : null;

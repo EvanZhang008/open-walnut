@@ -1,5 +1,8 @@
 /** What this page keeps of the decisions asked and chosen on its chat cards (chat-thread-card.tsx), while it lives. */
+import type { OrgThread } from '@/api/org-threads';
 import type { boxStatusOf } from '@/components/org/conversation-status';
+import { replyBox } from '../../../../src/core/org/thread-requests';
+import type { PartAnswer } from './chat-thread-card-model';
 
 /**
  * The questions a card of this page asked with its choices, by thread and ask. Kept beside the cards: a row is drawn
@@ -23,3 +26,13 @@ export const chosenHere = pageKeys();
  */
 export const chosenLook = new Map<string, { words: string; head: string | undefined; status: ReturnType<typeof boxStatusOf> | null }>();
 export const CHOSEN_LOOK_MAX = 200;
+
+type Host = { req?: number; reqNode?: string; replies?: ReadonlyArray<{ id?: string; name: string; kind?: string }> };
+/** The words `answer` on the card are the question it asked and nothing more: what he picked is his answer to them, before the server has ended it. Pure. */
+export function saysItsQuestion(t: Pick<OrgThread, 'opener' | 'messages'> | undefined, answer: Pick<PartAnswer, 'replies' | 'names' | 'ack'> | null): boolean {
+  const named = answer?.replies?.length ? answer.replies.map((r) => r.id) : answer?.names?.length ? answer.names : [answer?.ack?.id];
+  const kinds = new Map(([t?.opener, ...(t?.messages ?? [])] as Array<Host | undefined>).flatMap((m) => (m?.replies ?? []).flatMap((r) => [
+    [r.id, r.kind] as const, ...(m!.req !== undefined ? [[replyBox({ req: m!.req, node: m!.reqNode, name: r.name }), r.kind] as const] : []),
+  ])));
+  return named.every((id) => !!id && kinds.get(id) === 'ask');
+}

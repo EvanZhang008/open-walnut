@@ -38,7 +38,7 @@ it('every place that builds a read of answers is listed, and one that reads seve
 })
 
 it('what draws an answer says when it was on his screen', () => {
-  for (const f of [`${ORG}/EachResponse.tsx`, `${ORG}/thread-light-answer.tsx`, `${ORG}/thread-card-boxes.tsx`, `${ORG}/ThreadCompactBox.tsx`]) expect(read(f), f).toMatch(/useHadOnScreen\(/)
+  for (const f of [`${ORG}/EachResponse.tsx`, `${ORG}/thread-light-answer.tsx`, `${ORG}/thread-card-boxes.tsx`, `${ORG}/ThreadCompactBox.tsx`, 'web/src/components/sessions/chat-thread-card.tsx']) expect(read(f), f).toMatch(/useHadOnScreen\(/)
 })
 
 it('how far a pick or a Reply reads is asked in one place, which leaves out what was not on his screen', () => {

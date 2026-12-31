@@ -25,6 +25,7 @@ import { fieldEmpty, fieldIn, openReplyWord, useLeftEmpty, useWholeInSight } fro
 import { FollowUp } from '@/components/org/thread-card-answer';
 import { chatCardDraftKey } from '@/components/org/thread-box-draft';
 import { FollowUpRefused, threadFollowUp } from '@/components/org/thread-follow-up-send';
+import { hadTo } from '@/components/org/words-begun';
 import { STILL_SENDING, chatReplies, sendingFrom, type ChatCardReplyFieldProps } from './chat-card-reply-model';
 
 const CARD = '[data-testid="chat-thread-card"]';
@@ -75,14 +76,16 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, stays,
       if (!typingOutside(ref.current)) setRefocus((n) => n + 1);
       onSettled(false);
     };
-    const ok = await threadFollowUp(send, sessionId)(target.threadId, text, images, box, (id) => chatReplies.add(cardKey, id, at))
+    // Up to this card, less what of the thread was not on his screen: that he has yet to read.
+    const drewTo = box && hadTo(t, undefined, box.drewTo), on = box && drewTo ? { ...box, drewTo } : box;
+    const ok = await threadFollowUp(send, sessionId)(target.threadId, text, images, on, (id) => chatReplies.add(cardKey, id, at))
       .catch((e: unknown) => { back(); throw e; });
     // Taken: this send settles, and only it (a row he opened again stays, with his focus and his words).
     if (ok) { chatReplies.went(cardKey, at); onSettled(true); }
     else back();
     if (!ok) log.warn('chat-thread-card', 'reply from the chat card not sent', { taskId: chat, sessionId, threadId: target.threadId });
     return ok;
-  }, [sessionId, send, target.threadId, box, cardKey, chat, onReopen, onSending, onSettled]);
+  }, [sessionId, send, target.threadId, box, t, cardKey, chat, onReopen, onSending, onSettled]);
   return (
     <div ref={ref} className="chat-thread-card-reply-row" data-testid="chat-thread-card-reply-row" data-stay-live="" data-ready={!open && stays ? '' : undefined}
       onFocus={() => { focus.current.inIt = true; left.onFocus(); if (!open) onStays(true); }} onBlur={(e) => { if (document.activeElement !== e.target) focus.current.inIt = false; left.onBlur(e); }} onCompositionStart={again} onInput={again} onPaste={again}

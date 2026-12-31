@@ -45,7 +45,12 @@ vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<s
 /** What the cards in the chat read: the list's own state. */
 const chat: { state: unknown } = { state: null }
 vi.mock('../../web/src/components/org/useOrgThreads', async (orig) => ({ ...(await orig<Record<string, unknown>>()), useOrgThreads: () => chat.state }))
-vi.mock('../../web/src/hooks/useSessionSend', async (orig) => ({ ...(await orig<Record<string, unknown>>()), useSessionSend: () => ({ send: async () => true }) }))
+/** What a Reply of a chat card sends, and the fields it is typed in. */
+const chatSent: Array<{ threadBox?: { drewTo?: string } }> = [], fields = new Map<string, (text: string) => Promise<boolean>>()
+vi.mock('../../web/src/hooks/useSessionSend', async (orig) => ({ ...(await orig<Record<string, unknown>>()), useSessionSend: () => ({ send: async (_sid: string, _text: string, _images: unknown, opts: object) => { chatSent.push(opts); return true } }) }))
+vi.mock('../../web/src/utils/session-status', async (orig) => ({ ...(await orig<Record<string, unknown>>()), resolveTaskSessionId: () => 'sess-garden-1' }))
+vi.mock('../../web/src/contexts/TasksContext', async (orig) => ({ ...(await orig<Record<string, unknown>>()), useStoreTask: () => LEAD }))
+vi.mock('../../web/src/components/chat/ReplyComposer', async (orig) => { const real = await orig<{ ReplyComposer: unknown }>(); return { ...real, ReplyComposer: (p: { draftKey?: string; onSend: (text: string) => Promise<boolean> }) => { if (p.draftKey) fields.set(p.draftKey, p.onSend); return createElement(real.ReplyComposer as never, p as never) } } })
 
 /** What of the answers is in the view now, by their words; the rest stand under it. */
 const inView = new Set<string>()
@@ -92,9 +97,11 @@ const { hadTo } = await import('../../web/src/components/org/words-begun')
 SIGHT.ms = 4
 const { LongAnswersOf, useLongAnswers } = await import('../../web/src/components/org/long-answer')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
+const { stayAnsweredInChat } = await import('../../web/src/components/org/answered-in-chat-stay')
 const { ConversationList } = await import('../../web/src/components/org/ThreadTimeList')
 const { ThreadDecisionOnly } = await import('../../web/src/components/org/ThreadDecisionOnly')
 const { ChatThreadCard } = await import('../../web/src/components/sessions/chat-thread-card')
+const { chatPresses, pressKey } = await import('../../web/src/components/sessions/chat-thread-card-model')
 const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
 const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
 const { DrawnCardsContext, drawnCardsStore } = await import('../../web/src/components/sessions/chat-card-fold')
@@ -102,7 +109,7 @@ const { boxFields } = await import('../../src/core/org/thread-capture.js')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { drewTime, drewNot } = await import('../../src/core/org/box-ref.js')
 const { drawnTo } = await import('../../src/core/org/request-replied.js')
-const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
+const { setChoiceReadsRead, setReadsNothingRead } = await import('../../src/core/org/thread-view')
 const { WALNUT_HOME } = await import('../../src/constants.js')
 const { closeThreadsDb } = await import('../../src/core/org/threads-db.js')
 const { updateConfig } = await import('../../src/core/config-manager.js')
@@ -124,10 +131,11 @@ type View = 'list' | 'by conversation' | 'a task below' | 'in the chat'
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null, host: HTMLElement, view: View = 'list'
 const clear = async () => { if (root) { await act(async () => { root!.unmount() }); root = null } document.body.innerHTML = '' }
 beforeAll(() => setReadsNothingRead(() => true))
-afterAll(() => setReadsNothingRead(() => false))
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false) })
 let round = 0
 beforeEach(async () => {
   view = 'list'
+  setChoiceReadsRead(() => !!flags.threads_choice_reads_box)
   putsBack = null
   paints = true
   went = []
@@ -422,7 +430,10 @@ it('a card counts what came from when it first stood open, not from when its fol
 })
 
 // ── What his pick and his Reply read ──
-const ASK = 'Larch or oak for the stakes?', WHY = 'Larch is cheaper; oak lasts longer.', OPTS = [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }]
+/** The question, another one in each case: the page keeps by its words which it was answered on. */
+let ASK = ''
+beforeEach(() => { ASK = `Larch or oak for stake ${round}?` })
+const WHY = 'Larch is cheaper; oak lasts longer.', OPTS = [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }]
 const asks = (n: number, ago: number) => ({ ...reply(n, WHY, ago), kind: 'ask', from: 'ask', ask: ASK, askId: 'stakes', options: OPTS.map((o) => o.label), choices: OPTS })
 const DECIDES = (ago: number) => ({ state: 'needs', ask: ASK, askId: 'stakes', needsAt: at(ago), options: OPTS })
 const option = (label = 'Larch') => [...host.querySelectorAll('button')].filter((b) => said(b).endsWith(label)).at(-1)
@@ -430,7 +441,7 @@ const option = (label = 'Larch') => [...host.querySelectorAll('button')].filter(
 const pick = async (): Promise<() => Promise<void>> => {
   let open = () => {}
   gate = new Promise((r) => { open = r })
-  await act(async () => { (option() as HTMLElement).click(); await new Promise((r) => setTimeout(r, 0)) })
+  await act(async () => { (option() as HTMLElement).click(); await vi.waitFor(() => { if (!went.length) throw new Error('nothing was sent') }, { timeout: 20_000 }) })
   await settle()
   return async () => { await act(async () => { open(); while (writes.length) await writes.shift() }); await draw() }
 }
@@ -498,5 +509,111 @@ for (const [look, set] of Object.entries(LOOKS)) {
     await scrollTo(WHOLE)
     expect(news()).toBeNull()
     expect([...drewNot(hadTo(await served() as never))]).toEqual([])
+  })
+}
+const asksIt = () => ({ state: 'needs', ask: ASK, options: OPTS.map((o) => o.label), latest: ASK })
+const inChat = (text: string) => [...host.querySelectorAll('[data-testid="chat-thread-card"]')].find((c) => said(c).includes(text))!
+const grey = (card: Element) => card.hasAttribute('data-ack-stay-box')
+const ackKey = (card: Element) => card.querySelector('button[data-testid="chat-thread-card-ack"]')
+/** Its key, where he can see and press it: a greyed box hides each Acknowledge in it but one marked as his to read (styles/thread-ack-stay.css). */
+const liveKey = (card: Element) => { const key = ackKey(card); return !!key && (!key.closest('[data-ack-stay-box]') || !!key.closest('[data-needs-him]')) }
+/** Of each card of the chat: grey, or with its Acknowledge. */
+const each = () => [...host.querySelectorAll('[data-testid="chat-thread-card"]')].map((c) => (grey(c) ? 'grey' : liveKey(c) ? 'key' : 'neither'))
+
+for (const [look, set] of Object.entries(LOOKS)) {
+  it(`${look}, in the chat: his Reply from a card names what of its Request was not on his screen, up to that card`, async () => {
+    Object.assign(flags, set, { threads_chat_cards: true, threads_box_input: true })
+    view = 'in the chat'
+    inView.add(PLUM)
+    // A card he replied from says so for the rest of the visit: each look has one of its own time.
+    const ago = look === 'today' ? 17 : 16
+    await put([ask(1, [reply(1, PEAR, 20), reply(2, PLUM, ago)])])
+    rows = [{ text: PEAR, at: at(20) }, { text: PLUM, at: at(ago) }]
+    await draw()
+    const field = [...inChat(PLUM).querySelectorAll('.reply-open-plain, button')].find((b) => said(b) === 'Reply') as HTMLElement
+    fields.clear(); chatSent.length = 0
+    await act(async () => { field.click(); await new Promise((r) => setTimeout(r, 0)) })
+    await act(async () => { await [...fields.values()].at(-1)!('And the gate?') })
+    expect(chatSent.map((x) => [drewTime(x.threadBox!.drewTo!), [...drewNot(x.threadBox!.drewTo)]])).toEqual([[at(ago), [`rp-${round}000000000a1`]]])
+  })
+}
+
+for (const [look, set] of Object.entries(LOOKS)) {
+  it(`${look}, in the chat: the answer over the decision he picked greys with his press, and stays so once the server has answered`, async () => {
+    Object.assign(flags, set, { threads_chat_cards: true, threads_leave_at_once: true, threads_choice_reads_box: true })
+    view = 'in the chat'
+    inView.add(PEAR).add(ASK)
+    await put([ask(1, [reply(1, PEAR, 20), asks(2, 10)])], DECIDES(10))
+    rows = [{ text: PEAR, at: at(20) }, { text: WHY, at: at(10), tag: asksIt() }]
+    await draw()
+    expect(each()[0]).toBe('key')
+    const answered = await pick()
+    expect(each()).toEqual(['grey', 'grey'])
+    await answered()
+    expect(each()).toEqual(['grey', 'grey'])
+    expect(await unread()).toEqual([])
+  })
+
+  it(`${look}, in the chat: the same words kept under two messages of the Request are one to him, and his pick reads both`, async () => {
+    Object.assign(flags, set, { threads_chat_cards: true, threads_leave_at_once: true, threads_choice_reads_box: true })
+    view = 'in the chat'
+    const ago = look === 'today' ? 9 : 8
+    inView.add(PEAR).add(ASK)
+    await put([ask(1, [reply(1, PEAR, 20)]), { ...ask(1, [{ ...reply(5, PEAR, 20), name: 'B1' }, { ...asks(2, ago), name: 'B2' }]), id: 'tm-0000000000b9', at: at(58), round: 'B' }], DECIDES(ago))
+    rows = [{ text: PEAR, at: at(20) }, { text: WHY, at: at(ago), tag: asksIt() }]
+    await draw()
+    const answered = await pick()
+    expect([...drewNot(reach())]).toEqual([])
+    await answered()
+    expect(each()).toEqual(['grey', 'grey'])
+    expect(await unread()).toEqual([])
+  })
+
+  it(`${look}, in the chat: one that says more since he had it is named by his pick, till he has had that`, async () => {
+    Object.assign(flags, set, { threads_chat_cards: true })
+    view = 'in the chat'
+    const MORE = `${PLUM}\n\nThe third is cut as well, so it needs a post.`
+    inView.add(PEAR).add(PLUM)
+    await put([ask(1, [reply(1, PEAR, 20), reply(2, PLUM, 19)])])
+    rows = [{ text: PEAR, at: at(20) }, { text: PLUM, at: at(19) }]
+    await draw()
+    inView.delete(PLUM)
+    await put([ask(1, [reply(1, PEAR, 20), reply(2, MORE, 1)])])
+    rows = [{ text: PEAR, at: at(20) }, { text: MORE, at: at(1) }]
+    await draw()
+    expect([...drewNot(hadTo(await served() as never))]).toEqual([`rp-${round}000000000a2`])
+    await scrollTo(MORE)
+    expect([...drewNot(hadTo(await served() as never))]).toEqual([])
+  })
+
+  it(`${look}, in the chat: one that was never on his screen, or of another Request, stays unread with its key`, async () => {
+    Object.assign(flags, set, { threads_chat_cards: true, threads_leave_at_once: true, threads_choice_reads_box: true })
+    view = 'in the chat'
+    inView.add(PLUM).add(QUINCE).add(ASK)
+    await put([ask(1, [reply(1, PEAR, 20), reply(2, PLUM, 19), asks(3, 10)]), ask(2, [{ ...reply(4, QUINCE, 15), name: 'A1' }])], DECIDES(10))
+    rows = [{ text: PEAR, at: at(20) }, { text: PLUM, at: at(19) }, { text: QUINCE, at: at(15) }, { text: WHY, at: at(10), tag: asksIt() }]
+    await draw()
+    const answered = await pick()
+    expect(each()).toEqual(['key', 'grey', 'key', 'grey'])
+    await answered()
+    expect(each()).toEqual(['key', 'grey', 'key', 'grey'])
+    expect(await unread()).toEqual([PEAR, QUINCE])
+  })
+
+  it(`${look}, in the chat: words of another Request over the options he picked keep their key on that card`, async () => {
+    Object.assign(flags, set, { threads_chat_cards: true, threads_leave_at_once: true, threads_choice_reads_box: true })
+    view = 'in the chat'
+    inView.add(QUINCE)
+    await put([ask(1, [{ ...asks(3, 10), text: ASK }]), ask(2, [{ ...reply(4, QUINCE, 10), name: 'A1' }])], DECIDES(10))
+    rows = [{ text: QUINCE, at: at(10), tag: asksIt() }]
+    await draw()
+    const answered = await pick()
+    expect(each()).toEqual(['key'])
+    await answered()
+    expect(each()).toEqual(['key'])
+    expect(await unread()).toEqual([QUINCE])
+    await press(ackKey(inChat(QUINCE)))
+    expect([each(), await unread()]).toEqual([['grey'], []])
+    chatPresses.set(pressKey(ID, at(10), 0), undefined)
   })
 }

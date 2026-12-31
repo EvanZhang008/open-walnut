@@ -31,8 +31,8 @@
 .chat-thread-card .lost-choice > .lost-choice-word[data-sending] { color: var(--fg-muted) !important; font-weight: 400; }
 /* The head's word and dot too: the colour the stay's grey gives what the card holds, set to red for this one word. */
 .chat-thread-card [data-testid="chat-thread-card-chose"][data-lost] { --ack-stay-words: var(--error); color: var(--error); }
-/* The chat card's Reply, there once he chose: it takes no height the row had not. */
-.org-thread-box-card-key { display: inline-flex; flex: 1 1 auto; justify-content: flex-end; margin: -6px 0 -6px auto; }
+/* The chat card's Reply, there once he chose, and its Acknowledge while its words are his to read: it takes no height the row had not. */
+.org-thread-box-card-key { display: inline-flex; flex: 1 1 auto; justify-content: flex-end; gap: 6px; margin: -6px 0 -6px auto; }
 .org-thread-box-card-key + .org-thread-box-end { margin-left: 6px; }
 .chat-thread-card .thread-decision-only { container: chat-decision / inline-size; }
 @container chat-decision (max-width: 420px) {
