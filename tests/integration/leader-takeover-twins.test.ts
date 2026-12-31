@@ -629,8 +629,8 @@ describe.skipIf(!BUN)('the Mac is gone and the cloud companion takes over (real 
     expect(drained('oldbox').map((r) => (r.kind === 'op' ? `op:${r.op}` : r.kind))).toEqual(['row', 'delivery', 'row', 'op:board_edit', 'delivery', 'settings', 'delivery', 'stop',
       'delivery', 'session-act', 'delivery', 'session-act', 'session-act'])
     // His interrupt once, with nothing of the one that only made room; the two changes of the Mac's queue, in order.
-    expect(drained('oldbox').filter((r) => (r.kind as string) === 'session-act').map(({ act, sid, messageId, text }: any) => ({ act, sid, messageId, text }))).toEqual([
-      { act: 'interrupt', sid: B }, { act: 'queue-remove', sid: B, messageId: 'qm-mobile-gone' }, { act: 'queue-edit', sid: B, messageId: 'qm-mobile-new', text: 'New words' },
+    expect(drained('oldbox').filter((r) => (r.kind as string) === 'session-act').map(({ act, sid, rowId, text }: any) => ({ act, sid, rowId, text }))).toEqual([
+      { act: 'interrupt', sid: B }, { act: 'queue-remove', sid: B, rowId: 'qm-mobile-gone' }, { act: 'queue-edit', sid: B, rowId: 'qm-mobile-new', text: 'New words' },
     ])
     expect(drained('oldbox')[0]).toMatchObject({ row: { id: requestId, fromSessionId: A, toSessionId: B, fromHost: 'devbox', status: 'pending' } })
     expect(drained('oldbox')[2]).toMatchObject({ row: { id: requestId, status: 'replied' } })

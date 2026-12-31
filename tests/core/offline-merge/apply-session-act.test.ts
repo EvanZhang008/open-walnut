@@ -80,13 +80,13 @@ describe('a message he removed', () => {
   it('leaves the queue unsent; one beside it stays', async () => {
     await put('qm-mobile-1', 'Old words')
     await put('qm-mobile-2', 'Another message')
-    await drain(act(1, { act: 'queue-remove', messageId: 'qm-mobile-1' }))
+    await drain(act(1, { act: 'queue-remove', rowId: 'qm-mobile-1' }))
     expect((await rows()).map((r) => r[0])).toEqual(['qm-mobile-2'])
     expect((await markProcessing(S)).map((m) => m.id)).toEqual(['qm-mobile-2'])
   })
 
   it('has the word its relay is refused by when it reaches this Mac only afterwards', async () => {
-    await drain(act(1, { act: 'queue-remove', messageId: 'qm-mobile-1' }))
+    await drain(act(1, { act: 'queue-remove', rowId: 'qm-mobile-1' }))
     expect(await relayFateOf('qm-mobile-1')).toBe('removed')
   })
 
@@ -95,7 +95,7 @@ describe('a message he removed', () => {
     await markProcessing(S)
     await removeProcessed(S, ['qm-mobile-1'])
     const before = await relayFateOf('qm-mobile-1')
-    expect((await drain(act(1, { act: 'queue-remove', messageId: 'qm-mobile-1' }))).acks).toEqual([1])
+    expect((await drain(act(1, { act: 'queue-remove', rowId: 'qm-mobile-1' }))).acks).toEqual([1])
     expect(await relayFateOf('qm-mobile-1')).toBe(before)
   })
 })
@@ -103,8 +103,8 @@ describe('a message he removed', () => {
 describe('a message he reworded', () => {
   it('goes once, in its new words, also when the record comes twice', async () => {
     await put('qm-mobile-1', 'Old words')
-    await drain(act(1, { act: 'queue-edit', messageId: 'qm-mobile-1', text: 'New words' }))
-    await drain(act(1, { act: 'queue-edit', messageId: 'qm-mobile-1', text: 'New words' }))
+    await drain(act(1, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'New words' }))
+    await drain(act(1, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'New words' }))
     const out = await markProcessing(S)
     expect(out).toHaveLength(1)
     expect(out[0].message).toContain('New words')
@@ -114,7 +114,7 @@ describe('a message he reworded', () => {
   })
 
   it('that is in no queue is told, never lost without a word', async () => {
-    const { acks } = await drain(act(1, { act: 'queue-edit', messageId: 'qm-mobile-9', text: 'New words' }))
+    const { acks } = await drain(act(1, { act: 'queue-edit', rowId: 'qm-mobile-9', text: 'New words' }))
     expect(acks).toEqual([1])
     const { letters } = await (await import('../../../src/core/human-inbox/store.js')).listLetters()
     expect(letters.map((l) => l.subject)).toEqual(['1 change made while your Mac was away did not merge cleanly'])
@@ -123,6 +123,6 @@ describe('a message he reworded', () => {
 
 it('a row of another session is not touched by the message id alone', async () => {
   await put('qm-mobile-1', 'Old words', OTHER)
-  await drain(act(1, { act: 'queue-edit', messageId: 'qm-mobile-1', text: 'New words' }))
+  await drain(act(1, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'New words' }))
   expect((await rows(OTHER))[0][1]).toContain('Old words')
 })

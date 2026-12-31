@@ -343,7 +343,7 @@ export type OfflineRecordV2 =
    * interrupt (`spoke`: his next words ended it), or a queued message removed or reworded. For a Mac
    * that drains `session-act`; it does the same once, by `actId` (offline-merge/apply-session-act.ts).
    */
-  | { kind: 'session-act'; act: 'interrupt' | 'spoke' | 'queue-remove' | 'queue-edit'; sid: string; actId: string; requestedAt: string; messageId?: string; text?: string }
+  | { kind: 'session-act'; act: 'interrupt' | 'spoke' | 'queue-remove' | 'queue-edit'; sid: string; actId: string; requestedAt: string; rowId?: string; text?: string }
   /**
    * A session's start of a task this host made, which this host could not run: the Mac starts it after
    * the drain (offline-merge/asked-starts.ts), for a Mac that drains `start-asked`; task_start's arguments.

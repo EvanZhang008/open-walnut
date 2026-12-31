@@ -25,7 +25,8 @@ export interface SessionActRecord {
   sid: string
   actId: string
   requestedAt: string
-  messageId?: string
+  /** The queued message it changes: its row's id in the primary's queue, never a message this host delivered. */
+  rowId?: string
   text?: string
 }
 
@@ -156,22 +157,22 @@ export function createSessionActs(deps: SessionActDeps) {
     return typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v)) ? v : ''
   }
 
-  async function queueNow(home: string, record: SessionActRecord & { messageId: string }): Promise<SessionActAnswer> {
-    const key = keyOf(record.sid, record.messageId)
+  async function queueNow(home: string, record: SessionActRecord & { rowId: string }): Promise<SessionActAnswer> {
+    const key = keyOf(record.sid, record.rowId)
     const gone = no('refused', 'the message is no longer queued: it went into the session')
     let seen: { found: string[]; complete: boolean }
     for (;;) {
       if (writing.has(key)) return gone
       const before = writes
-      seen = await deps.markersOf(record.sid, [record.messageId])
-      if (seen.found.includes(record.messageId) || writing.has(key)) return gone
+      seen = await deps.markersOf(record.sid, [record.rowId])
+      if (seen.found.includes(record.rowId) || writing.has(key)) return gone
       // Written while the stream was read: read it again. From here to the record nothing else runs.
       if ((lastWrite.get(key) ?? 0) <= before) break
     }
     if (!seen.complete) return no('not_confirmed', 'queue: the session is too long to say whether the message went in')
     if (!deps.journal(home, record)) return no('not_confirmed', 'queue: the change could not be saved on this host')
-    deps.log('info', 'leader.control: a queued message was changed for the companion', { sid: record.sid, actId: record.actId, act: record.act, messageId: record.messageId })
-    return { ok: true, fields: { changed: true, messageId: record.messageId } }
+    deps.log('info', 'leader.control: a queued message was changed for the companion', { sid: record.sid, actId: record.actId, act: record.act, messageId: record.rowId })
+    return { ok: true, fields: { changed: true, messageId: record.rowId } }
   }
 
   /** `change`: 'remove', or 'edit' with `text`. Only for a primary that takes the record: another would send the old words. */
@@ -188,7 +189,7 @@ export function createSessionActs(deps: SessionActDeps) {
     }
     if (!deps.taken(home)) return Promise.resolve(no('primary_too_old', 'the primary does not take this change later'))
     return once(sid, actId, () => queueNow(home, {
-      act: edit ? 'queue-edit' : 'queue-remove', sid, actId, requestedAt, messageId, ...(edit ? { text: cmd.text as string } : {}),
+      act: edit ? 'queue-edit' : 'queue-remove', sid, actId, requestedAt, rowId: messageId, ...(edit ? { text: cmd.text as string } : {}),
     }))
   }
 

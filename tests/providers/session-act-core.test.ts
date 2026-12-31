@@ -109,8 +109,8 @@ describe('a queued message', () => {
     expect(await w.acts.queue(HOME, S, change(1))).toMatchObject({ ok: true })
     expect(await w.acts.queue(HOME, S, change(2, { change: 'edit', text: 'New words' }))).toMatchObject({ ok: true })
     expect(w.journal).toEqual([
-      { act: 'queue-remove', sid: S, actId: id(1), requestedAt: AT, messageId: 'qm-1' },
-      { act: 'queue-edit', sid: S, actId: id(2), requestedAt: AT, messageId: 'qm-1', text: 'New words' },
+      { act: 'queue-remove', sid: S, actId: id(1), requestedAt: AT, rowId: 'qm-1' },
+      { act: 'queue-edit', sid: S, actId: id(2), requestedAt: AT, rowId: 'qm-1', text: 'New words' },
     ])
   })
 

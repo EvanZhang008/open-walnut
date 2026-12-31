@@ -22,7 +22,7 @@ const ROW_BUSY_MS = 10_000;
 const HIM = { by: 'human', door: 'companion' } as const;
 
 export async function applySessionAct(ctx: V2Context, record: V2Record): Promise<void> {
-  const { act, sid, actId, requestedAt, messageId, text } = record as { act?: unknown; sid?: unknown; actId?: unknown; requestedAt?: unknown; messageId?: unknown; text?: unknown };
+  const { act, sid, actId, requestedAt, rowId, text } = record as { act?: unknown; sid?: unknown; actId?: unknown; requestedAt?: unknown; rowId?: unknown; text?: unknown };
   if (typeof sid !== 'string' || !sid || typeof actId !== 'string' || !actId || typeof requestedAt !== 'string') {
     throw new RefusedWrite('a change made to a session while your Mac was away could not be read');
   }
@@ -33,12 +33,12 @@ export async function applySessionAct(ctx: V2Context, record: V2Record): Promise
   else if (act === 'spoke') {
     const { personStopNow, endPersonStop } = await import('../sessions/person-stop.js');
     done = (await personStopNow(sid))?.id === actId && await endPersonStop(sid, 'the person spoke to it while this Mac was away');
-  } else if (act === 'queue-remove' && typeof messageId === 'string') done = await removeRow(sid, messageId);
-  else if (act === 'queue-edit' && typeof messageId === 'string' && typeof text === 'string') done = await editRow(sid, messageId, text);
+  } else if (act === 'queue-remove' && typeof rowId === 'string') done = await removeRow(sid, rowId);
+  else if (act === 'queue-edit' && typeof rowId === 'string' && typeof text === 'string') done = await editRow(sid, rowId, text);
   else throw new RefusedWrite('a change made to a session while your Mac was away could not be read');
   if (done) ctx.result.replayed++; else ctx.result.skipped++;
   log.session.info('offline handover: what a person did to a session while this Mac was away', {
-    host: ctx.hostKey, sessionId: sid, act, actId, ...(typeof messageId === 'string' ? { messageId } : {}), done, seq: record.seq, opId: record.opId,
+    host: ctx.hostKey, sessionId: sid, act, actId, ...(typeof rowId === 'string' ? { messageId: rowId } : {}), done, seq: record.seq, opId: record.opId,
   });
 }
 
