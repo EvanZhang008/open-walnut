@@ -77,6 +77,7 @@ import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/
 import { armThreadsBootRead, threadsBootReadArmed, _setThreadsBootHoldMaxForTesting } from '../../../src/core/org/threads-boot-arm.js'
 import * as sync from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
+import { SHAPES } from '../../../src/core/org/thread-shapes.js'
 import { callsOnFile, longestLoopHold, loopDriver, loopVerdict } from '../../helpers/loop-sqlite-verdict.js'
 import { fillMeasuredThreads, MEASURED_THREADS, type MeasuredThreads } from '../../helpers/real-size-home.js'
 import { watchBodyReads } from '../../helpers/threads-body-reads.js'
@@ -100,6 +101,10 @@ beforeAll(async () => {
   // tests/core/loop-sqlite-budget.test.ts judges the hold of writing them on the largest node.
   await fsp.mkdir(path.join(WALNUT_HOME, 'org'), { recursive: true })
   await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads-old-reads.json'), JSON.stringify({ since: new Date().toISOString(), left: [] }))
+  // The changes of older cards every install makes once (thread-shapes.ts), the same: they read each node they change, in one
+  // start of a home's life.
+  const at = new Date().toISOString()
+  await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads-shapes.json'), JSON.stringify({ version: 1, made: Object.fromEntries(SHAPES.map((step) => [step, { at }])) }))
 }, 600_000)
 
 afterAll(async () => {
