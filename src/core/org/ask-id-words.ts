@@ -153,7 +153,7 @@ export const replyAsksDecision = (r: { askId?: string; askIdAlike?: true }, id: 
  *  - other: the `askId` of something that is no card (a reply record, an answer, an approval).
  */
 export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 'sentence' | 'other'; why: string }>> = {
-  'web/src/components/org/had-on-screen.ts#notHad': { how: 'own', why: 'which kept answer of the one card is the question that card asks now, watched on his screen by when it was put' },
+  'web/src/components/org/EachResponse.tsx#askOf': { how: 'own', why: 'which kept asking of the one card is the question that card asks now, watched on his screen under its own reply id' },
   'web/src/components/org/light-request.ts#underPost': { how: 'own', why: 'whether the first post of the same card keeps the question that card asks: a place to draw it' },
   'src/core/org/request-groups.ts#onPost': { how: 'own', why: 'whether his words answer a question kept under the first post of the same card: a place to draw them, by the id his answer names' },
   'src/core/org/answered-twins.ts#endedThere': { how: 'own', why: 'the message that ends is the one the card itself asks by; asksWhatHeSaid said it is the decision he answered, by the id both hold for certain' },
