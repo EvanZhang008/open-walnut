@@ -1395,10 +1395,19 @@ export async function handleSessionControlRelay(
   params: unknown,
   /** Who the relay acts for (control-host-policy controlRelayOrigin); ops it runs never rise above it. */
   origin?: string,
-): Promise<
+): Promise<ControlRelayAnswer> {
+  // A test run or an automated browser behind it is named beside the params, never one of them (relayed-asker.ts).
+  const { standIn, ...own } = (params && typeof params === 'object' && !Array.isArray(params) ? params : {}) as Record<string, unknown>;
+  if (standIn === undefined) return runControlRelay(action, sessionId, params, origin);
+  const { asRelayedStandIn } = await import('./relayed-asker.js');
+  return asRelayedStandIn({ standIn }, () => runControlRelay(action, sessionId, own, origin));
+}
+
+type ControlRelayAnswer =
   | { ok: true; result: Record<string, unknown> }
-  | { ok: false; error: string; errorKind: string; errorCode?: string }
-> {
+  | { ok: false; error: string; errorKind: string; errorCode?: string };
+
+async function runControlRelay(action: string, sessionId: unknown, params: unknown, origin?: string): Promise<ControlRelayAnswer> {
   try {
     if (typeof sessionId !== 'string' || !sessionId) {
       return { ok: false, error: 'sessionId is required', errorKind: 'bad_request' };

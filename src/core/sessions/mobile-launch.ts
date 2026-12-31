@@ -517,7 +517,13 @@ export async function handleLaunchRelayRequest(
       // Re-validate here even though the cloud route pre-validated: the relay
       // crosses a semi-trusted box, so the PRIMARY's checks are the real gate.
       const input = validateMobileLaunchBody(params);
-      const result = await performMobileLaunch(input, 'mobile-launch-bridge');
+      const { asRelayedStandIn, relayedByPerson, relayedSourceOf } = await import('./relayed-asker.js');
+      const { person, standIn } = (params ?? {}) as { person?: unknown; standIn?: unknown };
+      // Anyone but the user launches as the same call on this Mac's own route: capped as an outside caller.
+      const result = await asRelayedStandIn({ standIn }, () => performMobileLaunch(
+        input, relayedSourceOf('mobile-launch-bridge', input.message, person),
+        relayedByPerson(input.message, person) ? {} : { callerUnproven: true },
+      ));
       return { ok: true, result: result as unknown as Record<string, unknown> };
     }
     return { ok: false, error: `Unknown launch action: ${action}`, errorKind: 'bad_request' };

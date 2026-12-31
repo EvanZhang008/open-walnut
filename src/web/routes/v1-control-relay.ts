@@ -23,6 +23,7 @@ import type { SessionControlAction } from '../../core/sessions/session-controls.
 import { log } from '../../logging/index.js'
 import { bridgeOfflineMessage } from './bridge-offline-copy.js'
 import { runsSessions } from '../../core/server-role.js'
+import { standInWire } from '../../core/sessions/relayed-asker.js'
 import { notePrimaryAnswered, notePrimaryUnanswered } from '../../core/leader/primary-answers.js'
 
 /** Frozen v1 error shape: { error: { code, message } }. */
@@ -164,7 +165,9 @@ async function deliverControlToPrimary(
   timeoutMs: number,
 ): Promise<PrimaryControlSend> {
   const registry = await import('../ws/bridge-registry.js')
-  const payload = { action, sessionId, ...(params !== undefined ? { params } : {}) }
+  // Who asked rides in the params, which every bridge passes on as they are (core/sessions/relayed-asker.ts).
+  const asked = params !== undefined || standInWire().standIn ? { params: { ...params, ...standInWire() } } : {}
+  const payload = { action, sessionId, ...asked }
   const startedAt = Date.now()
   const send = (budgetMs: number): Promise<Record<string, unknown>> =>
     registry.bridgeRequest(PRIMARY_BRIDGE_ALIAS, 'session.control', payload, budgetMs)

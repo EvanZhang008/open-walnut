@@ -4867,7 +4867,7 @@ export class DaemonConnection {
     const message = (event as unknown as { message?: unknown }).message
     const messageId = (event as unknown as { messageId?: unknown }).messageId
     const stopFence = (event as unknown as { stopFence?: unknown }).stopFence ?? null
-    const framed = event as unknown as { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown; threadDrewTo?: unknown; sentFrom?: unknown; dictationIds?: unknown; sentAt?: unknown; voiceCut?: unknown }
+    const framed = event as unknown as { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown; threadDrewTo?: unknown; sentFrom?: unknown; dictationIds?: unknown; sentAt?: unknown; voiceCut?: unknown; standIn?: unknown }
     if (typeof relayId !== 'number') return
     const revoked = this.revokedReach('message-request')
     if (revoked) { try { await this.send('message-result', { relayId, error: revoked, errorKind: 'host_revoked' }) } catch { /* the daemon times it out */ } return }
@@ -4889,7 +4889,9 @@ export class DaemonConnection {
         // One message at a time: the companion's withdraw of this id (below,
         // mobile-relay-ledger.ts) never interleaves with its enqueue.
         const ledger = await mobileRelayLedger()
-        reply = await ledger.withMobileMessageLock(messageId, () => this.enqueueRelayedMessage(relayId, sessionId, message, messageId, stopFence as string | null, framed))
+        // A test run's or an automated browser's send is that here too, for every reader below (core/sessions/relayed-asker.ts).
+        const { asRelayedStandIn } = await import('../core/sessions/relayed-asker.js')
+        reply = await asRelayedStandIn(framed, () => ledger.withMobileMessageLock(messageId, () => this.enqueueRelayedMessage(relayId, sessionId, message, messageId, stopFence as string | null, framed)))
       }
     } catch (err) {
       const message2 = err instanceof Error ? err.message : String(err)
@@ -4973,6 +4975,8 @@ export class DaemonConnection {
         const { asReworded, sendMessageToSession, tookIdBefore } = await import('../core/session-message-queue.js')
         // Edited through the companion while this Mac was away: every reader below has the new words.
         message = await asReworded(messageId, message)
+        const { relayedByPerson, relayedSourceOf } = await import('../core/sessions/relayed-asker.js')
+        const byPerson = relayedByPerson(message, framed.person)
         try {
           const { prepareHintedSend } = await import('../core/hints/hint-send.js')
           // The companion composes the voice hint into a voice send; it is kept (sessions/upstream-blocks.ts).
@@ -5008,7 +5012,7 @@ export class DaemonConnection {
           const holdBox = threadId ? undefined : await this.holdBoxOf(framed)
           const outputMode = await prepareHintedSend(sessionId, record, left && pictures ? pictures.withDecisionPicturesBlock(message, left) : message, {
             // With the thread the frame names, the box of its card it was typed in (org/box-ref.ts).
-            sentBy: 'person', sentFrom, upstreamBlocks: [...upstreamPersonBlocks(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId, ...(followUpThreadOf(framed.threadId) ? (await import('../core/org/box-ref.js')).threadBoxOf(framed) : {}) } : {}), ...(holdBox ? { holdBox } : {}), clock,
+            sentBy: byPerson ? 'person' : 'agent', sentFrom, upstreamBlocks: [...upstreamPersonBlocks(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId, ...(followUpThreadOf(framed.threadId) ? (await import('../core/org/box-ref.js')).threadBoxOf(framed) : {}) } : {}), ...(holdBox ? { holdBox } : {}), clock,
           })
           clock.mark('hints')
           // What the companion composed into them (voice mode's hint) is not his words (sessions/as-sent.ts).
@@ -5017,7 +5021,7 @@ export class DaemonConnection {
           // The row and the id's fate are one write (relay-fates.ts): no crash
           // point leaves a queued message the companion would be told is unseen.
           const msg = await sendMessageToSession(sessionId, message, {
-            source: 'mobile',
+            source: relayedSourceOf('mobile', message, framed.person),
             taskId: record.taskId,
             messageId,
             stopFence,

@@ -22,6 +22,8 @@ import { SEND_QUEUE_DIR } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { hostDisplayName } from '../hosts/host-display-name.js';
 import { IMAGES_ATTACHED_LINE, attachmentHeaderBlock, splitAttachmentHeaders } from '../../lib/attachment-headers.js';
+import { isHistoryUserTurn } from '../../lib/history-turn-window.js';
+import { hintBlocksIn } from '../hints/hint-format.js';
 import { pictureQuestion } from '../answer-pictures.js';
 
 export interface SessionImage { data: string; mediaType: string }
@@ -75,9 +77,17 @@ export async function saveImagesViaBridge(
  */
 export { IMAGES_ATTACHED_LINE };
 
-/** The message text naming the saved files (the primary box's own format). */
+/**
+ * The message text naming the saved files (the primary box's own format). Words an envelope frames keep
+ * the files inside it: a line in front of an envelope reads as typed, the whole message then as the user's.
+ */
 export function withImagePaths(text: string, savedPaths: string[]): string {
-  return `${attachmentHeaderBlock('images', savedPaths)}${text}`;
+  const files = attachmentHeaderBlock('images', savedPaths);
+  const words = hintBlocksIn(text).reduce((rest, b) => rest.replace(b, ''), text);
+  const opening = isHistoryUserTurn({ role: 'user', text: words }) ? null : /<walnut-message\b[^>]*>\n?/.exec(text);
+  if (!opening) return `${files}${text}`;
+  const at = opening.index + opening[0].length;
+  return `${text.slice(0, at)}${files}${text.slice(at)}`;
 }
 
 /**

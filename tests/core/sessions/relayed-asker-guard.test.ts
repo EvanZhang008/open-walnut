@@ -1,0 +1,85 @@
+/**
+ * Nothing that asks the leader through the bridge may lose who asked (src/core/sessions/relayed-asker.ts).
+ * 2026-12-31: the companion judged a check's send right and the relay carried nothing of it, so the
+ * leader stored it as the user's own words; its stop and its launch had the same hole.
+ *
+ * Read from the source, so a new relay, or a new relayed action that asks "was it he", fails here until
+ * it carries the answer.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import ts from 'typescript'
+import { describe, expect, it } from 'vitest'
+
+const ROOT = path.resolve(import.meta.dirname, '../../..')
+/** The three commands a daemon passes up to the leader's own server. */
+const RELAYS = ['session.message', 'session.launch', 'session.control']
+/** A relay that is no request's: Walnut's own copy of a recording, made by a timer. */
+const NO_REQUEST = new Set(['src/core/stt/voice-archive-replication.ts'])
+/** The routes' ways to a session.control. */
+const CONTROL_CALLS = new Set(['relayControlAction', 'driveControlRelay', 'callPrimaryControl'])
+
+const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+  const p = path.join(dir, e.name)
+  return e.isDirectory() ? files(p) : p.endsWith('.ts') ? [p] : []
+})
+const parse = (file: string): ts.SourceFile => ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.ES2022, true)
+function calls(sf: ts.SourceFile, want: (name: string) => boolean): ts.CallExpression[] {
+  const out: ts.CallExpression[] = []
+  const visit = (n: ts.Node): void => {
+    if (ts.isCallExpression(n)) {
+      const name = ts.isIdentifier(n.expression) ? n.expression.text : ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : ''
+      if (want(name)) out.push(n)
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return out
+}
+const literal = (n: ts.Node | undefined): string | undefined => (n && ts.isStringLiteralLike(n) ? n.text : undefined)
+/** The body of the function a call stands in, up to the file: what the call can name. */
+function around(n: ts.Node): string {
+  let at: ts.Node = n
+  let outer = n.getText()
+  while (at.parent) { at = at.parent; if (ts.isFunctionLike(at)) outer = at.getText() }
+  return outer
+}
+
+const sources = files(path.join(ROOT, 'src')).filter((f) => /bridgeRequest|relayControlAction|driveControlRelay|callPrimaryControl/.test(fs.readFileSync(f, 'utf8')))
+  .map((f) => ({ rel: path.relative(ROOT, f), sf: parse(f) }))
+
+describe('a relay to the leader carries who asked', () => {
+  it('every relayed frame names the stand-in behind it', () => {
+    const relays = sources.flatMap(({ rel, sf }) => calls(sf, (n) => n === 'bridgeRequest')
+      .filter((c) => c.arguments.some((a) => RELAYS.includes(literal(a) ?? '')))
+      .map((c) => ({ rel, text: rel.endsWith('session-launch-v1.ts') ? sf.getText() : around(c) })))
+    expect(relays.length).toBeGreaterThanOrEqual(5)
+    const silent = relays.filter((r) => !NO_REQUEST.has(r.rel) && !/\.\.\.standIn(Wire\(\)|OfWire\()/.test(r.text)).map((r) => r.rel)
+    expect(silent, 'spread standInWire() (a request\'s) or standInOfWire(row) (a banked one\'s) into the frame').toEqual([])
+  })
+
+  it('the leader does each of them as that stand-in', () => {
+    const conn = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-connection.ts'), 'utf8')
+    expect(conn).toMatch(/asRelayedStandIn\(framed, \(\) => ledger\.withMobileMessageLock/)
+    for (const [file, name] of [['mobile-launch', 'handleLaunchRelayRequest'], ['session-controls', 'handleSessionControlRelay']]) {
+      const sf = parse(path.join(ROOT, `src/core/sessions/${file}.ts`))
+      const fn = sf.statements.find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === name)
+      expect(fn?.getText(), name).toContain('asRelayedStandIn(')
+    }
+  })
+
+  it('every relayed action that asks "was it he" is told', () => {
+    const sf = parse(path.join(ROOT, 'src/core/sessions/session-controls.ts'))
+    const asks = new Set<string>()
+    const visit = (n: ts.Node): void => {
+      if (ts.isCaseClause(n) && /\bp\.person\b/.test(n.getText())) asks.add(literal(n.expression) ?? n.expression.getText())
+      ts.forEachChild(n, visit)
+    }
+    visit(sf)
+    expect([...asks]).toEqual(expect.arrayContaining(['terminate', 'retry', 'interrupt', 'permission']))
+    const untold = sources.flatMap(({ rel, sf: s }) => calls(s, (n) => CONTROL_CALLS.has(n))
+      .filter((c) => c.arguments.some((a) => asks.has(literal(a) ?? '')) && !c.arguments.some((a) => ts.isObjectLiteralExpression(a) && /\bperson\b/.test(a.getText())))
+      .map((c) => `${rel}: ${c.getText().slice(0, 80)}`))
+    expect(untold, 'pass person: whether the request is the user\'s (send-sent-by.ts routeIsPerson, routeStopper)').toEqual([])
+  })
+})

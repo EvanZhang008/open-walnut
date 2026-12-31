@@ -24,6 +24,7 @@ import type { QueuedSessionSend } from './send-queue.js';
 import { directSendRunning } from './sessions/direct-host-send.js';
 import { dictationWire } from './stt/dictation-ids.js';
 import { cutToldByLeader, voiceCutWire } from './sessions/voice-cut.js';
+import { standInOfWire } from './sessions/relayed-asker.js';
 import { boxHopRefusal, boxOfWire, followUpWire, holdWire, THREAD_BOX_CAP } from './org/box-ref.js';
 import {
   CloudImageError, imageSaveInFlight, readHeldImages, removeHeldImages, saveImagesViaBridge, withImagePaths,
@@ -311,7 +312,7 @@ async function sweepRows(onlyHost: string | undefined, hand: ReturnType<typeof r
         ...(op.person === true ? dictationWire(op) : {}),
         // And when he sent it: what he did after it stands (core/phase.ts sentAt).
         ...(op.person === true && rowAcceptedAt(op) ? { sentAt: rowAcceptedAt(op) } : {}),
-        ...voiceCutWire(op.sessionId, op.messageId),
+        ...standInOfWire(op), ...voiceCutWire(op.sessionId, op.messageId),
       }, RELAY_RPC_TIMEOUT_MS);
       let settled = false;
       const raced = mayPass

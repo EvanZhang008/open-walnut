@@ -78,6 +78,7 @@ import { CLOUD_MODE, SEND_QUEUE_DIR } from '../constants.js';
 import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
 import { followUpWire, holdWire } from './org/box-ref.js';
+import { standInOfWire, type RelayedStandIn } from './sessions/relayed-asker.js';
 import { readSendOutcome, unknownFateMessage } from './send-outcomes.js';
 import { removeHeldImages, storeHeldImages, withImagePaths, type SessionImage } from './sessions/cloud-images.js';
 
@@ -156,6 +157,8 @@ export interface QueuedSessionSend {
   sentFrom?: string;
   /** With person: the recordings it was dictated in (core/stt/dictation-ids.ts), for the same. */
   dictationIds?: string[];
+  /** The test run or automated browser that sent it (core/sessions/relayed-asker.ts), for the sweep's relay. */
+  standIn?: RelayedStandIn;
 }
 
 export interface BankOptions {
@@ -179,6 +182,8 @@ export interface BankOptions {
   person?: true;
   sentFrom?: string;
   dictationIds?: string[];
+  /** The test run or automated browser that sent it (core/sessions/relayed-asker.ts), for the sweep's relay. */
+  standIn?: RelayedStandIn;
 }
 
 export async function bindSessionSendFence(sessionId: string, messageId: string, candidate: string | null): Promise<string | null> {
@@ -256,6 +261,7 @@ export async function enqueueSessionSend(
     ...(opts.person === true ? { person: true as const } : {}),
     ...(opts.person === true && typeof opts.sentFrom === 'string' ? { sentFrom: opts.sentFrom } : {}),
     ...(opts.person === true ? dictationWire(opts) : {}),
+    ...standInOfWire(opts),
   };
   try {
     // Durable: the phone is told "held" on the strength of this file.

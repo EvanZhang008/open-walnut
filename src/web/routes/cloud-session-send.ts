@@ -22,6 +22,7 @@ import { inHostTerms } from '../../core/hosts/host-display-name.js'
 import { CloudImageError, type SessionImage } from '../../core/sessions/cloud-images.js'
 import { MAC_PROBE_AFTER_MS, macCannotTake, macGoneMeanwhile, type MacSigns } from '../../core/leader/mac-heard.js'
 import { cutToldByLeader, voiceCutWire } from '../../core/sessions/voice-cut.js'
+import { standInWire } from '../../core/sessions/relayed-asker.js'
 import type { HostAnswer, OperatedSession } from '../../core/session-channel/companion-host-ops.js'
 import { dictationWire } from '../../core/stt/dictation-ids.js'
 import { log } from '../../logging/index.js'
@@ -229,7 +230,7 @@ async function cloudSendOnce(
   }
   const queue = await import('../../core/send-queue.js')
   // A held send keeps its thread on its row (send-queue.ts), so the sweep's relay names it too.
-  const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true as const } : {}), ...from }
+  const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true as const } : {}), ...from, ...standInWire() }
   // A held answer names the hop the message actually waits on (send-queue.ts heldFor).
   const held = async (): Promise<Record<string, unknown>> => ({
     messageId, queued: true,
@@ -375,7 +376,7 @@ async function cloudSendOnce(
     // and whether the person sent it: only then do his words answer the decision it holds (org/follow-up-answer.ts).
     // When he sent it rides too: a Mac that slept on it reads it hours later, and what he did since stands.
     const relayPromise = bridgeRequest(host, 'session.message', {
-      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true, sentAt: acceptedAt } : {}), ...from, ...voiceCutWire(sessionId, messageId),
+      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true, sentAt: acceptedAt } : {}), ...from, ...standInWire(), ...voiceCutWire(sessionId, messageId),
     }, 50_000).then((r) => {
       if ((r as { ok?: unknown }).ok === true) cutToldByLeader(sessionId, messageId, text)
       return r

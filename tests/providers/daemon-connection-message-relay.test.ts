@@ -62,6 +62,28 @@ afterEach(async () => {
 })
 
 describe('handleMessageRequest', () => {
+  it('whose words: marked or typed are his, a framed or a labelled one is an agent\'s (core/sessions/relayed-asker.ts)', async () => {
+    vi.stubEnv('WALNUT_TEST_RUN_MARK', '1')
+    try {
+      getSessionMock.mockResolvedValue({ taskId: 'task-9', host: null })
+      const framed = '<walnut-message kind="peer-note" from="Walnut (garden script)" note="n">\nwater the beds\n</walnut-message>'
+      const cases: Array<[string, Record<string, unknown>, 'person' | 'agent', string]> = [
+        ['marked', { message: 'hello', person: true }, 'person', 'mobile'],
+        // An older companion marks nobody and frames nobody: its words stay his.
+        ['older', { message: 'hello' }, 'person', 'mobile'],
+        ['script', { message: framed }, 'agent', 'api-agent'],
+        ['check', { message: framed, standIn: { testRun: 'garden-check' } }, 'agent', 'test-run'],
+        ['browser', { message: 'hello', person: true, standIn: { testRun: 'garden-check' } }, 'agent', 'test-run'],
+      ]
+      for (const [id, frame, sentBy, source] of cases) {
+        const { conn } = makeConn()
+        await fire(conn, { ev: 'message-request', relayId: 1, sessionId: SID, messageId: `qm-mobile-${id}`, ...frame })
+        const row = (await getQueue(SID)).find((m) => m.id === `qm-mobile-${id}`)
+        expect([id, row?.sentBy, row?.standIn ?? row?.sentAs?.source ?? 'mobile']).toEqual([id, sentBy, source])
+      }
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('enqueues durably with the phone id and answers message-result success', async () => {
     getSessionMock.mockResolvedValue({ taskId: 'task-9', host: null })
     const { conn, sent } = makeConn()

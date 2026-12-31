@@ -1864,7 +1864,8 @@ if (outputFormat === 'stream-json') {
         .replace(/\{env:([A-Z0-9_]+)\}/g, (_m, name) => process.env[name] ?? '<unset>');
       const sid = outputSessionId;
       const emit = (line) => {
-        if (line.type === 'assistant') persistMockTurn(sid, effectiveMessage, line, process.env.MOCK_CLAUDE_TRANSCRIPT_DIR, turnInputUuid);
+        // MOCK_CLAUDE_PERSIST_SENT=1: the transcript holds the line as it was sent, its frame included, as the real CLI's does.
+        if (line.type === 'assistant') persistMockTurn(sid, process.env.MOCK_CLAUDE_PERSIST_SENT === '1' ? message : effectiveMessage, line, process.env.MOCK_CLAUDE_TRANSCRIPT_DIR, turnInputUuid);
         process.stdout.write(JSON.stringify(line) + '\n');
       };
       const body = () => {

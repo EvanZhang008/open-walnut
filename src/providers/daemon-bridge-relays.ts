@@ -333,6 +333,8 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
       ...(cmd.person === true && Array.isArray(cmd.dictationIds) ? { dictationIds: cmd.dictationIds.slice(0, 8) } : {}),
       // When he sent it, for one that waited on the companion (its clock); an older server ignores it.
       ...(cmd.person === true && typeof cmd.sentAt === 'number' ? { sentAt: cmd.sentAt } : {}),
+      // A test run or an automated browser that sent it (core/sessions/relayed-asker.ts): the server reads it, an older one ignores it.
+      ...(cmd.standIn && typeof cmd.standIn === 'object' ? { standIn: cmd.standIn } : {}),
       // Where the reading of the session's last answer was cut (core/sessions/voice-cut.ts voiceCutWire); an older server ignores it.
       ...(cmd.voiceCut && typeof cmd.voiceCut === 'object' ? { voiceCut: cmd.voiceCut } : {}),
     }

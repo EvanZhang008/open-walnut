@@ -20,6 +20,7 @@ import { requestSentFrom, sendInputOf, sentFromArg } from '../../core/sessions/s
 import { withImagePaths, type SessionImage } from '../../core/sessions/cloud-images.js'
 import { cloudSend } from './cloud-session-send.js'
 import { sendError } from './cloud-send-words.js'
+import { frameForRelay } from './relay-framing.js'
 import { MAX_SESSION_IMAGES, checkImagePayloads, compressImagesInMemory, fitsImageSaveLimits, isImageAttachError, savePicturesToDisk } from './images.js'
 import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
@@ -199,7 +200,8 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       // The voice hint rides IN the relayed text: the primary keeps the block
       // where it is when it adds its own hints (hint-format.ts splitHinted).
       // The app it was sent from rides beside the words, never in them: an older leader ignores the field.
-      await cloudSend(res, sessionId, voice ? applyVoiceReply(text) : text, images, clientMessageId, { threadId: namedThread, person: routeIsPerson(req), ...(namedBox ? { threadBox: namedBox } : {}), ...((namedPress ?? holdBox) ? { threadPress: namedPress ?? holdBox } : {}), ...(sentFrom ? { sentFrom: sentFromArg(sentFrom) } : {}), ...(dictation ? { dictationIds: dictation.ids } : {}) })
+      const words = await frameForRelay(text, 'mobile', req)
+      await cloudSend(res, sessionId, voice ? applyVoiceReply(words) : words, images, clientMessageId, { threadId: namedThread, person: routeIsPerson(req), ...(namedBox ? { threadBox: namedBox } : {}), ...((namedPress ?? holdBox) ? { threadPress: namedPress ?? holdBox } : {}), ...(sentFrom ? { sentFrom: sentFromArg(sentFrom) } : {}), ...(dictation ? { dictationIds: dictation.ids } : {}) })
       return
     }
 

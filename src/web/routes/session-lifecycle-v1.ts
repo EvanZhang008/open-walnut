@@ -456,7 +456,7 @@ sessionLifecycleV1Router.post('/sessions/:id/terminate', async (req: Request, re
     if (await refuseSessionControl(req, res, sessionId, 'stop')) return
     if (await relaysToPrimary(sessionId)) {
       const { cloudTerminate } = await import('./session-stop-v1.js')
-      await cloudTerminate(res, sessionId, force)
+      await cloudTerminate(res, sessionId, force, routeStopper(req) === 'person')
       return
     }
     const { terminateSession } = await import('../../core/sessions/session-lifecycle.js')

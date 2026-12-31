@@ -65,7 +65,7 @@ export async function sendStopNotDone(res: Response, sessionId: string, result: 
 }
 
 /** CLOUD: relay the stop to the primary and answer the phone. */
-export async function cloudTerminate(res: Response, sessionId: string, force: boolean): Promise<void> {
+export async function cloudTerminate(res: Response, sessionId: string, force: boolean, person: boolean): Promise<void> {
   // A session its host judges, the Mac away and its host not linked: refused, never a direct path.
   const ops = await import('../../core/session-channel/companion-host-ops.js')
   const route = await ops.hostRoute(sessionId)
@@ -78,8 +78,7 @@ export async function cloudTerminate(res: Response, sessionId: string, force: bo
   // A session its host judges, the Mac away: its host stops it over its listener link, as the Mac
   // hands a stop to it (companion-host-ops.ts stopViaHost); the Mac reads the stop from the host's row.
   if (route.kind === 'operated') {
-    // A person's stop from a paired device (a session caller was refused before: refuseSessionControl).
-    const a = await ops.stopViaHost(route.t, { force, by: 'human' })
+    const a = await ops.stopViaHost(route.t, { force, by: person ? 'human' : 'agent' })
     if (!a.ok) {
       // Refused by the host (crons armed, not its session) or a host too old to take it: nothing was noted there.
       const code = (a.answer.body.error as { code?: unknown } | undefined)?.code
@@ -109,7 +108,7 @@ export async function cloudTerminate(res: Response, sessionId: string, force: bo
     return
   }
   const fate: { notSent?: boolean } = {}
-  const reply = await driveControlRelay(res, 'terminate', sessionId, { force }, undefined, fate)
+  const reply = await driveControlRelay(res, 'terminate', sessionId, { force, person }, undefined, fate)
   // No stop was recorded when the ask never reached a socket (the Mac off the
   // companion: gate r3, N3), when the primary refused it (cron_owner, not
   // found), or when nobody could take it (no primary behind the daemon, an

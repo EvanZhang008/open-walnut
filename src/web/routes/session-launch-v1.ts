@@ -66,6 +66,8 @@ import {
 import { CWD_MISSING_CODE, QuickStartError } from '../../core/sessions/quick-start.js'
 import { log } from '../../logging/index.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
+import { standInWire } from '../../core/sessions/relayed-asker.js'
+import { frameForRelay } from './relay-framing.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { callerSidOrOutside } from './changed-by.js'
@@ -468,14 +470,9 @@ sessionLaunchV1Router.post('/sessions', async (req: Request, res: Response, next
         }
         return
       }
-      const { frameStartText, framingCallerOf } = await import('../../core/sessions/send-frame.js')
-      const callerSid = req.get('x-walnut-caller-sid')?.trim() || undefined
-      const { getSessionByClaudeId } = await import('../../core/session-tracker.js')
-      const caller = callerSid ? await getSessionByClaudeId(callerSid).catch(() => null) : null
-      const message = frameStartText(input.message, { source: startRouteSource('mobile-launch-bridge', req), callerSid,
-        ...(caller ? { caller: await framingCallerOf(caller) } : {}) })
+      const message = await frameForRelay(input.message, 'mobile-launch-bridge', req)
       // The envelope crosses older bridges too: no new protocol field is needed to keep its author.
-      await relayLaunchAction(res, 'launch', { ...req.body, message }, 201)
+      await relayLaunchAction(res, 'launch', { ...req.body, message, standIn: undefined, ...standInWire() }, 201)
       return
     }
 
