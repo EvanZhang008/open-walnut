@@ -2,12 +2,12 @@
  * By conversation as he reads it, at a desk's and a phone's width (web/src/components/org/ThreadTimeList.tsx; 2026-12-26, two
  * raters' faults). A lead's Threads, real server, his real presses, invented garden threads, the switches of daily use:
  *
- *  1. Clear all folds every message he is done with, at the press, in each item that stays; nothing unread and no sentence of
- *     his folds. The line says what he chose, now and when he comes back, and no word in it is broken at its end.
- *  2. Scrolling a long answer, what it answers stays in sight in one line with the key that reads it; under words with no title that is
- *     the thread's name, and nothing is drawn over it.
+ *  1. Hide all folds every message he is done with, at the press, in each item that stays; nothing unread and no sentence of
+ *     his folds. The line says "Acknowledged" alone; what he chose is in it, now and when he comes back, and no word in it is broken at its end.
+ *  2. Scrolling a long answer, what it answers stays in sight in one line with the key that reads it; words with no title are drawn with none,
+ *     and scroll away under the thread's name, which nothing is drawn over.
  *  3. A sentence of his nobody answered stands once with no word on it, its Request WIP, after a reload too, whatever the agent wrote on the thread
- *     naming no message; answered, it stands once with its answer.
+ *     naming no message, which stands in the same item, to read; answered, it stands once with its answer.
  *
  * Stills: LOOK_SHOTS=<directory>.
  */
@@ -91,6 +91,17 @@ async function showRest(page: Page): Promise<void> {
 const still = (page: Page, name: string, width: Width) => shot(page, at(page, 'org-threads').first(), `${width}-${name}`)
 const acks = (el: Locator) => el.getByRole('button', { name: 'Acknowledge', exact: true })
 const folds = (el: Locator) => el.getByTestId('org-request-fold')
+/** What he is through with in item `el` is behind one line that says no more than that; opened, it says what he chose. Shut again after. */
+async function holdsHisChoice(el: Locator): Promise<void> {
+  const line = el.getByTestId('org-request-read')
+  await expect(line).toHaveText(/^\s*Acknowledged\s*$/)
+  await expect(el, 'said in the line alone').not.toContainText('Chose On Monday')
+  await line.click()
+  await expect(el, 'what he chose').toContainText('Chose On Monday')
+  expect(await brokenWords(el), 'no word is broken over two lines').toEqual([])
+  await line.click()
+  await expect(el).not.toContainText('Chose On Monday')
+}
 /** Each line of words in `el` that breaks inside a word. */
 const brokenWords = (el: Locator) => el.evaluate((root) => {
   const out: string[] = [], walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -109,9 +120,9 @@ for (const width of WIDTHS) {
     await expect(van).toHaveCount(1)
     await van.scrollIntoViewIfNeeded()
     await expect(folds(van), 'the decision he made, and the one message he read').toHaveCount(1)
-    // The line says no number: what it holds is its own mark, his message, his decision and the answer he read.
-    await expect(folds(van).first()).toContainText(/Acknowledged\s*Chose On Monday/)
-    await expect(folds(van).first()).toHaveAttribute('data-holds', '3')
+    // His message stands over the answers to it he has not read.
+    await expect(folds(van).first()).toHaveAttribute('data-holds', '2')
+    await holdsHisChoice(van)
     await still(page, 'clear-1-before', width)
     for (let left = 3; left > 0; left--) { await expect(acks(van)).toHaveCount(left); await acks(van).first().click(); await framesDrawn(page, 4) }
     await expect.poll(async () => (await answers(request, VAN[width]))[0]!.replies!.every((r) => !!r.acted)).toBe(true)
@@ -127,9 +138,8 @@ for (const width of WIDTHS) {
     await van.scrollIntoViewIfNeeded()
     await still(page, 'clear-4-back', width)
     await expect(folds(van), 'all he is done with is one line').toHaveCount(1)
-    await expect(folds(van).first(), 'what he chose is still said').toContainText('Chose On Monday')
     await expect(folds(van).last()).toHaveAttribute('data-holds', '6')
-    for (const line of await folds(van).all()) expect(await brokenWords(line), 'no word is broken over two lines').toEqual([])
+    await holdsHisChoice(van)
   })
 
   test(`${width}: scrolling a long answer, what it answers stays in sight in one line with its key`, async ({ page, request }) => {
@@ -151,20 +161,22 @@ for (const width of WIDTHS) {
 
   test(`${width}: words with no title scroll away under the thread's name, never over it`, async ({ page }) => {
     await open(page, width)
-    const tools = ofThread(page, BARE[width]), head = tools.locator('.thread-time-head'), name = tools.locator('.org-request-title')
+    const tools = ofThread(page, BARE[width]), head = tools.locator('.thread-time-head'), said = tools.locator('.org-request-said')
     await tools.scrollIntoViewIfNeeded()
+    await expect(tools.locator('.org-request-title'), 'no title, and no name made up for one').toHaveCount(0)
+    for (const words of ['go through the tools too', 'All sharp.', 'Needs you']) await expect(tools.getByText(words).filter({ visible: true }).first(), words).toBeVisible()
     for (const share of [0.5, 0.9]) {
-      // "Message" and its status partly behind the pinned name.
+      // His words partly behind the pinned name.
       for (let i = 0; i < 4; i++) {
-        const h = (await head.boundingBox())!, n = (await name.locator('.org-request-head').boundingBox())!, by = n.y - (h.y + h.height - n.height * share)
+        const h = (await head.boundingBox())!, n = (await said.boundingBox())!, by = n.y - (h.y + h.height - n.height * share)
         if (Math.abs(by) < 1) break
         await scroller(page).evaluate((el, d) => { el.scrollTop += d }, by)
         await framesDrawn(page, 6)
       }
       await still(page, `bare-${share * 10}`, width)
-      const over = await name.evaluate((el) => {
-        const head = el.closest('[data-thread-id]')!.querySelector('.thread-time-head')!, h = head.getBoundingClientRect(), out: string[] = []
-        for (const part of el.querySelectorAll('.org-request-head, .org-request-state')) {
+      const over = await tools.evaluate((el) => {
+        const head = el.querySelector('.thread-time-head')!, h = head.getBoundingClientRect(), out: string[] = []
+        for (const part of el.querySelectorAll('.org-request-said')) {
           const r = part.getBoundingClientRect(), y = Math.max(r.top, h.top) + 2
           if (!r.width || y > Math.min(r.bottom, h.bottom) - 2) continue
           out.push(head.contains(document.elementFromPoint(r.left + Math.min(r.width / 2, 20), y)) ? 'under' : `over: ${part.textContent}`)
@@ -182,7 +194,7 @@ for (const width of WIDTHS) {
     const roses = ofThread(page, ROSES[width]), once = async (what: string) => {
       await showRest(page)
       await expect(items(page).getByText(TYPED, { exact: true }).filter({ visible: true }), what).toHaveCount(1)
-      await expect(roses, `${what}: in one item`).toHaveCount(1 + (await at(page, 'thread-time-item').and(page.locator(`[data-thread-id="${ROSES[width]}"][data-kind="update"]`)).count()))
+      await expect(roses, `${what}: in one item`).toHaveCount(1)
     }
     await roses.scrollIntoViewIfNeeded()
     if (await roses.getByTestId('thread-time-line').count()) await roses.getByTestId('thread-time-line').click()
@@ -202,7 +214,7 @@ for (const width of WIDTHS) {
     await still(page, 'typed-3-reloaded', width)
     const his = roses.filter({ hasText: TYPED })
     await stillWaits(his)
-    // The agent writes on the thread, naming no message while others wait: an item of its own, and his sentence still waits, before and after he read that.
+    // The agent writes on the thread, naming no message while others wait: it stands in that item, to read, and his sentence still waits, before and after he read that.
     const { walnutHome } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457)), file = `${walnutHome}/org/threads/${look!.lead}.json`
     /** A reply as the store keeps one, under the message he typed. */
     const keep = (n: number, name: string, text: string, more: object) => {
@@ -215,15 +227,15 @@ for (const width of WIDTHS) {
     await again(page, width)
     await once('the agent wrote, naming no message')
     await stillWaits(his)
-    await expect(his).not.toContainText('second screw')
-    const update = ofThread(page, ROSES[width]).filter({ hasText: 'second screw' })
-    await expect(update).toHaveCount(1)
-    await update.scrollIntoViewIfNeeded()
-    await acks(update).click()
+    await his.scrollIntoViewIfNeeded()
+    await expect(his.getByText('The arch has a second screw now.').filter({ visible: true }), 'what it wrote is in sight').toHaveCount(1)
+    await expect(acks(his), 'and his to read').toHaveCount(1)
+    await still(page, 'typed-4-update', width)
+    await acks(his).click()
     await framesDrawn(page, 8)
     await his.scrollIntoViewIfNeeded()
     await stillWaits(his)
-    await still(page, 'typed-4-update-read', width)
+    await still(page, 'typed-5-update-read', width)
     // An answer that names it, as the store keeps one.
     keep(99, 'Z9', 'They are, all four.', { from: 'answer' })
     await again(page, width)
@@ -231,6 +243,6 @@ for (const width of WIDTHS) {
     await expect(his).toContainText('They are, all four.')
     await noLongerWaits(his)
     await his.scrollIntoViewIfNeeded()
-    await still(page, 'typed-5-answered', width)
+    await still(page, 'typed-6-answered', width)
   })
 }
