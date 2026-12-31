@@ -54,9 +54,9 @@ const PER_ATTRIBUTE = ATTRS.map((a) => (a === 'thread' ? `<walnut-card thread="$
 
 /** Lines a reader refuses (sent back by the Stop hook): an unknown state, an unknown attribute, a merge that does not go alone. */
 const REFUSED = [
-  `<walnut-card thread="${BED}" state="sleeping"/>`,
-  `<walnut-card thread="${BED}" colour="green" state="done"/>`,
-  `<walnut-card thread="${BED}" merge="${SHED}" title="Beds" summary="dug"/>`,
+  `<walnut-card thread="${BED}" state="done" summary="the tag "oak" is on it"/>`,
+  `<walnut-card thread="${BED}" state="needs" options="Larch; Oak"/>`,
+  `<walnut-card thread="${BED}" needs="you"/>`,
 ]
 const FORMS = [...new Set([...TAUGHT, ...PER_ATTRIBUTE, ...REFUSED])]
 

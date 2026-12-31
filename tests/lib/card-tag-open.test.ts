@@ -494,8 +494,8 @@ describe('a line of a thread the turn never opened', () => {
   // tells them, as without the option, in one message or with the turn going on in a later one.
   it('a merge line not read as a card (unknown attribute) leaves its target\'s words open and told', () => {
     const shapes: Array<[string, string[]]> = [
-      ['unknown attribute', [reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}" colour="red"/>`)]],
-      ['unknown attribute, split', [reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}" colour="red"/>`), 'More.']],
+      ['a value it cannot read', [reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}" words="the tag "oak" is on it"/>`)]],
+      ['a value it cannot read, split', [reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}" words="the tag "oak" is on it"/>`), 'More.']],
     ]
     for (const [name, msgs] of shapes) {
       const reads = readCardTurn(msgs, { reply: true, mergeCloses: true })
@@ -504,7 +504,7 @@ describe('a line of a thread the turn never opened', () => {
       expect(reads.flatMap((r) => r.faults ?? []), `${name}: as without the option`).toEqual(turn(...msgs).faults)
     }
     // A merge line read as a card after the refused one stands in no open words: it takes none, and A is told.
-    const second = merged(reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}" colour="red"/>`, `<walnut-card thread="${C}" merge="${A}"/>`))
+    const second = merged(reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}" words="the tag "oak" is on it"/>`, `<walnut-card thread="${C}" merge="${A}"/>`))
     expect(second.parts).toEqual([[[C, '']]])
     expect(second.faults.map((f) => f.thread)).toEqual([A])
   })
