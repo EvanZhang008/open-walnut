@@ -46,7 +46,7 @@ import { LiveWords } from '../voice/live-words';
 import { HearAhead, type Heard } from '../voice/hear-ahead';
 import type { Take } from '../voice/take-recorder';
 import { TakeSound } from '../voice/take-sound';
-import { HeldTake, type AnswerAround, type HeldNumbers } from '../voice/hold-numbers';
+import { HeldTake, tellTake, type AnswerAround } from '../voice/hold-numbers';
 import { noteReadAloud } from '../voice/read-aloud-rows';
 import { VoiceAnswer } from '../voice/voice-answer';
 import { runningTexts, sentMessage, type SentMessage } from '../voice/running-texts';
@@ -279,9 +279,14 @@ export function useVoiceConversation(
    * The take a sound over the answer opened (a talk-over, or the stop word), and when: its words may be the
    * stop itself (`onlyAsksToStop`). `between`: it opened between two pieces of the answer, where nothing was
    * being read to cut, so the session is told of the cut once the take turns out to be the stop.
-   * `around`: what the answer was saying then, which the log's numbers compare the take's words with (`heldNow`).
    */
-  const overAnswerRef = useRef<{ take: number; at: number; between: boolean; around?: AnswerAround }>({ take: 0, at: 0, between: false });
+  const overAnswerRef = useRef({ take: 0, at: 0, between: false });
+  /**
+   * The take a sound over the answer opened and held it for, and what the answer was saying then, which the log's
+   * numbers compare the take's words with (`heldNow`). Kept apart from `overAnswerRef`: speech that begins late in
+   * the take clears that one, and the take's log rows still get their numbers. None for the stop word: it stopped the answer.
+   */
+  const heldForRef = useRef<{ take: number; around: AnswerAround } | null>(null);
   /** The take a talk-over cut the answer for (the machine's `talkedOver`): when, and what the answer had said and was about to say. */
   const talkedOverRef = useRef({ take: 0, at: 0, said: '', coming: '' });
   /** When loud time was last counted in the open take. */
@@ -418,7 +423,8 @@ export function useVoiceConversation(
     // A sound over the answer (being read, or between two pieces of it) opened this take.
     const underAnswer = current.phase === 'speaking' || (current.phase === 'waiting' && !!current.turn && !!current.streamed);
     if ((event.type === 'barge-in' || event.type === 'stop-word') && underAnswer && step.state.take !== current.take) {
-      overAnswerRef.current = { take: step.state.take, at: performance.now(), between: event.type === 'barge-in' && current.phase === 'waiting', around: answerAround() };
+      overAnswerRef.current = { take: step.state.take, at: performance.now(), between: event.type === 'barge-in' && current.phase === 'waiting' };
+      heldForRef.current = event.type === 'barge-in' ? { take: step.state.take, around: answerAround() } : null;
       // (The phrase list is on its way before the take's words are.)
       void stopPhrase();
     }
@@ -453,8 +459,9 @@ export function useVoiceConversation(
       const dips = duckRef.current?.left({ phase: current.phase, event: event.type, cancelled: !!micRef.current?.echoCancelled, nowMs: performance.now() });
       const under = current.phase === 'speaking' ? { echo: activityRef.current.levels(), early: micRef.current?.earlyTakes ?? null, ...(dips ? { duck: dips } : {}) } : {};
       // A sound over it did this: what the loud stretch that counted as one was made of (hold-numbers.ts), so the
-      // log tells a person from the answer's own echo afterwards. Numbers only.
-      const fired = event.type === 'barge-in' ? { fired: activityRef.current.fired() } : {};
+      // log tells a person from the answer's own echo afterwards. Numbers only. `take`: the one that sound opened, which
+      // that take's own rows carry too; the output's latency as it is now (a headset may have been plugged in since the opening).
+      const fired = event.type === 'barge-in' ? { take: step.state.take, fired: activityRef.current.fired(), outputLatencyMs: speakerRef.current?.outputLatencyMs ?? null } : {};
       log.info('voice', `${current.phase} -> ${step.state.phase}`, { sessionId: sessionRef.current, event: event.type, ...under, ...fired });
       // Before the effects reset it: what was read to its end says what the room leaks, an answer the mic cut may have been
       // a voice (the take after it says: a hold that turns out to be a noise has no speech start in it, and the answer's
@@ -658,11 +665,11 @@ export function useVoiceConversation(
 
   /**
    * The open take, when a sound over the answer opened it: what the mic read in it up to now and what the answer
-   * was saying then, for the numbers its log row gets when it is heard aside (hold-numbers.ts). Read as the take ends.
+   * was saying then, for the numbers its log rows get (hold-numbers.ts `tellTake`). Read as the take ends.
    */
   const heldNow = (): HeldTake | undefined => {
-    const over = overAnswerRef.current;
-    return over.around && over.take === stateRef.current?.take ? new HeldTake(takeSoundRef.current.counts, over.around) : undefined;
+    const by = heldForRef.current;
+    return by && by.take === stateRef.current?.take ? new HeldTake(by.take, takeSoundRef.current.counts, by.around) : undefined;
   };
 
   /**
@@ -728,7 +735,8 @@ export function useVoiceConversation(
    * line, but its recording is kept to be heard again: a whisper is not told from a knock (until 2026-12-29 it was gone).
    *
    * `held`: a sound over the answer opened it (`heldNow`). Its log row says what the mic read while the answer was
-   * held and what its words were, as numbers and true or false, never the words.
+   * held and what its words were, as numbers and true or false, never the words; a take that could not be read
+   * says the first all the same.
    */
   const hearAside = (clip: Take, where: TakeGoes, spoke: boolean, sessionId: string, { overAnswer, reading, held }: { overAnswer?: (words: string) => Promise<boolean>; reading?: Promise<Heard | null>; held?: HeldTake } = {}) => {
     // The line's session: the one it was said in, or none when the person left it.
@@ -736,10 +744,7 @@ export function useVoiceConversation(
     const kept = unheardTakes.add(clip);
     unheardTakes.endSoFar();
     const tell = (words: string, noWords: string | null) => {
-      const row = { sessionId, takeMs: Math.round(clip.ms), chars: words.length, where, spoke };
-      const told = (numbers?: HeldNumbers) => log.info('voice', 'a take that was not sent was heard aside', numbers ? { ...row, held: numbers } : row);
-      if (held) void held.numbers(words).then(told);
-      else told();
+      tellTake((row) => log.info('voice', 'a take that was not sent was heard aside', row), { sessionId, takeMs: Math.round(clip.ms), chars: words.length, where, spoke }, held, words);
       if (where === 'box') afterClose(sessionId, words, noWords);
       else if (words || noWords) showAside(kept, words ? { note: notSentNote(words), words } : { note: noWords!, words: null }, lineIn);
     };
@@ -758,7 +763,7 @@ export function useVoiceConversation(
         else unheardTakes.letGo(kept);
         if (!(words && await overAnswer?.(words))) tell(words, null);
       } catch (err) {
-        log.warn('voice', 'a take that was not sent could not be heard aside: its recording is kept', { sessionId, takeMs: Math.round(clip.ms), error: err instanceof Error ? err.message : String(err) });
+        tellTake((row) => log.warn('voice', 'a take that was not sent could not be heard aside: its recording is kept', row), { sessionId, takeMs: Math.round(clip.ms), error: err instanceof Error ? err.message : String(err) }, held, null);
         if (where === 'box') afterClose(sessionId, null, MAY_HOLD_WORDS_NOTE);
         else showAside(kept, { note: MAY_HOLD_WORDS_NOTE, words: null }, lineIn);
       }
@@ -886,7 +891,7 @@ export function useVoiceConversation(
           if (s?.phase !== 'transcribing' || s.take !== take) return;
           const passing = maybe || !!s.pauseIfEmpty;
           const voice = await voiceIn(clip, restMs);
-          log.info('voice', 'no words were found in a take: how much voice was in it', { sessionId, takeMs: Math.round(clip.ms), voice });
+          tellTake((row) => log.info('voice', 'no words were found in a take: how much voice was in it', row), { sessionId, takeMs: Math.round(clip.ms), voice }, held, '');
           // (One that goes when they next speak: they may be speaking already.)
           const goes = passing || voice === 'little', now = stateRef.current;
           if (voice === 'none' || (goes && now?.heard && now.take !== take)) return;
@@ -897,6 +902,7 @@ export function useVoiceConversation(
             const clip = await mic?.finishTake(byPause ? LISTEN_OPTIONS.endSilenceMs : activityRef.current.stillMs ?? 0);
             const voice = !clip || !opened ? null : inIt ?? await someoneSpoke(clip, opened.at);
             if (voice) log.info('voice', 'a loud sound opened this take: whether a voice was in it', { sessionId, takeMs: Math.round(clip!.ms), sinceMs: Math.round(performance.now() - opened!.at), speechStart: !cutBy, quietMs: Math.round(quietMs), ...voice });
+            if (voice) held?.voiced(voice.voicedMs);
             // A speech start stands against a take that could not be decoded up to its last loud sound.
             const whole = voice && voice.voicedMs !== null && reachesLastSound(clip!.ms, voice.heardMs ?? 0, quietMs);
             const noVoice = !!voice && !voice.spoke && (whole || !!cutBy);
@@ -908,7 +914,6 @@ export function useVoiceConversation(
             if (clip && noVoice && !saysStop) {
               // Read aside all the same: a later "stop" still stops the answer that goes on.
               const over = answerSeqRef.current;
-              held?.voiced(voice!.voicedMs);
               const overAnswer = async (words: string) => {
                 if (overAnswerRef.current.take !== take || !(await stopPhrase(true))?.(words)) return false;
                 const is = stateRef.current;
@@ -934,7 +939,7 @@ export function useVoiceConversation(
               // What the mic heard of the answer itself, when that is what cut it: said there, never sent as theirs.
               const answers = cutBy && !stop && await saysTheAnswer(text, cutBy);
               if (answers && genRef.current === gen) {
-                log.info('voice', 'the take that cut the answer holds the answer\'s own words: nothing is sent', { sessionId, chars: text.length });
+                tellTake((row) => log.info('voice', 'the take that cut the answer holds the answer\'s own words: nothing is sent', row), { sessionId, chars: text.length }, held, text);
                 showAside(mine, { note: notSentNote(text.trim()), words: text.trim() }, sessionId);
                 nothingSaid();
                 return;
@@ -1187,6 +1192,7 @@ export function useVoiceConversation(
     genRef.current++;
     bySoundRef.current = 0;
     overAnswerRef.current = { take: 0, at: 0, between: false };
+    heldForRef.current = null;
     setStoppedReading(null);
     lastReadRef.current = null;
     live().clear();
@@ -1460,6 +1466,7 @@ export function useVoiceConversation(
             // The same take number goes on with a new recording: the sound that opened the old one is not in it.
             if (bySoundRef.current === s.take) bySoundRef.current = 0;
             if (overAnswerRef.current.take === s.take) overAnswerRef.current = { take: 0, at: 0, between: false };
+            if (heldForRef.current?.take === s.take) heldForRef.current = null;
             takeSoundRef.current.begin();
             soFarRef.current = noneSoFar();
             mic.startTake();
