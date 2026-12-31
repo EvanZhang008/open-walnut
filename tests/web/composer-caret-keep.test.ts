@@ -134,6 +134,23 @@ describe('a box drawn away under him after a pause', () => {
     return { doc, fresh }
   }
   it('his caret was in it: the box in its place has it', () => { expect(paused({}).fresh.focused).toBe(true) })
+  it('his caret comes back where he had moved it since his last letter', () => {
+    const doc = new FakeDoc()
+    stop = initComposerCaretKeep({ doc: doc as unknown as Document, now: () => 0 })
+    const old = new FakeBox(doc, 'decision:a')
+    doc.fire('input', old)
+    old.focus()
+    // Home, or a press inside his words: neither is an input.
+    old.selectionStart = old.selectionEnd = 0
+    caretGoesWith(old as unknown as HTMLTextAreaElement, 100)
+    old.isConnected = false
+    doc.activeElement = doc.body
+    const fresh = new FakeBox(doc, 'decision:a')
+    const put: number[][] = []
+    fresh.setSelectionRange = ((from: number, to: number) => { put.push([from, to]) }) as typeof fresh.setSelectionRange
+    caretBackOnMount(fresh as unknown as HTMLTextAreaElement, 200)
+    expect(put).toEqual([[0, 0]])
+  })
   it('his caret was elsewhere: it stays there', () => { expect(paused({ caretIn: false }).fresh.focused).toBe(false) })
   it('one that comes much later takes nothing', () => { expect(paused({ after: KEEP_MS + 1 }).fresh.focused).toBe(false) })
   it('one that could not take the caret as it came has it at his next key', () => {

@@ -439,9 +439,9 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
   };
 }
 
-/** A composer about to leave the page: what the person typed in it a while ago is still his place when his caret is in it. */
+/** A composer about to leave the page with the person's caret in it: his place still, however long ago he typed, and where the caret stands now (Home or a press in his words moved it with no input). */
 export function caretGoesWith(box: HTMLTextAreaElement | null, now = clock()): void {
-  if (box && typed?.box === box && box.ownerDocument.activeElement === box) typed.gone = now;
+  if (box && typed?.box === box && box.ownerDocument.activeElement === box) typed = { ...typed, gone: now, start: box.selectionStart, end: box.selectionEnd };
 }
 
 /** A composer just mounted: take the caret back when it replaces the box the person typed in. */
