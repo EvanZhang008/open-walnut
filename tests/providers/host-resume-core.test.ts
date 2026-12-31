@@ -189,6 +189,41 @@ describe('resume records', () => {
     expect(fs.existsSync(file)).toBe(false)
   })
 
+  it('the stop kept beside a session stays when its command goes, and is the first look at it', async () => {
+    const hr = make()
+    const mark = { id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', at: now, found: { pid: 4242, startTime: '900' } }
+    const big = ['claude', 'x'.repeat(8_000)]
+    hr.remember(SID, { args: big, cwd: '/w' })
+    hr.noteStop(SID, mark)
+    hr.noteStop(SID, { ...mark, at: now + 5_000, found: null })
+    expect(hr.stopOf(SID)).toEqual(mark)
+    // A command too large to keep: the record is written without it.
+    hr.remember(SID, { args: ['claude', 'x'.repeat(600_000)], cwd: '/w' })
+    expect([hr.recall(SID), hr.stopOf(SID)]).toEqual([null, mark])
+    // One a prune takes out.
+    hr.remember(SID, { args: big, cwd: '/w' })
+    fs.utimesSync(path.join(dir, `${SID}.json`), now / 1000, now / 1000)
+    now += 31 * 24 * 60 * 60 * 1000
+    await hr.prune()
+    expect(JSON.parse(fs.readFileSync(path.join(dir, `${SID}.json`), 'utf8')).args).toEqual([])
+    expect(hr.stopOf(SID)).toEqual(mark)
+  })
+
+  it('a session with no record keeps its stop all the same, until a prune takes it by age', async () => {
+    const hr = make()
+    const mark = { id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', at: now, found: null }
+    hr.noteStop(SID, mark)
+    expect(make().stopOf(SID)).toEqual(mark)
+    expect([hr.recall(SID), hr.originOf(SID)]).toEqual([null, null])
+    // A record made later takes it over.
+    hr.remember(SID, { args: ['claude'], cwd: '/w' })
+    expect(JSON.parse(fs.readFileSync(path.join(dir, `${SID}.json`), 'utf8')).stop).toEqual(mark)
+    for (const f of fs.readdirSync(dir)) fs.utimesSync(path.join(dir, f), now / 1000, now / 1000)
+    now += 184 * 24 * 60 * 60 * 1000
+    await hr.prune()
+    expect(fs.readdirSync(dir)).toEqual([])
+  })
+
   // Before the boot adopted the running sessions every one counts as running: a prune then removes
   // nothing, and must not use up the day's turn, or a host restarted daily would never prune.
   it('the day\'s prune waits for the boot to know what runs', async () => {

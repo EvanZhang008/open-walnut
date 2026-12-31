@@ -43,9 +43,12 @@ async function host(dir: string, service: boolean) {
   const signals: Array<[number, string]> = []
   const versions = new Map<string, number>()
   const answers: Array<Record<string, unknown>> = []
+  /** What the OS says of a process (unread: undefined is the session's own start), and a worker the registry does not hold. */
+  const os_: { start?: string | null; line: string | null; outside: boolean } = { line: null, outside: false }
+  const disables: Array<string | undefined> = []
   const cron = {
     get: (sid: string) => store.get(sid),
-    disable: (sid: string, id?: string) => controller.disable(sid, id),
+    disable: (sid: string, id?: string) => { disables.push(id); return controller.disable(sid, id) },
   }
   vi.spyOn(process, 'kill').mockImplementation(((pid: number, sig?: string | number) => {
     if (sig !== 0) throw new Error(`no real signal here (${String(sig)} to ${pid})`)
@@ -54,10 +57,11 @@ async function host(dir: string, service: boolean) {
   }) as typeof process.kill)
   const stop = createDaemonSessionStop({
     SERVICE_MODE: false, sessions, cronRuntime: () => (service ? cron : null), hostResume, daemonBootId: () => BOOT, sessionStartGate: gate, sessionStopVersions: versions,
-    acp: { heldBy: () => null }, servedStopRefusal: () => null,
+    acp: { heldBy: () => (os_.outside ? { pid: null } : null) }, engines: { engineOf: () => null }, servedStopRefusal: () => null,
     isProcessGroupAlive: (pid: number) => alive.has(pid),
     killProcessGroup: (pid: number, sig: string) => { signals.push([pid, sig]); if (!stubborn.has(pid)) alive.delete(pid) },
-    readStartTimeAsync: async (pid: number) => [...sessions.values()].find((s) => s.pid === pid)?.startTime ?? null,
+    commandLineOf: async () => os_.line, cliArgvFiles: { spawnedForms: (a: string[]) => ({ forms: [a.slice(1)], files: [] }) },
+    readStartTimeAsync: async (pid: number) => os_.start !== undefined ? os_.start : [...sessions.values()].find((s) => s.pid === pid)?.startTime ?? null,
     reapSession: (sid: string) => { const s = sessions.get(sid); if (s) s.state = 'dead' },
     persistRegistry: () => {}, persistRegistryDurable: async () => {}, cancelTurnRetry: () => {}, wsId: () => 1,
     setTimeout: (fn: () => void) => setImmediate(fn), logMsg: () => {},
@@ -65,7 +69,7 @@ async function host(dir: string, service: boolean) {
     sendError: (_ws: unknown, _id: unknown, error: string) => { answers.push({ ok: false, error }) },
   } as never)
   return {
-    store, hostResume, sessions, alive, stubborn, signals, versions, gate,
+    store, hostResume, sessions, alive, stubborn, signals, versions, gate, os: os_, disables,
     disable: cron.disable,
     at: (ms: number) => { now = ms },
     /** A CLI of the session runs as `pid` now, in place of the one before. */
@@ -130,10 +134,44 @@ describe.each([['a service', true], ['no service', false]] as const)('a stop ask
     h.runs(OLD_PID)
     h.stubborn.add(OLD_PID)
     expect(await h.stop(STOP)).toMatchObject({ ok: false })
+    const [mark, version] = [h.hostResume.stopOf(SID), h.versions.get(SID)!]
     h.stubborn.clear()
     h.signals.length = 0
+    h.at(NOW + 60_000)
     expect(await h.stop(STOP)).toEqual({ ok: true, stopped: true })
     expect(h.signals).toEqual([[OLD_PID, 'SIGINT']])
+    // As at its first try: a start on its way is superseded and supervision goes off. What it first found stands.
+    expect(h.versions.get(SID)).toBe(version + 1)
+    expect(h.disables).toEqual(service ? [STOP, STOP] : [])
+    expect(h.hostResume.stopOf(SID)).toEqual(mark)
+    expect(mark).toEqual({ id: STOP, at: expect.any(Number), found: { pid: OLD_PID, startTime: String(OLD_PID), bootId: BOOT } })
+  })
+
+  it.each([
+    ['taken over after a restart of the host\'s Walnut server', {}],
+    ['spawned by this one', { spawnTs: NOW - 60_000 }],
+  ])('a process whose start could not be read the first time, %s: the same stop ends it once it can', async (_name, over) => {
+    h.runs(OLD_PID, { startTime: null, args: ['claude', '-p', '--resume', SID], ...over })
+    h.os.start = null
+    expect(await h.stop(STOP)).toMatchObject({ ok: false, error: expect.stringContaining('identity is unknown') })
+    // Still unread: it is refused again, never answered as done while the process works on.
+    expect(await h.stop(STOP)).toMatchObject({ ok: false })
+    expect(h.signals).toEqual([])
+    Object.assign(h.os, { start: '900', line: `claude -p --resume ${SID}` })
+    expect(await h.stop(STOP)).toEqual({ ok: true, stopped: true })
+    expect(h.alive.has(OLD_PID)).toBe(false)
+  })
+
+  it('something the registry does not hold is noted as not known, so once it does it goes by time', async () => {
+    h.os.outside = true
+    await h.stop(STOP)
+    const mark = h.hostResume.stopOf(SID)!
+    expect(mark).toEqual({ id: STOP, at: expect.any(Number) })
+    h.os.outside = false
+    h.runs(OLD_PID, { spawnTs: mark.at - 5_000 })
+    expect(await h.stop(STOP)).toEqual({ ok: true, stopped: true })
+    h.runs(NEW_PID, { spawnTs: mark.at + 5_000 })
+    expect(await h.stop(STOP)).toMatchObject({ noop: true, running: true, pid: NEW_PID })
   })
 
   it('a start queued before it lands first and counts; with nothing at work the one behind it is not superseded', async () => {
@@ -181,9 +219,22 @@ describe('whether a process was started after a stop', () => {
     const found = (startTime: string | null): StopDone => ({ at: NOW, found: { pid: NEW_PID, startTime, bootId: BOOT } })
     expect(since(found('900'), NOW + 1)).toBe(false)
     expect(since(found('100'), NOW - 1)).toBe(true)
-    // Its start was not read then: by time.
-    expect(since(found(null), NOW + 1)).toBe(true)
-    expect(since(found(null), NOW - 1)).toBe(false)
+  })
+
+  it('takes the same pid of the same boot for the same process while a start is unread, unless this server spawned it since', () => {
+    const found = (startTime: string | null, bootId?: string): StopDone => ({ at: NOW, found: { pid: NEW_PID, startTime, ...(bootId ? { bootId } : {}) } })
+    const now = (startTime: string | null, startedAt: number | null = null, exact = false) => ({ pid: NEW_PID, startTime, bootId: BOOT, startedAt, exact })
+    for (const [then, at] of [[null, '900'], ['900', null], [null, null]] as const) expect(startedAfterStop(found(then, BOOT), now(at))).toBe(false)
+    // What the OS says of a start is right to a second or two only, so it proves nothing by itself.
+    expect(startedAfterStop(found(null, BOOT), now('900', NOW + 1_000))).toBe(false)
+    expect(startedAfterStop(found(null, BOOT), now(null, NOW + 1, true))).toBe(true)
+    expect(startedAfterStop(found(null, BOOT), now(null, NOW - 1, true))).toBe(false)
+  })
+
+  it('takes no process of another boot for the one it stopped, the same pid and start included', () => {
+    const mark: StopDone = { at: NOW, found: { pid: NEW_PID, startTime: '900', bootId: 'boot-0' } }
+    expect(since(mark, NOW - 1)).toBe(true)
+    expect(since({ ...mark, found: { ...mark.found!, bootId: BOOT } }, NOW - 1)).toBe(false)
   })
 })
 

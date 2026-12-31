@@ -11,6 +11,7 @@ function machine(o: { live: boolean; start?: EngineStartRefusal; op?: string }) 
   const ops: string[] = []
   const engines = createEngineDirect({
     engineOf: () => ROW, stopWorker: async () => {}, heldBy: () => (o.live ? { pid: 7 } : null), lastStop: () => undefined,
+    startOf: () => null, bootId: () => undefined, marks: { noteStop: () => {}, stopOf: () => null },
     turnOf: () => (o.live ? { active: false, control: false, ended: 0, leftRunning: false } : null),
     startAgain: async () => (o.start ? { ok: false, error: 'no', errorKind: o.start } : { ok: true }),
     runOp: async (_cmd, op) => {

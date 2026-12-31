@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import { argvNamesSession, clearTurnRetryStreak } from './daemon-core.js'
 import type { StopMark, createHostResume } from './host-resume-core.js'
 import { LEFTOVER_STOP_BUDGET_MS, cliStartMs, hostBootTimeSec, leftoverOf, parsePgid, type createDaemonLeftoverGroup } from './daemon-leftover-group.js'
+import type { createEngineDirect } from './engine-direct.js'
 import type { createCliArgvFiles } from './cli-argv-files-core.js'
 import type { SessionData, SessionGate, DaemonCronRuntime } from './daemon-session-types.js'
 import type { DaemonLog, DaemonReplies } from './daemon-module-deps.js'
@@ -41,6 +42,8 @@ export interface DaemonSessionStopDeps<W extends object> extends DaemonReplies<W
   acpRuntimeOwner: (runtimeId: string) => string | undefined
   /** The runtime's ACP workers (acp-daemon.ts): what it holds for `sid`, and its strict stop. */
   acp: { heldBy: (sid: string) => { pid: number | null } | null; acpStop: (sid: string, opts: { strict: true }) => Promise<void> }
+  /** Sessions of another engine by their record id, and their stop (engine-direct.ts). */
+  engines: Pick<ReturnType<typeof createEngineDirect>, 'engineOf' | 'stop'>
   servedStopRefusal: (sid: string, home: string, judged?: boolean) => { reason: string; detail?: string } | null
   isProcessGroupAlive: (pgid: number) => boolean
   killProcessGroup: (pid: number, signal: NodeJS.Signals) => unknown
@@ -81,8 +84,11 @@ export interface ProcessNow { pid: number; startTime: string | null; bootId?: st
 
 /**
  * Whether the process that runs now was started after `stop`, so that stop, asked again, is not about it.
- * By identity where the stop kept what it found, else by time. Only a process that cannot be newer is the
- * stop's: one whose start cannot be told is left running, since ending it may lose work asked for since.
+ * By identity where the stop kept what it found: the same pid of the same boot is the process it was asked
+ * for unless something proves otherwise, a start read both times that differs or a spawn of this server's own
+ * after the stop. A start that could not be read proves nothing, so that process is still the stop's to end.
+ * Else by time, and only a process that cannot be newer is the stop's: one whose start cannot be told is left
+ * running, since ending it may lose work asked for since.
  */
 export function startedAfterStop(stop: StopDone, now: ProcessNow): boolean {
   const { found } = stop
@@ -90,13 +96,14 @@ export function startedAfterStop(stop: StopDone, now: ProcessNow): boolean {
   if (found) {
     if (found.pid !== now.pid || (found.bootId && now.bootId && found.bootId !== now.bootId)) return true
     if (found.startTime && now.startTime) return found.startTime !== now.startTime
+    return now.exact && stop.at !== undefined && now.startedAt !== null && now.startedAt > stop.at
   }
   if (stop.at === undefined || now.startedAt === null) return true
   return now.exact ? now.startedAt > stop.at : now.startedAt + OS_START_SLACK_MS >= stop.at
 }
 
 export function createDaemonSessionStop<W extends object>(deps: DaemonSessionStopDeps<W>) {
-  const { SERVICE_MODE, SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, sessions, cliArgvFiles, cronRuntime, hostResume, daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds, walnutOfHome, acpRuntimeOwner, acp, servedStopRefusal, isProcessGroupAlive, killProcessGroup, leftoverGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable, deriveSessionProtection, hasRecentSchedulerFiring, cancelTurnRetry, wsId, setTimeout, logMsg, sendOk: sendOkFrame, sendError: sendErrorFrame } = deps
+  const { SERVICE_MODE, SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, sessions, cliArgvFiles, cronRuntime, hostResume, daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds, walnutOfHome, acpRuntimeOwner, acp, engines, servedStopRefusal, isProcessGroupAlive, killProcessGroup, leftoverGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable, deriveSessionProtection, hasRecentSchedulerFiring, cancelTurnRetry, wsId, setTimeout, logMsg, sendOk: sendOkFrame, sendError: sendErrorFrame } = deps
 
   // The answers of a stop the daemon asked itself (stopInHandedOverHome), by its stand-in socket; every other goes out.
   const ownAnswers = new WeakMap<object, StopAnswerTo>()
@@ -185,6 +192,17 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
       })
     }
     const stopId = cmd.reason === 'maintenance' ? undefined : cmd.stopRequestId as string | undefined
+    // One of another engine is no process of this registry: its worker is ended, by the same rule, and only
+    // for the Walnut that started it.
+    const engine = stopId ? engines.engineOf(sid) : null
+    if (stopId && engine) {
+      if (typeof cmd.home === 'string' && walnutOfHome(cmd.home) !== (acpRuntimeOwner(engine.runtimeId) ?? walnutOfHome(engine.home))) {
+        logMsg('info', 'cmdStop: stop refused for an engine session another Walnut started', { sid, initiator: cmd.initiator })
+        return sendOk(ws, id, { stopped: false, reason: 'not_owned', detail: 'other_walnut' })
+      }
+      const r = await engines.stop(engine, stopId)
+      return r.ok ? sendOk(ws, id, r.fields) : sendError(ws, id, r.error, { errorKind: r.errorKind })
+    }
     // A stop this host recorded before, asked again (the server that was away sends the one its companion
     // made here): it ends what ran when it was asked, once. Judged inside the gate, so a start queued
     // before it lands first and counts. What was started since is not this stop's: nothing changes then,

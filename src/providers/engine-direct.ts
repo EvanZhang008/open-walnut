@@ -14,6 +14,8 @@
  * journal is also what the server reads when it is back, so the turn shows there as one it asked for itself.
  */
 import { ACP_STEER_PREFIX, ACP_PROMPT_PREFIX } from './marker-find-core.js'
+import { startedAfterStop } from './daemon-session-stop.js'
+import type { StopMark } from './host-resume-core.js'
 import type { TurnNow } from './session-act-core.js'
 import type { PendingPermissionSnapshot, WorkerError, WorkerStateSnapshot } from './acp-worker/protocol.js'
 import { permissionOptionFor } from './acp-permission-option.js'
@@ -79,6 +81,11 @@ export interface EngineDirectDeps {
   stopWorker: (runtimeId: string) => Promise<void>
   /** What this process manager still holds of a worker (its process group's id), or null. */
   heldBy: (runtimeId: string) => { pid: number | null } | null
+  /** The OS start time of the worker that runs now, once read. */
+  startOf: (runtimeId: string) => string | null
+  bootId: () => string | undefined
+  /** The last stop of each session here and what it found (host-resume-core.ts), by its record id. */
+  marks: { noteStop: (sid: string, mark: StopMark) => void; stopOf: (sid: string) => StopMark | null }
   turnOf: (runtimeId: string) => { active: boolean; control: boolean; ended: number; leftRunning: boolean } | null
   /** Which of `ids` the worker's journal shows as taken. */
   taken: (runtimeId: string, ids: string[]) => Promise<{ found: string[]; complete: boolean; size: number; scanned: number }>
@@ -215,22 +222,57 @@ export function createEngineDirect(deps: EngineDirectDeps) {
     return { wrote: 'ok', response: r.ok ? { subtype: 'success', response: {} } : null }
   }
 
-  /** The session's own stop: answered once nothing of the worker runs. */
-  function stop(row: EngineRow): Promise<EngineAnswer> {
-    stops.set(row.runtimeId, (stops.get(row.runtimeId) ?? 0) + 1)
+  /**
+   * The session's own stop: answered once nothing of the worker runs. By its id (`stopRequestId`) it ends what
+   * ran when it was asked, once, as a Claude session's does (daemon-session-stop.ts cmdStop): asked again by the
+   * server that was away, a worker started since is left alone, and nothing about it changes.
+   */
+  function stop(row: EngineRow, stopRequestId: string): Promise<EngineAnswer> {
+    const mark = deps.marks.stopOf(row.sid)
+    if (mark?.id === stopRequestId) return deps.gate(row.runtimeId, async () => sinceThatStop(row, mark) ?? await endWorker(row))
+    supersede(row)
     return deps.gate(row.runtimeId, async () => {
-      if (!deps.heldBy(row.runtimeId)) return { ok: true, fields: { stopped: true, noop: true, reason: 'not_running' } }
-      try { await deps.stopWorker(row.runtimeId) } catch (err) {
-        return { ok: false, errorKind: 'not_confirmed', error: `stop: ${(err as Error).message}` }
+      const held = deps.heldBy(row.runtimeId)
+      // One still being taken over has no pid to know it by: not noted, so this stop asked again ends it.
+      if (!held || held.pid !== null) {
+        const bootId = deps.bootId()
+        deps.marks.noteStop(row.sid, { id: stopRequestId, at: deps.now(), found: held?.pid ? { pid: held.pid, startTime: deps.startOf(row.runtimeId), ...(bootId ? { bootId } : {}) } : null })
       }
-      const until = deps.now() + STOP_WAIT_MS
-      while (deps.heldBy(row.runtimeId)) {
-        if (deps.now() >= until) return { ok: false, errorKind: 'not_confirmed', error: 'stop: the engine has not ended yet' }
-        await deps.sleep(50)
-      }
-      deps.log('info', 'engine direct: session stopped', { sid: row.sid, runtimeId: row.runtimeId })
-      return { ok: true, fields: { stopped: true } }
+      return endWorker(row)
     })
+  }
+
+  /** A delivery that waited behind this stop starts nothing. */
+  function supersede(row: EngineRow): void {
+    stops.set(row.runtimeId, (stops.get(row.runtimeId) ?? 0) + 1)
+  }
+
+  /** The answer of a stop carried out here before, or null when what runs was there then (its first try failed). */
+  function sinceThatStop(row: EngineRow, mark: StopMark): EngineAnswer | null {
+    const held = deps.heldBy(row.runtimeId)
+    if (!held) return { ok: true, fields: { stopped: true, noop: true, reason: 'stop_already_done', running: false } }
+    if (held.pid === null) return { ok: false, errorKind: 'not_confirmed', error: 'stop: the engine is still being taken over' }
+    if (!startedAfterStop(mark, { pid: held.pid, startTime: deps.startOf(row.runtimeId), bootId: deps.bootId(), startedAt: null, exact: false })) {
+      supersede(row)
+      return null
+    }
+    deps.log('info', 'engine direct: this stop was carried out here before; what was started since is left alone', { sid: row.sid, runtimeId: row.runtimeId, stopRequestId: mark.id, pid: held.pid })
+    return { ok: true, fields: { stopped: true, noop: true, reason: 'stop_already_done', running: true } }
+  }
+
+  /** The gate held. */
+  async function endWorker(row: EngineRow): Promise<EngineAnswer> {
+    if (!deps.heldBy(row.runtimeId)) return { ok: true, fields: { stopped: true, noop: true, reason: 'not_running' } }
+    try { await deps.stopWorker(row.runtimeId) } catch (err) {
+      return { ok: false, errorKind: 'not_confirmed', error: `stop: ${(err as Error).message}` }
+    }
+    const until = deps.now() + STOP_WAIT_MS
+    while (deps.heldBy(row.runtimeId)) {
+      if (deps.now() >= until) return { ok: false, errorKind: 'not_confirmed', error: 'stop: the engine has not ended yet' }
+      await deps.sleep(50)
+    }
+    deps.log('info', 'engine direct: session stopped', { sid: row.sid, runtimeId: row.runtimeId })
+    return { ok: true, fields: { stopped: true } }
   }
 
   /** The answer to a permission request the engine waits on: the option named, else its own allow or reject. */

@@ -1708,6 +1708,8 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     turnOf,
     journalPathFor,
     heldBy,
+    /** The OS start time of the worker running as `sid`, once read. */
+    startOf: (sid: string): string | null => workers.get(sid)?.start ?? null,
     listWorkers,
     startupRepair,
     holdingWorkers,

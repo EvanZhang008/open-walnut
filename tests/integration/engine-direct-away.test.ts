@@ -327,6 +327,31 @@ describe.skipIf(!BUN)('a session of another engine while its server is away (a r
     expect(given(plain, 'carry on with the shed')).toBe(1)
   }, 200_000)
 
+  it('the server back sends the stop it took once more, by its id: the worker started since works on, and a new stop ends it', async () => {
+    await macLeaves()
+    const away = await stop(plain)
+    const up = await resume(plain, 'qm-once-1', 'carry on with the fence')
+    expect(up).toMatchObject({ ok: true, pid: expect.any(Number) })
+    await idle(plain)
+    await macComes()
+    await macTakes()
+    const byServer = (stopRequestId: string) => macCall({ cmd: 'stop', sid: plain.sid, reason: 'user', stopRequestId, home: HOME, initiator: 'human' })
+    const works = () => { try { process.kill(up.pid, 0); return true } catch { return false } }
+    expect(await byServer(away)).toMatchObject({ ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: true })
+    expect(works()).toBe(true)
+    expect((await macCall({ cmd: 'acpState', sid: plain.rid })).ok).toBe(true)
+    const kept = JSON.parse(fs.readFileSync(path.join(dir, 'resume-records', `${plain.sid}.stop.json`), 'utf8'))
+    expect(kept).toMatchObject({ id: away, found: { pid: expect.any(Number) } })
+    expect(kept.found.pid).not.toBe(up.pid)
+    expect(await byServer(randomUUID())).toMatchObject({ ok: true, stopped: true })
+    expect(works()).toBe(false)
+    // Left as the next case finds it: at work, its server here.
+    await macLeaves()
+    expect(await resume(plain, 'qm-once-2', 'and the gate', null)).toMatchObject({ ok: true })
+    await idle(plain)
+    await macComes()
+  }, 200_000)
+
   it.each([['its control', 'by-control', 'agent-full-access'], ['a mode of its own', 'by-mode', 'agent'], ['the narrower one again', 'by-mode', 'read-only']])('an engine that moved to another mode itself (%s) is started again in that one', async (_how, by, to) => {
     await macCall({ cmd: 'acpState', sid: plain.rid })
     expect(await send(plain, `qm-moves-${to}-${by}`, `engine-moves-mode ${by} ${to}`)).toMatchObject({ ok: true })

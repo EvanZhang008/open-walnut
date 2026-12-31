@@ -78,7 +78,10 @@ export interface HostResume {
   originOf(sid: string): { home?: string; task?: string } | null
   /** Drop records nothing touched for half a year, and the command of those untouched for 30 days, never a running session's. How many went. */
   prune(): Promise<number>
-  /** Keep the stop about to be carried out; the first time a stop looked stands. No record of the session: not kept. */
+  /**
+   * Keep the stop about to be carried out; the first time a stop looked stands. In the session's record, or
+   * beside where that would be when there is none (a session of another engine has no command to keep here).
+   */
   noteStop(sid: string, mark: StopMark): void
   stopOf(sid: string): StopMark | null
   /** The argv that resumes `sid` in `mode`, built from the last spawn's argv. */
@@ -188,8 +191,18 @@ export function createHostResume(deps: HostResumeDeps): HostResume {
     return { ...(rec.home ? { home: rec.home } : {}), ...(rec.task ? { task: rec.task } : {}) }
   }
 
+  /** The mark of a session that has no record. A prune takes it by age, as every file here. */
+  function markFileOf(sid: string): string {
+    return path.join(dir, sid + '.stop.json')
+  }
+
+  function readMark(sid: string): Partial<StopMark> | undefined {
+    if (!SID_RE.test(sid)) return undefined
+    try { return JSON.parse(fs.readFileSync(markFileOf(sid), 'utf8')) as Partial<StopMark> } catch { return undefined }
+  }
+
   function stopOf(sid: string): StopMark | null {
-    const stop = read(sid)?.stop
+    const stop = read(sid)?.stop ?? readMark(sid)
     if (!stop || typeof stop.id !== 'string' || typeof stop.at !== 'number') return null
     const f = stop.found
     const known = f === null || (!!f && typeof f.pid === 'number' && (f.startTime === null || typeof f.startTime === 'string'))
@@ -197,9 +210,12 @@ export function createHostResume(deps: HostResumeDeps): HostResume {
   }
 
   function noteStop(sid: string, mark: StopMark): void {
+    if (!SID_RE.test(sid) || stopOf(sid)?.id === mark.id) return
     const rec = read(sid)
-    if (!rec || rec.stop?.id === mark.id) return
-    try { put(fileOf(sid), JSON.stringify({ ...rec, stop: mark })) } catch (err) {
+    try {
+      if (!rec) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+      put(rec ? fileOf(sid) : markFileOf(sid), JSON.stringify(rec ? { ...rec, stop: mark } : mark))
+    } catch (err) {
       deps.log('warn', 'host resume: could not keep the stop of a session', { sid, stopRequestId: mark.id, error: (err as Error).message })
     }
   }

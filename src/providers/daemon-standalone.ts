@@ -3260,6 +3260,9 @@ const engines = createEngineDirect({
   startAgain: (runtimeId, sid) => acpSessions.startAgain(runtimeId, sid),
   stopWorker: (runtimeId) => acp.acpStop(runtimeId),
   heldBy: (runtimeId) => acp.heldBy(runtimeId),
+  startOf: (runtimeId) => acp.startOf(runtimeId),
+  bootId: () => daemonBootId,
+  marks: hostResume,
   turnOf: (runtimeId) => acp.turnOf(runtimeId),
   taken: (runtimeId, ids) => findDeliveryMarkers(acp.journalPathFor(runtimeId), ids, undefined, undefined, journalMarks),
   gate: (runtimeId, run) => sessionStartGate.run(runtimeId, run),
@@ -4620,7 +4623,7 @@ async function controlEngine(ws: ServerWebSocket<WsData>, id: number, cmd: Recor
   if (!stopRequestId || !requestedAt) return sendError(ws, id, STOP_NEEDS, { errorKind: 'bad_request' })
   offlineHost.noteStop(row.home, row.sid, { id: stopRequestId, requestedAt })
   logMsg('info', 'leader.control: stopping an engine session for the companion', { sid: row.sid, epoch: cmd.epoch, stopRequestId })
-  const r = await engines.stop(row)
+  const r = await engines.stop(row, stopRequestId)
   if (r.ok) return sendOk(ws, id, r.fields)
   sendError(ws, id, r.error, { errorKind: r.errorKind })
 }
@@ -7452,7 +7455,7 @@ const sessionStop = createDaemonSessionStop({ SERVICE_MODE, SESSION_IDLE_WARNING
   sessions, cliArgvFiles, cronRuntime: () => cronRuntime, hostResume, daemonBootId: () => daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds,
   walnutOfHome, servedStopRefusal, isProcessGroupAlive, killProcessGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable,
   leftoverGroup,
-  acpRuntimeOwner, acp: { heldBy: (sid) => acp.heldBy(sid), acpStop: (sid, opts) => acp.acpStop(sid, opts) },
+  acpRuntimeOwner, acp: { heldBy: (sid) => acp.heldBy(sid), acpStop: (sid, opts) => acp.acpStop(sid, opts) }, engines,
   deriveSessionProtection: (session, sid, now) => deriveSessionProtection(session, sid, now),
   hasRecentSchedulerFiring: (sid, withinMs) => hasRecentSchedulerFiring(sid, withinMs),
   cancelTurnRetry: (sid, reason) => cancelTurnRetry(sid, reason),
