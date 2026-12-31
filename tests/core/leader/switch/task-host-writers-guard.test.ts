@@ -96,6 +96,8 @@ const KNOWN: Record<string, string[]> = {
     'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
     'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
     'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
+    // callOff: a message handed to the current session leaves the cancelled switch once delivered, or the error says why not; no host is written.
+    'src/core/sessions/engine-switch.ts updateTaskRaw',
     // handOver: since when the new session is starting (starting_since), before it starts; no host is written.
     'src/core/sessions/engine-switch.ts updateTaskRaw',
     'src/core/sessions/engine-switch.ts updateTaskRaw',
