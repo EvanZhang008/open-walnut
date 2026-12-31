@@ -11,19 +11,27 @@
  *     again after the process died between the CLI and its record;
  *   - nothing starts on another host, for a primary that cannot take it over, past the claim's limit,
  *     or for a companion that lost the lead; each says nothing was started;
+ *   - a session whose record waits for its task is answered by the machine's own server (its real local calls,
+ *     by its own view of the leader) while the primary is back, and every other session by the primary;
  *   - the start is a `run: 'task'` record the primary drains, and leader.sessions lists it until then.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
+import http from 'node:http'
+import type net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { WebSocket } from 'ws'
-import { BUN, cleanupFollowerTwins, cmd, connectWs, lines, spawnFollowerTwin, waitFor, type Daemon } from '../helpers/follower-twin-rig.js'
+import { BUN, cleanupFollowerTwins, cmd, connectWs, gatewayCall, lines, linkFollower, nextFrameId, spawnFollowerTwin, startMockSession, waitFor, type Daemon } from '../helpers/follower-twin-rig.js'
 import { startCompanionBridge, type CompanionBridge } from '../helpers/companion-bridge-rig.js'
 import { MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
 import { buildRoutineSpawnTemplate } from '../../src/providers/spawn-template.js'
 import { compactHookArgs } from '../../src/providers/hook-files.js'
+import { createLocalCalls } from '../../src/replica/local-calls.js'
+import { presenceOf } from '../../src/replica/presence.js'
+import { setSelfApiRoot } from '../../src/lib/self-api-root.js'
+import type { FollowerView } from '../../src/host-server/daemon-link.js'
 
 const HOME = '/fixture/marina-home'
 const WALNUT = 'w-marina'
@@ -214,4 +222,70 @@ describe.skipIf(!BUN)('the companion starts a task\'s session on its own machine
     expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1)
     expect([a, b].find((x) => !x.ok)).toMatchObject({ errorKind: 'needs_leader', detail: { why: 'machine_full' }, nothingStarted: true })
   }, 60_000)
+
+  it('the primary is back and leaves the start waiting for its task: that session is answered here, by this machine\'s own server, and another by the primary', async () => {
+    const r = await rig()
+    const sid = randomUUID()
+    expect(await r.start({ sid })).toMatchObject({ ok: true })
+    await waitFor(() => r.clis().length > 0, 20_000, 'the CLI')
+
+    const mac = await r.mac()
+    const beat = setInterval(() => { try { mac.send(JSON.stringify({ id: 0, cmd: 'ping' })) } catch { /* closed */ } }, T / 4)
+    expect(await cmd(mac, { cmd: 'leader.claim', home: HOME, walnutId: WALNUT })).toMatchObject({ ok: true, holder: 'primary' })
+    const macAsked: string[] = []
+    mac.on('message', (data) => {
+      const m = JSON.parse(String(data))
+      if (m.ev !== 'gateway-request') return
+      macAsked.push(String(m.payload?.args?.id))
+      mac.send(JSON.stringify({ id: nextFrameId(), cmd: 'gateway-result', relayId: m.relayId, result: { who: 'primary' } }))
+    })
+    // The routes of this machine's own server, as far as this call reads them.
+    const patched: string[] = []
+    const routes = http.createServer((req, res) => {
+      if (req.method === 'PATCH') patched.push(String(req.url))
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ task: { id: 'mtasknew-0002', title: 'Count the ropes', phase: 'IN_PROGRESS' } }))
+    })
+    await new Promise<void>((done) => routes.listen(0, '127.0.0.1', done))
+    setSelfApiRoot(`http://127.0.0.1:${(routes.address() as net.AddressInfo).port}`, { credential: true })
+    let follower: WebSocket | null = null
+    try {
+      expect((await startMockSession({ base, name: r.name, d: r.d, mac, sid: SID_OLD, home: HOME, task: TASK_OLD })).ok).toBe(true)
+      follower = (await linkFollower({ base, name: r.name, d: r.d, mac, home: HOME, walnutId: WALNUT, serverPort: 41_241 })).follower
+      let view = {} as FollowerView
+      const look = async () => (view = await cmd(follower!, { cmd: 'follower.status' }) as unknown as FollowerView)
+      const presence = () => presenceOf({ view: { view, at: Date.now() }, now: Date.now(), suspect: {} })
+      const handle = createLocalCalls({
+        request: (c, params) => cmd(follower!, { cmd: c, ...params }), hostKey: 'newdev', capabilities: () => ['caller-proof-v1'],
+        leaderAnswers: () => presence().answers, localTasks: async () => ({ tasks: new Set<string>(), sessions: new Set<string>() }),
+      })
+      const handed: string[] = []
+      follower.on('message', (data) => { const m = JSON.parse(String(data)); if (m.ev === 'gateway-request') { handed.push(String(m.payload?.args?.id)); void handle(m) } })
+
+      const drained = await cmd(mac, { cmd: 'offline.drain', home: HOME, kinds: [...MAC_DRAINS] })
+      const run = (drained.records as Array<Record<string, unknown>>).find((x) => x.kind === 'session' && x.sid === sid)!
+      expect(run).toMatchObject({ run: 'task', taskId: 'mtasknew-0002' })
+      expect(await cmd(mac, { cmd: 'offline.ack', home: HOME, seqs: [], waits: [run.seq], now: Date.now() })).toMatchObject({ ok: true, remaining: 1 })
+
+      await vi.waitFor(async () => { await look(); expect(presence(), JSON.stringify(view)).toMatchObject({ answers: false, why: 'draining' }) }, { timeout: 15_000, interval: 100 })
+      const own = await gatewayCall(r.d, sid, 'task_update', { id: 'mtasknew-0002', description: 'Half counted' })
+      expect(own.reply, JSON.stringify(own.reply)).toMatchObject({ ok: true, result: { id: 'mtasknew-0002' } })
+      expect(patched).toHaveLength(1)
+      const other = await gatewayCall(r.d, SID_OLD, 'task_update', { id: TASK_OLD, description: 'Painted' })
+      expect(other.reply, JSON.stringify(other.reply)).toMatchObject({ ok: true, result: { who: 'primary' } })
+      expect([handed, macAsked]).toEqual([['mtasknew-0002'], [TASK_OLD]])
+
+      // Its task came: the record is taken, and its next call is the primary's.
+      expect(await cmd(mac, { cmd: 'offline.ack', home: HOME, seqs: [run.seq], now: Date.now() })).toMatchObject({ ok: true, remaining: 0 })
+      await vi.waitFor(async () => { await look(); expect(presence().answers).toBe(true) }, { timeout: 15_000, interval: 100 })
+      expect((await gatewayCall(r.d, sid, 'task_update', { id: 'mtasknew-0002', description: 'All counted' })).reply).toMatchObject({ ok: true, result: { who: 'primary' } })
+      expect(handed).toHaveLength(1)
+    } finally {
+      clearInterval(beat)
+      setSelfApiRoot(null)
+      routes.close()
+      follower?.close()
+      mac.close()
+    }
+  }, 120_000)
 })
