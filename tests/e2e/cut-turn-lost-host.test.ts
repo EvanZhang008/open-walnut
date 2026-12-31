@@ -16,6 +16,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-cut-turn'))
 vi.mock('../../src/utils/session-liveness.js', () => ({ isSessionProcessAlive: async () => true }))
@@ -108,6 +109,7 @@ async function ends(sid: string): Promise<string[]> {
 }
 
 beforeAll(async () => {
+  await endKeptWork()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(path.dirname(TASKS_FILE), { recursive: true })
   await fs.mkdir(path.dirname(SESSIONS_FILE), { recursive: true })
@@ -153,6 +155,8 @@ afterAll(async () => {
     if (v === undefined) delete process.env[k]
     else process.env[k] = v
   }
+  // A record write nobody awaits ends before its folder goes.
+  await endKeptWork()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
 }, 60_000)
 
