@@ -690,11 +690,26 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
 /** Where each line queued for the session is on its way: `taken` by the turn, `written` behind it. A Stop before then keeps his words as not sent, with a Retry, and gives none back. */
 const linesOf = (request: APIRequestContext, sid: string) => async (): Promise<string[]> =>
   ((await (await request.get(`/api/v1/sessions/${sid}/queue`)).json()) as { messages: Array<{ stage: string }> }).messages.map((m) => m.stage)
-/** The session at work on something else, its turn begun: what he sends now waits in its queue. */
-async function worksOn(request: APIRequestContext, sid: string): Promise<void> {
-  const r = await request.post(`/api/v1/sessions/${sid}/messages`, { data: { text: 'slow:900000 Rake the path first.' } })
+/** What the page sends can be kept back a moment. Call it before the page loads. */
+async function sendsHeld(page: Page): Promise<{ hold: () => void; go: () => void }> {
+  let kept: Array<() => void> | null = null
+  const pass = (send: () => void): void => { if (kept) kept.push(send); else send() }
+  await page.routeWebSocket(/\/ws(?:\?|$)/, (ws) => { const server = ws.connectToServer(); ws.onMessage((m) => pass(() => server.send(m))) })
+  await page.route('**/api/v1/human-inbox/*/answer', (r) => pass(() => { void r.continue() }))
+  return { hold: () => { kept = [] }, go: () => { const all = kept ?? []; kept = null; for (const send of all) send() } }
+}
+/**
+ * `answers` waits in the session's queue behind a turn at work on something else. A turn takes the question off the chat's top, so he
+ * answers first and the turn begins before his answer arrives.
+ */
+async function behindATurn(request: APIRequestContext, sid: string, sends: { hold: () => void; go: () => void }, answers: () => Promise<void>): Promise<void> {
+  sends.hold()
+  await answers()
+  const r = await request.post(`/api/v1/sessions/${sid}/messages`, { data: { text: 'slow:900000 Rake the path first.' }, headers: { 'x-walnut-caller-sid': sid } })
   expect(r.status(), await r.text()).toBe(202)
   await expect.poll(linesOf(request, sid), { timeout: 60_000 }).toEqual(['taken'])
+  sends.go()
+  await expect.poll(linesOf(request, sid), { timeout: 30_000 }).toEqual(['taken', 'written'])
 }
 
 // A Stop gives him his unread answer back in the message box. Answered otherwise where it was asked, those words are what he
@@ -713,6 +728,7 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
         await page.setViewportSize({ width, height })
         return panelOf(page, sid)
       }
+      const sends = await sendsHeld(page)
       await isolateUiPrefs(page)
       await pinPageFlags(page, THREADS, [])
       const task = await createTask(request, `Millet ${width} ${STAMP}`), sid = await startSession(request, task, `Millet ready ${width} ${STAMP}`)
@@ -740,12 +756,9 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
         const options = () => pane.getByTestId('session-top').locator(ASKED_OPTIONS).locator('visible=true')
         const input = () => pane.getByRole('textbox', { name: 'Send a message to this session' })
         await expect(options()).toHaveText(q.picks, { timeout: 90_000 })
-        await worksOn(request, q.sid)
         const types = async (words: string) => { const field = pane.getByTestId('session-top').locator('textarea').locator('visible=true').first(); await field.fill(words); await field.press('Enter') }
-        if (q.how === 'typed') await types(q.picks[0]!)
-        else await options().first().click()
+        await behindATurn(request, q.sid, sends, () => (q.how === 'typed' ? types(q.picks[0]!) : options().first().click()))
         await expect(options()).toHaveCount(0, { timeout: 60_000 })
-        await expect.poll(linesOf(request, q.sid), { timeout: 30_000 }).toEqual(['taken', 'written'])
         await pane.locator('.chat-stop-btn-icon').first().click()
         await expect(input()).toHaveValue(new RegExp(`${q.picks[0]}$`), { timeout: 30_000 })
         const back = await input().inputValue()
@@ -783,17 +796,16 @@ test('an answer he took back, two windows open on its task: he answers otherwise
     expect((await request.patch(`/api/tasks/${t.task}`, { data: { threads_on: true } })).ok()).toBe(true)
     const second = await context.newPage(), shown = async (p: Page): Promise<Locator> => { await seedColumns(p, [t.sid]); await loadHome(p); return panelOf(p, t.sid) }
     for (const p of [page, second]) { await p.setViewportSize({ width: 1568, height: 980 }); await isolateUiPrefs(p); await pinPageFlags(p, THREADS, []) }
+    const sends = await sendsHeld(page)
     let one = await shown(page)
     const two = await shown(second)
     // The window opened last is in front, and one behind it draws no frame for a click to wait on.
     await page.bringToFront()
     const input = (panel: Locator) => panel.getByRole('textbox', { name: 'Send a message to this session' }), options = one.getByTestId('session-top').locator(ASKED_OPTIONS).locator('visible=true')
     await expect(options).toHaveText(['The north bed', 'The south bed'], { timeout: 90_000 })
-    await worksOn(request, t.sid)
-    await options.first().click()
+    await behindATurn(request, t.sid, sends, () => options.first().click())
     await expect(options).toHaveCount(0, { timeout: 60_000 })
     await input(two).focus()
-    await expect.poll(linesOf(request, t.sid), { timeout: 30_000 }).toEqual(['taken', 'written'])
     await one.locator('.chat-stop-btn-icon').first().click()
     for (const panel of [one, two]) await expect(input(panel)).toHaveValue(/The north bed$/, { timeout: 30_000 })
     await expect(options).toHaveText(['The north bed', 'The south bed'], { timeout: 60_000 })

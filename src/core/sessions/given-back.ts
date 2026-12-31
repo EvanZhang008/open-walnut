@@ -12,6 +12,8 @@ import { bus, EventNames } from '../event-bus.js';
 import { ASK_OVER } from '../ask-decision.js';
 import { decisionNamedIn, hisOwnMessage, mayAnswer, wentAs } from '../org/thread-answer-facts.js';
 import { answeredAll } from '../org/thread-picked.js';
+import { pickedAlone } from '../org/thread-repick.js';
+import { answeredByHim, validReplies } from '../org/thread-requests.js';
 import { answeredAsk } from '../org/same-question.js';
 import { sameDecisionId } from '../org/ask-id-words.js';
 import type { OrgThread } from '../org/threads-model.js';
@@ -47,11 +49,21 @@ export function heardTakenBack(rows: readonly string[]): void {
 /**
  * The questions his words `m` answered, by name: the one the message keeps, and every one the card `t` keeps as answered by it
  * (thread-picked.ts answeredAll), whichever field he typed in. Words the card took as no answer name none, and its question waits. Pure.
+ *
+ * The card keeps the newest answer alone: a choice he pressed there before it is an answer still (pressedBefore).
  */
 const answeredBy = (t: OrgThread, m: OrgThread['messages'][number]): string[] => {
   if (!hisOwnMessage(m) || !mayAnswer(m) || m.onQuestion?.thanks || m.answers?.stale) return [];
-  return [decisionNamedIn(m) ?? answeredAsk(m), ...answeredAll(t, m).map((r) => r.askId)].filter((id): id is string => !!id);
+  const named = [decisionNamedIn(m) ?? answeredAsk(m), ...answeredAll(t, m).map((r) => r.askId)].filter((id): id is string => !!id);
+  return named.length ? named : pressedBefore(t, m);
 };
+
+/** The questions whose choice `m` pressed in their own field, answered again by him since. Words he typed there are left out: they may be a remark. Pure. */
+function pressedBefore(t: OrgThread, m: OrgThread['messages'][number]): string[] {
+  if (!m.re) return [];
+  const on = m.re === 'opener' ? t.opener : t.messages.find((x) => x.id === m.re);
+  return validReplies(on?.replies).flatMap((r) => (r.kind === 'ask' && r.askId && m.reReplies?.includes(r.name) && answeredByHim(r) && pickedAlone(m, r.options ?? [], r.ask) && Date.parse(r.acted!.at) > Date.parse(m.at) ? [r.askId] : []));
+}
 
 /** The questions the words sent as `row` had answered on these threads, by name: read before they are marked taken back, which clears what the cards keep of it. Pure. */
 export function askedByRow(threads: readonly OrgThread[], row: string): string[] {

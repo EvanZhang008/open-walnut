@@ -13,17 +13,18 @@
  *   every box puts them in front of what it holds (refusedInFront), never over it, and keeps that.
  * - `gone`: `text` is taken out of the draft (drafts.ts takeFromDraft), that paragraph alone, and the attachments
  *   `files` with it: every box of the key, focused or not.
+ * - `holds`: asks each box whether it shows `text` as a paragraph of its own (true), and changes nothing.
  * - `from`: the box that sent, which settles itself.
  */
 export interface DraftSendNews {
-  readonly kind: 'taking' | 'taken' | 'back' | 'gone'; readonly key: string; readonly text: string; readonly since: number; readonly from?: unknown;
+  readonly kind: 'taking' | 'taken' | 'back' | 'gone' | 'holds'; readonly key: string; readonly text: string; readonly since: number; readonly from?: unknown;
   /** `back` with no row of the send's own to keep the words: the stored draft when the refusal came. */
   readonly held?: string;
   /** `gone`: ids of the attachments that go with the words. */
   readonly files?: readonly string[];
 }
 
-/** A listener returns true when its box took words back (`back`). */
+/** A listener returns true when its box took words back (`back`), or shows them (`holds`). */
 type NewsListener = (n: DraftSendNews) => boolean | void;
 const newsListeners = new Set<NewsListener>();
 
@@ -32,7 +33,7 @@ export function onDraftSendNews(cb: NewsListener): () => void {
   return () => { newsListeners.delete(cb); };
 }
 
-/** Every box of the key hears `n`; true when one took words back. */
+/** Every box of the key hears `n`; true when one took words back, or shows them. */
 export function tellDraftNews(n: DraftSendNews): boolean {
   let took = false;
   for (const cb of [...newsListeners]) { try { if (cb(n) === true) took = true; } catch { /* one box never stops another */ } }
@@ -62,3 +63,5 @@ export function withoutWords(typed: string, gone: string): string {
   }
   return typed;
 }
+/** `typed` still holds the paragraph `gone`, exactly as it was put there. */
+export const holdsWords = (typed: string, gone: string): boolean => withoutWords(typed, gone) !== typed;

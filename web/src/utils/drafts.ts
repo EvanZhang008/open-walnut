@@ -28,10 +28,10 @@ import { isDraftKey } from './draft-merge';
 import { readDraftMeta as readMeta, startDraftMirror } from './draft-mirror';
 import { rawLocalStorage } from './ui-prefs-sync';
 import { KEPT_ATTACHMENTS_PREFIX, sendingKept } from './kept-attachments-key';
-import { refusedInFront, tellDraftNews as tell, withoutWords } from './draft-send-news';
+import { holdsWords, refusedInFront, tellDraftNews as tell, withoutWords } from './draft-send-news';
 
 export { isDraftKey } from './draft-merge';
-export { onDraftSendNews, refusedInFront, withoutWords, type DraftSendNews } from './draft-send-news';
+export { holdsWords, onDraftSendNews, refusedInFront, withoutWords, type DraftSendNews } from './draft-send-news';
 
 /** A draft's key: `draft:<kind>:<id>…`, each part the id of what the box belongs to. */
 export function draftKey(kind: string, ...ids: Array<string | number>): string {
@@ -130,11 +130,15 @@ export function draftHolds(key: string): boolean {
 }
 const keptFiles = (key: string): string | null => { try { return localStorage.getItem(KEPT_ATTACHMENTS_PREFIX + key); } catch { return null; } };
 const keptFileList = (key: string): Array<{ id?: string }> => { try { const l: unknown = JSON.parse(keptFiles(key) ?? '[]'); return Array.isArray(l) ? l as Array<{ id?: string }> : []; } catch { return []; } };
-/** Whether the draft still holds `text` as a paragraph of its own, or one of the attachments `files`. */
+/** Whether the draft, in the store or in a box of this page, still holds `text` as a paragraph of its own; with no words, one of the attachments `files`. */
 export const draftHoldsWords = (key: string, text: string, files: readonly string[] = []): boolean =>
-  withoutWords(shownDraft(key), text) !== shownDraft(key) || (!!files.length && keptFileList(key).some((f) => !!f.id && files.includes(f.id)));
-/** Take `text`, that paragraph alone, and the attachments `files` out of the draft: in every box of the key, and in the store where no box shows it. */
-export function takeFromDraft(key: string, text: string, files: readonly string[] = []): void {
+  text.trim() ? holdsWords(shownDraft(key), text) || tell({ kind: 'holds', key, text, since: Number.POSITIVE_INFINITY }) : keptFileList(key).some((f) => !!f.id && files.includes(f.id));
+/**
+ * Take `text`, that paragraph alone, and the attachments `came` with it out of the draft: in every box of the key, and in the store
+ * where no box shows it. Beside words he changed since, the attachments are his own too, and only those another page took out go.
+ */
+export function takeFromDraft(key: string, text: string, came: readonly string[] = []): void {
+  const files = draftHoldsWords(key, text, came) ? came : came.filter((id) => !keptFileList(key).some((f) => f.id === id));
   tell({ kind: 'gone', key, text, since: Number.POSITIVE_INFINITY, files });
   const stored = shownDraft(key), next = withoutWords(stored, text);
   if (next !== stored) writeDraft(key, next);

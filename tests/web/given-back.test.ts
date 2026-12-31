@@ -65,6 +65,7 @@ import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { ChatInput } from '../../web/src/components/chat/ChatInput'
 import { useGivenBack } from '../../web/src/hooks/useGivenBack'
+import { KEPT_ATTACHMENTS_PREFIX } from '../../web/src/utils/kept-attachments-key'
 import { initDraftSync, readDraft, withoutWords, writeDraft } from '../../web/src/utils/drafts'
 import { wrapLocalStorageWrites } from '../../web/src/utils/ui-prefs-sync'
 import { composerHarness } from './helpers/composer-box'
@@ -110,13 +111,14 @@ async function panel() {
   const el = doc.createElement('div'), root = createRoot(el as unknown as Element)
   const Panel = () => { note = useGivenBack(SID); return null }
   await act(async () => { root.render(createElement(Panel)) })
-  return { note: (key: string, text: string, row = 'qm-1') => note(key, [{ row, text, files: [] }]), close: () => act(async () => { root.unmount() }) }
+  return { note: (key: string, text: string, row = 'qm-1', files: string[] = []) => note(key, [{ row, text, files }]), close: () => act(async () => { root.unmount() }) }
 }
 const fires = async (name: string, d: unknown = {}): Promise<void> => {
   await act(async () => { for (const hears of server.on.get(name) ?? []) hears(d) })
   await advanceClock(600)
 }
 const says = (row = 'qm-1') => fires('session:answer-given-back', { row, to: [TO], at: new Date().toISOString() })
+const picture = (id: string) => ({ id, kind: 'image', name: `${id}.png`, size: 1, mediaType: 'image/png', status: 'done', sent: 1, image: { data: '', mediaType: 'image/png', name: `${id}.png`, url: `/api/images/${id}.png` } }) as never
 /** Time enough for a box to have written what came back into it. */
 const later = () => advanceClock(6_000)
 
@@ -226,6 +228,41 @@ describe('words he took back, once he answers the same thing elsewhere', () => {
     await fires('task:updated')
     await later()
     expect([readDraft(MAIN), b.text()]).toEqual(['The soil is dry.\n\nAnd oil the hinge.', 'The soil is dry.\n\nAnd oil the hinge.'])
+    await b.unmount(); await p.close()
+  })
+  it('another window changed them: this box, with the caret in it, lets go of the old ones and shows the draft', async () => {
+    const p = await panel(), b = box()
+    await b.mount({ draftKey: MAIN })
+    await b.type(WORDS)
+    focusOn(b.textarea())
+    p.note(MAIN, WORDS)
+    await says()
+    await later()
+    shim.storage.setItem(MAIN, `${WORDS}, by the wall`)
+    await fires('task:updated')
+    expect(b.text()).toBe(WORDS)
+    server.answered = true
+    await fires('task:updated')
+    await later()
+    expect([readDraft(MAIN), b.text()]).toEqual([`${WORDS}, by the wall`, `${WORDS}, by the wall`])
+    await b.unmount(); await p.close()
+  })
+  it.each([
+    ['go with them', WORDS, ['mine']],
+    ['stay beside words he changed', `${WORDS}, by the wall`, ['came', 'mine']],
+    ['stay beside words of his own only', 'And oil the hinge.', ['came', 'mine']],
+  ])('the pictures that came back with them %s', async (_what, typed, stay) => {
+    shim.storage.setItem(MAIN, WORDS)
+    shim.storage.setItem(KEPT_ATTACHMENTS_PREFIX + MAIN, JSON.stringify([picture('came'), picture('mine')]))
+    const p = await panel(), b = box()
+    await b.mount({ draftKey: MAIN })
+    p.note(MAIN, WORDS, 'qm-1', ['came'])
+    await says()
+    await b.type(typed)
+    await advanceClock(400)
+    server.answered = true
+    await fires('task:updated')
+    expect((JSON.parse(shim.storage.getItem(KEPT_ATTACHMENTS_PREFIX + MAIN) ?? '[]') as Array<{ id: string }>).map((a) => a.id)).toEqual(stay)
     await b.unmount(); await p.close()
   })
   it('a page loaded again knows them still', async () => {

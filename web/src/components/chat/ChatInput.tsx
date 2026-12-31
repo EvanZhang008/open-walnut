@@ -40,7 +40,7 @@ import { pasteRichTextAsMarkdown } from '@/utils/html-to-markdown';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
 import { sendingKept } from '@/utils/kept-attachments-key';
 import { takeFollowedDraft } from '@/utils/followed-draft';
-import { claimFailedDraft, discardedSince, draftKeysChanged, draftSaveMark, draftSentBack, draftTaking, isSentDraftCopy, markDraftSent, onDraftSendNews, onPageGoing, readDraft, refusedInFront, refusedRowHolds, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, withoutWords, writeDraft, type DraftOrigin } from '@/utils/drafts';
+import { claimFailedDraft, discardedSince, draftKeysChanged, draftSaveMark, draftSentBack, draftTaking, holdsWords, isSentDraftCopy, markDraftSent, onDraftSendNews, onPageGoing, readDraft, refusedInFront, refusedRowHolds, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, withoutWords, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { ComposerDirectControl } from './ComposerDirectControl';
 import { ComposerMoreMenu } from './ComposerMoreMenu';
 import { PlusMenuActionRows } from './PlusMenuActionRows';
@@ -909,6 +909,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   useEffect(() => onDraftSendNews((n) => {
     if (n.from === keeperRef.current || n.key !== draftKeyRef.current) return;
     const shown = composeDraft(valueRef.current, tableRef.current);
+    if (n.kind === 'holds') return holdsWords(shown, n.text);
     if (n.kind === 'gone') {
       // What another page wrote since is not in this box while the caret is (above): only words typed here and not stored yet
       // are written from it. The store itself loses the words by takeFromDraft, and with them alone in it the box shows the rest.

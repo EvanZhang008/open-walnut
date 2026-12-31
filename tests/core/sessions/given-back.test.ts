@@ -24,7 +24,7 @@ const said = (over: Partial<ThreadMessage> & Record<string, unknown> = {}): Thre
   ({ id: 'tm-000000000002', at: AT, text: 'The bark, please.', via: 'follow-up', by: 'human', key: 'qm-1', ...over }) as ThreadMessage
 /** The card, its question answered at `at` or waiting. */
 const card = (m: ThreadMessage, at?: string): OrgThread =>
-  ({ id: 'th-garden', title: 'The beds', state: at ? 'working' : 'needs', createdAt: AT, updatedAt: AT, messages: [{ id: 'tm-000000000001', at: AT, text: 'Which mulch?', via: 'chat', by: 'human', replies: [{ name: 'A1', id: 'rp-000000000001', at: AT, filedAt: AT, text: 'Both are dry.', kind: 'ask', from: 'ask', ask: 'Peat or bark?', askId: 'ask-garden01', ...(at ? { acted: { at, how: 'reply', ended: true } } : {}) }] }, m] }) as unknown as OrgThread
+  ({ id: 'th-garden', title: 'The beds', state: at ? 'working' : 'needs', createdAt: AT, updatedAt: AT, messages: [{ id: 'tm-000000000001', at: AT, text: 'Which mulch?', via: 'chat', by: 'human', replies: [{ name: 'A1', id: 'rp-000000000001', at: AT, filedAt: AT, text: 'Both are dry.', kind: 'ask', from: 'ask', ask: 'Peat or bark?', options: ['Peat', 'Bark'], askId: 'ask-garden01', ...(at ? { acted: { at, how: 'reply', ended: true } } : {}) }] }, m] }) as unknown as OrgThread
 
 describe('what words he took back had answered', () => {
   it('the question the card keeps as answered by them, whichever field they were typed in', () => {
@@ -32,6 +32,11 @@ describe('what words he took back had answered', () => {
   })
   it('the question the message names', () => {
     for (const over of [{ answers: { ask_id: 'ask-garden02' } }, { re: 'tm-000000000001', repick: { askId: 'ask-garden02' } }, { onQuestion: { askId: 'ask-garden02', named: true } }]) expect(askedByRow([card(said(over))], 'qm-1')).toEqual(['ask-garden02'])
+  })
+  it('the question whose choice he pressed, answered again by him since; words he typed there may be a remark, and name none', () => {
+    const field = { re: 'tm-000000000001', reReplies: ['A1'] }, later = '2026-01-07T09:05:00.000Z'
+    expect(askedByRow([card(said({ ...field, text: 'Bark' }), later)], 'qm-1')).toEqual(['ask-garden01'])
+    for (const [over, at] of [[field, later], [{ ...field, text: 'Bark' }, undefined], [{ ...field, reReplies: ['B1'], text: 'Bark' }, later]] as const) expect(askedByRow([card(said(over as never), at)], 'qm-1')).toEqual([])
   })
   it.each([
     ['the card took them as no answer: its question waits', {}, undefined],

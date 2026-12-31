@@ -171,8 +171,8 @@ export function useDraft(key: string | null | undefined, opts: { baseline?: stri
   // (`held`) goes in front of them, shown and stored at once.
   useEffect(() => onDraftSendNews((n) => {
     const kk = keyRef.current;
-    // `gone` is a session's message box's alone (ChatInput).
-    if (n.kind === 'gone' || n.from === me.current || n.key !== kk) return;
+    // `gone` and `holds` are a session's message box's alone (ChatInput).
+    if (n.kind === 'gone' || n.kind === 'holds' || n.from === me.current || n.key !== kk) return;
     const own = !!pending.current || typedMark.current > n.since;
     // A Retry of restored words (drafts.ts settleRetriedDraft) settles them whatever this box owes.
     if (n.since !== Number.POSITIVE_INFINITY && own && !(n.kind === 'back' && n.held !== undefined)) return;

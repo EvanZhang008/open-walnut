@@ -331,7 +331,8 @@
     "web/src/components/sessions/written-replies-model.ts#changedSince same",
     "web/src/components/sessions/written-replies-model.ts#heldByAnswer same",
     "web/src/utils/thread-tree.ts#findSamePassageThread same",
-    "web/src/voice/stop-word.ts#answerSaid same"
+    "web/src/voice/stop-word.ts#answerSaid same",
+    "web/src/utils/draft-send-news.ts#holdsWords same"
   ],
   "goes": [
     "src/core/ask-decision.ts#ANSWER_ONLY words",

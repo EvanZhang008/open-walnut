@@ -396,7 +396,7 @@ async function markWithdrawn(owner: string, qm: string): Promise<void> {
 /** The words of row `qm` on the threads of `owner` are taken back (`settle` first), and his chat box is told which questions they had answered. */
 async function saidWhatItAsked(owner: string, qm: string, settle?: () => Promise<unknown>): Promise<void> {
   const [store, { askedByRow, saysGivenBack }] = await Promise.all([import('./threads-store.js'), import('../sessions/given-back.js')]);
-  const ids = askedByRow((await store.readThreads(owner)).threads, qm);
+  const ids = await store.readThreads(owner).then((all) => askedByRow(all.threads, qm)).catch(() => []);
   await settle?.();
   await store.noteWordsTakenBack(owner, qm);
   saysGivenBack(qm, ids.map((id) => ({ kind: 'ask', task: owner, id })));
