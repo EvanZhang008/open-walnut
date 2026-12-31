@@ -450,7 +450,7 @@ export function TaskQuickActions({ taskId, task: externalTask, isPinned, pinnedT
           onPointerDown={(e) => e.stopPropagation()}
         >
           {/* A big menu (standard.md, Big menus): the session's own section first (Open, Window and
-              Columns lead it, the user's pick of the menu redesign; then the Session group), then
+              Columns lead it, so the ways to open a session come first; then the Session group), then
               the task's under its name, its Delete task last. A menu that holds only one of the two
               (a phone's short menu, a task-less session) carries no headings. */}
           {(() => {

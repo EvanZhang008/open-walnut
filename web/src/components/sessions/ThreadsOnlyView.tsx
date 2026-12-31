@@ -1,20 +1,20 @@
 /**
- * Threads only (experiment threads_modes, Task.threads_only; 2026-11-30): messages go straight to
+ * Threads only (experiment threads_modes, Task.threads_only): messages go straight to
  * threads, and the normal chat is not followed. The session page is
  * the task's Threads view itself, filling the column, with the panel's own box under it: one column
- * of ordinary threads, the chat box at the bottom (design chosen 2026-12-01). The same view and cards as On's Threads
+ * of ordinary threads, the chat box at the bottom. The same view and cards as On's Threads
  * beside the chat (OrgThreads): its groups, its folds, every card's own actions. No second pane.
  *
  * The box files each message by subject, as the chat's box does. A message the user sends is a card at
- * once, first in Pending triage, not in Working (2026-12-01): its words fly from the
- * box into it, above Pending triage's folded line (the group folds by itself too, 2026-12-02),
- * the group standing after the cards that need the user and before In progress (2026-12-03),
+ * once, first in Pending triage, not in Working: its words fly from the
+ * box into it, above Pending triage's folded line (the group folds by itself too),
+ * the group standing after the cards that need the user and before In progress,
  * the card brought into view. With every group folding (experiment
  * threads_fold_by_state) Pending triage is the last group, folded, and a message the user sends opens it for
  * this visit so the card is in view all the same (useThreadListFolds.ts).
  * Once Walnut filed it, the thread it opened goes into that fold (its line lights up) and waits there
  * until the agent places it (thread-triage.ts): joined to an open thread, it flies into that one; its
- * own subject, it goes to its state's group. Words filed into a thread he already had light that card up
+ * own subject, it goes to its state's group. Words filed into a thread that already exists light that card up
  * where it is (threads-only-motion.ts). The chat itself is the session's raw record: the ⋮ menu's Show chat
  * opens it (SessionPanel).
  *
@@ -231,8 +231,8 @@ function ThreadsOnlyList({ task, sessionId, chatShown, barBack, onShowChat, onNa
     return () => { cancelAnimationFrame(frame); root.removeEventListener('scroll', scrolled); root.removeEventListener('click', soon); };
   }, []);
   // The chat comes beside the list, or goes: its column turns into a grid or back (threads-only.css), and WebKit makes
-  // every box in it anew, the list at its very top (2026-12-27: a press on his words showed them in the chat, and the card
-  // he had pressed was 2,300 px down). Back where it stood before a frame is drawn; the list's own hold (useThreadsHold.ts)
+  // every box in it anew, the list at its very top, so a card pressed to show its words in the chat would be scrolled
+  // out of view. Back where it stood before a frame is drawn; the list's own hold (useThreadsHold.ts)
   // makes up for what its new width wraps.
   useLayoutEffect(() => {
     const root = rootRef.current;

@@ -42,8 +42,8 @@ export function actionsNotThreads(items: readonly ActionItem[], listed: readonly
 }
 
 /**
- * Whether an item is out of its snooze at `now` (2026-11-23, the user, on a snoozed card that still
- * filled the top of his chat: that he had snoozed it and it still showed). Pure.
+ * Whether an item is out of its snooze at `now`: a snoozed card must not fill the top of the chat
+ * before its time comes. Pure.
  */
 export function awakeAt(item: Pick<ActionItem, 'snoozedUntil'>, now: number): boolean {
   const until = item.snoozedUntil ? Date.parse(item.snoozedUntil) : NaN;
@@ -77,7 +77,7 @@ export function decisionsElsewhere(list: readonly OrgThread[], i: number, items:
 /**
  * The thread the hidden line names: the first that holds one of the task's decisions (`items`; the
  * strip leaves those to it, so the line is where the question still shows), else the first waiting
- * on him (2026-11-23, the user, on a hidden top with the same question in the strip above it).
+ * on him. A hidden top and the strip above it must not both show the same question.
  * None when no thread holds a decision or waits on him. Pure.
  */
 export function hiddenAsk<T extends OrgThread>(list: readonly T[], items: readonly ActionItem[]): T | undefined {
@@ -91,8 +91,7 @@ export function holdingThreads<T extends OrgThread>(list: readonly T[], items: r
 
 /**
  * The hidden line's parts: the threads for him ("16 threads (1 needs you)", "3 threads (2 need you)",
- * "2 threads"; none with none). The count of those being worked on after them was the experiment
- * threads_each_question, removed 2026-12-19. Pure.
+ * "2 threads"; none with none). Those being worked on are not counted apart. Pure.
  */
 export function hiddenParts(list: readonly Pick<OrgThread, 'state' | 'above'>[]): string[] {
   // A decision asked in this list (decidesHere): a completed task's card below is his to read, never "needs you".
@@ -133,7 +132,7 @@ export function nextToAnswer(list: readonly Pick<OrgThread, 'id'>[], i: number, 
  * Where the top goes by itself once he answered the thread at `i`: the one rule of it (top-onward.tsx).
  * Nowhere (-1) while a greyed card leaves only at his own Clear all (`tillClear`: threads_ack_clear, the
  * key every greyed card offers): the card he answered stays on show, greyed, as a card of the Threads list
- * does (decided 2026-12-23: an answered card greys in place, and the card on show changes only by his
+ * does (an answered card greys in place, and the card on show changes only by his
  * own action). The bar's "1 / N" and "N more" still say what waits, and its arrows are his own move. With
  * no such key a greyed card could only wait out its minute, so the top goes on as before
  * (nextToAnswer). Pure.
@@ -148,7 +147,7 @@ export interface KeptOnShow { id: string; at: number }
 /**
  * The top's list with the thread he greyed on show still in it (`kept`), at its place, once the list holds
  * it no more: news of its node ended its grey and made it the node's move, which is no move of his
- * (decided 2026-12-23: the card on show changes only by his own action). Its row as it is read now
+ * (the card on show changes only by his own action). Its row as it is read now
  * (`all`), so it is drawn live with that news. The list itself while it lists the thread, or once the
  * thread is no row of the node's at all. Pure.
  */

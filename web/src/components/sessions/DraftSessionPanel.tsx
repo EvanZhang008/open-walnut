@@ -7,7 +7,7 @@
  * classes as SessionPanel/PendingSessionPanel. Imported normally (never
  * React.lazy): instant-open cannot wait on a chunk fetch.
  *
- * Layout (top → bottom) — the approved v4 shape, everything stacked upward from
+ * Layout (top → bottom) — the v4 shape, everything stacked upward from
  * the composer, because a normal chat has NO folder/project controls inside it:
  *   header             title + Draft badge + (bound task: its real task kebab) + ✕
  *   body               nothing but one centered muted line of "what happens next"
@@ -18,8 +18,8 @@
  *                      pill; a ~300px column can't contain it)
  *   composer           shared ChatInput; its controls row holds the model select
  *                      and "Save as task". Its send arrow (Enter) is the one way
- *                      to START: the old "Start ↵" twin was removed on 2026-09-29
- *                      (it did the same thing). Mod+. here opens the More menu.
+ *                      to START: a "Start ↵" twin would do the same thing, so
+ *                      there is none. Mod+. here opens the More menu.
  *
  * Row shape, launch-memory and field-ownership rules live in ./draft-column and
  * ./draft-ownership (shared with MainPage). This panel only delivers parses with
@@ -984,20 +984,20 @@ export function DraftSessionPanel({
             fallbackModel={onFallback?.model}
             projectEffort={projectDefaults.effort}
           />
-          {/* v6: the model ("Auto model"), then the mode ("Default mode"): each says what it is (approved 2026-11-23). */}
+          {/* v6: the model ("Auto model"), then the mode ("Default mode"): each says what it is. */}
           {v6 && modePill}
           {/* No "Start ↵" here: the composer's send arrow (and Enter) already
               starts the session, and two buttons for one action read as two
-              actions (user, 2026-09-29). */}
+              actions. */}
         </div>
       )}
       // "Save as task" is the text's other exit, so it sits beside the send
-      // arrow, not among the launch settings on the left (user, 2026-10-03).
+      // arrow, not among the launch settings on the left.
       // A bound draft is already a task, and a fork's sibling task is the
       // fork route's job — offering "create task" on either would make a
       // duplicate. Walnut mode hides it too: it would file the QUESTION as a
       // Walnut/Focus task with no session to answer it.
-      // v6: the arrow alone starts it (Evan crossed out "Start task", 11-23); Save as task is lower.
+      // v6: the arrow alone starts it, with no separate "Start task" button; Save as task is lower.
       sendOff={v6s.blocked} onShiftEnter={v6s.onShiftEnter}
       sendSlot={v6 ? null
         : !isBound && !isFork && !isWalnut ? (

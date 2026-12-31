@@ -1,8 +1,8 @@
 /**
  * The composer's question chip (Conversation Mode): where the next send goes,
  * said in the box like a quote, with a × to let go of it. One timeline shows
- * every question, so a placeholder alone ("Reply in …") hid the choice; the
- * user asked to see it and to take it back (2026-10-03). The title reopens the
+ * every question, so a placeholder alone ("Reply in …") would hide the choice;
+ * the target must be visible and easy to undo. The title reopens the
  * question's card; × sends the composer (and what is typed) to the main
  * conversation, and an Ask not sent yet goes with it.
  */

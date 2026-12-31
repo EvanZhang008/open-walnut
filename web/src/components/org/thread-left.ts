@@ -1,7 +1,7 @@
 /**
- * His own action on a thread card takes the card out of his sight in the frame of the action
- * (experiment threads_leave_at_once, 2026-12-01: a card he followed up on stayed on screen until the
- * server answered, the event came and the list was read again, 2 to 3 s with a slow server).
+ * An action on a thread card takes the card out of sight in the frame of the action (experiment
+ * threads_leave_at_once): without this, the card stays on screen until the server answers, the event
+ * comes and the list is read again, which is long with a slow server.
  *
  * The node's thread store (useOrgThreads) keeps one mark per thread he just acted on and draws the
  * thread through it, as the server will file it (his words make it working, an Acknowledge closes it,
@@ -83,7 +83,7 @@ export function answersReadOn(t: OrgThread, seen: readonly AckSeen[], at: string
   if (!acked.ok) return null;
   // A node entry read on its own (a boxed card's box) keeps its read mark, as the server stores it: on a card this press ends too, for whoever asks what is left there (thread-pressed.ts pressedOn).
   const read = acked.entriesRead ? { entriesRead: acked.entriesRead } : {};
-  // A question that still waits on him keeps the card open, as the server has it (threads-store.ts ackLastIsClose): closed here, the question was off the page until the next read.
+  // A question that still waits on him keeps the card open, as the server has it (threads-store.ts ackLastIsClose): closed here, the question would be off the page until the next read.
   if (ackClosesCard(t, acked) && !decidesStill(t)) return { ...t, messages: acked.messages, ...read, closed: { how: 'acked', at, by: 'human' }, updatedAt: at };
   // Still owed: Working again, or Waiting when only a hand-off's result is owed (ackOwedState).
   const state = ackOwedState(t, acked, shared);
@@ -96,7 +96,7 @@ const decidesStill = (t: OrgThread): boolean => statusItemsOf(t as unknown as St
 /** The head `t` is drawn under among `rows` (headOf): from his to decide to his to read is no move. Pure but for the switches. */
 function drawnGroupOf(t: OrgThread, rows: readonly OrgThread[], now: number): ThreadGroup {
   const shared = nodeShared(rows);
-  // Its own rows alone are judged: every press asks this, and a long list took most of the frame it shows in (2026-12-25).
+  // Its own rows alone are judged: every press asks this, and judging a long list can take most of a frame.
   const listed = rows.some((x) => x.id === t.id && listsForHim(x, shared, now));
   return headOf(threadGroupOf(t, listed, now, undefined, undefined, shared));
 }
@@ -104,11 +104,11 @@ function drawnGroupOf(t: OrgThread, rows: readonly OrgThread[], now: number): Th
 /**
  * Reading `seen` takes the card from where it is drawn, by the card's own facts: it closes (his
  * Acknowledge, the last entry read), or what kept it in its group goes (the one unread answer that
- * kept a card at work in Needs you: it moves to Working). His click is then the card's leave, one
+ * kept a card at work in Needs you: it moves to Working). The click is then the card's leave, one
  * close of the whole card from the click, never the answer's first and the card's a moment later
- * when the server's answer moves it (2026-12-05, a live recording: the answer grey, the whole card
- * grey about 340 ms later, gone after about 4.1 s, two report rows). Another unread answer on the
- * card keeps it where it is: only that answer goes. Pure but for the switches.
+ * when the server's answer moves it: that would grey the card in two steps, delay its leave and
+ * write two report rows. Another unread answer on the card keeps it where it is: only that answer
+ * goes. Pure but for the switches.
  */
 export function answersTakeCard(row: OrgThread, seen: readonly AckSeen[], rows: readonly OrgThread[] = [row], now: number = Date.now()): boolean {
   const after = answersReadOn(row, seen, new Date(now).toISOString(), sharedAnswers(rows));

@@ -83,8 +83,8 @@ export const heldBy = (stays: ReadonlyMap<string, Pick<Stay, 'whole' | 'boxes' |
 
 /**
  * The count of one list. A card greyed whole is never among the unseen, nor among the open decisions, so not among the ones that still need him:
- * each number agrees with the cards drawn live (the user, 2026-12-23; before, a card he had just replied on stood greyed and was still counted
- * till the server filed his words). A decision he pressed without choosing counts again once the card is no longer greyed.
+ * each number agrees with the cards drawn live, also in the time between a reply on a card (which greys it at once) and the server filing
+ * that reply. A decision the user pressed without choosing counts again once the card is no longer greyed.
  */
 export function pageSweep(d: SweepDrawn, since: string | undefined, now: number): PageSweep {
   const { cards, whole } = drawnSweepCards(d, now);

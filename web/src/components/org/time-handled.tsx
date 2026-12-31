@@ -1,8 +1,8 @@
 /**
- * What he is through with in By conversation of the lighter cards (threads_light_card), folded as the List folds it (2026-12-25, the
- * user, of grey handled Requests: "I do not want this extra thing, not needed, do not show it"): one quiet line where it stands, and
- * neighbours of one thread one line together, "3 handled Requests", which a press opens to a line each. Never one that waits for him,
- * nor one with words he began; one he handles while he looks stays as it is till he is back (ThreadTimeList.tsx keptOf).
+ * Handled conversations in By conversation of the lighter cards (threads_light_card), folded as the List folds them, so that handled
+ * Requests take no room from open ones: one quiet line where each stands, and neighbours of one thread one line together,
+ * "3 handled Requests", which a press opens to a line each. Never one that waits for the user, nor one with a draft begun; one
+ * handled while the list is in view stays as it is until the user comes back to it (ThreadTimeList.tsx keptOf).
  */
 import type { ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls';
@@ -13,7 +13,7 @@ import { cardDraftKey, repliesIn, wroteAnswer } from './thread-box-draft';
 import { handledWords } from './thread-light-foot';
 import { boxesIn, requestOf, type Conversation } from './thread-time-model';
 
-/** Words he began, or a picture alone, stand in `c`, so it is never a line: in a Reply of it, for its question, or, in its thread's `first`, in "Reply to thread". */
+/** A draft the user began, or a picture alone, stands in `c`, so it is never a line: in a Reply of it, for its question, or, in its thread's `first`, in "Reply to thread". */
 export const wroteIn = (c: Conversation, first: boolean): boolean =>
   !!c.b && (repliesIn(c.t, boxesIn(c)).length > 0 || (boxesIn(c).some((b) => b.kind === 'decision') && wroteAnswer(c.t.id)) || (first && draftHolds(cardDraftKey(c.t.id))));
 
@@ -25,7 +25,7 @@ export const isHandled = (r: Row): r is Handled => 'list' in r;
 export const heldIn = (r: Row): readonly Conversation[] => (isHandled(r) ? r.list : [r]);
 
 const sameThread = (a: Conversation, b: Conversation): boolean => a.t.id === b.t.id && a.t.owner?.task_id === b.t.owner?.task_id;
-/** `list` as rows: those he is through with (`through`) that follow each other and are of one thread share one. Pure. */
+/** `list` as rows: handled ones (`through`) that follow each other and are of one thread share one. Pure. */
 export function handledRows(list: readonly Conversation[], through: (c: Conversation) => boolean): Row[] {
   const out: Row[] = [];
   let run: Conversation[] = [];

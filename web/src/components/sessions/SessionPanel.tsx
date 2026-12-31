@@ -509,8 +509,8 @@ interface SessionPanelProps {
   /** Phone: the host surface is the layer (the Ask Walnut slot's 'chat'); the
    *  panel only hides its header and puts its kebab into that layer's bar. */
   phoneHostSlot?: string;
-  /** The host draws this panel's header (the Org page's node header, 2026-11-02, the user: "hide all of
-   *  them in the drop down button"): the panel's own two header rows take no room, and its status
+  /** The host draws this panel's header (the Org page's node header), so the
+   *  header stays one line: the panel's own two header rows take no room, and its status
    *  badge, its wait and its kebab are drawn into this element instead, the kebab led by the header's
    *  view rows (Changed, Files, Terminal, Board, Plan). Not on a phone layer, which has its own bar. */
   headerSlot?: HTMLElement | null;
@@ -518,12 +518,12 @@ interface SessionPanelProps {
   onHostBoard?: () => void;
   /** With headerSlot: the state pills (the wait, Trigger, the team, the Threads view key) are the kebab's
    *  first row instead of the header line's, so a narrow host keeps only the kebab at its right (the Org
-   *  node under 640 px, 2026-11-23, the user's pick of ten layouts: design 2). */
+   *  node under 640 px). */
   headerPillsInMenu?: boolean;
   /** What an empty conversation says instead of "No conversation history found" (a router's page: why it is empty). */
   emptyHistory?: ReactNode;
   /** The host shows this task's Threads beside the chat (the Org page's side bar): the top of the chat
-   *  draws none of them again, as with its own Threads view open (2026-11-23, the user: "两处都改"). */
+   *  draws none of them again, as with its own Threads view open. */
   threadsBeside?: boolean;
   /** Whether the conversation has anything to show, once its history has answered (SessionChatHistory). */
   onHistoryShown?: (hasContent: boolean) => void;
@@ -553,8 +553,8 @@ const TRACK_MARGINS = typeof CSS !== 'undefined' && typeof CSS.supports === 'fun
  * The panel, following its session when another replaces it (an engine switch, a rewind, a
  * plan run, a prefix id): a host that follows passes `onSessionReplaced` and shows the new id
  * itself; for every other host (a plugin page, a drawer, the Org page) the panel shows the new
- * session by itself (2026-11-05: a plugin page kept drawing the replaced Claude Code session,
- * so the switch read as "it go back automactily to claude code", its engines locked).
+ * session by itself. Otherwise the host would keep drawing the replaced session with its engines
+ * locked, and the switch would look undone.
  */
 export const SessionPanel = memo(function SessionPanel(props: SessionPanelProps) {
   const { sessionId, onSessionReplaced } = props;
@@ -1568,15 +1568,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
    * passage stays painted and Copy / Pin / Ask keep working after the selection is
    * gone (QuotePinSelectionBar, "HOLDING").
    *
-   * Reported 2026-09-10: "I select text, use voice to text, and the selection gets
-   * deselected." The first answer went further than the report and turned the
-   * selection into the composer's thread anchor. Reported 2026-09-16, with a
-   * screenshot of a chip nobody asked for: the reader had dragged over one word while
-   * reading, dictated a question about something else, and got "asking about" that
-   * word; sent as-is, the turn would have been filed under that reply with the word
-   * quoted above the question. A selection is not a request; the pill's Ask is. So
-   * nothing is inferred here any more: the passage stays reachable, and the chip
-   * appears only when the user presses Ask.
+   * The selection never becomes the composer's thread anchor by itself: a reader may
+   * select a word while reading and then dictate about something else, and an inferred
+   * anchor would file that turn under the wrong reply with the word quoted above it.
+   * A selection is not a request; the pill's Ask is. So nothing is inferred here: the
+   * passage stays reachable, and the chip appears only when the user presses Ask.
    *
    * Runs once, when the FINAL text is about to take focus (not at the mic press, not
    * at a live draft): that is the one write that collapses the selection, and so the
@@ -1632,8 +1628,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // null = none open. Opening any view promotes the panel to fullscreen. It is kept
   // for this place with the panel's view (usePanelView above).
   const splitOpen = activeView !== null;
-  // Every host offers the Terminal tab, whatever the connection (the user, 2026-11-18:
-  // "it should always have ... no matter what connection"). A host whose daemon cannot open
+  // Every host offers the Terminal tab, whatever the connection, so a missing terminal
+  // is explained rather than hidden. A host whose daemon cannot open
   // one yet (its status frame's terminal: false) keeps the tab: the tab then says
   // why and how to fix it (TerminalUnavailableView), and opens no pty.
   const terminalBlockedWhy = useHostStatusOf(session?.host, terminalBlockedWhyOf);
@@ -1660,13 +1656,12 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     // a quote reads the same from either surface (a path outside the cwd stays absolute).
     setPrefillText(buildSelectionPrefill(displayPathForPrefill(filePath, session?.cwd), line, code));
     // After what is typed, as its own paragraph ('attach', as a terminal block): the
-    // caret lands after its colon, and a sentence he had begun is still above it.
+    // caret lands after its colon, and a sentence already begun is still above it.
     setPrefillMode('attach');
     setPrefillNonce((n) => n + 1);
     // REVEAL the composer first: while the chat column is collapsed it is
     // `display:none`, so ChatInput's focus() lands on <body> and every keystroke
-    // the user then types is LOST (2026-08-13 report: "the cursor doesn't go to
-    // the input box"). Asking about a selection means "take me to the chat".
+    // the user then types is LOST. Asking about a selection means going to the chat.
     // Reveal is the USER's choice, so it outlives a tab hop (applyOpenCollapse).
     revealChatForPrefill();
   }, [session?.cwd, revealChatForPrefill]);
@@ -1771,8 +1766,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const quoteInChat = useCallback((passage: string, comment?: string) => {
     const t = threadsForInsert.current;
     // Conversation Mode: let go of the quoted question. Tree Mode stays where the
-    // reader is (2026-11-04, the user: "even comment stay the same tree mode"):
-    // the quote goes into the composer of the page on screen.
+    // reader is: the quote goes into the composer of the page on screen.
     if (t.draftKey !== sessionDraftKey(sessionId) && t.api.viewMode === 'linear') {
       t.api.clearQuote('quote-in-chat', { keepDraft: true });
     }
@@ -1804,8 +1798,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
       if (input.doc) { addPassageComment(input); return; }
       const t = threadsForInsert.current;
       // Tree Mode: the comment stays on the page it was made on, in the view the
-      // reader is in (never a trip back to Main, never another page: 2026-11-04,
-      // the user: "even comment stay the same tree mode"), and goes with that
+      // reader is in (never a trip back to Main, never another
+      // page, so commenting does not lose the reader's place), and goes with that
       // page's next message. Conversation Mode lets go of the quoted question.
       if (t.api.viewMode === 'stack') {
         const head = pageKey ? t.api.tree.byKey.get(pageKey)?.headId : undefined;
@@ -1972,9 +1966,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     // Phone: the view is a layer under the top bar (its Back closes it), never a
     // full-screen promotion over that bar.
     // A second click on the open view's tab closes that view and stays full
-    // screen, back on the chat (2026-10-27, the user: "it should make this file
-    // panel disappear but not exit the full screen"); X, Esc and the backdrop
-    // still leave full screen.
+    // screen, back on the chat: the tab toggles its view, not the full screen;
+    // X, Esc and the backdrop still leave full screen.
     if (next) { if (!isPhoneLayout()) enterFullscreen(); applyOpenCollapse(next); } else { collapseChat(false); }
     sheetForThreads.current = null;
   }, [enterFullscreen, fileViewTarget, activeView, applyOpenCollapse, collapseChat, inset, session?.taskId, sessionId, locateOwnTask]);
@@ -2858,7 +2851,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     }
     return sendAnchored(message, images, false, targetKey, origin);
   }, [sendAnchored, send, sessionId, engineSwitch.sendOptions, engineSwitch.clear, engineSwitch.markSent]);
-  // Main's quick actions ride its own composer's "+" (the user, 2026-10-26: not a bar of their own).
+  // Main's quick actions ride its own composer's "+", not a bar of their own.
   // Waiting = deriveDisplayStatus's rule (a live process holds the prompt); a stopped
   // Main with a stale prompt on its record takes a typed message, so it takes these too.
   const promptOpen = (session?.process_status === 'running' || session?.process_status === 'idle') && !!pendingPermission;
@@ -2992,9 +2985,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const handleInterruptSend = useMemo(() => withComments(handleInterruptSendRaw, ownCommentPage), [withComments, handleInterruptSendRaw, ownCommentPage]);
   // Threads only: the box files by subject exactly as the chat's does, and the bubble flies to wherever
   // Walnut filed it. It never names a thread: a decision card is answered only by its own controls
-  // (2026-11-20, the user: plain typing is never an answer to a thread; tests/web/thread-send-explicit-guard.test.ts).
+  // (plain typing is never an answer to a thread; tests/web/thread-send-explicit-guard.test.ts).
   const noteOnly = useLeanCallback(<R extends Promise<boolean> | void>(message: string, sent: R): R => {
-    // A command is no request of his: Walnut files it under nothing (core/org/thread-capture.ts).
+    // A command is not a request: Walnut files it under nothing (core/org/thread-capture.ts).
     if (message.trimStart().startsWith('/')) return sent;
     const box = composerWrapRef.current?.getBoundingClientRect();
     noteOnlySend({
@@ -3133,8 +3126,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     );
   } : undefined;
   // Tree Mode: only the main conversation's composer carries the "+" menu, the
-  // mode and the model (2026-11-05, the user: "only main chat have the + the
-  // bypass the model selection, other just voice and send"). On a question's page
+  // mode and the model; every other page has just voice and send. On a question's page
   // the panel's own composer is the light one, and Main's page beside it, when
   // it is on screen, gets the full one.
   const ownComposerLight = treeMode && threads.stack.api.currentKey !== ROOT_THREAD_KEY;
@@ -3276,8 +3268,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // A host that draws the header (headerSlot): the badge and the kebab go there, the full desktop menu.
   // Not in fullscreen: the panel is an overlay then, over the host too, and needs its own header to come back.
   const hostHeader = !kebabSlot && !(phoneLayer || phoneHostSlot) && !!headerSlot && !shownFullscreen;
-  // The host's header line keeps only the labels and the kebab (2026-11-23, the Org node: "just move
-  // all these to the drop done"): Watch, Locate, Minimize and the Tags list are the kebab's first rows
+  // The host's header line keeps only the labels and the kebab, to stay short
+  // (the Org node): Watch, Locate, Minimize and the Tags list are the kebab's first rows
   // (SessionMenuOpen headerKeys), and the tags' list opens under the kebab.
   const [hostTagCount, setHostTagCount] = useState(0);
   const hostTagsOpener = useRef<LabelsOpener | null>(null);
@@ -3288,17 +3280,17 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const headerTags = sessionTask
     ? <TaskTagPills task={sessionTask} className="session-panel-tag-pills" linksFirst max={Number.MAX_SAFE_INTEGER} onOpenPath={handleFileOpen} pathHost={session?.host ?? undefined} />
     : null;
-  // Every other label stays on the row, seen at a glance (2026-11-03, the user: "only tag
-  // go there, other should still outside, like trigger ... leader ... worker"): the wait,
+  // Every other label stays on the row, seen at a glance; only the link tags
+  // fold: the wait,
   // Embedded, Cron, Trigger, then the team pills. A narrow header draws each as its letter.
-  // Locate: the crosshair among the window buttons (2026-11-19, the user of the kebab's row:
-  // "why locate task is not at top right?"). It needs the task, like Fork: drawn disabled with
+  // Locate: the crosshair among the window buttons at the top right, in reach without
+  // opening the kebab. It needs the task, like Fork: drawn disabled with
   // the reason while the record that names it is on its way, a spacer once drawn if the task goes.
   const locateLabel = onLocateTask ? 'Locate task' : 'Find on Home';
   const locateWhy = locateWaitReason ?? (session?.taskId ? null : 'Locate becomes available once the session has loaded');
   // Drawn inside the tool row, which says whether the fit sent it to "..." (`toolHid`), like every
   // other row item: a key the row hid must say so on its own element, or it stays drawn beside its
-  // menu row (2026-11-24, a 200 px column showed Locate on the row and in "...").
+  // menu row (in a narrow column, Locate both on the row and in "...").
   type ToolHid = (id: string) => 'true' | 'false';
   const locateButton = (toolHid: ToolHid) => taskSlot === 'absent' ? null : taskSlot === 'spacer'
     ? <button type="button" className="btn btn-icon btn-ghost task-action-btn session-panel-locate" data-header-id="locate" data-hidden={toolHid('locate')} {...TASK_SLOT_SPACER}>{ICON_LOCATE}</button>
@@ -3317,8 +3309,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
         {ICON_LOCATE}
       </button>
     );
-  // Watch: the eye beside Locate, lit while the task is watched (2026-11-19, the user of the
-  // label row's Watching pill: that watching should move up there too). The kebab drops its row.
+  // Watch: the eye beside Locate, lit while the task is watched, so the label row
+  // needs no Watching pill. The kebab drops its row.
   const watchButton = (toolHid: ToolHid) => taskSlot === 'absent' ? null : taskSlot === 'live' && sessionTask
     ? <WatchButton task={sessionTask} small={false} className="task-action-btn session-panel-watch" headerId="watch" testId="session-watch-btn" headerHidden={toolHid('watch')} />
     : <button type="button" className="btn btn-icon btn-ghost task-action-btn task-watch-btn session-panel-watch" data-header-id="watch" data-hidden={toolHid('watch')} {...TASK_SLOT_SPACER}>{ICON_EYE}</button>;
@@ -3388,7 +3380,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   /**
    * The composer's controls, as ONE list both composers render (the panel's own
    * and the plan popover's). Priority is what leaves the row first when the
-   * column is narrow — the user's call on 2026-09-19: mode last, then model,
+   * column is narrow. What stays longest comes first here: mode last, then model,
    * then reply style, then the side-thread drawer, then the note pill. The two
    * that open a surface anchored to themselves are flagged `anchored`, so a menu
    * row pins them onto the row before clicking (see ComposerControlsBar).
@@ -3619,9 +3611,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   );
   // Agent output the user has not looked at yet: task.unread, the same red dot
   // the task list shows. Here it is a dot before the title and a red composer,
-  // so a finished column reads as ready at a glance (2026-09-29: a full red
-  // frame did that but was too loud). The user's first click or keystroke in
-  // this window marks it read, as opening the task row does. Focus alone never
+  // so a finished column reads as ready at a glance without the visual weight
+  // of a full red frame. The first click or keystroke in this window marks it
+  // read, as opening the task row does. Focus alone never
   // does: a window coming back to the front refocuses the composer by itself.
   const unread = !!sessionTask?.unread && sessionTask.status !== 'done' && sessionTask.phase !== 'COMPLETE';
   const markRead = () => {
@@ -3968,9 +3960,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                 (walnut.ui.slot 'session.meta') and any other fact about the session go
                 in the ⋮ menu (SessionMetaFacts.tsx). The one exception is a fact the USER
                 pinned from its row in that menu ("Header", off by default): it shows here
-                as a chip and is the first to move into "...". 2026-10-06: a time chip put
-                here by default was taken out at the user's request, then came back as this
-                opt-in. */}
+                as a chip and is the first to move into "...". A time chip follows
+                the same rule: opt-in, never here by default. */}
             <PinnedSessionFacts sessionId={sessionId} taskId={session?.taskId} hid={hid}
               webOpen={activeView === 'web'} onOpenWeb={inset ? undefined : () => toggleView('web')} />
             {/* The chips the row had no room for, as a menu; renders nothing while all fit. */}
@@ -3982,11 +3973,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             )}
             </div>{/* .session-meta-row-2-chips */}
             <div className="session-panel-window-controls">
-              {/* Open in new tab is the kebab's Window row only (2026-11-19, the user: "open in
-                  new tab can be added into drop down"). */}
-              {/* Watch and Locate lead the row (2026-11-19, the user: "why locate task is not at
-                  top right?", and of Watching: put it up there); like Lock, Expand and Close they stay at
-                  every width, and so does Minimize between them (2026-12-16). */}
+              {/* Open in new tab is the kebab's Window row only, which
+                  leaves this row's width to the other controls. */}
+              {/* Watch and Locate lead the row, in reach without opening
+                  the kebab; like Lock, Expand and Close they stay at
+                  every width, and so does Minimize between them. */}
               {watchButton(hid)}
               {locateButton(hid)}
               {minimize && !shownFullscreen && (
@@ -4099,7 +4090,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             )}
             <div className="session-panel-title-meta">
               {/* Beside the title: the state pills (headerPills), the link tags folded into one
-                  control (2026-11-02, the user: "the tag still noisy, all collapse"), and the kebab.
+                  control to keep the row quiet, and the kebab.
                   The run status (Running, Idle) is in the task detail, never here. Nothing else
                   joins this row: tests/web/session-header-labels-guard.test.ts. */}
               {!loading && !hostHeader && headerPills}
@@ -4223,11 +4214,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             : isReconnecting ? 'Reconnecting to remote host…' : errorText;
           // Reachable and stopped: the way on is the composer under this notice, so the
           // notice says that and offers no button that would say something else
-          // (2026-11-04, the user's screenshot: a Reconnect button beside "Send a
-          // message to resume it", two different answers to one fact).
+          // (a Reconnect button beside "Send a message to resume it" would be two
+          // different answers to one fact).
           // A plain chat (the browser side panel's Ask) shows no notice of the process being
           // stopped or of the check itself: its composer resumes it, and the words are Walnut's
-          // internals there (review 2026-11-06). A real error still shows, with Retry.
+          // internals there. A real error still shows, with Retry.
           if (plainChat && (checking || provedReachable)) return null;
           if (closes.error.hidden) return null;
           const reachableText = (
@@ -4841,8 +4832,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
               <ComposerControlsBar className="session-mode-bar" sessionId={sessionId} controls={composerControls({ openNonce: modelPickerRequest })} handleRef={composerControlsRef} />
             ) : plainChat ? (
               // The browser side panel's chat: its own chips, then the same mode and model (with its
-              // effort) pills as every session's composer (2026-11-09, the user: "why can't i choose
-              // model, and mode etc"); the rest (reply style, side thread, note) stays out of it.
+              // effort) pills as every session's composer, so both can be
+              // chosen here too; the rest (reply style, side thread, note) stays out of it.
               <>
                 {composerBar}
                 {session && (
@@ -4883,7 +4874,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
               ? (unread ? 'New reply above, not read yet' : sessionTask && taskUserState(sessionTask) === 'waiting' ? 'Message: moves it to Working' : 'Message')
               // A desktop says it in the line above the box (composer-prompt-warning), once.
               // The red box of an unread reply says what it means (input-box.css). Otherwise the
-              // box is empty: the user found the long hint ugly (2026-11-23, "remove this too ugly").
+              // box is empty: a long hint there is only clutter.
               : cardOver ? (unread ? 'Message the chat (new reply above, not read yet)' : 'Message the chat') : unread ? 'New reply above, not read yet' : '')}
             label="Send a message to this session"
             onValueChange={handleComposerValue}
@@ -4981,8 +4972,8 @@ function InsetSessionPanel(props: SessionPanelProps) {
 }
 
 /**
- * The Changed chip with its git tooltip, and no count on it (2026-11-05, the user of the
- * "611" beside it: "don't show"). Its own component: a git reading re-renders the chip, not
+ * The Changed chip with its git tooltip, and no count on it: a large number beside it is
+ * noise in the header. Its own component: a git reading re-renders the chip, not
  * the panel (whose header refits its row on every render).
  */
 const ChangedChip = memo(function ChangedChip({ sessionId, active, hidden, onToggle }: {

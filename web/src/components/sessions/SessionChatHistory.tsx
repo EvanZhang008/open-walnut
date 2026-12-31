@@ -1144,8 +1144,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // Replies this view watched arrive as stream blocks (their msgIds). The turn
   // that ends in one keeps the shape it streamed in until a later turn starts,
   // so its persisted rows take over without folding the steps the reader just
-  // watched (turnShapes below; 2026-11-01, the user: streaming and finished must
-  // look exactly the same, "no flash, no change"). A reload, which watched
+  // watched (turnShapes below): streaming and finished must look exactly the
+  // same, with no flash and no change of shape. A reload, which watched
   // nothing, shows the turn folded as before.
   const watchedReplies = useRef<{ sessionId: string; ids: Set<string> }>({ sessionId, ids: new Set() });
   /** The replies whose card was out of its turn's fold in this view, live or saved: it stays there (card-rows.ts). */
@@ -1712,8 +1712,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const ownAtBottom = useRef(true);
   const isAtBottom = readerPane ? NEVER_AT_BOTTOM : ownAtBottom;
   // Selection guard: every auto-scroll write shifts content under the cursor,
-  // which mid-drag makes the browser extend the selection to the bottom (the
-  // "select lines 2-10 but get 2-to-bottom" bug). All scroll paths consult
+  // which mid-drag makes the browser extend the selection to the bottom,
+  // past the lines the drag covers. All scroll paths consult
   // this and skip while the user is drag-selecting or has a live selection
   // inside the container. While the gap stays small, isAtBottom stays true so
   // following resumes seamlessly; once suppressed content grows past
@@ -1736,9 +1736,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const firstScrollDone = useRef(false);
   const initialLoadDone = useRef(false);  // true after Phase 2 completes for the first time
   /** The reader scrolled, dragged, touched or keyed in this open's timeline while its first
-   *  refresh ran: the refresh no longer forces the bottom (2026-11-17, the user: after a click it
-   *  "spends many seconds to refresh"; the forced follow pulled a reader who had scrolled up back
-   *  down when the refresh landed). */
+   *  refresh ran: the refresh no longer forces the bottom (it can land seconds after the open,
+   *  and a forced follow would pull a reader who has scrolled up back down). */
   const readerTookOver = useRef(false);
   const prevOptimisticLen = useRef(0);
   // Read only by the pills at the bottom (TimelineBottomPills), never by this render.
@@ -1966,7 +1965,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     [threadRows, tagAnchors],
   );
   // The `[Qn]` tag reads numbers; every surface shows the label (the thread id
-  // the tag names, else the number: questionLabels, 2026-11-03 "must match").
+  // the tag names, else the number: questionLabels), so all surfaces match.
   const keyBySeq = useMemo(() => keysBySeq(questionNumbers(threadTree, threadsApi.metaIndex)), [threadTree, threadsApi.metaIndex]);
   const questionLabel = useMemo(() => questionLabels(threadTree, threadsApi.metaIndex), [threadTree, threadsApi.metaIndex]);
   // Strict questions (utils/ask-answer.ts): their answer is the text inside their
@@ -2245,10 +2244,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   /** Ask on a passage (the pill): the stack pushes a pending page in this frame,
    *  or the question already about this passage. Nothing is written yet. */
   // Ask here asks in the view the reader is in, unless the pill's choice names
-  // the other (2026-11-03, the user: "when i tree conversation mode, I ask here
-  // one more time it jump to main conversation ... it should directly go to next
-  // level since we are in treemode", and "people can select inline mode or tree
-  // mode for this one"). Inline: the card opens beside the passage with its own
+  // the other: an ask in Tree Mode goes to the next level and never jumps to the
+  // main conversation, and the pill can pick inline or tree for a single
+  // question. Inline: the card opens beside the passage with its own
   // composer focused and the timeline stays where it is (from Tree Mode the
   // panel switches to Conversation Mode first). Tree: a new page on top of the
   // page the passage is on, one level down, and the reader is on it.
@@ -2591,8 +2589,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         }
         // The message is the reader's place from here on (reader-anchor.ts), and a kept place
         // still landing lets go (its hold would take the box back). The message itself, not its
-        // row: the hidden lines drawn beside it land above its words, inside the row (2026-12-13,
-        // the user's chat: the row stayed and the message went down 35 px).
+        // row: the hidden lines drawn beside it land above its words, inside the row, so holding
+        // the row would let the message move down.
         const drawnNow = () => el.querySelector(`[data-message-id="${CSS.escape(msgId)}"]`);
         adoptPlace();
         readerAnchor.at(messageIn(target), () => {
@@ -2840,8 +2838,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
      *  never an intent question, so it is computed from the box alone and kept
      *  out of every gate that exists to protect isAtBottom. Two states used to
      *  leave it hidden while thousands of px sat below the reader, with no way
-     *  down but guessing (the 2026-09-16 report, "there is clearly more below
-     *  and somehow I cannot scroll to it"): content that GROWS while the reader
+     *  down but guessing: content that GROWS while the reader
      *  is stationary fires no scroll event at all, and a programmatic reposition
      *  (the Show-earlier anchor restore, a load-window correction) lands inside
      *  an ignoreScrollUntil window whose early return sits ABOVE the old arrow
@@ -2934,12 +2931,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         leave = null;
       }
     };
-    // Wheel-UP is unambiguous "stop following, I'm reading" intent — honor it
-    // SYNCHRONOUSLY (inc-1786690697303: while streaming, debouncedScroll
-    // re-arms ignoreScrollUntil every content tick, so the wheel's scroll
-    // events were swallowed at the ignore gate → isAtBottom never flipped →
-    // every follow-bottom path kept dragging the view down against the
-    // user's fingers — the "can't scroll up, screen jitters" fight). Flipping
+    // Wheel-UP is an unambiguous intent to stop following, so honor it
+    // SYNCHRONOUSLY. While streaming, debouncedScroll re-arms
+    // ignoreScrollUntil every content tick, so the ignore gate can swallow
+    // the wheel's scroll events. isAtBottom would then never flip, and every
+    // follow-bottom path would drag the view down against the wheel, which
+    // blocks scrolling up and makes the view jitter. Flipping
     // here (input event, not scroll echo) beats the gate: intent lands even
     // if every scroll event in flight gets ignored.
     const onWheel = (e: WheelEvent) => {
@@ -3015,16 +3012,15 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       const rawSh = el.scrollHeight;
       const dTop = rawTop - prevTop;
       const dSh = rawSh - prevSh;
-      // scrollHeight collapse (content vanished under the user) or an upward
+      // scrollHeight collapse (content removed while in view) or an upward
       // teleport (this includes the browser clamping scrollTop after a
-      // collapse — the reported "scrolling up suddenly jumps to top").
+      // collapse, which moves the view abruptly toward the top).
       if (dSh < -1000 || dTop < -2000) {
         jumpForensics('teleport', el, ` dTop=${Math.round(dTop)} dSh=${Math.round(dSh)} ignored=${Date.now() < ignoreScrollUntil.current}`);
       } else if (!initialLoadDone.current && Math.abs(dTop) > 800) {
-        // Load-window shift (inc-1786654438334): during initial load the view
-        // visibly jumped up then back down, but every write path was silent —
-        // the churn lived below the teleport threshold and load-time scroll
-        // writes weren't logged. Catch ANY large scrollTop move before the
+        // Load-window shift: during initial load the view can jump up and
+        // back down by less than the teleport threshold, and load-time scroll
+        // writes may not be logged. Catch ANY large scrollTop move before the
         // first Phase 2 completes, both directions.
         jumpForensics('load-shift', el, ` dTop=${Math.round(dTop)} dSh=${Math.round(dSh)}`);
       } else if (Math.abs(dSh) > 150 && !isAtBottom.current) {
@@ -3072,7 +3068,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     // The top over the chat scrolled it to keep its rows still (SessionActionStrip rowsStay): that is no arrival at the
-    // end, however near it brings the box (2026-12-24: his Discard near the end took him to it, 60 px).
+    // end, however near it brings the box (a Discard near the end must not take the reader to it).
     const onRowsHeld = () => { if (!isAtBottom.current) ignoreScrollUntil.current = Date.now() + 100; };
     el.addEventListener(ROWS_HELD_EVENT, onRowsHeld);
     // Stationary flicker sentinel: content shifting while the reader is NOT
@@ -3432,8 +3428,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // passage with the card, and the answer arrives in the card, so the timeline
   // stays where it is (held while a card's send is in flight, read here).
   // In Tree Mode every half reads the same bubbles, and a send in one half must
-  // never move another (2026-11-04, the user: "talk to right panel, the left
-  // panel all of a sudden jumps to bottom"): only a bubble of this page counts.
+  // never move another (a send in the right panel must not jump the left panel
+  // to its bottom): only a bubble of this page counts.
   // A pending Ask's first bubble is filed under a key the tree learns a render
   // later, so on a pending page a bubble of a question the tree does not know is
   // this page's.
@@ -4627,8 +4623,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
 
   // A card an agent sent (another task's note, Walnut's notice, a trigger) folds
   // the moment it arrives, as history folds it once the turn is over; shown in
-  // full until then, it sat open for seconds (2026-10-26, the user: "why it still
-  // show for few second, I think directly collapse"). Who sent it comes from the
+  // full until then, it would sit open for seconds and then collapse. Who sent it comes from the
   // send's source (OptimisticMessage.sentBy); a person's row never folds, and nor
   // does anything with words besides the cards. Neighbours share one row, in
   // stack and Conversation Mode too while they are filed under one question.
@@ -4744,7 +4739,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // The live turn a received message started: that message (and any tool rows
   // history already holds after it) and the stream's leading run are ONE fold,
   // "Received a message, used 2 tools ›", the shape the turn has once it is
-  // answered (2026-10-26, the user: "this 2 can be collapsed"). Context the CLI
+  // answered. Context the CLI
   // injected (a loaded skill) starts one the same way. Index into historyParts
   // of the fold's first part, or -1.
   // Context the CLI injected (a loaded skill, a re-invocation note): a folded
@@ -4775,9 +4770,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // Also once the turn ended while its steps still wait for history: the fold
   // held them a moment ago and holds them until the saved turn's fold (the same
   // key) takes over, instead of splitting into the card alone and a run beside it.
-  // In Conversation Mode the live turn's row is its question's (2026-11-11, the user, of a
-  // session with one side thread whose live turn lay open step by step: "why still not
-  // collpes"): history's tail joins it only while its rows are filed under that question.
+  // In Conversation Mode the live turn's row is its question's, so a live turn folds in a
+  // session with side threads too: history's tail joins it only while its rows are filed
+  // under that question.
   const liveTailKey = leadingGroup?.members.length ? streamItemKey(leadingGroup.members[0]) : streamThreadKey;
   const liveTailStart = (() => {
     if (stackMode || boundaryHasForkDivider || !leadingGroup) return -1;
@@ -4816,11 +4811,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (context && stop?.kind === 'msg' && (isHistoryUserTurn(stop.m) || isOpeningPart(stop)) && (!convMode || partThreadKey(stop) === liveTailKey)) return s;
     // Otherwise the quiet rows at history's end (the walk stops at words, which fold too
     // when they are on the way: fold-rows.ts beforeEnd) open the row, as `lead` below:
-    // the steps of a running turn are one row wherever history and the stream meet
-    // (2026-11-11, the user: "If they are togter they need ot be collpesed").
+    // the steps of a running turn are one row wherever history and the stream meet.
     // With no history yet (a new session's first turn, or the stream's snapshot came
-    // first) the turn is its row all the same, opened by nothing (2026-11-12: the first
-    // turn of every new session drew the old run row). Not in Conversation Mode when
+    // first) the turn is its row all the same, opened by nothing, so a first turn
+    // never draws a plain run row instead. Not in Conversation Mode when
     // history ends in another question than the live turn's.
     if (convMode && lastHistoryPart && partThreadKey(lastHistoryPart) !== liveTailKey) return -1;
     return historyParts.length;
@@ -5897,8 +5891,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     return tools.length > 0 ? tools : null;
   };
   // A subagent's card is a step of the turn too: it folds with the rest, and the
-  // Background ledger above the chat carries one still running (2026-11-12, the user:
-  // "If they are togter they need ot be collpesed").
+  // Background ledger above the chat carries one still running.
   const isFoldableCall = (t: SessionHistoryTool) => isMergeableHistoryTool(t) || hasOutboundCalls(t) || GROUPABLE_TOOLS.has(t.name);
   /** What a row is for the fold rule (fold-rows.ts); its role is MSG_KIND_ROLE's. */
   const msgKindOf = (part: HistoryPart): MsgKind => {
@@ -6110,9 +6103,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // step of the work (a failed call too, a message received or sent, reasoning
   // alone, the no-action line, the runtime's own lines), a whole turn that needed
   // nothing, and everything before a turn's answer. Each stretch of them is ONE
-  // row whatever turns it spans, its line saying what the steps were (2026-10-27,
-  // the user: "if it is collapsed near collapsed, need to combine"; 2026-10-30,
-  // the fourth report, a failed command split one stretch in three). In Conversation
+  // row whatever turns it spans, its line saying what the steps were: two folded
+  // rows never stand next to each other, and a failed command does not split a
+  // stretch. In Conversation
   // Mode a stretch stays within one question, and a question's own rows keep
   // their label.
   // A turn's rows landing never move a scrolled-up reader (fold-reader-hold.ts):
@@ -6267,8 +6260,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const lastAt = (part: HistoryPart) => { const r = rowsOf(part); return r[r.length - 1]?.timestamp; };
   // The notes that came after a person's words in their line (history-walnut-riders.ts
   // splitTrailingRiders): received while the line waited, so they open the work that
-  // answers it, the first rows of the next fold (2026-11-11, the user, of three "System,
-  // about" cards standing open under his words: "this system also need to be collapsed").
+  // answers it, the first rows of the next fold, and "System, about" cards never stand
+  // open under the person's words.
   type Carried = { id: string; g: number; key: string; riders: EnvelopeSegment[] };
   let carried: Carried | null = null;
   // Read through a call: the closures that set it are invisible to the narrowing at the tail.
@@ -6323,12 +6316,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     }
     // A row drawn as itself is a row the reader reads: a fold after it worked from there.
     const show = (x: Item) => { renderOne(x); lastVisible = { g: headOf(x.part).globalIndex, at: lastAt(x.part) }; };
-    // One step alone is a fold too, the same row as many (2026-11-12, the user, of one
-    // Thinking row drawn with its preview between his message and the answer: "event one
-    // shoudol be collpesed", "to keep ti simple clean"): between the words and the answer
-    // the reader sees one folded line, whatever the turn did.
+    // One step alone is a fold too, the same row as many (a single Thinking row included,
+    // with no preview drawn): between the words and the answer the reader sees one folded
+    // line, whatever the turn did.
     // A compaction and the summary it left are said as themselves, one fold deep at most: under a
-    // fold they read "2 notices" and hid that the session was compacted (2026-11-04 review).
+    // fold they would read "2 notices" and hide that the session was compacted.
     const compactRow = (m: SessionHistoryMessage) => m.role === 'system' && ((m.systemVariant === 'compact' && m.text !== COMPACTING_MESSAGE) || isIdleCompactLine(m.text) || isWalnutCommandNotice(m.text));
     const isCompact = (x: Item) => rowsOf(x.part).length > 0 && rowsOf(x.part).every(compactRow);
     if (!answerThinking && !riders && items.some((x) => rowsOf(x.part).some(compactRow))
@@ -6775,8 +6767,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // The card's box keeps its words under the question's composer draft key: an
   // Ask left with words, or a reply typed and not sent, is there when it opens again.
   const cardDraftKey = cardKey ? composerDraftKey(sessionId, cardKey, threadTree) : null;
-  // Sent and no words yet: the card's head and body say it waits (2026-10-27,
-  // the user: "more obvious that it is queuing"); `Answering…` once words come.
+  // Sent and no words yet: the card's head and body say it waits, so a queued
+  // question is easy to tell; `Answering…` once words come.
   const cardMark = cardKey ? threadsApi.markStates.get(cardKey) : undefined;
   const cardWaiting = cardMark === 'waiting' && !(cardPending && !cardNode);
   const cardViewStatus = cardNode ? viewStatusOf(cardNode, threadsApi.metaIndex, threadDerived.live) : undefined;
@@ -7102,8 +7094,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // steps as the run members a run row holds, each card as its queued row.
   // A stretch of steps is a run row here too, the row the saved turn's fold
   // holds (renderHistoryPart), so a fold's body never changes form when its
-  // turn is saved (2026-11-02, the user: streaming and finished must look
-  // exactly the same). `skip`: chunks already drawn joined to a history run.
+  // turn is saved: streaming and finished must look exactly the same.
+  // `skip`: chunks already drawn joined to a history run.
   // The saved rows' ids, read once per render and only when a fold holds live words.
   let savedIds: Set<string> | null = null;
   const savedMsgIds = (): Set<string> => (savedIds ??= new Set(messages.flatMap((m) => (m.msgId ? [m.msgId] : []))));
@@ -7158,8 +7150,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       const msgId = thinking.find((t) => t.msgId)?.msgId;
       const content = thinking.map((t) => t.content).filter((c) => c.trim()).join('\n\n');
       if (msgId) return renderHistoryPart({ kind: 'msg', m: streamThinkingMessage(msgId, content), globalIndex: -1, stream: { showCopy: false } });
-      // The one thinking row, never a "Thinking" run line around another one (the user,
-      // 2026-11-11: an old row and the new one stacked, "太混乱了").
+      // The one thinking row, never a "Thinking" run line around another one: two stacked
+      // rows for the same reasoning are confusing.
       return (
         <div key={runRowKey(members, chunk.members[0])} className="session-msg-bare">
           <SessionThinking text={content} live={thinkingLive} disclosureId={disclosureIds.thinking(undefined)} />
@@ -7421,8 +7413,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       // rows (bodyRows). When the twin lands React keeps the element and only
       // passes it the stored message, so nothing is built again: a script
       // block's iframe keeps running (WebKit has no way to move an iframe
-      // without reloading it), an image stays decoded, a selection holds
-      // (2026-11-01, the user: "no flash, no change of format").
+      // without reloading it), an image stays decoded, a selection holds,
+      // with no flash and no change of format.
       const replyId = item.block.type === 'text' && !item.block.parentToolUseId ? item.block.msgId : undefined;
       if (replyId && overlaidReplies.has(replyId)) return null;
       if (item.block.type === 'text' && replyId && !historyMsgIds.has(replyId) && !streamReplyIds.has(replyId)) {
@@ -7509,8 +7501,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // other live item is a row of that list too, in a `display: contents`
   // wrapper keyed by the item (LIVE_ROW_CLASS): a person's message saved
   // mid-turn, a block absorbed, a reply landing never moves a live row into
-  // another parent, which would build it again and fold an open tool card shut
-  // (2026-11-01, the user: "no flash, no change of format").
+  // another parent, which would build it again and fold an open tool card shut.
+  // A landing row must neither flash nor change its format.
   const streamRows: React.ReactNode[] = [];
   // The fork's first message is drawn here until history holds it, and its divider with it.
   let forkDividerDue = boundaryHasForkDivider;

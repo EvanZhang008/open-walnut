@@ -580,10 +580,10 @@ export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initial
         if (restoreExpanded && directoryIntentRevisionRef.current === directoryIntentRevision) {
           const restored = loadExpandedSet(host, canonical);
           setExpanded(restored);
-          // ROOT-CAUSE fix for "refresh auto-closed my folders + first click is
-          // dead": restoring `expanded` alone re-marks dirs as open, but their
-          // children were never fetched, so nothing renders below them and the
-          // first click merely flips the stale expanded bit (invisible). Eagerly
+          // A refresh must keep open folders open, and the first click must work.
+          // Restoring `expanded` alone re-marks dirs as open, but their children
+          // are not fetched, so nothing renders below them and the first click
+          // merely flips the stale expanded bit (invisible). Eagerly
           // load every restored dir's children so the tree actually reopens.
           // NO `childrenMap.has` guard: the reset effect primes exactly these
           // paths from the cache, and skipping them here would turn an instant

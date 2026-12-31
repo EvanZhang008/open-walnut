@@ -1,5 +1,5 @@
 /**
- * The foot of the lighter card (threads_light_card; 2026-12-27, the page the user picked): one row for what no answer's own row can
+ * The foot of the lighter card (threads_light_card): one row for what no answer's own row can
  * do. "Reply to thread..." (thread-light-reply.tsx), then one line for every Request he is through with, which opens downwards, under
  * the row, with Expand all only while it is open; at the right one Acknowledge for every answer of the card. A Request he handles
  * while he looks stays greyed where it stands, and is counted in that line the next time the card is drawn (drawn-open.ts).

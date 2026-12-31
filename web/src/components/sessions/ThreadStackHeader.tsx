@@ -17,8 +17,8 @@
  *   long title is cut and `Naming…` never is (C74). Double-click renames inline.
  * - Archive: open follow-ups ask `Also archive <N> follow-ups?` first (default
  *   focus `Only this one`, Esc cancels it); at depth >= 2 a split caret
- *   (or Alt+click) offers `Archive, back to start`. The word is never Done
- *   (2026-10-08, the user: "let's not have it done, just archived").
+ *   (or Alt+click) offers `Archive, back to start`. The word is never Done:
+ *   the action only archives the thread, so the label names exactly that.
  */
 import { withoutCredentials } from '../../../../src/core/credential-text';
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';

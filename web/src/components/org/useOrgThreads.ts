@@ -292,7 +292,7 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     const kept = node.read ? takeRows(node.read, fresh) : fresh;
     const read = kept === node.read && whys.has('snooze-ended') ? kept.slice() : kept;
     // A re-read that brought nothing new (every reconnect reads each node again) keeps the drawn
-    // list: no surface of the node draws again (2026-12-11, his data: 23 nodes read on one reconnect).
+    // list: no surface of the node draws again, since one reconnect can read many nodes at once.
     // Not a snooze's end: the lists regroup by the clock and the next snooze's timer is set only
     // when the list object is new (the snooze effect below), whatever the server's answer.
     if (!dropped && !node.failed && !whys.has('snooze-ended') && sameRows(node.read, read)) {

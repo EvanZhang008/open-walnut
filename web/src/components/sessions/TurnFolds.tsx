@@ -47,7 +47,7 @@ export function carryTurnFold(from: string, to: string): void {
   if (from !== to && opened.has(from)) opened.add(to);
 }
 
-/** The fold takes in a live row he had open (opened-live-rows.ts): called during the timeline's render, as carryTurnFold is. */
+/** The fold takes in a live row the reader had open (opened-live-rows.ts): called during the timeline's render, as carryTurnFold is. */
 export function openTurnFoldAsDrawn(key: string): void {
   opened.add(key);
 }
@@ -89,8 +89,7 @@ export function ProcessFoldRow({ foldId, phrase, lead, children, foldKey, failed
   lead?: string; children: ReactNode; foldKey?: string; failed?: number | FoldFailures; testId?: string;
   /** A step inside is still running (the live turn): the row breathes like a running tool run.
    *  Shut, the line is all it shows: no current step under it; a click opens the steps, which
-   *  keep updating (2026-11-14, the user: "Even not showing the currently working command,
-   *  below collpes, if people need people cna click intop"). */
+   *  keep updating. The running command stays hidden too, so a shut fold is always one line. */
   running?: boolean;
   /** The saved rows it holds (space-separated ids), REQUIRED of every fold: the find bar
    *  counts them as drawn while the fold is shut, and opens it to land on them

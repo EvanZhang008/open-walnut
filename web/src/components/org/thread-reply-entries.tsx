@@ -1,8 +1,8 @@
 /**
  * The card is the conversation (experiment threads_reply_is_card, phase 2; core/org/thread-card-entries.ts):
  * the card's body is every question of his whose answer he has not reacted to, with its own answer
- * whole, oldest first (2026-12-03, the user: each of q1, q2, q3 asked apart shows its own a1, a2, a3,
- * each to acknowledge or act on; the description is the answer itself, never a short version over it).
+ * whole, oldest first (questions q1, q2, q3 asked apart each show their own a1, a2, a3, since each is
+ * acknowledged or acted on alone; the description is the answer itself, never a short version over it).
  *
  *   an exchange entry   his words as the conversation draws them (number, the Follow up mark, Split
  *                       out), then the answer in the reply box (thread-reply-card.tsx: about 12
@@ -36,7 +36,7 @@
  * Compact (the card above a chat, `compact`): only the newest entry, under one quiet line for the
  * others ("N earlier answers") that opens the card whole, where they are in asking order (U2). It
  * carries the chevron of the card's other opening lines, and the card's Earlier fold gives way to it
- * (OrgThreads.tsx), the room going to the answer's lines (2026-12-03 review).
+ * (OrgThreads.tsx), the room going to the answer's lines.
  *
  * Live (experiment threads_card_stream): the card hands this list the thread with the answer being
  * written filed as the store files it (card-live-thread.ts), so its row is one of these rows, in its

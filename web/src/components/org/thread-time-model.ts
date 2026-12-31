@@ -149,7 +149,7 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
     const keyed = b.ack ?? (b.readBy ? null : readsWithOf(card, b)) ?? null, ack = keyed && readsWait(t, b) === false ? null : keyed;
     const box = ack === b.ack ? b : { ...b, ack };
     const says = asksByStatus(conv, box), by = b.kind === 'decision' ? null : says;
-    // A sentence of his nobody answered is never one he is done with: folded as read, it said nothing of that (2026-12-26), whatever words he read stand beside it: the list the card's own Requests ask. Nor his answer to a decision.
+    // An unanswered message from the user is never read: folded as read, it would not show that it still waits. This holds whatever read words stand beside it: the list the card's own Requests ask. Nor is an answer to a decision.
     const read = by === 'asks' || owed(b) ? false : by === 'through' || (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen);
     // The answers that came after the first are its words too: a new one is as new here as one of its own.
     const news = latest(b.at, ...(b.more ?? []).map((r) => r.at)), title = headOfBox(heads, b)?.title;
@@ -171,10 +171,10 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
 const askedAt = (c: Conversation): string => c.b!.asked ?? c.b!.messages[0]?.at ?? c.at;
 
 /**
- * The items of one Request as one, by the name of the first of them, so his Reply in it, and each answer after, joins the
- * item he has in front of him (2026-12-26: his sentence stood in the card he wrote it in and again as a new one, "No reply
- * yet", and he could not tell which to go on with). It is his to read while any of it is; it waits while its last words are
- * his. A decision stays an item of its own, but for one with a Request to stand in, which is then what the item asks. Pure.
+ * The items of one Request as one, by the name of the first of them, so a Reply in it, and each answer after, joins the
+ * item it was written in. Without this the same message shows both in that card and as a new "No reply yet" item, and it is
+ * unclear which one to continue. The item is unread while any part of it is; it waits while its last words are the user's.
+ * A decision stays an item of its own, but for one with a Request to stand in, which is then what the item asks. Pure.
  */
 function byRequest(items: readonly Conversation[], request: (b: CardBox<OrgThreadMessage>) => string | undefined): Conversation[] {
   const runs = new Map<string, Conversation[]>();
@@ -356,11 +356,10 @@ export function withoutStanding(list: readonly Conversation[], stood: readonly S
 }
 
 /**
- * Where each conversation is drawn. With no order yet (the view opens, he presses the red dot): by
- * time. After that nothing he has moves among the others, wherever he is in the list (2026-12-23, the
- * user: "you can add above, but this page must stay fixed"): a new one goes in by its time, so on top,
- * and the list's keeper holds what he looks at (useThreadsHold.ts `never`). One whose reply came stays
- * where it is.
+ * Where each conversation is drawn. With no order yet (the view opens, the user presses the red dot):
+ * by time. After that no listed conversation moves among the others, at any scroll position, so the
+ * page being read stays fixed: a new one goes in by its time, so on top, and the list's keeper holds
+ * what the user looks at (useThreadsHold.ts `never`). One whose reply came stays where it is.
  */
 export function placed(was: Placed | null, list: readonly Conversation[]): Placed {
   if (!was) return { order: list.map((c) => c.id), added: 0 };

@@ -444,8 +444,8 @@ export function PermissionRequestCard({ sessionId, requestId, toolName, input, r
       { key: 'allow', label: allowLabel, allow: true, takesNote: false, remembers: false },
       { key: 'deny', label: denyLabel, allow: false, takesNote: true, remembers: false },
     ];
-  // The main action, always filled (the team's rule, 11-26: one look keeps its main action in the
-  // main colour): the first yes that is not a standing rule, else the first yes (`strongChoiceId`).
+  // The main action is always filled, so the card's primary choice stands out in the main
+  // colour: the first yes that is not a standing rule, else the first yes (`strongChoiceId`).
   const firstYes = choices.findIndex((c) => c.allow && !c.remembers);
   const strongIdx = firstYes >= 0 ? firstYes : choices.findIndex((c) => c.allow);
   const noteChoice = choices.find((c) => c.takesNote) ?? null;
@@ -489,8 +489,8 @@ export function PermissionRequestCard({ sessionId, requestId, toolName, input, r
   const keysState = usePromptKeysState(cardRef);
 
   // Still pending (data-prompt-pending: the bar and the strip find it), with no answer keys.
-  // The same fold for a permission and for the agent's questions (2026-11-23, the user, of a
-  // question card hanging over his chat: a way to collapse it that does not answer it).
+  // A permission and the agent's questions share this fold: a pending card can cover the chat,
+  // so it must collapse without sending an answer.
   const foldedLine = pending && folded ? (
     <div className="permission-request-card is-pending is-folded" data-prompt-pending="true" data-prompt-tool={toolName}
       data-request-id={requestId} data-testid="permission-request-folded">

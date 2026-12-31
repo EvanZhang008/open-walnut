@@ -1,9 +1,8 @@
 /**
- * The question map's × (2026-10-15, the user: "shouldn't there be a x button
- * that will archive?"). On a question row's hover or focus it takes the status
- * word's place and archives the question, with the panel toast's Undo. A question
- * with open follow-ups asks first, the same question the page header and the
- * drawer ask.
+ * The question map's ×, so a question can be archived from the map itself. On a
+ * question row's hover or focus it takes the status word's place and archives the
+ * question, with the panel toast's Undo. A question with open follow-ups asks
+ * first, the same question the page header and the drawer ask.
  *
  * The confirm is held by the map, not by its list: in the rail shape the list
  * closes when the pointer leaves it, and the confirm sits outside it (a portal).

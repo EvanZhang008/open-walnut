@@ -67,8 +67,8 @@ function PlanIcon() {
 }
 
 /**
- * ChatGPT's EXACT wording overlaid on codex's three presets (user request:
- * same labels as the ChatGPT desktop app, minus Custom). Values stay the
+ * ChatGPT's EXACT wording overlaid on codex's three presets, so the labels
+ * match the ChatGPT desktop app (minus Custom). Values stay the
  * provider's own ids — only the display strings change, so setControl and
  * config replay are untouched. Unknown values fall back to provider text, so
  * another ACP engine's option ids render with the names IT advertises.

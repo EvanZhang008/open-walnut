@@ -3,9 +3,9 @@
  * composer's "+" menu row "Compact context" (any time no turn runs). It sends
  * `/compact` as the user's own message.
  *
- * The rule (2026-11-04): whether to compact is up to the user, and an automatic
- * compact or a warning is allowed only when the prompt cache is close to
- * expiring. So Walnut compacts by itself only
+ * The rule: whether to compact is up to the user, and an automatic compact or a
+ * warning is allowed only when the prompt cache is close to expiring, because only
+ * then does compacting save a cache write. So Walnut compacts by itself only
  * while the prompt cache is still warm and about to expire, for a session past its
  * threshold (src/core/sessions/idle-compaction.ts). Once the cache has expired it
  * neither compacts nor says anything: a compaction then writes the whole
@@ -95,7 +95,7 @@ export interface CompactContextParts {
 export function useCompactContext({ sessionId, session, acp, running, idleCompacting = false, send, historyFacts }: UseCompactContextArgs): CompactContextParts {
   const live = useLivePromptCache(sessionId ?? null);
   // The newer of the two: a compaction brings no live usage after it, so the live facts can still be the
-  // ones from before it while the record already says compacted (2026-11-04 review: a second click went out).
+  // ones from before it while the record already says compacted, which would let a second click through.
   const facts = newerFacts(live, session?.promptCache) ?? historyFacts;
   // Read at click time, so the row keeps its identity while the record re-renders.
   const latest = useRef(send);

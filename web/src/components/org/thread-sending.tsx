@@ -1,20 +1,20 @@
 /**
- * His reply on a thread card from the moment he sends it (QA round 2 of 2026-12-20: after Send on an old
- * answered card nothing showed; his rule: after Send he sees his reply), under the one-card switch
- * (threads_one_card). The card's one field (thread-card-field.tsx) draws his words at once in its note's
+ * The user's reply on a thread card from the moment it is sent: after Send the reply is always visible, on
+ * an old answered card too. Under the one-card switch (threads_one_card).
+ * The card's one field (thread-card-field.tsx) draws the sent words at once in its note's
  * slot, the one line under the field that said where they go and that keeps its room while the card holds
- * its place (review r1 of round 2, finding 1): marked "Sending", "Sent" once the send is taken. So nothing
- * on the card or below it moves at his Send, at a failure (its "Not sent" takes the same slot: FieldNote),
+ * its place: marked "Sending", "Sent" once the send is taken. So nothing
+ * on the card or below it moves at Send, at a failure (its "Not sent" takes the same slot: FieldNote),
  * or when the line goes (the slot keeps its room, hidden, while the card stays).
  *
- * The line ends (finding 2): at the card's first update after the send was taken (the stored copy is in,
+ * The line ends: at the card's first update after the send was taken (the stored copy is in,
  * or the words changed on the server; on a card that holds its place only once the card as drawn holds
- * his words, so they are never nowhere), when the thread already holds his words at the moment it is taken,
- * when the card's stay ends, and at a failure (the field has his words back, never lost, never twice). A
+ * the sent words, so they are never nowhere), when the thread already holds them at the moment it is taken,
+ * when the card's stay ends, and at a failure (the field has the words back, never lost, never twice). A
  * send that answers a decision draws none: the decision box draws its own answered line.
- * Each send ends by these on its own: one he sends while an earlier one of his has no other place on the
- * card yet stands beside it, both in that one line, so nothing moves (2026-12-24: two questions in a row on
- * a card that held its place, and only the second was left on it).
+ * Each send ends by these on its own: one sent while an earlier one has no other place on the
+ * card yet stands beside it, both in that one line, so nothing moves and two sends in a row on a card
+ * that holds its place both stay visible.
  * Guard: tests/e2e/browser/thread-card-round2.spec.ts (6), tests/web/thread-sending.test.ts.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -31,15 +31,15 @@ import { useCardStaying } from './useAckStay';
 import { picturesWord } from './stay-words-sent';
 
 export type SendingMark = 'Sending' | 'Sent';
-/** The card field's note: where his words go, his reply on its way (`mark`; `earlier`: the ones before it with no other place on the card), or the room it keeps (hidden). */
+/** The card field's note: where the user's words go, the reply on its way (`mark`; `earlier`: the ones before it with no other place on the card), or the room it keeps (hidden). */
 export interface FieldNoteOf { text: string; hidden?: boolean; mark?: SendingMark; earlier?: readonly SentLine[] }
 export interface SentLine { text: string; mark: SendingMark }
 
 interface CardNews { id?: string; updatedAt?: string; messages?: readonly { id: string; text: string }[] }
-/** What a card's thread says now, as far as his reply goes: when it changed, and its messages' words. */
+/** What a card's thread says now, as far as the user's reply goes: when it changed, and its messages' words. */
 export const newsOf = (t: CardNews): string => `${t.updatedAt ?? ''}\n${(t.messages ?? []).map((m) => `${m.id}:${flat(m.text)}`).join('\n')}`;
 
-/** What a line of his says: his words, and how many pictures went with them. Pure. */
+/** What a sent line says: its words, and how many pictures went with them. Pure. */
 export const sentText = (words: string, pictures: number): string => [words, pictures ? picturesWord(pictures) : ''].filter(Boolean).join(' \u00b7 ');
 /** The one note that says `lines`, the newest last; none with none. Pure. */
 export const noteOf = (lines: readonly SentLine[]): FieldNoteOf | null => { const last = lines.at(-1); return last ? { ...last, earlier: lines.slice(0, -1) } : null; };
@@ -49,7 +49,7 @@ export const sentLine = (s: SentInPlace): SentLine => ({ text: sentText(s.words.
 /** The thread as drawn holds the message of the send `s`. */
 const holds = (t: CardNews, s: SentInPlace): boolean => (t.messages ?? []).some((m) => filedAs(s, m));
 
-/** The sends on their way from the card's field: `text` and `mark` the newest, `earlier` the ones before it. `t`: the card's thread as drawn; `staying`: the card holds its place (useCardStaying); `held`: his press holds the card or a part of it; `always`: whatever the one-card switch says. */
+/** The sends on their way from the card's field: `text` and `mark` the newest, `earlier` the ones before it. `t`: the card's thread as drawn; `staying`: the card holds its place (useCardStaying); `held`: a press of the user holds the card or a part of it; `always`: whatever the one-card switch says. */
 export function useSending(t: CardNews, staying: boolean, held = staying, always = false) {
   const oneCard = useExperimental('threads_one_card');
   const on = oneCard || always;
@@ -58,10 +58,10 @@ export function useSending(t: CardNews, staying: boolean, held = staying, always
   const news = newsOf(t);
   const now = useRef({ news, t });
   now.current = { news, t };
-  // The card's first update after the send was taken. A card that holds its place draws itself as at his
-  // press (ack-stay-draw.ts), so an update there may bring no words of his: the line stays, their one place
-  // on the card, till the card as drawn holds them or its stay ends (2026-12-24: his follow-up on a card he
-  // had acknowledged was nowhere on it till his Clear all).
+  // The card's first update after the send was taken. A card that holds its place draws itself as at the
+  // user's press (ack-stay-draw.ts), so an update there may not bring the sent words: the line stays, their
+  // one place on the card, till the card as drawn holds them or its stay ends. Without it a follow-up on an
+  // acknowledged card would be nowhere on it till Clear all.
   useEffect(() => {
     const over = (s: SentInPlace) => s.state === 'taken' && news !== s.news && ((!staying && s.from !== 'line') || holds(t, s));
     if (sends.some(over)) set((all) => all.filter((s) => !over(s)));
@@ -84,7 +84,7 @@ export function useSending(t: CardNews, staying: boolean, held = staying, always
     earlier: earlier as readonly SentLine[],
     /** All of them, the newest last. */
     lines: (line ? [...earlier, line] : earlier) as readonly SentLine[],
-    /** Its own send, which its settle names (`taken`, `failed`): the field is his while one is on its way, so two can be (null: none is drawn). `from`: 'line', this line is its place on the card. `pictures`: some went with it; `count`: how many, said beside the words. */
+    /** Its own send, which its settle names (`taken`, `failed`): the field stays usable while one is on its way, so two can be (null: none is drawn). `from`: 'line', this line is its place on the card. `pictures`: some went with it; `count`: how many, said beside the words. */
     begin: (text: string, how: { from?: 'line' | 'answer'; pictures?: boolean; count?: number; re?: string | undefined } = {}): SentInPlace | null => {
       if (!on || (!text.trim() && !how.count)) return null;
       const s = sentNow(now.current.t, text, { from: 'answer', ...how });
@@ -103,9 +103,9 @@ export function useSending(t: CardNews, staying: boolean, held = staying, always
 }
 
 /**
- * What he sent from a card's one field, said in the line under it: the node's own card (thread-card-field.tsx) and one of a
- * task below (PoppedThreadCard.tsx) alike. Where the list holds his presses that line is their place on the card, and their
- * box is left out while it says nothing more (sent-in-place.ts), so nothing moves at his send and the field is his at once.
+ * What the user sent from a card's one field, said in the line under it: the node's own card (thread-card-field.tsx) and one of a
+ * task below (PoppedThreadCard.tsx) alike. Where the list holds the user's presses that line is the sent words' place on the card, and their
+ * box is left out while it says nothing more (sent-in-place.ts), so nothing moves at Send and the field is usable at once.
  * `always`: useSending's.
  */
 export function useFieldSaid(t: OrgThread, boxes: CardBoxes<OrgThreadMessage>, { slot, sent }: Pick<ReturnType<typeof useCardFieldSlot>, 'slot' | 'sent'>, always = false) {
@@ -117,8 +117,8 @@ export function useFieldSaid(t: OrgThread, boxes: CardBoxes<OrgThreadMessage>, {
 }
 
 /**
- * The card field's one note slot: a send's "Not sent" (`failure`), else his reply on its way, else where
- * his words go, else the room the slot keeps (hidden). One line, so one becoming another moves nothing.
+ * The card field's one note slot: a send's "Not sent" (`failure`), else the reply on its way, else where
+ * the words go, else the room the slot keeps (hidden). One line, so one becoming another moves nothing.
  */
 export function FieldNote({ note, failure }: { note: FieldNoteOf | null | undefined; failure: string | null }) {
   // The kept room holds the words it showed, and the Threads search may have marked them (threads-found-marks.ts).

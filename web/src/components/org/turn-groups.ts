@@ -1,31 +1,30 @@
 /**
  * A card stays in the group it was drawn in while its answer is on its way (threads_card_stream with
- * threads_fold_by_state; 2026-12-11, the user's rule: a card open in his list when the writing starts
- * stays open in place, and the list never jumps). His follow-up filed turns the stored card Working
- * (threads-model.ts fileMessage), so while its words were written (inTurn) the groups
- * (thread-groups.ts groupThreads) moved a card he was reading in For your information into Working,
- * a folded group: it left his sight for the whole write
- * (card-stream-stays-open.spec.ts, 392 frames) and came back at its end. The card's own fold asks
+ * threads_fold_by_state): a card open in the list when the writing starts stays open in place, so the
+ * list never jumps. A follow-up filed turns the stored card Working (threads-model.ts fileMessage), so
+ * while its words are written (inTurn) the groups alone (thread-groups.ts groupThreads) would move a
+ * card being read in For your information into Working, a folded group: out of sight for the whole
+ * write (card-stream-stays-open.spec.ts) and back at its end. The card's own fold asks
  * the same question (thread-fold.tsx useThreadFold, thread-fold-default.ts inTurn).
  *
  *   each commit: every card not in a turn --> where it is drawn (group, index), kept
  *   a card in a turn whose group moved   --> back in the group it was drawn in, at its index
- *   his message filed on it, its session --> the same: the read that files it and "running" come by two channels,
- *   not running yet                          and a slow host starts later still (2026-12-23: the read came 150 ms
- *                                            first, the card went into the folded Working group and was gone for
+ *   a message filed on it, its session   --> the same: the read that files it and "running" come by two channels,
+ *   not running yet                          and a slow host starts later still (when the read comes first, the card
+ *                                            would go into the folded Working group and be gone for
  *                                            the whole write). No turn comes: kept as past one, below
- *   the turn ends (its stored card took   --> still where it was drawn, until his next input in a
+ *   the turn ends (its stored card took   --> still where it was drawn, until the user's next input in a
  *   over, useLiveForKey as the fold reads)     Threads list outside that card (useLetGoOnInput) or the
  *                                             node's next change of it (nodeChanged: a close after its
  *                                             answer): a stored group that differs (a reply that ends
- *                                             Working) moves then, never under his press (2026-12-12 reviews)
- *   the same with threads_ack_clear        --> still where it was drawn until he leaves the page, his Hide all acknowledged
- *                                             or a reload, as all he is done with (fold-as-he-leaves.ts): no input of his in the
- *                                             list and no write of the node moves it (2026-12-29: he pressed the next card, and
- *                                             every card went up 200 px)
- *   a stay held it and let it go at his    --> where its row puts it, at once: nothing above holds it a second time
- *   Clear all (threads_ack_clear)              (freedByStay, taken off all of them in one place), wherever his
- *                                             pointer rests or his press landed
+ *                                             Working) moves then, never under a press
+ *   the same with threads_ack_clear        --> still where it was drawn until the user leaves the page, a Hide all acknowledged
+ *                                             or a reload, as every card done with (fold-as-he-leaves.ts): no input in the
+ *                                             list and no write of the node moves it (else a press on the next card
+ *                                             would shift every card up)
+ *   a stay held it and let it go at a      --> where its row puts it, at once: nothing above holds it a second time
+ *   Clear all (threads_ack_clear)              (freedByStay, taken off all of them in one place), wherever the
+ *                                             pointer rests or the press landed
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -82,13 +81,13 @@ const NO_IDS: ReadonlySet<string> = new Set();
 
 /**
  * The cards a stay held and let go (`seen`: the cards stays held at the last read, `placed`: those they hold
- * now), by his Clear all (threads_ack_clear, where nothing else ends a stay): each goes where its row puts it, and none of the
+ * now), by a Clear all (threads_ack_clear, where nothing else ends a stay): each goes where its row puts it, and none of the
  * holds here (`wanted`: the cards they hold now, whatever the reason) holds it a second time
- * (kept-order.ts Entered `stayed`, the same rule for the section it is drawn in). His Clear all is a press inside
- * the card when he presses the key on it, and a press inside a card past its turn keeps that card (useLetGoOnInput):
- * so the card he cleared stayed, drawn live in the group it had left, while every other greyed card of the list
- * went (2026-12-24, QA). And the card he answered: the stay draws it as at his press, so his message showed as just
- * written only once the stay ended, and that held it in Needs you, saying WIP (2026-12-24, freshAsks). One is
+ * (kept-order.ts Entered `stayed`, the same rule for the section it is drawn in). A Clear all is a press inside
+ * the card when the key on it is pressed, and a press inside a card past its turn keeps that card (useLetGoOnInput):
+ * without this rule the cleared card would stay, drawn live in the group it had left, while every other greyed card
+ * of the list goes. The same for an answered card: the stay draws it as at the press, so its message shows as just
+ * written only once the stay ends, and that would hold it in Needs you, saying WIP (freshAsks). One is
  * forgotten once nothing here wants it, or a stay holds it again. `freed` itself when nothing changed. Pure.
  */
 export function freedByStay(freed: ReadonlySet<string>, seen: ReadonlySet<string>, placed: ReadonlySet<string>, wanted: { has: (id: string) => boolean }): ReadonlySet<string> {
@@ -103,12 +102,12 @@ const samePast = (a: Past, b: Past): boolean => a === b || (a.size === b.size &&
 
 /**
  * The node's groups as the list draws them, each card in a turn kept in the group it was drawn in
- * (keepTurnGroups). `placed`: the cards his press holds that only hold their place now (news ended
+ * (keepTurnGroups). `placed`: the cards a press holds that only hold their place now (news ended
  * their grey: ack-stay-draw.ts placedIds), drawn live: each stays in its group and at its index as
- * drawn before the news, till his next input lets it go (useAckStay.tsx letPlacesGo; 2026-12-12: the
- * answer to his reply took the card from Needs you to the end of the list, 7,870 px under him).
- * `shown`: the groups open on the page. A card in a folded one stands nowhere he sees, so no turn holds it there: one that
- * comes to need him goes to Needs you at once.
+ * drawn before the news, till the next input lets it go (useAckStay.tsx letPlacesGo): else the
+ * answer to a reply would take the card from Needs you to the end of the list, far out of view.
+ * `shown`: the groups open on the page. A card in a folded one is not in view, so no turn holds it there: one that
+ * comes to need the user goes to Needs you at once.
  */
 export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly OrgThread[] | null, placed: ReadonlySet<string> = NO_IDS, back: ReadonlySet<string> = NO_IDS, shown?: ReadonlySet<ThreadGroup>): Groups<OrgThread> | null {
   const liveKey = useLiveForKey(all);
@@ -122,7 +121,7 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
   // or until the node changes it.
   const [past, setPast] = useState<Past>(NO_PAST);
   // Where each card was last drawn: noted after each commit for the next draw to read, and no draw of its own (the groups made
-  // from it are the ones just drawn; as a state it drew the whole list once more after every move: 2026-12-25).
+  // from it are the ones just drawn; as a state it would draw the whole list once more after every move).
   const [places] = useState<{ was: ReadonlyMap<string, DrawnAt> }>(() => ({ was: new Map() }));
   const was = places.was;
   // The cards a message of his waits on, as last drawn: one not among them is one he just wrote on.
@@ -225,10 +224,10 @@ export function heldPast(past: Past, now: ReadonlySet<string>, all: readonly Org
 }
 
 /**
- * `past` after an input of his in the cards `inside`: a card past its turn goes, one he acts in stays, and so does one in its turn
- * now (`now`), which the next draw would hold again (heldPast). 2026-12-28: that one was let go too, so while an agent worked on
- * any card every key he let up in a list drew the whole list twice, and the wait that began anew between the two draws read the
- * scroll offset of every box over the list. `past` itself when nothing goes: a caller then sets nothing. Pure.
+ * `past` after a user input in the cards `inside`: a card past its turn goes, one acted in stays, and so does one in its turn
+ * now (`now`), which the next draw would hold again (heldPast). Were that one let go too, then while an agent works on
+ * any card every key released in a list would draw the whole list twice, and the wait begun anew between the two draws would
+ * read the scroll offset of every box over the list. `past` itself when nothing goes: a caller then sets nothing. Pure.
  */
 export function pastLetGo(past: Past, now: ReadonlySet<string>, inside: ReadonlySet<string>): Past {
   const stays = [...past].filter(([id]) => inside.has(id) || now.has(id));

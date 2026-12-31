@@ -1,13 +1,13 @@
 /**
- * The Time view shows what is for him, both ways (2026-12-25, the user: "based on time, by default just hide the
- * Done and the WIP ... I have to scroll here and there"). The rest is one line at the list's end, "12 WIP and Done",
- * folded each time he comes; its items open under it, so nothing he has in front of him moves. By thread it holds what
+ * The Time view shows what is for the user, both ways: Done and WIP items are hidden by default, so what needs
+ * attention can be read without scrolling past them. The rest is one line at the list's end, "12 WIP and Done",
+ * folded on each visit; its items open under it, so nothing already on screen moves. By thread it holds what
  * is put aside too, and names it. The lighter list
  * (threads_light_card) has two such lines, "WIP · 3" and "Done · 14", each with its own items under it.
  *
- * What is done with while he looks stays where it is (`top`): it goes under the line at his next visit, or as he
- * presses the red dot. A greyed card goes there as its own minute is over (stay-minute.ts), as it leaves its group in the List;
- * with something left for him it stays. One he has under the open line stays there too when there is news on it (`rest`): the dot says so.
+ * What is done with during a visit stays where it is (`top`): it goes under the line at the next visit, or when the
+ * user presses the red dot. A greyed card goes there as its own minute is over (stay-minute.ts), as it leaves its group in the List;
+ * with something left for the user it stays. One already under the open line stays there too when there is news on it (`rest`): the dot says so.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { onMinuteOver } from './ack-stay-release';
@@ -31,11 +31,11 @@ export function splitForHim<T>(list: readonly T[], idOf: (x: T) => string, forHi
 export const restWords = (n: number, aside = 0): string =>
   !aside ? `${n} WIP and Done` : n > aside ? `${n - aside} WIP, ${aside} ${STATUS5_WORDS.wait} and Done` : `${aside} ${STATUS5_WORDS.wait}`;
 const ONE = ['rest'];
-/** The lighter list's: what is in the works, what he put aside, then what is done, in the order and by the words List heads its groups with. */
+/** The lighter list's: what is in the works, what is put aside, then what is done, in the order and by the words List heads its groups with. */
 export const LIGHT_RESTS = ['wip', 'wait', 'done'], LIGHT_REST_WORDS: Readonly<Record<string, string>> = { wip: STATUS5_WORDS.wip, wait: STATUS5_WORDS.wait, done: STATUS5_WORDS.done };
 
 /**
- * `view`: which list this is; `turn`: rises as its order is made by time again (his press on the dot, a leave from its
+ * `view`: which list this is; `turn`: rises as its order is made by time again (a press on the dot, a leave from its
  * top); `kinds`: the lines at its end, in order, and `kindOf` which of them one goes under.
  */
 export function useForHim<T>(view: string, turn: number, list: readonly T[], idOf: (x: T) => string, forHim: (x: T) => boolean, kinds: readonly string[] = ONE, kindOf: (x: T) => string = () => ONE[0]!): { top: T[]; /** The one line at its end, where it has one kind. */ rest: T[]; open: boolean; rests: Rest<T>[]; setOpen: (open: boolean, kind?: string) => void } {
@@ -45,7 +45,7 @@ export function useForHim<T>(view: string, turn: number, list: readonly T[], idO
   const visit = `${view}\n${turn}`;
   const [opened, setOpened] = useState<{ visit: string; kinds: ReadonlySet<string> }>({ visit, kinds: NONE });
   const open = opened.visit === visit ? opened.kinds : NONE;
-  // Shut, a line holds nothing that is for him; open, what it holds stays under it.
+  // Shut, a line holds nothing that is for the user; open, what it holds stays under it.
   const held = (id: string) => { const kind = drawn.current!.rest.get(id); return kind !== undefined && open.has(kind) ? kind : undefined; };
   const { top, rest } = splitForHim(list, idOf, forHim, { top: drawn.current!.top, rest: { has: (id) => !!held(id) } });
   const rests = kinds.map((key): Rest<T> => ({ key, open: open.has(key), items: rest.filter((x) => (held(idOf(x)) ?? kindOf(x)) === key) }));

@@ -455,8 +455,8 @@ export function ComposerModelPill({
   ) : (
     // No rawModel yet ≠ no pill: a todo-launcher quick start (empty first
     // message) idles with a model-less record until its first real turn, and
-    // hiding the pill hides the ONLY model/effort entry point ("model option
-    // doesn't show"). Render "Auto" — the picker itself live-pulls the truth.
+    // hiding the pill would hide the ONLY model/effort entry point. Render
+    // "Auto"; the picker itself live-pulls the truth.
     <button
       type="button"
       className={`btn btn-sm btn-ghost${fit.condensed ? ' btn-tight' : ''} composer-model-pill`}

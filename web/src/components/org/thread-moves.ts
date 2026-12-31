@@ -1,31 +1,29 @@
 /**
- * A card that leaves a group on screen leaves a line in its place (2026-11-21, a review on his
- * data: his reply, a choice or Reopen moved a card to another group out of view with no word):
+ * A card that leaves a group on screen leaves a line in its place, because a reply, a choice or
+ * Reopen can otherwise move a card to another group out of view with no word:
  * "Moved to Working “<title>” Show" for a few seconds, Show opening that group's fold and bringing
- * the card into view. On screen: Needs you always, a folded group only while he opened it
+ * the card into view. On screen: Needs you always, a folded group only while it is open
  * (OrgThreadsByState). One mechanism for
- * every move (his reply, a click, Reopen, Snooze, the node's own change, a snooze's end): the
+ * every move (a reply, a click, Reopen, Snooze, the node's own change, a snooze's end): the
  * groups are compared from one read to the next (OrgThreadsByState), never told by each action.
  * Pure but for the hook at the bottom.
  *
- * His own Acknowledge leaves no line (since 2026-11-25; until then "Moved to Acknowledged ... Show"
- * stood under a card he had just acknowledged, which was only noise): he made that move
- * himself, so it needs no notice. Read from the card (its `ackedAt` newer, or closed acked by him),
- * so his Acknowledge on another screen counts too. Every other own action that takes a card out of his
- * sight leaves none either while the page draws it as left by him (experiment threads_leave_at_once,
- * thread-left.ts: the card's `left`). So does a card his own press held greyed in its place when that
- * stay lets it go, by its clock or his Clear all (2026-12-11, measured on the deployed build: Clear all
- * on two cards left two lines, and when they went 6 s later every card below moved up 76 px, a second
- * move of the list): the greyed card said what he did while it stood. Read from the place (`stay`: the
- * list's stays, ack-stay-draw.ts stayHold), so every kind of stay of his is covered. News or his Undo
- * ending its grey keeps the card held (only its place), so a move then still leaves its line.
+ * The user's own Acknowledge leaves no line: the move is deliberate, so a notice of it is only
+ * noise. Read from the card (its `ackedAt` newer, or closed acked by a human), so an Acknowledge on
+ * another screen counts too. Every other own action that takes a card out of sight leaves none
+ * either while the page draws it as left by the user (experiment threads_leave_at_once,
+ * thread-left.ts: the card's `left`). Nor does a card the user's own press held greyed in its place
+ * when that stay lets it go, by its clock or Clear all: the greyed card already said what was done,
+ * and a line there would move the list a second time when it goes. Read from the place (`stay`: the
+ * list's stays, ack-stay-draw.ts stayHold), so every kind of the user's stays is covered. News or
+ * Undo ending its grey keeps the card held (only its place), so a move then still leaves its line.
  *
- * Many closes at once fold to one line (2026-12-10, threads_node_closes_finished: a node may close a
- * batch of its finished cards in one go, and twenty lines in the group of what he had to read then went together
- * a few seconds later): more than MOVES_FOLD_OVER cards its node closed as finished that left one
+ * Many closes at once fold to one line (threads_node_closes_finished: a node may close a batch of
+ * its finished cards in one go, and a line for each would crowd the group and then vanish together):
+ * more than MOVES_FOLD_OVER cards its node closed as finished that left one
  * group for one other are drawn as one "N moved to Done" line with its Show, in the same read
  * (foldMoves) or in lines standing together however they came (foldStanding). Three or fewer keep a
- * line each, as before.
+ * line each.
  */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -138,8 +136,8 @@ export interface MoveBase { places: ThreadPlaces; shown: ReadonlySet<ThreadGroup
  * The lines on show after the groups are read again (useThreadMoves): the new moves from a group on
  * screen in both reads added (none across a read that caught the pane up, `epoch` moved), each
  * replacing an older line of its card. Every line kept names where its card is now: a card that
- * moved on again out of sight (Closed, then the server keeps it open in Acknowledged; a review on
- * his data: the line said Closed while the card sat in Acknowledged) gets its new group, and a card
+ * moved on again out of sight (Closed, then the server keeps it open in Acknowledged, where a line
+ * still saying Closed would be wrong) gets its new group, and a card
  * back where it left, or gone from the list, takes its line away, and so does folding the group
  * the line stands in (opening another group keeps it). Returns `lines` itself when nothing changed.
  * Pure.
@@ -162,8 +160,8 @@ export function stepMoves(was: MoveBase | null, now: MoveBase, lines: ThreadMove
 
 /**
  * The lines standing, with the finished closes folded by what stands now, never by the read that
- * brought them (2026-12-10, QA: closes 2 s apart, or back to back, each left its own line, and a
- * sweep of fifty stood as fifty): more than MOVES_FOLD_OVER cards its node closed as finished, from
+ * brought them (closes a short time apart arrive in separate reads, and a large sweep would
+ * otherwise stand as one line per card): more than MOVES_FOLD_OVER cards its node closed as finished, from
  * one group to one other, in lines standing together draw as one line. A fold standing keeps its id
  * and takes the new cards in; it stands at the highest place of its cards. Lines of such closes that
  * do not fold yet carry their batch's count (`batch`), so a new close starts every line's clock again
@@ -194,8 +192,8 @@ export function foldStanding(lines: readonly ThreadMove[], places: ThreadPlaces)
  * group it left takes its line away, and each line goes after MOVE_NOTE_MS (OrgThreadsByState
  * MoveNote). A fold opened or closed is not a move: only a group on screen in both reads gives lines.
  * Nor while `epoch` (useThreadsCatchUp) moves: a read that caught the pane up after it was away
- * (its first read on opening, a reconnect) brings changes he never saw happen, so it only sets
- * where each card stands (a review: reopening Threads showed a burst of lines for old moves).
+ * (its first read on opening, a reconnect) brings changes that happened off screen, so it only sets
+ * where each card stands (otherwise reopening Threads would show a burst of lines for old moves).
  * `stayOf` (placesOf) is read as the groups are: a stay's end is read only with the groups it changes.
  */
 export function useThreadMoves(groups: Readonly<Record<ThreadGroup, ReadonlyArray<PlacedCard>>>, shown: ReadonlySet<ThreadGroup>, epoch = 0, stayOf?: (id: string) => StayHold | undefined): {
@@ -205,9 +203,9 @@ export function useThreadMoves(groups: Readonly<Record<ThreadGroup, ReadonlyArra
   const [moves, setMoves] = useState<ThreadMove[]>([]);
   const stayNow = useRef(stayOf);
   useLayoutEffect(() => { stayNow.current = stayOf; });
-  // A layout effect: the line is drawn in the frame its card leaves. A passive one drew it a commit
-  // later, so a frame could show neither, and the focus the card held was handed on before its line
-  // was there to take it (OrgThreadsByState keepFocusHome; 2026-11-25, a group's head got it).
+  // A layout effect: the line is drawn in the frame its card leaves. A passive one draws it a commit
+  // later, so a frame can show neither, and the focus the card held is handed on (to a group's head)
+  // before its line is there to take it (OrgThreadsByState keepFocusHome).
   useLayoutEffect(() => {
     const was = prev.current;
     const now: MoveBase = { places: placesOf(groups, stayNow.current), shown, epoch };

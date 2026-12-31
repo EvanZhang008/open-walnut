@@ -314,9 +314,9 @@ export function QuotePinSelectionBar({ containerRef, sessionId, onPin, onAsk, as
   const stateRef = useRef<PillState | null>(null);
   stateRef.current = state;
   // The bar hangs off the WHOLE passage, under its last line, and goes above its first
-  // only when there is no room below (2026-11-05, the user's screenshot of the bar on a
-  // code block's last line over a selected heading). Hung off the line the gesture ended
-  // on, a passage over several lines had its first lines under the bar. A passage taller
+  // only when there is no room below, so it never covers selected text. Hung off the line
+  // the gesture ended on, it would cover the first lines of a passage over several lines
+  // (a heading selected together with the code block below it). A passage taller
   // than the timeline's visible part keeps the release line: no edge of it is in sight.
   // Memoized: useMenuPlacement takes the anchor as a dependency and re-places on a new one.
   const anchor = state?.anchor ?? null;

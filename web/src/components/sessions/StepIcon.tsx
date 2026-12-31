@@ -1,7 +1,6 @@
 /**
- * The one icon set every step of a session turn wears (2026-11-11, the user picked
- * design 1 of session-chat-designs.html, learned from T3 Code): a 16px line icon
- * (lucide's paths) at the head of each row, whatever the row is: a command, a file
+ * The one icon set every step of a session turn wears, so all rows scan the same way:
+ * a 16px line icon (lucide's paths) at the head of each row, whatever the row is: a command, a file
  * read or edit, a search, a Walnut op, a message sent or received, a subagent,
  * reasoning. The row's state never swaps the icon for a glyph; a failed or denied
  * step colours it (step-rows.css), and only a failure turns it into the alert.

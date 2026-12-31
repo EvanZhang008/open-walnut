@@ -1,23 +1,22 @@
 /**
- * A thread card's parts with the experiment threads_reply_is_card on (2026-12-01, the user's pick of
- * two titles, option A; 2026-12-02: the node's reply is the card, one text in the chat and on the
- * thread). The model is thread-reply-card-model.ts; OrgThreads.tsx draws these only with the switch on.
+ * A thread card's parts with the experiment threads_reply_is_card on: the node's reply is the card,
+ * so the chat and the thread show one text. The model is thread-reply-card-model.ts; OrgThreads.tsx draws these only with the switch on.
  *
  *   the head          the subject in bold, whole; under it the grey latest line (ThreadLatest), only
  *                     when the thread has one of its own not older than the description (the folded
  *                     row, where the description is out of sight, falls back to its first sentence)
- *   You asked         his first message's start and date; a click opens the conversation there
- *   the description   the reply as markdown, whole, at its natural height (2026-12-04, the user: no
- *                     fold, the card shows everything by itself; the list scrolls as one). Only the
+ *   You asked         the user's first message: its start and date; a click opens the conversation there
+ *   the description   the reply as markdown, whole, at its natural height, with no
+ *                     fold: the card shows everything by itself and the list scrolls as one. Only the
  *                     card above a chat (CardTextFolds) keeps it in a box of about 12 lines that
  *                     fades at its end with "Show all (N more lines)"; opened, the same box at the
  *                     same height scrolls inside itself, or is part of the block around it that scrolls
  *                     (thread-reply-card.css), and "Show less" cuts it again.
  *   the previous summary  what the card said before this reply: the result the reply replaced
- *                     while he had not seen it (the earlier note) and a stored description older than
+ *                     while the user had not seen it (the earlier note) and a stored description older than
  *                     the answer (thread-card-entries.ts `previous`), under ONE folded line of its own,
  *                     "Previous summary" (thread-previous-summary.tsx), closed by default, after the answer's footer: never between
- *                     an answer and its footer, never read as a second current reply (U3)
+ *                     an answer and its footer, never read as a second current reply
  *
  * Above a chat, whether the description is open is read for one look, never kept (as every fold:
  * TextFold.tsx): a new description, or the card drawn again, starts cut.
@@ -38,7 +37,7 @@ export function ThreadLatest({ text, from }: { text: string; from: 'latest' | 'd
   return <span className="org-thread-latest" data-testid="org-thread-latest" data-from={from}>{text}</span>;
 }
 
-/** "You asked, Nov 30: ..." (today and yesterday in words): his first message, one line; a click opens the conversation at it. */
+/** The lead "You asked" with the day (a short date, or today and yesterday in words), then the first message of the thread on one line; a click opens the conversation at it. */
 export function ThreadYouAsked({ ask, t, now, onOpen }: { ask: { id: string; at: string; text: string }; t: Parameters<typeof hisWords>[1]; now: number; onOpen: (id: string) => void }) {
   const day = dayDate(ask.at, { now });
   const lead = /\d/.test(day) ? `You asked, ${day}:` : `You asked ${day}:`;
@@ -52,8 +51,8 @@ export function ThreadYouAsked({ ask, t, now, onOpen }: { ask: { id: string; at:
 /**
  * The node's reply on the card, whole; above a chat (CardTextFolds) up to about 12 lines, the rest in the same box behind Show all.
  * `title`: the card's title, which its words never say again (thread-tldr.ts bodyWithoutTitle); words that were only the title draw nothing.
- * `writing`: words still streamed, drawn as they come: their opening is dropped only once the turn ended
- * (review r1 of 2026-12-19: "X." alone, then gone at the next word).
+ * `writing`: words still streamed, drawn as they come: their opening is dropped only once the turn ended,
+ * because an opening such as "X." would show alone, then vanish at the next word.
  */
 export function ThreadReplyDescription({ text: given, title, source, writing = false }: { text: string; title: string | null; source: AgentTextSource; writing?: boolean }) {
   const folds = useContext(CardTextFolds);
@@ -71,7 +70,7 @@ export function ThreadReplyDescription({ text: given, title, source, writing = f
   return <FoldedDescription text={text} source={source} />;
 }
 
-/** Cut again, its words start at their first line: in their own box, and in the block around them that he read them in. */
+/** Cut again, its words start at their first line: in their own box, and in the block around them that scrolls. */
 function backToStart(words: HTMLElement): void {
   words.scrollTop = 0;
   for (let box = words.parentElement; box && !box.matches('.top-thread-list'); box = box.parentElement) {
@@ -87,7 +86,7 @@ function FoldedDescription({ text, source }: { text: string; source: AgentTextSo
   // A new description starts cut, at its top.
   useEffect(() => { setWhole(false); if (fold.ref.current) fold.ref.current.scrollTop = 0; }, [text, setWhole, fold.ref]);
   const folded = fold.cut && !fold.whole;
-  // Opened, whether words remain below what it shows: its end fades until he scrolls there.
+  // Opened, whether words remain below what it shows: its end fades until the user scrolls there.
   const [below, setBelow] = useState(true);
   const readBelow = () => { const el = fold.ref.current; if (el) setBelow(el.scrollTop + el.clientHeight < el.scrollHeight - 1); };
   const toggle = () => {

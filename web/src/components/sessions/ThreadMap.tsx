@@ -9,8 +9,8 @@
  *    text ever runs under it;
  *  - `rail`: for a box too narrow to spare that gutter (or when the user hid the
  *    map), one small mark per row in the left padding, the tree's shape at a
- *    glance. Hovering, focusing or tapping it opens the same labelled tree over
- *    the text, the way the outline rail always has; leaving closes it.
+ *    glance. Clicking or tapping it opens the same labelled tree over the text;
+ *    leaving closes it.
  *
  * Sticky INSIDE the scroll container, like the outline it replaces in a session
  * with questions: it rides the scroll without stacking over the panel header,
@@ -576,8 +576,8 @@ export const ThreadMap = memo(function ThreadMap(p: ThreadMapProps) {
       data-shape="rail"
       aria-label="Questions map"
       style={style}
-      // The list opens on a click only (2026-10-23, the user: nothing here pops
-      // up unless clicked). Leaving it with the pointer or the focus closes it;
+      // The list opens on a click only, so a pointer passing over the rail never
+      // covers the text. Leaving it with the pointer or the focus closes it;
       // coming back before the close-out keeps an open list. Focus moving inside
       // it (rail to row, row to row) is not leaving: focusout bubbles.
       onMouseEnter={() => { if (open) clearTimeout(closeTimer.current); }}

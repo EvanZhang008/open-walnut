@@ -12,10 +12,10 @@ import { ICON_ARROW_RIGHT } from '@/components/common/Icons';
  * The speed readout of a session, in the model picker's Speed fold: the session's average on its
  * model on top, then a small table (Model | Tokens | First token | Speed | Time) with one row for
  * the turn ("This turn" while it runs, "Last turn" once final, its state as a small grey word:
- * partial, stopped, last call) and one row per model the turn's subagents ran on (design A,
- * 2026-11-21). The same columns on every panel, so two panels side
+ * partial, stopped, last call) and one row per model the turn's subagents ran on.
+ * The same columns on every panel, so two panels side
  * by side (Session panels = 2) compare at a glance. It lives in the picker, next to the model it
- * describes, rather than as a permanent row above the composer (user decision, 2026-09-30).
+ * describes, rather than as a permanent row above the composer, which would take space all the time.
  *
  * Live while a turn streams (the server emits a frame at every message
  * boundary and throttled in between; this row ticks its clocks locally), then
@@ -26,9 +26,9 @@ import { ICON_ARROW_RIGHT } from '@/components/common/Icons';
  * Every number is Walnut's own measurement or the CLI's own count; see
  * turn-speed-format.ts for what the "~" marks.
  *
- * Under the main row, one row per model the turn's subagents ran on (the
- * user ran a Haiku agent to see whether it is faster; the row shows it next
- * to the main model, 2026-11-01). A subagent does not stream, so its row's
+ * Under the main row, one row per model the turn's subagents ran on, so a
+ * subagent's model can be compared for speed with the main model.
+ * A subagent does not stream, so its row's
  * "first" is its first whole message and its tokens are always an estimate
  * (the CLI reports none for an agent); see SessionTurnSpeedLane in core.
  */

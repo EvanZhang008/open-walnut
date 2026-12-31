@@ -1,6 +1,6 @@
 /**
  * The "Repo or package" field's menu (experiment `project_first_start`, v6; named for the code a
- * start works on, Evan 2026-11-23): a search, the ones used last, then the repos and packages (a
+ * start works on): a search, the ones used last, then the repos and packages (a
  * project with a code source), then the projects with no code (they work in a folder), "None" (the
  * Inbox) and "Fix Walnut" (a session in Walnut's own code) where the owner offers it. Each
  * row says what its Auto makes and where; a pick restores the project's last place
@@ -73,7 +73,7 @@ export function DraftProjectMenu({ where, onDone, onCustomizeWalnut }: { where: 
         {recent.length > 0 && <div className="draft-v6-menu-title">Recent</div>}
         {recent.map((r) => row(r, 'recent'))}
         {/* Repos and packages (a code source: a fresh workspace each start) first; projects with no code
-            after them under their own title, so none of them reads as a repo (review, 2026-11-24). */}
+            after them under their own title, so none of them reads as a repo. */}
         {sourced.length > 0 && <div className="draft-v6-menu-title">{q ? 'Matching repos and packages' : 'Repos and packages'}</div>}
         {sourced.map((r) => row(r, 'all'))}
         {plain.length > 0 && <div className="draft-v6-menu-title">{q ? 'Matching projects with no code' : 'Projects with no code: work in a folder'}</div>}

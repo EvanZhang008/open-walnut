@@ -1,8 +1,8 @@
 /**
  * Where a Threads list comes back when it is drawn again (thread-cards-tree.tsx, for each way back: by the List / Time switch, the
- * Threads key, another task or page and back, a reload): what he saw inside the cards, before the card itself. What he is done with
- * is folded as the list is drawn again, so its card is shorter: read far below its name and put back by that name alone, the list
- * showed him another card (2026-12-29, the user: "switching inside Walnut should still keep location").
+ * Threads key, another task or page and back, a reload): what the reader saw inside the cards, before the card itself. What is done
+ * with is folded as the list is drawn again, so its card is shorter: read far below its name and put back by that name alone, the
+ * list would show another card. A switch inside Walnut keeps the reading position.
  */
 import { pinOf } from '@/hooks/scroll-anchor-field';
 import { drawn } from '@/hooks/scroll-anchor-rows';
@@ -46,12 +46,13 @@ export interface PlaceRow { el: HTMLElement; id: string; owner: string | undefin
 /** What a card draws of its thread: each Request or message, whole or as its one line, and each answer in a Request. */
 const PARTS = '[data-testid="org-thread-entry"][data-entry], .org-request-response[data-reply]';
 const partKey = (el: HTMLElement): string => (el.dataset.reply ? `reply:${el.dataset.reply}` : el.dataset.request || el.dataset.entry!);
-/** The field with words of his in a card, as a part of it. */
+/** The field with unsent words in a card, as a part of it. */
 const FIELD = 'his-field';
 const fieldIn = (row: Element): HTMLElement | undefined => [...row.querySelectorAll('textarea')].find((f) => f.value.trim() && drawn(f));
 /**
- * Where his field stands on the screen by its card. One in the card's foot is where that foot stands at the card's end: the foot stays at
- * the view's bottom while the card goes on below, wherever the card is (2026-12-29: every card came back 526 px lower). `goesOn`: it does.
+ * Where that field stands on the screen by its card. One in the card's foot is where that foot stands at the card's end: the foot stays at
+ * the view's bottom while the card goes on below, wherever the card is, so its screen position alone would bring the card back too low.
+ * `goesOn`: the card goes on below.
  */
 function fieldAt(field: Element, row: Element, end: number): { top: number; goesOn: boolean } {
   const { top } = field.getBoundingClientRect(), foot = pinOf(field, row);
@@ -62,9 +63,9 @@ function fieldAt(field: Element, row: Element, end: number): { top: number; goes
 const named = (row: PlaceRow, key: string, offset: number): PlacedPart => ({ id: row.id, ...(row.owner ? { owner: row.owner } : {}), key, offset });
 
 /**
- * What he sees inside the cards `rows`, by the box's top `edge` (`below`: the bottom of what covers it; `end`: the box's bottom).
- * With words of his in the card he reads (`by`) and their field in view, that field: nothing else is held before it. While that card goes
- * on below its foot, what he sees in it, before any other card's.
+ * What the reader sees inside the cards `rows`, by the box's top `edge` (`below`: the bottom of what covers it; `end`: the box's bottom).
+ * With unsent words in the card being read (`by`) and their field in view, that field: nothing else is held before it. While that card
+ * goes on below its foot, what shows in it, before any other card's.
  */
 export function partsIn(rows: readonly PlaceRow[], by: NonNullable<ViewPlace['row']>, below: number, edge: number, end: number): PlacedPart[] {
   const mine = rows.find((r) => r.id === by.id && r.owner === by.owner), field = mine && fieldIn(mine.el), seenAt = field?.getBoundingClientRect();
@@ -73,7 +74,7 @@ export function partsIn(rows: readonly PlaceRow[], by: NonNullable<ViewPlace['ro
   const parts = rows.filter(({ el }) => { const r = el.getBoundingClientRect(); return r.bottom > below && r.top < end; })
     .flatMap((row) => [...row.el.querySelectorAll<HTMLElement>(PARTS)].map((el) => { const { top, bottom } = el.getBoundingClientRect(); return { row, key: partKey(el), top, bottom, holds: !!el.querySelector(PARTS) }; }))
     .filter((p) => p.bottom > p.top);
-  // Two of one name in a card: neither is known by it as he comes back.
+  // Two of one name in a card: neither is known by it when the view comes back.
   const his = writes ? nearestParts(parts.filter((p) => p.row === writes), below, end) : [];
   const seen = his.length ? his : nearestParts(parts, below, end), alone = (p: (typeof seen)[number]) => parts.every((x) => x === p || x.row !== p.row || x.key !== p.key);
   return seen.filter(alone).map((p) => named(p.row, p.key, p.top - edge));
@@ -82,12 +83,12 @@ export function partsIn(rows: readonly PlaceRow[], by: NonNullable<ViewPlace['ro
 /** The line in `root` that holds `key` with others: Requests of one card, or conversations of the Time view. */
 const lineOf = (root: Element, key: string): HTMLElement | undefined => [...root.querySelectorAll<HTMLElement>('[data-within]')].find((x) => x.dataset.within!.split('\n').includes(key) && drawn(x));
 
-/** How a part he saw is drawn now: whole, or as its line (its own, its card's, or one it shares with others). */
+/** How a part seen before is drawn now: whole, or as its line (its own, its card's, or one it shares with others). */
 function partNow(root: Element, rows: readonly PlaceRow[], p: PlacedPart): { el: HTMLElement; line: boolean; row?: HTMLElement } | null {
   const row = rows.find((r) => r.id === p.id && r.owner === p.owner)?.el;
   if (!row) { const el = lineOf(root, p.id); return el ? { el, line: true } : null; }
   if (p.key === FIELD) { const el = fieldIn(row); return el ? { el, line: false, row } : null; }
-  // Two of one name (a decision he answered, and the next one asked): neither is known to be the one he read.
+  // Two of one name (an answered decision, and the next one asked): neither is known to be the one that was read.
   const all = [...row.querySelectorAll<HTMLElement>(PARTS)], same = all.filter((x) => partKey(x) === p.key && drawn(x));
   if (same.length === 1) return { el: same[0]!, line: same[0]!.dataset.folded !== undefined };
   const el = lineOf(row, p.key) ?? (all.length || !drawn(row) ? undefined : row);
@@ -96,8 +97,8 @@ function partNow(root: Element, rows: readonly PlaceRow[], p: PlacedPart): { el:
 
 /**
  * The part of `parts` the view comes back at, in the list `root` as its `rows` are drawn now (standingPart); null when none of them is, and
- * while the card he read is still a title that waits (cards-soon.tsx): that title stands for it. A part of another card came first then:
- * in a list whose order had changed that card stood elsewhere, and a press before the rest was drawn left him there (2026-12-30: 613 px).
+ * while the card being read is still a title that waits (cards-soon.tsx): that title stands for it. A part of another card would come first
+ * then: in a list whose order has changed that card stands elsewhere, and a press before the rest is drawn would leave the view there.
  */
 export const standsNow = (parts: readonly PlacedPart[], root: Element, rows: readonly PlaceRow[], edge: number, height: number): ReturnType<typeof standingPart> =>
   parts[0] && rows.find((r) => r.id === parts[0]!.id && r.owner === parts[0]!.owner)?.el.matches(STAND_IN) ? null : standingPart(parts, (p) => { const now = partNow(root, rows, p); return now && { top: (now.row ? fieldAt(now.el, now.row, Infinity).top : now.el.getBoundingClientRect().top) - edge, line: now.line }; }, height);

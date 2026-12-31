@@ -15,16 +15,15 @@
  *    (serverShows) not seen since gets ONE dot at the top edge of the list, whose click scrolls to
  *    it; once the card was in view it goes.
  *  - R4, below the view: it lands at once, no mark.
- * What he sees is his anchor wherever he is (2026-12-23, the user: "the thread in my page, you may
- * not move its place ... show a dot and let the user click it; if it is not in my view, fine, you
- * can show it"): at the very top of the list too, typing or not, and when he comes back to the
- * window. A waiting card lands by his click or Enter on its dot, by a jump of his to it, or when
+ * What the user sees is the anchor wherever the list is scrolled: a row in view never changes its
+ * place, so a card that would push it waits behind a dot, and a card out of view lands at once. This
+ * holds at the very top of the list too, typing or not, and when the user comes back to the window. A waiting card lands by his click or Enter on its dot, by a jump of his to it, or when
  * its place has left his view (his scroll, a resize); never by a clock, the end of his typing, the
- * page shown again or the window focused again (R5, which landed every waiting card at his return,
- * is gone). The rule that drew a new card in view at the very top (shows-new-at-top.ts) answers no.
+ * page shown again or the window focused again (a return to the page
+ * lands no waiting card). The rule that drew a new card in view at the very top (shows-new-at-top.ts) answers no.
  * Nothing waits on the first draw, in a section he just opened, or in a folded one.
- * A move his own action caused never waits (2026-12-23: a card he pressed Unsnooze on vanished and
- * stood behind a dot above Working until he clicked it): R1 is for what others send. His actions are
+ * A move the user's own action caused never waits (else a card would vanish on Unsnooze and stand
+ * behind a dot until a click): R1 is for what others send. His actions are
  * known where every write of his passes (api/own-thread-writes.ts ownMove), never per key.
  *
  * Measured each render for the cards new to their section (the page as the last commit laid it out)

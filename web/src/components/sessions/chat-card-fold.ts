@@ -1,22 +1,21 @@
 /**
  * In one chat, an older card of a thread folds under a newer card of the same thread drawn below it when
  * the newer one says the same again (experiment threads_chat_cards;
- * chat-thread-card.tsx). 2026-12-14/15, the user, paraphrased: why is the same card there twice. A session
- * wrote one decision's summary twice (in two turns, or again in the same turn after a Stop hook refused its
- * first reply); the chat drew a whole card at each, both headed "Needs you", both with Reply and
- * Acknowledge, and he answered on the older one. The approved design (a correction folds under Earlier):
+ * chat-thread-card.tsx). A session can write one decision's summary twice (in two turns, or again in the
+ * same turn after a Stop hook refuses its first reply). Two whole cards, both headed "Needs you", both with
+ * Reply and Acknowledge, would invite an answer on the older one. So a correction folds under Earlier:
  * such a card draws as ONE compact grey row, the light row's look (chat-thread-card-light.tsx): the
  * thread's title, "Updated" and the "Latest reply" link to the newest card. No state head, no Reply, no
  * Acknowledge. A click on the row opens its old words below it, read only and greyed; a second click
  * closes them.
  *
- * The user's rule (2026-12-23): only his Acknowledge on a card may fold it, and then only as a duplicate, a card
- * whose very words a newer card shows. A new reply on the same thread never folds the one before it, read or
- * not (he looked back at what he had asked, and the answer under it was one grey row), and what he has not
- * acknowledged never folds, the same words again too. The newer of two with the same words takes the open
- * box over (liveStandingOf; the store filed the reply once, at the first row's time, so the rewrite's row
- * reads it as filed before it), so his Acknowledge on either greys both. Every other older card stays where
- * it is with its own words and keys, grey once he read it. A card's Acknowledge reads only what that card
+ * Only an Acknowledge on a card may fold it, and then only as a duplicate, a card whose very words a newer
+ * card shows. A new reply on the same thread never folds the one before it, read or not (an answer must stay
+ * readable under its question when the user scrolls back), and an unacknowledged card never folds, even
+ * when the same words come again. The newer of two with the same words takes the open
+ * box over (liveStandingOf; the store files the reply once, at the first row's time, so the rewrite's row
+ * reads it as filed before it), so Acknowledge on either greys both. Every other older card stays where
+ * it is with its own words and keys, grey once read. A card's Acknowledge reads only what that card
  * shows (its own box, or the identical one it took over), never a folded card's box.
  *
  * "A newer card drawn below" is read from the cards the chat draws (DrawnCards, one store per chat history),
@@ -78,25 +77,23 @@ const flat = (text: string | undefined) => (text ?? '').replace(/\s+/gu, ' ').tr
 /** Two cards show the very same words. Pure. */
 export const sameWords = (a: string | undefined, b: string | undefined): boolean => !!flat(a) && flat(a) === flat(b);
 
-/** When this page opened (epoch ms): what folds is decided by what stood then, so nothing folds under his eyes. */
+/** When this page opened (epoch ms): what folds is decided by what stood then, so nothing folds while the user is reading. */
 export const PAGE_AT = typeof performance === 'undefined' ? 0 : performance.timeOrigin;
 
 /**
- * Whether a card folds under a newer card of its thread drawn below (`newer`): only once he pressed Acknowledge on
- * it (`ackedAt`: his mark on this very card), and only as a duplicate, where one of them shows its very words.
- * Both stood when the page opened, his Undo over by then: a press greys the card in place, and the page never
- * moves by itself after it (2026-12-23, the user, paraphrased: a press is a press, greyed, the page stays
- * static, or he cannot find where he was). What he has not acknowledged
- * stays whole, a duplicate too, and a card never folds for being older (2026-12-23, the user, paraphrased:
- * why does a card I have not read fold; only my Acknowledge may fold one). Pure.
+ * Whether a card folds under a newer card of its thread drawn below (`newer`): only once Acknowledge was pressed
+ * on it (`ackedAt`: the mark on this very card), and only as a duplicate, where one of them shows its very words.
+ * Both stood when the page opened, the Undo over by then: a press greys the card in place, and the page never
+ * moves by itself after it, so the reading position is kept. An unacknowledged card stays whole, a duplicate
+ * too, and a card never folds for being older, since that could hide unread words. Pure.
  */
 export function foldsUnder(own: { ackedAt: string | null; words: string }, newer: readonly DrawnCard[], pageAt = PAGE_AT): boolean {
   return !!own.ackedAt && Date.parse(own.ackedAt) + SEEN_UNDO_MS < pageAt && newer.some((n) => n.at < pageAt && sameWords(n.words, own.words));
 }
 
 /**
- * Whether his Acknowledge on this card holds its whole look: the press still on its way to the server, or its
- * Undo in reach (`undo`: pressUndoOf, after a reload too). His press greys the card in place and offers its
+ * Whether an Acknowledge on this card holds its whole look: the press still on its way to the server, or its
+ * Undo in reach (`undo`: pressUndoOf, after a reload too). The press greys the card in place and offers its
  * Undo; a fold would take both away the moment the press read its box (it then holds nothing open). So a card
  * he pressed folds only once that Undo is out of reach, on a reload or not, and never back. 2026-12-17: an
  * older card he pressed, with a card of a thread merged into its own below, folded on the reload and lost its
@@ -107,17 +104,17 @@ export function pressHolds(press: { undoAt?: string } | undefined, undo: object 
 }
 
 /**
- * His Reply's stay on a card: the send it began at (his Enter there on this page: PendingReply.at) and
- * whether his next press outside the card ended it. The owner's rule (2026-12-18): a press never moves
- * anything, so a card he replied on keeps its place and its whole greyed look, "Replied" showing, while
- * the answer's card of its thread lands below; only his next press or key outside the card ends the stay,
+ * A Reply's stay on a card: the send it began at (the Enter there on this page: PendingReply.at) and
+ * whether the next press outside the card ended it. A press never moves
+ * anything, so a card replied on keeps its place and its whole greyed look, "Replied" showing, while
+ * the answer's card of its thread lands below; only the next press or key outside the card ends the stay,
  * as in the Threads list, and then it folds if the answer's card says the same again (foldsUnder). Nothing of it is stored: a reload
  * draws the card as any older card (chat-thread-card-grey-now.spec.ts; chat-thread-card-reply.spec.ts).
  */
 export interface ReplyStay { from: string | null; over: boolean }
 export const NO_REPLY_STAY: ReplyStay = { from: null, over: false };
 
-/** The stay after this render: a send from the card other than the one it holds (`goingAt`, his Enter) begins a new one; else as it was. Pure. */
+/** The stay after this render: a send from the card other than the one it holds (`goingAt`, the Enter there) begins a new one; else as it was. Pure. */
 export function replyStayOf(was: ReplyStay, goingAt: string | null | undefined): ReplyStay {
   return goingAt && goingAt !== was.from ? { from: goingAt, over: false } : was;
 }

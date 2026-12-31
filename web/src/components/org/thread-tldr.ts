@@ -1,8 +1,6 @@
 /**
  * The one line under a card's title that says what the thread is about (experiment
- * threads_conversation_status, amendment 1 of 2026-12-15; the user: "I don't even know what thread
- * this belongs to ... the thread name needs to be carefully maintained, also the description or
- * TLDR"). Since 2026-12-18 (the user: a title and the line under it on every card, always) the line
+ * threads_conversation_status), so a card can be placed without opening its thread. The line
  * is the thread's own maintained `latest`, else a fallback chain of its ask, its decision and its
  * summary, never a sentence cut out of a message (headTldrOf); with none of them, no line. The card draws it whole in body text, the
  * one line under the title (org-threads.css .org-thread-tldr). Pure.
@@ -12,7 +10,7 @@
  * box draws from its next sentence on (bodyWithoutHead), and a box that is only the line keeps it while
  * the head gives way (tests/web/card-head-tldr-repeat.test.ts, card-headline-guard.test.ts,
  * head-line-box-echo-guard.test.ts). A line that is a question the card draws in a box is not drawn: the
- * question says it (2026-12-27; card-says-what-it-asks.test.ts).
+ * question says it (card-says-what-it-asks.test.ts).
  */
 import { nothingLeft, withoutCredentials } from '../../../../src/core/credential-text';
 import { firstSentence } from '../../../../src/core/org/ask-card';
@@ -63,14 +61,14 @@ export type CardDrawn = readonly Drawn[] & { readonly __cardDrawn: true; readonl
 /**
  * `decisionWords`: the decision box's own words (its description), a candidate for the line after the ask.
  * `descriptionWords`: the card's Description row's words (thread-description.ts cardDescriptionOf, the one
- * the card hands its boxes too): none of its sentences is the line (review r1 of 2026-12-18, P3).
+ * the card hands its boxes too): none of its sentences is the line.
  * `replyWords`: the replies, answers and summary it draws now, each under the head line through
- * bodyWithoutHead (never a question row, a held ask, his own words, or a box behind a closed fold): a
- * latest that is one of them whole is not the line (2026-12-19).
+ * bodyWithoutHead (never a question row, a held ask, the user's own words, or a box behind a closed fold): a
+ * latest that is one of them whole is not the line.
  * `questionWords`: each question it draws whole, the one it waits on and those it keeps open: the line is never one of them, whatever
- * candidate says it (2026-12-27, the user's cards: the same question stood under the title and in its box).
+ * candidate says it, so the same question never stands both under the title and in its box.
  * `boxWords`: each box's own words, the open ones' and those behind Load earlier alike (one press shows
- * them): a sentence of the summary one of them draws whole is no line (review r1 of 2026-12-20, B3).
+ * them): a sentence of the summary one of them draws whole is no line.
  */
 interface DrawnParts { decisionWords?: Drawn; descriptionWords?: Drawn; replyWords?: readonly Drawn[]; questionWords?: readonly Drawn[]; boxWords?: readonly Drawn[] }
 const cardDrawn = (x: Drawn[], { decisionWords, descriptionWords, replyWords = [], questionWords = [], boxWords = [] }: DrawnParts = {}): CardDrawn => Object.assign(x, {
@@ -178,29 +176,29 @@ function wentThread(t: HeadThread): { t: HeadThread; desc: { at?: string } } | n
 }
 
 /**
- * The line under a card's title: the thread's own TLDR (2026-12-18, the user: the thread must have its
- * own one-line summary, always shown, kept up to date as a task is; never a copy of the conversation).
+ * The line under a card's title: the thread's own TLDR, a one-line summary kept up to date as a task's
+ * is, never a copy of the conversation.
  * Its stored `latest` (the one line its agent keeps on every card line and thread_update:
  * src/core/org/thread-latest-write.ts) whenever it has one written for the current description
  * (freshLatest, the folded row's own rule: `desc` is the description the card draws, its time); a box
  * that opens with it draws from its next sentence on (bodyWithoutHead). It gives way only when it is
  * the title itself, or the whole of a reply, answer or summary the card draws (that box keeps its words;
  * the folded row, drawing none, keeps the line). A thread with none, or
- * a stale one, takes the approved fallback ("while the thread waits on your decision, it says what you
- * decide; otherwise the first sentence of its summary"), never its title again. The candidates, in order: the ask's first line while it waits on him (or the held ask
- * the card passes), kept unless it is word for word the title (a row waiting on his decision always
- * says what he decides: "Mulch the rose beds, shall I go ahead?" stays under "Mulch the rose beds");
+ * a stale one, takes the fallback (while the thread waits on the user's decision, what there is to
+ * decide; otherwise the first sentence of its summary), never its title again. The candidates, in order: the ask's first line while it waits on the user (or the held ask
+ * the card passes), kept unless it is word for word the title (a row waiting on the user's decision always
+ * says what is being decided: "Mulch the rose beds, shall I go ahead?" stays under "Mulch the rose beds");
  * the decision box's own words, the summary (never one that is a message filed again: summaryIsMessage,
  * its reply drawn below), its own description field, each by sentence, then an ask it no longer waits
  * on, each never the title itself; the first that is not a text the card draws whole (a
  * drawn text whole only when nothing else is left), so a folded row (drawing nothing) and its open
  * card say the same line; never a sentence of the card's Description row (`drawn.descriptionWords`)
  * while another is left. Never a sentence cut out of a
- * message: not his opener or later words, not a reply or answer body (2026-12-19, QA on his data: 10
- * closed cards with no latest read one of their replies word for word under the title; a reply keeps
+ * message: not the user's opener or later words, not a reply or answer body (otherwise a closed card
+ * with no latest would repeat one of its replies word for word under the title; a reply keeps
  * no line of its own to take instead). A record with no words of its own (a merge's, a move's
  * pointer) reads the thread it went into (`went`) by the same rule. Null when nothing is left, and when
- * the line would be the question the card draws in its box: the question says it (2026-12-27).
+ * the line would be the question the card draws in its box: the question says it.
  * Guard: tests/web/card-head-no-raw-reply-guard.test.ts. Pure.
  */
 export function headTldrOf(given: HeadThread, o: HeadLineFrom = {}): string | null {

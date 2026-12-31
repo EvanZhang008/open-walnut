@@ -7,8 +7,8 @@ import { DisclosureChevron } from '@/components/controls';
 import '@/styles/trigger-state.css';
 
 /**
- * One audit row. A fire opens to show the message the session actually received
- * (the answer to "what is the injected context") plus a way into that session;
+ * One audit row. A fire opens to show the message the session actually received,
+ * so the injected context can be inspected, plus a way into that session;
  * a quiet or failed check is the sentence alone, since there is nothing to open.
  */
 export function AuditRow({ entry, check, onOpenSession, nameTask, repeat = 1 }: {

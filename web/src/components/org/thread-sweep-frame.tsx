@@ -9,7 +9,7 @@
  * it the frame says whether its keys act yet (SWEEP_KEYS).
  *
  * The rest is how the sweep reads a frame: the Acknowledge its Enter presses and the options its
- * number keys press, found among the controls the card itself drew; its end, which he reads to before
+ * number keys press, found among the controls the card itself drew; its end, which must be read to before
  * either acts; and the one line of a card folded away, whose own Show the jump presses.
  */
 import { viewOf } from '@/utils/clip-ancestors';
@@ -75,10 +75,10 @@ const PICK_TO = 'data-sweep-pick-to';
 
 /**
  * The lines in a card, above its answer row, while its frame has the sweep's focus: what Enter does
- * when something on it is his to acknowledge, else which numbers choose when it draws options (one
+ * when something on it is waiting to be acknowledged, else which numbers choose when it draws options (one
  * of the two at most, shown by the frame's mark: styles/thread-sweep.css); and the mark of the
  * card's end (its bottom edge, out of the layout), for the sweep's "read to the end" rule. The lighter card says nothing of
- * Enter (the page the user picked): the black mark says which answer it reads.
+ * Enter, to keep its foot short: the black mark already says which answer it reads.
  */
 export function ThreadSweepFoot({ on }: { on: boolean }) {
   const light = useLightCard();

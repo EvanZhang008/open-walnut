@@ -7,9 +7,9 @@
  *
  * Modes (6.1): `closed` renders nothing: the list opens only from its own
  * marker (the question map's rail or list button) or the shortcut, never from
- * the pointer passing the panel's left edge (2026-11-09, the user: "only if i go
- * there this pannel shod the other reglar like middel left shoudln't"; the 8px
- * edge band that opened it on a dwell is gone). `peek` (kept for the pointer
+ * the pointer passing the panel's left edge: the pointer crosses that edge in
+ * ordinary use, so an edge band that opens on a dwell would open the list
+ * unasked. `peek` (kept for the pointer
  * close, useDrawerPeekClose) has no entry now; `open` closes on Esc
  * (the search is cleared first), the toggle, the × and an outside click
  * (toast, selection pill, confirm and menu portals exempt). A row jump closes

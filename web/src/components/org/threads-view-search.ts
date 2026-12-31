@@ -1,6 +1,6 @@
 /**
- * Search inside an agent's Threads view (experiment threads_search; 2026-12-09, the user asked to
- * search an agent's threads without leaving its view). Pure model: which threads the view searches,
+ * Search inside an agent's Threads view (experiment threads_search), so an agent's threads can be
+ * searched without leaving its view. Pure model: which threads the view searches,
  * whether a hit is one of them, which hits the view draws as their thread's card, what its count
  * line says, the shape of what the view keeps, and whether its field shows (always, off a phone
  * layout).
@@ -44,7 +44,7 @@ export function threadsViewScopeOf(node: string, threads: readonly Pick<OrgThrea
  */
 export function threadsScopeNote(allAgents: boolean, cut: boolean): string {
   if (allAgents || !cut) return '';
-  // Results are threads, so the note names threads, never tasks (2026-12-09 review).
+  // Results are threads, so the note names threads, never tasks.
   return "Searching this agent's threads only. Turn on All agents to include its subtasks' threads.";
 }
 

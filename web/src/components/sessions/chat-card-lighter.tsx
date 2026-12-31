@@ -1,7 +1,6 @@
 /**
- * A thread's part of a reply in the chat, drawn as the lighter card (experiment threads_light_card, org/light-card.ts;
- * 2026-12-27, the page the user picked). chat-thread-card.tsx says all of what the card is and what each press does; here is
- * only what stands where:
+ * A thread's part of a reply in the chat, drawn as the lighter card (experiment threads_light_card, org/light-card.ts).
+ * chat-thread-card.tsx says all of what the card is and what each press does; here is only what stands where:
  *
  *   Fix the garden gate   Request 2 Find where it sticks                      Newer reply (down)
  *   what was said, whole

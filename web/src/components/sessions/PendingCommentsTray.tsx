@@ -1,8 +1,7 @@
 /**
  * The quotes and comments waiting for the next send, right above the composer
- * (2026-11-01, the user's sketch: one row each, at most three in view, scroll for
- * more, each saying where it was left; the composer itself holds only what he
- * types). A row's click shows its passage in the timeline, or opens the doc a
+ * (one row each, at most three in view, scroll for more, each saying where it was
+ * left; the composer itself holds only what the user types). A row's click shows its passage in the timeline, or opens the doc a
  * doc comment is on; the pencil opens the passage's card with its words in the
  * editor (a doc comment is edited in its doc); × takes it out (a doc comment stays
  * in its doc, it just does not go to the AI).
@@ -20,7 +19,7 @@ interface Props {
   onRemove: (id: string) => void;
 }
 
-/** Rows in view before the list scrolls (the user's rule: three in view). */
+/** Rows in view before the list scrolls, so a long list does not crowd the composer. */
 const IN_VIEW = 3;
 
 export function PendingCommentsTray({ pending, onJump, onEdit, onRemove }: Props) {

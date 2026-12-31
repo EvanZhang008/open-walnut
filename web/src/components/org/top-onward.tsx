@@ -2,11 +2,11 @@
  * One card at a time above a chat, and whether the top goes on by itself once he answered the one on show
  * (top-thread-model.ts onwardOnceAnswered, the one rule of it).
  *
- * With his Clear all key (threads_ack_clear) it never does (2026-12-23, the user, later the same day: his
- * page stays as it is; what he pressed greys where it stands, and nothing he looks at leaves or is replaced
- * by itself). The answered card stays on show, greyed, with its stay label, as a card of the Threads list
- * does, and gives its place to the next thread only at his own move: Clear all, or the bar's arrows. The
- * bar's "1 / N" and "N more" still say what waits.
+ * With the Clear all key (threads_ack_clear) it never does: the page stays as it is, so an answered card
+ * greys where it stands, and nothing on show leaves or is replaced by itself. The answered card stays on
+ * show, greyed, with its stay label, as a card of the Threads list does, and gives its place to the next
+ * thread only at the user's own move: Clear all, or the bar's arrows. The bar's "1 / N" and "N more" still
+ * say what waits.
  *
  * Without that key a greyed card could only wait out its minute, so
  * his answer to its decision brings the next thread that waits, at once: an answered card left standing

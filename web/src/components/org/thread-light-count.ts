@@ -1,6 +1,6 @@
 /**
- * What a thread holds for him, on its lighter card (threads_light_card): "1 to decide" in its head and the n of "Acknowledge all n"
- * at its foot are the counts the bar over the list says, of this one thread, his presses on it counted (thread-pressed.ts asksLeft,
+ * What a thread holds for the reader, on its lighter card (threads_light_card): "1 to decide" in its head and the n of "Acknowledge all n"
+ * at its foot are the counts the bar over the list says, of this one thread, presses on it counted (thread-pressed.ts asksLeft,
  * core thread-sweep.ts sweepAsks). A thread an older server serves with no statuses says by its own state whether it asks.
  */
 import { useMemo } from 'react';
@@ -33,8 +33,8 @@ export function useAsksOn(t: OrgThread): SweepAsks {
 
 /**
  * The card is one answer of one Request: its Reply is that answer's own, so the card's foot has no "Reply to thread..." and its menu
- * has it. As he came to it: no press of his brings the key or takes it (2026-12-28: he acknowledged one of two, the key went, and an
- * empty row stood in its place); one more answer than he came to brings it.
+ * has it. This is fixed when the card is first shown: a press neither brings the key nor takes it, since removing the key after one of
+ * two answers is acknowledged would leave an empty row in its place. An answer added beyond the first brings the key.
  */
 export function useOneAnswer(t: OrgThread, boxes: Pick<CardBoxes<OrgThreadMessage>, 'decision' | 'open' | 'earlier'>): boolean {
   const { requests, asks } = useMemo(() => {

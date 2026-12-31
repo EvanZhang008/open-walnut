@@ -2,12 +2,12 @@
  * Which folds of a Threads list (OrgThreads) are open: the groups (OrgThreadsByState), Watching,
  * Pending triage, and the flat list's snoozed, in-progress and closed lists.
  *
- * Two layers. His own click is kept: in Threads only per task (`foldMemory`, ThreadsOnlyView), else
+ * Two layers. The user's own click is kept: in Threads only per task (`foldMemory`, ThreadsOnlyView), else
  * the flat lists' page-wide choices and, for the groups, what each rule below says. A card brought
  * into view (a chat's thread line, an approval) opens its fold for this visit only (`visit`, plain
- * state per node), never his kept choice.
+ * state per node), never the kept choice.
  *
- * With experiment threads_fold_by_state on, every group folds by its head and keeps his choice per
+ * With experiment threads_fold_by_state on, every group folds by its head and keeps the user's choice per
  * node or task (thread-group-folds.ts): Needs you starts open, every other group,
  * Watching and Pending triage included, folded. Off, as before: Needs you always open,
  * the state groups' folds plain state of the visit (kept in Threads only), Done's finished fold,
@@ -28,7 +28,7 @@ const NO_FOLDS: ReadonlySet<ThreadGroup> = new Set();
 const NO_VISIT = { hidden: false, snoozed: false, closed: false, finished: false, triage: false };
 type VisitList = keyof typeof NO_VISIT;
 
-/** One fold: open now, and his click on its head. */
+/** One fold: open now, and the user's click on its head. */
 export interface Fold { open: boolean; set: (open: boolean) => void }
 
 export interface ThreadListFolds {
@@ -36,7 +36,7 @@ export interface ThreadListFolds {
   foldsOn: boolean;
   /** The groups whose cards are drawn (OrgThreadsByState). */
   shown: ReadonlySet<ThreadGroup>;
-  /** A group's head: `keep` is his own click; a card brought into view opens it for this visit only. */
+  /** A group's head: `keep` is the user's own click; a card brought into view opens it for this visit only. */
   openFold: (g: ThreadGroup, open: boolean, keep?: boolean) => void;
   /** Open a flat list or Pending triage for this visit (a card on it was brought into view). */
   openList: (which: VisitList, on: boolean) => void;
@@ -49,10 +49,10 @@ export interface ThreadListFolds {
 }
 
 /**
- * `pending`: how many of his messages wait to be filed (Threads only). With the switch on, a new one
- * (he just sent it) opens Pending triage for this visit, so the card of what he typed is on screen at
- * once (2026-12-01, the user: "when i type a chat, it shoud immediately show up"); his kept choice
- * stays as it was, and the next visit starts folded again.
+ * `pending`: how many of the user's messages wait to be filed (Threads only). With the switch on, a new one
+ * (just sent) opens Pending triage for this visit, so the card of a sent message is on screen at
+ * once and the user can see it arrived; the kept choice stays as it was, and the next visit starts
+ * folded again.
  */
 export function useThreadListFolds(foldNode: string, foldMemory: FoldMemory | undefined, pending = 0): ThreadListFolds {
   const foldsOn = useExperimental('threads_fold_by_state');
@@ -60,23 +60,22 @@ export function useThreadListFolds(foldNode: string, foldMemory: FoldMemory | un
   const [keptClosed, setKeptClosed] = usePageView('org', 'threads.showClosed', false, isBoolean);
   const [keptHidden, setKeptHidden] = usePageView('org', 'threads.showInProgress', false, isBoolean);
   const [keptSnoozed, setKeptSnoozed] = usePageView('org', 'threads.showSnoozed', false, isBoolean);
-  // The finished threads' own Done group keeps whether he opened it, folded at first.
+  // The finished threads' own Done group keeps whether the user opened it, folded at first.
   const [keptDone, setKeptDone] = usePageView('org', 'threads.showDone', false, isBoolean);
-  // Pending triage, folded at first like In progress (ThreadTriageGroup); his click is kept.
+  // Pending triage, folded at first like In progress (ThreadTriageGroup); a click is kept.
   const [keptTriage, setKeptTriage] = usePageView('org', 'threads.showTriage', false, isBoolean);
-  // With the switch on, a node's groups keep his folds for that node (a task's Threads only keeps its own).
+  // With the switch on, a node's groups keep the user's folds for that node (a task's Threads only keeps its own).
   const ownMemory = useFoldMemory('org', 'threads.groupFolds', foldNode);
   const groupMemory = foldMemory ?? (foldsOn ? ownMemory : undefined);
-  // Threads only keeps each task's own folds, closed at first (2026-12-01, the user: "the inprogress
-  // shoud be defalt be closed", then "they should be independt, also the same status shoudl be
-  // remmebeded next time I open same layout"): foldMemory. Every other view keeps one choice for all.
+  // Threads only keeps each task's own folds (foldMemory): closed at first, independent of each other,
+  // and restored when the same layout opens again. Every other view keeps one choice for all.
   const kept = (name: string, own: boolean) => (foldMemory ? foldMemory.opened.has(name) : own);
-  // A group's: his choice or its default with the switch on, as before with it off.
+  // A group's: the user's choice or its default with the switch on, as before with it off.
   const keptGroup = (name: string, own: boolean) => (foldsOn && groupMemory ? foldShown(groupMemory, name) : kept(name, own));
   const setKept = (memory: FoldMemory | undefined, name: string, own: (v: boolean) => void) => (v: boolean) => (memory ? memory.set(name, v) : own(v));
 
-  // The folds he opened (OrgThreadsByState) this visit, per node: another node shown in this same
-  // view starts folded (and A, B, A folds A again), unless his kept choice opens it.
+  // The folds the user opened (OrgThreadsByState) this visit, per node: another node shown in this same
+  // view starts folded (and A, B, A folds A again), unless the kept choice opens it.
   const [folds, setFolds] = useState<{ node: string; opened: ReadonlySet<ThreadGroup> }>({ node: foldNode, opened: NO_FOLDS });
   if (folds.node !== foldNode) setFolds({ node: foldNode, opened: NO_FOLDS });
   const [listsOpen, setListsOpen] = useState<{ node: string } & typeof NO_VISIT>({ node: foldNode, ...NO_VISIT });
@@ -96,7 +95,7 @@ export function useThreadListFolds(foldNode: string, foldMemory: FoldMemory | un
   const memo = foldMemory?.opened;
   const choices = groupMemory?.opened;
   const shut = groupMemory?.shut;
-  // Over lighter cards the groups for him have no heading to press, so they are never folded.
+  // Over lighter cards the groups for the user have no heading to press, so they are never folded.
   const light = useLightCard();
   const shown = useMemo<ReadonlySet<ThreadGroup>>(() => {
     if (foldsOn && groupMemory) return new Set(THREAD_GROUPS.filter((g) => (light && FOR_HIM_GROUPS.includes(g)) || visitFolds.has(g) || foldShown(groupMemory, g)));
@@ -108,7 +107,7 @@ export function useThreadListFolds(foldNode: string, foldMemory: FoldMemory | un
 
   const openFold = useLeanCallback((g: ThreadGroup, open: boolean, keep = true) => {
     if (g === 'finished' && !foldsOn) {
-      // His click is kept; a reveal opens it for this visit only; a close closes both.
+      // A click is kept; a reveal opens it for this visit only; a close closes both.
       if (keep || !open) setDoneOpen(open);
       openList('finished', open && !keep);
       return;
@@ -123,7 +122,7 @@ export function useThreadListFolds(foldNode: string, foldMemory: FoldMemory | un
     });
   }, [foldNode, foldMemory, groupMemory, foldsOn]);
 
-  // A flat list's or Pending triage's click: this visit's open follows it, and his kept choice too.
+  // A flat list's or Pending triage's click: this visit's open follows it, and the kept choice too.
   const flat = (which: VisitList, open: boolean, keep: (v: boolean) => void): Fold => ({ open, set: (v) => { openList(which, v); keep(v); } });
   return {
     foldsOn,

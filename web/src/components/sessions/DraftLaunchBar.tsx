@@ -14,13 +14,13 @@
  *      current folder's chip just renders active). The caption + divider are what
  *      let the row hold eight chips: unlabelled and flush against the rows below,
  *      the whole stack read as one wall of buttons with no way to tell which button
- *      answered which question (user feedback).
+ *      answered which question.
  *   2. folder/host + project: "Folder/Host: x · host", then (once there is one)
  *      "Project: y", then More (DraftLaunchPills). FIXED as the last row: "where
  *      does this run" is the statement the composer answers, so it stays glued
  *      to it and never moves. The project follows the folder and is changed in
- *      More (2026-09-24: the always-present "Inbox" pill read as noise, and
- *      neither pill said what it was).
+ *      More (an always-present "Inbox" pill reads as noise, and an unlabelled
+ *      pill does not say what it is).
  * Plus:  the folder picker, POPPED OUT of the column: portalled to <body>
  *        (a ~300px column can't contain a browsing surface, and any in-column
  *        placement gets painted over by sibling panels) but ANCHORED to the
@@ -36,8 +36,8 @@
  *   The pills row ends with More. More and every chip open the ONE draft menu
  *   (DraftTaskMenuPopover, controller in DraftDecisionRow) anchored where the
  *   click was; its rows are the board kebab's. The old always-visible tier row
- *   (removed 2026-09-15 for its complexity) and the header ⋮ that
- *   replaced it (2026-09-23) are both gone: a decision is shown only once one
+ *   (too complex) and the header ⋮ that
+ *   replaced it are both gone: a decision is shown only once one
  *   was made, and questioned where it is shown.
  *   Ask Walnut (with its tab) gets its own row, `.draft-walnut-meta-row`, with
  *   the chips the user set and More, and no folder/project pills. Bound, fork
@@ -45,8 +45,8 @@
  *   bound draft's task already exists and its header shows the real task's
  *   kebab; a fork inherits the source task's meta. A repair (Fix Walnut)
  *   gets More without its Project row: the server files it under 'Walnut'. The folder
- *   picker (SessionPathSelector) picks only a folder and a host (user,
- *   2026-10-29: the engine and Pin rows it used to carry moved out); it hands
+ *   picker (SessionPathSelector) picks only a folder and a host
+ *   (engine and Pin are set elsewhere, so it has no rows for them); it hands
  *   back the row's meta plus the folder's launch memory, rebased per field on
  *   confirm (the snapshot taken when it opened rides along as onPathChange's 4th
  *   argument). Tier, priority and dates live in More; the permission mode and
@@ -288,7 +288,7 @@ export function DraftLaunchBar({
           and project are facts, not choices; both pills render read-only.
           Ask Walnut renders NO pills at all: folder and project are server
           facts ('Ask Walnut' / WALNUT_HOME), and a read-only pill in the
-          folder pill's usual slot read as "runs in that folder" (user). */}
+          folder pill's usual slot would read as "runs in that folder". */}
       {/* The "Isolated workspace" body, right above the folder it isolates: nothing
           while off (the switch is in More), so a folder pick never grows the bar.
           A bound draft has no More: its inline toggle shows from the first paint. */}
@@ -376,9 +376,8 @@ export function DraftLaunchBar({
           onPathChange(draft.id, path, meta, pickerOpenMetaRef.current ?? undefined);
           onClosePicker();
         }}
-        // POP OUT of the column (user: the panel need not stay inside this one
-        // component, it should jump out; and it should pop from where you clicked,
-        // never go fullscreen): portalled to <body> (siblings can't paint over it)
+        // POP OUT of the column, which is too narrow for a browsing surface, and
+        // never go fullscreen: portalled to <body> (siblings can't paint over it)
         // but anchored to the cwd pill, so it opens from the click point instead
         // of centering.
         popoutAnchor={cwdPillRef}

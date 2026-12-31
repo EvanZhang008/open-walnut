@@ -1,6 +1,6 @@
 /**
  * What a Threads list is read by off the page: the row it keeps over its cards and where that ends, the
- * titles that wait for their cards, and the row he reads. It imports nothing: the check of a page that
+ * titles that wait for their cards, and the row being read. It imports nothing: the check of a page that
  * moved itself (utils/self-move-page.ts) is in every window's entry, and through the files these stood in
  * it brought a hundred others there. Each of those files hands them on, so the list's own code asks where
  * it always did.
@@ -10,8 +10,8 @@
 export const STAND_IN = '.is-soon';
 
 /**
- * On the narrow row over lighter cards: how far the line that says where he is reaches under it (px; ThreadLightWhere.tsx, 30 px tall,
- * 2 of them the row's own, thread-light-bar.css). It comes and goes as he scrolls, so its room is a part of the row for every jump.
+ * On the narrow row over lighter cards: how far the line that names the current place reaches under it (px; ThreadLightWhere.tsx, 30 px tall,
+ * 2 of them the row's own, thread-light-bar.css). It comes and goes on scroll, so its room is a part of the row for every jump.
  */
 export const BAR_LINE = 'data-bar-line';
 export const barLinePx = (bar: HTMLElement): number => Number(bar.getAttribute(BAR_LINE)) || 0;
@@ -32,18 +32,18 @@ export const listBarOf = (root: Element): HTMLElement | null => Array.from(root.
 export const barEndOf = (root: Element): number | undefined => { const bar = listBarOf(root); return bar ? barEnd(bar) : undefined; };
 
 /**
- * The row he reads in a view: the first of `rows` (in the order drawn, their tops and bottoms in px)
+ * The row being read in a view: the first of `rows` (in the order drawn, their tops and bottoms in px)
  * that shows below `edge` (the bottom of what covers the view's top), or null with none. The List's
- * place is this card and the Tree's this row (a Tree row he pressed is the row his leave is read by). Pure.
+ * place is this card and the Tree's this row (a pressed Tree row is the row a leave is read by). Pure.
  */
 export function firstShown<T extends { top: number; bottom: number }>(rows: readonly T[], edge: number): T | null {
   return rows.find((r) => r.bottom > edge + 1) ?? null;
 }
 
 /**
- * The row a view's place is read by: the first whose head he sees in the upper half of the view (`edge` to `end`), else
- * the first that shows. A row cut by the edge may come back shorter or taller (words he sent from it, folded meanwhile),
- * and read by its top it moved every card under it (2026-12-24: the card he was typing in came back 330 px higher). Pure.
+ * The row a view's place is read by: the first whose head is in the upper half of the view (`edge` to `end`), else
+ * the first that shows. A row cut by the edge may come back shorter or taller (words sent from it, folded meanwhile),
+ * and a place read by its top would then move every card under it, a card being typed in included. Pure.
  */
 export function rowReadIn<T extends { top: number; bottom: number }>(rows: readonly T[], edge: number, end: number): T | null {
   return rows.find((r) => r.top >= edge - 1 && r.top < (edge + end) / 2) ?? firstShown(rows, edge);

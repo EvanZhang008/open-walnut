@@ -409,15 +409,15 @@ export function SessionKebabSection({
 
   return (
     <div className="task-kebab-section">
-      {/* One row for the session process itself (the user's pick of the menu redesign,
-          2026-11-02): what opens beside the chat lives in Open at the top of the menu. It sits
-          in the menu's Session section under Columns (TaskQuickActions), so its label names
-          what it holds rather than repeating the heading. */}
+      {/* One row for the session process itself: what opens beside the chat lives in Open at
+          the top of the menu. It sits in the menu's Session section under Columns
+          (TaskQuickActions), so its label names what it holds rather than repeating the
+          heading. */}
       <KebabGroup label="Info & tools" hint="info · copy · debug · restart" icon={ICON_INFO} testId="session-kebab-session">
       {/* Session info: where the session works (its folder, whole and selectable, and its
-          host) and its times, read-only. It leads the group (the UI audit, 2026-11-22: at the group's
-          foot it took three clicks to read the folder) and starts closed like every group (open,
-          it made the menu taller than a 1280 x 800 window). Copying or opening the folder stays
+          host) and its times, read-only. It leads the group (at the group's foot, reading the
+          folder takes extra clicks) and starts closed like every group (open, it makes the
+          menu taller than a 1280 x 800 window). Copying or opening the folder stays
           in Copy & open. */}
       <KebabGroup label="Session info" hint="folder · host · time · dates" icon={DETAILS_ICON} testId="session-kebab-details">
         {/* Plugin facts about the session (the time it took), with their Header toggle. */}

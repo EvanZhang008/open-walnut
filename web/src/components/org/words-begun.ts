@@ -1,7 +1,7 @@
 /**
  * What of a box he had before him when he began to type a reply, kept beside the draft (`<draft>:seen`), so
  * his send reads that much and no more. Words that came while he typed stay unread, white with their
- * Acknowledge (2026-12-24, the user: what he read is read, what he did not read is not). The box is named by
+ * Acknowledge: a send marks as read only what was on screen when the reply began. The box is named by
  * its key and the time its Acknowledge drew then (null: it had nothing to read); a send that goes to another
  * box than the one before him then reads nothing there. A draft with no record (kept by an older version)
  * reads the box as it is drawn. `newest`: the time of the last message the box drew then, so his reply names the

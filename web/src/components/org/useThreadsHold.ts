@@ -1,20 +1,19 @@
 /**
- * A Threads list holds still while he reads it (2026-11-23, the user, of cards that came and went
- * around the one he was reading: "it should remain the exact ... keep this location from changing,
- * or it keeps flashing, some things removed, some added, I cannot tell which one changes"):
+ * A Threads list holds still while the user reads it: cards that come and go around the one being
+ * read must not move it, or the list flickers and it is unclear which card changed:
  *
- *  - order: while he is at the list (the pointer over it, or the focus in it: a Follow up box he
- *    types in), every card keeps the place it had in its list (hold-order.ts, as the Org list and
+ *  - order: while the user is at the list (the pointer over it, or the focus in it: a Follow up box
+ *    being typed in), every card keeps the place it had in its list (hold-order.ts, as the Org list and
  *    the task rail hold theirs); a card that arrives meanwhile goes after them, one that leaves is
  *    gone. Leaving the list lets the order follow again;
- *  - position: the card he reads stays where it is on screen when anything above it comes, goes
+ *  - position: the card being read stays where it is on screen when anything above it comes, goes
  *    or changes height (a card, a group's head, Watching, a move's note, a read after a reconnect):
- *    at the list, the card under the pointer or holding the focus, at the very top too (2026-11-25,
- *    the user: a new card above "still pushes my page out"; the top of the view was held, and at
- *    the very top nothing); when that card itself goes (a Needs you card he answers moves to Done),
- *    the card that stood before it holds his place (2026-11-25, a review: every card moved 186px);
- *    in the card he types in, the field itself stays, wherever that card's top is (scroll-anchor-field.ts);
- *    with the pointer on no card (it left the list, a phone has none), the card he last pressed (2026-12-25);
+ *    at the list, the card under the pointer or holding the focus, at the very top too (holding only
+ *    the top of the view would let a new card above push the page down there); when that card itself
+ *    goes (an answered Needs you card moves to Done), the card that stood before it holds the place,
+ *    or every card would shift by the height of the one that left;
+ *    in a card being typed in, the field itself stays, wherever that card's top is (scroll-anchor-field.ts);
+ *    with the pointer on no card (it left the list, a phone has none), the card last pressed;
  *    away from it, the card at the top of the view, and at the very top
  *    nothing, so new cards show there. useScrollAnchor, on the box that scrolls the list, in both
  *    engines: WebKit has no CSS scroll anchoring, org-threads.css turns Chromium's own off there.
@@ -127,24 +126,24 @@ export function readFocus(root: HTMLElement, doc: Pick<Document, 'activeElement'
 }
 
 /**
- * The card he reads while he is at the list: the one holding his focus (readFocus), else the one
+ * The card being read while the user is at the list: the one holding the focus (readFocus), else the one
  * under the pointer, else (the pointer between cards: a group's head, a line) the first card below
  * it, else (below every card: a folded group's head under Done) the last card above it, so what is
- * under the pointer stays still (2026-11-25, a review: the list itself was held there, whose top
- * never moves, and a new card above pushed everything 265px). Cards with no box (inside a fold) are
- * skipped. The list itself only with no card at all: he is still at it, with nothing to hold. Null
- * only when he is at neither: the anchor reads that as his leaving the list (useScrollAnchor's room
+ * under the pointer stays still (holding the list itself would not do: its top never moves, so a new
+ * card above would push everything down). Cards with no box (inside a fold) are
+ * skipped. The list itself only with no card at all: the user is still at it, with nothing to hold. Null
+ * only when the user is at neither: the anchor reads that as leaving the list (useScrollAnchor's room
  * at the top goes, and the top comes back).
- * `moved`: he moved the pointer since the focus came or he last pressed a key. A key's focus then says only what he pressed
- * before (2026-12-24: he sent a reply, pointed at the next one to read it, and the answer moved that one 64 px); a field he
- * types in keeps it.
- * `pressed`: the card he pressed on last, his while the pointer is on none: it left the list, or rests on the bar row, which
- * says nothing of the rows (2026-12-25: an answer in the card above moved the one he had just acknowledged 72 px).
+ * `moved`: the pointer moved since the focus came or a key was last pressed. A key's focus then says only what was pressed
+ * before, and holding its card would let a change in height move the card now under the pointer; a field being
+ * typed in keeps it.
+ * `pressed`: the card pressed last, held while the pointer is on none: it left the list, or rests on the bar row, which
+ * says nothing of the rows. Without it, a card above that changes height would move the card last pressed.
  */
 export function readCard(root: HTMLElement | null, pointer: { x: number; y: number } | null, doc: Pick<Document, 'activeElement' | 'body' | 'elementFromPoint'> = document, moved = false, pressed: Element | null = null): Element | null {
   if (!root) return null;
   const focus = readFocus(root, doc);
-  // Cards leave by their own minute: none of the pointer, a key's focus or his last press says where he reads then (minute-going.ts).
+  // Cards leave by their own minute: none of the pointer, a key's focus or the last press says which card is being read then (minute-going.ts).
   if (minuteGoes()) return focus && isTypingField(focus) ? focus.closest(THREAD_CARD_ROWS) ?? focus : null;
   if (focus && !(moved && pointer && !isTypingField(focus))) return focus.closest(THREAD_CARD_ROWS) ?? focus;
   const hit = pointer && doc.elementFromPoint(pointer.x, pointer.y);
@@ -431,10 +430,10 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
     },
     onPointerLeave: (e) => { pointer.current = null; over.current = null; hit.current = null; hold.onPointerLeave(e); repick(); },
     onFocus: (e) => { moved.current = false; if (!focusReads(e.target instanceof Element ? e.target : null)) return; hold.onFocus(); repick(); },
-    // The focus went to a key of the list he clicked, which says nothing of where he reads: the card he
-    // typed in is let go for the one under his pointer, or what grew under his press moved that one
-    // (2026-12-23: he typed in one card, pressed Reply in the card above it, and it went up by the field's
-    // height). By the keyboard, with no pointer in the list, the hold stays: a key he tabs to is no
+    // The focus went to a clicked key of the list, which says nothing of which card is being read: the card
+    // typed in is let go for the one under the pointer, or what grows under the press moves that one
+    // (Reply pressed in a card above the one typed in opens a field, and the pressed card would go up by the
+    // field's height). By the keyboard, with no pointer in the list, the hold stays: a key tabbed to is no
     // :focus-visible yet as this comes, and onFocus picks its card next.
     onBlur: (e) => {
       hold.onBlur(e);

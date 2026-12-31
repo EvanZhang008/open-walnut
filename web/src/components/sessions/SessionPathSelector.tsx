@@ -169,8 +169,8 @@ export function SessionPathSelector({
   const [editingPath, setEditingPath] = useState('');
 
   // Task metadata handed back on confirm. The picker only picks a folder and a
-  // host (user, 2026-10-29: engine and pin live in the draft's More and the
-  // composer's model pill), so this is the host row's meta as it was at open
+  // host (engine and pin live in the draft's More and the composer's model
+  // pill), so this is the host row's meta as it was at open
   // (initialMeta) or the plain defaults, plus the picked folder's launch memory.
   const [meta, setMeta] = useState<QuickStartTaskMeta>(initialMeta ?? freshLauncherMeta);
   // Same read-latest-without-deps pattern as initialMetaRef below.
@@ -202,9 +202,8 @@ export function SessionPathSelector({
     // A phone: the room above the pill is a third of the window, two rows of folders. The picker
     // keeps the height its phone rule gives it (phone-session.css) and lands over the pill.
     phoneMinHeight: 460,
-    // Spread evenly around the pill (user: centered on it, fanning out to both
-    // sides) — the panel's
-    // midpoint sits on the pill's midpoint, clamped at the viewport edges.
+    // Spread evenly to both sides of the pill: the panel's midpoint sits on the
+    // pill's midpoint, clamped at the viewport edges.
     align: 'center',
     onAnchorLost: onClose,
   });

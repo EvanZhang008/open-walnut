@@ -1,8 +1,7 @@
 /**
- * The card that says voice is on, wherever its composer's voice keys are not what the person sees
- * (2026-12-27, the user chose it from one design page): voice conversation keeps listening and
- * sending after the person leaves its session's page, or covers or hides its composer, and nothing
- * else on the screen showed it.
+ * The card that says voice is on, wherever its composer's voice keys are not what the person sees:
+ * voice conversation keeps listening and sending after the person leaves its session's page, or
+ * covers or hides its composer, and nothing else on the screen shows it.
  *
  * A notice of the corner stack, one for each open conversation that is away
  * (voice/voice-elsewhere.ts says what away means): the task's avatar, "Voice is on" with the composer's own word for
@@ -12,8 +11,8 @@
  * Two forms of the one NoticeCard. The card, on a desktop page. One row of about 40px (NoticeCard
  * `row`: a dot, "Voice is on", the word, the task when there is room, the keys as "Back" and
  * "Turn off") wherever the card would cover too much: always on the phone, where it is a row the
- * page starts under, and over a dialog or a viewer (the stack's `overMask`), where the card lay
- * over the dialog's lower left (2026-12-28).
+ * page starts under, and over a dialog or a viewer (the stack's `overMask`), where the card would
+ * lie over the dialog's lower left.
  *
  * While voice is on the card has NO close key: closing it would hide that the microphone is open.
  * It is the one notice that may (tests/web/notice-close-guard.test.ts OPEN_WHILE_ON). Turned off

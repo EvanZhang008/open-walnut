@@ -1,10 +1,9 @@
 /**
  * A task's Threads beside its chat (the session split view 'threads'): the user's own requests to
  * it, one thread per subject, the same view and state Main and the leads keep on the Org page
- * (OrgThreads, useOrgThreads), and theirs too when a card in their own chat opens them here. Any task other than Main or a lead keeps them only once the user
- * turned them on in its ⋮ menu (Task.threads_on, src/core/org/keeps-threads.ts; 2026-11-18, the
- * user: "we should be able to enable the thread for a leader, default off ... click the more and
- * select to open").
+ * (OrgThreads, useOrgThreads), and theirs too when a card in their own chat opens them here. Any task other than Main or a lead keeps them only once
+ * they are turned on in its ⋮ menu (Task.threads_on, src/core/org/keeps-threads.ts): off by default,
+ * so a task's messages are filed as threads only by an explicit choice.
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
@@ -30,7 +29,7 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot, onShowChat, 
   sessionId: string;
   /** Chat segment of the full-width bar (see SessionFileExplorer.barRightSlot). */
   barRightSlot?: ReactNode;
-  /** The panel's own switch to the chat, which this view covers on a phone and whenever he put the chat away. */
+  /** The panel's own switch to the chat, which this view covers on a phone and whenever the chat is put away. */
   onShowChat: () => void;
   /** Main's or a lead's, opened from a card in its chat: no chip in the header closes this view, so its bar does. Theirs are no switch of this view's. */
   onClose?: () => void;
@@ -73,7 +72,7 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot, onShowChat, 
         <div className="session-threads-body">
           {/* The words its session writes for a thread show on that card as they come (threads_card_stream). */}
           <SessionCardStream sessionId={sessionId}>
-            {/* His bubble shows its message in the chat, beside this view or under it (thread-chat-beside.ts). */}
+            {/* The user's bubble shows its message in the chat, beside this view or under it (thread-chat-beside.ts). */}
             <ChatBeside.Provider value={onShowChat}><OrgThreads name={task.title} owner={task} state={threads} onFollowUp={followUp} place="chat-pane" /></ChatBeside.Provider>
           </SessionCardStream>
         </div>

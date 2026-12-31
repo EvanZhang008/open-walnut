@@ -1,9 +1,9 @@
 /**
- * What the two keys of the lighter bar say and do (threads_light_card; 2026-12-27, the page the user picked: "2 to decide",
- * "8 to acknowledge"). The one number of cards that need him (the tab, the rail) stays what it is; these say how many messages
- * those very cards hold for him, by the one status rule (core thread-sweep.ts sweepAsks), so together they are every answer he
- * has not acted on. His press counts at once, as it greys (thread-pressed.ts asksLeft). In By conversation a thread stands as
- * several items: it is counted once.
+ * What the two keys of the lighter bar say and do (threads_light_card): "N to decide" and "N to acknowledge". The one number
+ * of cards that need the user (the tab, the rail) stays what it is; these say how many messages those very cards hold for the
+ * user, by the one status rule (core thread-sweep.ts sweepAsks), so together they are every answer not acted on yet. A press
+ * counts at once, as it greys (thread-pressed.ts asksLeft). In By conversation a thread stands as several items: it is
+ * counted once.
  */
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { flushSync } from 'react-dom';
@@ -24,7 +24,7 @@ import { LIGHT_HERE as HERE, stopIdOf, sweepFrameOf } from './thread-sweep-frame
 /** What the bar counts: over the whole list, its cards that need him as drawn, and how many of each those that have some hold. */
 export interface LightCount extends SweepAsks { cards: readonly string[]; have: Record<AskKind, ReadonlyMap<string, number>> }
 
-/** `s` counted by the message. A card that asks by its own status, or by an older server's none, with no message that says so is one thing for him, of the kind the count says; one the server says nothing is his on is none, so the bar never says more than the page has keys for (2026-12-28: "18 to acknowledge" over two). Pure. */
+/** `s` counted by the message. A card that asks by its own status, or by an older server's none, with no message that says so is one thing for him, of the kind the count says; one the server says nothing is his on is none, so the bar never says more than the page has keys for. Pure. */
 export function lightCount({ sweep, rows, stays, now }: Pick<LightSweep, 'sweep' | 'rows' | 'stays' | 'now'>): LightCount {
   const held = heldBy(stays), decisions = new Set(sweep.count.decisions), choices = sweep.decides && new Set(sweep.decides);
   const have = { decide: new Map<string, number>(), read: new Map<string, number>() };

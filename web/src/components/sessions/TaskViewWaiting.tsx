@@ -4,8 +4,8 @@
  * Never an empty column beside the chat. Two things are waited for:
  * - the task a Threads or Board view draws from (task-view-state.ts);
  * - the code of a view, which the panel loads when the view first opens (the fallback of the
- *   panel's Suspense). 2026-12-19, on a copy of the user's data: after a reload the Threads column
- *   stood empty between the task's arrival and its pane's code.
+ *   panel's Suspense). Without it, after a reload the Threads column would stand empty between the
+ *   task's arrival and its pane's code.
  */
 import type { ReactNode } from 'react';
 import { LoadingState, UnavailableState } from '@/components/common/EmptyState';

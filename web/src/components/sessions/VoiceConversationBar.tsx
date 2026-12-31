@@ -88,7 +88,7 @@ function voiceStatus(voice: VoiceStatusOf) {
   const phase: VoicePhase = voice.state?.phase ?? 'paused';
   // An answer is on its way to the voice and nothing of it sounds yet (the local voice loads): not "Speaking".
   const gettingReady = phase === 'speaking' && !voice.reading;
-  // They talk on while the take before is sent or worked on (2026-12-27: the bar said "Sending" over their words):
+  // They talk on while the take before is sent or worked on ("Sending" over their words would read as not listening):
   // those words are recorded and wait their turn, so the bar says it listens, as it does. The key keeps its own job.
   const hearingMore = voice.hearingMore && (phase === 'transcribing' || phase === 'waiting');
   const unheard = voice.unheard && phase === 'speaking' && !gettingReady;
@@ -117,9 +117,9 @@ export function voiceStatusWord(voice: Omit<VoiceStatusOf, 'unheard'>): string {
 }
 
 /**
- * Voice conversation in the composer (2026-11-23, the user: the words he says show in the input
- * box, and the composer shows only a mic mark while it waits for his pause): the box keeps its
- * place, the live words go in it (ChatInput `voiceText`), and these keys stand where Talk was.
+ * Voice conversation in the composer: spoken words show in the input box, so the speaker can check
+ * them before a pause sends them. The box keeps its place, the live words go in it (ChatInput
+ * `voiceText`), and these keys stand where Talk was.
  * The round key is the conversation's state and its one control (a tap pauses, listens again, or
  * cuts the answer short); Replay reads the last answer again; the x key goes back to the keyboard.
  * Stopping the turn is the composer's own stop key. The full answer streams into the transcript.
@@ -167,9 +167,8 @@ export function VoiceKeys({ voice, keysRef }: { voice: VoiceConversation; keysRe
  * The whole answer is in the transcript; this line is only where the voice is now. Nothing
  * announces it (the voice itself is the announcement), but a screen reader can read it.
  *
- * When the person cuts the reading short (2026-12-20, the user: "you have to know where I
- * interrupted"), the line stays as it was at that moment, so they see where it stopped while they
- * say what they have to say. It goes when something is read again or they speak a second time.
+ * When the person cuts the reading short, the line stays as it was at that moment, so they see
+ * where it stopped while they say what they have to say. It goes when something is read again or they speak a second time.
  */
 export function VoiceReadingLine({ voice }: { voice: VoiceConversation }) {
   const live = voice.state?.phase === 'speaking' ? voice.reading : null;
