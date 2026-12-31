@@ -1610,7 +1610,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * Records made while the server was away that it has not taken yet: while any
    * exist the gateway answers here. A record made while it answered (`online`)
    * holds nothing back: the server drains it before it answers a relayed call. `sid`: the session whose
-   * call asks; what waits on the server for a session's task counts for that session alone (leftWaiting).
+   * call asks; what waits on the server for a session's task counts for that session alone (leftWaiting),
+   * and so does what that session wrote since (the server leaves it behind the session's own record).
    */
   function pendingHandover(home: string | undefined, sid?: string): boolean {
     if (!home) return false
@@ -1620,10 +1621,31 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // must not have a new record read as a close already taken (round 3 review, R3-2).
     const taken = heldClosesTaken.get(home)
     const waits = leftWaiting.get(home)
-    return journal.drainableRecords(home, drainsOf(home)).some((r) => {
+    const records = journal.drainableRecords(home, drainsOf(home))
+    const waiting = (r: (typeof records)[number]) => waits?.get(r.seq) === String(r.opId ?? '')
+    const waitingSids = new Set(waits?.size ? records.filter((r) => r.kind === 'session' && waiting(r)).map((r) => String((r as { sid?: unknown }).sid)) : [])
+    return records.some((r) => {
       if (r.online || (taken?.has(r.seq) && isHeldCloseRecord(r))) return false
-      return waits?.get(r.seq) !== String(r.opId ?? '') || (!!sid && r.kind === 'session' && r.sid === sid)
+      const by = (r as { callerSid?: unknown }).callerSid ?? (r.actor?.kind === 'session' ? r.actor.sid : undefined)
+      return !(waiting(r) || (typeof by === 'string' && waitingSids.has(by))) || (!!sid && r.kind === 'session' && r.sid === sid)
     })
+  }
+
+  /**
+   * The answer to a call of a session started here whose record the leader, back, has not taken yet: it
+   * waits for its task, so neither side answers for it for a minute or so. What this host holds while nobody
+   * leads (a message, a memory write) is held now too, and drains behind the session's own record; for
+   * the rest the caller hears what is so, not that nobody is there (2026-12-31 review). Any other call: `r`.
+   */
+  function whileTakenOver(home: string, callerSid: string, capability: string, payload: Record<string, unknown>, r: GatewayResult): GatewayResult {
+    if (r.ok || (r.error.code !== 'hub_unreachable' && r.error.code !== 'needs_leader')) return r
+    if (!startedRuns(home).some((s) => s.sid === callerSidOf(home, callerSid))) return r
+    const held = r.error.code === 'hub_unreachable' ? holdWrite(home, callerSid, capability, payload) : null
+    if (held?.ok && (held.result as { held?: unknown }).held === true && (held.result as { closes?: unknown }).closes === undefined) {
+      const does = isMessageOp(String(payload.name)) ? 'delivers this message' : 'makes this write'
+      return ok({ ...held.result, outcome: `Held on this host: your Mac is back and is still taking over what was done here. Once it has this session it ${does}, once. Nothing to redo: do NOT resend.` })
+    }
+    return held ?? fail('hub_unreachable', 'Your Mac is back and is still taking over what was done here while it was away, this session and its task included. Nothing of this call was done: ask again in a minute.')
   }
 
   /**
@@ -6119,8 +6141,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     /** noteRoutineTask, waiting out another process's journal lock: a routine run's task (clock-host-start-v1). */
     noteRoutineTaskWaiting: (home: string, rec: Parameters<typeof noteRoutineTask>[1], opId: string, jobId: string) => whenUnlocked(home, 'task-create', () => noteRoutineTask(home, rec, opId, jobId)),
     noteRoutineTask, checkRoutineRun, knowsSession,
-    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, statusWhileLed, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart, sessionsOfTask, startedRuns, onCompanionMachine, triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER,
-    /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
+    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, statusWhileLed, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart, sessionsOfTask, startedRuns, onCompanionMachine, triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER, whileTakenOver, /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
     followerTriggers,
     /** The follower's trigger_test (follower.trigger.test): the check run once here, as this host's own trigger_test runs it. */
     followerTriggerTest: (home: string, req: { actor?: unknown; args?: unknown }): Promise<GatewayResult> => {

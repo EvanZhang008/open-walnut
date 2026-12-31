@@ -5425,6 +5425,8 @@ function sendGatewayRequest(
     }
     noteOwn()
     void offlineHost.handle(home, callerSid, capability, payload).then((r) => {
+      // The server is back and still takes this session over: its answer is held or says so.
+      if (target) return respond(offlineHost.whileTakenOver(home, callerSid, capability, payload, r) as GatewayResponse)
       // What this host cannot answer itself goes to the companion while it
       // leads (a message to another host, a task outside the copy). What it takes nothing of is held or
       // refused at once when its reason does not pass while the Mac is away, else asked again (waitOut).
