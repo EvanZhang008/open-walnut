@@ -101,7 +101,7 @@ const thing = (page: Page) => at(page, 'one-card-list')
 const pos = (page: Page) => at(page, 'one-card-pos')
 const still = (page: Page, name: string, w: Width) => shot(page, at(page, 'org-threads').first(), `${w}-${name}`)
 const options = (page: Page) => thing(page).getByTestId('org-answer-option')
-const threadsOf = async (request: APIRequestContext, w: Width) => ((await (await request.get(`/api/v1/tasks/${leads.get(w)!.id}/threads`)).json()) as { threads: Array<{ id: string; title: string; state: string; messages: Array<{ text: string; replies?: Array<{ acted?: unknown }> }> }> }).threads
+const threadsOf = async (request: APIRequestContext, w: Width) => ((await (await request.get(`/api/v1/tasks/${leads.get(w)!.id}/threads`)).json()) as { threads: Array<{ id: string; title: string; state: string; opener?: { text: string; replies?: Array<{ acted?: unknown }> }; messages: Array<{ text: string; replies?: Array<{ acted?: unknown }> }> }> }).threads
 async function open(page: Page, w: Width, first = tid(w, 1), lead = leads.get(w)!): Promise<void> {
   await preparePage(page, { width: w === 390 ? 1256 : w, height: w === 390 ? 775 : 900, theme: 'light' }, FLAGS)
   await openLead(page, lead.project, first)
@@ -573,9 +573,15 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(thing(page).locator('[data-cap="0"]')).toHaveCount(1)
     await expect(thing(page).locator('[data-picks] .org-answer-option-n').first()).toBeVisible()
     await still(page, 'u-keys', w)
-    // Enter closes the question and picks nothing; Z takes it back. A fast row of Enters closes that one alone, never the next, which he has not read.
+    // Enter closes the question and picks nothing; Z takes it back. A fast row of Enters closes that one alone, never the next, which he has not read:
+    // there an Enter lights its choices, so no press of his is answered by nothing.
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(String(e)))
+    await body.evaluate((el) => { new MutationObserver((seen) => { if (seen.some((m) => (m.target as Element).hasAttribute('data-lit'))) document.documentElement.setAttribute('data-was-lit', '') }).observe(el, { subtree: true, attributeFilter: ['data-lit'] }) })
     await page.keyboard.press('Enter')
     for (let i = 0; i < 6; i++) await page.keyboard.press('Enter', { delay: 90 })
+    await expect(page.locator('html[data-was-lit]'), 'the next one shows its choices').toHaveCount(1)
+    expect(errors).toEqual([])
     await expect(at(page, 'one-card-did')).toContainText('The key bench \u00b7 Acknowledged')
     await expect(thing(page).locator('[data-cap="enter"]')).toHaveCount(1)
     // An answer the row read on the next card is taken back first.
@@ -645,6 +651,8 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     const labels = (...all: string[]) => all.map((label, n) => ({ id: `v${n}`, label }))
     const far = await nodeOpens(request, lead, { title: 'The far bed', text: `The far bed is dug over.\n\n${LONG}`, state: 'answered' })
     await nodeSays(request, lead, far, { state: 'needs', reply: 'Something has to grow in it. Which of the two?', options: labels('Clover on the whole of it, sown by hand before the first rain and raked in twice', 'Rye'), ...kind })
+    const deep = await nodeOpens(request, lead, { title: 'The deep bed', text: `The deep bed is wet.\n\n${LONG}`, state: 'answered' })
+    await nodeSays(request, lead, deep, { state: 'needs', reply: 'What may stand in it?', options: labels('Reeds', 'Willow'), ...kind })
     const near = await nodeOpens(request, lead, { title: 'The near bed', text: 'The near bed wants a border.', state: 'needs', options: labels('Box', 'Stone'), ...kind })
     const low = await nodeOpens(request, lead, { title: 'The low bed', text: 'The low bed wants a path.', state: 'needs', options: labels('Bark', 'Slate'), ...kind })
     const gone = await nodeOpens(request, lead, { title: 'The side bed', text: 'The side bed is empty.', state: 'needs', options: labels('Beans', 'Peas'), ...kind })
@@ -664,6 +672,12 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect.poll(() => inPane(page, thing(page).getByText('The far bed is dug over.'))).toBe(true)
     expect((await threadsOf(request, w)).find((t) => t.id === far)!.state, 'nothing was answered').toBe('needs')
     await still(page, 'v-above-read', w)
+    // Enter pages down from there, and never leads back up to what he has begun.
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await framesDrawn(page, 40)
+    await expect(above).toHaveCount(0)
+    expect(await inPane(page, thing(page).getByText('The far bed is dug over.'))).toBe(false)
 
     // Another tab of the pane and back by the pointer: a number picks at once.
     await go('The near bed')
@@ -672,16 +686,23 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(body).toBeFocused()
     await page.keyboard.press('2')
     await expect(at(page, 'one-card-did')).toContainText('The near bed \u00b7 Chose Stone')
-    // Back on it his pick has its frame, and the card stays open as the grey of his press ends, a minute later.
+    // Back on it his pick has its frame.
     await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.id === near)!.messages.map((m) => m.text).join('\n')).toContain('Stone')
     await at(page, 'one-card-did').getByRole('button').last().click()
     const mine = thing(page).locator('[data-chosen]')
     await expect(mine).toBeVisible()
     expect(await mine.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none')
     await still(page, 'v-pick', w)
-    await expect(thing(page).locator('[data-ack-stay]')).toHaveCount(0, { timeout: 100_000 })
-    await expect(mine).toBeVisible()
-    await still(page, 'v-pick-later', w)
+    // His pick on a question under a long answer he was not shown leaves that one unread, here and on the server, and it comes next.
+    await go('The deep bed')
+    await expect(above).toBeVisible()
+    await page.keyboard.press('1')
+    await expect(at(page, 'one-card-did')).toContainText('The deep bed \u00b7 Chose Reeds')
+    await expect(thing(page).getByText('The deep bed', { exact: true })).toBeVisible()
+    await expect.poll(() => inPane(page, thing(page).getByText('The deep bed is wet.'))).toBe(true)
+    expect((await threadsOf(request, w)).find((t) => t.id === deep)!.messages.concat((await threadsOf(request, w)).find((t) => t.id === deep)!.opener ?? []).flatMap((m) => m.replies ?? []).filter((x) => !x.acted).length, 'the answer is unread still').toBeGreaterThan(0)
+    await still(page, 'v-left-unread', w)
+    await at(page, 'org-threads-card-request').click()
     // Another he answers in words: back on it, its choices are off and the card says why.
     await go('The low bed')
     await thing(page).getByRole('textbox', { name: 'Reply to this decision' }).first().fill('How wide is it?')
@@ -691,6 +712,14 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(async () => { if (!(await thing(page).getByText('The low bed', { exact: true }).count())) await at(page, 'one-card-did').getByRole('button').last().click(); await expect(thing(page).getByText('The low bed', { exact: true })).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 20_000 })
     await expect(at(page, 'one-card-note')).toBeVisible()
     await still(page, 'v-in-words', w)
+    // Nothing on the card he came back to changes by itself, as the minute of its grey ends neither.
+    const words = async () => (await thing(page).innerText()).replace(/just now|\d+m ago/g, 'then'), stood = await words()
+    await expect.poll(() => thing(page).locator('[data-ack-until]').first().evaluate((el) => Date.now() - Number((el as HTMLElement).dataset.ackUntil)), { timeout: 100_000 }).toBeGreaterThan(3_000)
+    expect(await words()).toBe(stood)
+    await expect(at(page, 'one-card-note')).toBeVisible()
+    await expect(options(page).first()).toBeDisabled()
+    await still(page, 'v-in-words-later', w)
+    await at(page, 'org-threads-card-thread').click()
 
     // Closed under him as he writes, and opened again at once from the foot: his words, in a field that sends them.
     await go('The side bed')

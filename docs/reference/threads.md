@@ -2846,13 +2846,14 @@ List.
   time, never one whose end he has not seen: that comes in sight first. With nothing left to read it closes the question,
   which picks nothing, and goes to the words he began there before that. A number of an option he does not see only brings it in sight,
   and "Choices below" stands over the foot while the options are further down, "More below" while the words
-  over a key or over choices that stay at the foot go on. "Unread above" stands at the top while an answer he has not read begins
-  over what he sees and was never in sight on this card (`unseenAbove`); his pick leaves it unread, so the card stays for it. Enter leads there first. Where the key Enter presses
-  is out of sight, its cap is on the one of these that leads there. A question that came at an Enter is not closed by the next one for
-  1.5 seconds (`READ_MS`, our own number: a calm reader presses about once a second). Choices stay there only under their own question (`pinUnderWords`). Words that came on what is on show are
+  over a key or over choices that stay at the foot go on. "Unread above" stands in the bar, where the switch of the ways is else, while an answer he has not read begins
+  over what he sees and has not been on his screen (`unseenAbove`, by the page's one record, `had-on-screen.ts`: in this view the last lines of an answer are no
+  sight of it, its beginning is). His pick and his words leave it unread, so the card stays for it. Enter leads there first. Where the key Enter presses
+  is out of sight, its cap is on the one of these that leads there. An Enter within
+  1.5 seconds of the one that brought a question lights its choices up instead of closing it, and the wait starts anew (`READ_MS`, our own number: a calm reader presses about once a second). Choices stay there only under their own question (`pinUnderWords`). Words that came on what is on show are
   shown before an option of it, or a key that reads all of it, takes a press.
 - **His place** (`card-at`, kept per node with the view, `view-memory.ts`): he comes back to the card he was on from the List,
-  another page and a reload, the keys the card's again; to another thing of its thread where that one is done with, else to the first.
+  another page and a reload, the keys the card's again; the grey of a press on the card on show does not end by the clock (`stay-minute.ts`), so nothing on it changes while he looks; to another thing of its thread where that one is done with, else to the first.
 - **Two ways**: one Request (the first time), or one whole thread; the pick is kept with the view. A whole thread
   that asks him comes at its question.
 - **What goes out waits** (`held-press.ts`): every option answers at one press. One of a decision served with `leavesHere`

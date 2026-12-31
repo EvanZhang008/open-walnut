@@ -54,6 +54,8 @@
 .one-card[data-way='request'] .org-request-state[data-needs] { display: none; }
 /* One whole thread: what he decides by, not what it is filed under. */
 .one-card .org-thread > .org-thread-id, .one-card .org-thread > .org-thread-description-row:has(> .org-thread-description-add) { display: none; }
+/* What stays at the foot of a whole card stands on its box's ground. */
+.one-card .org-thread:not([data-ack-stay]) .org-thread-box:not([data-grey], [data-ack-stay-box]) { --item-ground: var(--card-bg); }
 /* What he is through with is greyed: his choices fade into that ground. */
 .one-card .org-thread[data-ack-stay], .one-card .org-thread-box:is([data-grey], [data-ack-stay-box]) { --item-ground: var(--ack-stay-ground, var(--bg-secondary)); }
 /* Come back to: he changes his choice, or writes by Reply. The held picture of the empty field takes neither. */
@@ -66,9 +68,6 @@
 /* The choices are further down: over the foot, in no row of its own. */
 .one-card-below { flex: none; height: 0; position: relative; z-index: 1; }
 .one-card-below-key { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; border-radius: var(--radius-full); background: var(--bg); box-shadow: var(--shadow-md); }
-/* One he has not read, over what he sees: the same key at the other edge, under the names that stay there. */
-.one-card-above { flex: none; height: 0; position: relative; z-index: 1; }
-.one-card-above > .one-card-below-key { bottom: auto; }
 /* An answer that goes on under its own key: that says so, over a fade, so its last line in sight is never taken for its end. */
 .one-card-list .org-request-response[data-goes-on] > .org-request-foot::before { content: ''; position: absolute; inset-inline: 0; bottom: 100%; height: 40px; background: linear-gradient(to top, var(--item-ground, var(--bg)), transparent); pointer-events: none; }
 .one-card-list .org-request-response[data-goes-on] > .org-request-foot::after { content: ''; position: absolute; inset-inline: 0; top: 100%; height: 12px; background: var(--item-ground, var(--bg)); pointer-events: none; }
@@ -80,7 +79,7 @@
 .one-card-list .org-request-fold-key > .org-request-state { display: none; }
 /* Words he began under the choices go with the one he picks: said on the field's outline. */
 .one-card-list [data-takes-words]:not([data-answered]) .reply-composer[data-answers-ask][data-written] { position: relative; }
-.one-card-list [data-takes-words]:not([data-answered]) .reply-composer[data-answers-ask][data-written]::after { content: 'Goes with your pick'; position: absolute; bottom: -8px; right: 12px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--item-ground, var(--bg)); color: var(--fg-muted); font-size: var(--font-size-xs); line-height: 16px; pointer-events: none; }
+.one-card-list [data-takes-words]:not([data-answered]) .reply-composer[data-answers-ask][data-written]::after { content: 'Goes with your pick'; position: absolute; top: 100%; right: 12px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--item-ground, var(--bg)); color: var(--fg-muted); font-size: var(--font-size-xs); line-height: 16px; pointer-events: none; }
 /* Closed as he writes on it: his field takes his pointer still. */
 .one-card-list[data-over]:not([inert]) .org-thread :is(.org-thread-follow, .org-answer-words, .org-thread-box-field), .one-card-list[data-over]:not([inert]) .org-thread :is(.org-thread-follow, .org-answer-words, .org-thread-box-field) textarea, .one-card-list[data-over]:not([inert]) .org-thread :is(.org-thread-follow, .org-answer-words, .org-thread-box-field) [type='button'] { pointer-events: auto !important; }
 /* Once for each Request, at its name: an Acknowledge or the choices beside it say the rest. */
@@ -118,3 +117,5 @@
   .one-card .thread-light .light-choices .org-answer-words[data-cap]:not(:focus-within)::after { display: none; }
 }
 .one-card .thread-light .light-options ~ .org-answer-words.org-answer-words::before, .one-card .thread-light .light-options ~ * .org-answer-words.org-answer-words::before { content: '0'; }
+/* A question that came at an Enter, as the next Enter of the row lands on it. */
+.one-card [data-lit] > :is(.btn, .light-option), .one-card .btn[data-lit] { box-shadow: inset 0 0 0 2px var(--accent) !important; }

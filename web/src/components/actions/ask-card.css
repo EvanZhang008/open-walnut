@@ -217,7 +217,7 @@
 /* In the box he picked in nothing moves at his press (org/ask-options.tsx): where the mark would take the row a line more,
    the row stays as it was and the mark stands on its outline. */
 .ask-card-answer .org-answer-options .btn[data-chosen] { position: relative; flex-wrap: wrap; }
-.ask-card-answer .org-answer-options .btn[data-chosen][data-mark-over]:not([data-recommended]) { flex-wrap: nowrap; }
+.ask-card-answer .org-answer-options .btn[data-chosen][data-mark-over]:not([data-recommended], [data-detail]) { flex-wrap: nowrap; }
 .ask-card-answer .org-answer-options .btn[data-chosen][data-mark-over]:not([data-recommended])::after { content: none; }
 .ask-card-answer .org-answer-options .btn[data-chosen][data-recommended][data-mark-over]::after { content: 'Recommended'; }
 .org-answer-option-mine { display: none; }

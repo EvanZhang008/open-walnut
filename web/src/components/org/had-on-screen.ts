@@ -43,6 +43,9 @@ export const SIGHT = { ms: 250 };
 /** Where the page can tell what is in sight. */
 const canTell = (): boolean => typeof document !== 'undefined' && typeof document.elementsFromPoint === 'function' && typeof IntersectionObserver !== 'undefined';
 
+/** In a view that may open in the middle of an answer (the Card view, at a thread's question) its last lines are no sight of it: its beginning is. */
+const FROM_START = '[data-from-start]';
+
 /** A line of the words of `el` is in the view now, and not under a row of the list that is drawn over it. */
 export function onScreen(el: HTMLElement): boolean {
   if (document.visibilityState === 'hidden') return false;
@@ -58,6 +61,7 @@ export function onScreen(el: HTMLElement): boolean {
     const at = document.elementsFromPoint(x, y).find((n) => (box ? box.contains(n) : n.contains(el) || el.contains(n)));
     return !!at && el.contains(at) && !at.closest(KEY_ROWS);
   };
+  if (el.closest(FROM_START)) return r.top >= (view?.top ?? 0) - 4 && clear(top + half);
   if (clear(mid)) return true;
   for (let off = step; off < far; off += step) if (clear(mid - off) || clear(mid + off)) return true;
   return far > 0 && (clear(top + half) || clear(bottom - half));
@@ -117,6 +121,10 @@ function setNear(el: HTMLElement, is: boolean): void {
 function sawIt(x: Drawn): void {
   nowHad(x);
   for (const w of [...watched.values()]) if (w.thread === x.thread && hasAll(w)) w.seen();
+}
+/** At his press what of `body` stands in sight is before him, however short it has been there; `brought`: this one, which his press puts there. */
+export function hadAtPress(body: Element, brought?: Element | null): void {
+  for (const [el, w] of [...watched]) if (el === brought || (body.contains(el) && onScreen(el))) sawIt(w);
 }
 function watch(el: HTMLElement, w: Watch): () => void {
   io ??= new IntersectionObserver((all) => {

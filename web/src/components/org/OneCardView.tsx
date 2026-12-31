@@ -50,7 +50,7 @@ import { useReplacedLaterIn } from './replaced-words-later';
 import type { OrgThreadsState } from './useOrgThreads';
 import { inputPressedAt } from '@/utils/input-time';
 import { COVER_LIST_PROPS } from './leave-motion-names';
-import { newsUnseen } from './had-on-screen';
+import { hadAtPress, newsUnseen, UNSEEN } from './had-on-screen';
 import { newestIn, newestOn, newestSaid, pinUnderWords, stoodFor, waitsStill, writesIn } from './one-card-still';
 import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { cardDraftKey, unsentInto, unsentOn } from './thread-box-draft';
@@ -174,7 +174,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const asked = landed.current?.id === at && landed.current?.needed === true;
   if (now1 && (now1.needs || !asked || drawn.current?.id !== at) && !(drawn.current?.whole && !now1.needs && drawn.current.id === at)) drawn.current = now1;
   // One he came back to that is no item of its thread any more: the thread's card, what he chose in it.
-  const backs = at && backTo?.id === at && !now1?.needs && (!now1 || backTo.left || !staysNow().stays.has(backTo.thread)) && (drawn.current?.id !== at || drawn.current.whole) ? threads.find((t) => threadKey(t) === threadKey(backTo.was.t)) : undefined;
+  const backs = at && backTo?.id === at && !now1?.needs && (!now1 || backTo.left || !staysNow().stays.has(backTo.thread)) && (!now1 || drawn.current?.id !== at || drawn.current.whole) ? threads.find((t) => threadKey(t) === threadKey(backTo.was.t)) : undefined;
   if (backs && drawn.current?.t !== backs) drawn.current = { ...backTo!.was, t: backs, needs: false, whole: true };
   const cur = at && drawn.current?.id === at ? drawn.current : undefined;
   // Kept with the view, so he comes back to it from another tab, another page and a reload.
@@ -330,7 +330,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     if (way === 'request' && x.id !== at) { if (elsewhere) step(1); show(x.id); return; }
     if (l) l.newest = [...news1.map((y) => newestIn(y.said)), newestOn(cur!.t)].concat(l.newest).sort().pop()!;
     const last = boxesIn(x.c).at(-1)?.key;
-    toSee(body, [...(body?.querySelectorAll<HTMLElement>('[data-needs-him][data-said-at]') ?? [])].find((el) => el.dataset.saidAt! > from) ?? body?.querySelector(`[data-entry="${CSS.escape(last ?? '')}"]`) ?? [...(body?.querySelectorAll('[data-needs-him]') ?? [])].pop());
+    const to = [...(body?.querySelectorAll<HTMLElement>('[data-needs-him][data-said-at]') ?? [])].find((el) => el.dataset.saidAt! > from) ?? body?.querySelector(`[data-entry="${CSS.escape(last ?? '')}"]`) ?? [...(body?.querySelectorAll('[data-needs-him]') ?? [])].pop();
+    if (to) toSee(body, to, pinnedOver(body!, to) + 12);
     seen();
   };
   useFill(viewRef, root);
@@ -369,6 +370,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   useEffect(() => {
     const body = bodyRef.current;
     if (!left.endsWith('pressed') || !body) return;
+    const up = unseenAbove(body);
+    if (up) { toSee(body, up, pinnedOver(body, up) + 12); return; }
     const next = [...body.querySelectorAll<HTMLElement>('[data-needs-him]')].find((el) => el.getClientRects().length > 0);
     if (!next) return;
     toSee(body, next.closest('.org-thread-box') ?? next);
@@ -376,7 +379,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const keysNow = (): CardKeys | null => (bodyRef.current && cur ? cardKeysOf(bodyRef.current, backTo?.id === at && !now1?.needs) : null);
   // His Enter before this one: the next of a fast row of them, which read answers or bring a long one on, never closes a question.
   const enterAt = useRef(-Infinity);
-  // The question Enter would close now: since when, and whether an Enter of his brought it.
+  // The question Enter would close now: since when, and whether an Enter of his brought it, so the next one of the row only shows it (light).
   const closing = useRef<{ of: Element | null; at: number; by: boolean }>({ of: null, at: 0, by: false });
   const onKeyDown = (e: CardPress) => {
     const el = e.target as HTMLElement, body = bodyRef.current, at0 = inputPressedAt(e), inRow = at0 - enterAt.current < SETTLE_MS * 2;
@@ -394,6 +397,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     }
     const digit = /^[0-9]$/.test(e.key), enter = e.key === 'Enter';
     if ((!digit && (!enter || el.closest('button, a'))) || early(e)) return;
+    if (enter) hadAtPress(body);
     if (!cur) { if (enter && rest(queue) > 0) { e.preventDefault(); setQueue(goOn); } return; }
     const keys = keysNow()!;
     if (e.key === '0') {
@@ -412,7 +416,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       return;
     }
     // What stands unread over what he sees comes first: its own key may be in sight, and the question he has read is not all there is.
-    if (seenOf.current && unseenAbove(body, seenOf.current.keys)) { e.preventDefault(); toAbove(); return; }
+    if (unseenAbove(body)) { e.preventDefault(); toAbove(); return; }
     const x = keys.enter;
     if (!x) {
       const more = unopenedIn(body);
@@ -424,12 +428,14 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       // Closing a question picks none of its options, so it is never what a press for something else does: words he began there come first.
       const begun = begunIn(x.of);
       if (begun) { begun.focus(); return; }
-      if (inRow || (closing.current.by && at0 - closing.current.at < READ_MS) || newsFirst()) return;
+      if (newsFirst()) return;
     }
     // Never what he has not seen: a long one comes on by a page first, and is done with at its end.
     const more = x.of.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
     if (more > 8) { body.scrollBy(0, Math.min(more + 8, body.clientHeight - 72)); return; }
-    if (!inSight(body, x.key)) toSee(body, x.of); else x.key.click();
+    if (!inSight(body, x.key)) { toSee(body, x.of); return; }
+    if (x.closes && (inRow || (closing.current.by && at0 - closing.current.at < READ_MS))) { Object.assign(closing.current, { at: at0, by: true }); lightUp(x.of.querySelector('.org-answer-options') ?? x.key); return; }
+    x.key.click();
   };
   // With the focus nowhere (what held it went) its keys act all the same: he pressed here last, it is the one such view in sight, and
   // the page's own rule for a bare key (page-shortcut.ts) says it is no one else's.
@@ -500,13 +506,13 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   // The choices of a question further down, or the end of an answer whose key already stands at the foot: said over the foot, and brought in sight at his press.
   const [below, setBelow] = useState<'Choices' | 'More' | null>(null);
   const [belowAt, setBelowAt] = useState(56);
-  // An answer he has not read that stands over what he sees, and was never in sight since he came to this card.
-  const [above, setAbove] = useState<number | null>(null), seenOf = useRef<{ at: string; keys: Set<string | Element> } | null>(null);
+  // An answer he has not read begins over what he sees and has not been on his screen (had-on-screen.ts): said in the bar, and there at his press.
+  const [above, setAbove] = useState(false);
   // Which way the key Enter presses stands, where it is out of sight: the cap is on the key that leads there.
   const [enterTo, setEnterTo] = useState<'above' | 'below' | null>(null);
   // The question he answered in words takes no choice (thread-repick.ts).
   const [off, setOff] = useState(false);
-  const toAbove = () => { const body = bodyRef.current, el = body && seenOf.current && unseenAbove(body, seenOf.current.keys); if (el) toSee(body, el, pinnedOver(body!, el) + 12); };
+  const toAbove = () => { const body = bodyRef.current, el = body && unseenAbove(body); if (el) { toSee(body, el, pinnedOver(body!, el) + 12); hadAtPress(body!, el); } };
   // How much of the pane his words have over what stays at its foot.
   const room = useRef(0);
   // Its first option: the row that holds them has no box of its own (display: contents).
@@ -521,14 +527,13 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   useLayoutEffect(() => {
     const body = bodyRef.current;
     if (body && elsewhere) markCardKeys(body, null);
-    if (!body || elsewhere) { setBelow(null); setAbove(null); setEnterTo(null); setOff(false); return undefined; }
-    if (seenOf.current?.at !== at) seenOf.current = { at: at ?? '', keys: new Set() };
+    if (!body || elsewhere) { setBelow(null); setAbove(false); setEnterTo(null); setOff(false); return undefined; }
     // Read from what stands there now: its rows are drawn anew as he answers.
     const read = () => {
       const end = body.getBoundingClientRect().bottom;
       pinUnderWords(body);
       const keys = keysNow(), enter = keys?.enter, shut = enter?.closes ? enter.of : null;
-      const up = unseenAbove(body, seenOf.current!.keys);
+      const up = unseenAbove(body);
       markCardKeys(body, keys && up ? { ...keys, enter: null } : keys);
       if (closing.current.of !== shut) { const t = performance.now(); closing.current = { of: shut, at: t, by: t - enterAt.current < SETTLE_MS * 2 }; }
       const row = choices(), part = row?.closest('.org-thread-box-choices[data-pins]:not([data-far])')?.getBoundingClientRect().top ?? end;
@@ -538,13 +543,14 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       const hid = part < end && row!.closest('.org-thread-box-choices')!.previousElementSibling!.getBoundingClientRect().bottom > part + 12;
       const top = body.getBoundingClientRect().top, k = enter?.key.getBoundingClientRect();
       room.current = part - top;
-      setAbove(up ? Math.round(pinnedOver(body, up)) + 8 : null);
+      setAbove(!!up);
       setEnterTo(up ? 'above' : !k || !k.height ? null : k.top > end - 8 ? 'below' : null);
       const drawn = [...body.querySelectorAll<HTMLButtonElement>('.org-answer-options button')].filter((b) => b.getClientRects().length > 0);
       setOff(backTo?.id === at && drawn.length > 0 && !drawn.some(pressable));
       const far = !!row && row.getBoundingClientRect().top > end - 32;
       // Clear of what stays at the foot: the choices, or the key of an answer that goes on.
-      setBelowAt(hid ? Math.round(end - part) + 8 : far && !keyed ? 10 : 56);
+      const middle = (body.getBoundingClientRect().left + body.getBoundingClientRect().right) / 2, onKey = far && [...body.querySelectorAll('button')].some((b) => { const k = b.getBoundingClientRect(); return k.height > 0 && k.bottom > end - 48 && k.top < end && k.left < middle + 72 && k.right > middle - 72; });
+      setBelowAt(hid ? Math.round(end - part) + 8 : far && !keyed && !onKey ? 10 : 56);
       setBelow(far ? 'Choices' : (row ? hid : under) ? 'More' : null);
     };
     read();
@@ -553,7 +559,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     if (body.firstElementChild) ro?.observe(body.firstElementChild);
     // A key of it that comes, goes or is off: what the card's keys act on is read again.
     const mo = new MutationObserver(later);
-    mo.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'inert', 'data-ack-stay', 'data-ack-stay-box'] });
+    mo.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'inert', 'data-ack-stay', 'data-ack-stay-box', UNSEEN] });
     body.addEventListener('scroll', later, { passive: true });
     return () => { later.cancel(); ro?.disconnect(); mo.disconnect(); body.removeEventListener('scroll', later); };
   }, [at, way, greys, now1, elsewhere, did.length, backTo]); // eslint-disable-line react-hooks/exhaustive-deps -- `choices` reads what those drew
@@ -582,11 +588,11 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
         <button type="button" className="btn btn-icon btn-sm" data-testid="one-card-next" aria-label="Next" title={'Next (\u2192)'} disabled={!place || (place.of < 2 && !overHere)} onClick={stepKey(1)}>{ICON_CHEVRON_RIGHT}</button>
         {/* Said where the way's switch stands, so nothing moves for it. */}
         <span className="one-card-way">{elsewhere && news1.length === 0 ? <button type="button" className="btn btn-sm" data-testid="one-card-over" data-cap="enter" onClick={() => step(1)}>{closed ? 'Closed meanwhile' : 'Handled elsewhere'} {'\u00b7'} Next</button>
+          : above ? <button type="button" className="btn btn-sm" data-testid="one-card-above" {...(enterTo === 'above' ? { 'data-cap': 'enter' } : {})} onClick={toAbove}>Unread above {ICON_ARROW_UP}</button>
           : news1.length > 0 ? <button type="button" className="btn btn-sm" data-testid="one-card-fresh" onClick={showFresh}>{elsewhere ? 'Changed meanwhile' : `${news1.length} new on this`} {'\u00b7'} Show</button> : wayKey}</span>
       </div>
       <OpensLines.Provider value={(way === 'thread' || !!cur?.whole) && !!at && backTo?.id === at}><NewsLaterOf.Provider value={news}><InCardView.Provider value><SendsVoiceNow.Provider value><GaveContext.Provider value={onGave}>
-        {above !== null && <div className="one-card-above"><span className="one-card-below-key" style={{ top: above }}><button type="button" className="btn btn-sm" data-testid="one-card-above" {...(enterTo === 'above' ? { 'data-cap': 'enter' } : {})} onClick={toAbove}>Unread above {ICON_ARROW_UP}</button></span></div>}
-        <div className="one-card-frame"><div ref={bodyRef} className="one-card-body" tabIndex={-1} data-testid="one-card-body" onInput={begins} onFocusCapture={leaveField} onPointerDownCapture={() => { leaves.current = false; }} onClickCapture={onClickCapture} onKeyDownCapture={onKeyDownCapture}>
+        <div className="one-card-frame"><div ref={bodyRef} className="one-card-body" data-from-start="" tabIndex={-1} data-testid="one-card-body" onInput={begins} onFocusCapture={leaveField} onPointerDownCapture={() => { leaves.current = false; }} onClickCapture={onClickCapture} onKeyDownCapture={onKeyDownCapture}>
           {cur ? (
             <ul key={cur.id} className={`org-thread-list${way === 'request' ? ' thread-time-list' : ''} one-card-list`} {...COVER_LIST_PROPS} data-testid="one-card-list" data-thing={cur.id} data-over={elsewhere ? '' : undefined} inert={elsewhere && !held && wroteOn !== at}>
               {way === 'thread' || cur.whole || !cur.c.b ? <AckStaysStoreContext.Provider value={backTo?.left && backTo.id === at && cur.t.closed ? NO_LIST : stayStore}>{whole(cur.t)}</AckStaysStoreContext.Provider> : (
@@ -613,6 +619,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
 const NOTHING = () => {};
 /** Where the focus stays as the view comes in sight: words he may be writing, and what lies over the page. */
 const NOT_LEFT = 'iframe, textarea, input, select, [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]';
+/** A question that has just come is shown as one: its choices light up for a moment. */
+const lightUp = (el: Element): void => { el.setAttribute('data-lit', ''); setTimeout(() => el.removeAttribute('data-lit'), 600); };
 /** `view` is the one Card view in sight. */
 const onlyView = (view: Element | null): boolean => { const shown = [...document.querySelectorAll('.one-card')].filter((v) => v.getClientRects().length > 0); return shown.length === 1 && shown[0] === view; };
 /** The keys that read more than one answer. */

@@ -3,6 +3,7 @@
  * Acknowledge, 1 to 9 the options of one question, 0 goes to the field for words of his own. What each would act on now is marked
  * in the page (styles/one-card-view.css draws the key on it), so he never presses one whose doing he cannot see named.
  */
+import { UNSEEN } from './had-on-screen';
 import { decidedOptionsOf, nextReadOf, pressable, shownKey, sweepAckOf, sweepOptionsOf, unopenedLeft } from './thread-sweep-frame';
 
 export interface CardKeys {
@@ -49,23 +50,9 @@ export const begunIn = (el: Element): HTMLTextAreaElement | null => [...el.query
 export const pinnedOver = (body: Element, el: Element | null | undefined): number =>
   [body.querySelector('.org-thread-head'), el && [...body.querySelectorAll('.org-request-title')].filter((x) => x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop()].reduce((h, x) => h + (x?.getBoundingClientRect().height ?? 0), 0);
 
-/**
- * The first answer he has not read that begins over what he sees and was never in sight: a whole thread opens at its question, and
- * its way down leaps too. `seen`: those whose beginning was in sight on this card, by when they were said; kept up here.
- */
-export function unseenAbove(body: Element, seen: Set<string | Element>): Element | null {
-  const view = body.getBoundingClientRect();
-  let first: Element | null = null;
-  for (const el of body.querySelectorAll<HTMLElement>('[data-needs-him]')) {
-    // By which answer it is and when it was said: several filed in one write share the time.
-    const { top, height } = el.getBoundingClientRect(), key = el.dataset.reply ? `${el.dataset.reply} ${el.dataset.saidAt ?? ''}` : el;
-    if (!height || seen.has(key)) continue;
-    const under = body.scrollTop < 2 ? -Infinity : view.top + pinnedOver(body, el) - 4;
-    if (top >= under && top < view.bottom - 24) seen.add(key);
-    else if (top < under) first ??= el;
-  }
-  return first;
-}
+/** The first answer he has not read that begins over what he sees and has not been on his screen (had-on-screen.ts): a whole thread opens at its question, and its way down leaps too. */
+export const unseenAbove = (body: Element): Element | null =>
+  [...body.querySelectorAll(`[data-needs-him][${UNSEEN}]`)].find((el) => { const { top, height } = el.getBoundingClientRect(); return height > 0 && top < body.getBoundingClientRect().top + pinnedOver(body, el) - 4; }) ?? null;
 
 /** On the control a key acts on: its cap. On the options the numbers pick: those caps show. */
 const CAP = 'data-cap', PICKS = 'data-picks';
