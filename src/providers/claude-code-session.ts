@@ -20263,6 +20263,17 @@ export class SessionRunner {
   }
 
   /**
+   * What made the host hold this session's lines is over (a change its person made through the companion was
+   * taken: core/offline-merge/apply-session-act.ts): the queue goes again on a fresh clock, also when the
+   * tries above ran out meanwhile. Nothing is sent when nothing is pending.
+   */
+  sendHeldAgain(sessionId: string): void {
+    const entry = this.budgetRetries.get(sessionId)
+    if (entry?.timer) entry.tries = 0
+    else { this.budgetRetries.delete(sessionId); this.armBudgetRetry(sessionId) }
+  }
+
+  /**
    * Send the queue again after the host did not answer in time (a daemon command
    * timeout). 2026-10-29: every `ps` on the Mac hung for 17 minutes, each session
    * start waited on one, and a message to a stopped task read "Send failed" while it

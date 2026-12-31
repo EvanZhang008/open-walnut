@@ -38,9 +38,16 @@ export class WaitsApart extends Error {
    * bounds these waits apart (offline-handover.ts waitApart).
    */
   readonly notYet?: boolean;
-  constructor(message: string, opts: { notYet?: boolean } = {}) {
+  /**
+   * Set: a person's own change that is never given up (a queued message removed or reworded while this
+   * server was away: apply-session-act.ts). Past its tries this runs, once a try, and the record waits
+   * on: what it holds back on its host is let go only by its ack.
+   */
+  readonly untilDone?: () => Promise<void>;
+  constructor(message: string, opts: { notYet?: boolean; untilDone?: () => Promise<void> } = {}) {
     super(message);
     if (opts.notYet) this.notYet = true;
+    if (opts.untilDone) this.untilDone = opts.untilDone;
   }
 }
 

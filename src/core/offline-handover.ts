@@ -369,7 +369,7 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
   const batch: Batch = {
     conn, v2, baseline, result, unapplied,
     conflicts: new ConflictLog(conn.hostKey, WALNUT_HOME),
-    remap: new Map(), givenUp: new Set(), offset: 0, retryIn: null, notYet: new Map(), leftOther: false,
+    remap: new Map(), givenUp: new Set(), apartRows: new Map(), offset: 0, retryIn: null, notYet: new Map(), leftOther: false,
     kinds: await drainedV2Kinds(conn.hostKey),
   };
   // Registered before anything can write the log: a resend never takes a live drain's log.
@@ -554,6 +554,8 @@ interface Batch {
   remap: Map<string, string>;
   /** Tasks whose earlier record was given up: their later records are given up with it. */
   givenUp: Set<string>;
+  /** Queued messages whose change waits apart, by session and row: the seq of the first. A later change of one waits behind it. */
+  apartRows: Map<string, number>;
   /** Host clock offset of this drain (ms to add to a host time). */
   offset: number;
   /** A record waits for its backoff: drain again after this many ms. */
@@ -596,7 +598,7 @@ let retryBackoffMs = [5_000, 30_000, 120_000];
  * by the link's name each counted its own tries and its own wait (2026-12-09: a close that waited
  * under one name was tried again at once under the other).
  */
-const failing = new Map<string, { count: number; nextAt: number; reason: string; apart?: true; notYet?: number; notYetAll?: number; freeFor?: string }>();
+const failing = new Map<string, { count: number; nextAt: number; reason: string; apart?: true; notYet?: number; notYetAll?: number; freeFor?: string; told?: true }>();
 /**
  * A record's waits for an input that is not here yet (WaitsApart notYet) take none of its tries, up to
  * NOT_YET_TRIES in one stretch: 5 s, 30 s, then a minute each, about 20 minutes of this server trying
@@ -707,6 +709,12 @@ function opTask(record: Extract<OfflineRecord, { kind: 'op' }>): string | undefi
     return typeof named === 'string' && named ? named : undefined;
   }
   return String(record.args?.id ?? record.args?.task ?? '') || undefined;
+}
+
+/** The queued message a `session-act` record changes, by session and row. */
+function queuedRowOf(record: OfflineRecord): string | undefined {
+  const r = record as { kind: string; sid?: unknown; rowId?: unknown };
+  return r.kind === 'session-act' && typeof r.rowId === 'string' ? `${String(r.sid)}|${r.rowId}` : undefined;
 }
 
 function recordOpId(record: OfflineRecord): string | undefined {
@@ -835,12 +843,16 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
       return 'ack';
     }
   }
+  // Two changes of one queued message are made in the order he made them.
+  const row = queuedRowOf(record);
+  if (row && (batch.apartRows.get(row) ?? Infinity) < record.seq) return 'leave';
   const fail = failing.get(retryKey);
   if (fail && fail.nextAt > Date.now()) {
     // A rerun before the backoff ran out (a host.slice push) takes no attempt. A record that waits
     // apart (WaitsApart) is left where it is, and the records behind it go on.
     batch.retryIn = Math.min(batch.retryIn ?? Infinity, Math.max(0, fail.nextAt - Date.now()));
     if (fail.apart && fail.freeFor) batch.notYet.set(record.seq, fail.freeFor);
+    if (fail.apart && row) batch.apartRows.set(row, record.seq);
     return fail.apart ? 'leave' : 'stop';
   }
   // The ledger: a forward (or an earlier drain) that applied this op already wins; one still
@@ -1095,7 +1107,7 @@ async function applyTaken(
   st: TakeState & {
     key: import('./offline-merge/ledger.js').LedgerKey | null;
     held: import('./offline-merge/ledger.js').Reserved | null;
-    fail: { count: number; nextAt: number; reason: string; notYet?: number; notYetAll?: number } | undefined;
+    fail: { count: number; nextAt: number; reason: string; notYet?: number; notYetAll?: number; told?: true } | undefined;
   },
 ): Promise<'ack' | 'stop' | 'leave'> {
   const host = batch.conn.hostKey;
@@ -1156,7 +1168,7 @@ async function applyTaken(
       const notYet = err.notYet ? stretch + 1 : fail?.notYet ?? 0;
       const notYetAll = (fail?.notYetAll ?? 0) + (err.notYet ? 1 : 0);
       const free = err.notYet === true && notYet <= notYetTries && notYetAll <= notYetTotal;
-      return waitApart(batch, record, { key, retryKey, count: free ? fail?.count ?? 0 : count, notYet, notYetAll, free, reason, taskId, callerSid, opName, letter, ...(err.callerOnly ? { callerOnly: err.callerOnly } : {}) });
+      return waitApart(batch, record, { key, retryKey, count: free ? fail?.count ?? 0 : count, notYet, notYetAll, free, reason, taskId, callerSid, opName, letter, ...(err.callerOnly ? { callerOnly: err.callerOnly } : {}), ...(err.untilDone ? { untilDone: err.untilDone, told: fail?.told } : {}) });
     }
     if (count <= retryBackoffMs.length) {
       const wait = retryBackoffMs[count - 1];
@@ -1200,11 +1212,15 @@ async function applyTaken(
  * (letter-rules.ts), one warn and no error line (round 2 review, N1: as a plain error it held every
  * later record of its host for minutes, rang the notification centre on each try, and lettered the
  * user). The later records of its task are not given up with it: they drained on while it waited.
+ * A record that is never given up (`untilDone`: a person's change of a queued message) runs that past
+ * its tries and waits on at the last step, never acked before it was applied; one error says so.
  */
 async function waitApart(
   batch: Batch, record: OfflineRecord,
-  st: TakeState & { key: import('./offline-merge/ledger.js').LedgerKey | null; count: number; notYet: number; notYetAll: number; free: boolean; reason: string; callerOnly?: string },
+  st: TakeState & { key: import('./offline-merge/ledger.js').LedgerKey | null; count: number; notYet: number; notYetAll: number; free: boolean; reason: string; callerOnly?: string; untilDone?: () => Promise<void>; told?: true },
 ): Promise<'ack' | 'leave' | 'stop'> {
+  const row = queuedRowOf(record);
+  if (row) batch.apartRows.set(row, record.seq);
   const host = batch.conn.hostKey;
   const ids = { host, seq: record.seq, kind: record.kind, opId: recordOpId(record) };
   const waited = st.notYet ? { notYet: st.notYet, notYetAll: st.notYetAll } : {};
@@ -1225,6 +1241,19 @@ async function waitApart(
     batch.retryIn = Math.min(batch.retryIn ?? Infinity, wait);
     if (st.callerOnly) log.session.info('offline handover: a session\'s record waits apart; the rest drain on', { ...ids, callerSid: st.callerSid, taskId: st.taskId, attempt: st.count, retryInMs: wait, why: st.reason });
     else log.session.info('offline handover: a best-effort record waits apart; the rest drain on', { ...ids, attempt: st.count, retryInMs: wait, why: st.reason });
+    return 'leave';
+  }
+  if (st.untilDone) {
+    await st.untilDone().catch((err: unknown) => {
+      log.session.warn('offline handover: a record that is never given up could not make its last step yet; it waits on', { ...ids, error: err instanceof Error ? err.message : String(err) });
+    });
+    const wait = retryBackoffMs[retryBackoffMs.length - 1] ?? RESERVED_RETRY_MS;
+    failing.set(st.retryKey, { count: retryBackoffMs.length, nextAt: Date.now() + wait, reason: st.reason, apart: true, told: true, ...waited });
+    batch.retryIn = Math.min(batch.retryIn ?? Infinity, wait);
+    if (!st.told) {
+      noteDrainErrorRaised(host);
+      log.session.error('offline handover: a change made while away could not be made yet; it is tried until it is', { ...ids, attempts: st.count, retryInMs: wait, why: st.reason, ...await recordScope(record), recoveryKey: drainRecoveryKey(host) });
+    }
     return 'leave';
   }
   const { recordApplied } = await import('./offline-merge/ledger.js');

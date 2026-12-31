@@ -241,6 +241,23 @@ describe('a send the host budget had not decided yet is sent again on a clock', 
     expect(h.stop).not.toHaveBeenCalled()
   })
 
+  it('goes again on a fresh clock once what held it on its host is over, also after the last try', async () => {
+    Object.assign(h.session, { _active: false })
+    const rows = await hold(new BudgetCheckingError())
+    const deliver = vi.spyOn(internals, 'deliverRest').mockImplementation(() => {})
+    for (const delay of [5_000, 10_000, 20_000, 30_000, 30_000, 30_000, 30_000, 30_000]) {
+      await vi.advanceTimersByTimeAsync(delay)
+      await internals.settleUnansweredLine(SID, rows, new BudgetCheckingError(), false)
+    }
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(deliver).toHaveBeenCalledTimes(8)
+    h.runner.sendHeldAgain(SID)
+    h.runner.sendHeldAgain(SID)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(deliver).toHaveBeenCalledTimes(9)
+    expect(deliver).toHaveBeenLastCalledWith(SID)
+  })
+
   it('a real runner retry sends the queued line again once the budget lets it through', async () => {
     const old = h
     vi.spyOn(old.session, 'detach').mockImplementation(() => {})

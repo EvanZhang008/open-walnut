@@ -10,14 +10,19 @@
  *   queue-edit    his message goes out in its new words, also one that reaches this queue only later
  *
  * Until the host hears that a record was taken it writes nothing of this Mac's into that session, so
- * the old words cannot pass this. Idempotent by the act's id and the row. Logs name ids only.
+ * the old words cannot pass this. So a change of a queued message is never given up: while its row is
+ * in a delivery, or the queue cannot be written, the record waits apart (WaitsApart untilDone), and past
+ * its tries the row is set aside, out of the runner's hands, where the next try makes the change.
+ * Idempotent by the act's id and the row. Logs name ids only.
  */
 import { log } from '../../logging/index.js';
-import { RefusedWrite } from './patch-check.js';
+import { RefusedWrite, WaitsApart } from './patch-check.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 
-/** A row in the runner's hands is let go within moments (its write was refused by the host): waited for this long. */
-const ROW_BUSY_MS = 10_000;
+/** A row in the runner's hands is let go within moments (its write was refused by the host): waited for this long, then the records behind it go on. */
+const ROW_BUSY_MS = 2_000;
+/** Why a row is set aside until its person's change is made on it (shown on the message). */
+const CHANGE_WAITS_REASON = 'Not sent: you changed this message while your Mac was away, and the change is still being made. Walnut goes on by itself.';
 /** The person's own act, by the door it came through. */
 const HIM = { by: 'human', door: 'companion' } as const;
 
@@ -33,8 +38,8 @@ export async function applySessionAct(ctx: V2Context, record: V2Record): Promise
   else if (act === 'spoke') {
     const { personStopNow, endPersonStop } = await import('../sessions/person-stop.js');
     done = (await personStopNow(sid))?.id === actId && await endPersonStop(sid, 'the person spoke to it through the companion');
-  } else if (act === 'queue-remove' && typeof rowId === 'string') done = await removeRow(sid, rowId);
-  else if (act === 'queue-edit' && typeof rowId === 'string' && typeof text === 'string') done = await editRow(sid, rowId, text);
+  } else if (act === 'queue-remove' && typeof rowId === 'string') done = await onQueue(sid, rowId, () => removeRow(sid, rowId));
+  else if (act === 'queue-edit' && typeof rowId === 'string' && typeof text === 'string') done = await onQueue(sid, rowId, () => editRow(sid, rowId, text));
   else throw new RefusedWrite('a change made to a session while your Mac was away could not be read');
   if (done) ctx.result.replayed++; else ctx.result.skipped++;
   log.session.info('offline handover: what a person did to a session through the companion', {
@@ -47,6 +52,29 @@ async function noteInterrupt(sid: string, actId: string, requestedAt: string): P
   if (!(await keepPersonStopMadeAway(sid, { id: actId, at: requestedAt }))) return false;
   await (await import('../sessions/queue-after-turn.js')).setAsideAfterTurnHolds(sid, true);
   return true;
+}
+
+/** A change of a queued message, never given up; then its session's queue goes again, which the host held until now. */
+async function onQueue(sid: string, messageId: string, make: () => Promise<boolean>): Promise<boolean> {
+  let done: boolean;
+  try {
+    done = await make();
+  } catch (err) {
+    if (err instanceof RefusedWrite) throw err;
+    throw new WaitsApart(err instanceof Error ? err.message : String(err), { untilDone: () => setAside(sid, messageId) });
+  }
+  (await import('../../providers/claude-code-session.js')).sessionRunner.sendHeldAgain(sid);
+  return done;
+}
+
+async function setAside(sid: string, messageId: string): Promise<void> {
+  const { getQueue, parkIfQueued } = await import('../session-message-queue.js');
+  await parkIfQueued((await getQueue(sid)).filter((m) => m.id === messageId), CHANGE_WAITS_REASON);
+}
+
+/** The task's session changed and took the message along: this change does not reach it there. */
+function movedAway(what: string): RefusedWrite {
+  return new RefusedWrite(`a queued message you ${what} while your Mac was away had gone on with its task to a new session, so it was not ${what} there and goes in as it was`);
 }
 
 /**
@@ -63,7 +91,7 @@ async function onRowAtRest(sid: string, messageId: string, change: () => Promise
       const settled = await absent();
       if (settled !== 'row') return settled;
     } else if (row.status !== 'processing' && await change()) return true;
-    if (Date.now() >= until) throw new Error('the message is in a delivery now; taken again with the next drain');
+    if (Date.now() >= until) throw new Error('the message is in a delivery now; its change waits for it');
     await new Promise((r) => setTimeout(r, 200));
   }
 }
@@ -71,19 +99,29 @@ async function onRowAtRest(sid: string, messageId: string, change: () => Promise
 async function removeRow(sid: string, messageId: string): Promise<boolean> {
   const { settleAbsentMessage } = await import('../session-message-queue.js');
   const { discardQueued } = await import('../sessions/host-queue-rows.js');
-  return onRowAtRest(sid, messageId, () => discardQueued(sid, messageId, HIM), async () => {
+  // Settled also once its row is gone: a delivery that still had it never puts it back.
+  const discard = async () => await discardQueued(sid, messageId, HIM) && await settleAbsentMessage(sid, messageId, { remove: true }) !== 'row';
+  return onRowAtRest(sid, messageId, discard, async () => {
     // A relay of it may still be on its way to this queue (a frame a sleeping Mac reads as it wakes).
     const r = await settleAbsentMessage(sid, messageId, { remove: true });
+    if (r === 'moved') throw movedAway('removed');
     return r === 'row' ? r : r === 'kept';
   });
 }
 
 async function editRow(sid: string, messageId: string, text: string): Promise<boolean> {
-  const { settleAbsentMessage } = await import('../session-message-queue.js');
+  const { getQueue, settleAbsentMessage, unparkMessage } = await import('../session-message-queue.js');
   const { editQueued } = await import('../sessions/queued-change.js');
-  return onRowAtRest(sid, messageId, () => editQueued(sid, messageId, text, HIM), async () => {
+  const edit = async () => {
+    if (!(await editQueued(sid, messageId, text, HIM))) return false;
+    // In its new words it is in line again.
+    if ((await getQueue(sid)).some((m) => m.id === messageId && m.status === 'parked' && m.parkedReason === CHANGE_WAITS_REASON)) await unparkMessage(sid, messageId);
+    return true;
+  };
+  return onRowAtRest(sid, messageId, edit, async () => {
     const r = await settleAbsentMessage(sid, messageId, { text });
     if (r === 'row') return r;
+    if (r === 'moved') throw movedAway('edited');
     // It can never go in the new words any more: said, never lost silently.
     if (r === 'removed' || r === 'unknown') throw new RefusedWrite('a queued message you edited while your Mac was away was not in its queue any more, so the new words were not sent');
     // 'kept': on its way here, or the companion sent the new words itself. Taken before: it ran. Given back: the companion sends it.

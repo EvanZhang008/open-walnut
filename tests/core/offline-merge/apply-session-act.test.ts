@@ -12,11 +12,12 @@ vi.mock('../../../src/constants.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/constants.js')>()), ...createMockConstants('walnut-apply-session-act'),
 }))
 
-/** Runs once, right after the next look at the queue: the runner taking the row between that look and the write. */
-const race = vi.hoisted(() => ({ after: null as null | (() => Promise<unknown>) }))
+/** `after` runs once, right after the next look at the queue: the runner taking the row between that look and the write. `failing`: the queue's next writes of a person's change that fail. */
+const race = vi.hoisted(() => ({ after: null as null | (() => Promise<unknown>), failing: 0 }))
 vi.mock('../../../src/core/session-message-queue.js', async (orig) => {
   const m = await orig<typeof import('../../../src/core/session-message-queue.js')>()
-  return { ...m, getQueue: async (sid: string) => {
+  const disk = () => { if (race.failing > 0) { race.failing--; throw new Error('the queue file could not be written') } }
+  return { ...m, deleteMessage: async (...a: Parameters<typeof m.deleteMessage>) => { disk(); return m.deleteMessage(...a) }, editMessage: async (...a: Parameters<typeof m.editMessage>) => { disk(); return m.editMessage(...a) }, getQueue: async (sid: string) => {
     const seen = structuredClone(await m.getQueue(sid))
     const then = race.after
     race.after = null
@@ -26,7 +27,7 @@ vi.mock('../../../src/core/session-message-queue.js', async (orig) => {
 })
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { runOfflineHandover } from '../../../src/core/offline-handover.js'
+import { runOfflineHandover, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { asReworded, enqueueMessage, getQueue, markProcessing, relayFateOf, removeProcessed, resetCache, revertToPending, withdrawRelayedMessage, type QueuedMessage } from '../../../src/core/session-message-queue.js'
 import { createSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
 import { personStopNow, _resetPersonStopForTesting } from '../../../src/core/sessions/person-stop.js'
@@ -56,6 +57,24 @@ async function drain(...records: OfflineRecord[]) {
   return { result, acks }
 }
 const put = (id: string, words: string, sid = S) => enqueueMessage(sid, words, { id, source: 'phone', sentBy: 'person', relayTaken: true })
+/** A host that hands over what it still holds, as a real one does, until `records` are all acked. `onAck` runs as each ack comes in, before the host lets go. */
+function heldJournal(...records: OfflineRecord[]) {
+  const journal = [...records]
+  const acked: number[] = []
+  const seen = { onAck: async (_seqs: number[]): Promise<void> => {} }
+  const conn = {
+    hostKey: 'devbox', journalV2: true,
+    send: async (cmd: string, params?: Record<string, unknown>) => {
+      if (cmd !== 'offline.ack') return { ok: true, now: Date.now(), records: [...journal] }
+      const seqs = params?.seqs as number[]
+      await seen.onAck(seqs)
+      acked.push(...seqs)
+      for (const s of seqs) journal.splice(journal.findIndex((r) => r.seq === s), 1)
+      return { ok: true }
+    },
+  }
+  return { conn, journal, acked, seen }
+}
 const letterSubjects = async () => (await (await import('../../../src/core/human-inbox/store.js')).listLetters()).letters.map((l) => l.subject)
 const rows = async (sid = S) => (await getQueue(sid)).map((m) => [m.id, m.message, m.status])
 
@@ -70,6 +89,8 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   vi.restoreAllMocks()
+  _setHandoverBackoffForTesting(null)
+  race.failing = 0
   resetCache()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
@@ -139,7 +160,8 @@ describe('a message he reworded', () => {
     const out = await markProcessing(S)
     await removeProcessed(S, out.map((m) => m.id))
     expect(await relayFateOf('qm-mobile-1')).toBe('taken')
-    expect(await asReworded('qm-mobile-1', 'Old words')).toBe('Old words')
+    // A relay of it that comes again reads the same words as the first one did.
+    expect(await asReworded('qm-mobile-1', 'Old words')).toBe('Newest words')
     expect(await letterSubjects()).toEqual([])
   })
 
@@ -179,8 +201,77 @@ describe('the runner takes the row right after the drain saw it at rest', () => 
   })
 })
 
-it('a row of another session is not touched by the message id alone', async () => {
+it.each([['queue-edit', { text: 'New words' }], ['queue-remove', {}]] as const)('%s: a row that went on to another session is not touched by the message id alone, and he is told', async (name, more) => {
   await put('qm-mobile-1', 'Old words', OTHER)
-  await drain(act(1, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'New words' }))
+  const { result, acks } = await drain(act(1, { act: name, rowId: 'qm-mobile-1', ...more }))
+  expect(acks).toEqual([1])
+  expect(result.failed).toBe(1)
   expect((await rows(OTHER))[0][1]).toContain('Old words')
+  expect(await letterSubjects()).toEqual(['1 change made while your Mac was away did not merge cleanly'])
+})
+
+describe('a change of a queued message is never given up', () => {
+  it.each([['queue-remove', {}, []], ['queue-edit', { text: 'New words' }, ['New words']]] as const)('%s of a row that stays in a delivery past every try: the old words never go, and the record behind it is taken at once', async (name, more, sent) => {
+    _setHandoverBackoffForTesting([20, 20, 20])
+    const again = vi.spyOn(sessionRunner, 'sendHeldAgain').mockImplementation(() => {})
+    await put('qm-mobile-1', 'Old words')
+    const taken = await markProcessing(S)
+    const h = heldJournal(act(1, { act: name, rowId: 'qm-mobile-1', ...more }), act(2, { act: 'interrupt', sid: OTHER }))
+    h.seen.onAck = async (seqs) => { if (seqs.includes(1)) expect((await rows()).map((r) => r[1]).join()).not.toContain('Old words') }
+    await runOfflineHandover(h.conn)
+    expect(h.acked).toEqual([2])
+    expect(again).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(h.journal).toEqual([]), { timeout: 40_000, interval: 50 })
+    expect(again).toHaveBeenCalledWith(S)
+    // The delivery that had it fails now: nothing of the old message comes back.
+    await revertToPending(taken)
+    expect((await markProcessing(S)).map((m) => m.message)).toEqual(sent)
+    expect(await letterSubjects()).toEqual([])
+  }, 60_000)
+
+  it('also when the queue cannot be written past every try, and his later change of it waits its turn', async () => {
+    _setHandoverBackoffForTesting([20, 20, 20])
+    vi.spyOn(sessionRunner, 'sendHeldAgain').mockImplementation(() => {})
+    await put('qm-mobile-1', 'Old words')
+    race.failing = 7
+    const h = heldJournal(act(1, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'New words' }), act(2, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'Newest words' }))
+    await runOfflineHandover(h.conn)
+    expect(h.acked).toEqual([])
+    await vi.waitFor(() => expect(h.journal).toEqual([]), { timeout: 20_000, interval: 20 })
+    expect(race.failing).toBe(0)
+    expect(h.acked).toEqual([1, 2])
+    expect((await markProcessing(S)).map((m) => m.message)).toEqual(['Newest words'])
+  }, 30_000)
+})
+
+describe('an answer he edited before it came is still that answer', () => {
+  const relayed = { messageId: 'qm-mobile-1', sessionId: S, stopFence: null }
+
+  it('of a letter: its row names the letter and holds the new words', async () => {
+    await drain(act(1, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'Hold it' }))
+    const { deliverLetterToOrigin } = await import('../../../src/core/human-inbox/letter-ops.js')
+    const letter = { id: 'lt-orchard', subject: 'Release the orchard build?', actions: [], sender: { sessionId: S } }
+    const sent = await deliverLetterToOrigin(letter as never, { text: await asReworded('qm-mobile-1', 'Release it') }, { relayed })
+    expect(sent.status).toBe('queued')
+    const [row] = await getQueue(S)
+    expect(row.id).toBe('qm-mobile-1')
+    expect(row.message).toContain('letter: lt-orchard')
+    expect(row.message).toContain('note: Hold it')
+    expect(row.message).not.toContain('Release it')
+  })
+
+  it('of a Board choice: its row keeps the whole prompt', async () => {
+    const { addTask } = await import('../../../src/core/task-manager.js')
+    const { task } = await addTask({ title: 'Orchard', source: 'local' } as never)
+    const sid = 'abababab-1111-4222-8333-777777777777'
+    await createSessionRecord(sid, task.id, 'Acme', '/tmp', { initialProcessStatus: 'idle' })
+    await drain(act(1, { act: 'queue-edit', sid, rowId: 'qm-mobile-1', text: 'the second one' }))
+    const { deliverBoardText } = await import('../../../src/core/boards/board-delivery.js')
+    const prompt = 'Board choice "Which orchard first?" was answered: North orchard. They said: the second one'
+    const sent = await deliverBoardText(task.id, prompt, {}, { relayed: { ...relayed, sessionId: sid } })
+    expect(sent).toMatchObject({ sessionId: sid })
+    const [row] = await getQueue(sid)
+    expect(row.id).toBe('qm-mobile-1')
+    expect(row.message).toContain(prompt)
+  })
 })
