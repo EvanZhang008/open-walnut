@@ -143,6 +143,10 @@ have gone on since), and a new message to the task opens a pod again: the kept
 files are put back and the conversation goes on, in a new checkout of the newest main. Deleting a task never deletes its pod's disk:
 the pod only goes to sleep.
 
+A test run's task (`src/core/test-run.ts`) is Walnut's own to delete, conversation and all, so its pod waits
+for no days and no check: it goes with its disk once the task is done, and always before the task does,
+for nothing would delete it after.
+
 ## Files many pods need
 
 A program a plugin installs on every machine, or the newest commits of the repository, is the same for

@@ -65,10 +65,24 @@ export function pickExpiredTestProjects(
   }).map(([name]) => name)
 }
 
+/** Those whose pod is gone, or goes now: with its task deleted, a pod and its disk would stay for good. The rest are next pass's. */
+async function withoutPods(tasks: Task[]): Promise<Task[]> {
+  const out: Task[] = []
+  for (const t of tasks) {
+    if (t.pod && t.pod.state !== 'closed') {
+      const { closeTestRunPod } = await import('./pods/closing.js')
+      const gone = await closeTestRunPod(t.id).catch((err: unknown) => { log.task.warn('test-run sweep: a pod could not be deleted', { taskId: t.id, error: String(err) }); return false })
+      if (!gone) continue
+    }
+    out.push(t)
+  }
+  return out
+}
+
 export async function sweepTestRunsOnce(now = Date.now(), idleMs = testRunIdleMs()): Promise<{ tasks: string[]; projects: string[] }> {
   const tm = await import('./task-manager.js')
   const { bus, EventNames } = await import('./event-bus.js')
-  const expired = pickExpiredTestTasks(await tm.listTasks(), now, idleMs)
+  const expired = await withoutPods(pickExpiredTestTasks(await tm.listTasks(), now, idleMs))
   const deletedIds: string[] = []
   if (expired.length) {
     // force: a test task's session is stopped first; its records go with it (dropTestRunSessionRecords).

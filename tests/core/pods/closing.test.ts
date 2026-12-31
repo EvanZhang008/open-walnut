@@ -10,13 +10,14 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import type { Task } from '../../../src/core/types.js'
 import type { TaskPod } from '../../../src/core/pods/types.js'
+import { TEST_RUN_OWNER } from '../../../src/core/test-run.js'
 
 const at = vi.hoisted(() => ({ follower: false, stopped: false }))
 vi.mock('../../../src/core/server-role.js', async (orig) => ({ ...await orig<object>(), isFollower: () => at.follower }))
 vi.mock('../../../src/lib/leader-clocks.js', async (orig) => ({ ...await orig<object>(), homeWritesStopped: () => at.stopped }))
 vi.mock('../../../src/constants.js', async (orig) => ({ ...await orig<object>(), IS_EPHEMERAL: false }))
 
-const { closePodIfSafe, closeVerdict, dropTriedPod, dropUnusedPod, onPodTaskCompleted, onPodTaskReopened, parseScan, setClosingDepsForTest, sweepPodClosing, CHECK_EVERY_MS } = await import('../../../src/core/pods/closing.js')
+const { closePodIfSafe, closeTestRunPod, closeVerdict, dropTriedPod, dropUnusedPod, onPodTaskCompleted, onPodTaskReopened, parseScan, setClosingDepsForTest, sweepPodClosing, CHECK_EVERY_MS } = await import('../../../src/core/pods/closing.js')
 const { REMOTE_SCRIPT } = await import('../../../src/core/pods/closing-scripts.js')
 const { namedPathsIn, readManifest, savedRoot } = await import('../../../src/core/pods/saved.js')
 const { savedLink } = await import('../../../src/core/pods/saved-link.js')
@@ -341,6 +342,52 @@ describe('when it is looked at', () => {
     expect(await sweepPodClosing()).toBe(1)
     expect(task.pod.state).toBe('closed')
     expect(task.pod.message).toMatch(/gone from the cluster/)
+    expect(closed).toEqual([])
+  })
+})
+
+describe('a test run\'s pod', () => {
+  const testRun = () => Object.assign(task, { plugin_only: TEST_RUN_OWNER })
+  it('goes with its disk as soon as its task is done, with no look at it and none woken', async () => {
+    testRun(); write(path.join(copy(), 'a.txt'), 'not committed\n')
+    world.ensureAwake = async () => { throw new Error('woken') }; setClosingDepsForTest(world)
+    // One stamped for days later before this rule was there, and one completed now.
+    task.pod.delete_at = '2031-01-01T00:00:00Z'
+    expect(await sweepPodClosing()).toBe(1)
+    expect(closed).toEqual([POD])
+    expect(task.pod).toMatchObject({ state: 'closed' })
+    expect(events).toEqual(['closing', 'host removed', 'closed'])
+    Object.assign(task.pod, { state: 'asleep', delete_at: undefined })
+    await onPodTaskCompleted('demo-1')
+    expect(task.pod.delete_at).toBe('2030-05-08T11:00:00.000Z')
+  })
+  it('stays, with its record as it was, while it is in use, on its way, or its cluster does not delete it', async () => {
+    testRun(); task.pod.state = 'awake'; busy = 'its session is at work'
+    expect(await closeTestRunPod('demo-1')).toBe(false)
+    busy = null; task.pod.wants = 'open'
+    expect(await closeTestRunPod('demo-1')).toBe(false)
+    delete task.pod.wants
+    sessions = [{ id: 's2', taskId: 'other', ran: true }]
+    expect(await closeTestRunPod('demo-1')).toBe(false)
+    sessions = []
+    for (const client of [{ status: async () => { throw new Error('no answer') } }, { status: async () => ({ pods: [{ name: POD }] }), close: async () => { throw new Error('no answer') } }]) {
+      setClosingDepsForTest({ ...world, client: () => client as never })
+      expect(await closeTestRunPod('demo-1')).toBe(false)
+    }
+    expect(closed).toEqual([])
+    expect(task.pod.state).toBe('awake')
+  })
+  it('that never opened, or whose cluster is no longer set up, leaves only its record and its row to clear', async () => {
+    testRun(); task.pod.state = 'failed'; inCluster = false
+    expect(await closeTestRunPod('demo-1')).toBe(true)
+    expect(task.pod.state).toBe('closed')
+    Object.assign(task.pod, { state: 'asleep', backend: 'left' }); inCluster = true
+    expect(await closeTestRunPod('demo-1')).toBe(true)
+    expect(closed).toEqual([])
+    expect(events.filter((e) => e === 'host removed')).toHaveLength(2)
+  })
+  it('is never taken for one: a real task\'s pod is refused', async () => {
+    await expect(closeTestRunPod('demo-1')).rejects.toThrow(/no test run/)
     expect(closed).toEqual([])
   })
 })

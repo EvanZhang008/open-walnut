@@ -23,6 +23,7 @@ import { isFollower } from '../server-role.js'
 import type { Config, Task } from '../types.js'
 import { clause } from '../../utils/format.js'
 import { isTestPod } from './test-pod-name.js'
+import { isTestRunTask } from '../test-run.js'
 import { DEFAULT_DELETE_AFTER_DAYS, podBackend, podsOn } from './config.js'
 import { podsClient, type PodsClient } from './client.js'
 import { forgetPolled } from './status.js'
@@ -215,8 +216,9 @@ function afterDays(config: Pick<Config, 'pods'>): number {
 
 export async function onPodTaskCompleted(taskId: string): Promise<void> {
   if (!mayClose()) return
-  const days = afterDays(await deps.config())
+  const config = await deps.config()
   await deps.edit(taskId, (pod, task) => {
+    const days = isTestRunTask(task) ? 0 : afterDays(config)
     if (task.phase !== 'COMPLETE' || pod.state === 'closed' || pod.delete_at) return undefined
     const done = Date.parse(task.completed_at ?? '')
     return { ...pod, delete_at: iso((Number.isFinite(done) ? done : deps.now()) + days * DAY_MS) }
@@ -288,6 +290,52 @@ async function findElsewhere(pod: string, scan: PodScan, config: Config): Promis
 
 export type CloseOutcome = 'closed' | 'kept' | 'skipped'
 const closing = new Map<string, Promise<CloseOutcome>>()
+
+/**
+ * The pod of a test run's task (core/test-run.ts): Walnut deletes such a task and its conversation by
+ * itself, so nothing on the pod is anybody's to keep. It goes with no look at its disk, which would wake
+ * each of a hundred, and before its task does: with the task gone nothing would ever delete it. False: it
+ * is in use, on its way, or its cluster did not delete it.
+ */
+export async function closeTestRunPod(taskId: string): Promise<boolean> {
+  const running = closing.get(taskId)
+  if (running) return await running === 'closed'
+  const job = closeTestRunNow(taskId).then((gone): CloseOutcome => (gone ? 'closed' : 'skipped')).finally(() => { closing.delete(taskId) })
+  closing.set(taskId, job)
+  return await job === 'closed'
+}
+
+async function closeTestRunNow(taskId: string): Promise<boolean> {
+  if (!mayClose()) return false
+  const task = await deps.task(taskId)
+  const pod = task?.pod
+  if (!task || !pod || pod.state === 'closed') return true
+  if (!isTestRunTask(task)) throw new Error(`${taskId} is no test run's`)
+  if (pod.wants) return false
+  for (const s of await deps.sessionsOn(pod.name)) {
+    const other = s.taskId && s.taskId !== taskId ? await deps.task(s.taskId) : null
+    if (other && !isTestRunTask(other)) return false
+  }
+  const b = podBackend(await deps.config(), pod.backend)
+  // One that never opened, or whose cluster is no longer set up here: there is nothing to ask for.
+  let there = false
+  try { there = !!b && (await deps.client(b).status()).pods.some((p) => p.name === pod.name) } catch { return false }
+  if (pod.state === 'awake' && await deps.busy(pod.name)) return false
+  if (!await deps.edit(taskId, (p) => (p.wants || p.state === 'closed' ? undefined : { ...p, state: 'closing', at: iso(deps.now()) }))) return false
+  try { if (b && there) { await deps.client(b).close(pod.name); forgetPolled(b.id) } } catch (err) {
+    await deps.edit(taskId, (p) => ({ ...p, state: pod.state, at: iso(deps.now()) }))
+    log.session.warn('pods: a test run\'s pod was not deleted; tried again', { taskId, pod: pod.name, error: errText(err) })
+    return false
+  }
+  await deps.removeHost(pod.name).catch((err: unknown) => log.session.warn('pods: the host of a closed pod could not be removed', { taskId, pod: pod.name, error: errText(err) }))
+  await deps.edit(taskId, (p) => {
+    const { delete_at: _d, kept_reason: _k, next_check: _n, ...rest } = p
+    return { ...rest, state: 'closed', at: iso(deps.now()), message: 'Deleted with its disk: its task was a test run\'s.' }
+  })
+  log.session.info('pods: a test run\'s pod and its disk are deleted', { taskId, pod: pod.name })
+  return true
+}
+
 /** A look at that task's pod runs now: its state is that look's to write. */
 export function beingClosed(taskId: string): boolean { return closing.has(taskId) }
 
@@ -303,7 +351,7 @@ export function closePodIfSafe(taskId: string): Promise<CloseOutcome> {
 function due(task: Task | null, now: number): task is Task & { pod: TaskPod } {
   const at = Date.parse(task?.pod?.delete_at ?? '')
   const next = Date.parse(task?.pod?.next_check ?? '')
-  return !!task?.pod && task.phase === 'COMPLETE' && task.pod.state !== 'closed' && task.pod.wants !== 'open' && Number.isFinite(at) && at <= now && !(next > now)
+  return !!task?.pod && task.phase === 'COMPLETE' && task.pod.state !== 'closed' && task.pod.wants !== 'open' && Number.isFinite(at) && (at <= now || isTestRunTask(task)) && !(next > now)
 }
 
 async function closeNow(taskId: string): Promise<CloseOutcome> {
@@ -311,6 +359,7 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
   const config = await deps.config()
   const task = await deps.task(taskId)
   if (!await podsOn(config) || !due(task, deps.now())) return 'skipped'
+  if (isTestRunTask(task)) return await closeTestRunNow(taskId) ? 'closed' : 'skipped'
   const name = task.pod.name
 
   const keep = async (why: string): Promise<CloseOutcome> => {
