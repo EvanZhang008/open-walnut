@@ -84,7 +84,7 @@ describe('Walnut\'s read that his message is an open thread\'s subject proposes,
     await read(taskId, fresh, hedge)
     const alone = pendingRiding(SID)!.text
     expect(alone).toContain(`${ASKS_HEAD}\n- Walnut filed his message in ${fresh}`)
-    expect(alone).toContain('note="a line that asks your word in your next reply"')
+    expect(alone).toContain('note="a line that asks something of you in your next reply"')
     expect(alone).not.toContain('nothing here asks you to act')
     // Beside a task's status line: the status close says "nothing above", and the ask comes after it.
     rideLine(SID, 'task-greenhouse', '- "Greenhouse vents" (task-greenhouse): Done.')

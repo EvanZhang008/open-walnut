@@ -37,8 +37,8 @@ interface Part {
   decision?: string;
   /** A status line: the state its move went to (status-push.ts), so a task now waiting on its machine keeps it. */
   state?: string;
-  /** A line that asks the session for a word in its next reply (thread-for-now-propose.ts): told under its own
-   *  head, after the status close, so the close's "nothing above asks you to act" stays true (review 2026-12-16). */
+  /** A line that asks the session for a word or a step in its next reply (thread-for-now-propose.ts, a card line's telling that
+   *  names a call): told under its own head, after the status close, so the close's "nothing above asks you to act" stays true. */
   asks?: boolean;
 }
 interface Item {
@@ -279,10 +279,10 @@ const ABOVE = (s: string): string => s.replace(/nothing here asks you to act\.$/
 standingLine('status-live-state', LIVE_STATE_CLOSE, LIVE_STATE_CLOSE_SHORT);
 standingLine('status-live-state', ABOVE(LIVE_STATE_CLOSE), ABOVE(LIVE_STATE_CLOSE_SHORT));
 
-/** The head of the lines that ask the session for a word: after the status lines' close, never under it. */
-export const ASKS_HEAD = 'Asks your word, in the thread lines of your next reply (no turn of its own):';
-/** The status note's note attribute when a line in it asks for a word. */
-const ASKS_NOTE = 'a line that asks your word in your next reply';
+/** The head of the lines that ask the session for a word or a step: after the status lines' close, never under it. */
+export const ASKS_HEAD = 'Asks something of you in your next reply (no turn of its own):';
+/** The status note's note attribute when a line in it asks for a word or a step. */
+const ASKS_NOTE = 'a line that asks something of you in your next reply';
 
 export function pushBody(lines: readonly string[], asks: readonly string[] = []): string {
   if (!lines.length) return [ASKS_HEAD, ...asks].join('\n');

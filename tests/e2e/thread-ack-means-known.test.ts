@@ -206,6 +206,9 @@ describe('his Acknowledge means he knows', () => {
     // Told once: the item leaves with the message that carries it.
     const ride = pendingRiding(sid)!
     expect(ride.text).toContain(`He acknowledged thread ${id}`)
+    // It asks a step (decide now): it rides after the status close, never under "nothing here asks you to act".
+    expect(ride.text).not.toContain('nothing here asks you to act')
+    expect(ride.text.indexOf(`He acknowledged thread ${id}`)).toBeGreaterThan(ride.text.indexOf('nothing above asks you to act.'))
     ride.markTold()
     expect(ridingLine(sid, `thread-ack:${id}`)).toBeUndefined()
   })

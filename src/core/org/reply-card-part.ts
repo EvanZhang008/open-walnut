@@ -11,7 +11,7 @@ import type { LineRefusal } from './reply-card-told.js';
 export function partRefusal(thread: string, parts: readonly PartFault[]): LineRefusal {
   const why = [...new Set(parts.map((p) => p.error.replace(`${thread}: `, '')))].join('; ');
   const needs = [...new Set(parts.flatMap((p) => { const n = LINE_PARTS[p.part]; return n ? [`${n.misses}: ${n.call(thread)}.`] : []; }))];
-  return { kind: 'part', thread, key: `part:${thread}:${why}`, reason: `${thread}: your line was read without this part: ${clause(why)}. ${needs.length ? needs.join(' ') : 'Write nothing again for it.'}`, standing: true, notice: true };
+  return { kind: 'part', thread, key: `part:${thread}:${why}`, reason: `${thread}: your line was read without this part: ${clause(why)}. ${needs.length ? needs.join(' ') : 'Write nothing again for it.'}`, standing: true, notice: true, ...(needs.length ? { acts: true as const } : {}) };
 }
 
 /** One note per thread for the parts its lines got wrong. */

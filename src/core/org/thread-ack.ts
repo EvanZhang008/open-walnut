@@ -207,14 +207,14 @@ function withWhat(x: AckWaits['tasks'][number], task: { title?: string; descript
   return { ...x, what: line.length <= WHAT_MAX ? line : `${line.slice(0, WHAT_MAX - 1).trimEnd()}\u2026` };
 }
 
-/** One line riding the node's next message (never a wake). One item per thread: a newer line replaces one unread. */
-export async function rideToNode(taskId: string, threadId: string, line: string): Promise<boolean> {
+/** One line riding the node's next message (never a wake). One item per thread: a newer line replaces one unread. `asks`: it asks a step (status-riding.ts). */
+export async function rideToNode(taskId: string, threadId: string, line: string, asks?: boolean): Promise<boolean> {
   try {
     const { leadSession } = await import('./org-store.js');
     const s = await leadSession(taskId);
     if (!s) return false;
     const { rideLine } = await import('../sessions/status-riding.js');
-    return rideLine(s.claudeSessionId, `thread-ack:${threadId}`, line);
+    return rideLine(s.claudeSessionId, `thread-ack:${threadId}`, line, undefined, undefined, undefined, undefined, asks);
   } catch (err) {
     log.task.warn('org threads: ack line not kept', { taskId, threadId, error: err instanceof Error ? err.message : String(err) });
     return false;
@@ -344,7 +344,7 @@ export async function settleKnown(acked: ReadonlyArray<KnownOnNode>, openTasks: 
       return { file: { ...cur, threads: threadsNow }, out: did, ...(seen ? { changed: { kind: 'updated' as const, threadId: seen.id } } : {}) };
     });
     for (const d of done) {
-      if (d.s.step === 'tell') { out.told++; await rideToNode(node, d.id, ackDoneLine(d)); }
+      if (d.s.step === 'tell') { out.told++; await rideToNode(node, d.id, ackDoneLine(d), true); }
       else if (d.s.step === 'place') {
         out.placed++;
         log.task.info('org threads: acknowledged thread placed by the rule, the node had not decided', { taskId: node, threadId: d.id, to: d.s.to, why: d.s.why });

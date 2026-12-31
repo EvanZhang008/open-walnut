@@ -45,7 +45,8 @@ export async function tellHolder(node: string, writer: string, before: OrgThread
     if (!line) return false;
     const s = await leadSession(node);
     if (!s) return false;
-    return rideLine(s.claudeSessionId, holderToldKey(before.id), line);
+    // It asks a step: read the card before the next line on it.
+    return rideLine(s.claudeSessionId, holderToldKey(before.id), line, undefined, undefined, undefined, undefined, true);
   } catch (err) {
     log.task.warn('org threads: the holder of a thread another task wrote was not told', { node, writer, threadId: before.id, error: err instanceof Error ? err.message : String(err) });
     return false;

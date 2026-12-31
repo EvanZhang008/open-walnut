@@ -88,7 +88,12 @@ export interface LineRefusal {
   ask?: string;
   /** Its reason also says where words of the line went, or what else did not happen: told whole every time (reply-card-again.ts shortOf). */
   more?: true;
+  /** A notice that asks a step of the session (a call that adds what he misses): told after the status close, as every line not written is. */
+  acts?: true;
 }
+
+/** It asks a step of the session: a line not written is written again, and a notice says so itself (`acts`). Never under the status close that says nothing asks it to act (status-riding.ts). */
+const asksStep = (r: Pick<LineRefusal, 'notice' | 'acts'>): boolean => !r.notice || !!r.acts;
 
 /** A line that was not written, and why (one line, for the session or the log). */
 export interface CardRefusal { thread: string; reason: string }
@@ -176,7 +181,7 @@ export const refusal = {
   /** A place a line named for its reply (continues, replaces) the server refused (thread-requests-said.ts): the line was written, its reply filed by the rule. Or its same (request-words-write.ts): nothing grouped. */
   said: (r: SaidRefusal): LineRefusal => ({ kind: 'said', thread: r.thread, key: `said:${r.thread}:${r.what}:${r.code}`, reason: r.text, rideApart: r.what, ...(r.what === 'answers' || r.what === 'words' || r.code === 'meant' ? { notice: true as const } : {}), ...(r.code === 'asked' ? { decision: true as const, over: r.his ?? [] } : {}) }),
   /** A decision line with no ask=: its latest line heads the card, for no question is read out of its words (lib/card-question.ts); `sameNoAsk`: with decision="same" the question it names stays (needsPatch). Said once per session. */
-  noAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'no-ask', reason: `${c.thread}: your line gave no ask=, so he reads its latest line as the question. Give a decision line ask="<the question>".`, rideApart: 'ask', standing: true, notice: true }),
+  noAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'no-ask', reason: `${c.thread}: your line gave no ask=, so he reads its latest line as the question. Give a decision line ask="<the question>".`, rideApart: 'ask', standing: true, notice: true, acts: true }),
   sameNoAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'same-no-ask', reason: `${c.thread}: your line said decision="same" with no ask=, so the question stays as it was, with the new choices. Give ask="<the question>" if it changed.`, rideApart: 'ask', standing: true, notice: true }),
   /** A decision the turn put up before a later line of its card, which took its place (turn-questions.ts). */
   askGone: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: `ask-gone:${c.ask}`, reason: `${c.thread}: your question "${clause(c.ask!)}" is not on the card, for a later line of this turn there took its place. If he still has to decide it, ask it again as your last line there, with needs="you" and ask=.`, rideApart: 'ask', notice: true, decision: true }),
@@ -393,12 +398,12 @@ export async function tellRefusals(input: { taskId: string; sessionId: string; r
       // `mark`: what this text makes known once it is delivered; another refusal told in between ends what was known.
       const text = again ? brief! : await refusalText(r), mark = again ? undefined : id;
       if (!again) forgetLinesTold(sessionId, ride);
-      if (!rideLine(sessionId, ride, rideText(text, input.via), now, undefined, mark)) continue;
+      if (!rideLine(sessionId, ride, rideText(text, input.via), now, undefined, mark, undefined, asksStep(r))) continue;
       r.told = true;
       if (again) short.add(r);
       // A thread the question lists says it on its row instead (a closed or moved one is never listed; the row says "not written", so never a notice).
       const row = r.thread && !r.notice && r.kind !== 'gone' && r.kind !== 'unnamed' ? r.thread : undefined;
-      if (r.decision && r.thread) decisions.push({ thread: r.thread, text, ride, ...(r.over ? { up: r.over } : {}), ...(r.bare ? { bare: true as const } : {}), ...(row ? { row } : {}), ...(r.kind === 'leftUnread' ? { leftUnread: true as const } : {}), ...(mark ? { mark } : {}) });
+      if (r.decision && r.thread) decisions.push({ thread: r.thread, text, ride, ...(asksStep(r) ? { asks: true as const } : {}), ...(r.over ? { up: r.over } : {}), ...(r.bare ? { bare: true as const } : {}), ...(row ? { row } : {}), ...(r.kind === 'leftUnread' ? { leftUnread: true as const } : {}), ...(mark ? { mark } : {}) });
       else if (row) noteRefusedRow(taskId, row, sessionId, { ride, text, ...(mark ? { mark } : {}) }, now);
     }
     noteSaid(sessionId, out.filter((r) => r.told).map((r) => saidKey(r, turnEnd)), now);
@@ -416,7 +421,7 @@ export async function tellLineCuts(input: { taskId: string; sessionId: string; c
 }
 
 /** A decision that was not written, or (`up`: those messages) was, over words of his with no answer: its thread, the words told for it, its riding item, and the thread's row that may say it instead. */
-interface DecisionItem { thread: string; text: string; ride: string; row?: string; /** It was written: he has a message to read beside it. */ leftUnread?: true; up?: readonly string[]; /** Its card has none of the words the turn said. */ bare?: true; /** The mark of its whole text (reply-card-again.ts), kept once told. */ mark?: string }
+interface DecisionItem { thread: string; text: string; ride: string; row?: string; /** It asks a step (asksStep). */ asks?: true; /** It was written: he has a message to read beside it. */ leftUnread?: true; up?: readonly string[]; /** Its card has none of the words the turn said. */ bare?: true; /** The mark of its whole text (reply-card-again.ts), kept once told. */ mark?: string }
 
 /** The riding line of a refusal. */
 const rideText = (text: string, via?: 'status answer'): string => `- On the ${via === 'status answer' ? 'thread lines of your last status answer' : 'card lines of your last reply'}: ${text}`;
@@ -463,7 +468,7 @@ async function tellNow(taskId: string, sessionId: string, items: readonly Decisi
     }
     return items.filter((i) => !due.includes(i));
   } catch (err) {
-    for (const i of told) rideLine(sessionId, i.ride, rideText(i.text), now, undefined, i.mark);
+    for (const i of told) rideLine(sessionId, i.ride, rideText(i.text), now, undefined, i.mark, undefined, !!i.asks);
     log.task.warn('reply card lines: the note of a refused decision line was not sent, it rides', { taskId, sessionId, error: errorText(err) });
     return [...items];
   }

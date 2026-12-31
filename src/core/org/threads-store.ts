@@ -1137,7 +1137,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   if (covering.from && covering.to) door.noteOut?.(scopeMod!.coveredNote(covering.from, covering.to, rest.covers!, Date.now()));
   if (replaced.length) await (await import('./thread-supersede.js')).applySupersedes(taskId, replaced, thread, by);
   if (elsewhere.length) await (await import('./thread-supersede.js')).applyElsewhere(elsewhere, thread, by);
-  if (ack && held.reading) await ack.rideToNode(taskId, id, ack.ackLine(thread, held.reading));
+  if (ack && held.reading) await ack.rideToNode(taskId, id, ack.ackLine(thread, held.reading), true);
   return thread;
 }
 

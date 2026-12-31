@@ -359,7 +359,7 @@ async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ 
   for (const g of going) {
     if (!g.message.answers?.stale) continue;
     const now = waitingDecision(g.thread)?.ask;
-    rideLine(sid, `thread-stale:${g.message.id}`, `- His reply in thread ${g.thread.id} ${q(g.thread.title)} answers what it asked before${now ? `; it asks now: ${q(now)}` : ''}. Read his words against what the thread asks now.`);
+    rideLine(sid, `thread-stale:${g.message.id}`, `- His reply in thread ${g.thread.id} ${q(g.thread.title)} answers what it asked before${now ? `; it asks now: ${q(now)}` : ''}. Read his words against what the thread asks now.`, undefined, undefined, undefined, undefined, true);
   }
   const first = going[0];
   const { prepareHintedSend } = await import('../hints/hint-send.js');
