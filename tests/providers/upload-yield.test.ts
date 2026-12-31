@@ -47,7 +47,7 @@ const RUN_MS = 10 * 60_000
  * links whose quiet round trips are `bases` (each frame of each waits behind the same queue).
  * `paced` false: every slice goes as soon as the model takes it, as a single unpaced stream did.
  */
-async function run(capacity: number, opts: { paced?: boolean; bases?: Record<string, number>; beside?: () => Record<string, LinkLook> } = {}) {
+async function run(capacity: number, opts: { paced?: boolean; bases?: Record<string, number>; beside?: (waitMs: number) => Record<string, LinkLook> } = {}) {
   const paced = opts.paced ?? true
   const bases = opts.bases ?? { devbox: BASE_MS }
   const link = uplink(capacity)
@@ -57,7 +57,7 @@ async function run(capacity: number, opts: { paced?: boolean; bases?: Record<str
   // Each link's ping waits behind the queue there is when it is sent, and comes back after its round trip.
   const probe: LinkProbe = () => {
     const wait = link.waitMs()
-    return new Map([...Object.entries(bases).map(([name, base]): [string, LinkLook] => [name, after(base + wait, base + wait)]), ...Object.entries(opts.beside?.() ?? {})])
+    return new Map([...Object.entries(bases).map(([name, base]): [string, LinkLook] => [name, after(base + wait, base + wait)]), ...Object.entries(opts.beside?.(wait) ?? {})])
   }
   const flow = startUploadYield({ probe })
   let stopped = false
@@ -159,8 +159,7 @@ describe('an upload yields the uplink to the host links', () => {
   it('a link that never answers (its ping runs to its deadline) neither holds the looks open nor slows the upload', async () => {
     // As the real ping does: 'silent' only once its 5 s deadline passed.
     const flow = startUploadYield({ probe: () => new Map<string, LinkLook>([['devbox', Promise.resolve(50)], ['asleep', after(5_000, 'silent')], ['gone', 'down']]) })
-    // The first look waits for every link up (no answer seen yet), then only for the ones that answered.
-    await vi.advanceTimersByTimeAsync(5_001)
+    // One of the two it waits for answered clearly: the first look is done at once.
     await flow.firstLook
     expect(flow.rate).toBe(YIELD_RULES.startBytesPerSec * YIELD_RULES.rampFactor)
     for (let i = 1; i <= 3; i++) {
@@ -177,21 +176,22 @@ describe('an upload yields the uplink to the host links', () => {
    */
   describe('one host in trouble slows no upload to the others', () => {
     let n = 0
-    const cases: Record<string, () => LinkLook> = {
-      'a machine at full CPU answers seconds late': () => after(3_000, 3_000),
-      'a link that swings between quick and slow': () => (n++ % 3 === 0 ? after(40, 40) : after(4_500, 4_500)),
-      'a link that answers now and then, else is silent': () => (n++ % 4 === 0 ? after(40, 40) : after(5_000, 'silent')),
-      'a link that drops and comes back again and again': () => (n++ % 2 === 0 ? after(40, 40) : 'down'),
-      'a link refused at once': () => (n++ % 2 === 0 ? after(40, 40) : Promise.resolve('down')),
+    // A ping that does get through waited in the uplink's queue too, before its host's own trouble.
+    const cases: Record<string, (wait: number) => LinkLook> = {
+      'a machine at full CPU answers seconds late': (wait) => after(3_000 + wait, 3_000 + wait),
+      'a link that swings between quick and slow': (wait) => (n++ % 3 === 0 ? after(40 + wait, 40 + wait) : after(4_500 + wait, 4_500 + wait)),
+      'a link that answers now and then, else is silent': (wait) => (n++ % 4 === 0 ? after(40 + wait, 40 + wait) : after(5_000, 'silent')),
+      'a link that drops and comes back again and again': (wait) => (n++ % 2 === 0 ? after(40 + wait, 40 + wait) : 'down'),
+      'a link refused at once': (wait) => (n++ % 2 === 0 ? after(40 + wait, 40 + wait) : Promise.resolve('down')),
       'a link whose state says nothing': () => 'held',
     }
-    for (const [name, look] of Object.entries(cases)) {
-      it(name, async () => {
+    for (const [name, look] of Object.entries(cases)) for (const [beside_, bases] of [['two hosts', { devbox: BASE_MS, near: 20 }], ['one host', { devbox: BASE_MS }]] as const) {
+      it(`${name}, beside ${beside_}`, async () => {
         n = 0
         // Quick once, so its loss would count.
         let first = true
-        const beside = () => { const l = first ? after(40, 40) : look(); first = false; return { troubled: l } }
-        const paced = await run(4 * 1024 * 1024, { bases: { devbox: BASE_MS, near: 20 }, beside })
+        const beside = (wait: number) => { const l = first ? after(40 + wait, 40 + wait) : look(wait); first = false; return { troubled: l } }
+        const paced = await run(4 * 1024 * 1024, { bases, beside })
         expect(paced.usedShare).toBeGreaterThan(0.5)
         // The queue the upload does make still holds it back.
         expect(paced.worstFrameMs).toBeLessThan(frameBound()) // wall-clock-ok: fake timers, the bound is the controller's own rule
@@ -221,6 +221,42 @@ describe('an upload yields the uplink to the host links', () => {
       const got = await lateTogether({ a: { first: 50, then: 4_000 }, b: { first: 50, then: 4_000 }, c: { first: 50, then: 50 } }, lateBound(50))
       expect(got.share).toBe(YIELD_RULES.backoffFactor)
       expect(got.why).toBe('2 of 3 host links are late: a, b')
+    })
+
+    it('one of two links late for minutes is its own host, not the uplink: the pace goes on growing', async () => {
+      const why: string[] = []
+      let first = true
+      const flow = startUploadYield({
+        probe: () => { const ms = first ? 50 : 3_000; first = false; return new Map<string, LinkLook>([['a', after(50, 50)], ['b', after(ms, ms)]]) },
+        onChange: (c) => { why.push(c.why) },
+      })
+      // Shorter than b's window of quiet answers, so b counts as late all the time.
+      await vi.advanceTimersByTimeAsync((QUIET_WINDOW_LOOKS / 2) * YIELD_RULES.intervalMs)
+      expect(flow.rate).toBe(YIELD_RULES.maxBytesPerSec)
+      expect([...new Set(why)]).toEqual(['the host links are quiet'])
+      flow.stop()
+    })
+
+    it('one of two links refused before the other answers clearly: the pace grows', async () => {
+      let first = true
+      const flow = startUploadYield({ probe: () => { const got: LinkLook = first ? after(50, 50) : 'down'; first = false; return new Map<string, LinkLook>([['b', got], ['a', after(50, 50)]]) } })
+      await vi.advanceTimersByTimeAsync(51)
+      const before = flow.rate!
+      await vi.advanceTimersByTimeAsync(YIELD_RULES.intervalMs + 51)
+      expect(flow.rate).toBe(before * YIELD_RULES.rampFactor)
+      flow.stop()
+    })
+
+    it('one of two links held up, the other quiet only by its own long round trip: the queue may be the upload\'s, the pace halves', async () => {
+      // 900 ms more on both: past twice a near link's allowance, within a far link's.
+      const got = await lateTogether({ near: { first: 20, then: 920 }, far: { first: 900, then: 1_800 } }, 1_801)
+      expect(got.share).toBe(YIELD_RULES.backoffFactor)
+    })
+
+    it('both of two links late are the uplink: the pace halves', async () => {
+      const got = await lateTogether({ a: { first: 50, then: 4_000 }, b: { first: 50, then: 4_000 } }, lateBound(50))
+      expect(got.share).toBe(YIELD_RULES.backoffFactor)
+      expect(got.why).toBe('2 of 2 host links are late: a, b')
     })
 
     it('hosts on the LAN answer quickly past a full uplink: most of the links or not, they do not hide it', async () => {

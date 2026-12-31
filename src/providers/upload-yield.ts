@@ -15,11 +15,13 @@
  * takes beyond that is queue. While the queue stays under the allowance the pace grows (doubling
  * at first, gently after the first slow-down); past twice the allowance it halves.
  *
- * The queue is one, so it holds up the links together: the pace slows only when at least half of the
+ * The queue is one, so it holds up the links together: the pace slows only when more than half of the
  * links looked at are held up (queued, silent or down), and grows as soon as more than half answered
  * quietly, waiting for no other. A few links slow on their own are their hosts' trouble (a machine at
- * full CPU, one asleep or restarting). Half and not all: with two links nothing says whose trouble it
- * is, and the upload yields. A link as quick as a LAN's (LAN_QUIET_MS) says nothing of the uplink past
+ * full CPU, one asleep or restarting). At exactly half (one of two) one clear answer decides: it came
+ * through the same queue within allowanceMinMs, so the uplink has room and the slow host keeps to its own
+ * pace (below). With none the upload yields. A far link's quiet answer is not clear by itself: its
+ * allowance is its own long round trip, more than a near link's frames may wait. A link as quick as a LAN's (LAN_QUIET_MS) says nothing of the uplink past
  * the router, so it has no say beside others (which leaves one troubled far host among them the only
  * say). 2026-12-31: with dozens of hosts linked, any one of them late halved the pace of every upload,
  * to 8 KB/s; a copy of 200 KB took 100 s, held its place all that time, and the small copies behind it
@@ -32,10 +34,10 @@
  * usually at full CPU (`busy`: a test pod) has no say beside others, as one on the LAN.
  *
  * What the uplink carried while the links were quiet, it can carry: the pace goes no lower than a quarter
- * of that, at most PROVEN_FLOOR_MAX_BYTES_PER_SEC. An uplink that got weaker holds up every link, not half
+ * of that, at most PROVEN_FLOOR_MAX_BYTES_PER_SEC. An uplink that got weaker holds up every link, not most
  * of them: DOUBT_LOOKS such looks in a row halve what counts as carried, and every link lost at once forgets it.
  * 2026-12-31: links stayed late for minutes while the uplink had room, and at 8 KB/s a copy of 1 MB took two
- * minutes. A look half of
+ * minutes. A look more than half of
  * the links have not answered within `lateFactor` times (the middle one of their quiet round trips plus
  * the allowance) slows down at once, before the answers come. With no host link up there is nothing to
  * yield to and the bytes go unpaced, as before.
@@ -76,9 +78,9 @@ export interface YieldRules {
   /** Growth per quiet look before the first slow-down, and after it. */
   rampFactor: number
   growFactor: number
-  /** Slow-down per look that found half of the links or more with their frames queued over twice the allowance, or lost. */
+  /** Slow-down per look that found most of the links (or half, and no clear answer) with their frames queued over twice the allowance, or lost. */
   backoffFactor: number
-  /** A look half of the links have not answered within this many times (their middle quiet round trip + allowance) slows down before the answers. */
+  /** A look most of the links have not answered within this many times (their middle quiet round trip + allowance) slows down before the answers. */
   lateFactor: number
   /** The burst the pacer allows: this many ms of the pace. */
   burstMs: number
@@ -341,8 +343,13 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
     const lost = new Set(voters.filter((link) => seen.get(link) === 'down'))
     const slowOnes = new Set(lost)
     const those = (...what: unknown[]) => [...say].filter(([, v]) => what.includes(v)).map(([link]) => link)
-    const mostQuick = () => 2 * those('quick').length > say.size
-    const halfHeldUp = (held: string[]) => held.length > 0 && 2 * held.length >= say.size
+    /** The links whose answer waited no longer than the shortest allowance: the queue all share is no longer than that. */
+    const clear = new Set<string>()
+    const oneClear = () => [...clear].some((link) => say.has(link))
+    const most = (links: string[]) => 2 * links.length > say.size
+    const half = (links: string[]) => links.length > 0 && 2 * links.length === say.size
+    const hasRoom = () => { const quick = those('quick'); return most(quick) || (half(quick) && oneClear()) }
+    const isFull = (held: string[]) => most(held) || (half(held) && !oneClear())
     const slowFor = (held: string[], what: string) => slowDown(`${held.length} of ${say.size} host links ${what}: ${held.slice(0, NAMED_MAX).join(', ')}`)
     const quietTrips = [...say.keys()].flatMap((link) => known.get(link)?.quietMs ?? []).sort((a, b) => a - b)
     let late = false
@@ -350,7 +357,7 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
       // Before any answer there is no round trip to be late against (a far link may take seconds).
       const lateTimer = quietTrips.length > 0 ? setTimeout(() => {
         const held = those('held up', null)
-        if (stopped || rate === null || !halfHeldUp(held)) return
+        if (stopped || rate === null || !isFull(held)) return
         late = true
         slowFor(held, 'are late')
       }, rules.lateFactor * (quietTrips[Math.floor(quietTrips.length / 2)] + rules.allowanceMinMs)) : null
@@ -366,6 +373,7 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
           const q = noteAnswer(link, got, asked).quietMs
           const over = (got - q) / Math.max(rules.allowanceMinMs, q)
           deep = got - q >= DEEP_QUEUE_MS
+          if (got - q <= rules.allowanceMinMs) clear.add(link)
           shows = over > 2 ? 'held up' : over > 1 ? 'between' : 'quick'
         } else {
           lost.add(link)
@@ -376,7 +384,8 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
         if (!say.has(link)) return
         if (shows) say.set(link, shows)
         else say.delete(link)
-        if (mostQuick() || halfHeldUp(those('held up'))) settle()
+        // At half held up, the links still to answer may show that the uplink has room.
+        if (hasRoom() || most(those('held up'))) settle()
       })
       void Promise.all(all).then(() => {
         // Every link lost at once: another uplink most likely, which has shown nothing yet.
@@ -394,13 +403,13 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
     // A late look already slowed down for this queue.
     if (late) return
     const held = those('held up')
-    if (mostQuick()) {
+    if (hasRoom()) {
       const went = pacer.recentBytesPerSec()
       if (went * 2 >= uplink.bytesPerSec) uplink.at = Date.now()
       uplink.bytesPerSec = Math.max(uplink.bytesPerSec, went)
     }
-    if (mostQuick()) set(rate * (slowed ? rules.growFactor : rules.rampFactor), 'the host links are quiet')
-    else if (halfHeldUp(held)) slowFor(held, 'are held up')
+    if (hasRoom()) set(rate * (slowed ? rules.growFactor : rules.rampFactor), 'the host links are quiet')
+    else if (isFull(held)) slowFor(held, 'are held up')
   }
 
   void (async () => {
