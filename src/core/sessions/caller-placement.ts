@@ -162,7 +162,9 @@ export async function resolveCallerPlacement(
  * projection that task's live project, board tier and org role. 2026-10-15: while the Mac
  * was away a lead's create reached the companion, which read every session as unknown, so
  * its worker was born in the project the lead had guessed, with no parent link. A session
- * neither projection knows stays unknown (the old behaviour).
+ * neither projection knows stays unknown (the old behaviour). A task the projection does not have yet
+ * (made shortly before the Mac left) is read from this box's own tasks: without it the board tier was
+ * unknown, and a subtask of a task off the board was made pinned.
  */
 async function resolveCallerOnReplica(sid: string): Promise<CallerPlacement> {
   const [{ readSessionProjection }, { readTaskProjection }] = await Promise.all([
@@ -172,7 +174,8 @@ async function resolveCallerOnReplica(sid: string): Promise<CallerPlacement> {
   if (!row) return { kind: 'unknown' };
   const session: CallerSession = { id: sid, host: normalizeHost(row.host), ...(row.cwd ? { cwd: row.cwd } : {}) };
   if (!row.task_id) return { kind: 'untracked', session };
-  const task = (await readTaskProjection().catch(() => null))?.tasks.find((t) => t.id === row.task_id);
+  const task: CallerTaskRow | undefined = (await readTaskProjection().catch(() => null))?.tasks.find((t) => t.id === row.task_id)
+    ?? await (await import('../task-manager.js')).getTask(row.task_id).catch(() => undefined);
   const project = task ? task.project ?? '' : row.project ?? '';
   // The folder rides the session row only; it is the task's while the task is still where the row saw it.
   const folder = row.group_id && sameProject(project, row.project) ? row.group_id : undefined;
