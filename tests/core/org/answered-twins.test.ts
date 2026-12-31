@@ -1,7 +1,7 @@
 /**
  * Which place asks what he answered elsewhere (src/core/org/answered-twins.ts asksWhatHeSaid): only one that holds the very
- * decision id for certain. 2026-12-27: two tasks each asked "Go ahead?", Yes or No, one of the shed and one of the hedge, and
- * his Yes to one ended both. Equal words, and an id a card was given for its words, end nothing. Pure; invented garden data.
+ * decision id for certain. Two tasks can ask the same short question of two different things, and an answer to one must not
+ * end the other. Equal words, and an id a card was given for its words, end nothing. Pure; invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
