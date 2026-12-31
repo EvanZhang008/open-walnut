@@ -1420,10 +1420,10 @@ export const THREADS_EXPERIMENT = 'threads';
 
 /**
  * Experiments of Threads whose id does not say so: with the Brief off the user reads the Threads
- * instead, and an acknowledged card is a thread's. tests/core/org/threads-off.test.ts fails on an
+ * instead, an acknowledged card is a thread's, and the emoji is asked for in the rules of Threads. tests/core/org/threads-off.test.ts fails on an
  * experiment whose words speak of threads and that is neither here nor named there as a mention.
  */
-const THREADS_EXPERIMENTS_BY_NAME_ONLY: ReadonlySet<string> = new Set(['brief_off', 'ack_means_known']);
+const THREADS_EXPERIMENTS_BY_NAME_ONLY: ReadonlySet<string> = new Set(['brief_off', 'ack_means_known', 'message_reactions']);
 
 /**
  * Is this an experiment of Threads, one that reads off while Threads are off? Every id that names

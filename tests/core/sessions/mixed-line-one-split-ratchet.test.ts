@@ -56,6 +56,7 @@ const ALLOWED_UNITS: Record<string, string> = {
   "src/lib/history-turn-window.ts :: export function isHistoryUserTurn(message: HistoryTurnRow): boolean {": 'the rule that a row starts a turn of his; it reads the text to decide, and hands none on',
   "src/core/sessions/transcript-sent-by.ts :: export function transcriptSentBy(row: { role: string; text: string; injected?: boolean; agentOrigin?": 'the sender rule itself; his part is personTextOf, in the same file',
   "src/core/sessions/line-taken.ts :: export function bringsReport(row: { message: string; sentBy?: 'person' | 'agent' }): boolean {": 'whether a line brings a task\'s report: none of his does; it hands no text on',
+  'src/core/history-reactions.ts :: function hisRow(rows: readonly ReactedRow[], r: { no?: number; sent: boolean }, isChild: (i: number)': 'answers which row an emoji goes on, by its place; hands no text on',
   // Where a line is written: the readers above split it.
   'src/core/session-message-queue.ts :: export async function sendMessageToSession(': 'writes the line (person-words-first.ts composeLine puts Walnut\'s notes after his words); every reader splits it',
   'src/core/session-message-queue.ts :: export async function markProcessing(': 'orders the rows that go out as one line, his first; hands no text on as his',

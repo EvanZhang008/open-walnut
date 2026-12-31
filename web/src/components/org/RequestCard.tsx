@@ -69,7 +69,7 @@ import { messageOf, useUnopened } from './long-answer';
 import { LeftReplies } from './thread-light-left';
 import { besideOpen, LightTitle, useBegunHere, useEarlier, useSaidAway, type SaidAt } from './thread-light-request';
 import { LightSaid, LightTime } from './thread-light-words';
-import { MessageReactions } from '@/components/sessions/message-reactions';
+import { reactionsOf } from '@/components/sessions/message-reactions';
 import { placeInside, type Inside } from './light-request';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -97,9 +97,9 @@ export function RequestAsked({ bubbles, heads, shown, t, now, onShow, pictures, 
     return (
       <div key={m.id} className="org-request-top">
         {starts && <h4 className="org-request-head"><Name h={h} his /></h4>}
-        {light ? <div className="org-request-said" data-message={m.id}><LightSaid m={m} t={t} onShow={onShow} waits={waits(m)} sent={rest !== undefined} lead={<><LightTime at={m.at} now={now} you waits={waits(m)} rest={rest} /><MessageReactions list={m.reactions} /></>}>{pictures && <Pictures images={pictures} />}</LightSaid></div> : <div className="org-request-said" data-message={m.id}>
+        {light ? <div className="org-request-said" data-message={m.id}><LightSaid m={m} t={t} onShow={onShow} waits={waits(m)} sent={rest !== undefined} lead={<><LightTime at={m.at} now={now} you waits={waits(m)} rest={rest} />{reactionsOf(m)}</>}>{pictures && <Pictures images={pictures} />}</LightSaid></div> : <div className="org-request-said" data-message={m.id}>
           <Bubble m={m} t={t} onShow={onShow}>{pictures && <Pictures images={pictures} />}</Bubble>
-          <span className="org-request-when" title={fullTime(m.at)}>{clock(m.at, now)}{waits(m) && <> {'\u00b7'} <span className="org-request-says">{NO_REPLY}</span></>}{rest}<MessageReactions list={m.reactions} /></span>
+          <span className="org-request-when" title={fullTime(m.at)}>{clock(m.at, now)}{waits(m) && <> {'\u00b7'} <span className="org-request-says">{NO_REPLY}</span></>}{rest}{reactionsOf(m)}</span>
         </div>}
       </div>
     );

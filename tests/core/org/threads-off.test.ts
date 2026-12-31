@@ -103,8 +103,8 @@ describe('the experiment threads', () => {
       expect(feature && speaks(feature), id).toBe(true)
       expect(needsThreads(id), id).toBe(false)
     }
-    // Two of Threads whose id does not say so: with the Brief off he reads the Threads, and an acknowledged card is a thread's.
-    for (const id of ['brief_off', 'ack_means_known']) {
+    // Those of Threads whose id does not say so: with the Brief off he reads the Threads, an acknowledged card is a thread's, and the emoji is asked for in the rules of Threads.
+    for (const id of ['brief_off', 'ack_means_known', 'message_reactions']) {
       expect(needsThreads(id), id).toBe(true)
       expect(experimentalEnabled({ [id]: true }, 'threads'), id).toBe(true)
     }

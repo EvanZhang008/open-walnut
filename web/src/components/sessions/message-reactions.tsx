@@ -5,8 +5,10 @@
 import type { Reaction } from '../../../../src/lib/card-react';
 import '@/styles/message-reactions.css';
 
-export function MessageReactions({ list, under }: { list?: readonly Reaction[]; /** Below his chat bubble, at its right edge. */ under?: boolean }) {
-  if (!list?.length) return null;
+/** The mark of `m`, or nothing: most messages have none, so a card or a chat draws no component for them. `under`: below his chat bubble, at its right edge. */
+export const reactionsOf = (m: { reactions?: readonly Reaction[] } | undefined, under?: boolean) => (m?.reactions?.length ? <MessageReactions list={m.reactions} under={under} /> : null);
+
+function MessageReactions({ list, under }: { list: readonly Reaction[]; under?: boolean }) {
   return (
     <span className={`message-reactions${under ? ' message-reactions--under' : ''}`} data-testid="message-reactions" data-find-skip="">
       {list.map((r) => <span key={r.emoji} className="message-reaction" role="img" aria-label={`Received: ${r.emoji}`} title="Received">{r.emoji}</span>)}
