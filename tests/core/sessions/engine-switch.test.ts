@@ -327,6 +327,59 @@ describe('engine switch inside a task', () => {
     expect(await activeSessionFor(first.sessionId!)).toBe(sid);
   });
 
+  describe('with a summary as the default (move_summary_first), as the picker beside the message box asks', () => {
+    const SUMMARY = `The handoff: the parser takes trailing commas. ${'Every decision so far is kept. '.repeat(20)}`;
+    const asked: string[] = [];
+    const writers = async (d: Parameters<typeof import('../../../src/core/sessions/handoff-summary.js')['__setSummaryDepsForTesting']>[0]) =>
+      (await import('../../../src/core/sessions/handoff-summary.js')).__setSummaryDepsForTesting(d);
+    const pick = (taskId: string, engine: string, message = 'Go on.') => requestEngineSwitch({ taskId, engine, message, source: 'ui', carry: 'summary' } as never);
+    beforeEach(async () => {
+      asked.length = 0;
+      await writers({ ask: async (old, q) => { asked.push(`${old.claudeSessionId}: ${q}`); return SUMMARY; }, own: async () => { throw new Error('not asked'); } });
+    });
+    afterEach(async () => { await writers(null); });
+
+    it('the old session writes it, before it is stopped, and the new one starts from it', async () => {
+      const { taskId, sid } = await taskOn('claude');
+      await writers({ ask: async (_old, q) => { asked.push(q); expect(edges.stops).toEqual([]); return SUMMARY; } });
+      expect(await pick(taskId, 'codex')).toMatchObject({ state: 'done', engine: 'codex', summary: true });
+      expect(asked).toHaveLength(2); // the draft, and its own check of it
+      expect(edges.stops).toEqual([sid]);
+      expect(String(edges.starts[0].message)).toContain('The handoff: the parser takes trailing commas.');
+      expect((await getTask(taskId)).engine_switch?.carried).toEqual({ as: 'summary', by: 'session' });
+    });
+
+    it('back to an engine the task used before, its session goes on with what it missed: no summary', async () => {
+      const { taskId, sid } = await taskOn('claude');
+      const first = await pick(taskId, 'codex');
+      edges.history[first.sessionId!] = [
+        { role: 'user', text: 'Go on.', timestamp: '2026-10-20T11:00:00Z', hints: [{ kind: 'engine-switch', text: 'carried' }] },
+        { role: 'assistant', text: 'Codex ran the suite: green.', timestamp: '2026-10-20T11:05:00Z' },
+      ];
+      asked.length = 0;
+      expect(await pick(taskId, 'claude', 'Back again.')).toMatchObject({ state: 'done', sessionId: sid, resumed: true });
+      expect(asked).toEqual([]);
+      expect((await getStore()).queues[sid]?.at(-1)?.message).toContain('Codex ran the suite: green.');
+    });
+
+    it('a session that answered nothing yet has nothing to sum up', async () => {
+      const { taskId, sid } = await taskOn('claude');
+      edges.history[sid] = [{ role: 'user', text: 'Make the parser accept trailing commas', timestamp: '2026-10-20T10:00:00Z' }];
+      expect(await pick(taskId, 'codex')).not.toHaveProperty('summary');
+      expect(asked).toEqual([]);
+      expect(String(edges.starts[0].message)).toContain('Make the parser accept trailing commas');
+    });
+
+    it('one out of usage is not asked: Walnut writes it, and with no summary at all the conversation goes along', async () => {
+      const { taskId, sid } = await taskOn('claude');
+      await updateSessionRecord(sid, { usageLimit: { state: 'waiting', engine: 'claude', since: new Date().toISOString(), resumes: 0, tries: 0 } } as never);
+      await writers({ ask: async (_old, q) => { asked.push(q); return SUMMARY; }, own: async () => null });
+      expect(await pick(taskId, 'codex')).not.toHaveProperty('summary');
+      expect(asked).toEqual([]);
+      expect(String(edges.starts[0].message)).toContain('the magic word is PELICAN');
+    });
+  });
+
   it('ping-pong: each switch back resumes that engine\'s session, given only the turns since it left', async () => {
     const { taskId, sid } = await taskOn('claude');
     const codex = (await requestEngineSwitch({ taskId, engine: 'codex', message: 'On Codex.', source: 'ui' })).sessionId!;

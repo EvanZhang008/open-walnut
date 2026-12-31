@@ -111,11 +111,12 @@ engineSwitchV1Router.post('/tasks/:id/switch-engine', async (req: Request, res: 
     if (body.when !== undefined && body.when !== 'now' && body.when !== 'turn_end') {
       res.status(400).json({ error: 'when is "now" or "turn_end"', code: 'bad_when' }); return
     }
-    const { requestEngineSwitch } = await import('../../core/sessions/engine-switch.js')
+    const [{ requestEngineSwitch }, { defaultCarry }] = await Promise.all([import('../../core/sessions/engine-switch.js'), import('../../core/sessions/engine-switch-loss.js')])
     const waitFor = Math.min(Math.max(Number(body.wait_ms ?? 25_000) || 0, 0), 180_000)
+    const carry = await defaultCarry()
     // An empty text (the picker closed on another engine): the new session starts with the carried context alone.
     const work = requestEngineSwitch({
-      taskId: String(req.params.id), engine: body.engine as SessionEngine, message: text,
+      taskId: String(req.params.id), engine: body.engine as SessionEngine, message: text, ...carry,
       ...(body.when === 'now' || body.when === 'turn_end' ? { when: body.when } : {}),
       ...(body.detach === true ? { detach: true } : {}),
       ...(typeof body.model === 'string' && body.model ? { model: body.model } : {}),

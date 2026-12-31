@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fsp from 'node:fs/promises';
+import path from 'node:path';
 import express from 'express';
 import request from 'supertest';
 import { endKeptWork } from '../../helpers/end-kept-work.js';
@@ -284,6 +285,21 @@ describe('POST /tasks/:id/switch-engine', () => {
     await mutateStore((st) => { st.queues = {}; }, false, true);
     expect((await post(taskId, {})).status).toBe(502);
     expect(await inbox(ASKER)).toEqual([]);
+  }, 30_000);
+
+  it('names no way for the conversation, so it takes the default one, as every page\'s own switch or move does', async () => {
+    const { saveConfig, getConfig } = await import('../../../src/core/config-manager.js');
+    await saveConfig({ ...(await getConfig()), experimental: { move_summary_first: true } } as never);
+    const taskId = await taskWith('worker', 'Fix the parser');
+    await post(taskId, {});
+    expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', carry: 'summary' });
+    // A new route or socket call that switches a task and leaves the default out would take the whole text again.
+    const routes = path.resolve(import.meta.dirname, '../../../src/web/routes');
+    const askers = (await fsp.readdir(routes)).filter((f) => f.endsWith('.ts'));
+    const texts = await Promise.all(askers.map(async (f) => ({ f, text: await fsp.readFile(path.join(routes, f), 'utf8') })));
+    const asking = texts.filter(({ text }) => /\brequestEngineSwitch\(/.test(text));
+    expect(asking.map(({ f }) => f)).toEqual(expect.arrayContaining(['engine-switch-v1.ts', 'session-chat.ts', 'task-move-v1.ts']));
+    expect(asking.filter(({ text }) => !/\bdefaultCarry\(\)/.test(text)).map(({ f }) => f)).toEqual([]);
   }, 30_000);
 
   it('the message an earlier ask left, carried by this one, is named when both reached nobody', async () => {

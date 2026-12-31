@@ -6,7 +6,7 @@
  * whose CLI has exited is resumed for it without a message. It then reads its own draft once against the
  * conversation: a first draft leaves things out and overstates others.
  *
- * When it cannot (its host is away, its engine has no side question, no answer in time, or it never
+ * When it cannot (its host is away, its engine has no side question or is out of usage, no answer in time, or it never
  * read what an earlier move brought it) Walnut's own model writes it, reading the conversation from its
  * start in parts (transfer/brief.ts). When neither could, there is no summary (null) and the caller says
  * so: never the newest part in its place. All of it ends within SUMMARY_MS, or when `signal` says so.
@@ -138,11 +138,18 @@ export interface SummaryAsk {
   signal?: AbortSignal;
 }
 
+/** Out of its engine's usage until a reset still to come: its CLI could only answer with the limit, after its own retries. */
+export function outOfUsage(old: Pick<SessionRecord, 'usageLimit'>, now = Date.now()): boolean {
+  const limit = old.usageLimit;
+  if (!limit || limit.state === 'resumed') return false;
+  return !limit.resetsAt || Date.parse(limit.resetsAt) > now;
+}
+
 export async function writeHandoffSummary(o: SummaryAsk): Promise<HandoffSummary | null> {
   const sessionId = o.old.claudeSessionId;
   const t0 = Date.now();
   const left = () => t0 + SUMMARY_MS - Date.now();
-  if (!o.away && !o.unread) {
+  if (!o.away && !o.unread && !outOfUsage(o.old)) {
     // Over (late, or called off): the question is taken back too, so no draft is written for nobody.
     const over = new AbortController();
     const bySession = await within(askSession(o, over.signal), left(), o.signal);

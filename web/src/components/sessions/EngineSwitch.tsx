@@ -4,7 +4,7 @@
  * The picker's engine rail is unlocked for a task session. Picking another
  * engine (and its model) and closing the picker switches at once, with no
  * further step: a running turn is stopped, and the task's NEW
- * session starts on the engine with the conversation. A message sent while the
+ * session goes on from the conversation, from a summary of it by default (`move_summary_first`). A message sent while the
  * picker still holds a pick starts the new session with it. Picking the session's
  * own engine again undoes the pick. The new session runs on the same host, so an
  * engine that host cannot run is greyed out in the rail, with the host's reason.
@@ -283,7 +283,7 @@ export function EngineSwitchLine({ pick, server, refused, sending, catalog, task
           ? <>{server.error}</>
           : moveTo
             ? <>{asker ? <><strong>{asker}</strong> is moving</> : 'Moving'} this task&apos;s work and conversation to <strong>{moveTo}</strong>…</>
-            : <>Starting {toName} with this task&apos;s conversation…</>}</span>
+            : <>Starting {toName} from this task&apos;s conversation…</>}</span>
       </div>
     );
   }
@@ -322,7 +322,7 @@ export function EngineSwitchLine({ pick, server, refused, sending, catalog, task
   return (
     <div className="engine-switch-line" role="status" data-testid="engine-switch-line" data-state="picked">
       <span className="engine-switch-text">
-        Switches this task to <strong>{toName}</strong> with this conversation when you close the picker.
+        Switches this task to <strong>{toName}</strong> when you close the picker. It goes on from this conversation.
       </span>
       <button type="button" className="btn btn-sm" onClick={onUndo}>Undo</button>
     </div>

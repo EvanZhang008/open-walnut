@@ -68,7 +68,7 @@ import { endOfSwitch, isRecordedFailure, noteRecordedFailure, tellSwitchAsker, t
 import { cutMoveDecided, inFlight, inLine, isSwitching, movingFrom, switchingFrom } from './switch-flight.js';
 export { isSwitching, movingFrom, switchingFrom };
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
-import { carryShortfall, defaultCarry, fellThrough, guardsConversation, lossRefusal, moveShortfall, sameCarry, summaryFirst, writesSummary, type Shortfall } from './engine-switch-loss.js';
+import { carryShortfall, defaultCarry, fellThrough, guardsConversation, lossRefusal, moveShortfall, sameCarry, summaryFirst, switchNeedsNoSummary, writesSummary, type Shortfall } from './engine-switch-loss.js';
 import { writeHandoffSummary, type HandoffSummary } from './handoff-summary.js';
 import { carriesRecords, carryForMove, carryRecordsWanted, notContinuedText, continuesOn, continuesTranscript, hostTookStart, stopInDoubtStart } from './engine-switch-records.js';
 import { jobWaitsForHost } from './host-history-reads.js';
@@ -1368,7 +1368,9 @@ async function planCarry(old: SessionRecord, state: EngineSwitchState, engine: S
   if (state.same_conversation) return { short: null, summarise: false };
   const summaries = await writesSummary();
   if (state.brief) return { short: null, summarise: summaries };
-  const short = await moveShortfall(old, state, { engine, host }, async () => (await keptSettings(old, state, engine, host)).model).catch((err: unknown) => {
+  const model = async () => (await keptSettings(old, state, engine, host)).model;
+  if (summaries && summaryFirst(state) && await switchNeedsNoSummary(old, state, { engine, host }, model).catch(() => false)) return { short: null, summarise: false };
+  const short = await moveShortfall(old, state, { engine, host }, model).catch((err: unknown) => {
     log.session.warn('task move: whether the conversation fits could not be worked out yet', { switchId: state.id, error: err instanceof Error ? err.message : String(err) });
     return null;
   });

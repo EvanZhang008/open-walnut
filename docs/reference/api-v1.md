@@ -2919,7 +2919,12 @@ message carries everything the old session held in its
 context (its latest compaction summary and every turn after it, in full), plus
 the path of a transcript file of the whole task. When that does not fit the new
 engine's window, the oldest turns after the summary are left out and the count
-is recorded (`trimmed_turns`); a switch never fails for size. The earlier
+is recorded (`trimmed_turns`); a switch never fails for size. With the
+`move_summary_first` experiment on (additive), a new session starts from a
+summary the old one writes first (`engine_switch.step: "writing_summary"`
+meanwhile, `DELETE` cancels it), its newest messages and the transcript file;
+one that answered nothing yet, or whose summary nobody could write, goes as
+above. The earlier
 session stays linked to the task as history, archived with `archive_reason`
 `engine_switched:<engine>` and `supersededBy`; it is not in `GET /sessions`,
 and a message, reply or trigger addressed to it reaches the task's active

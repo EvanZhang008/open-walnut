@@ -415,14 +415,14 @@ export function registerSessionChatRpc(): void {
       // node: the switch files it as one of its Threads with the new session's id once it names that
       // session (core/sessions/engine-switch-words.ts), so that session's turn end places it. Only the
       // person's words: never a browser under automation's or a test run's.
-      const { requestEngineSwitch } = await import('../../core/sessions/engine-switch.js')
+      const [{ requestEngineSwitch }, { defaultCarry }] = await Promise.all([import('../../core/sessions/engine-switch.js'), import('../../core/sessions/engine-switch-loss.js')])
       const out = await requestEngineSwitch({
         taskId: record.taskId, engine: switchTo.engine as SessionEngine, message: augmentedMessage, displayText: data.message as string,
         ...(typeof switchTo.model === 'string' && switchTo.model ? { model: switchTo.model } : {}),
         ...(typeof switchTo.effort === 'string' ? { effort: switchTo.effort as SessionEffort } : {}),
         ...(typeof switchTo.permissionMode === 'string' ? { permissionMode: switchTo.permissionMode as SessionMode } : {}),
         ...(dictation ? { dictation } : {}),
-        source, detach: true, fileWords: person,
+        source, detach: true, fileWords: person, ...(await defaultCarry()),
       })
       log.web.info('session:send RPC engine switch', { sessionId: data.sessionId, taskId: record.taskId, engine: switchTo.engine, state: out.state })
       // It starts a session and queues no message, so its dictations are paired here.

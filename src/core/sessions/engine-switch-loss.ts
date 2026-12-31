@@ -8,7 +8,7 @@
  *
  * A lost host's conversation (host-lost.ts) never holds its move: its task has nowhere else to go on, so with
  * no summary its newest part goes and the new session is told what is missing. A switch of engine in place is
- * not asked. A move that continues the transcript itself (engine-switch-records.ts) takes it whole.
+ * never refused for it. A move that continues the transcript itself (engine-switch-records.ts) takes it whole.
  */
 import { log } from '../../logging/index.js';
 import { thisMachine } from '../own-machine.js';
@@ -45,7 +45,7 @@ export async function writesSummary(): Promise<boolean> {
 }
 
 /**
- * How a move or transfer whose asker picked no way takes the conversation (the `move_summary_first` experiment):
+ * How a move, a transfer or a person's switch of engine whose asker picked no way takes the conversation (the `move_summary_first` experiment):
  * `summary`, as a pick of its own (never `brief`, someone's own choice), so a summary nobody could write leaves it whole.
  */
 export async function defaultCarry(): Promise<{ carry?: 'summary' }> {
@@ -59,6 +59,25 @@ export async function defaultCarry(): Promise<{ carry?: 'summary' }> {
 /** Whether this run's session writes a summary though the conversation may fit: a lost host's cannot, so what Walnut holds goes as it is. */
 export function summaryFirst(state: Pick<EngineSwitchState, 'carry' | 'from_host_lost'>): boolean {
   return state.carry === 'summary' && !state.from_host_lost;
+}
+
+/**
+ * Whether a switch of engine on the same machine goes on without the default summary: the session answered nothing
+ * yet, so there is nothing to sum up, or the engine's earlier session here takes only the turns it missed
+ * (engine-switch-resume.ts), which keeps more than a summary would.
+ */
+export async function switchNeedsNoSummary(
+  old: SessionRecord, state: Pick<EngineSwitchState, 'move' | 'carry' | 'to'>, to: { engine: SessionEngine; host: string }, model: () => Promise<string | undefined>,
+): Promise<boolean> {
+  if (state.move) return false;
+  const activeCtx = await readActiveContext(old);
+  if (!activeCtx.missing && !activeCtx.compacted && !activeCtx.messages.some((m) => m.role === 'assistant')) return true;
+  const [{ getSessionsForTask }, { planResume }] = await Promise.all([import('../session-tracker.js'), import('./engine-switch-resume.js')]);
+  const [rows, named] = await Promise.all([old.taskId ? getSessionsForTask(old.taskId) : [], model()]);
+  const { plan } = await planResume({
+    active: old, activeCtx, rows, ...to, cwd: state.to.cwd ?? old.cwd, model: named, windowTokens: await targetWindowTokens(to.engine, named, to.host, rows),
+  });
+  return !!plan;
 }
 
 /** Whether a waiting move takes the conversation the way this ask picks; one that picked nothing takes the waiting one's. */
