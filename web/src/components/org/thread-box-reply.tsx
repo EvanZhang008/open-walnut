@@ -39,8 +39,8 @@ import { typingOutside } from '@/utils/focus-unless-typing';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { boxReplyRef, readsNone } from './box-reply-ref';
 import { CardFieldSlotContext } from './card-field-slot';
-import { GONE_LINE, decisionOf, firstWords } from './card-field-target';
-import { askedNow } from './kept-question';
+import { GONE_LINE, answersLine, decisionOf, firstWords } from './card-field-target';
+import { askedNow, keptQuestionOf } from './kept-question';
 import { isLocalWords } from './thread-drawn-now';
 import { FieldNote } from './thread-sending';
 import { useSentWhole } from './sent-whole';
@@ -138,9 +138,12 @@ export function SentStands({ s, there, height, taller, lead }: { lead?: ReactNod
   return <div ref={whole.ref} className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={there ? 'below' : undefined} {...whole.attrs} style={height === undefined ? undefined : { height }}><div className="org-thread-box-sent-words">{!there && lead}{there ?? s.words}</div>{whole.key}{!there && s.images && <Pictures images={s.images} />}</div>;
 }
 
-/** One more field under a box: words he began elsewhere, while the box's own field has some. `gone`: for a question no longer asked, which is said under it, and keeps its room once they went. */
-export function MoreReply({ t, b, to, run, draft, gone }: { t: OrgThread; b: Box; to: BoxReplyTo; run: readonly Box[]; draft: string; gone?: boolean }) {
-  return <>{useBoxReply(t, b, to, run, undefined, draft).field}{gone && <FieldNote note={{ text: GONE_LINE, ...(draftHolds(draft) ? {} : { hidden: true }) }} failure={null} />}</>;
+/** One more field under a box: words he began elsewhere, while the box's own field has some. `gone`: for a question no longer asked, which is said under it, and keeps its room once they went; `waits`: for one that waits still and this card does not draw, which they answer. */
+export function MoreReply({ t, b, to, run, draft, gone, waits }: { t: OrgThread; b: Box; to: BoxReplyTo; run: readonly Box[]; draft: string; gone?: boolean; waits?: OrgThread | undefined }) {
+  const box = waits && keptQuestionOf(waits)?.box;
+  // By that question's own name, as from its own field (KeptAnswer.tsx): the one the card draws waits on.
+  const door = useMemo(() => (box ? { ...to, send: (at: Box & AsBegun, text: string, images?: ImageAttachment[]) => to.answer({ ...box, ...(at.drewTo ? { drewTo: at.drewTo } : {}) }, text, images) } : to), [to, box]);
+  return <>{useBoxReply(t, b, door, run, undefined, draft).field}{gone && <FieldNote note={{ text: waits ? answersLine(waits.ask ?? '') : GONE_LINE, ...(draftHolds(draft) ? {} : { hidden: true }) }} failure={null} />}</>;
 }
 
 /**
@@ -150,9 +153,11 @@ export function MoreReply({ t, b, to, run, draft, gone }: { t: OrgThread; b: Box
  * question the thread asks no more (goneWords), with that said (2026-12-26: they stood in the next question's field, and went
  * as its answer), and those he left in the Reply of a decision he answered, which stands no more (leftReplies). They go as a reply to the newest message, never an answer, and read nothing.
  */
-export function WordsAtEnd({ t, asks, boxes, to }: { t: OrgThread; /** The thread asks him something here now. */ asks: boolean; boxes: CardBoxes<OrgThreadMessage> | null; to: BoxReplyTo | null }) {
+export function WordsAtEnd({ t, asks, one = false, boxes, to }: { t: OrgThread; /** The thread asks him something here now. */ asks: boolean; /** This card draws one question, whatever else waits (the bounded card above a chat): words for another one stand here too. */ one?: boolean; boxes: CardBoxes<OrgThreadMessage> | null; to: BoxReplyTo | null }) {
   const all = boxes && [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier];
-  const asked = useMemo(() => askedNow(t, asks).map(decisionOf), [t, asks]);
+  const waiting = useMemo(() => askedNow(t, asks), [t, asks]), drawnHere = one && asks ? 1 : waiting.length;
+  const asked = useMemo(() => waiting.slice(0, drawnHere).map(decisionOf), [waiting, drawnHere]);
+  const waitsFor = (key: string) => waiting.slice(drawnHere).find((x) => askedDrafts(t.id, [decisionOf(x)]).has(key));
   const now = () => ({ brought: all ? endsIn(t, all) : [], gone: goneWords(t.id, asked).filter((k) => !isStanding(k)), left: leftReplies(t.id) });
   useSyncExternalStore(onLeftWords, () => { const { brought, gone, left } = now(); return [...brought, ...gone, ...left].join('\n'); });
   // One he sent or emptied keeps its place, till the question it is for is asked again.
@@ -163,7 +168,7 @@ export function WordsAtEnd({ t, asks, boxes, to }: { t: OrgThread; /** The threa
   ];
   const near = boxes && replyBoxOf(boxes), last = t.messages.filter((m) => !isLocalWords(m)).at(-1);
   const b: Box = { key: '', ackId: near ? boxRefOf(near, t.messages).re : last?.id ?? 'description', kind: 'update', messages: [], text: t.title, at: '', ack: null };
-  return to && drawn.current.length > 0 && <div className="org-thread-words-left">{drawn.current.map((d) => <MoreReply key={d.key} t={t} b={b} to={to} run={[b]} draft={d.key} gone={d.gone} />)}</div>;
+  return to && drawn.current.length > 0 && <div className="org-thread-words-left">{drawn.current.map((d) => <MoreReply key={d.key} t={t} b={b} to={to} run={[b]} draft={d.key} gone={d.gone} waits={d.gone ? waitsFor(d.key) : undefined} />)}</div>;
 }
 
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them).

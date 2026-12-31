@@ -653,7 +653,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {boxed ? (
         // Its follow-ups as boxes (boxes above), with its decision or without, in one tree so each box and its field stay as its kind changes.
         <CardDecisionBoxes kind={decisionKind} t={t} owner={owner} boxes={beside.boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state} {...(askSlot ? { askSlot } : {})} box={boxProps} {...(names ? { head: true } : {})} threadTools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} snooze={false} />}
-          {...(boxInput && light ? { slot: fieldSlot.slot } : boxInput ? { slot: fieldSlot.slot, field: <CardField t={asks} owner={owner} leave={leave} onFollowUp={onFollowUp!} boxes={boxes} asks={decides} slot={fieldSlot} reply={boxReply} asMessages={once} /> } : {})} />
+          {...(boxInput && light ? { slot: fieldSlot.slot } : boxInput ? { slot: fieldSlot.slot, field: <CardField t={asks} owner={owner} leave={leave} onFollowUp={onFollowUp!} boxes={boxes} asks={decides} slot={fieldSlot} reply={boxReply} asMessages={once} one={!!compact} /> } : {})} />
       ) : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries (the live words the newest), or its description.
         <ThreadReplyBody t={t} entries={entries} holding={holding} desc={bodyDesc} name={name} {...(owner ? { node: owner.id } : {})} now={now} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />

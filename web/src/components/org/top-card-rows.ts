@@ -47,8 +47,12 @@ function rowHeight(row: HTMLElement, gap: number): number {
   return Math.min(h, floor) + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0) + gap;
 }
 
-/** What a card with the least rows still has beside PLAIN_ROWS and its words: their folds, its field, an ask's card and what went wrong. */
-const KEPT_ROWS = ['.org-thread-follow', '.org-thread-held-ask', '.ask-card', '.org-thread-toggle', '.org-thread-error'] as const;
+/**
+ * What a card with the least rows still has beside PLAIN_ROWS and its words: their folds, its field, an ask's card, what went wrong, and
+ * the words he wrote for another question (thread-box-reply.tsx WordsAtEnd): only the fit takes those out, where the bar then has a key to them
+ * (actions/top-give-way.ts withUnsent). Dropped here, they stood nowhere on the page, and what he typed on was lost (2026-12-31).
+ */
+const KEPT_ROWS = ['.org-thread-follow', '.org-thread-words-left', '.org-thread-held-ask', '.ask-card', '.org-thread-toggle', '.org-thread-error'] as const;
 /** A row that is, or holds, a block of the card's words (top-word-blocks.ts): never optional, whatever it is called. */
 const holdsWords = (row: HTMLElement) => row.matches(TOP_WORD_BLOCKS_SELECTOR) || row.querySelector(TOP_WORD_BLOCKS_SELECTOR) !== null;
 

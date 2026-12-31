@@ -43,12 +43,14 @@ interface CardFieldProps {
   reply: BoxReplyTo | null;
   /** The card draws Requests: what is sent here is a message of one at once (foot-sent.ts). */
   asMessages?: boolean;
+  /** The card draws one question of those that wait (WordsAtEnd). */
+  one?: boolean;
 }
 
 export function CardField(p: CardFieldProps) {
   const draws = useFootField(p.t.id, p.slot.sent, p.asks ? decisionOf(asAsked(p.t)) : null, saysSame(useAtEnd(p.slot.slot), p.slot.slot.drawn.current ?? p.boxes.open));
   useDecisionWordsBack(p.t.id, p.boxes.decision);
-  return <><WordsAtEnd t={p.t} asks={p.asks} boxes={p.boxes} to={p.reply} />{draws && <Field {...p} />}</>;
+  return <><WordsAtEnd t={p.t} asks={p.asks} one={p.one} boxes={p.boxes} to={p.reply} />{draws && <Field {...p} />}</>;
 }
 
 function Field({ t, owner, leave, onFollowUp, boxes, asks, slot, asMessages = false }: CardFieldProps) {

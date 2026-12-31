@@ -95,10 +95,12 @@ export function firstWords(text: string, n = 6): string {
 
 export const REPLY_LINE = 'Reply to the newest message';
 export const GONE_LINE = 'That question is no longer open: this goes as a reply to the newest message';
+/** Where words written for one question go. */
+export const answersLine = (question: string): string => `Answers: ${firstWords(question)}`;
 
 /** The quiet line under the field while it has words: where they go. None while it is empty. */
 export function targetLineOf<M extends ViewMessage>(words: boolean, lock: FieldLock | null, open: OpenDecision | null, s: SendTarget<M>): string | null {
   if (!words) return null;
-  if (s.to === 'decision') return `Answers: ${firstWords(lock?.to === 'decision' ? lock.question : open?.question ?? '')}`;
+  if (s.to === 'decision') return answersLine(lock?.to === 'decision' ? lock.question : open?.question ?? '');
   return s.gone ? GONE_LINE : REPLY_LINE;
 }

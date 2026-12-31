@@ -162,7 +162,8 @@ for (const [i, [w, h, roomy]] of ROOMS.entries()) test(`above the chat, the ques
   await expect(key).toHaveCount(0)
   await decision.click()
   await page.keyboard.type(WORDS)
-  await nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options })
+  // Another question alone leaves the first waiting (the test below): this one takes its place, by its id.
+  await nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options, supersedes: [`ask-${n}-${FIRST.options[0]}`] })
   await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
   await expect(decision).toHaveValue('')
   // He types on: his caret is with his words, and the new question gets none of them.
@@ -187,6 +188,51 @@ for (const [i, [w, h, roomy]] of ROOMS.entries()) test(`above the chat, the ques
   const whole = page.locator(`[data-testid="org-thread"][data-thread-id="${idOf(n)}"]`).locator('textarea').filter({ visible: true })
   await expect.poll(() => whole.evaluateAll((all) => all.map((x) => (x as HTMLTextAreaElement).value)), { timeout: 30_000 }).toContain(WORDS + MORE)
   await page.screenshot({ path: `${STILLS}/live-${w}x${h}-whole.png`, animations: 'disabled' })
+})
+
+// The lead's real session, so his answer goes where it goes for him, and what the server keeps of both questions is read.
+for (const [i, [w, h]] of ROOMS.entries()) test(`above the chat, another question comes as he types and both wait: his words stay his answer to the first, ${w} x ${h}`, async ({ page, request }) => {
+  test.setTimeout(300_000)
+  const n = `6${i}`, task = await leadOf(request, n)
+  writeLeadThreads(home, task, [asking(n, FIRST, 15)])
+  const sid = await startNode(request, task)
+  await page.setViewportSize({ width: w, height: h })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, CHAT_ON, [])
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+  await pickMode(page, panel, 'on')
+  await closeMenus(page)
+  const card = panel.getByTestId('top-thread').locator(`[data-thread-id="${idOf(n)}"]`).first()
+  const decision = card.locator('.org-thread-box-choices textarea'), left = card.locator('.org-thread-words-left'), field = left.locator('textarea'), more = panel.getByTestId('top-thread-more-asked')
+  /** Each question as the server keeps it: waiting, or how he answered it. */
+  const kept = async () => { const t = await stored(request, task, idOf(n)) as unknown as { messages: Array<{ replies?: Array<{ ask?: string; acted?: { how: string } }> }> }; const all = t.messages.flatMap((m) => m.replies ?? []); return [FIRST, SECOND].map((q) => all.filter((r) => r.ask === q.ask).map((r) => r.acted?.how ?? 'waits')) }
+  await expect(card).toContainText(FIRST.ask, { timeout: 60_000 })
+  await decision.click()
+  await page.keyboard.type(WORDS)
+  // He stops to think: longer than the caret is kept by his last letter (utils/composer-caret-keep.ts KEEP_MS).
+  await page.keyboard.press('Shift', { delay: 2_500 })
+  await nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options })
+  expect(await kept(), 'the first question stays open beside the second').toEqual([['waits'], ['waits']])
+  await expect(more).toContainText('1 more waits on you', { timeout: 30_000 })
+  await page.keyboard.type(MORE, { delay: 20 })
+  await framesDrawn(page, 4)
+  await page.screenshot({ path: `${STILLS}/both-${w}x${h}.png`, animations: 'disabled' })
+  // What he types on with is with the words before it, his caret too, and says which question it answers; the new one has the card, its field empty.
+  await expect(field).toHaveValue(WORDS + MORE)
+  await expect(field).toBeFocused()
+  await expect(field).toBeInViewport({ ratio: 1 })
+  await expect(left).toContainText(`Answers: ${FIRST.ask}`)
+  await expect(card.getByText(SECOND.ask).filter({ visible: true }).first()).toBeInViewport({ ratio: 1 })
+  await expect(decision).toHaveValue('')
+  // They answer the question they are for, and the other one waits on.
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => [(await stored(request, task, idOf(n)))?.messages.filter((m) => m.text === WORDS + MORE).length, ...await kept()], { timeout: 30_000 }).toEqual([1, ['reply'], ['waits']])
+  await expect(card.getByText(SECOND.ask).filter({ visible: true }).first()).toBeInViewport({ ratio: 1, timeout: 30_000 })
+  await expect(card.getByTestId('org-answer-option').first()).toBeEnabled()
+  await expect(more).toHaveCount(0)
+  await page.screenshot({ path: `${STILLS}/both-${w}x${h}-sent.png`, animations: 'disabled' })
 })
 
 for (const [w, h] of SIZES) test(`a card of a task below has the same field, and the keys he types on with: ${w}`, async ({ page, request }) => {

@@ -5,12 +5,15 @@
  * is drawn, and a question held to a few lines scrolls to its last word.
  *
  * Every rule of every style sheet that hides something is matched against each form of the card at every level of the
- * room, so a new level, a new form of the rule or a new sheet is held by the same test.
+ * room, so a new level, a new form of the rule or a new sheet is held by the same test. The rows a tight level drops before the
+ * words (markOptional) are marked as the page marks them. The words he wrote for another question of the card count too: only the
+ * fit takes them out (data-words-out), where the bar then has a key to them.
  */
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseHTML } from 'linkedom'
+import { markOptional } from '../../web/src/components/org/top-card-rows'
 
 const ROOT = path.resolve(__dirname, '../..')
 const STYLES = path.join(ROOT, 'web/src/styles')
@@ -33,12 +36,15 @@ const ofTop = sheets.flatMap((f) => rulesOf(fs.readFileSync(path.join(STYLES, f)
 
 const HEAD = '<div class="org-thread-head"><span class="org-thread-title">Title</span></div>'
 const CHOICES = '<div class="org-answer-options"><button class="btn">One</button></div><div class="org-answer-words"><textarea></textarea></div>'
+const LEFT = '<div class="org-thread-words-left" data-words-here><textarea data-words-here>His words</textarea></div>'
 /** Each form of the card: its words marked data-words-here. */
 const FORMS: Record<string, string> = {
   'a decision in its box': `<li class="org-thread is-boxed" data-state="needs">${HEAD}<div class="org-thread-boxes-ground has-decision"><ol class="org-thread-boxes"><li class="org-thread-box is-decision"><div class="org-thread-decision-question">Which?</div><div class="org-thread-decision-words" data-words-here><div class="org-thread-summary" data-words-here><div class="org-thread-desc" data-words-here>Why</div></div><div class="org-thread-versions" data-words-here></div></div><div class="ask-card-answer org-thread-box-choices">${CHOICES}</div></li></ol></div></li>`,
+  'a decision in its box, over words he wrote for another one': `<li class="org-thread is-boxed" data-state="needs">${HEAD}<div class="org-thread-boxes-ground has-decision"><ol class="org-thread-boxes"><li class="org-thread-box is-decision"><div class="org-thread-decision-question">Which?</div><div class="org-thread-decision-words" data-words-here><div class="org-thread-summary" data-words-here><div class="org-thread-desc" data-words-here>Why</div></div><div class="org-thread-versions" data-words-here></div></div><div class="ask-card-answer org-thread-box-choices">${CHOICES}</div></li></ol></div>${LEFT}</li>`,
   'an answer in its box': `<li class="org-thread is-boxed" data-state="answered">${HEAD}<div class="org-thread-boxes-ground" data-words-here><ol class="org-thread-boxes" data-words-here><li class="org-thread-box" data-words-here><div class="org-thread-desc" data-words-here>Said</div></li></ol></div><div class="org-thread-follow"><textarea></textarea></div></li>`,
   'a decision of a task below, in its box': `<li class="org-thread is-popped" data-state="needs"><div class="ask-card"><div class="ask-card-question">Which?</div><div class="ask-card-detail" data-words-here><div class="org-thread-boxes-ground has-decision"><ol class="org-thread-boxes"><li class="org-thread-box is-decision"><div class="org-thread-decision-words" data-words-here>Why</div></li></ol></div></div></div></li>`,
   'a decision of a task below, with no boxes': `<li class="org-thread is-popped" data-state="needs"><div class="ask-card"><div class="ask-card-question">Which?</div><div class="ask-card-detail" data-words-here>Why</div><div class="ask-card-answer">${CHOICES}</div></div></li>`,
+  'a decision of a task below, over words he wrote for another one': `<li class="org-thread is-popped" data-state="needs"><div class="ask-card"><div class="ask-card-question">Which?</div><div class="ask-card-detail" data-words-here>Why</div><div class="ask-card-answer">${CHOICES}</div>${LEFT}</div></li>`,
   'an ask its thread holds': `<li class="org-thread" data-state="needs">${HEAD}<div class="org-thread-held-ask"><div class="org-thread-summary" data-words-here>Why</div><div class="ask-card"><div class="ask-card-detail" data-words-here>More</div><div class="ask-card-answer">${CHOICES}</div></div></div></li>`,
   'a card with no boxes': `<li class="org-thread" data-state="needs">${HEAD}<div class="org-thread-entries" data-words-here><div class="org-thread-summary" data-words-here>Why</div></div><div class="org-thread-follow"><textarea></textarea></div></li>`,
   'a card with its summary alone': `<li class="org-thread" data-state="needs">${HEAD}<div class="org-thread-summary" data-words-here>Why</div><div class="org-thread-follow"><textarea></textarea></div></li>`,
@@ -55,6 +61,9 @@ const FRAMES = [
 const atRest = (s: string) => !/::|:(?:hover|focus|focus-within|focus-visible|active|fullscreen|popover-open)/.test(s)
 
 describe('the words of what he is asked are never drawn away', () => {
+  // markOptional reads what each row is drawn as; nothing lays these cards out, so every row is in the flow.
+  beforeAll(() => { vi.stubGlobal('HTMLElement', parseHTML('<html></html>').HTMLElement); vi.stubGlobal('getComputedStyle', () => ({ display: 'block', position: 'static' })) })
+  afterAll(() => { vi.unstubAllGlobals() })
   it('no rule of any style sheet hides the words of a decision or an answer, at any level', () => {
     const hiding = ofTop.filter((r) => HIDES.test(r.body) && atRest(r.selector))
     // The scan reads the rules the levels are made of.
@@ -62,6 +71,7 @@ describe('the words of what he is asked are never drawn away', () => {
     const found = new Set<string>()
     for (const frame of FRAMES) for (const [form, card] of Object.entries(FORMS)) {
       const { document } = parseHTML(`<html><body>${frame.open}${card}</ul></div></div></body></html>`)
+      markOptional(document.body)
       const words = [...document.querySelectorAll('[data-words-here]')]
       expect(words.length, form).toBeGreaterThan(0)
       for (const r of hiding) for (const w of words) {

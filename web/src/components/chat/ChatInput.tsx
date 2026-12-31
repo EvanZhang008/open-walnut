@@ -59,7 +59,7 @@ import { MAX_FILES, type UploadTarget } from '@/api/file-upload';
 import { withAttachmentText } from '@/components/common/composer-clip';
 import { isOfficeClipboardHtml } from '@/utils/html-to-markdown';
 import { useFocusRequest } from '@/utils/focus-when-shown';
-import { caretBackOnMount, sentFrom } from '@/utils/composer-caret-keep';
+import { caretBackOnMount, caretGoesWith, sentFrom } from '@/utils/composer-caret-keep';
 import {
   aroundTake, arrive, boxReplaced, composingSaid, compositionEnded, compositionStarted, followEdit, landRefined, landWords, noDictation, takeSettled,
   waitsForComposition, wordsLeave, type Arrival, type BoxWrite, type ComposerDictation, type Leaving,
@@ -940,7 +940,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
 
   // A box mounted in place of the one the person was typing in takes the caret back
   // (utils/composer-caret-keep.ts), so the keys after a re-mount are not typed onto the page.
-  useLayoutEffect(() => { caretBackOnMount(textareaRef.current); }, []);
+  useLayoutEffect(() => { const box = textareaRef.current; caretBackOnMount(box); return () => caretGoesWith(box); }, []);
 
   // Unmount, or the page going right after a key: the pending save is written now, not dropped with its timer.
   useEffect(() => {

@@ -7,7 +7,8 @@
  * key after it is lost, while the new box under the same draft key already holds the text
  * (its draft is written at unmount). Two answers, both keyed on the box's `data-draft-key`:
  *
- *   at mount    a box whose draft key is the one the person was just typing in, mounted while
+ *   at mount    a box whose draft key is the one the person was just in (he typed in it a moment ago, or it
+ *               was drawn away with his caret in it a moment ago, however long he had paused), mounted while
  *               the caret is on the body, takes the caret back where it was
  *   at a key    a printable key that reaches no text box while the box the person was typing
  *               in is gone moves the caret into its replacement first; a focus moved during
@@ -58,7 +59,8 @@ export const KEEP_MS = 2_000;
 /** A box words are typed in: a composer's textarea, or the one-line field of a small reply. */
 type TextBox = HTMLTextAreaElement | HTMLInputElement;
 
-interface Typed extends Box { at: number; start: number; end: number }
+/** `gone`: when it was drawn away with his caret in it. */
+interface Typed extends Box { at: number; start: number; end: number; gone?: number }
 
 /** A box, its draft key, and what it stands in (AROUND), the nearest first: found again by them once it is drawn anew. */
 interface Box { box: HTMLTextAreaElement; key: string; around: string[] }
@@ -299,10 +301,10 @@ function lostBox(doc: Document, now: number): Typed | null {
   return caretOnNothing(doc) || (!t.box.isConnected && !isTypingPlace(doc.activeElement)) ? t : null;
 }
 
-/** The person's box is gone and they typed in it a moment ago: the draft key it had. */
+/** The person's box is gone, and a moment ago they typed in it or it went with their caret in it: the draft key it had. */
 function lostKey(doc: Document, now: number): string | null {
   const t = lostBox(doc, now);
-  return t && !t.box.isConnected && now - t.at <= KEEP_MS ? t.key : null;
+  return t && !t.box.isConnected && now - Math.max(t.at, t.gone ?? t.at) <= KEEP_MS ? t.key : null;
 }
 
 function giveBack(box: HTMLTextAreaElement, via: 'mount' | 'key'): void {
@@ -311,9 +313,11 @@ function giveBack(box: HTMLTextAreaElement, via: 'mount' | 'key'): void {
   typed = null;
   const kept = box === t.box;
   box.focus({ preventScroll: true });
+  // Not drawn yet, it takes no caret: still his box, for his next key.
+  if (box.ownerDocument.activeElement !== box) { typed ??= t; return; }
   const len = box.value.length;
   try { box.setSelectionRange(Math.min(t.start, len), Math.min(t.end, len)); } catch { /* not a text box any more */ }
-  if (box.ownerDocument.activeElement === box) onRestore?.(via, t.key, kept);
+  onRestore?.(via, t.key, kept);
 }
 
 function note(box: EventTarget | null, now: number): void {
@@ -433,6 +437,11 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
     installed = false;
     onRestore = null;
   };
+}
+
+/** A composer about to leave the page: what the person typed in it a while ago is still his place when his caret is in it. */
+export function caretGoesWith(box: HTMLTextAreaElement | null, now = clock()): void {
+  if (box && typed?.box === box && box.ownerDocument.activeElement === box) typed.gone = now;
 }
 
 /** A composer just mounted: take the caret back when it replaces the box the person typed in. */

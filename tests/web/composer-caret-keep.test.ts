@@ -39,7 +39,7 @@ class FakeDoc {
 // The module checks `instanceof HTMLTextAreaElement` and `instanceof Node`.
 Object.assign(globalThis, { HTMLTextAreaElement: FakeBox, Node: Object })
 
-const { initComposerCaretKeep, caretBackOnMount } = await import('../../web/src/utils/composer-caret-keep')
+const { KEEP_MS, initComposerCaretKeep, caretBackOnMount, caretGoesWith } = await import('../../web/src/utils/composer-caret-keep')
 
 let stop: (() => void) | null = null
 afterEach(() => { stop?.(); stop = null })
@@ -109,6 +109,38 @@ describe('composer caret keep', () => {
     old.isConnected = false
     const fresh = new FakeBox(doc, 'draft:home')
     caretBackOnMount(fresh as unknown as HTMLTextAreaElement, 200)
+    expect(fresh.focused).toBe(true)
+  })
+})
+
+describe('a box drawn away under him after a pause', () => {
+  /** He typed at 0 and thought for a minute; his box then went, his caret in it or not, and one of the same key came `after` ms later. */
+  const paused = ({ caretIn = true, after = 20, drawn = true }) => {
+    const doc = new FakeDoc()
+    let t = 0
+    stop = initComposerCaretKeep({ doc: doc as unknown as Document, now: () => t })
+    const old = new FakeBox(doc, 'decision:a')
+    doc.fire('input', old)
+    if (caretIn) old.focus()
+    t = 60_000
+    caretGoesWith(old as unknown as HTMLTextAreaElement)
+    old.isConnected = false
+    doc.activeElement = doc.body
+    const fresh = new FakeBox(doc, 'decision:a')
+    doc.boxes = [fresh]
+    if (!drawn) fresh.focus = () => {}
+    t += after
+    caretBackOnMount(fresh as unknown as HTMLTextAreaElement, t)
+    return { doc, fresh }
+  }
+  it('his caret was in it: the box in its place has it', () => { expect(paused({}).fresh.focused).toBe(true) })
+  it('his caret was elsewhere: it stays there', () => { expect(paused({ caretIn: false }).fresh.focused).toBe(false) })
+  it('one that comes much later takes nothing', () => { expect(paused({ after: KEEP_MS + 1 }).fresh.focused).toBe(false) })
+  it('one that could not take the caret as it came has it at his next key', () => {
+    const { doc, fresh } = paused({ drawn: false })
+    expect(doc.activeElement).toBe(doc.body)
+    fresh.focus = FakeBox.prototype.focus
+    doc.fire('keydown', doc.body, { key: 'a' })
     expect(fresh.focused).toBe(true)
   })
 })
