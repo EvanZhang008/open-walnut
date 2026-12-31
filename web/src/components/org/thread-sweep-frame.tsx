@@ -14,7 +14,7 @@
  */
 import { viewOf } from '@/utils/clip-ancestors';
 import { LIGHT_CARD, useLightCard } from './light-card';
-import { isUnopened } from './long-answer';
+import { UNOPENED, isUnopened } from './long-answer';
 import { UNSEEN, isUnseen } from './had-on-screen';
 import { CARD_HEAD } from './thread-focus';
 import { listRowOf } from './thread-list-bar-model';
@@ -122,6 +122,18 @@ export function markSweepFrame(frame: HTMLElement): void {
   const to = frame.querySelector<HTMLElement>(`[${PICK_TO}]`);
   if (cap && cap.textContent !== (last ?? '')) cap.textContent = last ?? '';
   if (to && to.hasAttribute('hidden') !== (last === null)) to.toggleAttribute('hidden', last === null);
+}
+
+/**
+ * Calls `changed` whenever what `markSweepFrame` reads on `frame` may read otherwise; answers what ends it. The attributes are the
+ * marks that hold a key back or move the keys to another answer: each comes and goes with no other change on the card. An answer
+ * that comes into the view as the jump lands loses its mark after the frame was marked, so its key is looked for again.
+ */
+export function watchSweepFrame(frame: HTMLElement, changed: () => void): () => void {
+  if (typeof MutationObserver === 'undefined') return () => {};
+  const mo = new MutationObserver(changed);
+  mo.observe(frame, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'aria-disabled', 'data-live-room', LIGHT_HERE, UNSEEN, UNOPENED] });
+  return () => mo.disconnect();
 }
 
 /** Says on `frame` whether the sweep's keys act on it yet (SWEEP_KEYS). */

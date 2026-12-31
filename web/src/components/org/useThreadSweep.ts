@@ -49,7 +49,7 @@ import { landOn, type Landing, type LightSweep } from './light-bar-land';
 import { barEndOf, listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focus';
 import { serverShows } from './thread-group-folds';
 import { LIGHT_CARD } from './light-card';
-import { LIGHT_HERE, SWEEP_LIST, allInView, dropSweepRooms, inViewNow, markSweepFrame, markedIn, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, unmarkedMany, sweepRunKeyOf, unmarkSweepFrame, unopenedLeft, unseenLeft } from './thread-sweep-frame';
+import { SWEEP_LIST, allInView, dropSweepRooms, inViewNow, markSweepFrame, markedIn, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, unmarkedMany, sweepRunKeyOf, unmarkSweepFrame, unopenedLeft, unseenLeft, watchSweepFrame } from './thread-sweep-frame';
 import { MARK_FIRST, NOTHING_TO_ACK, NO_SWEEP, OPEN_FIRST, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, heldBy, nextSweepCard, pageSweep, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepPress } from './thread-sweep-page-model';
 import { boxSeen, sweepBoxOf, sweepPullsBack, type BoxSeen } from './thread-sweep-pull-back';
 import type { WriteFailure } from './thread-write-failure';
@@ -280,7 +280,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     }) : null;
     if (end) io?.observe(end);
     // What the keys would press may come or go while the card has the focus (his press, a new answer, its options drawn).
-    const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(() => {
+    const unwatch = watchSweepFrame(frame, () => {
       markSweepFrame(frame);
       const now = optionsSaid(), mark = markedIn(frame);
       if (now === options && mark === marked) return;
@@ -291,8 +291,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
       window.clearTimeout(arm);
       saySweepKeys(frame, 'arming');
       armed();
-    }) : null;
-    mo?.observe(frame, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'aria-disabled', 'data-live-room', LIGHT_HERE] });
+    });
     // The window losing the focus is not the card losing it: the mark stays for when he comes back.
     // The focus leaving at his press elsewhere: the frame keeps its mark until that press is over and a
     // task later. (The room of its lines outlives the mark: thread-sweep-frame.tsx SWEEP_ROOM.) A mouse moves the focus at pointerdown, in the middle
@@ -315,7 +314,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     for (const kind of ENDS) doc.addEventListener(kind, up, { capture: true, passive: true });
     win.addEventListener('blur', up);
     frame.addEventListener('blur', onBlur);
-    at.stop = () => { if (afterPress > 0) window.clearTimeout(afterPress); afterPress = 0; doc.removeEventListener('pointerdown', down, { capture: true }); for (const kind of ENDS) doc.removeEventListener(kind, up, { capture: true }); win.removeEventListener('blur', up); if (frames) cancelAnimationFrame(frames); if (looking) cancelAnimationFrame(looking); doc.removeEventListener('scroll', moved, { capture: true }); for (const kind of HIS_MOVES) doc.removeEventListener(kind, mine, { capture: true }); win.removeEventListener('resize', moved); grew?.disconnect(); window.clearTimeout(arm); window.clearTimeout(holdOver); io?.disconnect(); mo?.disconnect(); frame.removeEventListener('blur', onBlur); unmarkSweepFrame(frame); };
+    at.stop = () => { if (afterPress > 0) window.clearTimeout(afterPress); afterPress = 0; doc.removeEventListener('pointerdown', down, { capture: true }); for (const kind of ENDS) doc.removeEventListener(kind, up, { capture: true }); win.removeEventListener('blur', up); if (frames) cancelAnimationFrame(frames); if (looking) cancelAnimationFrame(looking); doc.removeEventListener('scroll', moved, { capture: true }); for (const kind of HIS_MOVES) doc.removeEventListener(kind, mine, { capture: true }); win.removeEventListener('resize', moved); grew?.disconnect(); window.clearTimeout(arm); window.clearTimeout(holdOver); io?.disconnect(); unwatch(); frame.removeEventListener('blur', onBlur); unmarkSweepFrame(frame); };
     held.current = at;
     last.current = { id, thread: at.thread };
     // He is on the card whose refusal the bar said: its own line says it from here.

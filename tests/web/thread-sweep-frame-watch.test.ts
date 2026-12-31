@@ -1,0 +1,53 @@
+/**
+ * What the keys do on the card the sweep is on (thread-sweep-frame.tsx SWEEP_AT) is read as the jump lands, and again whenever a mark
+ * that held a key back goes. An answer under the view is marked as not yet on the screen, so its key is no key of the sweep's yet;
+ * the jump brings it into the view and the mark goes, with nothing else changed on the card. The line that says "Enter
+ * Acknowledge" stayed away unless the list happened to draw the card again (2026-12-31).
+ */
+import { beforeEach, describe, expect, it } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { SWEEP_AT, markSweepFrame, watchSweepFrame } from '../../web/src/components/org/thread-sweep-frame'
+import { UNSEEN } from '../../web/src/components/org/had-on-screen'
+import { UNOPENED } from '../../web/src/components/org/long-answer'
+
+const BOX = '<div class="org-thread-box"><button data-testid="org-thread-entry-ack">Acknowledge</button></div>'
+const LIGHT = '<div class="org-request-response" data-needs-him><div class="light-opening"></div><button data-testid="org-response-ack">Acknowledge</button></div>'
+/** A mark that holds the card's one key back: where it stands, on which card. */
+const HELD_BACK: ReadonlyArray<{ mark: string; value: string; on: string; body: string; light?: boolean }> = [
+  { mark: UNSEEN, value: '', on: '.org-thread-box', body: BOX },
+  { mark: UNSEEN, value: '', on: '.org-request-response', body: LIGHT, light: true },
+  { mark: UNOPENED, value: 'tm-1', on: '.light-opening', body: LIGHT, light: true },
+  { mark: 'disabled', value: '', on: 'button', body: BOX },
+  { mark: 'aria-disabled', value: 'true', on: 'button', body: BOX },
+  { mark: 'data-live-room', value: '', on: 'button', body: BOX },
+]
+let dom: ReturnType<typeof parseHTML>
+
+beforeEach(() => {
+  dom = parseHTML('<!doctype html><html><body></body></html>')
+  const g = globalThis as Record<string, unknown>
+  g.document = dom.document; g.MutationObserver = (dom.window as unknown as Record<string, unknown>).MutationObserver
+})
+const told = () => new Promise((r) => { setTimeout(r, 0) })
+
+describe('the sweep reads what its keys do again when a mark that held a key back goes', () => {
+  it.each(HELD_BACK)('$mark on $on', async ({ mark, value, on, body, light }) => {
+    const frame = dom.document.createElement('li') as unknown as HTMLElement
+    frame.className = light ? 'org-thread thread-light' : 'org-thread'
+    frame.innerHTML = body
+    dom.document.body.appendChild(frame as never)
+    const held = frame.querySelector(on)!
+    held.setAttribute(mark, value)
+    markSweepFrame(frame)
+    expect(frame.getAttribute(SWEEP_AT), 'the key is held back as the jump lands').toBe('')
+    const stop = watchSweepFrame(frame, () => markSweepFrame(frame))
+    held.removeAttribute(mark)
+    await told()
+    expect(frame.getAttribute(SWEEP_AT), 'the mark went, so Enter acknowledges').toBe('ack')
+    // Nothing is read once the focus left the card.
+    stop()
+    held.setAttribute(mark, value)
+    await told()
+    expect(frame.getAttribute(SWEEP_AT)).toBe('ack')
+  })
+})
