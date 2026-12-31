@@ -1,19 +1,18 @@
 /**
- * No phone page moves sideways under a drag on its content (2026-11-15: the user asked why the
- * Org page's Threads moved left and right when it should only scroll up and down; 2026-11-20 he
- * asked to find every such page). iOS 26 pops a pushed page on a rightward drag anywhere on its
- * content, so a slightly diagonal drag while reading slid the whole page right with its words cut
- * at the edge. The first fix opted pages in one by one and missed every page nobody named (a note,
- * a notes folder, Settings pages, a session opened from a letter).
+ * No phone page moves sideways under a drag on its content: a page that scrolls up and down, such
+ * as the Org page's Threads, only scrolls up and down. iOS 26 pops a pushed page on a rightward
+ * drag anywhere on its content, so without a guard a slightly diagonal drag while reading slides
+ * the whole page right with its words cut at the edge. Opting pages in one by one misses every page
+ * not listed (a note, a notes folder, Settings pages, a session opened from a letter).
  *
- * Now `.noContentSwipeBack()` (ios-native/Walnut/Views/Shared/ReadingPageSwipe.swift) puts one
+ * So `.noContentSwipeBack()` (ios-native/Walnut/Views/Shared/ReadingPageSwipe.swift) puts one
  * pan on each window that every navigation stack's content pop in it waits for. This keeps the
  * class closed: the app's root and every window the app makes install it, nothing turns a content
  * pop back on, and the hold still makes the content pop wait.
  *
  * The other half: a drag from the left edge of a pushed page is Back. With the main thread busy as
- * the finger landed, UIKit's edge swipe saw its first move far from the edge and never began, and a
- * scroll view took the drag (2026-12-11, CI run 48913276453, the Tasks calendar stayed up). The
+ * the finger lands, UIKit's edge swipe can see its first move far from the edge and never begin, and
+ * a scroll view takes the drag, so the page (such as the Tasks calendar) stays up. The
  * same modifier installs `EdgeSwipeBack` beside the hold: every scroll view's pan waits for it, and
  * a drag no pop took (or whose pop UIKit cancelled on moves it never saw) goes back when it ends. `TasksDrawerUITests` lands such a drag on a held main
  * thread (`-walnut.uiTestTouchHitch`).

@@ -1,15 +1,15 @@
 /**
  * Every menu, popover and panel that floats over the page is solid. The shared glass (an 80%
  * tint with a backdrop blur) read as see-through in WebKit, the Mac app's engine, wherever the
- * blur could not reach the page (inside a backdrop root, or an engine build without it): three
- * independent reviews on 2026-11-04 read the rows behind a menu through its items (the Org
- * page's settings panel, a task's kebab menu, a session header's "···" menu). Each overlay is
+ * blur cannot reach the page (inside a backdrop root, or an engine build without it): the rows
+ * behind a menu then show through its items (the Org page's settings panel, a task's kebab
+ * menu, a session header's "···" menu). Each overlay is
  * found from the source (the first two elements a component portals out, and every overlay the
  * glass lists name), and every style rule for it must paint an opaque background with no
  * backdrop blur. A full-window scrim (`inset: 0`) behind a panel may stay see-through.
  *
- * One material is see-through on purpose: the legible glass (`wn-glass`, overlay-glass.css;
- * added 2026-11-17 for the calendar). It is a raised surface at 84%
+ * One material is see-through on purpose: the legible glass (`wn-glass`, overlay-glass.css).
+ * It is a raised surface at 84%
  * or more over a strong blur, so the page behind reads as colour, never as words; it is only for
  * overlays portalled to <body> (WebKit blurs up to the nearest backdrop root), only for the
  * ones listed in GLASS_OVERLAYS, and solid without blur support, with Reduce transparency and on
@@ -285,7 +285,7 @@ describe('the legible glass stays legible, and only where it is listed', () => {
   });
 
   it('the frosted glass (the quick bar, the notices) is more see-through, so it blurs harder', () => {
-    // 2026-11-20, the user asked for frosted glass: words behind must still never read through.
+    // Frosted glass has a lighter tint, so a stronger blur keeps words behind it from reading through.
     const tints = [...allCss.matchAll(/--glass-frost-bg\s*:\s*([^;]+);/g)].map((m) => m[1].trim());
     expect(tints.length).toBeGreaterThan(0);
     for (const t of tints) {

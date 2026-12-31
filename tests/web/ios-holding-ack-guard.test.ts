@@ -1,6 +1,6 @@
 /**
- * The phone reads threads_holding_ack as the server and the web do (2026-12-08, the user: whatever
- * he is asked to do has a button). The rules are ported to Swift (ios-native/Walnut/Views/Org/
+ * The phone reads threads_holding_ack as the server and the web do, so that every act a thread asks
+ * of the user has a button on each of them. The rules are ported to Swift (ios-native/Walnut/Views/Org/
  * OrgHoldingAck.swift, OrgThreadEntries.swift readableWords/answerForHim, OrgThreadBoxes.swift foot),
  * so the ids, the bare-words cut, the recorded moment's key and the foot's words are compared here,
  * read from the sources, where a land runs it.
@@ -11,7 +11,7 @@
  *  - the phone's BARE_HOLD_MAX differs from the server's;
  *  - the phone no longer reads `experimental_on` (the server's recorded moment) for the switch;
  *  - the foot's words ("Still working", "Still waiting", "No answer yet") drift from the web's boxFootOf;
- *  - holding words with real words (heldForHisAct) stop being read only by his own act on one side,
+ *  - holding words with real words (heldForHisAct) stop being read only by the user's own act on one side,
  *    or the phone's fixed moment for it differs from the server's HELD_READ_BY_HIM_FROM.
  */
 import fs from 'node:fs'
@@ -65,14 +65,14 @@ describe('the phone reads threads_holding_ack as the server does', () => {
     }
   })
 
-  it('holding words with real words are read only by his own act, on both sides', () => {
+  it('holding words with real words are read only by the user\'s own act, on both sides', () => {
     const server = read('src/core/org/thread-view.ts')
     expect(server).toContain('const hisActOnly = !!answer && heldForHisAct(answer);')
     expect(server).toContain('(hisActOnly ? read || ackedByHim || beforeAck || replaced : read || ackedByHim || marked || beforeAck || replaced || passed)')
-    // The phone still reads an answer by the time of his later words (`later`), which the server does not since 2026-12-29.
+    // The phone also reads an answer by the time of the user's later words (`later`), which the server does not.
     expect(ENTRIES).toMatch(/OrgHoldingAck\.heldForHisAct\(answer\)\s*\? read \|\| ackedByHim \|\| beforeAck \|\| holdReplaced\(t, first\)\s*: later \|\| read \|\| ackedByHim \|\| marked \|\| beforeAck \|\| holdReplaced\(t, first\) \|\| passed/)
     expect(read('ios-native/Walnut/Views/Org/OrgThreadModel.swift')).toContain('hisActOnly ? byHisAct :')
-    // A read mark reads words only from when he could first see them (seenFrom), on both sides.
+    // A read mark reads words only from when the user could first see them (seenFrom), on both sides.
     expect(server).toContain('m.readAt >= seenFrom(answer)')
     expect(ENTRIES).toContain('$0 >= seenFrom(answer)')
     expect(read('src/core/org/thread-answer-ack.ts')).toContain('const markAt = isInterim(x) ? seenFrom(x.answer) : at;')

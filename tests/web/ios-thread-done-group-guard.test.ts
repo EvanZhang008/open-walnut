@@ -1,7 +1,7 @@
 /**
- * The phone's Threads groups read the web's words (2026-12-04, a parity report: the phone had no
- * Done-group tag, no folded Done group for threads their agent marked done, and no "Acknowledge
- * all · N"). The rules are ported to Swift (ios-native/Walnut/Views/Org/OrgThreadModel.swift,
+ * The phone's Threads groups read the web's words, with the same Done-group tag, the same folded
+ * Done group for threads their agent marked done, and the same "Acknowledge all · N".
+ * The rules are ported to Swift (ios-native/Walnut/Views/Org/OrgThreadModel.swift,
  * OrgThreadDoneKind.swift, OrgThreadEntries.swift), so the words and switches are compared here,
  * read from the sources, where a land runs it.
  *
@@ -9,7 +9,7 @@
  *  - a group of src/core/org/thread-groups.ts (THREAD_GROUPS, THREAD_GROUP_LABELS) is missing on
  *    the phone, in another order, or reads another word there;
  *  - a word of a thread's status (STATUS5_WORDS, the phone's one table OrgStatusWords.swift, and its UI test), the phone
- *    draws a second group for him beside Needs you, or the two experiment ids of the finished kind, the Done fold's kept-choice key
+ *    draws a second group for the user beside Needs you, or the two experiment ids of the finished kind, the Done fold's kept-choice key
  *    or the "Acknowledge all · N" words drift between the web and the phone;
  *  - an experiment id the phone reads is no longer told on with Threads (src/core/experimental.ts).
  */
@@ -55,8 +55,8 @@ describe('the phone reads the web\'s Threads groups and words', () => {
     expect(said.some((x) => x.endsWith(': update')), 'the search finds nothing at all').toBe(true)
   })
 
-  it('one group for him, Needs you, whose cards say to read or to decide, by the web\'s switches', () => {
-    // The user, 2026-12-23: whatever needs him, a read too, is Needs you; no card changes group for it.
+  it('one group for the user, Needs you, whose cards say to read or to decide, by the web\'s switches', () => {
+    // Whatever needs the user, a read too, stands under Needs you, so no card changes group for it.
     expect(MODEL).toContain('if s.oneForHim { return g == .needs ? open : [] }')
     expect(MODEL).toContain('Sections(oneForHim: doneKinds.groupShown)')
     // Every status the server serves reads the server's word: the phone's key names a line of its one table.
@@ -78,8 +78,8 @@ describe('the phone reads the web\'s Threads groups and words', () => {
     expect(DONE_KIND).toMatch(/var groupShown: Bool \{ counts && group \}/)
   })
 
-  it('the Done fold keeps his tap under the web\'s own key', () => {
-    // The list's folds live in one hook since 2026-12-06 (useThreadListFolds.ts). This key is the
+  it('the Done fold keeps the user\'s tap under the web\'s own key', () => {
+    // The list's folds live in one hook (useThreadListFolds.ts). This key is the
     // Done fold with threads_fold_by_state off; with it on, each client keeps every group's fold per
     // node (the web in thread-group-folds.ts useFoldMemory).
     const key = /usePageView\('org', '(threads\.showDone)', false/.exec(read('web/src/components/org/useThreadListFolds.ts'))

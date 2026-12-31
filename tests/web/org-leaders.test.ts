@@ -1,7 +1,7 @@
 /**
  * The leaders under a VP (web/src/components/org/org-leaders.ts): open tasks that lead their own
  * team, by the project they are in (the VP's projects in the chart's order), the leaders under each
- * leader below it, a project with none left out (2026-11-20, the user).
+ * leader below it, a project with none left out.
  */
 import { describe, it, expect } from 'vitest'
 import type { Task } from '../../src/core/types.js'
@@ -45,7 +45,7 @@ describe('leaders under a VP', () => {
     expect(garden.leaders.map((l) => l.title)).toEqual(['Beds team'])
     const beds = garden.leaders[0]!
     expect(beds).toMatchObject({ leads: 2, watched: true })
-    // One level only (2026-11-24, the user): the leader inside its team is not listed anywhere.
+    // One level only: the leader inside its team is not listed anywhere.
     expect(groups.flatMap((g) => g.leaders).some((l) => l.title === 'Bed two lead')).toBe(false)
     // A team whose only worker is finished leads no one now.
     expect(garden.leaders.some((l) => l.title === 'Old team')).toBe(false)
@@ -133,7 +133,7 @@ describe('leaders under a VP', () => {
 
 describe('the projects a New Director may go to', () => {
   it('lists the projects each VP leads, the Inbox VP\'s too, the Inbox by its name', () => {
-    // 2026-11-21: the Inbox is a project with its VP, so a Director may go there like anywhere.
+    // The Inbox is a project with its VP, so a Director may go there like anywhere.
     const cards = [
       { key: 'project:', projects: [{ project: '', name: 'Inbox' }] },
       { key: 'project:growth', projects: [{ project: 'Growth', name: 'Growth' }, { project: 'Ads', name: 'Ads' }] },

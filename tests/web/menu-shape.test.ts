@@ -1,11 +1,11 @@
 /**
  * Big menus have one shape (standard.md, "Big menus"; web/src/utils/menu-shape.ts).
  *
- * 2026-11-22, the UI audit on a copy of the user's data: the session ⋮ menu mixed layout, task state,
- * dates, moves, team, Delete and session tools in one list cut by seven rules, Delete above the
- * session's own group; the task row menu had five rules and no order of importance; the composer +
- * menu cut five kinds of row apart with four rules; the file tree and the notes tree put Delete in
- * the middle of their menus.
+ * A long menu that mixes kinds of row (layout, task state, dates, moves, tools) in one list cut by
+ * many bare rules is hard to scan: the rules do not name the groups or show what matters most, and a
+ * Delete in the middle is easy to hit by mistake. So everyday rows come first, groups have headings,
+ * bare rules are few, and Delete is last under its own rule. This covers the session ⋮ menu, the
+ * task row menu, the composer + menu, the file tree and the notes tree.
  *
  * Guarded three ways:
  *   1. the shape check itself (each rule fires on the shape it forbids);
@@ -169,7 +169,7 @@ const DANGER_LAST_BY_SOURCE: Record<string, (src: string) => string[]> = {
  * big menu of several kinds moves to MEASURED.
  */
 const SHORT_OR_ONE_KIND = new Set([
-  // Joined the overlay family 2026-11-23: an agent or command card's two to four actions, a dictation
+  // Short members of the overlay family: an agent or command card's two to four actions, a dictation
   // row's two actions, the notes chat switcher's chats, the passwords New menu's four item kinds.
   'components/agents/AgentCard.tsx', 'components/commands/CommandCard.tsx',
   'components/common/MicButton.tsx', 'components/notes/NotesChatSwitcher.tsx',

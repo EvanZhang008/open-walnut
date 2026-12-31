@@ -1,7 +1,7 @@
 /**
  * What a waiting question's box says is that question's own message, never the newest thing the agent said on the card
- * (2026-12-26: the task's report had put a decision he had not made on a card a second time, and the box asked it with the
- * words of the plain reply written after it; core/org/thread-report-ask.ts withHeldAsk, choice-reads.ts anothersWords). Every
+ * (a task's report can place an open decision on a card a second time, and the box must not ask it with the words of a
+ * plain reply written after it; core/org/thread-report-ask.ts withHeldAsk, choice-reads.ts anothersWords). Every
  * card draws its question by the two readings here: the Threads list, a card of a task below, the card above a chat. The
  * store's own write rule makes every thread. Invented garden data.
  */
@@ -30,7 +30,7 @@ const NOW = Date.parse(at(600)), NONE: ReadonlySet<string> = new Set()
 const Q = 'Larch or oak for the raised bed?', WHY = 'Larch is cheaper; oak lasts longer.', PICKS = ['Larch', 'Oak'], LATER = 'The path is swept.'
 const options = PICKS.map((label) => ({ label }))
 
-/** One write of the store: `next` over the thread, by the turn whose chat row is `row` (his own: none). */
+/** One write of the store: `next` over the thread, by the turn whose chat row is `row` (a human write: none). */
 function write(t: Loose, patch: Loose, min: number, row?: string): Loose {
   const file = (x: Loose) => ({ version: 1, taskId: 'bed', threads: [x] }) as unknown as ThreadsFile
   const next = { ...t, by: row ? 'task:bed' : 'human', updatedAt: at(min), ...patch }
@@ -43,7 +43,7 @@ const ONE = 'th-000000000001', TWO = 'th-000000000002', ID = 'ask-kept01'
 const plain = (t: Loose, min: number, text = LATER) => write(t, { state: 'answered', ask: undefined, askId: undefined, options: undefined, needsAt: undefined, reply: text, replyAt: at(min), reply_by: 'task:bed' }, min, `r-${min}`)
 /** A card that keeps the decision asked on it, with a plain reply after it. */
 const kept = () => plain(write(card(ONE), { state: 'needs', needsAt: at(5), ask: Q, askId: ID, options, reply: WHY, replyAt: at(5), reply_by: 'task:bed' }, 5, 'r-5'), 9)
-/** The task's report asks `ask` and the threads as he is served them. */
+/** The task's report asks `ask`, and the threads as they are served to the page. */
 const served = (threads: Loose[], id: string, ask = Q, picks = PICKS) => {
   const ask_options = picks.map((label) => ({ label }))
   const task = { id: 'bed', phase: 'NEED_ACTION', status: 'in_progress', threads_on: true, status_report: { state: 'needs', ask, ask_id: id, ask_options, at: at(10) }, user_status: { state: 'needs', source: 'session', ask, at: at(10), decision: { id, key: `${id}|` }, options: ask_options } }
@@ -85,12 +85,12 @@ describe('a question with no message of its own on the card', () => {
     expect(drawn(t!)).toMatchObject({ ask: ELSE, says: undefined })
     expect(drawn(t!).others.join('\n')).toContain(LATER)
   })
-  /** The card waits, its own numbered message of the question gone (a card an older build put before him). */
+  /** The card waits, its own numbered message of the question gone (a card written by an older build). */
   const bare = (replyMin: number, text: string): Loose => {
     const t = plain(card(ONE), 9, text)
     return { ...t, state: 'needs', needsAt: at(8), ask: Q, askId: ID, options, reply: text, replyAt: at(replyMin) }
   }
-  it('its newest reply is a plain answer: not drawn as what he is asked, and his choice leaves it his to read', () => {
+  it('its newest reply is a plain answer: not drawn as what is asked, and making the choice leaves it unread', () => {
     const t = bare(9, LATER)
     expect(drawn(t)).toMatchObject({ ask: Q, options: PICKS, says: undefined })
     expect(drawn(t).others.join('\n')).toContain(LATER)
@@ -103,8 +103,8 @@ describe('a question with no message of its own on the card', () => {
 })
 
 /**
- * The question has a message of its own with a long explanation, and the agent said more on the card since (2026-12-26, a live
- * card: its box showed the title and two choices, the explanation was nowhere). `slot`: the later words are the card's newest.
+ * The question has a message of its own with a long explanation, and the agent said more on the card since. The box must show
+ * that explanation, not only the title and the choices. `slot`: the later words are the card's newest.
  */
 describe('a question with its own message, an update since: its explanation is in its box', () => {
   const LONG = 'Larch costs a third less and is in stock.\n\nOak lasts twice as long, and has to be ordered from the mill.'

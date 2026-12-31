@@ -1,7 +1,7 @@
 /**
  * A picture that does not load never draws as the browser's broken picture mark beside its file
- * name (2026-12-18: a picture the user sent four days before drew that way on his thread card,
- * and so did his attachments in the chat). Every <img> where a message's pictures are drawn has
+ * name, on a thread card or in the chat: a served file can be gone by the time an older message
+ * is drawn, and the mark does not say so. Every <img> where a message's pictures are drawn has
  * one of three ends: its own `onError`, a box that says "Picture not available" in its place
  * (`picture-item`, or the block of rendered text; utils/missed-pictures.ts notePictureFailed and
  * globals.css), or a line in EXEMPT below saying why it cannot fail.

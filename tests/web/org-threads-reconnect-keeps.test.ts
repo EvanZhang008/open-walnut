@@ -2,10 +2,10 @@
  * A reconnect reads every node's Threads again; a node whose answer brought nothing new keeps its
  * drawn list, so none of its surfaces draws again (useOrgThreads startRead, sameJson).
  *
- * 2026-12-11, his data on a dev copy: one dropped socket read 23 nodes' Threads, each answer
- * replaced the node's list unconditionally, and every thread card, ask card and chat strip of
- * those nodes drew again (CardBoxRow, ThreadCard and TodoPanel took about 300 ms more in the 15 s
- * after the drop). A changed answer, or one after a failed read, still draws.
+ * One dropped socket starts a read for every node on the page. If each answer replaced the node's
+ * list unconditionally, every thread card, ask card and chat strip of those nodes would draw again
+ * (CardBoxRow, ThreadCard and TodoPanel) for no visible change. A changed answer, or one after a
+ * failed read, still draws.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -42,7 +42,7 @@ const { useOrgThreads, useOrgThreadsShown, useOrgThreadsTitle, resetOrgThreadsFo
 const NODE = 'vp-node-1'
 const thread = (title: string): OrgThread => ({
   id: 'th-a1b2c3', title, state: 'working', messages: [], tasks: ['team-task-1'],
-  createdAt: '2026-12-11T00:00:00.000Z', updatedAt: '2026-12-11T00:00:00.000Z',
+  createdAt: '2026-01-02T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
 } as unknown as OrgThread)
 
 let root: ReturnType<typeof createRoot> | undefined
@@ -68,7 +68,7 @@ beforeEach(async () => {
   shown = undefined
   root = createRoot(document.createElement('div'))
   await act(async () => { root!.render(createElement(Surface)) })
-  await answerAll([thread('Ship the fix')])
+  await answerAll([thread('Water the beds')])
 })
 afterEach(async () => {
   await act(async () => { root?.unmount() })
@@ -81,7 +81,7 @@ describe('a reconnect read of a node', () => {
     const list = shown!.threads
     await emit('_ws:reconnected')
     expect(api.pending.length, 'a reconnect reads the node again').toBeGreaterThan(0)
-    await answerAll([thread('Ship the fix')])
+    await answerAll([thread('Water the beds')])
     expect(draws - before, 'surface draws for an unchanged answer').toBe(0)
     expect(shown!.threads).toBe(list)
   })
@@ -89,16 +89,16 @@ describe('a reconnect read of a node', () => {
   it('draws a changed answer', async () => {
     const before = draws
     await emit('_ws:reconnected')
-    await answerAll([thread('Ship the fix today')])
+    await answerAll([thread('Water the beds today')])
     expect(draws).toBeGreaterThan(before)
-    expect(shown!.threads?.[0]?.title).toBe('Ship the fix today')
+    expect(shown!.threads?.[0]?.title).toBe('Water the beds today')
   })
 
   it('still draws a snooze\'s end with an equal answer, so the next snooze is read at its time', async () => {
     const at = (ms: number) => new Date(Date.now() + ms).toISOString()
     const snoozed = [
       { ...thread('Working, back at 1 s'), id: 'th-aaaaa1', snoozed: { until: at(1_000) } },
-      { ...thread('Needs him, back at 3 s'), id: 'th-bbbbb2', snoozed: { until: at(3_000) } },
+      { ...thread('Needs a reply, back at 3 s'), id: 'th-bbbbb2', snoozed: { until: at(3_000) } },
     ] as unknown as OrgThread[]
     await emit('_ws:reconnected')
     await answerAll(snoozed)
@@ -115,7 +115,7 @@ describe('a reconnect read of a node', () => {
     const at = (ms: number) => new Date(Date.now() + ms).toISOString()
     const snoozed = [
       { ...thread('Working, back at 1 s'), id: 'th-aaaaa1', snoozed: { until: at(1_000) } },
-      { ...thread('Needs him, back at 3 s'), id: 'th-bbbbb2', snoozed: { until: at(3_000) } },
+      { ...thread('Needs a reply, back at 3 s'), id: 'th-bbbbb2', snoozed: { until: at(3_000) } },
     ] as unknown as OrgThread[]
     await emit('_ws:reconnected')
     while (api.pending.length) await answer(snoozed)
@@ -130,7 +130,7 @@ describe('a reconnect read of a node', () => {
   })
 
   it('the very answer judged equal before is not compared again, and nothing draws', async () => {
-    const same = [thread('Ship the fix')]
+    const same = [thread('Water the beds')]
     // An equal answer as a new object: compared once, kept.
     await emit('_ws:reconnected')
     while (api.pending.length) await answer(same)
@@ -153,7 +153,7 @@ describe('a reconnect read of a node', () => {
     await fail()
     expect(shown!.error).toBeTruthy()
     await emit('_ws:reconnected')
-    await answerAll([thread('Ship the fix')])
+    await answerAll([thread('Water the beds')])
     expect(shown!.error).toBeFalsy()
   })
 })
@@ -163,7 +163,7 @@ describe('the number on the chat, where time alone moves it', () => {
   let said = 0, chipDraws = 0, chip: ReturnType<typeof createRoot> | undefined
   function Chip() { chipDraws++; said = useOrgThreadsShown(NODE); return null }
   const at = (ms: number) => new Date(Date.now() + ms).toISOString()
-  const back = (ms: number): OrgThread[] => [{ ...thread('Back soon'), state: 'answered', reply: 'The gate is painted.', replyAt: '2026-12-11T00:00:00.000Z', snoozed: { until: at(ms), at: at(0) } } as unknown as OrgThread]
+  const back = (ms: number): OrgThread[] => [{ ...thread('Back soon'), state: 'answered', reply: 'The gate is painted.', replyAt: '2026-01-02T00:00:00.000Z', snoozed: { until: at(ms), at: at(0) } } as unknown as OrgThread]
   beforeEach(async () => { chipDraws = 0; chip = createRoot(document.createElement('div')); await act(async () => { chip!.render(createElement(Chip)) }) })
   afterEach(async () => { await act(async () => { chip?.unmount() }) })
 
@@ -194,7 +194,7 @@ describe('the number on the chat, where time alone moves it', () => {
     let title: string | undefined
     const pill = createRoot(document.createElement('div'))
     await act(async () => { pill.render(createElement(() => { title = useOrgThreadsTitle(NODE); return null })) })
-    const older = { ...thread('Older answer'), id: 'th-d4e5f6', state: 'answered', reply: 'The shed is locked.', replyAt: '2026-12-10T00:00:00.000Z', createdAt: '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T00:00:00.000Z' } as unknown as OrgThread
+    const older = { ...thread('Older answer'), id: 'th-d4e5f6', state: 'answered', reply: 'The shed is locked.', replyAt: '2026-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' } as unknown as OrgThread
     await emit('_ws:reconnected'); await answerAll([...back(90_000), older])
     expect(title).toBe('Older answer')
     await act(async () => { await vi.advanceTimersByTimeAsync(150_100) })

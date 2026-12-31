@@ -1,6 +1,6 @@
 /**
- * The phone's parent line says what the web's says and taps where the web's clicks go (2026-12-08,
- * the user asked for the word Parent and for the title to always be clickable). The rule is ported to
+ * The phone's parent line says what the web's says and taps where the web's clicks go: the word
+ * Parent, then a title that is clickable whenever there is a card to go to. The rule is ported to
  * Swift (ios-native/Walnut/Views/Org/OrgThreadLayers.swift `target`, `parentLines`), so the words and
  * the shape of the rule are compared here, read from the sources, where a land runs it.
  *

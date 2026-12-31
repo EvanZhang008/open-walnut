@@ -1,12 +1,10 @@
 /**
  * A menu row is one drawn icon and one line of words, never a typed character in the icon slot.
  *
- * 2026-11-23, the user on the composer + menu (its @, / and three dots drawn as outlined key caps, the
- * other rows plain icons): one icon and one text on every row, no box. The same class held twenty
- * rows across ten files: a check box, a circle, arrows and a fork sign in the task menu, plus,
- * minus, a square and a return arrow in Team, quote marks, #, an arrow, a star, a dot, a circle
- * arrow, a cross, a pencil and a bin elsewhere, and the + menu's @, / and up arrow (that one
- * written as an escape, so the scan reads escapes too).
+ * Every row has one icon and one text, with no box around the icon, so the rows of a menu read as
+ * one set. Typed characters (@, /, #, arrows, a check box, a star, a cross) differ in size and
+ * weight from drawn icons and look out of place beside them. A typed character can also be
+ * written as an escape, so the scan reads escapes too.
  *
  * Found from the source, so a new menu row with a typed glyph fails here:
  *   1. every icon slot of a menu row (a class like task-kebab-icon, chat-plus-menu-key,
@@ -90,11 +88,11 @@ describe('menu rows: one drawn icon and one line of words', () => {
     expect(found).toEqual([]);
   });
 
-  // 2026-11-26: the phone's session rows, a narrow header's "..." rows, the sync rows and the board
-  // card menu drew their words with no icon at all, beside rows that had one. Every action row of a
-  // menu (a task-kebab-item, chat-plus-menu-item or task-pin-opt element) holds a drawn icon; the Pin
-  // flyout's Customize and Done rows once stood bare under tier rows that drew one. Not action rows: an
-  // info line, a pick list's option (its check mark is its sign), a row led by its switch, a group.
+  // Every action row of a menu (a task-kebab-item, chat-plus-menu-item or task-pin-opt element) holds
+  // a drawn icon, since a row of bare words beside rows with icons breaks the menu's alignment. This
+  // covers the phone's session rows, a narrow header's "..." rows, the sync rows, the board card menu
+  // and the Pin flyout's Customize and Done rows. Not action rows: an info line, a pick list's option
+  // (its check mark is its sign), a row led by its switch, a group.
   const NOT_ACTION_ROW = /\btask-kebab-info\b|\bwn-pick-row\b|role="(?:option|menuitemradio|group)"|<ToggleSwitch\b/;
   const DRAWS_ICON = /task-kebab-icon|chat-plus-menu-key|wn-context-menu-icon|<svg\b|<Icon\b|\bICON_\w+|\b[A-Z][A-Z_]*_ICON\b|\w+Icon\b|\.icon\b|data-fit-icon/;
 
@@ -124,7 +122,7 @@ describe('menu rows: one drawn icon and one line of words', () => {
     const more = files.find((f) => f.rel === 'components/sessions/SessionHeaderMore.tsx')!.src;
     expect(more.match(/<MirroredIcon\b[^>]*\bfallback=/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
     // A narrow session header's chips draw only their words, so copying finds nothing: every chip
-    // and window item names its own icon (2026-11-26: Terminal and Board drew an empty slot).
+    // and window item names its own icon, or its slot would be empty.
     const fitSrc = files.find((f) => f.rel === 'components/sessions/useSessionHeaderFit.ts')!.src;
     const items = [...fitSrc.matchAll(/^\s*(\w+): \{ kind: '(chip|window)'/gm)].map((m) => m[1]);
     expect(items.length, 'the scan finds the header items').toBeGreaterThanOrEqual(8);

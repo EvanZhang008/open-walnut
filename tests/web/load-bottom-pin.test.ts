@@ -1,9 +1,9 @@
 /**
  * The chat's load-window bottom pin (web/src/components/sessions/load-bottom-pin.ts) puts the box at
  * its bottom each frame while its first load settles, and reads nothing while a page switch is in
- * flight: one read there laid the page out before the frame that drew the switch (2026-12-15, Org >
- * Home on a page as heavy as his, the leaving Org chat's pin, 1 or 2 reads in a switch in some
- * rounds, in both engines). The guard for the switch as a whole lists no read of it:
+ * flight: one read there lays the page out before the frame that draws the switch (for example Org >
+ * Home on a heavy page, where the leaving Org chat's pin is still running, in both engines). The
+ * guard for the switch as a whole lists no read of it:
  * tests/e2e/browser/home-to-org-commit-reads.ts PAINT_READERS.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'

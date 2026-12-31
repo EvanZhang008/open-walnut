@@ -1,14 +1,13 @@
 /**
  * Every card and notice in front of the user has a visible close: the one ×, NoticeClose.
- * 2026-11-22, a quick bar card stayed on screen with no × to dismiss it; 2026-11-23, a question card
- * over a session chat could not be folded away. standard.md "Cards" holds the rule.
+ * Without it a quick bar card stays on screen with nothing to dismiss it, and a question card over a
+ * session chat cannot be folded away. standard.md "Cards" holds the rule.
  *
  * This fails when:
  *  - a NoticeCard, PanelNotice or AskCardFrame is drawn without its `onClose` (or a NoticeClose inside);
  *  - an element of its own markup whose root class names a notice (-banner, -notice, -toast, -alert,
  *    -callout, -receipt) has no close in it (tests/web/notice-close-scan.ts finds them all);
- *  - a notice the scan cannot recognise by its class (listed in NAMED, from the audit's inventory of
- *    2026-11-27) loses its close;
+ *  - a notice the scan cannot recognise by its class (listed in NAMED) loses its close;
  *  - the × stops being the one NoticeClose, or the parts stop drawing it.
  * A member that is not a card or notice, or is closed by the card around it, is listed in NOT_A_CARD
  * with why; that list only shrinks.
@@ -24,7 +23,7 @@ import { ROOT, allMembers, sources } from './notice-close-scan';
 /**
  * Live lines (role="alert" or "status") with no × of their own, per file: the words a form or a pane
  * says in place (a field's error, "Saving…", a check's result), which clear when their state does. They
- * are lines, not cards, so they were recorded as they were on 2026-11-27; the count per file only goes
+ * are lines, not cards, so the baseline file records how many each file has; the count per file only goes
  * down. A new one fails: give it NoticeClose, or, when it is a form's line, record it with
  * NOTICE_CLOSE_RECORD=1 and say why in the change.
  */
@@ -52,7 +51,7 @@ const NOT_A_CARD: Record<string, string> = {
 
 /**
  * `file:name` of a card that has no × while what it shows is still on, and why. The rule's one
- * exception (2026-12-27, the user's decision on the voice card's design): closing the card would hide
+ * exception: closing the card would hide
  * that the microphone is open, so the way to be rid of it is its own "Turn off voice", and the card it
  * leaves has its ×. Not a list to add to: a notice that can be closed without hiding something
  * that is still running gets its × like every other.

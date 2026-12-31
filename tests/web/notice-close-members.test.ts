@@ -1,5 +1,5 @@
-// What some cards' × does (2026-11-27, the user's rule: every card or notice in front of him has a
-// visible close): an approval's × never answers it, and a crashed region's × folds its error, keeping Retry.
+// What some cards' × does (every card or notice shown over the page has a visible close, so none can
+// get stuck there): an approval's × never answers it, and a crashed region's × folds its error, keeping Retry.
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createElement } from '../../web/node_modules/react/index.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'

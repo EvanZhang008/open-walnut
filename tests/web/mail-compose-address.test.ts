@@ -301,8 +301,8 @@ describe('a reply from a listing that names people only', () => {
   });
 
   it('a reply to the account\'s own mail goes to the people it went to, never to nobody', () => {
-    // REGRESSION (2026-12-24): the newest mail of a conversation was the user's own answer, and Reply
-    // opened with an empty `To`, because the sender is the one address a reply leaves out.
+    // The newest mail of a conversation can be the account's own answer. A reply leaves out the
+    // account's address, so taking only the sender here would open Reply with an empty `To`.
     const own = {
       ...FILLED,
       from: { name: 'Birch, Sam', address: 'Birch@example.test' },

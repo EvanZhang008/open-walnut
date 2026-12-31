@@ -3,9 +3,9 @@
  * cards draws a grey ground with white cards (`CardPage` + `.page-card`), a page you work in keeps
  * the white ground.
  *
- * 2026-11-26, the UI audit on the user's data at 1512 wide: Apps and Settings drew white cards on
- * #F5F5F7, while Agents, Commands and Routines drew bordered cards on white with their content at
- * the left. 2026-11-29, the user picked plan A on the audit's card: "方案 A：都用灰底白卡".
+ * The card pages (Apps, Settings, Agents, Commands and Routines) share one look: white cards on the
+ * grey ground, never bordered cards on white with their content at the left, so a switch between
+ * them does not change the ground.
  *
  * Every page the router draws is enumerated from the source (the core apps' screens in
  * core-apps-lazy.tsx and every routed page in App.tsx), so a new page fails here until it is named

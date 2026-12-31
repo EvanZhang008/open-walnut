@@ -1,8 +1,8 @@
 /**
  * The Task view of an Org node (web/src/components/org/org-task-tabs.ts): four tabs named like
  * the home panel's status sections, each task in the tab of its own user status, the Needs you
- * tab holding the node's asks and its results and answers to look at (no To read tab,
- * 2026-11-03), a snoozed task never there (2026-10-31, the user).
+ * tab holding the node's asks and its results and answers to look at (there is no To read tab),
+ * a snoozed task never there, since it waits for its date and asks nothing until then.
  */
 import { describe, it, expect } from 'vitest'
 import type { Task } from '../../src/core/types.js'
@@ -24,7 +24,7 @@ const tasks: Task[] = [
   t('wl', 'Walnut', 'IN_PROGRESS', { org_role: 'lead', title: 'Walnut lead', user_status: { state: 'working', now: 'Planning' } }),
   t('ask', 'Walnut', 'NEED_ACTION', { user_status: { state: 'needs', source: 'session', ask: 'Pick a layout' } }),
   t('run', 'Walnut', 'IN_PROGRESS', { user_status: { state: 'working', now: 'Writing the parser' } }),
-  // To read: nothing asked, only its result (2026-11-02); an older server stored it as Waiting with toRead.
+  // To read: nothing asked, only its result; an older server stored it as Waiting with toRead.
   t('rd', 'Walnut', 'NEED_ACTION', { user_status: { state: 'read', toRead: 'result', waitingOn: 'The result is ready' } }),
   t('rd-old', 'Walnut', 'NEED_ACTION', { updated_at: at(2), user_status: { state: 'waiting', toRead: 'answer', waitingOn: 'It answered your question' } }),
   // Snoozed: the status says Waiting with its date (the one place, src/core/user-status.ts).
@@ -89,7 +89,7 @@ describe('the Task view tabs', () => {
   })
 
   it('what is in front of the user opens, what waits or is done folds, and a flip turns one over', () => {
-    // Only what needs the user and what he watches open by default; Working folds like the rest.
+    // Only the Needs you and Watching sections open by default; Working folds like the rest.
     expect(ORG_RAIL_TABS.filter((t) => sectionOpen(t, []))).toEqual(['watching', 'needs'])
     expect(sectionOpen('working', ['working'])).toBe(true)
     expect(sectionOpen('done', ['done'])).toBe(true)

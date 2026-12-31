@@ -1,18 +1,18 @@
 /**
- * A move his own action caused never waits behind a dot (experiment threads_feed_stable, finding of
- * 2026-12-23: a card he pressed Unsnooze on vanished and stood behind a dot above Working until he
- * clicked it). His actions are known where every write of the page passes (web/src/api/
+ * A move the user's own action caused never waits behind a dot (experiment threads_feed_stable):
+ * otherwise a card would vanish on Unsnooze and stand behind a dot above Working until clicked.
+ * The user's actions are known where every write of the page passes (web/src/api/
  * own-thread-writes.ts, noted by web/src/api/client.ts `request`), and the feed reads them through
- * the same `free` path as a card he landed himself (web/src/components/org/useFeedHold.ts
+ * the same `free` path as a card the user landed (web/src/components/org/useFeedHold.ts
  * waitingIn, orHisOwn):
  *
  *  - which threads a write names: in its address, in what it sends, in its answer for a write to a
  *    Threads list (the server says which cards it moved), the card of the letter it is addressed
- *    to; nothing for a write that is no thread's, and NEVER every card (2026-12-23: any list or
- *    letter write the page made, a letter marked read as he scrolled, freed every card for 8 s, so
- *    a card another task sent then was drawn among the cards he saw with no dot);
+ *    to; nothing for a write that is no thread's, and NEVER every card (the page
+ *    makes list and letter writes by itself, such as a read mark on scroll; if one freed every card,
+ *    a card another task sends then would be drawn among the visible cards with no dot);
  *  - how long: from the write until OWN_MOVE_MS after its answer;
- *  - on a fake layout: the card he acted on lands at once at a place where someone else's waits;
+ *  - on a fake layout: the card the user acted on lands at once at a place where someone else's waits;
  *  - a neighbour that moved in the same commit is not measured by (stayedIn): a card below the view
  *    that goes to the top beside a new card does not make the new card read as below the view.
  * Invented garden data.
@@ -65,7 +65,7 @@ describe('the threads a write of his names (threadsNamed)', () => {
   it('a write that is no thread\'s names nothing', () => {
     expect(threadsNamed('/api/tasks/t-1', { title: 'Beds' })).toEqual([])
     expect(threadsNamed('/api/sessions/s-1/side-threads/x/archive')).toEqual([])
-    expect(threadsNamed('/api/v1/sessions/s-1/send', { text: 'the youth-hostel has 12 beds' })).toEqual([])
+    expect(threadsNamed('/api/v1/sessions/s-1/send', { text: 'the north-facing plot has 12 beds' })).toEqual([])
   })
 })
 

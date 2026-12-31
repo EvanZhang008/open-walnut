@@ -1,7 +1,7 @@
 /**
  * A test run does not use the person's speech engine (src/web/middleware/stt-test-run.ts).
- * 2026-12-27: a voice test rig sent 1,324 clips to the user's own Walnut, marked as a test run,
- * and the engine the person talks through read them all.
+ * A voice test can send many clips, and each one the engine reads takes time from the person who
+ * talks through it, so a request marked as a test run is refused before it reaches the engine.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'

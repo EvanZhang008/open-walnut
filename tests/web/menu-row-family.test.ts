@@ -1,9 +1,9 @@
 /**
  * One row, one key-hint footer, one open trigger for every menu (web/src/styles/overlay-family.css).
  *
- * 2026-11-23, the UI audit: 54 menus drew their one-line rows at eleven heights from 24 to 36 px; four
- * key-hint footers had four paddings, three type sizes and filled, outlined and bare keys; two menu
- * triggers stayed grey while their menu was open, where the others turn on.
+ * Without one shared rule, menus drift apart: one-line rows get different heights, key-hint footers get
+ * different paddings, type sizes and key styles (filled, outlined, bare), and some menu triggers stay
+ * grey while their menu is open, where the others turn on.
  *
  *   1. Every row class of a hand-built `wn-menu` box is in the family's row list (one height,
  *      --overlay-row-height), or named below with why it is not one line of words.
@@ -11,18 +11,17 @@
  *   3. Every button that opens a menu or popover (its ref is the anchor or trigger the surface is placed
  *      against) says so with aria-haspopup, so the button family draws it on while open.
  *   4. Under the pointer, and under the keyboard's highlight, a row is the one light grey (--bg-hover) in
- *      every menu. 2026-12-12, the UI audit: the task menus, the shared context menu, the + and send
- *      menus and the vault's menus answered in the accent tint, the agent and command card menus in
- *      --bg-secondary, the pickers and the other menus in --bg-hover. The user's pick, 2026-12-15: all
- *      of them the light grey, with blue left to the current value (the Picked row's name). The
+ *      every menu: the task menus, the shared context menu, the + and send menus, the vault's menus,
+ *      the agent and command card menus, the pickers and the rest. No menu answers in the accent tint
+ *      or --bg-secondary, because blue is left to the current value (the Picked row's name). The
  *      scan reads the stylesheets of web/src; a plugin's styles (strings in its own source) are not in it.
  *   5. A row has the family's corner wherever it stands in a menu: the corner rule names the row list
- *      class for class. 2026-12-23, a sweep of the session panel's menus: the corner was given to
- *      role'd rows and to direct children only, so the task menu's group toggles and the rows a group
- *      opens (plain buttons inside the group) answered the pointer with a square fill.
+ *      class for class. A corner given only to role'd rows and direct children misses the task
+ *      menu's group toggles and the rows a group opens (plain buttons inside the group), which then
+ *      answer the pointer with a square fill.
  *   6. A row that holds the keyboard's focus is that grey with the family's 2 px accent ring inside
- *      it, by one rule of the family. 2026-12-24, the UI audit: a focused row was the browser's own
- *      thin dark ring in 24 menus, the grey alone in three, an accent ring with no grey in four (two of
+ *      it, by one rule of the family. Without it, a focused row is the browser's own
+ *      thin dark ring in some menus, the grey alone in others, an accent ring with no grey in four (two of
  *      them outside the row, where a menu clips it) and the text colour's ring in the model and mode
  *      menus. No sheet draws a focused row another way.
  *   7. A row that deletes answers the pointer and the keyboard in one red tint (--error-subtle, the

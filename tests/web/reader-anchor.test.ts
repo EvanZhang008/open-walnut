@@ -2,8 +2,8 @@
  * The reader's place in a session chat is held across everything that changes the rows
  * (web/src/components/sessions/reader-anchor.ts useReaderAnchor).
  *
- * 2026-12-12: each cause of late growth had a hold of its own, and what had none moved the line a
- * reader read (a row 200 px taller: 200 px; a picture: 152 px; two thread cards: 115 px). The
+ * One hold covers every cause of late growth (a taller row, a picture, thread cards): with a hold
+ * per cause, any cause that has none moves the line being read by the full growth. The
  * browser spec (tests/e2e/browser/chat-late-growth.spec.ts) holds the flows; these hold the rules no
  * browser run meets every time (what the place is: reader-anchor-place.test.ts):
  *   - the place is put back after a commit and when a row changes size by itself;
@@ -484,9 +484,9 @@ describe('useReaderAnchor', () => {
   });
 
   it('a jump made while the chat is not reading has its target read on the first frame the chat reads again, with no scroll or commit to tell of it', async () => {
-    // 2026-12-13, WebKit, the user's chat copy: the window of drawn rows was still stepping to the
-    // target when the jump's one scroll came, nothing told of the chat reading again, and a row
-    // that grew above the target four seconds later moved it 160 px.
+    // In WebKit the window of drawn rows can still be stepping to the target when the jump's one
+    // scroll comes. Nothing then tells of the chat reading again, so without a look on each frame
+    // a row that grows above the target later moves it by the full growth.
     const c = sixRows();
     let reading = false;
     const { put, anchor } = await mount(c, { reading: () => reading });

@@ -96,7 +96,7 @@ describe('a decision the human has read', () => {
     expect(decisionGraceEndsAt(archived)).toBeNull();
   });
 
-  it('is five minutes (the number the user asked for)', () => {
+  it('has a grace window of five minutes, so a letter just read stays listed for a while', () => {
     expect(DECISION_SEEN_GRACE_MS).toBe(5 * 60 * 1000);
   });
 

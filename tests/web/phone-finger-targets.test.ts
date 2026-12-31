@@ -2,17 +2,16 @@
  * On a phone every shared control takes a finger (C19: 44 px each way, in hit testing), from ONE
  * rule at its definition, not screen by screen.
  *
- * 2026-11-27, the UI audit at 390 px on the user's data: 63 of 210 taps on the first screens were
- * 36 px or less (Org's keys and rows, the Agents and Commands cards' menu keys, Memory's rows, the
- * Time page's tabs, segments and keys, an Apps card's switch), while Home, Calendar, Routines and
- * Settings passed only because each had its own phone rules. The keys (buttons.css), tabs,
- * segments, disclosures, switches and chips (choice-controls.css) each have one phone rule now.
+ * With phone rules kept per screen, a screen without its own copy falls to 36 px or less at a
+ * 390 px width (keys, rows, card menu keys, tabs, segments, switches), and a new screen starts out
+ * too small. So the keys (buttons.css), tabs, segments, disclosures, switches and chips
+ * (choice-controls.css) each have one phone rule.
  *
- * This holds three things a browser walk (tests/e2e/browser/phone-finger-targets.spec.ts) cannot:
+ * This holds what a browser walk (tests/e2e/browser/phone-finger-targets.spec.ts) cannot:
  * - each family's phone rule is there and reaches 44 px;
  * - the key's touch outset is its ::before, so a key that draws a ::before of its own (a badge, a
  *   detail line) would have that drawing moved and stretched: every ::before on a key is listed here;
- * - the switch's phone size lives at its definition only (Settings and Routines each had a copy);
+ * - the switch's phone size lives at its definition only (no screen keeps a copy);
  * - no screen's rule draws an icon key 44 px tall on its 24 or 28 px width (a capsule): its 44 px
  *   is the family's target.
  */

@@ -60,22 +60,22 @@ describe('quick input: Main reply follow', () => {
     expect(f.ended()).toBe(true)
   })
 
-  // 2026-12-02: a reply the reply-language check may send back (core/sessions/reply-sent-back.ts) is
+  // A reply the reply-language check may send back (core/sessions/reply-sent-back.ts) is
   // held while it streams (lib/reply-language-live.ts): the box never shows it, and the words of the
-  // turn before it stay (a reset dropped them too).
-  it('a reply sent back for its language never shows; the words before it in his language stay, the rewrite is the reply', async () => {
+  // turn before it stay (a reset would drop them too).
+  it('a reply sent back for its language never shows; the words before it in the set language stay, the rewrite is the reply', async () => {
     holdScript = 'han'
     try {
       const f = follow()
       f.follower.bind(SID, { fresh: true })
-      // "Deployed, every check passed." in the user's script, as escapes.
-      const zh = '\u5df2\u7ecf\u4e0a\u7ebf\uff0c\u6bcf\u9879\u68c0\u67e5\u90fd\u901a\u8fc7\u4e86\u3002'
-      // 2026-12-02: a progress line in another language never shows (his setting names progress lines too).
-      emit(EventNames.SESSION_TEXT_DELTA, { delta: 'Let me read the deploy log first, then I will report back.', msgId: 'm00' })
+      // "The flowers are watered, every seedling bed is soaked." in Han script, as escapes.
+      const zh = '\u82b1\u5df2\u6d47\u6c34\uff0c\u6bcf\u5757\u82d7\u5e8a\u90fd\u6e7f\u900f\u4e86\u3002'
+      // A progress line in another language never shows: the language setting covers progress lines too.
+      emit(EventNames.SESSION_TEXT_DELTA, { delta: 'Let me read the garden log first, then I will report back.', msgId: 'm00' })
       emit(EventNames.SESSION_TOOL_USE, { toolName: 'Bash', toolUseId: 't0', input: { command: 'ls', description: 'List' } })
       emit(EventNames.SESSION_TEXT_DELTA, { delta: zh, msgId: 'm0' })
       emit(EventNames.SESSION_TOOL_USE, { toolName: 'Bash', toolUseId: 't1', input: { command: 'cat log', description: 'Read the log' } })
-      emit(EventNames.SESSION_TEXT_DELTA, { delta: 'The deploy went out and every check passed on production today.', msgId: 'm1' })
+      emit(EventNames.SESSION_TEXT_DELTA, { delta: 'The garden got watered and every seedling bed was soaked today.', msgId: 'm1' })
       emit(EventNames.SESSION_REPLY_SENT_BACK, { msgIds: ['m1'] })
       emit(EventNames.SESSION_TEXT_DELTA, { delta: ' Late held words.', msgId: 'm1' })
       emit(EventNames.SESSION_TEXT_DELTA, { delta: zh, msgId: 'm2' })
@@ -88,8 +88,8 @@ describe('quick input: Main reply follow', () => {
         { type: 'text', delta: zh },
         { type: 'result', text: `${zh}${zh}` },
       ])
-      expect(JSON.stringify(f.lines)).not.toContain('deploy went out')
-      expect(JSON.stringify(f.lines)).not.toContain('deploy log')
+      expect(JSON.stringify(f.lines)).not.toContain('garden got watered')
+      expect(JSON.stringify(f.lines)).not.toContain('garden log')
     } finally {
       holdScript = null
     }
@@ -100,13 +100,13 @@ describe('quick input: Main reply follow', () => {
     try {
       const f = follow()
       f.follower.bind(SID, { fresh: true })
-      emit(EventNames.SESSION_TEXT_DELTA, { delta: 'The deploy went out and every check passed on production today.', msgId: 'm1' })
+      emit(EventNames.SESSION_TEXT_DELTA, { delta: 'The garden got watered and every seedling bed was soaked today.', msgId: 'm1' })
       expect(f.lines).toEqual([])
-      emit(EventNames.SESSION_RESULT, { result: 'The deploy went out and every check passed on production today.' })
+      emit(EventNames.SESSION_RESULT, { result: 'The garden got watered and every seedling bed was soaked today.' })
       await settled()
       expect(f.lines).toEqual([
-        { type: 'text', delta: 'The deploy went out and every check passed on production today.' },
-        { type: 'result', text: 'The deploy went out and every check passed on production today.' },
+        { type: 'text', delta: 'The garden got watered and every seedling bed was soaked today.' },
+        { type: 'result', text: 'The garden got watered and every seedling bed was soaked today.' },
       ])
     } finally {
       holdScript = null

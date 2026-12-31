@@ -2,9 +2,9 @@
  * What the overlay family (web/src/styles/overlay-family.css, standard.md "Overlays") calls a floating
  * surface off the family, counted per file. Used by overlay-family-ratchet.test.ts.
  *
- * 2026-11-21, the UI audit: 159 files portalled a menu, popover, hover card, tooltip or dialog to
- * <body>, with 7 radii, 42 shadow strings, 17 z-index values, 10 scrim alphas and four ways to
- * close (useOverlayLayer, useModalOverlay, useOutsidePress, about 98 hand-rolled Escape listeners).
+ * Many files portal a menu, popover, hover card, tooltip or dialog to <body>. Without one family each
+ * picks its own radius, shadow, z-index, scrim alpha and way to close (useOverlayLayer,
+ * useModalOverlay, useOutsidePress or a hand-rolled Escape listener), so the surfaces drift apart.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,9 +18,9 @@ export const FAMILY = ['wn-overlay', 'wn-menu', 'wn-dialog', 'wn-scrim', 'wn-tip
 /** Families of their own, owned elsewhere: the notice card (NoticeCard) and the glass materials. */
 const OTHER_FAMILIES = ['wn-notice', 'wn-glass', 'wn-glass-fill', 'wn-glass-frost'];
 /** A kind of floating surface owned elsewhere. The glass classes are a material, never a kind: a glass
- *  overlay still takes its kind's class for its corner and its layer (2026-11-22: the Voice Accuracy
- *  recording dialog carried only `wn-glass`, counted as on the family, and its scrim, with no layer,
- *  opened under the phone's top bar, which took the Close button's clicks). */
+ *  overlay still takes its kind's class for its corner and its layer (a dialog that carries only
+ *  `wn-glass` has a scrim with no layer, which opens under the phone's top bar, and the bar then
+ *  takes the Close button's clicks). */
 const OTHER_KINDS = ['wn-notice'];
 
 /** Is a portal's overlay (the classes of its first two elements) off the family? A dialog panel
@@ -68,7 +68,7 @@ export const NOT_OVERLAY: Record<string, string> = {
   'components/common/Lightbox.tsx': 'an image viewer: a dark stage of its own, not a dimming scrim (useModalOverlay closes it)',
   'components/notes/NoteZoom.tsx': 'an image viewer: a dark stage of its own, not a dimming scrim (useModalOverlay closes it)',
   'apps/mail/MailAttachmentViewer.tsx': 'an attachment viewer: a dark stage of its own (useModalOverlay closes it)',
-  'components/common/FileContentView.tsx': 'the full-screen file view (the backdrop the user chose, 2026-11-02), like useFullscreen',
+  'components/common/FileContentView.tsx': 'the full-screen file view (it keeps a backdrop of its own), like useFullscreen',
   'components/common/NotificationPanel.tsx': 'the inbox panel docked to the sidebar, full height, not a popover',
   'components/sessions/PromptCards.tsx': 'the phone plan layer (phone-layout.css owns its look)',
   'components/common/DialogResizeEdges.tsx': 'the resize strips on the edges of the open dialog (a drag handle of that dialog, not a surface)',

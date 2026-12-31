@@ -1,7 +1,7 @@
 /**
- * His pick on a decision can be changed at once, whatever else stands on its card (2026-12-27: with an answer beside it he had not
- * read, every choice went dead at his pick until the page was drawn anew). A card greyed whole was drawn from its live row, which
- * says he picked; one where the decision alone is greyed is drawn as at his press, and nothing on it said another option was still his.
+ * A pick on a decision can be changed at once, whatever else stands on its card: an unread answer beside it must not leave every
+ * choice dead until the page is drawn anew. A card greyed whole is drawn from its live row, which records the pick; one where the
+ * decision alone is greyed is drawn as at the press, so it must itself say that another option can still be picked.
  * Every state of a card, in the list and by conversation: the store's own writes, the list's own hook, the card every list draws. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
@@ -77,7 +77,7 @@ const keptOpen = ({ ask: _ask, askId: _id, options: _options, needsAt: _at, ...t
   ...t, state: 'working', reply: 'The mulch is on its way.', replyAt: at(28), updatedAt: at(28), messages: t.messages.map((m: Loose) => ({ ...m, replies: m.replies.map((r: Loose) => (r.kind === 'ask' ? { ...r, ...LEFT } : r)) })),
 })
 const beds = (more: object = {}) => his(1, 190, 'How do the beds look?', [said(1, 'A1', 120, 'The beds are dug over.', more)])
-/** What stands on the card beside the decision on the tub that he picks on. */
+/** What stands on the card beside the decision on the tub that is picked on. */
 const STATES: Record<string, () => Loose> = {
   'nothing else': () => card(TUB, POTS, []),
   'an answer he read': () => card(TUB, POTS, [beds({ acted: { how: 'ack', at: at(100) } })]),

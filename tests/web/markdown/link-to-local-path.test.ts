@@ -21,9 +21,9 @@ import { growth } from '../../helpers/wall-clock-cures';
 const ABS = '/Users/alice/hub/src/pkg/seedcatalog/seedcatalog.go';
 const CWD = '/repo';
 // CJK test data as escapes: U+FF08/U+FF09 are the full-width parentheses around
-// the link, U+51E0... is the surrounding prose.
-const CJK_BEFORE = '\u51E0\u5929\u4E4B\u5185\u5C31 timer+\u5199\u5B8C\uFF08';
-const CJK_AFTER = '\uFF09\uFF0C\u800C\u540C\u4E00\u4E2A bed';
+// the link, U+9762... is the surrounding prose.
+const CJK_BEFORE = '\u9762\u5305\u623F\u91CC\u7684 timer+\u8BF4\u660E\uFF08';
+const CJK_AFTER = '\uFF09\uFF0C\u82B1\u56ED\u91CC\u7684 bed';
 
 /** Number of anchor OPEN tags in a rendered string. */
 const anchors = (html: string) => (html.match(/<a[\s>]/gi) ?? []).length;

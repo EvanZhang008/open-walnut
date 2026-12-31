@@ -1,7 +1,7 @@
 /**
- * A question's answer and the pictures put with it reach the AI as ONE message (2026-11-03, the
- * user's direction: the answer and its pictures go to the AI as the same message, so the AI never
- * first replies that it sees no picture). The answer is the AskUserQuestion tool's result, so the server puts the pictures in
+ * A question's answer and the pictures put with it reach the AI as ONE message: pictures sent
+ * separately would arrive after the answer, and the AI could first reply that it sees no picture.
+ * The answer is the AskUserQuestion tool's result, so the server puts the pictures in
  * that same result (src/core/answer-pictures.ts withAnswerPictures). Both clients send them in the
  * answer's own request, and nothing sends them as a message after it.
  *

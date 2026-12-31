@@ -12,7 +12,7 @@ const root = document.querySelector('section') as unknown as HTMLElement, el = (
 /** Card b is drawn as one line yet: it holds three to acknowledge. */
 const reads = new Map([['a', 2], ['b', 3], ['c', 1]]), asks = new Map([['a', 1], ['c', 1]]), cards = ['a', 'b', 'c']
 
-describe('which one he is at', () => {
+describe('which one the user is at', () => {
   it('goes down the page by the list the walk uses, a card not drawn yet with all it holds', () => {
     const stops = stopsOf(root, cards, reads, 'read')
     expect(['a1', 'a2', 'c1'].map((id) => turnOf(stops, el(id), reads))).toEqual([1, 2, 6])
@@ -22,8 +22,8 @@ describe('which one he is at', () => {
     expect(['aq', 'cq'].map((id) => turnOf(stops, el(id), asks))).toEqual([1, 2])
     expect(turnOf(stops, el('a1'), asks), 'none of them').toBe(0)
   })
-  // 2026-12-29: he picked on the first card, went on to the second, and a number took him back to the first and changed his answer.
-  it('never stops at a decision he answered in this visit, alone on its card or with the whole of it', () => {
+  // A number key acts on the marked decision, so a walk that stops at an answered one would let the next number change that answer.
+  it('never stops at a decision answered in this visit, alone on its card or with the whole of it', () => {
     const own = (id: string, stay = '') => `<li class="org-thread-box is-decision" data-kind="decision" ${stay} id="${id}"></li>`
     const page = parseHTML(`<section>${card('d', own('d1', 'data-ack-stay-box=""') + read('d2'))}${card('e', own('e1'))}<div data-ack-stay="">${card('f', own('f1'))}</div></section>`).document.querySelector('section') as unknown as HTMLElement
     expect(stopsOf(page, ['d', 'e', 'f'], new Map([['e', 1]]), 'decide').map((s) => s.el?.id)).toEqual(['e1'])

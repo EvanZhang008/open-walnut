@@ -6,17 +6,16 @@
  * browser cancels, voice mode may open the same device a second time with all
  * of the browser's processing off (the stop word is listened for in it).
  *
- * 2026-11-01, the user on the Mac app: the mic went silent while he talked and
- * came back seconds later. In WebKit, echo cancellation runs the capture
+ * With echo cancellation on, a mic in WebKit (the Mac app included) can go
+ * silent mid-speech and come back seconds later. WebKit runs the capture
  * through Apple's voice processing unit, which builds an aggregate device from
  * the input and output devices and rebuilds it whenever the output changes (any
- * app starting or stopping sound) or a Bluetooth headset switches profile. The
- * user's Mac app logged "Unable to build a valid aggregate after 10 tries" at
- * the recordings that lost seconds of audio; a test copy of the Mac app with
- * AirPods as input stalled mid-recording when another app started playing,
- * and stopped stalling with echo cancellation off. A new capture that leaves
- * it on brings the stall back, so this test lists every call that opens one
- * (openCapture, web/src/utils/capture-open.ts; found by capture-open-scan.ts).
+ * app starting or stopping sound) or a Bluetooth headset switches profile. A
+ * failed rebuild logs "Unable to build a valid aggregate after 10 tries" and
+ * the recording loses audio; with echo cancellation off there is no stall. A
+ * new capture that leaves it on brings the stall back, so this test lists every
+ * call that opens one (openCapture, web/src/utils/capture-open.ts; found by
+ * capture-open-scan.ts).
  */
 import { describe, it, expect } from 'vitest';
 import { conversationAudioConstraints, DICTATION_AUDIO_CONSTRAINTS, unprocessedAudioConstraints } from '../../web/src/utils/mic-constraints.js';
@@ -62,8 +61,8 @@ describe('mic constraints', () => {
     for (const blinkSign of [false, true]) expect(conversationAudioConstraints(renderingEngine(ua), blinkSign)).toBe(DICTATION_AUDIO_CONSTRAINTS);
   });
 
-  // 2026-12-21, the user in Chrome on a Mac, through its own speakers: the mic read the answer as loud
-  // as the output itself on every answer, and talking over it was heard only close to the mic.
+  // Without echo cancellation, a mic beside the computer's own speakers can pick up the answer as loud as
+  // the output itself, and speech over the answer is then heard only close to the mic.
   it('voice mode in a Chromium browser asks for echo cancellation, with noise suppression and gain control', () => {
     expect(conversationAudioConstraints(renderingEngine(UA.chrome), true)).toMatchObject({ echoCancellation: true, noiseSuppression: true, autoGainControl: true });
   });

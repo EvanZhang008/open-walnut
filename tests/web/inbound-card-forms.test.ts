@@ -4,11 +4,12 @@
  * sent message does: who (a task pill when there is one), a one-line title, a
  * summary of two lines at most, "Details" folded (MessageCard.tsx).
  *
- * Seen 2026-11-10: in a lead's chat five notices drew open above the user's own
- * message. A message folds the same way as the regular collapse: its own row
- * shows only which chat it is to, and the title and summary, which may take 2
- * lines. It also stays folded inside the turn's larger collapse; only the
- * conversation text the AI returns at the end of the turn stands outside it.
+ * Received messages must not draw open, because several in a row would push the
+ * typed message out of view. A message folds the same way as the regular
+ * collapse: its own row shows only which chat it is to, and the title and
+ * summary, which may take 2 lines. It also stays folded inside the turn's larger
+ * collapse; only the conversation text the AI returns at the end of the turn
+ * stands outside it.
  *
  * The kinds are read from the envelope type, so a new kind fails here until it
  * has a sample that renders folded with that head, and lands in a fold.

@@ -3,8 +3,8 @@
  * thread card's Reply row) holds that block's top, not the field's, for as long as the field is there
  * (web/src/components/sessions/reader-anchor.ts `press`).
  *
- * 2026-12-13: Enter made the field the held place, and his words drawn above it in the card moved the
- * whole card up by their height (99 px in the browser walk, chat-thread-card-reply.spec.ts).
+ * If Enter made the field the held place, the sent words drawn above it in the card would move the
+ * whole card up by their height (browser walk: chat-thread-card-reply.spec.ts).
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, act, useLayoutEffect } from '../../web/node_modules/react/index.js';
@@ -69,12 +69,12 @@ describe('a send from a field in a block that draws it', () => {
     return { put, draw };
   }
 
-  it('his words drawn above the field leave the block where it stands, while the field is there', async () => {
+  it('sent words drawn above the field leave the block where it stands, while the field is there', async () => {
     const c = sixRows();
     const field = cardWithField(c, true);
     const { put, draw } = await mount(c);
     enter(field);
-    // His words, drawn inside the card above the field: holding the field scrolled by 120.
+    // The sent words, drawn inside the card above the field: holding the field would scroll by 120.
     await draw(() => { c.above[3] = 120; });
     expect(put).toEqual([]);
     expect(c.state.scrollTop).toBe(1500);
@@ -89,10 +89,9 @@ describe('a send from a field in a block that draws it', () => {
     expect(put).toEqual([[20, 'commit']]);
   });
 
-  it('a block taller than the view, its top above it: his words drawn above the field still leave it where it stands', async () => {
-    // 2026-12-13, his long chat: the card was 769 px tall, its top 188 px above the view, and the
-    // middle line stood under the field. Held by the middle, his words moved the card up by their
-    // height (140 px; 99 px in the browser walk with a card 1334 px tall).
+  it('a block taller than the view, its top above it: sent words drawn above the field still leave it where it stands', async () => {
+    // When a tall card's top is above the view, the middle line can stand under the field. Held by
+    // the middle, the sent words would move the card up by their height.
     const c = chat([0, 1, 2, 3, 4, 5].map(six), 2000);
     // Row 3 from -200 to 400 on screen; the field on its fifth line at 200; the middle (400) in row 4.
     // (The model draws what lands in a row at that row's very top: under the block's top, above the field.)
@@ -105,8 +104,8 @@ describe('a send from a field in a block that draws it', () => {
   });
 
   it('a field scrolled off above the view at the Enter: what it sends lands above the view, and the middle is held as before', async () => {
-    // He typed, wheeled on to the next turn with the field still focused, then pressed Enter: held
-    // by the block's top, every line he sees would move down by his words' height.
+    // The field can keep focus while the reader scrolls on to the next turn and presses Enter: held
+    // by the block's top, every visible line would move down by the sent words' height.
     const c = chat([0, 1, 2, 3, 4, 5].map(six), 2500);
     // Row 3 from -700 to -100 on screen, its field at -300; the middle (400) in row 4.
     const field = cardWithField(c, true);

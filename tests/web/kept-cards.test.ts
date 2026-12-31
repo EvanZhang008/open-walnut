@@ -1,7 +1,7 @@
 /**
- * Only his Acknowledge folds a chat card (web/src/components/sessions/kept-cards.ts): a turn's "Worked for" fold
- * never takes its newest card of a thread. 2026-12-23, QA: a card that asked him while its turn went on left the
- * chat a second after he chose on it, folded as short words on the way. Invented garden data.
+ * Only an Acknowledge folds a chat card (web/src/components/sessions/kept-cards.ts): a turn's "Worked for" fold
+ * never takes its newest card of a thread. A card that asks a question while its turn still runs must stay in the
+ * chat after an answer is chosen on it, and must not be folded as short words on the way.
  */
 import { describe, expect, it } from 'vitest'
 import { cardRowsOf, liveCardKeys, turnCards, type CardReply } from '../../web/src/components/sessions/kept-cards'
@@ -98,7 +98,7 @@ describe('an older card of a thread, by what the server says of its reply', () =
     expect(outOfFold(one, one.stored)).toEqual(NEWS)
     expect(outOfFold(one, one.stored.map((r) => ({ ...r, acted: true })))).toEqual([NEWS[2]])
   })
-  // 2026-12-26: after a reload the card he had replied on was under "Sent 1 message", his words with it, whenever the threads were read before the rows were drawn.
+  // After a reload the threads can be read before the rows are drawn. A card with a reply on it must still stay out of the "Sent 1 message" fold, or the reply's words are hidden with it.
   describe('one that holds what he said stays: only his Acknowledge folds a card', () => {
     const read = turns.stored.map((r) => ({ ...r, acted: true }))
     const said = (m: object) => { const t = threadOf(read); return { ...t, messages: [...t.messages, { id: 'tm-00000000cf02', at: at(3_000), text: 'And the roses?', via: 'follow-up', by: 'human', ...m }] } }

@@ -1,9 +1,8 @@
 /**
- * No Needs you count without a card saying what it is (2026-10-31, the user, on a VP whose rail
- * read "Needs you 1" over "Its ask is in the chat."): every count of the Org page (a row's badge,
- * the CEO's summary, the detail's pill, the rail's tab) counts the same asks the rail draws as
- * cards, the node's own ask first and named for the node, and every card says what it asks and
- * when that was checked (or Not verified).
+ * No Needs you count without a card saying what it is, since a bare count does not tell what to
+ * answer: every count of the Org page (a row's badge, the CEO's summary, the detail's pill, the
+ * rail's tab) counts the same asks the rail draws as cards, the node's own ask first and named for
+ * the node, and every card says what it asks and when that was checked (or Not verified).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -25,12 +24,12 @@ const needs = (ask: string, extra: Record<string, unknown> = {}) => ({ user_stat
 const tasks: Task[] = [
   t('main', 'Ask Walnut', { org_role: 'main', walnut_agent: true, ...needs('Pick a VP for the new project') }),
   // A VP that itself needs the user (its own ask), with workers that do too.
-  t('lead', 'Marina', { org_role: 'lead', title: 'Marina lead', ...needs('Approve the cleanup plan') }),
-  t('w1', 'Marina', { parent_task_id: 'lead', ...needs('Which region first?', { checkedAt: at(60 * 6), unverified: true }) }),
-  t('w2', 'Marina', { parent_task_id: 'lead', phase: 'NEED_ACTION', user_status: { state: 'needs', source: 'letter', ask: 'Read the letter' } as Task['user_status'] }),
-  t('w3', 'Marina', { parent_task_id: 'lead', user_status: { state: 'working' } as Task['user_status'] }),
+  t('lead', 'Library', { org_role: 'lead', title: 'Library lead', ...needs('Approve the shelf labels') }),
+  t('w1', 'Library', { parent_task_id: 'lead', ...needs('Which shelf first?', { checkedAt: at(60 * 6), unverified: true }) }),
+  t('w2', 'Library', { parent_task_id: 'lead', phase: 'NEED_ACTION', user_status: { state: 'needs', source: 'letter', ask: 'Read the letter' } as Task['user_status'] }),
+  t('w3', 'Library', { parent_task_id: 'lead', user_status: { state: 'working' } as Task['user_status'] }),
   // A task with a live prompt: no check time, its session asks now.
-  t('w4', 'Marina', { parent_task_id: 'lead', user_status: { state: 'needs', source: 'prompt' } as Task['user_status'] }),
+  t('w4', 'Library', { parent_task_id: 'lead', user_status: { state: 'needs', source: 'prompt' } as Task['user_status'] }),
   // A project with no VP yet.
   t('g1', 'Garden', needs('Water on Sunday?')),
   t('g2', 'Garden', { user_status: { state: 'waiting' } as Task['user_status'] }),
@@ -47,8 +46,8 @@ describe('every Needs you count has its cards', () => {
       expect(row.alerts.length, row.key).toBe(cards.length)
       if (row.contactId && cards.some((a) => a.taskId === row.contactId)) expect(cards[0]!.taskId).toBe(row.contactId)
     }
-    const marina = rows.find((r) => r.project === 'Marina')!
-    expect(ownAskFirst(orgTaskTabs(marina, rows, tasks, NOW).needs, marina.contactId).map((a) => a.taskId)[0]).toBe('lead')
+    const library = rows.find((r) => r.project === 'Library')!
+    expect(ownAskFirst(orgTaskTabs(library, rows, tasks, NOW).needs, library.contactId).map((a) => a.taskId)[0]).toBe('lead')
   })
 
   it('the CEO counts every card of its rail, its own and every VP\'s', () => {

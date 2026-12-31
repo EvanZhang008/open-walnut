@@ -1,13 +1,13 @@
 /**
- * No surface the user reads shows a task's phase name (2026-11-03, the user's call, relayed by his
- * lead: on every task row, card, detail pane, pill, Board overview, inbox receipt and the phone,
- * only the user-status words). A phase is shown in those words through ONE map, PHASE_LABELS in
+ * No surface the user reads shows a task's phase name: every task row, card, detail pane, pill,
+ * Board overview, inbox receipt and the phone show only the user-status words, so one state never
+ * has two names. A phase is shown in those words through ONE map, PHASE_LABELS in
  * web/src/utils/session-status.ts (the phone's twin: PhaseWords in ModelsInboxItems.swift), and a
  * spot that holds the task shows its real user status (taskStatusLabel). Filters and the phase
  * menu still store and send the phase values; only the words changed.
  *
- * The class this guards: a file that keeps its own copy of the old phase words ("Need Action",
- * "In Progress", "To Do"), as five web files and two phone files did. The scan reads every
+ * The class this guards: a web or phone file that keeps its own copy of the old phase words
+ * ("Need Action", "In Progress", "To Do"). The scan reads every
  * .ts/.tsx/.js under web/src and every .swift under ios-native/Walnut with comments removed, so a
  * new file with its own copy fails here by name and line.
  */

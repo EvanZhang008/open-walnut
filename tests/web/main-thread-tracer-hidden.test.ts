@@ -2,11 +2,11 @@
  * A page that was hidden while the main-thread tracer's sampler waited reports no block for that
  * wait, however late its first wakeup runs after the page shows again.
  *
- * 2026-12-15, the user's Chrome tab: a `[perf] main-thread block` of 34,040 ms ending 18:32:59.368,
- * while the tab logged lines inside that span and re-subscribed every panel's stream at once at
- * 18:32:59.154 (the page coming back to the front). A hidden page's timers are throttled, so the
- * sampler's wakeup carried the hidden time; the old guard skipped it only when it ran within 350 ms
- * of the page showing, and the page's own work on showing held it longer than that.
+ * A hidden page's timers are throttled, so the sampler's wakeup carries the hidden time and would
+ * read as one long `[perf] main-thread block` although the thread was free. A guard that skips the
+ * wakeup only when it runs within a fixed time (such as 350 ms) of the page showing is not enough:
+ * the page's own work on showing, such as re-subscribing every panel's stream at once, can hold the
+ * wakeup longer than that. So the wait is counted only from the moment the page shows.
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 

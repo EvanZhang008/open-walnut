@@ -106,7 +106,7 @@ describe('org channels', () => {
     expect(page).toContain('vps={vpCount(channels.rows)}')
   })
 
-  // threads_modes (2026-11-30): a VP the user turned Threads off for keeps no threads, so its teams' asks give its dot.
+  // threads_modes: a VP with Threads off keeps no threads, so its dot comes from its teams' asks.
   it('a VP with its Threads off reads like any row: its asks give its alert, no threads badge', () => {
     const probe: AlertProbe = (task) => (task.id === 'w3' ? { kind: 'question' } : null)
     const live = prompting(['w3']).map((x) => (x.org_role === 'lead' && x.project === 'Walnut' ? { ...x, threads_on: false } : x))

@@ -388,13 +388,13 @@ describe('round 4 fixes', () => {
 });
 
 /**
- * C39 in CI (run 41483544703): the spec expected the leader to keep counting in Needs you after its
- * prompt was answered and its turn ended asking nothing, a rule gone since 2026-11-02 (only a real
- * ask reaches Needs you, src/core/user-status.ts). It passed locally only by reading the answered
- * prompt's stored status in the status sync's debounce. Guard for the class: every status the
- * server derives for the leader (the real deriveUserStatus) counts on the board exactly when it is
- * a real ask (a turn, a result or an answer to look at, To read, is drawn under Needs you but
- * counts nowhere since 2026-11-18), so the board and the core cannot disagree on what the user must do.
+ * C39: once its prompt is answered and its turn ends asking nothing, the leader does not count in
+ * Needs you (only a real ask reaches Needs you, src/core/user-status.ts). A check that reads the
+ * answered prompt's stored status within the status sync's debounce can hide a break of this rule.
+ * Guard for the class: every status the server derives for the leader (the real deriveUserStatus)
+ * counts on the board exactly when it is a real ask (a turn, a result or an answer to look at,
+ * To read, is drawn under Needs you but counts nowhere), so the board and the core cannot disagree
+ * on what needs an action.
  */
 describe('the leader counts on the board exactly when it asks the user (C39)', () => {
   const OWNER = 'own00000-0000-4000-8000-000000000001';

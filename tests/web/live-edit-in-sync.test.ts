@@ -1,9 +1,9 @@
 /**
  * A live edit whose buffer came back to the bytes on disk reads Saved (web/src/hooks/useLiveEdit.ts
- * settleInSync). 2026-12-18: the user and the agent made the same edit; the agent's pull merged
- * it, the merge was exactly the disk's bytes, so live dropped the write ("nothing new to write")
- * and left the editor dirty with nothing on its way: "Saving…" for good, a dirty dot, and the
- * leave-the-page guard armed (file-live-edit-markdown.spec.ts "matching edits on both sides").
+ * settleInSync). When both sides make the same edit, the pull's merge is exactly the disk's bytes,
+ * so live drops the write ("nothing new to write"). The drop must also settle the buffer: otherwise
+ * the editor stays dirty with nothing on its way, showing "Saving…" for good and a dirty dot, with
+ * the leave-the-page guard armed (file-live-edit-markdown.spec.ts "matching edits on both sides").
  * An undo back to the saved text is the same case.
  */
 import { describe, expect, it } from 'vitest'

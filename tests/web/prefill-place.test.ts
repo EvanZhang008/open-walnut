@@ -2,7 +2,7 @@
  * Where a prefill lands in what is already typed (prefill-place.ts). The 'stack'
  * mode is the transcript's Quote / Comment: the user collects several quotes and
  * comments and sends them as one message, in the order added. Adding one sends
- * nothing; only pressing Send does (decided 2026-11-01).
+ * nothing; only pressing Send does.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -28,7 +28,7 @@ describe('placePrefill', () => {
   });
 
   it('restore keeps what was typed and puts the message handed back after it, the caret at the end', () => {
-    // 2026-12-25: a rewind's text replaced a sentence he had half typed.
+    // A rewind's text must not replace a half-typed sentence: those words exist nowhere else.
     expect(placePrefill('restore', 'half-typed thought', 'stake the dahlias')).toEqual({ text: 'half-typed thought\n\nstake the dahlias', caret: 'end' });
     expect(placePrefill('restore', '', 'stake the dahlias')).toEqual({ text: 'stake the dahlias', caret: 'end' });
     expect(placePrefill('restore', '  \n', 'stake the dahlias').text).toBe('stake the dahlias');
@@ -116,7 +116,7 @@ describe('placePrefill', () => {
  * that replace say why nothing typed can be in the box. A new file, or a session composer that
  * replaces again, fails until it keeps what is typed or is listed with its reason.
  */
-describe('a prefill never throws away what he typed', () => {
+describe('a prefill never throws away typed words', () => {
   const WEB = path.resolve(__dirname, '../../web/src');
   const sources = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const at = path.join(dir, e.name);

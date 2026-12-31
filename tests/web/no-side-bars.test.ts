@@ -46,7 +46,7 @@ const ALLOWED: Record<string, string> = {
   '.side-bar-pane-resize::after': 'a splitter grip, shown only while hovered or dragged',
   '.mail-pane-splitter::after': 'a splitter grip, shown only while hovered or dragged',
   '.sheet-width-edge::after': 'the drag grip on a full-screen sheet\'s side, shown only while hovered or dragged',
-  '[data-light-here]::after': 'the place a press of "2 to decide" brought him to, in the text\'s own colour, beside the answer and gone as he acts or goes on: drawn so on the page the user picked (2026-12-27)',
+  '[data-light-here]::after': 'a temporary marker of the place a press of "2 to decide" leads to, in the text\'s own colour, beside the answer and gone once the user acts or moves on',
   '.session-browser-replay-tick::before': 'a tick mark on the replay timeline, not an edge of a box',
   '.session-browser-replay-tick.is-on::before': 'a tick mark on the replay timeline, not an edge of a box',
 };

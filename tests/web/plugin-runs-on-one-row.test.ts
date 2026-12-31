@@ -1,6 +1,6 @@
 /**
- * Guard: a plugin's page has ONE "Runs on" row (2026-11-29, the design the user picked, option A:
- * "one Runs on row only"). With the experiment plugin_backend_on_host on, it is the Machine group's
+ * Guard: a plugin's page has ONE "Runs on" row, so the plugin's machine is shown and set in a single
+ * place. With the experiment plugin_backend_on_host on, it is the Machine group's
  * (PluginRunsOnGroup), for the plugin's backend and its jobs alike; off, it is the jobs' row of today
  * (PluginJobsControls). The two never show together: the jobs' row steps aside exactly when the
  * Machine group shows, by the one flag PluginDetail computes for both.
@@ -74,7 +74,7 @@ describe('a plugin page has one Runs on row', () => {
     expect(group.match(/<MachinePicker\b/g)).toHaveLength(1)
   })
 
-  // Review of the Runs on row, blocker 1: a plugin held here because another machine runs it is on.
+  // A plugin held here because another machine runs it is on, so it must not read as off.
   // The class: any view that reads a plugin row's `disabled` as off. Every such read goes through
   // readsOff (plugin-store-model.ts), and the app gate lets a held plugin's app stay; a new bare read
   // of a registry row's status in the Apps views fails here.

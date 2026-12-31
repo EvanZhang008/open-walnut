@@ -398,7 +398,7 @@ describe('the first refresh retries before it gives up', () => {
   it('retries a later failure too, so a missed plugin reload still reaches the open window', async () => {
     // The server reloaded a plugin and told this window; the window's refresh hit the saturated
     // connection pool. Without a retry it keeps running the previous bundle until some unrelated
-    // trigger, which is the "I have to reload the page to see the new plugin" report.
+    // trigger, so the new plugin would only appear after a manual page reload.
     vi.useFakeTimers()
     let imports = 0
     setWebPluginImporterForTesting(async () => {

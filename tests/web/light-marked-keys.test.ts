@@ -1,6 +1,6 @@
 /**
  * The keys of a lighter card act on the answer its bar marked, and on no other (thread-sweep-frame.tsx markedIn; threads_light_card).
- * 2026-12-28: with the mark on a decision, Enter read an answer of the same card that was out of the view over it.
+ * With the mark on a decision, Enter must not read another answer of the same card, which can be out of view above it.
  */
 import { describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -49,7 +49,7 @@ describe('the numbers, with an answer marked', () => {
   })
 })
 
-// 2026-12-29: pressing 1 on a card he had answered changed the stored answer and sent another message.
+// A number key on an answered decision must do nothing: it would change the stored answer and send another message.
 it.each([['as he pressed, the rest of its card his to read', (x: string) => `<div data-ack-stay-box="">${x}</div>`], ['its whole card done', (x: string) => `<div data-ack-stay="">${x}</div>`], ['on a page drawn anew', (x: string) => `<div class="org-decided-options">${x}</div>`]])('no number changes a decision he answered: %s', (_, answered) => {
   for (const light of [true, false]) {
     expect(numbers(card(answered(options('q')) + answer('a'), light))).toEqual([])
@@ -60,7 +60,7 @@ it('with no mark and one that waits, the keys act on that one', () => {
   expect(enter(card(answer('a')))).toEqual(['a'])
   expect(numbers(card(question('q')))).toEqual(['q1', 'q2'])
 })
-// 2026-12-28: he scrolled on from the marked one, the mark went, and one Enter read all five.
+// Scrolling can clear the mark; without one, a single Enter must not read every waiting answer at once.
 it('with no mark and several that wait, no key acts', () => {
   for (const c of [card(answer('a') + question('q') + FOOT), card(answer('a') + answer('b') + FOOT), card(question('p') + question('q'))]) {
     expect(markedIn(c)).toBeNull()

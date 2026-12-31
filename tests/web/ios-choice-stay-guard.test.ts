@@ -1,6 +1,6 @@
 /**
- * The phone holds his choice on a decision as the web does (2026-12-09: the card he chose on greys
- * in place like an acknowledged card and leaves with the list's one timer). The rules are ported to
+ * The phone holds a choice on a decision as the web does: the card with the choice greys in place
+ * like an acknowledged card and leaves with the list's one timer. The rules are ported to
  * Swift (ios-native/Walnut/Views/Org/OrgAckStay.swift `choose`, OrgAckStayChoice.swift), so the words,
  * the label cut, the decision box's key and the stay's one rule are compared here, read from the
  * sources, where a land runs it.
@@ -8,7 +8,7 @@
  * Fails when:
  *  - "Chose", "Replied", the label cut or the head's one word drift between web/src/components/org/stay-words.ts and the phone;
  *  - the decision box's key differs from the web's DECISION_BOX;
- *  - either side stops reading "something newer for him" with his own words filed since left out;
+ *  - either side stops reading "something newer for the user" with the user's own words filed since left out;
  *  - either side stops deciding whole card or decision box from the boxes the card draws (othersWait).
  */
 import fs from 'node:fs'
@@ -25,7 +25,7 @@ const STAY = read('ios-native/Walnut/Views/Org/OrgAckStay.swift')
 // The stay's model and its read side (settleStays) together.
 const WEB = read('web/src/components/org/ack-stay.ts') + read('web/src/components/org/ack-stay-draw.ts')
 
-describe('the phone holds his choice on a decision as the web does', () => {
+describe('the phone holds a choice on a decision as the web does', () => {
   it('the same words and the same cut', () => {
     expect(/static let chose = "([^"]+)"/.exec(STATUS_WORDS)?.[1]).toBe(CHOSE_WORD)
     expect(/static let replied = "([^"]+)"/.exec(STATUS_WORDS)?.[1]).toBe(REPLIED_WORD)
@@ -42,7 +42,7 @@ describe('the phone holds his choice on a decision as the web does', () => {
     expect(/static let decisionBox = "([^"]+)"/.exec(CHOICE)?.[1]).toBe(DECISION_BOX)
   })
 
-  it('only something newer for him ends the stay, his own words filed since left out', () => {
+  it('only something newer for the user ends the stay, the user\'s own words filed since left out', () => {
     expect(WEB).toMatch(/const changed = s\.said \? newerForHim\(row, s\.row, s\.base\)/)
     expect(WEB).toContain('const own = now.messages.some((x) => !had.has(x.id) && !x.answer);')
     expect(STAY).toContain('if let found, OrgAckStay.newerForHim(found, was: s.row) { stays[id] = nil }')

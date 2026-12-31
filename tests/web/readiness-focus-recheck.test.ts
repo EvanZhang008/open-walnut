@@ -1,5 +1,5 @@
 /**
- * C57: the user upgraded Claude Code in a terminal and came back to the window.
+ * A readiness problem can be fixed outside the app, so returning to the window must refresh it.
  * A host with a blocking readiness problem is re-checked on focus /
  * visibilitychange, at most once per host per minute; a healthy host never.
  */
@@ -97,7 +97,7 @@ describe('focus re-check of blocked hosts', () => {
     expect(recheckBlockedHosts(T0 + 10 * FOCUS_RECHECK_MIN_MS)).toEqual([]);
   });
 
-  it('several blocked hosts are asked one at a time, in the background lane (never five urgent POSTs at once)', async () => {
+  it('several blocked hosts are asked one at a time, in the background lane (never a burst of urgent POSTs)', async () => {
     const resolvers: Array<() => void> = [];
     hostsApi.checkHostReadiness.mockImplementation((h) => new Promise((resolve) => {
       resolvers.push(() => resolve(host(h, [outdated])));

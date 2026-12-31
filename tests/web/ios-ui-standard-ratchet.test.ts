@@ -3,9 +3,8 @@
  * look per kind of control, built from the tokens in ios-native/Walnut/Core/ThemeTokens.swift and the
  * shared controls in ios-native/Walnut/Views/Shared/DesignSystem/.
  *
- * Until 2026-11-21 shapes were inconsistent across the phone, with pill-shaped boxes among them.
- * The app had a colour system and nothing else, so every view picked a
- * `Capsule()` or any corner, its own button look and its own box.
+ * A colour system alone does not keep shapes consistent: without shared shapes and controls, every
+ * view picks a `Capsule()` or any corner, its own button look and its own box.
  *
  * Each way a view still draws its own (ios-ui-standard-scan.ts) is counted per file; the counts in
  * ios-ui-standard-baseline.json may only go down. A new file or a higher count fails: use the design
@@ -384,9 +383,9 @@ describe('iOS UI standard: one look per kind of control', () => {
   })
 
   describe('the main action and the recommended choice are always filled in the main colour', () => {
-    // 2026-11-26, the team's rule (Walnut VP): "when a set of keys is made one look, keep the main
-    // action and the recommended choice in the main colour; never make every key the same colour".
-    // 942e9326b2 had made a permission list that names rules, and the ask card, all plain rows.
+    // Giving a set of keys one look must not give them all one colour: the main action and the
+    // recommended choice stay in the main colour, so the eye finds them first. This includes a
+    // permission list that names rules, and the ask card, which must not be all plain rows.
     const read = (rel: string) => fs.readFileSync(path.join(IOS_ROOT, rel), 'utf8')
     const WEB = path.join(__dirname, '../../web/src')
     const readWeb = (rel: string) => fs.readFileSync(path.join(WEB, rel), 'utf8')

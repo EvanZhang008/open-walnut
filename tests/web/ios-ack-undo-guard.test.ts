@@ -1,6 +1,6 @@
 /**
  * The phone's Undo on a greyed card or box reads and writes what the server and the web do
- * (2026-12-08: what he acknowledged can be put back; the web's slice 1). The rules are ported to Swift
+ * (an acknowledged card or box can be put back, so a mistaken press is recoverable). The rules are ported to Swift
  * (ios-native/Walnut/Views/Org/OrgAckStayUndo.swift, OrgThreadsStore.swift `undo`,
  * ios-native/Walnut/API/WalnutAPIThreads.swift `unack`, `ackUndo`), so the words, the patch's shape,
  * the refusal's code and the record match are compared here, read from the sources, where a land runs it.
@@ -28,7 +28,7 @@ const RECORD_TYPES = read('src/core/org/thread-mark-types.ts')
 const WEB_HOOK = read('web/src/components/org/useAckStay.tsx')
 const WEB_FAILURE = read('web/src/components/org/thread-write-failure.tsx')
 
-describe('the phone takes back his Acknowledge as the web and the server do', () => {
+describe('the phone takes back an Acknowledge as the web and the server do', () => {
   it('the same words', () => {
     expect(/static let undoWord = "([^"]+)"/.exec(UNDO)?.[1]).toBe(UNDO_WORD)
     const late = /export const TOO_LATE_WORDS = '([^']+)'/.exec(WEB_FAILURE)?.[1]

@@ -1,9 +1,9 @@
 /**
- * The session model panel's two faults of 2026-11-06 (the user's Mac app, an Opus 5.5 session):
- * "Context 324.4K / 200K (162%)" on a model with a 1M window, and "Default (Opus 5.5)", "Opus 5.5"
- * and a ticked "Opus 5.5" in one model list.
+ * Two rules of the session model panel. The context window shown is never smaller than what the
+ * session holds, so a model with a 1M window does not read as more than 100% of 200K. The model list
+ * shows each model once, so "Default (Opus 5.5)", "Opus 5.5" and a ticked "Opus 5.5" are one row.
  *
- * The catalog below is the one the session's CLI answered that day (GET /api/sessions/:id/models).
+ * The catalog below has the shape a session's CLI answers with (GET /api/sessions/:id/models).
  */
 import { describe, it, expect } from 'vitest';
 import { sessionContextWindow } from '../../web/src/hooks/useSessionUsage';
@@ -32,7 +32,7 @@ function picked(models: SessionModelCatalogEntry[], live: string): string[] {
 }
 
 describe('one row per model', () => {
-  it('the incident catalog lists Opus 5.5 once, on the row the session runs', () => {
+  it('a catalog naming Opus 5.5 in several rows lists it once, on the row the session runs', () => {
     expect(picked(EVAN, 'claude-opus-5-5')).toEqual([
       'Fable 5.1', 'Haiku 5.5', 'GPT-6 Astra', 'GPT-6.1 Sol', 'GPT-6 Luna', 'Opus 5.5 ✓',
     ]);

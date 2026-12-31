@@ -1,7 +1,7 @@
 /**
  * Every task kebab button draws its dots with the family's ICON_MORE, never the ⋮ character.
- * The character's ink comes from the system's font, so it sat on the header's center
- * line on the Mac and 2px high on Linux (2026-11-03, session-header-alignment on CI).
+ * The character's ink comes from the system's font, so it can sit on the header's center
+ * line on macOS and 2px high on Linux (see session-header-alignment).
  * Found from the source: any element with the task-kebab-btn class, in any component,
  * is checked, so a new kebab is caught without being listed here.
  */
@@ -51,10 +51,10 @@ describe('task kebab buttons', () => {
 });
 
 /**
- * A key's three dots have one drawing, `ICON_MORE`, and they lie (the user's pick, 2026-12-09: the app drew
- * upright dots on task rows, cards and project heads and lying ones elsewhere). Before that the app drew
- * the lying dots five ways (r 1.2 to 1.7 on four different boxes: 2 to 3 px dots at the same 14 px), so the
- * same key read heavier on the Apps page and in Settings than in a session. Found from the source: any svg,
+ * A key's three dots have one drawing, `ICON_MORE`, and they lie, so the same key looks the same on task
+ * rows, cards, project heads and everywhere else. Separate drawings drift apart in radius and box (r 1.2 to
+ * 1.7 gives 2 to 3 px dots at the same 14 px), which makes the same key read heavier on one page than on
+ * another. Found from the source: any svg,
  * `Svg` wrapper or fragment handed to an icon frame (and any .svg file) whose shapes are exactly three circles
  * sharing one axis, in the app, the shipped plugins and the extension, so a new drawing is caught without
  * being listed. Positions are read from number literals only: dots placed by a computed value are not seen.

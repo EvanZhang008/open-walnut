@@ -1,16 +1,16 @@
 /**
  * A reconnect that brought nothing new redraws no reader of the task store.
  *
- * Every socket connect reads the task list and the folder registry again. Two things made each
- * such read draw every reader of the task context even when nothing had changed (2026-12-11, his
- * data on a dev copy: the task list and the main page drew 16 times in the 15 s after a dropped
- * socket against 7 before):
- * - the list read's `refreshing` flag flips twice per read, and it was a value of the context
- *   (now its own context, read through useTasksRefreshing(watch) only by the two that need it:
- *   MainPage while an address names a task, the task list's archive while it loads);
- * - the registry read built a new label map, hidden set and meta every time (folder-registry.ts).
+ * Every socket connect reads the task list and the folder registry again. Such a read must not
+ * draw every reader of the task context (the task list and the main page among them) when nothing
+ * has changed. Two things keep it quiet:
+ * - the list read's `refreshing` flag flips twice per read, so it is not a value of the context
+ *   but has its own, read through useTasksRefreshing(watch) only by the two that need it:
+ *   MainPage while an address names a task, the task list's archive while it loads;
+ * - the registry read builds a new label map, hidden set and meta every time, so the held ones
+ *   are kept when they are equal (folder-registry.ts).
  * And the class: every state useTasks hands the context is a dependency of the context's value
- * (`completedHidden` was not, and reached the readers only because `refreshing` flipped).
+ * (one that is missing, such as `completedHidden`, does not reach the readers when it changes).
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'

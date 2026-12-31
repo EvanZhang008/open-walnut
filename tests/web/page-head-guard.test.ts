@@ -3,10 +3,9 @@
  * `.page-title` (20 px), a pane's title is `.pane-title` (17 px), and the key that makes a new thing
  * has no typed "+" and reads in sentence case.
  *
- * 2026-11-26, the UI audit on the user's data at 1512 x 920: page titles in five sizes (Routines,
- * Agents and Commands 28 px, Apps 26, Time 24, Settings 22), pane titles in four sizes and two
- * weights (Org 17/600, Memory 17/700, Settings 15/600, Notes 14/600, Scratchpad 13/700), and the New
- * key three ways ("+ New Agent", "New routine" a line under its title, Mail's own blue key).
+ * Without one shared rule each page picks its own look: page titles drift apart in size, pane titles
+ * in size and weight, and the New key in wording, place and color (a typed "+", a line under the
+ * title, a page's own blue key).
  *
  * Every member is enumerated from the source, so a new page or pane that draws its title its own
  * way fails here: every `<h1>` in the console and the shipped plugins, every class written beside

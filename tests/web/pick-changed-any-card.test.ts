@@ -1,7 +1,7 @@
 /**
- * His pick on a decision can be changed at once, whatever else stands on its card (2026-12-27: with an answer beside it he had not
- * read, every choice went dead at his pick until the page was drawn anew). A card greyed whole was drawn from its live row, which
- * says he picked; one where the decision alone is greyed is drawn as at his press, and nothing on it said another option was still his.
+ * A pick on a decision can be changed at once, whatever else stands on its card: an unread answer beside it must not disable the
+ * choices until the page is drawn anew. A card greyed whole is drawn from its live row, which holds the pick; one where the decision
+ * alone is greyed is drawn as at the press, so it must itself say that another option can still be picked.
  * Every state of a card, in the list and by conversation: the store's own writes, the list's own hook, the card every list draws. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
@@ -139,7 +139,7 @@ it('once the agent wrote after his pick, no option is a key', async () => {
   expect(option('Clay').filter((el) => !el.hasAttribute('disabled'))).toEqual([])
 })
 
-// 2026-12-29: the question he answered became the words of its box, and all its messages were drawn anew: his pick was not marked, and its options looked his to press.
+// An answered question becomes the words of its box. Its messages must not be drawn anew for that: the pick would lose its mark, and its options would look open to press.
 it('of two decisions under one message, his pick on the older one stays marked and greyed while the newer one waits', async () => {
   const t = card(RAKE, HOOKS, []), [m] = t.messages
   let file: Loose = { version: 1, taskId: 'garden', threads: [{ ...t, messages: [{ ...m, replies: [said(1, 'A1', 120, 'The beds are dug over.'), said(3, 'A2', 60, `About it: ${TUB}`, question(TUB, POTS, 'ask-old', LEFT)), { ...m.replies[0], name: 'A3' }] }] }] }

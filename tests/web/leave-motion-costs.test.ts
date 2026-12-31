@@ -4,7 +4,7 @@
  * (tests/web/leave-motion-dom.ts: each card of a list 50 px tall with a 10 px gap, every animation
  * recorded instead of played).
  *
- *  - the switch off: his own leaves are not written down at all;
+ *  - the switch off: leaves started in this page are not written down at all;
  *  - a hundred task rows, each with its own run: attaching reads no style (no scroll box looked up,
  *    no listener on a box) until a card of that row goes;
  *  - a close in a list of 200 cards glides only the cards in view and one screen below it, and past
@@ -14,9 +14,9 @@
  *  - a hidden page: a card leaves at once, and a close still running when the page is hidden or
  *    shown again finishes at once (a browser spec cannot show it: a headless page is never hidden, so
  *    its frames and animations never stall the way a background tab's do);
- *  - a card closed above the one under his pointer keeps its place while the pointer rests there,
+ *  - a card closed above the one under the pointer keeps its place while the pointer rests there,
  *    past the cap too; it goes at the cap once the pointer is gone with no leave (off the card, a
- *    lifted finger), and at once on his scroll (in the first close after a mount too) or once the
+ *    lifted finger), and at once on a scroll (in the first close after a mount too) or once the
  *    keyboard's focus leaves the list.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -207,8 +207,8 @@ describe('a card held for the pointer', () => {
     run.stop()
   })
 
-  // 2026-12-02, a review: the pointer resting on a card, he worked the list by keyboard, and the hold
-  // renewed every second for as long as the mouse stayed still.
+  // A key press ends the hold: with the pointer resting on a card while the list is worked by keyboard,
+  // the hold would otherwise renew every second for as long as the mouse stays still.
   it('closes up at his first key after the hold began, wherever the focus is', async () => {
     const { run } = await heldClose()
     document.dispatchEvent(new window.Event('keydown'))

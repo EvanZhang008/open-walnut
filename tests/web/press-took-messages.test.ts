@@ -1,7 +1,7 @@
 /**
- * A message says "Acknowledged" only after his own act on it. A card greyed whole by his Snooze, his ×
- * or another task's write read none of its messages: only what he pressed himself is done with
- * (2026-12-25: another task moved a card away and the answer he had never read said "Acknowledged").
+ * A message says "Acknowledged" only after the reader's own act on it. A card greyed whole by Snooze, ×
+ * or another task's write marks none of its messages as read: only what was pressed directly is done with.
+ * Otherwise an unread answer would say "Acknowledged" when another task moves its card away.
  */
 import { describe, expect, it } from 'vitest'
 import { DECISION_BOX, NO_STAYS, pressTook, stayAcked, stayBoxes, stayChose, stayFolded, staySnoozed, type AckStays } from '../../web/src/components/org/ack-stay'

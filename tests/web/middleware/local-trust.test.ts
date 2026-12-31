@@ -127,9 +127,9 @@ describe('rateLimitClientIp', () => {
   })
 })
 
-// 2026-11-17: the Walnut extension in the user's Chrome on the Mac polls with its own
-// chrome-extension:// origin, so the screen-share state (screen-share.ts) never reached it while the
-// poll route asked whether it was a trusted local caller. Where a request runs is a separate fact.
+// The Walnut browser extension polls with its own chrome-extension:// origin, so it is never a
+// trusted local caller. The poll route must ask where the request runs, which is a separate fact,
+// or the screen-share state (screen-share.ts) cannot reach the extension.
 describe('fromThisMachine', () => {
   it('a browser extension on this machine runs here, though it is no trusted local caller', () => {
     const ext = req('127.0.0.1', { host: 'localhost:3456', origin: 'chrome-extension://iocnbninfocllkemfgenchemlmiijkmp' })

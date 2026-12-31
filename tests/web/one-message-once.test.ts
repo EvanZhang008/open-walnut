@@ -1,7 +1,7 @@
 /**
- * Each message is in one Request and shows once (2026-12-26, the user), in the List, the Tree and both ways of Time: his
+ * Each message is in one Request and shows once, so none is lost or read twice, in the List, the Tree and both ways of Time: a
  * Reply in a card is in that card's Request from the server's answer on, never a card of its own; words of the node that
- * name none of his messages are an item of their own, never under a question for coming after it. Threads are made by the
+ * name none of the user's messages are an item of their own, never under a question for coming after it. Threads are made by the
  * functions every write goes through and drawn by the page's own. The last test makes a few hundred at random and counts:
  * messages drawn = messages stored. Invented garden data.
  */
@@ -157,7 +157,7 @@ describe('words of the node that name none of his messages', () => {
 /** The same numbers every run. */
 function dice(seed: number): () => number { let s = seed; return () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648 } }
 
-it('what a thread with such words says of itself is worked out once: its card, its items and its count each ask (2026-12-26, 55 ms for 150)', () => {
+it('what a thread with such words says of itself is worked out once: its card, its items and its count each ask', () => {
   const t = new Thread()
   t.his('How deep is the bed?'); t.update('The lamp is on order.')
   const page = t.page

@@ -1,7 +1,7 @@
 /**
- * UI text is English (standard.md, "Words", rule 7; the user's rule: never write Chinese into code
- * or UI). 2026-11-27, the UI audit saw the Time page's Timeline switch read "胶带 Tape" etc.: the
- * plugin's view names and 16 more lines of its Timeline, Lanes and Chapters were Chinese.
+ * UI text is English (standard.md, "Words", rule 7): code and UI hold no Chinese text, so every
+ * label reads in one language. Plugin text counts too: a view name such as "胶带 Tape" in a switch
+ * mixes two languages on one screen.
  *
  * This finds CJK characters written as is in a string, a template or JSX text in web/src and every
  * plugin's code (examples/plugins and plugin-store) (comments and `\u` escapes do not count). Code that must hold CJK characters to

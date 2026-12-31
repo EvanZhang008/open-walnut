@@ -1,10 +1,10 @@
 /**
  * Every model row of the picker reads as a model's name, never as its raw id.
  *
- * 2026-11-21, the user's Opus 5.5 session at 1280 px: the model list showed "opus-5-5 1M" (the
- * synthetic row for the running model, named by stripping the id) beside "Opus 1M". The class:
- * any path that labels a row from an id (catalogRowLabel for catalog rows, shortModelLabel for
- * the running model's row, the mismatch line and the capability note). Each id shape the CLI and
+ * A synthetic row for the running model, named by only stripping the id, would read "opus-5-5 1M"
+ * beside a catalog row "Opus 1M". The rule covers any path that labels a row from an id
+ * (catalogRowLabel for catalog rows, shortModelLabel for the running model's row, the mismatch
+ * line and the capability note). Each id shape the CLI and
  * the fallback registry send goes through both, and any label still shaped like an id fails.
  */
 import { describe, it, expect } from 'vitest';
@@ -59,7 +59,7 @@ describe('model rows read as names', () => {
     expect(effortTitle('Max')).toBe('Max. Higher effort: more reasoning, slower and costlier; applies from the next message.');
   });
 
-  it('names the reported row by its version', () => {
+  it('names a versioned row by its version', () => {
     expect(shortModelLabel('global.anthropic.claude-opus-5-5[1m]')).toBe('Opus 5.5 1M');
     expect(shortModelLabel('us.anthropic.claude-sonnet-4-6[1m]')).toBe('Sonnet 4.6 1M');
     // A custom model with no family to name keeps its id, without the provider prefix.

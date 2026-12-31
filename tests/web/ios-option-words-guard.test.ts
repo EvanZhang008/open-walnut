@@ -1,7 +1,7 @@
 /**
- * An option he presses on the phone takes the words he typed for it (2026-12-23: he typed a condition,
- * pressed an option, only the option went and the work began on the wrong terms). Every screen that
- * draws option rows says here how the words beside them go; a new one fails until it does.
+ * An option pressed on the phone takes the words typed beside it: sent alone, the option would lose
+ * any condition the user typed, and the session would act without it. Every screen that draws option
+ * rows says here how the words beside them go; a new one fails until it does.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,11 +20,11 @@ const ways: Record<string, string[]> = {
   'Views/Tasks/ActionNeededView.swift': ['answerFields.press(', 'answers: answerFields'],
   // The note under a letter's choices is read by its own answer.
   'Views/Inbox/LetterReaderView.swift': ['decisionNote'],
-  // A question's words and a permission's note are read when he submits.
+  // A question's words and a permission's note are read when the user submits.
   'Views/Sessions/PermissionRequestCard.swift': ['otherText: otherText', 'note: note'],
   // The same rows in the chat (OrgOptionButtons): the model of the chat's cards sends them, with the words of that card's box.
   'Timeline/TimelineCardViews.swift': [],
-  // The last choice opens the field for his own words: it answers with nothing itself.
+  // The last choice opens the field for the user's own words: it answers with nothing itself.
   'Views/Org/OrgThreadBoxViews.swift': ['Button { pressReply(k) } label: { WalnutOptionLabel(label: Self.ownAnswerLabel) }'],
   // Picks a task to file under: no words beside it.
   'Views/Inbox/InboxItemTaskSelector.swift': [],
@@ -38,7 +38,7 @@ describe('an option pressed on the phone takes the words typed for it', () => {
     for (const f of drawn) for (const need of ways[f]!) expect(source(f), f).toContain(need);
   });
 
-  it('the cards in the chat send a pick with the words of the box he types in', () => {
+  it('the cards in the chat send a pick with the words of the box the user types in', () => {
     expect(source('Views/Sessions/ChatCardsModel.swift')).toContain('if answerFields.holds(keys) { return answerFields.press(keys, send: goes) }');
   });
 
