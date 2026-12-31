@@ -326,8 +326,14 @@ What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an acto
 - the number of workers follows the awake pods (`workers` in `config.json`): one each and `spare` more,
   none when all sleep. Karpenter makes a machine for a worker that has none and gives an empty one
   back (`nodes.yaml`). A pod that needs a machine first says so and waits up to 8 minutes for it.
-  A throwaway actor brings the image to each new spare machine, so the next pod need not wait for it.
-  Workers go only after `downAfterMinutes`, idle ones first, and never while a snapshot is still
+  Those that wait are looked after together, every 2 seconds, first come first;
+- a machine without a pod's image takes a minute to get it. A throwaway actor brings each free machine
+  the image of the template in `config.json`, then of every other one a pod still uses, since a sleeping
+  pod keeps the template it was made from. It gives its machine to a pod that waits, unless it is bringing that pod's
+  own image;
+- a pod that is being saved keeps its worker: between suspend and resume that worker is free to
+  Substrate, so nothing else is started in those seconds;
+- workers go only after `downAfterMinutes`, idle ones first, and never while a snapshot is still
   uploading from their machine;
 - a change cut short is finished on the next pass: Substrate leaves an actor half way when the
   program that asked for it ends.

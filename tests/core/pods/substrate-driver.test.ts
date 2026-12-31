@@ -9,8 +9,8 @@ import { Workers } from '../../../src/pods/substrate-workers.js'
 const MIN = 60_000
 
 /** A Substrate that keeps actors in memory and records what it was asked. */
-function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: boolean; quiet?: (actor: string) => Promise<number>; scaling?: boolean; paused?: (t: number) => void } = {}) {
-  const actors = new Map<string, { state: string; worker?: string; crash?: string; stored?: boolean; uploading?: boolean }>()
+function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: boolean; quiet?: (actor: string) => Promise<number>; scaling?: boolean; paused?: (t: number) => void; pulls?: (actor: string, stop?: AbortSignal) => Promise<void> | undefined; onItsWay?: (actor: string, verb: string) => Promise<void> | undefined; reading?: () => Promise<void> } = {}) {
+  const actors = new Map<string, { state: string; template?: string; worker?: string; crash?: string; stored?: boolean; uploading?: boolean }>()
   /** What a resume says of a snapshot it cannot read, as often as `left`. */
   let unread: { why: string; left: number } | undefined
   const workers = new Map<string, string>([['w1', 'WORKER_STATE_ACTIVE']])
@@ -20,19 +20,23 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   const held: Array<() => void> = []
   let hold = false
   let fail: string | undefined
-  let onPause: (() => Promise<void>) | undefined
+  let onPause: ((ms: number) => Promise<void>) | undefined
   const clock = { t: Date.parse('2030-01-01T00:00:00Z') }
-  const ate = async (args: string[], input?: string): Promise<string> => {
+  const ate = async (args: string[], input?: string, stop?: AbortSignal): Promise<string> => {
     const [verb, kind, name] = args as [string, string, string]
-    if (kind === 'actors') return JSON.stringify({ actors: [...actors].map(([n, a]) => ({ metadata: { name: n, createTime: '2030-01-01T00:00:00Z' }, status: { state: a.state, snapshots: [{ uuid: a.stored ? OWN : 'template-1', generation: a.stored ? 2 : 1, owner: a.stored ? 'SNAPSHOT_OWNER_ACTOR' : 'SNAPSHOT_OWNER_TAG', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }, ...(a.uploading ? [{ owner: 'SNAPSHOT_OWNER_ACTOR', locality: 'node-1', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_PENDING' } }] : [])], ...(a.worker ? { workerAssignment: { worker: { name: a.worker }, workerPod: `pod-of-${a.worker}` } } : {}), ...(a.crash ? { crash: { message: a.crash, crashTime: '2030-01-01T00:00:00Z' } } : {}) } })) })
+    if (verb === 'get') await opts.reading?.()
+    if (kind === 'actors') return JSON.stringify({ actors: [...actors].map(([n, a]) => ({ ...(a.template ? { actorTemplate: { name: a.template } } : {}), metadata: { name: n, createTime: '2030-01-01T00:00:00Z' }, status: { state: a.state, snapshots: [{ uuid: a.stored ? OWN : 'template-1', generation: a.stored ? 2 : 1, owner: a.stored ? 'SNAPSHOT_OWNER_ACTOR' : 'SNAPSHOT_OWNER_TAG', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }, ...(a.uploading ? [{ owner: 'SNAPSHOT_OWNER_ACTOR', locality: 'node-1', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_PENDING' } }] : [])], ...(a.worker ? { workerAssignment: { worker: { name: a.worker }, workerPod: `pod-of-${a.worker}` } } : {}), ...(a.crash ? { crash: { message: a.crash, crashTime: '2030-01-01T00:00:00Z' } } : {}) } })) })
     if (kind === 'workers') return JSON.stringify({ workers: [...workers].map(([n, state]) => ({ metadata: { name: n }, nodeName: n.replace('w', 'node-'), status: { state } })) })
     calls.push(`${verb} ${kind} ${name}${args.includes('--mode=sync') ? ' sync' : ''}`)
     if (hold) await new Promise<void>((r) => held.push(r))
     if (fail === verb) throw new Error(`${verb} was refused`)
     if (kind === 'egress-policy') { expect(JSON.parse(input ?? '')).toMatchObject({ rules: [{ any: 1 }] }); return '' }
     const a = actors.get(name)
-    if (verb === 'create') actors.set(name, { state: 'ACTOR_STATE_SUSPENDED' })
-    if (verb === 'delete') actors.delete(name)
+    const template = args.includes('--template') ? args[args.indexOf('--template') + 1] : a?.template
+    if (template === 'broken' && verb === 'create') throw new Error('no such template')
+    if (verb === 'create') actors.set(name, { state: 'ACTOR_STATE_SUSPENDED', template })
+    if (verb === 'delete' && !actors.delete(name)) throw new Error('not found')
+    if (verb === 'resume' || verb === 'suspend') await opts.onItsWay?.(name, verb)
     if (verb === 'resume') {
       if (a?.state === 'ACTOR_STATE_CRASHED') throw new Error('crashed: revert it first')
       if (unread && unread.left-- > 0) {
@@ -40,11 +44,14 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
         throw new Error(`actor tasks/${name} crashed`)
       }
       // With scaling each worker holds one, as the real ones do.
-      const free = [...workers].find(([w, s]) => s === 'WORKER_STATE_ACTIVE' && !(opts.scaling && [...actors.values()].some((x) => x.worker === w)))?.[0]
+      const free = (a?.state === 'ACTOR_STATE_RESUMING' && a.worker) || [...workers].find(([w, s]) => s === 'WORKER_STATE_ACTIVE' && !(opts.scaling && [...actors.values()].some((x) => x.worker === w)))?.[0]
       if (opts.scaling && !free) throw new Error('no worker has room for the actor')
-      actors.set(name, { state: 'ACTOR_STATE_RUNNING', worker: free })
+      const pull = opts.pulls?.(name, stop)
+      if (pull) { actors.set(name, { state: 'ACTOR_STATE_RESUMING', template, worker: free }); await pull }
+      actors.set(name, { state: 'ACTOR_STATE_RUNNING', ...(template ? { template } : {}), worker: free })
     }
-    if (verb === 'suspend' || verb === 'revert') actors.set(name, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    if (verb === 'suspend' || verb === 'revert') actors.set(name, { state: 'ACTOR_STATE_SUSPENDED', template, stored: true })
+    if (verb === 'suspend') await opts.onItsWay?.(name, 'suspended')
     return ''
   }
   // The cluster's side: the number asked for, and what each worker pod costs to delete.
@@ -58,14 +65,14 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   const start = () => new SubstrateDriver({
     ...(opts.scaling ? { workers: new Workers({ namespace: 'tasks', pool: 'tasks', spare: 1, downAfterMinutes: 5 }, kube, () => {}, () => clock.t) } : {}),
     ate, atespace: 'tasks', template: 'task-1', egressRules: [{ any: 1 }], snapshotGb: 2, saveEveryMs: opts.saveEveryMs ?? 15 * MIN, firstSaveMs: opts.firstSaveMs ?? 5 * MIN,
-    notes: { load: async (k) => notes.get(k) ?? null, save: async (k, t) => { notes.set(k, t) } }, log: () => {}, now: () => clock.t, pause: async (ms) => { await onPause?.(); clock.t += ms; opts.paused?.(clock.t) },
+    notes: { load: async (k) => notes.get(k) ?? null, save: async (k, t) => { notes.set(k, t) } }, log: () => {}, now: () => clock.t, pause: async (ms) => { await onPause?.(ms); clock.t += ms; opts.paused?.(clock.t) },
     ...(opts.quiet ? { askQuiet: opts.quiet } : {}),
     sendInvite: async (_actor, invite) => { invites.push(invite); return opts.invited !== true },
   })
   const driver = start()
   const one = async () => (await driver.list())[0]
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)) }
-  return { driver, start, pool, watchPause: (f: () => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v }, unreadable: (why: string, left = Infinity) => { unread = { why, left } } }
+  return { driver, start, pool, watchPause: (f: (ms: number) => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v }, unreadable: (why: string, left = Infinity) => { unread = { why, left } } }
 }
 const NAME = 'pod-abc-123'
 const OWN = '0a1b2c3d'
@@ -382,6 +389,8 @@ describe('the Substrate backend', () => {
 })
 
 describe('the number of workers', () => {
+  /** Time for the fakes that take some: 20 turns of the event loop are a second. */
+  const seconds = async (n: number) => { for (let i = 0; i < n * 20; i++) await new Promise((r) => setImmediate(r)) }
   const awake = (f: ReturnType<typeof fake>, n: number) => { for (let i = 1; i <= n; i++) { f.workers.set(`w${i}`, 'WORKER_STATE_ACTIVE'); f.actors.set(`pod-t-${i}`, { state: 'ACTOR_STATE_RUNNING', worker: `w${i}`, stored: true }) } }
 
   it('asks for a worker before a wake, and waits for its machine with a word on why', async () => {
@@ -459,6 +468,194 @@ describe('the number of workers', () => {
     expect([...f.actors.keys()]).toEqual(['pod-t-1'])
   })
 
+  const made = (f: ReturnType<typeof fake>) => f.calls.filter((c) => c === 'create actor warm-up').length
+  const long = { scaling: true, saveEveryMs: 600 * MIN, firstSaveMs: 600 * MIN }
+
+  it('brings a free machine the image of every template in use, the one of new pods first, and only those it lacks', async () => {
+    const brought: string[] = []
+    const f = fake({ ...long, pulls: (n) => { if (n === 'warm-up') brought.push(f.actors.get(n)!.template!); return undefined } })
+    awake(f, 1); f.actors.get('pod-t-1')!.template = 'task-1'
+    for (const [n, template] of [['pod-a', 'old-2'], ['pod-b', 'old-2'], ['pod-c', 'old-3']]) f.actors.set(n!, { state: 'ACTOR_STATE_SUSPENDED', template, stored: true })
+    f.workers.set('w2', 'WORKER_STATE_ACTIVE'); f.pool.replicas = 2
+    await f.driver.tick(); await f.settle(); await f.settle()
+    expect(brought).toEqual(['task-1', 'old-2', 'old-3'])
+    // The machine of a pod that falls asleep has that pod's image only.
+    await f.driver.sleep('pod-t-1'); await f.driver.wake('pod-a'); await f.settle()
+    f.workers.delete('w2'); f.actors.set('pod-a', { state: 'ACTOR_STATE_RUNNING', template: 'old-2', worker: 'w3' }); f.workers.set('w3', 'WORKER_STATE_ACTIVE')
+    brought.length = 0
+    await f.driver.tick(); await f.settle(); await f.settle()
+    expect(brought).toEqual(['old-2', 'old-3'])
+  })
+
+  it('goes on with the other images when one template cannot be used', async () => {
+    const f = fake(long)
+    awake(f, 1); f.workers.set('w2', 'WORKER_STATE_ACTIVE'); f.pool.replicas = 2
+    for (const [n, template] of [['pod-a', 'broken'], ['pod-b', 'broken'], ['pod-c', 'old-2']]) f.actors.set(n!, { state: 'ACTOR_STATE_SUSPENDED', template, stored: true })
+    await f.driver.tick(); await f.settle()
+    expect(f.calls.filter((c) => c.startsWith('resume'))).toEqual(['resume actor warm-up', 'resume actor warm-up'])
+    expect(f.actors.has('warm-up')).toBe(false)
+  })
+
+  it.each([
+    ['gives its machine at once to a pod that waits for another image', 'old-2', true],
+    ['is let to finish when a pod waits for the very image it brings', 'task-1', false],
+  ])('a throwaway actor %s', async (_what, template, stopped) => {
+    let brought = () => {}
+    let cut = false
+    const f = fake({ ...long, pulls: (n, stop) => (n === 'warm-up' && f.actors.get(n)!.template === 'task-1' ? new Promise((go, no) => { brought = go; stop?.addEventListener('abort', () => { cut = true; no(new Error('aborted')) }) }) : undefined) })
+    awake(f, 1); f.actors.get('pod-t-1')!.template = 'task-1'
+    f.workers.set('w2', 'WORKER_STATE_ACTIVE'); f.pool.replicas = 2
+    await f.driver.tick(); await f.settle()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', template, stored: true })
+    const asked = f.clock.t
+    let looks = 0
+    f.watchPause(async () => { if (++looks === 3) brought(); await new Promise((r) => setImmediate(r)) })
+    await f.driver.wake(NAME)
+    for (let i = 0; i < 6; i++) await f.settle()
+    expect(cut).toBe(stopped)
+    expect((await f.one())?.state).toBe('awake')
+    expect(f.actors.get(NAME)).toMatchObject({ state: 'ACTOR_STATE_RUNNING', worker: 'w2' })
+    expect(f.clock.t - asked).toBeLessThan(15_000)
+    expect(made(f)).toBe(1)
+  })
+
+  it('gives a machine that comes to who waited longest, within two seconds, however long they wait', async () => {
+    const f = fake({ ...long, paused: (t) => { if (t === ready) f.workers.set('w9', 'WORKER_STATE_ACTIVE') } })
+    const ready = f.clock.t + 76_000
+    awake(f, 1)
+    const names = ['pod-first', 'pod-second', 'pod-third']
+    for (const n of names) f.actors.set(n, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    let look = () => {}
+    f.watchPause(async () => { if (f.actors.get('pod-first')?.worker) await new Promise<void>((r) => { look = r }); for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)) })
+    for (const n of names) { await f.driver.wake(n); await f.settle() }
+    for (let i = 0; i < 30; i++) await f.settle()
+    look()
+    expect(f.actors.get('pod-first')).toMatchObject({ worker: 'w9' })
+    expect(f.clock.t - ready).toBeLessThanOrEqual(2_000)
+    expect(f.actors.get('pod-second')?.worker).toBeUndefined()
+    // The two that still wait did not ask Substrate again and again.
+    expect(f.calls.filter((c) => c.startsWith('resume')).length).toBeLessThanOrEqual(5)
+  })
+
+  it('does not let one that needs a machine of its own keep the others from the free ones', async () => {
+    const f = fake({ ...long, pulls: (n) => (n === 'pod-pinned' ? Promise.reject(new Error('no worker has room for the actor')) : undefined), paused: () => { f.workers.set('w9', 'WORKER_STATE_ACTIVE') } })
+    awake(f, 1)
+    for (const n of ['pod-pinned', 'pod-other']) f.actors.set(n, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    f.actors.set('pod-pinned', { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    f.watchPause(async () => { if (f.actors.get('pod-pinned')?.worker) f.actors.set('pod-pinned', { state: 'ACTOR_STATE_SUSPENDED', stored: true }); await f.settle() })
+    await f.driver.wake('pod-pinned'); await f.driver.wake('pod-other')
+    for (let i = 0; i < 30; i++) await f.settle()
+    expect(f.actors.get('pod-other')).toMatchObject({ state: 'ACTOR_STATE_RUNNING', worker: 'w9' })
+  })
+
+  it.each(['a pod that waits', 'a pod that wakes just then', 'the throwaway actor'])('never gives the machine of a pod that is being saved to %s', async (who) => {
+    const f = fake({ scaling: true, saveEveryMs: MIN, firstSaveMs: MIN, reading: () => seconds(0.5), onItsWay: (n, verb) => (n === 'pod-t-1' && verb === 'resume' ? seconds(3) : undefined), pulls: (n) => (n === 'warm-up' ? seconds(60) : undefined) })
+    f.watchPause((ms) => seconds(ms / 1000))
+    awake(f, 1); f.pool.replicas = 2
+    await f.driver.tick(); await seconds(1); f.clock.t += 2 * MIN
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', template: 'old-2', stored: true })
+    if (who === 'a pod that waits') { await f.driver.wake(NAME); await seconds(1) }
+    await f.driver.tick()
+    for (let i = 0; i < 100 && f.actors.get('pod-t-1')?.worker; i++) await seconds(0.05)
+    // Between the two halves of the save its worker holds nobody.
+    expect(f.actors.get('pod-t-1')?.worker).toBeUndefined()
+    if (who === 'a pod that wakes just then') await f.driver.wake(NAME)
+    if (who === 'the throwaway actor') { f.workers.set('w3', 'WORKER_STATE_ACTIVE'); f.actors.set('pod-t-3', { state: 'ACTOR_STATE_RUNNING', worker: 'w3' }); await f.driver.tick() }
+    await seconds(6)
+    expect(f.actors.get('pod-t-1')).toMatchObject({ state: 'ACTOR_STATE_RUNNING', worker: 'w1' })
+    f.workers.set('w2', 'WORKER_STATE_ACTIVE'); await seconds(6)
+    expect(f.actors.get('pod-t-1')).toMatchObject({ state: 'ACTOR_STATE_RUNNING', worker: 'w1' })
+    if (who !== 'the throwaway actor') expect(f.actors.get(NAME)).toMatchObject({ state: 'ACTOR_STATE_RUNNING', worker: 'w2' })
+  })
+
+  it('waits for a second save that begins while it waits for the first', async () => {
+    const takes: Record<string, number> = { 'pod-t-1 suspend': 0.2, 'pod-t-1 resume': 2, 'pod-t-2 suspend': 1.5, 'pod-t-2 resume': 2 }
+    const f = fake({ scaling: true, saveEveryMs: MIN, firstSaveMs: MIN, onItsWay: (n, verb) => seconds(takes[`${n} ${verb}`] ?? 0) })
+    f.watchPause((ms) => seconds(ms / 1000))
+    awake(f, 2); f.pool.replicas = 3
+    await f.driver.tick(); await seconds(1); f.clock.t += 2 * MIN
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    await f.driver.tick(); await seconds(0.7)
+    await f.driver.wake(NAME); await seconds(8)
+    expect(['pod-t-1', 'pod-t-2'].map((n) => f.actors.get(n)?.worker)).toEqual(['w1', 'w2'])
+    expect(f.actors.get(NAME)?.worker).toBeUndefined()
+  })
+
+  it.each([
+    ['that wakes', 0],
+    // The call that suspends ends a moment after its worker is free: only who waits can be kept away then.
+    ['that waits', 0.8],
+  ])('keeps the machine of a pod being saved from one %s, whatever the moment', async (how, tail) => {
+    for (let ago = 0; ago < 4; ago += 0.2) {
+      const f = fake({ scaling: true, saveEveryMs: MIN, firstSaveMs: MIN, reading: () => seconds(0.5), onItsWay: (n, verb) => (n === 'pod-t-1' ? seconds({ suspend: 2, suspended: tail, resume: 0.5 }[verb]!) : undefined) })
+      f.watchPause((ms) => seconds(ms / 1000))
+      awake(f, 1); f.pool.replicas = 2
+      await f.driver.tick(); await seconds(2); f.clock.t += 2 * MIN
+      f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+      if (how === 'that waits') { await f.driver.wake(NAME); await seconds(3 + ago); await f.driver.tick() } else { await f.driver.tick(); await seconds(ago); await f.driver.wake(NAME) }
+      await seconds(8)
+      expect([ago, f.actors.get('pod-t-1')?.worker]).toEqual([ago, 'w1'])
+    }
+  }, 20_000)
+
+  it('lets nobody who comes later overtake one that waits, but a pod cut off in its save goes first', async () => {
+    const f = fake({ ...long, onItsWay: () => seconds(0.5), pulls: () => seconds(30) })
+    f.watchPause((ms) => seconds(ms / 1000))
+    awake(f, 1)
+    for (const n of ['pod-early', 'pod-late', 'pod-saved']) f.actors.set(n, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    await f.driver.wake('pod-early'); await seconds(1)
+    f.notes.set('saving', JSON.stringify(['pod-saved']))
+    f.workers.set('w8', 'WORKER_STATE_ACTIVE')
+    await f.driver.wake('pod-late'); await seconds(3)
+    expect(f.actors.get('pod-early')?.worker).toBe('w8')
+    expect(f.actors.get('pod-late')?.worker).toBeUndefined()
+    await f.driver.tick(); await seconds(1)
+    f.workers.set('w9', 'WORKER_STATE_ACTIVE'); await seconds(4)
+    expect(f.actors.get('pod-saved')?.worker).toBe('w9')
+    expect(f.actors.get('pod-late')?.worker).toBeUndefined()
+  })
+
+  it('goes on with a wake that was cut short on the worker it has, though others wait', async () => {
+    const f = fake(long)
+    f.watchPause((ms) => seconds(ms / 1000))
+    awake(f, 1); f.workers.set('w2', 'WORKER_STATE_ACTIVE')
+    f.actors.set('pod-half', { state: 'ACTOR_STATE_RESUMING', worker: 'w2', stored: true })
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    await f.driver.wake(NAME); await seconds(1)
+    await f.driver.tick(); await seconds(1)
+    expect(f.actors.get('pod-half')).toMatchObject({ state: 'ACTOR_STATE_RUNNING', worker: 'w2' })
+  })
+
+  it.each([['pod-a', 'pod-b'], ['pod-a']])('tells one pod for each free machine, and starts no throwaway actor while one is on its way there (%s %s)', async (...asleep) => {
+    const f = fake({ ...long, onItsWay: (n) => (n === 'pod-a' && f.workers.has('w9') ? seconds(6) : undefined), pulls: () => seconds(30) })
+    f.watchPause((ms) => seconds(ms / 1000))
+    awake(f, 1)
+    for (const n of asleep.filter(Boolean)) { f.actors.set(n, { state: 'ACTOR_STATE_SUSPENDED', stored: true }); await f.driver.wake(n) }
+    await seconds(1)
+    f.workers.set('w9', 'WORKER_STATE_ACTIVE'); await seconds(5)
+    await f.driver.tick(); await seconds(5)
+    expect(f.actors.get('pod-a')?.worker).toBe('w9')
+    expect(made(f)).toBe(0)
+    expect(f.calls).not.toContain('resume actor pod-b')
+  })
+
+  it('goes on looking for room, and leaves the throwaway actor, while the lists cannot be read', async () => {
+    let away = false
+    let cut = false
+    const f = fake({ ...long, reading: async () => { if (away) throw new Error('no answer') }, pulls: (n, stop) => { stop?.addEventListener('abort', () => { cut = true }); return n === 'warm-up' ? seconds(20) : undefined } })
+    f.watchPause((ms) => seconds(ms / 1000))
+    awake(f, 1); f.workers.set('w2', 'WORKER_STATE_ACTIVE')
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', template: 'task-1', stored: true })
+    await f.driver.tick(); await seconds(1)
+    away = true
+    f.actors.set('pod-too', { state: 'ACTOR_STATE_SUSPENDED', template: 'task-1', stored: true })
+    await f.driver.wake(NAME); await f.driver.wake('pod-too'); await seconds(5)
+    expect(cut).toBe(false)
+    f.workers.set('w3', 'WORKER_STATE_ACTIVE'); await seconds(3)
+    away = false
+    expect((await f.driver.list()).find((p) => p.name === NAME)?.state).toBe('awake')
+  })
+
   it('takes away a throwaway actor an earlier controller left', async () => {
     const f = fake({ scaling: true, saveEveryMs: 600 * MIN, firstSaveMs: 600 * MIN })
     awake(f, 1); f.pool.replicas = 2
@@ -521,6 +718,12 @@ describe('the command line tool it runs', () => {
     expect((await Promise.all(runs)).every((n) => Number(n) <= 2)).toBe(true)
     fs.rmSync(dir, { recursive: true, force: true })
   })
+  it('ends at once when told to', async () => {
+    const stop = new AbortController()
+    const run = ateCli('/bin/sh', ['-c', 'exec sleep 30'])([], undefined, stop.signal)
+    setTimeout(() => stop.abort(), 50)
+    await expect(run).rejects.toThrow('abort')
+  })
   it('asks again while the API is away, but never sends twice a create that may have arrived', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ate-cli-'))
     const bin = path.join(dir, 'ate')
@@ -528,6 +731,7 @@ describe('the command line tool it runs', () => {
     const ate = ateCli(bin, [], { againMs: 5 })
     const count = (verb: string) => fs.readFileSync(path.join(dir, verb), 'utf8').trim().split('\n').length
     expect(await ate(['resume', 'connection reset'])).toBe('ok\n')
+    expect(await ate(['delete', 'another operation is in progress for this actor'])).toBe('ok\n')
     await expect(ate(['create', 'connection reset'])).rejects.toThrow('connection reset')
     expect(count('create')).toBe(1)
     fs.rmSync(path.join(dir, 'create'))

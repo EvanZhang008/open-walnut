@@ -16,8 +16,8 @@ import { POD_NAME_RE, podNameFor, type OpenRequest, type PodState } from './prot
 import type { WorkerNeed, Workers } from './substrate-workers.js'
 
 export interface SubstrateOptions {
-  /** Runs `kubectl-ate` with these arguments and gives its output; `input` goes to its stdin. */
-  ate(args: string[], input?: string): Promise<string>
+  /** Runs `kubectl-ate` with these arguments and gives its output; `input` goes to its stdin, `stop` ends it. */
+  ate(args: string[], input?: string, stop?: AbortSignal): Promise<string>
   /** Hands a new actor its invite; false when that actor had one before. */
   sendInvite(actor: string, invite: string): Promise<boolean>
   /** How long a running actor has had nothing to do, in ms. Asking one that is suspended would resume it. */
@@ -43,10 +43,12 @@ export interface SubstrateOptions {
 export type NoteKey = 'note' | 'saving'
 
 interface AteActor {
+  actorTemplate?: { name?: string }
   metadata?: { name?: string; createTime?: string }
   status?: { state?: string; snapshots?: Array<{ uuid?: string; generation?: number; owner?: string; locality?: string; durableSnapshot?: { state?: string } }>; workerAssignment?: { worker?: { name?: string }; workerPod?: string }; crash?: { message?: string; crashTime?: string } }
 }
 interface AteWorker { metadata?: { name?: string }; nodeName?: string; status?: { state?: string } }
+interface Waiter { name: string; until: number; go: () => void }
 /** `asked`: someone waits for this wake, and hears when it fails. */
 interface Job { state: PodState; since: number; run: Promise<void>; message?: string; asked?: boolean }
 
@@ -64,10 +66,15 @@ const HAS_WORKER = new Set(['ACTOR_STATE_RUNNING', 'ACTOR_STATE_RESUMING', 'ACTO
 
 const UPLOAD_WAIT_MS = 5 * 60_000
 const WARM_UP = 'warm-up'
-const AWAY_RE = /code = Unavailable/
+/** Its API is away, or still busy with the last change of the same actor. */
+const AWAY_RE = /code = Unavailable|another operation is in progress/
 const NEVER_SENT_RE = /no children to pick from|connection refused/
 /** A new pod's invite ends after ten minutes. */
 const ROOM_WAIT_MS = 8 * 60_000
+const ROOM_LOOK_MS = 2_000
+/** A save picks its pod up again within seconds. One that does not holds nobody up for longer. */
+const SAVE_GAP_MS = 5_000
+const WARM_MISSES = 5
 /** What Substrate says when no worker can take the actor now: they are full, or a bigger one is on its way. */
 const NO_ROOM_RE = /no worker has room|larger than every eligible worker|no longer has room/
 const NEVER_SAVED = 'It was lost before its first save, so nothing of it was kept.'
@@ -84,9 +91,19 @@ export class SubstrateDriver implements PodDriver {
   private readonly changes = new Map<string, number>()
   private readonly saveDue = new Map<string, number>()
   private readonly beingSaved = new Set<string>()
-  /** Workers whose machine has the task's image. */
-  private readonly warm = new Set<string | undefined>()
+  /** The images each worker's machine has, by the templates that name them. */
+  private readonly images = new Map<string, Set<string>>()
   private warming = false
+  /** The throwaway actor at work now: whose image it brings, and how to end it. */
+  private warmUp: { template: string; stop: AbortController } | undefined
+  /** Who waits for a worker, first come first. */
+  private waiting: Waiter[] = []
+  /** Told that there is room, and not yet seen on a worker. */
+  private readonly seating = new Set<string>()
+  /** The worker of each pod being saved. Between suspend and resume it looks free, and is not. */
+  private readonly held = new Map<string, string>()
+  /** Those resumes. */
+  private readonly pickingUp = new Set<Promise<unknown>>()
   private loading: Promise<void> | undefined
   private timer: NodeJS.Timeout | undefined
 
@@ -228,7 +245,7 @@ export class SubstrateDriver implements PodDriver {
     await this.settleWorkers()
     if (this.o.workers && !this.warming) {
       this.warming = true
-      void this.warmOne().catch((err) => this.o.log(`warm-up: ${message(err)}`)).finally(() => { this.warming = false })
+      void this.warmAll().catch((err) => this.o.log(`warm-up: ${message(err)}`)).finally(() => { this.warming = false })
     }
     const awake = actors.filter((a) => a.status?.state === 'ACTOR_STATE_RUNNING')
     if (awake.length === 0) return
@@ -244,8 +261,12 @@ export class SubstrateDriver implements PodDriver {
       // To the caller it stays awake: this is over in seconds and its programs go on.
       this.start(name, 'awake', async () => {
         await this.saving(name, true)
-        await this.suspend(name)
-        await this.resume(name)
+        const at = workerOf(actor)
+        if (at) this.held.set(name, at)
+        try {
+          await this.suspend(name)
+          await this.resume(name, true)
+        } finally { this.held.delete(name) }
         await this.saving(name, false)
       })
     }
@@ -257,26 +278,72 @@ export class SubstrateDriver implements PodDriver {
   }
 
   /**
-   * A new machine has no image yet, and a pod that opens on it waits a minute for that. So a throwaway
-   * actor runs once on a worker that is free. Substrate picks the worker, one of the free ones. With no
-   * pod at work there is no spare to ready: a free worker is leaving, or a new template waits for it.
+   * A machine without a pod's image makes it wait a minute for that. So a throwaway actor brings each free
+   * machine the image of every template some pod uses: one that sleeps keeps the template it was made from,
+   * and wakes on whatever machine is free. Substrate picks the worker, one of the free ones.
    */
-  private async warmOne(): Promise<void> {
-    const all = await this.allActors()
-    const at = (a: AteActor | undefined) => a?.status?.workerAssignment?.worker?.name
-    if (all.some((a) => a.metadata?.name === WARM_UP)) await this.remove(WARM_UP)
-    for (const a of all) if (a.status?.state === 'ACTOR_STATE_RUNNING') this.warm.add(at(a))
-    if (!all.some((a) => POD_NAME_RE.test(a.metadata?.name ?? '') && HAS_WORKER.has(a.status?.state ?? ''))) return
-    const cold = (await this.workers()).some((w) => w.status?.state === 'WORKER_STATE_ACTIVE' && !this.warm.has(w.metadata?.name) && !all.some((a) => at(a) === w.metadata?.name))
-    if (!cold) return
-    await this.o.ate(['create', 'actor', WARM_UP, '-a', this.o.atespace, '--template', this.o.template])
+  private async warmAll(): Promise<void> {
+    if ((await this.allActors()).some((a) => a.metadata?.name === WARM_UP)) await this.remove(WARM_UP)
+    const pass = { refused: new Set<string>(), misses: 0 }
+    while (await this.warmNext(pass)) { /* the next image */ }
+  }
+
+  /** One image to one machine; false: nothing is left to do now. */
+  private async warmNext(pass: { refused: Set<string>; misses: number }): Promise<boolean> {
+    const [all, workers] = [await this.allActors(), await this.workers()]
+    this.noteImages(all, workers)
+    // With no pod at work there is no spare to ready: a free worker is leaving, or a new template waits for it.
+    if (this.waiting.length || this.seating.size || !all.some((a) => POD_NAME_RE.test(a.metadata?.name ?? '') && HAS_WORKER.has(a.status?.state ?? ''))) return false
+    const free = this.free(all, workers)
+    const template = this.templatesInUse(all).find((t) => !pass.refused.has(t) && free.some((w) => !this.images.get(w)?.has(t)))
+    if (!template) return false
+    const { stop } = this.warmUp = { template, stop: new AbortController() }
+    let made = false
     try {
-      await this.o.ate(['resume', 'actor', WARM_UP, '-a', this.o.atespace])
-      this.warm.add(at((await this.allActors()).find((a) => a.metadata?.name === WARM_UP)))
+      await this.o.ate(['create', 'actor', WARM_UP, '-a', this.o.atespace, '--template', template])
+      made = true
+      await this.savesPickedUp()
+      await this.o.ate(['resume', 'actor', WARM_UP, '-a', this.o.atespace], undefined, stop.signal)
+      const at = workerOf((await this.allActors()).find((a) => a.metadata?.name === WARM_UP))
+      // Substrate may pick a machine that has it already.
+      if (!at || this.images.get(at)?.has(template)) return ++pass.misses < WARM_MISSES
+      this.noteImage(at, template)
+      return true
     } catch (err) {
-      // A pod took the worker first.
-      if (!NO_ROOM_RE.test(message(err))) throw err
-    } finally { await this.remove(WARM_UP) }
+      // A pod took the worker first, or needs it now.
+      if (stop.signal.aborted || NO_ROOM_RE.test(message(err))) return false
+      this.o.log(`warm-up of ${template}: ${message(err)}`)
+      pass.refused.add(template)
+      return true
+    } finally {
+      this.warmUp = undefined
+      if (made) await this.remove(WARM_UP)
+    }
+  }
+
+  /** The one new pods get, then the others, the most used first. */
+  private templatesInUse(all: AteActor[]): string[] {
+    const uses = new Map<string, number>()
+    for (const a of all) {
+      const t = a.actorTemplate?.name
+      if (t && t !== this.o.template && POD_NAME_RE.test(a.metadata?.name ?? '')) uses.set(t, (uses.get(t) ?? 0) + 1)
+    }
+    return [this.o.template, ...[...uses].sort((x, y) => y[1] - x[1]).map(([t]) => t)]
+  }
+
+  private noteImages(all: AteActor[], workers: AteWorker[]): void {
+    const there = new Set(workers.map((w) => w.metadata?.name))
+    for (const w of this.images.keys()) if (!there.has(w)) this.images.delete(w)
+    for (const a of all) if (a.status?.state === 'ACTOR_STATE_RUNNING') this.noteImage(workerOf(a), a.actorTemplate?.name)
+  }
+  private noteImage(worker?: string, template?: string): void {
+    if (worker && template) this.images.set(worker, (this.images.get(worker) ?? new Set()).add(template))
+  }
+
+  /** Workers that hold nobody. */
+  private free(all: AteActor[], workers: AteWorker[]): string[] {
+    const taken = new Set([...all.map(workerOf), ...this.held.values()])
+    return workers.flatMap((w) => (w.status?.state === 'WORKER_STATE_ACTIVE' && w.metadata?.name && !taken.has(w.metadata.name) ? [w.metadata.name] : []))
   }
 
   /**
@@ -307,11 +374,12 @@ export class SubstrateDriver implements PodDriver {
     if (this.jobs.has(name)) return
     const saved = this.beingSaved.has(name)
     const work: Partial<Record<string, [PodState, () => Promise<void>]>> = {
-      ACTOR_STATE_SUSPENDING: saved ? ['awake', async () => { await this.suspend(name); await this.resume(name) }] : ['sleeping', () => this.suspend(name)],
-      ACTOR_STATE_RESUMING: ['waking', () => this.resume(name)],
+      ACTOR_STATE_SUSPENDING: saved ? ['awake', async () => { await this.suspend(name); await this.resume(name, true) }] : ['sleeping', () => this.suspend(name)],
+      // It has its worker already.
+      ACTOR_STATE_RESUMING: ['waking', () => this.resume(name, true)],
       ACTOR_STATE_REVERTING: ['waking', () => this.revert(name)],
       ACTOR_STATE_DELETING: ['closing', () => this.remove(name)],
-      ...(saved ? { ACTOR_STATE_SUSPENDED: ['awake', () => this.resume(name)], ACTOR_STATE_RUNNING: ['awake', async () => {}] } : {}),
+      ...(saved ? { ACTOR_STATE_SUSPENDED: ['awake', () => this.resume(name, true)], ACTOR_STATE_RUNNING: ['awake', async () => {}] } : {}),
     }
     const [as, go] = work[state ?? ''] ?? []
     if (!as || !go) return
@@ -391,23 +459,78 @@ export class SubstrateDriver implements PodDriver {
     return this.o.pause?.(ms) ?? new Promise<void>((r) => setTimeout(r, ms))
   }
 
-  private async resume(name: string): Promise<void> {
+  /** `saved`: it was at work a moment ago, so its own worker is kept for it and it waits for nobody. */
+  private async resume(name: string, saved = false): Promise<void> {
     const until = this.now() + ROOM_WAIT_MS
-    for (let tries = 1; ; tries++) {
-      await this.settleWorkers()
-      try {
-        await this.o.ate(['resume', 'actor', name, '-a', this.o.atespace])
-        break
-      } catch (err) {
-        if (!this.o.workers || !NO_ROOM_RE.test(message(err)) || this.now() >= until) throw err
-        const job = this.jobs.get(name)
-        if (job) job.message = 'A machine is starting for it.'
-        await this.pause(Math.min(15_000, tries * 5_000))
-      }
+    if (!saved) await this.settleWorkers()
+    // Nobody overtakes the ones that wait already.
+    let full = this.waiting.length && !saved ? new Error('no worker has room for the actor') : await this.place(name, saved)
+    // Somebody has its worker after all: any other will do.
+    if (saved && full) { this.held.delete(name); await this.settleWorkers() }
+    for (; full; full = await this.place(name, saved)) {
+      if (!this.o.workers || this.now() >= until) throw full
+      const job = this.jobs.get(name)
+      if (job) job.message = 'A machine is starting for it.'
+      await this.room(name, until, saved)
     }
     const job = this.jobs.get(name)
     if (job) delete job.message
     this.saveDue.set(name, this.now() + this.o.saveEveryMs)
+  }
+
+  /** On a worker and awake, or what Substrate said when none had room. */
+  private async place(name: string, saved: boolean): Promise<Error | undefined> {
+    if (!saved) await this.savesPickedUp()
+    const run = this.o.ate(['resume', 'actor', name, '-a', this.o.atespace]).then(() => undefined, (err: Error) => {
+      if (NO_ROOM_RE.test(message(err))) return err
+      throw err
+    })
+    if (saved) this.pickingUp.add(run)
+    try { return await run } finally {
+      this.pickingUp.delete(run)
+      this.seating.delete(name)
+    }
+  }
+
+  /** Substrate would give the worker of a pod that is just being saved to whoever asks in that second. */
+  private async savesPickedUp(): Promise<void> {
+    const until = this.now() + SAVE_GAP_MS
+    while (this.pickingUp.size && this.now() < until) await Promise.race([Promise.allSettled(this.pickingUp), this.pause(until - this.now())])
+  }
+
+  /** Until there may be room for it, or its time is over. */
+  private room(name: string, until: number, first: boolean): Promise<void> {
+    return new Promise<void>((go) => {
+      const alone = this.waiting.length === 0
+      this.waiting[first ? 'unshift' : 'push']({ name, until, go })
+      if (alone) void this.seat()
+    })
+  }
+
+  /**
+   * One look for all who wait. Whoever finds no room after all goes to the end: it may need the one
+   * machine that has its snapshot, and must not keep the others from the free ones.
+   */
+  private async seat(): Promise<void> {
+    while (this.waiting.length) {
+      await this.pause(ROOM_LOOK_MS)
+      await this.savesPickedUp()
+      let room = 1
+      let wanted: Set<string | undefined> | undefined
+      try {
+        const [all, workers] = [await this.allActors(), await this.workers()]
+        for (const a of all) if (workerOf(a)) this.seating.delete(a.metadata?.name ?? '')
+        room = this.free(all, workers).length - this.seating.size
+        const names = new Set(this.waiting.map((w) => w.name))
+        wanted = new Set(all.filter((a) => names.has(a.metadata?.name ?? '')).map((a) => a.actorTemplate?.name))
+      } catch (err) { this.o.log(`room: ${message(err)}`) }
+      const now = this.now()
+      const next = this.waiting.filter((w) => now >= w.until || room-- > 0)
+      this.waiting = this.waiting.filter((w) => !next.includes(w))
+      for (const w of next) { this.seating.add(w.name); w.go() }
+      // The throwaway actor gives way, unless it is bringing the very image that is waited for.
+      if (this.waiting.length && this.warmUp && wanted && !wanted.has(this.warmUp.template)) this.warmUp.stop.abort()
+    }
   }
 
   /** Back at the last snapshot, awake. */
@@ -438,6 +561,8 @@ function lastStored(a: AteActor) {
     .sort((x, y) => (y.generation ?? 0) - (x.generation ?? 0))[0]
 }
 
+function workerOf(a: AteActor | undefined): string | undefined { return a?.status?.workerAssignment?.worker?.name }
+
 function items<T>(json: string, key: string): T[] {
   if (!json.trim()) return []
   const parsed = JSON.parse(json) as T[] | Record<string, unknown>
@@ -457,8 +582,8 @@ function message(err: unknown): string {
 export function ateCli(bin: string, base: string[], { timeoutMs = 10 * 60_000, atOnce = 100, againMs = 3_000 } = {}): SubstrateOptions['ate'] {
   let running = 0
   const waiting: Array<() => void> = []
-  const once = (args: string[], input?: string) => new Promise<string>((resolve, reject) => {
-    const child = execFile(bin, [...base, ...args], { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
+  const once = (args: string[], input?: string, signal?: AbortSignal) => new Promise<string>((resolve, reject) => {
+    const child = execFile(bin, [...base, ...args], { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, signal }, (err, stdout, stderr) => {
       if (err) reject(new Error(stderr.trim().split('\n').pop() || err.message))
       else resolve(stdout)
     })
@@ -466,9 +591,9 @@ export function ateCli(bin: string, base: string[], { timeoutMs = 10 * 60_000, a
     child.stdin?.on('error', () => {})
     child.stdin?.end(input ?? '')
   })
-  const run = async (args: string[], input?: string): Promise<string> => {
+  const run = async (args: string[], input?: string, stop?: AbortSignal): Promise<string> => {
     for (let tries = 1; ; tries++) {
-      try { return await once(args, input) } catch (err) {
+      try { return await once(args, input, stop) } catch (err) {
         // A create that may have arrived is not sent twice; every other call is the same one again.
         const again = AWAY_RE.test(message(err)) && (args[0] !== 'create' || NEVER_SENT_RE.test(message(err)))
         if (!again || tries >= 10) throw err
@@ -476,11 +601,11 @@ export function ateCli(bin: string, base: string[], { timeoutMs = 10 * 60_000, a
       }
     }
   }
-  return async (args, input) => {
+  return async (args, input, stop) => {
     if (args[0] === 'get') return run(args, input)
     if (running >= atOnce) await new Promise<void>((r) => waiting.push(r))
     else running++
-    try { return await run(args, input) } finally {
+    try { return await run(args, input, stop) } finally {
       const next = waiting.shift()
       if (next) next()
       else running--
