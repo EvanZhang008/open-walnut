@@ -24,8 +24,8 @@ corpus:
     ref: t-kind-check
     title: "Calendar reconciler drops the second event of a kind"
     note: >
-      Verify the AcmeEventOperator reconciler in the sample calendar app keeps
-      both events when two calendars share a kind. The AcmeEventOperator cache
+      Verify the AcmeSeedOperator reconciler in the sample calendar app keeps
+      both events when two calendars share a kind. The AcmeSeedOperator cache
       keys by kind alone, so events for the second calendar are dropped silently.
     meta: "project:platform"
     updated_at: 2026-08-01
@@ -327,7 +327,7 @@ queries:
   # ── family: camel-subword ──
   - id: camel-kind-reconciler
     family: camel-subword
-    query: "kind event operator reconciler"
+    query: "kind seed operator reconciler"
     must_include: [task:t-kind-check]
     top1: task:t-kind-check
     must_exclude: [task:t-junk-echo]
@@ -335,7 +335,7 @@ queries:
     max_latency_ms: 200
   - id: camel-exact-component
     family: camel-subword
-    query: "AcmeEventOperator"
+    query: "AcmeSeedOperator"
     must_include: [task:t-kind-check]
     top1: task:t-kind-check
     max_latency_ms: 200
@@ -408,7 +408,7 @@ queries:
   # ── family: scoring traps ──
   - id: trap-coverage-long-doc
     family: trap
-    query: "kind event operator reconciler"
+    query: "kind seed operator reconciler"
     # the long transcript spams 'operator' but never covers the other terms:
     # coverage must beat term-frequency
     must_rank_above: [[task:t-kind-check, session:s-long-transcript]]

@@ -415,16 +415,16 @@ describe('sections: the board\'s projects', () => {
       row('loose-done-0002', { group: 'done', at: ago(6) }),
     ];
     const projects = {
-      'sec-b': project({ title: 'B leader handover', status: 'wip', tasks: ['b-run-0001'] }),
-      'sec-a': project({ title: 'A bus race', status: 'decide', tasks: ['a-open-0001', 'a-need-0001', 'a-done-0001'] }),
-      'sec-c': project({ title: 'C image CVE', status: 'wait' }),
+      'sec-b': project({ title: 'B shelf labels', status: 'wip', tasks: ['b-run-0001'] }),
+      'sec-a': project({ title: 'A boat race', status: 'decide', tasks: ['a-open-0001', 'a-need-0001', 'a-done-0001'] }),
+      'sec-c': project({ title: 'C oven timer', status: 'wait' }),
     };
     // The page shows A then B; C is recorded but not on the page.
     const out = buildSections(rows, projects, ['sec-a', 'sec-b'], 'lead-0001', titleOf)!;
     expect(out.map((s) => [s.kind, s.id, s.title, s.status, s.rows.map((r) => r.id), s.attention, s.done])).toEqual([
-      ['project', 'sec-a', 'A bus race', 'decide', ['a-need-0001', 'a-open-0001', 'a-done-0001'], 1, 1],
-      ['project', 'sec-b', 'B leader handover', 'wip', ['b-run-0001'], 0, 0],
-      ['project', 'sec-c', 'C image CVE', 'wait', [], 0, 0],
+      ['project', 'sec-a', 'A boat race', 'decide', ['a-need-0001', 'a-open-0001', 'a-done-0001'], 1, 1],
+      ['project', 'sec-b', 'B shelf labels', 'wip', ['b-run-0001'], 0, 0],
+      ['project', 'sec-c', 'C oven timer', 'wait', [], 0, 0],
       ['rest', REST_SECTION_ID, 'Other tasks', null, ['loose-0001'], 0, 0],
       ['rest-done', REST_DONE_SECTION_ID, 'Other tasks, done', null, ['loose-done-0001', 'loose-done-0002'], 0, 2],
     ]);

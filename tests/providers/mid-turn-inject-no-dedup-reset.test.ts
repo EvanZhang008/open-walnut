@@ -1,15 +1,15 @@
 /**
  * REGRESSION: mid-turn FIFO injection must NOT reset stream-dedup state.
  *
- * Incident inc-1783315267620 (2026-07-06): while an assistant message was
- * streaming (SSE text_delta accumulating in _lastEmittedText), the user sent a
- * mid-turn message. injectMidTurn → writeMessage() ran the "fresh turn" reset,
- * wiping _lastEmittedText/_emittedStreamKeys. When the CLI then persisted the
- * final `assistant` JSONL line for the SAME message, the dedup handler saw
- * previousText='' and re-emitted the FULL text — the paragraph rendered twice
- * in the UI (and got cached twice via the stream buffer).
+ * A mid-turn message can arrive while an assistant message is streaming (SSE
+ * text_delta accumulating in _lastEmittedText). If injectMidTurn → writeMessage()
+ * runs the "fresh turn" reset at that point, it wipes
+ * _lastEmittedText/_emittedStreamKeys. When the CLI then persists the final
+ * `assistant` JSONL line for the SAME message, the dedup handler sees
+ * previousText='' and re-emits the FULL text, so the paragraph renders twice
+ * in the UI (and is cached twice via the stream buffer).
  *
- * The fix: writeMessage() only performs the fresh-turn reset on idle→running.
+ * The rule: writeMessage() only performs the fresh-turn reset on idle→running.
  * When _processStatus is already 'running' (mid-turn injection), dedup state is
  * preserved; keys are per-msgId so carrying them to end-of-turn is harmless.
  *
@@ -72,7 +72,7 @@ describe('mid-turn injection does not reset stream dedup', () => {
   }
 
   const MSG_ID = 'msg_bdrk_dedup_test_001';
-  const PARAGRAPH = '你说的是我的记忆文件里还在用 project/<category> 这种描述,对吧?';
+  const PARAGRAPH = '灯塔模型由三层组成,每层的标签格式是 lighthouse/<layer>。';
 
   it('SSE deltas + mid-turn writeMessage + final assistant line → paragraph emitted ONCE', async () => {
     const session = makeRunningSession();
@@ -85,7 +85,7 @@ describe('mid-turn injection does not reset stream dedup', () => {
     feed(session, { type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: PARAGRAPH.slice(half) } } });
 
     // 2. USER SENDS MID-TURN → injectMidTurn → writeMessage while status='running'
-    const ok = await session.writeMessage('btw, one more thing');
+    const ok = await session.writeMessage('mid-turn message');
     expect(ok).toBe(true);
 
     // 3. CLI persists the final assistant line for the SAME message
@@ -131,7 +131,7 @@ describe('mid-turn injection does not reset stream dedup', () => {
     feed(session, { type: 'stream_event', event: { type: 'message_start', message: { id: MSG_ID } } });
     feed(session, { type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: PARAGRAPH } } });
 
-    // Two rapid mid-turn injections (matches the incident: 3 sends in 30s)
+    // Two rapid mid-turn injections: dedup state must survive each one
     await session.writeMessage('first interjection');
     await session.writeMessage('second interjection');
 

@@ -66,8 +66,8 @@ describe('the calls other people read', () => {
     expect(outwardOffScript(c.text, 'latin', { shell: true })).toBeNull()
   })
 
-  // Review round 2: Chinese prose has no spaces, so a slash or a link inside it once made the whole
-  // sentence a "path" and let it go.
+  // Chinese prose has no spaces, so a slash or a link inside it must not make the whole sentence
+  // count as a "path" and pass unchecked.
   it('a sentence with a slash or a link in it is still words, never a path', () => {
     for (const cmd of [`git commit -m "${ZH}/${ZH}"`, `git commit -m "${ZH}https://x.io/a"`, `git commit -F - <<'EOF'\n${ZH}/${ZH}\nEOF`]) {
       const c = outwardCall('Bash', { command: cmd }, SET)!
@@ -89,7 +89,7 @@ describe('the judge', () => {
     expect(outwardOffScript(EN, 'latin')).toBeNull()
     expect(outwardOffScript(`${EN} ${ZH}`, 'latin')).not.toBeNull()
     expect(outwardOffScript(`${EN} "${ZH}"`, 'latin')).not.toBeNull()
-    expect(outwardOffScript(`${EN} Thanks, \u738b\u660e.`, 'latin')).toBeNull()
+    expect(outwardOffScript(`${EN} Thanks, \u5c0f\u660e.`, 'latin')).toBeNull()
     expect(outwardOffScript(`${EN}\n\n\`\`\`\nconst label = '${ZH}'\n\`\`\``, 'latin')).toBeNull()
     expect(outwardOffScript(`${EN} \`${ZH}\``, 'latin')).toBeNull()
     // In a shell command backticks run a command: their words are what goes out.

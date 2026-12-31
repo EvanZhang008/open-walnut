@@ -132,7 +132,7 @@ describe('away routes: what a person\'s write becomes', () => {
     const edit = await request(r.app).patch(`/api/tasks/${TASK_A}`).set(auth).set('x-walnut-op-id', 'op-console-edit-0001').send({ title: 'Leader work, renamed' })
     expect(edit.status).toBe(200)
     expect(edit.body.task).toMatchObject({ id: TASK_A, title: 'Leader work, renamed', replica_sync: 'pending' })
-    const made = await request(r.app).post('/api/tasks').set(auth).send({ title: 'Book the rollback room', project: 'Acme' })
+    const made = await request(r.app).post('/api/tasks').set(auth).send({ title: 'Paint the lighthouse model', project: 'Acme' })
     expect(made.status).toBe(201)
     const madeId = made.body.task.id as string
     const done = await request(r.app).post(`/api/tasks/${TASK_B}/complete`).set(auth)
@@ -145,13 +145,13 @@ describe('away routes: what a person\'s write becomes', () => {
     expect(byId.get(TASK_A)).toMatchObject({ title: 'Leader work, renamed', replica_sync: 'pending' })
     expect(byId.get(TASK_B)).toMatchObject({ phase: 'COMPLETE', replica_sync: 'pending' })
     // Made by a person: pinned, as the Mac's create pins it (the bottom of the board, Satellite).
-    expect(byId.get(madeId)).toMatchObject({ title: 'Book the rollback room', replica_sync: 'pending', pinned: true })
+    expect(byId.get(madeId)).toMatchObject({ title: 'Paint the lighthouse model', replica_sync: 'pending', pinned: true })
     expect(byId.get('mtaskccc-0003')).not.toHaveProperty('replica_sync')
     // The board's own list (web/src/api/tasks.ts fetchTaskList) names a window for completed
     // tasks: a task made here is new, so it is in every window.
     const board = await request(r.app).get('/api/tasks?fields=list&completedWithinDays=7').set(auth).set('x-test-away', '1')
     expect((board.body.tasks as Array<{ id: string }>).find((t) => t.id === madeId)).toMatchObject({ replica_sync: 'pending' })
-    const searched = await request(r.app).get('/api/tasks?q=rollback').set(auth).set('x-test-away', '1')
+    const searched = await request(r.app).get('/api/tasks?q=lighthouse').set(auth).set('x-test-away', '1')
     expect((searched.body.tasks as Array<{ id: string }>).some((t) => t.id === madeId)).toBe(false)
     const bar = await request(r.app).get('/api/focus/tasks').set(auth).set('x-test-away', '1')
     expect(bar.body).toMatchObject({ pinned_tasks: [TASK_A, TASK_B, 'mtaskccc-0003', madeId], satellite_tasks: [TASK_B, 'mtaskccc-0003', madeId], focus_tasks: [TASK_A] })

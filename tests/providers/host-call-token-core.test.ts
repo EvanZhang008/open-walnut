@@ -155,7 +155,7 @@ describe('the follower\'s entry socket, as the daemon keeps it', () => {
 
   it('only this dir\'s entry path to a private socket of this uid', async () => {
     const t = createHostCallTokens({ fs, path, crypto, dir, uid })
-    const good = hostCallSocketPath(path, crypto, dir, 'wmarina01')
+    const good = hostCallSocketPath(path, crypto, dir, 'box-one')
     expect(path.dirname(good)).toBe(path.join(dir, HOST_CALL_SOCKET_DIR))
     expect(path.basename(good)).toMatch(/^[0-9a-f]{16}\.sock$/)
     // Not there yet: not kept.

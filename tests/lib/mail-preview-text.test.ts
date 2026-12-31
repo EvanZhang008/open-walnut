@@ -42,8 +42,8 @@ describe('withoutMarkup', () => {
       .toBe('Quarterly update for the dock');
     expect(withoutMarkup('<p>Hello <b>Robin</b></p> <o:p class="x">the</o:p> ferry <BR/> leaves <td width=10>at nine')).toBe('Hello Robin the ferry leaves at nine');
     expect(withoutMarkup('See the chart <img alt="tide table" src="https://img.example/ti')).toBe('See the chart');
-    expect(withoutMarkup('#outlook a {padding:0;}body{width:100% !important;} .ReadMsgBody{width:100%} The gate code changed.'))
-      .toBe('The gate code changed.');
+    expect(withoutMarkup('#outlook a {padding:0;}body{width:100% !important;} .ReadMsgBody{width:100%} The seed list is ready.'))
+      .toBe('The seed list is ready.');
     expect(withoutMarkup('TD {padding:0} A:link {color:blue} P.note{margin:0} p{margin:0 padding:0 color:#333} Berth 12 is free.'))
       .toBe('Berth 12 is free.');
     expect(withoutMarkup('@media screen { td { padding: 0 } } @import url(sheet.css); Mooring lines are ready.'))
@@ -65,7 +65,7 @@ describe('withoutMarkup', () => {
     expect(withoutMarkup('.ExternalClass{width:100%} #top , .note {-webkit-text-size-adjust:none} [lang] {mso-style-priority:99} Seeds are sorted.'))
       .toBe('Seeds are sorted.');
     // What one reading drops uncovers a sheet, and brackets that are now empty.
-    expect(withoutMarkup('-------- p{margin:0} The gate code changed.')).toBe('The gate code changed.');
+    expect(withoutMarkup('-------- p{margin:0} The seed list is ready.')).toBe('The seed list is ready.');
     expect(withoutMarkup('[cid:logo@01D] td{padding:0} Sign here ( [_____] ) thanks')).toBe('Sign here thanks');
   });
 
@@ -79,11 +79,11 @@ describe('withoutMarkup', () => {
   it('gives the same words when it runs on its own answer', () => {
     for (const words of [
       'Quarterly update <img src="https://img.example/a.png"> for the dock',
-      '#outlook a {padding:0;} The gate code changed. ---- [ ] ( ) ==== done',
+      '#outlook a {padding:0;} The seed list is ready. ---- [ ] ( ) ==== done',
       '[cid:a] -- -- [image: Logo] ~~//~~ Hello <b>there</b> https://track.example/' + 'x'.repeat(60),
       'a {b:c} d {e:f} <p>g</p> [-----] (====) h',
       'x<y <b>z</b> ****0000 ---- a----b {c:d}',
-      '-------- p{margin:0} The gate code changed.',
+      '-------- p{margin:0} The seed list is ready.',
       'Sign here ( [_____] ) thanks',
       '[cid:a] ==== <!-- x --> #top{color:red} ( ( [----] ) ) **** **** 0000 <a week',
       '<!--[if mso]><style>td{padding:0}</style><![endif]--> Hello <yes> .env {PORT: 3000}',

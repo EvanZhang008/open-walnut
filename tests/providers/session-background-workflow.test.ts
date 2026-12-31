@@ -7,8 +7,8 @@
  * subagent completion fed back via ask()), so `result` is NOT a turn boundary.
  *
  * ⚠️ `session_state_changed{state:'idle'}` is NOT a one-shot end-of-turn signal.
- * POC-verified (see memory claude-code-session-state-semantics): the CLI emits
- * `idle` ~20×/run — between every sub-agent / phase — because its idle-wait loop
+ * The CLI emits `idle` many times per run,
+ * between every sub-agent / phase, because its idle-wait loop
  * excludes `in_process_teammate` tasks. So idle == "foreground quiet right now". The
  * turn is over only at an idle that arrives AFTER every task in the authoritative set
  * (`_bgTasks`, id→status) is terminal. In-flight is DERIVED (count of non-terminal),
@@ -740,12 +740,12 @@ describe('Dynamic workflow: task_updated before task_notification still drains t
     // In-flight is DERIVED from the task set (no scalar counter exists anymore).
     const inFlight = () => (session as unknown as { _runningBgCount(): number })._runningBgCount()
 
-    // Two local_agent subagents fan out (the real incident's shape).
+    // Two local_agent subagents fan out from one main turn.
     feedLines(session, [
       makeInitEvent(sid),
       makeAssistantEvent(sid, 'Researching in background'),
-      makeTaskStartedEvent(sid, 'a34e', { description: 'Explore CDK stack', subagentType: 'Explore' }),
-      makeTaskStartedEvent(sid, 'a5e5', { description: 'Explore IAM role', subagentType: 'Explore' }),
+      makeTaskStartedEvent(sid, 'a34e', { description: 'Explore seed list', subagentType: 'Explore' }),
+      makeTaskStartedEvent(sid, 'a5e5', { description: 'Explore shelf labels', subagentType: 'Explore' }),
     ])
     expect(inFlight()).toBe(2)
     expect(session.hasActiveBackgroundWork()).toBe(true)

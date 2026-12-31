@@ -2,12 +2,12 @@
  * A session's `walnut` call never reaches another Walnut's server, on the real session
  * daemon (daemon-standalone.ts under bun, when bun is installed).
  *
- * 2026-11-10 (a Mac shared by two people's Walnuts): the first person's link to the
- * daemon dropped three times in ten minutes. Each time, the gateway's fallback to "any
- * trusted client that never identified itself" sent that person's sessions' calls,
- * first calls and resends alike, to the other person's Walnut: its bulk socket, which
- * opens beside its main socket and names no Walnut. Reads there answered "No task
- * found"; a write that names no id would have landed in the wrong Walnut.
+ * One daemon can serve two Walnuts, and either link can drop at any time. While Walnut
+ * A's link is down, the gateway must not fall back to "any trusted client that never
+ * identified itself" for calls from A's sessions, first calls and resends alike: that
+ * client can be Walnut B's bulk socket, which opens beside its main socket and names no
+ * Walnut. A read there answers "No task found"; a write that names no id lands in the
+ * wrong Walnut.
  *
  * Here Walnut B stays connected the whole time (its main socket bound, its bulk socket
  * naming only its server run) beside an older server's socket that names nothing, while

@@ -23,10 +23,10 @@ const st = (name: string, status: ChangeStage['status'], extra: Partial<ChangeSt
 
 function pipeline(): ChangeStage[] {
   return [
-    st('beta-box1', 'done', { target: 'box-one', at: '2026-11-16T10:00:00Z' }),
-    st('prod-box1', 'waiting', { prod: true, note: 'approval running', blocker: { kind: 'bake', text: 'Bake Time: 3 hours 20 minutes left' } }),
-    st('prod-box2', 'pending', { prod: true, note: 'waits for prod-box1' }),
-    ...Array.from({ length: 8 }, (_, i) => st(`prod-box${i + 3}`, 'pending', { prod: true })),
+    st('tray-box1', 'done', { target: 'box-one', at: '2026-11-16T10:00:00Z' }),
+    st('shed-box1', 'waiting', { prod: true, note: 'rye loaves in the oven', blocker: { kind: 'bake', text: 'Rye loaves: 2 hours left' } }),
+    st('shed-box2', 'pending', { prod: true, note: 'waits for shed-box1' }),
+    ...Array.from({ length: 8 }, (_, i) => st(`shed-box${i + 3}`, 'pending', { prod: true })),
   ];
 }
 
@@ -34,7 +34,7 @@ function snapshot(over: Partial<ChangeSnapshot> = {}): ChangeSnapshot {
   return {
     provider: 'acme:reviews', url: URL_CR, label: 'CR-1001', title: 'Sort the seed list by sowing month',
     review: { state: 'merged', revision: 2, approvals: { got: 1, need: 1 }, checks: { passed: 4, failed: 0, pending: 0 } },
-    deploy: { pipeline: 'acme-deployer', url: 'https://pipelines.acme.dev/acme-deployer', commit: '0000001', stages: pipeline(), done: false, last: 'prod-box1' },
+    deploy: { pipeline: 'acme-deployer', url: 'https://pipelines.acme.dev/acme-deployer', commit: '0000001', stages: pipeline(), done: false, last: 'shed-box1' },
     checkedAt: new Date(Date.now() - 2 * 60_000).toISOString(),
     ...over,
   };
@@ -54,14 +54,14 @@ describe('change-status rules', () => {
   });
 
   it('keeps the stages that ask for a look and folds every other run of two or more', () => {
-    const rows = stageRows(pipeline(), 'prod-box1');
-    expect(rows.map((r) => r.kind === 'stage' ? r.stage.name : `fold:${r.status}:${r.stages.length}`)).toEqual(['beta-box1', 'prod-box1', 'prod-box2', 'fold:pending:8']);
+    const rows = stageRows(pipeline(), 'shed-box1');
+    expect(rows.map((r) => r.kind === 'stage' ? r.stage.name : `fold:${r.status}:${r.stages.length}`)).toEqual(['tray-box1', 'shed-box1', 'shed-box2', 'fold:pending:8']);
     // Opened, the fold draws its stages again.
     const fold = rows.at(-1)!;
     expect(fold.kind).toBe('fold');
-    const opened = stageRows(pipeline(), 'prod-box1', new Set([fold.kind === 'fold' ? fold.stages[0]!.name : '']));
+    const opened = stageRows(pipeline(), 'shed-box1', new Set([fold.kind === 'fold' ? fold.stages[0]!.name : '']));
     // An opened fold leads with the row that folds it again.
-    expect(opened.map((r) => r.kind === 'stage' ? r.stage.name : `${r.kind}:${r.status}`).slice(0, 5)).toEqual(['beta-box1', 'prod-box1', 'prod-box2', 'hide:pending', 'prod-box3']);
+    expect(opened.map((r) => r.kind === 'stage' ? r.stage.name : `${r.kind}:${r.status}`).slice(0, 5)).toEqual(['tray-box1', 'shed-box1', 'shed-box2', 'hide:pending', 'shed-box3']);
     expect(opened.filter((r) => r.kind === 'stage')).toHaveLength(11);
   });
 
@@ -70,21 +70,21 @@ describe('change-status rules', () => {
       ...Array.from({ length: 5 }, (_, i) => st(`build-box${i}`, 'done')),
       st('build-box5', 'blocked', { blocker: { kind: 'failure', text: 'Deployment failed for target box-two' } }),
       st('build-box6', 'pending'),
-      ...Array.from({ length: 5 }, (_, i) => st(`beta-box${i}`, 'done')),
-      st('prod-box1', 'done', { prod: true }),
-      st('prod-box2', 'waiting', { prod: true, blocker: { kind: 'window', text: 'Waits for the working hours window', until: '2026-11-17T16:00:00Z' } }),
-      ...Array.from({ length: 14 }, (_, i) => st(`prod-box${i + 3}`, 'pending', { prod: true })),
+      ...Array.from({ length: 5 }, (_, i) => st(`tray-box${i}`, 'done')),
+      st('shed-box1', 'done', { prod: true }),
+      st('shed-box2', 'waiting', { prod: true, blocker: { kind: 'window', text: 'Waits for the paper-boat window', until: '2026-11-17T16:00:00Z' } }),
+      ...Array.from({ length: 14 }, (_, i) => st(`shed-box${i + 3}`, 'pending', { prod: true })),
     ];
-    const rows = stageRows(stages, 'prod-box1');
+    const rows = stageRows(stages, 'shed-box1');
     expect(rows.map((r) => r.kind === 'stage' ? r.stage.name : `fold:${r.status}:${r.stages.length}`))
-      .toEqual(['fold:done:5', 'build-box5', 'build-box6', 'fold:done:5', 'prod-box1', 'prod-box2', 'fold:pending:14']);
-    expect(deployCounts({ stages, last: 'prod-box1' })).toEqual({ done: 11, total: 28, last: 'prod-box1' });
+      .toEqual(['fold:done:5', 'build-box5', 'build-box6', 'fold:done:5', 'shed-box1', 'shed-box2', 'fold:pending:14']);
+    expect(deployCounts({ stages, last: 'shed-box1' })).toEqual({ done: 11, total: 28, last: 'shed-box1' });
   });
 
   it('groups a long track by the first word of its stage names, and a short or flat one not at all', () => {
-    const names = ['SharedShelves', 'build-a', 'build-b', 'build-c', 'beta-box0', 'beta-box1', 'prod-box1', 'prod-box2', 'prod-box3'];
+    const names = ['SeedLabels', 'build-a', 'build-b', 'build-c', 'tray-box0', 'tray-box1', 'shed-box1', 'shed-box2', 'shed-box3'];
     expect(trackGroups(names.map((n) => st(n, 'pending')))).toEqual([
-      { label: 'SharedShelves', from: 0, size: 1 }, { label: 'build', from: 1, size: 3 }, { label: 'beta', from: 4, size: 2 }, { label: 'prod', from: 6, size: 3 },
+      { label: 'SeedLabels', from: 0, size: 1 }, { label: 'build', from: 1, size: 3 }, { label: 'tray', from: 4, size: 2 }, { label: 'shed', from: 6, size: 3 },
     ]);
     expect(trackGroups(['a-1', 'b-1'].map((n) => st(n, 'done')))).toEqual([]);
     expect(trackGroups(Array.from({ length: 12 }, (_, i) => st(`env${i}`, 'done')))).toEqual([]);
@@ -114,18 +114,18 @@ describe('change-status rules', () => {
 
   it('heads the card with where it stands, what holds it and who moves next', () => {
     const now = Date.parse('2026-11-17T09:00:00Z');
-    const stuck = snapshot({ deploy: { pipeline: 'p', done: false, last: 'prod-box1', stages: [
+    const stuck = snapshot({ deploy: { pipeline: 'p', done: false, last: 'shed-box1', stages: [
       st('build-box2', 'blocked', { blocker: { kind: 'failure', text: 'Deployment failed for target box-two' } }),
-      st('prod-box1', 'done'),
-      st('prod-box2', 'waiting', { blocker: { kind: 'window', text: 'Waits for the working hours window', until: '2026-11-17T16:00:00Z' } }),
+      st('shed-box1', 'done'),
+      st('shed-box2', 'waiting', { blocker: { kind: 'window', text: 'Waits for the paper-boat window', until: '2026-11-17T16:00:00Z' } }),
     ] } });
     expect(changeHeadline(stuck, now)).toEqual({
       tone: 'blocked', title: 'Stuck at build-box2', detail: 'Deployment failed for target box-two', stage: 'build-box2',
       next: { person: true, text: 'Needs someone to look' },
-      also: [`prod-box2: Waits for the working hours window, opens ${stageTime('2026-11-17T16:00:00Z', now)} (in 7 h)`],
+      also: [`shed-box2: Waits for the paper-boat window, opens ${stageTime('2026-11-17T16:00:00Z', now)} (in 7 h)`],
     });
     const baking = changeHeadline(snapshot(), now);
-    expect(baking.title).toBe('Baking at prod-box1');
+    expect(baking.title).toBe('Baking at shed-box1');
     expect(baking.next).toEqual({ person: false, text: 'Moves on by itself' });
     expect(changeHeadline(snapshot({ deploy: undefined, review: { state: 'open', approvals: { got: 0, need: 1 }, waitingOn: 'team approval needs 1' } }), now))
       .toEqual({ tone: 'waiting', title: 'Waiting for 1 more approval', also: [] });
@@ -180,7 +180,7 @@ describe('the change pill and its card', () => {
 
   it('reads its name, a dot in its tone and the words of where it is', async () => {
     const pill = await draw();
-    expect(pill.textContent!.replace(/\s+/g, ' ').trim()).toBe('CR-1001 · prod-box1 baking');
+    expect(pill.textContent!.replace(/\s+/g, ' ').trim()).toBe('CR-1001 · shed-box1 baking');
     expect(pill.getAttribute('data-tone')).toBe('waiting');
     expect(pill.getAttribute('role')).toBe('button');
     expect(pill.querySelector('.tag-chip-change-dot')!.getAttribute('data-tone')).toBe('waiting');
@@ -194,10 +194,10 @@ describe('the change pill and its card', () => {
     expect(c).not.toBeNull();
     expect(c.querySelector('[data-testid="change-card-state"]')!.textContent).toBe('Merged');
     expect(c.querySelector('[data-testid="change-card-facts"]')!.textContent).toContain('1/1 approvals');
-    expect([...c.querySelectorAll('[data-testid="change-stage"]')].map((r) => r.getAttribute('data-stage'))).toEqual(['beta-box1', 'prod-box1', 'prod-box2']);
+    expect([...c.querySelectorAll('[data-testid="change-stage"]')].map((r) => r.getAttribute('data-stage'))).toEqual(['tray-box1', 'shed-box1', 'shed-box2']);
     const fold = c.querySelector('[data-testid="change-stage-fold"]')!;
     expect(fold.textContent).toContain('8 not reached');
-    expect(c.querySelector('[data-testid="change-card-now"]')!.textContent).toContain('Baking at prod-box1');
+    expect(c.querySelector('[data-testid="change-card-now"]')!.textContent).toContain('Baking at shed-box1');
     expect(c.querySelector('[data-testid="change-deploy-count"]')!.textContent).toBe('1 of 11 deployed');
     await click(fold);
     expect(c.querySelectorAll('[data-testid="change-stage"]')).toHaveLength(11);
@@ -207,18 +207,18 @@ describe('the change pill and its card', () => {
   });
 
   it('opens a stage with its steps, read live, and says a timeout in words', async () => {
-    stageAnswers.push({ detail: { stage: 'prod-box1', steps: [{ name: 'Integration Test', status: 'done', note: '6 passed', url: 'https://tests.acme.dev/1' }, { name: 'Bake Time', status: 'waiting' }], blockers: [{ kind: 'bake', text: '3 hours 20 minutes left' }] } });
+    stageAnswers.push({ detail: { stage: 'shed-box1', steps: [{ name: 'Integration Test', status: 'done', note: '6 passed', url: 'https://tests.acme.dev/1' }, { name: 'Oven Timer', status: 'waiting' }], blockers: [{ kind: 'bake', text: '2 hours left' }] } });
     await click(await draw());
-    const row = card()!.querySelector('[data-stage="prod-box1"] button')!;
+    const row = card()!.querySelector('[data-stage="shed-box1"] button')!;
     await click(row);
-    expect(apiGet).toHaveBeenCalledWith('/api/tasks/task-1/changes/stage', { url: URL_CR, stage: 'prod-box1' }, expect.anything());
+    expect(apiGet).toHaveBeenCalledWith('/api/tasks/task-1/changes/stage', { url: URL_CR, stage: 'shed-box1' }, expect.anything());
     await act(async () => { await Promise.resolve(); });
     const steps = [...card()!.querySelectorAll('[data-testid="change-stage-step"]')].map((s) => s.textContent);
-    expect(steps).toEqual(['Integration Test6 passed', 'Bake Time']);
-    expect(card()!.querySelector('.change-card-blocker')!.textContent).toContain('3 hours 20 minutes left');
+    expect(steps).toEqual(['Integration Test6 passed', 'Oven Timer']);
+    expect(card()!.querySelector('.change-card-blocker')!.textContent).toContain('2 hours left');
 
     stageAnswers.push({ detail: null, error: 'timeout' });
-    const other = card()!.querySelector('[data-stage="beta-box1"] button')!;
+    const other = card()!.querySelector('[data-stage="tray-box1"] button')!;
     await click(other);
     await act(async () => { await Promise.resolve(); });
     expect(card()!.querySelector('[data-testid="change-stage-error"]')!.textContent).toContain('did not answer in time');

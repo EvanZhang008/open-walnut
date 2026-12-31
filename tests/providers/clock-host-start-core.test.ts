@@ -21,7 +21,7 @@ import { buildRoutineSpawnTemplate } from '../../src/providers/spawn-template.js
 import { START_TASK_TOKEN, type ClockStartSpec } from '../../src/providers/trigger-clock-core.js'
 import { scheduledSlotLine } from '../../src/providers/trigger-envelope-core.js'
 
-const HOME = '/Users/marina/.open-walnut'
+const HOME = '/Users/alice/.open-walnut'
 const SLOT = Date.UTC(2026, 9, 20, 9, 0)
 const SID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 

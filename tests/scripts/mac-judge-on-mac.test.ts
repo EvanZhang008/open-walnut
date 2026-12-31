@@ -1,6 +1,6 @@
 /**
- * Every Mac judgement is made on the Mac; only whitelisted fields leave it (the VP's rule of 12-22: the user's data never sits on
- * clouddev). Synthetic Mac output with user-shaped content planted in it (a task UUID, a short task id, a path under a task folder,
+ * Every Mac judgement is made on the Mac; only whitelisted fields leave it (the user's data never sits on
+ * the remote machine). Synthetic Mac output with user-shaped content planted in it (a task UUID, a short task id, a path under a task folder,
  * a Claude Code command with its prompt text, a document title) goes through each payload that is sent back: the gate's facts
  * (mac-gate-facts.ts, real/mac/gate-facts.ts), the agent's watch (mac-watch.ts), the dialed-in agent's other answers
  * (agent-dial-policy.ts) and the Mac evidence judge's printed lines (real/mac/judge-evidence.ts). A key outside each payload's
@@ -62,7 +62,7 @@ function keyPaths(v: unknown, at = ''): string[] {
 const noPlanted = (sent: string) => { for (const p of PLANTED) expect(sent, `planted "${p}" was sent back`).not.toContain(p) }
 
 describe('the gate\'s facts: judged on the Mac, whitelisted keys only', () => {
-  const facts = gateFactsOf(GATE, { task: 'ab0066cd-10e7', run: 'ab12cd' })
+  const facts = gateFactsOf(GATE, { task: '0000abcd-0001', run: 'ab12cd' })
   it('holds no key outside the exported whitelist, at any depth', () => {
     const allowed = new Set([...GATE_FACTS_KEYS, ...GATE_CHECK_KEYS.map((k) => `checks[].${k}`), 'checks[]', ...GATE_CLOCK_KEYS.map((k) => `clock.${k}`), ...GATE_RUNNER_KEYS.map((k) => `runner.${k}`), 'ephemeral[]', 'listenPorts[]', 'checks[].pids[]'])
     for (const k of keyPaths(facts)) expect(allowed.has(k.replace(/\[\]$/, '[]')) || allowed.has(k), `key ${k} is outside the whitelist`).toBe(true)
@@ -130,7 +130,7 @@ describe('the gate\'s facts: judged on the Mac, whitelisted keys only', () => {
   it('real/mac/gate-facts.ts prints exactly that one JSON line from a file, and refuses a file that is no gate output', () => {
     const d = tmp()
     fs.writeFileSync(path.join(d, 'gate.txt'), GATE)
-    const r = spawnSync(process.execPath, [path.join(MAC, 'gate-facts.ts'), path.join(d, 'gate.txt'), '--task', 'ab0066cd-10e7', '--run', 'ab12cd'], { encoding: 'utf8' })
+    const r = spawnSync(process.execPath, [path.join(MAC, 'gate-facts.ts'), path.join(d, 'gate.txt'), '--task', '0000abcd-0001', '--run', 'ab12cd'], { encoding: 'utf8' })
     expect(r.status, r.stderr).toBe(0)
     expect(r.stdout.trim().split('\n')).toHaveLength(1)
     expect(JSON.parse(r.stdout)).toEqual(facts)
@@ -199,7 +199,7 @@ describe('the agent\'s watch: production and dialogs judged on the Mac, whitelis
   it('answers pid, start, version, listening and changed per production process and the verdict; the person\'s sessions coming and going are no change, and every full line stays on the Mac', () => {
     const x = mac(GATE_W)
     const w = macWatch(x.m)
-    const start = w.watchStart({ gateSha256: sha, task: 'ab0066cd-10e7' })
+    const start = w.watchStart({ gateSha256: sha, task: '0000abcd-0001' })
     checkKeys(start)
     expect(start.kind).toBe('same')
     expect(start.procs.find((p) => p.pid === 101)).toEqual({ pid: 101, start: expect.any(Number), version: null, listening: true, changed: false })
@@ -314,7 +314,7 @@ describe('the Mac evidence judge: the full report stays on the Mac, only status 
       'procs-changed.txt': `400 1796389200 - /Users/x/.local/share/claude/versions/2.1.0 turn claude --append-system-prompt "${PROMPT}"\n`,
     }
     for (const [n, v] of Object.entries(files)) fs.writeFileSync(path.join(d, n), v)
-    const r = spawnSync(process.execPath, [path.join(MAC, 'judge-evidence.ts'), d, '--task', 'ab0066cd-10e7', '--run-ports', '41000,41001'], { encoding: 'utf8' })
+    const r = spawnSync(process.execPath, [path.join(MAC, 'judge-evidence.ts'), d, '--task', '0000abcd-0001', '--run-ports', '41000,41001'], { encoding: 'utf8' })
     expect(r.status).toBe(1)
     noPlanted(r.stdout)
     const lines = r.stdout.trim().split('\n')

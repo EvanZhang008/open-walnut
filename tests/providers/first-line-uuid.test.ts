@@ -2,11 +2,10 @@
  * A session started with a client's own send id (task-start.ts `firstLineUuid`) writes its first
  * user line under that uuid, tested against the REAL handleStart (send() stubbed, nothing spawns).
  *
- * 2026-11-22: a quick bar send that started a task's session, then Walnut restarted before it
- * answered, then the bar sent it again by itself: the first line carried the CLI's own uuid, so the
- * resend found neither a queued row nor a ran line under its uuid (send-once.ts sameSendSettled)
- * and went in a second time. Now the line goes out under the send's uuid; a fork's first line is
- * never that send, so it carries none.
+ * A client may resend by itself when Walnut restarts before the session answers. The resend is
+ * recognised only by a queued row or a ran line under its uuid (send-once.ts sameSendSettled), so a
+ * first line under the CLI's own uuid would let it in a second time. The line therefore goes out
+ * under the send's uuid; a fork's first line is never that send, so it carries none.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -51,12 +50,12 @@ const spawnOpts = () => sendCalls[0]!.at(-1) as Record<string, unknown> | undefi
 describe("a new session's first line goes out under the send's own uuid", () => {
   it('a start that names one hands it to the spawn; one that names none hands none', async () => {
     await createSessionRecord(SID, '', 'proj', '/repo/walnut', { lane: 'test-first-line', initialProcessStatus: 'idle', initialStatusReason: 'awaiting_spawn' })
-    await runner.handleStart({ preassignedSessionId: SID, taskId: '', message: 'Take the 9am one', cwd: '/repo/walnut', project: 'proj', lane: 'test-first-line', firstLineUuid: LINE })
+    await runner.handleStart({ preassignedSessionId: SID, taskId: '', message: 'Water the beds', cwd: '/repo/walnut', project: 'proj', lane: 'test-first-line', firstLineUuid: LINE })
     expect(sendCalls).toHaveLength(1)
     expect(spawnOpts()).toMatchObject({ preassignedSessionId: SID, uuid: LINE })
 
     sendCalls = []
-    await runner.handleStart({ preassignedSessionId: SID, taskId: '', message: 'Take the 9am one', cwd: '/repo/walnut', project: 'proj', lane: 'test-first-line' })
+    await runner.handleStart({ preassignedSessionId: SID, taskId: '', message: 'Water the beds', cwd: '/repo/walnut', project: 'proj', lane: 'test-first-line' })
     expect(spawnOpts()?.uuid).toBeUndefined()
   })
 

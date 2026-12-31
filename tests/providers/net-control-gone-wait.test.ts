@@ -3,10 +3,10 @@
  * again (src/providers/net-core-commands.ts CONTROL_GONE_WAIT_MS), asking it to look now, instead of
  * failing at once.
  *
- * 2026-12-15 06:29Z: walnut-net's lease ran out 0.4 s after a wake from a 77-minute sleep, and every
- * forward for 7 s failed with "connect ENOENT .../ctl.sock" (each one a host read as offline) until the
- * next hold tick saw it gone; the new walnut-net was ready 3 s later. At 17:34Z on 12-14, seven
- * forwards in 25 ms failed with ECONNREFUSED while a hung walnut-net was being ended.
+ * walnut-net's lease can run out right after the machine wakes from sleep. Without the wait, every
+ * forward fails with "connect ENOENT .../ctl.sock" (each one a host read as offline) until the next
+ * hold tick sees it gone and a new walnut-net is ready. Forwards can also fail with ECONNREFUSED
+ * while a hung walnut-net is being ended.
  *
  * Real pieces: the commands and the control call, over a real unix socket in a temp dir. The
  * supervisor is a stand-in: told to look, it finds walnut-net gone and starts a new one shortly after.

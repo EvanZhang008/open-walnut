@@ -14,7 +14,7 @@ function doc(overrides: Partial<Doc> = {}): Doc {
     kind: 'task',
     ref: 't1',
     title: 'Calendar reconciler drops the second event of a kind',
-    note: 'The AcmeEventOperator cache keys by kind alone.',
+    note: 'The AcmeSeedOperator cache keys by kind alone.',
     updatedAt: 1_700_000_000_000,
     ...overrides,
   };
@@ -42,12 +42,12 @@ describe('hybrid-search writer', () => {
     const index = track(open());
     const { docId, changed } = index.upsert(doc());
     expect(changed).toBe(true);
-    // subword of AcmeEventOperator hits the note field's SUB column only
+    // subword of AcmeSeedOperator hits the note field's SUB column only
     expect(ftsMatch(index, 'nsub:"operator"')).toEqual([docId]);
     expect(ftsMatch(index, 'tsub:"operator"')).toEqual([]);
     expect(ftsMatch(index, 'note:"operator"')).toEqual([]);
     // whole identifier survives in the note column
-    expect(ftsMatch(index, 'note:"acmeeventoperator"')).toEqual([docId]);
+    expect(ftsMatch(index, 'note:"acmeseedoperator"')).toEqual([docId]);
     expect(ftsMatch(index, 'title:"reconciler"')).toEqual([docId]);
   });
 

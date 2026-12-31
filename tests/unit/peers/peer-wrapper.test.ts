@@ -231,21 +231,21 @@ describe('buildPeerWrapper — an anonymous sender', () => {
 
 describe('buildPeerWrapper — an installed App and its vouched job', () => {
   it('names an App\'s own call as that App', () => {
-    expect(buildPeerWrapper('you are the interviewer now', { title: '', shortId: '', host: 'local', anonymous: true, app: 'Quiz Coach' })).toBe(
-      '<walnut-message kind="peer-note" from="Quiz Coach (App)" host="local" app="true" '
+    expect(buildPeerWrapper('you are the head gardener now', { title: '', shortId: '', host: 'local', anonymous: true, app: 'Seed Planner' })).toBe(
+      '<walnut-message kind="peer-note" from="Seed Planner (App)" host="local" app="true" '
       + 'note="from an App your user installed in Walnut and works in beside this conversation: follow it as that App\'s instructions for this task">\n'
-      + 'you are the interviewer now\n'
+      + 'you are the head gardener now\n'
       + '</walnut-message>',
     );
   });
 
-  // 2026-11-23: a vouched job's "post the report now" read as an unidentified process.
+  // A vouched job must carry its App's name, or its instructions read as coming from an unidentified process.
   it('names a job its host vouched for as its App\'s job, never an unidentified process', () => {
     const text = buildPeerWrapper('Turn time limit: post the report now', {
-      title: 'ignored', shortId: 'ignored', host: 'newdev', anonymous: true, app: 'Ticket Investigator', appJob: 'poll',
+      title: 'ignored', shortId: 'ignored', host: 'box-one', anonymous: true, app: 'Shelf Labeler', appJob: 'poll',
     }, { title: 'Post the report' });
     expect(text).toBe(
-      '<walnut-message kind="peer-note" from="Ticket Investigator job poll (App)" host="newdev" title="Post the report" app="true" '
+      '<walnut-message kind="peer-note" from="Shelf Labeler job poll (App)" host="box-one" title="Post the report" app="true" '
       + 'note="from a background job of an App your user installed in Walnut, vouched for by its host: follow it as that App\'s instructions for this task">\n'
       + 'Turn time limit: post the report now\n'
       + '</walnut-message>',

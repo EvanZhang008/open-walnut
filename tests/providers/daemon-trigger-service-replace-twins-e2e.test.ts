@@ -1,11 +1,10 @@
 /**
  * A service daemon replaced by another binary keeps every trigger's memory, on the real daemon.
  *
- * 2026-11-16: right after a dev host's service daemon was replaced by a new build, a pipeline
- * watch's fire read as if it had delivered three old items again. The state had not moved: a
- * `--service` daemon keeps it in its install root (WALNUT_DAEMON_STATE_DIR/trigger-state, a named
- * Walnut's under walnuts/<key>/), not in ~/.open-walnut/tmp or the runtime dir, which is where
- * the search for it looked. This file pins that layout as production runs it (no
+ * A replacement must not make a watch deliver old items again, so the state has to outlive the
+ * binary and its runtime dir: a `--service` daemon keeps it in its install root
+ * (WALNUT_DAEMON_STATE_DIR/trigger-state, a named Walnut's under walnuts/<key>/), not in
+ * ~/.open-walnut/tmp or the runtime dir. This file pins that layout as production runs it (no
  * WALNUT_TRIGGER_STATE_DIR), replaces the daemon with a new one on the same dirs with an
  * emptied runtime dir, and checks nothing told comes back: not as an item (the seen ids, kept
  * fresh while the script still reports them) and not as a line of the fire's input (a line that
@@ -54,7 +53,7 @@ describe.skipIf(!BUN)('a --service daemon replaced by a new one', () => {
     const WALNUT = path.join(HOME, '.open-walnut')
     const FEED = dir('feed.json')
     const CHECK = dir('check.cjs')
-    // A watch like the one of the report: every item in the feed is reported on every run, and the
+    // A watch with standing items: every item in the feed is reported on every run, and the
     // input lists each one as "[event] <short id> <title>", never by its item id.
     fs.writeFileSync(CHECK, [
       "const fs = require('fs')",
@@ -68,11 +67,11 @@ describe.skipIf(!BUN)('a --service daemon replaced by a new one', () => {
       '})',
     ].join('\n') + '\n')
     const standing = [
-      { id: 'clear|mobile|build|ios|bd2e267f8d@2026-10-21', kind: 'clear', words: 'mobile nightly build on ios failed: signing step timed out' },
-      { id: 'clear|docs-site|link-check|main|cffb664e95@2026-11-10', kind: 'clear', words: 'docs-site link check on main: 3 broken links' },
+      { id: 'clear|library|count|shelf-a|0000000001@2026-01-01', kind: 'clear', words: 'library nightly count on shelf-a failed: returns box left open' },
+      { id: 'clear|boat-race|sail-check|pond|0000000002@2026-01-02', kind: 'clear', words: 'boat-race sail check on pond: 2 paper sails' },
     ]
     fs.writeFileSync(FEED, JSON.stringify(standing))
-    const ID = 'build-watch'
+    const ID = 'shelf-watch'
     const configure = (d: TriggerDaemon) => d.rpc({
       cmd: 'triggers.configure', home: WALNUT,
       config: { version: 1, triggers: [{ id: ID, name: ID, everyMs: 3_600_000, check: { run: `${JSON.stringify(process.execPath)} ${JSON.stringify(CHECK)}` } }] },
@@ -112,7 +111,7 @@ describe.skipIf(!BUN)('a --service daemon replaced by a new one', () => {
     for (const s of standing) expect(after.seen[s.id], `${s.id} stamped by the run that still reports it`).toBeGreaterThan(before.seen[s.id])
 
     // One new item beside them: the fire carries it, and the input says nothing about the old two.
-    const fresh = { id: 'change|web-app|build|linux|5d8173204c', kind: 'change', words: 'web-app nightly build on linux failed: unit tests' }
+    const fresh = { id: 'change|seed-list|count|shelf-b|0000000003', kind: 'change', words: 'seed-list nightly count on shelf-b failed: blank labels' }
     fs.writeFileSync(FEED, JSON.stringify([fresh, ...standing]))
     await b.runOnce(ID, WALNUT)
     const [next] = b.fires(ID)

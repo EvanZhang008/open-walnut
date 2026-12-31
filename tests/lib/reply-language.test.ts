@@ -8,7 +8,7 @@ import { GATE_MIN_SHARE, GATE_MIN_WORDS, gateScript, measureScript, readsOffScri
 import { _resetGateSettingCache, gateSettingFor, gateSettingOf, replyLanguageRefusal } from '../../src/ops/reply-language-gate.js'
 import '../../src/ops/index.js'
 
-const RULE = 'Talk to the user in Chinese.'
+const RULE = 'Answer in Chinese.'
 const CN_TECH = '\u5df2\u4fee\u597d\uff1aPR description \u548c commit message \u90fd\u6539\u597d\u4e86\uff0clanding \u4e4b\u540e deploy \u5230 production\uff0ctest \u5168\u90e8 pass\u3002'
 const CN_PLAIN = '\u8fd9\u4e00\u7248\u5df2\u7ecf\u4e0a\u7ebf\uff0c\u751f\u4ea7\u73af\u5883\u5728\u8dd1\u65b0\u4ee3\u7801\uff0c\u6df1\u5ea6\u6d4b\u8bd5\u4e5f\u662f\u7eff\u7684\u3002'
 const EN = 'Landed and pushed; production serves the new build now and the deep test is green again.'
@@ -16,7 +16,7 @@ const EN = 'Landed and pushed; production serves the new build now and the deep 
 describe('the setting names the script', () => {
   it('reads the first language a rule asks for, and no gate for a rule of two reply languages', () => {
     expect(gateScript(RULE)).toBe('han')
-    expect(gateScript('Simplified Chinese in every line the user reads; English only for code and commits.')).toBe('han')
+    expect(gateScript('Simplified Chinese in every line of text; English only for code and commits.')).toBe('han')
     expect(gateScript('\u7528\u4e2d\u6587\u56de\u7b54')).toBe('han')
     // Code in English, said in Chinese, asks nothing of the replies; replies in English do.
     expect(gateScript('\u9ed8\u8ba4\u7528\u4e2d\u6587\uff0c\u4ee3\u7801\u7528\u82f1\u6587')).toBe('han')
@@ -75,7 +75,7 @@ describe('the send gate', () => {
 
   it('refuses a reply to the user in English, saying why and what may stay as it is', async () => {
     const r = await replyLanguageRefusal('human_inbox_reply', { letter: 'lt-abc', text: EN }, han)
-    expect(r).toMatch(/^Your reply in the letter \(human_inbox_reply\), its text, was not sent: the user reads it, and his Reply language setting says "Talk to the user in Chinese\.", but only 0 of its \d+ words are in that language\. Write it again in that language and call human_inbox_reply again\./)
+    expect(r).toMatch(/^Your reply in the letter \(human_inbox_reply\), its text, was not sent: the user reads it, and his Reply language setting says "Answer in Chinese\.", but only 0 of its \d+ words are in that language\. Write it again in that language and call human_inbox_reply again\./)
     expect(r).toContain('code block')
   })
 

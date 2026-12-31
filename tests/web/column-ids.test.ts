@@ -16,8 +16,8 @@ import {
   isPlaceholderColumnId,
 } from '../../web/src/utils/column-ids';
 
-// A real provider session id, as the CLI mints them.
-const REAL_UUID = '3f7a1c2e-9b4d-4e88-8a01-5c6d7e8f9012';
+// An invented id in the UUID v4 shape that provider session ids use.
+const PROVIDER_UUID = '00000000-0000-4000-8000-000000000001';
 // A Walnut ACP process identity — NOT a placeholder, and must not be treated as
 // one (the status store rejects it separately, via its own regex).
 const ACP_ID = 'acp-0123456789abcdef';
@@ -31,10 +31,10 @@ describe('column-ids: prefixes', () => {
 
 describe('column-ids: isDraftColumnId', () => {
   it('matches draft ids only', () => {
-    expect(isDraftColumnId('draft:1754870000000-1')).toBe(true);
+    expect(isDraftColumnId('draft:1700000000000-1')).toBe(true);
     expect(isDraftColumnId(`${DRAFT_COL_PREFIX}new`)).toBe(true);
     expect(isDraftColumnId('pending:abc')).toBe(false);
-    expect(isDraftColumnId(REAL_UUID)).toBe(false);
+    expect(isDraftColumnId(PROVIDER_UUID)).toBe(false);
     expect(isDraftColumnId(ACP_ID)).toBe(false);
     expect(isDraftColumnId('')).toBe(false);
   });
@@ -47,9 +47,9 @@ describe('column-ids: isDraftColumnId', () => {
 describe('column-ids: isPendingColumnId', () => {
   it('matches pending ids only', () => {
     expect(isPendingColumnId('pending:temp-123')).toBe(true);
-    expect(isPendingColumnId('pending:fork-1754870000000')).toBe(true);
-    expect(isPendingColumnId('draft:1754870000000-1')).toBe(false);
-    expect(isPendingColumnId(REAL_UUID)).toBe(false);
+    expect(isPendingColumnId('pending:fork-1700000000000')).toBe(true);
+    expect(isPendingColumnId('draft:1700000000000-1')).toBe(false);
+    expect(isPendingColumnId(PROVIDER_UUID)).toBe(false);
     expect(isPendingColumnId(ACP_ID)).toBe(false);
     expect(isPendingColumnId('')).toBe(false);
   });
@@ -57,12 +57,12 @@ describe('column-ids: isPendingColumnId', () => {
 
 describe('column-ids: isPlaceholderColumnId', () => {
   it('covers both placeholder families', () => {
-    expect(isPlaceholderColumnId('draft:1754870000000-2')).toBe(true);
+    expect(isPlaceholderColumnId('draft:1700000000000-2')).toBe(true);
     expect(isPlaceholderColumnId('pending:temp-123')).toBe(true);
   });
 
   it('does NOT claim a real session id', () => {
-    expect(isPlaceholderColumnId(REAL_UUID)).toBe(false);
+    expect(isPlaceholderColumnId(PROVIDER_UUID)).toBe(false);
   });
 
   it('does NOT claim an ACP runtime id', () => {

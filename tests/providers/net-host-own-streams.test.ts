@@ -1,11 +1,10 @@
 /**
- * A host network machine keeps its bulk bytes off the session socket's stream (2026-12-09, the
- * network drill, scripts/net-sim/): its daemon is reached through one walnut-net port, and
+ * A host network machine keeps its bulk bytes off the session socket's stream (network
+ * simulation: scripts/net-sim/): its daemon is reached through one walnut-net port, and
  * walnut-net carries every connection to that port as a QUIC stream of its own. With the streams
  * (the follower's copies, a session's channel and calls) and the whole host copy on the session
- * socket, every command and pong waited behind them: host_exec took up to 7.6 s on public Wi-Fi
- * against a link floor of 1 s, and a 0.9 MB copy held a session's first answer 20 to 35 s on a
- * 256 kbit/s uplink.
+ * socket, every command and pong would wait behind them: on a thin uplink host_exec would take
+ * far longer than the link's own delay, and a large copy would hold up a session's first answer.
  *
  *   - a host network machine whose host server wants a lane gets one on another connection to
  *     its walnut-net port, and a stream rides it; a ping on the session socket stays quick while a
@@ -34,7 +33,7 @@ async function waitFor(cond: () => boolean): Promise<void> {
   while (!cond()) await sleep(20)
 }
 
-const NET_TARGET = { hostname: 'netbox.walnut-net.invalid', via: 'net' as const, endpoint: '60d53783dcf0c6e95fe6c2ff390fd3131d42a167eecee7eac15e57e69ed36f5b' }
+const NET_TARGET = { hostname: 'netbox.walnut-net.invalid', via: 'net' as const, endpoint: 'a'.repeat(64) }
 /** The uplink of the model: 200 KB/s, so a megabyte is five seconds of it. */
 const UPLINK = 200 * 1024
 const MB = 1024 * 1024

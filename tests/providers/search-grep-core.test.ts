@@ -48,7 +48,7 @@ afterEach(async () => {
 describe('classifyDefinition', () => {
   it('treats a Go method with a receiver as a definition', () => {
     expect(classifyDefinition(
-      'func (f *Factory) HasSyncedForGVRs(gate []string) bool {', 'HasSyncedForGVRs',
+      'func (f *Factory) HasWateredAllBeds(gate []string) bool {', 'HasWateredAllBeds',
     )).toBe(true);
   });
 
@@ -56,25 +56,25 @@ describe('classifyDefinition', () => {
     // The line has both `func` and the symbol, but the symbol is a CALL. A
     // keyword rule that is not anchored to the symbol gets this wrong.
     expect(classifyDefinition(
-      'syncedFn = func() bool { return c.informerFactory.HasSyncedForGVRs(gateGVRs) }',
-      'HasSyncedForGVRs',
+      'wateredFn = func() bool { return c.gardenFactory.HasWateredAllBeds(gateBeds) }',
+      'HasWateredAllBeds',
     )).toBe(false);
   });
 
   it('treats a TS const binding as a definition', () => {
-    expect(classifyDefinition("const gateGVRs = ['a', 'b']", 'gateGVRs')).toBe(true);
+    expect(classifyDefinition("const gateBeds = ['a', 'b']", 'gateBeds')).toBe(true);
   });
 
   it('treats a Go short declaration as a definition', () => {
-    expect(classifyDefinition('gateGVRs := customGVRs', 'gateGVRs')).toBe(true);
+    expect(classifyDefinition('gateBeds := customBeds', 'gateBeds')).toBe(true);
   });
 
   it('treats a plain call as a reference', () => {
-    expect(classifyDefinition('  foo(gateGVRs)', 'gateGVRs')).toBe(false);
+    expect(classifyDefinition('  foo(gateBeds)', 'gateBeds')).toBe(false);
   });
 
   it('treats an equality comparison as a reference, not an assignment', () => {
-    expect(classifyDefinition('  gateGVRs == other', 'gateGVRs')).toBe(false);
+    expect(classifyDefinition('  gateBeds == other', 'gateBeds')).toBe(false);
   });
 
   it('treats a Java/C# style method as a definition', () => {
@@ -84,7 +84,7 @@ describe('classifyDefinition', () => {
   });
 
   it('treats a TS class as a definition', () => {
-    expect(classifyDefinition('export class LedgerClient {', 'LedgerClient')).toBe(true);
+    expect(classifyDefinition('export class SeedListClient {', 'SeedListClient')).toBe(true);
   });
 });
 
@@ -112,7 +112,7 @@ describe('git grep (repo)', () => {
     const target = await writeFile('repo/pkg/factory.go', [
       'package pkg',
       '',
-      'func (f *Factory) HasSyncedForGVRs(gate []string) bool {',
+      'func (f *Factory) HasWateredAllBeds(gate []string) bool {',
       '\treturn true',
       '}',
     ].join('\n') + '\n');
@@ -120,13 +120,13 @@ describe('git grep (repo)', () => {
       'package main',
       '',
       'func run() {',
-      '\t_ = factory.HasSyncedForGVRs(nil)',
+      '\t_ = factory.HasWateredAllBeds(nil)',
       '}',
     ].join('\n') + '\n');
     await writeFile('repo/cmd/check.go', [
       'package main',
       '',
-      'var ok = factory.HasSyncedForGVRs(gateGVRs)',
+      'var ok = factory.HasWateredAllBeds(gateBeds)',
     ].join('\n') + '\n');
     initRepo(repo);
     return target;
@@ -134,7 +134,7 @@ describe('git grep (repo)', () => {
 
   it('finds the definition and both refs, definition first, absolute paths', async () => {
     const target = await buildRepo();
-    const res = await grepReferencesHostLocal({ file: target, symbol: 'HasSyncedForGVRs' });
+    const res = await grepReferencesHostLocal({ file: target, symbol: 'HasWateredAllBeds' });
 
     expect(res.tool).toBe('git-grep');
     expect(res.root).toBe(path.join(tmp, 'repo'));
@@ -145,7 +145,7 @@ describe('git grep (repo)', () => {
     expect(res.matches[0]).toMatchObject({
       file: target, line: 3, kind: 'def',
     });
-    expect(res.matches[0]!.text).toContain('func (f *Factory) HasSyncedForGVRs');
+    expect(res.matches[0]!.text).toContain('func (f *Factory) HasWateredAllBeds');
     // Then refs by file path, then line. Every path absolute.
     expect(res.matches.slice(1).map((m) => [m.file, m.line, m.kind])).toEqual([
       [path.join(tmp, 'repo/cmd/check.go'), 3, 'ref'],
@@ -157,7 +157,7 @@ describe('git grep (repo)', () => {
   it('caps at maxMatches and reports truncated', async () => {
     const target = await buildRepo();
     const res = await grepReferencesHostLocal({
-      file: target, symbol: 'HasSyncedForGVRs', maxMatches: 1,
+      file: target, symbol: 'HasWateredAllBeds', maxMatches: 1,
     });
     expect(res.tool).toBe('git-grep');
     expect(res.matches).toHaveLength(1);
@@ -168,7 +168,7 @@ describe('git grep (repo)', () => {
     const repo = path.join(tmp, 'repo2');
     const target = await writeFile('repo2/a.ts', [
       'const gate = 1',
-      'const gateGVRs = 2',
+      'const gateBeds = 2',
       'export { gate }',
     ].join('\n') + '\n');
     initRepo(repo);
@@ -189,12 +189,12 @@ describe('git grep (repo)', () => {
 describe('grep fallback (no repo)', () => {
   it('searches a plain directory and returns absolute paths', async () => {
     const target = await writeFile('plain/lib.ts', [
-      'export const marinaId = 7',
-      'console.log(marinaId)',
+      'export const shelfId = 7',
+      'console.log(shelfId)',
     ].join('\n') + '\n');
-    await writeFile('plain/other.ts', 'import { marinaId } from "./lib"\n');
+    await writeFile('plain/other.ts', 'import { shelfId } from "./lib"\n');
 
-    const res = await grepReferencesHostLocal({ file: target, symbol: 'marinaId' });
+    const res = await grepReferencesHostLocal({ file: target, symbol: 'shelfId' });
     expect(res.tool).toBe('grep');
     expect(res.root).toBe(path.join(tmp, 'plain'));
     expect(res.matches.length).toBeGreaterThanOrEqual(3);
@@ -204,9 +204,9 @@ describe('grep fallback (no repo)', () => {
   });
 
   it('never returns a hit from inside a pruned directory', async () => {
-    const target = await writeFile('plain2/lib.ts', 'export const marinaId = 7\n');
-    await writeFile('plain2/node_modules/dep/index.js', 'exports.marinaId = 1\n');
-    const res = await grepReferencesHostLocal({ file: target, symbol: 'marinaId' });
+    const target = await writeFile('plain2/lib.ts', 'export const shelfId = 7\n');
+    await writeFile('plain2/node_modules/dep/index.js', 'exports.shelfId = 1\n');
+    const res = await grepReferencesHostLocal({ file: target, symbol: 'shelfId' });
     expect(res.tool).toBe('grep');
     expect(res.matches.some((m) => m.file.includes('node_modules'))).toBe(false);
   });
@@ -215,11 +215,11 @@ describe('grep fallback (no repo)', () => {
   // timeout kills it: whole budget burnt, zero results. Walnut's own session
   // pipes live in directories like this, so the skip flag is load-bearing.
   // (The FIFO is created inside the per-test tmpdir and nothing reads or writes
-  // it — no signals, no processes touched.)
+  // it: no signals, no processes touched.)
   it('skips a FIFO instead of blocking on it', async () => {
-    const target = await writeFile('fifo/lib.ts', 'export const marinaId = 7\n');
+    const target = await writeFile('fifo/lib.ts', 'export const shelfId = 7\n');
     execFileSync('mkfifo', [path.join(tmp, 'fifo', 'stream.pipe')], { stdio: 'ignore' });
-    const res = await grepReferencesHostLocal({ file: target, symbol: 'marinaId' });
+    const res = await grepReferencesHostLocal({ file: target, symbol: 'shelfId' });
     expect(res.tool).toBe('grep');
     // Nobody ever writes the pipe: a grep that opened it would block until its 8s timeout killed
     // it, with no error-free answer and no hits. These say it never opened the pipe.
@@ -230,8 +230,8 @@ describe('grep fallback (no repo)', () => {
 
 describe('caps', () => {
   it('truncates a very long match line', async () => {
-    const target = await writeFile('plain3/min.js', 'var marinaId=1;' + 'x'.repeat(2000) + '\n');
-    const res = await grepReferencesHostLocal({ file: target, symbol: 'marinaId' });
+    const target = await writeFile('plain3/min.js', 'var shelfId=1;' + 'x'.repeat(2000) + '\n');
+    const res = await grepReferencesHostLocal({ file: target, symbol: 'shelfId' });
     expect(res.matches).toHaveLength(1);
     expect(res.matches[0]!.text.length).toBe(300);
   });

@@ -181,8 +181,8 @@ describe('inline', () => {
     expect(md('\u4fee\u590d **\u7f13\u5b58** \u5df2\u4e0a\u7ebf')).toBe('\u4fee\u590d <strong>\u7f13\u5b58</strong> \u5df2\u4e0a\u7ebf')
     expect(md('\u8fd9\u662f**\u91cd\u70b9**\u5185\u5bb9')).toBe('\u8fd9\u662f<strong>\u91cd\u70b9</strong>\u5185\u5bb9')
     expect(md('\u6587\u4ef6_\u540d_\u79f0')).toBe('\u6587\u4ef6_\u540d_\u79f0')
-    expect(md('- **10-01 18:00Z \u6211\u7b54**\uff1a\u6587\u5b57\n- `CR-1` \u5f85\u5ba1'))
-      .toBe('<ul><li><strong>10-01 18:00Z \u6211\u7b54</strong>\uff1a\u6587\u5b57</li><li><code>CR-1</code> \u5f85\u5ba1</li></ul>')
+    expect(md('- **01-01 10:00Z \u6d47\u82b1**\uff1a\u6587\u5b57\n- `T-100001` \u79cd\u5b50'))
+      .toBe('<ul><li><strong>01-01 10:00Z \u6d47\u82b1</strong>\uff1a\u6587\u5b57</li><li><code>T-100001</code> \u79cd\u5b50</li></ul>')
   })
 })
 

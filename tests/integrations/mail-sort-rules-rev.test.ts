@@ -18,8 +18,8 @@ const people = new Map<string, AccountIdentity>([
 ])
 
 const base: Rule[] = [
-  { id: 'r-111111', when: { from: ['issues@*'] }, then: 'On-call & tickets', source: 'learned', note: 'Pages', created: '2026-09-28' },
-  { id: 'r-222222', when: { from: 'payroll', account: 'outlook:ferry' }, then: 'Notifications', source: 'user' },
+  { id: 'r-111111', when: { from: ['labels@*'] }, then: 'Shelf labels', source: 'learned', note: 'Returns box', created: '2026-09-28' },
+  { id: 'r-222222', when: { from: 'bakery', account: 'outlook:ferry' }, then: 'Notifications', source: 'user' },
 ]
 
 const rev = (rules: Rule[], ids: Map<string, AccountIdentity> = people) => computeRulesRev(rules, ids)
@@ -46,8 +46,8 @@ describe('rulesRev', () => {
   it('folds in the subject matcher version only when a rule that is on has a pattern', () => {
     const hash = (parts: unknown[]): string => crypto.createHash('sha1').update(JSON.stringify(parts)).digest('hex').slice(0, 12)
     const ids = [...people.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([id, me]) => [id, me.address, me.displayName, me.separatesCc])
-    const pattern: Rule = { when: { subject: { re: 'invoice \\d+' } }, then: 'Notifications', source: 'user' }
-    const text: Rule = { when: { subject: 'invoice' }, then: 'Notifications', source: 'user' }
+    const pattern: Rule = { when: { subject: { re: 'rye order \\d+' } }, then: 'Notifications', source: 'user' }
+    const text: Rule = { when: { subject: 'rye order' }, then: 'Notifications', source: 'user' }
     const target = groupIdForName('Notifications')
     expect(rev([pattern])).toBe(hash([BUILTIN_REV, [[pattern.when, target]], ids, SUBJECT_MATCHER_REV]))
     expect(rev([text])).toBe(hash([BUILTIN_REV, [[text.when, target]], ids]))
@@ -65,7 +65,7 @@ describe('rulesRev', () => {
     expect(rev(byNewName)).not.toBe(rev(byOldName))
   })
   it('changes when a condition, a target or the order changes', () => {
-    expect(rev([{ ...base[0]!, when: { from: ['issues@*', 'tickets@*'] } }, base[1]!])).not.toBe(rev(base))
+    expect(rev([{ ...base[0]!, when: { from: ['labels@*', 'returns@*'] } }, base[1]!])).not.toBe(rev(base))
     expect(rev([{ ...base[0]!, then: 'Important' }, base[1]!])).not.toBe(rev(base))
     expect(rev([base[1]!, base[0]!])).not.toBe(rev(base))
     expect(rev([base[0]!])).not.toBe(rev(base))

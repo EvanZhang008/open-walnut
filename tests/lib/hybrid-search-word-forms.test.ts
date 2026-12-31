@@ -102,10 +102,10 @@ describe('typos', () => {
 describe('inflections in the strict lane', () => {
   it('reaches the doc that says the word another way, below the docs that say it as typed', () => {
     const index = newIndex((i) => `The pallet crew stacked crate ${i}.`);
-    index.upsert({ kind: 'task', ref: 'singular', title: 'book doctor', updatedAt: DAY });
-    index.upsert({ kind: 'task', ref: 'plural', title: 'book doctors', updatedAt: DAY });
-    const singular = rank(index, 'book doctors', 'singular');
-    const plural = rank(index, 'book doctors', 'plural');
+    index.upsert({ kind: 'task', ref: 'singular', title: 'hang lantern', updatedAt: DAY });
+    index.upsert({ kind: 'task', ref: 'plural', title: 'hang lanterns', updatedAt: DAY });
+    const singular = rank(index, 'hang lanterns', 'singular');
+    const plural = rank(index, 'hang lanterns', 'plural');
     expect(singular).toBeGreaterThanOrEqual(0);
     expect(plural).toBe(0);
     expect(singular).toBeGreaterThan(plural);
@@ -137,10 +137,10 @@ describe('an unfinished last word', () => {
     index.search(query, { now: NOW, limit: 40 }).find((h) => h.ref === ref)?.components;
 
   it('never completes a word the index holds into a commoner one', () => {
-    // Real data: "quest" (3 docs) completed to "question" (thousands) and the
-    // task about the quest fell out of the top 20.
+    // A rare indexed word ("quest") must not complete to a much commoner one
+    // ("question"), or the docs holding the typed word drop out of the results.
     const index = newIndex((i) => `a question about the question ${i}`);
-    index.upsert({ kind: 'task', ref: 'q1', title: 'When will quest 4 ship', updatedAt: DAY });
+    index.upsert({ kind: 'task', ref: 'q1', title: 'When will quest 4 begin', updatedAt: DAY });
     index.upsert({ kind: 'task', ref: 'q2', title: 'quest log', updatedAt: DAY });
     index.upsert({ kind: 'task', ref: 'q3', title: 'side quest ideas', updatedAt: DAY });
     const hits = index.search('quest', { now: NOW, limit: 10 });
@@ -203,10 +203,10 @@ describe('coverage weighted by rarity', () => {
 
 describe('a query word no doc holds', () => {
   it('counts as an average word, so it cannot sink the words that did match', () => {
-    // Real shape: "<Chinese phrase no doc holds> filing" put "filing" at 1% coverage.
-    const index = newIndex((i) => `quarterly report ${i}`);
-    index.upsert({ kind: 'task', ref: 'target', title: 'Filing checklist', updatedAt: DAY });
-    const hit = index.search('zqxvw filing', { now: NOW, limit: 5 }).find((h) => h.ref === 'target')!;
+    // An unseen word must not take nearly all the weight, or the matched word's coverage falls close to zero.
+    const index = newIndex((i) => `garden report ${i}`);
+    index.upsert({ kind: 'task', ref: 'target', title: 'Watering checklist', updatedAt: DAY });
+    const hit = index.search('zqxvw watering', { now: NOW, limit: 5 }).find((h) => h.ref === 'target')!;
     expect(hit.components.coverage).toBeCloseTo(0.5, 2);
   });
 });

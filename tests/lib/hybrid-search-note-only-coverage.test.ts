@@ -1,10 +1,8 @@
 /**
  * `noteOnlyCoverage`: a query term a doc holds ONLY in its note counts a share toward coverage,
- * for the kinds that ask for it (Walnut: tasks, 0.5). 2026-10-28: "the Walnut tunnel and server
- * replica redesign tasks" missed the two tasks whose SUMMARIES named tunnels and replica servers,
- * under tasks whose 27-33KB notes held every word somewhere. Coverage is what the merge ranks by
- * first (src/core/search.ts), so a long note that happens to hold the words beat the task that is
- * about them.
+ * for the kinds that ask for it (Walnut: tasks, 0.5). Coverage is what the merge ranks by first
+ * (src/core/search.ts), so with full credit a long note that happens to hold every query word
+ * would beat a task whose summary is about them.
  *
  * Ranking on real data lives in the golden eval (scripts/search-eval.mjs); this pins the
  * component's contract.
@@ -35,16 +33,16 @@ function seeded(kinds: Record<string, KindConfig>): SearchIndex {
   for (let i = 0; i < 6; i++) {
     index.upsert({ kind: 'task', ref: `log-${i}`, title: `shift handover ${i}`, note: FILLER.repeat(60) + i, updatedAt: Date.parse('2026-01-02') });
   }
-  // About the query: its summary says so. Its name no longer does (the title kept the first goal).
+  // About the query: its summary says so, its title does not.
   index.upsert({
-    kind: 'task', ref: 'about', title: 'API inventory for daemon takeover',
-    summary: 'Keeps the app usable while its main computer sleeps: tunnels, replica servers and failover.',
+    kind: 'task', ref: 'about', title: 'Parts list for lighthouse model',
+    summary: 'Keeps the model lit while its main lamp rests: tunnels, replica servers and a spare.',
     note: FILLER.repeat(20), updatedAt: Date.parse('2026-10-26'),
   });
   // Mentions every word somewhere in a long note, about something else.
   index.upsert({
-    kind: 'task', ref: 'mentions', title: 'Archive and auto title',
-    summary: 'Archives finished chats and names them.',
+    kind: 'task', ref: 'mentions', title: 'Shelf labels and returns box',
+    summary: 'Sorts returned books and labels them.',
     note: `${FILLER.repeat(30)}The tunnel was slow that day. ${FILLER.repeat(30)}A replica of the old server sat idle. ${FILLER.repeat(30)}A redesign of the menu came later.`,
     updatedAt: Date.parse('2026-10-26'),
   });
@@ -104,9 +102,9 @@ describe('noteOnlyCoverage', () => {
     const cov = (q: string, ref: string) => on.search(q, { now: NOW, limit: 40 }).find((h) => h.ref === ref)?.components.coverage ?? -1;
     expect(cov('\u81ea\u52a8\u91cd\u8bd5', 'cjk-sum')).toBeCloseTo(1, 5);
     expect(cov('\u81ea\u52a8\u91cd\u8bd5', 'cjk-note')).toBeCloseTo(0.5, 5);
-    on.upsert({ kind: 'task', ref: 'split-sum', title: 'Plain name', summary: 'The Dock Hub sync broke.', note: FILLER, updatedAt: Date.parse('2026-10-27') });
-    on.upsert({ kind: 'task', ref: 'split-note', title: 'Other name', summary: 'Nothing here.', note: `${FILLER}The Dock Hub sync broke.`, updatedAt: Date.parse('2026-10-27') });
-    expect(cov('dockhub', 'split-sum')).toBeCloseTo(1, 5);
-    expect(cov('dockhub', 'split-note')).toBeCloseTo(0.5, 5);
+    on.upsert({ kind: 'task', ref: 'split-sum', title: 'Plain name', summary: 'The Dock Map page faded.', note: FILLER, updatedAt: Date.parse('2026-10-27') });
+    on.upsert({ kind: 'task', ref: 'split-note', title: 'Other name', summary: 'Nothing here.', note: `${FILLER}The Dock Map page faded.`, updatedAt: Date.parse('2026-10-27') });
+    expect(cov('dockmap', 'split-sum')).toBeCloseTo(1, 5);
+    expect(cov('dockmap', 'split-note')).toBeCloseTo(0.5, 5);
   });
 });

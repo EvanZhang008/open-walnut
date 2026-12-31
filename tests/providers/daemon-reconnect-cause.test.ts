@@ -63,9 +63,9 @@ describe('decideReconnectStep', () => {
     const s = decideReconnectStep({ ...base, kind: 'unreachable' })
     expect(s).toEqual({ standing: false, credentialWait: false, nextDelayMs: 4_000 })
   })
-  // 2026-12-17 23:53Z: after a wake clouddev's backoff grew to 8, 16 and 30 s while Wi-Fi and then
-  // walnut-net came back; a job read with 7.5 s left answered 503 (its next attempt 30 s away), and
-  // the link was up 1.4 s later.
+  // After a wake the network can take several attempts to return. If the backoff keeps doubling
+  // meanwhile, the next attempt can lie beyond the deadline of a waiting call, which then answers
+  // 503 although the link is about to come up.
   it('soon after a wake or network change the backoff never passes AFTER_SIGNAL_MAX_DELAY_MS, so a call with seconds left waits for it', () => {
     for (const kind of ['timeout', 'unknown', 'daemon', 'unreachable']) {
       let delayMs = 2_000

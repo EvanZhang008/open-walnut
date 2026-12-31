@@ -1,8 +1,8 @@
 /**
  * A found host is dialled by its ~/.ssh/config alias. Settings the person keeps under a pattern
  * for the host's real name (a ProxyCommand under `Host dev-*.example.com`, say) must apply to that
- * alias too, as they do when Walnut dials a host by its hostname (2026-11-12: such a host failed
- * with "Could not resolve hostname" when dialled as `olddev`, and connected by hostname).
+ * alias too, as they do when Walnut dials a host by its hostname. Without them the alias fails with
+ * "Could not resolve hostname" while the hostname itself connects.
  *
  * Real ssh, `-G` only: it prints the settings it would use and connects to nothing. `-F` names the
  * test's own config, so no file of the person's is read.
@@ -53,14 +53,14 @@ describe.skipIf(!hasSsh)('a found host dialled by its alias gets the settings of
 
   it('the alias\'s own settings still win over the hostname block', () => {
     const got = effective([
-      'Host chen',
+      'Host box-one',
       '  HostName 10.0.0.9',
       '  User alias-user',
       '  IdentitiesOnly yes',
       'Host 10.0.0.*',
       '  User pattern-user',
       '',
-    ].join('\n'), 'chen', '10.0.0.9')
+    ].join('\n'), 'box-one', '10.0.0.9')
     expect(got.get('user')).toBe('alias-user')
     expect(got.get('identitiesonly')).toBe('yes')
   })

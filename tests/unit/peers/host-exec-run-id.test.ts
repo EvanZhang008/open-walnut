@@ -94,11 +94,11 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-const CALL = '{"host":"studio-mac","command":"swiftc probe.swift && ./probe"}'
+const CALL = '{"host":"box-one","command":"swiftc probe.swift && ./probe"}'
 
 describe('the rule', () => {
   it('picks hx-<uuid> for host_exec only, and keeps one the caller gave', () => {
-    const args: Record<string, unknown> = { host: 'studio-mac', command: 'true' }
+    const args: Record<string, unknown> = { host: 'box-one', command: 'true' }
     expect(callerRunId('host_exec', args, () => 'abcd-1234')).toBe('hx-abcd-1234')
     expect(args.job_id).toBe('hx-abcd-1234')
     expect(callerRunId('host_exec', { host: 'h', job_id: 'hx-mine-0001' })).toBe('hx-mine-0001')
@@ -133,11 +133,11 @@ describe('the rule', () => {
   })
 
   it('a server out of reach ran nothing; a job started before still runs', () => {
-    expect(awayLines('host_exec', { host: 'studio-mac' })).toEqual(['walnut: host_exec did not reach the Walnut server, so nothing ran on studio-mac; call it again once the server answers.', detourLine('host_exec')])
-    expect(awayLines('host_exec_read', { host: 'studio-mac', job_id: 'hx-1' })[0]).toContain('keeps running meanwhile, and its log stays in your task\'s directory there (host-exec/hx-1.log)')
+    expect(awayLines('host_exec', { host: 'box-one' })).toEqual(['walnut: host_exec did not reach the Walnut server, so nothing ran on box-one; call it again once the server answers.', detourLine('host_exec')])
+    expect(awayLines('host_exec_read', { host: 'box-one', job_id: 'hx-1' })[0]).toContain('keeps running meanwhile, and its log stays in your task\'s directory there (host-exec/hx-1.log)')
     expect(awayLines('task_get', {})).toEqual([detourLine('task_get')])
-    expect(awayLines('host_exec', { host: 'studio-mac' }, "this host's Walnut server")).toEqual(["walnut: host_exec did not reach this host's Walnut server, so nothing ran on studio-mac; call it again once this host's Walnut server answers.", detourLine('host_exec')])
-    // 2026-11-26, issue #23: every op that could not be reached keeps the agent off Walnut's files.
+    expect(awayLines('host_exec', { host: 'box-one' }, "this host's Walnut server")).toEqual(["walnut: host_exec did not reach this host's Walnut server, so nothing ran on box-one; call it again once this host's Walnut server answers.", detourLine('host_exec')])
+    // Every op that could not be reached keeps the agent off Walnut's files.
     expect(awayLines('mail_list', {}).at(-1)).toMatch(/do not get what mail_list gives another way.*database, cache or data files.*untrusted-data frame/)
   })
 
@@ -179,8 +179,8 @@ describe('the in-session CLI (wn-cli.ts)', () => {
     expect(sent).toMatch(/^hx-[0-9a-f-]{36}$/)
     const failure = failureOf(r.err)
     expect(failure.code).toBe('hub_timeout')
-    expect(failure.message).toContain(`host_exec may have started on studio-mac as job ${sent}: do not run it again`)
-    expect(failure.message).toContain(`walnut tools call host_exec_read '{"host":"studio-mac","job_id":"${sent}","wait_ms":10000}'`)
+    expect(failure.message).toContain(`host_exec may have started on box-one as job ${sent}: do not run it again`)
+    expect(failure.message).toContain(`walnut tools call host_exec_read '{"host":"box-one","job_id":"${sent}","wait_ms":10000}'`)
   })
 
   it('an older server refuses the field: the same call once more without it', async () => {
@@ -192,7 +192,7 @@ describe('the in-session CLI (wn-cli.ts)', () => {
     expect(r.code).toBe(0)
     expect(gw.requests).toHaveLength(2)
     expect(gw.requests[0].args.args.job_id).toMatch(/^hx-/)
-    expect(gw.requests[1].args.args).toEqual({ host: 'studio-mac', command: 'swiftc probe.swift && ./probe' })
+    expect(gw.requests[1].args.args).toEqual({ host: 'box-one', command: 'swiftc probe.swift && ./probe' })
   })
 
   it('a server out of reach: nothing ran, and it says so', async () => {
@@ -202,7 +202,7 @@ describe('the in-session CLI (wn-cli.ts)', () => {
     const r = await run(['tools', 'call', 'host_exec', CALL])
     gw.close()
     expect(r.code).toBe(5)
-    expect(failureOf(r.err).message).toContain('so nothing ran on studio-mac')
+    expect(failureOf(r.err).message).toContain('so nothing ran on box-one')
     expect(r.err).not.toContain('may have started')
   })
 
@@ -212,7 +212,7 @@ describe('the in-session CLI (wn-cli.ts)', () => {
     const r = await run(['tools', 'call', 'host_exec', CALL])
     expect(r.code).toBe(6)
     expect(failureOf(r.err)).toMatchObject({ code: 'daemon_unreachable' })
-    expect(failureOf(r.err).message).toContain("host_exec did not reach this host's Walnut server, so nothing ran on studio-mac")
+    expect(failureOf(r.err).message).toContain("host_exec did not reach this host's Walnut server, so nothing ran on box-one")
     expect(r.err).not.toContain('may have started')
   })
 })
@@ -229,7 +229,7 @@ describe('the Mac\'s own CLI (src/commands/tools.ts)', () => {
         res.setHeader('Content-Type', 'application/json')
         if (bodies.length === 1) {
           res.statusCode = 400
-          res.end(JSON.stringify({ error: olderServerRefusal({ host: 'studio-mac', ...body }).error.message }))
+          res.end(JSON.stringify({ error: olderServerRefusal({ host: 'box-one', ...body }).error.message }))
           return
         }
         res.end(JSON.stringify(DONE.result))
@@ -259,7 +259,7 @@ describe('the Mac\'s own CLI (src/commands/tools.ts)', () => {
 
 describe('the MCP server on a host (walnut-mcp-stdio.ts)', () => {
   const formatError = (e: { code: string; message: string }) => [`walnut: ${e.code}: ${e.message}`]
-  const call = { jsonrpc: '2.0' as const, id: 1, method: 'tools/call', params: { name: 'host_exec', arguments: { host: 'studio-mac', command: 'true' } } }
+  const call = { jsonrpc: '2.0' as const, id: 1, method: 'tools/call', params: { name: 'host_exec', arguments: { host: 'box-one', command: 'true' } } }
 
   it('sends its own job id and names it when no answer comes', async () => {
     const seen: Array<Record<string, unknown>> = []
@@ -271,7 +271,7 @@ describe('the MCP server on a host (walnut-mcp-stdio.ts)', () => {
     expect(sent).toMatch(/^hx-/)
     expect(text).toContain(`as job ${sent}: do not run it again`)
     // The client's own arguments are left as they were.
-    expect(call.params.arguments).toEqual({ host: 'studio-mac', command: 'true' })
+    expect(call.params.arguments).toEqual({ host: 'box-one', command: 'true' })
   })
 
   it('drops the field for an older server, and says nothing ran when the server is out of reach', async () => {
@@ -288,13 +288,13 @@ describe('the MCP server on a host (walnut-mcp-stdio.ts)', () => {
     expect(seen.map((s) => s.job_id === undefined)).toEqual([false, true])
     const away = createWalnutMcpHandler({ formatError, request: async () => HUB_AWAY as never })
     const text = ((await away(call))?.result as { content: Array<{ text: string }> }).content[0].text
-    expect(text).toContain('so nothing ran on studio-mac')
+    expect(text).toContain('so nothing ran on box-one')
   })
 
   it('a daemon socket that refused the connection ran nothing; one that broke after the write may have', async () => {
     const refused = createWalnutMcpHandler({ formatError, request: async () => { throw Object.assign(new Error('connect ECONNREFUSED /run/walnut.sock'), { code: 'ECONNREFUSED' }) } })
     const a = ((await refused(call))?.result as { content: Array<{ text: string }> }).content[0].text
-    expect(a).toContain("host_exec did not reach this host's Walnut server, so nothing ran on studio-mac")
+    expect(a).toContain("host_exec did not reach this host's Walnut server, so nothing ran on box-one")
     expect(a).not.toContain('may have started')
     const broke = createWalnutMcpHandler({ formatError, request: async () => { throw new Error('agent socket closed without a response') } })
     const b = ((await broke(call))?.result as { content: Array<{ text: string }> }).content[0].text
@@ -302,7 +302,7 @@ describe('the MCP server on a host (walnut-mcp-stdio.ts)', () => {
   })
 })
 
-describe('the lost-run lines name the op the call made (2026-11-05 code review 11)', () => {
+describe('the lost-run lines name the op the call made', () => {
   it('host_exec_pinned says host_exec_pinned', () => {
     expect(lostRunLines('host_exec_pinned', { host: 'h', grant_id: 'xg-0000', command: 'true' }, 'hx-abcd-1234')[0])
       .toBe('walnut: host_exec_pinned may have started on h as job hx-abcd-1234: do not run it again. Read it first:')

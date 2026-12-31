@@ -1,18 +1,18 @@
 /**
  * The reply tail on messages a HOST delivers itself (offline-host-core.ts).
  *
- * 2026-10-27: a peer note between two sessions on the Mac is delivered by the
- * Mac's daemon (handleLocal), never through the server's queue, so it carried
- * neither the reply-language line nor the rich output reminder. The main agent
- * read an English peer note and answered the user in English. The server now
+ * A peer note between two sessions on one host is delivered by that host's
+ * daemon (handleLocal), never through the server's queue, so the server cannot
+ * add the tail itself. Without it the receiving session misses the hints it is
+ * owed. The server therefore
  * ships each session's tail in the host slice (`replyTail`, host-slice.ts) and
  * the host appends it to every delivery it makes: a peer note, a reply, a
  * person's message from a follower, a cold resume, a leader's text.
  *
- * Since the hint registry (src/core/hints/) the tail holds only the hints OWED
+ * With the hint registry (src/core/hints/) the tail holds only the hints OWED
  * right now, as `<system-reminder>` blocks (a session never told rich output, a mode
- * switch), never a line on every message (decided 2026-11-05). The
- * reply language is in the system prompt since 2026-11-06, never in a tail; the bracket-line
+ * switch), never a line on every message. The
+ * reply language is in the system prompt, never in a tail; the bracket-line
  * tail of an older server still works on a host.
  *
  * Would-fail-if-reverted: drop withReplyTail from deliverWithTaskRouting or
@@ -45,7 +45,7 @@ import { buildHostSlice } from '../../src/core/host-slice.js'
 const home = '/fixture/reply-tail'
 const mainSid = 'aaaaaaaa-1111-4111-8111-111111111111'
 const workerSid = 'bbbbbbbb-2222-4222-8222-222222222222'
-const LANG = 'Talk to the user in Chinese; code stays English.'
+const LANG = 'Write replies in French; code stays English.'
 // The tail an older server ships (bracket lines): a host must still append it.
 const LINE = `[Reply language: ${LANG}]`
 const TAIL = `${RICH_OUTPUT_MODE_REMINDER}\n\n${LINE}`
@@ -76,7 +76,7 @@ function fixture(mainTail: string | null = TAIL) {
     ],
     tasks: [
       { id: 'main-task', title: 'Main', phase: 'IN_PROGRESS', project: 'Ask Walnut' },
-      { id: 'work-task', title: 'Music', phase: 'IN_PROGRESS', project: 'Rhythm' },
+      { id: 'work-task', title: 'Seeds', phase: 'IN_PROGRESS', project: 'Garden' },
     ],
     requests: [],
   }
@@ -94,7 +94,7 @@ afterEach(() => {
 describe('a host delivery carries the session reply tail', () => {
   it('a same-host peer note and the reply to it both end with the tail', async () => {
     const f = fixture()
-    const sent = await f.send(workerSid, { to: 'main-task', title: 'Focus music is live', text: 'Shipped the focus music.' })
+    const sent = await f.send(workerSid, { to: 'main-task', title: 'Seed list is ready', text: 'Finished the seed list.' })
     expect(sent?.ok).toBe(true)
     const note = f.writes[0]
     expect(note.sid).toBe(mainSid)
@@ -104,7 +104,7 @@ describe('a host delivery carries the session reply tail', () => {
     const ask = await f.send(mainSid, { to: 'work-task', text: 'Which folder does it read?' })
     expect(f.writes[1].text).not.toContain('[Reply language: ')
     const rq = ask!.ok ? (ask!.result as { requestId: string }).requestId : ''
-    await f.send(workerSid, { in_reply_to: rq, text: 'The Music folder.' })
+    await f.send(workerSid, { in_reply_to: rq, text: 'The Seeds folder.' })
     const reply = f.writes[2]
     expect(reply.sid).toBe(mainSid)
     expect(reply.text).toContain('kind="reply"')
@@ -163,12 +163,12 @@ describe('a host delivery carries the session reply tail', () => {
 
 describe('hostReplyTail (what the server ships)', () => {
   const sid = mainSid
-  const told = (hash: string, at = '2026-10-27T10:00:00.000Z') => ({ send: 1, hash, at })
+  const told = (hash: string, at = '2026-01-01T10:00:00.000Z') => ({ send: 1, hash, at })
 
   it('only the hints owed now: never told or changed; nothing once all were told; never a reply language', () => {
     const rich = { session: { output_mode: 'rich' as const, reply_language: LANG } }
     // A session never told anything is owed the full rich instruction; the reply language is in the
-    // system prompt since 2026-11-06, never in a tail.
+    // system prompt, never in a tail.
     expect(hostReplyTail({ claudeSessionId: sid }, rich)).toBe(RICH_BLOCK)
     // Told rich before the registry (output_mode_injected): nothing is owed.
     expect(hostReplyTail({ claudeSessionId: sid, output_mode_injected: 'rich' }, rich)).toBeNull()
@@ -182,7 +182,7 @@ describe('hostReplyTail (what the server ships)', () => {
     expect(hostReplyTail({ claudeSessionId: sid, hintState: allTold }, rich, { org_role: 'lead' } as never) ?? '').not.toContain('Walnut (reply-language)')
     expect(hostReplyTail({ claudeSessionId: sid, hintState: allTold }, rich, { parent_task_id: 'p' } as never)).toBeNull()
     // A drift mark an older Walnut left owes nothing.
-    const drifted = { ...allTold, drift: { 'reply-language': '2026-10-27T11:00:00.000Z' } }
+    const drifted = { ...allTold, drift: { 'reply-language': '2026-01-01T11:00:00.000Z' } }
     expect(hostReplyTail({ claudeSessionId: sid, hintState: drifted }, rich)).toBeNull()
   })
 })

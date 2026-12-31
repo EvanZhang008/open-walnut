@@ -1,8 +1,8 @@
 /**
  * One host outage is one warning per route in the browser log, not one per poll
- * (web/src/api/coming-back-repeats.ts). 2026-12-04: clouddev was unreachable for four minutes,
- * two open session panels polled `GET /api/usage/sessions/<id>?absent=null` every 15 s, and the
- * page forwarded a warn line a poll to the server log (the log-spike alarm rang).
+ * (web/src/api/coming-back-repeats.ts). Open session panels keep polling
+ * `GET /api/usage/sessions/<id>?absent=null` while a host is unreachable, and the page forwards
+ * each warn line to the server log, so a warning per poll would flood that log.
  *
  * Walked for every coming-back code, so a code added to the list is quiet on repeat too.
  */

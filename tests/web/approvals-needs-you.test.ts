@@ -281,9 +281,9 @@ describe('the system notice', () => {
   });
 
   it('an ask from this computer says "this computer", never its host name', () => {
-    const a = approval({ requester: { host: '2d34e77b685c', local: true } });
-    expect(notify.approvalNoticeText(a, '2d34e77b685c').body).toContain('A script on this computer is waiting');
-    expect(notify.approvalNoticeText(a, '2d34e77b685c').body).not.toContain('2d34e77b685c');
+    const a = approval({ requester: { host: '0000000000a1', local: true } });
+    expect(notify.approvalNoticeText(a, '0000000000a1').body).toContain('A script on this computer is waiting');
+    expect(notify.approvalNoticeText(a, '0000000000a1').body).not.toContain('0000000000a1');
   });
 });
 

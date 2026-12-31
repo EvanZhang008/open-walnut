@@ -23,8 +23,8 @@ function runner(reply: (method: Method, path: string, body?: unknown) => unknown
   return { seen, speak: async (args: Record<string, unknown>) => await op.handler!(args, call) as Spoken }
 }
 
-const WORKER = { id: 't_77c0de', title: 'Import the invoices' }
-const LEADER = { id: 't_1ead00', title: 'Close the quarter' }
+const WORKER = { id: 't_77c0de', title: 'Print the shelf labels' }
+const LEADER = { id: 't_1ead00', title: 'Tidy the village library' }
 
 describe('task_update parent_task_id', () => {
   it('declares the field with its adopt / release description', () => {
@@ -80,7 +80,7 @@ describe('task_update parent_task_id', () => {
   })
 
   it('a placement without parent_task_id never reads as a leader link', async () => {
-    const r = runner(() => ({ task: { id: WORKER.id, title: WORKER.title }, placement: { project: 'acme' } }))
+    const r = runner(() => ({ task: { id: WORKER.id, title: WORKER.title }, placement: { project: 'library' } }))
     const out = await r.speak({ id: WORKER.id, title: WORKER.title })
     expect(out.outcome).toContain('Task fields updated (title).')
   })

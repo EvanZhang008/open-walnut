@@ -43,7 +43,7 @@ const ALL_CAPS = new Set(['host-exec-v1', 'host-exec-v2', 'fs-write-part-v1', 's
 
 function facts(over: Partial<NetUpdateFacts> = {}): NetUpdateFacts {
   return {
-    kind: 'net', host: 'studio-mac', testServer: false, follower: false, expected: NEW, running: OLD, startup: 'service',
+    kind: 'net', host: 'box-one', testServer: false, follower: false, expected: NEW, running: OLD, startup: 'service',
     serviceExecutable: '/Users/u/Library/Application Support/Open Walnut/Daemon/versions/x/walnut',
     has: (c) => ALL_CAPS.has(c), autofixOff: null, turnedOff: false, requested: false, lastAttempt: null,
     now: 1_000_000_000, cooldownMs: COOLDOWN,
@@ -179,7 +179,7 @@ function link(over: Partial<NetUpdateLink> = {}): NetUpdateLink & { sends: strin
   const sends: string[] = []
   const lines: string[] = []
   return {
-    host: 'studio-mac', connected: true, daemonVersion: OLD, daemonStartup: 'service',
+    host: 'box-one', connected: true, daemonVersion: OLD, daemonStartup: 'service',
     serviceExecutable: '/Users/u/Library/Application Support/Open Walnut/Daemon/versions/x/walnut',
     hasCapability: (c) => ALL_CAPS.has(c),
     sends, lines,
@@ -348,11 +348,11 @@ describe('NetDaemonUpdater', () => {
     u.stop()
   })
 
-  // 2026-11-04: a task's request checked its grant once, before the dial; the update then waited
-  // for an automatic check, read the host, uploaded and handed over, and a revoke in between still
-  // replaced the daemon. The asker's gate is read before each step that changes the host.
+  // The asker's gate is read before each step that changes the host, not only before the dial: the
+  // update may wait for an automatic check, read the host, upload and hand over, and a grant revoked
+  // in between must not replace the daemon.
   describe('the asker\'s gate (host_daemon_update under a task\'s grant)', () => {
-    const revoked = () => { throw new Error('This task\'s grant to use studio-mac was revoked while this call waited; nothing ran there.') }
+    const revoked = () => { throw new Error('This task\'s grant to use box-one was revoked while this call waited; nothing ran there.') }
 
     it('a gate that refuses when the run would start starts nothing', async () => {
       const { u, update, conn } = updater({ autofixOff: async () => 'config' })
@@ -599,7 +599,7 @@ describe('NetDaemonUpdater', () => {
 
     it('turns open past the hold limit no longer hold it (the same per-host clock as an SSH host)', async () => {
       const now = Date.now()
-      await fs.writeFile(path.join(dir, 'holds.json'), JSON.stringify({ 'studio-mac': { since: now - ACP_UPGRADE_HOLD_MAX_MS - 60_000, seen: now - 30_000 } }))
+      await fs.writeFile(path.join(dir, 'holds.json'), JSON.stringify({ 'box-one': { since: now - ACP_UPGRADE_HOLD_MAX_MS - 60_000, seen: now - 30_000 } }))
       setAcpUpgradeHoldFileForTest(path.join(dir, 'holds.json'))
       const { conn } = acpLink(() => JSON.stringify({ busySids: ['codex-turn-never-closed'], updatedAt: Date.now() }))
       const { u, update } = updater({}, conn)
@@ -611,12 +611,12 @@ describe('NetDaemonUpdater', () => {
   })
 
   it('overdue (behind past the bound), host_exec runs no longer hold it and a daemon that can is asked to go over its work', async () => {
-    // 2026-11-05: the reasons took turns and a host stayed on an old daemon for hours (daemon-update-behind.ts).
+    // Hold reasons that take turns must not keep a host on an old daemon without a bound (daemon-update-behind.ts).
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'net-overdue-'))
     setAcpUpgradeHoldFileForTest(path.join(dir, 'holds.json'))
     try {
       const now = Date.now()
-      for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS - 60_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('studio-mac', OLD, true, t)
+      for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS - 60_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('box-one', OLD, true, t)
       for (const [caps, overBusy] of [[[...ALL_CAPS, 'service-update-force-v1'], true], [[...ALL_CAPS], true]] as const) {
         const base = link({ hasCapability: (c) => (caps as readonly string[]).includes(c) })
         const conn = link({
@@ -666,7 +666,7 @@ describe('NetDaemonUpdater', () => {
       // [overdue, cooldown, the wait before the second try]
       for (const [late, cooldownMs, waitMs] of [[false, 40, 60_000], [false, 10 * 60_000, 10 * 60_000], [true, 10 * 60_000, 60_000]] as const) {
         resetBusyRetryForTest()
-        if (late) { const now = Date.now(); for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS - 60_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('studio-mac', OLD, true, t) }
+        if (late) { const now = Date.now(); for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS - 60_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('box-one', OLD, true, t) }
         let calls = 0
         const { u } = updater({
           cooldownMs,
@@ -691,7 +691,7 @@ describe('NetDaemonUpdater', () => {
     }
   })
 
-  // 2026-12-11: a try begun 5 min before the bound was refused as busy after it, and waited the 10 min cooldown.
+  // Overdue is read when the refusal arrives, not when the try starts: the bound can pass during the try.
   it('a try refused as busy after the bound passed during it asks again within minutes, not after the cooldown', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'net-busy-late-'))
     setAcpUpgradeHoldFileForTest(path.join(dir, 'holds.json'))
@@ -700,7 +700,7 @@ describe('NetDaemonUpdater', () => {
       resetBusyRetryForTest()
       // Behind for the bound less 30 s: not overdue when the try starts.
       const now = Date.now()
-      for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS + 30_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('studio-mac', OLD, true, t)
+      for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS + 30_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('box-one', OLD, true, t)
       let calls = 0
       const { u } = updater({
         cooldownMs: 10 * 60_000,
@@ -762,7 +762,7 @@ describe('NetDaemonUpdater', () => {
       void u.request()
       await vi.advanceTimersByTimeAsync(1_000)
       expect(over).toEqual([false])
-      expect(u.state.message).toBe(`waiting: the host's Walnut server is busy (open there: 2 ACP workers, 14 relay requests); host_daemon_update studio-mac with over_busy goes ahead now: ${OVER_BUSY_GOES_OVER}`)
+      expect(u.state.message).toBe(`waiting: the host's Walnut server is busy (open there: 2 ACP workers, 14 relay requests); host_daemon_update box-one with over_busy goes ahead now: ${OVER_BUSY_GOES_OVER}`)
       // With over_busy: past the run, the CLI goes over the daemon's work; refused once, the next automatic try goes over it too.
       execRun = true
       refusals = 1
@@ -825,7 +825,7 @@ describe('NetDaemonUpdater', () => {
       conn.daemonVersion = NEW
       await nextAuto(u)
       expect(u.state).toMatchObject({ phase: 'skipped', skip: 'current' })
-      expect(hostUpdateGap('studio-mac').asked(NEW)).toBe(false)
+      expect(hostUpdateGap('box-one').asked(NEW)).toBe(false)
       // Another Walnut sharing the daemon put its build back: nobody asks now.
       conn.daemonVersion = OLD
       await nextAuto(u)
@@ -858,7 +858,7 @@ describe('NetDaemonUpdater', () => {
       await vi.waitFor(() => expect(u.state.phase).toBe('postponed'))
       for (let i = 1; i < MAX_FORCED_TRIES + 2; i++) await nextAuto(u)
       expect(over).toEqual([...Array(MAX_FORCED_TRIES).fill(true), false, false])
-      expect(hostUpdateGap('studio-mac').forced).toEqual({ expected: NEW, n: MAX_FORCED_TRIES })
+      expect(hostUpdateGap('box-one').forced).toEqual({ expected: NEW, n: MAX_FORCED_TRIES })
       expect(warn.mock.calls.map(([m]) => m)).toContain('DaemonConnection: daemon update asked over busy went over the host\'s work and it still runs another build; it waits for a quiet moment again')
       // Its busy answer offers over_busy again, and someone asking with it starts the bound over.
       expect(u.state.message).toContain('with over_busy goes ahead now')
@@ -874,12 +874,12 @@ describe('NetDaemonUpdater', () => {
       const over: unknown[] = []
       const { u } = updater({ cooldownMs: 0, update: vi.fn(async (...a: unknown[]) => { over.push((a[4] as { overBusy?: boolean }).overBusy); throw new Error(BUSY) }) })
       let revoked = false
-      await u.request(2_000, () => { if (revoked) throw new Error('This task\'s grant to use studio-mac was revoked') }, { overBusy: true })
+      await u.request(2_000, () => { if (revoked) throw new Error('This task\'s grant to use box-one was revoked') }, { overBusy: true })
       expect(over).toEqual([true])
       revoked = true
       await nextAuto(u)
       expect(over).toEqual([true, false])
-      expect(hostUpdateGap('studio-mac').asked(NEW)).toBe(false)
+      expect(hostUpdateGap('box-one').asked(NEW)).toBe(false)
       u.stop()
     })
 
@@ -889,7 +889,7 @@ describe('NetDaemonUpdater', () => {
       void u.request(2_000)
       await vi.waitFor(() => expect(u.state.phase).toBe('running'))
       expect((await u.request(10, undefined, { overBusy: true })).message).toBe(`${u.state.message}; over_busy counts from the next try`)
-      expect(hostUpdateGap('studio-mac').overBusy(NEW)).toBe(true)
+      expect(hostUpdateGap('box-one').overBusy(NEW)).toBe(true)
       finish()
       await vi.waitFor(() => expect(u.state.phase).toBe('updated'))
       u.stop()
@@ -901,7 +901,7 @@ describe('NetDaemonUpdater', () => {
     setAcpUpgradeHoldFileForTest(path.join(dir, 'holds.json'))
     try {
       resetBusyRetryForTest()
-      noteBusyRefusal('studio-mac', OLD)
+      noteBusyRefusal('box-one', OLD)
       const { u, update } = updater()
       u.schedule(0)
       await vi.waitFor(() => expect(u.state.phase).toBe('postponed'))
@@ -1256,18 +1256,18 @@ describe('NetDaemonUpdater', () => {
     u.stop()
   })
 
-  describe('one update per daemon, whichever host name reaches it (daemon-update-claim.ts, 2026-11-23)', () => {
+  describe('one update per daemon, whichever host name reaches it (daemon-update-claim.ts)', () => {
     // Earlier tests' updates leave their settle window behind: each case starts with no claim.
     beforeEach(() => resetDaemonUpdateClaims())
     afterEach(() => resetDaemonUpdateClaims())
 
     it('another name of the daemon updating it: nothing goes up, asked again later; once it ends badly, this one goes', async () => {
-      const peer = await claimDaemonUpdate('studio-ssh', async () => ['studio-mac', 'studio-ssh'])
+      const peer = await claimDaemonUpdate('box-two', async () => ['box-one', 'box-two'])
       if ('heldBy' in peer) throw new Error('the peer could not claim')
-      const { u, update, conn } = updater({ sameDaemon: async () => ['studio-mac', 'studio-ssh'] })
+      const { u, update, conn } = updater({ sameDaemon: async () => ['box-one', 'box-two'] })
       u.schedule(0)
       await vi.waitFor(() => expect(u.state.phase).toBe('postponed'))
-      expect(u.state.message).toContain('studio-ssh reaches the same Walnut server and is updating it')
+      expect(u.state.message).toContain('box-two reaches the same Walnut server and is updating it')
       expect(update).not.toHaveBeenCalled()
       // Not a byte of the build went up: only the host_exec and service reads at most.
       expect(conn.sends.filter((c) => c === 'fs.writePart')).toEqual([])
@@ -1280,35 +1280,35 @@ describe('NetDaemonUpdater', () => {
     it('its own update holds the other names while it runs and for the settle window after it went through', async () => {
       let release!: () => void
       const update = vi.fn(() => new Promise<void>((r) => { release = r }))
-      const { u } = updater({ update, sameDaemon: async () => ['studio-mac', 'studio-ssh'] })
+      const { u } = updater({ update, sameDaemon: async () => ['box-one', 'box-two'] })
       expect((await u.request()).phase).toBe('running')
-      expect(await claimDaemonUpdate('studio-ssh', async () => ['studio-mac'])).toEqual({ heldBy: 'studio-mac' })
+      expect(await claimDaemonUpdate('box-two', async () => ['box-one'])).toEqual({ heldBy: 'box-one' })
       release()
       await vi.waitFor(() => expect(u.state.phase).toBe('updated'))
       // Went through: the SSH name, whose own read may still show the old build, waits.
-      expect(await claimDaemonUpdate('studio-ssh', async () => ['studio-mac'])).toEqual({ heldBy: 'studio-mac' })
+      expect(await claimDaemonUpdate('box-two', async () => ['box-one'])).toEqual({ heldBy: 'box-one' })
       u.stop()
     })
 
     it('an update the host refused as busy keeps the other names off on the server\'s one busy clock, never on its claim', async () => {
-      // 2026-11-23: a busy refusal freed the claim, and the other name sent the same build up again (each name had its
-      // own busy clock). 2026-12-10: the claim kept for the refusal held the other name with a second reason for one
-      // wait; now the refusal is on the server's busy clock, which every name reads (daemon-update-server.ts).
+      // A busy refusal frees the claim, so one wait has one reason. The refusal is on the server's busy clock, which
+      // every name reads (daemon-update-server.ts): with a clock per name, the other name would send the same build
+      // up again.
       const update = vi.fn(async () => { throw new Error('service.handover: active ACP workers or relay requests must finish first') })
-      const { u } = updater({ update, sameDaemon: async () => ['studio-mac', 'studio-ssh'], sameDaemonNow: () => ['studio-ssh'] })
+      const { u } = updater({ update, sameDaemon: async () => ['box-one', 'box-two'], sameDaemonNow: () => ['box-two'] })
       await u.request()
       await vi.waitFor(() => expect(u.state.phase).toBe('postponed'))
-      expect('heldBy' in await claimDaemonUpdate('studio-ssh', async () => ['studio-mac'])).toBe(false)
-      expect(busyRetryLeftMs(updateServerName('studio-ssh', ['studio-mac']), OLD)).toBeGreaterThan(0)
+      expect('heldBy' in await claimDaemonUpdate('box-two', async () => ['box-one'])).toBe(false)
+      expect(busyRetryLeftMs(updateServerName('box-two', ['box-one']), OLD)).toBeGreaterThan(0)
       u.stop()
     })
 
     it('a failed update frees the daemon for its other names at once', async () => {
       const update = vi.fn(async () => { throw new Error('the update did not start detached from the daemon') })
-      const { u } = updater({ update, sameDaemon: async () => ['studio-mac', 'studio-ssh'] })
+      const { u } = updater({ update, sameDaemon: async () => ['box-one', 'box-two'] })
       await u.request()
       await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1))
-      const next = await claimDaemonUpdate('studio-ssh', async () => ['studio-mac'])
+      const next = await claimDaemonUpdate('box-two', async () => ['box-one'])
       expect('heldBy' in next).toBe(false)
       u.stop()
     })
@@ -1467,7 +1467,7 @@ describe('an update whose answer never came back over the link', () => {
         if (cmd === 'exec.list') return { ok: true, jobs: [] }
         if (cmd === 'fs.writePart') return { ok: true, done: true, sha256: params?.sha256 }
         if (cmd === 'fs.read') {
-          if (!conn.connected || o.flaky?.()) throw new Error('DaemonConnection not connected to studio-mac')
+          if (!conn.connected || o.flaky?.()) throw new Error('DaemonConnection not connected to box-one')
           const data = files.get(String(params?.path))
           return data === undefined ? { ok: false, error: 'ENOENT' } : { ok: true, data }
         }

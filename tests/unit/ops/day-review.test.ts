@@ -92,11 +92,11 @@ describe('day_review', () => {
   })
 
   it('an In-Bed-only night is reported as such, never as "no night"', async () => {
-    const inBed = night(NEXT, { status: 'in_bed_only', asleepMin: null, inBedMin: 465, caveat: 'Only time in bed was recorded for this night' })
+    const inBed = night(NEXT, { status: 'in_bed_only', asleepMin: null, inBedMin: 480, caveat: 'Only time in bed was recorded for this night' })
     const { call } = fakeCall({ ...PRESENT, '/api/health/sleep': { nights: [night(DATE, { status: 'missing', wake: null }), inBed] } })
     const out = await runDayReview({ date: DATE, sections: 'sleep' }, call as never, { now: NOW }) as any
     expect(out.unavailable).toEqual([])
-    expect(out.sections.sleep).toMatchObject({ status: 'in_bed_only', inBedMin: 465, asleepMin: null, note: 'Only time in bed was recorded' })
+    expect(out.sections.sleep).toMatchObject({ status: 'in_bed_only', inBedMin: 480, asleepMin: null, note: 'Only time in bed was recorded' })
   })
 
   it('a naps-only date says so', async () => {

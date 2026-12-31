@@ -110,7 +110,7 @@ describe('buildDaemonPath', () => {
   const extras = defaultDaemonExtraPaths(HOME)
 
   it("keeps the user's version-manager node first and puts the inherited node after the user's entries", () => {
-    // The Mac report: the server's shell had node@18 first, the user's .zshrc picks node@22.
+    // The inherited PATH can list an older node first; the version chosen in the user's shell setup must win.
     const user = `${HOME}/.nvm/versions/node/v22.1.0/bin:/opt/homebrew/bin:/usr/bin:/bin`
     const inherited = '/opt/homebrew/opt/node@18/bin:/usr/bin:/bin'
     const parts = buildDaemonPath(user, extras, inherited).split(':')

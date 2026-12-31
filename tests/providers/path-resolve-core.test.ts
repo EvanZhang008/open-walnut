@@ -194,16 +194,16 @@ describe('L4 find (untracked / non-git)', () => {
 
 describe('L5 suffix retry', () => {
   it('resolves a VERY deep absolute ref without exhausting its budget', async () => {
-    // Regression: every suffix of an absolute path used to be searched, so a
-    // deep monorepo ref (~15 suffixes × repo roots) spent the whole budget on
-    // long tails that can never match and gave up before the short ones.
-    const deep = 'repo/a/b/c/d/e/f/g/h/tools/heapchain/census.go';
+    // Searching every suffix of a deep absolute path (suffixes × repo roots)
+    // would spend the whole budget on long tails that can never match and give
+    // up before the short ones, so the long tails must not use up the budget.
+    const deep = 'repo/a/b/c/d/e/f/g/h/tools/seedlist/counter.go';
     const target = await writeFile(deep);
     initRepo(path.join(tmp, 'repo'));
 
     const res = await resolvePathHostLocal({
       // Same tail, wrong (long) prefix — the shape a quoted path arrives in.
-      ref: '/some/other/root/x/y/z/q/w/tools/heapchain/census.go',
+      ref: '/some/other/root/x/y/z/q/w/tools/seedlist/counter.go',
       cwd: path.join(tmp, 'repo'),
     });
     expect(res.resolved).toBe(true);

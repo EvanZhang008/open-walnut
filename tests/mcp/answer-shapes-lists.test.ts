@@ -238,8 +238,8 @@ function night(date: string, stages: boolean): Rec {
   return {
     date, status: 'ok', tz: 'Etc/UTC',
     bedtime: tick(date, 0), wake: tick(date, 1),
-    inBedMin: 450, asleepMin: 410, awakeMin: 40, stages: { deepMin: 60, coreMin: 250, remMin: 100, unspecifiedMin: 0 },
-    stagesCoverage: 1, efficiency: 0.91, efficiencyBasis: 'inBed', awakenings: 3,
+    inBedMin: 400, asleepMin: 300, awakeMin: 100, stages: { deepMin: 60, coreMin: 200, remMin: 40, unspecifiedMin: 0 },
+    stagesCoverage: 1, efficiency: 0.75, efficiencyBasis: 'inBed', awakenings: 3,
     sleepingHr: 54, hrvSdnn: 48, respiratoryRate: 14, spo2: 96, wristTemp: 0.1,
     primarySource: { bundleId: 'com.apple.health.watch', name: 'Apple Watch' },
     otherSources: [{ key: 'k1', bundleId: 'com.example.sleep', name: 'Sleep App', asleepMin: 400, usedMin: 0 }],
@@ -251,7 +251,7 @@ describe('health_sleep', () => {
   const dates = Array.from({ length: 30 }, (_, i) => iso(NOW - (29 - i) * 86_400_000).slice(0, 10))
   const body = {
     tz: 'Etc/UTC', nights: dates.map((d) => night(d, true)),
-    averages: { n: 30, asleepMin: 410 }, baseline28: { from: '2026-09-24', to: '2026-10-21', n: 28, asleepMin: 400 },
+    averages: { n: 30, asleepMin: 300 }, baseline28: { from: '2000-01-01', to: '2000-01-28', n: 28, asleepMin: 200 },
     units: { asleepMin: 'min' }, preferredUnits: { distance: 'km' },
     caveats: ['Sleep stages come from consumer wearables; they are estimates, not a sleep study.', 'HRV here is SDNN, not RMSSD.'],
   }
@@ -262,7 +262,7 @@ describe('health_sleep', () => {
     const a = answer('health_sleep', args, body)
     const nights = a.nights as Rec[]
     expect(nights[nights.length - 1].date).toBe(dates[29])
-    expect(nights[0]).toMatchObject({ asleepMin: 410, source: 'Apple Watch', stages: { deepMin: 60 } })
+    expect(nights[0]).toMatchObject({ asleepMin: 300, source: 'Apple Watch', stages: { deepMin: 60 } })
     expect(String((nights[0].hypnogram as string[])[0])).toMatch(/^\d{2}:\d{2}-\d{2}:\d{2} core$/)
     expect(a.caveats).toEqual(body.caveats)
     expect(a.averages).toEqual(body.averages)

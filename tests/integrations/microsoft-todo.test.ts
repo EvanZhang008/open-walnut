@@ -15,7 +15,7 @@ vi.mock('node:https', () => ({
 
 // Mock MSAL — provide a fake PublicClientApplication that returns tokens
 const mockAcquireTokenSilent = vi.fn();
-const mockGetAllAccounts = vi.fn().mockResolvedValue([{ username: 'test@outlook.com' }]);
+const mockGetAllAccounts = vi.fn().mockResolvedValue([{ username: 'test@example.com' }]);
 const mockSerialize = vi.fn().mockReturnValue('{}');
 const mockDeserialize = vi.fn();
 
@@ -253,7 +253,7 @@ beforeEach(() => {
 
   // Default: MSAL returns a valid token
   mockAcquireTokenSilent.mockResolvedValue({ accessToken: 'fake-token' });
-  mockGetAllAccounts.mockResolvedValue([{ username: 'test@outlook.com' }]);
+  mockGetAllAccounts.mockResolvedValue([{ username: 'test@example.com' }]);
 
   // Default: token cache file has a valid token
   mockReadJsonFile.mockImplementation((_path: string, defaultVal: unknown) => {
@@ -410,8 +410,8 @@ describe('mapToLocal', () => {
   });
 
   it('takes the trailing segment of a legacy two-level list name as the project', () => {
-    const local = mapToLocal(makeMsTask({ title: 'Task' }), 'Work / HomeLab');
-    expect(local.project).toBe('HomeLab');
+    const local = mapToLocal(makeMsTask({ title: 'Task' }), 'Work / HerbBed');
+    expect(local.project).toBe('HerbBed');
   });
 
   it('maps all MS status values to local', () => {
@@ -1078,20 +1078,20 @@ describe('pushTask — stale (list, id) pair recovery', () => {
 
 describe('pushTask — remote_list alias', () => {
   it('pushes into the aliased legacy list, not a new project-named one', async () => {
-    // A project migrated off the retired two-level model: name "HomeLab",
-    // alias still the original remote list "Work / HomeLab".
-    registrySeed('HomeLab', 'ms-todo', { remote_list: 'Work / HomeLab' });
+    // A project migrated off the retired two-level model: name "HerbBed",
+    // alias still the original remote list "Work / HerbBed".
+    registrySeed('HerbBed', 'ms-todo', { remote_list: 'Work / HerbBed' });
 
     setupGraphResponses([
       // Both lists exist remotely; only the alias must be picked.
       { body: { value: [
-        { id: 'legacy-list', displayName: 'Work / HomeLab' },
-        { id: 'fresh-list', displayName: 'HomeLab' },
+        { id: 'legacy-list', displayName: 'Work / HerbBed' },
+        { id: 'fresh-list', displayName: 'HerbBed' },
       ] } },
       { body: { id: 'aliased-ms-id', title: 'Aliased Task' } },
     ]);
 
-    const task = makeTask({ title: 'Aliased Task', project: 'HomeLab' });
+    const task = makeTask({ title: 'Aliased Task', project: 'HerbBed' });
     const result = await pushTask(task);
 
     expect(result.msTaskId).toBe('aliased-ms-id');
@@ -1132,7 +1132,7 @@ describe('reconcilePulledTasks — project registry + remote_list alias', () => 
     const addLocal = addOk();
     const count = await reconcilePulledTasks(
       [makeMsTask({ id: 'ms-legacy-1', title: 'Legacy list task' })],
-      { id: 'legacy-list', displayName: 'Work / HomeLab' },
+      { id: 'legacy-list', displayName: 'Work / HerbBed' },
       vi.fn(),
       addLocal,
     );
@@ -1141,45 +1141,45 @@ describe('reconcilePulledTasks — project registry + remote_list alias', () => 
     // Task is filed under the trailing segment only — the leading category is gone.
     expect(addLocal).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Legacy list task',
-      project: 'HomeLab',
+      project: 'HerbBed',
       source: 'ms-todo',
     }));
     // Registry row created + claimed, with the FULL remote display name aliased so
     // later pushes keep landing in that exact list instead of forking a new one.
-    const row = registryGet('HomeLab')!;
+    const row = registryGet('HerbBed')!;
     expect(row.source).toBe('ms-todo');
-    expect(row.metadata.remote_list).toBe('Work / HomeLab');
+    expect(row.metadata.remote_list).toBe('Work / HerbBed');
     // And the push side resolves back to the legacy list.
-    await expect(mockRemoteListNameFor('HomeLab')).resolves.toBe('Work / HomeLab');
+    await expect(mockRemoteListNameFor('HerbBed')).resolves.toBe('Work / HerbBed');
   });
 
   it('a project-named list needs no alias', async () => {
     const addLocal = addOk();
     await reconcilePulledTasks(
       [makeMsTask({ id: 'ms-plain-1', title: 'Plain list task' })],
-      { id: 'plain-list', displayName: 'HomeLab' },
+      { id: 'plain-list', displayName: 'HerbBed' },
       vi.fn(),
       addLocal,
     );
 
-    expect(addLocal).toHaveBeenCalledWith(expect.objectContaining({ project: 'HomeLab' }));
-    expect(registryGet('HomeLab')!.metadata.remote_list).toBeUndefined();
+    expect(addLocal).toHaveBeenCalledWith(expect.objectContaining({ project: 'HerbBed' }));
+    expect(registryGet('HerbBed')!.metadata.remote_list).toBeUndefined();
   });
 
   it('a case-only difference is the same list, so no alias is written', async () => {
-    registrySeed('HomeLab', 'ms-todo');
+    registrySeed('HerbBed', 'ms-todo');
     const addLocal = addOk();
     await reconcilePulledTasks(
       [makeMsTask({ id: 'ms-case-1', title: 'Case task' })],
-      { id: 'case-list', displayName: 'homelab' },
+      { id: 'case-list', displayName: 'herbbed' },
       vi.fn(),
       addLocal,
     );
 
     // Canonical registry spelling wins over the remote list's casing, so two
     // lists differing only in case can't split one project.
-    expect(addLocal).toHaveBeenCalledWith(expect.objectContaining({ project: 'HomeLab' }));
-    expect(registryGet('HomeLab')!.metadata.remote_list).toBeUndefined();
+    expect(addLocal).toHaveBeenCalledWith(expect.objectContaining({ project: 'HerbBed' }));
+    expect(registryGet('HerbBed')!.metadata.remote_list).toBeUndefined();
   });
 
   it('first alias writer wins when two legacy lists flatten onto one project', async () => {
@@ -1240,7 +1240,7 @@ describe('reconcilePulledTasks — project registry + remote_list alias', () => 
     const localTask = makeTask({
       id: 'local-legacy',
       ms_todo_id: 'ms-upd-1',
-      project: 'HomeLab',
+      project: 'HerbBed',
       updated_at: '2024-01-01T00:00:00Z',
     });
     seedLocalByMsId([localTask]);
@@ -1248,14 +1248,14 @@ describe('reconcilePulledTasks — project registry + remote_list alias', () => 
 
     const count = await reconcilePulledTasks(
       [makeMsTask({ id: 'ms-upd-1', title: 'Renamed remotely', lastModifiedDateTime: '2026-01-01T00:00:00Z' })],
-      { id: 'legacy-list', displayName: 'Work / HomeLab' },
+      { id: 'legacy-list', displayName: 'Work / HerbBed' },
       updateLocal,
       addOk(),
     );
 
     expect(count).toBe(1);
     const updates = updateLocal.mock.calls[0][1];
-    expect(updates.project).toBe('HomeLab');
+    expect(updates.project).toBe('HerbBed');
     expect('category' in updates).toBe(false);
   });
 });
@@ -1408,7 +1408,7 @@ describe('deltaPull catch-up — retired list names', () => {
   });
 
   it('a remote RENAME onto a retired name also leaves tasks alone', async () => {
-    seedDeltaState({ 'list-1': 'Work / HomeLab' });
+    seedDeltaState({ 'list-1': 'Work / HerbBed' });
     setupGraphResponses([
       // The user renamed the list to the retired grouping name.
       { body: { value: [{ id: 'list-1', displayName: 'Inbox' }] } },
@@ -1416,7 +1416,7 @@ describe('deltaPull catch-up — retired list names', () => {
     ]);
 
     const localTask = makeTask({
-      id: 'local-1', ms_todo_id: 'ms-1', ms_todo_list: 'list-1', project: 'HomeLab',
+      id: 'local-1', ms_todo_id: 'ms-1', ms_todo_list: 'list-1', project: 'HerbBed',
     });
     const updateLocal = vi.fn();
 
@@ -1428,20 +1428,20 @@ describe('deltaPull catch-up — retired list names', () => {
 
   it('still performs the catch-up for an ordinary list-name change', async () => {
     // Guardrail: the skip above must be name-specific, not a blanket disable.
-    registrySeed('HomeLab', 'ms-todo');
-    seedDeltaState({ 'list-1': 'Work / HomeLab' });
+    registrySeed('HerbBed', 'ms-todo');
+    seedDeltaState({ 'list-1': 'Work / HerbBed' });
     setupGraphResponses([
-      { body: { value: [{ id: 'list-1', displayName: 'Work / LabAtHome' }] } },
+      { body: { value: [{ id: 'list-1', displayName: 'Work / BedOfHerbs' }] } },
       { body: { value: [], '@odata.deltaLink': 'https://graph.microsoft.com/delta?t=ok' } },
     ]);
 
     const localTask = makeTask({
-      id: 'local-1', ms_todo_id: 'ms-1', ms_todo_list: 'list-1', project: 'HomeLab',
+      id: 'local-1', ms_todo_id: 'ms-1', ms_todo_list: 'list-1', project: 'HerbBed',
     });
     const updateLocal = vi.fn();
 
     await deltaPull([localTask], updateLocal, vi.fn());
-    expect(updateLocal).toHaveBeenCalledWith('local-1', { project: 'LabAtHome' });
+    expect(updateLocal).toHaveBeenCalledWith('local-1', { project: 'BedOfHerbs' });
   });
 });
 
@@ -1460,7 +1460,7 @@ describe('ms-todo pull — store failure handling', () => {
 
     const count = await reconcilePulledTasks(
       [makeMsTask({ id: 'ms-err-1', title: 'Task' })],
-      { id: 'list-err', displayName: 'Work / HomeLab' },
+      { id: 'list-err', displayName: 'Work / HerbBed' },
       vi.fn(),
       addLocal,
     );
@@ -1476,28 +1476,28 @@ describe('ms-todo pull — store failure handling', () => {
 
     const count = await reconcilePulledTasks(
       [makeMsTask({ id: 'ms-nodb-1', title: 'Task' })],
-      { id: 'list-nodb', displayName: 'Work / HomeLab' },
+      { id: 'list-nodb', displayName: 'Work / HerbBed' },
       vi.fn(),
       addLocal,
     );
 
     expect(count).toBe(1);
-    expect(addLocal).toHaveBeenCalledWith(expect.objectContaining({ project: 'HomeLab' }));
+    expect(addLocal).toHaveBeenCalledWith(expect.objectContaining({ project: 'HerbBed' }));
   });
 
   it('pushTask refuses when the registry read fails for a real reason', async () => {
     mockGetProjectRecord.mockRejectedValueOnce(new Error('SQLITE_CORRUPT: database disk image is malformed'));
-    await expect(pushTask(makeTask({ project: 'HomeLab' })))
+    await expect(pushTask(makeTask({ project: 'HerbBed' })))
       .rejects.toThrow(/project registry unreadable/);
   });
 
   it('pushTask proceeds when there is NO task store at all', async () => {
     mockGetProjectRecord.mockRejectedValueOnce(new Error('task-db is not open'));
     setupGraphResponses([
-      { body: { value: [{ id: 'list-1', displayName: 'HomeLab' }] } },
+      { body: { value: [{ id: 'list-1', displayName: 'HerbBed' }] } },
       { body: { id: 'ms-new-1', lastModifiedDateTime: '2026-01-01T00:00:00Z' } },
     ]);
-    const result = await pushTask(makeTask({ project: 'HomeLab' }));
+    const result = await pushTask(makeTask({ project: 'HerbBed' }));
     expect(result.msTaskId).toBe('ms-new-1');
   });
 });
@@ -1508,8 +1508,8 @@ describe('ms-todo pull — store failure handling', () => {
 
 describe('deltaPull — remote list rename', () => {
   it('re-points the alias and moves tasks when a tracked list is renamed', async () => {
-    // Pre-state: project HomeLab aliased to the legacy list name we stored last tick.
-    registrySeed('HomeLab', 'ms-todo', { remote_list: 'Work / HomeLab' });
+    // Pre-state: project HerbBed aliased to the legacy list name we stored last tick.
+    registrySeed('HerbBed', 'ms-todo', { remote_list: 'Work / HerbBed' });
     mockReadJsonFile.mockImplementation((_path: string, defaultVal: unknown) => {
       if (typeof _path === 'string' && _path.includes('tokens')) {
         return Promise.resolve({
@@ -1521,7 +1521,7 @@ describe('deltaPull — remote list rename', () => {
       if (typeof _path === 'string' && _path.includes('delta')) {
         return Promise.resolve({
           deltaLinks: {},
-          listNames: { 'list-1': 'Work / HomeLab' },
+          listNames: { 'list-1': 'Work / HerbBed' },
           lastSync: '',
         });
       }
@@ -1530,7 +1530,7 @@ describe('deltaPull — remote list rename', () => {
 
     setupGraphResponses([
       // fetchTaskLists — the list now has a new display name
-      { body: { value: [{ id: 'list-1', displayName: 'Work / LabAtHome' }] } },
+      { body: { value: [{ id: 'list-1', displayName: 'Work / BedOfHerbs' }] } },
       // pullTasks — nothing new to reconcile
       { body: { value: [], '@odata.deltaLink': 'https://graph.microsoft.com/delta?t=rename' } },
     ]);
@@ -1539,7 +1539,7 @@ describe('deltaPull — remote list rename', () => {
       id: 'local-1',
       ms_todo_id: 'ms-1',
       ms_todo_list: 'list-1',
-      project: 'HomeLab',
+      project: 'HerbBed',
     });
     const updateLocal = vi.fn();
 
@@ -1547,10 +1547,10 @@ describe('deltaPull — remote list rename', () => {
 
     expect(hasChanges).toBe(true);
     // Task follows the list to the new trailing project name…
-    expect(updateLocal).toHaveBeenCalledWith('local-1', { project: 'LabAtHome' });
+    expect(updateLocal).toHaveBeenCalledWith('local-1', { project: 'BedOfHerbs' });
     // …and the alias is OVERWRITTEN (same remote list, new name) so the next push
     // doesn't resolve the vanished old name and create a duplicate list.
-    expect(registryGet('LabAtHome')!.metadata.remote_list).toBe('Work / LabAtHome');
+    expect(registryGet('BedOfHerbs')!.metadata.remote_list).toBe('Work / BedOfHerbs');
   });
 });
 
@@ -1674,7 +1674,7 @@ describe('autoPushTask', () => {
   it('returns null on failure instead of throwing', async () => {
     // Make getAccessToken fail
     mockAcquireTokenSilent.mockRejectedValueOnce(new Error('token expired'));
-    mockGetAllAccounts.mockResolvedValueOnce([{ username: 'test@outlook.com' }]);
+    mockGetAllAccounts.mockResolvedValueOnce([{ username: 'test@example.com' }]);
     mockReadJsonFile.mockImplementation((_path: string, defaultVal: unknown) => {
       if (typeof _path === 'string' && _path.includes('tokens')) {
         return Promise.resolve({
@@ -2150,7 +2150,7 @@ describe('concurrent resolveListId dedup', () => {
       } else if (options.method === 'POST' && p.includes('/me/todo/lists') && !p.includes('/tasks')) {
         // createList (POST to /me/todo/lists without /tasks suffix)
         listCreateCount++;
-        responseBody = { id: createdListId, displayName: 'Walnut-Idea' };
+        responseBody = { id: createdListId, displayName: 'Garden-Shed' };
       } else if (options.method === 'POST' && p.includes('/tasks')) {
         // createTask in the list
         taskCreateCount++;
@@ -2179,7 +2179,7 @@ describe('concurrent resolveListId dedup', () => {
       makeTask({
         id: `task-${i}`,
         title: `Task ${i}`,
-        project: 'Walnut-Idea',
+        project: 'Garden-Shed',
       }),
     );
 
@@ -2207,7 +2207,7 @@ describe('concurrent resolveListId dedup', () => {
 
       if (options.method === 'GET' && p.includes('/me/todo/lists')) {
         fetchListsCount++;
-        responseBody = { value: [{ id: 'cached-list-id', displayName: 'Walnut-Idea' }] };
+        responseBody = { value: [{ id: 'cached-list-id', displayName: 'Garden-Shed' }] };
       } else if (options.method === 'POST') {
         responseBody = { id: 'ms-task-new', title: 'Task' };
       } else {
@@ -2230,11 +2230,11 @@ describe('concurrent resolveListId dedup', () => {
     });
 
     // First push: resolves list (hits API)
-    const task1 = makeTask({ id: 'task-1', project: 'Walnut-Idea' });
+    const task1 = makeTask({ id: 'task-1', project: 'Garden-Shed' });
     await pushTask(task1);
 
     // Second push: should use cache (no extra fetchTaskLists)
-    const task2 = makeTask({ id: 'task-2', project: 'Walnut-Idea' });
+    const task2 = makeTask({ id: 'task-2', project: 'Garden-Shed' });
     await pushTask(task2);
 
     // Only 1 fetchTaskLists call, not 2
@@ -2305,7 +2305,7 @@ describe('concurrent resolveListId dedup', () => {
         } else {
           // Subsequent calls: succeed
           res.statusCode = 200;
-          responseBody = { value: [{ id: 'recovered-list', displayName: 'Walnut-Idea' }] };
+          responseBody = { value: [{ id: 'recovered-list', displayName: 'Garden-Shed' }] };
         }
       } else if (options.method === 'POST' && p.includes('/tasks')) {
         res.statusCode = 200;
@@ -2330,13 +2330,13 @@ describe('concurrent resolveListId dedup', () => {
       };
     });
 
-    const task1 = makeTask({ id: 'task-err', project: 'Walnut-Idea' });
+    const task1 = makeTask({ id: 'task-err', project: 'Garden-Shed' });
 
     // First attempt should fail (500 from fetchTaskLists)
     await expect(pushTask(task1)).rejects.toThrow();
 
     // Second attempt should succeed — inflight was cleaned up, retries fresh
-    const task2 = makeTask({ id: 'task-ok', project: 'Walnut-Idea' });
+    const task2 = makeTask({ id: 'task-ok', project: 'Garden-Shed' });
     const result = await pushTask(task2);
 
     expect(result!.msTaskId).toBe('ms-task-recovered');
@@ -2354,9 +2354,9 @@ describe('concurrent resolveListId dedup', () => {
 
       if (options.method === 'GET' && p.includes('/me/todo/lists')) {
         fetchListsCount++;
-        responseBody = { value: [{ id: 'list-orig', displayName: 'Walnut-Idea' }] };
+        responseBody = { value: [{ id: 'list-orig', displayName: 'Garden-Shed' }] };
       } else if (options.method === 'PATCH' && p.includes('/me/todo/lists')) {
-        responseBody = { id: 'list-orig', displayName: 'Walnut-Renamed' };
+        responseBody = { id: 'list-orig', displayName: 'Garden-Renamed' };
       } else if (options.method === 'POST') {
         responseBody = { id: 'ms-task-new', title: 'Task' };
       } else {
@@ -2379,15 +2379,15 @@ describe('concurrent resolveListId dedup', () => {
     });
 
     // First push: populates cache
-    const task1 = makeTask({ id: 'task-1', project: 'Walnut-Idea' });
+    const task1 = makeTask({ id: 'task-1', project: 'Garden-Shed' });
     await pushTask(task1);
     expect(fetchListsCount).toBe(1);
 
     // Rename: should invalidate cache
-    await renameList('list-orig', 'Walnut-Renamed');
+    await renameList('list-orig', 'Garden-Renamed');
 
     // Second push: should re-fetch lists (cache was invalidated)
-    const task2 = makeTask({ id: 'task-2', project: 'Walnut-Idea' });
+    const task2 = makeTask({ id: 'task-2', project: 'Garden-Shed' });
     await pushTask(task2);
     expect(fetchListsCount).toBe(2);
   });
