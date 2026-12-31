@@ -64,7 +64,8 @@ from() {
   # is asked what it has now: else a big repository's whole history would be sent each time.
   q=$1; URL=''; NAME=origin; HELD=''; k=0; all=''
   while [ -n "$q" ] && [ "$k" -lt 6 ]; do
-    k=$((k + 1))
+    # A folder as written (x/., x/.git, ../x) is that checkout's own: its name finds the image's.
+    k=$((k + 1)); q=$(git -C "$q" rev-parse --show-toplevel 2>/dev/null || (cd "\${q%/.git}" 2>/dev/null && pwd -P) || echo "$q")
     base=$(git -C "$q" config --get walnut.base 2>/dev/null || true)
     if [ -n "$base" ]; then
       seed=$(git -C "repos/$(basename "$q")" rev-parse -q --verify HEAD 2>/dev/null || true)

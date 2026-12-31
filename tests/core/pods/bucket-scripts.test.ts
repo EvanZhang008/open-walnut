@@ -199,6 +199,14 @@ describe('a pod\'s copy', () => {
       expect(g(b, back, 'log', '--format=%H', '-2')).toBe(`${top}\n${below}`)
       expect(g(b, back, 'config', 'remote.origin.url')).toBe(was)
     })
+    it.each(['', '/.', '/.git'])('a clone of a task\'s own copy (written ...%s) stands on what the image has too, not on where that copy began', (end) => {
+      // It began at a lead's commit that never landed: a pod made again begins at main.
+      const base = add(a, ra, 'of a lead'); g(a, ra, 'config', 'walnut.base', base); add(a, ra, 'mine')
+      const side = path.join(a, T, 'side'); clone(a, `${ra}${end}`, side); const top = add(a, side, 'top')
+      expect(over()).toEqual({ back: '2' })
+      const back = g(b, path.join(b, T, 'side'), 'log', '--format=%H')
+      expect(back).toContain(top); expect(back).toContain(base)
+    })
     it('a clone of one branch alone sends what is past that branch, not its history', () => {
       g(a, ra, 'push', '-q', 'origin', 'HEAD:develop'); const side = path.join(a, T, 'side')
       g(a, root, 'clone', '-q', '--single-branch', '-b', 'develop', URL_, side); const under = g(a, side, 'rev-parse', 'HEAD'); const top = add(a, side, 'top')
