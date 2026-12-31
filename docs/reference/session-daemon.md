@@ -534,16 +534,25 @@ machine (`task_create`, `task_start`) and for the person (`POST /api/v1/tasks/:i
   limit and the task's sessions in one step, writes its pending file, starts the CLI and journals the
   `session` record the Mac takes over (`run: 'task'`). A task has that record or a kept start, never both;
 - it asks for a Mac that says it can take one over (`task-start-companion` in its drains) and a machine with
-  room. Else, when nothing was started for sure, a session's start is kept for the Mac with why
-  (`kept_why`), and a person's is refused with why. No clear answer: `start_unconfirmed`, never kept and
-  never to be asked again under another id;
+  room. Else, when that process manager says that nothing was started, a session's start is kept for the
+  Mac with why (`kept_why`), and a person's is refused with why and told to press Start again once the Mac is
+  back. No clear answer: `start_unconfirmed`, never kept and never to be asked again under another id; the
+  mark of such a start is taken back by the call that set it alone (`own-started.ts` markStart);
+- whether the task runs there is asked before any start of it is kept, whoever asks and from whichever
+  machine (`start-kept.ts` startedAlready). "Could not be read" is not "nothing started": right after a
+  companion restart, before it leads its own machine again, the answer is `start_not_known` (503, ask again in
+  a moment) and nothing is written;
+- a caller that is no session (a script, a terminal) starts nothing there, as with the switch off;
 - the mode is never looser than the session's that asks; one that is not known is `default`;
-- `leader.sessions` lists what runs there until the Mac's copy names it (`src/core/leader/own-started.ts`, joined in
+- `leader.sessions` (asked with the switch on, or while this process knows of a session it started) lists what
+  runs there until the Mac's copy names it (`src/core/leader/own-started.ts`, joined in
   `src/core/companion-sessions.ts` alone), so the phone sees it, writes to it and stops it.
 A session whose record the Mac leaves waiting for its task goes on being answered on its machine, by its own
 calls alone, where that machine has a Walnut server of its own (`follower-entry-core.ts` mayWrite). The
-companion's own machine has none once the Mac leads again: until the Mac read the companion's journal, a call there
-about the new task is refused (`hub_unreachable`, nothing written) and can be asked again. Twins: `tests/integration/leader-start-twins.test.ts`; both journal orders on real
+companion's own machine has none once the Mac leads again: until the Mac read the companion's journal, what a
+session there sends or writes to its memory is held behind its own record, and any other call about the new
+task is refused with what is so ("your Mac is back and is still taking over what was done here", nothing
+written, ask again in a minute: `offline-host-core.ts` whileTakenOver). Twins: `tests/integration/leader-start-twins.test.ts`; both journal orders on real
 servers: `tests/e2e/companion-starts-handover-e2e.test.ts`.
 
 **A write nothing can take while the leader is away is held for it, not refused.** The daemon keeps
@@ -859,8 +868,9 @@ names them (`waits`), so they hold their host away for that session's own calls 
 A host of an older build knows neither: its first 200 records are read, and it stays away for all.
 
 A start the companion kept also waits, up to 30 minutes, for a machine whose record says it ran the task,
-and for the journal of the machine it would run on (`asked-starts.ts` machineUnread), since that may
-already hold the task's session. Test: `tests/core/offline-merge/drain-session-other-journal.test.ts`.
+for the journal of the companion's own machine (it may have started the task itself, whatever machine the task
+would start on now), and for the one of the machine it would run on (`asked-starts.ts` unreadMachines). When
+the 30 minutes run out it starts all the same, and a letter says which machine could not be read. Test: `tests/core/offline-merge/drain-session-other-journal.test.ts`.
 
 **The leader's message to a session stopped on another host starts it there** (`leader.deliver {start}`,
 capability `leader-deliver-start-v1`, experiment `companion_own_machine` read on the companion;
