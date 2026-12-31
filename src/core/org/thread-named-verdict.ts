@@ -12,17 +12,17 @@ export function writerTask(by: ThreadWriter): string | null {
   return by.startsWith('task:') ? by.slice(5) : null;
 }
 
-/** Why a named thread is not taken off: something of his is on it. */
+/** Why a named thread is not taken off: something of the user's is on it. */
 export type NamedRefusedWhy = HeldWhy;
 
 /** What a thread named in `supersedes`, beyond the writer's own asks, comes to (namedVerdict). */
 export type NamedVerdict = { verdict: 'replace' | 'nothing' } | { verdict: 'refuse'; why: NamedRefusedWhy };
 
 /**
- * What still holds a named card for him. Two things do not: his watch or snooze (the card steps
- * aside open and stays in his Watching, setAsideNamed; on his data of 2026-11-25 the very card that
- * showed the bug was one he watched), and the writer's own pointer (a card its lead pointed at the
- * writer's question is the writer's to replace). Pure.
+ * What still holds a named card for the user. Two things do not: a watch or snooze (the card steps
+ * aside open and stays in Watching, setAsideNamed, so a watched card can be replaced without being
+ * lost), and the writer's own pointer (a card its lead pointed at the writer's question is the
+ * writer's to replace). Pure.
  */
 export function namedHeldWhy(t: OrgThread, writer: string, now: number): HeldWhy | null {
   const pointer = !t.reportAsk && !(t as { heldAsk?: unknown }).heldAsk && t.askOwner?.task === writer;
@@ -30,14 +30,14 @@ export function namedHeldWhy(t: OrgThread, writer: string, now: number): HeldWhy
 }
 
 /**
- * What the writer task may do with a thread it names as replaced, whichever node holds it (2026-12-21:
- * another node's card steps aside too; the new card asks the decision). Pure.
- *   nothing  it asks him nothing now (closed, moved, or not in needs and showing no task's own
+ * What the writer task may do with a thread it names as replaced, whichever node holds it (another
+ * node's card steps aside too, because the new card asks the decision). Pure.
+ *   nothing  it asks the user nothing now (closed, moved, or not in needs and showing no task's own
  *            question): a retry names it again;
- *   refuse   something of his is on it (thread-ended.ts heldWhy: a word of his unanswered, a reply on
- *            its way, a letter, a Board choice, a task's own question shown through it): hiding it
- *            would hide what he never answered (a review, 2026-11-25);
- *   replace  it waits on him, and nothing of his holds it.
+ *   refuse   something of the user's is on it (thread-ended.ts heldWhy: an unanswered user message, a
+ *            reply on its way, a letter, a Board choice, a task's own question shown through it):
+ *            hiding it would hide something still unanswered;
+ *   replace  it waits on the user, and nothing of the user's holds it.
  * A card holding a task's question reads needs whatever state it stores (thread-report-ask.ts
  * withHeldAsk), so its stored state does not make it "nothing".
  */

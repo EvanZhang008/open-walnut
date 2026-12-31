@@ -1,10 +1,10 @@
 /**
- * One reply is one text (2026-12-27, counted on the user's cards: the same stored reply stood on a card twice, once as
- * it was and once as the node put it since). A reply's words are kept in two places: on the reply, and in the copy the card was
- * drawn from before every message had a reply (the first post's own text, the answer kept on his message). A rewrite of the reply
- * left the copy with the old words, and the card drew both. Which copy is of which reply is told by how they were written, never
+ * One reply is one text: the same stored reply must not stand on a card twice, once with its first words and once as the
+ * node rewrote it. A reply's words are kept in two places: on the reply, and in the copy the card was
+ * drawn from before every message had a reply (the first post's own text, the answer kept on the user's message). A rewrite of the
+ * reply alone leaves the copy with the old words, and the card would draw both. Which copy is of which reply is told by how they were written, never
  * by how alike they read: the first post by the reply's id; the answer by the mark that it was filed (`answerFiled`), or by the one
- * message of the session both came from, and always at the very time that reply of its Request has. Read so where a thread is served to him and where its
+ * message of the session both came from, and always at the very time that reply of its Request has. Read so where a thread is served and where its
  * messages are judged; nothing stored changes.
  *
  * No words are lost to it (`oneText`): the copy that holds every line of the other is the text, whichever is newer; else the reply's
@@ -40,7 +40,7 @@ const replyOfPost = (post: Holder): Reply | undefined => {
   return copy ?? rs.find((r) => r.kind !== 'ask' && r.name === `${post.round ?? 'A'}1` && r.text === post.text);
 };
 
-/** He wrote after `from` and no later than `to`: what the agent says then is not what it said before. */
+/** The user wrote after `from` and no later than `to`: what the agent says then is not what it said before. */
 const heWroteBetween = (messages: readonly Holder[], from = '', to = ''): boolean => messages.some((m) => (m.at ?? '') > from && (m.at ?? '') <= to);
 
 /** What each reply kept twice says, both copies as one (oneText), by the reply as stored. */
@@ -51,7 +51,7 @@ function postNow(post: Holder, messages: readonly Holder[], texts: Texts): Holde
   const own = replyOfPost(post);
   if (!own?.text?.trim()) return post;
   if (own.from === 'opener' || own.kind === 'ask') { const text = oneText(post.text ?? '', own.text); if (text !== own.text) texts.set(own, text); return text === post.text ? post : { ...post, text }; }
-  // Said again after words of his, the same words are another message.
+  // Said again after a message from the user, the same words are another message.
   if (heWroteBetween(messages, post.at, own.at)) return post;
   return { ...post, replies: post.replies!.map((r) => (r === own ? { ...r, from: 'opener' } : r)) };
 }
@@ -63,9 +63,9 @@ const sameKind = (r: Reply, a: Slot): boolean => r.kind === 'ask' || r.kind === 
 const one = (rs: readonly Reply[]): Reply | undefined => (rs.length < 2 ? rs[0] : rs.filter((r) => r.from === 'answer').length === 1 ? rs.find((r) => r.from === 'answer') : undefined);
 
 /**
- * His messages, each with the answer kept on it as the reply it was filed as says it. That reply is under the message itself, under another of its
- * Request, or in the Request the message only acts on (his choice there). One answer kept on several messages has its reply under one of them, and
- * they stay one answer: the copy of one alone rewritten, one Request was drawn as two (2026-12-27).
+ * The user's messages, each with the answer kept on it as the reply it was filed as says it. That reply is under the message itself, under another of its
+ * Request, or in the Request the message only acts on (a choice made there). One answer kept on several messages has its reply under one of them, and
+ * they stay one answer: with the copy of one alone rewritten, one Request would be drawn as two.
  */
 function answersNow(post: Holder | undefined, messages: Holder[], texts: Texts): Holder[] {
   const all = [...(post ? [post] : []), ...messages], said = new Set(all.flatMap((h) => (h.replies ?? []).map((r) => r.text)));
@@ -92,7 +92,7 @@ function answersNow(post: Holder | undefined, messages: Holder[], texts: Texts):
 
 /**
  * The time of the first post, when the card's summary is that very post, kept with the time the node wrote it again: a summary with the post's own
- * time is drawn as the post, one with another as an update beside it. None while the thread asks him: its summary is then the words of its question.
+ * time is drawn as the post, one with another as an update beside it. None while the thread asks the user: its summary is then the words of its question.
  */
 function summaryOfPost(t: object, post: Holder): string | undefined {
   const { replyAt, state } = t as { replyAt?: string; state?: string }, own = replyOfPost(post);
@@ -112,16 +112,16 @@ export function newestWords<T extends object>(t: T): T {
   const texts: Texts = new Map(), post = opener && postNow(opener, messages, texts), said = answersNow(opener, messages, texts);
   const moved = said.some((m, i) => m !== messages[i]), known = post === opener ? t : { ...t, opener: post }, at = post && summaryOfPost(known, post);
   if (post === opener && !moved && !at && !texts.size) return t;
-  // The words of a question he is asked are the question's, never that reply's. An older copy's words under it are that reply's to say, once.
+  // The words of a question the user is asked are the question's, never that reply's. An older copy's words under it are that reply's to say, once.
   const summary = state === 'needs' ? undefined : texts.get(replyOfSummary(known) as Reply), own = summary && splitEarlier(summary).head;
   const worded = !own || own === splitEarlier((t as Described).reply ?? '').head ? t : redescribed(t as T & Described, own, own);
   return { ...worded, ...(post ? { opener: saying(post, texts) } : {}), ...(moved || texts.size ? { messages: said.map((m) => saying(m, texts)) } : {}), ...(at ? { replyAt: at } : {}) };
 }
 
 /**
- * The reply the card's summary is: the newest one with those words, said no later than the summary was last written and with no word of
- * his since. Its row is that reply's whatever time passed between the two (2026-12-27: written again a minute later, it stood once as the reply and
- * once as an update). Pure.
+ * The reply the card's summary is: the newest one with those words, said no later than the summary was last written and with no message
+ * from the user since. Its row is that reply's whatever time passed between the two: a summary written again later would otherwise stand once as the
+ * reply and once as an update. Pure.
  */
 export function replyOfSummary(t: object): object | undefined {
   const { reply, replyAt, opener, messages } = t as { reply?: string; replyAt?: string; opener?: Holder; messages?: Holder[] }, words = reply?.trim();

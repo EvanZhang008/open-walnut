@@ -1,9 +1,8 @@
 /**
- * What the write that opens a thread says to him is ONE message (2026-12-23, the user, on a decision
- * card that drew its first post and its question: "why this one is 2 message bit confused"). An
- * opener may hand two texts, the first post (`text`) and the summary (`reply`); the store keeps one:
+ * What the write that opens a thread says to the user is ONE message: a decision card that draws both
+ * its first post and its question reads as two messages for one matter. An opener may hand two texts, the first post (`text`) and the summary (`reply`); the store keeps one:
  *  - the message is the summary when given, else the first post. It is the first post's words and, on
- *    a thread with a summary or one that waits on him, the summary's too: the same words written at
+ *    a thread with a summary or one that waits on the user, the summary's too: the same words written at
  *    one time, which every reader draws, counts and reads once (thread-reply-view.ts summaryHost);
  *  - the paragraphs of the other text that neither the message nor the card's title or question says go
  *    to the Description, never cut.
@@ -31,7 +30,7 @@ export const oneMessage = (a: { text: string; at: string }, b: { text: string; a
 /** A thread as its opening write left it, holding one message. Pure. */
 export function oneBody(t: OrgThread): OrgThread {
   const post = t.opener;
-  // His own first post says nothing to him: it keeps his words, and the answer beside it is his to read.
+  // The user's own first post tells the user nothing new: it keeps its words, and the answer beside it is the one to read.
   if (!post || post.by === 'human') return t;
   const given = descriptionOf(t)?.trim();
   const body = given || post.text.trim();

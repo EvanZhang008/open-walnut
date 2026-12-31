@@ -7,14 +7,14 @@
  * (thread-status5.ts coveredIn) both ask answerStands below.
  *
  *   - messages that share a number are one, and so are those an agent said ask one question (same-question.ts headsOf);
- *   - he often says one thing in a few lines before anything comes back: a line with no reply of its own, which no agent
- *     made a Request of, is in the one after it (2026-12-24, the user, of two heads on one card: "why 2 request"). His words on
+ *   - one thing may be said in a few lines before anything comes back: a line with no reply of its own, which no agent
+ *     made a Request of, is in the one after it, so one question does not get two heads on a card. His words on
  *     a question put to him are no such line, and nothing before them is in them.
  *   - his words on a decision are in the Request that asked it, by the question they were filed on (same-question.ts placeOf): a
  *     numbered message by its pointer from then on; a choice, or his "ok, thanks" there (which answers nothing), is numbered in
  *     no request (`reactsTo`) and read here. His thanks typed in a box is in the Request of that box; anywhere else in none.
  *   - one an agent marked as asking nothing (asksNothing: "ok, thanks" on its own) asks no Request: it is a line of the Request
- *     its box is in, else of the one before it, the first post's where that is before it, and has no head there (2026-12-29). With none
+ *     its box is in, else of the one before it, the first post's where that is before it, and has no head there. With none
  *     before it, it is in the one after it. One with a title, or with words under it, is one as before.
  *
  * `head` is the message the group stands on: its title is stored there, so no line that only leans on it leaves the group
@@ -97,8 +97,8 @@ function grouped(t: RequestThread, filed: RequestThread): { groups: RequestGroup
 
 /**
  * Which of his messages one answer is for: those of one Request, but for a question the node passed over (ThreadMessage.passedAt)
- * and what he asked there after it, which are two (2026-12-26: his new sentence was answered, and the older one nobody had
- * answered lost its "No reply yet"). His messages of one number are always one, and so are two the agent said ask the same
+ * and what he asked there after it, which are two: an answer to the newer one must not clear the "No reply yet" of the older one
+ * that nobody has answered. His messages of one number are always one, and so are two the agent said ask the same
  * (saidAgain). By message, one key for each that go together. Pure.
  */
 export function askedTogether(t: RequestThread): Map<string, string> {
@@ -158,8 +158,8 @@ export interface DrawnRequest { ids: string[]; times: number; n: number; title?:
 
 /**
  * The Requests of `t` as a card draws them, by when each was first asked: THE list and its numbers, of the web's card (request-runs.ts
- * requestHeads) and of what the phone is served (requests-served.ts). The thread's first post is one too (2026-12-28, the user, of a
- * decision an agent raised on a card of its own: "there must be a request right"): it holds what is kept under it, a decision no
+ * requestHeads) and of what the phone is served (requests-served.ts). The thread's first post is one too, so a
+ * decision an agent raises on a card of its own always has a Request to stand in: it holds what is kept under it, a decision no
  * message of his holds, and the words he typed on it that no agent titled. It is number 1 from the start, whatever he has read. `filed`: as requestGroups. `titledOnly`: without his
  * words no agent titled; most threads have no title, and then cost no grouping. A Request an agent opened with a message of its own
  * (openedOn) is one more, numbered by when that message came. Pure.

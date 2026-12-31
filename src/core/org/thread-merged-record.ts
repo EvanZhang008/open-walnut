@@ -1,8 +1,8 @@
 /**
- * A merged thread stays on its node as a closed record (2026-11-29, the user, paraphrased: a merged
- * thread is closed, archived with a clear reason, and links to where it went; for every node).
- * Before, a merge (threads-model.ts mergeThreads) removed the merged thread from the file: its
- * messages went to the target and its id into the target's `was`, and nothing said what happened.
+ * A merged thread stays on its node as a closed record, on every node: it is archived with a clear
+ * reason and links to where it went. A merge (threads-model.ts mergeThreads) that only removed the
+ * thread from the file, with its messages in the target and its id in the target's `was`, would
+ * leave nothing to say what happened to it.
  *
  * The record is the merged thread's id, title and state, closed (`dropped`, told) at the merge, with
  * `mergedInto`: the thread it went into (its id and its title then), who merged it and when. Its
@@ -12,19 +12,19 @@
  *
  * Stored so an older release is safe with it: no close kind of its own (an unknown `closed.how`
  * reads OPEN there), and no message and no opener, so an older JSON read leaves it out entirely
- * (as it was gone before this change) and an older database read keeps it as an ordinary closed
+ * (as that release's own merge does) and an older database read keeps it as an ordinary closed
  * thread, swept after its week like the others. A merge across a task tree leaves the same record
  * on the pointer the thread left behind (threads-store.ts markMergedThere), so both read alike.
  *
- * Who opened it and why it was kept apart stay on the record too (2026-12-02: a day's audit counted 9
- * cards a node opened as his, and lost the reasons the node had kept 6 merged cards apart with):
- * `opened` says whether the node opened it (its first post) or a message of his did, when and how
- * that message came, never its words (an `opener` with text would make an older release read the
+ * Who opened it and why it was kept apart stay on the record too, so an audit does not count a card
+ * the node opened as the user's, or lose the reason a merged card was kept apart:
+ * `opened` says whether the node opened it (its first post) or a message of the user did, when and
+ * how that message came, never its words (an `opener` with text would make an older release read the
  * record as an open thread); `apart` is kept as the thread had it.
  *
  * The marks of the turns that wrote the thread (`turnWrites`, turn-wrote.ts) go to the thread it
  * went into (threads-model.ts mergeThreads), so the replies that listed it list that one for as long
- * as it lives (2026-12-10: a merge dropped them, and every such reply lost its line). They stay on
+ * as it lives (without them every such reply would lose its line). They stay on
  * the record as well, for the marks the kept thread's cap pushed out: the chat reads them through
  * the record until its week is over (reply-thread-index.ts).
  *
@@ -112,7 +112,7 @@ export function mergedAway(t: Pick<OrgThread, 'closed' | 'mergedInto'>): boolean
 
 /**
  * The record `from` leaves when it goes into `into` (mergeThreads): its id, title and state, closed
- * at the merge, pointing at `into`, with the marks of the turns that wrote it. Never his words or
+ * at the merge, pointing at `into`, with the marks of the turns that wrote it. Never the user's words or
  * the node's (they are in `into`). Pure.
  */
 export function mergedRecord(from: OrgThread, into: Pick<OrgThread, 'id' | 'title'>, by: ThreadWriter, at: string): OrgThread {
@@ -203,7 +203,7 @@ export function normalizeMergedRecord(x: Partial<OrgThread>, messageCount: numbe
   const into = validMerged(x.mergedInto);
   if (!into || messageCount || x.opener || x.movedTo || !x.closed || !isStr(x.id) || !isStr(x.title) || !isStr(x.updatedAt)) return null;
   const closedAt = isStr(x.closed.at) ? x.closed.at : x.updatedAt;
-  // No record of his presses: a merged card is no card he can take a press back on (thread-ack-undo.ts).
+  // No record of the user's presses: a merged card is no card to take a press back on (thread-ack-undo.ts).
   const { opened: rawOpened, apart: rawApart, ackUndo: _undo, turnWrites: rawMarks, mergeKept: rawKept, ...rest } = x;
   const mergeKept = validMergeKept(rawKept, x.id);
   const opened = validOpened(rawOpened);
@@ -219,9 +219,9 @@ export function normalizeMergedRecord(x: Partial<OrgThread>, messageCount: numbe
 /**
  * Where a merged record's thread lives NOW, in the shape of its `mergedInto`: the record's own
  * target followed through every target that was itself merged on since (A into B, then B into C:
- * C, under C's title of today), so the link he presses opens the thread that still holds the words
- * in one step (2026-12-23, a walk on his data: an archived card said "Merged into" a card that was
- * merged away too, two presses to the live one). When and by whom stay the record's own. `byId`:
+ * C, under C's current title), so the link the user presses opens the thread that still holds the
+ * words in one step, never an archived card that was itself merged away. When and by whom stay the
+ * record's own. `byId`:
  * the records the read holds; a target on another task (`task`), one the read does not hold, or a
  * loop ends the walk at the last one found. The record's own `mergedInto` when nothing moved. Pure.
  */

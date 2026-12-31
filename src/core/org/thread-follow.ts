@@ -1,9 +1,8 @@
 /**
  * Where an Org node's Threads go when they leave it (threads-model.ts). A thread is global: anyone may
- * look it up and write it, wherever it lives (2026-12-22, the user: "this is a global thread ... you do
- * not need to transfer ownership"), so Walnut no longer moves one after its work (the 2026-11-08 rule
- * "a thread goes with its work" is gone). A move takes his messages, the answers, its state, watch and
- * links to the other node's Threads, saying where it came from, and the old node keeps a closed copy
+ * look it up and write it, wherever it lives, so handing work on needs no transfer of ownership and
+ * Walnut does not move a thread after its work. A move takes the user's messages, the answers, its
+ * state, watch and links to the other node's Threads, saying where it came from, and the old node keeps a closed copy
  * pointing there (`moved`). Both nodes are told in one line riding their next message.
  *
  * What moves one, and what does not:
@@ -16,7 +15,7 @@
  *      `hands_on`) list the task on the thread, which
  *      stays on the sender's Threads (`handOffThread`, thread-handoff-run.ts, called by each route in
  *      HANDOFF_ROUTES once the send succeeded); a send or start that asks for work and names no
- *      thread lists its task nowhere and is told the threads his waiting messages are on (thread-handoff.ts
+ *      thread lists its task nowhere and is told the threads the user's waiting messages are on (thread-handoff.ts
  *      awaitingThreads); nor a task that changes teams.
  *
  * tests/core/org/thread-handoff-paths-guard.test.ts fails on a send, start or create route or op that
@@ -62,8 +61,8 @@ export function orgPlaces(all: readonly FollowTask[]): OrgPlaces {
  * node above it in the parent chain (the order statusFollowersOf in sessions/status-push.ts
  * follows), else the lead of its top task's project, else Main. One exception: a task a lead filed
  * that now sits in a project another open lead answers for, and this lead does not, is that lead's
- * work (2026-11-08, the user: moving the task into a project under the other VP is the whole
- * handoff), though its parent link still names the lead that made it. The current project
+ * work, because moving the task into a project under the other VP is the whole handoff,
+ * though its parent link still names the lead that made it. The current project
  * assignment also wins when that same project was delegated to another VP.
  */
 export function ownerNodeOf(task: FollowTask, p: OrgPlaces): FollowTask | undefined {
@@ -130,8 +129,8 @@ const q = (s: string) => JSON.stringify(s);
 
 /**
  * Pure: the threads a lead that is gone hands on: a lead another VP took over hands every open
- * thread to that VP. Nothing else moves a thread by itself (2026-12-22, the user: a thread is
- * global, anyone may look it up and write it; handing its work on is no transfer of ownership):
+ * thread to that VP. Nothing else moves a thread by itself, because a thread is
+ * global (anyone may look it up and write it) and handing its work on is no transfer of ownership:
  * a thread whose listed tasks work in another lead's team stays where it is, and is written there
  * by them (card-line-below.ts). Main's threads stay; nothing moves to Main or to a closed lead.
  */

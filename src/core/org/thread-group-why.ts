@@ -1,10 +1,10 @@
 /**
- * Why a thread is in its group, in a few plain words, and which messages of the node there he has not
- * acknowledged: what thread_list and thread_get (and the threads reads they call,
- * thread-group-fields.ts) say beside `group` and `stands` (2026-12-04, the user, of a card that read
- * Working yet sat with the cards for him: he asked for something that says why). Read on each read
+ * Why a thread is in its group, in a few plain words, and which messages of the node there the user has
+ * not acknowledged: what thread_list and thread_get (and the threads reads they call,
+ * thread-group-fields.ts) say beside `group` and `stands`, since a card can stand at Working and
+ * still be grouped with the cards that wait for the user. Read on each read
  * from the rule that placed it (thread-groups.ts threadGroupWhy) and the one list of what
- * he has not read (unread-here.ts): no second rule, nothing stored, nothing logged. Pure.
+ * the user has not read (unread-here.ts): no second rule, nothing stored, nothing logged. Pure.
  */
 import type { GroupWhy, ThreadGroup, WaitReason, WorkReason } from './thread-groups.js';
 import type { OrgThread } from './threads-model.js';
@@ -26,7 +26,7 @@ const GROUP_WORDS: Record<ThreadGroup, string> = {
 /**
  * The words of each reason for Waiting or Working (thread-groups.ts WAIT_REASONS, WORK_REASONS), short:
  * every row of a thread_list page carries one, and the page holds what fits (ops fitPage), so each
- * byte here is paid 20 times (review 2026-12-05, S3).
+ * byte here is paid once per row.
  */
 const REASON_WORDS: Record<WaitReason | WorkReason, string> = {
   below_not_listed: 'a task below has it, idle',
@@ -67,7 +67,7 @@ export const UNREAD_IDS_MAX = 5;
 
 /**
  * The ids a read names (the newest UNREAD_IDS_MAX, oldest first), and `unreadTotal` only when it
- * names fewer than there are (review 2026-12-05, S3: an unbounded list cost a thread_list page its
+ * names fewer than there are (an unbounded list would cost a thread_list page its
  * rows). Pure.
  */
 export function capUnread(ids: readonly string[]): { unread?: string[]; unreadTotal?: number } {

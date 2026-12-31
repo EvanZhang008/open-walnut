@@ -1,9 +1,9 @@
 /**
  * The node's answer to each of the user's thread messages, read from its own chat, so a thread
- * reads as its conversation without the node writing anything (2026-11-01, the user: "make it
- * clear what is the conversation in this thread"). The answer to a message is the reply that
+ * reads as its conversation without the node writing anything: a thread must show both sides of
+ * the exchange, not only the user's messages. The answer to a message is the reply that
  * answered it: the node's last words of the reply run that follows it (its turn's final text).
- * Two messages he sent before the node spoke share that one answer.
+ * Two messages the user sends before the node speaks share that one answer.
  *
  * Read when a node's turn ends (session:result) and when its Threads are read; an answer found is
  * kept on the message (threads-store setThreadAnswers), so a transcript compacted or a session

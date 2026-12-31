@@ -1,11 +1,11 @@
 /**
- * A thread that waits on him carries his answers as options he clicks, so a recommended answer can be
- * picked straight from the card (2026-11-20: a VP's thread listed A (recommended) and B in its summary
- * while its card offered only Acknowledge).
+ * A thread that waits on the user carries the possible answers as options to click, so a recommended
+ * answer can be picked straight from the card. Options listed only in the summary would leave the card
+ * with nothing but Acknowledge.
  *
  * `options` on a thread (OrgThread.options) are read by the one reader of a choice's options
  * (ask-options.ts, the report's ask_options too): 1 to ASK_OPTIONS_MAX, kept only while the thread
- * is in needs. A card with none is written all the same: he answers it in words. Pure; threads-model.ts
+ * is in needs. A card with none is written all the same: it is answered in words. Pure; threads-model.ts
  * turns the errors into ThreadError.
  */
 import type { AskOption } from '../user-status.js';
@@ -14,8 +14,8 @@ import { plainLabels } from '../../lib/card-question.js';
 
 /**
  * A thread's options from a write: none for absent or [], else 1 to ASK_OPTIONS_MAX. Throws AskOptionsError. A label that
- * says "(recommended)" is the pick (2026-12-27: he pressed "Oak (recommended)" and his own sentence in the chat said the
- * mark): it goes into the option's own field, as a card line's does (lib/card-question.ts choicesRead).
+ * says "(recommended)" is the pick: the mark goes into the option's own field, as a card line's does (lib/card-question.ts
+ * choicesRead), because a pressed label is sent as the user's own answer and must not carry the mark.
  */
 export function threadOptionsOf(raw: unknown): AskOption[] {
   const list = readAskOptions(raw, 'options');

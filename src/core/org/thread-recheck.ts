@@ -1,23 +1,22 @@
 /**
- * A thread that sat too long with nothing from the node wakes the node (2026-11-07, the user, on a
- * thread with no reply for hours: "something must be wrong: the AI should go and answer it, and if
- * not, our system reminds"). One thing wakes the node (2026-12-23, the user: one reminder for "he
- * wrote and got no answer"): a message of his the status rule calls unanswered, newer than every real
+ * A thread that sat too long with nothing from the node wakes the node: the node is expected to answer
+ * by itself, and this reminder covers the case where it did not. One thing wakes the node, so that an
+ * unanswered message has a single reminder: a user message the status rule calls unanswered, newer than every real
  * answer on the thread (thread-reminded.ts waitsOnNode), REPLY_DUE_MS after it (one handed to a task: after
- * that task stopped, never while it works). A working thread with nothing of his on it, or one that waits
- * on him, is on his card and its node's own to keep.
+ * that task stopped, never while it works). A working thread with no user message on it, or one that waits
+ * on the user, is on the user's card and its node's own to keep.
  * Each pass sends every node with such a thread ONE note naming them, once (`recheck` on the thread,
  * recorded as pending before the send and as sent after it, so a failed wake is tried again every
- * RETRY_MS, never every pass). Each message of his is named once, by any reason, and again only when a task
+ * RETRY_MS, never every pass). Each user message is named once, by any reason, and again only when a task
  * it was handed to since stopped or came back, never for what the node itself wrote (thread-reminded.ts toRemind).
- * Replies he has not read are never a reason (they were until 2026-12-26: each message is his to read on its own, and each such reminder cost a whole turn), nor is a card that says wip with nobody at work: the list of its threads says that
+ * Replies the user has not read are never a reason (each message is the user's to read on its own, and each such reminder would cost a whole turn), nor is a card that says wip with nobody at work: the list of its threads says that
  * in its next turn (threads-held.ts). What the next pass would
  * send is counted, never sent, by thread-note-count.ts.
  *
  * A listed task's own progress (a turn end, a merged or deployed change, its completion) is never a
- * reason to wake the node about a thread (2026-12-21): the node hears that task's news through its
+ * reason to wake the node about a thread: the node hears that task's news through its
  * own channels (the subtask notice, the status line, the reply to its request), and the list
- * of its threads names, once, a card whose tasks are all complete (thread-tasks-done.ts). Only a word of his names it here. tests/e2e/thread-listed-task-quiet.test.ts holds that.
+ * of its threads names, once, a card whose tasks are all complete (thread-tasks-done.ts). Only a user message names it here. tests/e2e/thread-listed-task-quiet.test.ts holds that.
  *
  * The threads whose snooze ended wake their session on the same timer, at that time (thread-snooze-wake.ts).
  *

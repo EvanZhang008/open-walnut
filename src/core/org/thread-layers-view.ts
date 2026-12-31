@@ -1,12 +1,12 @@
 /**
  * What a thread's card says of the thread it hangs under (experiment threads_layers; the store's half
- * is thread-layers.ts). Nothing is nested in the list (2026-12-03, the user: the layered display was too
- * complicated; every thread is its own card, as with the experiment off): a thread under another
- * carries one quiet line, "Parent: <parent title>" (PARENT_LABEL), the title a button that takes him to
+ * is thread-layers.ts). Nothing is nested in the list, which keeps it simple to read: every thread is
+ * its own card, as with the experiment off. A thread under another
+ * carries one quiet line, "Parent: <parent title>" (PARENT_LABEL), the title a button that leads to
  * the parent's own card, or for a parent that is no thread here to another card under it, and
  * nothing else of the parent. One function reads the node's threads into those lines
  * (`parentLines`), so the web's Threads, the chat's top card, the card menu and the tests read the
- * same answer. Parents nest without limit (2026-12-22): a card's line names the thread right above it,
+ * same answer. Parents nest without limit: a card's line names the thread right above it,
  * the Tree draws every level (`layerTree`), and a client that draws one level reads the top of the
  * chain (`rootParents`, the `parent` and `rootOf` the server sends). A named parent from before
  * grouping threads (`tp-...`, a name on its branches and no thread of its own) is read as before.

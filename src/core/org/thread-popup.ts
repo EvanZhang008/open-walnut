@@ -1,14 +1,14 @@
 /**
- * A task's thread pops up (experiment `threads_pop_up`; 2026-11-20, the user: "the thread can pop
- * up like the leader's thread can go up ... if we reply I think it should go directly to that
- * thread"). A thread is stored once, on the Threads of the task doing the work (its owner). The
- * leaders above it, its VP and Main read it as a VIEW: while it waits on him (needs), or while his
+ * A task's thread pops up (experiment `threads_pop_up`): it is also shown on the levels above the
+ * task, and a reply made there goes directly to that thread, so one record holds the whole exchange.
+ * A thread is stored once, on the Threads of the task doing the work (its owner). The leaders above
+ * it, its VP and Main read it as a VIEW: while it waits on the user (needs), or while the user's
  * reply on it is still on its way, it is listed after their own threads, the same record with the
  * same id, carrying `owner` and `can_answer_now`; once it is neither it leaves every list above at
- * once. A result of it for him is listed only on a node whose own thread names that task on that
+ * once. A result of it for the user is listed only on a node whose own thread names that task on that
  * subject (`carries`, thread-subject-pairs.ts; carriedRows), in that thread's place, never on every
- * level: two nodes that both name it there (its VP and Main) both list the same record, and his
- * Acknowledge on either closes it for both. His reply on it at any level is written into that one
+ * level: two nodes that both name it there (its VP and Main) both list the same record, and
+ * Acknowledge on either closes it for both. A reply on it at any level is written into that one
  * record and goes to the owner's session (thread-reply.ts).
  *
  * Who sees a task's thread (viewersOf): every task above it in its parent chain, and the Org
@@ -127,9 +127,8 @@ export const viewerMapsBuilt = (): number => viewerMapBuilds;
 /**
  * Each viewer's keepersBelow among `held` (the tasks holding threads), in held's order: every holder's
  * viewers walked once per task list, threads holders and switches (keepsThreads reads two), not once
- * per read. A Threads read of any node walked every holder of the board to find the ones below it
- * (2026-12-14, his data: 196 holders, 16,000 project keys, 7 to 9 ms a read, the same for a small
- * lead as for Main).
+ * per read. Without this map, a Threads read of any node walks every holder of the board to find the
+ * ones below it, so a read for a small lead costs as much as one for Main and grows with the board.
  */
 function keepersByViewer(c: { byId: ReadonlyMap<string, Task>; places: OrgPlaces | null; kept: Context }, held: ReadonlySet<string>): ReadonlyMap<string, readonly Task[]> {
   const key = [...held].join('\n');
@@ -475,8 +474,8 @@ export async function elsewhereThread(viewerId: string, threadId: string, reach:
 /**
  * Where thread `threadId`, named by `viewerId`, is written when it is not one of the viewer's own:
  * where the viewer's views show it (elsewhereThread), else on whichever node holds it now, found by
- * its id alone (thread-holder-find.ts). Any node may write any thread, whoever holds it (2026-12-19,
- * the user: "every task can change the thread status"). Null for the viewer's own thread, or an id
+ * its id alone (thread-holder-find.ts). Any node may write any thread, whoever holds it,
+ * so a thread's status can be changed from every task. Null for the viewer's own thread, or an id
  * no node holds. `reopens`: the write opens it again (reopen, watch), which a thread that moved away
  * from the viewer never is here (threads-model.ts updateThread: "changed there, never opened again
  * here"): null, so the viewer's moved copy refuses it naming where it lives.

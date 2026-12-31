@@ -19,13 +19,13 @@ export interface HandOffLink { id: string; title: string; byTool?: true; list?: 
 
 export interface HandOffResult {
   /**
-   * Always empty: a hand-off moves no thread since 2026-12-22 (the user: a thread is global, handing
-   * it over is no transfer). Kept in the answer for older clients whose readers still walk it.
+   * Always empty: a hand-off moves no thread, since a thread is global and handing it over is no
+   * transfer. Kept in the answer for older clients whose readers still walk it.
    */
   moved: never[];
   linked: HandOffLink[];
   /**
-   * No thread was named: the threads his waiting messages are on, and the task the work went to. `node`: that task is an Org node, which a thread never lists (it is
+   * No thread was named: the threads the user's waiting messages are on, and the task the work went to. `node`: that task is an Org node, which a thread never lists (it is
    * told the thread's id when a message names it).
    */
   unnamed?: { task: string; threads: Array<{ id: string; title: string }>; more?: number; node?: true };
@@ -36,17 +36,17 @@ export interface HandOffResult {
 const q = (s: string) => JSON.stringify(s);
 
 /**
- * The line the task that gets the work reads, at the end of the handing message (2026-12-22, the user:
- * a thread is like a task anyone can look up; the node hands it over and the task updates THAT one,
- * else it never knows which). Said in the sender's voice, since its message carries it: the thread
+ * The line the task that gets the work reads, at the end of the handing message. It names the thread by
+ * id, since any task can look a thread up and must update the one handed over, which it could not
+ * tell otherwise. Said in the sender's voice, since its message carries it: the thread
  * stays on the sender's Threads, whichever team the task works in.
  *
- * 2026-12-24: it said "write your updates for it on that thread", and tasks wrote each step there: every
- * one was one more reply for him to read, and took the place of the whole table the sender had just
- * written. So it says what goes there as a reply (the result, a decision) and what only as the thread's
- * one line (progress), with why. Trial counts: docs/reference/threads.md, "Progress is one line".
+ * It says what goes there as a reply (the result, a decision) and what only as the thread's one line
+ * (progress), with why: a general "write your updates there" makes a task post each step, and every
+ * step is one more reply for the user to read and hides the fuller reply before it.
+ * See docs/reference/threads.md, "Progress is one line".
  *
- * `byTool`: a task Walnut reads no card line of (2026-12-25) is told the command, which its tool list may lack. Pure.
+ * `byTool`: a task Walnut reads no card line of is told the command, which its tool list may lack. Pure.
  */
 export function handedTaskLine(t: { id: string; title: string; byTool?: true }): string {
   const way = t.byTool ? `walnut tools call thread_update '{"id":"${t.id}","reply":"..."}'` : `your line with thread="${t.id}", or thread_update {"id":"${t.id}"}`;
@@ -72,7 +72,7 @@ export function handOffLine(r: HandOffResult | null | undefined): string {
   if (!r) return '';
   const parts: string[] = [];
   for (const l of r.linked) {
-    // Said as it is handed on, not in every session's rules: without the card he has no way to the answer (2026-12-25).
+    // Said as it is handed on, not in every session's rules: without the card the user has no way to the answer.
     parts.push(`Thread ${l.id} ${q(l.title)} ${l.list?.failed ? `could not list this task (thread_update {"id":"${l.id}","add_tasks":["<its id>"]} does)` : 'lists this task now'} and is answered there. Say on its card here who has it (its hidden lines draw the card): he opens the answer from it.`);
     if (l.list?.tasks) parts.push(listLine(l.id, { tasks: l.list.tasks, gone: l.list.gone }));
   }

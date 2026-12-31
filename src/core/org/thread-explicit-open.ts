@@ -1,19 +1,18 @@
 /**
- * A session opens a thread for his chat with one call (once the experiment threads_explicit_open,
- * everyone's with Threads since 2026-12-19). 2026-12-18, the user: a
- * thread is like a task, with a title, a one-line TL;DR and a description written when it is made;
- * "if it wants to create a thread, create thread", so the session knows at once whether it worked;
- * no thread id offered on every message of his ("I worry that after a long chat the AI's chat is all
- * ids"); filing what is said next into an open thread stays the reply's hidden lines, the one use
- * where a line does two jobs at once; everything else is a call.
+ * A session opens a thread for the user's chat with one call (once the experiment
+ * threads_explicit_open, now on for everyone with Threads). A thread is like a task, with a title,
+ * a one-line TL;DR and a description written when it is made. Creating it is an explicit call, so
+ * the session knows at once whether it worked. No thread id is offered on every user message, since
+ * ids would fill the context of a long chat. Filing what is said next into an open thread stays the
+ * reply's hidden lines, the one use where a line does two jobs at once; everything else is a call.
  *
  * thread_create {from: "chat", title, tldr, description}:
- *  - always opens on its first call (the user, 12-21: freedom first, restrictions later; a call that
- *    fails its first try costs him). Its receipt lists every other open thread (id, state, title, TL;DR;
+ *  - always opens on its first call (no precondition refuses it, since a call that fails its first
+ *    try costs the user a retry). Its receipt lists every other open thread (id, state, title, TL;DR;
  *    one compact line each) so the session merges it if it judges them one matter. `into` (an open
- *    thread) puts his messages of this turn there instead; a `separate_reason` given is kept as its word
+ *    thread) puts the user's messages of this turn there instead; a `separate_reason` given is kept as its word
  *    that the new one is apart (OrgThread.apart), never asked for;
- *  - takes his chat message of this turn still on no thread: the provisional thread Walnut filed it
+ *  - takes the user's chat message of this turn still on no thread: the provisional thread Walnut filed it
  *    on (`forNow` + `chatOnly`), of the calling session, already read by it (its queue row gone or
  *    taken: reply-queued.ts waitingRowIds), and still as a turn end would remove it (thread-chat-first.ts
  *    stillChat: nothing kept apart, hung under or joined to it); the oldest when several. It becomes

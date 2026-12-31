@@ -33,9 +33,8 @@ export { setStatusReads } from './reads-nothing.js';
 export { parentLines, parentTarget, threadParents, type BranchFrom, type BranchVia, type LayerParent, type ParentLine, type ParentTarget, type ThreadBranchOf } from './thread-layers-view.js';
 
 /**
- * The group a thread is drawn in, in his own words (2026-11-20, the user: "No Need you, Done,
- * waiting / snoozed, Acknowlegde, closed, archived", then of Acknowledge: "if I ack and ai should
- * determine if it should go to closed or wait or wip", "keep Acknowledged, simpler"). Every thread
+ * The group a thread is drawn in. After an Acknowledge the node may place the thread in Closed,
+ * Waiting or Working; until it does, the thread stays in Acknowledged. Every thread
  * is in exactly one:
  *   needs     Needs you: a question or a decision for him, a thread of a task below included (one
  *             listed above only because his reply is on its way there reads by its state)
@@ -71,9 +70,8 @@ export function groupLabel(g: ThreadGroup): string {
 
 /**
  * The head a group is drawn under in his Threads. What waits on his decision (`needs`) and what waits
- * for him to read (`read`) are ONE group on screen, Needs you (2026-12-23, the user: anything that
- * needs him is Needs you, a thing to look at too, and a card must not jump between two heads as it
- * goes from one to the other). Every place that draws, folds, orders or compares groups goes by this;
+ * for him to read (`read`) are ONE group on screen, Needs you: a result to look at needs him as a
+ * decision does, and a card must not jump between two heads as it goes from one to the other. Every place that draws, folds, orders or compares groups goes by this;
  * which of the two a card is, its own word says (web thread-badge.ts). The ids stay two on the wire. Pure.
  */
 export const headOf = (g: ThreadGroup): ThreadGroup => (g === 'read' ? 'needs' : g);
@@ -138,8 +136,8 @@ export type WorkReason = keyof typeof WORK_REASONS;
 /**
  * Why a thread is in the results group (`read`), the same way: every way into it
  * goes through `reads` (tests/web/results-ack-guard.test.ts reads the source for it, and asks each
- * reason's Acknowledge: a box's or the card's; 2026-12-08, the user, paraphrased: a card there always
- * has an Acknowledge).
+ * reason's Acknowledge: a box's or the card's, since a card there must always have one to be able
+ * to leave the group).
  */
 export const READ_REASONS = {
   unread_reply: 'a reply to his own words he has not read: the box of those words has its Acknowledge',
@@ -224,14 +222,14 @@ function stateGroupWhy(t: GroupedThread, listed: boolean, now: number, working?:
   const live = atWork(t, working);
   // A thread of a task below is listed while it waits on him or while his reply is on its way
   // there (thread-view.ts aboveForHim): only the first is his to answer; the second is the task's
-  // move (2026-11-20, the user: a card he had replied on stayed in Needs you).
+  // move, so a card he has replied on must not stay in Needs you.
   if (t.owner && !listed && !byTask) return waits('below_not_listed');
   if (snoozedNow(t, now)) return waits('snoozed');
   // Its decision is asked in a task: he answers it there, so it waits here (thread-task-ask.ts).
   if (t.askedIn && !t.askedIn.answered) return waits('asked_in_task');
   if (t.owner && !listed) {
-    // Not his: the thread's own state says, while something backs it (2026-12-03, the user: a thread
-    // being worked on is Working, and one that only says so is not). Its task is the only backer.
+    // Not his: the thread's own state says, while something backs it (a thread being worked on is
+    // Working, and one that only says so is not). Its task is the only backer.
     if (t.state === 'new' || t.state === 'working') return live ? works('task_working') : waits('no_one_working');
     if (t.state === 'needs') return waits('below_needs');
     if (isKnown(t) && placedSinceAck(t)?.to === 'waiting') return waits('placed_waiting');
@@ -324,8 +322,8 @@ export const FOR_HIM_GROUPS: readonly ThreadGroup[] = ['needs', 'read'];
 
 /**
  * The groups his Threads fold to one line (label, count) under the open ones, in this order; one
- * he opens stays open only while he is there, never remembered (2026-11-21, the user: "the default
- * is the view you need: Needs you first, then Done, and the rest auto collapsed", no row of tabs).
+ * he opens stays open only while he is there, never remembered, so the default view always shows
+ * what waits on him first and the rest collapsed, with no row of tabs.
  * Every group is in FOR_HIM_GROUPS or here (tests/web/thread-folds-guard.test.ts).
  */
 export const FOLDED_GROUPS: readonly ThreadGroup[] = ['working', 'waiting', 'known', 'finished', 'done', 'archived'];
@@ -339,8 +337,8 @@ const THREAD_ASK_MAX = 300;
  * The threads that wait on him now, in the order given: the ones his Threads draw in Needs you or
  * Done, the result waiting on the card (threadGroupOf). The one rule behind every count of a node's
  * Threads: the Org row's badge and red line, the node's header, the Threads tab, the top of the
- * chat, `user_status.threads` and the phone's list (2026-11-21, the user, on a VP row that read "1"
- * while its Threads held only Working, Waiting and closed ones: "It show 1 but there isn't any").
+ * chat, `user_status.threads` and the phone's list. A row must not show a count while its Threads
+ * hold only Working, Waiting and closed ones.
  * A thread his view lists for another
  * reason (overdue on the node, a task's thread below while his reply travels to it) is in
  * his list but never counted: nothing lights up for a card that is not his to answer or read. Pure.

@@ -1,6 +1,6 @@
 /**
- * What a reply written with `covers` says again, he does not read twice (2026-12-24, the user's lead: one
- * matter written three times stood on the card three times). The writer named the newest reply its own holds
+ * What a reply written with `covers` says again, the user does not read twice: without this, one matter
+ * written several times stands on the card as often. The writer named the newest reply its own holds
  * (thread-keep-one.ts coversRefusal checked it under the lock); every reply up to it is stored handled by the
  * node's word (`acted.how` "done"), with the time of the reply that holds it (`in`), and the older read marks
  * of the same words move with it (thread-sweep-batch.ts readOlder). Its words stay on the thread, one press
@@ -36,13 +36,13 @@ export interface Covers { thread: string; covers: string; summary?: Summary }
 
 /**
  * The summary of a call with `covers`, taken out of its patch: it is one new message and the marks on those it holds, and
- * NOTHING else on the card changes for it (2026-12-28: written as the card's own words it took the place of a waiting
- * decision's, made its earlier note a message anew, and gave a pending card a snooze). So the card's question, choices,
+ * NOTHING else on the card changes for it (written as the card's own words it would take the place of a waiting
+ * decision's, make its earlier note a message anew, and give a pending card a snooze). So the card's question, choices,
  * description, notes, state and snooze are no part of it, on a card of any age; what else the call names (a title, a state)
  * is written as ever. Null: a call that asks him something, closes or opens the card, or brings no words, is no summary.
  *
- * A reply with neither `covers` nor a state on a card whose decision waits is one more message in the same way (2026-12-28: it became the
- * decision's words, and what he should decide by was stored as read): new words for the decision come with needs, or decision="same".
+ * A reply with neither `covers` nor a state on a card whose decision waits is one more message in the same way (else it would become the
+ * decision's words, and what the user should decide by would be stored as read): new words for the decision come with needs, or decision="same".
  */
 export function takeSummary(t: OrgThread, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource): { summary: Summary; rest: ThreadPatch } | null {
   const { reply, reply_is: _is, news: _news, since_you_wrote: _since, state, ...others } = patch;
@@ -99,11 +99,11 @@ export function putSummary(e: Edit, s: Summary, covers: string): boolean {
 }
 
 /**
- * The card's own words are the summary's now, where a message says every word they were (fileUnsaid): the older ones stood on the phone and in
- * an agent's thread_list as what the card says today, though they were void (2026-12-28). A decision's words stay, the task's own question too.
+ * The card's own words are the summary's now, where a message says every word they were (fileUnsaid): else the older, void ones would stand on the phone and in
+ * an agent's thread_list as what the card says now. A decision's words stay, the task's own question too.
  */
 function headed(t: OrgThread, s: Summary, id: string | undefined): OrgThread {
-  // They say it already: only the note a build before 2026-12-26 left under them goes, where a message holds it.
+  // They say it already: only the note an older build left under them goes, where a message holds it.
   if (carriedNote(t).head.trim() === s.text) return numberedHolds(t as unknown as RequestThread, carriedNote(t).note) ? withoutCarriedNote(t, s.text) ?? t : t;
   // A report under a question still open is that question's: the next report takes its place there (report-said.ts settleReport).
   if (t.state === 'needs' || t.reportAsk || (reportSaidOn(t) && keptDecisions(t).length > 0) || !allSaid(t)) return t;

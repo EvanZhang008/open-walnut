@@ -1,12 +1,12 @@
 /**
  * The two fields a thread of GET /api/v1/tasks/:id/threads (and .../threads/:thread) carries while
  * `threads_working_by_task` is on: `group`, the group the one rule puts it in (thread-groups.ts
- * threadGroupOf, with the node's id and the tasks he reads as Working now), and `atWork: true` when
+ * threadGroupOf, with the node's id and the tasks shown as Working now), and `atWork: true` when
  * one of its tasks is working. A client draws by `group` and never re-implements the rule (the phone
  * holds no task statuses). Off, nothing is added and the answers are as before. One working-set build
  * per request, from the task store's read-only rows (no copy, nothing awaited per thread). With
  * them, `why`: the reason in a few plain words, and `unread`: the ids of the messages
- * he has not acknowledged, at most five, with `unreadTotal` when there are more (thread-group-why.ts,
+ * not yet acknowledged, at most five, with `unreadTotal` when there are more (thread-group-why.ts,
  * read from the same rules, nothing stored).
  */
 import { atWork, backingNode, workingTaskIds, type WorkingTasks } from './thread-at-work.js';
@@ -15,10 +15,10 @@ import { threadGroupWhy, type GroupedThread, type ThreadGroup } from './thread-g
 import { threadWhy } from './thread-group-why.js';
 import { taskByIdIn } from '../task-tree-index.js';
 
-/** `stands`: drawn for him for a reply he has not read, the group whose word its card reads (thread-groups.ts GroupWhy). */
+/** `stands`: set when a thread is drawn for an unread reply, the group whose word its card reads (thread-groups.ts GroupWhy). */
 export interface ThreadGroupFields { group: ThreadGroup; atWork?: true; stands?: ThreadGroup; why: string; unread?: string[]; unreadTotal?: number }
 
-/** The tasks he reads as Working, one build per task-store snapshot (a frozen array per store version) for every reader of a request. */
+/** The tasks shown as Working, one build per task-store snapshot (a frozen array per store version) for every reader of a request. */
 const workingBySnapshot = new WeakMap<object, WorkingTasks>();
 async function workingNow(): Promise<{ rows: readonly import('../types.js').Task[]; working: WorkingTasks }> {
   const rows = await (await import('../task-manager.js')).taskStoreSnapshot();
@@ -41,11 +41,11 @@ export async function threadGroupFields(node: { id: string; org_role?: string },
   };
 }
 
-/** What a read draws a group by beyond the threads themselves: the tasks he reads as Working, and the node that backs its own threads. */
+/** What a read draws a group by beyond the threads themselves: the tasks shown as Working, and the node that backs its own threads. */
 export interface EntryInputs { working?: WorkingTasks; backing?: string }
 
 /**
- * The inputs a read of node `taskId`'s groups takes beyond its threads: the tasks he reads as Working
+ * The inputs a read of node `taskId`'s groups takes beyond its threads: the tasks shown as Working
  * (with threads_working_by_task on, as `group` above) and the node that backs its own threads. One
  * task snapshot; never throws ({} on a failure).
  */
@@ -53,7 +53,7 @@ export async function entryInputsFor(taskId: string): Promise<EntryInputs> {
   try {
     if (!(await atWorkSwitchOn())) return {};
     const { rows, working } = await workingNow();
-    // By the list's tree index, not a walk of the board (2026-12-14, his data: 7 to 10 ms a Threads read).
+    // By the list's tree index, not a walk of the board: a walk adds several milliseconds to every Threads read on a large board.
     return { working, backing: backingNode(taskByIdIn(rows, taskId)) };
   } catch {
     return {};

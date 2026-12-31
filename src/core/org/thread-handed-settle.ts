@@ -1,15 +1,15 @@
 /**
- * The hold of a handed question ends on the settle of its requests, whenever it happened (2026-12-06,
- * the user's card: a question handed to a task, the task replied long ago, the lead answered on the
- * card later, and the first box still said "No answer yet" with nothing to press).
+ * The hold of a handed question ends on the settle of its requests, whenever it happened. The task may
+ * reply long before the lead answers on the card; without this the question's box would keep saying
+ * "No answer yet" with nothing to press.
  *
  * A hand-off row (an answer with `handedTo`) is read against the request records (session-requests.ts):
  *  - its requests: the ones it names (ThreadAnswer.handedAsks), or, for a row written before that
  *    field, the requests the node itself made (from the session that wrote the row) to a task the row
- *    names, made no earlier than the latest of his own message the row sits under (a request made
- *    before he asked is not about his question), the turn's start when known, and ten minutes before
+ *    names, made no earlier than the latest of the user's message the row sits under (a request made
+ *    before that message is not about its question), the turn's start when known, and ten minutes before
  *    the row (a longer hand-off turn reads unknown), and no later than a minute after the row's time.
- *    Never by task list, title or words. His message's time unknown, or none found: unknown, nothing
+ *    Never by task list, title or words. The message's time unknown, or none found: unknown, nothing
  *    changes. Requests so found are marked on the row (ThreadAnswer.handedAsksFound), so they are
  *    never taken for requests the row recorded itself;
  *  - once every one of them is settled by the task it went to (replied, or notified with the outcome
@@ -44,15 +44,15 @@ export interface HoldSettle { rowAt: string; handedAsks?: string[]; handedAsksFo
 
 /** A request made this long after the row's time still belongs to the turn that wrote it. */
 export const ROW_SLACK_MS = 60_000;
-/** A request found for an older row was made at most this long before the row (2026-12-06, review round 3). */
+/** A request found for an older row was made at most this long before the row; an earlier one may belong to another turn. */
 export const ROW_TURN_MAX_MS = 10 * 60_000;
 
 /** A hand-off row still to be read against the records: no settle known yet. */
 const unsettled = (a: ThreadAnswer | undefined): a is ThreadAnswer => !!a && a.handedTo !== undefined && !a.handedSettledAt && !!a.at;
 
 /**
- * The requests of hand-off row `a`, under his message sent at `hisAt`: those it names, else the
- * node's own to a task it names, made no earlier than his message, the turn's start (`turnStart`,
+ * The requests of hand-off row `a`, under the user's message sent at `hisAt`: those it names, else the
+ * node's own to a task it names, made no earlier than that message, the turn's start (`turnStart`,
  * ms; undefined: unknown) and ten minutes before the row, and by a minute after the row. Pure.
  */
 export function requestsOfRow(a: ThreadAnswer, rows: readonly SettleRow[], hisAt: string | undefined, turnStart?: number): string[] {

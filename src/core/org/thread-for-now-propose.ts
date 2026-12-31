@@ -1,19 +1,19 @@
 /**
- * Walnut's read that a thread of his message is an open thread's subject (the status answer:
- * thread-for-now.ts proposeRead) is a proposal to the session, never a merge (2026-12-16: a wrong SAME merged his new question
- * into another open thread 54 seconds after it was filed, with no word from the session, and the
- * session's own title and apart then landed on the wrong thread; his rule: the chat agent files his
- * messages, Walnut only proposes, unsure is never a merge).
+ * Walnut's read that a thread of the user's message is an open thread's subject (the status answer:
+ * thread-for-now.ts proposeRead) is a proposal to the session, never a merge. A wrong SAME that
+ * merged by itself would put a new question into another open thread with no word from the session,
+ * and the session's own title and apart would then land on the wrong thread. So the chat agent files
+ * the user's messages, Walnut only proposes, and an unsure read never merges.
  *
- * Walnut tells the session which thread it filed his message in, which open thread it reads it as
+ * Walnut tells the session which thread it filed the message in, which open thread it reads it as
  * the subject of, and the two lines that answer it (proposalWords). The words ride the session's
  * next message (status-riding.ts rideLine, one item per thread under the key the old "told
  * afterwards" line used) as a line that asks its word: under their own head after the status note's
- * close, so "nothing above asks you to act" stays true of the status lines (review 2026-12-16: under
+ * close, so "nothing above asks you to act" stays true of the status lines (under
  * that close a session could read the proposal as news). Nothing starts a turn. The session's answer
  * goes through the doors that already exist: its thread_update merge_into joins it; its line
  * with apart="<why>" keeps it apart, and the reason is recorded on the thread
- * (thread-for-now.ts apartOverWalnut reads proposalOf). Until then, and if it never answers, his
+ * (thread-for-now.ts apartOverWalnut reads proposalOf). Until then, and if it never answers, the
  * message stays its own card. A line of the session that places the thread takes the proposal back
  * (settleProposals), so a session that already placed it is told nothing more.
  *
@@ -37,7 +37,7 @@ const keyOf = (taskId: string, threadId: string): string => `${taskId}\n${thread
 const KEEP_MS = 3 * 24 * 60 * 60_000;
 
 /**
- * What the session reads: the thread Walnut filed his message in, the open thread it reads it as
+ * What the session reads: the thread Walnut filed the message in, the open thread it reads it as
  * the subject of (with its reason), and the two ways that answer it. Pure.
  */
 export function proposalWords(t: Pick<OrgThread, 'id' | 'title' | 'state'>, into: Pick<OrgThread, 'id' | 'title'>, why = ''): string {

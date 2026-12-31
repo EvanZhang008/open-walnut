@@ -1,8 +1,8 @@
 /**
- * The tasks a card names, said to the agent that keeps it each time a write of its own put one on: he
- * reads that row as who is on it, and only the agent can tell which still are (2026-12-28, the user, of a
- * card with 12: "is it even right?"; until then nobody was shown the row, and it only grew). Asked by the
- * hand-off (thread-handoff-run.ts handOne) and thread_update's route (org-threads-v1.ts).
+ * The tasks a card names, said to the agent that keeps it each time a write of its own put one on: the
+ * user reads that row as who is on it, and only the agent can tell which still are. Without this the agent
+ * never sees the row, so it only grows and goes stale. Asked by the hand-off (thread-handoff-run.ts
+ * handOne) and thread_update's route (org-threads-v1.ts).
  */
 import { THREAD_TASKS_MAX, type OrgThread, type ThreadWriter } from './threads-model.js';
 import { listLine, type CardList } from './thread-handoff-line.js';

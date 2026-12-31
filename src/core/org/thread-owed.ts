@@ -1,12 +1,12 @@
 /**
- * What a thread still owes him: every refusal of a close that names his question or his decision, and
- * the count an agent reads (2026-12-16: a node told to close what is over was refused on six old cards
- * that thread_get read as answered with 0 unanswered; tests/core/org/thread-owed-guard.test.ts lists the doors).
+ * What a thread still owes the user: every refusal of a close that names his question or his decision, and
+ * the count an agent reads. Both come from one rule, so a close is never refused on a card that thread_get
+ * reads as answered with 0 unanswered (tests/core/org/thread-owed-guard.test.ts lists the doors).
  *
  *  - His question: no judge here. thread-status5.ts unansweredOf decides, as it does for what the card
- *    says (Status5.unanswered); this file only names the message and the call that answers it
- *    (2026-12-26: a rule of its own over the old answer fields refused the close of a card whose status
- *    said nobody waits).
+ *    says (Status5.unanswered); this file only names the message and the call that answers it.
+ *    A separate rule over the old answer fields could refuse the close of a card whose status
+ *    says nobody waits.
  *  - His decision waits (off his list, a decision only he can make is never made): open, and in needs or with its choices (options), as the read's group reads
  *    it (thread-groups.ts: Needs you is state needs). A decision letter or Board choice waits on him
  *    only so (held-marks.ts holdsHeld: live and in needs); one that left needs, or ended, is its own
@@ -16,10 +16,10 @@
  *    waitsOnHisDecision) answers another question: whether his words may go into the card, never
  *    whether it may close.
  *  - He pressed a choice and the agent said nothing after it (thread-status5.ts pickedOf): a done or a close with no words
- *    would take his pick off the list with nobody acting on it (2026-12-26). One that says something, or why it closes, goes through.
- *  - His question was answered and he has not read it (2026-12-26, his lead: five cards were closed so in two days, ten
- *    answers with them; off his list, he believes nobody answered). thread-status5.ts says what he has not read; words that only
- *    tell how the work goes hold no close, and a merge takes what is unread along. 2026-12-27: words of a wip line
+ *    would take his pick off the list with nobody acting on it. One that says something, or why it closes, goes through.
+ *  - His question was answered and he has not read it: a close would take the unread answer off his list, and the
+ *    question would look unanswered. thread-status5.ts says what he has not read; words that only
+ *    tell how the work goes hold no close, and a merge takes what is unread along. Words of a wip line
  *    end his question's wait, so unread they hold it as well: a close over "on it" would leave him no answer.
  * Pure.
  */
@@ -84,8 +84,8 @@ const heldBy = (t: DecisionThread): string =>
 export const mayVoid = (t: Omit<DecisionThread, 'id'>): boolean => eachMessageRead() && !liveHeld(t, 'letter') && !liveHeld(t, 'choice') && !(t as { reportAsk?: unknown }).reportAsk;
 
 /**
- * The agent's `outdated` ends the question the card asks in needs: its own, also beside one of its task's report (2026-12-28: with both on
- * one card it ended neither, and the agent was not told). Not where the card asks the report's very question: that is the task's status.
+ * The agent's `outdated` ends the question the card asks in needs: its own, also beside one of its task's report (with both on
+ * one card, it must still end its own). Not where the card asks the report's very question: that is the task's status.
  */
 export const outdatedEnds = (t: Omit<DecisionThread, 'id'> & Pick<OrgThread, 'askId' | 'askIdByWords'>): boolean => {
   const { reportAsk, ...own } = t as typeof t & { reportAsk?: { id: string } };

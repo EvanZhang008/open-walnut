@@ -1,9 +1,9 @@
 /**
- * The card is the conversation (phase 2): every question of his
+ * The card is the conversation: every question of the user's
  * whose answer he has not reacted to is drawn with its own answer whole, oldest first, each to
- * acknowledge on its own, and nothing is drawn twice (2026-12-03, the user, on a card that showed a
- * two-sentence description over a conversation holding much more: the description must be the
- * answer itself, and each of q1, q2, q3 asked apart shows its own a1, a2, a3).
+ * acknowledge on its own, and nothing is drawn twice. A short description over a longer
+ * conversation would hide most of it, so the description is the answer itself, and each of
+ * q1, q2, q3 asked apart shows its own a1, a2, a3.
  *
  * An entry is
  *  - an exchange (his message, or a few in a row the node answered at once, and its answer) he has
@@ -16,7 +16,7 @@
  *    thread_update wrote) and is newer than every answer drawn: a node entry at the time it was
  *    written, the node's news. One OLDER than the newest answer drawn is what the card said before
  *    that answer: it goes with the newest answer as its previous summary (`previous`), folded under
- *    the answer's footer, never a second current reply (UI fixes after the proof, U3).
+ *    the answer's footer, never a second current reply.
  * The earlier note a description keeps (`replyEarlier`, or written into its end by the older
  * writers: thread-reply-view.ts splitEarlier) goes with its entry as `earlier`, drawn folded under
  * the entry's footer too, never between an answer and its footer.
@@ -49,7 +49,7 @@ export interface CardEntry<M extends ViewMessage = ViewMessage> {
   earlier?: string;
   /** The words are a result a merge brought under the summary (thread-view.ts joinedNoteUnread), not the summary's own: never the decision, nor the summary's box. Its Acknowledge is the summary's. */
   joined?: true;
-  /** The stored description older than this answer, the newest drawn: what the card said before it (U3). */
+  /** The stored description older than this answer, the newest drawn: what the card said before it. */
   previous?: { text: string; at: string };
   /** The message to acknowledge this entry by (the thread's `ack_answer`); none on a node entry. */
   ackId?: string;

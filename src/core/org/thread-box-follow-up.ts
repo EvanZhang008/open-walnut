@@ -30,9 +30,9 @@ import { descriptionOf, type Described } from './thread-reply-view.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
 
 /**
- * `t` takes a Follow up in each of its boxes: open. A card waiting on his decision takes them too
- * (2026-12-07: he could not reply to the newest answer where it was): his words from a box are his
- * question about that box, never the decision's answer, so the decision, its options and its state
+ * `t` takes a Follow up in each of its boxes: open. A card waiting on a decision takes them too, so
+ * the newest answer can be replied to in place: words typed in a box are a question about that box,
+ * never the decision's answer, so the decision, its options and its state
  * stay (threads-model.ts fileMessage `keepsDecision`; follow-up-answer.ts reads no box message as an
  * answer). The web draws box fields by it (OrgThreads.tsx) and the server keeps a box by it
  * (threads-model.ts fileMessage). Pure.

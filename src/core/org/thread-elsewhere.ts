@@ -1,6 +1,6 @@
 /**
- * What a task's write needs when the thread it names is another node's (any task writes any thread,
- * 2026-12-19, the user: "every task can change the thread status"):
+ * What a task's write needs when the thread it names is another node's (any task may write any thread,
+ * its status included, wherever the thread lives):
  *  - where the thread lives, followed through a merge on its holder to the thread that lives on
  *    (holdersOf: the card lines of one turn in one pass, thread-holder-find.ts findThreadHolders);
  *  - his words a close, a merge or an answer to a decision quotes, read on the writer's own node, where he wrote
@@ -77,7 +77,7 @@ async function inHisChat(taskId: string, words: string, since: string): Promise<
 /**
  * thread_update merge_into on a thread `writer` does not hold: merged on the node that holds both, by
  * the writer, with his words read on the writer's node; a target on a third node takes the thread
- * there first (thread-tree-merge.ts mergeAcrossNodes, 2026-12-21: no merge is refused for where its
+ * there first (thread-tree-merge.ts mergeAcrossNodes: no merge is refused for where its
  * threads live). Null when the writer holds the thread itself (its own merge goes as before) or no
  * node holds it. `title`: the holder's name, for the answer's merged_on.
  */

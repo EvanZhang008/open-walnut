@@ -1,7 +1,7 @@
 /**
- * His Acknowledge taken back (Undo on a box or card greyed by it, web/src/components/org/ack-stay.ts).
+ * An Acknowledge taken back (Undo on a box or card greyed by it, web/src/components/org/ack-stay.ts).
  *
- * Each press of his that changes a thread (one box's Acknowledge, "Acknowledge n replies", the card's
+ * Each user press that changes a thread (one box's Acknowledge, "Acknowledge n replies", the card's
  * Acknowledge, whichever way the store files it: read marks, a close, Acknowledged) is recorded on the
  * thread as what it changed (`ackUndo`): every field of the thread and every field of a message that
  * the press moved, as it was before and as the press left it. The Undo names the press by its time and
@@ -10,7 +10,7 @@
  * after the stay) keeps that write. So a second Undo finds no record and changes nothing, an Undo of a
  * press the server never filed finds none either, and a box read by an earlier press stays read (its
  * own record, never touched by this one). One part of a newer press goes with an older one's Undo: the
- * card's end. A box he unreads leaves the card not read whole, so the close (or Acknowledged) that a
+ * card's end. A box made unread leaves the card not read whole, so the close (or Acknowledged) that a
  * newer press on its last box brought goes back, and the boxes that press read stay read.
  *
  * A press that sent the thread to Acknowledged (ack_means_known), while it is still Acknowledged at
@@ -71,8 +71,8 @@ const has = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.c
 /**
  * `v` with every object's keys in one order. A read rebuilds some fields with its own key order
  * (normalizeThread writes `entriesRead` as opener, description; a press spreads the new mark after the
- * old ones), so a field compared as text read as written by someone else and its Undo kept it
- * (2026-12-09: the opening post of a card whose update he had read earlier stayed read after Undo).
+ * old ones), so a field compared as plain text would look written by someone else and Undo would keep
+ * it (the opening post of a card whose update was read earlier would stay read after Undo).
  */
 function keyed(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(keyed);

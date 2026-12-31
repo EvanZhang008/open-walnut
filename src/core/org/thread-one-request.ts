@@ -1,7 +1,7 @@
 /**
- * Two Requests of his that are one question, made one: each pair named one by one, by the ids of a message of each (step
- * `one_request` of thread-one-shape-run.ts). He sent one more line on a question, and an older rule or an agent opened a second
- * Request for it, so he had the same matter to read twice.
+ * Two Requests of the user that are one question, made one: each pair named one by one, by the ids of a message of each (step
+ * `one_request` of thread-one-shape-run.ts). A follow-up line on a question can be stored as a second Request, by an older rule
+ * or by an agent, and then the same matter shows twice.
  *
  * It writes what an agent's same="#57" writes (request-words-write.ts askedAgainWith): one pointer, on the message the Request
  * of `join` stands on, at the one the Request of `keep` stands on. So every message keeps its number, words, time, replies and
@@ -10,10 +10,10 @@
  * file (`withTitles`). A question of the two that waited may have its answer in the other: that is told by id (`waits_no_more`),
  * and is the one thing that may count otherwise. Pure.
  *
- * Refused, and named with why: one that is on the thread as no message of his or not at all, one in no numbered Request, two of
- * one Request already, two he took apart himself (`apart`: his word stands over a list), a `keep` with no title and none given,
- * two whose messages would not stand in the order he sent them (`out_of_order`), and a pair that would change how any message of
- * the node reads, or their order, another Request, or which other question of his waits. Numbers of two nodes are no reason:
+ * Refused, and named with why: one that is on the thread as no message of the user or not at all, one in no numbered Request, two
+ * of one Request already, two the user took apart (`apart`: a manual split stands over a list), a `keep` with no title and none
+ * given, two whose messages would not stand in the order they were sent (`out_of_order`), and a pair that would change how any
+ * message of the node reads, or their order, another Request, or which other question waits. Numbers of two nodes are no reason:
  * the pointer names a message, never a number.
  */
 import { asksLine } from '../../lib/card-said-places.js';
@@ -29,13 +29,13 @@ import { isRaw, movedAs, repliesIn, same, withHeads, type Raw } from './thread-o
 import type { ReadBy } from './thread-one-shape-once.js';
 import type { OrgThread } from './threads-model.js';
 
-/** `keep`, `join`: any message of his in each Request. `titles`: what the two were called, kept beside the copies. */
+/** `keep`, `join`: any message of the user in each Request. `titles`: what the two were called, kept beside the copies. */
 export interface JoinItem { thread: string; keep: string; join: string; title?: string; titles?: { keep?: string; join?: string } }
 export const NOT_JOINED = ['not_found', 'not_his', 'no_number', 'same_request', 'apart', 'no_title', 'out_of_order', 'would_change_more'] as const;
 type Why = (typeof NOT_JOINED)[number];
-/** `into`, `from`: the numbers the two Requests stand on. `messages`: how many of his are in the one now. */
+/** `into`, `from`: the numbers the two Requests stand on. `messages`: how many of the user's are in the one now. */
 export interface OneJoined { keep: string; join: string; into: number; from: number; messages: number }
-export interface RequestsJoined { made: Raw; done: OneJoined[]; /** His messages that waited for an answer and do not. */ waits_no_more: string[]; refused: Array<{ keep: string; join: string; why: Why }> }
+export interface RequestsJoined { made: Raw; done: OneJoined[]; /** The user's messages that waited for an answer and do not. */ waits_no_more: string[]; refused: Array<{ keep: string; join: string; why: Why }> }
 
 export function joinRequests(kept: Raw, items: ReadonlyArray<Omit<JoinItem, 'thread'>>, read: ReadBy, now: number): RequestsJoined {
   const out: RequestsJoined = { made: kept, done: [], waits_no_more: [], refused: [] };
@@ -60,7 +60,7 @@ function asOne(t: Raw, keep: string, join: string, title: string | undefined, re
   if (into === from) return 'same_request';
   const [head, late] = [into, from].map((g) => byId.get(g.head)!) as [Msg, Msg];
   if (!askedKey(head) || !askedKey(late)) return 'no_number';
-  // Also once it was put with another since: his word stands whatever the order of the list.
+  // Also once it was put with another since: a manual split stands whatever the order of the list.
   const tookOut = (a: RequestGroup, b: RequestGroup): boolean => a.ids.some((id) => { const m = byId.get(id)!; return !!m.apartFrom && b.ids.includes(m.apartFrom); });
   if (tookOut(from, into) || tookOut(into, from)) return 'apart';
   const named = namedAs(into, byId), called = title === undefined ? named.title : asksLine(title);
@@ -87,7 +87,7 @@ function notHis(t: Raw, id: string): boolean {
   return hit;
 }
 
-/** All of the stored thread but what says which of his messages are one Request, and what it is called. */
+/** All of the stored thread but what says which of the user's messages are one Request, and what it is called. */
 const apartFrom = (t: Raw): Raw => withHeads(t, ({ sameAs: _s, asksAgain: _a, asks: _t, asksAbout: _d, ...h }) => h);
 /** How each message of the node reads, a decision's included, in the order they stand. */
 const readsAs = (t: OrgThread, now: number): unknown => statusItemsOf(t as unknown as Status5Thread).filter((x) => x.item.author === 'node').map((x) => [x.key ?? x.boxes?.at(-1), messageStatus(x.item, now)]);
@@ -106,8 +106,8 @@ export function withTitles(t: Raw, x: JoinItem): JoinItem {
 }
 
 /**
- * `back`, the thread with the two taken apart again, where he or the node wrote on the one Request meanwhile: a message that came
- * since and points into the Request of `join` points at the one of `keep`, the Request he had before him (as request-apart.ts
+ * `back`, the thread with the two taken apart again, where the user or the node wrote on the one Request meanwhile: a message that came
+ * since and points into the Request of `join` points at the one of `keep`, the Request that was on screen (as request-apart.ts
  * leaves one joined through another). One that has the very number of `join` stays with it: a number is one Request. `now`: the
  * thread before it was taken back; `was`, `made`: before the step and after. Pure.
  */

@@ -1,14 +1,14 @@
 /**
- * The agent's word that his chat message goes on from its last answer (a card line's seen="yes";
- * 2026-12-24, the user: he had replied, and the answer he replied to was still his to acknowledge).
+ * The agent's word that the user's chat message goes on from its last answer (a card line's seen="yes").
+ * Without it, an answer the user has already replied to would still wait to be acknowledged.
  *
- * What he types in the chat reads nothing by itself (threads-model.ts readsNothingNow, 2026-12-03: every
+ * What the user types in the chat reads nothing by itself (threads-model.ts readsNothingNow: every
  * follow-up's answer must be read, not only the last), for Walnut cannot tell whether it is about the
  * card. The agent can, so its word makes one message a receipt for one answer, when all of these hold:
  *
  *   - the message is his own, typed in the chat, on this thread, in the turn that says so;
  *   - it came after the answer was filed (`filed_after` else), so three questions typed before any answer came leave three answers
- *     to read. How long after plays no part: whether he read it is the agent's word (2026-12-29);
+ *     to read. How long after plays no part: whether he read it is the agent's word;
  *   - the answer is the last one before it, and the card's summary with it where that was written after the answer. An earlier one
  *     he never opened stays his to read;
  *   - it holds no words only he may read (heldNamedOf), and he has not marked it unread himself: his own mark stands;
@@ -17,8 +17,8 @@
  *
  * A decision that waits on him there, wherever it came from (the thread's own, the task's report, a letter, a Board
  * choice), is a message of its own: it is passed over, so it is neither read nor answered, and it holds back no other
- * (thread-decision-waits.ts; 2026-12-26: his words on an answer left it unread, for the task's report asked something
- * else on that card). Only when nothing but the decision is what he went on from is the mark refused for it (`decides`).
+ * (thread-decision-waits.ts): a question the task's report asks on the same card must not keep an answer unread that
+ * the user's words go on from. Only when nothing but the decision is what he went on from is the mark refused for it (`decides`).
  *
  * It is read on both records, the read marks and the reply's own act (`reply`), at the time of his message.
  * It closes nothing: what he just wrote has no answer yet. Anything else leaves the thread as it was, and

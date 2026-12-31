@@ -1,25 +1,26 @@
 /**
- * One reply left to read on a thread, on his own word (2026-12-23, the user, of 28 cards the node had
- * just answered again in full: "each thread only has 1 message", "clean it up so maybe message still
- * need ack"). The node writes one whole reply first; this reads everything else on the card that he
- * has not read, so the card opens on that one and the rest is behind Load earlier. Nothing is deleted.
+ * One reply left to read on a thread, when the user asks for it in a message: a card the node has
+ * answered again in full needs one unread reply, not several that repeat each other. The node writes
+ * one whole reply first; this marks everything else unread on the card as read, so the card opens on
+ * that one and the rest is behind Load earlier. Nothing is deleted.
  *
- * It rests on his word and nothing less: the caller quotes a message he wrote (hisWordFor), and every
- * reply read this way carries that message (`acted.word`), so it is told apart from his own press for good. An agent still never reads a reply for him by itself
- * ("read is read, not read is not read").
+ * It rests on the user's message and nothing less: the caller quotes a message the user wrote
+ * (hisWordFor), and every reply read this way carries that message (`acted.word`), so it is told apart
+ * from the user's own press for good. An agent never marks a reply read by itself: the read state must
+ * stay true to what the user has read.
  *
  * Both records of "read" move together: the read marks (each answer's readAt, a node entry's
  * entriesRead) through the one rule every Acknowledge reads by (thread-sweep-batch.ts readOlder), and
  * every reply's own act (thread-requests.ts), the older ones no box draws any more included. The
  * result is checked before it is written: exactly one thing unread on both, or the thread stays as it
- * was (`mixed`). A thread that waits on his decision is never touched (`decides`): his options stay.
- * What came after his message is not what he spoke of: a result said since is his to read, so a thread
- * where one would be read is left alone (`newer`); only the node's "on it" lines go with the rest. The
- * one way past it is his own rule ("each thread only has 1 message and explain all the remaining thing"):
- * the node wrote a later reply that holds everything the earlier ones said, and says so, naming that
- * reply by its time (`covers`). Then what he reads holds it, and only replies older than it go; when
- * another reply came since, so the one kept is not the one named, nothing is covered. A
- * thread with a reply he snoozed is left alone too (`snoozed`): it is to come back.
+ * was (`mixed`). A thread that waits on the user's decision is never touched (`decides`): its options
+ * stay. The user's message does not speak of what came after it: a result said since is still to be
+ * read, so a thread where one would be read is left alone (`newer`); only the node's "on it" lines go
+ * with the rest. The one way past it is a reply that explains all that remains: the node wrote a later
+ * reply that holds everything the earlier ones said, and says so, naming that reply by its time
+ * (`covers`). Then the reply kept holds it, and only replies older than it go; when another reply came
+ * since, so the one kept is not the one named, nothing is covered. A thread with a reply the user
+ * snoozed is left alone too (`snoozed`): it is to come back.
  *
  * No state, no close, no time a list sorts by: a card neither moves nor closes. Pure.
  */

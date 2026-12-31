@@ -1,21 +1,20 @@
 /**
  * Branch out (a door of the API and of agents, with threads_layers on; its screen, the retired
  * threads_request_view, is gone): a
- * point of a thread becomes a sub-thread hanging under it (the design he approved on 2026-12-08:
- * "a point, a request or one reply, can become its own sub-thread"). Two ways, both through the
- * writes that already exist, so a session does each the same way (every human action is an agent
- * action):
+ * point of a thread (a request or one reply) becomes a sub-thread hanging under it, so it can be
+ * followed on its own without leaving its parent. Two ways, both through the writes that already
+ * exist, so a session does each the same way (every human action is an agent action):
  *
  * - **A request** (not the thread's first: that one is the thread): the split door with `request`
- *   (POST .../threads/:thread/split, op thread_split). Every message of the request goes, with his
- *   reactions to it and the requests that follow it up, into one new thread that hangs under the old
+ *   (POST .../threads/:thread/split, op thread_split). Every message of the request goes, with the
+ *   user's reactions to it and the requests that follow it up, into one new thread that hangs under the old
  *   one (`via` split, thread-layers.ts splitBranch). Numbers and reply names never change.
- * - **One reply**: his words typed in that card's Branch out field are sent as a Reply on the card
- *   whose box also names BRANCH_OUT. They are filed as every Reply (the card's reply read, his words a
+ * - **One reply**: the user's words typed in that card's Branch out field are sent as a Reply on the card
+ *   whose box also names BRANCH_OUT. They are filed as every Reply (the card's reply read, the words a
  *   new request of the thread), then that new request goes into a sub-thread of its own in a second
  *   write, recording where it started (`branchOf.from`: the request's number and the reply's name).
- *   The node is told the sub-thread as his words' thread (thread-capture.ts plans both writes). A
- *   server or hop that does not know BRANCH_OUT reads it as a reply name no reply holds: his words
+ *   The node is told the sub-thread as the words' thread (thread-capture.ts plans both writes). A
+ *   server or hop that does not know BRANCH_OUT reads it as a reply name no reply holds: the words
  *   stay a Reply in the thread, nothing lost.
  *
  * Pure (the switch is passed in).
@@ -38,11 +37,11 @@ export const FIRST_REQUEST_STAYS = 'This request opened the thread: it is the th
 
 /**
  * Why a request's Branch out is refused with threads_layers off: it would be a thread of its own
- * under no parent, not the sub-thread he asked for. Nothing moves (never a part of it either).
+ * under no parent, not the sub-thread the action promises. Nothing moves (never a part of it either).
  */
 export const BRANCH_NEEDS_LAYERS = 'Sub-threads are off here (experiment threads_layers): nothing was moved. Turn them on to branch a request out.';
 
-/** Why a request is not branched out while a decision of it waits on him: its buttons stay with this thread, and his answer would reach the wrong one. */
+/** Why a request is not branched out while a decision of it waits on the user: its buttons stay with this thread, and the answer would reach the wrong one. */
 export const DECISION_STAYS = 'A decision of this request still waits on his answer, and it lives on this thread: branch it out once he has answered it.';
 
 type Msg = ThreadMessage & { req?: number; reqNode?: string; reactsTo?: { req: number; reqNode?: string }; re?: string; reReplies?: string[] };
@@ -51,7 +50,7 @@ type Msg = ThreadMessage & { req?: number; reqNode?: string; reactsTo?: { req: n
 export const requestMessageIds = (t: OrgThread, messageId: string) => branchSetOf(t as unknown as RequestThread, messageId);
 
 /**
- * Where a sub-thread branched out from one reply started: the request whose box his words were typed
+ * Where a sub-thread branched out from one reply started: the request whose box the words were typed
  * in (`re`) and the card's reply name beside BRANCH_OUT. Null when the box names no numbered request. Pure.
  */
 export function branchFromOf(t: OrgThread, m: Pick<Msg, 're' | 'reReplies'>): BranchFrom | null {
@@ -69,7 +68,7 @@ export function branchTitleOf(t: OrgThread): string | undefined {
   return title || undefined;
 }
 
-/** The message his branch-out words were filed as, by the filing's result, or null. Pure. */
+/** The message the branch-out words were filed as, by the filing's result, or null. Pure. */
 export function filedBranchOut(file: Pick<ThreadsFile, 'threads'>, threadId: string, messageId: string): { t: OrgThread; m: Msg } | null {
   const t = file.threads.find((x) => x.id === threadId);
   const m = t?.messages.find((x) => x.id === messageId) as Msg | undefined;

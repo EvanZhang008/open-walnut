@@ -1,12 +1,12 @@
 /**
- * His pick on a decision, changed (2026-12-25, the user: an option he picked can be changed as long as the agent
- * has not acted on it). He presses another option of the same decision: it goes as his words sent to that decision's
- * own box (`re` with `reReplies`, thread-requests-write.ts boxAsk), so the decision holds his newest answer and the
+ * Changing the option picked on a decision: allowed as long as the agent has not acted on it, since nothing depends
+ * on the pick until then. Pressing another option of the same decision sends it as the user's words to that decision's
+ * own box (`re` with `reReplies`, thread-requests-write.ts boxAsk), so the decision holds the newest answer and the
  * earlier one stays in the thread. The message keeps what it changed (`repick`), and the session is told once,
  * with it: which it was and which it is (thread-pressed.ts pressOf).
  *
- * The card offers it until the agent that asked wrote anything on the thread after his pick (wroteSince). A press that was on
- * its way as the node wrote is still filed and told as a change: his press is never dropped. Pure, browser-safe.
+ * The card offers it until the agent that asked wrote anything on the thread after the pick (wroteSince). A press that was on
+ * its way as the node wrote is still filed and told as a change: a press is never dropped. Pure, browser-safe.
  */
 import { optionNamedBy } from '../ask-options.js';
 import { cardAnswerReadings } from '../user-status.js';
@@ -55,8 +55,8 @@ type Pressed = Pick<Said, 'text' | 'onQuestion' | 'beside' | 'quoted'>;
  * The option of `labels` his message `m` picked on the question `ask`. THE one reader of a pick, whichever door it came through:
  * what the page said he pressed, or the agent quoted of his chat words (OnQuestion.pick), whatever words went with it; none for
  * chat words quoted that are no option, or kept beside it (asked-answer.ts); else, pressed or typed in the question's own field,
- * his words when they are the option, alone or on a line of its own over a condition of his (optionWithin; 2026-12-27: he typed
- * "Pear", a line under it, and it was kept as words, so the same question asked on elsewhere). Pure.
+ * his words when they are the option, alone or on a line of its own over a condition of his (optionWithin): an
+ * option typed with a line under it is still a pick; kept as mere words, the same question would ask on elsewhere. Pure.
  */
 export function optionOf(m: Pressed | undefined, labels: readonly string[], ask: string | undefined): string | undefined {
   if (!m || m.beside || m.onQuestion?.several || isDecisionAck(m.text)) return undefined;
@@ -90,7 +90,7 @@ const settledIt = (r: ThreadReply, messages: readonly Said[]): Said | undefined 
 
 /** A thread as the pick on one of its questions is read: his messages, and the replies each box holds. */
 type Asked = Pick<RepickThread, 'messages' | 'opener'>;
-/** `m` was put in the box of another question than `r`: an older one kept open is answered by the reply it stands in, with no id of its question (2026-12-27). Pure. */
+/** `m` was put in the box of another question than `r`: an older one kept open is answered by the reply it stands in, with no id of its question. Pure. */
 const putElsewhere = (t: Asked, m: Said, r: ThreadReply): boolean => {
   const asks = m.reReplies?.length ? (holdersOf(t).find((h) => h.re === m.re)?.replies ?? []).filter((x) => x.kind === 'ask' && m.reReplies!.includes(x.name)) : [];
   return asks.length > 0 && !asks.some((x) => x === r || (!!x.id && x.id === r.id) || (!!r.askId && x.askId === r.askId));
@@ -103,7 +103,7 @@ export function pickOf(r: ThreadReply, t: Asked): { label: string; by: Said } | 
   const by = settledIt(r, messages), said = by && (acted.pick?.label ?? optionOf(by, options, r.ask));
   if (by) return said ? { label: said, by } : undefined;
   const names = (m: Said): boolean => !!r.askId && [answeredAsk(m), m.repick?.askId].includes(r.askId);
-  // Words that name another decision answer that one, however near they came (2026-12-27: his No to the next question read as his pick here, and could be pressed).
+  // Words that name another decision answer that one, however near they came: an answer to the next question must not read as a pick here that can be pressed.
   const others = (m: Said): boolean => !!r.askId && [answeredAsk(m), m.onQuestion?.askId, m.repick?.askId].some((id) => !!id && id !== r.askId);
   const near = (m: Said): boolean => acted.how === 'choice' && m.at >= r.at && Math.abs(Date.parse(m.at) - Date.parse(acted.at)) < 60_000 && !others(m) && !putElsewhere(t, m, r);
   const picks = (of: (m: Said) => boolean) => messages.flatMap((m) => { const label = !m.delivery?.withdrawn && personsReply(m) && of(m) ? optionOf(m, options, r.ask) : undefined; return label ? [{ label, by: m }] : []; });
@@ -154,7 +154,7 @@ export function repicksHeld(t: RepickThread): Record<string, RepickPlace | null>
   return ids.size ? Object.fromEntries([...ids].map((askId) => [askId, repickHeld(t, { askId })])) : undefined;
 }
 
-/** His picks another one took the place of (`repick`), by message id: the options say which one stands, so no line of his own says an older one. What he sent with one, words or a picture, keeps it (2026-12-27: a picture went with its pick). A pick on a question kept open names no id, only the reply that asks it: one sent to that very reply is of the same question (2026-12-27: the first pick came up under the options as he changed it). Pure. */
+/** His picks another one took the place of (`repick`), by message id: the options say which one stands, so no line of his own says an older one. A message that carries more than the pick, words or a picture, stays, so that content is not hidden with the pick. A pick on a question kept open names no id, only the reply that asks it: one sent to that very reply is of the same question, so the earlier pick does not show under the options once it is changed. Pure. */
 export function changedPicks(t: Pick<RepickThread, 'messages'>): ReadonlySet<string> {
   return new Set(t.messages.flatMap(({ repick, at, delivery, re, reReplies }) => (repick?.askId && !delivery?.withdrawn
     ? t.messages.filter((m) => m.at < at && !m.images?.length && personsReply(m) && ([answeredAsk(m), m.repick?.askId].includes(repick.askId) || (!!re && m.re === re && !!m.reReplies?.some((name) => reReplies?.includes(name)))) && pickedAlone(m, repick.options, undefined)).map((m) => m.id) : [])));

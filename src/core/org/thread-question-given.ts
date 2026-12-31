@@ -1,14 +1,14 @@
 /**
- * The question of a decision that waits on him, stored where only its words said it (step `question_given` of
- * thread-one-shape-run.ts): each named one by one, with the sentence a reader found in it. A card from before decisions
- * kept their question has it in its text alone, and a later write that asks it again could not know it for the same one
- * (2026-12-29: 23 of his waiting decisions; the words he decides by went from over 17 of them).
+ * The question of a decision that waits on the reader, stored where only its words said it (step `question_given` of
+ * thread-one-shape-run.ts): each named one by one, with the sentence found in it. A card from before decisions
+ * kept their question has it in its text alone, and a later write that asks it again could not know it for the same one,
+ * so the words needed to decide would be lost from the card.
  *
  * Written is that sentence as the question (`ask`) of its message, and of the card where the card asks that decision now, and
- * on the message that its words hold it (`askSaid`), for a client draws a question on a line of its own and he would read it twice. Nothing else: no word, no id, no time, no act or read mark, and what waits on him and what he has not read is the same
+ * on the message that its words hold it (`askSaid`), for a client draws a question on a line of its own and it would show twice. Nothing else: no word, no id, no time, no act or read mark, and what waits on the reader and what is unread is the same
  * after it, and after the next ordinary write (thread-step-check.ts). Pure.
  *
- * Refused, and named with why: a message that is not there, one that asks him nothing any more, one that keeps a question,
+ * Refused, and named with why: a message that is not there, one that asks nothing any more, one that keeps a question,
  * a sentence that does not stand in it letter for letter, one with no room, and a card that asks another question already.
  */
 import { isRaw, repliesIn, storedReplies, withHeads, type Raw } from './thread-one-shape.js';

@@ -41,8 +41,8 @@ export const FAST_MERGE_MS = 10 * 60_000;
 export const OPEN_OLD_MS = DAY_MS;
 
 /**
- * Who closed a thread, as the benchmark tells them apart (2026-12-16, the user: "how many thread I
- * ask to ai to clean and close, instead of I actually go there and close"):
+ * Who closed a thread, as the benchmark tells them apart, so that threads an agent closes at the
+ * user's request are counted separately from those the user closes in the list:
  *   himself   he closed it in the list;
  *   his_word  an agent closed it on his word: it quoted a message of his (ThreadClosed.quoted; one
  *             message that closes several threads counts on each), or his Acknowledge covered its

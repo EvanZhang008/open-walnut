@@ -3,9 +3,9 @@
  * itself, split out of the follow rule. `handOffThread` is called by each route in HANDOFF_ROUTES
  * once the send or start succeeded; `handOne` is the named path for one thread, which stays on the
  * caller's Threads and lists the task (a named thread, hands_on). A task is listed by that path alone:
- * when none is named, `sayAwaiting` tells the sender which threads it may be for, and the sender decides
- * (2026-12-28, the user, of a card listing 12 tasks, most of other work: "is it even right?"). Until
- * then a waiting message, or his words quoted in the text, listed the task by themselves.
+ * when none is named, `sayAwaiting` tells the sender which threads it may be for, and the sender decides.
+ * A waiting message, or the user's words quoted in the text, does not list the task by itself: that
+ * would fill a card with tasks of other work.
  * The outcome and its lines are in thread-handoff.ts.
  */
 import { keepsThreads } from './keeps-threads.js';
@@ -201,7 +201,7 @@ const byToolOnly = (target: FollowTask): { byTool?: true } => (keepsThreads(targ
 
 /**
  * The named path for one thread: it stays on the caller's Threads and lists the target, whatever
- * team the target works in (2026-12-22, the user: a thread is global, anyone may look it up and
+ * team the target works in (a thread is global, any task may look it up and
  * write it; handing it over is no transfer of ownership, so nothing moves). handOffThread for a
  * named thread or hands_on.
  */

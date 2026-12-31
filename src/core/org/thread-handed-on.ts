@@ -1,13 +1,12 @@
 /**
- * A reply that only hands his request on is no answer to it (2026-12-03: a
- * lead's reply said it had passed a new complaint of his to a task; filed as that message's answer,
- * the card no longer read as his question still waiting, and Walnut's own merge moved it onto an
- * older answered card of the task). Such a reply is holding words, the one fact every reader already
- * asks (ThreadAnswer.interim, thread-answer-facts.ts): his message keeps its waiting row, is owed, is
- * reminded about, and the next result fills it (mayFillHeld). `handedTo` says with whom it is.
+ * A reply that only hands a request on is no answer to it. Filed as the message's answer, it would
+ * make the card stop reading as a question still waiting, and Walnut's own merge could then move it
+ * onto an older answered card of the task. Such a reply is holding words, the one fact every reader
+ * already asks (ThreadAnswer.interim, thread-answer-facts.ts): the message keeps its waiting row, is
+ * owed, is reminded about, and the next result fills it (mayFillHeld). `handedTo` says with whom it is.
  *
  * Known by what the turn DID, never by reading its words. A hand-off is noted only where the node
- * itself gave the work away on purpose (review round 1, S2):
+ * itself gave the work away on purpose (S2):
  *  - a task op naming the thread (task_create, task_send or task_start with `thread`, or `hands_on`
  *    for the threads that list the task), each through thread-handoff-run.ts holdForHandOff; never a
  *    send that named none (sayAwaiting), which notes nothing;
@@ -103,7 +102,7 @@ export function handedOnFor(id: string, upTo?: string): string[] | undefined {
  * turnMessages): the tasks of the hand-offs noted under them within the turn, after its start
  * (`after`) and by its end (`upTo`, the server's clock), an empty list when such a hand-off named none;
  * undefined when the turn handed none of them on. The one reading of "this line's words are a
- * hand-off's" (2026-12-03): a part above a working or waiting line in that turn is filed as the
+ * hand-off's": a part above a working or waiting line in that turn is filed as the
  * hand-off's row, with `handedTo` (reply-part-answers.ts), and is never the card's description,
  * whatever its length: its line writes the state and the latest line (reply-card.ts cardLines). Pure but for the record.
  */
@@ -146,8 +145,8 @@ export function holdsHandOff(t: Pick<OrgThread, 'state' | 'lineState'>, m: Pick<
  * (a merge line's words on the thread his message is on now: turn-words.ts cardsWithWords) are that hand-off's
  * holding words; undefined when they are his answer. Such words read as the whole reply does (handOffHold), message
  * by message: the hand-offs noted under `m` by `upTo` (handedOnFor), unless the node set a result state on `t`
- * (holdsHandOff). So a later worded merge while the task still works stays holding words (2026-12-12: a reply whose
- * only line merged his newer thread into the older one, after handing that request on, was filed as his answer). The
+ * (holdsHandOff). So a later worded merge while the task still works stays holding words: a reply whose
+ * only line merges a newer thread into an older one, after handing that request on, is not an answer. The
  * words of a close or decision line left behind by a merge keep that line's reading and never come here. Pure but for the record.
  */
 export function handedByStatelessLine(t: Pick<OrgThread, 'state' | 'lineState'>, m: Pick<ThreadMessage, 'id' | 'via'>, upTo?: string): string[] | undefined {

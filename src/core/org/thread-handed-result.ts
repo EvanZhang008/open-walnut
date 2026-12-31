@@ -1,14 +1,14 @@
 /**
- * A result the node writes for a thread whose question it handed to a task (2026-12-06, the user, of a
- * card whose first box held his question, the lead's "handed to <task>" and "No answer yet", while the
- * box under it held that task's result, which answered the first question too).
+ * A result the node writes for a thread whose question it handed to a task. Such a result also answers
+ * the handed question, so that question must not stay in a box of its own with "No answer yet" above
+ * the box that holds the result.
  *
- * The node's turn wrote the result for the thread under his newest message only: the held question was
- * refused by mayFillHeld (thread-answer-facts.ts), which keeps holding words while a newer message of
- * his still waits, and that newer message was the one this very result answered.
+ * mayFillHeld (thread-answer-facts.ts) alone does not cover this: it keeps holding words while a newer
+ * message of the user still waits, even when that newer message is the one this very result answers,
+ * so the result would be filed under the newest message only.
  *
- * The link is exact or there is none (review of 2026-12-06: any message of the task, a progress note
- * or a notice, must never end the wait). The holding words keep the reply request their hand-off made
+ * The link is exact or there is none: any other message of the task, a progress note or a notice,
+ * must never end the wait. The holding words keep the reply request their hand-off made
  * (ThreadAnswer.handedAsks, written when the send or start that handed the thread on made one). A
  * result the node writes on that thread is that request's result when, in the request's own durable
  * record (session-requests.ts), the task it went to answered it (`replied`) or completed (`notified`,
@@ -16,11 +16,11 @@
  * the row recorded itself (the task may answer inside the hand-off turn, before the row is written);
  * after the session's turn before it ended (`since`), for one found for an older row. Then:
  *  - the result says so (ThreadAnswer.resultOfAsks), which the view reads (handedResultIn);
- *  - it fills the holding words of each question that hand-off held, whatever newer message of his
- *    still waits, where they are in a row with it: one answer, one box, one Acknowledge.
+ *  - it fills the holding words of each question that hand-off held, whatever newer message of the
+ *    user still waits, where they are in a row with it: one answer, one box, one Acknowledge.
  * Anything else (a request still pending, a found request answered in an earlier turn, a reply to
  * another request of the same task, no request recorded or found) links nothing: the question keeps
- * its box and "No answer yet", as before. Each question follows its own request only. A settle is
+ * its box and "No answer yet". Each question follows its own request only. A settle is
  * also read from the records (thread-handed-settle.ts): once all of a hand-off's requests are
  * settled, the node's first result written since answers it.
  * Tests: tests/core/org/handed-result.test.ts; guard: tests/core/org/handed-result-guard.test.ts.
@@ -85,8 +85,8 @@ export function withResultOf(t: Pick<OrgThread, 'messages' | 'state' | 'lineStat
     for (const id of h.handedAsks ?? []) {
       const l = links.get(id);
       // Settled by the task that hand-off went to, by this turn's end: a request the row recorded
-      // itself whenever (the task may answer inside the hand-off turn, before the row is written;
-      // review round 3, N6), one found for an older row only within this turn.
+      // itself whenever (the task may answer inside the hand-off turn, before the row is written),
+      // one found for an older row only within this turn.
       if (l && (h.handedTo ?? []).includes(l.by) && l.at <= upTo && (recordedAsks(h) || (!!since && l.at > since))) of.add(id);
     }
   }
@@ -96,7 +96,7 @@ export function withResultOf(t: Pick<OrgThread, 'messages' | 'state' | 'lineStat
 /**
  * The questions whose hand-off a result this write files answers (resultOfHandOff: the result of
  * one of its requests, or written once all of them were settled), each with that result, where it
- * keeps one exchange (see the header): walking back from each message given a result, his messages
+ * keeps one exchange (see the header): walking back from each message given a result, the user's messages
  * given or holding the same result, or on holding words that result answers, are one run; any other
  * message ends it. `given`: the answers this write files,
  * by message. The writer files these through its one rule (thread-answer-write.ts setAnswers). Pure.

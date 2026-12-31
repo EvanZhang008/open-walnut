@@ -3,19 +3,19 @@
  * writes a card line reads (the Stop check and the turn end through reply-card-decision.ts
  * notOpenReason, reply-card.ts cardLines and sessions/status-thread-line.ts lineOutcome; the store's
  * updateThread for thread_update; the turn end's judge and the follow-up joins through
- * thread-for-now.ts joinCandidates). 2026-12-11, a check on a copy of his data: a card Walnut closed
- * by itself as settled refused the next line aimed at it, so his follow-up became a card of its own,
- * a decision under it lost its question and options, and a waiting line written to it was stored
- * nowhere; the settle rule's own text says his words open such a card again.
+ * thread-for-now.ts joinCandidates). A card Walnut closed by itself as settled must accept the next
+ * line aimed at it: refusing it would make a follow-up a card of its own, drop the question and
+ * options of a decision under it, and store a waiting line nowhere. The settle rule's own text says
+ * a user's message opens such a card again.
  *
  *   walnut   Walnut closed it by itself as settled (thread-settle.ts, thread-done-kind.ts,
  *            thread-complete-close.ts: `by` agent with `settled`), or by rule when he ran Organize's
- *            close (until 2026-12-28: `by` agent with `settled: 'organize'`, who pressed the
+ *            close (older records: `by` agent with `settled: 'organize'`, who pressed the
  *            key in `pressedBy`, never in `by`). His message on it opens it again (his Follow up, a join of it: merge),
  *            and so does news for him (opensForNews), at any age.
  *   session  any other close (a node's own close, dropped, Walnut's close for another reason, a close written for him
- *            without his own act on it: `reacted`). News for him opens it again at any age (opensForNews): 2026-12-26, a
- *            late answer and a hand-off's result landed on such cards unread, and the cards stayed closed, drawn nowhere.
+ *            without his own act on it: `reacted`). News for him opens it again at any age (opensForNews):
+ *            a late answer or a hand-off's result on a card that stays closed is drawn nowhere and goes unread.
  *   him      he closed it himself (`by` human, not `reacted`), or a node's close rests on his word
  *            (`onHisWord`): no session opens it again, and no session writes on it: a card line, an
  *            under= naming it and a thread_update (with `reopen` too) are refused alike, and the
@@ -54,7 +54,7 @@ type Closable = Pick<OrgThread, 'closed' | 'movedTo' | 'mergedInto'>;
 export function closedBy(t: Closable): ClosedBy | null {
   if (!t.closed) return null;
   if (t.movedTo || t.mergedInto) return 'gone';
-  // The Organize key's own close (until 2026-12-28) was a close by rule too: `by` agent, `settled: 'organize'`.
+  // The Organize key's own close (in older records) is a close by rule too: `by` agent, `settled: 'organize'`.
   if (t.closed.by === 'agent' && t.closed.settled) return 'walnut';
   // `reacted`: closed for him by a reaction he made elsewhere, never his own close of it (ThreadClosed.reacted).
   if ((t.closed.by === 'human' && !t.closed.reacted) || t.closed.onHisWord) return 'him';
@@ -96,8 +96,8 @@ export const closedByHim = (t: Closable): boolean => closedBy(t) === 'him';
 
 /**
  * He opened this card again himself and nothing was said on it since (no message of his, no answer, no summary): he wants it
- * open, so the turn-end rule does not close it (a later completion of its task still may). Without this the next turn's end closed it again within the hour, for the very
- * reasons it was closed the first time (2026-12-28). A session's own close still goes through. Pure.
+ * open, so the turn-end rule does not close it (a later completion of its task still may). Without this the next turn's end would close it again, for the very
+ * reasons it was closed the first time. A session's own close still goes through. Pure.
  */
 export function openedByHim(t: Pick<OrgThread, 'reopenedByHim' | 'messages' | 'replyAt'>): boolean {
   const at = t.reopenedByHim;

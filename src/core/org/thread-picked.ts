@@ -1,7 +1,7 @@
 /**
- * A decision he settled by a choice, as its asking message keeps it: when, and which one (`acted.pick`; 2026-12-26, the
- * page must not guess from words what he picked, and on a letter's or a Board choice's thread there was only the line
- * "You answered: ..."), or that he answered in words of his own (`how: 'reply'`, `ended`). THE one writer of both (tests/core/org/thread-picked-guard.test.ts): his press and his
+ * A decision he settled by a choice, as its asking message keeps it: when, and which one (`acted.pick`: the
+ * page must not guess the pick from words, and the thread of a letter or a Board choice otherwise holds only the line
+ * "You answered: ..."), or that the answer was given in free words (`how: 'reply'`, `ended`). THE one writer of both (tests/core/org/thread-picked-guard.test.ts): his press and his
  * words on a decision (thread-requests-write.ts), a letter or Board choice he answered (held-thread-model.ts), another
  * pick after it, and one he took back before it went (thread-take-back.ts). No pick is kept where he answered in words of
  * his own, or another task answered for him. One he acknowledged is closed (`how: 'close'`, `ended`), with neither (decision-ack.ts). Pure.
@@ -17,7 +17,7 @@ import type { OrgThread } from './thread-types.js';
 
 /**
  * The asking message `r`, settled at `at`: by the choice `pick`, or (none) by an answer in words, whichever door it came
- * through (2026-12-25: a letter kept a choice with no pick, a card asked on the thread the mark of the old rules).
+ * through: a letter must not keep a choice with no pick, nor a card asked on the thread the mark of the old rules.
  * Not `his`: another task answered in his place, so neither his pick nor his words are said.
  */
 export function choseOn(r: ThreadReply, at: string, pick: Picked | undefined, his = true): ThreadReply {
@@ -112,7 +112,7 @@ export function itemPicked(was: OrgThread, kind: HeldKind, end: ItemEnd, at: str
   return q ? withReplies(t, (r) => (r !== q ? r : end.kind === 'his' && end.ack ? ackedOn(r, at) : choseOn(r, at, pickOn(r, kind, { ...end, pick: pickIn(end) }, said), end.kind === 'his'))) : t;
 }
 
-/** The letter or Board choice of `t` ended with no answer of his: its question, left open while the thread stood elsewhere, ends with it as `over` gives it (2026-12-27). Pure. */
+/** The letter or Board choice of `t` ended with no answer of his: its question, left open while the thread stood elsewhere, ends with it as `over` gives it. Pure. */
 export function itemOver(t: OrgThread, kind: HeldKind, over: (r: ThreadReply) => ThreadReply): OrgThread {
   const q = itemQuestion(t, kind);
   return q?.undecided && askStands(q, t) ? withReplies(t, (r) => (r === q ? over(r) : r)) : t;
@@ -154,10 +154,10 @@ export function pickBefore(t: OrgThread): OrgThread {
 /** A message of his as these read it. */
 type HisWords = Pick<ThreadMessage, 'at' | 'text' | 're' | 'repick' | 'answers' | 'beside' | 'via' | 'delivery'>;
 /**
- * The question of `t` his message `m` answered in that question's own field, as the question keeps it. A question a card keeps
+ * The question of `t` that message `m` answered in that question's own field, as the question keeps it. A question a card keeps
  * open (undecided.ts) is answered by the box it stands in: the message names that box (`re`) and no decision id, so read alone
- * it is words about a box (2026-12-27: he answered one of two decisions of a card, and the task that waited on it was never
- * told). Undefined: `m` names no box, or it ended none. Pure.
+ * it is only words about a box, and a task that waits on one of several decisions of a card would never be told of the
+ * answer. Undefined: `m` names no box, or it ended none. Pure.
  */
 export function answeredInBox(t: Pick<OrgThread, 'opener' | 'messages'>, m: HisWords): ThreadReply | undefined {
   return m.re && !m.repick ? answeredAll(t, m)[0] : undefined;

@@ -1,13 +1,11 @@
 /**
- * One matter, one card (2026-11-30). He reported the same thing three
- * times in a day: his follow-ups on one subject (a why about the answer, an objection to it, a
- * branch of the same question) each opened a card of their own, and the node merged them, if ever,
- * only once answered. The rule here: his chat message that names no thread is chat until the session
- * he talks to tracks it (forNowMark: chat-only while the turn runs); the session opens a thread for a
+ * One matter, one card. Follow-ups on one subject belong on one card, so a message does not open a
+ * card just by being sent. A chat message that names no thread is chat until the session it was sent
+ * to tracks it (forNowMark: chat-only while the turn runs); the session opens a thread for a
  * new matter (thread_create from "chat": thread-explicit-open.ts), or its reply's lines for an open
  * thread take it there at the turn end (thread-chat-first.ts); neither, it stays chat. Walnut never
  * files it by itself. The rule is the prompt's (thread-rules.ts AGENT_OPENS_TAG_RULE), and no join
- * goes onto a decision waiting on him (joinRefusal).
+ * goes onto a decision waiting on the user (joinRefusal).
  *
  * Pure. No store import here: the model and the stores import this.
  */
@@ -40,9 +38,9 @@ const heldElsewhere = (t: Pick<OrgThread, 'letter' | 'choice'>): boolean => live
 /**
  * Whether `into` waits on a decision his words in `from` could answer. A
  * question the node put to him after every one of those words (needsAt) is one they cannot answer:
- * they are what it asks about (QA 2026-12-18: the reply that read his "make it Friday" asked him to
- * pick a day on the right thread, and the turn end then left his message as chat). A letter or Board
- * choice still held counts as ever. Pure but for the switches.
+ * they are what it asks about, so the question must not keep them out of the thread and leave them
+ * as chat at the turn end. A letter or Board choice still held always counts. Pure but for the
+ * switches.
  */
 export function waitsOnHisDecisionFor(into: Asking & Pick<OrgThread, 'needsAt'>, from: Pick<OrgThread, 'messages'>): boolean {
   // Words that join end no question by joining (asked-answer.ts), so none keeps them out.
@@ -62,7 +60,7 @@ export function waitsOnHisDecisionFor(into: Asking & Pick<OrgThread, 'needsAt'>,
  * parent (thread-under.ts), the decision staying on its card. Pure but for the switches.
  */
 export function joinRefusal(from: Pick<OrgThread, 'id' | 'messages' | 'chatOnly'>, into: Asking & Pick<OrgThread, 'id' | 'needsAt'>, by: ThreadWriter, heAsked: boolean): string | null {
-  // Any word of his in it counts, whoever opened the moving thread (review 2026-11-30: a node's own thread holding his replies).
+  // Any word of his in it counts, whoever opened the moving thread (a node's own thread can hold the user's replies).
   // Only his chat-only words (the turn end's placement) are judged by when the decision was asked; a card of his joins as before.
   const waits = from.chatOnly ? waitsOnHisDecisionFor(into, from) : waitsOnHisDecision(into);
   if (by === 'human' || heAsked || !from.messages.length || !waits) return null;
@@ -79,8 +77,7 @@ export const oneMatterWords = (into: string, from: string, call: string): string
  * its session asked card lines (`asksLines`: the condition its turn end settles under, reply-card.ts
  * turnEndedWith), it is chat only (`chatOnly`, thread-chat-first.ts) and unplaced (`forNow`): the one
  * place that mark is set (thread-followup-joins-doors-guard). A node asked no lines gets no mark: his
- * message is a card of its own, as with the switch off (2026-12-19: the mark alone once held the turn
- * and sent the thread to a judge; both are gone). Pure but for the switches.
+ * message is a card of its own, as with the switch off. Pure but for the switches.
  */
 export function forNowMark(input: { via: string; threadId?: string; asksLines?: boolean }, at: string): { forNow?: string; chatOnly?: string } {
   // Only where a reply's card lines place it: with none, nothing would.
@@ -103,8 +100,8 @@ export { cardSummaryOf, withoutEarlier };
 
 /**
  * `summary` with `earlier` (the card's result before this write) kept under it as one short note,
- * so a decision asked on a card that held a result leaves that result readable there (2026-11-30:
- * 15 of 19 second cards a node opened carried a decision about a matter that already had a card).
+ * so a decision asked on a card that held a result leaves that result readable there, and the
+ * decision needs no second card for the same matter.
  * Nothing is added when the earlier words are already in the summary, or are empty. The whole stays
  * within `max`: the earlier note is cut first. Pure.
  */

@@ -1,20 +1,21 @@
 /**
- * He acknowledged one answer on a card (phase 2): the thread's
+ * Acknowledges one answer on a card: the thread's
  * `ack_answer: "<tm id>"`. The exchange that message belongs to reads as of now (`readAt` on its
  * messages), so its entry leaves the card's body for the conversation's Earlier fold and every
  * other entry stays (thread-card-entries.ts). The one rule for it: the store (threads-store.ts
  * patchThread, threads-model.ts updateThread) and the web's drawing before the server answers
  * (web/src/components/org/useOrgThreads.ts) both call this.
  *
- * It never answers a decision: a thread waiting on him keeps its ask and options. When it takes the
- * last unread entry of an answered thread, the store does what his Acknowledge of the card does
- * instead (`last`; never while the card still owes him an answer, owesHim). A message that is not on
+ * It never answers a decision: a thread waiting on the user keeps its ask and options. When it takes the
+ * last unread entry of an answered thread, the store does what Acknowledge on the whole card does
+ * instead (`last`; never while the card still owes an answer, owesHim). A message that is not on
  * the thread, has no answer yet or only bare holding words (thread-view.ts isInterim with no words
- * for him, answerForHim), or whose answer he already read is refused, with what to do. Holding words
- * with words for him are read like an answer: only their read mark, his question still waits. What he saw (`seenAt`, the answer's time on the card
- * he clicked) guards a race: an answer filed in its place since is refused as stale (`thread_changed`), never read
- * unseen (review round 2, S1). ackAnswersOn reads several at once ("Acknowledge all", one entry that
- * answers several messages): exactly the ones named, each as he saw it. Pure.
+ * for the user, answerForHim), or whose answer is already read is refused, with what to do. Holding words
+ * with words for the user are read like an answer: only their read mark, the question still waits. The
+ * version shown (`seenAt`, the answer's time on the clicked card) guards a race: an answer filed in its
+ * place since is refused as stale (`thread_changed`), never read unseen. ackAnswersOn reads several at
+ * once ("Acknowledge all", one entry that answers several messages): exactly the ones named, each in
+ * the version shown. Pure.
  */
 import { ACK_REPLIES_MAX } from './thread-requests.js';
 import { joinedCardAt } from './choice-card-at.js';
@@ -264,8 +265,8 @@ function answersRead<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, 
   const owes = owesHim(cur);
   const last = !owes && readAll;
   // Nothing left on it for him and his press named only what he read already (a client that still
-  // drew it): his Acknowledge of the card (2026-12-05, the user, of a card that stayed after he
-  // acknowledged it three times: "it has no action left").
+  // drew it): it counts as his Acknowledge of the card, since a card with no action left must not
+  // stay open however often it is acknowledged.
   if (!answers.length && t.state === 'answered' && !t.closed && nothingLeft(left, owes, skipped)) return { ok: true, messages: cur.messages, answers, last: true, skipped };
   if (!answers.length && !Object.keys(own).length && !(nodeSeen.length && last)) return first ?? { ok: false, code: 'no_message', status: 404, message: 'ack_answers names no answer he can read now: list his messages whose answers he read (tm-...).' };
   // Taken, with nothing left to read and nothing read by it (the same press again, on a card that
@@ -274,7 +275,7 @@ function answersRead<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, 
   // The node entries he read beside the answers keep their read mark whenever this press does not close
   // the card (read once: a summary he read never comes back as unread when the card is answered again):
   // owed, at work, waiting, or with something else left on it. Only a press that closes the card
-  // (closesOn, the same rule as ackClosesCard) leaves them to the close, which reads them (2026-12-08,
+  // (closesOn, the same rule as ackClosesCard) leaves them to the close, which reads them (
   // D1: a waiting card's "Acknowledge n replies" read its replies and dropped its update's mark, so the
   // update came back with its Acknowledge after the stay). With no answer read, they are read on their
   // own (nodeEntriesAck).
@@ -284,15 +285,15 @@ function answersRead<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, 
 }
 
 /**
- * An answered card draws nothing for him to read, owes him no answer (`owes`, owesHim: review round 1
- * of 2026-12-06, M4), and every refusal is of what he read already: his press closes it
- * (ackClosesCard). Pure.
+ * True when an answered card has nothing left to read, no answer is still owed (`owes`, owesHim), and
+ * every refusal is `already_read`: the acknowledge then closes the card (ackClosesCard), since
+ * refusing it would leave a card with nothing to act on. Pure.
  */
 function nothingLeft(left: readonly unknown[], owes: boolean, refused: ReadonlyArray<{ code: AckRefusal }>): boolean {
   return !left.length && !owes && refused.length > 0 && refused.every((r) => r.code === 'already_read');
 }
 
-/** A refused read of a node entry that is his press on his own first post, as that post stands now (its time, or none named). Pure. */
+/** A refused read of a node entry that is an acknowledge of the user's own first post, as that post stands now (its time, or none named). Pure. */
 function ownPostPress(t: ViewThread, r: { id: string; code: AckRefusal }, seen: readonly AckSeen[]): boolean {
   if (r.id !== 'opener' || r.code !== 'already_read' || !t.opener || !hisOpener(t.opener)) return false;
   return seen.some((s) => s.id === 'opener' && (s.at === undefined || s.at === t.opener!.at));

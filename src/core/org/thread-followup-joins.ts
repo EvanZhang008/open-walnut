@@ -1,11 +1,9 @@
 /**
- * His follow-up on a matter an open thread holds joins that thread (experiment threads_followup_joins,
- * its own switch; it does nothing unless threads_layers is on too). 2026-12-11, one task of his: in
- * a day and a half his chat messages opened 92 threads; 35 stayed cards of their own and 24 of those
- * hung as sub-threads under 6 parents (8 under one). Every one of the 24 held only his chat words:
- * 21 were put under by the session's line or branch_of in the turn that answered the message, 2 by
- * Walnut's own grouping right after (removed 2026-12-28), 1 by a session on a later turn. He read
- * them as the same thing talked about over and over. The rule, enforced here on the server:
+ * The user's follow-up on a matter an open thread holds joins that thread (experiment
+ * threads_followup_joins, its own switch; it does nothing unless threads_layers is on too). Without
+ * it, each follow-up chat message can open a thread that the session's line or branch_of then hangs
+ * under the parent, so one matter spreads over many sub-threads that hold only chat words. The rule,
+ * enforced here on the server:
  *
  *   A thread Walnut opened for his chat message (no opener, his words on it, no sub-threads of its
  *   own, not itself waiting on his decision) that would be put under an open thread his words may
@@ -28,8 +26,8 @@
  *   1. a card line's under="th-..." (reply-card.ts writeCards: joinLines, right before the turn's
  *      merge lines are written; the line's words then move to the target, reply-card-merged.ts);
  *   2. thread_update branch_of (the PATCH route, as its merge_into: branchOfJoin).
- * No read of Walnut's own is a door (2026-12-15: two model reads made this join too; one merged his
- * question into an unrelated open thread before the node's line placed it apart). A thread the node
+ * No read of Walnut's own is a door: a model read can merge a question into an unrelated open thread
+ * before the node's line places it apart. A thread the node
  * kept apart (`apart`) never joins by any door. Guard:
  * tests/core/org/thread-followup-joins-doors-guard.test.ts.
  * The session is told once, on its next message (status-riding.ts rideLine), with the thread_split
@@ -147,7 +145,7 @@ export async function joinFollowUp(x: { taskId: string; threadId: string; into: 
   let read: { t: OrgThread; into: OrgThread } | null = null;
   // carry: an answer or summary already written on his message's thread (thread_update reply beside
   // branch_of, or the line the judge read as BRANCH) goes onto the kept card as its earlier note
-  // (thread-merge-carry.ts) (review r3, M1: it was left on the closed record).
+  // (thread-merge-carry.ts), so it is not left on the closed record.
   const kept = await store.mergeThread(x.taskId, x.threadId, x.into, x.by, {
     carry: true,
     ...(x.turn ? { replyTurn: x.turn } : {}),
@@ -186,7 +184,7 @@ export async function joinLines(taskId: string, lines: readonly CardTag[], turn:
   try {
     if (!(await followUpJoinsOn())) return joined;
     const store = await import('./threads-store.js');
-    // Each line is read against the file as the earlier lines' joins left it (review r3, m2: `A under=P`
+    // Each line is read against the file as the earlier lines' joins left it (`A under=P`
     // then `B under=A` in one reply: B joins A's home, P, never refused for a stale A).
     let file = await store.readThreads(taskId);
     const by = `task:${taskId}` as const;
@@ -221,7 +219,7 @@ export async function joinLines(taskId: string, lines: readonly CardTag[], turn:
 /**
  * Door 2: a thread_update's patch split for its join. The branch (branch_of and its branch_name) is
  * taken out, kept for the fallback write a refused join makes. separate_reason stays with the rest of
- * the call, where the needs checks read it (review r3, m1: a needs call with one was refused); alone it
+ * the call, where the needs checks read it (a needs call that lost it would be refused); alone it
  * changes nothing and goes. Mutates `patch`. Pure.
  */
 export function takeJoinedBranch(patch: { branch_of?: string; branch_name?: string; separate_reason?: string }): { branch_of: string; branch_name?: string } {

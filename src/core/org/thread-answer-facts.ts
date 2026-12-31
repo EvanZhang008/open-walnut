@@ -5,8 +5,8 @@
  *
  *  - isInterim: the answer is a holding part (a line in working or waiting said "on it"), not the result.
  *  - heldOpen: such an answer, whatever the thread's state: his question still waits for its answer,
- *    and the node owes it (review round 3, M3: on a card the node called answered or done a held
- *    question kept no waiting row and no reminder, and nobody owed it).
+ *    and the node owes it (else, on a card the node called answered or done, a held question would
+ *    keep no waiting row and no reminder, and nobody would owe it).
  *  - holdReplaced / handedResultIn: held words a later result there replaced (the same request, or the
  *    result of the reply requests their hand-off made: resultOfHandOff, ThreadAnswer.resultOfAsks, or
  *    any result written once every one of them was settled, ThreadAnswer.handedSettledAt).
@@ -16,8 +16,8 @@
  *  - What a box or a card's top line TELLS him still waits is another reading, the record and no
  *    result of the node's since: still-waits.ts (tests/core/org/still-waits-readers-guard.test.ts lists
  *    each reader of either reading).
- *  - mayFillHeld: the one rule for what may take a holding answer's place, read from the thread itself
- *    (review round 3, M1 and S1): never while a newer message of his there still waits for its own
+ *  - mayFillHeld: the one rule for what may take a holding answer's place, read from the thread itself:
+ *    never while a newer message of his there still waits for its own
  *    answer, except one held by the very same words (one part held them together, so one result fills
  *    them together). A plain reaction ("ok, thanks") is no question that waits.
  *  - asksAnswer: a message of his that asks for an answer at all: not a letter's, not a plain reaction
@@ -53,19 +53,17 @@ export interface HoldAnswer { interim?: boolean; part?: boolean; at?: string; te
 export interface HoldThread { state?: string; needsAt?: string; lineState?: string; reply?: string; replyIs?: string; replyAt?: string; lineReplyAt?: string; wordsOver?: ThreadWordsOver; messages?: ReadonlyArray<{ at?: string; arrivedAt?: string; readAt?: string; answer?: HoldAnswer }> }
 
 /**
- * His messages sent this close together are one request typed in several messages (2026-12-04, the
- * reported card: four messages in 50 s, the node held the first two and answered the request under the
- * last two). Two questions further apart are two questions (review round 1 of 2026-12-06, M3: "how tall
- * should the fence be?" held at 09:00, "what colour should the gate be?" at 09:30).
+ * His messages sent this close together are one request typed in several messages: the node may hold
+ * the first ones and answer the request under the last. Two questions further apart are two questions
+ * ("how tall should the fence be?" held at 09:00, "what colour should the gate be?" at 09:30).
  */
 export const SAME_REQUEST_MS = 2 * 60_000;
 
 /**
  * Words under `m` that the node's own result for the same request replaced: history, never what keeps
- * his question waiting nor an entry of their own (2026-12-05, the user, of a card that stayed in To
- * review after he acknowledged everything on it: "it has no action left"). All of these, or it stays
- * owed (review round 3's M3, and round 1 of 2026-12-06's M3: a line that moves the state for another
- * reason never forgets a held question):
+ * his question waiting nor an entry of their own (a card with everything on it acknowledged has
+ * nothing left to do, so it must leave To review). All of these, or it stays owed (a line that moves
+ * the state for another reason never forgets a held question):
  *  - holding words or a hand-off row (never an answer: one without `part` may be read from the chat
  *    and is the node's real answer);
  *  - the thread is answered (the node's word that its result is in; pending is "no news" and needs
@@ -110,17 +108,16 @@ export function handOffOf(m: { answer?: HoldAnswer }): { at: string; settledAt?:
 /**
  * The row's settle ends its hold: a recorded request's settle counts whenever it came after the
  * request was made (the task may answer inside the hand-off turn, before the row is written); for
- * requests found for an older row, a settle before the row was another matter (2026-12-06, review
- * rounds 2 and 3 of the hand-off box). Pure.
+ * requests found for an older row, a settle before the row was another matter. Pure.
  */
 function settleEnds(a: { at?: string; handedAsks?: readonly string[]; handedAsksFound?: true; handedSettledAt?: string }): boolean {
   return !!a.handedSettledAt && !!a.at && (recordedAsks(a) || a.handedSettledAt >= a.at);
 }
 
 /**
- * The result `r` answers the hand-off the holding words `held` came from (2026-12-06, the user, of a
- * card whose first box said "No answer yet" while the box under it held the result of the task that
- * question went to). `r` is a result (no holding words, no hand-off of its own) and either:
+ * The result `r` answers the hand-off the holding words `held` came from, so a box
+ * never says "No answer yet" while the box under it holds the result of the task that question went
+ * to. `r` is a result (no holding words, no hand-off of its own) and either:
  *  - names one of the reply requests that hand-off made (ThreadAnswer.resultOfAsks, written when that
  *    request was settled within the turn that wrote `r`: thread-handed-result.ts withResultOf); or
  *  - was written at or after the moment every one of those requests was settled by the task it went
@@ -228,16 +225,16 @@ export const BARE_HOLD_MAX = 120;
  * Words above a working or waiting line that only say someone is on it (BARE_HOLD_MAX): what of such a line goes on its
  * card (reply-part.ts partWords, thread-closed-by.ts, card-line-below.ts), and the older read marks of words filed in an
  * answer slot (heldForHisAct, answerForHim). Never what a message of the node is: that is said by the write, or it is
- * his to read (reply-said.ts, 2026-12-25). Pure.
+ * his to read (reply-said.ts). Pure.
  */
 export function bareHold(text: string | undefined): boolean {
   return Array.from((text ?? '').trim()).length < BARE_HOLD_MAX;
 }
 
 /**
- * Words of the node are on it: any, of any length, once trimmed (threads_holding_ack in force; 2026-12-08,
- * the user, paraphrased: every box that has a reply, interim, a hand-off or final, has its own
- * Acknowledge, and a reply never reads "No answer yet"). The ONE reading of "this box has words for
+ * Words of the node are on it: any, of any length, once trimmed (threads_holding_ack in force:
+ * every box that has a reply, interim, a hand-off or final, has its own Acknowledge, and a reply
+ * never reads "No answer yet"). The ONE reading of "this box has words for
  * him" for every reader with the switch in force (readableWords, the boxes' time line); the measured
  * bare-holding cut (bareHold) stays only for the switch off and for what the writer puts on a card
  * (reply-part.ts). Pure.
@@ -323,7 +320,7 @@ export function setHeldReadRecorded(fn: () => string | undefined): void {
  * Holding words he is to read (`news`: a reply that says so; a hand-off's row, whose turn said nothing; else, of words
  * filed in the older slot alone, not bareHold), threads_holding_ack in force, filed after the
  * switch came on (heldBeforeSwitch) and from heldReadMoment on: read ONLY by his own act on their box
- * (2026-12-08, the user, paraphrased: every reply is read by him, each with its own Acknowledge). His
+ * (each reply has its own Acknowledge, so none counts as read without one). His
  * Acknowledge of it (alone, or with the card's "Acknowledge n replies"), his reply typed in that box,
  * or his Acknowledge or close of the card read them; a seen mark, a later message of his elsewhere (a
  * choice is one), a later answer or the node never do. The ONE reading of it for the view
@@ -342,8 +339,8 @@ export function heldForHisAct(a: { interim?: boolean; news?: boolean; handedTo?:
 }
 
 /**
- * Words he can read (threads_holding_ack in force; 2026-12-07, the user, paraphrased: a question
- * has two things, the first response he reads and acknowledges, and the final result he waits for):
+ * Words he can read (threads_holding_ack in force: a question has two parts, the first
+ * response, to be read and acknowledged, and the final result, still waited for):
  * a result, or holding words of any length (hasNodeWords), a hand-off's row with words of its own
  * too. Off: a result only, as before. The ONE reading of "may this box be
  * acknowledged, is there something on it to read" for every reader (answerForHim, the boxes and

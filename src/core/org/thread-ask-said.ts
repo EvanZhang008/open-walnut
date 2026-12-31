@@ -1,8 +1,8 @@
 /**
- * Step `asks_filed`: a decision that waits on him by its card alone, its question and choices with no message that asks them (a card
- * from before the requests kept every reply), gets that message (2026-12-28, the user's rule: every message of the node is one stored
- * message). Which one it is, and where, is the write's own rule (ask-unfiled.ts withAskFiled), so the step and a write make the same.
- * What he sees of the card stays: the decision waits as it did, now under its message's id, and at the next ordinary write too
+ * Step `asks_filed`: a decision that waits on the user by its card alone, its question and choices with no message that asks them (a card
+ * from before the requests kept every reply), gets that message, since every message of the node is one stored
+ * message. Which one it is, and where, is the write's own rule (ask-unfiled.ts withAskFiled), so the step and a write make the same.
+ * What the user sees of the card stays: the decision waits as it did, now under its message's id, and at the next ordinary write too
  * (thread-step-check.ts). One where that is not so is left as it is, and named with why. Pure.
  */
 import { withAskFiled } from './ask-unfiled.js';
@@ -13,14 +13,14 @@ import { fewerWithAsk, outlastsNextWrite, sees, seesOf } from './thread-step-che
 import { newReplyId } from './thread-reply-id.js';
 import type { OrgThread } from './threads-model.js';
 
-/** `under`: `opener`, or his message whose Request it was asked in. */
+/** `under`: `opener`, or the user's message whose Request it was asked in. */
 export interface AskPut { reply: string; under: string; choices: number; characters: number; /** Its words were counted unread as the card's summary too. */ fewer: 0 | 1 }
 /** `his_words`: the card's text over the decision is the user's own, which no message of the agent takes. */
 export type AskLeft = 'would_change_more' | 'next_write' | 'his_words';
 export interface AskSaid { made: Raw; put?: AskPut; left?: AskLeft }
 
 /**
- * `t` with that decision filed as the write files it. The card's words answered every question of his that stood over them; filed under the
+ * `t` with that decision filed as the write files it. The card's words answered every question of the user that stood over them; filed under the
  * newest, the decision names the others it answers (`for`), so none of them starts waiting that did not wait on `was`.
  */
 export function withAskKept(t: OrgThread, was: OrgThread, now: number): OrgThread {

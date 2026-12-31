@@ -2,28 +2,28 @@
  * The parties of a hand-off (thread-handoff-run.ts handOffThread; its outcome and the line it says:
  * thread-handoff-line.ts).
  *
- * Also the hand-off no thread was named for (awaitingThreads): a node that hands work on while one
- * message of his waits for its answer may be handing that message's work on (2026-11-23, the user
- * asked where the link was, on a card that said his words had gone to a team: 22 of 58 such sends
- * named no thread). The op's outcome names the waiting threads with the call that lists the task, and
- * the sender decides. Until 2026-12-28 one waiting alone listed the task by itself: a guess by time,
- * which put other work on his card for good.
+ * Also the hand-off no thread was named for (awaitingThreads): a node that hands work on while a
+ * message of the user waits for its answer may be handing that message's work on, and a send that
+ * names no thread leaves the message's card without a link to the task. The op's outcome names the
+ * waiting threads with the call that lists the task, and the sender decides. A single waiting thread
+ * does not list the task by itself: that is a guess by time, which can put unrelated work on the
+ * card for good.
  */
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import type { FollowTask, OrgPlaces } from './thread-follow.js';
 import { keepsThreads } from './keeps-threads.js';
 
-/** A message of his with no answer counts as what the node is answering for this long. */
+/** A message of the user with no answer counts as what the node is answering for this long. */
 export const AWAITING_MAX_MS = 12 * 3600_000;
-/** How many waiting threads an outcome names (the last ones he wrote in). */
+/** How many waiting threads an outcome names (the last ones the user wrote in). */
 export const AWAITING_NAMED_MAX = 3;
 
 /**
- * The threads a node is answering now: its open threads that hold a message of his with no answer
- * yet, sent after the node last answered him (an older one with none is not what this turn is
- * about) and within AWAITING_MAX_MS. His answer to a letter is left out: its answer is read on the
- * letter's own thread, so here it would wait for its whole time. The one he wrote in last comes
- * first. `threads`: every thread of the node, closed ones too (their answers say when it last
+ * The threads a node is answering now: its open threads that hold a message of the user with no
+ * answer yet, sent after the node last answered (an older one with none is not what this turn is
+ * about) and within AWAITING_MAX_MS. The user's answer to a letter is left out: its answer is read
+ * on the letter's own thread, so here it would wait for its whole time. The thread with the latest
+ * waiting message comes first. `threads`: every thread of the node, closed ones too (their answers say when it last
  * spoke). Pure.
  */
 export function awaitingThreads(threads: readonly OrgThread[], nowMs: number): OrgThread[] {

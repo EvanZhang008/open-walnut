@@ -1,16 +1,16 @@
 /**
- * Only the chat agent files his messages; Walnut only proposes (2026-12-16: the user saw the agent file
- * a message of his on the right thread and a Walnut step of its own put it on another; once the
- * experiment threads_agent_files, everyone's since 2026-12-19). Which thread a chat message of his
- * belongs to is the agent's word: its reply's card lines, thread_create, thread_update, thread_split.
- * Time decides nothing, and his chat message stays chat until the agent opens or joins a thread for it
+ * Only the chat agent files the user's messages; Walnut only proposes, because a separate Walnut step
+ * could move a message the agent already filed correctly to another thread. This applies to everyone
+ * (formerly the experiment threads_agent_files). Which thread a user's chat message belongs to is the
+ * agent's word: its reply's card lines, thread_create, thread_update, thread_split.
+ * Time decides nothing, and a chat message stays chat until the agent opens or joins a thread for it
  * (thread-chat-first.ts).
  *
- * Every place where Walnut itself would put his words somewhere asks here:
+ * Every place where Walnut itself would put the user's words somewhere asks here:
  *  - threads-model.ts fileMessage: a bare "ok" goes to the node's newest answer only when that is the
- *    one answer in his sight he has not reacted to yet (`reactionHomeClear`).
- *  - status-thread-title.ts: a thread holding his words is never merged by an answer's title (`hasHisMessage`).
- *  - The Stop check's exemption of his held chat (`owesNoLine`).
+ *    one answer in the user's sight without a reaction yet (`reactionHomeClear`).
+ *  - status-thread-title.ts: a thread holding the user's words is never merged by an answer's title (`hasHisMessage`).
+ *  - The Stop check's exemption of the user's held chat (`owesNoLine`).
  * Guard: tests/core/org/thread-followup-joins-doors-guard.test.ts. No store import here: the model imports this.
  */
 import type { OrgThread, ThreadsFile } from './threads-model.js';

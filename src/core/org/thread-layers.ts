@@ -1,11 +1,11 @@
 /**
  * Thread layers (experiment threads_layers): threads that branched out of one matter hang under one
- * parent (2026-12-02, the user chose variant A of three: the parent is one card, each branch a row in
- * it). This module is the store's half: what a thread records about its parent and how a write sets
+ * parent (the parent is one card, each branch a row in it, so one matter reads as one item).
+ * This module is the store's half: what a thread records about its parent and how a write sets
  * it. What a list draws from it is thread-layers-view.ts. Pure but for the switch.
  *
  * A parent is a thread of the node (`branchOf` on the thread under it names it), and parents nest
- * without limit (2026-12-22, his design: a parent's status is the most urgent of everything below it).
+ * without limit (a parent's status is the most urgent of everything below it, at any depth).
  * The link is kept as written: `acyclic` drops only a link that closes a cycle, and a write that would
  * put a thread under itself or under anything below it is refused, saying why.
  * tests/core/org/thread-layers-one-level.test.ts drives every writer into the depth and cycle cases.
@@ -19,8 +19,8 @@
  *
  * Who did it is recorded on every write (`by`, and `via`: `said` a session named it, `moved` the user
  * moved it, `split` it was split out of that thread, `walnut` Walnut read the meaning,
- * until 2026-12-28). His word is final (rule 10): when he takes a thread out of its parent or
- * moves it elsewhere, withBranch records it on the thread (`branchRefused`): Walnut never places it
+ * found only on older records). The user's move is final (rule 10): when the user takes a thread out
+ * of its parent or moves it elsewhere, withBranch records it on the thread (`branchRefused`): Walnut never places it
  * again. A take-out or move of a thread Walnut placed is recorded the same, by anyone (a session taking
  * it out for him, the node keeping it apart).
  *
@@ -140,10 +140,10 @@ export function branchFor(file: Pick<ThreadsFile, 'threads'>, threadId: string, 
 /**
  * threads_branch_keeps_parent: a session's thread just hung under a card Walnut closed by itself as
  * settled, within the day of its close (thread-closed-by.ts closedToday): that card opens again in the same write (the one reopen
- * write, `reopened`), so the new sub-card never hangs hidden under a closed one. 2026-12-12, a walk
- * with threads_followup_joins on: a second piece of work of his matter, put under its card by the
- * line's under= with apart=, became a sub-card while the matter card stayed closed. Only a session's
- * placement (`via` said) on an open thread; a card he closed himself never gets here (branchFor
+ * write, `reopened`), so the new sub-card never hangs hidden under a closed one. This also covers
+ * threads_followup_joins on: a further piece of work of one matter, put under its card by the
+ * line's under= with apart=, is a sub-card, and its parent card must be open too. Only a session's
+ * placement (`via` said) on an open thread; a card the user closed never gets here (branchFor
  * refuses it); past the day the branch stands and the card stays closed (nothing is told: the
  * line was written as asked). Off: the branch stands under the closed card, as before. Returns the
  * file and the card opened, or null. Pure but for the switch.
@@ -239,9 +239,9 @@ const walnutsOwn = (b: Pick<ThreadBranchOf, 'via' | 'by'> | undefined): boolean 
  * The thread's parent changed (rule 10): it had a parent and now has another or none, so Walnut
  * never places it again and never groups it with that parent or the threads that hung beside it
  * (`branchRefused.apart`). Recorded when what was taken away is Walnut's placement of this thread
- * (by anyone: him, or a session taking it out for him), or a parent someone else gave it that he
- * took away himself (a session's or a split's); never when he takes back a move of his own (his
- * Undo of putting it under a parent: 2026-12-02 review, a no he never said). A person's Undo that
+ * (by anyone: the user, or a session acting for the user), or a parent someone else gave it that the
+ * user took away (a session's or a split's); never when the user takes back their own move (Undo of
+ * putting it under a parent only reverts that move, it refuses nothing). A person's Undo that
  * puts back Walnut's own placement takes the refusal of that parent off again. Pure.
  */
 function hisNo(before: ThreadsFile, after: OrgThread[], threadId: string, actor: BranchActor): OrgThread[] {
@@ -250,7 +250,7 @@ function hisNo(before: ThreadsFile, after: OrgThread[], threadId: string, actor:
   if (!was || !now) return after;
   const from = was.branchOf?.id;
   const to = now.branchOf?.id;
-  // Walnut's guess undone (taken out, or put elsewhere by a hand that is not Walnut's writer): final as his own move.
+  // Walnut's guess undone (taken out, or put elsewhere by a hand that is not Walnut's writer): final as the user's own move.
   const undone = walnutsOwn(was.branchOf) && !walnutsOwn(now.branchOf);
   // He took away a parent someone else gave it (a session, a split), not a move of his own.
   const hisOwnMove = was.branchOf?.by === 'human' && was.branchOf.via === 'moved';

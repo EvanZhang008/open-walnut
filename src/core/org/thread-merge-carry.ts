@@ -1,35 +1,34 @@
 /**
  * What a merge carries onto the kept card: one rule for every merge that carries (threads-model.ts
  * mergeThreads), so a merge never takes words off the kept card that the moving card's words do not
- * hold (2026-12-06, production: a status answer opened a hidden thread whose first post was one line
- * of progress; Walnut's thread check merged it into an answered card whose result he had not read,
- * and the older rule for two cards the node opened made that progress line the summary, the result
- * gone from his card).
+ * hold. Without it, a hidden thread whose first post is one line of progress could merge into an
+ * answered card with an unread result and make that progress line the summary, so the result would
+ * be gone from the card.
  *
  * One card's words are the kept card's summary; the other's stay on the thread as the message they are, with their own
- * time and his read mark, never as a note under it (2026-12-25, the user: each message is its own card, so no text
- * twice). His messages bring their replies, the moving card's first post and the replies under it come along
+ * time and his read mark, never as a note under it: each message is drawn as its own card, so a note would show the
+ * same text twice. His messages bring their replies, the moving card's first post and the replies under it come along
  * (thread-message-numbers.ts carryFirstPosts), and words no message says yet become one (thread-requests-replies.ts
  * fileMergedWords), so a merge loses nothing. Which card's words are on top:
  *  - a result he has not read (a card in his sight, answered or needs, whose summary or first post
  *    he has not read, or a status line's words above such a result: thread-words-over.ts heldResult)
  *    is never put under words that are not one: progress, or a result he has read;
  *  - words of progress (a card in any state but answered or needs: progressState) never go above a result on
- *    a card he can see, read or unread (review of 2026-12-06: an acknowledged card came back to
- *    review with one line of progress on top);
+ *    a card he can see, read or unread: an acknowledged card must not come back to
+ *    review with one line of progress on top;
  *  - a card that waits on his decision keeps its own words on top: its buttons are drawn under them
- *    (2026-12-24, a walk of the page: another card's result stood over them and read as the question);
+ *    (another card's result over them would read as the question);
  *  - so does one whose summary says what an earlier merge left open, while he has not read it: it is no result, and any
- *    card's words would hide a matter still open (2026-12-25, a walk of the page);
+ *    card's words would hide a matter still open;
  *  - otherwise the newer goes on top, except a moving result he already acknowledged (resultKnown);
  *  - a kept card with no summary takes the moving card's words as its summary (its first post stays).
  * A moving unread result on top puts the card in his sight (threads-model.ts mergeThreads: `raises`).
- * A merge cuts nothing and none is refused for its length (2026-12-24, the user: long or not is no
- * reason to stop one): words longer than a summary are kept whole beside its head, as a long reply is.
+ * A merge cuts nothing and none is refused for its length, since length says nothing about
+ * whether two cards are one matter: words longer than a summary are kept whole beside its head, as a long reply is.
  * The words on top keep their writer and time, so a result stays unread exactly as it was. A moving card
  * the node opened (its first post, `opener`) with no summary of its own brings that post as its
  * words. A status line's words above a held result are progress about it: the result is the card's words, the line's
- * are left to the node's chat (review r1 of threads_line_words_current). Pure.
+ * are left to the node's chat. Pure.
  */
 import { THREAD_REPLY_MAX, type OrgThread } from './threads-model.js';
 import { exchangesOf, hasUnreadReply, summaryUnread } from './thread-view.js';

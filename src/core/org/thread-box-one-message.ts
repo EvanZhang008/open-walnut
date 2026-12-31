@@ -13,7 +13,7 @@ import { standsIn } from './thread-text-stands.js';
 import { hisOpener, type ViewMessage } from './thread-view.js';
 
 /**
- * The words a decision came with and the decision, drawn as the one message they are: under his question, whole. While it
+ * The words a decision came with and the decision, drawn as the one message they are: under the question, whole. While it
  * `stands` that is the decision's box, with its choices; answered, the box of those words says it whole. Pure.
  */
 export function asOneMessage<M extends ViewMessage>(boxes: CardBoxes<M>, one: DecisionSaid, stands: boolean): CardBoxes<M> {
@@ -21,10 +21,10 @@ export function asOneMessage<M extends ViewMessage>(boxes: CardBoxes<M>, one: De
   const all = [...boxes.open, ...boxes.earlier];
   const from = all.find((b) => its(b) && (b.messages.length || !one.under.length));
   const text = splitEarlier(one.text).head || one.text.trim();
-  // The card has them nowhere else (its summary was written anew since, or never held them), or only a part: he chooses by them.
+  // The card has them nowhere else (its summary was written anew since, or never held them), or only a part: the choice is made by them.
   if (!from && stands && boxes.decision && eachMessageRead() && (!boxes.decision.text?.trim() || standsIn(boxes.decision.text, text))) {
-    // A box of the node's words alone that says them is the decision said twice (2026-12-28: on a card two were merged into, whose
-    // clock is the later question's, the older one's words stood as an update with a key of their own over the same words).
+    // A box of the node's words alone that says them is the decision said twice: on a card made by merging two, whose
+    // clock is the later question's, the older one's words would stand as an update with a key of their own over the same words.
     const once = (bs: CardBox<M>[]): CardBox<M>[] => (bs.some((b) => its(b) && !b.entry?.earlier) ? bs.filter((b) => !its(b) || !!b.entry?.earlier) : bs);
     return { decision: { ...boxes.decision, text }, open: once(boxes.open), earlier: once(boxes.earlier) };
   }
@@ -37,8 +37,8 @@ export function asOneMessage<M extends ViewMessage>(boxes: CardBoxes<M>, one: De
 
 /**
  * A first post and the question written with it are one message (thread-requests.ts postAsk, as its status has it): the
- * decision's box says both, the post first, and no other box says the post (2026-12-26, his card: the words that explain a
- * choice stood in a box of their own, "Needs you" on it and no key). Pure.
+ * decision's box says both, the post first, and no other box says the post. Otherwise the words that explain a
+ * choice stand in a box of their own, marked "Needs you" but with no key to answer by. Pure.
  */
 export function withFirstPost<M extends ViewMessage>(boxes: CardBoxes<M>, t: { title?: string; opener?: { by?: string } | null }, asked: ThreadReply): CardBoxes<M> {
   const replies = (t.opener as { replies?: ThreadReply[] } | null | undefined)?.replies ?? [];

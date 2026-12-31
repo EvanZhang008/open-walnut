@@ -1,11 +1,11 @@
 /**
- * What a merge leaves open, written on the thread that stays (2026-12-24, the user: a thread that was
- * not finished was merged, and nothing told him any more that its matter was open).
+ * What a merge leaves open, written on the thread that stays: merging an unfinished thread must not
+ * hide from the user that its matter is still open.
  *
- * A merge moves his messages and the answers, and a decision only while its thread still waits on it.
- * Whatever else was open (a decision he wrote on but did not make, a question with no answer, a reply
- * owed to someone, work going on) was known only to the session that merged, and the title he would
- * look for left his list. So the session says it with the call (thread_update `left_open`, required),
+ * A merge moves the user's messages and the answers, and a decision only while its thread still waits on it.
+ * Whatever else is open (a decision the user wrote on but did not make, a question with no answer, a reply
+ * owed to someone, work going on) is known only to the session that merges, and the merged title
+ * leaves the user's list. So the session says it with the call (thread_update `left_open`, required),
  * and Walnut writes it as one message of that session on the kept thread, in the place of the one the merge
  * wrote (merge-message.ts; refused, that one stays): what is left first, then where it came from, with the old thread's id. No code reads what the session wrote but for "none".
  *

@@ -1,8 +1,8 @@
 /**
  * Asks that go into a lead's team from outside it, kept for the lead's next team note
- * (team-note.ts). 2026-10-26: the main agent sent a project's worker a new request directly and
- * the project's lead never knew. A VP should know every new request into its teams: the user's
- * own message in a team task, the main agent's, another team's.
+ * (team-note.ts). A request sent straight to a project's worker does not reach the project's lead
+ * by itself, and a lead should know every new request into its teams: a person's own message in a
+ * team task, the main agent's, another team's.
  *
  *   recorded   a message from a person (PERSON_SEND_SOURCES) or a peer note from a task outside
  *              the team, into a team task's session; never one from the lead or its own team
@@ -11,9 +11,9 @@
  *              in one line (direction-notice.ts), and not recorded here for the same lead again
  *   told       the lead's next team note lists them; then they are cleared
  *
- * One row per ask, not per message (2026-10-27, the org's reflection: one lead's note listed
- * "[Question Q12]" / "[Question Q13]" six times for one task, and the lead had to read the task to
- * learn what was asked). A person's message is read without what Walnut or the composer put
+ * One row per ask, not per message: a row per message would repeat bare question labels such as
+ * "[Question Q1]" for one task, and the lead would have to read the task to learn what was
+ * asked. A person's message is read without what Walnut or the composer put
  * around it (askWords); a message in one of the task's questions is told as that question's own
  * words, and every later message of the same question, or of the person's chat with the task, is
  * counted on the row already pending (askKey).
@@ -288,9 +288,9 @@ export async function noteTeamAsk(
 /**
  * The user's asks the task already answered: the turn its session last reported on
  * (`task.status_report.turn_ended_at`, the FOR_USER lines) ended after the ask's latest message.
- * 2026-10-27, the org's reflection: the user talking with a task in its own chat is not the team
- * being asked something by others once the task has answered; a lead's note listed each of those
- * lines anyway. The turn's end, not the report's time (a report is read up to minutes after its turn,
+ * Once the task has answered, a message in its own chat is no longer an open ask to the team, so
+ * the lead's note does not need to list it.
+ * The turn's end, not the report's time (a report is read up to minutes after its turn,
  * so a message in between would read as answered) and not the session's process status (a failed
  * delivery or a reap moves that without any answer). A report with no turn time answers nothing.
  */

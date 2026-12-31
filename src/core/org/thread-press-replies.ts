@@ -2,9 +2,9 @@
  * What a press on a box reads: THE one judge of it, for every writer (him on the web and the phone, a session on his
  * word) and every name a press can carry (a message of his, `opener`, `description`, one reply by its id or its name).
  * A message has one read mark for its answer, and each reply under it its own `acted`: news that came after he read the
- * message, or that no box drew when he pressed, is unread by the second and read by the first (2026-12-24, the user:
- * "need me to read but no message"; 2026-12-25: a session's press on his word was refused as read already while the
- * message said Needs you to read, for only his own press asked the replies). So the box is judged by the replies that
+ * message, or that no box drew when he pressed, is unread by the second and read by the first. Judged by the first alone,
+ * a message would say Needs you to read with nothing to show, and a session's press would be refused as read already
+ * unless every writer's press asks the replies. So the box is judged by the replies that
  * stand in it, as the status rule places them (thread-status5.ts statusItemsOf): one unread there is read, and
  * `already_read` is said only when none is. The old marks (`answers`) read the answer itself while it is unread by them.
  * What he saw bounds it (`at`): a reply said since is not read (`thread_changed`). A decision is never read here. Pure, browser-safe.
@@ -81,8 +81,8 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
     if (oldReads && (!there.length || (!!s.at && there.some(isSlot)))) continue;
     const may = there.filter((x) => !barred(x.r) && !(oldReads && isSlot(x)));
     add(may);
-    // The box he pressed on held its words with no reply of their own too: read by their own time, as the rest of it is. They were left
-    // unread and named by nobody, and stood on his card as one more message once the press filed them (thread-unrecorded-write.ts, 2026-12-27).
+    // The box he pressed on held its words with no reply of their own too: read by their own time, as the rest of it is. Left unread
+    // and named by nobody, they would stand on his card as one more message once the press files them (thread-unrecorded-write.ts).
     const bare = may.length && s.at && !oldReads ? unrecordedOf(t as unknown as RequestThread).find((u) => u.under === s.id && !u.read && u.at < s.at!) : undefined;
     if (bare && !barred(answerReply(bare, FIRST_ROUND, false)) && (own ? Object.keys(reads.node({ id: s.id, at: bare.at }).read).length > 0 : reads.answer(s.id, bare.at).ok)) answers.push({ id: s.id, at: bare.at });
     if (oldReads || may.length) continue;

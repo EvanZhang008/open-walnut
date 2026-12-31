@@ -1,8 +1,8 @@
 /**
- * threads_explicit_open: every thread's label is whole (2026-12-21, the user): a description (what the
- * thread is, as a task's: thread-rules.ts DESCRIPTION_RULE) and a TL;DR that fits his card whole (one
- * Walnut cut at write shows a sentence ending in an ellipsis). On one lead 16 of 22 open threads had no
- * description, though the prompt asked for one. Said by the server, never held: nothing on a thread is
+ * threads_explicit_open: every thread's label is whole: a description (what the thread is, as a
+ * task's: thread-rules.ts DESCRIPTION_RULE) and a TL;DR that fits the user's card whole (one Walnut
+ * cut at write shows a sentence ending in an ellipsis). The prompt alone does not ensure a
+ * description, so the server says what is missing. Said, never held: nothing on a thread is
  * refused for its label, so every door writes what it was given and says what is still to fix:
  *  - the answer of a write that leaves a gap carries `to_fix` (`labelNote`): thread_create on every door
  *    (from chat, and from mail, task, letter, trigger or node: the route POST /tasks/:id/threads/open,
@@ -38,7 +38,7 @@ export type LabelGap = 'description' | 'tldr';
 export const noDescription = (t: { description?: string | undefined }): boolean => !/[\p{L}\p{N}]/u.test(t.description ?? '');
 
 /**
- * A stored TL;DR Walnut cut to fit his card at write: as recorded then (`latestCut`, thread-latest-write.ts
+ * A stored TL;DR Walnut cut to fit the user's card at write: as recorded then (`latestCut`, thread-latest-write.ts
  * applyLatest). A line from before that record counts as cut only when it ends in the ellipsis Walnut's
  * cut adds (lib/thread-latest.ts cutToWidth), never on three dots a writer typed. Pure.
  */

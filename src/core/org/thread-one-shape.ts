@@ -1,6 +1,6 @@
 /**
- * Older threads brought to today's shape, once, for the whole store (thread-one-shape-run.ts runs it; the user,
- * 2026-12-24: one full migration, all present ones become Acknowledged, nothing for him to press). Pure.
+ * Older threads brought to today's shape, once, for the whole store (thread-one-shape-run.ts runs it). It is one full
+ * migration: every `working` message present becomes Acknowledged, so none is left that needs a press. Pure.
  *
  * Step `told`: a message the store calls `working` becomes an update that only tells, acknowledged at its own time
  * (thread-requests.ts saysAsKept). Its words stay to the letter, and nothing else on the thread changes with it.
@@ -8,8 +8,8 @@
  * The STORED thread is what is written, with only those fields of those messages put anew: a reader leaves out what it
  * cannot take (a message with no time, a kind it does not know), and that must not go with the write.
  *
- * What he has to read is what he had, to the message: such words are fine as they are, he need not read them (the user,
- * the same day). A thread adds up when every number and every other stored field is as it was.
+ * What the user has to read stays the same, to the message: the migrated words only tell, so they must not turn up as
+ * unread. A thread adds up when every number but `working` and every other stored field is as it was.
  */
 import { requestsOf, type RequestThread } from './thread-requests.js';
 import { messageStatus, statusItemsOf, type Status5Thread } from './thread-status5.js';
@@ -125,7 +125,7 @@ export function faultsOf(kept: unknown, made: Raw, before: ShapeCounts, now: Sha
 /**
  * The stored thread `t` with what the change did taken back: each message of the node that still is as the change left it
  * (`made`) is what it was before (`was`), the two it was `joined` of included, and one the change put there goes; one written on since stays, and so does all that is new. So is each other field of his message that the change moved, and of the thread while nobody wrote on it since;
- * but for the number and the marks the change gave a message of his that something written since stands under (2026-12-28: they went, and the next write lost the agent's new answer).
+ * but for the number and the marks the change gave a message of his that something written since stands under: without them the next write would lose the agent's new answer.
  */
 export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[] = []): { thread: Raw; back: number; kept: number } {
   const byPlace = (x: Raw): Map<string, Raw> => { const out = new Map<string, Raw>(); withHeads(x, (h) => { for (const r of repliesIn(h)) out.set(placeOf(h.id, r), r); return h; }); return out; };

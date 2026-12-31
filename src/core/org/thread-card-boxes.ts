@@ -321,10 +321,10 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
     if (i >= 0) opened = [...opened.slice(0, i), b, ...opened.slice(i)];
     else opened = h.at ? byTime([...opened, b]) : [b, ...opened];
   }
-  // threads_holding_ack in force: a card with a box he has not read (it is in the results group) draws
-  // only boxes with something to press open; a box whose words he read and whose result is not in goes
-  // behind Earlier with the rest he read, in time order (2026-12-08, measured on a copy of his data: such
-  // boxes were the only open ones with words and no button). It is open again when its result comes.
+  // threads_holding_ack in force: a card with an unread box (it is in the results group) draws open
+  // only boxes with something to press; a box whose words are read and whose result is not in goes
+  // behind Earlier with the other read boxes, in time order (left open, it would show words with
+  // no button). It is open again when its result comes.
   // A card with nothing unread keeps its waiting boxes open: they are what it is about.
   const readHolds = holdingAckRead() && !x.closed && opened.some((b) => !!b.ack) ? opened.filter(readHold) : [];
   if (readHolds.length) opened = opened.filter((b) => !readHolds.includes(b));
@@ -436,10 +436,10 @@ export function boxesWithDecision<M extends ViewMessage>(b: CardBoxes<M>, parts:
  *
  * `decision`: the card waits on his decision. `'after'` (and `true` on a thread that asked after its
  * summary was written, askedAfterSummary): it asked after its boxes were drawn, so turning into a
- * decision changes no box (2026-12-07: an update box he could follow up lost its box, its field and
- * its Acknowledge the moment the thread asked him, and was drawn flat). The boxes are the card's as
+ * decision changes no box (an update box that takes a follow-up must keep its box, its field and
+ * its Acknowledge when the thread asks, not be drawn flat). The boxes are the card's as
  * before, and its decision is a box of its own, by when it was asked (boxesInTimeOrder: last after
- * the boxes he had), its words the card's (its question, its description: thread-decision-box.tsx).
+ * the boxes already there), its words the card's (its question, its description: thread-decision-box.tsx).
  * No box on it says only the decision again, read or not (repeatsDecision). A decision that came with words is one
  * message, drawn once (asOneMessage).
  */
@@ -485,13 +485,13 @@ function boxesBefore<M extends ViewMessage>(t: BoxedThread<M>, card: CardView<M>
 export const NOTE_KEY = 'earlier-note';
 
 /**
- * The node's earlier updates (BoxesInput.history), from the server's own reads (review round 1 of
- * 2026-12-06, M1 and M2; round 2): an older summary he has not read under a newer answer (an entry's
+ * The node's earlier updates (BoxesInput.history), from the server's own reads:
+ * an older summary still unread under a newer answer (an entry's
  * `previous`: its own Acknowledge reads the description), and the earlier note a write carried with
  * the summary (thread-view.ts carriedNoteText), unless an answer or the summary there says those words
  * already. The note has no read state of its own and is never an open box: it is history behind
  * Earlier, `unread` while the summary is (the summary's box, whose Acknowledge reads both) unless a merge
- * wrote it from words he had read (noteSeen) or he acknowledged it by itself, never on a
+ * wrote it from words already read (noteSeen) or it was acknowledged by itself, never on a
  * closed card (nothing there to acknowledge it with). Pure.
  */
 export function historyOf<M extends ViewMessage>(t: ViewThread<M> & Described & { closed?: unknown }, card: CardView<M>, exchanges: readonly ThreadExchange<M>[]): EarlierUpdate[] {

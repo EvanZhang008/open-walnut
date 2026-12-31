@@ -451,10 +451,10 @@ function windowMs(name: string, fallback: number): number {
 }
 
 /**
- * For a reply of his on a card in needs, with why. Two failures, one rule: the same question put back
- * first read as ignoring him (2026-12-22), and an answer that dropped the open question left it with
- * nobody: he had written that he wanted to understand first, and no one raised it again for two days
- * (2026-12-24). Told only "ask again only if one is still needed", the models answered and stopped.
+ * For a user's reply on a card in needs, with why. One rule prevents two failures: the same question
+ * put back first reads as ignoring the reply, and an answer that drops a question still open leaves it
+ * with nobody to raise it again. The rule spells out when to ask again, because a bare "ask again only
+ * if one is still needed" lets a model answer and stop.
  */
 const ENDED_ASK_RULE = 'Answer each thing he says first. If the matter still waits on him then (a question, "let me understand first", "not yet"), end that same reply with the decision asked again, fitted to his words: else the card reads finished and nobody raises it again. If his words settled or dropped it, ask nothing. The question back with no answer reads as his words being ignored. Only what he said yes to is a yes.';
 /** `question`: each one they ended, in quotes with its id, so the agent asks that one again and no other, and never takes his words for a choice. */
@@ -522,8 +522,8 @@ export function endedByWords(t: OrgThread, m: ThreadMessage): string {
 /**
  * What the `threads` hint tells the node about this message: where it was filed, and for a new
  * thread the open ones it might belong to. Only the facts of this message; the rules for keeping
- * threads are in the node's prompt (thread-rules.ts threadsRules). 2026-11-06, the user: "The
- * text itself should be concise also"; it was 5.4 KB a message, 63% of it rules the prompt has.
+ * threads are in the node's prompt (thread-rules.ts threadsRules). The text stays concise because it
+ * is sent with every message, and repeating rules the prompt already has only adds to its size.
  */
 export function threadHintText(s: ThreadHintState): string {
   if (s.ackedUnread) return `his Acknowledge of the question in thread ${s.threadId}: ${ACKED_UNREAD}`;
@@ -633,12 +633,12 @@ export function threadsTidyOf(file: ThreadsFile, nowMs = Date.now()): ThreadsTid
     const untitled = !t.titled && nowMs - Date.parse(t.createdAt) > UNTITLED_MS;
     // A pending thread is the node's call that nothing on it is news: only a stand-in title is asked about.
     if (t.state === 'pending') why = untitled ? 'untitled' : null;
-    // A summary he wrote past comes first (2026-11-08, the user: "Walnut needs to make sure it doesn't happen").
+    // A summary older than the user's last words comes first: the card must not lead with an outdated one.
     else if (summaryBehindHim(t)) why = 'summary';
     else if (!reviewed && waiting.some((x) => reactedSince(t, (x.answer ?? x.opener)!, lastReactionAt(file)))) why = 'reacted';
     else if (untitled) why = 'untitled';
     else if (t.state === 'new' && xs.some((x) => x.answer)) why = 'state';
-    // A card he sees always leads with the node's summary (thread-view.ts summaryOwed; 2026-11-08).
+    // A card the user sees always leads with the node's summary (thread-view.ts summaryOwed).
     else if (summaryOwed(t)) why = 'summary';
     if (why) items.push({ id: t.id, title: t.title, state: t.state, why });
   }

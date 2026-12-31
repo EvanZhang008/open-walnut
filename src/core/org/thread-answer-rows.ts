@@ -255,8 +255,8 @@ export function answersFromRows(
   }
   for (const [m, i] of matched) {
     // A letter answer is answered in the letter's own thread (letterAnswerOf), never by the chat:
-    // the node's next chat words may be about anything else (2026-11-03: both of his letter notes
-    // in one thread wore a reply about a task menu).
+    // the node's next chat words may be about anything else, and a letter note would then show an
+    // unrelated reply as its answer.
     if (m.answer || m.via === 'letter' || others.has(m.id)) continue;
     const answer = read(m, i);
     // The reply the node took off this message stays off (thread-answer-off.ts).
