@@ -10,7 +10,7 @@
  * Acknowledge go by each stored request, so none of them changes with a grouping. The union is between
  * requests: his messages that share a number are one request already, so a pointer on any of them speaks
  * for all of them. A pointer to a message that is not on this thread (moved, split off, never here), to
- * his own request, to a message that opened no request, or round in a circle joins nothing: that request
+ * his own request (to itself: it stands by itself, request-call.ts), to a message that opened no request, or round in a circle joins nothing: that request
  * is its own head, and the stored field stays. Pure, browser-safe.
  */
 
@@ -19,15 +19,16 @@ import { NO_REPLY } from './box-ref.js';
 import type { OnQuestion } from './thread-message-types.js';
 
 /** What this reads of his message. */
-export interface AskedMessage { id: string; req?: number; reqNode?: string; reactsTo?: unknown; sameAs?: string }
+export interface AskedMessage { id: string; req?: number; reqNode?: string; reactsTo?: unknown; sameAs?: string; asks?: string }
 
 const NO_HEADS: ReadonlyMap<string, string> = new Map();
 
 /** Each message of a question he asked in several requests, by id: the id of the first message of the request that heads it. Pure. */
 export function headsOf(messages: readonly AskedMessage[]): ReadonlyMap<string, string> {
   if (!messages.some((m) => m.sameAs !== undefined)) return NO_HEADS;
-  const requestOf = (m: AskedMessage) => `${m.reqNode ?? ''}#${m.req}`;
-  const asks = messages.filter((m) => m.req !== undefined && !m.reactsTo);
+  // His pick has no number of a request: with a title an agent gave it, it heads one as any message of his.
+  const requestOf = (m: AskedMessage) => (m.reactsTo ? m.id : `${m.reqNode ?? ''}#${m.req}`);
+  const asks = messages.filter((m) => (m.reactsTo ? !!m.asks : m.req !== undefined));
   const byId = new Map(asks.map((m) => [m.id, m]));
   const first = new Map<string, string>();
   const to = new Map<string, string>();

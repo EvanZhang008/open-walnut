@@ -144,15 +144,16 @@ describe('a call titles by the number of a message of his', () => {
     expect(titles(out)).toEqual(['Tulip depth | The wall bed', null, 'The hose', null])
     expect(withRequestCalls(out, calls), 'the same again').toBe(out)
   })
-  it('with no title, or a number that is on nothing there, nothing is written and the refusal holds the call that works', () => {
+  it('with no title, or only numbers that are on nothing there, nothing is written and the refusal holds the call that works; of a list, what can be is done', () => {
     for (const bad of [{ in: '#3' }, { in: '#3', title: ' ' }, { in: '#3', about: 'The hose' }]) expect(refusal(() => requestCallOf(bad))).toMatch(/^request: #3 is given no title, so nothing was written: send \{"in":"#3","title":/)
     for (const bad of [{ title: 'The hose' }, { in: 'new', title: 'The hose' }, 'x', { in: 0, title: 'x' }]) expect(refusal(() => requestCallOf(bad))).toMatch(/^request: in is the number of a message of his \("#18"\) or its id \(tm-\.\.\.\), not .*so nothing was written: send \{"in":"#18"/)
     expect(refusal(() => requestCallOf([]))).toContain('not 1 to')
-    const calls = requestCallOf([{ in: '#3', title: 'The hose' }, { in: '#9', title: 'Leaks' }])!
+    const calls = requestCallOf({ in: '#9', title: 'Leaks' })!
     expect(refusal(() => withRequestCalls(t, calls))).toBe('request: #9 is no message of his on th-00000000ab01 (his there: #1, #2, #3), so nothing was written: send thread_update {"id":"th-00000000ab01","request":{"in":"#3","title":"..."}}.')
     const other = { ...thread([{ id: 'm9', req: 9 }]), id: 'th-00000000ab02' } as OrgThread
     expect(refusal(() => withRequestCalls(t, calls, [t, other]))).toBe('request: #9 is on th-00000000ab02, not on th-00000000ab01, so nothing was written: send thread_update {"id":"th-00000000ab02","request":{"in":"#9","title":"..."}}.')
-    expect(refusal(() => withRequestCalls(t, requestCallOf([{ in: '#1', title: 'Depth' }, { in: '#2', title: 'Depth again' }])!))).toMatch(/#1 and #2 are one Request, which has one title, so nothing was written/)
+    // One that cannot be done stops no other: the first title of a Request stands, and one on nothing is left.
+    expect(titles(withRequestCalls(t, requestCallOf([{ in: '#1', title: 'Depth' }, { in: '#2', title: 'Depth again' }, { in: '#9', title: 'Leaks' }, { in: '#3', title: 'The hose' }])!))).toEqual(['Depth', null, 'The hose', null])
     expect(titles(t)).toEqual([null, null, null, null])
   })
 })
@@ -231,7 +232,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   it('a refused call writes nothing, and the lines added to older questions take a description by the same write', async () => {
     const before = JSON.stringify(await store.readThreads(NODE))
     const his = (await now()).messages as M[]
-    for (const door of [checkRequestCalls, writeRequestCalls]) await expect(door(NODE, id, requestCallOf([{ in: `#${his[0]!.req}`, title: 'Planting day' }, { in: '#77', title: 'Leaks' }])!)).rejects.toThrow('#77 is no message of his')
+    for (const door of [checkRequestCalls, writeRequestCalls]) await expect(door(NODE, id, requestCallOf([{ in: '#78', title: 'Planting day' }, { in: '#77', title: 'Leaks' }])!)).rejects.toThrow('#77 is no message of his')
     await expect(writeRequestCalls(NODE, 'th-0000000000ff', requestCallOf({ in: '#1', title: 'Leaks' })!)).rejects.toMatchObject({ code: 'no_thread' })
     expect(JSON.stringify(await store.readThreads(NODE))).toBe(before)
     const lines = [{ message: his[0]!.id, asks: 'Planting day', about: 'When the tulips go in' }]

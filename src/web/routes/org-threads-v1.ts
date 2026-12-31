@@ -18,11 +18,11 @@
  *                                                          additive: the few words of the thread it went into, for its head line, thread-went-words.ts)
  *   GET   /api/v1/tasks/:id/threads/:thread                { task_id, thread }  (one thread whole, its `shown` as above; reading marks nothing)
  *   POST  /api/v1/tasks/:id/threads/:thread/shown          { messages: [tm-…] } -> { seen }: the node was shown these replies of his whole (thread_get)
- *   POST  /api/v1/tasks/:id/threads/:thread/request-count  { request, as PATCH takes it } -> { before, after }: what that call would make of the card, counted; nothing is written
+ *   POST  /api/v1/tasks/:id/threads/:thread/request-count  { request, as PATCH takes it, or requests: a list, one call each } -> { before, after, also, refused }: what that would make of the card, counted; nothing is written
  *   POST  /api/v1/tasks/:id/threads                        { text, images?, imageRefs?, thread?, ask_id?, key? } -> file one of his messages
  *                                                          (`pressed_ago`, ms, additive, here and on PATCH: his page kept it while Walnut was away; 409 thread_changed when the card moved on since: core/org/held-press.ts)
  *   PATCH /api/v1/tasks/:id/threads/:thread                { title?, ask?, state?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, ask_owner?, reply?, options?, tasks?, add_tasks?, drop_tasks?, known?, close?, user_words?, close_why?, reopen?, snooze?, watch?, watch_at?, merge_into?, branch_of?, branch_name? }
- *                                                          (request: { in: "#18", title, about? } or a list of them titles his Requests and moves nothing else, all or none:
+ *                                                          (request: { in: "#18", title, about? } or a list of them titles his Requests and moves nothing else, as far as it can be done:
  *                                                          `request_done` says each; messages: ["#12"] puts those of his in it, with no `in` in a new one: core/org/request-call.ts)
  *                                                          (branch_of: the thread or named parent it branched from, "" takes it out: core/org/thread-layers.ts)
  *                                                          (merge_into a thread on a task above or below this one that keeps Threads: this
@@ -126,7 +126,7 @@ import { keepsThreads, threadsForEveryTask, threadsLeader, threadsOnNow } from '
 import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
 import type { ThreadWhere } from '../../core/org/thread-where.js'
 import { carriedRows, elsewhereThread, keptFromViewer, poppedIndex, poppedOne, threadsPopUpOn, threadWhereItLives, watchedBelow, wheresFor } from '../../core/org/thread-popup.js'
-import { checkRequestCalls, requestCallOf, requestDone, tryRequestCalls, writeRequestCalls } from '../../core/org/request-call.js'
+import { checkRequestCalls, requestCallOf, requestDone, tryRequestCalls, tryRequestGroups, writeRequestCalls } from '../../core/org/request-call.js'
 import { requestResponseNow } from '../../core/org/request-response-switch.js'
 import { requestsField } from '../../core/org/requests-served.js'
 import { withoutSaidAsk } from '../../core/org/ask-in-words.js'
@@ -1203,7 +1203,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   const items = snoozes ? { items: snoozes } : {}
   // Checked first and written last, so a call is refused whole. Alone, it tells no holder: no words of anyone's moved.
   const titledAt = [there?.node ?? task.id, id, titles ?? []] as const
-  if (titles) await checkRequestCalls(...titledAt)
+  const along = titles ? await checkRequestCalls(...titledAt) : []
   // user_words with no close, merge or read of his: they answer the decision that waits here (core/org/answer-said.ts). Refused, nothing of the call
   // is written; where none waits, all else of it is, and the answer says so: no words of the agent's are lost over one field too many.
   let unasked: string | undefined
@@ -1229,7 +1229,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     else if (!more) thread = (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === id)
   }
   const titleOnly = !!titles && !snoozes && !joinFor && !Object.keys(patch).length
-  const titlesDone = titles ? { request_done: requestDone(titles) } : {}
+  const titlesDone = titles ? { request_done: requestDone(titles, along) } : {}
   if (there) {
     // His words a close quotes are in this node's chat: they go under the thread it closes there (core/org/thread-elsewhere.ts).
     const elsewhere = await import('../../core/org/thread-elsewhere.js')
@@ -1396,10 +1396,10 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/shown', leaderOnly, route(as
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/request-count', leaderOnly, route(async (req, res) => {
   const task = await threadTask(req), id = await threadNowOf(req, task.id)
   if (!requestResponseNow()) throw new ThreadError('bad_input', 409, 'request: threads_request_response is off, so there is no Request to count.')
-  const calls = requestCallOf(body(req).request)
-  if (!calls) throw new ThreadError('bad_input', 400, 'request is what to count: {"title":"...","messages":["#12","#15"]}, or {"in":"#18","messages":["#12"]}.')
+  const b = body(req), groups = Array.isArray(b.requests) ? b.requests as unknown[] : undefined, calls = groups ? null : requestCallOf(b.request)
+  if (!groups && !calls) throw new ThreadError('bad_input', 400, 'request is what to count: {"title":"...","messages":["#12","#15"]}, or {"in":"#18","messages":["#12"]}; or requests: a list of them.')
   const there = await threadWhereItLives(task.id, id, false)
-  res.json({ task_id: task.id, ...await tryRequestCalls(there?.node ?? task.id, id, calls) })
+  res.json({ task_id: task.id, ...await (groups ? tryRequestGroups(there?.node ?? task.id, id, groups) : tryRequestCalls(there?.node ?? task.id, id, calls!)) })
 }))
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/undo', leaderOnly, route(async (req, res) => {
   const task = await nodeTask(req)

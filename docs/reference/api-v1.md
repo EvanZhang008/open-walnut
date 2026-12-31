@@ -1551,16 +1551,24 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
 - The title of a Request of his (additive, 2026-12-26, `threads_request_response`): `PATCH
   /api/v1/tasks/:id/threads/:thread { request: { in: "#18", title, about? } }`, or a list of 1 to 50 of them. `in` is the number of
   a message of his on that thread, in the Request to title; the answer carries `request_done`, a sentence for each. A closed
-  thread takes it and stays closed. No title, or a number that is no message of his there: `400 bad_input`, nothing of the call written, the message holds the call
+  thread takes it and stays closed. No title, or only numbers that are no message of his there: `400 bad_input`, nothing of the call written, the message holds the call
   that works; `409 bad_input` while the experiment is off. On a message it is `asks` and `asksAbout`; a Request with no `asks` on any
   message is drawn as his words, with no number.
+  `in` also takes the first post an agent opened the card with, by its number or its `rp-` id (2026-12-31).
   `messages: ["#12", "tm-..."]` (additive, 2026-12-30), 1 to 50 of his messages there: they go in the Request `in` is in, and `title` may be
-  left out; with no `in`, in a new one with that `title`, headed by the oldest of them. Only their place is written: no words, number, time,
-  read mark, decision or count moves. `400 bad_input` and nothing written where one of them is given two places, holds a titled Request with
-  others in it, or stands where the user put it himself. `POST /api/v1/tasks/:id/threads/:thread/request-count { request }` (additive,
-  2026-12-30) takes the same and writes nothing: `200 { task_id, before, after }`,
-  each `{ loose, requests, to_decide, to_read, unanswered }`: his messages in no Request, the Requests, the messages still his to decide or read,
-  and his that wait for an answer.
+  left out; with no `in`, in a new one with that `title`, headed by the oldest of them. A pick on a decision has no number of a Request: its
+  `tm-` id or its place on the card names it. Only their place is written: no words, number, time, read mark, decision or count moves, and every
+  message not named stays where it was (2026-12-31). The other line of a shared number goes along when one is named by its id, and so do a line
+  that asks nothing and a pick on a decision asked there: `request_done` names each and says why. A message given two places, one that opens a
+  titled Request with others in it, and one the user himself took out of that Request are not placed: the others are, and `request_done` says
+  which was not and why. A list is taken so too, titles included (2026-12-31; it was all or none). `400 bad_input` and nothing written where
+  nothing of the call can be done, or a new Request has no title.
+  `POST /api/v1/tasks/:id/threads/:thread/request-count { request }` (additive, 2026-12-30) takes the same and writes nothing:
+  `200 { task_id, before, after, also, refused }`, `before` and `after` each `{ loose, requests, to_decide, to_read, unanswered }`: his messages
+  in no Request, the Requests, the messages still his to decide or read, and his that wait for an answer; `also` (2026-12-31) the messages that
+  go along, each `{ group, message, why }`, and `refused` what would not be done, `{ group, message?, why }`; `group` is the place in the list,
+  from 1. `{ requests: [...] }` in place of `request` (2026-12-31), 1 to 50 of them, counts them as calls made one after the other: `after` is
+  what is left after all, and one of which nothing can be done is told in `refused` too.
 - Older threads to today's shape (additive, 2026-12-24): `POST /api/v1/org/threads-one-shape`, asked for by hand, never made
   by the server itself (`core/org/thread-one-shape-run.ts`). `{ dry_run: true }` answers the numbers and writes nothing;
   `{ dry_run_at, nodes? }` writes, `dry_run_at` being the `at` of a dry run of the last 30 minutes (`409 dry_run_first`

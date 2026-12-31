@@ -50,7 +50,7 @@ function linesOf(msgs: readonly Msg[]): ReadonlyMap<string, string | undefined> 
   const byId = new Map(msgs.map((m) => [m.id, m])), lines = new Map<string, string | undefined>();
   let before: string | undefined;
   for (const m of msgs) {
-    const box = [typedAt(msgs, m).re, m.sameAs].find((id) => id !== undefined && id !== m.id && byId.has(id));
+    const box = [m.sameAs, typedAt(msgs, m).re].find((id) => id !== undefined && id !== m.id && byId.has(id));
     if (m.asksNothing && !m.asks?.trim() && !hasWords(m)) lines.set(m.id, box ?? before);
     if (!m.reactsTo || box || lines.get(m.id)) before = m.id;
   }
@@ -68,7 +68,7 @@ function grouped(t: RequestThread, filed: RequestThread): { groups: RequestGroup
   const stored = new Set<string>();
   const asked = requestsOf(filed).map((r) => r.messageIds.filter((id) => !stored.has(id) && !!stored.add(id))).filter((ids) => ids.length > 0);
   // Words of his on their way are in no stored request yet: each is one of its own.
-  const each = [...asked, ...msgs.filter((m) => !stored.has(m.id) && !m.reactsTo).map((m) => [m.id])];
+  const each = [...asked, ...msgs.filter((m) => !stored.has(m.id) && (!m.reactsTo || m.asks)).map((m) => [m.id])];
   const byId = new Map(msgs.map((m) => [m.id, m]));
   const place = new Map(msgs.map((m, i) => [m.id, i]));
   // A line with nothing before it leans on the one after it, as any words of his no agent titled.
@@ -87,7 +87,8 @@ function grouped(t: RequestThread, filed: RequestThread): { groups: RequestGroup
     if (!own) g.times++;
   }
   for (const m of msgs) {
-    const place = lines.get(m.id) ?? (m.reactsTo && (placeOf(msgs, m) ?? m.re));
+    // His pick is where an agent put it, else in the Request that asked it.
+    const place = lines.get(m.id) ?? (m.reactsTo && !m.asks && (m.sameAs ?? placeOf(msgs, m) ?? m.re));
     if (place) [...groups.values()].find((g) => g.ids.includes(place))?.ids.push(m.id);
   }
   // Its title is stored on words that are its own.
@@ -173,7 +174,7 @@ export function drawnRequests(t: RequestThread, filed: RequestThread = t, titled
   const groups = withOpened((read?.groups ?? []).map((g) => ({ g, named: namedAs(g, byId) })), opened, t.messages as unknown as readonly Msg[], its);
   const held = new Set(groups.flatMap(({ g, named }) => (named.title ? g.ids : [])));
   // One that asks nothing is here where he typed it here, or where what is right before it is.
-  const taken = new Set(first ? [...first, ...typed.filter((id) => !held.has(id) || lines.has(id))] : []);
+  const taken = new Set(first ? [...first, ...typed.filter((id) => !held.has(id) || lines.has(id) || first.includes((byId.get(id) as { sameAs?: string }).sameAs ?? ''))] : []);
   if (first) for (const [id, to] of lines) if (to === undefined || taken.has(to)) taken.add(id);
   const own = first ? [...first, ...t.messages.flatMap((m) => (taken.has(m.id) && !first.includes(m.id) ? [m.id] : []))] : [];
   let n = first ? 1 : 0;
@@ -196,15 +197,18 @@ type Group = { g: RequestGroup; named: { title?: string; about?: string } };
 /** `groups` with those Requests among them, each by its time; words of his typed on a message of one, that no agent titled, are in it. */
 function withOpened(groups: Group[], opened: readonly Opened[], msgs: readonly Msg[], onPostToo: readonly ThreadReply[]): Group[] {
   if (!opened.length) return groups;
-  const at = new Map(msgs.map((m) => [m.id, m.at ?? ''])), post = new Set(onPostToo.map((r) => r.id)), own = new Set(opened.flatMap((o) => o.ids)), on = new Map(msgs.map((m) => [m.id, m.sameAs && own.has(m.sameAs) ? m.sameAs : post.has(m.replyTo?.id) ? m.replyTo!.id : typedAt(msgs, m).re])), taken = new Set<Group>();
+  const at = new Map(msgs.map((m) => [m.id, m.at ?? ''])), post = new Set(onPostToo.map((r) => r.id)), own = new Set(opened.flatMap((o) => o.ids)), put = new Map(msgs.flatMap((m) => (m.sameAs && own.has(m.sameAs) ? [[m.id, m.sameAs] as const] : []))), on = new Map(msgs.map((m) => [m.id, put.has(m.id) ? put.get(m.id) : m.sameAs === m.id ? undefined : post.has(m.replyTo?.id) ? m.replyTo!.id : typedAt(msgs, m).re])), taken = new Set<Group>();
   // A line typed on his own words there is of it too: asked until none is left.
   for (let more = true; more;) {
     more = false;
     for (const x of groups) {
-      const to = taken.has(x) || x.named.title ? undefined : opened.find((o) => x.g.ids.some((id) => o.ids.includes(on.get(id) ?? '')));
+      const to = taken.has(x) || (x.named.title && !x.g.ids.some((id) => put.has(id))) ? undefined : opened.find((o) => x.g.ids.some((id) => o.ids.includes(on.get(id) ?? '')));
       if (to) { to.ids.push(...x.g.ids); taken.add(x); more = true; }
     }
   }
+  // His pick put there is in no group of its own.
+  const grouped = new Set(groups.flatMap((x) => x.g.ids));
+  for (const [id, to] of put) if (!grouped.has(id)) opened.find((o) => o.ids.includes(to))!.ids.push(id);
   const out = groups.filter((x) => !taken.has(x));
   for (const o of [...opened].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) {
     const i = out.findIndex((x) => (at.get(x.g.ids[0]!) ?? opened.find((y) => y.id === x.g.ids[0])?.at ?? '') > o.at);

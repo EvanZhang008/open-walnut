@@ -36,7 +36,7 @@ export function goingOn(t: OrgThread, m?: Pick<Msg, 'id' | 'at'>): PlacedRequest
 export function requestNamed(t: OrgThread, n: number): PlacedRequest | undefined {
   const all = requestsOn(t), key = requestAt(new Edit(t), n)?.key;
   const his = key && (t.messages as readonly Msg[]).find((m) => askedKey(m) === key);
-  return (his && all.find((r) => r.ids.includes(his.id))) || all.find((r) => r.no === n);
+  return (his && all.find((r) => r.ids.includes(his.id))) || all.find((r) => r.no === n) || (!key && post(t)?.n === n ? all.find((r) => r.post) : undefined);
 }
 
 /** His message has its place: he typed it in a box or took it apart himself, an agent titled or placed it, or it asks nothing. Pure. */
@@ -45,9 +45,17 @@ export const hasPlace = (m: Msg): boolean => !askedKey(m) || !!(m.sameAs || m.fo
 /** `t` with his message `id` in Request `to`; itself where it is there, or where he took it, or a line of its request number, out of that Request. Pure. */
 export function withPlace(t: OrgThread, id: string, to: PlacedRequest): OrgThread {
   const e = new Edit(t), i = e.msgs.findIndex((m) => m.id === id), m = e.msgs[i], key = askedKey(m);
-  if (!m || to.ids.includes(id) || e.msgs.some((x) => (x === m || (key && askedKey(x) === key)) && x.apartFrom === to.head)) return t;
-  // Not a question asked again (`asksAgain`): only the place.
-  e.setMessage(i, { sameAs: to.head, asksAgain: [] });
+  if (!m || to.ids.includes(id) || e.msgs.some((x) => (x === m || (key && askedKey(x) === key)) && tookOut(x, to))) return t;
+  return putAt(t, id, to.head);
+}
+
+/** He took `m` out of Request `to` himself (request-apart.ts): the one act of his that no later placing moves. Typing in a box is none. Pure. */
+export const tookOut = (m: Msg, to: PlacedRequest): boolean => !!m.apartFrom && (m.apartFrom === to.head || to.ids.includes(m.apartFrom));
+
+/** `t` with his message `id` pointing at `head`, at itself where it is to stand by itself. `again`: what it asks again, none: only the place is said. Pure. */
+export function putAt(t: OrgThread, id: string, head: string, again: readonly string[] = []): OrgThread {
+  const e = new Edit(t);
+  e.setMessage(e.msgs.findIndex((m) => m.id === id), { sameAs: head, asksAgain: [...again] });
   return e.t;
 }
 

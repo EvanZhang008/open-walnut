@@ -13,7 +13,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
 import { writeWithinThread } from '../../../src/core/org/request-apart.js'
-import { requestCallOf, requestDone, tryRequestCalls, withRequestCalls, writeRequestCalls } from '../../../src/core/org/request-call.js'
+import { checkRequestCalls, requestCallOf, requestDone, tryRequestCalls, withRequestCalls, writeRequestCalls } from '../../../src/core/org/request-call.js'
 import { drawnRequests } from '../../../src/core/org/request-groups.js'
 import { resetLooseTold } from '../../../src/core/org/request-loose.js'
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
@@ -185,18 +185,21 @@ describe('messages placed by a call', () => {
     expect(await kept()).toEqual(was)
   })
 
-  it('all or none: a call that cannot be done writes nothing and says the call that works', async () => {
+  it('a call of which nothing can be done writes nothing and says the call that works; of several, what can be is done', async () => {
     await looseCard()
     const was = await kept(), t = was as OrgThread, [a, b] = [await no(1), await no(2)]
     const asked = (...calls: object[]) => () => withRequestCalls(t, requestCallOf(calls)!)
-    expect(asked({ title: 'Plant the tulips', messages: [a] }, { title: 'Other', messages: [a] })).toThrow(/given two places/)
     expect(asked({ in: a, messages: [b] })).toThrow(/in no Request yet/)
     expect(asked({ messages: [a] })).toThrow(/given no title/)
     expect(asked({ title: 'Plant the tulips', messages: ['tulips'] })).toThrow(/messages are numbers of his/)
     expect(asked({ title: 'Plant the tulips', messages: [] })).toThrow(/names 0 messages/)
     expect(asked({ title: 'Plant the tulips', messages: ['#9999'] })).toThrow(/no message of his/)
-    await expect(place({ title: 'Plant the tulips', messages: [a] }, { title: 'Other', messages: ['#9999'] })).rejects.toThrow()
+    await expect(place({ title: 'Plant the tulips', messages: ['#9998'] }, { title: 'Other', messages: ['#9999'] })).rejects.toThrow(/#9998 is no message of his.*#9999 is no message of his/)
     expect(await kept()).toEqual(was)
+    const calls = requestCallOf([{ title: 'Plant the tulips', messages: [a, '#9999'] }, { title: 'Other', messages: [a] }])!, done = await checkRequestCalls(node, id, calls)
+    expect(requestDone(calls, done)).toEqual([expect.stringMatching(/^#\d+ is in a Request of its own, titled "Plant the tulips"\. Not placed: #9999 is no message of his/), expect.stringMatching(/^Not done: #\d+ is given two places\.$/)])
+    await place({ title: 'Plant the tulips', messages: [a, '#9999'] }, { title: 'Other', messages: [a] })
+    expect(requests(await kept())[0]).toEqual(['Plant the tulips', [1]])
     expect(requestDone(requestCallOf([{ title: 'Plant the tulips', messages: ['#1', '#2'] }, { in: '#7', messages: ['#3'] }])!)).toEqual(['#1, #2 are in a Request of their own, titled "Plant the tulips".', '#3 is in the Request of #7.'])
   })
 })

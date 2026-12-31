@@ -18,6 +18,7 @@
  */
 import { askedTogether } from './request-groups.js';
 import { eachMessageRead } from './reads-nothing.js';
+import { saidAgain } from './same-question.js';
 import { unreadByNode } from './thread-requests-edit.js';
 import { unansweredOf, withOthers, type Status5Thread } from './thread-status5.js';
 import { reachedAt } from './thread-reply-standing.js';
@@ -74,6 +75,28 @@ export function keepAsWaited(e: Changing, before: RequestThread, at: string, rea
   if (!readTo) return;
   const out = new Set(withOthers(was)), still = new Set(unansweredOf(handedBack(e.t as Status5Thread)));
   each((m) => !m.passedAt && still.has(m.id) && !out.has(m.id) && reachedAt(m) <= readTo, { passedAt: at });
+}
+
+/** `ids` with every message of the same questions: of the same number, or that the agent said asks one of them again (same-question.ts saidAgain), either way. Pure. */
+function askedAsOne(t: RequestThread, ids: readonly string[]): ReadonlySet<string> {
+  const msgs = t.messages as unknown as readonly (His & { asksAgain?: readonly string[] })[], out = new Set(ids), number = (m: His): string => { const on = m.reactsTo ? null : requestOn(m as never); return on ? `${on.reqNode ?? ''}#${on.req}` : m.id; };
+  const joined = msgs.flatMap((m) => [...saidAgain(msgs as never, m as never), ...msgs.filter((x) => x !== m && number(x) === number(m)).map((x) => x.id)].map((to) => [m.id, to] as const));
+  for (let n = 0; ids.length && n !== out.size;) { n = out.size; for (const [a, b] of joined) if (out.has(a) || out.has(b)) out.add(a).add(b); }
+  return out;
+}
+
+/**
+ * `made`, which is `before` with his messages placed in other Requests (request-call.ts) at `at`, with the same ones waiting for an answer: where one
+ * stands is no answer to it. One that an answer of its new Request would stand for goes on waiting, noted as passed over with all the agent said
+ * ask the same (an answer to one stands for each of those); one whose answer
+ * is in the Request it was in needs none of its own Request any more. Pure.
+ */
+export function waitsAsBefore(before: RequestThread, made: RequestThread, at: string): RequestThread {
+  const owed = (t: RequestThread): Set<string> => new Set(unansweredOf(handedBack(t as unknown as Status5Thread)));
+  const was = owed(before), is = owed(made), lost = [...was].filter((id) => !is.has(id)), set = (t: RequestThread, ids: ReadonlySet<string>, to: { ownAnswer?: true; passedAt?: string }): RequestThread =>
+    (ids.size ? { ...t, messages: t.messages.map((m) => (ids.has(m.id) ? { ...m, ...to } : m)) } : t);
+  const kept = set(set(made, new Set(lost), { ownAnswer: true }), askedAsOne(made, lost), { passedAt: at });
+  return set(kept, new Set([...owed(kept)].filter((id) => !was.has(id))), { ownAnswer: undefined });
 }
 
 /** His questions on `t` that wait for the agent: by Request those that need an answer of their own (`away`: only ones out with a task are left), and those stored before that rule. */

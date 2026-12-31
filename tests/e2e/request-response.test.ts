@@ -151,7 +151,11 @@ describe('one question asked three times', () => {
     const stands = await stored(id), dry = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}/request-count`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ request: { in: '#2', messages: ['#6'] } }) })
     expect([dry.status, await dry.json()]).toEqual([200, expect.objectContaining({ before: expect.objectContaining({ requests: 4 }), after: expect.objectContaining({ requests: 3 }) })])
     expect(await stored(id)).toEqual(stands)
-    for (const [bad, why] of [[{ in: '#6' }, '#6 is given no title'], [[{ in: '#5', title: 'Pots' }, { in: '#99', title: 'x' }], '#99 is no message of his']] as const) {
+    // Several are counted as a whole, with what would be refused by its number.
+    const all = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}/request-count`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requests: [{ in: '#2', messages: ['#6'] }, { in: '#2', messages: ['#99'] }, { in: '#3', messages: [ids[0]] }] }) })
+    expect([all.status, await all.json()]).toEqual([200, expect.objectContaining({ after: expect.objectContaining({ requests: 3, loose: 0 }), refused: [{ group: 2, message: '#99', why: expect.stringContaining('#99 is no message of his') }] })])
+    expect(await stored(id)).toEqual(stands)
+    for (const [bad, why] of [[{ in: '#6' }, '#6 is given no title'], [[{ in: '#98', title: 'Pots' }, { in: '#99', title: 'x' }], '#98 is no message of his']] as const) {
       const no = await patch(bad, { latest: 'Never written' })
       expect([no.status, no.body]).toEqual([400, expect.stringContaining(`request: ${why}`)])
     }
