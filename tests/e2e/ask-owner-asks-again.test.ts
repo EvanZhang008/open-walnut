@@ -384,8 +384,9 @@ describe('a task that may not be told the words of the other', () => {
     await onHim(follower)
     const question = await sameAskQuestionFor(follower.id)
     const why = question.split('\n').find((l) => l.startsWith('You had left this decision to')) ?? ''
-    expect(why).toBe(`You had left this decision to task ${keeper.id} (task_get ${keeper.id} reads it). That task asks him nothing now, so your own ask is before him again: keep it only if you still need it.`)
-    expect(await reads(why, follower)).toContain('digging the next bed')
+    // The keeper keeps its threads from it: its id alone, no call that would read none of its ask, nor what it asks now.
+    expect(why).toBe(`You had left this decision to task ${keeper.id}, which keeps its threads private: whether it still asks him that is not known here, so your own ask is before him again: keep it only if you still need it.`)
+    expect(why).not.toContain('task_get')
   })
 })
 

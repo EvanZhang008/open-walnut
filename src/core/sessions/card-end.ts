@@ -236,7 +236,9 @@ export async function pointerEndLine(task: Task | null | undefined): Promise<str
     if (task.user_status?.state !== 'needs') return '';
     const all = await (await import('../task-manager.js')).taskStoreSnapshot();
     const owner = all.find((t) => t.id === ref.taskId);
-    return (await import('./owner-answered.js')).ownerEndLine(ref, owner, await mayBeTold(task, ref.taskId, [], all));
+    // A task that keeps its threads from this one is told its id alone (keptFromIn): no call would read its ask.
+    const kept = !!owner && keptFromIn(task.id, owner.id, undefined, tasksByIdOf(all));
+    return (await import('./owner-answered.js')).ownerEndLine(ref, owner, await mayBeTold(task, ref.taskId, [], all), kept);
   }
   if (!ref.thread) return '';
   const [{ taskStoreSnapshot }, { readThreads }, { goneOn }] = await Promise.all([import('../task-manager.js'), import('../org/threads-store.js'), import('../org/card-pointer.js')]);

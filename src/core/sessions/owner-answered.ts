@@ -28,11 +28,17 @@ const APART: Readonly<Record<NonNullable<DecisionPointer['apart']>, string>> = {
   ended: 'asked him something else since, which ended before it was read whether that was yours',
 };
 
-/** Why its own ask is on him, for a task whose pointer to another task holds no more and that was not told (card-end.ts pointerEndLine). `named`: it may be told that task's title (mayBeTold); else its id, with the call that reads it. Pure. */
-export function ownerEndLine(ref: DecisionPointer, owner: Pick<Task, 'id' | 'title' | 'user_status'> | undefined, named: boolean): string {
+/**
+ * Why its own ask is on him, for a task whose pointer to another task holds no more and that was not told (card-end.ts
+ * pointerEndLine). `named`: it may be told that task's title (mayBeTold); else its id, with the call that reads it;
+ * `kept`: that task keeps its threads from this one (org/thread-kept-from.ts), so the call would read none of its ask:
+ * its id alone, and what it asks now is not said either. Pure.
+ */
+export function ownerEndLine(ref: DecisionPointer, owner: Pick<Task, 'id' | 'title' | 'user_status'> | undefined, named: boolean, kept = false): string {
   const END = 'so your own ask is before him again: keep it only if you still need it.';
   // Whatever it asked him before that: a task that is gone asks nothing now.
   if (!owner) return `You had left this decision to task ${ref.taskId}, which is gone, ${END}`;
+  if (kept) return `You had left this decision to task ${owner.id}, which keeps its threads private: whether it still asks him that is not known here, ${END}`;
   const who = named ? `"${quoted(owner.title, 80)}" (${owner.id})` : `task ${owner.id} (task_get ${owner.id} reads it)`;
   // It may well ask him the same in other words: the session reads that, no code does.
   const asks = ref.apart ? APART[ref.apart] : owner.user_status?.state === 'needs' ? 'asks him in other words, or something else, now' : 'asks him nothing now';
