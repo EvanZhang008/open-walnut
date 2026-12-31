@@ -520,8 +520,29 @@ its own), through its own routes, over its copies and its journal:
 - a task's `execution` reads the companion's copy of the Mac's sessions, the one the session list reads
   (`companion-sessions.ts` copiedSessionsOf), and a turn a person stopped from the phone is laid over that copy
   and the task's stored status until something newer is known (`stopped-turns.ts`).
-Starting a new session there and stopping one still wait for the Mac. Every other host gets what it got.
+Starting a new session there waits for the Mac but for the next paragraph. Every other host gets what it got.
 E2E: `tests/e2e/companion-own-machine-ops-e2e.test.ts` (a new `host` row with no case there fails).
+
+**A task's session starts on the companion's own machine while the companion leads** (experiment
+`companion_starts_sessions`, off by default, on top of `companion_own_machine`; `src/core/leader/start-here.ts`,
+over the rules every host's server decides a start by, `src/replica/start-core.ts`). For a session on that
+machine (`task_create`, `task_start`) and for the person (`POST /api/v1/tasks/:id/start`):
+- the companion holds the task first; a start it keeps for the Mac already stays kept, and it asks for none
+  itself. Then `leader.start` (capability `leader-start-v1`, `src/providers/leader-start-core.ts`) with a session id made
+  from the start's op id and the task, so the same start asked again, also after a restart of either
+  side, is the same session; the process manager checks the lead, its own machine, the live session
+  limit and the task's sessions in one step, writes its pending file, starts the CLI and journals the
+  `session` record the Mac takes over (`run: 'task'`). A task has that record or a kept start, never both;
+- it asks for a Mac that says it can take one over (`task-start-companion` in its drains) and a machine with
+  room. Else, when nothing was started for sure, a session's start is kept for the Mac with why
+  (`kept_why`), and a person's is refused with why. No clear answer: `start_unconfirmed`, never kept and
+  never to be asked again under another id;
+- the mode is never looser than the session's that asks; one that is not known is `default`;
+- `leader.sessions` lists what runs there until the Mac's copy names it (`src/core/leader/own-started.ts`, joined in
+  `src/core/companion-sessions.ts` alone), so the phone sees it, writes to it and stops it.
+A session whose record the Mac leaves waiting for its task goes on being answered on its machine, by its own
+calls alone (`follower-entry-core.ts` mayWrite). Twins: `tests/integration/leader-start-twins.test.ts`; both journal orders on real
+servers: `tests/e2e/companion-starts-handover-e2e.test.ts`.
 
 **A write nothing can take while the leader is away is held for it, not refused.** The daemon keeps
 it in the host's journal as an `op` record under the call's own id (`held-<call id>`; a retry meets the
@@ -823,7 +844,10 @@ their end, asked for after the record came, with the task still not here (`offli
 the companion says in each drain answer how many task writes its queue holds, `taskQueue`; an older one
 says nothing, which is not "none"). Until then nothing is acked or ended, and after about 20 minutes one
 letter says that the session waits and for what. A session whose task's create this same host still
-holds (its maker waits for a task of its own) waits for that create, whatever the companion says. With no
+holds (its maker waits for a task of its own) waits for that create, whatever the companion says. A
+companion set up anew has a journal of its own (`journalId` in each drain answer, kept beside the journal):
+its empty answer ends no session whose record is older than the first read of it, and the letter says that
+what the one before it held may not come; that wait has no end of its own. With no
 companion, or once it is turned off, the wait runs out after about 20 minutes.
 Then, and for any refused run, its process is asked to end through its owner (again a few times when the
 host gives no answer) and the letter says how to go on from its conversation.

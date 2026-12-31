@@ -180,7 +180,7 @@ export const REVOKED_REACH: Readonly<Record<string, Reach>> = {
   ...rows(NOT_THIS_LINK, words(`follower.hello follower.status follower.report follower.sessions follower.slice follower.send follower.permission
     follower.op follower.peer follower.pending follower.triggers follower.trigger.test follower.gateway
     follower.trigger.deliver follower.start session.launch session.control session.permission
-    session.message stt bridge.peer leader.witness leader.deliver leader.settings leader.control`), 'cmd:'),
+    session.message stt bridge.peer leader.witness leader.deliver leader.settings leader.control leader.start leader.sessions`), 'cmd:'),
   ...rows(TRIGGER_ANSWER, words(`triggers.ack triggers.claim`), 'cmd:'),
 
   'op:subagent_run': refused('a subagent there, before any copy of the caller\'s work goes', 'src/core/subagents/registry.ts', 'export async function startLightSubagent('),

@@ -19,7 +19,7 @@ import crypto from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
 import { LEADER_START_CAPABILITY } from '../../providers/leader-core.js'
-import { hostOrigin } from '../../lib/caller-origin.js'
+import { fromHost } from '../hosts/session-host-origin.js'
 import type { ExperimentalFeatureId } from '../experimental.js'
 import type { StartCaller } from '../sessions/delegated-mode.js'
 import { sessionExistsWords } from '../sessions/one-session-per-task.js'
@@ -144,6 +144,9 @@ const send: StartCoreDeps<CompanionWrite>['send'] = async (w, { sid, taskId, tex
   const { getBackupLeader } = await import('./backup-leader.js')
   const lead = (await getBackupLeader())?.leadFor(CLOUD_BOX_HOST_ALIAS)
   if (!lead) return needsLeaderAnswer('not_leading', 'The cloud companion does not lead this machine right now; nothing was sent.')
+  // Never behind the back of a host that judges its sessions itself (session-channel/host-judged-direct.ts).
+  const { directToDaemonAllowed } = await import('../session-channel/host-judged-direct.js')
+  if (!(await directToDaemonAllowed(sid, 'leader.deliver'))) return needsLeaderAnswer('target_host_judged', 'That session is run by its own host, which is not reachable through the cloud companion right now; nothing was sent. Try again in a minute.')
   const { bridgeRequest, BridgeOfflineError } = await import('../../web/ws/bridge-registry.js')
   try {
     const r = await bridgeRequest(CLOUD_BOX_HOST_ALIAS, 'leader.deliver', { walnutId: lead.walnutId, epoch: lead.epoch, delivery: {
@@ -226,7 +229,7 @@ export async function startOnOwnMachine({ ref, body, req }: OwnStartRequest): Pr
   const trust = requestCaller(req)
   const person = !trust.callerSid && !trust.callerUnproven && !trust.callerJob
   // A session counts by the link its call came through, never by a name it gives.
-  const own = !!trust.callerSid && !trust.outside && requestOrigin(req) === hostOrigin(CLOUD_BOX_HOST_ALIAS)
+  const own = !!trust.callerSid && !trust.outside && await fromHost(CLOUD_BOX_HOST_ALIAS, requestOrigin(req))
   if (!person && !own) return null
   const task = await startsOnOwnMachine(ref)
   if (!task) return null
