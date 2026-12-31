@@ -3782,6 +3782,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/v1', (await import('./routes/thread-one-shape-v1.js')).threadOneShapeV1Router)
   // What the thread reminder's next pass would send, counted and never sent (core/org/thread-note-count.ts).
   app.use('/api/v1', (await import('./routes/thread-note-count-v1.js')).threadNoteCountV1Router)
+  // The cards closed over an answer nobody had read, counted and never touched (core/org/thread-closed-unread.ts).
+  app.use('/api/v1', (await import('./routes/thread-closed-unread-v1.js')).threadClosedUnreadV1Router)
   // A thread's message fields set by id: a reply's TL;DR, reply-to, snooze, the artifacts (core/org/thread-message-numbers.ts).
   app.use('/api/v1', (await import('./routes/thread-items-v1.js')).threadItemsV1Router)
   // The plain line of a question asked before threads_request_response, added later (core/org/request-asks-fill.ts).

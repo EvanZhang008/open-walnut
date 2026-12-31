@@ -289,6 +289,8 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   { method: 'POST', pattern: '/api/v1/thread-benchmark/run', away: 'needs-leader', why: 'threads_need_leader' },
   // What the thread reminder would send next is counted from the threads, on the leader only (core/org/thread-note-count.ts).
   { method: 'GET', pattern: '/api/v1/thread-note-count', away: 'needs-leader', why: 'threads_need_leader' },
+  // The cards closed over an answer nobody had read are counted from the threads, on the leader only (core/org/thread-closed-unread.ts).
+  { method: 'GET', pattern: '/api/v1/thread-closed-unread', away: 'needs-leader', why: 'threads_need_leader' },
   // WP5 copies: the conversation lists, routines, prefs, favorites and the config
   // read from this replica's copies while away (the default read row). Only the
   // lists are copied, never a conversation body: a body read is the Mac's.
