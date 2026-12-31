@@ -575,7 +575,7 @@ const BODY_CONTEXTS: Record<string, { reads: number; why: string }> = {
   'RouteShownContext.ts#0': { reads: 1, why: 'Home\'s shown flag: read only while this panel is full screen or its phone layer is up (`use` on that branch), when it does hide and show with its page' },
   'RouteShownContext.ts#1': { reads: 8, why: 'Home\'s shown signal, one object for the page\'s life: watched, never drawn for' },
   'TaskUndoContext.tsx#0': { reads: 1, why: 'the undoable task actions: a memo of callbacks that never change' },
-  'TasksContext.tsx#2': { reads: 5, why: 'the task rows store, one object for the app\'s life: the body hears its own task from it' },
+  'TasksContext.tsx#2': { reads: 6, why: 'the task rows store, one object for the app\'s life: the body hears its own task from it' },
   'file-open-host.ts#0': { reads: 1, why: 'the way a file opens beside the page around the panel: set by where it mounts, one callback for that page\'s life' },
   'notification-context.ts#1': { reads: 2, why: 'the notification actions, one object for the app\'s life; the toasts and the feed are another context, which the body does not read' },
   'phone-layer-scope.ts#0': { reads: 3, why: 'the phone layer the panel sits in: set by where it mounts (read by each layer it adds: its own, an open view, the chat over the Threads)' },
@@ -618,6 +618,8 @@ const HISTORY_CONTEXTS: Record<string, { reads: number; why: string }> = {
  * read by card-rows.ts), asked by the ids of this chat's own cards: another chat's answer changes nothing here.
  * 2026-12-27: the lines about takes that became no message (web/src/voice/unsent-lines.ts shownIn), asked by
  * this chat's own session id: a line of another chat gives this one the same array.
+ * 2026-12-31: why this panel's own pod sends nothing in (web/src/components/pods/PodWakingLine.tsx),
+ * read from its own task's row and its own host's link.
  */
 const BODY_STORES: Record<string, number> = {
   '(body)': 26,
@@ -635,6 +637,7 @@ const BODY_STORES: Record<string, number> = {
   'usePanelView>useView': 1,
   'usePhoneLayerWithBar': 9,
   'usePhoneLayerWithBar>usePhoneOverlay': 6,
+  'usePodLineSaysWhy': 2,
   'usePureLeaderRow': 1,
   'usePureLeaderRow>useAutoLeads': 1,
   'useResolvedSessionRecord': 1,
@@ -660,6 +663,8 @@ const HISTORY_STORES: Record<string, number> = {
   'useCardRows': 2,
   'useChatCardsOn': 1,
   'useChatCardsOn>useChatCardsView>useView': 1,
+  // Whether a find over the whole page wants every row (older-rows-rest.ts): true only on a chat that owes some, which then draws them.
+  'useOlderRowsWanted': 1,
   'useReleaseOffscreenLayers': 1,
   'useSessionStream': 3,
   'useThreadMapLayout>useThreadMapCollapsed': 1,

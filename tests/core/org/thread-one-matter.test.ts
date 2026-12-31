@@ -69,8 +69,12 @@ describe('a new decision about the matter is asked on its card', () => {
     // A card that never asked him takes it (its result kept under the question, above).
     expect(returnLack(card('th-k3'), patch, 'task:node-garden', true)).toBeNull()
   })
-  it('a decision still waiting on him is never written over', () => {
+  // Never written over: it is stored beside the one that waits (two-questions-one-request.test.ts), but a letter's own buttons answer the letter alone.
+  it('another decision goes on the card of one still waiting on him, unless that one is a letter with live buttons', () => {
     const waiting = { ...asked, state: 'needs' as const, options: [{ id: 'o1', label: 'Larch' }, { id: 'o2', label: 'Oak' }] } as OrgThread
-    expect(returnLack(waiting, { ...patch, options: [{ label: 'Small' }, { label: 'Large' }] } as never, 'task:node-garden', false)).toBe('new')
+    const other = { ...patch, options: [{ label: 'Small' }, { label: 'Large' }] } as never
+    expect(returnLack(waiting, other, 'task:node-garden', false)).toBeNull()
+    const letter = { id: 'lt-seed-tray', task: 'node-garden', options: [{ id: 'o1', label: 'Larch' }, { id: 'o2', label: 'Oak' }] }
+    expect(returnLack({ ...waiting, letter } as OrgThread, other, 'task:node-garden', false)).toBe('new')
   })
 })

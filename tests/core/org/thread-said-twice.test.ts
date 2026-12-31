@@ -75,9 +75,9 @@ describe('a new question', () => {
     t.messages[0].replies.push({ name: 'A2', at: at(100), filedAt: at(100), kind: 'answer', text: PART, from: 'answer' })
     expect(nodes(again(t)).map((r) => r.kind)).toEqual(['ask', 'answer', 'ask'])
   })
-  it('other words: the one before is over', () => {
+  it('other words: another question, and the one before, not answered, waits on', () => {
     const t = again(put(), { ask: 'Which colour for the gate?', reply: 'Which colour for the gate?' })
-    expect(nodes(t).map((r) => [r.text, r.acted?.how])).toEqual([[Q, 'legacy'], ['Which colour for the gate?', undefined]])
+    expect(nodes(t).map((r) => [r.text, r.acted?.how])).toEqual([[Q, undefined], ['Which colour for the gate?', undefined]])
   })
 })
 
