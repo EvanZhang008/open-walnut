@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { questionKey } from '../../web/src/components/org/one-card-still'
 import { keepNames, type Shown } from '../../web/src/components/org/one-card-things'
 import { draftHolds, moveDraft, shownDraft, writeDraft } from '../../web/src/utils/drafts'
 import { KEPT_ATTACHMENTS_PREFIX, sendingKept } from '../../web/src/utils/kept-attachments-key'
@@ -63,4 +64,8 @@ describe('a draft moved to another field (moveDraft)', () => {
     } finally { sendingKept.delete('draft:a') }
     expect(draftHolds('draft:a')).toBe(true)
   })
+})
+
+it('a question goes by one line, whatever its words: the foot keeps a row of each by such names', () => {
+  expect(questionKey({ ask: 'One line\nand another', needsAt: '2026-12-30T10:00:00Z' })).toBe('One line and another 2026-12-30T10:00:00Z')
 })

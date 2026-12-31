@@ -14,7 +14,7 @@ type Box = CardBox<OrgThreadMessage>;
 const piecesOf = (b: Box) => { const { before, after } = besideOwn(b); return [...before, ownWords(b), ...after].filter((p) => !!p.text?.trim()); };
 
 /** One question kept open beside a thread's own, as the thread asks it (thread-decided.ts askedAs). */
-export const questionKey = (t: Pick<OrgThread, 'ask' | 'needsAt'>): string => `${t.ask ?? ''}\n${t.needsAt ?? ''}`;
+export const questionKey = (t: Pick<OrgThread, 'ask' | 'needsAt'>): string => `${(t.ask ?? '').replace(/\s+/g, ' ')} ${t.needsAt ?? ''}`;
 
 /** Something in `c` waits on him yet, his presses here (`stay`) and the questions he answered here (`gave`) aside. Pure. */
 export function waitsStill(c: Conversation, stay: Stay | undefined, gave: ReadonlySet<string>): boolean {

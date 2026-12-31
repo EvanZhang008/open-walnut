@@ -218,6 +218,11 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(at(page, 'one-card-unheard')).toContainText(BEDS)
     await still(page, '9-not-heard', w)
     expect((await words(BEDS)).join('\n')).not.toContain('Voice')
+    // One slip lets go of no recording: Discard is taken back by one press.
+    await at(page, 'one-card-unheard-drop').click()
+    await expect(at(page, 'one-card-unheard')).toContainText('Discarded')
+    await at(page, 'one-card-unheard-undo').click()
+    await expect(at(page, 'one-card-unheard')).toContainText('Not sent')
     engine.fail = false
     await at(page, 'one-card-unheard-retry').click()
     await expect.poll(async () => (await words(BEDS)).at(-1)).toBe(`${TYPED} ${FULL}`)
@@ -544,5 +549,29 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(at(page, 'one-card-over')).toContainText('Closed meanwhile')
     await expect(thing(page)).toContainText('The gate wants a lock.')
     await still(page, 'r-stands', w)
+    // He pressed on it with the pointer: its keys are the card's still, once it is out of use.
+    await page.keyboard.press('Enter')
+    await expect(thing(page)).not.toContainText('The gate wants a lock.')
+
+    // A long one he comes back to twice: the words never show through its choices, and his first choice picked again is a choice.
+    await at(page, 'org-threads-card-request').click()
+    const text = `What grows on the south wall?\n\n${Array.from({ length: 14 }, (_, n) => `Bed ${n + 1}: every plant in it is alive, and the straw over it stays on until the nights are warm again.`).join('\n\n')}`
+    await nodeOpens(request, l.id, { title: 'The south wall', text, state: 'needs', options: [{ id: 'a', label: 'A pear' }, { id: 'b', label: 'A vine' }], user_kind: 'user_own', user_kind_why: 'The test plays a decision only the user makes' })
+    const wall = () => thing(page).getByText('What grows on the south wall?')
+    await expect(async () => { if (!(await wall().count())) { await page.keyboard.press('ArrowRight'); await framesDrawn(page, 4) } expect(await wall().count()).toBeGreaterThan(0) }).toPass({ timeout: 20_000 })
+    for (const [n, label] of ['A pear', 'A vine', 'A pear'].entries()) {
+      const pick = options(page).filter({ hasText: label })
+      await expect(pick).toBeEnabled()
+      await pick.click()
+      await expect(at(page, 'one-card-did')).toContainText(`Chose ${label}`)
+      await expect(wall()).toHaveCount(0)
+      if (n === 2) break
+      await at(page, 'one-card-back').last().click()
+      await expect(wall()).toBeVisible()
+      await framesDrawn(page, 8)
+      const ground = await thing(page).locator('.org-thread-box-choices[data-pins]').first().evaluate((el) => ({ at: getComputedStyle(el).position, ground: getComputedStyle(el).backgroundColor }))
+      if (ground.at === 'sticky') expect(ground.ground).not.toMatch(/, 0\)$|transparent/)
+      if (n === 0) await still(page, 't-back-long', w)
+    }
   })
 })

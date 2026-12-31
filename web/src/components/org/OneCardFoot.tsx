@@ -10,11 +10,12 @@ import { useAckStaysOf } from './ack-stay-store';
 import { ackWaits, decisionWaits, onAckWaits, useAckWaits, useDecisionWaits } from './ack-grace';
 import type { Shown } from './one-card-things';
 import { ACK_WORD, CHOSE_WORD, REPLIED_WORD, SNOOZED_WORD } from './stay-words';
-import { dropUnheard, heldUntil, keptWrites, onKeptChange, retryUnheard, unheardWrites, type KeptWrite } from '@/api/kept-writes';
+import { dropUnheard, heldUntil, onKeptChange, retryUnheard, unheardWrites, type KeptWrite } from '@/api/kept-writes';
 import { clipOf, type KeptVoice } from '@/voice/kept-voice';
 import type { OrgThread } from '@/api/org-threads';
-import { discardDraft, draftNow, onDraftKeys, shownDraft } from '@/utils/drafts';
-import { unsentOn } from './thread-box-draft';
+import { discardDraft, draftNow, onDraftKeys, shownDraft, writeDraft } from '@/utils/drafts';
+import { cardDraftKey, unsentOn } from './thread-box-draft';
+import { useVoiceSent } from './voice-sent';
 
 /** What he did last here. */
 export interface Did { /** What it says he did, where no press of a box does. */ say?: string; /** An Acknowledge of a question beside the thread's own, which waits still (ack-grace.ts). */ grace?: string; /** The thing as he left it, for the way back to it. */ was: Shown; /** One row each: the thing's id, and for a part of it that part. */ key: string; id: string; /** A part of it, the rest still waited. */ part?: true; thread: string; name: string; ack: string | undefined; /** What it said as he did it: the list lets go of that after a minute. */ word: string; /** What it said he chose before that: said again once he takes it back. */ had?: string; /** When (ms). */ at: number; /** He wrote; else he pressed. */ sent?: true; /** The press that waits before it goes (kept-writes.ts claimHold). */ hold?: string; /** It did not go, and is in the line again. */ failed?: true }
@@ -46,17 +47,11 @@ function DidOne({ d, here, changed, onBack }: { d: Did; changed: boolean; /** A 
   return (
     <div className="one-card-did-one" data-thing={d.id}>
       <span className="one-card-did-words" title={[d.name, d.was.part, said].filter(Boolean).join(', ')}><b className="one-card-did-name">{d.name}</b>{said && <span className="one-card-did-what">{`\u00a0\u00b7 ${said}`}</span>}</span>
-      {changed && (until !== null || waits) && <span className="one-card-did-changed" data-testid="one-card-changed">Changed since</span>}
+      {changed && (until !== null || waits) && <span className="one-card-did-changed" data-testid="one-card-changed" title="Something was said on it since">Changed</span>}
       {until !== null && <span className="one-card-did-goes" data-testid="one-card-goes">{`goes out in ${Math.max(1, Math.ceil((until - now) / 1000))} s`}</span>}
       {(!here || undo || waits || until !== null) && <button type="button" className="btn btn-sm btn-link" data-testid="one-card-back" onClick={() => onBack(d)}>{undo || waits || until !== null ? 'Undo' : 'Back'}</button>}
     </div>
   );
-}
-
-/** What became of the voice he sent on `thread`: still on its way to being words, or not heard; none: it went, or he typed. */
-export function useVoiceSent(thread: string | undefined): 'way' | 'unheard' | '' {
-  const now = () => { const w = thread ? keptWrites().filter((x) => x.thread === thread && x.voice).pop() : undefined; return !w ? '' : w.unheard ? 'unheard' : 'way'; };
-  return useSyncExternalStore(onKeptChange, now, now);
 }
 
 /** The words of one that was heard and then refused. */
@@ -64,19 +59,35 @@ const wordsIn = (w: KeptWrite): string => { const b = w.body ?? {}; const x = b.
 
 const unheardNow = (): string => unheardWrites().filter((w) => !!w.thread).map((w) => w.id).join(' ');
 
+/** The recording goes; what he typed beside it goes back to the thread's own field, not sent. */
+function letGo(id: string): void {
+  const w = unheardWrites().find((x) => x.id === id);
+  if (!w) return;
+  const typed = [w.voice?.before, w.voice?.after].map((x) => x?.trim()).filter(Boolean).join(' '), key = cardDraftKey(w.thread!);
+  if (typed) writeDraft(key, [shownDraft(key).trim(), typed].filter(Boolean).join('\n'));
+  dropUnheard(id);
+}
+
 /** Messages said and sent whose voice could not be made words: each stays, with its recording, till he hears it again or lets it go. */
 export function UnheardVoices({ nameOf, onOpen, only }: { /** Those said so far: a new one comes with the next card, for it would move what he reads. */ only?: ReadonlySet<string> | null; /** The thread's name; undefined: it is not one of this list. */ nameOf: (thread: string) => string | undefined; onOpen: (thread: string) => void }) {
   useSyncExternalStore(onKeptChange, unheardNow, unheardNow);
+  // Let go of with the next card, or as he leaves: till then one press has it back.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set()), going = useRef(gone);
+  going.current = gone;
+  useEffect(() => () => { for (const id of going.current) letGo(id); }, []);
+  const drop = (id: string, on: boolean) => setGone((g) => { const next = new Set(g); if (on) next.add(id); else next.delete(id); return next; });
   const all = unheardWrites().filter((w) => w.thread && nameOf(w.thread) !== undefined && (!only || only.has(w.id)));
   return all.length === 0 ? null : (
     <ul className="one-card-unheard" data-testid="one-card-unheard">
       {all.map((w) => (
         <li key={w.id} data-thread-id={w.thread}>
-          <span className="one-card-unheard-name" title={w.unheard!.why}><b>{nameOf(w.thread!)}</b> {'\u00b7'} {w.voice ? 'Your voice could not be turned into words. Not sent.' : `Not sent: \u201c${wordsIn(w)}\u201d`}</span>
-          <button type="button" className="btn btn-sm btn-link" onClick={() => onOpen(w.thread!)}>Open</button>
-          {w.voice && <PlayClip voice={w.voice} />}
-          <button type="button" className="btn btn-sm" data-testid="one-card-unheard-retry" onClick={() => { void retryUnheard(w.id)?.catch(() => undefined); }}>Try again</button>
-          <button type="button" className="btn btn-sm btn-link" data-testid="one-card-unheard-drop" onClick={() => dropUnheard(w.id)}>Discard</button>
+          <span className="one-card-unheard-name" title={w.unheard!.why}><b>{nameOf(w.thread!)}</b> {'\u00b7'} {gone.has(w.id) ? 'Discarded' : w.voice ? 'Your voice could not be turned into words. Not sent.' : `Not sent: \u201c${wordsIn(w)}\u201d`}</span>
+          {gone.has(w.id) ? <button type="button" className="btn btn-sm btn-link" data-testid="one-card-unheard-undo" onClick={() => drop(w.id, false)}>Undo</button> : <>
+            <button type="button" className="btn btn-sm btn-link" onClick={() => onOpen(w.thread!)}>Open</button>
+            {w.voice && <PlayClip voice={w.voice} />}
+            <button type="button" className="btn btn-sm" data-testid="one-card-unheard-retry" onClick={() => { void retryUnheard(w.id)?.catch(() => undefined); }}>Try again</button>
+            <button type="button" className="btn btn-sm btn-link" data-testid="one-card-unheard-drop" onClick={() => drop(w.id, true)}>Discard</button>
+          </>}
         </li>
       ))}
     </ul>
@@ -99,7 +110,7 @@ export function LeftWords({ of, onOpen }: { of: readonly OrgThread[]; onOpen: (t
     <ul className="one-card-unheard one-card-left" data-testid="one-card-left-words">
       {shown.map((t) => (
         <li key={t.id} data-thread-id={t.id}>
-          <span className="one-card-left-name" title={`${t.title}: ${wordsLeft(t.id)}`}><b>{t.title}</b> {'\u00b7'} {gone.has(t.id) ? 'Discarded' : <>{t.closed ? 'Closed meanwhile. ' : ''}<span className="one-card-left-not">Not sent</span>: {wordsLeft(t.id)}</>}</span>
+          <span className="one-card-left-name" title={`${t.title}: ${wordsLeft(t.id)}`}><b>{t.title}</b><span className="one-card-left-said">{'\u00b7'} {gone.has(t.id) ? 'Discarded' : <><span className="one-card-left-not">Not sent</span>: {wordsLeft(t.id)}{t.closed ? ' \u00b7 Closed meanwhile' : ''}</>}</span></span>
           {gone.has(t.id) ? <button type="button" className="btn btn-sm btn-link" data-testid="one-card-left-undo" onClick={() => drop(t.id, false)}>Undo</button> : <>
             <button type="button" className="btn btn-sm btn-link" data-testid="one-card-left-open" onClick={() => onOpen(t)}>Open</button>
             <button type="button" className="btn btn-sm btn-link" data-testid="one-card-left-drop" onClick={() => drop(t.id, true)}>Discard</button>

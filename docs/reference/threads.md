@@ -2837,7 +2837,7 @@ List.
   Where they go with his pick, the field says so.
 - **A question keeps its name** (`keepNames`): one an agent adds a line to is the same thing, not one that was handled.
   What is still his beside a question he answered is read from the thread's records (`one-card-still.ts` `waitsStill`), never
-  from the keys drawn. What waits its ten seconds says "Changed since" when an agent wrote on its thread meanwhile.
+  from the keys drawn. What waits its ten seconds says "Changed" when an agent wrote on its thread meanwhile.
 - **Send goes before the voice is words** (`voice/said-now.ts`): the message leaves with a mark in place of
   the words, the write keeps the recording (`voice/kept-voice.ts`), and the words are put in before anything
   reaches the server. One that cannot be heard stands in the foot with Play, Try again and Discard.

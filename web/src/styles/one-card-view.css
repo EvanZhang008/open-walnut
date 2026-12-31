@@ -18,11 +18,12 @@
 /* The foot has its room from the start, so the first thing he does moves nothing. */
 /* Its count of rows changes with his presses: read here alone, so it is not inherited and a change restyles this box only. */
 @property --rows { syntax: '*'; inherits: false; }
+.one-card-note { flex: none; margin: 0; padding: 6px 0 0; font-size: var(--font-size-sm); color: var(--fg-secondary); }
 .one-card-did { flex: none; display: flex; flex-direction: column; justify-content: flex-end; min-height: calc(var(--rows, 1) * 32px); padding-top: 4px; font-size: var(--font-size-sm); color: var(--fg-muted); }
 .one-card-did-one { min-width: 0; min-height: 32px; display: flex; align-items: center; gap: 8px; }
 .one-card-did-words { flex: 0 1 auto; min-width: 0; display: flex; white-space: nowrap; }
 .one-card-did-name, .one-card-did-what { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.one-card-did-words .one-card-did-name { flex-shrink: 8; font-weight: 500; color: var(--fg-secondary); }
+.one-card-did-words .one-card-did-name { flex-shrink: 2; font-weight: 500; color: var(--fg-secondary); }
 .one-card-did-one > .btn { flex: none; margin-inline-start: auto; }
 .one-card-did-goes { flex: none; color: var(--fg-secondary); font-variant-numeric: tabular-nums; }
 .one-card-unheard { flex: none; max-height: 40%; overflow-y: auto; margin: 0; padding: 4px 0 0; list-style: none; border-top: 1px solid var(--border); }
@@ -33,6 +34,10 @@
 .one-card-left .btn { flex: none; }
 .one-card-left-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-secondary); }
 .one-card-left-not { color: var(--error); }
+/* Which thread, then what he wrote: a long name leaves room for the words. */
+.one-card-left-name { display: flex; gap: 4px; }
+.one-card-left-name > b { flex: 0 1 auto; max-width: 40%; }
+.one-card-left-name > b, .one-card-left-name > .one-card-left-said { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .one-card-did-changed { flex: none; color: var(--error); }
 .one-card-unheard audio { height: 32px; max-width: 100%; }
 /* The first of two presses (org/press-twice.ts): said on the option's outline, where "Your pick" stands, so no row moves. */
@@ -44,6 +49,8 @@
 @container one-card (min-height: 420px) {
   .one-card-list .org-thread-box-choices[data-pins]:not([data-far]) { position: sticky; bottom: 0; z-index: 1; background: var(--item-ground, var(--bg)); --pin-fade: ''; }
 }
+/* On a card he came back to too, where the grey of his press takes the ground of all it holds (thread-ack-stay.css). */
+.one-card-list :is([data-ack-stay], [data-ack-stay-box]) .org-thread-box-choices[data-pins]:not([data-far]) { background-color: var(--item-ground, var(--bg)) !important; }
 .one-card-list .org-thread-box-choices::before { content: var(--pin-fade, none); position: absolute; inset-inline: 0; bottom: 100%; height: 12px; background: linear-gradient(to top, var(--item-ground, var(--bg)), transparent); pointer-events: none; }
 /* One Request at a time: that it is his is why it is here, so nothing on it says so again. */
 .one-card[data-way='request'] .org-conversation-status:is([data-status='needs'], [data-status='fyi'], [data-status='decide'], [data-status='read']) { display: none; }

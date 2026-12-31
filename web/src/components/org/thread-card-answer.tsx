@@ -47,6 +47,7 @@ import { FollowUpRefused, type OnFollowUp } from './thread-follow-up-send';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { discardDraft, draftKeysChanged } from '@/utils/drafts';
 import { FieldNote, type FieldNoteOf } from './thread-sending';
+import { useVoiceSent } from './voice-sent';
 export type { OnFollowUp };
 
 const ALWAYS = () => true;
@@ -120,6 +121,9 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   // The lighter card keeps it beside his words, for a reload and for the bar over the list (not-sent.ts); what the card itself was told last is of any of its fields.
   const light = useLightCard(), key = draft ?? (box ? boxDraftKey(threadId, box.key) : cardDraftKey(threadId)), kept = useNotSent(key, light);
   const root = useRef<HTMLDivElement>(null), onWay = useRef(0), had = useRef(false), [dropped, setDropped] = useState(0);
+  // His voice was not heard: the field is empty, and what he said is kept with its recording.
+  const voiced = useRef(false), voice = useVoiceSent(threadId);
+  if (voice === 'unheard') voiced.current = true; else if (!failed) voiced.current = false;
   const sendId = box ? 'org-thread-box-follow-send' : 'org-thread-follow-send';
   const words = (v: string) => {
     if (goesTo && v) { typedOn.current = true; setSentTo(false); }
@@ -129,7 +133,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
     onWords?.(v);
   };
   const drop = () => { forgetNotSent(key); discardDraft(key); setFailed(false); setDropped((n) => n + 1); onWords?.(''); };
-  const notSent = light && !failed ? null : failed || (!!failure && (failure.how === 'follow-up' || failure.how === 'reply')) ? (typeof failed === 'string' ? failed : 'Not sent. Your words and pictures are still here.') : null;
+  const notSent = light && !failed ? null : failed || (!!failure && (failure.how === 'follow-up' || failure.how === 'reply')) ? (typeof failed === 'string' ? failed : voiced.current ? 'Not sent. Your voice could not be turned into words.' : 'Not sent. Your words and pictures are still here.') : null;
   // A box of pictures alone has no words to name: its question, plainly.
   const named = inRow ? `${replyName(box?.name ?? '')}${goesTo ? `, to ${goesTo.title}` : ''}` : box ? (box.name ? `Follow up on \u201c${box.name}\u201d` : 'Follow up on this question') : `Follow up on \u201c${title}\u201d`;
   return (
