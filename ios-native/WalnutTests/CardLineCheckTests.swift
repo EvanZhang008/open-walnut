@@ -18,6 +18,8 @@ final class CardLineCheckTests: XCTestCase {
             (#"state="done" needs="nothing""#, "done"), (#"state="done" words="close it""#, "done"),
             (#"needs="you" \#(Self.ask)"#, "needs"), (#"state="wip" needs="you" \#(Self.ask)"#, "needs"), (#"state="snoozed" \#(Self.ask)"#, "needs"),
             (#"needs="you" options="Larch; Oak" latest="Larch or oak?""#, "needs"),
+            // An emoji beside the state, and a decision that names the ones it replaces.
+            ("state=\"wip\" react=\"\u{1F44D}\" owed=\"yes\"", "working"), (#"needs="you" supersedes="ask-a1b2c3" \#(Self.ask)"#, "needs"),
         ]
         for (line, want) in cases { XCTAssertEqual(read(line), .init(thread: Self.id, state: want), line) }
     }

@@ -16,10 +16,10 @@ enum CardLineCheck {
     private static let spaces = InternalLines.js(#"\s+"#)
     /// The server's `ATTRIBUTES`, every switched one read as the live card reads them.
     private static let known: Set<String> = ["thread", "state", "needs", "until", "title", "summary", "merge", "seen", "ask", "options",
-                                             "kind", "why", "since", "decision", "covers", "words", "apart", "under", "latest",
-                                             "continues", "replaces", "same", "follows", "asks", "request", "about"]
+                                             "kind", "why", "since", "decision", "covers", "supersedes", "words", "apart", "under",
+                                             "latest", "continues", "replaces", "same", "follows", "asks", "request", "about", "react", "owed"]
     private static let aliases = ["since_you_wrote": "since", "user_kind": "kind", "user_kind_why": "why", "user_words": "words"]
-    private static let needsOnly = ["ask", "options", "kind", "why", "since", "decision", "covers"]
+    private static let needsOnly = ["ask", "options", "kind", "why", "since", "decision", "covers", "supersedes"]
     /// The server's `CARD_STATES` and its `SAID_STATE` ("update", read as working).
     private static let states: Set<String> = ["working", "waiting", "answered", "done", "needs", "update"]
     private static let decisions: Set<String> = ["same", "new"]
