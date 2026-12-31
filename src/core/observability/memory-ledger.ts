@@ -176,11 +176,12 @@ registerSampleNote('gcNudge', takeGcNudgeCounts);
  * to calls. 2026-11-24: the session store handed out 12.4M copied rows in 21 minutes (about 1,650
  * copies of the whole table) and nothing said which readers asked. Returns the note to call per copy.
  */
-export function copyCallerCounter(name: string, every = 32, frames = 3): () => void {
+export function copyCallerCounter(name: string, every = 32, frames = 3): (() => void) & { calls: () => number } {
   const counts = new Map<string, number>();
   let seq = 0;
   registerSampleNote(`${name}By`, () => [...counts].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k}=${v * every}`).join(' '));
-  return () => {
+  // calls(): every note so far, for a reader that keeps a verdict until the next one (threads-sync.ts threadsWritten).
+  return Object.assign(() => {
     if (++seq % every !== 0) return;
     // Frame 0 is "Error", 1 this note, 2 the copying function: the callers start at 3.
     const key = copyCallerKey(new Error().stack ?? '', frames);
@@ -193,7 +194,7 @@ export function copyCallerCounter(name: string, every = 32, frames = 3): () => v
       if (rarest !== undefined) counts.delete(rarest);
     }
     counts.set(key, (counts.get(key) ?? 0) + 1);
-  };
+  }, { calls: () => seq });
 }
 
 /**

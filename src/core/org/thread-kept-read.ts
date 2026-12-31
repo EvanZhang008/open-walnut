@@ -81,12 +81,39 @@ async function kindsNow(node: string): Promise<{ kinds: Kinds | null; now: boole
 }
 
 /**
+ * Each reader's index, kept while what it is made of stands: the task list (one list per version of the store: the
+ * private marks, who is below whom), every stored write of threads (threads-sync.ts threadsWritten: a thread opened,
+ * handed, moved), and at most KEEP_MS, for a file changed outside the server that no write counts and a task whose
+ * threads read again. Without it every event to a program's socket and every agent call read every private task's
+ * threads (2 to 3 ms on the database, up to 100 ms on files, per event).
+ */
+const KEEP_MS = 5_000;
+const KEPT_MAX = 256;
+const keptIx = new Map<string, { list: readonly unknown[]; writes: number; at: number; ix: Promise<KeptIndex | null> }>();
+let stores: Promise<[typeof import('./org-store.js'), typeof import('./threads-sync.js')]> | undefined;
+
+/**
  * The index for `reader`, or null when nothing is kept from it (Main; nothing private). A task whose threads cannot be
  * read now counts with its last read and in `unread` (kindsNow): never as a task with no threads.
  */
 export async function keptIndexFor(reader: string): Promise<KeptIndex | null> {
-  const { orgTaskView } = await import('./org-store.js');
-  const tasks = await orgTaskView();
+  const [{ orgTaskView }, { threadsWritten }] = await (stores ??= Promise.all([import('./org-store.js'), import('./threads-sync.js')]));
+  const tasks = await orgTaskView(), writes = threadsWritten(), at = Date.now();
+  const hit = keptIx.get(reader);
+  if (hit && hit.list === tasks && hit.writes === writes && at - hit.at < KEEP_MS) return hit.ix;
+  const ix = indexOf(reader, tasks);
+  keptIx.delete(reader);
+  keptIx.set(reader, { list: tasks, writes, at, ix });
+  if (keptIx.size > KEPT_MAX) keptIx.delete(keptIx.keys().next().value!);
+  // A failed read is never kept: the next call reads again.
+  ix.catch(() => { if (keptIx.get(reader)?.ix === ix) keptIx.delete(reader); });
+  return ix;
+}
+
+/** Every kept index forgotten: a test that breaks a store underneath, which no write counts. */
+export function _forgetKeptIndexForTests(): void { keptIx.clear(); }
+
+async function indexOf(reader: string, tasks: Awaited<ReturnType<typeof import('./org-store.js').orgTaskView>>): Promise<KeptIndex | null> {
   if (reader) {
     const { isMainAgentTask } = await import('./main-stays-active.js');
     if (isMainAgentTask(tasks.find((t) => t.id === reader))) return null;
