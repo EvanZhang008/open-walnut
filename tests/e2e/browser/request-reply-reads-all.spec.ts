@@ -1,5 +1,5 @@
 /**
- * His reply in a Request, from its Reply key (2026-12-28): from his press on, before the server answers, every message of
+ * His reply in a Request, from its Reply, a quiet key while a question with a field of its own waits in it (2026-12-28): from his press on, before the server answers, every message of
  * that Request reads "Replied" and his words stand there once; once filed they end the question it asks too, still once
  * (they stood twice, under the question and in the Reply's place, till a reload); another Request keeps its "Needs you".
  * A press on an option of the question reads the Request the same way (2026-12-29: the update over it still asked him to read it).
@@ -71,7 +71,10 @@ test('his reply in a Request reads all of it at once, and stands there once', as
   await expect(one.getByText('Needs you').filter({ visible: true })).not.toHaveCount(0)
   await shot('0')
 
-  await one.getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).first().click()
+  const reply = one.getByTestId('org-thread-box-reply')
+  await expect(reply, 'beside the question it is a key, no second field').toHaveClass(/\bis-key\b/)
+  await reply.click()
+  await expect(reply.locator('textarea'), 'the field takes its place').toBeFocused()
   // sweep-keys: words in a field, and its Enter.
   await page.keyboard.type(WORDS)
   await page.keyboard.press('Enter')
@@ -79,7 +82,9 @@ test('his reply in a Request reads all of it at once, and stands there once', as
     await expect(one.getByText(WORDS, { exact: true }).filter({ visible: true }), `${step}: his words once`).toHaveCount(1)
     // The question there is the server's to end, so till it answers the question and the Request's name still say it.
     await expect(one.getByText('Needs you').filter({ visible: true }), `${step}: all of it read`).toHaveCount(asks)
-    await expect(one.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), `${step}: no key left`).toHaveCount(0)
+    // So does its own Acknowledge, which closes it without choosing; no message he has read keeps one.
+    await expect(one.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), `${step}: no key of a message left`).toHaveCount(asks ? 1 : 0)
+    await expect(one.getByTestId('org-thread-decision-ack').filter({ visible: true }), `${step}: the question's own key`).toHaveCount(asks ? 1 : 0)
     await expect(two.getByText('Needs you').filter({ visible: true }), `${step}: the other Request`).not.toHaveCount(0)
     await expect(two.getByRole('button', { name: 'Acknowledge', exact: true })).toBeVisible()
   }

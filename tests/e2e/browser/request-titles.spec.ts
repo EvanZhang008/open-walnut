@@ -6,7 +6,7 @@
  *  1. His words with no title stand in the same box, headed "Message", with no number; only the titled one is numbered.
  *  2. The agent titles one by thread_update `request` while he looks: its box stays, in its place, and only its head line
  *     changes; what stands under it does not move, and what asks him to read still does.
- *  3. Titled again, with a description: one grey line under the title; the thread's own fields are as they were.
+ *  3. Titled again, with a description: one grey line under the title, unless it is that title to the letter; the thread's own fields are as they were.
  *  4. The same in Time, by conversation.
  *
  * Stills: test-results/request-titles/<step>-<width>.png.
@@ -138,7 +138,10 @@ for (const s of SIZES) {
     expect((await about.boundingBox())!.height, 'one line').toBeLessThan(30)
     expect(await about.evaluate((el) => el.scrollWidth > el.clientWidth), 'cut where it is narrow').toBe(s.w < 500)
     await expect(belt.locator('.org-request-head')).toHaveText('Request 3 Price of a new belt')
-    await expect(belt.getByTestId('org-request-about'), 'it only says the title again').toHaveCount(0)
+    // Alike is not the same: words that may only repeat the title are shown, and only the title itself is not said twice.
+    await expect(belt.getByTestId('org-request-about'), 'as it is written').toHaveText('The price of a new belt.')
+    await title({ in: '#3', title: 'Price of a new belt', about: 'Price of a new belt' })
+    await expect(belt.getByTestId('org-request-about'), 'it is the title').toHaveCount(0)
     expect(await bare(), 'a title is no message').toEqual(before.row)
     // What a title does change on the row: the list of its Requests, each one that has a title and no other (ef150bd236).
     expect(((await row()).requests as Array<{ title: string; ids: string[] }>).map((r) => [r.title, r.ids]), 'the Requests the row serves').toEqual([
