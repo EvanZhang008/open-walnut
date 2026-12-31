@@ -36,7 +36,7 @@ const OWN_PARTS = /\.thread-ack-stay-label|\.thread-ack-stay-head|\.thread-ack-s
 /** What a greyed card or box may set: how it looks, never where or how big it is. */
 const LOOK = /^(--[\w-]+|color|background(-color)?|border-color|box-shadow|opacity|visibility|pointer-events|cursor|filter)$/
 /** Parts of a row of a card with its keys at the bottom that may go: its status, its read keys, the card's black key and what stood for it. */
-const IN_ROW = /^\.org-thread\.is-keys-below\[data-ack-stay\](?::not\(\[data-ack-gone\]\))? .*> (\.org-conversation-status|:is\(\.org-thread-entry-ack, \.org-thread-box-menu\)|\.org-thread-ack-all)$/
+const IN_ROW = /^\.org-thread\.is-keys-below\[data-ack-stay\](?::not\(\[data-ack-gone\]\))? .*> (\.org-conversation-status|\.org-thread-entry-ack|\.org-thread-box-menu|\.org-thread-ack-all)$/
 const inRow = (r: Rule): boolean => r.props.every(([k, v]) => k === 'display' && v === 'none') && r.selector.split(/,\s*(?=\.org-thread)(?![^(]*\))/).every((s) => IN_ROW.test(s.trim()))
 /**
  * A greyed line's words and title give the label standing in their row a share of its width (thread-keys-below.css,

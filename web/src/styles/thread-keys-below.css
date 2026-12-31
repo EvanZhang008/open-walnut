@@ -166,9 +166,13 @@
    A card another's write took keeps their room instead (below): he pressed nothing, so nothing may move. So does a card
    whose decision he answered: what he did is said in the decision's own row, so nothing takes the place of the others.
    A decision's status gives its room back there, as it did before the messages kept theirs. */
-.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-boxes-ground:not(.is-answered) .org-thread-box-end > :is(.org-thread-entry-ack, .org-thread-box-menu),
+.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-boxes-ground:not(.is-answered) .org-thread-box-end > .org-thread-entry-ack,
+.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-boxes-ground:not(.is-answered) .org-thread-box:not(.is-request) > .org-thread-entry-meta > .org-thread-box-end > .org-thread-box-menu,
 .org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-boxes-ground:not(.is-answered) .org-thread-box.is-decision > .org-thread-entry-meta > .org-conversation-status,
 .org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) :is(.org-thread-actions, .ask-card-answer) > .org-thread-ack-all { display: none; }
+/* A Request keeps its menu, off and grey: the open field stands beside it, and on a phone the menu makes the row a finger tall. Without
+   it the field grew wider and a card of three Requests got 56 px shorter under his finger. */
+.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-box.is-request > .org-thread-entry-meta > .org-thread-box-end > .org-thread-box-menu { visibility: visible; }
 /* A decision he answered keeps its choices, the one he picked marked (thread-stay-field.css), whatever stands after them. */
 .org-thread.is-keys-below .org-thread-box-choices .org-answer-options { visibility: visible; }
 /* So does one drawn by itself (the By conversation view), with the field that stood under them. */
