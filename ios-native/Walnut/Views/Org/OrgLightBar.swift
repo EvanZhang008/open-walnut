@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The bar of the lighter Threads page (`OrgLight`): what waits in one count, and in a sheet its round X. A tap on the count
-/// opens the list over the page (`OrgLightList`).
+/// The bar of the lighter Threads page (`OrgLight`): what waits, a key for each kind, and in a sheet its round X. A key goes to the
+/// next one of its kind.
 struct OrgLightBar: View {
     let page: OrgLightPage
     /// The threads he watches: one eye at the bar's end for them all.
@@ -10,18 +10,13 @@ struct OrgLightBar: View {
     let onClose: (() -> Void)?
     /// Opens the Card view (`OrgCardScreen`); nil: there is none.
     let onCard: (() -> Void)?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .footnote) private var height: CGFloat = 43
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let onClose {
-                OrgLightRoundKey(symbol: "xmark", label: "Close", id: "task.threads.done", action: onClose)
-            } else if onCard != nil { cardKey } else if !watched.isEmpty { seat }
-            // Between two like seats the count stands in the middle, so it does not move as the eye comes.
-            count.frame(maxWidth: .infinity)
-            if onClose != nil { cardKey }
-            if !watched.isEmpty { OrgLightWatchKey(look: page.look, watched: watched, side: height) } else if (onClose != nil) != (onCard != nil) { seat }
+        // Two counts have a row of their own where the letters leave no room beside the round keys.
+        ViewThatFits(in: .horizontal) {
+            row { counts(HStackLayout(spacing: 6)) }
+            VStack(spacing: 6) { row { Spacer(minLength: 0) }; ViewThatFits(in: .horizontal) { counts(HStackLayout(spacing: 6)); counts(VStackLayout(spacing: 6)) } }
         }
         .padding(.horizontal, 15.5)
         .padding(.top, onClose == nil ? 6 : 14)
@@ -29,32 +24,49 @@ struct OrgLightBar: View {
         .background(OrgLightLook.page.ignoresSafeArea(edges: .top))
     }
 
+    private func row(@ViewBuilder _ middle: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            if let onClose {
+                OrgLightRoundKey(symbol: "xmark", label: "Close", id: "task.threads.done", action: onClose)
+            } else if onCard != nil { cardKey } else if !watched.isEmpty { seat }
+            // Between two like seats the count stands in the middle, so it does not move as the eye comes.
+            middle().frame(maxWidth: .infinity)
+            if onClose != nil { cardKey }
+            if !watched.isEmpty { OrgLightWatchKey(look: page.look, watched: watched, side: height) } else if (onClose != nil) != (onCard != nil) { seat }
+        }
+    }
+
     private var seat: some View { Color.clear.frame(width: height, height: 1) }
     @ViewBuilder
     private var cardKey: some View { if let onCard { OrgLightRoundKey(symbol: "rectangle.stack", label: "Card view", id: "org.threads.look", action: onCard) } }
 
-    @ViewBuilder
-    private var count: some View {
-        let look = page.look, words = OrgLight.count(look.replies)
-        if words == OrgLight.quietTitle {
-            Text(words).font(.headline).frame(minHeight: height).accessibilityAddTraits(.isHeader).accessibilityIdentifier("org.threads.count")
-        } else {
-            Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { look.listOpen.toggle() } } label: {
-                HStack(spacing: 6) {
-                    Text(words).font(.footnote.weight(.semibold)).monospacedDigit()
-                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).rotationEffect(.degrees(look.listOpen ? 180 : 0))
-                }
-                .foregroundStyle(Theme.tint)
-                .padding(.horizontal, 12)
-                .frame(minHeight: height)
-                .background(OrgLightLook.floating, in: Capsule())
-                .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(look.listOpen ? "Closes the list" : "Lists what waits for you")
-            .accessibilityValue(look.listOpen ? "Open" : "")
-            .accessibilityIdentifier("org.threads.count")
+    private func counts(_ layout: some Layout) -> some View {
+        let all = page.look.replies, decide = OrgLight.count(all, decides: true), read = OrgLight.count(all, decides: false)
+        return AnyLayout(layout) {
+            if decide > 0 { key(decide, decides: true) }
+            if read > 0 { key(read, decides: false) }
+            if decide + read == 0 { Text(OrgLight.quietTitle).font(.subheadline).foregroundStyle(OrgLightLook.quiet).lineLimit(1).frame(minHeight: height).accessibilityAddTraits(.isHeader).accessibilityIdentifier("org.threads.quiet") }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("org.threads.count")
+    }
+
+    private func key(_ n: Int, decides: Bool) -> some View {
+        Button { page.next(decides: decides) } label: {
+            HStack(spacing: 5) {
+                Text(OrgLight.words(n, decides: decides)).font(.footnote.weight(.semibold)).monospacedDigit().lineLimit(1)
+                Image(systemName: "arrow.down").font(.caption2.weight(.bold))
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 12)
+            .frame(minHeight: height)
+            .background(OrgLightLook.floating, in: Capsule())
+            .overlay { Capsule().strokeBorder(Color(uiColor: .separator), lineWidth: 0.5) }
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityHint("Goes to the next one")
+        .accessibilityIdentifier(decides ? "org.threads.toDecide" : "org.threads.toAcknowledge")
     }
 }
 
@@ -80,16 +92,14 @@ struct OrgLightRoundKey: View {
     }
 }
 
-/// What lies over the list between the bar and the page's end: the pinned heading, the floating key, and the list of what waits.
+/// What lies over the list between the bar and the page's end: the pinned heading, the key to what came while he looks, and the list of
+/// what he watches.
 struct OrgLightOver<Head: View>: View {
     let page: OrgLightPage
     /// The page's first card: its heading is measured unseen before any is pinned, so the first reply he is taken to stands clear of it.
     let first: String?
     /// It stands where it opens.
     let shown: Bool
-    /// The chat's own box is under the page, and its glass begins over the page's end.
-    let glass: Bool
-    let onUndo: (String) -> Void
     let watched: [OrgThread]
     let onWatched: (OrgThread) -> Void
     let onMoveWatched: (Int, Int) -> Void
@@ -97,35 +107,25 @@ struct OrgLightOver<Head: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let look = page.look, listed = look.listOpen || look.watchOpen
+        let look = page.look, listed = look.watchOpen
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
                 if shown, let id = look.pinned {
-                    heading(id).accessibilityHidden(listed || look.writing != nil)
+                    heading(id).accessibilityHidden(listed)
                 } else if let first {
                     // Hidden, not faint: a faint one is still there for a screen reader and for his finger.
                     heading(first).hidden()
                 }
+                if shown, !listed, let id = look.news { OrgLightNewsKey { page.go(to: id) }.padding(.top, 8) }
                 Spacer(minLength: 0)
-                if shown, !listed { OrgLightFloatingKey(page: page, glass: glass, onUndo: onUndo) }
             }
-            if look.writing != nil { Color.black.opacity(0.17).ignoresSafeArea(edges: .bottom).allowsHitTesting(false) }
             if listed {
-                Button { look.listOpen = false; look.watchOpen = false } label: { Color.black.opacity(0.17).contentShape(Rectangle()) }
+                Button { look.watchOpen = false } label: { Color.black.opacity(0.17).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close the list")
                     .accessibilityIdentifier("org.threads.list.close")
                 // As tall as the page lets it be, a little off its bar and its end.
-                Group {
-                    if look.watchOpen {
-                        OrgLightWatched(watched: watched, height: max(160, look.height - 16), onOpen: onWatched, onMove: onMoveWatched)
-                    } else {
-                        OrgLightList(page: page, height: max(160, look.height - 16)) { id in
-                            look.listOpen = false
-                            page.go(to: id)
-                        }
-                    }
-                }
+                OrgLightWatched(watched: watched, height: max(160, look.height - 16), onOpen: onWatched, onMove: onMoveWatched)
                 .padding(.horizontal, 15.5)
                 .padding(.top, 4)
                 .transition(.opacity)
@@ -138,10 +138,12 @@ struct OrgLightOver<Head: View>: View {
 
     private func heading(_ id: String) -> some View {
         head(id)
-            .padding(.horizontal, 14)
+            .padding(.leading, OrgLightLook.gutter)
+            .padding(.trailing, OrgLightLook.side)
             .frame(maxWidth: .infinity, minHeight: 43)
             .background(OrgLightLook.card)
-            .padding(.horizontal, 15.5)
+            .overlay(alignment: .bottom) { Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5) }
+            .padding(.horizontal, 10)
             .background(OrgLightLook.page)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { page.measured(head: $0) }
     }
@@ -154,138 +156,27 @@ struct OrgLightUnderHeading: ViewModifier {
     func body(content: Content) -> some View { content.opacity(card != nil && page?.look.pinned == card ? 0 : 1) }
 }
 
-/// What waits for him, to decide first: a row goes there.
-private struct OrgLightList: View {
-    let page: OrgLightPage
-    let height: CGFloat
-    let onGo: (String) -> Void
-    @State private var places: [String: CGRect] = [:]
-    @State private var whole: CGFloat = 0
-    @State private var at: CGFloat = 0
-    private static let space = "org.threads.list"
-
+/// "New" with the red dot: something came while he looks, and nothing he sees moved for it. A press goes to it.
+private struct OrgLightNewsKey: View {
+    let action: () -> Void
     var body: some View {
-        let groups = OrgLight.listed(page.look.replies), rows = groups.flatMap(\.replies)
-        let below = rows.suffix(OrgLight.more(rows.compactMap { places[$0.id]?.maxY }, at: at, height: height, whole: whole))
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(groups) { g in
-                        Text(g.head).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 3)
-                            .accessibilityAddTraits(.isHeader)
-                        ForEach(g.replies) { r in
-                            row(r).id(r.id)
-                            if r.id != g.replies.last?.id { Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5).padding(.horizontal, 14) }
-                        }
-                    }
-                }
-                .padding(.bottom, 6)
-                .coordinateSpace(.named(Self.space))
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { whole = $0 }
+        Button(action: action) {
+            HStack(spacing: 6) {
+                OrgUnreadDot().accessibilityHidden(true)
+                Text("New").font(.footnote.weight(.semibold))
+                Image(systemName: "arrow.down").font(.caption2.weight(.bold))
             }
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in at = y }
-            .scrollBounceBehavior(.basedOnSize)
-            .overlay(alignment: .bottom) {
-                if let next = below.first?.id {
-                    Button { withAnimation { proxy.scrollTo(next, anchor: .top) } } label: {
-                        Text("Show \(below.count) more")
-                            .font(.callout)
-                            .foregroundStyle(Theme.tint)
-                            .padding(.horizontal, 14)
-                            // Up to the end of the last row that shows whole: none is cut by it.
-                            .frame(maxWidth: .infinity, minHeight: max(44, at + height - (places[next]?.minY ?? .infinity)), alignment: .leading)
-                            .background(OrgLightLook.floating)
-                            .overlay(alignment: .top) { Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5) }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("org.threads.list.more")
-                }
-            }
-        }
-        .frame(height: min(height, max(whole, 44)))
-        .background(OrgLightLook.floating)
-        .clipShape(Theme.Radius.shape(Theme.Radius.notice))
-        .shadow(color: .black.opacity(0.19), radius: 17, y: 10)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("org.threads.list")
-        // He goes to write in the message box under the page: the list is done with.
-        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { _ in page.look.listOpen = false }
-        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in page.look.listOpen = false }
-    }
-
-    private func row(_ r: OrgLight.Reply) -> some View {
-        let here = r.id == page.look.present
-        return Button { onGo(r.id) } label: {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(MarkdownParser.inline(r.name)).font(here ? .headline : .body).lineLimit(2)
-                if let card = OrgLight.under(r) { Text(card).font(.footnote).foregroundStyle(OrgLightLook.quiet).lineLimit(1) }
-            }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(here ? Color(uiColor: .systemGray5) : .clear, in: Theme.Radius.shape(Theme.Radius.sm))
-            .padding(.horizontal, 6)
-            .contentShape(Rectangle())
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 13)
+            .frame(minHeight: 34)
+            .background(OrgLightLook.floating, in: Capsule())
+            .overlay { Capsule().strokeBorder(Color(uiColor: .separator), lineWidth: 0.5) }
+            .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+            .walnutTouchTarget()
         }
         .buttonStyle(.plain)
-        .handlingFilePathLinks()
-        .accessibilityAddTraits(here ? .isSelected : [])
-        .accessibilityIdentifier("org.threads.list.row")
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { places[r.id] = $0 }
-    }
-}
-
-/// The one floating key, at the bottom right: down to the keys of the reply he is at, or on to the next one.
-private struct OrgLightFloatingKey: View {
-    let page: OrgLightPage
-    let glass: Bool
-    let onUndo: (String) -> Void
-
-    var body: some View {
-        // Each key says for itself that it is hidden: said on what holds them, a key alone there takes the whole strip's frame,
-        // and a screen reader's tap falls beside it.
-        let look = page.look, key = look.key, covered = look.writing != nil
-        if key != .none {
-            HStack(spacing: 8) {
-                if case .ended(let word, let undo, _) = key {
-                    OrgLightStatus(words: word, asks: false).foregroundStyle(OrgLightLook.quiet).accessibilityHidden(covered).accessibilityIdentifier("org.threads.ended")
-                    if undo, let id = look.present {
-                        OrgAckUndoPress { onUndo(id) } key: { Button(OrgAckStay.undoWord, action: $0) }.id(id).buttonStyle(.orgLight(.tinted)).fixedSize().accessibilityHidden(covered).accessibilityIdentifier("org.threads.undo")
-                    }
-                }
-                Spacer(minLength: 0)
-                switch key {
-                case .go(let asks):
-                    Button { page.down() } label: {
-                        HStack(spacing: 7) {
-                            Text(OrgLight.Key.words(asks))
-                            Image(systemName: "chevron.down").font(.footnote.weight(.bold))
-                        }
-                    }
-                    .buttonStyle(.orgLight(.filled))
-                    .accessibilityHidden(covered)
-                    .accessibilityIdentifier("org.threads.go")
-                case .next, .ended(_, _, next: true):
-                    Button { page.next() } label: { Text("Next").padding(.horizontal, 3) }
-                        .buttonStyle(.orgLight(.outlined))
-                        .accessibilityHint("Goes to the next one that waits for you")
-                        .accessibilityHidden(covered)
-                        .accessibilityIdentifier("org.threads.next")
-                default: EmptyView()
-                }
-            }
-            .padding(.horizontal, 15.5)
-            .padding(.vertical, 8)
-            // Clear of the glass, which would grey its lower edge.
-            .padding(.bottom, glass ? 6 : 0)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { page.measured(strip: $0) }
-            // Taller by what it would cut in two of a choice or a key, which is then under it whole.
-            .padding(.top, look.strip)
-            .frame(maxWidth: .infinity)
-            .background(OrgLightLook.page.ignoresSafeArea(edges: .bottom))
-            .overlay(alignment: .top) { Rectangle().fill(Color(uiColor: .systemGray4)).frame(height: 1) }
-        }
+        .accessibilityHint("Goes to what came")
+        .accessibilityIdentifier("org.threads.news")
     }
 }
 

@@ -553,7 +553,7 @@ final class WalkData: @unchecked Sendable {
                     "threads_reply_is_card": true, "threads_reply_tag": true, "threads_one_matter": true,
                     "threads_card_boxes": true, "threads_ack_stays": true,
                     "threads_box_input": true, "threads_keys_below": true, "threads_feed_stable": true,
-                    "threads_conversation_status": true, "threads_ack_clear": true, "threads_phone_light": data.light, "threads_card_view": true,
+                    "threads_conversation_status": true, "threads_ack_clear": true, "threads_light_card": data.light, "threads_card_view": true,
                 ]], "sendCapabilities": ["thread-box-v1"] + (data.acks ? ["decision-ack-v1"] : [])] as [String: Any])
             case ("GET", "/api/v1/tasks"):
                 return (200, ["tasks": [data.taskRow()] + (data.only ? [] : [data.workerRow()]), "syncedAt": Self.iso(0)] as [String: Any])

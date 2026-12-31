@@ -240,7 +240,9 @@ final class OrgCardFlowTests: XCTestCase {
             let list = one.thread.messages[i].replies?.list ?? []
             one.thread.messages[i].replies = .init(list.map { var r = $0; r.id = nil; return r })
         }
-        for i in one.card.rows.indices { one.card.rows[i] = OrgLightCard.Row(box: unnamed(one.card.rows[i].box), state: one.card.rows[i].state, titled: one.card.rows[i].titled, name: one.card.rows[i].name, request: one.card.rows[i].request) }
+        for q in one.card.requests.indices {
+            one.card.requests[q].rows = one.card.requests[q].rows.map { OrgLightCard.Row(box: unnamed($0.box), state: $0.state, titled: $0.titled, name: $0.name, request: $0.request) }
+        }
         let rows = one.card.rows.filter(\.state.waits)
         XCTAssertEqual(Set(rows.map { OrgLightCard.drawn($0.box, one.thread) }).count, 1, "what they draw reads the same")
         let first = try XCTUnwrap(OrgLightCard.on(rows[0].box, of: one.thread, visit: UUID()).thing)
@@ -615,7 +617,7 @@ final class OrgCardFlowTests: XCTestCase {
     /// The older question first, wherever its card draws it.
     func testTheOlderQuestionOfAThreadComesFirst() throws {
         var one = try card("a", ("Fence", "read"), ("Gate", "decide"), ("Latch", "read"))
-        one.card.rows.reverse()
+        one.card.requests.reverse()
         XCTAssertEqual(OrgCardFlow.parts([one]).map(\.name), ["Fence", "Gate", "Latch"])
     }
 
@@ -709,9 +711,9 @@ final class OrgCardFlowTests: XCTestCase {
     /// Two questions of one Request have its one name: each is told by what it asks, and has its own way back.
     func testEachQuestionOfARequestIsNamedAndTakenBackByItself() throws {
         var one = try card("a", ("Shelf", "decide"), ("Table", "decide"), ("Fence", "read"))
-        for i in one.card.rows.indices where one.card.rows[i].decision != nil {
-            one.card.rows[i].name = "Northwind workshop"
-            one.card.rows[i].request = 0
+        for q in one.card.requests.indices where one.card.requests[q].rows[0].decision != nil {
+            one.card.requests[q].rows[0].name = "Northwind workshop"
+            one.card.requests[q].rows[0].request = 0
         }
         for unit in OrgCardFlow.Unit.allCases {
             var f = flow([one], unit)
@@ -801,7 +803,7 @@ final class OrgCardFlowTests: XCTestCase {
     func testAQuestionIsTheSameOnceTheReplyBeforeItIsRead() throws {
         func one(_ first: String, _ then: String) throws -> [OrgCardFlow.Part] {
             var c = try card("a", ("Shelf", first), ("Table", then))
-            for i in c.card.rows.indices { c.card.rows[i].request = 0 }
+            for q in c.card.requests.indices { for i in c.card.requests[q].rows.indices { c.card.requests[q].rows[i].request = 0 } }
             return OrgCardFlow.parts([c])
         }
         let both = try one("read", "decide"), alone = try one("done", "decide")

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The lighter Threads page (`OrgLight`) in the list that hosts it: its cards and groups in their order, the bar and the key
-/// over them, where it opens, and what each press does. The list itself (its reads, its presses held grey, its scroll) is
+/// The lighter Threads page (`OrgLight`) in the list that hosts it: its cards and groups in their order, the bar over
+/// them, where it opens, and what each press does. The list itself (its reads, its presses held grey, its scroll) is
 /// `OrgThreadsView`'s as ever.
 extension OrgThreadsView {
     typealias LightCard = (thread: OrgThread, card: OrgLightCard)
@@ -126,7 +126,7 @@ extension OrgThreadsView {
         }
     }
 
-    /// The list with the bar over it, the pinned heading, the floating key and the writing sheet. `shown`: it stands where it opens.
+    /// The list with the bar over it, the pinned heading and the key to what came. `shown`: it stands where it opens.
     @ViewBuilder
     func lightFrame(_ list: some View, shown: Bool, all: [OrgThread], now: Date) -> some View {
         if lightOn {
@@ -134,23 +134,20 @@ extension OrgThreadsView {
             list
                 .background(OrgLightLook.page)
                 .overlay {
-                    OrgLightOver(page: lightPage, first: lightPage.order.first, shown: shown, glass: onClose == nil && ComposerCard.glass, onUndo: lightUndo,
+                    OrgLightOver(page: lightPage, first: lightPage.order.first, shown: shown,
                                  watched: watched, onWatched: openWatched, onMoveWatched: { moveWatched(watched, from: $0, to: $1) }) { id in
                         if let t = all.first(where: { $0.id == id }), let c = lightPage.card(id) {
                             OrgLightHeading(title: t.title, done: !c.waits,
                                             menu: OrgLightMenu(thread: t, snoozed: OrgThreadModel.snoozedNow(t, now: now), watched: store.threads?.first { $0.id == id }?.closed == nil && t.closed == nil ? OrgThreadModel.hisWatch(t) : nil, now: now,
-                                                               writes: sessionId != nil && t.closed == nil && c.requests < 2 ? OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: id) : nil,
-                                                               clears: c.handled, onEdit: { lightAct(t, .edit($0)) },
-                                                               onWrite: { lightAct(t, .write(nil)) }, onClear: { lightAct(t, .clear) }),
-                                            pinned: true, news: t.closed == nil ? OrgNewsKey(thread: t, boxes: c.rows.map(\.box), his: stay.card(t.id), ground: OrgLightLook.card) : nil)
+                                                               onEdit: { sendEdit(t, $0, card: false, stayed: false) },
+                                                               onNew: sessionId != nil && t.closed == nil && c.live.count == 1 ? { stay.card(id).set([OrgLightCard.footKey], open: true) } : nil),
+                                            pinned: true)
                                 .environment(\.orgLightPage, lightPage)
                         }
                     }
                 }
                 .safeAreaInset(edge: .top, spacing: 0) { OrgLightBar(page: lightPage, watched: watched, onClose: onClose, onCard: toCard) }
                 .modifier(OrgLightWatchReads(store: store))
-                .modifier(OrgLightWriteSheet(page: lightPage, scope: .init(selfTaskId: store.taskId, commands: sessionId != nil, commandsCwd: drawn.place.cwd, commandsHost: drawn.place.host),
-                                             drew: { lightThread($0.card)?.drawn_to }, onSend: lightSend))
         } else {
             list
         }
@@ -183,7 +180,7 @@ extension OrgThreadsView {
     /// He is back in the app after he left it: what he handled folds, and he stands at the reply he was at, as on a page made
     /// anew. Not while he writes or speaks.
     func lightReturned() {
-        guard lightPage.look.writing == nil, !feed.isWriting else { return }
+        guard !feed.isWriting else { return }
         let brought = stay.ride.isOn || owesFocus
         store.lightLeft = lightPage.left
         Task {
@@ -198,19 +195,22 @@ extension OrgThreadsView {
 
     // MARK: - What he presses
 
-    func lightAct(_ t: OrgThread, _ act: OrgLightAct) {
+    /// What each thing on card `t` does.
+    func lightActs(_ t: OrgThread) -> OrgLightActs {
         func at(_ box: String) {
             lightPage.pressed(OrgLight.id(t.id, box))
             feed.stands(t.id)
         }
-        switch act {
-        case .ack(let row, let seen):
-            at(row.box.key)
-            sendEdit(t, .ackAnswers([seen]), card: false, stayed: false)
-        case .ackCard:
+        var acts = OrgLightActs()
+        acts.ack = { seen, box in
+            at(box)
+            sendEdit(t, .ackAnswers(seen), card: false, stayed: false)
+        }
+        acts.ackCard = {
             at(OrgLightCard.ackKey)
             sendEdit(t, .acknowledge, card: true, stayed: false)
-        case .undo(let box, let undo):
+        }
+        acts.undo = { box, undo in
             at(box)
             switch undo {
             case .press(let id): undoPress(t, box: id)
@@ -218,35 +218,38 @@ extension OrgThreadsView {
             case .snooze: lightSnooze(t, box, until: nil)
             case .decision: if let d = lightPage.row(box, on: t.id)?.decision { OrgDecisionAcks.shared.undo(OrgDecisionAck.key(d.asked, on: t)) }
             }
-        case .snooze(let row, let until):
+        }
+        acts.snooze = { row, until in
             at(row.box.key)
             lightSnooze(t, row.box.key, until: until)
-        case .pick(let row, let option):
+        }
+        acts.pick = { row, option in
             at(row.box.key)
             lightPick(t, row, option)
-        case .ackDecision(let row):
+        }
+        acts.ackDecision = { row in
             guard let d = row.decision else { return }
             at(row.box.key)
-            let on = OrgLightCard.on(row.box, of: t, visit: lightPage.visit(t.id).id)
-            decisionAck(t, d.asked, on: on)?.press()
-        case .write(let row): lightWrite(t, row)
-        case .edit(let edit): sendEdit(t, edit, card: false, stayed: false)
-        case .clear:
-            Task {
-                let kept = ackStays.unanswered.union(store.writing)
-                await releaseAckStays(animated: false, but: kept, clears: true)
-                let gone = Set(lightPage.order).subtracting(kept)
-                drawnOpen.clear(gone)
-                lightPage.putAway(gone)
-            }
+            decisionAck(t, d.asked, on: OrgLightCard.on(row.box, of: t, visit: lightPage.visit(t.id).id))?.press()
         }
-    }
-
-    private func lightUndo(_ id: String) {
-        let p = id.split(separator: "\n", maxSplits: 1).map(String.init)
-        guard p.count == 2, let t = lightThread(p[0]), let c = lightPage.card(p[0]) else { return }
-        let undo = p[1] == OrgLightCard.ackKey ? c.ack?.ended?.undo : lightPage.row(p[1], on: p[0])?.state.ended?.undo
-        if let undo { lightAct(t, .undo(box: p[1], undo)) }
+        acts.hide = { request in
+            feed.hold(card: t.id)
+            lightPage.folds(request, on: t.id)
+        }
+        acts.edit = { sendEdit(t, $0, card: false, stayed: false) }
+        acts.card = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id)
+        acts.scope = .init(selfTaskId: store.taskId, commands: sessionId != nil, commandsCwd: drawn.place.cwd, commandsHost: drawn.place.host)
+        acts.drew = { lightThread(t.id)?.drawn_to }
+        acts.begins = { row, draft in
+            guard let row else {
+                OrgThreadFollowUpDraft.setLock("card", card: draft)
+                return nil
+            }
+            lightPage.pressed(OrgLight.id(t.id, row.box.key))
+            return lightBegins(t, row, in: draft)
+        }
+        acts.send = { w, draft, text, images in await lightSend(t.id, w, draft, text, images) }
+        return acts
     }
 
     /// Thread `id` as the list draws it now.
@@ -296,59 +299,39 @@ extension OrgThreadsView {
         }
     }
 
-    private func lightWrite(_ t: OrgThread, _ row: OrgLightCard.Row?) {
-        let card = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id)
-        guard let row else {
-            OrgThreadFollowUpDraft.setLock("card", card: card)
-            lightPage.look.writing = .init(what: .thread, card: t.id, title: t.title, draftKey: card)
-            return
-        }
-        lightPage.pressed(OrgLight.id(t.id, row.box.key))
-        lightPage.look.writing = lightWriting(t, row)
-    }
-
-    /// What words he writes on `row` answer, and the draft they are kept in.
-    func lightWriting(_ t: OrgThread, _ row: OrgLightCard.Row) -> OrgLightWriting {
-        let card = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id)
-        let answers = row.state == .decides, asked = answers ? row.decision?.question : nil, draft = OrgThreadFollowUpDraft.boxKey(card: card, box: row.box.key)
+    /// What words he begins on `row` answer, kept beside them in `draft`.
+    @discardableResult
+    func lightBegins(_ t: OrgThread, _ row: OrgLightCard.Row, in draft: String? = nil) -> OrgLightWriting {
+        let card = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id), draft = draft ?? OrgThreadFollowUpDraft.boxKey(card: card, box: row.box.key)
+        let answers = row.state == .decides, asked = answers ? row.decision?.question : nil
         // Words left there for a question that is over are none for this one.
         OrgThreadFollowUpDraft.rehomeAnswer(card: card, open: OrgThreadReads(thread: t, shared: [], now: Date()).decisionLock)
         OrgThreadFollowUpDraft.setLock(answers ? OrgKeysBelow.decisionLock(asked) : row.box.key, card: draft)
-        let words = MessageAboutTag.strip(CardTagLines.strip(row.titled.text ?? row.box.text ?? ""))
-        return .init(what: answers ? .answer : .reply, card: t.id, box: row.box.key, reply: OrgLightCard.drawn(row.box, t),
-                     title: answers ? row.name : OrgLight.firstSentence(words) ?? row.name, asked: asked, names: answers ? row.decision?.asked : nil,
-                     // Asked with no question of its own, its whole words stand there.
-                     question: answers ? [asked ?? words].first { !$0.isEmpty && !OrgThreadRequestTitle.same($0, row.name) } : nil,
-                     draftKey: draft)
+        return .init(what: answers ? .answer : .reply, card: t.id, box: row.box.key, reply: OrgLightCard.drawn(row.box, t), asked: asked, names: answers ? row.decision?.asked : nil, draftKey: draft)
     }
 
-    /// His words from the writing sheet, to what he began them on (`OrgLightCard.takes`).
-    func lightSend(_ w: OrgLightWriting, _ text: String, _ images: [SelectedImage]) async -> OrgThreadsStore.FollowUpOutcome {
-        let lock = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: w.card)
-        guard let t = lightThread(w.card), OrgThreadFollowUpSends.shared.begin(lock, from: w.draftKey) else { return .notSent(nil) }
+    /// His words from a box of card `id`, to what he began them on (`OrgLightCard.takes`); nil: to the thread.
+    private func lightSend(_ id: String, _ w: OrgLightWriting?, _ draft: String, _ text: String, _ images: [SelectedImage]) async -> OrgThreadsStore.FollowUpOutcome {
+        let lock = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: id)
+        guard let t = lightThread(id), OrgThreadFollowUpSends.shared.begin(lock, from: draft) else { return .notSent(nil) }
         defer { OrgThreadFollowUpSends.shared.end(lock) }
-        feed.stands(t.id)
-        lightPage.sends(w)
-        let outcome = await lightSends(t, w, text, images)
-        if case .notSent = outcome { lightPage.refused(w) }
-        return outcome
-    }
-
-    private func lightSends(_ t: OrgThread, _ w: OrgLightWriting, _ text: String, _ images: [SelectedImage]) async -> OrgThreadsStore.FollowUpOutcome {
-        guard let row = lightPage.card(t.id)?.takes(w, on: t) else {
+        feed.stands(id)
+        // To the thread: they read nothing and answer nothing.
+        let thread = OrgThreadBoxes.Ref(re: "description", at: nil)
+        guard let w else { return await boxFollowUp(t, thread, draftKey: draft, text: text, images: images, stayed: false) }
+        guard let row = lightPage.card(id)?.takes(w, on: t) else {
             // The question is on the card no more: his answer is its own still, by its id.
-            if let asked = w.names, asked.id != nil || asked.to != nil { return await answers(t, text, images: images, asked: asked, draftKey: w.draftKey) }
-            // To the thread: it reads nothing and answers nothing.
-            return await boxFollowUp(t, .init(re: "description", at: nil), draftKey: w.draftKey, text: text, images: images, stayed: false)
+            if let asked = w.names, asked.id != nil || asked.to != nil { return await answers(t, text, images: images, asked: asked, draftKey: draft) }
+            return await boxFollowUp(t, thread, draftKey: draft, text: text, images: images, stayed: false)
         }
-        lightPage.pressed(OrgLight.id(t.id, row.box.key))
-        let on = OrgLightCard.on(row.box, of: t, said: text.isEmpty ? "A picture" : ComposerRefs.inline(text).body, visit: lightPage.visit(t.id).id)
+        lightPage.pressed(OrgLight.id(id, row.box.key))
+        let on = OrgLightCard.on(row.box, of: t, said: text.isEmpty ? "A picture" : ComposerRefs.inline(text).body, visit: lightPage.visit(id).id)
         if w.what == .answer, row.state == .decides, let d = row.decision {
-            return await answers(t, text, images: images, asked: w.names ?? d.asked, word: d.cards ? OrgStatusWords.replied : nil, owed: true, draftKey: w.draftKey, on: on)
+            return await answers(t, text, images: images, asked: w.names ?? d.asked, word: d.cards ? OrgStatusWords.replied : nil, owed: true, draftKey: draft, on: on)
         }
-        // On a reply that waits they stand where its keys were; on one he handled they are a message of their own.
+        // They read a reply that waits only where he has had it on his screen to its end.
         var reads = false
-        if case .reads = row.state { reads = true }
-        return await boxFollowUp(t, OrgKeysBelow.replyRef(row.box, reads: reads), draftKey: w.draftKey, text: text, images: images, stayed: false, on: reads ? on : nil)
+        if case .reads = row.state { OrgHadOnScreen.shared.look(pressed: true); reads = OrgHadOnScreen.shared.had(row.box, on: id) }
+        return await boxFollowUp(t, OrgLight.ref(row.box, reads: reads), draftKey: draft, text: text, images: images, stayed: false, on: reads ? on : nil)
     }
 }

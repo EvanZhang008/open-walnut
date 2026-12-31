@@ -1,32 +1,19 @@
 import SwiftUI
 import UIKit
 
-/// What he writes in the one writing sheet: a reply, his own answer to a question, or words to the thread.
-struct OrgLightWriting: Identifiable, Equatable {
-    enum What: Equatable { case reply, answer, thread }
+/// What words he began in a box of a card go to, kept till they are sent: a reply, or his own answer to a question.
+struct OrgLightWriting: Equatable {
+    enum What: Equatable { case reply, answer }
     let what: What
     let card: String
-    /// The reply it is written on; nil for the thread.
-    var box: String? = nil
+    /// The reply they are written on.
+    let box: String
     /// Which reply that box drew as he began (`OrgLightCard.drawn`).
-    var reply: String? = nil
-    /// The words he answers, or the thread's title.
-    let title: String
+    let reply: String
     /// The question he answers, as the thread has it, and what his answer names.
     var asked: String? = nil
     var names: OrgThreadAsked? = nil
-    /// The agent's question, over his own answer to it.
-    var question: String? = nil
     let draftKey: String
-    var id: String { draftKey }
-
-    var heading: String {
-        switch what {
-        case .reply: return "Write a reply"
-        case .answer: return OrgLight.ownAnswer
-        case .thread: return "Reply to thread"
-        }
-    }
 }
 
 /// Where he is on the lighter Threads page and what it shows of that (`OrgLight` holds the rules). Its views tell it their
@@ -37,38 +24,45 @@ final class OrgLightPage {
     @MainActor @Observable
     final class Look {
         fileprivate(set) var replies: [OrgLight.Reply] = []
-        /// The reply he is at.
-        fileprivate(set) var present: String?
-        fileprivate(set) var key = OrgLight.Key.none
-        /// How much taller the strip under the key stands (`OrgLight.strip`).
-        fileprivate(set) var strip: CGFloat = 0
         /// The card whose heading is pinned.
         fileprivate(set) var pinned: String?
         fileprivate(set) var tail = OrgLight.tail(rest: nil, height: 0, head: 0)
-        /// The part of the page between its bar and the floating key's edge.
+        /// The part of the page between its bar and its end.
         fileprivate(set) var height: CGFloat = 0
         /// Moves when a card has to be drawn again for something the page remembers of it.
         fileprivate(set) var turn = 0
         /// The reply the page took him to: a screen reader's focus goes to its title.
         fileprivate(set) var arrived: String?
-        /// The drafts whose words did not go after he had closed the sheet they were sent from.
-        fileprivate(set) var unsent: Set<String> = []
-        var listOpen = false { didSet { if listOpen { watchOpen = false } } }
-        /// The list of what he watches, over the page (`OrgLightWatched`): one of the two at a time.
-        var watchOpen = false { didSet { if watchOpen { listOpen = false } } }
-        var writing: OrgLightWriting?
+        /// The first of what came since he looks that he has not had on his screen: the page's "New" key goes to it.
+        fileprivate(set) var news: String?
+        /// The list of what he watches, over the page (`OrgLightWatched`).
+        var watchOpen = false
     }
     let look = Look()
 
     weak var window: OrgCardWindow? {
-        didSet { if window !== oldValue { window?.moved = { [weak self] in self?.settleSoon() } } }
+        didSet { if window !== oldValue { window?.moved = { [weak self] in self?.pinned(); self?.settleSoon() } } }
     }
     weak var feed: OrgThreadFeedHold?
     var visit = OrgListVisit()
 
     // MARK: - The cards
 
-    @MainActor private final class Made { let boxes = OrgThreadCardMemo(); var input: OrgLightCard.Input?; var card = OrgLightCard() }
+    @MainActor private final class Made {
+        let boxes = OrgThreadCardMemo()
+        var input: OrgLightCard.Input?
+        var card = OrgLightCard()
+        /// Every message it was drawn with in this look (`OrgLightCard.thing`); nil: not drawn yet. `came`: those after the first draw.
+        var known: Set<String>?
+        var came: Set<String> = []
+        /// When he was through with each reply that stands, by its box.
+        var done: [String: Date] = [:]
+        /// What waits to be drawn, each with its Request.
+        var waits: [String: String] = [:]
+        /// The card's name among the drafts.
+        var drafts = ""
+        func holdsWords(_ box: String) -> Bool { OrgLight.hasWords(OrgThreadFollowUpDraft.boxKey(card: drafts, box: box)) }
+    }
     private var made: [String: Made] = [:]
     private var visits: [String: OrgLightCard.Visit] = [:]
     /// The cards that stand open among the rows of a group, for as long as he looks at it.
@@ -84,12 +78,13 @@ final class OrgLightPage {
               live: OrgThread? = nil, drafts: String, byReply: Bool, drawn: OrgDrawnOpen) -> OrgLightCard {
         let m = made[t.id] ?? Made()
         made[t.id] = m
+        m.drafts = drafts
         let boxes = m.boxes.boxes(.init(thread: t, shared: reads.shared, now: reads.now, decision: reads.waitsOnHim, bodyless: reads.bodyless, byReply: byReply, sent: sent, aside: true, unlisted: reads.unlisted)) {
             reads.boxes(byReply: byReply, sent: sent, aside: true)
         }
         if !drawn.has(t.id), let boxes {
             // Words he left on a reply keep it, and so its card, whole.
-            let holds = (boxes.open + boxes.earlier).map(\.key).filter { OrgLight.hasWords(OrgThreadFollowUpDraft.boxKey(card: drafts, box: $0)) }
+            let holds = (boxes.open + boxes.earlier).map(\.key).filter(m.holdsWords)
             if !holds.isEmpty { visits[t.id, default: .init()].drafts.formUnion(holds) }
         }
         var x = OrgLightCard.Input(thread: t, boxes: boxes, canReply: canReply, now: reads.now, sent: sent, approvals: approvals, visit: visit(t.id), stay: stay)
@@ -101,9 +96,143 @@ final class OrgLightPage {
         }
         if m.input == x { return m.card }
         m.input = x
-        m.card = OrgLightCard.of(x)
-        for r in m.card.rows + m.card.past.flatMap(\.rows) where r.state == .decides || r.change != nil { visits[t.id, default: .init()].asked[OrgLightCard.drawn(r.box, t)] = r.decision }
-        return m.card
+        var card = OrgLightCard.of(x)
+        let more = comes(t, boxes, sent, card, m)
+        if !more.isEmpty {
+            m.waits.merge(more) { $1 }
+            visits[t.id, default: .init()].held.formUnion(more.keys)
+            x.visit = visit(t.id)
+            m.input = x
+            card = OrgLightCard.of(x)
+        }
+        m.card = card
+        let rows = card.requests.flatMap(\.rows)
+        for r in rows where r.state == .decides || r.change != nil { visits[t.id, default: .init()].asked[OrgLightCard.drawn(r.box, t)] = r.decision }
+        let now = Date(), waits = Set(rows.filter(\.state.waits).map(\.box.key))
+        if let folded = visits[t.id]?.folded, !folded.isDisjoint(with: waits) { visits[t.id]?.folded.subtract(waits) }
+        let was = m.done
+        m.done = [:]
+        for r in rows where r.settled && !r.folded { m.done[r.box.key] = was[r.box.key] ?? now }
+        return card
+    }
+
+    /// When he was through with reply `box` of card `id`: its minute began then.
+    func doneAt(_ box: String, on id: String) -> Date? { made[id]?.done[box] }
+
+    // MARK: - What comes while he looks
+
+    /// The new messages of card `t` that wait to be drawn: it is in front of him, and they would move something he sees. `card`:
+    /// the card with them on it. Each with its Request.
+    private func comes(_ t: OrgThread, _ boxes: OrgThreadBoxes.Boxes?, _ sent: [OrgThreadSent], _ card: OrgLightCard, _ m: Made) -> [String: String] {
+        // His own words are his press: they show at once.
+        var all: [OrgThreadBoxes.Box] = (boxes?.open ?? []) + (boxes?.earlier ?? [])
+        if let own = boxes?.decision { all.append(own) }
+        // And what stands there with the same words is nothing new, whatever the server calls it by now.
+        let stood = Dictionary(m.card.requests.flatMap(\.rows).map { ($0.box.key, $0.box) }) { a, _ in a }
+        all.removeAll { b in b.sending != nil || sent.contains { $0.filed == b.key || $0.row == b.key } || (b.text != nil && stood[b.key]?.text == b.text && stood[b.key]?.at == b.at) }
+        let now = Set(all.map { OrgLightCard.thing($0, t) }), had = m.known, held = visits[t.id]?.held ?? []
+        m.known = (had ?? []).union(now)
+        // On a page still opening (the phone's own copy, before the first read) everything is there at once.
+        guard kept != nil else { return [:] }
+        guard let had else { m.came = now; return [:] }
+        let new = now.subtracting(had).subtracting(held)
+        guard !new.isEmpty else { return [:] }
+        m.came.formUnion(new)
+        var out: [String: String] = [:]
+        for q in card.requests {
+            let its = q.standing.map { OrgLightCard.thing($0.box, t) }.filter(new.contains)
+            if !its.isEmpty, moves(q.id, on: t.id, m.card) { for one in its { out[one] = q.id } }
+        }
+        return out
+    }
+
+    /// Something new at the end of Request `q` of card `id` would move what he sees. `card`: as it is drawn.
+    private func moves(_ q: String, on id: String, _ card: OrgLightCard) -> Bool {
+        guard let sees, let f = window?.frame(of: id), f.maxY > sees.lowerBound, f.minY < sees.upperBound else { return false }
+        // At the end of its Request; a new one at the end of them all; one that was handled whole comes back anywhere under the head.
+        let live = card.live, at = live.first { $0.id == q } ?? (card.requests.contains { $0.id == q } ? nil : live.last)
+        let last = at?.standing.last?.box.key ?? OrgLightCard.headKey
+        guard let place = window?.frame(of: OrgLight.id(id, last)) else { return true }
+        return place.maxY < sees.upperBound
+    }
+
+    /// What waited on card `id` is drawn. False: nothing did.
+    @discardableResult
+    private func shows(_ id: String) -> Bool {
+        guard visits[id]?.held.isEmpty == false else { return false }
+        visits[id]?.held = []
+        made[id]?.waits = [:]
+        look.turn += 1
+        return true
+    }
+
+    /// What he handled of `q` on card `id` goes behind its line now: he pressed the word beside it.
+    func folds(_ q: String, on id: String) {
+        guard let done = made[id]?.card.requests.first(where: { $0.id == q })?.standing.filter(\.settled), !done.isEmpty else { return }
+        fold(done, on: id)
+    }
+    private func fold(_ rows: [OrgLightCard.Row], on id: String) {
+        visits[id, default: .init()].folded.formUnion(rows.map(\.box.key))
+        visits[id]?.drafts.subtract(rows.map(\.box.key))
+        look.turn += 1
+    }
+
+    /// Something of a card he sees in part goes from above what he sees: this place of it stays where it is on his screen.
+    private struct Pin { let card: String; let key: String; var y: CGFloat; let till: Date }
+    private var pin: Pin?
+    private func pinned() {
+        guard let p = pin else { return }
+        guard Date() < p.till else { pin = nil; return }
+        guard let y = window?.frame(of: p.key)?.minY, abs(y - p.y) > 0.5 else { return }
+        pin?.y = y
+        feed?.grewAbove(in: p.card, by: y - p.y)
+    }
+
+    private var wake: Task<Void, Never>?
+    /// How long what he handled stands where it is.
+    var minute = OrgAckStay.holdSeconds
+    /// A minute after he handled the last of a Request, what is handled of it folds, once none of what goes or comes with that is on
+    /// his screen. Never where he writes.
+    private func foldsHandled(_ v: OrgLight.View, bottom: CGFloat) {
+        let now = Date()
+        var soon: Date?
+        for id in Set(order).union(opened) where feed?.isWriting(in: id) != true {
+            guard let m = made[id], !m.done.isEmpty else { continue }
+            func inSight(_ key: String) -> Bool { window?.frame(of: OrgLight.id(id, key)).map { $0.maxY > v.top && $0.minY < bottom } ?? false }
+            for q in m.card.live {
+                let done = q.standing.filter(\.settled)
+                guard !done.isEmpty, let last = done.compactMap({ m.done[$0.box.key] }).max() else { continue }
+                let due = last.addingTimeInterval(minute)
+                guard due <= now else { soon = min(soon ?? due, due); continue }
+                let whole = done.count == q.standing.count, live = m.card.live.count
+                guard !q.rows.contains(where: { m.holdsWords($0.box.key) }) else { continue }
+                var parts = done.map(\.box.key)
+                if whole { parts += [q.headKey, q.writeKey] } else if !q.folds { parts.append(q.headKey) }
+                // Its first line of handled Requests comes under the card's head; its foot is another with fewer Requests.
+                if whole, m.card.past.isEmpty { parts.append(OrgLightCard.headKey) }
+                let rest = q.standing.filter { !$0.settled }
+                // Its own box comes where the row for his answer goes, and his words over the answer they still wait for.
+                if q.hasOwnRow, !rest.contains(where: \.own) { parts += rest.suffix(1).map(\.box.key) }
+                if done.contains(where: { !$0.box.messages.isEmpty }) { parts += rest.filter(\.box.messages.isEmpty).map(\.box.key) }
+                if whole, live <= 2 { parts.append(OrgLightCard.footKey) }
+                guard !parts.contains(where: inSight) else { continue }
+                var stays = [OrgLightCard.headKey, OrgLightCard.footKey]
+                for one in m.card.live { stays += [one.headKey, one.writeKey] + one.standing.map(\.box.key) }
+                if let key = stays.first(where: { !parts.contains($0) && inSight($0) }), let y = window?.frame(of: OrgLight.id(id, key))?.minY {
+                    pin = Pin(card: id, key: OrgLight.id(id, key), y: y, till: now.addingTimeInterval(1))
+                }
+                fold(done, on: id)
+                // One at a time: the next is looked at once the list is laid out again.
+                return
+            }
+        }
+        wake?.cancel()
+        wake = soon.map { at in
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(max(0.1, at.timeIntervalSinceNow + 0.1)))
+                if !Task.isCancelled { self?.settleSoon() }
+            }
+        }
     }
 
     /// What the page remembers of card `id` in this look at it.
@@ -145,11 +274,10 @@ final class OrgLightPage {
         if now { standing.insert(id) }
         return standing.contains(id)
     }
-    /// He put these away: what was handled folds.
-    func putAway(_ ids: Set<String>) { for id in ids { visits[id] = nil }; look.turn += 1 }
     /// He came back to the page: a new look at it. Those of `ids` keep what they show.
     func startOver(keeping ids: Set<String>) {
         visits = visits.filter { ids.contains($0.key) }
+        for (id, m) in made where !ids.contains(id) { (m.known, m.came, m.done, m.waits) = (nil, [], [:], [:]) }
         standing = []
         kept = nil
         his = false
@@ -161,45 +289,23 @@ final class OrgLightPage {
     /// Card `id` as it was last drawn, and one reply of it.
     func card(_ id: String) -> OrgLightCard? { made[id]?.card }
     func row(_ box: String, on id: String) -> OrgLightCard.Row? {
-        made[id].flatMap { m in (m.card.rows + m.card.past.flatMap(\.rows)).first { $0.box.key == box } }
+        made[id]?.card.requests.lazy.flatMap(\.rows).first { $0.box.key == box }
     }
 
     /// His presses that put a reply aside or take that back, by its id.
     var puts = OrgLightPuts()
 
-    // MARK: - The writing sheet
-
-    /// The sheet of `w` goes. One he opened since stays.
-    func closes(_ w: OrgLightWriting) { if look.writing?.id == w.id { look.writing = nil } }
-    /// The words of `w` are on their way.
-    func sends(_ w: OrgLightWriting) { look.unsent.remove(w.draftKey) }
-    /// They did not go. Where he closed their sheet meanwhile, the key they are kept under says it.
-    func refused(_ w: OrgLightWriting) { if look.writing?.id != w.id { look.unsent.insert(w.draftKey) } }
-
     // MARK: - Frames
 
-    /// `status`: the line over its choices, which is none of its keys.
-    enum Part: Hashable { case box, keys, status, choice(String) }
-    private struct Laid { let frame: CGRect; let by: ObjectIdentifier? }
-    /// Where the keys of a reply stand in it. Where the cards and the replies themselves stand is the list's own word
-    /// (`OrgCardWindow.frame`): it knows of those it draws as an empty space too, and of none whose view is gone.
-    private var parts: [String: [Part: Laid]] = [:]
     /// The cards he opened among the rows of the groups.
     private var opened: Set<String> = []
     private var end: CGFloat = 0
     private var seen: ClosedRange<CGFloat>?
     private var held: OrgLight.Held?
     private var going: String?
+    private var present: String?
     private var due = false
 
-    /// `by`: the view it is of. A card that goes to another group is drawn by a new one while the old one leaves.
-    func laid(_ id: String, _ part: Part, _ frame: CGRect?, by view: AnyObject? = nil) {
-        let view = view.map(ObjectIdentifier.init)
-        if frame == nil, parts[id]?[part]?.by != view { return }
-        parts[id, default: [:]][part] = frame.map { Laid(frame: $0, by: view) }
-        if parts[id]?.isEmpty == true { parts[id] = nil }
-        settleSoon()
-    }
     func opens(_ id: String, _ on: Bool) {
         if on { opened.insert(id) } else { opened.remove(id) }
         settleSoon()
@@ -209,37 +315,23 @@ final class OrgLightPage {
 
     /// The list's keeper moved the scroll by `dy` as something above took another height: he did not.
     func shifted(by dy: CGFloat) { if let h = held { held = .init(id: h.id, at: h.at + dy) } }
-    /// How tall the pinned heading and the floating key's strip are at his text size.
-    func measured(head: CGFloat? = nil, strip: CGFloat? = nil) {
-        if let head { headHeight = head }
-        if let strip { stripHeight = strip }
-        settleSoon()
-    }
+    /// How tall the pinned heading is at his text size.
+    func measured(head: CGFloat) { headHeight = head; settleSoon() }
     private var headHeight = OrgLight.View().head
-    private var stripHeight: CGFloat = 52
 
     /// The list scrolled: `seen` is what of it he sees between its bars.
     func scrolled(_ seen: ClosedRange<CGFloat>) { self.seen = seen; settleSoon() }
     /// Asked of the list itself where there is one.
     private var sees: ClosedRange<CGFloat>? { window?.seen ?? seen }
     private var view: OrgLight.View? {
-        sees.map { OrgLight.View(top: $0.lowerBound, free: max($0.lowerBound, $0.upperBound - stripHeight), head: headHeight) }
+        sees.map { OrgLight.View(top: $0.lowerBound, free: $0.upperBound, head: headHeight) }
     }
 
     private func frame(_ id: String?) -> OrgLight.Frame? { replies.first { $0.id == id }.flatMap(frame) }
+    /// Where a reply stands is the list's own word (`OrgCardWindow.frame`): it knows of those it draws as an empty space too, and of
+    /// none whose view is gone.
     private func frame(_ r: OrgLight.Reply) -> OrgLight.Frame? {
-        // A folded one he opened is no row of the list's own.
-        let p = parts[r.id] ?? [:]
-        guard let box = (r.folded ? nil : window?.frame(of: r.id)) ?? p[.box]?.frame, box.height > 0 else { return nil }
-        var rows: [ClosedRange<CGFloat>] = []
-        for (part, laid) in p where part != .box && part != .status {
-            let f: CGRect = laid.frame
-            if f.height > 0, f.minY >= box.minY - 1, f.maxY <= box.maxY + 1 { rows.append(f.minY ... f.maxY) }
-        }
-        let first: CGFloat = rows.map { $0.lowerBound }.min() ?? box.maxY
-        let last: CGFloat = rows.map { $0.upperBound }.max() ?? box.maxY
-        let line: Laid? = r.line.flatMap { p[.choice($0)] } ?? p[.status] ?? p[.keys]
-        return OrgLight.Frame(id: r.id, top: box.minY, bottom: box.maxY, keys: first, end: last, rows: rows, said: line?.frame.maxY)
+        window?.frame(of: r.id).map { .init(id: r.id, top: $0.minY, bottom: $0.maxY) }
     }
 
     /// Once after a layout or a frame of his scroll, never inside it.
@@ -253,7 +345,7 @@ final class OrgLightPage {
         guard let v = view, let bottom = sees?.upperBound else { return }
         let frames = replies.compactMap(frame)
         if let h = held, going == nil, !h.holds(v.top) { held = nil }
-        let present = OrgLight.present(frames, in: v, held: held, going: going)
+        present = OrgLight.present(frames, in: v, held: held, going: going)
         let ids: [String] = order + opened.subtracting(order)
         let cards: [(id: String, top: CGFloat, bottom: CGFloat)] = ids.compactMap { id in window?.frame(of: id).map { (id: id, top: $0.minY, bottom: $0.maxY) } }
         let pinned = OrgLight.pinned(cards, in: v)
@@ -263,20 +355,29 @@ final class OrgLightPage {
             return frame(id).map { .init(id: id, y: $0.top - v.top) }
         }
         set(\.replies, replies)
-        set(\.present, present)
         set(\.pinned, pinned)
         window?.covered = pinned == nil ? 0 : v.head
-        set(\.key, OrgLight.key(replies, frames, in: v, present: present, going: going, pinned: pinned != nil))
-        set(\.strip, look.key == .none ? 0 : OrgLight.strip(frames, in: v))
+        set(\.news, news)
         set(\.height, max(0, bottom - v.top))
         // It never shrinks in front of him: the page would drop under him as he handles its last reply.
         set(\.tail, max(OrgLight.tail(rest: last.map { end - $0.top }, height: bottom - v.top, head: v.head), min(look.tail, (bottom - end).rounded(.up))))
+        // What waited on a card is drawn once nothing he sees moves by it.
+        if going == nil { for (id, m) in made where !m.waits.isEmpty && !m.waits.values.contains(where: { moves($0, on: id, m.card) }) { shows(id) } }
+        foldsHandled(v, bottom: bottom)
+    }
+    /// The first that came and waits for him, and that he has not had on his screen.
+    private var news: String? {
+        for id in order {
+            guard let m = made[id], !m.came.isEmpty, let t = m.input?.thread else { continue }
+            if let h = m.card.held.first { return h.id }
+            if let r = m.card.rows.first(where: { $0.state.waits && m.came.contains(OrgLightCard.thing($0.box, t)) && !OrgHadOnScreen.shared.had($0.box, on: id) }) { return OrgLight.id(id, r.box.key) }
+        }
+        return nil
     }
     private func set<V: Equatable>(_ path: ReferenceWritableKeyPath<Look, V>, _ value: V) { if look[keyPath: path] != value { look[keyPath: path] = value } }
 
     // MARK: - Where he goes
 
-    enum End { case start, keys }
     /// He scrolled or pressed since the page opened: it never opens again under him.
     private(set) var his = false
     /// It stands where it opened.
@@ -297,42 +398,50 @@ final class OrgLightPage {
     /// He scrolls himself: the page goes nowhere on its own any more.
     func touched() {
         his = true
-        if look.listOpen { look.listOpen = false }
         if look.watchOpen { look.watchOpen = false }
     }
 
-    func next() { if let id = OrgLight.after(look.present, in: replies) { go(to: id) } }
-    func down() { if let id = look.present { go(to: id, .keys) } }
-
-    private func place(_ id: String, top: CGFloat) -> OrgListPlace? {
-        let p = id.split(separator: "\n", maxSplits: 1).map(String.init)
-        guard p.count == 2 else { return nil }
-        return OrgListPlace(rows: [.init(key: id, thread: p[0], card: p[0], top: top)])
+    /// To the next one that waits for a decision, or only to be read.
+    func next(decides: Bool) {
+        if let id = OrgLight.next(present, in: replies, decides: decides, top: present.flatMap { window?.frame(of: start($0)) }?.minY, in: view ?? .init()) { go(to: id) }
     }
 
-    /// Takes him to reply `id`: its start under the heading, or its keys above the floating key's edge. From far it starts a
-    /// little short of it, so he sees it come.
-    func go(to id: String, _ to: End = .start) {
+    /// Where he is taken for reply `id`: to its Request's title, where it is the first that stands under it, else to the reply itself.
+    private func start(_ id: String) -> String {
+        let p = id.split(separator: "\n", maxSplits: 1).map(String.init)
+        guard p.count == 2, let q = made[p[0]]?.card.live.first(where: { $0.title != nil && $0.standing.first?.box.key == p[1] }) else { return id }
+        return OrgLight.id(p[0], q.headKey)
+    }
+    /// `start`: the whole of it, from its title on.
+    private func place(_ id: String, top: CGFloat, start whole: Bool = true) -> OrgListPlace? {
+        let p = id.split(separator: "\n", maxSplits: 1).map(String.init)
+        guard p.count == 2 else { return nil }
+        return OrgListPlace(rows: [.init(key: whole ? start(id) : id, thread: p[0], card: p[0], top: top)])
+    }
+
+    /// Takes him to reply `id`: its start under the heading. From far it starts a little short of it, so he sees it come.
+    func go(to id: String) {
         guard let window, let feed, view != nil, window.scroll != nil else { return }
         his = true
         visit.ride.start(cut: { [weak self] in
             self?.going = nil
             self?.settleSoon()
         }) { [weak self, visit] in
-            if await self?.ride(to: id, to, visit, window, feed) == true { self?.arrived(id) }
+            if await self?.ride(to: id, visit, window, feed) == true { self?.arrived(id) }
         }
         going = id
         held = nil
         if look.arrived != nil { look.arrived = nil }
-        window.keep(String(id.prefix { $0 != "\n" }))
+        let card = String(id.prefix { $0 != "\n" })
+        window.keep(card)
+        shows(card)
         settleSoon()
     }
 
     /// False: another took over, or there is no such reply.
-    private func ride(to id: String, _ to: End, _ visit: OrgListVisit, _ window: OrgCardWindow, _ feed: OrgThreadFeedHold) async -> Bool {
+    private func ride(to id: String, _ visit: OrgListVisit, _ window: OrgCardWindow, _ feed: OrgThreadFeedHold) async -> Bool {
         guard let v = view, let scroll = window.scroll else { return false }
-        var top = v.head + OrgLight.View.gap
-        if to == .keys, let f = frame(id) { top = v.free - v.top - OrgLight.View.gap - (f.bottom - f.top) }
+        let top = v.head + OrgLight.View.gap
         guard let place = place(id, top: top) else { return false }
         if !UIAccessibility.isReduceMotionEnabled {
             let screen = v.free - v.top, y = scroll.contentOffset.y + scroll.adjustedContentInset.top
@@ -362,7 +471,7 @@ final class OrgLightPage {
     /// Where the page opens, over the replies of its first draw; nil: at its top. `left`: where he left it the last time.
     func opening(_ left: OrgLight.Left?) -> (id: String, place: OrgListPlace)? {
         let left = isOpen ? stood : left
-        guard case .reply(let id, let y) = OrgLight.opening(replies, left: left), let place = place(id, top: y ?? headHeight + OrgLight.View.gap) else { return nil }
+        guard case .reply(let id, let y) = OrgLight.opening(replies, left: left), let place = place(id, top: y ?? headHeight + OrgLight.View.gap, start: y == nil) else { return nil }
         return (id, place)
     }
     /// Nil: its own top.
@@ -380,17 +489,4 @@ extension EnvironmentValues {
     @Entry var orgLightPage: OrgLightPage? = nil
     /// Folds a card he opened from a row of a group, back to that row; nil for one that stands open by itself.
     @Entry var orgLightFold: (@MainActor () -> Void)? = nil
-}
-
-/// Tells the page where a piece of a reply is laid out.
-struct OrgLightMark: ViewModifier {
-    let id: String
-    let part: OrgLightPage.Part
-    @Environment(\.orgLightPage) private var page
-    @State private var own = OrgCardWindow.Visit()
-    func body(content: Content) -> some View {
-        content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(OrgThreadFeedHold.space)) } action: { page?.laid(id, part, $0, by: own) }
-            .onDisappear { page?.laid(id, part, nil, by: own) }
-    }
 }

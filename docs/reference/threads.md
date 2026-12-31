@@ -1003,6 +1003,24 @@ to what he wrote (`chat-card-to-said.tsx`), and after a pick "Replied (Chose ...
 decision's menu takes too). The latest line, Description, tasks and parent thread are on the thread's own page. The
 one-row cards (work going on, folded) are as before.
 
+### On the phone
+
+The same switch turns the Threads page of the iOS app into a page that reads like a chat (`ios-native/Walnut/Views/Org/OrgLight*.swift`).
+With it off the page is as before.
+
+- **What a card holds** is worked out once, before any view (`OrgLightCard.swift`), and put together by Request
+  (`OrgLightRequests.swift`, pure): the Requests that are handled whole behind one line, then each live one with its title, a
+  line for what is handled of it, what waits, and its box. Which Request a message is in, and what it asks, is the server's word.
+- **What handled answers do**: they grey where they stand, with Undo and a ring of one minute. `OrgLightPage.foldsHandled` folds them
+  after it, only while nothing that goes or comes with that is on the screen; the word "Acknowledged" beside Undo folds them at once.
+- **What counts as seen**: the last line of an answer on the screen (`OrgHadOnScreen`, marked at the end of `OrgLightBox`'s answer). One cut to
+  its start ("N more lines") has no last line, so "Acknowledge all" leaves it out.
+- **What comes while the reader looks** (`OrgLightPage.comes`): one that would move something on the screen waits behind the "New" key and is
+  drawn once its place is off the screen, or on a press of that key.
+- **Where words are written**: one box under each Request (`OrgLightField.swift`), the last row of a question's choices
+  (`OrgLightOptions.swift`, the Card view's too), and a box for a new Request at the card's foot. Each keeps its own draft.
+- Tests: `ios-native/WalnutTests/OrgLight*Tests.swift`; the walk with pictures is `ios-native/WalnutUITests/ThreadsLightUITests.swift`.
+
 ## A leader hears of his answers below it
 
 When he answers a thread of a task below a leader (Main, a VP, a lead), each open leader above that

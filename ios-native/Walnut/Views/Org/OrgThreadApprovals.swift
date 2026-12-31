@@ -73,8 +73,6 @@ struct OrgThreadApprovals: View {
     let thread: OrgThread
     /// Its own approvals, worked out once by the list for all cards (`OrgThreadApprovalsModel.byThread`).
     let mine: [Approval]
-    /// On the lighter page: the place its keys are measured as (`OrgLightMark`).
-    var keysOf: String? = nil
 
     @State private var center = ApprovalCenter.shared
     /// An answer on its way from this card, by approval id.
@@ -143,7 +141,6 @@ struct OrgThreadApprovals: View {
                 .accessibilityIdentifier("org.thread.approval.approve")
             }
             .disabled(working[a.id] != nil)
-            .background { if let keysOf { Color.clear.modifier(OrgLightMark(id: keysOf, part: .keys)) } }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

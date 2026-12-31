@@ -453,7 +453,7 @@ struct OrgThreadsView: View {
                 }
                 placesNote(places?.hiddenNote, from: places, proxy: proxy)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, lightOn ? 10 : 16)
             .padding(.vertical, 12)
             // The content's own space (its frames move with the layout, never his scroll), and
             // the scroll view the keeper moves (threads_feed_stable).
@@ -474,7 +474,6 @@ struct OrgThreadsView: View {
             // can come to the top, and nothing ends under the floating tab bar.
             .padding(.bottom, lightOn ? 0 : 240)
             .opacity(hides || comesBack ? 0 : 1)
-            .modifier(OrgLightUntouched(page: lightOn ? lightPage : nil))
         }
         // Pulled down with the list, as in the letters; a scroll above it leaves it up while he types.
         .scrollDismissesKeyboard(.interactively)
@@ -733,7 +732,7 @@ struct OrgThreadsView: View {
             onBoxFollowUp: { await boxFollowUp(t, $0, draftKey: $1, text: $2, images: $3, stayed: stayed) },
             onPick: { await pick(t, $0, asked: asked, stayed: stayed).went },
             onWhole: { await store.loadWhole(t.id) },
-            light: light, onLight: { lightAct(t, $0) }
+            light: light, lightDoes: light == nil ? .init() : lightActs(t)
         )
         // Its views only while it is near his screen (`OrgCardWindow`).
         let brought = focused || highlight?.threadId == t.id
@@ -1692,7 +1691,7 @@ struct OrgThreadCard: View {
     var onWhole: () async -> Void = {}
     /// The card as the lighter page draws it (`OrgLight`), and what he does on it. Nil: as below.
     var light: OrgLightCard? = nil
-    var onLight: (OrgLightAct) -> Void = { _ in }
+    var lightDoes = OrgLightActs()
 
     @Environment(TasksStore.self) var tasks
     @Environment(\.dynamicTypeSize) private var typeSize

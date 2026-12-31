@@ -6,11 +6,10 @@ extension ThreadsLightUITests {
 
     func testTwoDecisionsStandOnOneCardEachWithItsChoices() throws {
         let data = try Served("3"), card = try data.card("asks")
-        data.also = ["threads_phone_light": true]
+        data.also = ["threads_light_card": true]
         try open(data, on: card)
         shot("81-two-questions")
-        XCTAssertTrue(says("org.threads.count", "2 to decide"), "it says \(count)")
-        XCTAssertFalse(el("org.threads.go").exists, "a key to choices that are all in sight")
+        XCTAssertTrue(count == "2 to decide", "it says \(count)")
         // The second of them is the one the card waits on, which the server answered first in this record of it.
         goes(to: "Cut the hedge before spring?")
         let had = count, before = reads()
@@ -19,20 +18,20 @@ extension ThreadsLightUITests {
         XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "the count did not take his pick")
         moves(data, to: "after-the-first-pick")
         same(before, reads(), "picked")
-        XCTAssertTrue(says("org.threads.count", "1 to decide"), "it says \(count)")
+        XCTAssertTrue(count == "1 to decide", "it says \(count)")
         XCTAssertTrue(chose("Yes", on: card), "no row says what he chose")
         shot("82-the-first-chosen")
         // He is at the one he answered, and the other waits above it.
-        press("org.threads.next")
+        press("org.threads.toDecide")
         rest(1.5)
         try tap(XCTUnwrap(topmost(Self.keys), "the other question has no choices"))
         XCTAssertTrue(pollUntil(timeout: 15) { data.isAt("after-the-second-pick") }, "his second pick was not sent")
-        XCTAssertTrue(says("org.threads.count", "Threads"), "it says \(count)")
+        XCTAssertTrue(pollUntil(timeout: 10) { self.count == Self.quiet }, "it says \(count)")
         shot("83-both-chosen")
         moves(data, to: "after-the-second-pick")
 
         // He thinks again: the option he left is his while the agent wrote nothing, and only the reply that asked hears of it.
-        let left = element(card).descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.option.left' AND enabled == true AND label BEGINSWITH 'No'")).firstMatch
+        let left = element(card).descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'org.thread.option.' AND enabled == true AND isSelected == false AND label BEGINSWITH 'No'")).firstMatch
         XCTAssertTrue(left.waitForExistence(timeout: 10) && left.isHittable, "the option he left takes no tap")
         let stood = reads()
         left.tap()
@@ -46,7 +45,7 @@ extension ThreadsLightUITests {
         same(stood, reads(), "changed")
         shot("84-another-chosen")
 
-        // The chat and back: the page is a new one; each handled Request is one line, and opened it says what he chose.
+        // The chat and back: the page is a new one; what he handled is behind one line, and opened it says what he chose.
         menuRow("session.onlyChat")
         press("threadsOnly.chatBack")
         XCTAssertTrue(el("org.threads.count").waitForExistence(timeout: 20), "the page did not come back")
@@ -55,17 +54,12 @@ extension ThreadsLightUITests {
         if !el("org.thread.boxes.earlier").exists { press("org.thread.row"); rest(1) }
         press("org.thread.boxes.earlier")
         rest(1)
-        let line = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.box.line' AND label CONTAINS 'Cut the hedge before spring?'")).firstMatch
-        XCTAssertTrue(line.waitForExistence(timeout: 5), "no line for the handled Request")
-        XCTAssertFalse(line.label.contains("Chose"), "the line says more than its name: \(line.label)")
-        line.tap()
-        rest(1)
         XCTAssertTrue(chose("Yes", on: card), "the handled Request does not say what he chose")
         shot("85-opened-again")
     }
 
     private func chose(_ option: String, on card: String) -> Bool {
-        element(card).descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.acked' AND label CONTAINS %@", "Chose \(option)")).firstMatch.waitForExistence(timeout: 5)
+        element(card).descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'org.thread.option.' AND isSelected == true AND label BEGINSWITH %@", option)).firstMatch.waitForExistence(timeout: 5)
     }
 
     // MARK: - A letter's question, and a Board's
@@ -129,14 +123,13 @@ extension ThreadsLightUITests {
         XCTAssertTrue(acknowledged(D.counter), "the card does not say it is acknowledged")
         XCTAssertFalse(key.exists, "it asks again")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'closed it without choosing'")).firstMatch.exists, "its words are drawn")
-        // An option keeps room for "Chose ..." under what it shows, so only the row itself tells how it reads.
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chose ' OR (identifier BEGINSWITH 'org.thread.option' AND isSelected == true)")).firstMatch.exists, "an option reads as chosen")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'org.thread.option' AND isSelected == true")).firstMatch.exists, "an option reads as chosen")
         same(before, reads(), "sent")
         shot("92-acknowledged")
     }
 
     private func acknowledged(_ card: String, within: TimeInterval = 5) -> Bool {
-        element(card).descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.box.status' AND label CONTAINS 'Acknowledged'")).firstMatch.waitForExistence(timeout: within)
+        element(card).descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.acked' AND label CONTAINS 'Acknowledged'")).firstMatch.waitForExistence(timeout: within)
     }
 
     // MARK: - Nothing waits
@@ -145,7 +138,7 @@ extension ThreadsLightUITests {
     func testWithOnlySnoozedBelowNobodyIsSaidToBeAtWork() throws {
         let data = WalkData(light: true, snoozed: true)
         try launch(data, push: D.bike)
-        XCTAssertTrue(says("org.threads.count", "Threads"), "it says \(count)")
+        XCTAssertTrue(pollUntil(timeout: 10) { self.count == Self.quiet }, "it says \(count)")
         XCTAssertTrue(el("org.threads.fold.waiting").waitForExistence(timeout: 15), "nothing is snoozed")
         XCTAssertFalse(el("org.threads.fold.working").exists, "something is under way")
         rest(2)

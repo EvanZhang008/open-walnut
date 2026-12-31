@@ -1,49 +1,55 @@
 import XCTest
 @testable import Walnut
 
-/// The lighter Threads page (threads_phone_light): which reply he is at, what the one floating key says, where Next goes
-/// and wraps, where the page opens, the count and its list.
+/// The lighter Threads page (threads_light_card): which reply he is at, where a key of the bar goes and wraps, where the page
+/// opens, what its keys count, how a long answer is cut.
 final class OrgLightTests: XCTestCase {
     private typealias Reply = OrgLight.Reply
     private typealias Frame = OrgLight.Frame
 
-    private func reply(_ box: String, _ asks: OrgLight.Asks?, card: String = "a", name: String? = nil, title: String = "Seedling light",
-                       ended: String? = nil, undo: Bool = false, folded: Bool = false) -> Reply {
-        Reply(card: card, box: box, name: name ?? "Request \(box)", cardTitle: title, asks: asks, ended: ended, undo: undo, folded: folded)
+    private func reply(_ box: String, _ asks: OrgLight.Asks?, card: String = "a", name: String? = nil, title: String = "Seedling light", folded: Bool = false) -> Reply {
+        Reply(card: card, box: box, name: name ?? "Request \(box)", cardTitle: title, asks: asks, folded: folded)
     }
 
-    /// A reply from `top` to `bottom`, its keys the last 50.
-    private func frame(_ box: String, _ top: CGFloat, _ bottom: CGFloat, card: String = "a", rows: [ClosedRange<CGFloat>] = []) -> Frame {
-        Frame(id: OrgLight.id(card, box), top: top, bottom: bottom, keys: bottom - 50, end: bottom - 6, rows: rows)
+    /// A reply from `top` to `bottom`.
+    private func frame(_ box: String, _ top: CGFloat, _ bottom: CGFloat, card: String = "a") -> Frame {
+        Frame(id: OrgLight.id(card, box), top: top, bottom: bottom)
     }
 
     private func id(_ box: String, _ card: String = "a") -> String { OrgLight.id(card, box) }
 
-    /// The bar's edge at `y`, a screen of 600 with the floating key's edge at its foot.
+    /// The bar's edge at `y`, a screen of 600.
     private func view(_ y: CGFloat) -> OrgLight.View { OrgLight.View(top: y, free: y + 600) }
 
-    // MARK: The count and its list
+    // MARK: The bar
 
-    func testCountSaysOnlyWhatWaits() {
-        XCTAssertEqual(OrgLight.count([]), "Threads")
-        XCTAssertEqual(OrgLight.count([reply("1", nil, ended: "Acknowledged")]), "Threads")
-        XCTAssertEqual(OrgLight.count([reply("1", .acknowledge), reply("2", .acknowledge)]), "2 to acknowledge")
-        XCTAssertEqual(OrgLight.count([reply("1", .acknowledge), reply("2", .decide(choices: 3)), reply("3", .decide(choices: 0)), reply("4", nil)]),
-                       "2 to decide \u{00B7} 1 to acknowledge")
+    func testTheBarCountsWhatWaitsByWhatItAsks() {
+        let all = [reply("1", .acknowledge), reply("2", .decide(choices: 3)), reply("3", .decide(choices: 0)), reply("4", nil), reply("5", .approve)]
+        XCTAssertEqual(OrgLight.count(all, decides: true), 3)
+        XCTAssertEqual(OrgLight.count(all, decides: false), 1)
+        XCTAssertEqual(OrgLight.words(1, decides: false), "1 to acknowledge")
+        XCTAssertEqual(OrgLight.count([reply("1", nil)], decides: false), 0)
     }
 
-    func testListPutsWhatToDecideFirstEachInThePagesOrder() {
-        let all = [reply("1", .acknowledge), reply("2", nil), reply("3", .decide(choices: 2)), reply("4", .acknowledge), reply("5", .decide(choices: 0))]
-        let l = OrgLight.listed(all)
-        XCTAssertEqual(l.map(\.head), ["To decide", "To acknowledge"])
-        XCTAssertEqual(l.map { $0.replies.map(\.box) }, [["3", "5"], ["1", "4"]])
-        XCTAssertEqual(OrgLight.listed([reply("1", .acknowledge)]).map(\.head), ["To acknowledge"])
-        XCTAssertTrue(OrgLight.listed([reply("1", nil)]).isEmpty)
+    /// Each key goes to the next of its own kind below him, the one he is at too while it is further down, and wraps to the first.
+    func testAKeyGoesToTheNextOfItsKind() {
+        let all = [reply("1", .acknowledge), reply("2", .decide(choices: 2)), reply("3", .acknowledge), reply("4", nil)], v = view(0)
+        XCTAssertEqual(OrgLight.next(nil, in: all, decides: true), id("2"))
+        XCTAssertEqual(OrgLight.next(id("1"), in: all, decides: false, top: v.under + OrgLight.View.gap, in: v), id("3"), "he stands at it")
+        XCTAssertEqual(OrgLight.next(id("1"), in: all, decides: false, top: 400, in: v), id("1"), "it is in sight, further down")
+        XCTAssertEqual(OrgLight.next(id("4"), in: all, decides: false), id("1"))
+        XCTAssertEqual(OrgLight.next(id("2"), in: all, decides: true), id("2"), "the only one")
+        XCTAssertNil(OrgLight.next(nil, in: [reply("1", nil)], decides: false))
     }
 
-    func testListRowNamesItsCardUnlessItsWordsAreTheCard() {
-        XCTAssertEqual(OrgLight.under(reply("1", .acknowledge, name: "How much light?")), "Seedling light")
-        XCTAssertNil(OrgLight.under(reply("1", .acknowledge, name: "Seedling light")))
+    // MARK: A long answer
+
+    func testALongAnswerSaysItsStartAndHowMuchMoreThereIs() throws {
+        XCTAssertNil(OrgLight.long("Twice a day."))
+        XCTAssertNil(OrgLight.long((1...9).map { "Step \($0)" }.joined(separator: "\n\n")), "a line or two more is no reason to cut")
+        let text = (1...20).map { "Step \($0) needs a name in the table." }.joined(separator: "\n\n"), long = try XCTUnwrap(OrgLight.long(text))
+        XCTAssertTrue(text.hasPrefix(long.start))
+        XCTAssertEqual(long.more, 20 - long.start.components(separatedBy: "\n\n").count)
     }
 
     // MARK: The reply he is at
@@ -82,61 +88,6 @@ final class OrgLightTests: XCTestCase {
         XCTAssertEqual(OrgLight.pinned(cards, in: view(930)), "b")
     }
 
-    // MARK: The floating key
-
-    func testKeyGoesDownToTheKeysBelowTheEdge() {
-        let f = [frame("1", 50, 2000)]
-        XCTAssertEqual(OrgLight.key([reply("1", .acknowledge)], f, in: view(0), present: id("1")), .go(.acknowledge))
-        XCTAssertEqual(OrgLight.key([reply("1", .decide(choices: 3))], f, in: view(0), present: id("1")), .go(.decide(choices: 3)))
-        XCTAssertEqual(OrgLight.Key.words(.acknowledge), "Go to Acknowledge")
-        XCTAssertEqual(OrgLight.Key.words(.decide(choices: 3)), "See all 4 choices")
-        XCTAssertEqual(OrgLight.Key.words(.decide(choices: 0)), "Go to your answer")
-    }
-
-    func testNoKeyBesideKeysHeCanSee() {
-        XCTAssertEqual(OrgLight.key([reply("1", .acknowledge)], [frame("1", 50, 500)], in: view(0), present: id("1")), .none)
-        // Another reply's keys stand whole on the screen while the one he is at runs on below.
-        let two = [reply("1", .acknowledge), reply("2", .acknowledge)]
-        XCTAssertEqual(OrgLight.key(two, [frame("1", 50, 300), frame("2", 310, 2000)], in: view(0), present: id("2")), .none)
-        XCTAssertEqual(OrgLight.key(two, [frame("1", 50, 300), frame("2", 310, 2000)], in: view(250), present: id("2")), .go(.acknowledge),
-                       "the first one's keys are under the pinned heading")
-    }
-
-    func testNeverNextWhileTheReplyHeIsAtWaits() {
-        let two = [reply("1", .acknowledge), reply("2", .decide(choices: 2))]
-        for y in stride(from: CGFloat(0), to: 2400, by: 25) {
-            let f = [frame("1", 50, 1200), frame("2", 1210, 2400)], v = view(y), at = OrgLight.present(f, in: v)
-            let k = OrgLight.key(two, f, in: v, present: at)
-            XCTAssertNotEqual(k, .next, "at \(y)")
-        }
-    }
-
-    func testNextOnceHandledAndNothingWhenNothingWaits() {
-        let f = [frame("1", 50, 300), frame("2", 310, 2000)]
-        XCTAssertEqual(OrgLight.key([reply("1", nil, ended: "Acknowledged", undo: true), reply("2", .acknowledge)], f, in: view(0), present: id("1")), .next)
-        XCTAssertEqual(OrgLight.key([reply("1", nil, ended: "Acknowledged", undo: true), reply("2", nil)], f, in: view(0), present: id("1")), .none)
-    }
-
-    func testHandledReplyWhoseEndIsBelowSaysHowItEndedWithItsUndo() {
-        let f = [frame("1", 50, 2000), frame("2", 2010, 2300)]
-        let done = reply("1", nil, ended: "Acknowledged", undo: true)
-        XCTAssertEqual(OrgLight.key([done, reply("2", .acknowledge)], f, in: view(0), present: id("1")), .ended("Acknowledged", undo: true, next: true))
-        XCTAssertEqual(OrgLight.key([done], f, in: view(0), present: id("1")), .ended("Acknowledged", undo: true, next: false))
-        XCTAssertEqual(OrgLight.key([reply("1", nil, ended: "Acknowledged", folded: true)], f, in: view(0), present: id("1")), .none)
-    }
-
-    /// The strip never says again what the reply's own line says in sight, however far its choices run on below.
-    func testNoWordsInTheStripWhileTheReplysOwnLineIsInSight() {
-        for word in ["Snoozed until 6 PM", "Chose Oak", "Replied", "Acknowledged"] {
-            let all = [reply("1", nil, ended: word, undo: true), reply("2", .acknowledge)]
-            var f = [frame("1", 50, 2000), frame("2", 2010, 2300)]
-            f[0].said = 400
-            XCTAssertEqual(OrgLight.key(all, f, in: view(0), present: id("1")), .next, word)
-            f[0].said = 700
-            XCTAssertEqual(OrgLight.key(all, f, in: view(0), present: id("1")), .ended(word, undo: true, next: true), word)
-        }
-    }
-
     // MARK: His Snoozes on their way
 
     func testALateAnswerToAnEarlierSnoozeUndoesNoLaterOne() {
@@ -160,11 +111,6 @@ final class OrgLightTests: XCTestCase {
         // Each reply by itself, and one that waited alone goes back to what it was.
         let b = p.press("b", was: "noon")
         XCTAssertEqual(p.answered("b", b, ok: false, put: nil), .back("noon"))
-    }
-
-    func testKeyWithNothingDrawnYetOffersNextOnly() {
-        XCTAssertEqual(OrgLight.key([reply("1", .acknowledge)], [], in: view(0), present: nil), .next)
-        XCTAssertEqual(OrgLight.key([], [], in: view(0), present: nil), .none)
     }
 
     // MARK: Next
@@ -192,23 +138,7 @@ final class OrgLightTests: XCTestCase {
         }
     }
 
-    // MARK: The list's end and the page's
-
-    /// Scrolled to its end the list has no key over its last row, which he could never reach under it.
-    func testTheListSaysWhatIsUnderItsEndTillHeIsThere() {
-        let ends: [CGFloat] = [80, 140, 200, 260, 320]
-        XCTAssertEqual(OrgLight.more(ends, at: 0, height: 250, whole: 326), 2, "the key stands over what shows under 206")
-        XCTAssertEqual(OrgLight.more(ends, at: 60, height: 250, whole: 326), 1)
-        XCTAssertEqual(OrgLight.more(ends, at: 76, height: 250, whole: 326), 0)
-        XCTAssertEqual(OrgLight.more(ends, at: 0, height: 400, whole: 326), 0, "all of it shows")
-    }
-
-    func testStripGrowsOverAChoiceItWouldCut() {
-        let v = view(0)
-        XCTAssertEqual(OrgLight.strip([frame("1", 0, 900, rows: [500 ... 544, 545 ... 620, 621 ... 700])], in: v), 55)
-        XCTAssertEqual(OrgLight.strip([frame("1", 0, 900, rows: [500 ... 544, 556 ... 600])], in: v), 0)
-        XCTAssertEqual(OrgLight.strip([], in: v), 0)
-    }
+    // MARK: The page's end
 
     func testTailLetsTheLastReplyBeginUnderTheHeading() {
         XCTAssertEqual(OrgLight.tail(rest: 200, height: 700, head: 43), 451)
@@ -222,7 +152,7 @@ final class OrgLightTests: XCTestCase {
         XCTAssertEqual(OrgLight.opening([reply("1", .acknowledge), reply("2", .acknowledge)], left: nil), .top)
         XCTAssertEqual(OrgLight.opening([reply("1", nil), reply("2", .acknowledge)], left: nil), .reply(id("2"), y: nil))
         XCTAssertEqual(OrgLight.opening([reply("1", nil, folded: true), reply("2", .acknowledge)], left: nil), .top,
-                       "a folded one stands at the card's foot, so the second is the page's first")
+                       "a folded one stands behind its line, so the second is the page's first")
         XCTAssertEqual(OrgLight.opening([reply("1", nil)], left: nil), .top)
         XCTAssertEqual(OrgLight.opening([], left: .init(id: id("1"), y: 10)), .top)
     }

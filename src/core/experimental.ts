@@ -1038,7 +1038,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_light_card',
     name: 'Lighter thread cards',
-    description: 'A thread\'s card drawn lighter, with the same words and the same keys: a white card whose title and latest line share a row, each question of yours with a pale blue line of your own words, and under every answer one row with its time, its status, Reply and Acknowledge. The description, the tasks and who wrote last open from the latest line; Snooze, Watching, Rename and Copy link are in the card\'s menu. Nothing else changes: a press greys in place and nothing moves while you look. Needs "Requests and responses in a thread" (threads_request_response). "Every experiment on" does not turn this on: it changes how a card looks, so it keeps its own switch. Off: the cards look as before.',
+    description: 'A thread\'s card drawn lighter, with the same words and the same keys: a white card whose title and latest line share a row, each question of yours with a pale blue line of your own words, and under every answer one row with its time, its status, Reply and Acknowledge. The description, the tasks and who wrote last open from the latest line; Snooze, Watching, Rename and Copy link are in the card\'s menu. Nothing else changes: a press greys in place and nothing moves while you look. On the phone the Threads page reads like a chat: each request of yours with your own words at the right, the answers with no frame, one Acknowledge under each, a question\'s choices in one numbered list, and a message box under every request; what you handled stands behind one line, and two keys at the top go to the next thing to decide or to acknowledge. Needs "Requests and responses in a thread" (threads_request_response). "Every experiment on" does not turn this on: it changes how a card looks, so it keeps its own switch. Off: the cards look as before.',
     summary: 'The cards of a thread take less room: one line for its name and news, one row of keys under each answer.',
     default: false,
     inThreadsSet: false,
@@ -1092,15 +1092,6 @@ export const EXPERIMENTAL_FEATURES = [
     summary: 'Search finds your threads by words at once and by meaning once indexed; a Threads group opens them.',
     default: false,
     inThreadsSet: false,
-  },
-  {
-    id: 'threads_phone_light',
-    name: 'A lighter Threads page on the phone',
-    summary: 'On the phone, Threads opens on the first reply you have not handled, with one count at the top and one key below.',
-    description: 'On the phone, the Threads page opens on the first reply you have not handled and shows it whole. The top says how many wait ("4 to decide, 2 to acknowledge"); a tap lists them and takes you to one. One floating key goes to the keys of the reply you are at, or on to the next that waits. What you handle turns grey where it stands and folds to one line the next time you open the page. Every reply you write opens the same sheet, and half-typed words are kept. Needs the keys at the bottom of each message (threads_keys_below). It keeps its own switch. Off: the page as before.',
-    default: false,
-    inThreadsSet: false,
-    ownSwitchOnly: true,
   },
   {
     id: 'threads_conversation_status',

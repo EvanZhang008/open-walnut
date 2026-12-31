@@ -117,7 +117,7 @@ final class OrgDecisionStagesTests: XCTestCase {
         let read = [one, two].compactMap { $0.read(asked: pressed + 5, live: live, drawn: live) }, c = try card(live, read)
         XCTAssertEqual(waiting(c).map(\.box.key), [left[0].box.key], "the server lists it still, and nothing on the card asks it")
         XCTAssertEqual(waiting(c).map(\.decision), [left[0].decision])
-        XCTAssertEqual(OrgLight.count(c.replies(of: live)), "1 to decide")
+        XCTAssertEqual(OrgLight.count(c.replies(of: live), decides: true), 1)
         XCTAssertEqual(c.rows.map(\.box.key), try card(live, [one, two]).rows.map(\.box.key), "it left its place")
     }
 
@@ -140,7 +140,7 @@ final class OrgDecisionStagesTests: XCTestCase {
                               "threadDrewTo": "2026-12-23T09:12:00.000Z"])
 
         func words(_ asked: OrgThreadAsked) -> OrgLightWriting {
-            .init(what: .answer, card: t.id, box: own.box.key, reply: OrgLightCard.drawn(own.box, t), title: own.name, asked: own.decision?.question, names: asked, draftKey: "d")
+            .init(what: .answer, card: t.id, box: own.box.key, reply: OrgLightCard.drawn(own.box, t), asked: own.decision?.question, names: asked, draftKey: "d")
         }
         XCTAssertEqual(c.takes(words(.init(id: "ask-73w5m5")), on: t)?.box.key, own.box.key)
         XCTAssertNil(c.takes(words(.init(id: "ask-gone01")), on: t))

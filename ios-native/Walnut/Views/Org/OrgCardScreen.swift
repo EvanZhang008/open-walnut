@@ -25,7 +25,7 @@ struct OrgCardScreen: View {
 
     struct Handled: Identifiable {
         let part: OrgCardFlow.Part
-        let past: [OrgLightCard.Past]
+        let past: [OrgLightCard.Request]
         var id: String { part.id }
     }
 
@@ -199,7 +199,7 @@ private struct OrgCardFront: View {
                     .accessibilityFocused($focus)
                     .accessibilityIdentifier("org.card.thread")
                     .frame(maxWidth: .infinity, alignment: .leading)
-                OrgLightMenu(thread: part.thread, snoozed: false, watched: nil, now: now, clears: false, onEdit: { acts.edit(part, $0) }, onWrite: {}, onClear: {})
+                OrgLightMenu(thread: part.thread, snoozed: false, watched: nil, now: now, onEdit: { acts.edit(part, $0) }, onNew: nil)
             }
             if whole, !typing, let words = OrgThreadEntries.latestLine(part.thread) {
                 Text(MarkdownParser.inline(words)).font(.subheadline).foregroundStyle(OrgLightLook.quiet).fixedSize(horizontal: false, vertical: true)
@@ -340,7 +340,7 @@ private struct OrgCardFoot: View {
 /// What he is through with of the thread, or of one Request, each a row that opens.
 private struct OrgCardHandled: View {
     let thread: OrgThread
-    let past: [OrgLightCard.Past]
+    let past: [OrgLightCard.Request]
     let now: Date
     let taskOf: (String) -> (title: String, working: Bool)?
     var body: some View {
@@ -348,7 +348,9 @@ private struct OrgCardHandled: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(thread.title).font(.headline).accessibilityAddTraits(.isHeader)
                 if let words = thread.description, !words.isEmpty { Text(MarkdownParser.inline(words)).font(.subheadline).foregroundStyle(OrgLightLook.quiet).handlingFilePathLinks() }
-                OrgLightPast(thread: thread, past: past, now: now, busy: false, canReply: false, taskOf: taskOf, acts: OrgLightActs(), listed: true)
+                ForEach(past) { q in
+                    OrgLightRequestView(thread: thread, request: q, now: now, busy: false, canReply: false, taskOf: taskOf, acts: OrgLightActs(), lined: q.id != past.first?.id)
+                }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)

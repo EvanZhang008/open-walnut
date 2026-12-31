@@ -1,33 +1,25 @@
 import CoreGraphics
 import Foundation
 
-/// The lighter Threads page of the phone (experiment `threads_phone_light`), one count and one floating key:
+/// The lighter Threads page of the phone (experiment `threads_light_card`): a card reads like a chat, its Requests one under
+/// the other, each with its own box to write in.
 ///
-///   [ X ]  [ 4 to decide · 2 to acknowledge v ]        the one count, a tap lists them
+///   [ X ]  [ 1 to decide v ] [ 2 to acknowledge v ]     each goes to the next one that waits
 ///   the card's heading, while its title is above
-///   the reply the reader is at, whole, its keys at its end
-///                                  [ Go to Acknowledge v ] or [ Next ]
+///   the Requests of the card, what was handled in each behind one line
 ///
-/// Here is every rule the page asks: which replies wait and what they are called, which one the reader is at, what the one
-/// floating key says, where Next goes, where the page opens. Pure, over the replies in the order the page draws them
+/// Here is every rule the page asks: which replies wait and what they are called, which one the reader is at, where a key of the
+/// bar goes, where the page opens, how a long answer is cut. Pure, over the replies in the order the page draws them
 /// and the frames they were laid out at. What a reply asks is the server's word (`status5`), read by `OrgLightCard`.
 enum OrgLight {
-    static let experimentID = "threads_phone_light"
+    static let experimentID = "threads_light_card"
 
     /// In force on cards drawn with their keys at the bottom.
     static func inForce(_ isOn: (String) -> Bool) -> Bool { isOn(experimentID) && OrgKeysBelow.inForce(isOn) }
 
-    static let ownChoice = "\nown"
     static let ownAnswer = "Write my own answer"
-    /// Over the choices, when a changed choice could not be sent: the one before it stands again.
-    static let changeRefused = "Decided \u{00B7} Change not sent"
-
-    /// What the key of a reply says while words of his wait in it: `notSent`, a send of theirs that did not go.
-    static func draftWord(notSent: Bool) -> String { notSent ? "Not sent" : "Draft" }
-    /// The same of the draft `key`: `unsent`, the page's own; one that came back says it too, also after the app ended.
-    @MainActor static func draftWord(_ key: String, unsent: Set<String>?) -> String {
-        draftWord(notSent: unsent?.contains(key) == true || ComposerDrafts.shared.returnNote(key) != nil)
-    }
+    /// Under the choices, when a changed choice could not be sent: the one before it stands again.
+    static let changeRefused = "Change not sent"
 
     /// Words of his no one has taken yet are in the draft `key`.
     @MainActor static func hasWords(_ key: String) -> Bool {
@@ -57,13 +49,10 @@ enum OrgLight {
         let cardTitle: String
         /// Nil: it does not wait for him.
         var asks: Asks?
-        /// How a handled one that still stands where he handled it says it ended, and whether an Undo is there.
-        var ended: String?
-        var undo = false
-        /// The choice whose row says it, by its id (`ownChoice`: his own answer's); nil: the line its keys stand in.
-        var line: String?
-        /// It stands folded at the card's foot.
+        /// It stands behind a line of handled ones.
         var folded = false
+        /// It came while its card was in front of him and is not drawn yet.
+        var held = false
 
         var id: String { OrgLight.id(card, box) }
         var waits: Bool { asks != nil }
@@ -71,38 +60,13 @@ enum OrgLight {
 
     static func id(_ card: String, _ box: String) -> String { "\(card)\n\(box)" }
 
-    // MARK: - The count and its list
+    // MARK: - The bar
 
-    static let quietTitle = "Threads"
+    static let quietTitle = "Nothing needs you"
 
-    /// The bar's words: what waits in all, nothing else.
-    static func count(_ replies: [Reply]) -> String {
-        let decide = replies.filter { $0.asks?.decides == true }.count
-        let read = replies.filter { $0.asks == .acknowledge }.count
-        let words = [decide > 0 ? "\(decide) to decide" : nil, read > 0 ? "\(read) to acknowledge" : nil].compactMap { $0 }
-        return words.isEmpty ? quietTitle : words.joined(separator: " \u{00B7} ")
-    }
-
-    struct Listed: Equatable, Identifiable {
-        let head: String
-        let replies: [Reply]
-        var id: String { head }
-    }
-
-    /// The list a tap on the count opens: to decide first, each in the page's order.
-    static func listed(_ replies: [Reply]) -> [Listed] {
-        [Listed(head: "To decide", replies: replies.filter { $0.asks?.decides == true }),
-         Listed(head: "To acknowledge", replies: replies.filter { $0.asks == .acknowledge })].filter { !$0.replies.isEmpty }
-    }
-
-    /// How many of the list's rows (`ends`: where each ends in it) are under its end or under the key that says so (`key` tall).
-    /// None once it is scrolled to its end: there no key stands over the last row.
-    static func more(_ ends: [CGFloat], at: CGFloat, height: CGFloat, whole: CGFloat, key: CGFloat = 44) -> Int {
-        whole - at - height > 1 ? ends.filter { $0 > at + height - key + 1 }.count : 0
-    }
-
-    /// A row's second line: the card's title, unless the row's own words are it.
-    static func under(_ r: Reply) -> String? { OrgThreadRequestTitle.same(r.name, r.cardTitle) ? nil : r.cardTitle }
+    /// How many of `replies` ask for a decision (`decides`), or only to be read.
+    static func count(_ replies: [Reply], decides: Bool) -> Int { replies.filter { $0.asks?.decides == decides }.count }
+    static func words(_ n: Int, decides: Bool) -> String { "\(n) to \(decides ? "decide" : "acknowledge")" }
 
     // MARK: - Where he is
 
@@ -111,17 +75,10 @@ enum OrgLight {
         let id: String
         var top: CGFloat = 0
         var bottom: CGFloat = 0
-        /// Where its keys (or its choices) begin, and how far down they reach.
-        var keys: CGFloat = 0
-        var end: CGFloat = 0
-        /// Its choices or keys, each whole or not at all beside the strip (`strip`).
-        var rows: [ClosedRange<CGFloat>] = []
-        /// How far down its own line that says how it ended reaches; nil: it is not laid out.
-        var said: CGFloat? = nil
     }
 
-    /// The part of the content he sees: under the bar, and above the edge the floating key begins at. `head`: how much of
-    /// it a card's pinned heading takes.
+    /// The part of the content he sees: under the bar, and above the page's end (`free`). `head`: how much of it a card's
+    /// pinned heading takes.
     struct View: Equatable {
         var top: CGFloat = 0
         var free: CGFloat = 0
@@ -158,41 +115,12 @@ enum OrgLight {
         return best?.id ?? frames.last { $0.top < v.free }?.id ?? frames.first?.id
     }
 
-    // MARK: - The one floating key
-
-    enum Key: Equatable {
-        case none
-        /// Down to the keys of the reply he is at.
-        case go(Asks)
-        /// He handled it, and its own line that says so is below the edge: how it ended, its Undo, and Next when something waits.
-        case ended(String, undo: Bool, next: Bool)
-        case next
-
-        /// What the key that goes down says.
-        static func words(_ a: Asks) -> String {
-            switch a {
-            case .acknowledge: return "Go to Acknowledge"
-            case .approve: return "Go to Approve"
-            case .decide(let n): return n == 0 ? "Go to your answer" : "See all \(n + 1) choices"
-            }
-        }
-    }
-
-    /// The key for the reply he is at (`present`). One rule: its keys, or part of them, are below the edge. While a reply that
-    /// waits has all its keys in sight, none stands beside them; Next is there once the reply he is at is handled, never before,
-    /// so nothing that waits is skipped.
-    static func key(_ replies: [Reply], _ frames: [Frame], in v: View, present: String?, going: String? = nil, pinned: Bool = true) -> Key {
-        let r = replies.first { $0.id == present }
-        let waiting = replies.contains(where: \.waits)
-        guard let r, let f = frames.first(where: { $0.id == r.id }) else { return waiting && r?.waits != true ? .next : .none }
-        if r.waits {
-            let edge = pinned ? v.under : v.top
-            let seen = frames.contains { f in f.keys >= edge - 1 && f.end <= v.free && replies.contains { $0.id == f.id && $0.waits } }
-            guard f.end > v.free, !seen, going == nil || going == r.id, let asks = r.asks else { return .none }
-            return .go(asks)
-        }
-        if (f.said ?? f.end) > v.free, !r.folded, let ended = r.ended { return .ended(ended, undo: r.undo, next: waiting) }
-        return waiting ? .next : .none
+    /// Where a key of the bar goes: the first reply of its kind (`decides`) below the one he is at (`id`), that one too while its
+    /// start is not where he is taken to; past the end, from the top again. `top`: where that reply begins.
+    static func next(_ id: String?, in replies: [Reply], decides: Bool, top: CGFloat? = nil, in v: View = View()) -> String? {
+        let at = replies.firstIndex { $0.id == id } ?? -1, all = replies.enumerated().filter { $0.element.asks?.decides == decides }
+        let own = top.map { $0 > v.under + View.gap + Held.slack } ?? false
+        return (all.first { $0.offset > at || (own && $0.offset == at) } ?? all.first)?.element.id
     }
 
     /// The next reply that waits after `id`, from the end back to the first.
@@ -200,13 +128,6 @@ enum OrgLight {
         let at = replies.firstIndex { $0.id == id } ?? -1
         let waits = replies.enumerated().filter { $0.element.waits && $0.element.id != id }
         return (waits.first { $0.offset > at } ?? waits.first)?.element.id
-    }
-
-    /// How much taller than itself the strip under a floating key stands, so that a choice or a key it would cut is under it whole.
-    static func strip(_ frames: [Frame], in v: View) -> CGFloat {
-        frames.flatMap(\.rows).reduce(0) { up, row in
-            row.lowerBound < v.free && row.upperBound > v.free + 0.5 ? max(up, v.free - row.lowerBound) : up
-        }
     }
 
     // MARK: - Coming and going
@@ -244,27 +165,33 @@ enum OrgLight {
         return kept.filter(here.contains) + now.filter { !had.contains($0) }
     }
 
-    // MARK: - Writing
+    // MARK: - A long answer
 
-    /// The lines of `text` as they read, without their Markdown marks.
-    private static func read(_ text: String) -> [String] {
-        text.components(separatedBy: "\n").map { line in
-            // A heading's, a quote's or a list's mark, never the stars of a bold word.
-            let bare = line.trimmingCharacters(in: .whitespaces).replacing(/^(?:#{1,6}\s+|>\s*|[-*+]\s+)+/, with: "")
-            return String(MarkdownParser.inline(bare).characters)
+    /// The start of a long answer, and how many lines more there are.
+    struct Long: Equatable { let start: String; let more: Int }
+    /// About how many columns a line of a card holds, and how many lines an answer may take before it is cut.
+    private static let columns = 42, lines = 9
+    /// It is cut only where that leaves out at least this many lines.
+    private static let least = 4
+
+    /// Nil: it stands whole.
+    static func long(_ text: String) -> Long? {
+        let all = tall(text)
+        guard all >= lines + least, let start = OrgThreadModel.preview(text, budget: lines * columns) else { return nil }
+        let more = all - tall(start)
+        return more >= least ? Long(start: start, more: more) : nil
+    }
+    private static func tall(_ text: String) -> Int {
+        text.components(separatedBy: "\n").reduce(0) { n, line in
+            let w = OrgThreadModel.width(line.trimmingCharacters(in: .whitespaces))
+            return w == 0 ? n : n + max(1, (w + columns - 1) / columns)
         }
     }
 
-    /// The first sentence of the reply he writes on.
-    static func firstSentence(_ text: String) -> String? {
-        guard let line = read(text).first(where: { !$0.isEmpty }) else { return nil }
-        var end = line.startIndex
-        while let i = line[end...].firstIndex(where: { ".?!\u{3002}\u{FF1F}\u{FF01}".contains($0) }) {
-            end = line.index(after: i)
-            // A number or a name with a dot in it goes on.
-            if end == line.endIndex || line[end].isWhitespace || line[i] > "\u{2E7F}" { return String(line[..<end]) }
-        }
-        return line
+    /// What words written on reply `b` name: a question he answered names itself too, and is read by none of them.
+    static func ref(_ b: OrgThreadBoxes.Box, reads: Bool) -> OrgThreadBoxes.Ref {
+        if OrgThreadBoxes.ref(b) == nil, let n = b.named { return .init(re: n.re, at: nil, reply: n.reply) }
+        return OrgKeysBelow.replyRef(b, reads: reads)
     }
 
     // MARK: - Snooze

@@ -17,7 +17,7 @@ struct OrgCardPiece: View {
     let onEnter: () -> Void
 
     /// How tall its pieces are, and where its words stand.
-    private struct Tall: Equatable { var words: CGFloat = 0, options: CGFloat = 0, rest: CGFloat = 0, whole: CGFloat = 0, seen: CGFloat = 0, at: CGFloat = 0 }
+    private struct Tall: Equatable { var words: CGFloat = 0, options: CGFloat = 0, rest: CGFloat = 0, whole: CGFloat = 0, seen: CGFloat = 0, at: CGFloat = 0, field: CGFloat = 0 }
     @State private var tall = Tall()
     @State private var turns = false
     @State private var place = ScrollPosition(edge: .top)
@@ -41,8 +41,8 @@ struct OrgCardPiece: View {
             }
             words
             if turns { HStack(spacing: 8) { more; readsWhole } }
-            if !follows { options }
-            foot.fixedSize(horizontal: false, vertical: true).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall.rest = $0 }
+            if !follows, !answers { options }
+            foot.fixedSize(horizontal: false, vertical: true).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall.rest = $0 - (answers && !follows ? tall.options : 0) }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -105,19 +105,36 @@ struct OrgCardPiece: View {
 
     // MARK: - What he can do
 
+    /// The choices stand in one list with the row for his own answer, over the keys: the question waits, and its words leave the room.
+    private var answers: Bool { done == nil && !over && part.question?.decision != nil && acts.draft(part) != nil }
+
     @ViewBuilder
     private var options: some View {
         if let d = part.question?.decision, !d.options.isEmpty || part.asks != nil {
             VStack(alignment: .leading, spacing: 8) {
                 OrgCardQuestion(part: part)
-                if !d.options.isEmpty {
-                    OrgOptionButtons(choices: d.options, answered: (visited ?? done)?.said, disabled: done != nil || over, changes: changes, idPrefix: "org.card.option", onPick: pick)
-                }
+                if !d.options.isEmpty { OrgLightOptions(choices: d.options, answered: chosen != nil, taken: taken, changes: changes, disabled: done != nil || over, idPrefix: "org.card.option", onPick: pick) }
             }
             .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall.options = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { optionsTake($0) }
         }
     }
+
+    /// The same list with the field in its last row. With the choices under the words that row stands alone, and it is the same field.
+    private func list(_ d: OrgLightCard.Decision, _ draft: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !follows { OrgCardQuestion(part: part) }
+            OrgLightOptions(choices: follows ? [] : d.options, answered: chosen != nil, taken: taken, changes: changes, idPrefix: "org.card.option", onPick: pick) {
+                field(draft, edge: .bare).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall.field = max(44, $0) }
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !follows { optionsTake($0 - tall.field) } }
+    }
+    /// A hair of difference between its two places never moves it from one to the other and back.
+    private func optionsTake(_ height: CGFloat) { if abs(height - tall.options) > 8 { tall.options = height } }
+
+    private var chosen: String? { (visited ?? done)?.said }
+    private var taken: String? { OrgOptionButtons.taken(part.question?.decision?.options ?? [], answered: chosen, picked: nil) }
 
     @ViewBuilder
     private var foot: some View {
@@ -146,7 +163,7 @@ struct OrgCardPiece: View {
                 }
                 // Words of his on this thread that Walnut did not take and that have no field to go back to.
                 OrgBackLines(node: acts.node, thread: part.thread.id)
-                if let draft = acts.draft(part) { field(draft) }
+                if let draft = acts.draft(part) { if let d = part.question?.decision { list(d, draft) } else { field(draft) } }
                 if visited == nil, Self.acks(part, acts) {
                     Button("Acknowledge", action: acknowledge)
                         .buttonStyle(.walnut(part.decides ? .secondary : .ink, fullWidth: true))
@@ -160,10 +177,10 @@ struct OrgCardPiece: View {
     /// Acknowledge stands on it: it only asks to be read, or its question can be closed with nothing chosen.
     static func acks(_ part: OrgCardFlow.Part, _ acts: OrgCardActs) -> Bool { !part.decides || (part.question != nil && acts.ackDecision != nil) }
 
-    private func field(_ draft: String) -> some View {
+    private func field(_ draft: String, edge: MessageBoxEdge = .outlined) -> some View {
         let hint = part.decides ? OrgLight.ownAnswer : "Reply"
         return ReplyBox(placeholder: hint, draftKey: draft, idPrefix: "org.card.reply", scope: acts.scope, fieldLabel: "\(hint): \(part.name)", voiceBox: "thread-card",
-                        draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept), requiresWords: false,
+                        draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept), requiresWords: false, edge: edge,
                         micRequest: mic, micItself: true, onEnter: { wrote = true; onEnter() }, onMic: { page.speaks = $0 }, answers: page.fields,
                         drew: { part.thread.drawn_to }, handsOver: { page.speech = $0 }) { words, images in
             acts.words(part, words, images)
@@ -208,11 +225,11 @@ struct OrgCardWords: View {
                 }
             case .request, .words:
                 ForEach(part.rows) { r in
-                    OrgLightBox(thread: part.thread, row: r, now: now, busy: false, canReply: false, canSnooze: false, taskOf: acts.taskOf, acts: OrgLightActs(), bare: true)
+                    OrgLightBox(thread: part.thread, row: r, now: now, taskOf: acts.taskOf, acts: OrgLightActs(), bare: true)
                 }
             }
             if options { OrgCardQuestion(part: part) }
-            if options, let all = part.question?.decision?.options, !all.isEmpty { OrgOptionButtons(choices: all, idPrefix: "org.card.measured") { _ in } }
+            if options, let all = part.question?.decision?.options, !all.isEmpty { OrgLightOptions(choices: all, idPrefix: "org.card.measured") { _ in } }
         }
         .environment(\.orgFeedRow, part.id)
     }

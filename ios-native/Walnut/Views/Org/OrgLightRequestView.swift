@@ -1,0 +1,170 @@
+import SwiftUI
+
+/// One Request on a card of the lighter page (`OrgLightCard.Request`): its title, the line that holds what was handled of it, what
+/// stands, and its box.
+struct OrgLightRequestView: View {
+    let thread: OrgThread
+    let request: OrgLightCard.Request
+    let now: Date
+    let busy: Bool
+    let canReply: Bool
+    let taskOf: (String) -> (title: String, working: Bool)?
+    let acts: OrgLightActs
+    /// A hairline over it: another stands before it.
+    var lined = false
+
+    @OrgOpened private var his
+    @Environment(\.orgFeedHold) private var list
+    @Environment(\.orgFeedRow) private var row
+    @Environment(\.orgCardWindow) private var window
+    @Environment(\.orgCardWindowKey) private var windowKey
+
+    var body: some View {
+        let open = his.isOpen([request.foldKey]), whole = open || !request.live
+        VStack(alignment: .leading, spacing: 10) {
+            if lined { Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5).padding(.top, 4).accessibilityHidden(true) }
+            if request.title != nil || (whole && request.about != nil) {
+                OrgLightPlace(thread: thread.id, box: request.headKey, shows: [request.title, whole ? request.about : nil]) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let title = request.title {
+                            Text(MarkdownParser.inline(title)).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                                .foregroundStyle(request.live ? AnyShapeStyle(.primary) : AnyShapeStyle(OrgLightLook.quiet))
+                                .handlingFilePathLinks()
+                                .accessibilityAddTraits(.isHeader)
+                                .modifier(OrgLightFocus(id: request.rows.first { $0.state.waits }.map { OrgLight.id(thread.id, $0.box.key) } ?? ""))
+                                .accessibilityIdentifier("org.thread.box.asks")
+                        }
+                        if whole, let about = request.about {
+                            Text(MarkdownParser.inline(about)).font(.footnote).foregroundStyle(OrgLightLook.quiet).fixedSize(horizontal: false, vertical: true)
+                                .handlingFilePathLinks().accessibilityIdentifier("org.thread.box.about")
+                        }
+                    }
+                }
+            }
+            if request.folds {
+                OrgLightHandledLine(open: open) { list?.hold(card: row); his.set([request.foldKey], open: !open) }
+            }
+            ForEach(request.shown(open: open)) { r in
+                OrgWindowed(window: window, key: "\(windowKey)\n\(r.box.key)", thread: thread.id, shows: r, held: r.own, identifier: "org.thread.box.\(r.box.kind.rawValue)", card: windowKey) {
+                    OrgLightBox(thread: thread, row: r, now: now, busy: busy, canSnooze: ServerClientSettings.shared.isOn(OrgThreadDescriptionRow.experimentID),
+                                taskOf: taskOf, acts: acts, whole: whole && !r.state.waits, request: request)
+                }
+            }
+            if canReply {
+                OrgLightPlace(thread: thread.id, box: request.writeKey, shows: request.hasOwnRow) { OrgLightRequestField(thread: thread.id, request: request, acts: acts) }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("org.thread.request")
+    }
+}
+
+/// "Acknowledged" with a chevron before it: what was handled stands behind it.
+struct OrgLightHandledLine: View {
+    let open: Bool
+    var id = "org.thread.handled"
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) { OrgLightFold(words: OrgStatusWords.acknowledged, open: open, leads: true) }
+            .buttonStyle(.plain)
+            .accessibilityValue(open ? "Shown" : "Hidden")
+            .accessibilityIdentifier(id)
+    }
+}
+
+/// A card's foot: a box for a new Request, and the key that reads every answer he has had on his screen. A card with nothing that
+/// stands has the one box.
+struct OrgLightFoot: View {
+    let thread: String
+    let card: OrgLightCard
+    let busy: Bool
+    let acts: OrgLightActs
+    /// He asked for the box in the card's three dots.
+    let asked: Bool
+    @OrgOpened private var his
+
+    var body: some View {
+        let live = card.live.count, holds = OrgLight.hasWords(acts.card)
+        if live == 0 {
+            // Its one Request stands open, with a box of its own.
+            if holds || !(card.past.count == 1 && his.isOpen([OrgLightCard.pastKey])) { field("Write in this thread", label: "Write in this thread") }
+        } else if live > 1 || asked || holds {
+            OrgLightFootRow { field("New request", label: "New request in this thread") } key: { if live > 1 { ackAll } }
+        }
+    }
+
+    private func field(_ words: String, label: String) -> some View {
+        OrgLightField(draft: acts.card, words: words, label: label, id: "org.thread.new", row: nil, acts: acts)
+    }
+
+    @ViewBuilder
+    private var ackAll: some View {
+        let all = card.rows.compactMap { r in if case .reads(let seen) = r.state { (box: r.box, seen: seen) } else { nil } }
+        let had = all.filter { OrgHadOnScreen.shared.had($0.box, on: thread) }.prefix(OrgKeysBelow.ackAllMax)
+        if had.count >= OrgKeysBelow.ackAllMin {
+            Button("Acknowledge \(had.count == all.count ? "all " : "")\(had.count)") { OrgThreadsPerf.tapped(); acts.ack(had.map(\.seen), had[had.startIndex].box.key) }
+                .buttonStyle(.orgLight(.key))
+                .fixedSize()
+                .allowsHitTesting(!busy)
+                .accessibilityHint(had.count == all.count ? "" : "Those that were on the screen to their end")
+                .accessibilityIdentifier("org.thread.ackAll")
+        }
+    }
+}
+
+/// The box and the key beside it, or under it where the letters leave no room.
+private struct OrgLightFootRow<Field: View, Key: View>: View {
+    @ViewBuilder let field: Field
+    @ViewBuilder let key: Key
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        let layout = OrgThreadCardLayout.actionsStack(typeSize) ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
+        layout { field; key }
+    }
+}
+
+/// The card's own Acknowledge, where no reply on it can be read by itself.
+struct OrgLightCardAck: View {
+    let state: OrgLightCard.State
+    let busy: Bool
+    let acts: OrgLightActs
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Spacer(minLength: 0)
+            if let ended = state.ended {
+                if let undo = ended.undo { OrgAckUndoPress { acts.undo(OrgLightCard.ackKey, undo) } key: { Button(OrgAckStay.undoWord, action: $0) }.buttonStyle(.orgLight(.tinted)).accessibilityIdentifier("org.thread.ackUndo") }
+                Text(ended.word).font(.subheadline).foregroundStyle(OrgLightLook.quiet).accessibilityIdentifier("org.thread.acked")
+            } else {
+                Button("Acknowledge") { OrgThreadsPerf.tapped(); acts.ackCard() }
+                    .buttonStyle(.orgLight(.key))
+                    .allowsHitTesting(!busy)
+                    .accessibilityIdentifier("org.thread.ack")
+            }
+        }
+        .modifier(OrgLightKeyRoom())
+    }
+}
+
+/// A screen reader's focus comes here when the page took him to this reply.
+private struct OrgLightFocus: ViewModifier {
+    let id: String
+    @Environment(\.orgLightPage) private var page
+    @AccessibilityFocusState private var focus: Bool
+    func body(content: Content) -> some View {
+        content.accessibilityFocused($focus).onChange(of: page?.look.arrived) { _, at in if at == id, !id.isEmpty { focus = true } }
+    }
+}
+
+/// One of a card's places besides its replies (its head, a Request's, a box), found by the page as they are.
+struct OrgLightPlace<Shows: Equatable, Content: View>: View {
+    let thread: String
+    let box: String
+    let shows: Shows
+    @ViewBuilder let content: () -> Content
+    @Environment(\.orgCardWindow) private var window
+    @Environment(\.orgCardWindowKey) private var windowKey
+    var body: some View {
+        OrgWindowed(window: window, key: "\(windowKey)\n\(box)", thread: thread, shows: shows, held: true, identifier: "org.thread.place", card: windowKey, content: content)
+    }
+}

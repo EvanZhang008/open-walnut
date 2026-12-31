@@ -1,17 +1,17 @@
 import XCTest
 
-/// The lighter Threads page (experiment threads_phone_light, `OrgLight`), walked by hand as he would, a picture at each step:
-/// it opens on the first reply that waits, one key takes him through all of them and past none, a press moves nothing, the
-/// list goes anywhere, words half typed are kept, and what comes in while he reads or types moves nothing. The data is
-/// `WalkData`'s, invented; two questions on one card are the real server's (`ThreadsLightDecisionsUITests.swift`).
+/// The lighter Threads page (experiment threads_light_card, `OrgLight`), walked by hand as he would, a picture at each step:
+/// the keys of its bar take him through all that waits, a press moves nothing, what he handled folds by its word, words half typed
+/// stay in their box, and what comes in while he reads or types moves nothing. The data is `WalkData`'s, invented; two
+/// questions on one card are the real server's (`ThreadsLightDecisionsUITests.swift`).
 final class ThreadsLightUITests: ThreadStagesUITestCase {
     typealias D = WalkData
 
     // MARK: - All that waits, one after another
 
-    /// Threads as a sheet over the chat, turned on from the session's menu: it opens on the first reply that waits, and
-    /// with its one key and the keys of each reply he gets through every one of them.
-    func testItOpensOnTheFirstThatWaitsAndOneKeyTakesHimThroughAll() throws {
+    /// Threads as a sheet over the chat, turned on from the session's menu: with the keys of its bar and those of each reply
+    /// he gets through every one that waits.
+    func testTheKeysOfTheBarTakeHimThroughAllThatWaits() throws {
         let data = WalkData(light: true, only: false)
         try launch(data)
         menuRow("session.threads")
@@ -19,10 +19,10 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         rest(2)
         shot("01-opened")
         let first = data.waits
-        XCTAssertTrue(says("org.threads.count", "\(first.decide) to decide"), "the count is not the server's")
+        XCTAssertEqual(count, "\(first.decide) to decide, \(first.read) to acknowledge", "the counts are not the server's")
         XCTAssertTrue(el("task.threads.done").isHittable, "the sheet has no way out")
         XCTAssertFalse(el("task.threads.off").exists, "Turn Off stands in the bar")
-        XCTAssertNotNil(topmost(Self.asking), "it did not open on a reply that waits")
+        for word in ["Needs you", "No reply yet", "Choose one", "Decided"] { XCTAssertFalse(app.staticTexts[word].exists, "a card says \(word)") }
 
         // Closed and opened again before he handled anything: the reply he was at stands where it stood.
         let left = reads()
@@ -34,25 +34,17 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         shot("02-opened-again")
         same(left, reads(), "opened again", by: 40)
         var step = 0
-        while count != "Threads", step < 24 {
+        while count != Self.quiet, step < 30 {
             step += 1
-            let had = count, name = String(format: "%02d", step + 2)
-            let go = el("org.threads.go")
-            if go.exists, go.isHittable {
-                XCTAssertTrue(go.label.hasPrefix("Go to") || go.label.hasPrefix("See all"), "the key says \(go.label)")
-                XCTAssertFalse(el("org.threads.next").exists, "two keys float at once")
-                go.tap()
-                rest(1.5)
-                shot("\(name)-at-its-keys")
-            }
-            guard let key = topmost(Self.keys) else { XCTFail("nothing to press at stop \(step): \(had)"); shot("\(name)-no-key"); break }
+            let had = count, name = String(format: "%02d", step + 2), decides = el("org.threads.toDecide").exists
+            press(decides ? "org.threads.toDecide" : "org.threads.toAcknowledge")
+            rest(1.5)
+            guard let key = nextKey(decides ? Self.answers : Self.acks) else { XCTFail("nothing to press at stop \(step): \(had)"); shot("\(name)-no-key"); break }
+            let before = reads()
             if key.identifier == "org.thread.option.own" {
-                tap(key)
-                write("Call it Wren", "\(name)-writing")
-                press("org.thread.write.send")
-                XCTAssertTrue(el("org.thread.write.input").waitForNonExistence(timeout: 10), "the sheet stayed up after Send")
+                write("Call it Wren", in: "org.thread.option.own", "\(name)-writing")
+                press("org.thread.option.own.send")
             } else {
-                let before = reads()
                 tap(key)
                 XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "the count did not take his press")
                 rest(1)
@@ -60,22 +52,16 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
             }
             XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "\(had) stands on")
             shot("\(name)-handled")
-            guard count != "Threads" else { break }
-            XCTAssertFalse(el("org.threads.go").exists, "a handled reply asks him to its keys")
-            press("org.threads.next")
-            rest(1.5)
-            XCTAssertNotNil(topmost(Self.asking) ?? (el("org.threads.go").exists ? topmost(Self.words) : nil), "Next went to nothing that waits")
         }
-        XCTAssertEqual(count, "Threads", "something still waits after \(step) stops")
-        XCTAssertFalse(el("org.threads.next").exists, "Next, with nothing left")
+        XCTAssertEqual(count, Self.quiet, "something still waits after \(step) stops")
         let over = data.waits
         XCTAssertEqual(over.decide + over.read, 0, "the server has some he never saw")
-        shot("30-all-handled")
+        shot("40-all-handled")
     }
 
-    // MARK: - The list, a press and its Undo, what comes in, and the chat
+    // MARK: - A press and its Undo, what comes in, and the chat
 
-    func testTheListGoesAnywhereAndNothingMovesUnderHim() throws {
+    func testAPressMovesNothingAndWhatComesWaitsBehindItsKey() throws {
         let data = WalkData(light: true)
         try launch(data)
         XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
@@ -83,175 +69,127 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         shot("41-the-page-in-the-chat")
         XCTAssertFalse(el("task.threads.done").exists, "the page in the chat has a second way out")
 
-        // The list: to decide first; a second tap on the count closes it and changes nothing.
-        let was = reads()
-        press("org.threads.count")
-        XCTAssertTrue(el("org.threads.list").waitForExistence(timeout: 5), "no list")
-        shot("42-the-list")
-        let root = try app.snapshot()
-        let decide = root.allNodes.first { $0.label == "To decide" }?.frame.minY, read = root.allNodes.first { $0.label == "To acknowledge" }?.frame.minY
-        XCTAssertNotNil(decide, "the list says nothing of what he decides")
-        if let decide, let read { XCTAssertLessThan(decide, read, "what he decides is not first") }
-        // It takes the height there is: to the end of the page when not all of it fits.
-        if let list = root.first(id: "org.threads.list")?.frame, let more = root.first(id: "org.threads.list.more")?.frame {
-            XCTAssertEqual(more.maxY, list.maxY, accuracy: 2, "what is left to show is not said at the list's end")
-            XCTAssertGreaterThan(list.maxY, listBand(app).upperBound - 60, "the list ends far above the page's end")
-        }
-        press("org.threads.count")
-        XCTAssertTrue(el("org.threads.list").waitForNonExistence(timeout: 5), "the count left the list up")
-        same(was, reads(), "the list closed")
-
-        // A row goes there: the long reply, shown whole, its key at the bottom.
+        // A long answer says its start; its last words are there once he opened it.
         goes(to: D.essayTitle)
-        shot("43-the-long-reply")
-        XCTAssertTrue(el("org.threads.go").waitForExistence(timeout: 5), "no key to the end of a long reply")
-        XCTAssertEqual(el("org.threads.go").label, "Go to Acknowledge")
-        press("org.threads.go")
-        rest(1.5)
-        shot("44-its-end")
-        XCTAssertTrue(app.staticTexts[D.essayEnd].firstMatch.exists, "the reply is not whole")
+        shot("42-a-long-answer")
+        XCTAssertFalse(app.staticTexts[D.essayEnd].firstMatch.exists, "a long answer stands whole")
+        try tap(XCTUnwrap(topmost(["org.thread.box.full"]), "nothing says how much more there is"))
+        rest(1)
+        let ack = el(D.essay, "org.thread.box.ack")
+        reach(ack)
+        shot("43-its-end")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", D.essayEnd)).firstMatch.exists, "the answer is not whole")
         // Acknowledge, Undo, Acknowledge: nothing moves, and the count follows.
         let had = count, before = reads()
-        try tap(XCTUnwrap(topmost(["org.thread.box.ack"]), "no Acknowledge at its end"))
+        ack.tap()
         XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "the count did not take his press")
-        XCTAssertNotNil(topmost(["org.thread.ackUndo"]), "no Undo at once")
-        shot("45-acknowledged")
+        let undo = el(D.essay, "org.thread.ackUndo")
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "no Undo at once")
+        shot("44-acknowledged")
         same(before, reads(), "acknowledged")
-        try tap(XCTUnwrap(topmost(["org.thread.ackUndo"]), "no Undo where the keys were"))
+        rest(1)
+        undo.tap()
         XCTAssertTrue(pollUntil(timeout: 10) { self.count == had }, "Undo did not give it back")
         same(before, reads(), "undone")
-        shot("46-undone")
-        try tap(XCTUnwrap(topmost(["org.thread.box.ack"]), "no Acknowledge after Undo"))
+        ack.tap()
         XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "the count did not take his second press")
-        // Replies and a card come in while he reads: the page stays.
+        // The word beside it folds it now, and one line holds it.
+        try tap(XCTUnwrap(topmost(["org.thread.acked"]), "nothing says it is acknowledged"))
+        rest(1)
+        shot("45-folded")
+        let line = el(D.essay, "org.thread.boxes.earlier")
+        XCTAssertTrue(line.waitForExistence(timeout: 5), "no line for what he handled")
+        XCTAssertEqual(line.label, "Acknowledged")
+        reach(line)
+        line.tap()
+        rest(1)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", D.essayEnd)).firstMatch.waitForExistence(timeout: 5), "the line opened nothing")
+        shot("46-opened")
+        // Replies and a card come in while he reads: the page stays, and one key goes to them.
+        goes(to: D.boatTitle)
         let reading = reads(), now = count
         data.fileAnswersWhileHeTypes()
         data.fileNewCard()
         arrives(more: now)
         rest(2)
         same(reading, reads(), "a reply and a card came in")
+        XCTAssertTrue(el("org.threads.news").waitForExistence(timeout: 5), "nothing says that something came")
         shot("47-more-came-in")
-        // His message, in the chat.
+        press("org.threads.news")
+        rest(2)
+        shot("48-at-what-came")
+        // His message, in the chat: the dots of a reply come with a tap on it.
         goes(to: "Two hinges or three for the door?")
+        if topmost(["org.thread.box.more"]) == nil { try tap(XCTUnwrap(topmost(["org.thread.box.time"]), "no time under the reply")); rest(1) }
         try tap(XCTUnwrap(topmost(["org.thread.box.more"]), "no three dots on the reply"))
-        shot("48-three-dots-of-a-reply")
+        shot("49-three-dots-of-a-reply")
         let chat = app.buttons["Show in chat"].firstMatch
         XCTAssertTrue(chat.waitForExistence(timeout: 5), "no Show in chat")
+        XCTAssertTrue(app.buttons["Copy"].firstMatch.exists, "no Copy")
         chat.tap()
         XCTAssertTrue(el("threadsOnly.chatBack").waitForExistence(timeout: 10), "the chat did not come up")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Two hinges or three for the door?'")).firstMatch.waitForExistence(timeout: 10),
                       "his message is not in sight")
-        shot("49-his-message-in-the-chat")
-
-        // Back: what he handled before is one line, and opens.
-        press("threadsOnly.chatBack")
-        XCTAssertTrue(el("org.threads.count").waitForExistence(timeout: 10), "the page did not come back")
-        rest(2)
-        shot("50-back")
-        let line = el(D.long, "org.thread.boxes.earlier")
-        XCTAssertTrue(line.waitForExistence(timeout: 8), "no line for what he handled")
-        XCTAssertTrue(waitForLabelMatching(line) { $0 == "Acknowledged" }, "it says \(line.label)")
-        reach(line)
-        line.tap()
-        rest(1)
-        let row = el(D.long, "org.thread.box.line")
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "the line opened no rows")
-        shot("51-handled-rows")
-        reach(row)
-        row.tap()
-        rest(1)
-        XCTAssertTrue(element(D.long).staticTexts.matching(NSPredicate(format: "label CONTAINS 'The slab is level and dry'")).firstMatch.waitForExistence(timeout: 5), "the row opened nothing")
-        shot("52-a-handled-request")
-
-        // The message box under the page, with the list open: he writes, and the list is gone.
-        press("org.threads.count")
-        XCTAssertTrue(el("org.threads.list").waitForExistence(timeout: 5), "no list")
-        press("chat.composer")
-        XCTAssertTrue(el("org.threads.list").waitForNonExistence(timeout: 5), "the list stayed over the page he writes under")
+        shot("50-his-message-in-the-chat")
     }
 
     // MARK: - Writing
 
-    func testHalfTypedWordsAreKeptAndNothingMovesUnderTheSheet() throws {
+    func testHalfTypedWordsStayInTheirBox() throws {
         let data = WalkData(light: true)
         try launch(data)
         XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
         rest(3)
         goes(to: D.bikeTitle)
-        headed("Bike repair", "gone to by the list")
-        XCTAssertFalse(el("org.threads.go").exists, "a key to keys that are all in sight")
-        let page = reads()
-        try tap(XCTUnwrap(topmost(["org.thread.box.reply"]), "no Reply"))
-        write("Ask for a chain that lasts", "61-writing")
-        XCTAssertEqual(el("org.thread.write.what").label, "Write a reply")
-        // Words come in while he types: the field and the page stand. (The page under the sheet is not for a screen reader
-        // meanwhile, so it is read before the sheet is up and after it is gone.)
-        let field = el("org.thread.write.input").frame, now = count
+        let box = el(D.bike, "org.thread.box.reply")
+        reach(box)
+        XCTAssertTrue(el(D.bike, "org.thread.box.reply.mic").exists, "no microphone in the box")
+        shot("61-a-box")
+        write("Ask for a chain that lasts", in: "org.thread.box.reply", "62-writing")
+        // Words come in while he types: the field stands.
+        let field = el("org.thread.box.reply.input").frame, now = count
         data.fileAnswersWhileHeTypes()
         arrives(more: now)
         rest(2)
-        XCTAssertEqual(el("org.thread.write.input").frame.minY, field.minY, accuracy: 1, "the field moved")
-        shot("62-a-reply-came-in")
-        press("org.thread.write.close")
-        XCTAssertTrue(el("org.thread.write.input").waitForNonExistence(timeout: 5), "Close left the sheet up")
-        rest(1)
-        same(page, reads(), "a reply came in while he typed")
-        try holdsADraft("63-a-draft")
-        // The chat and back: the draft, and its card, are there.
+        XCTAssertEqual(el("org.thread.box.reply.input").frame.maxY, field.maxY, accuracy: 1, "the field moved")
+        shot("63-a-reply-came-in")
+        // The chat and back: his words are in the same box.
         menuRow("session.onlyChat")
         press("threadsOnly.chatBack")
         XCTAssertTrue(el("org.threads.count").waitForExistence(timeout: 10), "the page did not come back")
         rest(2)
-        headed("Bike repair", "back from the chat")
-        let draft = try holdsADraft("64-the-draft-after-the-chat")
-        tap(draft)
-        let input = el("org.thread.write.input")
+        goes(to: D.bikeTitle)
+        let kept = el(D.bike, "org.thread.box.reply")
+        reach(kept)
+        shot("64-his-words-after-the-chat")
+        kept.tap()
+        let input = el("org.thread.box.reply.input")
         XCTAssertTrue(waitForValueContaining(input, "Ask for a chain that lasts", timeout: 8), "his words are gone")
         let had = count
-        press("org.thread.write.send")
-        XCTAssertTrue(input.waitForNonExistence(timeout: 10), "the sheet stayed up after Send")
+        press("org.thread.box.reply.send")
         XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "his reply did not handle it")
         rest(1)
         shot("65-replied")
-        XCTAssertTrue(element(D.bike).descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.acked' AND label CONTAINS 'Ask for a chain that lasts'")).firstMatch.exists, "the reply does not say what he wrote on it")
-        XCTAssertFalse(element(D.bike).descendants(matching: .any).matching(identifier: "org.thread.box.waiting").firstMatch.exists, "his words stand there a second time")
+        XCTAssertTrue(element(D.bike).descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.box.bubble' AND label CONTAINS 'Ask for a chain that lasts'")).firstMatch.exists, "his words do not stand in the Request")
 
-        // His own answer: the row keeps his words.
-        goes(to: "Get the boat painted.", "What name should the painter put on it?")
-        try tap(XCTUnwrap(topmost(["org.thread.option.own"]), "no row for his own answer"))
-        write("Wren", "66-his-own-answer")
-        press("org.thread.write.close")
+        // His own answer is the last row of the choices; half typed, it stays there.
+        goes(to: "What name should the painter put on it?", "Get the boat painted.")
+        write("Wren", in: "org.thread.option.own", "66-his-own-answer")
+        app.swipeDown()
         rest(1)
-        let own = try XCTUnwrap(topmost(["org.thread.option.own"]), "his own answer's row is gone")
-        XCTAssertTrue(own.label.contains("Draft: Wren"), "the row says \(own.label)")
+        XCTAssertTrue(el("org.thread.option.own").label.contains("Wren") || (el("org.thread.option.own.input").value as? String)?.contains("Wren") == true || app.staticTexts["Wren"].exists, "his answer is gone")
         shot("67-his-answer-kept")
-        // To the thread, at the foot of a card of several Requests (far up the page, where it is an empty space till he goes there).
+        // A new Request, at the foot of a card of several.
         goes(to: "Two hinges or three for the door?")
-        let foot = el(D.long, "org.thread.reply")
-        XCTAssertTrue(foot.isThere(within: 5), "no Reply to thread on a card of many Requests")
+        let foot = el(D.long, "org.thread.new")
+        XCTAssertTrue(foot.isThere(within: 5), "no box for a new Request on a card of many")
         reach(foot)
-        foot.tap()
-        write("Hold the door open", "68-to-the-thread")
-        XCTAssertEqual(el("org.thread.write.what").label, "Reply to thread")
-        press("org.thread.write.close")
-        XCTAssertTrue(pollUntil(timeout: 5) { foot.label.hasPrefix("Draft to thread") }, "the foot says \(foot.label)")
-        shot("69-draft-to-the-thread")
-        // Sent, and its sheet closed before the server answers: that send closes nothing he opened since.
-        fixture?.holdAnswers { method, path in method == "POST" && path.hasSuffix("/messages") }
-        foot.tap()
-        press("org.thread.write.send")
-        press("org.thread.write.close")
-        XCTAssertTrue(el("org.thread.write.input").waitForNonExistence(timeout: 5), "Close left the sheet up")
-        goes(to: D.essayTitle)
-        press("org.threads.go")
-        rest(1.5)
-        try tap(XCTUnwrap(topmost(["org.thread.box.reply"]), "no Reply on the long one"))
-        write("Straw or bark", "70-writing-while-the-other-goes")
-        fixture?.releaseHeld()
-        rest(3)
-        XCTAssertTrue(el("org.thread.write.input").exists, "the send that ended closed the sheet he writes in")
-        XCTAssertTrue(waitForValueContaining(el("org.thread.write.input"), "Straw or bark", timeout: 3), "his words are gone")
-        shot("70-still-writing")
+        shot("68-the-foot")
+        write("Hold the door open", in: "org.thread.new", "69-a-new-request")
+        press("org.thread.new.send")
+        XCTAssertTrue(pollUntil(timeout: 10) { data.sends.contains { $0["text"] as? String == "Hold the door open" } }, "it was not sent")
+        rest(1)
+        shot("70-sent")
     }
 
     // MARK: - A push, and a question put aside
@@ -265,7 +203,6 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         rest(4)
         shot("71-from-a-push")
         headed("Bike repair", "from a push")
-        XCTAssertFalse(el("org.threads.go").exists, "a key to keys that are all in sight")
         // The three dots beside that heading are that card's.
         try tap(XCTUnwrap(dots(), "no three dots beside the heading"))
         XCTAssertTrue(app.buttons["In 1 hour"].firstMatch.waitForExistence(timeout: 5), "the three dots opened nothing")
@@ -277,6 +214,8 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         rest(1)
         goes(to: "Which top should I order for the kitchen counter?")
         let had = count, before = reads()
+        try tap(XCTUnwrap(topmost(["org.thread.box.time"]), "no time under the question"))
+        rest(1)
         try tap(XCTUnwrap(topmost(["org.thread.box.more"]), "no three dots on the question"))
         let hour = app.buttons["In 1 hour"].firstMatch
         XCTAssertTrue(hour.waitForExistence(timeout: 5), "a question cannot be put aside")
@@ -285,10 +224,8 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "the count did not take his snooze")
         rest(1)
         shot("73-a-question-put-aside")
-        XCTAssertFalse(el("org.threads.ended").exists, "the strip says again what the question says in sight")
         same(before, reads(), "put aside")
         XCTAssertTrue(element(D.counter).descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Snoozed until'")).firstMatch.exists, "it does not say until when")
-        XCTAssertNil(topmost(["org.thread.option."]), "a second copy of the question still asks")
         try tap(XCTUnwrap(topmost(["org.thread.ackUndo"]), "no Undo on the question he put aside"))
         XCTAssertTrue(pollUntil(timeout: 10) { self.count == had }, "Undo did not give it back")
         rest(1)
@@ -308,10 +245,6 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         shot("91-three-dots-of-a-card")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
         rest(1)
-        // What a Request is about stands under its title, whole.
-        goes(to: D.boatTitle)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "identifier == 'org.thread.box.about' AND label == %@", D.boatAbout)).firstMatch.waitForExistence(timeout: 5), "nothing says what the Request is about")
-        shot("90-a-request-and-its-line")
         // The groups are under the last of the cards.
         goes(to: D.bikeTitle)
         let head = el("org.threads.fold.working")
@@ -344,14 +277,13 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         rest(3)
         XCTAssertFalse(el("org.threads.watched").exists, "an eye in the bar with nothing watched")
         goes(to: D.boatTitle)
-        let was = reads(), stood = el("org.threads.count").frame
+        let was = reads()
         try tap(XCTUnwrap(eye(), "no eye by the title"))
         let bar = el("org.threads.watched")
         XCTAssertTrue(bar.waitForExistence(timeout: 8), "the bar has no eye for what he watches")
         XCTAssertEqual(data.watched, [D.boat], "the eye of another card")
         XCTAssertEqual(bar.label, "1 watched")
         same(was, reads(), "watched")
-        XCTAssertEqual(el("org.threads.count").frame.midX, stood.midX, accuracy: 1, "the count moved for the eye")
         shot("94-watched")
         // Written on it for him: the dot, and nothing moves.
         data.newsOnWatched(D.boat, "The oars are in the shed")
@@ -386,12 +318,17 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
 
     // MARK: - Steps
 
-    static let keys = ["org.thread.box.ack", "org.thread.ack", "org.thread.option."]
-    static let asking = keys + ["org.thread.box.status"]
-    static let words = ["org.thread.box.asks", "org.thread.box.bubble", "org.thread.box.text"]
+    static let quiet = "Nothing needs you"
+    static let acks = ["org.thread.box.ack", "org.thread.ack"]
+    static let answers = ["org.thread.option.", "org.thread.approval.approve"]
+    static let keys = answers + acks
+
+    /// The first of `keys` in sight; the row for his own answer only where a question offers nothing else.
+    private func nextKey(_ keys: [String]) -> XCUIElementSnapshot? { topmost(keys) ?? topmost(["org.thread.option.own"]) }
 
     func el(_ card: String, _ id: String) -> XCUIElement { element(card).descendants(matching: .any).matching(identifier: id).firstMatch }
-    var count: String { readOnce(el("org.threads.count"))?.label ?? "" }
+    /// What the bar says waits: "1 to decide, 2 to acknowledge".
+    var count: String { ["org.threads.toDecide", "org.threads.toAcknowledge", "org.threads.quiet"].compactMap { readOnce(el($0))?.label }.joined(separator: ", ") }
 
     func menuRow(_ id: String) {
         press("session.menu")
@@ -400,13 +337,11 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         row.tap()
     }
 
-    /// Where the page shows, between its bar with the pinned heading and what floats over its end.
+    /// Where the page shows, between its bar with the pinned heading and its end.
     func pageBand() -> ClosedRange<CGFloat> {
         let list = listBand(app), root = try? app.snapshot()
         let top = [root?.first(id: "org.threads.count")?.frame.maxY, root?.first(id: "org.threads.pinned")?.frame.maxY].compactMap { $0 }.max() ?? list.lowerBound
-        let floats = ["org.threads.go", "org.threads.next", "org.threads.ended", "org.thread.write.what"].compactMap { root?.first(id: $0)?.frame.minY }.min()
-        let end = min(list.upperBound, (floats ?? .infinity) - 8)
-        return (top + 8)...max(top + 9, end)
+        return (top + 8)...max(top + 9, list.upperBound - 8)
     }
 
     /// The three dots beside the heading under the bar, pinned or the card's own in its place.
@@ -427,7 +362,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     func topmost(_ ids: [String]) -> XCUIElementSnapshot? {
         let band = pageBand()
         return (try? app.snapshot())?.allNodes.filter { n in
-            ids.contains { $0.hasSuffix(".") ? n.identifier.hasPrefix($0) : n.identifier == $0 } && n.identifier != "org.thread.option.left" && !n.frame.isEmpty
+            ids.contains { $0.hasSuffix(".") ? n.identifier.hasPrefix($0) : n.identifier == $0 } && (ids.contains(n.identifier) || !n.identifier.hasPrefix("org.thread.option.own")) && !n.frame.isEmpty
                 && n.frame.midY > band.lowerBound && n.frame.midY < band.upperBound
         }.min { $0.frame.minY < $1.frame.minY }
     }
@@ -456,42 +391,35 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         for words in both { XCTAssertEqual(after[words] ?? 0, before[words] ?? 0, accuracy: most, "\(when): \"\(words)\" moved") }
     }
 
-    /// Goes to the reply named by one of `names`, by the list.
+    /// Goes to the reply named by one of `names`, by the keys of the bar, or by his finger where none stops at it.
     func goes(to names: String...) {
-        press("org.threads.count")
-        let list = el("org.threads.list")
-        XCTAssertTrue(list.waitForExistence(timeout: 5), "no list")
-        let named = NSCompoundPredicate(orPredicateWithSubpredicates: names.map { NSPredicate(format: "label CONTAINS %@", $0) })
-        let row = list.buttons.matching(identifier: "org.threads.list.row").matching(named).firstMatch
-        XCTAssertTrue(row.isThere(within: 5), "not in the list: \(names)")
-        for _ in 0..<4 {
-            let more = el("org.threads.list.more")
-            guard more.exists, row.frame.maxY > more.frame.minY else { break }
-            more.tap()
-            rest(1)
+        func isHere() -> Bool {
+            let band = pageBand()
+            return (try? app.snapshot())?.allNodes.contains { n in n.elementType == .staticText && n.frame.midY > band.lowerBound && n.frame.midY < band.upperBound && names.contains { n.label.contains($0) } } == true
         }
-        row.tap()
-        XCTAssertTrue(list.waitForNonExistence(timeout: 5), "the list stayed up")
-        rest(2)
+        for key in ["org.threads.toDecide", "org.threads.toAcknowledge"] where el(key).exists {
+            for _ in 0..<14 {
+                if isHere() { return }
+                press(key)
+                rest(1.2)
+            }
+        }
+        if isHere() { return }
+        let named = NSCompoundPredicate(orPredicateWithSubpredicates: names.map { NSPredicate(format: "label CONTAINS %@", $0) })
+        reach(app.staticTexts.matching(named).firstMatch)
+        rest(1)
     }
 
-    /// Types `words` in the writing sheet.
-    func write(_ words: String, _ what: String) {
-        let input = el("org.thread.write.input")
-        XCTAssertTrue(input.waitForExistence(timeout: 8), "no writing sheet")
-        input.tap()
+    /// Types `words` in the box `id` in sight.
+    func write(_ words: String, in id: String, _ what: String) {
+        let input = el("\(id).input")
+        if !input.exists { if let box = topmost([id]) { tap(box) } else { XCTFail("no box \(id) in sight") } }
+        XCTAssertTrue(input.waitForExistence(timeout: 8), "the box did not open")
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) { input.tap() }
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "no keyboard")
         app.typeText(words)
         XCTAssertTrue(waitForValueContaining(input, words, timeout: 10), "his words are not in the field")
         shot(what)
-    }
-
-    @discardableResult
-    func holdsADraft(_ what: String) throws -> XCUIElementSnapshot {
-        shot(what)
-        let key = try XCTUnwrap(topmost(["org.thread.box.reply"]), "no key for the reply")
-        XCTAssertTrue(key.label.contains("Draft") || (key.value as? String ?? "").contains("not sent"), "the key does not say Draft: \(key.label)")
-        return key
     }
 
     /// The server says the threads changed, till the count is another than `was`.

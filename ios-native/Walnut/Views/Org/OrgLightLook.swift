@@ -1,85 +1,46 @@
 import SwiftUI
 import UIKit
 
-/// The looks the lighter Threads page adds (`OrgLight`): the handled ground, its keys, and the few colours the app has none for.
+/// The looks the lighter Threads page adds (`OrgLight`): its grounds, its keys, and the few colours the app has none for.
 enum OrgLightLook {
-    static let box = RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-    /// Words on the handled ground and under a title: 4.5:1 on both.
+    static let card = Color(uiColor: .secondarySystemGroupedBackground)
+    static let cardShape = Theme.Radius.shape(18)
+    static let box = Theme.Radius.shape(Theme.Radius.card)
+    /// Words that are handled, a time, a line under a title: 4.5:1 on the card and on the page.
     static let quiet = Theme.secondaryOnCard
-    static let edge: CGFloat = 1.5
+    static let line = Theme.Chat.outline
     /// How tall a key is at the usual text size.
-    static let key: CGFloat = 36
+    static let key: CGFloat = 34
+    /// Left of a card's words, where the red dot stands, and right of them.
+    static let gutter: CGFloat = 20, side: CGFloat = 14
 
-    /// The page's own ground, the card's and a reply's.
-    static let page = Color(uiColor: .systemGroupedBackground)
-    static let card = OrgKeysBelowLook.card
+    static let page = Color(uiColor: UIColor(light: 0xF5F5F7, dark: 0x000000)) // ui-standard-ok: the page's own ground
+    /// A panel in the Card view.
     static let reply = OrgKeysBelowLook.box
-    /// What floats over the page: the bar's keys and the list.
-    static let floating = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemGroupedBackground : .init(white: 0.99, alpha: 1) })
+    /// What floats over the page: the bar's keys and the list of what he watches.
+    static let floating = Color(uiColor: UIColor(light: 0xFFFFFF, dark: 0x2C2C2E)) // ui-standard-ok: over the page's ground
+    /// A key on a card.
+    static let press = Color(uiColor: UIColor(light: 0xECECEE, dark: 0x303034)) // ui-standard-ok: a quiet key on a card
 
-    /// The stripes' own ground, plain under what he did: those words stand on no line.
-    static let handled = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.165, alpha: 1) : UIColor(white: 0.91, alpha: 1) } // ui-standard-ok: the stripes' ground
-
-    /// One tile of the stripes, for light and for dark. Drawn once.
-    static let stripes: UIColor = {
-        func tile(_ ground: UIColor, _ line: UIColor) -> UIColor {
-            let side: CGFloat = 20
-            let picture = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { c in
-                ground.setFill()
-                c.fill(CGRect(x: 0, y: 0, width: side, height: side))
-                line.setStroke()
-                c.cgContext.setLineWidth(5)
-                for x in [-side, 0, side] {
-                    c.cgContext.move(to: CGPoint(x: x - 5, y: side + 5))
-                    c.cgContext.addLine(to: CGPoint(x: x + side + 5, y: -5))
-                }
-                c.cgContext.strokePath()
-            }
-            return UIColor(patternImage: picture)
-        }
-        let light = tile(handled.resolvedColor(with: .init(userInterfaceStyle: .light)), UIColor(white: 0.898, alpha: 1)) // ui-standard-ok: the stripes' two greys
-        let dark = tile(handled.resolvedColor(with: .init(userInterfaceStyle: .dark)), UIColor(white: 0.2, alpha: 1)) // ui-standard-ok: the stripes' two greys
-        return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
-    }()
+    /// The plain ground of a card in the chat that was handled (`TimelineCardViews`).
+    static let handled = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.165, alpha: 1) : UIColor(white: 0.91, alpha: 1) } // ui-standard-ok: a handled card's ground
 }
 
-/// The striped grey of what he handled.
-struct OrgLightStripes: UIViewRepresentable {
-    func makeUIView(context: Context) -> Stripes { Stripes() }
-    func updateUIView(_ view: Stripes, context: Context) {}
-
-    final class Stripes: UIView {
-        init() {
-            super.init(frame: .zero)
-            isUserInteractionEnabled = false
-            isAccessibilityElement = false
-            paint()
-            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Stripes, _) in view.paint() }
-        }
-        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-        /// A pattern is no colour a layer resolves again by itself when the phone goes dark.
-        private func paint() { backgroundColor = OrgLightLook.stripes.resolvedColor(with: traitCollection) }
-    }
-}
-
-/// The page's keys: a white capsule with an ink edge (Acknowledge, Next), the same filled (the floating key, Send), and a
-/// quiet word (Reply, Undo).
-struct OrgLightKeyStyle: ButtonStyle { // ui-standard-ok: the page's approved keys, an ink edge on white, which the family has no role for
-    enum Look { case outlined, filled, quiet, tinted }
+/// The page's keys: a quiet grey one (Acknowledge), and a word alone (Undo).
+struct OrgLightKeyStyle: ButtonStyle { // ui-standard-ok: the page's approved keys, which the family has no role for
+    enum Look { case key, tinted }
     let look: Look
     @Environment(\.isEnabled) private var enabled
-    @ScaledMetric(relativeTo: .callout) private var height: CGFloat = OrgLightLook.key
+    @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = OrgLightLook.key
 
     func makeBody(configuration: Configuration) -> some View {
-        let plain = look == .quiet || look == .tinted
         configuration.label
-            .font(.callout.weight(plain ? .regular : .semibold))
+            .font(.subheadline.weight(look == .key ? .semibold : .regular))
             .lineLimit(1)
-            .foregroundStyle(look == .filled ? Color(uiColor: .systemBackground) : look == .tinted ? Theme.tint : look == .quiet ? OrgLightLook.quiet : .primary)
-            .padding(.horizontal, plain ? 6 : 14)
+            .foregroundStyle(look == .key ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.tint))
+            .padding(.horizontal, look == .key ? 13 : 6)
             .frame(minHeight: height)
-            .background { if !plain { Capsule().fill(look == .filled ? Color(uiColor: .label) : OrgLightLook.reply) } }
-            .overlay { if look == .outlined { Capsule().strokeBorder(Color(uiColor: .label), lineWidth: OrgLightLook.edge) } }
+            .background { if look == .key { Theme.Radius.shape(12).fill(OrgLightLook.press) } }
             .opacity(!enabled ? 0.5 : configuration.isPressed ? 0.6 : 1)
             .walnutTouchTarget()
     }
@@ -89,8 +50,8 @@ extension ButtonStyle where Self == OrgLightKeyStyle {
     static func orgLight(_ look: OrgLightKeyStyle.Look) -> OrgLightKeyStyle { OrgLightKeyStyle(look: look) }
 }
 
-/// Words that are pressed as they stand: what he did, and the rows of a question. Once they take no press they keep their ink,
-/// where the plain style would draw them paler than the handled words beside them.
+/// Words that are pressed as they stand (the rows of a question). Once they take no press they keep their ink, where the plain
+/// style would draw them paler than the words beside them.
 struct OrgLightWordsStyle: ButtonStyle { // ui-standard-ok: words with no key around them
     func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.6 : 1) }
 }
@@ -99,16 +60,63 @@ extension ButtonStyle where Self == OrgLightWordsStyle {
     static var orgLightWords: OrgLightWordsStyle { OrgLightWordsStyle() }
 }
 
-/// The red dot and what it asks, or the word for what he did in the dot's place: the words begin at one line either way.
-struct OrgLightStatus: View {
-    let words: String
-    let asks: Bool
-    var strong = false
+/// The three dots of a card or a reply.
+struct OrgLightDots: View {
     var body: some View {
-        HStack(spacing: 6) {
-            Circle().fill(asks ? Theme.danger : .clear).frame(width: 6, height: 6)
-            Text(words).font(.subheadline.weight(asks || strong ? .semibold : .regular)).lineLimit(1)
+        Image(systemName: "ellipsis").font(.callout.weight(.semibold)).foregroundStyle(OrgLightLook.quiet).frame(width: 28, height: 20).walnutTouchTarget()
+    }
+}
+
+/// A line that opens something under it, with its chevron after the words, or before them (`leads`).
+struct OrgLightFold: View {
+    let words: String
+    let open: Bool
+    var leads = false
+    var body: some View {
+        let mark = Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 90 : 0))
+        HStack(spacing: 5) {
+            if leads { mark }
+            Text(words)
+            if !leads { mark }
         }
-        .accessibilityElement(children: .combine)
+        .font(.subheadline)
+        .foregroundStyle(OrgLightLook.quiet)
+        .frame(minHeight: 32)
+        .walnutTouchTarget()
+    }
+}
+
+/// A row that can get a key keeps the room of one: a press changes no height.
+struct OrgLightKeyRoom: ViewModifier {
+    @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = OrgLightLook.key
+    func body(content: Content) -> some View { content.frame(minHeight: height) }
+}
+
+/// What is left of the minute an answer he handled stands: a ring that empties. Gone once the minute is over.
+struct OrgLightRing: View {
+    let from: Date
+    @State private var left: Double = 0
+    @State private var over = false
+    @ScaledMetric(relativeTo: .footnote) private var side: CGFloat = 11
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        ZStack {
+            if !over {
+                Circle().stroke(OrgLightLook.quiet.opacity(0.25), lineWidth: 2)
+                Circle().trim(from: 0, to: left).stroke(OrgLightLook.quiet, style: .init(lineWidth: 2, lineCap: .round)).rotationEffect(.degrees(-90))
+            }
+        }
+        .frame(width: side, height: side)
+        .accessibilityHidden(true)
+        .task(id: from) {
+            let rest = from.timeIntervalSinceNow + OrgAckStay.holdSeconds
+            guard rest > 0 else { return over = true }
+            over = false
+            left = rest / OrgAckStay.holdSeconds
+            if !still { withAnimation(.linear(duration: rest)) { left = 0 } }
+            try? await Task.sleep(for: .seconds(rest))
+            if !Task.isCancelled { over = true }
+        }
     }
 }

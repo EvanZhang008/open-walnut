@@ -15,7 +15,7 @@ struct OrgThreadDescriptionRow: View {
     /// The words he has not saved: kept as every box's are, whatever becomes of the card.
     let draftKey: String
     /// The lighter card (`OrgLight`): the card's one grey line stands for this row. A tap on it shows the Description under
-    /// it, with the pencil in it; the outer nil is the card as it was.
+    /// it, with the pencil in it, and the card shows its tasks; the outer nil is the card as it was.
     var light: String?? = nil
     /// Answers whether the server took them.
     let onSave: (String) async -> Bool
@@ -77,13 +77,15 @@ struct OrgThreadDescriptionRow: View {
         VStack(alignment: .leading, spacing: 4) {
             if let said {
                 Button { list?.hold(card: row); open.toggle() } label: {
-                    Text(MarkdownParser.inline(said))
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.secondaryOnCard)
-                        .lineLimit(open ? nil : 1)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .walnutTouchTarget(.open)
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(MarkdownParser.inline(said)).lineLimit(open ? nil : 1).multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true)
+                        Spacer(minLength: 0)
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondaryOnCard)
+                    .frame(minHeight: 28)
+                    .walnutTouchTarget(.open)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(open ? "Hides the description" : "Shows the whole line and the description")

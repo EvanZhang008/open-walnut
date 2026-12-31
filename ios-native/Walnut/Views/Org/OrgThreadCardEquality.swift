@@ -13,7 +13,7 @@ extension OrgThreadCard: Equatable {
     /// The actions, never compared (the guard reads this list).
     static let actions = [
         "onOpenParent", "onUndoChange", "onAckUndo", "onClearAll", "onDescribe", "onEdit", "onCardAck", "onOpenTask", "onFollowUp",
-        "onBoxFollowUp", "onPick", "onWhole", "onLight",
+        "onBoxFollowUp", "onPick", "onWhole", "lightDoes",
     ]
     /// Inputs compared by what the card shows from them, never whole (the guard reads this list):
     /// of the whole list, the titles it names (`followsTitle`, `mergedTitle`).

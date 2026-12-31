@@ -233,7 +233,7 @@ struct OrgCardActs {
     var opens: (OrgCardFlow.Part) -> Void
     var whole: (OrgCardFlow.Part) async -> Void
     /// What of its Request (nil: of its thread) he is through with.
-    var past: (OrgCardFlow.Part, _ thread: Bool) -> [OrgLightCard.Past]
+    var past: (OrgCardFlow.Part, _ thread: Bool) -> [OrgLightCard.Request]
     var approvals: (OrgCardFlow.Part) -> [Approval]
     var taskOf: (String) -> (title: String, working: Bool)?
     var look: (OrgThreadsLook) -> Void
@@ -369,7 +369,7 @@ extension OrgThreadsView {
     private func cardOpens(_ p: OrgCardFlow.Part) {
         guard p.unsent == nil, let row = cardRow(p) else { return }
         guard p.question != nil else {
-            _ = lightWriting(p.thread, row)
+            lightBegins(p.thread, row)
             return
         }
         OrgThreadFollowUpDraft.rehomeAnswer(card: OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: p.thread.id), open: OrgThreadReads(thread: p.thread, shared: [], now: Date()).decisionLock)
@@ -472,10 +472,15 @@ extension OrgThreadsView {
         return ackStays.undoOf(id) != nil || ackStays.cardOut(id) || (ackStays.stays[id].map { $0.snoozed != nil && !$0.pending } == true)
     }
 
-    private func cardPast(_ p: OrgCardFlow.Part, thread: Bool) -> [OrgLightCard.Past] {
+    private func cardPast(_ p: OrgCardFlow.Part, thread: Bool) -> [OrgLightCard.Request] {
         guard let c = lightPage.card(p.thread.id) else { return [] }
-        let past = c.past + c.rows.filter { $0.state.ended != nil }.map { OrgLightCard.Past(rows: [$0]) }
-        return thread ? past : past.filter { x in p.request != nil && x.rows.contains { $0.request == p.request } }
+        return c.requests.compactMap { q in
+            var its = q
+            its.rows = q.rows.filter { $0.folded || $0.state.ended != nil }
+            guard !its.rows.isEmpty, thread || (p.request != nil && its.rows.contains { $0.request == p.request }) else { return nil }
+            for i in its.rows.indices { (its.rows[i].folded, its.rows[i].own) = (true, false) }
+            return its
+        }
     }
 }
 

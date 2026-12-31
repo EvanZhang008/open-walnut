@@ -1,139 +1,162 @@
 import SwiftUI
 
-/// What the keys of a reply do; the card gives them (`OrgThreadCard.lightActs`).
+/// What the user does on a card of the lighter page; the list gives them (`OrgThreadsView.lightActs`).
 struct OrgLightActs {
-    var ack: (OrgLightCard.Row, OrgThreadAckSeen) -> Void = { _, _ in }
-    var undo: (OrgLightCard.Row, OrgLightCard.Undo) -> Void = { _, _ in }
+    var ack: ([OrgThreadAckSeen], _ at: String) -> Void = { _, _ in }
+    /// The card's own Acknowledge.
+    var ackCard: () -> Void = {}
+    var undo: (_ box: String, OrgLightCard.Undo) -> Void = { _, _ in }
     var pick: (OrgLightCard.Row, OrgThread.Option) -> Void = { _, _ in }
     /// Closes its question with nothing chosen.
     var ackDecision: (OrgLightCard.Row) -> Void = { _ in }
-    /// Opens the writing sheet: his reply, or his own answer to its question.
-    var write: (OrgLightCard.Row) -> Void = { _ in }
+    /// Folds what he handled of a Request.
+    var hide: (_ request: String) -> Void = { _ in }
     var snooze: (OrgLightCard.Row, Date) -> Void = { _, _ in }
+    /// What the card's three dots do to the thread.
+    var edit: (OrgThreadEdit) -> Void = { _ in }
     var chat: ((OrgLightCard.Row) -> Void)? = nil
-    var draft: (OrgLightCard.Row) -> String = { _ in "" }
+
+    /// The draft of the card itself, and of the box of one of its replies.
+    var card = ""
+    func draft(_ box: String) -> String { OrgThreadFollowUpDraft.boxKey(card: card, box: box) }
+    var scope = ComposerSuggestController.Scope()
+    /// How far the card is drawn, kept with his words.
+    var drew: () -> String? = { nil }
+    /// He begins words for a reply in a draft.
+    var begins: (OrgLightCard.Row?, _ draft: String) -> OrgLightWriting? = { _, _ in nil }
+    var send: (OrgLightWriting?, _ draft: String, String, [SelectedImage]) async -> OrgThreadsStore.FollowUpOutcome = { _, _, _, _ in .notSent(nil) }
 }
 
-/// One reply of the lighter page (`OrgLight`): its title, his words, the reply whole, and its keys at its end.
+/// One reply of the lighter page (`OrgLight`), as a chat has it: his words at the right, the answer with no frame, and one row
+/// under it.
 ///
-///   How should the beds be watered?
-///   You · 9:12  How often in the heat ...
-///   AI · 9:30                          ...
-///   (the reply)
-///   ------------------------------------
-///   . Needs you        Reply  ( Acknowledge )
+///                       How often in the heat ...
+///   . (the answer)
+///   9:30  ...                       [ Acknowledge ]
 ///
-/// A press changes no height: the words for what he did stand in the room of the keys, over them.
+/// Handled, it is grey at the same height, and the row says so with an Undo.
 struct OrgLightBox: View {
     let thread: OrgThread
     let row: OrgLightCard.Row
     let now: Date
-    let busy: Bool
-    let canReply: Bool
+    var busy = false
     /// A reply can be put aside alone (experiment threads_conversation_status).
-    let canSnooze: Bool
-    var live: OrgCardStreamLive.BoxLive? = nil
+    var canSnooze = false
     var taskOf: (String) -> (title: String, working: Bool)? = { _ in nil }
     let acts: OrgLightActs
-    /// Its words alone, for a page that draws its name, its ground and its keys itself (`OrgCardPiece`).
+    /// Its words alone, for a page that draws its name, its choices and its keys itself (`OrgCardPiece`).
     var bare = false
+    /// All of it stands whole: he opened what he had handled.
+    var whole = false
+    /// Its Request, for the word that folds it, and the title his words may be.
+    var request: OrgLightCard.Request? = nil
 
     @OrgOpened private var his
+    @Environment(\.orgLightPage) private var page
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityVoiceOverEnabled) private var reader
+    @ScaledMetric(relativeTo: .body) private var dotAt: CGFloat = 7
 
     private var box: OrgThreadBoxes.Box { row.box }
-    private var id: String { OrgLight.id(thread.id, box.key) }
     private var ended: OrgLightCard.Ended? { row.state.ended }
-    /// His own words are open (`OrgListVisit.Card.open`), beside the keys of the boxes there.
-    private var wordsKey: String { "\nwords\n\(box.key)" }
-    private var saidKey: String { "\nsaid\n\(box.key)" }
+    private var waits: Bool { row.state.waits }
+    private var fullKey: String { "\nfull\n\(box.key)" }
+    private var actsKey: String { "\nacts\n\(box.key)" }
+    /// Its start alone, with the lines left out counted.
+    private var long: OrgLight.Long? { bare || whole || his.isOpen([fullKey]) ? nil : row.long }
 
     var body: some View {
-        if bare { VStack(alignment: .leading, spacing: 8) { words }.frame(maxWidth: .infinity, alignment: .leading) } else { whole }
-    }
-
-    private var whole: some View {
         let _ = OrgThreadsPerf.count(.boxRow)
-        return VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) { words }
-                .padding(.horizontal, row.plain && ended == nil ? 0 : 11)
-                .padding(.top, 10)
-                .padding(.bottom, row.state == .plain ? 10 : 8)
-            foot
+        VStack(alignment: .leading, spacing: 8) {
+            hisWords
+            if row.state != .words {
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 8) { answer }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // The end of it: what is cut has none on the screen.
+                        .background(alignment: .bottom) { if long == nil { Color.clear.frame(height: OrgHadOnScreen.line).modifier(OrgSightMark(thread.id, box)) } }
+                        .foregroundStyle(waits || bare ? AnyShapeStyle(.primary) : AnyShapeStyle(OrgLightLook.quiet))
+                        .overlay(alignment: .topLeading) {
+                            if waits, !bare { OrgUnreadDot().offset(x: -13, y: dotAt).accessibilityElement().accessibilityLabel("Not read").accessibilityIdentifier("org.thread.box.unread") }
+                        }
+                    if !bare { foot }
+                }
+            } else if !bare, box.sending?.word != nil || his.isOpen([actsKey]) || reader {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    if let word = box.sending?.word { Text(word).font(.footnote).foregroundStyle(OrgLightLook.quiet).accessibilityIdentifier("org.thread.box.waits") }
+                    if his.isOpen([actsKey]) || reader { menu }
+                }
+            }
         }
-        .modifier(OrgLightInk(on: ended != nil))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { if ended != nil { OrgLightStripes() } else if !row.plain { OrgLightLook.reply } }
-        .clipShape(OrgLightLook.box)
-        .modifier(OrgLightMark(id: id, part: .box))
+        // One that is cut, or has no place for his eyes, was on no screen.
+        .onAppear { OrgHadOnScreen.shared.draws(thread.id) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.thread.box.\(box.kind.rawValue)")
     }
 
-    // MARK: - What it says
+    // MARK: - His words
 
     @ViewBuilder
-    private var words: some View {
-        let titled = row.titled
-        let title = bare ? nil : titled.title, called = bare ? row.name : titled.title
-        if title != nil || titled.about != nil { heading(title, about: titled.about, first: true) }
-        ForEach(box.messages, id: \.drawnId) { m in
-            let later = row.later[m.id]
-            if let later { heading(later.title, about: later.about, first: false).padding(.top, 4) }
-            if let to = row.replyTo[m.id] { note("Reply to: \(to)", id: "org.thread.box.replyTo").lineLimit(1) }
-            if !OrgThreadRequestTitle.isTitle(m, later?.title ?? (m.id == box.messages.first?.id ? called : nil)) {
-                OrgLightHisWords(message: m, time: orgBoxClock(m.at, now: now), open: his.isOpen([wordsKey + m.id])) {
-                    his.set([wordsKey + m.id], open: !his.isOpen([wordsKey + m.id]))
+    private var hisWords: some View {
+        ForEach(row.over + box.messages, id: \.drawnId) { m in
+            let later = row.later[m.id], key = "\nwords\n\(box.key)\(m.id)"
+            if let title = later?.title { Text(MarkdownParser.inline(title)).font(.body.weight(.semibold)).handlingFilePathLinks().accessibilityAddTraits(.isHeader) }
+            if whole || bare, let to = row.replyTo[m.id] { note("Reply to: \(to)", id: "org.thread.box.replyTo").lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing) }
+            // Over an answer that waits they are one line, and whole on a tap.
+            let cut = waits && !bare && !his.isOpen([key])
+            let bubble = OrgThreadBubble(message: m, time: orgBoxClock(m.at, now: now), wordless: OrgThreadRequestTitle.isTitle(m, later?.title ?? (bare ? row.name : request?.title)), short: cut)
+                .opacity(row.settled && !bare ? 0.75 : 1)
+                .contentShape(Rectangle())
+            if cut {
+                Button { his.set([key], open: true) } label: { bubble }.buttonStyle(.plain).accessibilityHint("Shows all of your words").accessibilityIdentifier("org.thread.box.bubble")
+            } else {
+                bubble.onTapGesture { if row.state == .words { his.set([actsKey], open: !his.isOpen([actsKey])) } else if waits, !bare { his.set([key], open: false) } }
+            }
+        }
+    }
+
+    // MARK: - The answer
+
+    @ViewBuilder
+    private var answer: some View {
+        let question = box.asks(on: thread), said = box.text.flatMap { $0.isEmpty ? nil : $0 }
+        // A question that is all it says stands once, over its choices; the Card view says the one that waits itself.
+        let asked = bare ? row.asks(on: thread) : question
+        if let said, !(asked.map { OrgThreadRequestTitle.same($0, said) } ?? false) {
+            LetterMarkdownBody(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(long?.start ?? said), listHidden: ServerClientSettings.shared.listHidden))
+                .linked(from: source)
+                .markdownBodyFont(.body)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("org.thread.box.text")
+                .simultaneousGesture(TapGesture().onEnded { if !bare { his.set([actsKey], open: !his.isOpen([actsKey])) } })
+        }
+        if let long {
+            Button { his.set([fullKey], open: true) } label: {
+                HStack(spacing: 5) {
+                    Text("\(long.more) more lines")
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold))
                 }
+                .font(.subheadline).foregroundStyle(OrgLightLook.quiet).frame(minHeight: 32).walnutTouchTarget()
             }
-            MessageReactionChips(reactions: m.reactions)
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows all of it")
+            .accessibilityIdentifier("org.thread.box.full")
         }
-        if let question = box.asks(on: thread), !bare || (row.state != .decides && !OrgThreadRequestTitle.same(question, row.name)) {
-            Text(MarkdownParser.inline(question)).font(.headline).fixedSize(horizontal: false, vertical: true)
-                .handlingFilePathLinks().accessibilityIdentifier("org.thread.box.question").modifier(OrgSightMark(thread.id, box))
-        }
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                (Text("AI").fontWeight(.semibold) + Text(live != nil || box.at.isEmpty ? "" : " \u{00B7} \(orgBoxClock(box.at, now: now))"))
-                    .font(.footnote)
-                    .foregroundStyle(OrgLightLook.quiet)
-                    .accessibilityIdentifier("org.thread.box.time")
-                if box.wip, live == nil { OrgLightWip(draft: acts.draft(row), dot: true).font(.footnote) }
-                Spacer(minLength: 0)
-                if live == nil { menu }
-            }
-            // Its three dots leave his words over them alone. The reply under them can be selected, and takes the touches around it too.
-            .walnutTouchRoom(WalnutTouchRoom(top: 8))
-            .zIndex(1)
-            if let live {
-                OrgCardLiveWords(slot: live.slot, sid: live.sid)
-            } else if let text = box.text, !text.isEmpty, !bare || row.asks(on: thread).map({ OrgThreadRequestTitle.same($0, text) }) != true {
-                LetterMarkdownBody(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(text), listHidden: ServerClientSettings.shared.listHidden))
-                    .linked(from: source)
-                    .markdownBodyFont(.body)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("org.thread.box.text")
-                    .modifier(OrgSightMark(thread.id, box))
-            }
+        if let question, !bare || (row.state != .decides && !OrgThreadRequestTitle.same(question, row.name)) {
+            Text(MarkdownParser.inline(question)).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                .handlingFilePathLinks().accessibilityIdentifier("org.thread.box.question")
         }
         if let over = box.over { note(over, id: "org.thread.box.over") }
         if let ids = box.handedTo, !ids.isEmpty { note("Handed to \(ids.map { taskOf($0)?.title ?? $0 }.joined(separator: ", "))", id: "org.thread.box.handed") }
         if box.shared { note("One reply to this and another thread", id: "org.thread.box.shared") }
-    }
-
-    /// What his Request is called, and the one grey line about it, never cut: nothing else on the card says it.
-    private func heading(_ title: String?, about: String?, first: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if let title {
-                Text(MarkdownParser.inline(title))
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .handlingFilePathLinks()
-                    .accessibilityAddTraits(.isHeader)
-                    .modifier(OrgLightFocus(id: first ? id : ""))
-                    .accessibilityIdentifier("org.thread.box.asks")
+        if !bare, let d = row.decision, row.state == .decides || ended != nil {
+            OrgLightOptions(choices: d.options, answered: ended != nil, taken: ended?.chosen, changes: row.change != nil, disabled: busy, owns: row.own) { acts.pick(row, $0) } own: {
+                OrgLightField(draft: acts.draft(box.key), words: ended == nil ? OrgLight.ownAnswer : "", label: ended == nil ? OrgLight.ownAnswer : "Reply to \(row.name)",
+                              id: "org.thread.option.own", edge: .bare, row: row, acts: acts)
             }
-            if let about { note(about, id: "org.thread.box.about").fixedSize(horizontal: false, vertical: true) }
+            if ended?.refused == true { note(OrgLight.changeRefused, id: "org.thread.option.refused") }
         }
     }
 
@@ -146,323 +169,92 @@ struct OrgLightBox: View {
         return box.answer.map { OrgThreadModel.answerSource($0) } ?? OrgThreadModel.summarySource(thread)
     }
 
-    /// Reply (where it has no key), where it is in the chat, and its snooze.
-    @ViewBuilder
-    private var menu: some View {
-        let reply = canReply && !row.state.waits, snooze = canSnooze && box.named?.reply != nil && row.state.waits
-        let chat = box.messages.isEmpty ? nil : acts.chat
-        if reply || snooze || chat != nil {
-            Menu {
-                if reply { Button("Reply", systemImage: "arrowshape.turn.up.left") { acts.write(row) }.accessibilityIdentifier("org.thread.box.reply") }
-                if let chat { Button("Show in chat", systemImage: "text.bubble") { chat(row) }.accessibilityIdentifier("org.thread.box.chat") }
-                if snooze {
-                    Section("Snooze this reply") {
-                        ForEach(OrgLight.snoozes(now: Date()), id: \.label) { s in Button(s.label) { acts.snooze(row, s.until) } }
-                    }
-                }
-            } label: { OrgLightDots() }
-            .walnutMenuTouch()
-            .accessibilityLabel("More for this reply")
-            .accessibilityIdentifier("org.thread.box.more")
-        }
-    }
+    // MARK: - The row under it
 
-    // MARK: - Its keys
-
-    @ViewBuilder
     private var foot: some View {
-        if let d = row.decision, row.state == .decides || ended != nil {
-            decision(d)
-        } else if case .over(let why) = row.state {
-            OrgLightStatus(words: why, asks: false)
-                .foregroundStyle(OrgLightLook.quiet)
-                .accessibilityIdentifier("org.thread.box.status")
-                .modifier(OrgLightKeyRoom())
-                .padding(EdgeInsets(top: 7, leading: 11, bottom: 8, trailing: 11))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(OrgLightFoot(handled: false))
-        } else if row.state != .plain, row.state != .words {
-            VStack(alignment: .leading, spacing: 6) {
-                // Its keys keep their room, whatever stands in it.
-                keys(ended == nil ? row.state : .reads(OrgThreadAckSeen(id: "", at: "")))
-                    .opacity(ended == nil ? 1 : 0)
-                    .allowsHitTesting(ended == nil)
-                    .accessibilityHidden(ended != nil)
-                    .overlay(alignment: .leading) { if let ended { done(ended) } }
-                    .zIndex(1)
-                if let said = ended?.said, his.isOpen([saidKey]) { Text(said).font(.body).textSelection(.enabled).accessibilityIdentifier("org.thread.box.said") }
+        // The largest letters leave no room for the keys beside the time.
+        let stacks = OrgThreadCardLayout.actionsStack(typeSize)
+        let layout = stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
+            HStack(spacing: 6) {
+                if !box.at.isEmpty { Text(orgBoxClock(box.at, now: now)).font(.footnote).foregroundStyle(OrgLightLook.quiet).accessibilityIdentifier("org.thread.box.time") }
+                if his.isOpen([actsKey]) || reader { menu }
             }
-            .padding(EdgeInsets(top: 7, leading: 11, bottom: 8, trailing: 11))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .modifier(OrgLightFoot(handled: ended != nil))
-            .modifier(OrgLightMark(id: id, part: .keys))
+            .frame(minHeight: 28)
+            .contentShape(Rectangle())
+            .onTapGesture { his.set([actsKey], open: !his.isOpen([actsKey])) }
+            if !stacks { Spacer(minLength: 0) }
+            HStack(spacing: 6) { keys }.fixedSize()
         }
+        .modifier(OrgLightKeyRoom())
     }
 
-    private func keys(_ state: OrgLightCard.State) -> some View {
-        let stacks = OrgThreadCardLayout.actionsStack(typeSize)
-        let layout = stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
-        return layout {
-            OrgLightStatus(words: OrgStatusWords.needsYou, asks: true).accessibilityIdentifier("org.thread.box.status")
-            if !stacks { Spacer(minLength: 0) }
-            HStack(spacing: 6) {
-                if canReply {
-                    OrgLightReplyKey(draft: acts.draft(row)) { acts.write(row) }
-                        .accessibilityLabel(OrgThreadBoxes.replyLabel(box))
-                }
-                Button("Acknowledge") {
-                    OrgThreadsPerf.tapped()
-                    if case .reads(let seen) = state { acts.ack(row, seen) }
-                }
-                .buttonStyle(.orgLight(.outlined))
+    @ViewBuilder
+    private var keys: some View {
+        switch row.state {
+        case .reads(let seen):
+            Button("Acknowledge") { OrgThreadsPerf.tapped(); acts.ack([seen], box.key) }
+                .buttonStyle(.orgLight(.key))
                 .allowsHitTesting(!busy)
                 .accessibilityLabel("Acknowledge this message")
                 .accessibilityIdentifier("org.thread.box.ack")
+        case .decides:
+            if ServerClientSettings.shared.takesDecisionAck {
+                Button("Acknowledge") { OrgThreadsPerf.tapped(); acts.ackDecision(row) }
+                    .buttonStyle(.orgLight(.key))
+                    .allowsHitTesting(!busy)
+                    .accessibilityHint(OrgDecisionAckKey.hint)
+                    .accessibilityIdentifier(OrgDecisionAckKey.id)
             }
-            .fixedSize()
+        case .ended(let e):
+            if let undo = e.undo { undoKey(undo) }
+            if e.snoozed { word(e.word) } else if !row.folded { done }
+        case .over(let why): word(why)
+        case .words, .plain: EmptyView()
         }
     }
 
-    private func done(_ e: OrgLightCard.Ended) -> some View {
-        HStack(spacing: 6) {
-            Button { his.set([saidKey], open: !his.isOpen([saidKey])) } label: {
-                OrgLightStatus(words: e.said.map { "\(e.word) \u{00B7} \($0.split(whereSeparator: \.isNewline).joined(separator: " "))" } ?? e.word, asks: false)
+    private func word(_ words: String) -> some View {
+        Text(words).font(.subheadline).foregroundStyle(OrgLightLook.quiet).lineLimit(1).accessibilityIdentifier("org.thread.box.status")
+    }
+
+    /// "Acknowledged", with what is left of its minute: a press folds it now.
+    private var done: some View {
+        Button { if let request { acts.hide(request.id) } } label: {
+            HStack(spacing: 5) {
+                Text(OrgStatusWords.acknowledged).font(.subheadline).foregroundStyle(OrgLightLook.quiet)
+                if let from = page?.doneAt(box.key, on: thread.id) { OrgLightRing(from: from) }
             }
-            .buttonStyle(.orgLightWords)
-            .disabled(e.said == nil)
-            .accessibilityHint(e.said == nil ? "" : "Shows all you wrote")
-            .accessibilityIdentifier("org.thread.acked")
-            Spacer(minLength: 0)
-            // He came back to a reply he was through with: he can write on.
-            OrgLightReplyKey(draft: acts.draft(row), onlyDraft: true) { acts.write(row) }
-            if let undo = e.undo { undoKey(undo) }
+            .modifier(OrgLightKeyRoom())
+            .walnutTouchTarget()
         }
+        .buttonStyle(.plain)
+        .disabled(request == nil)
+        .accessibilityHint("Folds it now")
+        .accessibilityIdentifier("org.thread.acked")
     }
 
     private func undoKey(_ undo: OrgLightCard.Undo) -> some View {
-        OrgAckUndoPress { acts.undo(row, undo) } key: { Button(OrgAckStay.undoWord, action: $0) }
+        OrgAckUndoPress { acts.undo(box.key, undo) } key: { Button(OrgAckStay.undoWord, action: $0) }
             .buttonStyle(.orgLight(.tinted))
-            .fixedSize()
             .allowsHitTesting(!busy)
             .accessibilityHint("Takes back what you did here")
             .accessibilityIdentifier("org.thread.ackUndo")
     }
 
-    // MARK: - Its choices
-
-    private func decision(_ d: OrgLightCard.Decision) -> some View {
-        let acks = ServerClientSettings.shared.takesDecisionAck
-        // The largest letters leave no room for the key beside the word.
-        let head = acks && OrgThreadCardLayout.actionsStack(typeSize) ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
-        return VStack(alignment: .leading, spacing: 6) {
-            head {
-                OrgLightStatus(words: ended.map { $0.snoozed || $0.word == OrgStatusWords.acknowledged ? $0.word : $0.refused ? OrgLight.changeRefused : "Decided" } ?? (d.options.isEmpty ? "Your answer" : "Choose one"), asks: ended == nil, strong: ended?.snoozed == false)
-                    .accessibilityIdentifier("org.thread.box.status")
-                HStack(spacing: 6) {
-                    Spacer(minLength: 0)
-                    // Words he had begun when he chose stay his, to send as a reply.
-                    if ended != nil { OrgLightReplyKey(draft: acts.draft(row), onlyDraft: true) { acts.write(row) } }
-                    if let undo = ended?.undo { undoKey(undo) }
-                    if acks, ended == nil {
-                        Button("Acknowledge") { OrgThreadsPerf.tapped(); acts.ackDecision(row) }
-                            .buttonStyle(.orgLight(.outlined))
-                            .fixedSize()
-                            .allowsHitTesting(!busy)
-                            .accessibilityHint(OrgDecisionAckKey.hint)
-                            .accessibilityIdentifier(OrgDecisionAckKey.id)
-                    }
-                }
-                .modifier(OrgLightKeyRoom())
-            }
-            .modifier(OrgLightKeyRoom())
-            .modifier(OrgLightMark(id: id, part: .status))
-            VStack(spacing: 0) {
-                ForEach(d.options) { o in
-                    choice(o)
-                    Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5)
-                }
-                own
-            }
-            .background { if ended == nil { OrgLightLook.reply } }
-            .clipShape(OrgLightLook.box)
-            .overlay { OrgLightLook.box.strokeBorder(ended == nil ? Color(uiColor: .label) : Color(uiColor: .systemGray3), lineWidth: OrgLightLook.edge) }
-        }
-        .padding(EdgeInsets(top: 4, leading: 11, bottom: 11, trailing: 11))
-        .modifier(OrgLightFoot(handled: ended != nil))
-    }
-
-    private func choice(_ o: OrgThread.Option) -> some View {
-        let taken = ended?.chosen == o.id, shown = WalnutOptionLabel.shown(o.label)
-        return Button { acts.pick(row, o) } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                // All the ways it can read are laid out, so his pick changes no height.
-                ZStack(alignment: .topLeading) {
-                    Text(shown.label).font(.headline).opacity(ended == nil ? 1 : 0).accessibilityHidden(ended != nil)
-                    Text(shown.label).font(.body).opacity(ended != nil && !taken ? 1 : 0).accessibilityHidden(ended == nil || taken)
-                    (Text("\(OrgStatusWords.chose) ").font(.subheadline) + Text(shown.label).font(.headline)).opacity(taken ? 1 : 0).accessibilityHidden(!taken)
-                }
-                if let detail = o.detail, !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(OrgLightLook.quiet) }
-                if o.recommended == true || shown.marked { Text(WalnutOptionLabel.recommendedWord).font(.footnote).foregroundStyle(OrgLightLook.quiet) }
-            }
-            .multilineTextAlignment(.leading)
-            .modifier(OrgLightChoice())
-        }
-        .buttonStyle(.orgLightWords)
-        // Another one is his while the agent wrote nothing since.
-        .disabled(ended != nil && (taken || row.change == nil))
-        .allowsHitTesting(!busy)
-        .accessibilityHint(ended != nil && !taken && row.change != nil ? "Changes your choice" : "")
-        .accessibilityIdentifier(ended == nil ? "org.thread.option.\(o.id)" : taken ? "org.thread.acked" : "org.thread.option.left")
-        .modifier(OrgLightMark(id: id, part: .choice(o.id)))
-    }
-
-    private var own: some View {
-        let replied = ended.flatMap { $0.word == OrgStatusWords.replied ? $0 : nil }
-        // A long answer of his stands on one line; a tap shows it whole.
-        let whole = his.isOpen([saidKey])
-        return Button { if replied == nil { acts.write(row) } else { his.set([saidKey], open: !whole) } } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "pencil").font(.subheadline).accessibilityHidden(true)
-                if let replied {
-                    (Text("\(OrgStatusWords.replied) ").font(.subheadline) + Text(replied.said ?? "").font(.headline)).lineLimit(whole ? nil : 1).multilineTextAlignment(.leading)
-                } else if ended != nil {
-                    // As tall as the words he could press: a pick changes no height.
-                    ZStack(alignment: .leading) { Text(OrgLight.ownAnswer).font(.headline).hidden(); Text(OrgLight.ownAnswer).font(.body) }.lineLimit(1)
-                } else {
-                    OrgLightDraftWords(draft: acts.draft(row), empty: OrgLight.ownAnswer).font(.headline)
+    /// Its snooze, where it is in the chat, and its words to take along.
+    private var menu: some View {
+        Menu {
+            if canSnooze, box.named?.reply != nil, waits {
+                Section("Snooze this reply") {
+                    ForEach(OrgLight.snoozes(now: Date()), id: \.label) { s in Button(s.label) { acts.snooze(row, s.until) } }
                 }
             }
-            .modifier(OrgLightChoice())
-        }
-        .buttonStyle(.orgLightWords)
-        .disabled(ended != nil && replied?.said == nil)
-        .accessibilityHint(replied?.said == nil ? "" : whole ? "Shows one line of it" : "Shows all you wrote")
-        .accessibilityIdentifier(ended == nil ? "org.thread.option.own" : replied != nil ? "org.thread.acked" : "org.thread.option.left")
-        .modifier(OrgLightMark(id: id, part: .choice(OrgLight.ownChoice)))
-    }
-}
-
-/// The end of a reply, where its keys are: a line over them, and plain ground under what he did.
-private struct OrgLightFoot: ViewModifier {
-    let handled: Bool
-    func body(content: Content) -> some View {
-        content
-            .background { if handled { Color(uiColor: OrgLightLook.handled) } }
-            .overlay(alignment: .top) { if !handled { Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5) } }
-    }
-}
-
-/// A line that can get a key keeps the room of one: a press changes no height.
-struct OrgLightKeyRoom: ViewModifier {
-    @ScaledMetric(relativeTo: .callout) private var height: CGFloat = OrgLightLook.key
-    func body(content: Content) -> some View { content.frame(minHeight: height) }
-}
-
-/// One row of a question's frame.
-private struct OrgLightChoice: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-    }
-}
-
-/// A handled reply's words are grey, all of them.
-struct OrgLightInk: ViewModifier {
-    let on: Bool
-    func body(content: Content) -> some View {
-        content.foregroundStyle(on ? AnyShapeStyle(OrgLightLook.quiet) : AnyShapeStyle(.primary),
-                                AnyShapeStyle(OrgLightLook.quiet), AnyShapeStyle(OrgLightLook.quiet))
-    }
-}
-
-/// The three dots of a card or a reply.
-struct OrgLightDots: View {
-    var body: some View {
-        Image(systemName: "ellipsis").font(.callout.weight(.semibold)).foregroundStyle(OrgLightLook.quiet).frame(width: 28, height: 20).walnutTouchTarget()
-    }
-}
-
-/// A screen reader's focus comes here when the page took him to this reply.
-private struct OrgLightFocus: ViewModifier {
-    let id: String
-    @Environment(\.orgLightPage) private var page
-    @AccessibilityFocusState private var focus: Bool
-    func body(content: Content) -> some View {
-        content.accessibilityFocused($focus).onChange(of: page?.look.arrived) { _, at in if at == id { focus = true } }
-    }
-}
-
-/// Who and when, and his words on the same line: two lines of them, all on a tap.
-struct OrgLightHisWords: View {
-    let message: OrgThreadMessage
-    let time: String
-    let open: Bool
-    let onOpen: () -> Void
-    var body: some View {
-        Button(action: onOpen) {
-            (Text("You").font(.footnote.weight(.semibold)).foregroundStyle(OrgLightLook.quiet)
-                + Text("\(time.isEmpty ? "" : " \u{00B7} \(time)")  ").font(.footnote).foregroundStyle(OrgLightLook.quiet)
-                + Text(message.text.isEmpty ? "A picture" : message.text).font(.body))
-                .lineLimit(open ? nil : 2)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint(open ? "Shows less" : "Shows all of your words")
-        .accessibilityIdentifier("org.thread.box.bubble")
-    }
-}
-
-/// Reply; "Draft" where words of his wait in it, "Not sent" once they did not go (`onlyDraft`: nothing while none do). It alone is drawn again as he types.
-struct OrgLightReplyKey: View {
-    let draft: String
-    var onlyDraft = false
-    let action: () -> Void
-    @Environment(\.orgLightPage) private var page
-    var body: some View {
-        let holds = OrgLight.hasWords(draft)
-        if holds || !onlyDraft {
-            Button(action: action) {
-                HStack(spacing: 4) {
-                    Text(holds ? OrgLight.draftWord(draft, unsent: page?.look.unsent) : "Reply")
-                    if holds { Image(systemName: "pencil").font(.footnote.weight(.semibold)) }
-                }
-                .frame(minWidth: 60)
-            }
-            .buttonStyle(.orgLight(holds ? .tinted : .quiet))
-            .accessibilityValue(holds ? "Holds words you have not sent" : "")
-            .accessibilityIdentifier("org.thread.box.reply")
-        }
-    }
-}
-
-/// Its Request is worked on. Never beside words of his there that did not go.
-struct OrgLightWip: View {
-    let draft: String
-    /// It stands after a time.
-    var dot = false
-    @Environment(\.orgLightPage) private var page
-    var body: some View {
-        if page?.look.unsent.contains(draft) != true {
-            Text("\(dot ? "\u{00B7} " : "")\(OrgStatusWords.wip)").foregroundStyle(OrgLightLook.quiet).accessibilityIdentifier("org.thread.box.wip")
-        }
-    }
-}
-
-/// The words he left unsent on one line, else `empty`.
-struct OrgLightDraftWords: View {
-    let draft: String
-    let empty: String
-    @Environment(\.orgLightPage) private var page
-    var body: some View {
-        let words = ComposerDrafts.shared.draft(draft).split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let holds = OrgLight.hasWords(draft)
-        Text(holds ? "\(OrgLight.draftWord(draft, unsent: page?.look.unsent)): \(words.isEmpty ? "a picture" : words)" : empty)
-            .lineLimit(1)
-            .foregroundStyle(holds ? AnyShapeStyle(Theme.tint) : AnyShapeStyle(.primary))
+            if !box.messages.isEmpty, box.sending == nil, let chat = acts.chat { Button("Show in chat", systemImage: "text.bubble") { chat(row) }.accessibilityIdentifier("org.thread.box.chat") }
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = MessageAboutTag.strip(box.text ?? box.messages.map(\.text).joined(separator: "\n")) }.accessibilityIdentifier("org.thread.box.copy")
+        } label: { OrgLightDots() }
+        .walnutMenuTouch()
+        .accessibilityLabel("More for this message")
+        .accessibilityIdentifier("org.thread.box.more")
     }
 }

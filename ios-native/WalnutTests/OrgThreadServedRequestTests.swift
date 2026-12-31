@@ -271,7 +271,7 @@ final class OrgThreadServedRequestTests: XCTestCase {
         let light = OrgLightCard.of(.init(thread: t, boxes: b, now: Self.now))
         XCTAssertEqual(light.rows.map(\.titled.title), ["The gate", nil])
         XCTAssertEqual(light.rows.map(\.name), ["The gate", "And the fence?"])
-        XCTAssertEqual(light.requests, 2)
+        XCTAssertEqual(light.requests.count, 2)
     }
 
     // MARK: - What ends a question

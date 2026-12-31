@@ -1,8 +1,8 @@
 import XCTest
 @testable import Walnut
 
-/// What the lighter Threads page remembers of his look at it (`OrgLightPage`): where it opens again, which cards stand open, the
-/// words that did not go, and the places he can be taken to.
+/// What the lighter Threads page remembers of his look at it (`OrgLightPage`): where it opens again, which cards stand open, what
+/// folds and what comes while he looks, and the places he can be taken to.
 @MainActor
 final class OrgLightPageTests: XCTestCase {
     private func thread(_ id: String) throws -> OrgThread {
@@ -13,18 +13,22 @@ final class OrgLightPageTests: XCTestCase {
     private func card(_ id: String, waits: Bool = true) throws -> (OrgThread, OrgLightCard) {
         let box = OrgThreadBoxes.Box(key: "m", kind: .answer, messages: [], text: "Twice a day.", at: "2026-12-23T09:05:00.000Z")
         let state: OrgLightCard.State = waits ? .reads(.init(id: "#1 A1", at: "")) : .ended(.init(word: "Acknowledged"))
-        return (try thread(id), OrgLightCard(rows: [.init(box: box, state: state, titled: OrgThreadRequestTitle.of(box), name: id)]))
+        return (try thread(id), OrgLightCard(requests: [.init(id: id, name: id, rows: [.init(box: box, state: state, titled: OrgThreadRequestTitle.of(box), name: id)])]))
     }
     private func at(_ id: String) -> String { OrgLight.id(id, "m") }
 
     /// The page drawn from the phone's own copy, the reply of `b` filling it.
-    private func reading(_ page: OrgLightPage) async throws {
+    private func reading(_ page: OrgLightPage) async throws -> [AnyObject] {
+        let (window, scroll) = list(at: 450), views = (0..<4).map { _ in OrgCardWindow.Visit() }
+        page.window = window
         page.draws([try card("a"), try card("b")], rows: [], keeps: false)
         page.opened(at: nil)
-        page.laid(at("a"), .box, CGRect(x: 0, y: 20, width: 300, height: 400))
-        page.laid(at("b"), .box, CGRect(x: 0, y: 500, width: 300, height: 700))
-        page.scrolled(450...1050)
-        await told { page.look.present == self.at("b") }
+        stands(window, "a", view: views[0], 0...440)
+        stands(window, at("a"), card: "a", view: views[1], 20...420)
+        stands(window, "b", view: views[2], 480...1240)
+        stands(window, at("b"), card: "b", view: views[3], 500...1200)
+        await told { page.left?.id == self.at("b") }
+        return [window, scroll] + views
     }
     /// What the page tells its views comes after the layout it was told of.
     private func told(_ done: () -> Bool) async {
@@ -34,7 +38,8 @@ final class OrgLightPageTests: XCTestCase {
 
     func testTheFirstReadLeavesHimAtTheReplyHeIsReading() async throws {
         let page = OrgLightPage()
-        try await reading(page)
+        let kept = try await reading(page)
+        defer { withExtendedLifetime(kept) {} }
         // It brings one that waits before it.
         page.draws([try card("new"), try card("a"), try card("b")], rows: [], keeps: true)
         let to = try XCTUnwrap(page.opening(.init(id: at("a"), y: 0)))
@@ -44,7 +49,8 @@ final class OrgLightPageTests: XCTestCase {
 
     func testReadElsewhereMeanwhileItGoesOnToTheNext() async throws {
         let page = OrgLightPage()
-        try await reading(page)
+        let kept = try await reading(page)
+        defer { withExtendedLifetime(kept) {} }
         page.draws([try card("a"), try card("b", waits: false), try card("c")], rows: [], keeps: true)
         XCTAssertEqual(page.opening(nil)?.id, at("c"))
     }
@@ -91,26 +97,18 @@ final class OrgLightPageTests: XCTestCase {
         window.laidOut(slot, by: view, frame: CGRect(x: 16, y: y.lowerBound, width: 370, height: y.upperBound - y.lowerBound), shows: 0)
     }
 
-    /// Keys that are all in sight need no way to them, whatever the list was said to show.
     func testThePageIsAsTallAsWhatTheBarsLeaveIt() async throws {
         let page = OrgLightPage(), (window, scroll) = list(at: 0), card = OrgCardWindow.Visit(), reply = OrgCardWindow.Visit()
         page.window = window
-        page.measured(head: 43, strip: 52)
+        page.measured(head: 43)
         page.draws([try self.card("a")], rows: [], keeps: true)
         stands(window, "a", view: card, 0...440)
         stands(window, at("a"), card: "a", view: reply, 60...420)
-        page.laid(at("a"), .keys, CGRect(x: 0, y: 370, width: 300, height: 50))
         // The bars taken off twice, as a wrong read of the list has it.
         page.scrolled(0...148)
-        await told { page.look.present == self.at("a") }
+        await told { page.look.height > 0 }
         XCTAssertEqual(page.look.height, 511)
-        XCTAssertEqual(page.look.key, .none)
-        XCTAssertEqual(page.look.strip, 0)
-        // Its keys below the floating key's edge (511 less 52): the way to them.
-        scroll.contentSize.height = 9001
-        stands(window, at("a"), card: "a", view: reply, 60...520)
-        page.laid(at("a"), .keys, CGRect(x: 0, y: 470, width: 300, height: 50))
-        await told { page.look.key == .go(.acknowledge) }
+        withExtendedLifetime(scroll) {}
     }
 
     /// The heading is the card's under the bar as the list has them now: after a jump past the long card above it, and once
@@ -119,7 +117,7 @@ final class OrgLightPageTests: XCTestCase {
         let page = OrgLightPage(), (window, scroll) = list(at: 2000), b = OrgCardWindow.Visit()
         var a: OrgCardWindow.Visit? = OrgCardWindow.Visit()
         page.window = window
-        page.measured(head: 43, strip: 52)
+        page.measured(head: 43)
         page.draws([try card("a"), try card("b")], rows: [], keeps: true)
         stands(window, "a", view: a!, 0...4000)
         stands(window, "b", view: b, 4012...4400)
@@ -148,30 +146,30 @@ final class OrgLightPageTests: XCTestCase {
         await told { page.look.pinned == nil }
     }
 
-    /// Next takes him to the reply that waits, its start under the heading: also one that is in sight below already, and back
+    /// The bar's key takes him to the reply that waits, its start under the heading: also one that is in sight below already, and back
     /// up to one above.
-    func testNextTakesHimToWhatWaitsBelowInSightAndAbove() async throws {
+    func testAKeyTakesHimToWhatWaitsBelowInSightAndAbove() async throws {
         let page = OrgLightPage(), feed = OrgThreadFeedHold(), (window, scroll) = list(at: 0), host = UIWindow(frame: scroll.frame)
         host.addSubview(scroll)
         let views = (0..<4).map { _ in OrgCardWindow.Visit() }
         page.window = window
         page.feed = feed
-        page.measured(head: 43, strip: 52)
+        page.measured(head: 43)
         page.draws([try card("a", waits: false), try card("b")], rows: [], keeps: true)
         stands(window, "a", view: views[0], 0...200)
         stands(window, at("a"), card: "a", view: views[1], 50...190)
         stands(window, "b", view: views[2], 212...400)
         stands(window, at("b"), card: "b", view: views[3], 262...390)
         page.pressed(at("a"))
-        await told { page.look.key == .next }
-        page.next()
+        await told { page.left == nil && page.look.replies.count == 2 }
+        page.next(decides: false)
         await told { page.look.arrived == self.at("b") }
         XCTAssertEqual(scroll.contentOffset.y + 173, 262 - 43 - OrgLight.View.gap, accuracy: 1)
-        XCTAssertEqual(page.look.present, at("b"))
+        await told { page.left?.id == self.at("b") }
         // He handled it, and the one before it asks again.
         page.draws([try card("a"), try card("b", waits: false)], rows: [], keeps: true)
-        await told { page.look.key == .next }
-        page.next()
+        await told { page.look.replies.first?.waits == true }
+        page.next(decides: false)
         await told { page.look.arrived == self.at("a") }
         XCTAssertEqual(scroll.contentOffset.y + 173, 50 - 43 - OrgLight.View.gap, accuracy: 1)
         withExtendedLifetime((host, window, feed, views)) {}
@@ -186,7 +184,7 @@ final class OrgLightPageTests: XCTestCase {
         page.window = window
         window.grewAbove = { feed.grewAbove(in: $0, by: $1) }
         feed.scroll = scroll
-        page.measured(head: 43, strip: 52)
+        page.measured(head: 43)
         page.draws([try card("a")], rows: [], keeps: true)
         feed.laidOut("a", by: UUID(), frame: CGRect(x: 16, y: 0, width: 370, height: 2000))
         stands(window, "a", view: views[0], 0...2000)
@@ -207,37 +205,86 @@ final class OrgLightPageTests: XCTestCase {
         withExtendedLifetime((host, window, feed, views)) {}
     }
 
-    /// The view that leaves with a card's old group takes nothing from the one that draws it now.
-    func testAViewThatLeavesTakesOnlyItsOwnPlace() async throws {
-        let page = OrgLightPage(), old = OrgCardWindow.Visit(), new = OrgCardWindow.Visit()
-        page.draws([try card("a")], rows: [], keeps: true)
-        page.laid(at("a"), .box, CGRect(x: 0, y: 0, width: 300, height: 900), by: old)
-        page.laid(at("a"), .box, CGRect(x: 0, y: 0, width: 300, height: 900), by: new)
-        page.laid(at("a"), .box, nil, by: old)
-        page.scrolled(0...600)
-        await told { page.look.key == .go(.acknowledge) }
-        page.laid(at("a"), .box, nil, by: new)
-        // No reply is in front of him now, and one waits: the key takes him to it.
-        await told { page.look.present == nil && page.look.key == .next }
+    // MARK: What folds, and what comes, while he looks
+
+    /// A card of three messages, one Request each: `done` of them read, `more` a fourth that waits.
+    private func steps(done: Set<Int> = [], more: Bool = false) throws -> OrgThread {
+        let n = more ? 4 : 3
+        let messages = (1...n).map { i in
+            let ack = done.contains(i) ? #","acted":{"at":"2026-12-23T09:4\#(i):00.000Z","how":"ack"}"# : ""
+            return #"{"id":"tm-\#(i)","at":"2026-12-23T09:0\#(i):00.000Z","text":"Step \#(i)?","via":"chat","req":\#(i),"replies":[{"id":"rp-\#(i)","name":"A1","at":"2026-12-23T09:1\#(i):00.000Z","text":"Sort list \#(i).","kind":"answer","from":"answer"\#(ack)}]}"#
+        }
+        let words = (1...n).map { #""rp-\#($0)":"\#(done.contains($0) ? "acknowledged" : "read")""# }.joined(separator: ",")
+        let requests = (1...n).map { #"{"id":"rq-\#($0)","ids":["tm-\#($0)"],"title":"Step \#($0)"}"# }.joined(separator: ",")
+        let json = #"{"id":"g","title":"The steps","state":"answered","one_card":true,"createdAt":"2026-12-23T08:00:00.000Z","updatedAt":"2026-12-23T09:5\#(n):00.000Z","requests":[\#(requests)],"messages":[\#(messages.joined(separator: ","))],"status5":{"thread":"read","boxes":{},"messages":{\#(words)}}}"#
+        return try JSONDecoder().decode(OrgThread.self, from: Data(json.utf8))
+    }
+    private func draw(_ page: OrgLightPage, _ t: OrgThread, _ drawn: OrgDrawnOpen) -> OrgLightCard {
+        let c = page.card(t, reads: OrgThreadReads(thread: t, shared: [], now: WalnutTask.parseISO("2026-12-23T10:00:00.000Z")!), sent: [], stay: .init(), approvals: [], canReply: true,
+                          drafts: "light-steps", byReply: true, drawn: drawn)
+        page.draws([(t, c)], rows: [], keeps: true)
+        return c
     }
 
-    // MARK: The writing sheet
+    /// An answer that comes over what he sees waits behind the page's key; one that comes in below it stands at once.
+    func testAnAnswerThatComesMovesNothingHeSees() async throws {
+        for below in [false, true] {
+            let page = OrgLightPage(), (window, scroll) = list(at: 0), views = (0..<4).map { _ in OrgCardWindow.Visit() }, drawn = OrgDrawnOpen()
+            page.window = window
+            _ = draw(page, try steps(), drawn)
+            stands(window, "g", view: views[0], 0...(below ? 2000 : 480))
+            stands(window, "g\n\nhead", card: "g", view: views[1], 10...50)
+            stands(window, "g\ntm-3", card: "g", view: views[2], 300...(below ? 1900 : 400))
+            let t = try steps(more: true), c = draw(page, t, drawn)
+            // It comes in under the last of them.
+            XCTAssertEqual(c.rows.count, below ? 4 : 3)
+            XCTAssertEqual(c.replies(of: t).filter(\.held).count, below ? 0 : 1)
+            XCTAssertEqual(c.replies(of: t).filter(\.waits).count, 4, "it is counted either way")
+            await told { page.look.news == OrgLight.id("g", "tm-4") }
+            // The card is out of his sight: it is drawn.
+            scroll.contentOffset.y = 4000 - 173
+            page.scrolled(0...1)
+            await told { page.visit("g").held.isEmpty }
+            XCTAssertEqual(draw(page, t, drawn).rows.count, 4)
+            withExtendedLifetime((window, scroll, views)) {}
+        }
+    }
 
-    func testAFinishedSendClosesItsOwnSheetAlone() {
-        let page = OrgLightPage()
-        let one = OrgLightWriting(what: .reply, card: "a", box: "m", title: "One", draftKey: "one"), other = OrgLightWriting(what: .reply, card: "b", box: "m", title: "Other", draftKey: "other")
-        page.look.writing = other
-        page.closes(one)
-        XCTAssertEqual(page.look.writing, other)
-        page.refused(one)
-        XCTAssertEqual(page.look.unsent, ["one"], "its sheet is gone: its key says it")
-        page.refused(other)
-        XCTAssertEqual(page.look.unsent, ["one"], "an open sheet says it itself")
-        page.sends(one)
-        XCTAssertTrue(page.look.unsent.isEmpty)
-        page.closes(other)
-        XCTAssertNil(page.look.writing)
-        XCTAssertEqual([true, false].map(OrgLight.draftWord), ["Not sent", "Draft"])
+    /// The word beside a handled answer folds it at once, and one that waits again stands again.
+    func testHisPressOnTheWordFoldsIt() throws {
+        let page = OrgLightPage(), drawn = OrgDrawnOpen()
+        XCTAssertEqual(draw(page, try steps(), drawn).live.count, 3)
+        XCTAssertNil(page.doneAt("tm-1", on: "g"))
+        XCTAssertEqual(draw(page, try steps(done: [1]), drawn).live.count, 3, "it stands grey where it stood")
+        XCTAssertNotNil(page.doneAt("tm-1", on: "g"))
+        page.folds("rq-2", on: "g")
+        XCTAssertEqual(draw(page, try steps(done: [1]), drawn).live.count, 3, "what waits never folds")
+        page.folds("rq-1", on: "g")
+        XCTAssertEqual(draw(page, try steps(done: [1]), drawn).live.map(\.id), ["rq-2", "rq-3"])
+        XCTAssertEqual(draw(page, try steps(), drawn).live.count, 3)
+        // Coming back, what was handled is behind its line.
+        page.startOver(keeping: [])
+        drawn.startOver()
+        XCTAssertEqual(draw(page, try steps(done: [1, 2]), drawn).live.map(\.id), ["rq-3"])
+    }
+
+    /// After its minute what he handled folds, never while any of it is on his screen, and what he sees stays where it is.
+    func testWhatHeHandledFoldsOnceItIsOutOfSight() async throws {
+        let page = OrgLightPage(), (window, scroll) = list(at: 0), views = (0..<6).map { _ in OrgCardWindow.Visit() }, drawn = OrgDrawnOpen(), t = try steps(done: [1])
+        page.window = window
+        page.minute = 0.2
+        _ = draw(page, try steps(), drawn)
+        _ = draw(page, t, drawn)
+        stands(window, "g", view: views[0], 0...3000)
+        for (i, y) in [(1, 60), (2, 1000), (3, 2000)] { stands(window, "g\ntm-\(i)", card: "g", view: views[i], CGFloat(y)...CGFloat(y + 900)) }
+        stands(window, "g\n\nhead", card: "g", view: views[4], 0...50)
+        page.scrolled(0...1)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertTrue(page.visit("g").folded.isEmpty, "it is on his screen")
+        scroll.contentOffset.y = 1200 - 173
+        page.scrolled(0...1)
+        await told { page.visit("g").folded == ["tm-1"] }
+        withExtendedLifetime((window, scroll, views)) {}
     }
 
     /// Every place he can be taken to is found under the key the page asks for: a card's own Acknowledge as one of its replies.

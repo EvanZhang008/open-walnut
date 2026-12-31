@@ -48,7 +48,7 @@ const OFF = `
   door_daemon_calls inbox_needs_threads plugin_backend_on_host restore_drill router_chat_sources service_without_copy switchable_leader
   threads_ask_is_needs threads_audit threads_auto_merge threads_below threads_card_check threads_card_full threads_card_reasons threads_card_whole
   threads_compact_ask threads_decision_one_card threads_done_has_result threads_dup_record threads_each_question threads_join_later
-  threads_light_card threads_list_hidden threads_matter_home threads_merge_lossless threads_one_id threads_phone_light threads_related
+  threads_light_card threads_list_hidden threads_matter_home threads_merge_lossless threads_one_id threads_related
   threads_reminder threads_reminder_quiet threads_request_readable threads_request_view threads_seen_check threads_work_ended_tell voice_wait_repeats
 `.trim().split(/\s+/)
 export const DAILY_FLAGS: Record<string, boolean> = { ...Object.fromEntries(ON.map((f) => [f, true])), ...Object.fromEntries(OFF.map((f) => [f, false])) }

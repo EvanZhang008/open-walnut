@@ -907,12 +907,26 @@ struct OrgThreadBubble: View {
     var time: String? = nil
     /// Its words stand elsewhere (they are the title over it): only the time and the emoji are drawn.
     var wordless = false
+    /// One line of them, cut with "...", its time beside it.
+    var short = false
 
     var body: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 48)
             if wordless {
                 HStack(spacing: 6) { MessageReactionChips(reactions: message.reactions); clock }.frame(minHeight: MessageReactionLook.least)
+            } else if short {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(message.text.isEmpty ? "A picture" : message.text.split(whereSeparator: \.isNewline).joined(separator: " "))
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("org.thread.box.bubble")
+                    clock.fixedSize()
+                }
+                .padding(.horizontal, MessageReactionLook.inside)
+                .padding(.vertical, 8)
+                .background(Theme.Chat.userBubble, in: Theme.Radius.shape(Theme.Radius.chatBubble))
+                .wearing(message.reactions)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(message.text.isEmpty ? "A picture" : message.text)
