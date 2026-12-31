@@ -81,7 +81,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
     }
 
     private static func taskRow() -> [String: Any] {
-        var row = ChatPlaceFixtureServer.taskRow(id: taskID, title: "Plan the spring move", phase: "IN_PROGRESS")
+        var row = ChatPlaceFixtureServer.taskRow(id: taskID, title: "Plan the spring planting", phase: "IN_PROGRESS")
         row["session_ids"] = [sessionID]
         row["session_id"] = sessionID
         row["threads_on"] = true

@@ -207,9 +207,9 @@ final class WalkData: @unchecked Sendable {
         for (i, h) in handled.enumerated() {
             let ago = 340 - 30 * Double(i)
             var one = ask(i + 1, ago, h.0, say("A1", ago - 2, h.1, read: true))
-            // Between his fifth and sixth request the agent wrote on its own: it answers none of them. Kept
-            // under the last one, as the server keeps it, and not read yet, so it stands amid what he handled.
-            if i == 4 { one.replies.append(say("A2", ago - 15, "The timber yard moved the delivery from Friday to Thursday morning. Someone has to be home between eight and ten.", kind: "update")) }
+            // Between the fifth and sixth request the agent wrote on its own: it answers none of them. Kept
+            // under the last one, as the server keeps it, and not read yet, so it stands amid handled requests.
+            if i == 4 { one.replies.append(say("A2", ago - 15, "The paper lighthouse model now has a blue lamp room instead of a green one. The lamp room and the little flag are cut from the same sheet.", kind: "update")) }
             long.asked.append(one)
         }
         long.asked.append(ask(11, 8, "Two hinges or three for the door?", say("A1", 6, "Three. Two hold the weight, but the door is tall and a third one in the middle keeps it straight.\n\nThe shop has steel ones in stock.")))
@@ -245,7 +245,7 @@ final class WalkData: @unchecked Sendable {
         let patch = "\u{5148}\u{8865}\u{9632}\u{6C34}\u{5E03}\u{3002}\u{5468}\u{672B}\u{9884}\u{62A5}\u{6709}\u{96E8}\u{FF0C}\u{6CB9}\u{6BE1}\u{8981}\u{8FDE}\u{7EED}\u{4E24}\u{4E2A}\u{5E72}\u{5929}\u{624D}\u{80FD}\u{94FA}\u{597D}\u{FF1B}\u{6392}\u{6C34}\u{69FD}\u{6211}\u{6392}\u{5728}\u{540C}\u{4E00}\u{5929}\u{6E05}\u{7406}\u{3002}"
         let chinese = Card(id: Self.chinese, title: title, latest: roof, state: "answered", asked: [ask(1, 22, roof, say("A1", 18, patch))])
 
-        var boat = Card(id: Self.boat, title: "Boat trip in June", latest: "The small boat is free on the 14th", state: "answered", asked: [
+        var boat = Card(id: Self.boat, title: "Paper-boat race in June", latest: "The small boat is free on the 14th", state: "answered", asked: [
             ask(1, 34, Self.boatWords[0], say("A1", 30, "It is free on the 14th and the 21st. The 14th has the better tide.")),
             ask(2, 32, Self.boatWords[1], say("A1", 26, "Six people and one dog. Life jackets come with the boat.")),
         ])

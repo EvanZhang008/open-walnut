@@ -31,7 +31,7 @@ const daemon = await createMockDaemon()
 sessionRunner.setCliCommand(path.resolve(import.meta.dirname, '../../../tests/providers/mock-claude.mjs'))
 sessionRunner.setTestDaemonUrl(`ws://127.0.0.1:${daemon.port}`)
 const server = await startServer({ port: 0, dev: true })
-const custom = (await createCustomTier('Virtual Teammate')).tier
+const custom = (await createCustomTier('Library Returns')).tier
 // Legacy pins remain on the wire. The phone should offer only Focus and Satellite.
 const legacy = await addTask({ title: 'Legacy pin compatibility', source: 'local', pinned: true, focus_tier: 'wait' })
 const focus = await addTask({ title: 'Focus reference task', source: 'local', pinned: true, focus_tier: 'focus' })

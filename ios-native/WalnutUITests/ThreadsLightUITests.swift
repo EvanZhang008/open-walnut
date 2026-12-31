@@ -374,7 +374,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         XCTAssertTrue(el("org.threads.watched.list").waitForNonExistence(timeout: 5), "the list stayed")
         XCTAssertTrue(pollUntil(timeout: 10) { bar.label == "1 watched" }, "opened, its dot is still lit")
         rest(1.5)
-        headed("Boat trip in June", "opened from the list")
+        headed("Paper-boat race in June", "opened from the list")
         shot("97-its-card")
     }
 
