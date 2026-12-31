@@ -7,7 +7,7 @@
  */
 import type { OrgThread } from './threads-model.js';
 import type { Task } from '../types.js';
-import { keptFromAgents, type AgentsKeptTask } from '../private-tasks/agents-kept.js';
+import type { AgentsKeptTask } from '../private-tasks/agents-kept.js';
 
 /** The one sentence a kept thread is told by: nothing of it beside its id. */
 export const keptWords = (id: string): string => `Thread ${id} is kept private by its task.`;
@@ -30,17 +30,11 @@ export async function keptNodeFrom(viewer: string, node: string): Promise<boolea
 export type KeptTask = AgentsKeptTask & Pick<Task, 'org_role'>;
 
 /**
- * Whether `ownerId`'s threads are kept from `viewerId`'s agent: it keeps what it holds from other agents
- * (private-tasks/agents-kept.ts keptFromAgents: not every hold does), or a task between it and the viewer does, a mark put
- * on that one later included. A lead's own hold is not passed down, as hold-tending.ts holdNeeds reads it. Without the
- * viewer on its chain, every task above it counts. Pure.
+ * Whether `ownerId`'s threads are kept from `viewerId`'s agent: never. A task kept off an outside service (any sync_hold)
+ * reads like every other task for the user's other tasks and agents; only what leaves for an outside service is held back
+ * (private-tasks/). The one judge every door asks, so no door keeps anything from another task.
  */
-export function keptFrom(ownerId: string, viewerId: string, byId: ReadonlyMap<string, KeptTask>): boolean {
-  const seen = new Set<string>();
-  for (let t = byId.get(ownerId); t && t.id !== viewerId && !seen.has(t.id); t = t.parent_task_id ? byId.get(t.parent_task_id) : undefined) {
-    seen.add(t.id);
-    if (keptFromAgents(t, byId) && (t.id === ownerId || t.org_role !== 'lead')) return true;
-  }
+export function keptFrom(_ownerId: string, _viewerId: string, _byId: ReadonlyMap<string, KeptTask>): boolean {
   return false;
 }
 

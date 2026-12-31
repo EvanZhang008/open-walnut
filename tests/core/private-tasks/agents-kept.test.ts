@@ -104,10 +104,10 @@ describe('which marks keep a task from other agents', () => {
     expect(own).toEqual(hold({ state: 'chosen', by: 'user' }))
   })
 
-  it('the threads rule asks it: a task read by other agents keeps no thread from them', () => {
+  it('the threads rule keeps nothing from another task, whatever the hold', () => {
     const lead = { ...task('l', null), org_role: undefined }, open = { ...task('o', { state: 'chosen', at_birth: true }, 'l'), org_role: undefined }
     const closed = { ...task('k', { state: 'private', by: 'words' }, 'l'), org_role: undefined }
     const byId = new Map([lead, open, closed].map((x) => [x.id, x]))
-    expect([keptFrom('o', 'u', byId as never), keptFrom('k', 'u', byId as never)]).toEqual([false, true])
+    expect([keptFrom('o', 'u', byId as never), keptFrom('k', 'u', byId as never)]).toEqual([false, false])
   })
 })

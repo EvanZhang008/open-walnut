@@ -1,8 +1,7 @@
 /**
- * The doors' one gate for a thread a task keeps private (core/org/thread-kept-from.ts has the rule). Asked with the request,
- * the caller's task, the node the thread lives on and the thread as it stood before the call: his page (no session, no
- * script) has every thread; an agent kept from it is refused what would take or widen it, and a write it may make answers
- * with the thread's id and one sentence. Every thread door goes through here (guard: tests/core/org/private-below-guard.test.ts).
+ * The doors' one gate for a thread a task keeps from another (core/org/thread-kept-from.ts has the rule, which keeps nothing
+ * from any task now: every caller passes). Asked with the request, the caller's task, the node the thread lives on and the
+ * thread as it stood before the call.
  */
 import { RouteError } from './board-v1.js'
 import { callerSidHeader, callerSidOrOutside } from './changed-by.js'

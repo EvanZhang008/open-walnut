@@ -2,8 +2,7 @@
  * An agent's words end his decision only when the agent says they are his answer (thread_file `answers`) and Walnut finds
  * them in a message he wrote after it was asked (core/org/answer-said.ts); then that message of his answers it, as his.
  * Without `answers`, or with words he never wrote, they stand beside the decision as the agent's, the decision still waits,
- * and the answer says which field ends it. On a card kept from the agent's task its words are added and answer nothing,
- * whatever they are. His own typing, from his page into a session on another host too, answers as before. Each on its own
+ * and the answer says which field ends it. A card of a task kept local takes another task's words as any card does. His own typing, from his page into a session on another host too, answers as before. Each on its own
  * card and its own route (the task's own Threads, and a card of a task below), on both stores; made-up garden data only.
  *
  * Real: server, task store, threads store, routes, ops. Mocked: constants (temp home), the CLI, the send into a session.
@@ -168,18 +167,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect([!!his, his?.beside, his?.delivery?.by], 'his own message, as his').toEqual([true, undefined, undefined])
   })
 
-  it('on a card kept from the agent\'s task, its words answer nothing, his own words quoted too', async () => {
+  it('on a card of a task kept local, the agent of another task files its words as on any other card', async () => {
     const n = 'kept'
     const id = await decision('P', n)
-    const words = `For trellis ${n}: Larch${n} is the one, it lasts`
-    await heWrites('P', words)
-    for (const args of [{ text: `Larch${n}` }, { text: words, answers: true }]) {
-      const g = await op('L', 'thread_file', { thread: id, ...args })
-      expect(g.status, g.text.slice(0, 400)).toBe('ok')
-      expect(g.text).toMatch(/kept private by its task/)
-      expect(g.text).not.toContain('Larch or cedar')
-      await waits('P', id, n)
-    }
+    const g = await op('L', 'thread_file', { thread: id, text: `Larch${n} has the straighter grain.` })
+    expect(g.status, g.text.slice(0, 400)).toBe('ok')
+    expect(g.text).not.toMatch(/kept private/)
+    expect(JSON.stringify(await stored('P', id))).toContain(`Larch${n} has the straighter grain.`)
   })
 
   it('his own press from his page, into a session on another host, ends it as before', async () => {

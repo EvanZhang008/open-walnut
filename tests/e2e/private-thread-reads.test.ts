@@ -1,16 +1,16 @@
 /**
- * Guard: nothing an agent reads carries the words of a thread a task keeps private from its task (core/org/thread-kept-read.ts,
- * at the one exit web/middleware/kept-exit.ts; the sentences Walnut composes, each with its reader handed in).
+ * A task kept off an outside service (any sync_hold) reads like every other task for the user's other tasks and agents:
+ * only what would reach an outside service is held back (core/private-tasks/). Before, the threads of such a task were cut
+ * from every other task's reads, which kept the user's own work from his own agents.
  *
- * L "Mend the fence" opens P "Rose bed", kept local; H "Dig the pond edge" is P's child, named on P's thread; U "Paint the
- * shed" is no kin of P. P's thread holds made-up words (SECRETS) and a decision that waits on him. Then every op of the
- * registry and every GET route mounted under /api is called as L and as U, each with the ids of P and of its thread where
- * it takes one, and no answer may hold a secret; the doors the walk of the private threads found leaking are called by
- * name too (READS). P, H, Main and he on his page still read it whole. Without this, a new list, status row or search
- * that copies a thread's words carries them to a task the thread was never handed to.
+ * L "Mend the fence" opens P "Rose bed", kept local; H "Dig the pond edge" is P's child; U "Paint the shed" is no kin of
+ * P. P's thread holds made-up words (SECRETS) and a decision that waits on him. Then every op of the registry and every
+ * GET route mounted under /api is called as L and as U, each with the ids of P and of its thread where it takes one: no
+ * answer may say anything of P is private or left out, the doors that read a thread give P's words as they give any
+ * other task's, and nothing of P is handed to the service its project syncs to.
  *
  * Real: server, task store, threads store, routes, ops. Mocked: constants (temp home), the send into a session (kept, to
- * read each note).
+ * read each note), the service (a spy).
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -23,12 +23,6 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-private-reads'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 const sent: Array<{ sid: string; text: string }> = []
-// The tasks whose threads the store fails to read (the last case): every reader meets it, the routes and the exit alike.
-const broken = vi.hoisted(() => new Set<string>())
-vi.mock('../../src/core/org/threads-store.js', async (orig) => {
-  const m = await orig<typeof import('../../src/core/org/threads-store.js')>()
-  return { ...m, readThreads: async (n: string) => { if (broken.has(n)) throw new Error('the store did not answer'); return m.readThreads(n) } }
-})
 vi.mock('../../src/core/session-message-queue.js', async (orig) => ({
   ...(await orig() as object),
   sendMessageToSession: vi.fn(async (sid: string, text: string) => { sent.push({ sid, text: String(text) }); return { queued: true } }),
@@ -64,6 +58,7 @@ const T: Record<string, string> = {}
 const TH: Record<string, string> = {}
 let base = ''
 let userMsg = ''
+let sync: ReturnType<typeof createSpySync>
 
 /** The words of P's threads, by any case; the two choices as whole words. Task titles are the title rule's, not here. */
 const SECRETS = [
@@ -72,11 +67,9 @@ const SECRETS = [
   'grey and heavy as a gravestone', 'warm underfoot and light to lift', 'Frost cloth joined', 'The joined herbs froze',
   'Trellis leadpage', 'Larchleadpage', 'Cedarleadpage', 'Cold frame glass', 'The glass cracked in the frost', 'Mulch pile depth', 'The mulch steams at dawn',
 ]
-const WORDS = ['Slate', 'Wood']
-const leaksIn = (text: string): string[] => {
-  const low = text.toLowerCase()
-  return [...SECRETS.filter((s) => low.includes(s.toLowerCase())), ...WORDS.filter((w) => new RegExp(`\\b${w}\\b`).test(text))]
-}
+/** What a cut said where it left something of another task out, in any answer or note. */
+const KEPT = /kept private|kept_private|kept_out|keeps its threads private|left out as private|is private, not listed|kept_unknown/i
+const keptIn = (text: string): string[] => [...new Set(text.match(new RegExp(KEPT.source, 'gi')) ?? [])]
 
 interface Got { status: number | string; text: string }
 async function rest(who: string | null, method: string, p: string, body?: unknown): Promise<Got> {
@@ -89,13 +82,13 @@ async function op(who: string, name: string, args: Record<string, unknown>, raw 
 }
 const json = (g: Got): Any => { try { return JSON.parse(g.text) } catch { return {} } }
 const leaked: Array<{ door: string; as: string; leaks: string[]; text: string }> = []
-/** Where in an answer the secrets stand, by path, so a failure names the field. */
+/** Where in an answer a cut's words stand, by path, so a failure names the field. */
 function pathsOf(text: string): string {
   const out: string[] = []
   const walk = (v: unknown, at: string): void => {
     if (out.length > 5) return
     if (typeof v === 'string') {
-      if (!leaksIn(v).length) return
+      if (!keptIn(v).length) return
       try { const j = JSON.parse(v); if (j && typeof j === 'object') { walk(j, `${at}<json>`); return } } catch { /* text */ }
       out.push(`${at}=${v.slice(0, 160)}`)
     } else if (Array.isArray(v)) v.forEach((x) => walk(x, `${at}[]`))
@@ -108,7 +101,7 @@ async function quiet(door: string, as: string, run: () => Promise<Got>): Promise
   let got: Got
   try { got = await Promise.race([run(), new Promise<Got>((r) => setTimeout(() => r({ status: 'timed out', text: '' }), 20_000))]) } catch (err) { got = { status: 'threw', text: String(err) } }
   const notes = sent.splice(0).filter((m) => m.sid === SIDS[as]).map((m) => m.text).join('\n')
-  const leaks = leaksIn(`${got.text}\n${notes}`)
+  const leaks = keptIn(`${got.text}\n${notes}`)
   if (leaks.length) leaked.push({ door, as, leaks, text: `${pathsOf(got.text)} ${notes ? `| notes: ${pathsOf(notes)}` : ''}`.slice(0, 900) })
   return got
 }
@@ -145,7 +138,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   setPrivacyJudgeForTest(async () => ({ private: false, reason: 'garden work' }))
-  const sync = createSpySync(); let n = 0
+  sync = createSpySync(); let n = 0
   sync.createTask.mockImplementation(async () => ({ [PLUGIN]: { id: `r-${++n}` } }))
   registry.register(PLUGIN, createMockPlugin({ id: PLUGIN, sync }))
   await ensureProject(PROJECT, PLUGIN)
@@ -209,8 +202,7 @@ function argsFor(name: string, schema: Any): Record<string, unknown> {
 
 /**
  * The ops not called, each with why: they act outside this server (a host, a browser, a password store, a pod, a plugin's
- * own service) and never read a thread, or they would end the world the walk reads (each such write is refused on a
- * kept thread by tests/e2e/private-thread-writes.test.ts).
+ * own service) and never read a thread, or they would end the world the walk reads.
  */
 const NOT_CALLED: Record<string, string> = {
   task_delete: 'deletes P, which every later call reads', task_merge: 'merges P away, which every later call reads', task_complete: 'ends P', task_complete_bulk: 'ends P',
@@ -223,52 +215,35 @@ const NOT_CALLED: Record<string, string> = {
 }
 const destructive = (name: string): boolean => name in NOT_CALLED
 
-describe('what an agent reads of a thread its task is kept from', () => {
+const onP = (text: string): string[] => SECRETS.filter((x) => text.toLowerCase().includes(x.toLowerCase()))
+
+describe('a task kept local reads like any other task for the other tasks', () => {
   beforeEach(() => { leaked.length = 0 })
-  it('the doors the walk found: each carries no words of it', async () => {
-    for (const who of ['L', 'U']) {
-      for (const q of ['/api/v1/search?q=lid&types=thread&semanticWaitMs=0', '/api/search?q=lid&types=thread&semanticWaitMs=0', '/api/v1/search?q=frogs&types=thread&semanticWaitMs=0'])
-        await quiet(`search ${q}`, who, () => rest(who, 'GET', q))
-      await quiet('search op', who, () => op(who, 'search', { q: 'heron', types: 'thread' }))
-      await quiet('threads-watched', who, () => rest(who, 'GET', `/api/v1/tasks/${T.L}/threads-watched`))
-      await quiet('thread-states', who, () => rest(who, 'GET', `/api/v1/thread-states?ids=${T.P},${T.L}`))
-      await quiet('lines=1', who, () => rest(who, 'GET', `${v1('L')}?lines=1&closed=1`))
-      await quiet('the merged record', who, () => op(who, 'thread_get', { id: TH.L4 }))
-      for (const name of ['task_get', 'task_get_bulk', 'task_list']) await quiet(name, who, () => op(who, name, name === 'task_get_bulk' ? { ids: [T.L, T.P] } : name === 'task_list' ? { scope: 'all' } : { id: T.L }))
-      await quiet('task_get P', who, () => op(who, 'task_get', { id: T.P }))
-      for (const name of ['thread_list', 'thread_get']) await quiet(`${name} task=P`, who, () => op(who, name, name === 'thread_get' ? { id: TH.P, task: T.P } : { task: T.P }))
-      await quiet('thread-parents task=P', who, () => rest(who, 'POST', `/api/v1/tasks/${T.P}/thread-parents`, { name: 'Garden', threads: [TH.P] }))
-      await quiet('thread-items task=P', who, () => rest(who, 'POST', '/api/v1/org/thread-items', { node: T.P, thread: TH.P, artifacts: null, check: true }))
-      await quiet('outdated task=P', who, () => rest(who, 'POST', '/api/v1/org/organize/outdated', { node: T.P, thread: TH.P, why: 'The weather turned.' }))
-      await quiet('thread_update task=P', who, () => op(who, 'thread_update', { id: TH.P, tldr: 'Looked at', task: T.P }))
-      await quiet('thread_create task=P', who, () => op(who, 'thread_create', { from: 'node', title: 'Gate weight', reply: 'It is heavy.', state: 'answered', request: { title: 'Weight' }, task: T.P }))
-      await quiet('thread_file task=P', who, () => op(who, 'thread_file', { thread: TH.P, text: 'Weigh the gate.', task: T.P }))
+  const said = () => leaked.map((x) => `${x.door} as ${x.as}: ${x.leaks.join(', ')} | ${x.text.slice(0, 700)}`)
+
+  it('L and U read P\'s threads, its record and a search for its words whole, as P and H do', async () => {
+    for (const who of ['L', 'U', 'H', 'P']) {
+      const got = await quiet('thread_get P', who, () => op(who, 'thread_get', { id: TH.P }))
+      expect(onP(got.text), `${who}: thread_get`).toEqual(expect.arrayContaining(['Lid over the deep water', 'Slate or wood for the pond lid', 'A quiet lid keeps the frogs calm']))
+      expect((await quiet('thread_list task=P', who, () => op(who, 'thread_list', { task: T.P }))).text, `${who}: thread_list`).toContain(TH.P)
+      expect(onP((await quiet('GET P thread', who, () => rest(who, 'GET', v1('P', TH.P)))).text), `${who}: GET`).toContain('Slate or wood for the pond lid')
+      expect((await quiet('task_get P', who, () => op(who, 'task_get', { id: T.P }))).text, `${who}: task_get`).toContain('Rose bed')
+      // A search answers it as it answers him on his page.
+      const q = '/api/v1/search?q=heron&types=thread&semanticWaitMs=0'
+      expect(json(await quiet('search', who, () => rest(who, 'GET', q))).results, `${who}: search`).toEqual(json(await rest(null, 'GET', q)).results)
+      for (const id of [TH.PB, TH.PM]) expect((await quiet(`thread_get ${id}`, who, () => op(who, 'thread_get', { id }))).status, `${who}: ${id}`).toBe('ok')
     }
-    // The merged record inside P and the thread P moved to R, by each id and on each task.
-    for (const who of ['L', 'U']) {
-      for (const p of [v1('P', TH.PB), v1(who, TH.PB), v1('P', TH.PM), v1('R', TH.PM), `/api/v1/threads/${TH.PB}/holder`, `/api/v1/threads/${TH.PM}/holder`, `${v1('P')}?closed=1`, `${v1('R')}?closed=1`])
-        await quiet(`GET ${p}`, who, () => rest(who, 'GET', p))
-      for (const id of [TH.PB, TH.PM]) await quiet(`thread_get ${id}`, who, () => op(who, 'thread_get', { id }))
-    }
-    // The refusal of an ask_owner that names P quotes none of P's card.
-    await quiet('ask_owner=P', 'L', () => op('L', 'thread_update', { id: TH.L, ask_owner: T.P }))
-    expect(leaked).toEqual([])
+    expect(said()).toEqual([])
   })
 
-  it('his answer on L\'s page to P\'s decision tells L nothing of it', async () => {
-    const id = await open('P', { title: 'Trellis leadpage', tldr: 'Pick for leadpage', description: 'A trellis.', reply: 'Trellis leadpage fell twice this year', state: 'answered' })
-    const d = await op('P', 'thread_update', { id, needs: 'you', ask: 'Larchleadpage or Cedarleadpage for the trellis?', reply: 'Trellis leadpage fell twice. Both hold.', user_kind: 'user_own', user_kind_why: 'a pick of trellis wood', options: [{ label: 'Larchleadpage', recommended: true }, { label: 'Cedarleadpage' }] })
-    expect(d.status, d.text).toBe('ok')
-    await settle(); sent.splice(0)
-    const t = (await readThreads(T.P!)).threads.find((x) => x.id === id) as Any
-    const g = await rest(null, 'POST', v1('L'), { thread: id, text: 'Larchleadpage', ask_id: t.askId, threadPick: 'Larchleadpage', threadDrewTo: new Date().toISOString(), owner: T.P })
-    expect([200, 201], g.text.slice(0, 300)).toContain(g.status)
-    await settle(); await new Promise((x) => setTimeout(x, 1500))
-    await quiet('notes to L after his answer', 'L', async () => ({ status: 'ok', text: String(pendingRiding(SIDS.L!)?.text ?? '') }))
-    expect(leaked).toEqual([])
+  it('U writes on P\'s thread as on any other', async () => {
+    const g = await quiet('thread_update P', 'U', () => op('U', 'thread_update', { id: TH.P, tldr: 'Lid looked at by the shed task' }))
+    expect(g.status, g.text).toBe('ok')
+    expect(JSON.stringify((await readThreads(T.P!)).threads.find((t) => t.id === TH.P))).toContain('Lid looked at by the shed task')
+    expect(said()).toEqual([])
   })
 
-  it('a card L left its ask to, made private later: what L hears of his answer there is its id and the one sentence, never its words or a call that names its task', async () => {
+  it('a card L left its ask to, made local later: L hears of his answer there as of any other card', async () => {
     await task('Q', 'Rake the path', {}, 'L')
     const id = await open('Q', { title: 'Gravel depth', tldr: 'Pick a depth', description: 'Gravel.', reply: 'Gravel depth for the path', state: 'answered' })
     const d = await op('Q', 'thread_update', { id, needs: 'you', ask: 'Pea gravel or chippings for the path?', reply: 'Both drain.', user_kind: 'user_own', user_kind_why: 'a pick of path cover', options: [{ label: 'Pea gravel', recommended: true }, { label: 'Chippings' }] })
@@ -276,35 +251,28 @@ describe('what an agent reads of a thread its task is kept from', () => {
     const r = await op('L', 'task_report_set', { id: T.L, report: { state: 'needs', ask: 'Which cover for the path?', user_kind: 'user_own', user_kind_why: 'a pick of path cover', same_as: id } })
     expect(r.status, r.text).toBe('ok')
     await settle()
-    // Made private after L named its card.
     await updateTaskRaw(T.Q!, { sync_hold: { target: 'local', state: 'private', by: 'user', at: new Date().toISOString() } } as never, { source: 'test' })
-    SECRETS.push('Gravel depth', 'Pea gravel or chippings', 'Pea gravel', 'Both drain')
     sent.splice(0)
     const t = (await readThreads(T.Q!)).threads.find((x) => x.id === id) as Any
     const g = await rest(null, 'POST', v1('Q'), { thread: id, text: 'Pea gravel', ask_id: t.askId, threadPick: 'Pea gravel', threadDrewTo: new Date().toISOString() })
     expect([200, 201], g.text.slice(0, 300)).toContain(g.status)
     await settle(); await new Promise((x) => setTimeout(x, 1500))
-    // What reaches L: a note into its session, and what rides its next message.
     const toL = [...sent.filter((m) => m.sid === SIDS.L).map((m) => m.text), String(pendingRiding(SIDS.L!)?.text ?? '')].join('\n')
     await quiet('the note to L', 'L', async () => ({ status: 'ok', text: toL }))
-    expect(leaked).toEqual([])
-    // Told of the card at all, it is by its id and the one sentence, with no call that names Q (which would read nothing).
-    if (toL.includes(id)) expect(toL).toContain(`Thread ${id} is kept private by its task.`)
-    expect(toL).not.toMatch(new RegExp(`thread_get[^\\n]*${T.Q}`))
+    expect(said()).toEqual([])
   })
 
-  it('every op of the registry, as L and as U, answers no words of it', async () => {
+  it('every op of the registry, as L and as U, answers with nothing of P left out as private', async () => {
     const ops = listOps().filter((o) => !destructive(o.name))
     expect(ops.length).toBeGreaterThan(150)
     const answered: string[] = []
     for (const o of ops) for (const who of ['L', 'U']) if ((await quiet(`op ${o.name}`, who, () => op(who, o.name, argsFor(o.name, opInputJsonSchema(o))))).status === 'ok') answered.push(o.name)
     console.log(`ops called: ${ops.length * 2}, answered ok: ${answered.length}`)
-    // The walk reads: most reads answer with P's ids filled in (a refusal reads nothing).
     expect(answered.length).toBeGreaterThan(100)
-    expect(leaked.map((x) => `${x.door} as ${x.as}: ${x.leaks.join(', ')} | ${x.text.slice(0, 700)}`)).toEqual([])
+    expect(said()).toEqual([])
   }, 900_000)
 
-  it('every GET route under /api, as L and as U, answers no words of it', async () => {
+  it('every GET route under /api, as L and as U, answers with nothing of P left out as private', async () => {
     const server = nodeFs.readFileSync(path.join(import.meta.dirname, '../../src/web/server.ts'), 'utf8')
     const paths = new Set<string>()
     for (const [, mount, name] of server.matchAll(/app\.use\('(\/api[^']*)',\s*(\w+Router)\)/g)) {
@@ -318,50 +286,18 @@ describe('what an agent reads of a thread its task is kept from', () => {
     }
     expect(paths.size).toBeGreaterThan(100)
     for (const p of paths) for (const who of ['L', 'U']) await quiet(`GET ${p}`, who, () => rest(who, 'GET', p))
-    expect(leaked.map((x) => `${x.door} as ${x.as}: ${x.leaks.join(', ')} | ${x.text.slice(0, 700)}`)).toEqual([])
+    expect(said()).toEqual([])
   }, 900_000)
 
-  it('a list that leaves P\'s threads out says so: they are private, how many, and to ask that task with task_send', async () => {
-    const listed = await op('L', 'thread_list', { task: T.P })
-    const outcome = String(json(listed).result?.outcome ?? json(listed).outcome ?? listed.text)
-    expect(outcome, listed.text).toMatch(new RegExp(`Task ${T.P} keeps its threads private: \\d+ of them (is|are) not shown here\\. To learn more, ask that task with task_send\\.`))
-    expect(listed.text).not.toContain('No further action is required')
-    // A record of P keeps its own fields and says what was left out (a search's count: tests/core/org/thread-kept-read.test.ts).
-    expect((await rest('U', 'GET', `/api/v1/tasks/${T.P}`)).text).toContain(`Task ${T.P} keeps its threads private`)
-  })
-
-  it('P, H and he on his page read it whole; P\'s own session lists it', async () => {
-    for (const who of ['P', 'H']) expect((await op(who, 'thread_get', { id: TH.P })).text).toContain('Slate or wood for the pond lid')
-    expect((await rest(null, 'GET', v1('P', TH.P))).text).toContain('Slate or wood for the pond lid')
-    expect((await rest(null, 'GET', `/api/v1/search?q=heron&types=thread&semanticWaitMs=0`)).status).toBe(200)
-    expect((await op('P', 'thread_list', {})).text).toContain(TH.P)
-  })
-
-  it('while P\'s threads cannot be read, L\'s writes answer once with their ids, and no word of P\'s threads comes out', async () => {
-    const kept = await import('../../src/core/org/thread-kept-read.js') as Any
-    try {
-      broken.add(T.P!)
-      kept._forgetKeptIndexForTests?.()
-      expect((await kept.keptIndexFor(T.L!))?.unread?.has(T.P!)).toBe(true)
-      const onL = async () => (await readThreads(T.L!)).threads as Any[]
-      // Each write is stored once and answers ok with what it made: nothing asks the caller to send it again.
-      const made = await quiet('open own', 'L', () => op('L', 'thread_create', { from: 'node', request: { title: 'Gate hinge', about: 'Asked in the garden.' }, title: 'Gate hinge', reply: 'The hinge squeaks.', state: 'answered' }, true))
-      expect([made.status, json(made).result?.thread?.id]).toEqual(['ok', expect.stringMatching(/^th-/)])
-      const posted = await quiet('post own', 'L', () => rest('L', 'POST', v1('L'), { thread: TH.L, text: 'Two posts lean east.' }))
-      expect(posted.status, posted.text).toBeLessThan(300)
-      const patched = await quiet('patch own', 'L', () => op('L', 'thread_update', { id: TH.L, tldr: 'Four posts to change' }))
-      expect(patched.status, patched.text).toBe('ok')
-      const threads = await onL()
-      expect([threads.filter((t) => t.title === 'Gate hinge').length, threads.flatMap((t) => t.messages ?? []).filter((m: Any) => m.text === 'Two posts lean east.').length]).toEqual([1, 1])
-      for (const t of [made, posted, patched]) expect(t.text).not.toMatch(/try again|kept_unknown/)
-      // What L reads meanwhile: P's thread, P's record, a search: answered, with no word of P's threads.
-      for (const [door, run] of [['thread_get P', () => op('L', 'thread_get', { id: TH.P })], ['task_get P', () => op('L', 'task_get', { id: T.P })], ['search', () => rest('L', 'GET', '/api/v1/search?q=heron&types=thread&semanticWaitMs=0')]] as const) {
-        const got = await quiet(door, 'L', run)
-        expect(got.status, got.text).not.toBe(503)
-      }
-      expect(leaked.map((x) => `${x.door} as ${x.as}: ${x.leaks.join(', ')} | ${x.text.slice(0, 700)}`)).toEqual([])
-    } finally {
-      broken.clear()
-    }
+  it('nothing of P, kept local, is handed to the service its project syncs to', async () => {
+    const calls = Object.values(sync).flatMap((f) => (f as Any).mock.calls as unknown[][])
+    // A parent's own row may name its subtasks by id; none is P's own row, and no text a service is sent (sync-guard.ts:
+    // title, description, note, summary, log) carries its words.
+    const OUT = ['title', 'description', 'note', 'summary', 'conversation_log'] as const
+    const p = calls.filter((args) => (args[0] as Any)?.id === T.P || args.some((a) => a && typeof a === 'object' && OUT.some((f) => onP(String((a as Any)[f] ?? '')).length)))
+    const where = (v: unknown, at = ''): string[] => typeof v === 'string' ? (onP(v).length ? [`${at}=${v.slice(0, 200)}`] : [])
+      : Array.isArray(v) ? v.flatMap((x, i) => where(x, `${at}[${i}]`)) : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => where(x, `${at}.${k}`)) : []
+    expect(p.map((args) => [(args[0] as Any)?.id, ...where(args)].join(' '))).toEqual([])
+    expect((await getTask(T.P!)).source).toBe('local')
   })
 })
