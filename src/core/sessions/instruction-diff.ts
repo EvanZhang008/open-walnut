@@ -35,7 +35,7 @@ import { parsedText, textHash } from './instruction-text-cache.js';
 import {
   EDIT_MIN_CHARS, goneLines, heldAfterEdit, sentenceEdit, sentenceEditText, sentenceHunks, sentencesOf, whyLines, type SentenceEdit,
 } from './line-edit.js';
-import { overlap, polarity, tokens } from './line-words.js';
+import { overlap, tokens } from './line-words.js';
 import type { WordingMark } from './instruction-changes.js';
 import { sentenceHash, standingOf, wordingOf, type Standing, type Wording } from './instruction-wording.js';
 
@@ -507,9 +507,6 @@ function wordChanges(had: string[], now: string[], wording: Wording, inForce?: R
     if (opensSection(r.word) || opensSection(x.word)) {
       return headingScore(r.word, x.word) ?? (renamed.get(`${r.author ?? ''}\u0000${r.word}`) === x.word ? 1 : null);
     }
-    // A long line is told as an edit, its "never" shown where it changed: a flip in one clause is no other rule.
-    const long = r.word.length >= LONG_LINE_CHARS && x.word.length >= LONG_LINE_CHARS;
-    if (!long && polarity(r.word) !== polarity(x.word)) return null;
     const tr = tokens(r.word);
     const tx = tokens(x.word);
     if (tr.size < REWORD_MIN_WORDS || tx.size < REWORD_MIN_WORDS) return null;
@@ -534,7 +531,6 @@ function wordChanges(had: string[], now: string[], wording: Wording, inForce?: R
   };
 }
 
-/** A long line's rewording is paired by its words alone: a "never" flipped in one of its sentences is no other rule. */
 export const LONG_LINE_CHARS = 400;
 
 /**
@@ -626,11 +622,9 @@ export function rewordedLines(had: string[], now: string[]): string[] {
 export interface SavedWording { silenced: string[]; told: string[] }
 
 /**
- * The marks of a save of the user's own text whose author said it only rewords (saved-wording.ts). They
- * cover what the diff itself reads as reworded, sentence by sentence: a line or a sentence added or
- * removed, and one that shares too little with what it replaces, are told as ever. Whether a rewording
- * asks the same is the author's word: the polarity check beside it is a net for the plain slip of a
- * "never" or an "always" left out, and no promise that every flip is seen.
+ * The marks of a save of the user's own text whose author said it only rewords (saved-wording.ts): that
+ * word is the whole judgement. They cover sentences that stand in the place of as many others; one
+ * added or removed among them has no other wording, so that place is told as ever.
  */
 export function wordingMarksOf(had: string[], now: string[]): WordingMark[] {
   const raw = wordingOf();
@@ -639,9 +633,8 @@ export function wordingMarksOf(had: string[], now: string[]): WordingMark[] {
   for (const l of added) {
     if (!l.was) continue;
     for (const { lost, gained } of sentenceHunks(l.was, l.word, raw)) {
-      if (lost.length && gained.length && sayTheSame(lost, gained)) {
-        marks.push([lost.map(sentenceHash).join('+'), gained.map(sentenceHash).join('+')]);
-      }
+      if (!lost.length || lost.length !== gained.length) continue;
+      marks.push([lost.map(sentenceHash).join('+'), gained.map(sentenceHash).join('+')]);
     }
   }
   return marks;
@@ -652,16 +645,6 @@ export function savedWordingOf(had: string[], now: string[], marks: readonly Wor
   const { added, removed } = wordChanges(had, now, wordingOf(marks, standingOf(now)));
   const told = [...added, ...removed].map((l) => l.word);
   return { silenced: wordChanges(had, now, wordingOf()).added.map((l) => l.word).filter((w) => !told.includes(w)), told };
-}
-
-/** Every sentence of each side has at least half its content words on the other, and both agree on "never", "always" and a plain negation (line-words.ts polarity: a best effort). */
-function sayTheSame(lost: string[], gained: string[]): boolean {
-  const [a, b] = [lost.join(' '), gained.join(' ')];
-  const within = (part: string, whole: string) => {
-    const [words, all] = [tokens(part), tokens(whole)];
-    return [...words].filter((w) => all.has(w)).length * 2 >= words.size;
-  };
-  return polarity(a) === polarity(b) && lost.every((s) => within(s, b)) && gained.every((s) => within(s, a));
 }
 
 /** A view that says the session was told its block is gone. */

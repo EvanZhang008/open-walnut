@@ -1,21 +1,11 @@
 /**
  * The words of an instruction line, as the instruction diff compares two of them (instruction-diff.ts):
- * its content words, how much two lines share, and whether a line forbids or asks. Pure.
+ * its content words and how much two lines share. Pure.
  */
 
 /** Words that say nothing of what a rule is about: two different rules share them freely. */
 const FILLER_WORDS = new Set(('a an the and or but of to in on at for from by with as is are be it its this that these those '
   + 'he she his her him they their them you your we our i me my so if then than when while do does every each any all').split(' '));
-/**
- * A rule that forbids and one that asks are never the same rule, however close their words
- * ("Never X", "Always X"): a pair must agree on whether it says "never", "always" and any negation.
- * One that does not is listed as removed, the safe way.
- */
-const NEGATIONS = new Set(['never', 'not', 'no', 'nothing', 'none', 'nobody', 'don', 'doesn', 'isn', 'won', 'cannot']);
-export const polarity = (word: string) => {
-  const words: string[] = word.toLowerCase().match(/[\p{L}]+/gu) ?? [];
-  return `${words.includes('never')}${words.includes('always')}${words.some((t) => NEGATIONS.has(t))}`;
-};
 /**
  * The content words of a line as a set, for telling a rewording from another rule: filler left
  * out, and Chinese, written without spaces, one character a word.

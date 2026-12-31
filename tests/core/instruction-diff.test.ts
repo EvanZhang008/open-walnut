@@ -490,11 +490,17 @@ describe('a reworded line is told once, as its new wording', () => {
     expect(block.removed.map((l) => l.word)).toEqual([`- ${LINES[3]}`])
   })
 
-  it.each([
-    ['other words for the same subject', 'Reply in Chinese to the owner, in every line you write.', 'Reply in English to the reviewers, in every line you write.'],
-    ['never made always', 'Never push to the public repository before the scan has passed.', 'Always push to the public repository before the scan has passed.'],
-    ['a negation dropped', 'Do not restart the production server while a deploy is running.', 'Do restart the production server while a deploy is running.'],
-  ])('%s is never taken for a rewording: the old rule is listed as removed', async (_kind, old, now) => {
+  it('a rule turned around is told whole, as the new wording of its line', async () => {
+    const [old, now] = ['Never water the lower beds before noon in summer.', 'Always water the lower beds before noon in summer.']
+    await writeUser(profile({ standing: 'Standing rules', lines: [...LINES, old] }))
+    const before = defaultInstructions(task)
+    await writeUser(profile({ standing: 'Standing rules', lines: [...LINES, now] }))
+    const block = dueChanges(parseInstructions(defaultInstructions(task)), parseInstructions(before), new Set(), {})!.blocks[0]
+    expect(block.added).toMatchObject([{ word: `- ${now}`, reworded: true }])
+  })
+
+  it('other words for the same subject are never taken for a rewording: the old rule is listed as removed', async () => {
+    const [old, now] = ['Reply in Chinese to the owner, in every line you write.', 'Reply in English to the reviewers, in every line you write.']
     await writeUser(profile({ standing: 'Standing rules', lines: [...LINES, old] }))
     const before = defaultInstructions(task)
     await writeUser(profile({ standing: 'Standing rules', lines: [...LINES, now] }))
