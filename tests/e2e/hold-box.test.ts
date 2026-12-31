@@ -1030,16 +1030,25 @@ describe('a thing a close left him that is a decision a card asks: his words in 
     await answeredOn(shed, card, askId)
     expect(await owes(w)).toEqual([`[WAIT] You: ${NETTING}`])
   })
-  it.each([['closed', true], ['asking something else by now', false]])('that card is %s: his words are to the task alone, as before', async (_how, closed) => {
-    const { shed, w, card, D } = await leftAbove(closed ? 'Sorghum' : 'Amaranth')
-    if (closed) went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${card}`, { close: 'dropped', close_why: 'The bed is flooded.' }, shed.sid))
-    else went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${card}`, { state: 'needs', ask: 'Which day suits you for the hoeing?', reply: REPLY, options: [{ label: 'Saturday' }, { label: 'Sunday' }], decision: 'new', ...KIND }, shed.sid))
+  it('that card is closed: his words are to the task alone, as before', async () => {
+    const { shed, w, card, D } = await leftAbove('Sorghum')
+    went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${card}`, { close: 'dropped', close_why: 'The bed is flooded.' }, shed.sid))
     const before = (await stored(shed, card)).messages.length, asks = await waits(shed, card)
     await inBox(w, D.ask, WORDS)
     await allPasses(shed, w)
     expect(await owes(w)).toEqual([`[WAIT] You: ${NETTING}`])
     expect((await stored(shed, card)).messages).toHaveLength(before)
     expect(await waits(shed, card)).toBe(asks)
+  })
+  it('that card asks something else beside it by now: his words answer the first question, which still waited, and the other waits on', async () => {
+    const { shed, w, card, D } = await leftAbove('Amaranth'), askId = (await stored(shed, card)).askId!
+    went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${card}`, { state: 'needs', ask: 'Which day suits you for the hoeing?', reply: REPLY, options: [{ label: 'Saturday' }, { label: 'Sunday' }], decision: 'new', ...KIND }, shed.sid))
+    await inBox(w, D.ask, WORDS)
+    await allPasses(shed, w)
+    expect(await owes(w)).toEqual([`[WAIT] You: ${NETTING}`])
+    const now = await stored(shed, card)
+    expect(now.messages.at(-1)).toMatchObject({ text: WORDS, answers: { ask_id: askId } })
+    expect([now.ask, await waits(shed, card)]).toEqual(['Which day suits you for the hoeing?', true])
   })
 })
 
