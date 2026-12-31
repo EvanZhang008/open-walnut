@@ -7149,8 +7149,8 @@ export class ClaudeCodeSession {
   /**
    * The resumed process read its first line. `read` (its init, from a CLI that
    * names its lines): the CLI took it, and the rows wait for its answer like any
-   * taken line (settleTakenLine). `answered` (its result, or a CLI that names
-   * nothing): they leave the queue now.
+   * taken line (settleTakenLine). `ended` (its result, which ends the turn it began) and
+   * `answered` (a CLI that names nothing): they leave the queue now.
    */
   /** The CLI said `started` for this resume line (line-answer-v1: then it read it, answered or not). */
   private resumeLineStarted(rows: QueuedMessage[]): boolean {
@@ -7165,7 +7165,7 @@ export class ClaudeCodeSession {
     this.releaseResumeLine(this._sawCommandLifecycle ? 'read' : 'answered')
   }
 
-  private releaseResumeLine(how: 'read' | 'answered' = 'answered'): void {
+  private releaseResumeLine(how: 'read' | 'answered' | 'ended' = 'answered'): void {
     const rows = this._resumeLineHold
     const sid = this.claudeSessionId
     this._resumeLineHold = null
@@ -7173,7 +7173,10 @@ export class ClaudeCodeSession {
     const uuid = rows[0]?.lineUuid
     // Its answer: one read after its started frame, or after the process's first init (its first turn).
     const after = uuid ? this._startedMarks.get(uuid) ?? this._initAnswerCount : null
-    if (how === 'read' && uuid && this.judgesAnswers && !(after !== null && this._answerCount > after)) {
+    const answered = after !== null && this._answerCount > after
+    // The turn it began took it (settleTakenLine). One known to be answered already is no new take: that turn may be over.
+    if (how === 'ended' || (how === 'read' && !answered)) noteLinesTaken(sid, rows)
+    if (how === 'read' && uuid && this.judgesAnswers && !answered) {
       // Its process already ended: no answer will come from it, the daemon judges.
       if (this._processEnded) { this.handBackAnsweringLines(sid, [{ uuid, rows }], 'exit', true); return }
       log.session.info('the resumed process read its first line: its rows wait for its answer', { sessionId: sid, uuid, pid: this.pid, messageIds: rows.map((r) => r.id) })
@@ -10625,7 +10628,7 @@ export class ClaudeCodeSession {
         }
         // A live result proves this process read its input, also when no init
         // came first (a slash command answered locally): its first line ran.
-        this.releaseResumeLine()
+        this.releaseResumeLine('ended')
         // The turn's own word that the safeguards ended it (its error reply said so first, with the flag).
         // Any other result ends what an earlier line said: a turn the CLI started itself (a background
         // command's follow-up) passes no turn start of Walnut's that would reset it.

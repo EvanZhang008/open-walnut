@@ -35,7 +35,7 @@ import { closeDb } from '../../src/core/session-db.js'
 import { ClaudeCodeSession, SessionRunner, LINE_ENDED_UNANSWERED_REASON, LINE_NOT_ANSWERED_REASON } from '../../src/providers/claude-code-session.js'
 import { deleteMessage, enqueueMessage, getQueue, resetCache, unparkMessage } from '../../src/core/session-message-queue.js'
 import { awaitLine, noteLineState, resetLineConsumption } from '../../src/providers/line-consumption.js'
-import { noteEndHeard, takenSinceEnd } from '../../src/providers/lines-taken-since.js'
+import { noteEndHeard, resetLinesTakenForTesting, takenByTurn, takenSinceEnd } from '../../src/providers/lines-taken-since.js'
 import { parkMeansNeverRan, parkByStop } from '../../src/core/sessions/undelivered-requests.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { runnerQuiet, trackSession, endStallTimers } from '../helpers/runner-quiet.js'
@@ -102,6 +102,7 @@ beforeEach(async () => {
   closeDb()
   _resetSessionTrackerForTesting()
   resetLineConsumption()
+  resetLinesTakenForTesting()
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   resetCache()
   await createSessionRecord(SID, 'hold-task', 'test', WALNUT_HOME, { initialProcessStatus: 'running' })
@@ -317,6 +318,33 @@ describe('a line the CLI took waits for its answer', () => {
     expect(ends).toHaveLength(1)
     expect(takenSinceEnd(SID, ends[0]).map((r) => r.id)).toEqual([two])
     expect(one).not.toBe(two)
+    await runnerQuiet(h.internals, h.session)
+  })
+
+  // A CLI that ended before it took the line: the line goes out as the first of a resumed process. The turn that answers it took it, or the
+  // answer is filed under no question of his where the transcript is out of reach (org/turn-read-his.ts).
+  it.each<[string, (h: ReturnType<typeof harness>, uuid: string) => void]>([
+    ['its `started`', (h, uuid) => { h.lifecycle(uuid, 'started'); h.line({ type: 'system', subtype: 'init', session_id: SID, capabilities: ['msg_lifecycle_v1'] }) }],
+    ['its init', (h) => h.line({ type: 'system', subtype: 'init', session_id: SID, capabilities: ['msg_lifecycle_v1'] })],
+    ['its result, with no init before it', () => {}],
+  ])('the first line of a resumed process is taken by the turn that answers it, and by none before: %s', async (_what, reads) => {
+    const h = harness()
+    const ends: string[] = []
+    bus.subscribe('end-heard-test', (e) => { if (e.name === EventNames.SESSION_RESULT) { noteEndHeard(e.traceId, SID); ends.push(e.traceId) } }, { global: true })
+    await enqueueMessage(SID, 'waits behind the turn')
+    noteEndHeard('end-0', SID)
+    const uuid = '10000000-0000-4000-8000-000000000b77'
+    const held = (await getQueue(SID)).map((r) => ({ ...r, lineUuid: uuid }))
+    h.respawn(23456)
+    Object.assign(h.session, { _initSeenThisProcess: false })
+    expect(h.session.holdResumeLineUntilRead(held, h.session.processEndCount)).toBe(true)
+    reads(h, uuid)
+    h.answer()
+    h.line({ type: 'result', subtype: 'success', is_error: false, result: 'the answer' })
+    expect(ends).toHaveLength(1)
+    expect([...takenByTurn(SID, ends[0])]).toEqual(held.map((r) => r.id))
+    expect([...takenByTurn(SID, 'end-0')]).toEqual([])
+    expect(takenSinceEnd(SID, 'end-0').map((r) => r.id)).toEqual(held.map((r) => r.id))
     await runnerQuiet(h.internals, h.session)
   })
 
