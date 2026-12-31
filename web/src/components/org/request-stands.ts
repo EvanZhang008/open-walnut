@@ -78,7 +78,7 @@ export const storedNames = (x: Piece): (string | undefined)[] => [...pieceNames(
 /**
  * Whether a sentence of his stands for itself, wherever in its Request it is: it waits (waits-on.ts), and no answer of its own stands under it. What
  * was said since, there or elsewhere, is about other words of his: his last ones alone stood so, and one asked before them that nobody answered was
- * in the line of what is handled on a page loaded anew (2026-12-30).
+ * in the line of what is handled on a page loaded anew.
  */
 export function standsAlone(t: OrgThread): (m: OrgThreadMessage) => boolean {
   const waits = waitsOn(t);
@@ -149,7 +149,7 @@ export function standing(held: Held, things: readonly Thing[], now = Date.now())
 /**
  * Whether a decision's own field stands right over the row of its Request's: the only decision that waits in it (`fields`, by their ids) is the
  * last of what is drawn (`drawn`, top to bottom). That field is the Request's then, for two would stand one under the other. In every other
- * Request the last row has a field of its own, whichever question the card asks now: one sentence may be for all of it (2026-12-30, one
+ * Request the last row has a field of its own, whichever question the card asks now: one sentence may be for all of it (one
  * whose decision was not the card's current one had none). Pure.
  */
 export const fieldRightOver = (fields: ReadonlySet<string>, drawn: readonly string[]): boolean => fields.size === 1 && fields.has(drawn[drawn.length - 1] ?? '');

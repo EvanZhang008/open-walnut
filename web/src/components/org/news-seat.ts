@@ -1,7 +1,7 @@
 /**
  * Where "1 new" stands in the head of a card (thread-light-news.tsx): one rule for every head it is drawn in, at every width. It takes the
  * first place in the name's row that nothing else has: the free room nearest the end of a line of the name, beside the status or under
- * it, else (a head that is not pinned) of a line under the name. Read from what is drawn, never from a number per head: until 2026-12-31
+ * it, else (a head that is not pinned) of a line under the name. Read from what is drawn, never from a number per head: before,
  * each head had an offset of its own, and what stood at that offset (the eye, a word of the name) was under the key or took its press.
  *
  * It lies over the head, in no row's flow, so nothing moves as it comes or goes. Where no line has room for it, it says its number alone;

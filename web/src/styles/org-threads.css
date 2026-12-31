@@ -12,7 +12,7 @@
 .thread-feed-dot { position: absolute; left: 50%; transform: translateX(-50%); width: 24px; height: 24px; margin: 0; padding: 0; list-style: none; z-index: 1; }
 /* The one at the top edge stays there while the list goes by under it, so it stands where nothing of the list ever is: in the margin at
    its left, press and all, less the 4 px a group's head reaches into it (on a phone its finger room goes to the page's edge). In the
-   middle it took the press of what came under it, a group's head or the search row (2026-12-31). */
+   middle it took the press of what came under it, a group's head or the search row. */
 .thread-feed-dot.is-top { left: 0; transform: none; width: 12px; display: flex; justify-content: center; clip-path: inset(-10px 0 -10px -32px round 6px); }
 /* Each list of cards keeps the layers its cards raise to itself (a card's pinned name, its close key,
    its sticky rows, a waiting place's dot between two cards), ALWAYS: what the list's root draws over

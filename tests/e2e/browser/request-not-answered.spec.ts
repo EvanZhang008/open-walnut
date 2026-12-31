@@ -293,7 +293,7 @@ for (const s of SIZES) test(`a line in no Request and a Reply in the first box: 
   await shot(page, card(), `8-both-answered-${s.w}`)
 })
 
-// 2026-12-26: his sentence stood in the room his field had, beside his words, and pressed them to a grey line till he loaded the page again.
+// his sentence stood in the room his field had, beside his words, and pressed them to a grey line till he loaded the page again.
 for (const s of SIZES) test(`what he sends with Reply beside messages still to read is read whole, at once, filed and loaded again, ${s.w}`, async ({ page, request }) => {
   const lead = leads.get(`reply${s.w}`)!, id = threadOf(s, 'reply'), HIS = 'and how wide is it at the gate'
   let pane = await openPane(page, s, lead)
@@ -320,7 +320,7 @@ for (const s of SIZES) test(`what he sends with Reply beside messages still to r
   await shot(page, card(), `0-sent-loaded-${s.w}`)
 })
 
-// 2026-12-29: his sentence stood twice in the Request till he loaded the page again.
+// his sentence stood twice in the Request till he loaded the page again.
 for (const s of SIZES) test(`one sentence that replies to a Request and ends its decision stands once, at once, filed and loaded again, ${s.w}`, async ({ page, request }) => {
   const lead = leads.get(`decides${s.w}`)!, id = threadOf(s, 'decides'), HIS = 'neither, make it as deep as the near one', ASK = 'One foot or two?'
   await nodeSays(request, lead.task, id, { state: 'needs', user_kind: 'user_own', user_kind_why: 'The test plays a decision only the user makes', reply: 'The far bed can go one foot down or two.', ask: ASK, options: [{ id: 'a', label: 'One foot' }, { id: 'b', label: 'Two feet' }] })

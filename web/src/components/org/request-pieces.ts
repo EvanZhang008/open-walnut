@@ -34,7 +34,7 @@ export const boxHoldsUnread = (t: OrgThread, b: Box, greyed: Greyed): boolean =>
 
 /**
  * What a press that reads the Responses `left` of `all` names: each by its own name, and `boxes`, the ones it reads whole, by theirs. One he is
- * through with is none of this press: his Undo of it would stand for that one too, and take its keys (2026-12-25). Pure.
+ * through with is none of this press: his Undo of it would stand for that one too, and take its keys. Pure.
  */
 export function namesOf(all: readonly Piece[], left: readonly Piece[], boxes: readonly Box[]): Each['acks'] {
   const through = new Set(all.flatMap((x) => (x.each.own && !left.includes(x) ? [x.each.own.id] : [])));
@@ -46,7 +46,7 @@ export interface BoxHolds { left: Each['acks']; had: Each['acks'] }
 /**
  * What box `b` holds for him, as a key that reads the box names it; nothing left: he is through with it. By its messages, never by the box's own
  * mark: that is the name of one of them, so his press on that one left an older message of the box out of "Acknowledge all", unread and
- * uncounted, and the box of a decision that waits has none, so what was said on the way to it was left out too (2026-12-27). The question itself
+ * uncounted, and the box of a decision that waits has none, so what was said on the way to it was left out too. The question itself
  * is no message to read: it is never named. The mark speaks only for a box whose messages have no status of their own (an older server).
  * `unopened`: long answers he has not opened (long-answer.ts), which such a key never names, nor the box's mark over one of them. Pure.
  */
@@ -81,7 +81,7 @@ export function piecesOf(t: OrgThread, b: Box): readonly Piece[] {
 }
 /**
  * One message is his to read in one place: where two pieces name it (its words as they were before it was put otherwise, or an older one
- * that a longer one holds and that stands by itself too), the piece that says its words has it, and the other asks him nothing (2026-12-28:
+ * that a longer one holds and that stands by itself too), the piece that says its words has it, and the other asks him nothing (
  * four stood unread on a card that held three). Pure.
  */
 function askedOnce(all: Piece[]): Piece[] {
