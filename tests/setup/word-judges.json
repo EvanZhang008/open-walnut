@@ -269,6 +269,7 @@
     "web/src/utils/reading-line-dom.ts#readTopLine floor"
   ],
   "same": [
+    "src/core/org/answer-comes-off.ts#keeps floor",
     "src/core/org/ask-wordings.ts#answersHis same",
     "src/core/org/ask-wordings.ts#toldFirst same",
     "src/core/org/ask-wordings.ts#wordingOf same",
