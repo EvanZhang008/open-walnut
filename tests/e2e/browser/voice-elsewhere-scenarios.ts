@@ -94,7 +94,8 @@ export function registerLeftOnScenario(): void {
     await openVoice(page)
     await talkAndPause(page)
     await expect(bar(page)).toHaveAttribute('data-phase', 'transcribing', { timeout: 20_000 })
-    expect(held.seen.asked).toBeGreaterThan(0)
+    // The bar says so before the request reaches the route: wait for it, as for its answer below.
+    await expect.poll(() => held.seen.asked).toBeGreaterThan(0)
     await beat(page)
     await go(page, 'settings')
     await expectOn(page, 'Sending')
