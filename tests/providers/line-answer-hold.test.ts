@@ -325,7 +325,7 @@ describe('a line the CLI took waits for its answer', () => {
   // answer is filed under no question of his where the transcript is out of reach (org/turn-read-his.ts).
   it.each<[string, (h: ReturnType<typeof harness>, uuid: string) => void]>([
     ['its `started`', (h, uuid) => { h.lifecycle(uuid, 'started'); h.line({ type: 'system', subtype: 'init', session_id: SID, capabilities: ['msg_lifecycle_v1'] }) }],
-    ['its init', (h) => h.line({ type: 'system', subtype: 'init', session_id: SID, capabilities: ['msg_lifecycle_v1'] })],
+    ['its init, of a CLI that names no line', (h) => h.line({ type: 'system', subtype: 'init', session_id: SID, capabilities: ['msg_lifecycle_v1'] })],
     ['its result, with no init before it', () => {}],
   ])('the first line of a resumed process is taken by the turn that answers it, and by none before: %s', async (_what, reads) => {
     const h = harness()
@@ -345,6 +345,34 @@ describe('a line the CLI took waits for its answer', () => {
     expect([...takenByTurn(SID, ends[0])]).toEqual(held.map((r) => r.id))
     expect([...takenByTurn(SID, 'end-0')]).toEqual([])
     expect(takenSinceEnd(SID, 'end-0').map((r) => r.id)).toEqual(held.map((r) => r.id))
+    await runnerQuiet(h.internals, h.session)
+  })
+
+  it('a resumed process that begins a turn of its own before it reads the line: the line is of the turn that starts it', async () => {
+    const h = harness()
+    const ends: string[] = []
+    bus.subscribe('end-heard-test', (e) => { if (e.name === EventNames.SESSION_RESULT) { noteEndHeard(e.traceId, SID); ends.push(e.traceId) } }, { global: true })
+    await enqueueMessage(SID, 'waits behind the turn')
+    noteEndHeard('end-0', SID)
+    const uuid = '10000000-0000-4000-8000-000000000b78'
+    const held = (await getQueue(SID)).map((r) => ({ ...r, lineUuid: uuid }))
+    h.respawn(23456)
+    Object.assign(h.session, { _initSeenThisProcess: false })
+    expect(h.session.holdResumeLineUntilRead(held, h.session.processEndCount)).toBe(true)
+    // Its own turn, a background task's notice; the line comes in meanwhile and waits.
+    h.line({ type: 'system', subtype: 'init', session_id: SID, capabilities: ['msg_lifecycle_v1'] })
+    h.lifecycle(uuid, 'queued')
+    h.answer()
+    h.line({ type: 'result', subtype: 'success', is_error: false, result: 'the task ended' })
+    expect(ends).toHaveLength(1)
+    expect([...takenByTurn(SID, ends[0])]).toEqual([])
+    h.lifecycle(uuid, 'started')
+    h.answer()
+    Object.assign(h.session, { resultEmitted: false, _turnResultEmitted: false })
+    h.line({ type: 'result', subtype: 'success', is_error: false, result: 'the answer' })
+    expect(ends).toHaveLength(2)
+    expect([...takenByTurn(SID, ends[0])]).toEqual([])
+    expect([...takenByTurn(SID, ends[1])]).toEqual(held.map((r) => r.id))
     await runnerQuiet(h.internals, h.session)
   })
 

@@ -7140,6 +7140,7 @@ export class ClaudeCodeSession {
   holdResumeLineUntilRead(rows: QueuedMessage[], endsBefore: number): boolean {
     // Read already: its init came first, or it named the line started (line-answer-v1).
     if (rows.length === 0 || this._initSeenThisProcess || this.resumeLineStarted(rows)) return false
+    this._resumeLineUntaken = null
     this._resumeLineHold = rows
     // The process ended while the spawn was being confirmed: it never read them.
     if (this._processEnds !== endsBefore) this.parkUnreadResumeLine(RESUME_LINE_SETTLE_MS)
@@ -7165,7 +7166,22 @@ export class ClaudeCodeSession {
     this.releaseResumeLine(this._sawCommandLifecycle ? 'read' : 'answered')
   }
 
-  private releaseResumeLine(how: 'read' | 'answered' | 'ended' = 'answered'): void {
+/** The first line of a resume whose take no turn is known for yet. */
+  private _resumeLineUntaken: QueuedMessage[] | null = null
+
+  /**
+   * Which turn took a resume's first line (lines-taken-since.ts): the one running at its `started`. An init alone does not say: a resumed CLI
+   * can begin a turn of its own (a background task's notice) before it reads the line. At a turn's end (`ended`), a CLI that names no
+   * line took it for that turn; one that does has it still to take.
+   */
+  private noteResumeLineTaken(ended = false): void {
+    const rows = this._resumeLineUntaken
+    if (!rows || (ended && this._queuedFramesFrom !== null)) return
+    this._resumeLineUntaken = null
+    if (this.claudeSessionId) noteLinesTaken(this.claudeSessionId, rows)
+  }
+
+    private releaseResumeLine(how: 'read' | 'answered' | 'ended' = 'answered'): void {
     const rows = this._resumeLineHold
     const sid = this.claudeSessionId
     this._resumeLineHold = null
@@ -7174,8 +7190,11 @@ export class ClaudeCodeSession {
     // Its answer: one read after its started frame, or after the process's first init (its first turn).
     const after = uuid ? this._startedMarks.get(uuid) ?? this._initAnswerCount : null
     const answered = after !== null && this._answerCount > after
-    // The turn it began took it (settleTakenLine). One known to be answered already is no new take: that turn may be over.
-    if (how === 'ended' || (how === 'read' && !answered)) noteLinesTaken(sid, rows)
+    // The turn that reads it takes it, as settleTakenLine says of any line. One known to be answered already is no new take: that turn may be over.
+    if (how !== 'answered' && !answered) {
+      this._resumeLineUntaken = rows
+      if (uuid && this._startedMarks.has(uuid)) this.noteResumeLineTaken()
+    }
     if (how === 'read' && uuid && this.judgesAnswers && !answered) {
       // Its process already ended: no answer will come from it, the daemon judges.
       if (this._processEnded) { this.handBackAnsweringLines(sid, [{ uuid, rows }], 'exit', true); return }
@@ -10629,6 +10648,7 @@ export class ClaudeCodeSession {
         // A live result proves this process read its input, also when no init
         // came first (a slash command answered locally): its first line ran.
         this.releaseResumeLine('ended')
+        this.noteResumeLineTaken(true)
         // The turn's own word that the safeguards ended it (its error reply said so first, with the flag).
         // Any other result ends what an earlier line said: a turn the CLI started itself (a background
         // command's follow-up) passes no turn start of Walnut's that would reset it.
@@ -11622,6 +11642,7 @@ export class ClaudeCodeSession {
           // The first line of a resume, named started: read (the init that says so comes after it).
           if (this._resumeLineHold && this.resumeLineStarted(this._resumeLineHold)
             && this._resumeLineHold[0]?.lineUuid === lc.command_uuid) this.releaseResumeLine('read')
+          if (!this._isHistoryLine() && this._resumeLineUntaken?.[0]?.lineUuid === lc.command_uuid) this.noteResumeLineTaken()
           break
         }
         // discarded / refused: it never ran and never will in this session. Not taken:
