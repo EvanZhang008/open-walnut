@@ -8,8 +8,9 @@
  * the session's own error, and a test server's host says it is off.
  * Sentences come from @open-walnut/host-problem (or the server) only.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { REMOTE_OFF_NOTE, hostProblemOf, isConnectingPhaseWire, lastAttemptLine, type HostProblem } from '@open-walnut/host-problem';
+import { useCommittedEffect } from '@/hooks/useCommittedEffect';
 import { serverNow, useHostStatus, useHostStatusOf } from '@/hooks/useHostStatus';
 import type { HostStatus } from '@/api/hosts';
 import { useHostActions, RETRY_FAILED_TEXT, CHECK_FAILED_TEXT } from '@/hooks/useHostActions';
@@ -204,7 +205,8 @@ export function SessionHostDownBanner({ host, label }: { host: string; label: st
   const showAt = down ? hostDownShowsAt(p, firstSeen.current ?? serverNow(), idle || dialing) : null;
   const [tick, rerender] = useState(0);
   // Armed again after each fire (`tick`): a fire a moment early (the server clock's skew moved) waits on.
-  useEffect(() => {
+  // Both effects go by the clock and a ref read while drawing, so a draw React drops can change what they go by.
+  useCommittedEffect(() => {
     if (showAt === null) return;
     const wait = showAt - serverNow();
     if (wait <= 0) return;
@@ -215,7 +217,7 @@ export function SessionHostDownBanner({ host, label }: { host: string; label: st
   // Held until the host is connected again: a re-dial in flight reads as no problem for its
   // first half minute (no failure recorded yet), and the notice must not blink off meanwhile.
   const [held, setHeld] = useState(false);
-  useEffect(() => {
+  useCommittedEffect(() => {
     if (showNow) setHeld(true);
     else if (connected || !status) setHeld(false);
   }, [showNow, connected, status]);

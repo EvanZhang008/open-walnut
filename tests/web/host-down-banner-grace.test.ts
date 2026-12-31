@@ -9,6 +9,7 @@
  *   - a drop that is back within the grace never shows it;
  *   - a failed or switched-off host shows it at once;
  *   - once shown, it stays until the host is connected again;
+ *   - a drop first read in a draw React dropped shows it as any other does (useCommittedEffect.ts);
  *   - every kind of host problem is classified (a new one fails here until it is).
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,6 +18,7 @@ import path from 'node:path'
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import { mountForDrops } from './helpers/dropped-draw'
 import type { HostStatus } from '../../web/src/api/hosts'
 
 const state = vi.hoisted(() => ({ current: undefined as unknown }))
@@ -91,6 +93,23 @@ describe('the host-down notice waits out a short drop', () => {
     expect(shown()).toBe(true)
     await show({ ...up, at: Date.now() })
     expect(shown()).toBe(false)
+  })
+
+  it('a drop first read in a draw React dropped still shows it after the grace, and takes it away once connected', async () => {
+    let out: unknown = null
+    state.current = up
+    const at = mountForDrops(() => { out = SessionHostDownBanner({ host: 'devbox', label: 'Dev box' }) })
+    state.current = reconnecting(T0)
+    at.dropped()
+    at.drawn()
+    expect(out).toBeNull()
+    await advance(HOST_DOWN_GRACE_MS + 100)
+    expect(out, 'shown after the grace').not.toBeNull()
+    state.current = { ...up, at: Date.now() }
+    at.dropped()
+    at.drawn()
+    expect(out, 'gone once connected').toBeNull()
+    at.unmount()
   })
 
   it('a drop that reads as a dial with no failure yet shows it once the grace has passed since the drop', async () => {
