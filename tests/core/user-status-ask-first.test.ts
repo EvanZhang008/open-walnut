@@ -49,6 +49,7 @@ const WAIT_SOURCES: Record<string, Partial<UserStatusInput>> = {
   autoRetryAt: { processStatus: 'error', errorMessage: 'overloaded', autoRetryAt: later(60_000) },
   restartLoss: { restartLoss: { state: 'resuming' } },
   hostDown: { hostDown: 'box-one' },
+  podWaking: { podWaking: 'It is starting.' },
   undeliveredMessage: { undeliveredMessage: 'Not delivered: the host is away' },
   hasLeader: { hasLeader: true },
   processStatus: { processStatus: 'stopped' },
@@ -62,6 +63,7 @@ const WAIT_SOURCES: Record<string, Partial<UserStatusInput>> = {
 
 /** Inputs that are no wait of their own, or read before any ask by design, and why. */
 const NOT_A_WAIT: Record<string, string> = {
+  hostDownWhy: 'the words of a hostDown, never read without it',
   phase: 'the phase is crossed below',
   status: 'done is Done, whatever it asks',
   hasSession: 'set on every case',

@@ -50,6 +50,7 @@ const MACHINE_WAITS: Record<string, UserStatusInput> = {
   restartLoss: { ...base, processStatus: 'stopped', restartLoss: { state: 'queued', cause: 'server_restart' } },
   infraStop: { ...base, processStatus: 'error', errorKind: 'infra', errorReason: 'server_restart' },
   hostDown: { ...base, processStatus: 'running', hostDown: 'dev-host' },
+  podWaking: { ...base, processStatus: 'stopped', podWaking: 'It is starting.' },
   startQueue: { ...base, hasSession: false, startQueue: { host: 'dev-host', reason: 'no free slot' } },
   autoRetry: { ...base, phase: 'NEED_ACTION', processStatus: 'error', errorMessage: 'overloaded', autoRetryAt: '2026-11-28T04:05:00Z' } as UserStatusInput,
 };
@@ -83,6 +84,7 @@ const NIGHT: string[][] = [
   ['W', 'M:endpoint', 'W', 'M:hostDown', 'W'],
   ['WO', 'M:hostDown', 'W', 'Wait'],
   ['WO', 'M:hostDown', 'W', 'Wait'],
+  ['WL', 'M:podWaking', 'W', 'WL'],
 ];
 
 const statusOf = (step: string): UserStatus => step.startsWith('M:') ? machine(step.slice(2)) : STATUS[step]!;
