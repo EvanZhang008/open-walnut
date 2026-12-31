@@ -89,8 +89,8 @@ describe('a file part written over a host link goes as paced slices', () => {
     expect(g.takes.reduce((a, b) => a + b, 0)).toBe(data.length)
   })
 
-  it('a small file someone waits for goes before an update\'s small pieces and a bigger file\'s slices, however many wait', async () => {
-    const pacer = createUploadPacer({ bytesPerSec: 64 * 1024, burstBytes: LINK_SLICE_MIN_BYTES })
+  it('a file someone waits for, whole or in many slices, goes before an update\'s small pieces and a bigger file\'s slices, however many wait', async () => {
+    const pacer = createUploadPacer({ bytesPerSec: 1024 * 1024, burstBytes: LINK_SLICE_MIN_BYTES })
     const pace: LinkPace = { pacer, rate: 64 * 1024 }
     const order: string[] = []
     const send = async (p: Record<string, unknown>) => { order.push(String(p.path)); return { ok: true, done: p.final === true } }
@@ -98,12 +98,20 @@ describe('a file part written over a host link goes as paced slices', () => {
       const data = crypto.randomBytes(size)
       return sendWritePartPaced({ path: name, offset: 0, data, final: true, size, sha256: sha(data), ...mark }, send, pace)
     }
-    // A host update goes up as whole files of about 30 KB; one bigger file is marked too, and still waits its turn.
+    // A host update goes up as whole files of about 30 KB; a bigger file no one marked waits its turn too.
     const bulk = Array.from({ length: 30 }, (_, i) => file(`piece-${i}`, 29_000).catch(() => null))
-    bulk.push(file('marked-big', 6 * LINK_SLICE_MIN_BYTES, { [SMALL_FIRST]: true }).catch(() => null))
+    bulk.push(file('big', 6 * LINK_SLICE_MIN_BYTES).catch(() => null))
     await file('small', 1_000, { [SMALL_FIRST]: true })
     // One slice had the full bucket; the small file waited for its own bytes, not for the pieces before it.
     expect(order.indexOf('small')).toBeLessThanOrEqual(2)
+    // Twenty slices: between them the update keeps its share, one piece for every eight.
+    const before = order.length
+    await file('middle', 20 * LINK_SLICE_MIN_BYTES, { [SMALL_FIRST]: true })
+    const since = order.slice(before)
+    expect(since.filter((n) => n === 'middle')).toHaveLength(20)
+    const others = since.length - 20
+    expect(others).toBeGreaterThanOrEqual(2)
+    expect(others).toBeLessThanOrEqual(5)
     pacer.drop('the test ended')
     await Promise.all(bulk)
   })

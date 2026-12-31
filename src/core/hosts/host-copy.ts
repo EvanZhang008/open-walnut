@@ -75,6 +75,8 @@ export const MAX_SLOW_COPIES = 16
 /** Of those, one caller's: a batch to one stalled host leaves room for the others' slow copies. */
 export const MAX_SLOW_PER_CALLER = 4
 const COPY_MAX_MS = 60 * 60_000
+/** A copy up to this goes up before the bulk uploads (a host's update of about 40 MB): someone waits for it. Most copies are. */
+export const SMALL_COPY_BYTES = 8 * 1024 * 1024
 /** A copy of which nothing went for this long (no slice of a part, link-upload-pace.ts) ends itself and says so. Awake time only. */
 const COPY_STALL_MS = 10 * 60_000
 /** A copy's answer stays readable this long after it ended. */
@@ -498,7 +500,7 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
     // Once more now (the target lock and the imports took time), then before every part.
     gate()
     const r = await relayFile(job.fromHost, job.from, job.toHost, job.to, {
-      size, smallFirst: true, chunkBytes: tuning.chunkBytes, signal: abort.signal, gate,
+      size, smallFirst: size <= SMALL_COPY_BYTES, chunkBytes: tuning.chunkBytes, signal: abort.signal, gate,
       finalPartTimeoutMs: FINAL_PART_BASE_MS + Math.ceil(size / FINAL_PART_BYTES_PER_S) * 1000,
       onProgress: (p) => { job.sent = p.sent; moved() },
     })

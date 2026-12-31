@@ -70,6 +70,26 @@ describe('createUploadPacer', () => {
     expect(p.queuedBytes).toBe(0)
   })
 
+  it('big takes that go first leave the others a share of the bytes, not only of the turns', async () => {
+    const c = clock()
+    const p = createUploadPacer({ bytesPerSec: 1000, burstBytes: 100, ...c })
+    const done: string[] = []
+    void p.take(100).then(() => done.push('a'))
+    for (let i = 0; i < 5; i++) void p.take(10).then(() => done.push('other'))
+    for (let i = 0; i < 6; i++) void p.take(100, true).then(() => done.push('first'))
+    await c.advance(2_000)
+    expect(done.slice(0, 7)).toEqual(['a', 'first', 'other', 'first', 'other', 'first', 'other'])
+    expect(done).toHaveLength(12)
+    // One take of 1000 is owed for: all the others go before the next first one.
+    done.length = 0
+    void p.take(100).then(() => done.push('a'))
+    for (let i = 0; i < 5; i++) void p.take(10).then(() => done.push('other'))
+    void p.take(1_000, true).then(() => done.push('first'))
+    void p.take(10, true).then(() => done.push('next'))
+    await c.advance(3_000)
+    expect(done).toEqual(['a', 'first', 'other', 'other', 'other', 'other', 'other', 'next'])
+  })
+
   it('a take bigger than the bucket waits for a full one, and the next waits off its debt', async () => {
     const c = clock()
     const p = createUploadPacer({ bytesPerSec: 1000, burstBytes: 1000, ...c })

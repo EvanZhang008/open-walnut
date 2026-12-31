@@ -17,10 +17,10 @@
  * (a `gap` names what the host holds, as a whole part's would). With no host link to yield to the
  * pace is off and a part goes whole, as before. WALNUT_UPLOAD_YIELD=0 turns this off with the rest.
  *
- * A small file whole (SMALL_FILE_BYTES) whose sender marks it SMALL_FIRST goes before the takes of the
- * others. 2026-12-31: after a deploy about 17 hosts took a 40 MB update each while the pace stood at
- * 8 KB/s, and a copy of 1 KB waited behind them for up to 200 s. Only marked: an update goes up as
- * files of about 30 KB itself, so by size alone it would go first too.
+ * A part of a file its sender marks SMALL_FIRST (host_copy: a file of a few MB) goes before the takes of
+ * the others, which keep a share (upload-pacer.ts). 2026-12-31: after a deploy about 17 hosts took a 40 MB
+ * update each while the pace stood at 8 KB/s, and a copy of 1 KB waited behind them for up to 200 s. Only
+ * marked: an update goes up as files of about 30 KB itself, so by size alone it would go first too.
  *
  * The pace is held while parts keep coming and LINK_LINGER_MS after the last, so a run of parts
  * keeps what it learned instead of starting low again at every part.
@@ -32,9 +32,7 @@ import { sharedUploadYield, type UploadYield } from './upload-yield.js'
 export const LINK_SLICE_MIN_BYTES = 16 * 1024
 /** The largest: a daemon frame's cap for an upload part (ssh-upload-budget.ts MAX_UPLOAD_FRAME_BYTES). */
 export const LINK_SLICE_MAX_BYTES = 1024 * 1024
-/** A marked part that is a whole file of at most this goes before the takes of the others. */
-export const SMALL_FILE_BYTES = 64 * 1024
-/** Marks a part of a file someone waits for (host_copy). A symbol: JSON never carries it to the host. */
+/** Marks a part of a small file someone waits for (host_copy): it goes before the takes of the others. A symbol: JSON never carries it to the host. */
 export const SMALL_FIRST: unique symbol = Symbol('small-file-first')
 /**
  * What its sender still says of a part that waits at the pace. `signal` ends the wait with its reason and
@@ -202,7 +200,7 @@ export async function sendWritePartPaced(
 ): Promise<Reply> {
   const data = partBytes(params)
   const offset = params.offset
-  const small = (params as { [SMALL_FIRST]?: unknown })[SMALL_FIRST] === true && offset === 0 && data !== null && data.length <= SMALL_FILE_BYTES && shape.ends(params, data.length)
+  const small = (params as { [SMALL_FIRST]?: unknown })[SMALL_FIRST] === true
   const guard = (params as { [PART_GUARD]?: PartGuard })[PART_GUARD]
   const take = async (n: number): Promise<void> => {
     const turn = pace.pacer.take(Math.max(1, Math.ceil(n * wireFactor())), small)

@@ -46,7 +46,7 @@ export interface UploadPacerOptions {
 
 interface Waiter { bytes: number; first: boolean; resolve: () => void; reject: (err: Error) => void }
 
-/** How many `first` takes may go in a row while another take waits. */
+/** While another take waits, `first` takes go until they are this many in a row, or this many times its bytes. */
 export const FIRST_IN_A_ROW = 8
 
 /** The window recentBytesPerSec reads, and its buckets. */
@@ -74,12 +74,13 @@ export function createUploadPacer(opts: UploadPacerOptions): UploadPacer {
   const waiting: Waiter[] = []
   /** `first` takes that went since another one did. */
   let firstsGone = 0
+  let firstBytesGone = 0
   /** The take that goes next: the earliest `first` one, unless enough of them went in a row. */
   const nextUp = (): number => {
     const first = waiting.findIndex((w) => w.first)
     const other = waiting.findIndex((w) => !w.first)
     if (first < 0 || other < 0) return 0
-    return firstsGone < FIRST_IN_A_ROW ? first : other
+    return firstsGone < FIRST_IN_A_ROW && firstBytesGone < FIRST_IN_A_ROW * waiting[other].bytes ? first : other
   }
   const recent: Array<{ t: number; n: number }> = []
 
@@ -114,6 +115,9 @@ export function createUploadPacer(opts: UploadPacerOptions): UploadPacer {
       if (limits && tokens < need(waiting[i].bytes)) return
       const [w] = waiting.splice(i, 1)
       firstsGone = w.first ? firstsGone + 1 : 0
+      // What a big first take went over its share is owed: more of the others go after it. Nothing is owed to no one.
+      if (!waiting.some((x) => !x.first)) firstBytesGone = 0
+      else firstBytesGone = w.first ? firstBytesGone + w.bytes : Math.max(0, firstBytesGone - FIRST_IN_A_ROW * w.bytes)
       queued -= w.bytes
       pass(w)
     }
