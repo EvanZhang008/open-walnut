@@ -829,9 +829,10 @@ walnut tools call subagent_run '{"host":"clouddev","prompt":"Run tests/e2e/brows
   The user sees its conversation, and can write to it, in your Background tasks panel.
 - **With `host`**, Walnut copies your work there (your folder's git repository: commits,
   uncommitted changes and untracked files; `"cwd":"/abs/path"` names another folder, such
-  as a clone in your task directory). Files it puts in its out folder or names by absolute
-  path come back into `$WALNUT_TASK_DIR/subagents/<id>/` (`files` lists them). The copy is
-  removed when it is closed, so ask it to return a change as a patch file. The first use
+  as a clone in your task directory). Only what it puts in its out folder comes back, into
+  `$WALNUT_TASK_DIR/subagents/<id>/` (`files` lists it): ask for the video, the report or a
+  patch of its change there. A path its answer names stays on that host and is listed under
+  the answer; `host_copy` fetches one you need. The copy is removed when it is closed. The first use
   of a host other than yours asks the user for this task's grant there, the one
   `host_exec` uses. `task_move` is only for moving the whole task when the user asks.
 

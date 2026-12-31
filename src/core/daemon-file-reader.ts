@@ -745,11 +745,11 @@ export class DaemonFileReader implements SessionFileReader {
    * the flag and return entries without size — callers must treat a missing
    * size as "unknown, assume changed".
    */
-  async listDirDetailed(remotePath: string): Promise<Array<{ name: string; type: string; size?: number; mtimeMs?: number }>> {
+  async listDirDetailed(remotePath: string): Promise<Array<{ name: string; type: string; symlink?: boolean; size?: number; mtimeMs?: number }>> {
     const conn = await this.readLink()
     const result = await conn.send('fs.ls', { path: remotePath, detail: true })
     if (!result.ok) return []
-    return result.entries as Array<{ name: string; type: string; size?: number; mtimeMs?: number }>
+    return result.entries as Array<{ name: string; type: string; symlink?: boolean; size?: number; mtimeMs?: number }>
   }
 
   /**

@@ -93,7 +93,7 @@ export interface LightSubagentRun {
   error?: string
   errorCode?: string
   warnings: string[]
-  /** A run on another host: the files it named, copied back to the parent's host, and what of the parent's work it got. */
+  /** A run on another host: its out folder's files, copied back to the parent's host, and what of the parent's work it got. */
   files: ReturnedFile[]
   work: string[]
   stoppedBy?: string

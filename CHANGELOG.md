@@ -8,6 +8,9 @@ breaking changes).
 
 ### Changed
 
+- A subagent on another host (`subagent_run` with `host`) brings back only the files it puts in its
+  out folder. A path its answer only names stays on that host and is listed there; `host_copy`
+  fetches one. Links in the out folder are not followed.
 - A new Codex session no longer starts with full access when you never chose a permission: it writes
   inside its folder and asks for the rest. This also applies after an upgrade; sessions you already
   have keep the permission they run with. To have full access again, pick Full access beside the

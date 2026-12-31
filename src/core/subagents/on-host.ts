@@ -13,9 +13,11 @@
  * since nobody watches this session).
  *
  * On another host than the caller's (`spec.away`) it works in a copy of the caller's work
- * there (work-copy.ts); the files it names (its out folder, absolute paths in its answer)
- * are copied back into the caller's task directory with host_copy's own job, and the copy,
- * the session and its transcript are removed when it ends, however it ends.
+ * there (work-copy.ts); the files it put in its out folder, and only those, are copied back
+ * into the caller's task directory with host_copy's own job, and the copy, the session and
+ * its transcript are removed when it ends, however it ends. A path its answer only mentions is
+ * listed under the answer and copies nothing: saying where a file is must not move it off its
+ * host, which may be the one place it is allowed to be.
  */
 import crypto from 'node:crypto'
 import { turnAnswer } from '../sessions/turn-answer.js'
@@ -31,12 +33,14 @@ const LOCAL = '__local__'
 export { SUBAGENT_LANE_PREFIX }
 /** What comes back of one run at most. */
 const MAX_FILES = 20
+/** How deep its out folder is read (a test runner's own folders of results, put there whole). */
+const MAX_OUT_DEPTH = 6
+/** At most this many files of it are looked at (each is one row of a listing, so it only bounds a runaway). */
+const MAX_OUT_LOOKED = 2_000
 const MAX_TOTAL_BYTES = 4 * 1024 ** 3
 const COPY_WAIT_MS = 60_000
 /** Copying back stops this long before the run's own limit. */
 const COPY_MARGIN_MS = 20_000
-/** Two hosts' clocks may differ this much: a file written in the run's first moments still counts as its own. */
-const CLOCK_SLACK_MS = 2 * 60_000
 const PROGRESS_TEXT_MAX = 20_000
 
 /** The modes that never wait on a person: the subagent runs in the caller's when it is one. */
@@ -91,8 +95,8 @@ export function subagentPreamble(o: { host: string; copy: WorkCopy | null }): st
   if (o.copy) {
     lines.push(`You work in a copy of its work, set up for you here: ${o.copy.cwd}.`)
     for (const l of o.copy.lines) lines.push(`- ${l}`)
-    lines.push(`Put every file the session should get back (videos, screenshots, logs, reports) in ${o.copy.outDir}, or name its absolute path in your answer: `
-      + 'those files are copied back to it. Everything here, this copy included, is removed when you end, so commit nothing you need to keep: describe the change in your answer instead.')
+    lines.push(`Put every file the session should get back (videos, screenshots, logs, reports) in ${o.copy.outDir}: `
+      + 'what is in that folder is copied to its machine, and nothing else is. A path in your answer copies nothing, so a file that must stay on this machine stays out of that folder. Everything here, this copy included, is removed when you end, so commit nothing you need to keep: describe the change in your answer instead.')
   }
   return lines.join('\n')
 }
@@ -208,7 +212,7 @@ export class SubagentSession {
     if (this.hearSub) { (await import('../event-bus.js')).bus.unsubscribe(this.hearSub); this.hearSub = null }
   }
 
-  /** One turn: the first prompt, or a later message. Its answer, with the files it named copied back. */
+  /** One turn: the first prompt, or a later message. Its answer, with its out folder's files copied back. */
   async turn(prompt: string, t: SubagentTurnSpec): Promise<LightRunResult> {
     if (this.closing) throw new LightSubagentError('stopped', 'This subagent was closed', 409)
     const spec = this.spec
@@ -326,7 +330,7 @@ export class SubagentSession {
     })
   }
 
-  /** A turn's answer, with the files it named copied back. */
+  /** A turn's answer, with its out folder's files copied back. */
   private async finish(answer: string, t: SubagentTurnSpec, work: string[]): Promise<LightRunResult> {
     const spec = this.spec
     const files = this.copy && spec.away ? await bringBack(spec, this.copy, answer, { used: this.used, returned: this.returned, deadlineAt: t.deadlineAt, signal: t.signal }) : { files: [], notes: [] }
@@ -606,9 +610,62 @@ export function freeName(name: string, used: Set<string>): string {
 /** What a subagent's turns share when they bring files back: the names used in the caller's folder, and what came back already. */
 interface BringBackState { used: Set<string>; returned: Map<string, string>; deadlineAt: number; signal: AbortSignal }
 
+/** The first few of a list of paths, and how many more there are: a note stays a line. */
+function firstOf(paths: string[]): string {
+  return `${paths.slice(0, 5).join(', ')}${paths.length > 5 ? ` and ${paths.length - 5} more` : ''}`
+}
+
+interface OutFile { from: string; size: number; key: string }
+
 /**
- * The files the run named, copied back into the caller's task directory: everything in its
- * out folder (two levels deep), and every absolute path its answer names that is a file there.
+ * The files of the run's out folder, the ones at its top first (a report's own folder of assets
+ * must not take the place of the video beside it). A link is not followed: what it reaches is
+ * outside the folder, and putting a file in it is the only consent to copy. What could not be
+ * read is a note, since the folder is removed when the subagent closes.
+ */
+async function outFiles(reader: import('../daemon-file-reader.js').DaemonFileReader, copy: WorkCopy, notes: string[]): Promise<OutFile[]> {
+  const files: OutFile[] = []
+  const links: string[] = [], deep: string[] = [], unread: string[] = []
+  // A listing that failed reads as empty: the strict one tells them apart.
+  const list = async (dir: string) => {
+    const entries = await reader.listDirDetailed(dir)
+    if (entries.length || !(await reader.listDirStrict(dir)).length) return entries
+    const again = await reader.listDirDetailed(dir)
+    if (!again.length) throw new Error('its listing failed')
+    return again
+  }
+  // The out folder itself, swapped for a link, would list another folder's files as its own.
+  const own = (await list(path.posix.dirname(copy.outDir)).catch(() => [])).find((e) => e.name === path.posix.basename(copy.outDir))
+  if (own?.type !== 'dir' || own.symlink) {
+    notes.push(`Nothing was copied back: ${copy.outDir} on ${copy.host} ${own?.symlink ? 'is a link now, not the folder Walnut made' : 'could not be read'}.`)
+    return files
+  }
+  const dirs = [{ dir: copy.outDir, depth: 0 }]
+  for (let next = dirs.shift(); next; next = dirs.shift()) {
+    const { dir, depth } = next
+    try {
+      for (const e of await list(dir)) {
+        const p = `${dir}/${e.name}`
+        if (e.symlink) links.push(p)
+        else if (e.type === 'dir' && depth >= MAX_OUT_DEPTH) deep.push(p)
+        else if (e.type === 'dir') dirs.push({ dir: p, depth: depth + 1 })
+        else if (e.type !== 'file' || e.size === undefined) unread.push(p)
+        else files.push({ from: p, size: e.size, key: `${e.size}:${e.mtimeMs ?? ''}` })
+      }
+    } catch (err) {
+      notes.push(`${dir} on ${copy.host} could not be read, so nothing of it came back: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    if (files.length > MAX_OUT_LOOKED) { notes.push(`${copy.outDir} holds more than ${MAX_OUT_LOOKED} files: the rest were not looked at.`); break }
+  }
+  if (links.length) notes.push(`Not copied back, a link (only files put in the out folder itself are copied): ${firstOf(links)}.`)
+  if (deep.length) notes.push(`Not copied back, more than ${MAX_OUT_DEPTH} folders deep: ${firstOf(deep)}.`)
+  if (unread.length) notes.push(`Not copied back, could not be read as a file: ${firstOf(unread)}.`)
+  return files
+}
+
+/**
+ * The files of the run's out folder, copied back into the caller's task directory. Any other path
+ * its answer names, the run's own copy included, stays where it is and is listed with its host.
  * A file that could not come back is a note, never a failure of the run.
  */
 async function bringBack(spec: LightRunSpec, copy: WorkCopy, answer: string, o: BringBackState): Promise<{ files: ReturnedFile[]; notes: string[] }> {
@@ -616,49 +673,42 @@ async function bringBack(spec: LightRunSpec, copy: WorkCopy, answer: string, o: 
   const notes: string[] = []
   const { DaemonFileReader } = await import('../daemon-file-reader.js')
   const reader = new DaemonFileReader(copy.host)
-  const named: string[] = []
-  const walk = async (dir: string, depth: number) => {
-    const entries = await reader.listDirDetailed(dir).catch(() => [])
-    for (const e of entries) {
-      const p = `${dir}/${e.name}`
-      if (e.type === 'dir' && depth < 2) await walk(p, depth + 1)
-      else if (e.type === 'file') named.push(p)
-    }
-  }
-  await walk(copy.outDir, 0)
-  // Only what the run made: a file in its own folder, or one elsewhere written since it started
-  // (a screenshot in /tmp). Any other path the answer names stays where it is, named.
-  const outside: string[] = []
-  // The target's own clock: its out folder was made right before the run began.
-  const since = ((await reader.stat(copy.outDir).catch(() => null))?.mtimeMs ?? spec.startedAt ?? Date.now()) - CLOCK_SLACK_MS
-  for (const p of pathsNamed(answer).map((x) => inRunDir(x, copy.runDir))) {
-    if (named.includes(p)) continue
-    if (p.startsWith(`${copy.runDir}/`)) { named.push(p); continue }
-    const st = await reader.stat(p).catch(() => null)
-    if (st && st.mtimeMs >= since) named.push(p)
-    else if (st) outside.push(p)
-  }
-  if (outside.length) notes.push(`Not copied back (outside the run's own folder, and not written by it): ${outside.slice(0, 5).join(', ')}${outside.length > 5 ? ', ...' : ''}.`)
-  if (named.length === 0) return { files: [], notes }
-  const { probe } = await import('../hosts/host-copy-paths.js')
-  const found: Array<{ from: string; size: number; key: string }> = []
-  let total = 0
+  const put = await outFiles(reader, copy, notes)
+  // The run's folder and its copy themselves are no file anyone fetches.
+  const mentioned: string[] = []
+  const named = pathsNamed(answer).map((x) => inRunDir(x, copy.runDir).replace(/\/+$/, ''))
   for (const p of named) {
-    if (found.length >= MAX_FILES) { notes.push(`More than ${MAX_FILES} files were named: the rest stayed and were removed with the copy.`); break }
-    const at = await probe(copy.host, p).catch(() => ({ at: 'missing' as const, size: undefined }))
-    if (at.at !== 'file' || at.size === undefined) continue
-    // A file an earlier turn brought back, unchanged since: not copied again.
-    const key = `${at.size}:${(await reader.stat(p).catch(() => null))?.mtimeMs ?? ''}`
-    if (o.returned.get(p) === key) continue
-    if (total + at.size > MAX_TOTAL_BYTES) { notes.push(`${p} was not copied back: over ${MAX_TOTAL_BYTES / 1024 ** 3} GB in all.`); continue }
-    total += at.size
-    found.push({ from: p, size: at.size, key })
+    if (mentioned.includes(p) || p === copy.runDir || p === copy.cwd || p === copy.outDir || p.startsWith(`${copy.outDir}/`)) continue
+    if (await reader.stat(p).catch(() => null)) mentioned.push(p)
   }
+  if (mentioned.length) {
+    const own = mentioned.some((p) => p.startsWith(`${copy.runDir}/`))
+    notes.push(`Named in the answer, not copied. On ${copy.host}: ${mentioned.slice(0, MAX_FILES).join(', ')}${mentioned.length > MAX_FILES ? `, and ${mentioned.length - MAX_FILES} more` : ''}. `
+      + `If you need one here and it may leave that machine, host_copy fetches it${own ? ` (what is under ${copy.runDir} goes when the subagent closes)` : ''}.`)
+  }
+  const found: OutFile[] = []
+  let total = 0
+  // A file an earlier turn brought back, unchanged since, is not copied again and takes no place.
+  const fresh = put.filter((f) => o.returned.get(f.from) !== f.key)
+  for (const [i, f] of fresh.entries()) {
+    if (found.length >= MAX_FILES) {
+      const rest = fresh.slice(i).map((x) => x.from)
+      notes.push(`Not copied back, over ${MAX_FILES} files in one answer: ${firstOf(rest)} (on ${copy.host} until it closes; host_copy fetches one).`)
+      break
+    }
+    if (total + f.size > MAX_TOTAL_BYTES) { notes.push(`${f.from} was not copied back: over ${MAX_TOTAL_BYTES / 1024 ** 3} GB in all.`); continue }
+    total += f.size
+    found.push(f)
+  }
+  // Its answer says a file is in the out folder, and nothing came of it: said, or it goes with the copy unseen.
+  const known = [...put.map((f) => f.from), ...o.returned.keys()]
+  const absent = [...new Set(named.filter((p) => p.startsWith(`${copy.outDir}/`) && !known.some((k) => k === p || k.startsWith(`${p}/`)) && !notes.some((n) => n.includes(p))))]
+  if (absent.length) notes.push(`Named in the answer as in its out folder, but no file was found there: ${firstOf(absent)}.`)
   if (found.length === 0) return { files: [], notes }
-  if (!spec.parentTaskId) return { files: [], notes: [`${found.length} file(s) were named, but the calling session has no task directory to copy them into.`] }
+  if (!spec.parentTaskId) return { files: [], notes: [...notes, `${found.length} file(s) were in its out folder, but the calling session has no task directory to copy them into.`] }
   const { taskDirForHost } = await import('../sessions/task-dir-place.js')
   const taskDir = await taskDirForHost(spec.parentTaskId, fromHost)
-  if (!taskDir) return { files: [], notes: [`${found.length} file(s) were named, but the task directory on ${fromHost} is not known.`] }
+  if (!taskDir) return { files: [], notes: [...notes, `${found.length} file(s) were in its out folder, but the task directory on ${fromHost} is not known.`] }
   const dest = `${taskDir}/subagents/${spec.runId ?? spec.runtimeId}`
   await new DaemonFileReader(fromHost).ensureDir(dest)
   const { copyBetweenHosts, copyResult } = await import('../hosts/host-copy.js')

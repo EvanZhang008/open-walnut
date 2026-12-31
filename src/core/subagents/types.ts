@@ -88,7 +88,7 @@ export interface LightRunSpec {
   /**
    * Set when the run goes to another host than its parent's (`host`): it works there in a
    * copy of the parent's work at `fromCwd` on `fromHost` (work-copy.ts), as a session of
-   * its own (on-host.ts), and the files it names come back to the parent's task directory.
+   * its own (on-host.ts), and the files it puts in its out folder come back to the parent's task directory.
    */
   away?: { fromHost: string; fromCwd: string }
   /** With `away`: reads the caller's grant on that host again; throws once the user revoked it. Called right before the session starts there. */
@@ -104,7 +104,7 @@ export interface LightRunResult {
   tokens?: number
   /** Things the run went on without (an effort the engine does not offer). */
   warnings: string[]
-  /** A run on another host: the files it named, copied back (`to` is on the parent's host). */
+  /** A run on another host: its out folder's files, copied back (`to` is on the parent's host). */
   files?: ReturnedFile[]
   /** A run on another host: what of the parent's work it got, and what was left behind there. */
   work?: string[]

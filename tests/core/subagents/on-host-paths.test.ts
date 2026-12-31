@@ -1,4 +1,4 @@
-/** The files a subagent's answer names (core/subagents/on-host.ts), and the names they come back under. */
+/** The paths a subagent's answer names (core/subagents/on-host.ts), and the names its files come back under. */
 import { describe, it, expect } from 'vitest'
 import { pathsNamed, freeName, subagentMode, inRunDir } from '../../../src/core/subagents/on-host.js'
 

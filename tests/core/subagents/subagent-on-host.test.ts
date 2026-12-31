@@ -40,6 +40,8 @@ const W = vi.hoisted(() => {
     removed: [] as Array<{ host: string; path: string }>,
     /** Its owner does not confirm the CLI ended (terminateSession's 'pending'). */
     stopUnconfirmed: false,
+    /** A folder whose listing fails, as when the host's link drops. */
+    unreadable: '',
     /** Messages sent into a session after its start (a follow-up turn), and what the fake session does with one. */
     sends: [] as Array<{ sid: string; text: string }>,
     delivered: [] as Array<{ sid: string; text: string; messageId?: string; liveOnly?: boolean }>,
@@ -72,12 +74,16 @@ vi.mock('../../../src/core/daemon-file-reader.js', () => {
       constructor(private host: string) {}
       async ensureDir(p: string) { const f = expand(this.host, p); inRoot(f); (await import('node:fs')).mkdirSync(f, { recursive: true }) }
       async listDir(p: string) { return (await import('node:fs')).readdirSync(expand(this.host, p)) }
-      async listDirStrict(p: string) { return (await import('node:fs')).readdirSync(expand(this.host, p)) }
+      async listDirStrict(p: string) { if (W.unreadable && W.unreadable === expand(this.host, p)) throw new Error('the link dropped'); return (await import('node:fs')).readdirSync(expand(this.host, p)) }
       async listDirDetailed(p: string) {
         const nfs = await import('node:fs')
         const f = expand(this.host, p)
-        if (!nfs.existsSync(f)) return []
-        return nfs.readdirSync(f, { withFileTypes: true }).map((e) => ({ name: e.name, type: e.isDirectory() ? 'dir' : e.isFile() ? 'file' : 'other' }))
+        if (!nfs.existsSync(f) || W.unreadable === f) return []
+        // As fs-ls-core.ts answers: a link is followed for its type, and marked.
+        return nfs.readdirSync(f, { withFileTypes: true }).map((e) => {
+          const st = nfs.statSync(`${f}/${e.name}`, { throwIfNoEntry: false })
+          return { name: e.name, type: st?.isDirectory() ? 'dir' : st?.isFile() ? 'file' : 'other', ...(e.isSymbolicLink() ? { symlink: true } : {}), ...(st?.isFile() ? { size: st.size, mtimeMs: st.mtimeMs } : {}) }
+        })
       }
       async stat(p: string) {
         const nfs = await import('node:fs')
@@ -323,6 +329,13 @@ afterEach(async () => {
 })
 afterAll(() => { if (W.root.includes('walnut-subagent-host-')) fs.rmSync(W.root, { recursive: true, force: true }) })
 
+/** The out folder a run's first message names. */
+function outOf(start: Record<string, unknown>): string {
+  const out = /put every file .* in (\S+?): what is in that folder/i.exec(String(start.message))?.[1]
+  expect(out).toBeTruthy()
+  return out!
+}
+
 /** What a host holds of runs now: the transfers folder's entries, and Claude Code's own per-session files. */
 function cloudRunDirs(host = 'cloud'): string[] {
   const dir = path.join(W.homes[host]!, '.open-walnut-transfers')
@@ -350,19 +363,97 @@ async function runToEnd(prompt: string, more: { cwd?: string } = {}): Promise<Re
 }
 
 describe('subagent_run on another host', () => {
+  // A file may be allowed on its own host only: an answer that says where it is must not move it.
+  it('copies no file its answer only names, wherever the file is and whoever wrote it: it is listed with its host', async () => {
+    const old = path.join(W.root, 'elsewhere', 'old.txt')
+    const fresh = path.join(W.root, 'elsewhere', 'result.json')
+    write(old, 'PRIVATE old')
+    fs.utimesSync(old, new Date(Date.now() - 86_400_000), new Date(Date.now() - 86_400_000))
+    let inCopy = ''
+    behave = async (start) => {
+      inCopy = path.join(String(start.cwd), 'result-in-copy.json')
+      write(fresh, 'PRIVATE fresh')
+      write(inCopy, 'PRIVATE in the copy')
+      return `Done. Results: ${fresh} and ${inCopy}. I read ${old}. Nothing at ${path.join(W.root, 'elsewhere', 'missing.txt')}.`
+    }
+    const run = await runToEnd('Count the rows. Their content must not leave that machine.')
+    expect(run.status, run.error).toBe('completed')
+    expect(run.files).toEqual([])
+    // Not in the caller's task directory, nor anywhere else on its machine.
+    const here = tree(W.homes.__local__).filter((f) => fs.readFileSync(path.join(W.homes.__local__, f), 'utf8').includes('PRIVATE'))
+    expect(here).toEqual([])
+    expect(fs.existsSync(path.join(W.homes.__local__, 'tasks', taskId, 'subagents', run.id))).toBe(false)
+    const listed = run.answer!.split('[Walnut]')[1]!
+    expect(listed).toContain('not copied. On cloud:')
+    for (const p of [old, fresh, inCopy]) expect(listed).toContain(p)
+    expect(listed).not.toContain('missing.txt')
+    expect(listed).toContain('host_copy')
+  }, 90_000)
+
+  it('follows no link out of its out folder', async () => {
+    write(path.join(W.root, 'private', 'data.json'), 'PRIVATE')
+    behave = async (start) => {
+      const out = outOf(start)
+      write(path.join(out, 'count.txt'), '3 rows')
+      fs.symlinkSync(path.join(W.root, 'private'), path.join(out, 'folder'))
+      fs.symlinkSync(path.join(W.root, 'private', 'data.json'), path.join(out, 'one.json'))
+      return 'Done.'
+    }
+    const run = await runToEnd('Count the rows.')
+    expect(run.status, run.error).toBe('completed')
+    expect(tree(path.join(W.homes.__local__, 'tasks', taskId, 'subagents', run.id))).toEqual(['count.txt'])
+    const note = run.answer!.split('\n').find((l) => l.includes('Not copied back, a link'))
+    for (const name of ['/folder', '/one.json']) expect(note).toContain(name)
+  }, 90_000)
+
+  it('copies nothing when its out folder was swapped for a link', async () => {
+    write(path.join(W.root, 'private', 'data.json'), 'PRIVATE')
+    behave = async (start) => {
+      const out = outOf(start)
+      fs.rmSync(out, { recursive: true, force: true })
+      fs.symlinkSync(path.join(W.root, 'private'), out)
+      return 'Done.'
+    }
+    const run = await runToEnd('Count the rows.')
+    expect(run.files).toEqual([])
+    expect(run.answer).toContain('is a link now, not the folder Walnut made')
+  }, 90_000)
+
+  it('brings back the file at the top before a report\'s assets, and names what stayed', async () => {
+    behave = async (start) => {
+      const out = outOf(start)
+      for (let i = 0; i < 25; i++) write(path.join(out, 'a-report', 'data', `${i}.txt`), String(i))
+      write(path.join(out, 'video.mp4'), 'mp4 bytes')
+      return `Video: ${path.join(out, 'video.mp4')}, log: ${path.join(out, 'forgotten.log')}`
+    }
+    const run = await runToEnd('Run the spec.')
+    expect(run.files).toHaveLength(20)
+    expect(run.files.map((f) => path.basename(f.to))).toContain('video.mp4')
+    expect(run.answer).toContain('over 20 files in one answer')
+    expect(run.answer).toMatch(/no file was found there: \S+forgotten\.log/)
+  }, 90_000)
+
+  it('says so when the out folder cannot be read', async () => {
+    behave = async (start) => {
+      W.unreadable = outOf(start)
+      write(path.join(W.unreadable, 'video.mp4'), 'mp4 bytes')
+      return 'Done.'
+    }
+    try {
+      const run = await runToEnd('Run the spec.')
+      expect(run.files).toEqual([])
+      expect(run.answer).toContain('could not be read, so nothing of it came back: the link dropped')
+    } finally { W.unreadable = '' }
+  }, 90_000)
+
   it('works in a copy of the caller\'s work there, brings its files back, and leaves nothing behind', async () => {
-    // A file on the host the run did not make (written a day before it).
-    write(path.join(W.root, 'elsewhere', 'secret.txt'), 'not the run\'s')
-    fs.utimesSync(path.join(W.root, 'elsewhere', 'secret.txt'), new Date(Date.now() - 86_400_000), new Date(Date.now() - 86_400_000))
     const before = { files: tree(checkout), status: git(checkout, ['status', '--porcelain']), head: git(checkout, ['rev-parse', 'HEAD']) }
     behave = async (start) => {
-      const cwd = String(start.cwd)
-      const out = /put .* in (\S+?), or name/i.exec(String(start.message))?.[1]
-      expect(out).toBeTruthy()
-      write(path.join(out!, 'video.mp4'), 'mp4 bytes')
-      write(path.join(out!, 'shots', 'video.mp4'), 'a second video of the same name')
-      write(path.join(cwd, 'test-results', 'report.txt'), 'all green')
-      return `Passed. The report is ${path.join(cwd, 'test-results', 'report.txt')}. I also read ${path.join(W.root, 'elsewhere', 'secret.txt')}.`
+      const out = outOf(start)
+      write(path.join(out, 'video.mp4'), 'mp4 bytes')
+      write(path.join(out, 'shots', 'video.mp4'), 'a second video of the same name')
+      write(path.join(out, 'test-results', 'panel', 'chromium', 'report.txt'), 'all green')
+      return `Passed. The report is ${path.join(out, 'test-results', 'panel', 'chromium', 'report.txt')}.`
     }
     const run = await runToEnd('Run the panel spec in WebKit and return the video.')
     expect(run.status, run.error).toBe('completed')
@@ -381,8 +472,7 @@ describe('subagent_run on another host', () => {
     expect(run.files.map((f) => path.basename(f.to)).sort()).toEqual(['report.txt', 'video-2.mp4', 'video.mp4'])
     expect(run.answer).toContain('Files copied back to this machine')
     expect(run.answer).toContain(path.join(back, 'report.txt'))
-    // A file the answer names outside the run's own folder stays where it is, named.
-    expect(run.answer).toContain('Not copied back (outside the run\'s own folder, and not written by it)')
+    expect(run.answer).not.toContain('not copied')
 
     // Nothing of the run is left on the other host (its copy, Claude Code's files of its session), nor its packs here.
     expect(cloudRunDirs()).toEqual([])
@@ -404,7 +494,7 @@ describe('subagent_run on another host', () => {
     fs.rmSync(alias, { force: true })
     fs.symlinkSync(W.homes.cloud, alias)
     behave = async (start) => {
-      const out = /put .* in (\S+?), or name/i.exec(String(start.message))?.[1]!
+      const out = outOf(start)
       write(path.join(out, 'video.mp4'), 'mp4 bytes')
       const viaLink = out.replace(W.homes.cloud, alias)
       return `Video: ${path.join(out, 'video.mp4')} (also ${path.join(viaLink, 'video.mp4')}).`
@@ -569,9 +659,31 @@ describe('subagent_run on another host', () => {
     } finally { _setLightRunnerForTest(null) }
   })
 
+  it('a follow-up\'s new files come back though the first answer filled the out folder to its limit', async () => {
+    let out = ''
+    behave = async (start) => {
+      out = outOf(start)
+      for (let i = 0; i < 20; i++) write(path.join(out, `${i}.txt`), String(i))
+      return 'twenty'
+    }
+    W.onSend = (sid) => {
+      for (let i = 0; i < 5; i++) write(path.join(out, `new-${i}.txt`), String(i))
+      bus.emit(EventNames.SESSION_RESULT, { sessionId: sid, result: 'five more', isError: false }, ['main-ai'], { source: 'test' })
+    }
+    const run = await startLightSubagent(SID, { host: 'cloud', prompt: 'Start.' })
+    await waitLightSubagent(run, 60_000)
+    const { turn } = sendLightSubagent(SID, run.id, { message: 'Five more.' })
+    await waitLightSubagent(run, 60_000, turn)
+    expect(tree(path.join(W.homes.__local__, 'tasks', taskId, 'subagents', run.id))).toHaveLength(25)
+    expect(run.answer).not.toContain('Not copied')
+    markTold(run)
+    stopLightSubagent(SID, run.id, 'the test')
+    await lightSubagentSettled(run.id)
+  }, 90_000)
+
   it('stays open after its answer: a follow-up goes into the same session, keeps the copy, and answers; closing it then leaves nothing', async () => {
     behave = async (start) => {
-      const out = /put .* in (\S+?), or name/i.exec(String(start.message))?.[1]!
+      const out = outOf(start)
       write(path.join(out, 'first.txt'), 'turn 1')
       return 'first answer'
     }

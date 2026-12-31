@@ -33,9 +33,9 @@ defineOp({
       + 'gateway); background:true returns at once. An answer the call did not return comes into this session by itself, waking it '
       + 'if idle: carry on with other work, or ' + OWN_WAIT_TURN_END + '. subagent_send {id, message} tells it more; it closes '
       + 'after an idle hour, at subagent_stop, or when this session ends.',
-    'With `host`, Walnut copies your work there (the git repository of `cwd`: commits, uncommitted and untracked files); files '
-      + 'it puts in its out folder or names by absolute path come back under subagents/<id>/ in your task directory (`files`). The '
-      + 'copy goes when it closes: ask for a change as a patch. It needs this task\'s grant on that host, as host_exec does. '
+    'With `host`, Walnut copies your work there (the git repository of `cwd`: commits, uncommitted and untracked files). Only '
+      + 'its out folder comes back, under subagents/<id>/ in your task directory (`files`); a path it only names '
+      + 'stays there, listed (host_copy). The copy goes when it closes: ask for a change as a patch. It needs this task\'s grant on that host, as host_exec does. '
       + 'At most 4 answer at once per session; a turn stops at timeout_min (default 30).',
   ].join('\n\n'),
   input: {
