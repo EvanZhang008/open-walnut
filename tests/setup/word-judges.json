@@ -327,7 +327,6 @@
     "src/core/ask-decision.ts#answerContextOf same",
     "src/core/ask-decision.ts#sameDecisionWords floor",
     "src/core/ask-decision.ts#sameDecisionWords same",
-    "src/core/ask-repeat.ts#askAgainIfRepeat same",
     "src/core/decision-owner.ts#answeredWhereLeft same",
     "src/core/decision-owner.ts#named same",
     "src/core/human-inbox/letter-to-thread.ts#threadForUpdate same",
