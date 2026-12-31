@@ -17,6 +17,7 @@ import type { SessionSnapshot } from '../../providers/daemon-fold.js'
 import { classifyTurnError, parseTurnErrorLine } from '../../providers/daemon-core.js'
 import { sameStreamEpoch } from '../../providers/stream-epoch-core.js'
 import type { SessionRecord } from '../types.js'
+import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js'
 import { log } from '../../logging/index.js'
 
 /** An error result is one line of a few KB; its stream before it does not matter. */
@@ -60,9 +61,9 @@ export async function readTurnError(record: Pick<SessionRecord, 'claudeSessionId
     if (!part) throw new Error('no-stream-file')
     return parseTurnErrorLine(part.buf.toString('utf8').trimEnd().split('\n').pop() ?? '').text
   }
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('no answer in time')), READ_DEADLINE_MS) })
-  try { return await Promise.race([read(), late]) } finally { clearTimeout(timer) }
+  let timer: AwakeTimer | undefined
+  const late = new Promise<never>((_, reject) => { timer = setAwakeTimeout(() => reject(new Error('no answer in time')), READ_DEADLINE_MS) })
+  try { return await Promise.race([read(), late]) } finally { timer?.clear() }
 }
 
 /**
