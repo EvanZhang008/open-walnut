@@ -41,6 +41,7 @@ import { headerOf, topRooms } from './top-half';
 import { writes, writtenOn, type Written } from './top-written';
 import { floorBoxes, markOptional, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
 import { useAckStay } from '@/components/org/useAckStay';
+import { useAnswerHeld } from '@/components/org/answer-held';
 
 const NONE_UNDELIVERED: readonly UndeliveredAnswer[] = [];
 
@@ -675,7 +676,9 @@ const floats = new WeakMap<HTMLElement, HTMLElement>();
 function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered }: { task: Task; sessionId: string; actions: boolean; threadsOpen: boolean; float: boolean; undelivered: readonly UndeliveredAnswer[] }) {
   // His Acknowledge of the card above the chat greys it in place for the stay, as in a Threads list
   // (threads_ack_stays, useAckStay.tsx): one rule for every surface that draws thread cards.
-  const { state: threads, provide, greyed, refused } = useAckStay(useOrgThreads(task.id, true), `top:${task.id}`, { node: task.id, writers: { name: task.title, node: task.id }, drawnOnly: true });
+  // Under it, the row of a question he answers stays as drawn while another one comes beside it (answer-held.ts).
+  const answering = useAnswerHeld(useOrgThreads(task.id, true));
+  const { state: threads, provide, greyed, refused } = useAckStay(answering.state, `top:${task.id}`, { node: task.id, writers: { name: task.title, node: task.id }, drawnOnly: true });
   // One list and one clock for both: what the top shows and what the strip leaves to it.
   const { at, list: forHim } = useTopThreads(threads);
   // The card he greyed on show keeps its place through news of its node (top-onward.tsx useKeptOnShow).
@@ -705,7 +708,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   const moves: TopCursor = { ...paged, step: (to) => { if (room.current) holdHeight(room.current); paged.step(to); } };
   const { note, clear } = useOnwardOnceAnswered(list, moves, greyed, refused);
   const undeliveredHere = useShowUndelivered(undelivered, moves, useCardOver(sessionId));
-  const cursor: TopCursor = { ...moves, step: (to) => { clear(); moves.step(to); } };
+  const cursor: TopCursor = { ...moves, step: (to) => { clear(); answering.stepOn(); moves.step(to); } };
   // Nothing to show draws nothing: an empty first child would still move the chat under the glass header.
   if (!shown) return null;
   // Above the chat: a thread card's bubble shows its message there (thread-chat-beside.ts).
@@ -715,7 +718,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
       {items.length > 0 && (hidden
         ? <StripLine task={task} items={items} onShow={() => setHidden(false)} />
         : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => stripItems([it], list, at).length > 0} onHide={() => setHidden(true)} />)}
-      {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} note={note?.refused && list.some((x) => x.id === note.id) ? note : undeliveredNote(undelivered, list, moves.t?.id) ?? note} undelivered={undeliveredHere} list={list} at={at} cursor={cursor} decisions={actions && task.phase !== 'COMPLETE' ? all : []}
+      {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} note={note?.refused && list.some((x) => x.id === note.id) ? note : undeliveredNote(undelivered, list, moves.t?.id) ?? note} undelivered={undeliveredHere} list={list} at={at} cursor={cursor} live={answering.live} onStepOn={answering.stepOn} decisions={actions && task.phase !== 'COMPLETE' ? all : []}
         {...(turn.on ? { onUnfold: turn.back } : items.length > 0 ? { stripKey: <StripKey items={items} onShow={turn.take} /> } : {})} />)}
     </div>
     </ChatBeside.Provider>

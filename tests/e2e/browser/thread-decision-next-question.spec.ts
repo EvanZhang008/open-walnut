@@ -69,7 +69,7 @@ async function drawView(page: Page, view: View, task: string, sid: string, n: st
   if (!chat) {
     await page.setViewportSize(size)
     await isolateUiPrefs(page)
-    await pinPageFlags(page, PAGE_ON, [])
+    await pinPageFlags(page, [...PAGE_ON, 'threads_card_view'], [])
     await seedColumns(page, [sid])
     await loadHome(page)
     const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
@@ -190,8 +190,15 @@ for (const [i, [w, h, roomy]] of ROOMS.entries()) test(`above the chat, the ques
   await page.screenshot({ path: `${STILLS}/live-${w}x${h}-whole.png`, animations: 'disabled' })
 })
 
+/** Each question as the server keeps it: waiting, or how he answered it. */
+const kept = async (request: APIRequestContext, task: string, n: string) => {
+  const t = await stored(request, task, idOf(n)) as unknown as { messages: Array<{ replies?: Array<{ ask?: string; acted?: { how: string } }> }> }, all = t.messages.flatMap((m) => m.replies ?? [])
+  return [FIRST, SECOND].map((q) => all.filter((r) => r.ask === q.ask).map((r) => r.acted?.how ?? 'waits'))
+}
+const reads = (at: Locator) => at.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width].map(Math.round) })
+
 // The lead's real session, so his answer goes where it goes for him, and what the server keeps of both questions is read.
-for (const [i, [w, h]] of ROOMS.entries()) test(`above the chat, another question comes as he types and both wait: his words stay his answer to the first, ${w} x ${h}`, async ({ page, request }) => {
+for (const [i, [w, h]] of ROOMS.entries()) test(`above the chat, another question comes as he answers: the card stays on his, the bar says another waits, ${w} x ${h}`, async ({ page, request }) => {
   test.setTimeout(300_000)
   const n = `6${i}`, task = await leadOf(request, n)
   writeLeadThreads(home, task, [asking(n, FIRST, 15)])
@@ -205,34 +212,71 @@ for (const [i, [w, h]] of ROOMS.entries()) test(`above the chat, another questio
   await pickMode(page, panel, 'on')
   await closeMenus(page)
   const card = panel.getByTestId('top-thread').locator(`[data-thread-id="${idOf(n)}"]`).first()
-  const decision = card.locator('.org-thread-box-choices textarea'), left = card.locator('.org-thread-words-left'), field = left.locator('textarea'), more = panel.getByTestId('top-thread-more-asked')
-  /** Each question as the server keeps it: waiting, or how he answered it. */
-  const kept = async () => { const t = await stored(request, task, idOf(n)) as unknown as { messages: Array<{ replies?: Array<{ ask?: string; acted?: { how: string } }> }> }; const all = t.messages.flatMap((m) => m.replies ?? []); return [FIRST, SECOND].map((q) => all.filter((r) => r.ask === q.ask).map((r) => r.acted?.how ?? 'waits')) }
+  const field = card.locator('.org-thread-box-choices textarea'), more = panel.getByTestId('top-thread-more-asked')
   await expect(card).toContainText(FIRST.ask, { timeout: 60_000 })
-  await decision.click()
+  await field.click()
   await page.keyboard.type(WORDS)
   // He stops to think: longer than the caret is kept by his last letter (utils/composer-caret-keep.ts KEEP_MS).
   await page.keyboard.press('Shift', { delay: 2_500 })
+  await framesDrawn(page, 4)
+  const stood = await reads(field)
   await nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options })
-  expect(await kept(), 'the first question stays open beside the second').toEqual([['waits'], ['waits']])
+  expect(await kept(request, task, n), 'the first question stays open beside the second').toEqual([['waits'], ['waits']])
   await expect(more).toContainText('1 more waits on you', { timeout: 30_000 })
   await page.keyboard.type(MORE, { delay: 20 })
   await framesDrawn(page, 4)
   await page.screenshot({ path: `${STILLS}/both-${w}x${h}.png`, animations: 'disabled' })
-  // What he types on with is with the words before it, his caret too, and says which question it answers; the new one has the card, its field empty.
-  await expect(field).toHaveValue(WORDS + MORE)
+  // The question he answers, its options, his words and his caret: all where they were, and nothing of the other one.
+  const his = async () => {
+    await expect(field).toHaveValue(WORDS + MORE)
+    await expect(card).toContainText(FIRST.ask)
+    await expect(card.getByTestId('org-answer-option')).toHaveText(FIRST.options.map((o) => new RegExp(o)))
+    await expect(card).not.toContainText(SECOND.ask)
+    expect(await reads(field), 'the field where it stood').toEqual(stood)
+  }
+  await his()
   await expect(field).toBeFocused()
-  await expect(field).toBeInViewport({ ratio: 1 })
-  await expect(left).toContainText(`Answers: ${FIRST.ask}`)
-  await expect(card.getByText(SECOND.ask).filter({ visible: true }).first()).toBeInViewport({ ratio: 1 })
-  await expect(decision).toHaveValue('')
-  // They answer the question they are for, and the other one waits on.
+  // He looks elsewhere with his words unsent: it waits for him, and he comes back to it.
+  await mainComposer(panel).click()
+  await page.keyboard.press('Shift', { delay: 1_500 })
+  await his()
+  await field.click()
+  // Sent, they answer the question they are for, and the other one comes.
   await page.keyboard.press('Enter')
-  await expect.poll(async () => [(await stored(request, task, idOf(n)))?.messages.filter((m) => m.text === WORDS + MORE).length, ...await kept()], { timeout: 30_000 }).toEqual([1, ['reply'], ['waits']])
+  await expect.poll(async () => [(await stored(request, task, idOf(n)))?.messages.filter((m) => m.text === WORDS + MORE).length, ...await kept(request, task, n)], { timeout: 30_000 }).toEqual([1, ['reply'], ['waits']])
   await expect(card.getByText(SECOND.ask).filter({ visible: true }).first()).toBeInViewport({ ratio: 1, timeout: 30_000 })
   await expect(card.getByTestId('org-answer-option').first()).toBeEnabled()
   await expect(more).toHaveCount(0)
+  await expect(field).toHaveValue('')
   await page.screenshot({ path: `${STILLS}/both-${w}x${h}-sent.png`, animations: 'disabled' })
+})
+
+// Its cards draw each question that waits, in a field of its own: the one he answers goes on in the same words.
+for (const [v, view] of (['list', 'card'] as const).entries()) for (const [i, [w, h]] of SIZES.entries()) test(`the Threads page, ${view}: another question comes as he answers, and he writes on in his own field, ${w}`, async ({ page, request }) => {
+  test.setTimeout(120_000)
+  const n = `7${v}${i}`, task = await leadOf(request, n)
+  writeLeadThreads(home, task, [asking(n, FIRST, 15)])
+  const sid = await startNode(request, task)
+  await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+  let card = await drawView(page, 'list', task, sid, n, { width: w, height: h })
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+  if (view === 'card') { await pane.getByTestId('org-threads-view-card').click(); card = pane.locator(`[data-thread-id="${idOf(n)}"]`).filter({ visible: true }).first() }
+  await expect(card).toContainText(FIRST.ask, { timeout: 60_000 })
+  const own = card.locator('textarea').filter({ visible: true }).first()
+  await own.click()
+  await page.keyboard.type(WORDS)
+  await page.keyboard.press('Shift', { delay: 2_500 })
+  const mine = page.locator('textarea:focus')
+  await page.screenshot({ path: `${STILLS}/page-${view}-${w}-1.png`, animations: 'disabled' })
+  const stood = await reads(mine)
+  await nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options })
+  await expect(pane).toContainText(SECOND.ask, { timeout: 30_000 })
+  await page.keyboard.type(MORE, { delay: 20 })
+  await framesDrawn(page, 4)
+  await page.screenshot({ path: `${STILLS}/page-${view}-${w}-2.png`, animations: 'disabled' })
+  await expect(mine).toHaveValue(WORDS + MORE)
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => [(await stored(request, task, idOf(n)))?.messages.filter((m) => m.text === WORDS + MORE).length, ...await kept(request, task, n)], { timeout: 30_000 }).toEqual([1, ['reply'], ['waits']])
 })
 
 for (const [w, h] of SIZES) test(`a card of a task below has the same field, and the keys he types on with: ${w}`, async ({ page, request }) => {

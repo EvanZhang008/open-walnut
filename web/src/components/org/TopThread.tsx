@@ -148,6 +148,10 @@ interface TopThreadProps {
   list: readonly OrgThread[]; at: number;
   /** useTopCursor over `list`. */
   cursor: TopCursor;
+  /** The row on show as the server has it now, while it is drawn as it was for the answer he writes (answer-held.ts); none: it is the same. */
+  live?: (id: string) => OrgThread | undefined;
+  /** He goes on to what waits beside the question he answers. */
+  onStepOn?: () => void;
   /** What he just answered on another card, or that it was not sent (top-onward.tsx). */
   note?: OnwardNote | null;
   /** His answers that did not reach the agent: said on their thread's card (undelivered-answers.tsx). */
@@ -169,7 +173,7 @@ export function TopThread(props: TopThreadProps) {
   return <SessionCardStream sessionId={props.sessionId}><TopThreadCard {...props} /></SessionCardStream>;
 }
 
-function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undelivered = [], decisions = [], stripKey, onUnfold }: TopThreadProps) {
+function TopThreadCard({ task, sessionId, threads, list, at, cursor, live, onStepOn, note, undelivered = [], decisions = [], stripKey, onUnfold }: TopThreadProps) {
   const { send } = useSessionSend(sessionId, { sendOnly: true });
   const [keptFolded, setHidden] = usePageView(TOP_HIDDEN_VIEW.page, TOP_HIDDEN_VIEW.name, false, isBoolean);
   const folded = keptFolded || !!onUnfold;
@@ -231,7 +235,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
   // The card here draws one decision: any other it keeps open (kept-question.ts besideBox) was said nowhere (2026-12-29: two cards
   // merged, the older question still his to answer). A press opens the card whole, at that question.
   // So does what a close left him beside its question: the card here has no room to say it.
-  const beside = besideBox(t, true).length, left = leftWith(t, task.user_status?.actions), more = beside + (undrawn ? 1 : 0) + left.length;
+  const beside = besideBox(live?.(t.id) ?? t, true).length, left = leftWith(t, task.user_status?.actions), more = beside + (undrawn ? 1 : 0) + left.length;
   // Beside the key to this card's own, which says what waits, it says only where the rest is: at a phone's width both stand whole.
   const first = (elsewhere[0] ?? 0) + 1, one = elsewhere.length === 1;
   const elsewhereWords = elsewhere.length === 0 ? null
@@ -248,6 +252,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
       onShow={() => {
         const where = beside > 0 ? { beside: true as const } : {};
         setPopoverOpen(false);
+        onStepOn?.();
         if (host?.chat === task.id) { askThreadFocus(task.id, t.id, where); host.showOwn(); } else openThread(task.id, t.id, undefined, where);
       }} />
   );
