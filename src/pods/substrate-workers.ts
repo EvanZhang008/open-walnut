@@ -4,6 +4,7 @@
  * none and gives an empty one back (infra/kubernetes/substrate/nodes.yaml).
  */
 import type { Kube } from './kube.js'
+import { machineIsSilent } from './protocol.js'
 
 export interface WorkersConfig {
   /** The worker pool and its Kubernetes namespace. */
@@ -27,6 +28,8 @@ const DEAD_AFTER_MS = 3 * 60_000
 
 export class Workers {
   private last: Promise<void> = Promise.resolve()
+  /** Workers whose machine did not answer at the last look (`leaveDead`). */
+  silent: ReadonlySet<string> = new Set()
   private next: Promise<void> | undefined
   private tooManySince: number | undefined
   private readonly scalePath: string
@@ -78,22 +81,21 @@ export class Workers {
    * running. Out of the pool, Substrate says within seconds that it was lost.
    */
   async leaveDead(first: (pod: string) => void): Promise<void> {
-    for (const pod of (await this.pods()).filter((p) => this.isDead(p))) {
+    // A look that fails knows of none: a pod at work must not go on being called silent.
+    this.silent = new Set()
+    const silent = (await this.pods()).filter(machineIsSilent)
+    this.silent = new Set(silent.map((p) => p.metadata?.name ?? ''))
+    for (const pod of silent.filter((p) => this.isDead(p))) {
       first(pod.metadata!.name!)
       await this.kube.patch(`${this.podsPath}/${pod.metadata!.name}`, { metadata: { labels: { [POOL_LABEL]: null } } })
       this.log(`workers: ${pod.metadata!.name} is on a dead machine (${pod.spec?.nodeName}), out of the pool`)
     }
   }
 
-  /**
-   * Told to end, with nobody there to end it. For a silent machine Kubernetes turns `Ready` off and leaves
-   * `ContainersReady` as it last was; a worker that ends as it should has both off, told by its own machine.
-   */
+  /** Silent and told to end, with nobody there to end it. */
   private isDead(pod: WorkerPod): boolean {
-    const is = (type: string) => pod.status?.conditions?.find((c) => c.type === type)
-    const ready = is('Ready')
-    return !!pod.metadata?.name && !!pod.metadata.deletionTimestamp && ready?.status === 'False' && is('ContainersReady')?.status === 'True'
-      && this.now() - Date.parse(ready.lastTransitionTime ?? '') >= DEAD_AFTER_MS
+    const since = pod.status?.conditions?.find((c) => c.type === 'Ready')?.lastTransitionTime
+    return !!pod.metadata?.name && !!pod.metadata.deletionTimestamp && this.now() - Date.parse(since ?? '') >= DEAD_AFTER_MS
   }
 
   private async pods(): Promise<WorkerPod[]> {

@@ -254,7 +254,14 @@ describe('the Substrate backend', () => {
     f.dead.set('w1', true); f.silent(f.clock.t); f.clock.t += 2 * MIN
     await f.driver.tick(); await f.settle()
     expect(f.workers.has('w1')).toBe(true)
-    f.dead.delete('w1'); f.ending.add('w1'); f.clock.t += 5 * MIN
+    // Nobody is there meanwhile, whatever Substrate says.
+    expect(await f.one()).toMatchObject({ state: 'waking', message: expect.stringContaining('stopped answering') })
+    f.pool.down = true; await f.driver.tick(); await f.settle()
+    expect(await f.one()).toMatchObject({ state: 'awake' })
+    f.pool.down = false
+    f.dead.delete('w1'); await f.driver.tick(); await f.settle()
+    expect(await f.one()).toMatchObject({ state: 'awake' })
+    f.ending.add('w1'); f.clock.t += 5 * MIN
     f.workers.set('w1', 'WORKER_STATE_DRAINING'); f.workers.set('w2', 'WORKER_STATE_ACTIVE')
     await f.driver.tick(); await f.settle()
     expect(await f.one()).toMatchObject({ state: 'awake' }); expect(f.workers.has('w1')).toBe(true)

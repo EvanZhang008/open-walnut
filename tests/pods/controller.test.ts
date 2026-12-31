@@ -257,6 +257,14 @@ describe('agent-sandbox', () => {
     expect(stateOf(sb('Running'), pod({ status: { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'True' }], containerStatuses: [{ state: { waiting: { reason: 'ErrImagePull', message: 'no such image' } } }] } }))).toMatchObject({ state: 'failed' })
   })
 
+  it('one whose machine is silent or lost is not awake, and says so; its own trouble is told apart', () => {
+    const at = (ready: string, containers: string, o: object = {}) => pod({ metadata: { name: 'pod-a', ...o }, status: { phase: 'Running', conditions: [{ type: 'PodScheduled', status: 'True' }, { type: 'Ready', status: ready }, { type: 'ContainersReady', status: containers }], containerStatuses: [{ name: 'host', ready: true }] } })
+    expect(stateOf(sb('Running', { 'openwalnut.dev/woken': 'T' }), at('False', 'True'))).toMatchObject({ state: 'waking', message: expect.stringContaining('stopped answering') })
+    expect(stateOf(sb('Running'), at('False', 'True', { deletionTimestamp: 'T' }))).toMatchObject({ state: 'opening', message: expect.stringContaining('machine was lost') })
+    expect(stateOf(sb('Running'), at('False', 'False')).message).not.toMatch(/stopped answering|was lost/)
+    expect(stateOf(sb('Running'), at('True', 'True')).state).toBe('awake')
+  })
+
   it('calls a disk gone only when the cloud says so twice, a minute apart, of this very pod, and nothing else since', () => {
     const p = { metadata: { name: 'pod-a', uid: 'u1' } }
     const at = (s: number) => new Date(Date.UTC(2030, 0, 1, 0, 0, s)).toISOString()

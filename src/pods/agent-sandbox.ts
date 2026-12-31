@@ -8,7 +8,7 @@
  * read them, and drops one as soon as its pod is ready.
  */
 import { randomInt } from 'node:crypto'
-import { isTestPod, PodsError, type OpenRequest, type PodState } from './protocol.js'
+import { isTestPod, machineIsSilent, PodsError, SILENT, type OpenRequest, type PodState } from './protocol.js'
 import type { DriverPod, PodDriver } from './driver.js'
 import type { Kube } from './kube.js'
 import { QUIET_FILE, QUIET_FRESH_S } from './quiet.js'
@@ -55,6 +55,9 @@ const ANSWER_OLD_MS = 5 * 60_000
 /** The list is read every minute at least (controller.ts tick). */
 const UNREAD_MS = 3 * 60_000
 const STUCK = 'Its disk no longer exists in the cloud.'
+/** The cluster's words for a disk that a lost machine never let go of; it takes it back after 6 minutes. */
+const DISK_HELD = /exclusively attached|Multi-Attach/
+const HELD = 'Its machine was lost, and the cluster holds its disk back for 6 minutes before another machine may have it.'
 
 /** Waiting for its disk this long: whether the disk still exists is worth asking. */
 function waitsForDisk(pod: Pod | undefined, now: number): boolean {
@@ -168,6 +171,7 @@ export function stateOf(sb: Sandbox, pod: Pod | undefined): { state: PodState; s
   const woken = sb.metadata.annotations?.[WOKEN]
   const coming: PodState = woken ? 'waking' : 'opening'
   const since = woken ?? sb.metadata.creationTimestamp
+  if (pod && machineIsSilent(pod)) return { state: coming, since, message: pod.metadata.deletionTimestamp ? 'Its machine was lost. The cluster moves it to another one, with its disk.' : SILENT }
   if (!pod || pod.metadata.deletionTimestamp) return { state: coming, since, message: 'The cluster is making its pod.' }
   const cond = (t: string) => pod.status?.conditions?.find((c) => c.type === t)
   const ready = cond('Ready')
@@ -229,7 +233,7 @@ export class AgentSandboxDriver implements PodDriver {
       if (st.state === 'awake') void this.dropInvite(name)
       // `Lost`: the cluster's own record of the disk is gone.
       const lost = st.state !== 'awake' && st.state !== 'closing' && (disks.some((c) => c.status?.phase === 'Lost') || (waitsForDisk(pod, now) && diskGone(pod!, events, now)))
-      return { name, taskId: s.metadata.annotations?.[TASK] ?? s.metadata.labels?.[TASK] ?? '', createdAt: s.metadata.creationTimestamp, keptGb: kept, ...(this.onTests(name, s.spec?.podTemplate?.spec) ? { machines: 'tests' as const } : {}), ...st, ...(lost ? { lost, message: STUCK } : {}) }
+      return { name, taskId: s.metadata.annotations?.[TASK] ?? s.metadata.labels?.[TASK] ?? '', createdAt: s.metadata.creationTimestamp, keptGb: kept, ...(this.onTests(name, s.spec?.podTemplate?.spec) ? { machines: 'tests' as const } : {}), ...st, ...(lost ? { lost, message: STUCK } : waitsForDisk(pod, now) && events.some((e) => e.involvedObject?.uid === pod!.metadata.uid && DISK_HELD.test(e.message ?? '')) ? { message: HELD } : {}) }
     })
   }
 

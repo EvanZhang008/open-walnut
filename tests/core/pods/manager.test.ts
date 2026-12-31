@@ -358,6 +358,16 @@ describe('waking', () => {
     expect(podOf().wants).toBeUndefined()
     expect(wake).not.toHaveBeenCalled()
   })
+  it('one whose machine went silent says so while it is, and reads as awake again once it is back', async () => {
+    w.runs = ['bun run test']
+    put({ state: 'awake', ready_at: 'T', at: '2020-01-01T00:00:00Z' })
+    Object.assign(cluster.pods.get('pod-t1')!, { state: 'opening', message: 'Its machine stopped answering.' })
+    await sweepPods()
+    expect(podOf()).toMatchObject({ state: 'waking', message: 'Its machine stopped answering.' }); expect(podOf().wants).toBeUndefined()
+    Object.assign(cluster.pods.get('pod-t1')!, { state: 'awake', message: undefined }); podOf().at = '2020-01-01T00:00:00Z'
+    await sweepPods()
+    expect(podOf().state).toBe('awake'); expect(podOf().message).toBeUndefined()
+  })
   it('a crashed pod is brought back by itself', async () => {
     cluster.capabilities = ['recover']; cluster.pods.get('pod-t1')!.state = 'crashed'
     await sweepPods(); await driveWake('t1')

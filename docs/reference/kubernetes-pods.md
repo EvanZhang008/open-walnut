@@ -344,6 +344,28 @@ several times a day. One that lacks a capability this server needs is updated at
 A pod too old to say that it is idle (Asleep without the leader) waits neither for that day nor for the usual
 2 hours of running, once: it takes the next turn.
 
+## A machine that dies or goes silent
+
+Tried on real machines, in the middle of a turn (2026-12-31). While its machine does not answer, a task's pod reads
+as `waking` with the reason, never as awake; that time does not count as idle. (An idle pod on agent-sandbox is the
+exception: it is not ready by design, so Kubernetes has nothing more to say of it, and nothing runs in it.)
+
+| | agent-sandbox | Substrate |
+|---|---|---|
+| Power cut | 17 minutes | 3 minutes |
+| Network cut, and it stays away | 19 minutes | 12 minutes |
+| Network back after 6 minutes | 10 minutes | 9 minutes |
+
+- Kubernetes gives a silent machine 5 minutes, and the machine is ended about 2 minutes later. A shorter gap
+  costs nothing: the same pod goes on.
+- On agent-sandbox the new pod has the same disk, with all that was written to it. A machine that never said it let
+  go of the disk makes the cluster hold it back for 6 minutes (Kubernetes' own limit), and then it is taken by
+  force. So a disk is waited for, and never given up for the copy, which would be older. The copy is for a disk
+  that is gone.
+- The task never runs twice at once. A silent machine goes on working, so nothing new starts before it was ended,
+  or was heard to have stopped the old pod: on agent-sandbox the new pod has the old one's name, and its
+  disk is for one pod only; Substrate goes back to a snapshot only after the machine ended the old one, or is no longer listed.
+
 ## Permissions
 
 The controller's service account may, in the namespace `walnut-tasks` only, create, list, change and

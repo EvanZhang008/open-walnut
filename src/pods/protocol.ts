@@ -132,6 +132,18 @@ export const POD_NAME_RE = /^pod-[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$/
 
 /** A test pod's name: `pod-test-<random>`. No task's id begins so (a task's id is a UUID or a time and four letters). */
 export const TEST_POD_PREFIX = 'pod-test-'
+/** What a pod says while its machine does not answer: the cluster waits 5 minutes for it. */
+export const SILENT = 'Its machine stopped answering. If it is not back within 5 minutes, the task goes on on another one, 10 to 20 minutes from now.'
+interface PodConditions { status?: { phase?: string; conditions?: Array<{ type?: string; status?: string }> } }
+/**
+ * Its machine is silent, by what Kubernetes says of it: it turns `Ready` off and leaves `ContainersReady` as it last
+ * was. A pod that is not ready for a reason of its own has both off, told by its own machine.
+ */
+export function machineIsSilent(pod: PodConditions | undefined): boolean {
+  const is = (type: string) => pod?.status?.conditions?.find((c) => c.type === type)?.status
+  return pod?.status?.phase !== 'Pending' && is('Ready') === 'False' && is('ContainersReady') === 'True'
+}
+
 export function isTestPod(name: string): boolean { return name.startsWith(TEST_POD_PREFIX) }
 
 /** What counts against a cap: tests and coding tasks each have the whole of it, so neither uses up the other's. */

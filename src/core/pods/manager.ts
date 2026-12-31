@@ -1009,6 +1009,13 @@ async function sweepOne(b: PodBackendConfig, was: Task, status: PodsStatus, live
     else if (view.state === 'asleep' && view.unseen && awakeBetween(Date.now() - UP_MS, Date.now()) >= UP_MS - 5_000) await wakeForHost(pod.name, 'it worked while this machine was away')
     return
   }
+  if (view.state === 'waking' || view.state === 'opening') {
+    // It was up, and its machine is silent or lost: said, or it would read as at work with nobody there.
+    // That time is no idle time: it would be put to sleep the moment it is back.
+    if (quiet.has(pod.name)) quiet.set(pod.name, Date.now())
+    if ((pod.state === 'awake' || pod.state === 'waking') && (pod.state !== 'waking' || pod.message !== view.message)) await say(task.id, { state: 'waking', message: view.message ?? 'It is starting.' })
+    return
+  }
   if (view.state !== 'awake') return
   if (dozing.has(pod.name) || (pod.state === 'awake' && (await taskOf(task.id))?.pod?.state !== 'awake')) return
   // On again as well when a restart came between its row going off and its sleep: unlinked it would never say it is quiet, and stay awake for good.

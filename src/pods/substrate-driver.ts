@@ -12,7 +12,7 @@
  */
 import { execFile } from 'node:child_process'
 import type { DriverPod, PodDriver } from './driver.js'
-import { isTestPod, POD_NAME_RE, podNameFor, type OpenRequest, type PodState } from './protocol.js'
+import { isTestPod, SILENT, POD_NAME_RE, podNameFor, type OpenRequest, type PodState } from './protocol.js'
 import type { WorkerNeed, Workers } from './substrate-workers.js'
 
 export interface SubstrateOptions {
@@ -38,7 +38,7 @@ export interface SubstrateOptions {
   /** For tests: how long a machine may take to hear that a pod of it ends. */
   answerMs?: number
   /** The number of workers follows the awake pods. Without it, there are as many as someone set. */
-  workers?: Pick<Workers, 'settle' | 'leaveDead'>
+  workers?: Pick<Workers, 'settle' | 'leaveDead' | 'silent'>
   log(line: string): void
   now?(): number
   pause?(ms: number): Promise<void>
@@ -159,6 +159,9 @@ export class SubstrateDriver implements PodDriver {
       // Not kept before it is in object storage: until then losing its machine loses it.
       const storing = !job && (state === 'crashed' || (state === 'asleep' && this.now() - this.begunAt(newest(actor)) < UPLOAD_WAIT_MS)) && this.uploading(actor)
       if (storing) state = state === 'crashed' ? 'waking' : 'sleeping'
+      // Awake as far as Substrate knows, which asks nobody on that machine.
+      const silent = state === 'awake' && (this.onDead(actor) || !!this.o.workers?.silent.has(actor.status?.workerAssignment?.workerPod ?? ''))
+      if (silent) state = 'waking'
       const savedAt = state === 'crashed' ? this.begunAt(lastStored(actor)) : NaN
       pods.push({
         name,
@@ -166,7 +169,7 @@ export class SubstrateDriver implements PodDriver {
         state,
         ...(job ? { since: new Date(job.since).toISOString() } : crash?.crashTime ? { since: crash.crashTime } : {}),
         ...(actor.metadata?.createTime ? { createdAt: actor.metadata.createTime } : {}),
-        ...(job?.message ? { message: job.message } : storing ? { message: 'Its last snapshot is being stored.' } : said && (state === 'failed' || state === 'crashed') ? { message: said } : {}),
+        ...(silent ? { message: SILENT } : job?.message ? { message: job.message } : storing ? { message: 'Its last snapshot is being stored.' } : said && (state === 'failed' || state === 'crashed') ? { message: said } : {}),
         ...(savedAt ? { savedAt: new Date(savedAt).toISOString() } : {}),
         ...(lost ? { lost: true } : { keptGb: this.o.snapshotGb }),
       })
