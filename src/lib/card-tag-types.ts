@@ -61,6 +61,8 @@ export interface CardTag {
   seen?: boolean;
   /** covers="yes" on a decision: its words hold all he has not read of its Request, so those messages go (core/org/ask-beside-reply.ts). */
   covers?: boolean;
+  /** supersedes="ask-...; ask-..." on a decision: the questions of its card it replaces, by their ids, as thread_update's `supersedes` (threads-store.ts). */
+  supersedes?: string[];
   /** With needs: what he decides, the choices (the recommended one first), which of his kinds it is and why. */
   ask?: string;
   options?: string[];

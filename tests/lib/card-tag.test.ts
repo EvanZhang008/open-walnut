@@ -406,6 +406,12 @@ describe('a decision line carries what a write after his words needs', () => {
     expect(read.cards).toEqual([{ thread: FENCE, state: 'needs', ask: 'Which wood?', options: ['Larch', 'Oak'], kind: 'spending', why: 'oak costs twice the budget', since: 'Checked both suppliers.' }])
   })
 
+  it('supersedes names the questions a decision replaces, by their ids, as thread_update does', () => {
+    const read = readCardTags(`<walnut-card ${NEEDS} supersedes="ask-0a1b2c; ak-0123456789"/>`)
+    expect(read.errors).toEqual([])
+    expect(read.cards[0]).toMatchObject({ thread: FENCE, state: 'needs', supersedes: ['ask-0a1b2c', 'ak-0123456789'] })
+  })
+
   it.each([
     ['a field and its alias both: the first', `<walnut-card ${NEEDS} since="Checked." since_you_wrote="Checked again."/>`, /names since once: the first one is read/, { state: 'needs', since: 'Checked.' }, 'twice'],
     ['kind and user_kind both: the first', `<walnut-card thread="${FENCE}" state="needs" ask="Which wood?" kind="spending" user_kind="user_own"/>`, /names kind once: the first one is read/, { state: 'needs', kind: 'spending' }, 'twice'],
@@ -414,7 +420,9 @@ describe('a decision line carries what a write after his words needs', () => {
     ['since on a line that asks nothing', `<walnut-card thread="${FENCE}" state="answered" since="Checked."/>`, /since go with needs="you" only/, { state: 'answered', since: undefined }, 'needsOnly'],
     ['decision on a line that asks nothing', `<walnut-card thread="${FENCE}" state="working" decision="same"/>`, /decision go with needs="you" only/, { state: 'working', decision: undefined }, 'needsOnly'],
     ['an alias beside a merge', `<walnut-card thread="${FENCE}" merge="${SEEDS}" since_you_wrote="Checked."/>`, /since beside a merge: it goes alone/, { merge: SEEDS, since: undefined }, 'besideMerge'],
-    ['a field of the op a line does not carry', `<walnut-card ${NEEDS} supersedes="${SEEDS}"/>`, /"supersedes" is no attribute/, { state: 'needs', ask: 'One big pot or three small ones?' }, 'stray'],
+    ['a field of the op a line does not carry', `<walnut-card ${NEEDS} ask_owner="${SEEDS}"/>`, /"ask_owner" is no attribute/],
+    ['supersedes that names no question', `<walnut-card ${NEEDS} supersedes="${SEEDS}"/>`, /supersedes names the ids of the questions this one replaces/, { state: 'needs', ask: 'One big pot or three small ones?' }, 'stray'],
+    ['supersedes on a line that asks nothing', `<walnut-card thread="${FENCE}" state="working" supersedes="ask-0a1b2c"/>`, /supersedes go with needs="you" only/],
   ] as const)('%s: read without it, told once', (_label, line, reason, card, part) => {
     const read = readCardTags(line)
     expect(read.errors).toEqual([])

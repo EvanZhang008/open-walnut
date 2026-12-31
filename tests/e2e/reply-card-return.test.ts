@@ -23,7 +23,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-r
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { getTask } from '../../src/core/task-manager.js'
-import { questionsOn } from '../../src/core/org/asked-answer.js'
 import { patchThread, readThreads } from '../../src/core/org/threads-store.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { ASKED_MARK, linesThatAsked } from '../../src/core/sessions/status-thread-asked.js'
@@ -166,7 +165,7 @@ describe('a decision line after his words on its thread', () => {
     expect(cards.map((t) => t.title)).toEqual(['Basil soil'])
     expect(cards[0]).toMatchObject({ ask: SOIL })
     // On the same card, each with its own choices: no answer of his ended the first (undecided.ts).
-    const waits = async () => questionsOn(of(await threads(), spot.id)!).map((r) => r.ask).sort()
+    const waits = async () => { const t = of(await threads(), spot.id)! as never as { opener?: { replies?: Array<{ kind: string; ask?: string; acted?: unknown }> }; messages: Array<{ replies?: Array<{ kind: string; ask?: string; acted?: unknown }> }> }; return [t.opener, ...t.messages].flatMap((m) => m?.replies ?? []).filter((r) => r.kind === 'ask' && !r.acted).map((r) => r.ask).sort() }
     expect(await waits()).toEqual([SOIL, spot.ask].sort())
     await patchThread(flow.taskId, spot.id, { supersedes: [spot.askId!] } as never, `task:${flow.taskId}`)
     expect(await waits()).toEqual([SOIL])

@@ -30,7 +30,7 @@ let NODE = '', n = 0
 const SID = '5e55104a-0000-4000-8000-0000000a5c06'
 const NOW = Date.parse('2026-12-28T12:00:00.000Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
-const ASK = 'Shall I order the seed?', WHOLE = 'The seed comes in small bags and two bags cover the bed.', LAMP = 'The lamp is round and lights the whole bed.', LAMP_ASK = 'Which lamp shall I buy?', NEW = 'The shop has both, and the tall one is brighter.'
+const OTHER_LAMP = 'Tall lamp or low lamp, then?', ASK = 'Shall I order the seed?', WHOLE = 'The seed comes in small bags and two bags cover the bed.', LAMP = 'The lamp is round and lights the whole bed.', LAMP_ASK = 'Which lamp shall I buy?', NEW = 'The shop has both, and the tall one is brighter.'
 const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 const line = (id: string, more = ` ask="${ASK}"`) => `<walnut-card thread="${id}" needs="you" options="Order it; Not yet" kind="spending" why="It is a choice about the garden." latest="Seed: order it or not"${more}/>`
 const ends = (reply: string, prev: number, min: number) => {
@@ -113,14 +113,14 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
   const said = async () => { const t = await read(id); return [t.opener, ...t.messages].flatMap((m) => (m as { replies?: ThreadReply[] } | undefined)?.replies ?? []) }
 
-  it('put again with no word of which it is: the receipt names each other one that waits, and supersedes with its id ends that one alone', async () => {
-    const asked = { ask: LAMP_ASK, options: [{ label: 'The tall one' }, { label: 'The low one' }] }
+  it('put in other words with no word of which it is: the receipt names each other one that waits, and supersedes with its id ends that one alone', async () => {
+    const asked = { ask: OTHER_LAMP, options: [{ label: 'The tall one' }, { label: 'The low one' }] }
     const before = await read(id)
     await op({ ...asked, reply: NEW })
     const card = await read(id), all = await waits()
-    expect(all.filter(([q]) => q === LAMP_ASK), 'the same text may be another matter, so both stand').toHaveLength(2)
+    expect(all.map(([q]) => q), 'the older one stands beside it').toEqual(expect.arrayContaining([LAMP_ASK, OTHER_LAMP]))
     const note = othersAskNote(before, card, asked as ThreadPatch)!
-    for (const part of [`asks him 3 questions now: ${card.askId} "${LAMP_ASK}", just put`, `${lampId} "${LAMP_ASK}"`, `{"id":"${id}","supersedes":["`]) expect(note).toContain(part)
+    for (const part of [`asks him 3 questions now: ${card.askId} "${OTHER_LAMP}", just put`, `${lampId} "${LAMP_ASK}"`, `{"id":"${id}","supersedes":["`]) expect(note).toContain(part)
     for (const it of [{ ...asked, decision: lampId }, { ...asked, supersedes: [lampId] }, { reply: NEW }] as ThreadPatch[]) expect(othersAskNote(before, card, it), JSON.stringify(it)).toBeUndefined()
 
     const stood = await said(), older = stood.find((r) => r.askId === lampId)!
@@ -128,7 +128,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await over([lampId])
     expect(places, 'it took one off').toEqual([])
     expect(await waits()).toEqual(all.filter(([q, words]) => !(q === LAMP_ASK && words === LAMP)))
-    expect(await read(id)).toMatchObject({ state: 'needs', ask: LAMP_ASK, askId: card.askId })
+    expect(await read(id)).toMatchObject({ state: 'needs', ask: OTHER_LAMP, askId: card.askId })
     // The older one stays where it was said, whole, and names the one that replaced it: no act of his, so neither answered nor acknowledged.
     const now = await said(), ended = now.find((r) => r.id === older.id)!
     expect(now.map((r) => [r.id, r.at, r.text]), 'no message is gone or moved').toEqual(stood.map((r) => [r.id, r.at, r.text]))

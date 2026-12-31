@@ -51,6 +51,7 @@ const ON_PLAIN: Record<Attr, string | { never: string }> = {
   since: { never: ' since="The beds are dug"' },
   decision: { never: ' decision="same"' },
   covers: { never: ' covers="yes"' },
+  supersedes: { never: ' supersedes="ask-0a1b2c"' },
   words: ' words="North, please"',
   react: ' react="\u{1F44D}"',
   owed: ' react="\u{1F44D}" owed="yes"',

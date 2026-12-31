@@ -46,7 +46,8 @@ import type { AnswerThere, TakenThere } from './answered-there.js';
 import { answersMoved, endsBy, endTwins, holdsOldAnswer, pickStandsAgain, type AnswersMoved } from './answered-twins.js';
 import { heldOnCards, type HeldOnCard } from './held-on-card.js';
 import { takenBackThere } from './undecided-write.js';
-import { oneWaiting } from './undecided.js';
+import { oneWaiting, questionsOn } from './undecided.js';
+import { choicesOf } from './thread-ask-choices.js';
 import { leavesUnread, namesReply, pressedReplies, type Pressed, type PressRefusal } from './thread-press-replies.js';
 import { heldReply, pressActsOn, withRequests, type NamedReply, type RequestActs, type WithRequestsOpts } from './thread-requests-write.js';
 import type { Edit } from './thread-requests-edit.js';
@@ -64,7 +65,7 @@ import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, card
 import { cardView, nodeShared, sharedAnswers } from './thread-view.js';
 import { heldForHisAct } from './thread-answer-facts.js';
 import { sameEnd } from './one-reply.js';
-import { says } from './thread-text-stands.js';
+import { sameQuestionText, says } from './thread-text-stands.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
 import { endingItems, ItemsOver, itemsOver, withoutItems, type Decides } from './held-over.js';
@@ -924,7 +925,9 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // changes is recorded for its Undo (thread-ack-undo.ts), after every wrapper of the write (`last`).
   const pressBoxes = by === 'human' ? pressBoxesOf(patch) : null;
   const recording = pressBoxes && await ackStaysOn() ? pressBoxes : null;
-  const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ack_replies: namedReplies, ...given } = patch;
+  const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ack_replies: namedReplies, ...asGiven } = patch;
+  // One that waits beside the card's own, put again in its very words with the same choices and no id, is that one shown again, under its own id: a write repeated.
+  const given = by === 'human' || asGiven.decision !== undefined || !asGiven.ask?.trim() ? asGiven : await askedAgainAs(taskId, id, asGiven);
   const at = new Date().toISOString();
   // A summary (a reply with `covers`), or a plain reply beside a decision that waits, is one new message and no write of the card's own words: out of the patch before any reader of it.
   const coveredMod = given.covers !== undefined || (by !== 'human' && given.reply?.trim() && given.state === undefined) ? await import('./thread-covered.js') : null, coveredCard = coveredMod && (await readThreads(taskId)).threads.find((t) => t.id === id);
@@ -1791,6 +1794,16 @@ export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<stri
   // One change for the whole read: a client reads the node's threads once, not once per thread.
   if (changed.length) emit({ taskId, kind: 'answered', ...(changed.length === 1 ? { threadId: changed[0] } : {}) });
   return changed.length;
+}
+
+/** `patch` naming by its id the question of card `id` that waits beside the card's own (undecided.ts questionsOn) and that it puts again in its very words, with the same choices; `patch` itself where it puts none. */
+async function askedAgainAs(taskId: string, id: string, patch: ThreadPatch): Promise<ThreadPatch> {
+  const cur = (await readThreads(taskId)).threads.find((t) => t.id === id);
+  if (!cur || cur.closed) return patch;
+  const labels = (xs: readonly unknown[] | undefined): string => (xs ?? []).map((o) => (typeof o === 'string' ? o : String((o as { label?: unknown } | null)?.label ?? ''))).sort().join('\u0001');
+  const options = patch.options as readonly unknown[] | undefined;
+  const again = questionsOn(cur).find((r) => !!r.askId && r.askId !== cur.askId && sameQuestionText(r, patch) && labels(choicesOf(r).map((c) => c.label)) === labels(options));
+  return again ? { ...patch, decision: again.askId as `ask-${string}` } : patch;
 }
 
 /** A task's own write on one of its threads; `fallback` when the thread refuses `patch` (a close he has not reacted to). */

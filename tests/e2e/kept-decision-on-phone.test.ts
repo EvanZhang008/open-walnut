@@ -88,7 +88,7 @@ describe.each([['answered', {}, 'Larch or oak for the raised bed?'], ['done', { 
 
 describe('a card that keeps two questions, and an agent that puts one of them again', () => {
   const PAINT = 'Green or white for the door?', SOW = 'When do we sow the carrots?'
-  it('with no word of which, it is written and the receipt names the others; the call it gives ends the older one, and his choice then ends the question whole', async () => {
+  it('in its very words with its choices and no id: that one shown again under its own id, nothing new stored; his choice then ends it', async () => {
     const node = (await addTask({ title: 'Door and carrots', project: 'Garden' })).task.id, sid = randomUUID(), by = `task:${node}` as const
     await updateTaskRaw(node, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
     await createSessionRecord(sid, node, 'Garden', WALNUT_HOME)
@@ -104,12 +104,11 @@ describe('a card that keeps two questions, and an agent that puts one of them ag
     expect(await open()).toEqual([PAINT, SOW])
 
     const sends = async (body: Raw) => (await api('PATCH', `/api/v1/tasks/${node}/threads/th-b00000000001`, body, { 'x-walnut-caller-sid': sid })) as Raw
-    const receipt = await sends({ state: 'needs', ask: SOW, reply: 'The soil is warm now, so both months work.', options: ['In April', 'In May'], user_kind: 'user_own', user_kind_why: 'It is his garden.' })
-    expect(await open()).toEqual([PAINT, SOW, SOW])
-    for (const part of [`${sow} "${SOW}"`, PAINT, 'thread_update {"id":"th-b00000000001","supersedes":["ask-']) expect(receipt.card_note).toContain(part)
-
-    expect(JSON.stringify(await sends({ supersedes: [sow] }))).not.toContain('took nothing off')
+    // A write repeated: the question that waits, put again word for word with its choices, is that one (threads-store.ts askedAgainAs).
+    await sends({ state: 'needs', ask: SOW, reply: 'The soil is warm now, so both months work.', options: ['In April', 'In May'], user_kind: 'user_own', user_kind_why: 'It is his garden.' })
     expect(await open()).toEqual([PAINT, SOW])
+    const asking = ((await now()).messages as Raw[]).flatMap((m) => m.replies ?? []).filter((r: Raw) => r.kind === 'ask' && !r.acted)
+    expect(asking.find((r: Raw) => r.ask === SOW)?.askId).toBe(sow)
     await api('POST', `/api/v1/sessions/${sid}/messages`, { text: 'In April', messageId: `qm-${randomUUID()}`, threadId: 'th-b00000000001' })
     await vi.waitFor(async () => expect(await open()).toEqual([PAINT]), { timeout: 15_000, interval: 200 })
   }, 60_000)

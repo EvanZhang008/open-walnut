@@ -196,17 +196,18 @@ export function needsPatch(t: DecisionThread, line: CardTag, op?: TurnBound): Th
   const again = askedAgainWhole(t, c), another = asksAnother(t, line);
   const kept = sameChoices(t, c) && stored.findIndex((o) => o.recommended) <= 0 && !another; // what the first one's choices lead to is never another's
   return {
-    state: 'needs', ask: (inWords || (saysSame(t, c) && namesNoQuestion(c))) && t.ask?.trim() ? t.ask : ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : again || (!(another && asksUnheard(t, line)) && !answeredAnother(t, c) && summaryIsTheDecisions(t)) ? {} : { reply: '' }), ...again,
+    // With no ask= the line's question is its latest= (card-tag.ts): the stored one stays only where its choices stay too, so question and choices change together.
+    state: 'needs', ask: (inWords || (saysSame(t, c) && namesNoQuestion(c) && sameChoices(t, c))) && t.ask?.trim() ? t.ask : ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : again || (!(another && asksUnheard(t, line)) && !answeredAnother(t, c) && summaryIsTheDecisions(t)) ? {} : { reply: '' }), ...again,
     ...(c.latest ? { latest: c.latest } : {}),
     ...(c.options?.length && !kept && !again?.options ? { options: withDetails(c, !another && theseChoices(stored.map((o) => o.label), c) ? stored : []) } : another && !c.options?.length && stored.length ? { options: [] } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
-    ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision === 'new' ? { decision: 'new' as const } : inWords || saysSame(t, c) ? { decision: 'same' as const } : {}),
+    ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.supersedes?.length ? { supersedes: c.supersedes } : {}), ...(c.decision === 'new' ? { decision: 'new' as const } : inWords || saysSame(t, c) ? { decision: 'same' as const } : {}),
     ...(title ? { title: cut(title, THREAD_TITLE_MAX) } : {}),
   };
 }
 
 /** One decision line as its own words: the same line again is the same write. */
-export const needsKey = (c: CardTag): string => JSON.stringify([c.thread, c.ask, c.options ?? [], c.kind ?? '', c.why ?? '', c.summary ?? '', c.title ?? '', c.since ?? '', c.decision ?? '', c.decisionId ?? '']);
+export const needsKey = (c: CardTag): string => JSON.stringify([c.thread, c.ask, c.options ?? [], c.kind ?? '', c.why ?? '', c.summary ?? '', c.title ?? '', c.since ?? '', c.decision ?? '', c.decisionId ?? '', c.supersedes ?? []]);
 
 /**
  * The line asks the decision its card waits on him for already, so it only draws the card (2026-12-26: the ask a
@@ -219,7 +220,7 @@ export const needsKey = (c: CardTag): string => JSON.stringify([c.thread, c.ask,
  */
 export function asksStanding(t: DecisionThread, line: CardTag, op?: TurnBound): boolean {
   const c = onItsThread(t, line);
-  if (t.closed || t.state !== 'needs' || t.reportAsk || c.decision === 'new') return false;
+  if (t.closed || t.state !== 'needs' || t.reportAsk || c.decision === 'new' || c.supersedes?.length) return false;
   const gives = givesItsChoices(t, c);
   if (!gives && !theseChoices((t.options ?? []).map((o) => o.label), c)) return false;
   const said = descriptionOf(t) ?? '', words = lineWords(c);

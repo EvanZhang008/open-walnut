@@ -99,6 +99,20 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     })
   })
 
+  // A write repeated: a question that waits, put again in its very words with the same choices and no id, is that one, shown again.
+  it.each(['a thread_update', 'a card line'])('two wait; the older, then the newer, put again word for word by %s: still two, each under its own id', async (door) => {
+    const id = await STARTS['asked in turn on one card']!()
+    const ids = async () => questionsOn(await read(id) as never).map((r) => r.askId).sort()
+    const was = await ids()
+    expect([was.length, await waits(id)]).toEqual([2, [S, D]])
+    const again = (q: string, o: string[], min: number) => (door === 'a thread_update' ? op(id, min, asks(q, o, 'Still open.'))
+      : ends(`Still open.\n\n<walnut-card thread="${id}" needs="you" ask="${q}" options="${o.join('; ')}" kind="user_own" why="It is his garden." latest="Garden"/>`, min + 5, min))
+    await again(SOW, MONTHS, 60)
+    expect([await ids(), await waits(id)]).toEqual([was, [S, D]])
+    await again(DOOR, COLOURS, 50)
+    expect([await ids(), await waits(id)]).toEqual([was, [S, D]])
+  })
+
   // A question waits whatever state its card is in: his chat words on something else, or his Acknowledge of a reply, leave it with him.
   describe('a question that waits on a card not in needs', () => {
     const PATH = 'Gravel or bark for the path?', PATHS = ['Gravel', 'Bark'], P = `${PATH} ${PATHS.join('/')}`

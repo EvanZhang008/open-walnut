@@ -41,7 +41,7 @@
  * Pure.
  */
 import { withoutCredentials } from '../credential-text.js';
-import { ofItem, oneWaiting, questionsOn } from './undecided.js';
+import { asksDecision, ofItem, oneWaiting, questionsOn } from './undecided.js';
 import { choicesIn, choicesOf, type AskChoice } from './thread-ask-choices.js';
 import { sameDecisionExactly } from './ask-alike.js';
 import { endedMoot } from './held-marks.js';
@@ -1054,14 +1054,27 @@ function besideAsked(e: Edit, ev: ReplyEvent, before?: OrgThread | null): (r: Th
 const putsAgain = (ev: ReplyEvent, before?: OrgThread | null) => (r: ThreadReply): boolean => r.kind === 'ask' && r.askId !== before?.askId
   && ((!!r.askId && r.askId === ev.askId) || sameDecisionExactly({ ask: r.ask ?? r.text, options: choicesOf(r).map((c) => c.label) }, { ask: ev.ask ?? ev.text, options: choicesOf(ev).map((c) => c.label) }));
 /**
- * The questions `ev` leaves waiting beside it: each that waited on the card before it (undecided.ts questionsOn, in whatever state the card was)
- * but the one it names, by its id or its very question; and, where it puts the card's own again, any other asked there. Read before `ev` is filed,
- * which ends an earlier asking under the same message. Pure.
+ * `ev` puts another question while the card's own waits (in needs, or left open): that one waits on, for he has not answered it and the agent
+ * did not say this one is it (its id, which the write then keeps: undecided.ts oneWaiting), nor puts it in the same words. Pure.
+ */
+function ownWaitsOn(e: Edit, ev: ReplyEvent, before?: OrgThread | null): boolean {
+  if (!before || !asksDecision(before) || sameQuestionText(before, ev)) return false;
+  const own = ownIdOn(before);
+  // Its message is asked only where the card names no question: an older one there may have this very text.
+  return (!own || own !== ev.askId)
+    && !(!before.ask?.trim() && e.keys().some((k) => e.head(k)!.replies().some((r) => r.askId === own && !decisionSettled(r) && asksIt(r, ev))));
+}
+/**
+ * The questions `ev` leaves waiting beside it: the card's own where it puts another (ownWaitsOn), and each other that waited on the card before it
+ * (undecided.ts questionsOn, in whatever state the card was) but the one it names, by its id or its very question; and, where it puts the card's
+ * own again, any other asked there. Read before `ev` is filed, which ends an earlier asking under the same message. Pure.
  */
 function staysBeside(e: Edit, ev: ReplyEvent, before?: OrgThread | null): (r: ThreadReply) => boolean {
   const beside = besideAsked(e, ev, before), one = (a: ThreadReply, b: ThreadReply) => (a.id && b.id ? a.id === b.id : a.name === b.name && a.at === b.at);
+  const own = ownWaitsOn(e, ev, before) ? ownIdOn(before) : undefined;
   const waits = before ? questionsOn(before).filter((w) => !ofItem(w, before, e.t) && !(!!w.askId && w.askId === ev.askId) && !asksIt(w, ev)) : [];
-  return waits.length ? (r) => beside(r) || (r.kind === 'ask' && waits.some((w) => one(w, r))) : beside;
+  const stays = (r: ThreadReply): boolean => r.kind === 'ask' && (waits.some((w) => one(w, r)) || (!!own && r.askId === own && !ofItem(r, before!, e.t)));
+  return waits.length || own ? (r) => beside(r) || stays(r) : beside;
 }
 /** The id of the question `t` asks as its own: an older record may name it only on the message that asks it, the one that waits there. */
 const ownIdOn = (t?: OrgThread | null): string | undefined => t?.askId ?? oneWaiting(t ?? undefined);
