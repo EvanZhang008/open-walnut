@@ -17,6 +17,11 @@ import { recordTold } from '../helpers/session-told.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-hold-box-e2e'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+// This file takes the queued rows itself, so the server's runner takes none (tests/core/hand-played-cli-guard.test.ts).
+vi.mock('../../src/core/session-message-queue.js', async (original) => ({
+  ...await original<typeof import('../../src/core/session-message-queue.js')>(),
+  markProcessing: async () => [],
+}))
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
