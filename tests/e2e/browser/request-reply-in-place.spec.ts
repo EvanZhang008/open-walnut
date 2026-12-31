@@ -187,8 +187,10 @@ for (const s of SIZES) {
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: thanks })).toHaveCount(1)
     card = await openCard(page, s)
     await expect(card.locator('[data-request]'), 'no Request more').toHaveCount(3)
-    // His thanks waits for nothing, so the Request is its one line; opened, it stands in it once.
-    await cardN(card, 2).getByRole('button', { name: /Did the fish mind/ }).first().click()
+    // The question he sent before it has no answer yet, so it stands and the Request says WIP; his thanks waits for nothing: it is in the Request once, in its line or out of it.
+    await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
+    const lines = cardN(card, 2).locator('[data-testid="org-request-read"][aria-expanded="false"]')
+    for (let i = 0; i < 6 && await lines.count(); i++) await lines.first().click()
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: thanks })).toHaveCount(1)
     await expect(card.getByText(thanks)).toHaveCount(1)
     await still(page, '3-thanks', s)
@@ -443,8 +445,8 @@ for (const s of IN_A_ROW) {
     expect(await inSight(), 'answered').toEqual(SAID)
     await still(page, `11-${s.view}-answered`, s)
     await open()
-    // He is through with what came before the answer: the last he said stands, the rest is in its line, which he opens.
-    await expect.poll(inSight, 'after a reload').toEqual(SAID.slice(-1))
+    // The one answer is to all three, and he has not read it: each stands over it, and what came before them is in the line, which he opens.
+    await expect.poll(inSight, 'after a reload').toEqual(SAID)
     const lines = drawn.locator('[data-request][data-n="1"] [data-testid="org-request-read"][aria-expanded="false"]')
     for (let i = 0; i < 6 && await lines.count(); i++) await lines.first().click()
     await expect.poll(inSight, 'with its lines opened').toEqual(SAID)

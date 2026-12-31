@@ -149,8 +149,8 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await expect(card('news').getByText(NEWS).filter({ visible: true })).toHaveCount(1)
   })
 
-  // After a reload the card itself must say the choice, not leave it hidden behind a "handled" count.
-  if (view !== 'conversation') await test.step('after a reload the card says what he chose', async () => {
+  // After a reload what he is through with is a line that says no more than that; opened, the decision stands with his choice marked.
+  if (view !== 'conversation') await test.step('after a reload his choice is behind the line of what he is through with', async () => {
     await page.reload()
     // With nothing left for him it is among the cards at work, whose group stands shut.
     const shut = pane.locator(`[data-testid="org-thread-group-head"][aria-expanded="false"]`)
@@ -159,7 +159,11 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await expect(card('pick')).toBeVisible()
     const show = card('pick').getByTestId('org-thread-show')
     if (await show.count()) await show.click()
-    await expect(card('pick').getByText(`Chose ${OPTIONS[1]!.label}`).filter({ visible: true }).first()).toBeVisible()
+    await expect(card('pick').getByText('Acknowledged').filter({ visible: true }).first()).toBeVisible()
+    await expect(card('pick'), 'the line says no choice').not.toContainText('Chose')
+    const folded = card('pick').getByTestId('org-thread-box-line').or(card('pick').getByTestId('org-request-read')).filter({ visible: true }).and(card('pick').locator('[aria-expanded="false"]'))
+    for (let i = 0; i < 3 && await folded.count(); i++) await folded.first().click()
+    await expect(card('pick').locator('[data-chosen="true"]')).toContainText(OPTIONS[1]!.label)
     await card('pick').scrollIntoViewIfNeeded()
     await shot(page, `${w}-${view}-reloaded`)
   })

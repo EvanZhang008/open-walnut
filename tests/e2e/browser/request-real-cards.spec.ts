@@ -98,20 +98,12 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
     await expect(pick.locator('.org-thread-head')).toContainText('Needs you')
   }
 
-  // 3: his choice, at the end of the line of all he is through with there, over the reply he has not read.
+  // 3: what he is through with there, his choice in it, is one line over the reply he has not read; it says no choice, and opened, the option is marked.
   const chose = await show(CHOSE, '3-choice'), through = chose.getByTestId('org-request-read').first()
-  await expect(through).toContainText('Acknowledged')
-  await expect(through).toContainText('Chose On Monday')
-  // Both are read across on one line, never one under the other.
-  const middles = await through.evaluate((el) => ['Acknowledged', 'Chose On Monday'].map((words) => {
-    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange()
-    while (walk.nextNode()) if (walk.currentNode.textContent!.includes(words)) { range.selectNodeContents(walk.currentNode); const r = range.getBoundingClientRect(); return { mid: r.top + r.height / 2, high: r.height } }
-    return null
-  }))
-  expect(middles.every(Boolean), JSON.stringify(middles)).toBe(true)
-  expect(Math.abs(middles[0]!.mid - middles[1]!.mid), 'on one line').toBeLessThan(6)
-  for (const m of middles) expect(m!.high, 'each in one row').toBeLessThan(30)
+  await expect(through).toHaveText('Acknowledged')
   await expect(message(chose, 'It is dug.')).toContainText('Needs you')
+  await through.click()
+  await expect(chose.locator('[data-chosen="true"]').filter({ visible: true })).toContainText('On Monday')
 
   // 4: nobody answered his second question.
   // By conversation a question that waits for the agent, with nothing for him to do, is in the line of the rest, under all that is his.
