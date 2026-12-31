@@ -956,16 +956,18 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     if (body.kind === 'task-fields') {
       const prev = (last.fields ?? {}) as Fields
       const next = (body.fields ?? {}) as Fields
+      // When each field was written: what its writer says of it, else the time of this save.
+      const madeAt = (k: string): number => { const t = next[k].at; return typeof t === 'number' ? t : at }
       if (frozen) {
         const fields: Fields = {}
-        for (const k of Object.keys(next)) fields[k] = k in prev ? { base: prev[k].value, value: next[k].value } : next[k]
+        for (const k of Object.keys(next)) fields[k] = k in prev ? { ...next[k], base: prev[k].value } : next[k]
         return { kind: 'frozen', body: { ...body, fields } }
       }
       // Each field keeps the time it was written: the folded record's `at` is the latest
       // write, and an earlier field judged by it would beat a Mac edit made after it.
       const fields: Fields = {}
       for (const k of Object.keys(prev)) fields[k] = { ...prev[k], at: typeof prev[k].at === 'number' ? prev[k].at : last.at }
-      for (const k of Object.keys(next)) fields[k] = k in prev ? { base: prev[k].base, value: next[k].value, at } : { ...next[k], at }
+      for (const k of Object.keys(next)) fields[k] = { base: k in prev ? prev[k].base : next[k].base, value: next[k].value, at: madeAt(k) }
       // A close's review score (offline-host-core.ts) is no field: the newest one given survives the fold.
       const score = body.score ?? last.score
       return { kind: 'fold', target: last, body: { ...body, fields, ...(score !== undefined ? { score } : {}) } }
