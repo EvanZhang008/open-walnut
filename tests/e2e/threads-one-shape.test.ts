@@ -4,7 +4,6 @@
  * any answer. The thread's words and its place in the lists stay. Mocked: constants.
  */
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
-import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -18,6 +17,7 @@ import { updateConfig } from '../../src/core/config-manager.js'
 import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 import { refreshPromptInputs } from '../../src/core/sessions/prompt-inputs.js'
 import { BEFORE_DIR } from '../../src/core/org/thread-one-shape-run.js'
+import { readCopy } from '../../src/core/org/thread-copies-file.js'
 import { answerMark } from '../../src/core/org/answer-mark.js'
 import { fileThreadMessage, patchThread, readThreads, rewriteThreads, setThreadAnswers, storedThreads } from '../../src/core/org/threads-store.js'
 
@@ -65,7 +65,8 @@ it('counts, writes only what was counted, and takes it back', async () => {
   expect(wrote.status, wrote.text).toBe(200)
   expect(wrote.body).toMatchObject({ dry_run: false, before: dry.body.before, after: dry.body.after, not_adding_up: { count: 0 } })
   expect((await call('GET', SHAPE)).body).toEqual({ running: false, report: wrote.body })
-  expect(JSON.parse(await fsp.readFile(path.join(WALNUT_HOME, BEFORE_DIR, `${task}.json`), 'utf8')).threads.map((t: { id: string }) => t.id)).toContain(id)
+  // Nothing of this node changed, so no copy of it was kept.
+  expect([wrote.body.nodes.written, await readCopy(path.join(WALNUT_HOME, BEFORE_DIR, `${task}.json`))]).toEqual([0, null])
   expect(await words()).toBe(before)
 
   expect((await call('POST', SHAPE, { restore: 'all' })).body.error.code).toBe('dry_run_first')
