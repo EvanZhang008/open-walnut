@@ -19,6 +19,9 @@ import { choiceOptions } from '../../helpers/choice-card'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { REPLIED_WORD } from '../../../web/src/components/org/stay-words'
 
+/** The Acknowledge of each message in `el`; a question has one of its own (org-thread-decision-ack). */
+const newsKeys = (el: Locator): Locator => el.locator('button:not([data-testid="org-thread-decision-ack"])').filter({ hasText: /^Acknowledge$/ })
+
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const STILLS = process.env.STATUS_WORDS_STILLS ?? 'test-results/status-words'
@@ -182,7 +185,7 @@ test('in Time by conversation, news has its key till he presses it and is a line
   await expect(view.getByTestId('org-thread').first()).toBeVisible({ timeout: 30_000 })
   await time()
   const itemOf = (which: keyof typeof UNREAD, words: string) => view.locator(`[data-testid="thread-time-item"][data-thread-id="${UNREAD[which]}"]`).filter({ hasText: words })
-  const key = (it: Locator) => it.getByRole('button', { name: 'Acknowledge', exact: true })
+  const key = newsKeys
   const dot = (it: Locator) => it.getByTestId('thread-time-unread')
   fs.mkdirSync(STILLS, { recursive: true })
 
@@ -230,7 +233,7 @@ test('in the List, an option picked under news of its Request he has not read: a
   const it = view.locator(`[data-testid="org-thread"][data-thread-id="${UNREAD.pick}"]:not([data-copy])`).first()
   const news = it.getByTestId('org-thread-entry').filter({ hasText: 'The old net has a tear' })
   const head = it.getByTestId('org-thread-state').first()
-  const keys = it.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true })
+  const keys = newsKeys(it).filter({ visible: true })
   const handled = async (when: string) => {
     await expect(head, when).toHaveText(STATUS5_WORDS.wip)
     await expect(news, `${when}: his pick is his reply to it`).toContainText(REPLIED_WORD)
@@ -294,7 +297,9 @@ test('a letter that asks him to choose: its words stand whole above its two choi
     await expect(box, `${name}: one decision`).toHaveCount(1)
     await expect(view.locator('.org-thread-box.is-request').filter({ has: page.locator('[data-decision-box]', { hasText: 'a drain carries it off.' }) }).filter({ visible: true }), `${name}: in one Request`).toHaveCount(1)
     for (const label of ['Lay the mulch', 'Dig a drain']) await expect(box.getByRole('button', { name: label }), `${name}: ${label}`).toBeVisible()
-    await expect(box.getByRole('button', { name: 'Acknowledge', exact: true }), `${name}: nothing to acknowledge beside a choice`).toHaveCount(0)
+    // One Acknowledge, which closes the question with nothing chosen; none of a message beside it.
+    await expect(box.getByTestId('org-thread-decision-ack'), `${name}: the question's own Acknowledge`).toHaveCount(1)
+    await expect(newsKeys(box), `${name}: no message to acknowledge beside a choice`).toHaveCount(0)
     await box.scrollIntoViewIfNeeded()
     await page.mouse.move(0, 0)
     await view.screenshot({ path: `${STILLS}/letter-${name}-1440.png`, animations: 'disabled' })
@@ -314,7 +319,7 @@ test('an update on the way to a decision is drawn once: with its key before his 
   const items = view.locator(`[data-testid="thread-time-item"][data-thread-id="${UNREAD.way}"]`)
   const once = async (where: Locator, when: string, key: 0 | 1) => {
     await expect(where.getByText('The first order is written.', { exact: true }).filter({ visible: true }), `${when}: the update`).toHaveCount(1)
-    await expect(where.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), `${when}: its key, and no other`).toHaveCount(key)
+    await expect(newsKeys(where).filter({ visible: true }), `${when}: its key, and no other`).toHaveCount(key)
     if (!key) await expect(where.getByTestId('org-request-response').filter({ hasText: 'The first order is written.' }), when).toContainText(REPLIED_WORD)
   }
   const time = async () => { await view.getByTestId('org-threads-view-time').click(); await view.getByTestId('org-threads-time-conversation').click() }
