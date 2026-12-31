@@ -229,7 +229,7 @@ const MESSAGES = [
   },
   {
     uid: 4,
-    subject: 'Photos from the trip',
+    subject: 'Photos from the paper-boat race',
     rfcMessageId: '<huge@example.invalid>',
     references: [],
     body: 'never fetched',
@@ -578,7 +578,7 @@ describe('a poisoned body comes back as data', () => {
       expect(first).toContain('over the size cap');
       expect(first).not.toContain('Error');
       // The envelope is still real data, and it is still answered.
-      expect(first).toContain('Photos from the trip');
+      expect(first).toContain('Photos from the paper-boat race');
       expect(readMessage.mock.calls[0]?.[2]).toEqual({});
 
       const before = marks().bodyFetches['INBOX:900:4'] ?? 0;
@@ -605,7 +605,7 @@ describe('lists are one block, not one per row', () => {
     expect(answered.split('<external-content ')).toHaveLength(2);
     expect(answered.split('</external-content>')).toHaveLength(2);
     expect(answered).toContain('Kickoff for the cranberry launch');
-    expect(answered).toContain('Photos from the trip');
+    expect(answered).toContain('Photos from the paper-boat race');
     expect(answered).toContain('INBOX:900:1');
     // Flags are summarised in words, so an agent does not have to know what `\\Seen` means.
     expect(answered).toContain('unread');

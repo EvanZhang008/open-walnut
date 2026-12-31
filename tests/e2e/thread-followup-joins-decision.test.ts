@@ -1,10 +1,10 @@
 /**
  * A decision written on a sub-card lands as a decision with its buttons, with threads_followup_joins
- * on or off, on a lead and on a child task (QA r23, child ON: his ask was filed on a sub-card, the
- * session wrote state="needs" with options on that sub-card, and the card read answered with no option
- * buttons anywhere, also after a reload).
+ * on or off, on a lead and on a child task. When an ask is filed on a sub-card and the session writes
+ * state="needs" with options on that sub-card, the card must not read answered with no option buttons,
+ * also after a reload.
  *
- * The shape, as the run had it: the matter card M; a sub-card S kept under M (the reply gave M words
+ * The shape: the matter card M; a sub-card S kept under M (the reply gave M words
  * of its own, rule (g) of thread-followup-joins.ts); his next messages filed on S (here his Follow ups
  * on it: a chat message no longer joins his last one's thread by its timing); the turn: an open line
  * for S, words, S state="needs" with ask, options, kind, why and latest. His first two messages are
@@ -31,7 +31,7 @@ import { cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, restartFlow, res
 
 const SID = '5e55104a-0000-4000-8000-00000000f0d1'
 const CHILD_SID = '5e55104a-0000-4000-8000-00000000f0d2'
-// The switches of the run (QA r23, production's own set), threads_followup_joins aside.
+// The production set of switches, threads_followup_joins aside.
 const FLAGS = Object.fromEntries([
   'threads_ack_stays',
   'threads_box_input',
@@ -70,7 +70,7 @@ const line = (id: string, more = '') => `<walnut-card thread="${id}" state="answ
 /**
  * One turn as a real one goes: the reply streams, the Stop check reads it, and when it sends back a
  * thread his message went to with no line, the session answers with that line alone, as its own
- * message of the turn (the run: the matter card's line came after the Stop hook); then the turn ends.
+ * message of the turn (the matter card's line can come after the Stop hook); then the turn ends.
  */
 async function turn(rows: Awaited<ReturnType<typeof asks>>['rows'], reply: string): Promise<string> {
   const stop = await stopHook(reply)
@@ -102,7 +102,7 @@ async function onChild(): Promise<void> {
 }
 
 /**
- * The run's shape: M answered; S his new thread, kept under M as its line asked (the reply gives M its
+ * The shape: M answered; S his new thread, kept under M as its line asked (the reply gives M its
  * own words); two messages of his on S, the second answered by a decision line on S.
  */
 async function decisionOnSubCard(tag: string): Promise<{ m: string; s: string; before: ReadonlySet<string> }> {
@@ -123,8 +123,8 @@ async function decisionOnSubCard(tag: string): Promise<{ m: string; s: string; b
     expect(r.id).toBe(s)
     return r
   }
-  const third = await on(`${tag}: the plot renewal needs checking as well`)
-  await turn(third.rows, `<walnut-card open="${s}"/>\nI cannot see the plot renewal date without the letter.\n\n${line(s, ` under="${m}" apart="the plot renewal is its own job" latest="no renewal date without the letter"`)}`)
+  const third = await on(`${tag}: the seed list needs checking as well`)
+  await turn(third.rows, `<walnut-card open="${s}"/>\nI cannot see the bean sowing date without the packet.\n\n${line(s, ` under="${m}" apart="the seed list is its own job" latest="no sowing date without the packet"`)}`)
   const fourth = await on(`${tag}: then the bagged compost, buy it now or wait, your call`)
   const reason = await turn(fourth.rows, `<walnut-card open="${s}"/>\n\nWithout the heap's volume I cannot tell what you save, so this is yours to pick:\n\n1. Wait and measure the heap first.\n2. Buy the bagged compost now.\n\n`
     + `<walnut-card thread="${s}" state="needs" ask="Buy the bagged compost now?" options="Wait and measure the heap first; Buy the bagged compost now" kind="user_own" why="it is your money and your bed" latest="waiting on your pick of the two"/>`)

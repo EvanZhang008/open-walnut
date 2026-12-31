@@ -235,8 +235,8 @@ describe('allowed patterns', () => {
     expect(test(no)).toBe(false)
   })
 
-  // 2026-11-04 review: a shared check in the wait_for work refused these real sort rules (a
-  // repeated group around an alternation of distinct words), so a saved rule stopped loading.
+  // A repeated group around an alternation of distinct words is a valid sort rule. The check shared
+  // with wait_for must not refuse it, or a saved rule stops loading.
   it.each([
     '^(?:(?:re|fw):\\s)+', '(?:(?:re|fwd):)+', '^\\[(?:(?:jira|github))\\]+', '(?:x(?:a|b))+',
   ])('%s, a rule that loaded before wait_for, still loads', (pattern) => {
@@ -244,13 +244,13 @@ describe('allowed patterns', () => {
   })
 
   it.each([
-    ['\\[[A-Z]+-\\d+\\] .*(resolved|closed)', '[OPS-1234] Disk alert was resolved', '[ops] resolved'],
-    ['ticket #?\\d+ .*(updated|commented)', 'Ticket #4521 was updated by the desk', 'ticket updated'],
-    ['(invoice|receipt|statement) .*\\$\\d+', 'Your receipt from Acme: $42.10', 'Your receipt from Acme'],
+    ['\\[[A-Z]+-\\d+\\] .*(resolved|closed)', '[T-100001] Shelf label was resolved', '[shelf] resolved'],
+    ['ticket #?\\d+ .*(updated|commented)', 'Ticket #1000 was updated by the library', 'ticket updated'],
+    ['(seeds|label|timer) .*\\$\\d+', 'Your label from Northwind: $10.00', 'Your label from Northwind'],
     ['^(\\[[^\\]]+\\] )?(re|fwd): ', '[team] Re: lunch', 'More: lunch'],
     ['(\\.\\d{2})?', 'anything', ''],
-    ['window \\d+', 'Maintenance window 3 tonight', 'window tonight'],
-    ['^\\[Action Required\\]', '[ACTION REQUIRED] sign the form', 'Re: [Action Required]'],
+    ['window \\d+', 'Greenhouse window 3 tonight', 'window tonight'],
+    ['^\\[Action Required\\]', '[ACTION REQUIRED] water the beds', 'Re: [Action Required]'],
     ['\\b(urgent|asap)\\b', 'URGENT: reply', 'insurgents'],
   ])('the realistic rule %s compiles and matches like the native engine', (pattern, yes, no) => {
     const test = compiled(pattern)

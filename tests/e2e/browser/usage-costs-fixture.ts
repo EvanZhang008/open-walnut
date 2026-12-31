@@ -35,7 +35,7 @@ const common = (view: string, start: string | null, end: string | null) => ({
   collection: { running: false },
 })
 
-export const LONG_TITLE = 'Investigate why the nightly export of every archived project to the shared drive keeps timing out after the third retry on the slow host'
+export const LONG_TITLE = 'Investigate why the oven timer for every tray of rye rolls on the lower shelf keeps ringing too early after the third batch of the morning'
 
 /** Each line's cost spread over the period's days, every line with its own shape. */
 function perDay(lines: { key: string; costUsd: number }[], start: string | null, end: string | null) {

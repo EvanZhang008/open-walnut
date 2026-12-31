@@ -1,8 +1,7 @@
 /**
- * Threads are off for an install that never chose them (experimental.ts `threads`; since 2026-12-16,
- * because the feature is not ready for public installs and would confuse people). On a real server
- * with no config.yaml and none of the test runs'
- * defaults: nobody keeps Threads, the CEO and a VP included; their prompts say nothing of Threads;
+ * Threads are off for an install that never chose them (experimental.ts `threads`), because the
+ * feature is experimental and must be opted into. On a real server with no config.yaml and none of
+ * the test runs' defaults: nobody keeps Threads, the CEO and a VP included; their prompts say nothing of Threads;
  * a person's read of their threads is empty, and a session's or any write answers 409 threads_off in
  * plain words. Turned on in Settings they work; turned
  * off again the file on disk is byte for byte what it was, and on again every thread is back. A
@@ -45,7 +44,7 @@ const json = { 'content-type': 'application/json' }
  * plain uses aside. Those are listed here so a new sentence about Threads cannot hide among them.
  */
 const PLAIN_USES = [
-  // The plain word: a conversation somewhere else, or the one inbox thread his letters of an absence join.
+  // The plain word: a conversation somewhere else, or the one inbox thread that related letters join.
   'the chat thread', 'a board thread', 'a mail thread', 'has not seen the thread', 'to one thread',
   // The team charter and the re-check note are one text for every Walnut. Four clauses of them speak
   // of a thread as one more place words can be; with Threads off there is none, and nothing is asked of the reader.
@@ -103,7 +102,7 @@ beforeAll(async () => {
   mainId = (await ensureMainTask()).id
   leadId = (await addTask({ title: 'Garden VP', project: 'Garden', source: 'local', org_role: 'lead' } as never)).task.id
   taskId = (await addTask({ title: 'Plant the south bed', project: 'Garden' })).task.id
-  // He turned Threads on for it once (its menu's switch), in a Walnut where they were on.
+  // The task has its own Threads switch on (its menu's switch), as set in a Walnut where they were on.
   expect((await fetch(`${base}/api/tasks/${taskId}`, { method: 'PATCH', headers: json, body: JSON.stringify({ threads_on: true }) })).status).toBe(200)
   // A cold boot of the real server on a busy machine.
 }, 240_000)
@@ -124,7 +123,7 @@ describe('an install that never chose Threads', () => {
     expect(await threadsKept()).toEqual({ on: false, kept: 0 })
   })
 
-  it('nobody keeps Threads: the CEO, a VP and a task he once turned them on for read none, and a session is told threads_off in plain words', async () => {
+  it('nobody keeps Threads: the CEO, a VP and a task with its own switch on read none, and a session is told threads_off in plain words', async () => {
     for (const id of [mainId, leadId, taskId]) {
       await expectReadsNone(id)
       for (const res of [await threadsAsSession(id), await say(id, 'When do the tomatoes go in?')]) {

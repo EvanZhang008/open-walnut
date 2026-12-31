@@ -2,7 +2,7 @@
  * On a real server with only the CLI faked: a task's session sets its own line with task_report_set
  * (PUT /api/v1/tasks/:id/report, its own caller id) during a turn, and that turn's status answer reads
  * a needs ask out of the turn's chat; the task still reads what it wrote, and its phase follows that
- * (src/core/sessions/own-ask-write.ts ownWriteOfTurn; 2026-12-09, twice in a task).
+ * (src/core/sessions/own-ask-write.ts ownWriteOfTurn).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -22,9 +22,9 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { noteTurnEnd } from '../../src/core/sessions/turn-ends.js'
 
 const SID = '4c5d6e7f-8091-4a23-b4c5-d6e7f8091a2b'
-const WAITING_ON = 'The nursery calls back on Friday at 10:00 about the hedge delivery'
-// The turn's chat held a reminder; the side question read it as an ask ("Take the nursery's call on Friday at 10:00, ok?").
-const ANSWER = 'FOR_USER_STATE: needs-you\nFOR_USER_ASK: \u5468\u4e94 10:00 \u63a5\u82d7\u5703\u6765\u7535\uff0c\u53ef\u4ee5\u5417\uff1f\nFOR_USER_ASK_OWN: user_own: his own phone call\nFOR_USER_NOW: Set a reminder for the call.'
+const WAITING_ON = 'The library sends the shelf labels on Friday at 10:00 for the box'
+// A reminder in the turn's chat can be read by the side question as an ask ("Put up the shelf labels on Friday at 10:00, ok?").
+const ANSWER = 'FOR_USER_STATE: needs-you\nFOR_USER_ASK: \u5468\u4e94 10:00 \u8d34\u4e66\u67b6\u6807\u7b7e\uff0c\u53ef\u4ee5\u5417\uff1f\nFOR_USER_ASK_OWN: user_own: his own hands-on step\nFOR_USER_NOW: Set a reminder for the labels.'
 
 let base = ''
 let taskId = ''
@@ -33,8 +33,8 @@ beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  taskId = (await addTask({ title: 'Order the hedge plants', project: 'Garden' })).task.id
-  await createSessionRecord(SID, taskId, 'Garden', WALNUT_HOME)
+  taskId = (await addTask({ title: 'Order the shelf labels', project: 'Library' })).task.id
+  await createSessionRecord(SID, taskId, 'Library', WALNUT_HOME)
   await updateTaskRaw(taskId, { phase: 'IN_PROGRESS', session_id: SID }, { source: 'test' })
 })
 
@@ -72,18 +72,18 @@ describe('a line the task wrote itself in its turn', () => {
     const status = v1.task?.user_status ?? v1.user_status ?? {}
     expect(status.ask).toBeUndefined()
     expect(status.state).toBe('waiting')
-    expect(JSON.stringify(status)).toContain('The nursery calls back')
+    expect(JSON.stringify(status)).toContain('The library sends the shelf labels')
   })
 
-  // 2026-12-25, a top-level task: after its turn its idle session's stream gained a few lines, which dated
-  // the row; the reconcile took that for a new turn, asked, and stored "lead: ..." over its own words. With
-  // no lead above it that read as an ask of the user, which the re-check and its VP reminded it of all day.
+  // Lines an idle session's stream gains after its turn must not date the row: the reconcile would take that
+  // for a new turn, ask, and store "lead: ..." over the task's own words. On a top-level task, with no lead
+  // above it, that must not read as an ask of the user, which the re-check would keep reminding it of.
   it('stands while no turn ends, and its next turn\'s "lead" answer is a wait on another task, never Needs you', async () => {
     const { runStatusReconcile, __resetStatusReconcile } = await import('../../src/core/sessions/status-reconcile.js')
     const { syncUserStatuses } = await import('../../src/core/user-status-sync.js')
     const { applySnapshot, setSnapshotModeForTests } = await import('../../src/core/session-snapshot-apply.js')
     const { getSessionByClaudeId } = await import('../../src/core/session-tracker.js')
-    const answer = vi.fn(async () => 'FOR_USER_STATE: waiting\nFOR_USER_WAITING_ON: lead: the platform lead swaps the plugin, nothing for you to do')
+    const answer = vi.fn(async () => 'FOR_USER_STATE: waiting\nFOR_USER_WAITING_ON: lead: the bakery lead swaps the oven timer, nothing for you to do')
     ;(sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.set(SID, { sessionId: SID, askSideQuestion: answer, detach: () => {}, kill: () => {}, get active() { return false }, setProcessStatusFromReconciler: () => {} })
     setSnapshotModeForTests('enforce')
     await __resetStatusReconcile()
@@ -107,7 +107,7 @@ describe('a line the task wrote itself in its turn', () => {
     const t = await getTask(taskId)
     expect(t.status_report).toMatchObject({ state: 'waiting', waiting_kind: 'lead' })
     expect(t.phase).toBe('WAITING')
-    expect(t.user_status).toMatchObject({ state: 'waiting', kind: 'task', waitingOn: 'the platform lead swaps the plugin, nothing for you to do' })
+    expect(t.user_status).toMatchObject({ state: 'waiting', kind: 'task', waitingOn: 'the bakery lead swaps the oven timer, nothing for you to do' })
     expect(t.user_status?.ask).toBeUndefined()
   })
 })

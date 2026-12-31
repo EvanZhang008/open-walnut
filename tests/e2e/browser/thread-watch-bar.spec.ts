@@ -14,7 +14,7 @@ import { TIME_FLAGS, TIME_SERVER_ON } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const IDS = Array.from({ length: 7 }, (_, i) => `th-0f9${i + 1}00000000`)
-const NAMES = ['Kitchen counter: quartz or granite', 'Route for the weekend hike', 'Why the home network slows down', 'Water the tomatoes by itself', 'Scan and file the old photos', 'Which chain for the bicycle', 'The study is too dark']
+const NAMES = ['Lighthouse model: paper or plywood', 'Course for the paper boats', 'Why the bakery oven timer stops', 'Water the tomatoes by itself', 'Sort and file the seed packs', 'Which string for the labels', 'The model is too dark']
 let look: Look | undefined, release: RestoreServerFlags | undefined
 test.setTimeout(240_000)
 test.beforeAll(async ({ request }) => {
@@ -122,7 +122,7 @@ test('a thread of a task below is watched from here, and its key stays when noth
   await below.getByTestId('org-thread-watch').click()
   await expect(key(page, T.netting)).toHaveCount(1)
   await expect(below.getByTestId('org-thread-watch')).toHaveAttribute('aria-pressed', 'true')
-  // The task answers it: no longer his to decide, so his list lets it go; the bar does not.
+  // The task answers it: no longer the user's to decide, so the list lets it go; the bar does not.
   await nodeSays(request, look!.child, T.netting, { state: 'working', latest: 'The 19 mm one is ordered' })
   await expect(key(page, T.netting)).toHaveAttribute('data-news', '', { timeout: 30_000 })
   // The newest watched is the last in the bar: under "+2" where the column of places leaves no room for its name.
@@ -137,7 +137,7 @@ test('a thread of a task below is watched from here, and its key stays when noth
   await expect(its, 'the card itself, never the list\'s held copy of it').not.toContainText('No longer in this list')
   await expect(key(page, T.netting)).not.toHaveAttribute('data-news', '')
   await shot(page, 'watch-6-below')
-  // Watched no more, from the card itself: its key goes, and the card stays where he is reading it.
+  // Watched no more, from the card itself: its key goes, and the card stays where it is being read.
   const stands = await place(page, '[data-testid="thread-watch-card"]')
   await its.getByTestId('org-thread-watch').click()
   await expect(key(page, T.netting)).toHaveCount(0)
@@ -189,7 +189,7 @@ test('over the lighter cards a narrow bar keeps the eye beside its counts, and a
   await framesDrawn(page, 8)
   await everyKeyIsClear(page, 'a phone, lighter cards, something acknowledged')
   await shot(page, 'watch-12-light-phone-clear')
-  // A wide row: the names keep their places as the name of the card he reads comes into the bar.
+  // A wide row: the names keep their places as the name of the card being read comes into the bar.
   await page.setViewportSize({ width: 2300, height: 950 })
   await framesDrawn(page, 8)
   const names = () => page.locator(`${RAIL} [data-testid="thread-watch-open"]:visible`).evaluateAll((all) => all.map((el) => [el.textContent, Math.round(el.getBoundingClientRect().x)]))
@@ -204,7 +204,7 @@ test('over the lighter cards a narrow bar keeps the eye beside its counts, and a
   await shot(page, 'watch-13-light-scrolled')
 })
 
-// 2026-12-29: by time a row 960 px wide or more had the switch of the two ways drawn over "N need you", whatever was watched.
+// By time, in a row 960 px wide or more, the switch of the two ways must not be drawn over "N need you", whatever is watched.
 for (const light of [false, true]) test(`in every view, at every width, with none, three or many watched, no key of the bar covers another${light ? ', lighter cards' : ''}`, async ({ page, request }) => {
   await open(page, 2504, 'threads_sweep', ...(light ? ['threads_light_card'] : []))
   await page.getByTestId('org-rail').getByRole('button', { name: 'Full screen', exact: true }).click()

@@ -82,7 +82,7 @@ test('tags show as pills on the row and in the detail pane, and follow live edit
   const project = `Tag pills ${stamp}`
   litter.projects.push(project)
 
-  const ticket = await createTask(`[OVEN] second timer check BATCH3 ${stamp}`, { project, tags: [IMPORT_TAG, 'ticket:T-100000001'] })
+  const ticket = await createTask(`Check the oven timer twice today ${stamp}`, { project, tags: [IMPORT_TAG, 'ticket:T-100000001'] })
   // A ticket run as a plugin files it: its ticket, the ticket's full id (hidden by a
   // namespace rule), its severity; pinned into Focus.
   // A namespace of this run's own: the chromium and webkit projects share one fixture
@@ -90,7 +90,7 @@ test('tags show as pills on the row and in the detail pane, and follow live edit
   const idNs = `ticket-id-${stamp}`
   litter.patterns.push(`${idNs}:*`)
   await api('/api/v1/tasks/meta/tag-display', 'PUT', { pattern: `${idNs}:*`, display: 'hidden' })
-  const sev = await createTask(`[GARDEN] water raised beds before midday ${stamp}`, {
+  const sev = await createTask(`Water the raised beds well before midday ${stamp}`, {
     project, tags: [IMPORT_TAG, 'ticket:T-10000002', `${idNs}:00000000-0000-4000-8000-000000000001`, 'sev:2'],
   })
   const pinnedSev = await createTask(`Pinned ticket run ${stamp}`, {

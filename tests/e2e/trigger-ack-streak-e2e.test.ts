@@ -2,7 +2,7 @@
  * The noisy-trigger brake through the real server (src/core/routines/trigger-answers.ts): a fire
  * whose turn ends on the agent-ack line alone is recorded on its History row, and after three in a
  * row the next fire carries the line asking to judge in the check; trigger_list shows the count.
- * 2026-12-17, the Walnut VP: about 70 of 337 overnight fires were answered with the ack line alone.
+ * A trigger whose fires need no action still costs a turn each, so the session is asked to narrow it.
  *
  * The daemon lookup is stubbed and the fires handed to the sink, as tests/e2e/trigger-routines.test.ts
  * does; everything after it (delivery into the live session, the mock CLI's turn, the bus events the
@@ -92,22 +92,22 @@ afterAll(async () => {
 
 describe('a trigger whose fires end on the agent-ack line alone', () => {
   it('records each answer, says so on the fire after three in a row, and trigger_list shows the count', async () => {
-    const started = await post('/api/sessions/quick-start', { cwd: '/tmp', message: 'watch the cells' })
+    const started = await post('/api/sessions/quick-start', { cwd: '/tmp', message: 'watch the seed trays' })
     expect(started.status).toBe(200)
     const taskId = started.json.taskId as string
     // The first turn ends before the fires come, so each fire is a turn of its own.
     await until(() => results.size, (n) => n > 0, 'the first turn\'s end')
     const created = await post('/api/v1/routines/trigger', {
-      name: 'new cells', run: 'bash cells.sh', every: '30m', session: taskId,
-      prompt: 'MOCK_ACK_ONLY: read the new cells and report any over the line.',
-      description: 'Fires once per newly deployed cell; the session reads its numbers.',
+      name: 'new seed trays', run: 'bash trays.sh', every: '30m', session: taskId,
+      prompt: 'MOCK_ACK_ONLY: read the new seed trays and report any that are too dry.',
+      description: 'Fires once per newly planted seed tray; the session reads its label.',
     })
     expect(created.status).toBe(201)
     const id = created.json.job.id as string
 
     for (let seq = 1; seq <= 5; seq++) {
       await handleTriggerFired('__local__', {
-        type: 'trigger.fired', id, seq, atMs: Date.now(), items: [{ id: `cell-${seq}`, title: `cell ${seq} deployed` }], durationMs: 5,
+        type: 'trigger.fired', id, seq, atMs: Date.now(), items: [{ id: `tray-${seq}`, title: `tray ${seq} planted` }], durationMs: 5,
       })
       await until(() => envelopes().length, (n) => n >= seq, `fire ${seq} delivered`)
       // Its turn ended on the ack line alone, and the answer is on its History row.

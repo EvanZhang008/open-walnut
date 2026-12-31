@@ -95,15 +95,15 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
     expect(isPartial(held.result_report)).toBe(true)
     expect(held.result_report?.owed).toMatchObject({ toCloser: true, fromNote: true, told: [peer.task.id] })
     expect(await settledState(task.id)).not.toBe('needs')
-    // The case closed twice: the second close is refused again and writes nothing.
+    // A second close is refused again and writes nothing.
     const at = held.result_report!.at
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, peer.sid)).status).toBe(409)
     const again = await getTask(task.id)
     expect(again.result_report?.at).toBe(at)
     expect(again.phase).toBe('IN_PROGRESS')
-    // Its lead is held by the same lines (a force before it was told is held first), still not his,
+    // Its lead is held by the same lines (a force before it was told is held first), still not the user's,
     // then settles them with a reason.
-    const reason = 'The hub sign-in was done on 11-19; the note line is stale.'
+    const reason = 'The seed list was done on 01-02; the note line is stale.'
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason }, lead.sid)).status).toBe(409)
     expect((await getTask(task.id)).result_report?.owed).toMatchObject({ toCloser: true })
     expect((await getTask(task.id)).phase).toBe('IN_PROGRESS')
@@ -157,7 +157,7 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
       await updateTask(task.id, { parent_task_id: lead.task.id })
       await updateTaskRaw(task.id, { note: NOTE(STALE) }, { emitEvent: true })
       if (first === 'peer then lead') expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, peer.sid)).status).toBe(409)
-      expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason: 'The sign-in was done on 11-19 already.' }, lead.sid)).status).toBe(409)
+      expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason: 'The seed list was done on 01-02 already.' }, lead.sid)).status).toBe(409)
       expect((await getTask(task.id)).result_report?.owed).toMatchObject({ toCloser: true, fromNote: true })
       await updateTaskRaw(task.id, { note: FIXED(STALE) }, { emitEvent: true })
       expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)).status).toBe(409)
@@ -270,7 +270,7 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
       const { task } = await worker()
       await updateTask(task.id, { parent_task_id: lead.task.id })
       await updateTaskRaw(task.id, { note: NOTE(STALE) }, { emitEvent: true })
-      expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason: 'The sign-in was done on 11-19 already.' }, lead.sid)).status).toBe(409)
+      expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason: 'The seed list was done on 01-02 already.' }, lead.sid)).status).toBe(409)
       await new Promise((r) => setTimeout(r, 300))
       expect(rows.filter((m) => m.startsWith('note-lines hold:'))).toEqual([])
     } finally { spy.mockRestore() }

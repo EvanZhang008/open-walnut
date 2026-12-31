@@ -51,12 +51,12 @@ export function fixtureEvents(): CalendarEvent[] {
     },
     {
       // Recurring occurrence — id contains '#', must survive URL encoding.
-      id: 'ev-gym#1770000000',
+      id: 'ev-garden#1770000000',
       source: 'eventkit',
       calendarId: 'cal-home',
       calendarName: 'Home',
       accountName: 'iCloud',
-      title: 'Gym',
+      title: 'Garden',
       walnutCreated: true,
       hasAttendees: false,
       recurring: true,
@@ -65,7 +65,7 @@ export function fixtureEvents(): CalendarEvent[] {
       end: '2026-08-05T19:00:00',
       allDay: false,
       color: '#34c759',
-      location: 'Downtown',
+      location: 'Seed shed',
     },
     {
       // Organizer cancelled it, macOS still holds the row: must be MARKED in
@@ -143,8 +143,8 @@ export function createMockCalendarSource(opts?: {
   calendars?: CalendarInfo[];
   /** The events are written for this day and move with the local date: when the date changes,
    *  every event moves by as many days. The browser fixture's events sit on the day it booted,
-   *  and a run that went past midnight found none on its own today (2026-11-11, CI: a shard that
-   *  booted at 23:49 ran its calendar specs after midnight, and every one waited for its event). */
+   *  so without this a run that goes past midnight finds none on its own today, and every
+   *  calendar spec waits for an event that never shows. */
   followToday?: { day: string; now?: () => Date };
 }): { source: CalendarSource; state: MockCalendarState } {
   const state: MockCalendarState = {

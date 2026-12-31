@@ -25,9 +25,9 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 
-const PROMPT = 'MOCK_ACK_ONLY: read each new cell and compare its numbers with the ones of the cell before it. '
-  + 'When one is over the line, open its dashboard, name the resource that is over and say what changed since the last deploy. '
-  + 'When none is, end the turn. Never restart anything from here, and never page anyone. PROMPT-END'
+const PROMPT = 'MOCK_ACK_ONLY: read each new seed tray and compare its height with the one of the tray before it. '
+  + 'When one is over the line, open its garden note, name the plant that is over and say what changed since the last watering. '
+  + 'When none is, end the turn. Never water anything from here, and never move a tray. PROMPT-END'
 const SHORT = 'Same instruction as this trigger\'s earlier fire in this conversation'
 
 let daemon: MockDaemon
@@ -76,12 +76,12 @@ afterAll(async () => {
 
 describe('a trigger firing into a live session', () => {
   it('says its prompt once, then one line, and whole again after a compaction', async () => {
-    const started = await post('/api/sessions/quick-start', { cwd: '/tmp', message: 'watch the cells' })
+    const started = await post('/api/sessions/quick-start', { cwd: '/tmp', message: 'watch the trays' })
     expect(started.status).toBe(200)
     const taskId = started.json.taskId as string
     await until(() => turns > 0, 'the first turn\'s end')
     const created = await post('/api/v1/routines/trigger', {
-      name: 'new cells', run: 'bash cells.sh', every: '30m', session: taskId, prompt: PROMPT, description: 'Fires once per new cell.',
+      name: 'new trays', run: 'bash trays.sh', every: '30m', session: taskId, prompt: PROMPT, description: 'Fires once per new tray.',
     })
     expect(created.status).toBe(201)
     const id = created.json.job.id as string
@@ -90,11 +90,11 @@ describe('a trigger firing into a live session', () => {
     const fire = async (): Promise<string> => {
       const before = turns
       seq += 1
-      await handleTriggerFired('__local__', { type: 'trigger.fired', id, seq, atMs: Date.now(), items: [{ id: `cell-${seq}`, title: `cell ${seq} deployed` }], durationMs: 5 })
+      await handleTriggerFired('__local__', { type: 'trigger.fired', id, seq, atMs: Date.now(), items: [{ id: `tray-${seq}`, title: `tray ${seq} planted` }], durationMs: 5 })
       await until(() => sent.length >= seq && turns > before, `fire ${seq}'s turn`)
       await deliveryLedgerWritten()
       const text = sent[seq - 1]!
-      expect(text).toContain(`cell ${seq} deployed`)
+      expect(text).toContain(`tray ${seq} planted`)
       return text
     }
     expect(await fire()).toContain('PROMPT-END')

@@ -4,18 +4,18 @@
  * subtasks, a thread of the task itself and one that came up from a task below are different
  * things, so each card must name its source. The filter starts on All.
  *
- *  1. A task with Threads on holds two threads of its own (one its agent opened, one from his
+ *  1. A task with Threads on holds two threads of its own (one its agent opened, one from a user
  *     message), and threads of a subtask and of that subtask's own subtask pop up to it
  *     (threads_pop_up). Its Threads view beside its chat: the own cards read "Opened by this task"
  *     and "You asked this task"; each card from below reads "From <that task>", the grandchild
  *     named as itself. A picture's path in a card's summary draws the picture, a thumbnail that
- *     opens whole on a click (on 2026-11-23 a thread showed no picture for such a path).
+ *     opens whole on a click (a bare path must not stay plain text).
  *  2. The filter: All (picked, every card), This task, one chip per task below. Picking the
  *     subtask shows only its card; This task only the two own; All again shows all four. The pick
  *     survives a reload.
  *  3. A click on the subtask's name in its card opens that task's session on Home.
  * The fixture is shared: this file makes its own project and tasks, and puts the flag back.
- * ORIGIN_DATA=<json> plays real titles and summaries and his window size (a file outside the repo:
+ * ORIGIN_DATA=<json> replaces the default titles, summaries and viewport (a JSON file of the shape
  * { viewport, tasks: {lead, child, grand}, threads: {ownOpened, ownAsked, askedReply, child, grand} });
  * PROOF_VIDEO_DIR=<dir> records it.
  */

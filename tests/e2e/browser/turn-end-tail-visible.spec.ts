@@ -1,16 +1,15 @@
 /**
  * Playwright browser test: when a turn ends, the END of the reply is on screen.
  *
- * Seen 2026-09-17: a long reply finished, the recap tip
- * appeared above the composer, and the last lines of the answer sat under the
- * composer glass, fading out, with no ↓ arrow and no follow-bottom catching
- * up.
+ * When a long reply finishes and the recap tip appears above the composer, the
+ * last lines of the answer must not end up under the composer glass, fading
+ * out, with no ↓ arrow and no follow-bottom catching up.
  *
- * This file replays that exact sequence with the captured-WS injection harness:
+ * This file drives that sequence with the captured-WS injection harness:
  * a stream of text deltas, then `session:result`, then the persisted message and
  * the recap arrive through the refetches the panel makes on turn end. After each
- * step it measures the one quantity the symptom is about — how far the newest
- * content's bottom edge sits below the composer overlay's top — and requires
+ * step it measures the one quantity that matters (how far the newest
+ * content's bottom edge sits below the composer overlay's top) and requires
  * the tail to be clear of the glass whenever the reader was following.
  */
 import { test, expect, type Page } from '@playwright/test';
@@ -58,30 +57,30 @@ function buildBase() {
 /** The reply, shaped like the reported one: bold lead, bullets, inline code, an
  *  insight block, and a closing paragraph — the part that went missing. */
 const REPLY_PARAGRAPHS = [
-  '**Bottom line: no session corrupted the data; the folder names and projects are intact.** What you saw is one window whose in-memory state broke: the folder-name registry was not fetched during the automatic reload and was never fetched again. Press Cmd+R once and the names come back.',
-  'Two separate things are going on here.',
-  '**The number after the project (Walnut PROJECT 3) is normal.** It is the task count under that project, present since the first version of `TodoPanel` (`todo-group-count`), not something new.',
-  '**Folder rows showing only an icon and a number is the anomaly.** The number is the member count (also always there); what is missing is the folder name. The name comes from a separate endpoint, `GET /api/tasks/groups`, read in `web/src/components/tasks/TodoPanel.tsx:5500` as `taskGroups?.[gid] ?? \'\'`, so an empty registry silently paints an empty name.',
-  'I verified layer by layer that the data is fine:',
-  '- the `task_groups` table in `~/.open-walnut/tasks/tasks.sqlite` has 72 rows with every label present; `/api/tasks/groups` returns all of them, 115 requests over two days, all 200.',
-  '- a fresh headless browser against :3456 renders the three nameless folders from your screenshot with their real names, so the deployed code is fine and only your window is broken.',
-  '**Timeline (local time):**',
-  '1. 17:01 a deploy restarted :3456.',
-  '2. 17:50:16 your window reloaded onto the new build (log: `[assets] reloading hidden tab onto the current build`).',
-  '3. 17:50:21 the page remounted while the server event loop was stalled for about 15s (`/api/skills` took 11.4s, the health monitor reported "tick budget exceeded").',
-  '4. the client admission queue (`web/src/api/client.ts:25`, 6 slots, 20s max wait) rejected a whole batch of boot requests at +20s: `[workflow]`, `[engine-catalog]`, `[focus] custom tier registry fetch failed`. `/api/tasks/groups` was in that batch; the server has no record of the request.',
-  '5. the task list has backoff retry and refetches on WS reconnect (`useTasks.ts:575`), so it recovered at 17:50:46; `refetchGroups` (`useTasks.ts:411`) swallows the error with `.catch(() => {})`, never retries, and the reconnect effect does not refetch it — so it stayed empty until now.',
+  '**Bottom line: no book is missing from the library; the shelf names and sections are intact.** The example page shows one catalog view whose label list is empty: the shelf-label list was not loaded when the page opened and is not requested again. Reload the page once and the labels come back.',
+  'There are two separate parts to this example.',
+  '**The number after the section (Garden SECTION 3) is normal.** It is the book count under that section, drawn by the sample `ShelfPanel` (`shelf-book-count`), and it does not signal a problem.',
+  '**Shelf rows showing only an icon and a number are the anomaly.** The number is the book count (always shown); what is missing is the shelf label. The label comes from a separate endpoint, `GET /example/shelves/labels`, read in `example/src/components/shelves/ShelfPanel.tsx:100` as `shelfLabels?.[id] ?? \'\'`, so an empty list silently paints an empty label.',
+  'Each layer of the sample catalog can be checked:',
+  '- the `shelf_labels` table in `example/library/catalog.sqlite` has 10 rows with every label present; `/example/shelves/labels` returns all of them, and each sample request succeeds.',
+  '- a second catalog view on box-one renders the garden, bakery and lighthouse shelves with their full labels, so the stored labels are fine and only the first view is incomplete.',
+  '**Order of steps:**',
+  '1. the catalog on box-one starts.',
+  '2. the catalog view opens and asks for its shelves (log: `[catalog] loading shelves for the current view`).',
+  '3. the view draws its rows while the catalog is still sorting for about 10s (`/example/books` takes 5s, the sample progress line reads "sorting the shelves").',
+  '4. the sample request queue (`example/src/api/queue.ts:10`, 5 slots, 10s max wait) drops a group of opening requests at +10s: `[seeds]`, `[bread-list]`, `[boats] paper boat list was not loaded`. `/example/shelves/labels` is in that group; the catalog never receives the request.',
+  '5. the book list has backoff retry and reloads on reconnect (`useBooks.ts:200`), so it fills in on the next try; `reloadLabels` (`useBooks.ts:100`) swallows the error with `.catch(() => {})`, never retries, and the reconnect effect does not reload it, so the labels stay empty.',
   '★ Insight ─────────────────────────────────────',
-  '- Two silent failures stacked: the queue rejection happens before `attemptRequest`, so no `[api] ... FAILED` line is written, and `refetchGroups` swallows the rejection. Either layer speaking up would have made this visible on the spot.',
-  '- The two fetches in the same hook have asymmetric recovery: one has retry plus reconnect resync, the other is one-shot. Any registry that is fetched once and used for a long time needs the same recovery path as the primary data.',
-  '- This is another instance of the rule already in your memory: an empty object left behind by a failed read is indistinguishable from a genuine "nothing here", and the UI paints the failure as "no name".',
+  '- Two silent failures stack: the queue drops the request before `sendRequest`, so no `[catalog] ... FAILED` line is written, and `reloadLabels` swallows the rejection. A message from either layer would make the missing labels easy to explain.',
+  '- The two lists in the same view recover differently: one has retry plus reload on reconnect, the other is loaded once. Any label list that is loaded once and used for a long time needs the same recovery path as the book list.',
+  '- The general rule for a catalog view: an empty list left behind by a failed read looks the same as a shelf that has no label, so the view needs a separate state for "not loaded" and one for "no label".',
   '─────────────────────────────────────────────────',
-  '**Proposed fix** (no code touched yet, since you asked why): in `web/src/hooks/useTasks.ts` give `refetchGroups` the same backoff retry as `refetch`, and refetch groups in the WS-reconnect effect too; while there, make the admission queue in `client.ts` log one line with the request path when it rejects, so the next deploy that lands on a stall heals itself. Say the word and I will implement it through the full development flow and commit.',
+  '**Proposed change** (the sample catalog is not edited yet): in `example/src/hooks/useBooks.ts` give `reloadLabels` the same backoff retry as `reloadBooks`, and reload labels in the reconnect effect too; also make the request queue in `queue.ts` log one line with the request path when it drops a request, so the shelf labels fill in without a page reload. The lighthouse shelf comes last in the list and its label closes this sample catalog page.',
 ];
 const REPLY_TEXT = REPLY_PARAGRAPHS.join('\n\n');
-const TAIL_SENTENCE = 'Say the word and I will implement it';
+const TAIL_SENTENCE = 'The lighthouse shelf comes last in the list';
 
-const RECAP = 'Diagnosed the blank folder names as a silent client-side fetch failure in one window (data intact, reload fixes it) and proposed a retry/resync code fix, not yet implemented.';
+const RECAP = 'Diagnosed the empty shelf labels as a silent client-side fetch failure in one window (data intact, reload fixes it) and proposed a retry/resync code fix, not yet implemented.';
 
 /** Split the reply into stream-sized deltas (word boundaries, ~40 chars). */
 function deltasOf(text: string): string[] {

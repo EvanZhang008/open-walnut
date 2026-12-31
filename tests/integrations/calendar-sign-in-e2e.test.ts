@@ -37,8 +37,9 @@ import {
   type FakeGoogleCalendar, type FakeMicrosoftGraph,
 } from '../helpers/fake-calendar-providers.js';
 
-const GMAIL = 'pat@gmail.com';
-const OUTLOOK = 'pat@outlook.com';
+/** The provider is matched on these domains. Gmail allows no hyphen in a mailbox name, so its address cannot exist. */
+const GMAIL = 'example-only@gmail.com';
+const OUTLOOK = 'example-only@outlook.com';
 /** A Google Workspace and a Microsoft 365 account on their own domains: known by their mail servers. */
 const WORKSPACE = 'pat@acme.example';
 const M365 = 'sam@contoso.example';
@@ -138,14 +139,14 @@ describe('Gmail and Outlook calendars by sign-in', () => {
   });
 
   it('a sign-in as another account waits for the person\'s choice through the routes', async () => {
-    google.oauth.signInAs('lee@gmail.com');
+    google.oauth.signInAs('example-reader@gmail.com');
     try {
       const started = await json<{ authUrl: string }>(await post(signInPath(idOf(WORKSPACE)), {}));
       await fetch(started.authUrl);
-      expect((await settled(idOf(WORKSPACE))).outcome).toMatchObject({ ok: false, held: { email: 'lee@gmail.com' }, message: "Signed in as lee@gmail.com. Use lee@gmail.com's calendar for this account?" });
+      expect((await settled(idOf(WORKSPACE))).outcome).toMatchObject({ ok: false, held: { email: 'example-reader@gmail.com' }, message: "Signed in as example-reader@gmail.com. Use example-reader@gmail.com's calendar for this account?" });
       expect(await state(idOf(WORKSPACE))).toMatchObject({ signedIn: false });
       expect((await post(`${signInPath(idOf(WORKSPACE))}/decide`, { use: 'yes' })).status).toBe(400);
-      expect(await json(await post(`${signInPath(idOf(WORKSPACE))}/decide`, { use: false }))).toEqual({ ok: false, message: 'Walnut kept nothing of the sign-in as lee@gmail.com.' });
+      expect(await json(await post(`${signInPath(idOf(WORKSPACE))}/decide`, { use: false }))).toEqual({ ok: false, message: 'Walnut kept nothing of the sign-in as example-reader@gmail.com.' });
       expect(await state(idOf(WORKSPACE))).toMatchObject({ signedIn: false, outcome: { cancelled: true } });
       expect((await post(`${signInPath(idOf(WORKSPACE))}/decide`, { use: true })).status).toBe(400);
       expect(google.requests).not.toContain('POST /revoke');

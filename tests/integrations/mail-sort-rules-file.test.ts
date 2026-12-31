@@ -39,13 +39,13 @@ const write = (text: string): void => fs.writeFileSync(file(), text)
 
 const GOOD = `version: 1
 groups:
-  - On-call & tickets
+  - Shelves & returns
 rules:
   - id: r-7f3a2c
     when: { from: ["noreply-library-notifications@*", "issues@*"] }
-    then: On-call & tickets
+    then: Shelves & returns
     source: learned
-    note: "Pages and tickets"
+    note: "Labels and returns"
     created: 2026-09-28
 `
 
@@ -76,7 +76,7 @@ describe('reading the file', () => {
     const rules = makeFile()
     await rules.start()
     expect(rules.current.fileRev).toBe(fileRevOf(GOOD))
-    expect(rules.current.doc.rules[0]).toMatchObject({ id: 'r-7f3a2c', then: 'On-call & tickets', source: 'learned', created: '2026-09-28' })
+    expect(rules.current.doc.rules[0]).toMatchObject({ id: 'r-7f3a2c', then: 'Shelves & returns', source: 'learned', created: '2026-09-28' })
     expect(JSON.parse(meta.get(LAST_GOOD_META_KEY)!).doc.rules).toHaveLength(1)
   })
 
@@ -84,11 +84,11 @@ describe('reading the file', () => {
     write(GOOD)
     const rules = makeFile()
     await rules.start()
-    write(GOOD.replace('then: On-call & tickets', 'then: Importnat'))
+    write(GOOD.replace('then: Shelves & returns', 'then: Importnat'))
     await rules.check()
     expect(rules.current.error?.message).toBe('then: Importnat is not a group. Did you mean Important?')
     expect(rules.current.error?.line).toBe(7)
-    expect(rules.current.doc.rules[0]!.then).toBe('On-call & tickets')
+    expect(rules.current.doc.rules[0]!.then).toBe('Shelves & returns')
   })
 
   it('a YAML syntax error names its line and keeps the last good rules', async () => {
@@ -104,7 +104,7 @@ describe('reading the file', () => {
 
   it('a file already broken at boot uses the meta copy, so learned rules still apply', async () => {
     meta.set(LAST_GOOD_META_KEY, JSON.stringify({ doc: parseRulesYaml(GOOD), at: now - 60_000 }))
-    write(GOOD.replace('then: On-call & tickets', 'then: 3'))
+    write(GOOD.replace('then: Shelves & returns', 'then: 3'))
     const rules = makeFile()
     await rules.start()
     expect(rules.current.error?.message).toBe(THEN_REQUIRED)
@@ -258,8 +258,8 @@ describe('validation sentences (spec 5.6)', () => {
   }
   it('a near miss of a reserved name or of an earlier target is a typo, not a new group', () => {
     expect(errorsOf({ rules: [{ when: { from: 'a@*' }, then: 'Not importnt' }] })).toEqual(['then: Not importnt is not a group. Did you mean Not important?'])
-    expect(errorsOf({ rules: [{ when: { from: 'a@*' }, then: 'Pager alerts' }, { when: { from: 'b@*' }, then: 'Pagr alerts' }] }))
-      .toEqual(['then: Pagr alerts is not a group. Did you mean Pager alerts?'])
+    expect(errorsOf({ rules: [{ when: { from: 'a@*' }, then: 'Seed orders' }, { when: { from: 'b@*' }, then: 'Sed orders' }] }))
+      .toEqual(['then: Sed orders is not a group. Did you mean Seed orders?'])
   })
   it('rejects two names with the same group id', () => {
     expect(errorsOf({ groups: ['A&B', 'A B'] })).toEqual(['"A&B" and "A B" are too similar. Rename one of them.'])

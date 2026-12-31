@@ -1,24 +1,22 @@
 /**
- * A task's Threads view opens at once on a page as heavy as the user's (2026-12-11: in the Mac app,
- * view-open:threads took 500 to 1,600 ms to its first frame, 27 opens in three days, every one over
- * 300 ms). Whatever is ready to show must be drawn without waiting for the rest.
+ * A task's Threads view opens at once on a heavy page. Whatever is ready to show must be drawn
+ * without waiting for the rest, so a long list does not hold back the first frame.
  *
- * The task keeps 40 open threads, each his request answered and followed up, and 150 closed ones
- * (his own lists hold 93 to 215 threads, 15 to 32 open), opened beside four long working chats
- * (heavy-page-fixture.ts), with every experiment off and on (his Mac app runs every_experiment).
+ * The task keeps 40 open threads, each a request answered and followed up, and 150 closed ones
+ * (a deliberately heavy load), opened beside four long working chats (heavy-page-fixture.ts), with
+ * every experiment off and on.
  *
  *  1. The click's work before its first frame (the click dispatched in the page, and the style and
  *     layout it leaves, in ms of the main thread's CPU: the wall clock on a shared machine also counts
- *     the page's wait for a core, 2026-12-26, one close of four read 117 ms beside 49 to 70) is within the paint budget grown by how much slower this
+ *     the page's wait for a core) is within the paint budget grown by how much slower this
  *     machine draws a fixed reference (cpu-reference.ts), on every open, the first with the view's
  *     code and threads not read yet included.
  *  2. The first frame lists every open thread, its first cards drawn whole and the rest as their
  *     title (or who asked, on the new screen) until they draw; a few frames later every card is.
  *
- * Before (2026-12-11, 30 open threads, scaled to the reference machine): 86 to 104 ms with every
- * experiment on, every card made, styled and laid out in the click's frame. After
- * (web/src/components/org/cards-soon.tsx): 26 to 36, the first six cards in the click's frame and
- * three a frame after.
+ * Making, styling and laying out every card in the click's frame makes its cost grow with the list.
+ * So web/src/components/org/cards-soon.tsx draws the first six cards in the click's frame and three
+ * a frame after.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
@@ -42,7 +40,7 @@ const ROUNDS = 2
 const made: string[] = []
 let lead = { id: '', sid: '', title: '' }
 
-/** An answer as long as a real one: paragraphs, a list, a code block and a table. */
+/** A long answer: paragraphs, a list, a code block and a table. */
 function answer(n: number): string {
   const para = (k: number) => `Part ${k} of answer ${n}: the north bed gets morning light only, so the plan moves the tomatoes to the south bed and keeps the lettuce and the herbs here, where the shade helps them through the hot weeks. The soil came back a little acid, so a light dressing of lime goes on before the next planting.`
   return [`## Answer ${n}`, para(1), para(2), '', '- Move the tomatoes to the south bed', '- Lime the north bed first', '- Keep the herbs where they are', '', '```ts', `const bed${n} = { side: 'north', light: 'morning' }`, '```', '', para(3), '| Bed | Light |', '|---|---|', '| North | morning |', '| South | full |'].join('\n')
@@ -53,7 +51,7 @@ test.beforeAll(async ({ request }) => {
   lead = await taskWithThreads(request, `Garden plan ${Date.now().toString(36)}`, made)
   const url = `/api/v1/tasks/${lead.id}/threads`
   for (let i = 0; i < OPEN + CLOSED; i++) {
-    // His words, filed as an import files them (no turn of the session), then answered.
+    // The user's request, filed as an import files it (no turn of the session), then answered.
     const { thread } = await call<{ thread: { id: string } }>(request, 'post', url, { text: `What should happen with bed ${i} this season, given its light and soil?` })
     await nodeSays(request, lead.id, thread.id, { title: `Bed ${i} this season`, reply: answer(i), state: 'answered' })
     for (let k = 1; i < OPEN && k < ROUNDS; k++) {
@@ -111,7 +109,7 @@ async function openHeavyHome(page: Page): Promise<Locator> {
 }
 
 for (const every of [false, true]) test(`a task's Threads view opens within the paint budget beside heavy chats${every ? ', every experiment on' : ''}`, async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'WebKit is measured by hand first (the task notes)')
+  test.skip(browserName !== 'chromium', 'the CPU budget is judged in Chromium only')
   await pinPageFlags(page, { every_experiment: every })
   const panel = await openHeavyHome(page)
   const chip = panel.getByTestId('session-threads-chip')
@@ -239,10 +237,10 @@ test('a link to a card deep in the list, pressed while the cards draw: the cards
     const facts = JSON.stringify({ browserName, frames: frames.length, clickAt, landed, waiting, moved, first: tops.slice(0, 6), last: tops.at(-1) })
     console.log('THREADS LINK ' + facts)
     expect(landed, `the linked card comes into view: ${facts}`).toBeGreaterThanOrEqual(0)
-    // Before (2026-12-11): the cards in view after it stayed their title 2 to 4 frames while the cards above the view drew first.
+    // The cards in view draw before the cards above the view, so none on screen stays a title for several frames.
     expect(waiting, `the cards on screen with it draw in the next step: ${facts}`).toBeLessThanOrEqual(1)
-    // From its first frame in view to the end it stands at the top, never pushed down and back (2026-12-11:
-    // a jump that stopped short of the top, then moved once the cards below it drew).
+    // From its first frame in view to the end it stands at the top, never pushed down and back: a jump
+    // must not stop short of the top and then move once the cards below it draw.
     expect(moved, `the card stands at the top of the view in every frame: ${facts}`).toBe(0)
   } finally {
     await release(request)

@@ -75,7 +75,7 @@ async function openBase(): Promise<Harness> {
   const bodies = new MailBodyStore(root);
   const providers = new MailProviderRegistry(() => undefined);
   const bodyReads: string[] = [];
-  const bodyText = { current: 'Thank you very much! Alex (the August reply)' };
+  const bodyText = { current: 'Thank you very much! -Bob (the August reply)' };
   const gate: { current: Promise<void> | null } = { current: null };
   const bodyFail: { current: string | null } = { current: null };
   const searches: string[] = [];
@@ -140,8 +140,8 @@ function threadRow(over: Partial<MailEnvelope> = {}): MailEnvelope {
     messageId: THREAD,
     rfcMessageId: 'conv-quartz',
     mailboxId: 'inbox',
-    from: { name: 'Stone, Alex' },
-    subject: 'RE: the runbook',
+    from: { name: 'Example, Bob' },
+    subject: 'RE: the rosebed',
     snippet: 'Thank you very much!',
     sentAt: FIRST_AT,
     receivedAt: FIRST_AT,
@@ -193,18 +193,18 @@ describe('bodyBelongsTo (the rule alone)', () => {
 
   it('payloadForRetiredBody drops what the old body taught and keeps the rest', () => {
     const kept = payloadForRetiredBody({
-      from: { name: 'Stone, Alex', address: 'alex@example.invalid' },
+      from: { name: 'Example, Bob', address: 'bob@example.invalid' },
       to: [{ address: 'cat@example.invalid' }],
-      sentAtHeader: 'Mon, 31 Aug 2026 09:47:45 -0700',
+      sentAtHeader: 'Mon, 31 Aug 2026 09:00:00 -0700',
       bodyFormat: 'both',
       bodyTruncated: true,
-      bodyBytesHint: 42_749,
+      bodyBytesHint: 40_000,
     });
     // `to` goes with `from`: a body read may have filled it, and it names the OLD newest message's
     // recipients. An envelope that names its own recipients restates them on the same write.
     expect(kept).toEqual({
-      sentAtHeader: 'Mon, 31 Aug 2026 09:47:45 -0700',
-      bodyBytesHint: 42_749,
+      sentAtHeader: 'Mon, 31 Aug 2026 09:00:00 -0700',
+      bodyBytesHint: 40_000,
     });
   });
 });
@@ -215,10 +215,10 @@ describe('a thread row that moved retires its cached body', () => {
     const { ref } = await seedCachedBody(one);
 
     // The reply lands: same id, newer delivery time, a different newest sender.
-    one.bodyText.current = 'Yes, that is generally correct as an outline. Cameron (the September reply)';
+    one.bodyText.current = 'Yes, that is certainly correct as an almanac. Carol (the September reply)';
     const outcome = await one.service.ingestPage(ACCOUNT, [threadRow({
-      from: { name: 'Morgan, Cameron' },
-      snippet: 'Yes, that is generally correct',
+      from: { name: 'Sample, Carol' },
+      snippet: 'Yes, that is certainly correct',
       sentAt: REPLY_AT,
       receivedAt: REPLY_AT,
     })]);
@@ -236,12 +236,12 @@ describe('a thread row that moved retires its cached body', () => {
     // The list says so too, before anyone opens it.
     const listed = await one.service.listMessages({ accountId: ACCOUNT, mailboxId: 'inbox', limit: 10 });
     expect(listed.messages.map((m) => [m.messageId, m.hasBody, m.snippet, m.from?.name])).toEqual([
-      [THREAD, false, 'Yes, that is generally correct', 'Morgan, Cameron'],
+      [THREAD, false, 'Yes, that is certainly correct', 'Sample, Carol'],
     ]);
 
     // Opening it reads the body AGAIN and gets the September reply, not the August one.
     const reopened = await one.service.readMessage(ACCOUNT, THREAD);
-    expect(reopened.body?.text).toBe('Yes, that is generally correct as an outline. Cameron (the September reply)');
+    expect(reopened.body?.text).toBe('Yes, that is certainly correct as an almanac. Carol (the September reply)');
     expect(reopened.message.hasBody).toBe(true);
     expect(one.bodyReads).toEqual([THREAD, THREAD]);
   });
@@ -257,7 +257,7 @@ describe('a thread row that moved retires its cached body', () => {
     expect(row.body_ref).toBe(ref);
     expect(await fileExists(one, ref)).toBe(true);
     const reopened = await one.service.readMessage(ACCOUNT, THREAD);
-    expect(reopened.body?.text).toBe('Thank you very much! Alex (the August reply)');
+    expect(reopened.body?.text).toBe('Thank you very much! -Bob (the August reply)');
     expect(one.bodyReads).toEqual([THREAD]);
     expect(one.log.info).not.toHaveBeenCalled();
   });
@@ -265,7 +265,7 @@ describe('a thread row that moved retires its cached body', () => {
   it('a re-decoded subject with the same instants keeps the body', async () => {
     const one = await openBase();
     const { ref } = await seedCachedBody(one);
-    await one.service.ingestPage(ACCOUNT, [threadRow({ subject: 'RE: the runbook (fixed decoding)' })]);
+    await one.service.ingestPage(ACCOUNT, [threadRow({ subject: 'RE: the rosebed (fixed decoding)' })]);
     const row = await rowOf(one);
     expect(row.body_ref).toBe(ref);
     expect(await fileExists(one, ref)).toBe(true);
@@ -296,7 +296,7 @@ describe('a thread row that moved retires its cached body', () => {
     await one.service.ingestPage(ACCOUNT, [threadRow({ sentAt: REPLY_AT, receivedAt: REPLY_AT })]);
     expect((await rowOf(one)).body_error).toBeNull();
     const fetched = await one.service.readMessage(ACCOUNT, THREAD);
-    expect(fetched.body?.text).toBe('Thank you very much! Alex (the August reply)');
+    expect(fetched.body?.text).toBe('Thank you very much! -Bob (the August reply)');
     expect(one.bodyReads).toEqual([THREAD]);
   });
 
@@ -316,19 +316,19 @@ describe('a thread row that moved retires its cached body', () => {
     // What a body read that names the sender leaves behind (see fillAddressesFromBody).
     await one.store.setMessageBody(row.rowid, {
       bodyRef: (await one.bodies.write(ACCOUNT, THREAD, FIRST_AT, {
-        format: 'text', text: 'Thank you very much! Alex', bytes: 25,
-      }, 'RE: the runbook')).ref,
+        format: 'text', text: 'Thank you very much! -Bob', bytes: 25,
+      }, 'RE: the rosebed')).ref,
       bodyBytes: 25,
-      snippet: 'Thank you very much! Alex',
-      payload: JSON.stringify({ from: { name: 'Stone, Alex', address: 'alex@example.invalid' }, bodyFormat: 'text' }),
-      fromAddr: 'alex@example.invalid',
+      snippet: 'Thank you very much! -Bob',
+      payload: JSON.stringify({ from: { name: 'Example, Bob', address: 'bob@example.invalid' }, bodyFormat: 'text' }),
+      fromAddr: 'bob@example.invalid',
     });
 
     await one.service.ingestPage(ACCOUNT, [threadRow({
-      from: { name: 'Morgan, Cameron' }, sentAt: REPLY_AT, receivedAt: REPLY_AT,
+      from: { name: 'Sample, Carol' }, sentAt: REPLY_AT, receivedAt: REPLY_AT,
     })]);
     const listed = await one.service.listMessages({ accountId: ACCOUNT, mailboxId: 'inbox', limit: 10 });
-    expect(listed.messages[0]?.from).toEqual({ name: 'Morgan, Cameron' });
+    expect(listed.messages[0]?.from).toEqual({ name: 'Sample, Carol' });
     const after = await one.store.getMessage(ACCOUNT, THREAD);
     expect(after?.from_addr).toBe('');
   });
@@ -399,7 +399,7 @@ describe('a reply on a known conversation handle is a new delivery', () => {
     // The first reply lands before anyone opened the row: no cached body, still a new delivery.
     expect((await rowOf(one)).body_ref).toBeNull();
     const reply = await one.service.ingestPage(ACCOUNT, [threadRow({
-      from: { name: 'Morgan, Cameron' }, sentAt: REPLY_AT, receivedAt: REPLY_AT,
+      from: { name: 'Sample, Carol' }, sentAt: REPLY_AT, receivedAt: REPLY_AT,
     })]);
     // `added` stays the count of new cache rows: the handle was already cached.
     expect(reply).toMatchObject({ added: 0, updated: 1, received: 1, importantAdded: 1 });
@@ -411,7 +411,7 @@ describe('a reply on a known conversation handle is a new delivery', () => {
     expect(one.log.info).not.toHaveBeenCalled();
 
     // Opened once, so this time a real body file sits under the row.
-    one.bodyText.current = 'Yes, that is generally correct. Cameron (the first reply)';
+    one.bodyText.current = 'Yes, that is certainly correct. Carol (the first reply)';
     await one.service.readMessage(ACCOUNT, THREAD);
     const ref = (await rowOf(one)).body_ref;
     expect(ref).toBeTruthy();
@@ -451,7 +451,7 @@ describe('a reply on a known conversation handle is a new delivery', () => {
     const flagged = await one.service.ingestPage(ACCOUNT, [threadRow({ flags: ['\\Seen'] })]);
     expect(flagged).toEqual({ added: 0, updated: 1, received: 0, headlines: [] });
     const reworded = await one.service.ingestPage(ACCOUNT, [threadRow({
-      flags: ['\\Seen'], snippet: 'A new preview', subject: 'RE: the runbook (re-decoded)',
+      flags: ['\\Seen'], snippet: 'A new preview', subject: 'RE: the rosebed (re-decoded)',
     })]);
     expect(reworded).toEqual({ added: 0, updated: 1, received: 0, headlines: [] });
     expect((await rowOf(one)).body_ref).toBe(ref);
@@ -543,7 +543,7 @@ describe('a body lands only on the delivery it was fetched for', () => {
     one.gate.current = held.promise;
     const reading = one.service.readMessage(ACCOUNT, THREAD);
     await vi.waitFor(() => expect(one.bodyReads).toEqual([THREAD]));
-    await one.service.ingestPage(ACCOUNT, [threadRow({ subject: 'RE: the runbook (re-decoded)' })]);
+    await one.service.ingestPage(ACCOUNT, [threadRow({ subject: 'RE: the rosebed (re-decoded)' })]);
     held.open();
     await expect(reading).rejects.toMatchObject({ code: 'delivery_changed' });
     expect(await rowOf(one)).toMatchObject({ body_ref: null });
@@ -552,7 +552,7 @@ describe('a body lands only on the delivery it was fetched for', () => {
     one.gate.current = again.promise;
     const flagged = one.service.readMessage(ACCOUNT, THREAD);
     await vi.waitFor(() => expect(one.bodyReads).toEqual([THREAD, THREAD]));
-    await one.service.ingestPage(ACCOUNT, [threadRow({ subject: 'RE: the runbook (re-decoded)', flags: ['\\Seen'] })]);
+    await one.service.ingestPage(ACCOUNT, [threadRow({ subject: 'RE: the rosebed (re-decoded)', flags: ['\\Seen'] })]);
     again.open();
     expect((await flagged).body?.text).toBe(one.bodyText.current);
   });
@@ -563,12 +563,12 @@ describe('a body lands only on the delivery it was fetched for', () => {
     const read = one.bodies.read.bind(one.bodies);
     vi.spyOn(one.bodies, 'read').mockImplementationOnce(async (asked) => {
       const files = await read(asked);
-      await one.service.ingestPage(ACCOUNT, [threadRow({ subject: 'RE: the runbook (re-decoded)' })]);
+      await one.service.ingestPage(ACCOUNT, [threadRow({ subject: 'RE: the rosebed (re-decoded)' })]);
       return files;
     });
     await expect(one.service.readMessage(ACCOUNT, THREAD)).rejects.toMatchObject({ code: 'delivery_changed' });
     const again = await one.service.readMessage(ACCOUNT, THREAD);
-    expect(again.message.subject).toBe('RE: the runbook (re-decoded)');
+    expect(again.message.subject).toBe('RE: the rosebed (re-decoded)');
     expect(again.message.deliveryVersion).toBe(mailRowDeliveryVersion((await one.store.getMessage(ACCOUNT, THREAD))!));
   });
 

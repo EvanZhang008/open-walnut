@@ -40,9 +40,9 @@ import { RUN_WRITERS, type RunWriter } from '../helpers/program-run-writers.js'
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
 const PLUGIN = 'acme'
 /** A job's walnut.ops.call as the leader receives it online: the host daemon's anonymous caller. */
-const JOB = { callerSid: 'external', callerHost: 'devbox', origin: hostOrigin('devbox') }
+const JOB = { callerSid: 'external', callerHost: 'box-one', origin: hostOrigin('box-one') }
 /** The same call on its host's own replica, which hears the job's identity (peers/capability-router.ts). */
-const JOB_ON_REPLICA = { origin: LOCAL_ORIGIN, callerSid: 'plugin-job:0f1e2d3c4b5a', callerPluginId: PLUGIN, callerPluginJob: 'triage' }
+const JOB_ON_REPLICA = { origin: LOCAL_ORIGIN, callerSid: 'plugin-job:0f1e2d3c4b5a', callerPluginId: PLUGIN, callerPluginJob: 'labels' }
 
 /** A plugin whose server half makes a task through walnut.tasks.create. */
 const PLUGIN_SERVER = `
@@ -83,7 +83,7 @@ beforeAll(async () => {
   const dir = path.join(WALNUT_HOME, 'plugins', PLUGIN)
   await fs.mkdir(path.join(dir, 'dist'), { recursive: true })
   await fs.writeFile(path.join(dir, 'manifest.json'), JSON.stringify({
-    id: PLUGIN, name: 'Acme Tickets', version: '1.0.0', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs',
+    id: PLUGIN, name: 'Acme Shelves', version: '1.0.0', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs',
   }))
   await fs.writeFile(path.join(dir, 'dist', 'server.mjs'), PLUGIN_SERVER)
   daemon = await createMockDaemon()
@@ -102,7 +102,7 @@ afterAll(async () => {
 
 /** A run the job creates, after its first turn ended: read, Waiting on the program. */
 async function jobRun(title: string): Promise<Task> {
-  const created = await executeOp('task_create', { title, message: `Triage ${title} and draft a reply`, tags: [PLUGIN_RUN_TAG], cwd: '/tmp' }, { ...JOB, apiBase: base })
+  const created = await executeOp('task_create', { title, message: `Check ${title} and draft a label`, tags: [PLUGIN_RUN_TAG], cwd: '/tmp' }, { ...JOB, apiBase: base })
   expect(created.ok, JSON.stringify(created)).toBe(true)
   const result = (created as { result: Record<string, any> }).result
   const id = String(result.id ?? result.task?.id)
@@ -137,7 +137,7 @@ async function afterWrite(writer: RunWriter, what: string, before: Task): Promis
 describe("a plugin runs its program in Walnut", () => {
   it("only the plugin's own calls make its run, and only a person's message makes it a regular task", async () => {
     // 1. The job's create, as its op call reaches the server.
-    const ended = await jobRun('Ticket 42')
+    const ended = await jobRun('Shelf 1')
     const taskId = ended.id
     const sid = String(ended.session_id ?? ended.session_ids?.at(-1))
     expect(sid).toBeTruthy()
@@ -152,60 +152,60 @@ describe("a plugin runs its program in Walnut", () => {
     }
     const viaOp = await executeOp('task_create', { title: 'Forged by op', tags: [PLUGIN_RUN_TAG], record_only: true }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: sid })
     expect(viaOp.ok).toBe(false)
-    const untag = await executeOp('task_update', { id: taskId, tags: ['sev:1'] }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: sid })
+    const untag = await executeOp('task_update', { id: taskId, tags: ['row:1'] }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: sid })
     expect(untag.ok, JSON.stringify(untag)).toBe(true)
     expect((await getTask(taskId)).tags).toContain(PLUGIN_RUN_TAG)
 
     // 3. The job's own follow-up and its own start of the next step keep it the program's run.
-    const follow = await executeOp('task_send', { to: taskId, text: 'The customer replied: still broken', expect_reply: false }, { ...JOB, apiBase: base })
+    const follow = await executeOp('task_send', { to: taskId, text: 'The seed list arrived: two pages', expect_reply: false }, { ...JOB, apiBase: base })
     expect(follow.ok, JSON.stringify(follow)).toBe(true)
     const again = await nextProgramTurnEnd('the follow-up turn end', ended)
-    const restart = await executeOp('task_start', { id: taskId, message: 'Draft the second reply' }, { ...JOB, apiBase: base })
+    const restart = await executeOp('task_start', { id: taskId, message: 'Draft the second label' }, { ...JOB, apiBase: base })
     expect(restart.ok, JSON.stringify(restart)).toBe(true)
     const third = await nextProgramTurnEnd('the started turn end', again)
 
     // 4. The same job on its host's own replica (its plugin named) and the plugin's server half keep it too.
-    const fromReplica = await executeOp('task_send', { to: taskId, text: 'The customer sent logs', expect_reply: false }, { ...JOB_ON_REPLICA, apiBase: base })
+    const fromReplica = await executeOp('task_send', { to: taskId, text: 'The returns box is empty', expect_reply: false }, { ...JOB_ON_REPLICA, apiBase: base })
     expect(fromReplica.ok, JSON.stringify(fromReplica)).toBe(true)
     const fourth0 = await nextProgramTurnEnd('the replica call\'s turn end', third)
-    const fromServer = await callPluginOp(PLUGIN, 'task_send', { to: taskId, text: 'Escalated by the plugin', expect_reply: false }, LOCAL_ORIGIN)
+    const fromServer = await callPluginOp(PLUGIN, 'task_send', { to: taskId, text: 'Sorted by the plugin', expect_reply: false }, LOCAL_ORIGIN)
     expect(fromServer.ok, JSON.stringify(fromServer)).toBe(true)
     await nextProgramTurnEnd('the server half\'s turn end', fourth0)
 
     // 5. walnut.tasks.create with the tag files a run, and so does the job's create on its host's replica.
-    const filed = await until('the plugin\'s op', () => req('POST', `/api/plugin-runtime/${PLUGIN}/ops/${PLUGIN}_file`, { title: 'Ticket 44', tags: [PLUGIN_RUN_TAG] }), (r) => r.json?.ok === true)
+    const filed = await until('the plugin\'s op', () => req('POST', `/api/plugin-runtime/${PLUGIN}/ops/${PLUGIN}_file`, { title: 'Shelf 3', tags: [PLUGIN_RUN_TAG] }), (r) => r.json?.ok === true)
     expect((await getTask(String(filed.json.result.id))).tags).toContain(PLUGIN_RUN_TAG)
-    const onReplica = await executeOp('task_create', { title: 'Ticket 46', tags: [PLUGIN_RUN_TAG], record_only: true }, { ...JOB_ON_REPLICA, apiBase: base })
+    const onReplica = await executeOp('task_create', { title: 'Shelf 5', tags: [PLUGIN_RUN_TAG], record_only: true }, { ...JOB_ON_REPLICA, apiBase: base })
     expect(onReplica.ok, JSON.stringify(onReplica)).toBe(true)
     const onReplicaResult = (onReplica as { result: Record<string, any> }).result
     expect((await getTask(String(onReplicaResult.id ?? onReplicaResult.task?.id))).tags).toContain(PLUGIN_RUN_TAG)
 
-    // 6. A caller that is neither the program nor a person (an unknown sid, and a script on the Mac that
+    // 6. A caller that is neither the program nor a person (an unknown sid, and a local script that
     // names itself) sends as another task does: the run stays the program's.
-    const second = await jobRun('Ticket 43')
-    const unknown = await executeOp('task_send', { to: second.id, text: 'Looked at it by hand', expect_reply: false }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: 'caller-not-tracked' })
+    const second = await jobRun('Shelf 2')
+    const unknown = await executeOp('task_send', { to: second.id, text: 'The shelf is dusted', expect_reply: false }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: 'caller-not-tracked' })
     expect(unknown.ok, JSON.stringify(unknown)).toBe(true)
     await afterWrite(RUN_WRITERS.unknownSid, 'the unknown sid\'s message', second)
-    const fifth = await jobRun('Ticket 47')
-    const scripted = await req('POST', '/api/v1/messages', { to: fifth.id, text: 'Nightly report: still open', expect_reply: false, wake: true }, script)
+    const fifth = await jobRun('Shelf 6')
+    const scripted = await req('POST', '/api/v1/messages', { to: fifth.id, text: 'Nightly report: one label left', expect_reply: false, wake: true }, script)
     expect(scripted.status, JSON.stringify(scripted.json)).toBeLessThan(300)
     await afterWrite(RUN_WRITERS.script, 'the script\'s message', fifth)
 
     // 7. The session of another run of the program writes for the program: the run it writes to stays
-    // the program's (2026-11-22: two ticket runs shared a finding and one landed in the user's To read).
-    const third2 = await jobRun('Ticket 45')
+    // the program's, so a finding shared between two runs does not put either one in To read.
+    const third2 = await jobRun('Shelf 4')
     expect((await getTask(taskId)).tags).toContain(PLUGIN_RUN_TAG)
-    const sibling = await executeOp('task_send', { to: third2.id, text: 'Ticket 45 duplicates 42: same cause', expect_reply: false }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: sid })
+    const sibling = await executeOp('task_send', { to: third2.id, text: 'Shelf 4 matches 1: same label', expect_reply: false }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: sid })
     expect(sibling.ok, JSON.stringify(sibling)).toBe(true)
     await nextProgramTurnEnd('the sibling run\'s message\'s turn end', third2)
     // Its question and that run's answer are the program's too: an answer is a message into the asking run.
-    const asked = await executeOp('task_send', { to: third2.id, text: 'Is ticket 45 the same alarm as 42?' }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: sid })
+    const asked = await executeOp('task_send', { to: third2.id, text: 'Is shelf 4 the same color as 1?' }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: sid })
     expect(asked.ok, JSON.stringify(asked)).toBe(true)
     const rq = String((asked as { result: Record<string, any> }).result.requestId ?? '')
     expect(rq).toMatch(/^rq-/)
     const third2Sid = String(third2.session_id ?? third2.session_ids?.at(-1))
     const beforeAnswer = await getTask(taskId)
-    const answered = await executeOp('task_send', { in_reply_to: rq, text: 'Yes: the same alarm.' }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: third2Sid })
+    const answered = await executeOp('task_send', { in_reply_to: rq, text: 'Yes: the same color.' }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: third2Sid })
     expect(answered.ok, JSON.stringify(answered)).toBe(true)
     const afterAnswer = await nextProgramTurnEnd('the answer\'s turn end in the asking run', beforeAnswer)
     expect((await getTask(third2.id)).tags).toContain(PLUGIN_RUN_TAG)
@@ -221,8 +221,8 @@ describe("a plugin runs its program in Walnut", () => {
 
     // 9. That task is a regular one now: its session's message is another task's, as any task's is,
     // and the run it writes to stays the program's.
-    const sixth = await jobRun('Ticket 48')
-    const peer = await executeOp('task_send', { to: sixth.id, text: 'Ticket 48 duplicates 42: close it', expect_reply: false }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: sid })
+    const sixth = await jobRun('Shelf 7')
+    const peer = await executeOp('task_send', { to: sixth.id, text: 'Shelf 7 matches 1: reuse the label', expect_reply: false }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: sid })
     expect(peer.ok, JSON.stringify(peer)).toBe(true)
     await afterWrite(RUN_WRITERS.regularTask, 'the regular task\'s message', sixth)
   }, 300_000)

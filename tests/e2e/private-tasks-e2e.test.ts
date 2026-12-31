@@ -44,7 +44,7 @@ beforeAll(async () => {
   await updateConfig({ private_tasks: { words: ['marigold'] } } as never);
   server = await startServer({ port: 0, dev: true });
   root = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  setPrivacyJudgeForTest(async (input) => /\bZephyr\b/.test(`${input.title} ${input.description ?? ''}`)
+  setPrivacyJudgeForTest(async (input) => /\bLantern\b/.test(`${input.title} ${input.description ?? ''}`)
     ? { private: true, reason: 'a private matter' }
     : { private: false, reason: 'team work' });
   sync = createSpySync();
@@ -70,14 +70,14 @@ describe('private tasks over HTTP', () => {
     expect(bad.status).toBe(400);
 
     const work = await api('/api/v1/tasks', { body: { title: 'Fix the login retry', project: 'Work' } });
-    const priv = await api('/api/v1/tasks', { body: { title: 'Notes on Zephyr for the review', project: 'Work' } });
+    const priv = await api('/api/v1/tasks', { body: { title: 'Notes on Lantern for the boat race', project: 'Work' } });
     const word = await api('/api/v1/tasks', { body: { title: 'Marigold packet', project: 'Work' } });
     await settle();
     expect((await getTask(work.json.task.id)).source).toBe(PLUGIN);
     expect(await getTask(priv.json.task.id)).toMatchObject({ source: 'local', sync_hold: { state: 'private', by: 'model' } });
     expect(await getTask(word.json.task.id)).toMatchObject({ source: 'local', sync_hold: { state: 'private', by: 'words' } });
     expect(sent()).toContain('Fix the login retry');
-    expect(sent()).not.toMatch(/Zephyr|Marigold packet|My own list/);
+    expect(sent()).not.toMatch(/Lantern|Marigold packet|My own list/);
     // The projection says where it stands.
     const read = await api(`/api/v1/tasks/${priv.json.task.id}`);
     expect(read.json.task.sync_hold).toMatchObject({ state: 'private', target: PLUGIN });
@@ -85,31 +85,31 @@ describe('private tasks over HTTP', () => {
   });
 
   it('a kept task asks the user nothing: no letter, and the user\'s Sync in its menu sends it', async () => {
-    const a = await api('/api/v1/tasks', { body: { title: 'Zephyr onboarding plan', project: 'Work' } });
+    const a = await api('/api/v1/tasks', { body: { title: 'Lantern painting plan', project: 'Work' } });
     await settle();
     expect(await getTask(a.json.task.id)).toMatchObject({ source: 'local', sync_hold: { state: 'private' } });
     expect((await getTask(a.json.task.id)).sync_hold?.letter_id).toBeUndefined();
     const inbox = await api('/api/v1/human-inbox?limit=100');
-    expect(JSON.stringify(inbox.json)).not.toContain('Zephyr onboarding plan');
+    expect(JSON.stringify(inbox.json)).not.toContain('Lantern painting plan');
     expect((await api(`/api/v1/tasks/${a.json.task.id}/sync-to-project`, { body: {} })).status).toBe(200);
     await vi.waitFor(async () => expect((await getTask(a.json.task.id)).source).toBe(PLUGIN), { timeout: 5000 });
   });
 
   it('make local (archive) unlinks and closes the copy; a session needs the user\'s words to send it back', async () => {
-    const t = await api('/api/v1/tasks', { body: { title: 'Rollout checklist', project: 'Work', description: 'steps' } });
+    const t = await api('/api/v1/tasks', { body: { title: 'Lighthouse model checklist', project: 'Work', description: 'steps' } });
     await settle();
     expect((await getTask(t.json.task.id)).source).toBe(PLUGIN);
     const made = await api(`/api/v1/tasks/${t.json.task.id}/make-local`, { body: { outside: 'archive' } });
     expect(made.status).toBe(200);
     expect(made.json).toMatchObject({ unlinked: true, from: PLUGIN, outside: { action: 'archive', done: true } });
     expect(made.json.outcome).toMatch(/no longer syncs .* was archived/);
-    expect(await getTask(t.json.task.id)).toMatchObject({ source: 'local', title: 'Rollout checklist', description: 'steps', project: 'Work' });
+    expect(await getTask(t.json.task.id)).toMatchObject({ source: 'local', title: 'Lighthouse model checklist', description: 'steps', project: 'Work' });
     expect(sync.updatePhase.mock.calls.at(-1)![1]).toBe('COMPLETE');
 
     const refused = await api(`/api/v1/tasks/${t.json.task.id}/sync-to-project`, { body: {}, sid: 'some-session' });
     expect(refused.status).toBe(403);
     expect(refused.json.error?.code ?? refused.json.code).toBe('user_decision');
-    const ok = await api(`/api/v1/tasks/${t.json.task.id}/sync-to-project`, { body: { user_words: 'send the rollout checklist back' }, sid: 'some-session' });
+    const ok = await api(`/api/v1/tasks/${t.json.task.id}/sync-to-project`, { body: { user_words: 'sync the lighthouse model checklist again' }, sid: 'some-session' });
     expect(ok.status).toBe(200);
     expect((await getTask(t.json.task.id)).source).toBe(PLUGIN);
     const again = await api(`/api/v1/tasks/${t.json.task.id}/sync-to-project`, { body: {} });
@@ -117,9 +117,9 @@ describe('private tasks over HTTP', () => {
   });
 
   it('an edit adding a private word stops the push and makes it local', async () => {
-    const t = await api('/api/v1/tasks', { body: { title: 'Quarter goals', project: 'Work' } });
+    const t = await api('/api/v1/tasks', { body: { title: 'Shelf labels', project: 'Work' } });
     await settle();
-    const r = await api(`/api/v1/tasks/${t.json.task.id}`, { method: 'PATCH', body: { title: 'Quarter goals for my marigold' } });
+    const r = await api(`/api/v1/tasks/${t.json.task.id}`, { method: 'PATCH', body: { title: 'Shelf labels for my marigold' } });
     expect(r.status).toBeLessThan(300);
     await settle();
     expect(await getTask(t.json.task.id)).toMatchObject({ source: 'local', sync_hold: { state: 'private', by: 'words', outside: { state: 'kept' } } });
@@ -141,7 +141,7 @@ describe('private tasks over HTTP', () => {
   });
 
   it('Settings test route reports the match and the lines that are not patterns', async () => {
-    const r = await api('/api/v1/private-tasks/test', { body: { text: 'My marigold case', words: ['marigold', '/(bad/'] } });
+    const r = await api('/api/v1/private-tasks/test', { body: { text: 'My marigold bed', words: ['marigold', '/(bad/'] } });
     expect(r.json).toEqual({ match: 'marigold', invalid: ['/(bad/'] });
     const saved = await api('/api/v1/private-tasks/test', { body: { text: 'nothing here' } });
     expect(saved.json).toEqual({ match: null, invalid: [] });

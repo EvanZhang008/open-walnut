@@ -557,7 +557,7 @@ describe('group summaries: the pure half', () => {
   })
 
   it('a line is cleaned: one line, no quotes, no trailing period, clipped', () => {
-    expect(cleanSummary('  "Storage tickets\nand a DNS rollout."  ')).toBe('Storage tickets and a DNS rollout')
+    expect(cleanSummary('  "Paper boats\nand a tiny lighthouse model."  ')).toBe('Paper boats and a tiny lighthouse model')
     expect(cleanSummary('   ')).toBeNull()
     expect(cleanSummary(42)).toBeNull()
     expect(cleanSummary('word '.repeat(60))!.length).toBeLessThanOrEqual(MAX_SUMMARY_CHARS + 1)

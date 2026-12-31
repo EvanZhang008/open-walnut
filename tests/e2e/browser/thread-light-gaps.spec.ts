@@ -1,6 +1,6 @@
 /**
- * Seven presses on the lighter thread card (threads_light_card) that did otherwise than the page the user picked, on a desk and on a
- * phone, on made-up threads with the real server:
+ * Seven presses on the lighter thread card (threads_light_card), at desk width and at phone width, on made-up threads with the
+ * real server:
  *  1. A press on his own words opens them whole, a second one shuts them, and neither goes to the chat; a selection is no press.
  *  2. An answer he put aside says until when, and it alone goes grey.
  *  3. One answer can be put aside for longer than 10 minutes, with the whole thread's list.
@@ -33,8 +33,8 @@ const NOW = Date.now(), at = (min: number) => new Date(NOW - min * 60_000).toISO
 const N = { words: 1, aside: 2, longer: 3, done: 4, past: 5, fold: 6, reply: 7, pick: 8 } as const
 type Name = keyof typeof N
 const id = (kind: string, w: Width, n: number) => `${kind}-0f6c${w === 390 ? 2 : 1}${String(n).padStart(7, '0')}`
-const LONG = 'The gate at the back of the yard does not close again, it was fine on Sunday and now it hits the post every time, so please look at the hinges, the latch and the post, and tell me which one of them moved and what it takes to set it right for good, because the cat gets out and I have carried her back four times this week.'
-const WAITS = 'And oil the lock too', QUESTION = 'A new wheel or the old one?', OPTIONS = ['A new wheel', 'Mend the old one'] as const, ABOUT = 'The cat gets out through the gap at the post.'
+const LONG = 'The gate at the back of the yard does not close again, it was fine in dry air and now it hits the post every time, so please look at the hinges, the latch and the post, and tell me which one of them moved and what it takes to set it right for good, because the wind swings it open and the leaves blow in over the seed beds.'
+const WAITS = 'And oil the lock too', QUESTION = 'A new wheel or the old one?', OPTIONS = ['A new wheel', 'Mend the old one'] as const, ABOUT = 'The wind gets in through the gap at the post.'
 const TITLES: Record<Name, string> = { words: 'The garden gate', aside: 'The old oven', longer: 'The hen house', done: 'The front steps', past: 'The shed roof', fold: 'The pear tree', reply: 'The rain barrel', pick: 'Which wheel' }
 
 /** One Request: his words at `min`, and what he was answered, each `[words, read]`. */

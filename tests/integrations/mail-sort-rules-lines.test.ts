@@ -14,7 +14,7 @@ function firstError(text: string) {
   return rulesErrorOf(text, result.errors, 1000)
 }
 
-const HEAD = 'version: 1\ngroups:\n  - On-call & tickets\nrules:\n'
+const HEAD = 'version: 1\ngroups:\n  - Seeds & shelves\nrules:\n'
 
 describe('semantic error lines', () => {
   it('then: 3 points at the then line of that rule', () => {
@@ -42,7 +42,7 @@ describe('semantic error lines', () => {
     expect(firstError(text)).toMatchObject({ line: 4, message: '"A&B" and "A B" are too similar. Rename one of them.' })
   })
   it('comments and blank lines between items do not shift the count', () => {
-    const text = `${HEAD}  # pager rules\n\n  - when: { from: "a@*" }\n    then: Important\n  # tickets\n  - when: { from: "b@*" }\n    then: 3\n`
+    const text = `${HEAD}  # seed rules\n\n  - when: { from: "a@*" }\n    then: Important\n  # shelves\n  - when: { from: "b@*" }\n    then: 3\n`
     expect(firstError(text).line).toBe(11)
   })
 })

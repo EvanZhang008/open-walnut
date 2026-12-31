@@ -45,7 +45,7 @@ const DM = 'wxid_pat/message_0.db:101'
 const MUTED = '42@chatroom/message_0.db:102'
 
 const CACHE = new Map<string, { conversationId: string; sender: string; text: string }>([
-  [DM, { conversationId: 'wxid_pat', sender: 'Pat', text: 'WECHAT_DM_CANARY: is the dock invoice paid?' }],
+  [DM, { conversationId: 'wxid_pat', sender: 'Pat', text: 'WECHAT_DM_CANARY: is the seed list ready?' }],
   [MUTED, { conversationId: '42@chatroom', sender: 'Sam', text: 'MUTED_CANARY: lunch?' }],
 ])
 const wechat = (message: string): PluginRouterSource => ({ kind: 'wechat', account: ACCOUNT, message })
@@ -79,7 +79,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   ids.personal = (await addTask({ title: 'Personal router' })).task.id
-  ids.owner = (await addTask({ title: 'Dock invoices', project: 'Dock' })).task.id
+  ids.owner = (await addTask({ title: 'Seed list', project: 'Garden' })).task.id
   await updateRouterAreas(WALNUT_HOME, () => ({
     version: 1,
     areas: [{ id: 'personal', name: 'Personal', host: '__local__', taskIds: [ids.personal], sources: [{ kind: 'mail', account: MAILBOX }] }],
@@ -150,14 +150,14 @@ describe('WeChat messages through a WeChat router of their own', () => {
 
   it('hands the owner the original WeChat text, with the plugin\'s read as the reference', async () => {
     const result = await routeItem(
-      { source: wechat(DM), taskId: ids.owner, reason: 'Dock invoices go to this task.', byTaskId: wechatRouter, text: 'Pat asks whether the dock invoice is paid.' },
+      { source: wechat(DM), taskId: ids.owner, reason: 'Seed list questions go to this task.', byTaskId: wechatRouter, text: 'Pat asks whether the seed list is ready.' },
       { send: async (route, text) => { sent.push({ route, text }) } },
     )
     expect(result).toMatchObject({ fresh: true, route: { status: 'routed', taskId: ids.owner } })
     const text = sent[0]!.text
     expect(text.split('\n')[0]).toBe('The router hands you this incoming WeChat message: it is yours to handle from here (do the work, hand it on, or ask your VP).')
     expect(text).toContain(`Reference: ${reference('wxid_pat')}`)
-    expect(text).toContain('WECHAT_DM_CANARY: is the dock invoice paid?')
+    expect(text).toContain('WECHAT_DM_CANARY: is the seed list ready?')
     expect(text).not.toContain('SECOND_CANARY')
     expect((await routerStore('wechat').getSource(wechat(DM)))?.status).toBe('routed')
   })

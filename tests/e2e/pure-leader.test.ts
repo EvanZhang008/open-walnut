@@ -62,8 +62,8 @@ beforeAll(async () => {
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  leaderId = (await addTask({ title: 'Fleet cost review', project: 'Orchard' })).task.id
-  await addTask({ title: 'Count the nodes', project: 'Orchard', parent_task_id: leaderId })
+  leaderId = (await addTask({ title: 'Garden seed review', project: 'Orchard' })).task.id
+  await addTask({ title: 'Count the seeds', project: 'Orchard', parent_task_id: leaderId })
   await createSessionRecord(SID, leaderId, 'Orchard', WALNUT_HOME)
   await updateSessionRecord(SID, { process_status: 'stopped' })
 })
@@ -94,7 +94,7 @@ describe('Pure leader on a task', () => {
     await patch(leaderId, { pure_leader: true })
     const leader = await getTask(leaderId)
     expect(defaultInstructions(leader)).not.toContain(HEAD)
-    expect(await hintsOn('how many nodes do the new regions run?')).not.toContain('you lead. To know or check something')
+    expect(await hintsOn('how many seeds do the new beds need?')).not.toContain('you lead. To know or check something')
     spawnedOff = defaultInstructions(leader)
   })
 
@@ -111,15 +111,15 @@ describe('Pure leader on a task', () => {
   })
 
   it('a host that runs the session asks for its prompt: a worker\'s prompt on a Pure leader comes back as the leader\'s', async () => {
-    // The host's own client over a byte stream into the leader's real door; only the relay between the machines is not here
-    // (2026-12-23: the unit tests faked the whole call, and on a real host every ask was answered 503 by the host itself).
-    await updateSessionRecord(SID, { host: 'devbox' })
+    // The host's own client over a byte stream into the leader's real door; only the relay between the machines is not here.
+    // A test that fakes the whole call cannot see the host itself answer an ask with 503.
+    await updateSessionRecord(SID, { host: 'box-one' })
     const linkFrom = (hostKey: string) => createBackendLeaderClient({
       linked: () => true,
       open: async () => { const [near, far] = duplexPair(); acceptBackendLeaderStream({ hostKey, machineId: null }, far); return near },
     })
     const ask = async (prompt: string, extra: Record<string, unknown> = {}) => {
-      setHostLeaderClient(linkFrom('devbox'))
+      setHostLeaderClient(linkFrom('box-one'))
       const res = await askOverLink({ sessionId: SID, prompt, ...extra })
       expect(res!.status).toBe(200)
       return res!.body as { fresh: string | null; debtBytes: number; otherRole: boolean; open?: boolean }
@@ -133,7 +133,7 @@ describe('Pure leader on a task', () => {
     const now = await ask(behind.fresh!, { decided: true })
     expect(now).toMatchObject({ otherRole: false, debtBytes: 0, open: true })
     // Another host is told nothing of it.
-    setHostLeaderClient(linkFrom('otherbox'))
+    setHostLeaderClient(linkFrom('box-two'))
     expect((await askOverLink({ sessionId: SID, prompt: spawnedOff }))!.status).toBe(403)
     setHostLeaderClient(null)
     await updateSessionRecord(SID, { host: undefined })
@@ -149,7 +149,7 @@ describe('Pure leader on a task', () => {
   })
 
   it('Auto: a 3rd subtask makes it a Pure leader, it stays one while one is open; Off holds it off', async () => {
-    const auto = (await addTask({ title: 'Region capacity review', project: 'Orchard' })).task.id
+    const auto = (await addTask({ title: 'Garden beds review', project: 'Orchard' })).task.id
     const kids: string[] = []
     for (const t of ['Count east', 'Count west']) kids.push((await addTask({ title: t, project: 'Orchard', parent_task_id: auto })).task.id)
     await refreshPromptInputs()
@@ -190,7 +190,7 @@ describe('Pure leader on a task', () => {
   })
 
   it('a task is made with its setting: POST /api/tasks and a quick start\'s taskMeta', async () => {
-    const made = await fetch(`${base}/api/tasks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Lead the audit', project: 'Orchard', pure_leader: true }) })
+    const made = await fetch(`${base}/api/tasks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Lead the planting', project: 'Orchard', pure_leader: true }) })
     expect(made.status).toBeLessThan(300)
     const id = ((await made.json()) as { task: { id: string } }).task.id
     expect((await getTask(id)).pure_leader).toBe(true)
@@ -210,7 +210,7 @@ describe('Pure leader on a task', () => {
       expect(res.status, await res.clone().text()).toBeLessThan(300)
       return ((await res.json()) as { taskId: string }).taskId
     }
-    const started = await quick({ message: 'Plan the migration', taskMeta: { pure_leader: true } })
+    const started = await quick({ message: 'Plan the planting', taskMeta: { pure_leader: true } })
     expect((await getTask(started)).pure_leader).toBe(true)
     // On an existing task the draft's pick is written before its session starts.
     expect(await quick({ message: 'go on', taskId: started, taskMeta: { pure_leader: false } })).toBe(started)

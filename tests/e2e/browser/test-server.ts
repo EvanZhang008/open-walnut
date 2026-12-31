@@ -2643,8 +2643,8 @@ await fs.writeFile(path.join(vscodeFixtureRoot, 'diagram.png'), makePng(34, 139,
   }
   // A file Word leaves behind while a doc is open: the owner-lock stub. It is
   // NOT a zip, so the renderer must degrade to a readable error instead of a
-  // blank pane — the `~$…docx` in the user's own notes dir is what surfaced
-  // this whole feature request.
+  // blank pane. Such `~$…docx` stubs can sit in any folder that holds Office
+  // files, so the file tree can offer them for opening.
   await fs.writeFile(path.join(vscodeFixtureRoot, '~$office-doc.docx'), 'not a zip at all\n')
   // A deck whose slide XML is malformed (committed fixture: slide text holds a
   // literal '<'). pptx-preview parses XML with a hand-rolled scanner, and this
@@ -2813,8 +2813,8 @@ await fs.mkdir(idrefFixtureRoot, { recursive: true })
   await fs.writeFile(
     path.join(jsonlDir, 'pw-idref-target-session.jsonl'),
     [
-      line('pw-idref-target-session', sessionFixtureNow - 25_000, 'user', 'Reconcile the invoices'),
-      line('pw-idref-target-session', sessionFixtureNow - 22_000, 'assistant', 'IDREF_TARGET_MARKER: invoices reconciled.'),
+      line('pw-idref-target-session', sessionFixtureNow - 25_000, 'user', 'Sort the seed list'),
+      line('pw-idref-target-session', sessionFixtureNow - 22_000, 'assistant', 'IDREF_TARGET_MARKER: seed list sorted.'),
       '',
     ].join('\n'),
   )
@@ -3520,7 +3520,7 @@ if (process.env.PW_AGENT_TEXT_ENTRIES === '1') {
           parentUuid: null,
           sessionId: 'pw-provenance-session',
           timestamp: new Date(sessionFixtureNow - 130_000).toISOString(),
-          message: { role: 'user', content: 'Coordinate the Fable rollout with the Mac session.' },
+          message: { role: 'user', content: 'Coordinate the seed list update with the box-two session.' },
         }),
         ...userTurns.flatMap(({ text, injected }, i) => [
           JSON.stringify({
@@ -3964,9 +3964,9 @@ if (process.env.PW_AGENT_TEXT_ENTRIES === '1') {
   // person's own escaped `<system-reminder>` (hint hidden, their words as typed).
   {
     const hinted = 'HINTS_TYPED &lt;system-reminder>mine&lt;/system-reminder> stays.\n\n'
-      // The user's setting, then Walnut's own sentence (REPLY_LANGUAGE_SCOPE), as sent today.
-      + '<system-reminder>\nWalnut (reply-language): Talk to the user in Chinese. This covers every line the user reads, the short progress lines between your tool calls included.\n</system-reminder>'
-    const legacy = 'HINTS_LEGACY words.\n\n[Rich output mode is still on: markdown first.]\n\n[Reply language: Chinese.]'
+      // A sample language setting, then Walnut's own sentence (REPLY_LANGUAGE_SCOPE), in the current hint format.
+      + '<system-reminder>\nWalnut (reply-language): Talk to the user in French. This covers every line the user reads, the short progress lines between your tool calls included.\n</system-reminder>'
+    const legacy = 'HINTS_LEGACY words.\n\n[Rich output mode is still on: markdown first.]\n\n[Reply language: French.]'
     await fs.writeFile(
       path.join(jsonlDir, 'pw-hints-session.jsonl'),
       [
@@ -4030,7 +4030,7 @@ if (process.env.PW_AGENT_TEXT_ENTRIES === '1') {
           return [
             JSON.stringify({ type: 'user', userType: 'external', uuid: '0199ce21-0000-4aaa-8bbb-000000000003', parentUuid: '0199ce22-0000-4aaa-8bbb-000000000002', sessionId: sid, timestamp: at(0), message: { role: 'user', content: 'RAWVIEW_ASK_4 anything else?' } }),
             JSON.stringify({ type: 'assistant', uuid: '0199ce22-0000-4aaa-8bbb-000000000003', parentUuid: '0199ce21-0000-4aaa-8bbb-000000000003', sessionId: sid, timestamp: at(1), message: { id: 'msg_rawview_4a', role: 'assistant', content: [{ type: 'text', text: 'RAWVIEW_ANSWER_4A the plan is ready.\n<walnut-card thread="th-1b2c3d4e5f60" state="answered"/>' }] } }),
-            JSON.stringify({ type: 'user', userType: 'external', isMeta: true, uuid: '0199ce21-0000-4aaa-8bbb-000000000004', parentUuid: '0199ce22-0000-4aaa-8bbb-000000000003', sessionId: sid, timestamp: at(2), message: { role: 'user', content: `Stop hook feedback:\n${replyLanguageStopReason('Talk to the user in Chinese.')}` } }),
+            JSON.stringify({ type: 'user', userType: 'external', isMeta: true, uuid: '0199ce21-0000-4aaa-8bbb-000000000004', parentUuid: '0199ce22-0000-4aaa-8bbb-000000000003', sessionId: sid, timestamp: at(2), message: { role: 'user', content: `Stop hook feedback:\n${replyLanguageStopReason('Talk to the user in French.')}` } }),
             JSON.stringify({ type: 'assistant', uuid: '0199ce22-0000-4aaa-8bbb-000000000004', parentUuid: '0199ce21-0000-4aaa-8bbb-000000000004', sessionId: sid, timestamp: at(3), message: { id: 'msg_rawview_4b', role: 'assistant', content: [{ type: 'text', text: 'RAWVIEW_ANSWER_4B the plan is ready, rewritten.' }] } }),
           ]
         })(),
@@ -5321,7 +5321,7 @@ await fs.writeFile(
     '',
     '## Identity',
     '',
-    'A software engineer working on a personal assistant project.',
+    'Alice, a gardener who builds a lighthouse model.',
     '',
   ].join('\n'),
 )

@@ -234,9 +234,9 @@ describe('user and learned rules (spec 5.5)', () => {
     expect(groupOf({ account: FERRY, name: 'printshop' }, [rule({ from: 'printshop@*' }, 'Important')]).reason).toBe('builtin:unsure')
   })
   it('subject: text contains (case-insensitive) or a safe regex on the first 300 characters', () => {
-    const shape = { account: FERRY, name: 'Change Desk', subject: '[Action Required] window 14' }
-    expect(groupOf(shape, [rule({ subject: 'action required' }, 'Important')]).group).toBe('important')
-    expect(groupOf(shape, [rule({ subject: { re: 'window \\d+' } }, 'Important')]).group).toBe('important')
+    const shape = { account: FERRY, name: 'Garden Desk', subject: '[Seed List] tray 12' }
+    expect(groupOf(shape, [rule({ subject: 'seed list' }, 'Important')]).group).toBe('important')
+    expect(groupOf(shape, [rule({ subject: { re: 'tray \\d+' } }, 'Important')]).group).toBe('important')
     const late = { ...shape, subject: `${'x'.repeat(310)}needle` }
     expect(groupOf(late, [rule({ subject: { re: 'needle' } }, 'Important')]).reason).toBe('builtin:unsure')
     expect(groupOf(late, [rule({ subject: 'needle' }, 'Important')]).reason).toBe('builtin:unsure')

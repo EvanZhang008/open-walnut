@@ -34,9 +34,9 @@ clock.__setPortableClockEnvForTesting({ free: async () => true, allowed: async (
   const at = new Date().toISOString()
   const rows = [
     { type: 'user', uuid: 'owner-user-1', parentUuid: null, sessionId: MAC_SID, timestamp: at,
-      message: { role: 'user', content: 'Today the user asked us to fix recurring late reports. Keep the correction in owner memory.' } },
+      message: { role: 'user', content: 'Sample line: the paper-boat race starts at the red flag, not at the blue one. Keep the correction in owner memory.' } },
     { type: 'assistant', uuid: 'owner-answer-1', parentUuid: 'owner-user-1', sessionId: MAC_SID, timestamp: at,
-      message: { role: 'assistant', content: [{ type: 'text', text: 'I recorded the report timing correction.' }] } },
+      message: { role: 'assistant', content: [{ type: 'text', text: 'I recorded the sample correction about the flags.' }] } },
   ]
   fs.writeFileSync(path.join(transcriptDir, `${MAC_SID}.jsonl`), rows.map(row => JSON.stringify(row)).join('\n') + '\n')
   env.WALNUT_CLUSTER_CLOCK_FACTS = hook
@@ -192,7 +192,7 @@ describe.each(TWINS)('a portable routine keeps time while its primary sleeps (%s
       await waitFor(() => results(c, fire.host.sessionId, prompt).length === 1, 60_000, 'the original reflection instructions to run')
       if (rid === reflectionId) {
         const launch = JSON.parse(fs.readFileSync(path.join(c.base, 'hh', '.claude', 'fixture-launches', `${fire.host.sessionId}.json`), 'utf8'))
-        expect(launch.context).toContain('Today the user asked us to fix recurring late reports.')
+        expect(launch.context).toContain('Sample line: the paper-boat race starts at the red flag, not at the blue one.')
         expect(launch.context).toContain(owner)
         expect(launch.context).toContain(MAC_NOTE.path)
       }

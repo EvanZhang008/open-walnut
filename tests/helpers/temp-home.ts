@@ -24,8 +24,8 @@ export interface TempHome {
  * writing incidents.json + an evidence bundle, an in-flight atomic-write tmp
  * file — the final `rmdir` sees a non-empty dir and throws. `force` does NOT
  * cover this (it only suppresses ENOENT), so the reject surfaces as a failure of
- * whichever test happened to own the afterEach hook. Measured: 26/30 with a
- * single late writer, 0/30 with retries (ENOTEMPTY is in Node's retry set).
+ * whichever test happened to own the afterEach hook. Retries cover it because
+ * ENOTEMPTY is in Node's retry set.
  *
  * Passing retries makes cleanup converge instead of racing. Prefer this over
  * bare `fs.rm` in any hook that tears down a WALNUT_HOME-style temp tree.
@@ -54,12 +54,10 @@ export async function createTempHome(prefix = 'walnut-test'): Promise<TempHome> 
  * Copy ONLY the named top-level sections out of the user's real config.yaml into
  * a test WALNUT_HOME.
  *
- * NEVER `copyFile` the real config into a test home. The 2026-09-02 leak: the
- * live-daemon tests copied it wholesale for its `hosts` block, which also handed
- * their sync plugins the user's REAL provider credentials. A fixture task created
- * against that server was pushed to the user's actual account and created a
- * remote list there; days later the production server pulled that list back and
- * re-created a project the user had deleted, with the fixture task inside it.
+ * NEVER `copyFile` the real config into a test home. A wholesale copy made for
+ * its `hosts` block also hands the sync plugins real provider credentials, so a
+ * test server could push fixture tasks to a remote account, and any other server
+ * syncing with that account could then pull them back as ordinary data.
  *
  * `plugins`, `provider`/`providers`, `stt`, `push` and friends are therefore
  * simply absent from the copy — a test that needs one must name it, in the open.

@@ -228,10 +228,10 @@ describe('an Outlook calendar read through Graph', () => {
 
 describe('the account checked against the row', () => {
   it('the same account by its provider\'s rules is kept at once: Gmail dots, googlemail, a work sign-in name on the row\'s domain', async () => {
-    google.oauth.signInAs('Pat.Smith+mail@googlemail.com');
-    const { back } = await landing('imap:gmail-dots', 'patsmith@gmail.com', 'Google');
+    google.oauth.signInAs('A.B.C+mail@googlemail.com');
+    const { back } = await landing('imap:gmail-dots', 'abc@gmail.com', 'Google');
     await completeCalendarSignIn('imap:gmail-dots', back, 'Google');
-    expect(await settled('imap:gmail-dots')).toEqual({ ok: true, email: 'Pat.Smith+mail@googlemail.com' });
+    expect(await settled('imap:gmail-dots')).toEqual({ ok: true, email: 'A.B.C+mail@googlemail.com' });
     // Microsoft 365: the sign-in name (UPN) is not the mail address, on the same work domain.
     graph.oauth.signInAs('rlee@corp.example');
     const m365 = await landing('imap:m365-robin', 'robin.lee@corp.example', 'Microsoft');
@@ -242,18 +242,18 @@ describe('the account checked against the row', () => {
   });
 
   it('another account is held, kept nowhere, until the person uses its calendar', async () => {
-    google.oauth.signInAs('lee@gmail.com');
+    google.oauth.signInAs('x.y.z@gmail.com');
     const { back } = await landing(GMAIL_ACCOUNT, GMAIL, 'Google');
     expect(await completeCalendarSignIn(GMAIL_ACCOUNT, back, 'Google')).toEqual({
-      ok: false, signedIn: false, held: { email: 'lee@gmail.com' }, message: 'Signed in as lee@gmail.com. Use lee@gmail.com\'s calendar for this account?',
+      ok: false, signedIn: false, held: { email: 'x.y.z@gmail.com' }, message: 'Signed in as x.y.z@gmail.com. Use x.y.z@gmail.com\'s calendar for this account?',
     });
-    expect(calendarSignInState(GMAIL_ACCOUNT)).toMatchObject({ pending: false, outcome: { held: { email: 'lee@gmail.com' } } });
+    expect(calendarSignInState(GMAIL_ACCOUNT)).toMatchObject({ pending: false, outcome: { held: { email: 'x.y.z@gmail.com' } } });
     expect(await store.read(GMAIL_ACCOUNT)).toBeNull();
     expect(added).toEqual([]);
-    expect(await decideCalendarSignIn(deps(), GMAIL_ACCOUNT, true)).toEqual({ ok: true, email: 'lee@gmail.com' });
+    expect(await decideCalendarSignIn(deps(), GMAIL_ACCOUNT, true)).toEqual({ ok: true, email: 'x.y.z@gmail.com' });
     expect(added).toEqual([GMAIL_ACCOUNT]);
-    expect(await store.read(GMAIL_ACCOUNT)).toMatchObject({ address: GMAIL, email: 'lee@gmail.com' });
-    expect(calendarSignInState(GMAIL_ACCOUNT)).toEqual({ pending: false, outcome: { ok: true, email: 'lee@gmail.com' } });
+    expect(await store.read(GMAIL_ACCOUNT)).toMatchObject({ address: GMAIL, email: 'x.y.z@gmail.com' });
+    expect(calendarSignInState(GMAIL_ACCOUNT)).toEqual({ pending: false, outcome: { ok: true, email: 'x.y.z@gmail.com' } });
     // Decided once: a second answer has nothing to decide.
     await expect(decideCalendarSignIn(deps(), GMAIL_ACCOUNT, false)).rejects.toThrow(/No sign-in waits for a choice/);
   });

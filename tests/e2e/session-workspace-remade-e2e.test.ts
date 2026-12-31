@@ -2,11 +2,10 @@
  * A session whose folder was its task's isolated workspace keeps working after the
  * completion cleanup removed that workspace (src/core/workspaces/remake.ts).
  *
- * 2026-11-16: two tasks on a dev host completed, their workspaces were cleaned up, and a
- * later message woke each one. Every resume stopped at "Working directory no longer
- * exists", the message stayed parked in the queue, and the work went to a new task. Now the
- * workspace is made again at the same path (same provider and name) and the message runs
- * there, the session told once that its folder was made again.
+ * A message can wake a completed task after its workspace was cleaned up. Resuming in the
+ * missing folder would stop at "Working directory no longer exists" and leave the message
+ * parked in the queue. So the workspace is made again at the same path (same provider and
+ * name) and the message runs there, the session told once that its folder was made again.
  *
  * What's real: server, queue, records, the workspace manager and its cleanup, the git
  * worktrees (MockDaemon runs the real workspace core), the transcript files. Mocked:
@@ -172,8 +171,8 @@ describe('a woken task whose workspace a cleanup removed', () => {
   it('a message an older Walnut parked on the gone folder goes out when "Continue" is pressed, in the workspace made again', async () => {
     const { taskId, sid, cwd } = await taskInWorkspace('Stuck before the fix')
     await completeAndClean(taskId, cwd)
-    // The state the incident left on disk: a parked row and the gone folder recorded.
-    await parkOnGoneFolder(sid, cwd, 'The deep test failed on your land: fix it forward', { older: true })
+    // The state an older version leaves on disk: a parked row and the gone folder recorded.
+    await parkOnGoneFolder(sid, cwd, 'The seed list has a wrong label: correct the label', { older: true })
     await updateSessionRecord(sid, { cwdGone: { cwd, at: new Date().toISOString(), history: 'found' } })
 
     const before = mark()
@@ -181,7 +180,7 @@ describe('a woken task whose workspace a cleanup removed', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ status: 'continued', sessionId: sid, cwd, sent: 1 })
     await vi.waitFor(() => {
-      const msg = linesTo(sid, before).map((l) => l.message).find((m) => m.includes('fix it forward'))
+      const msg = linesTo(sid, before).map((l) => l.message).find((m) => m.includes('correct the label'))
       expect(msg).toContain('outcome="workspace-remade"')
       const start = daemon.getCommandHistoryFor('start').slice(before.start).find((c) => c.payload.sid === sid)
       expect(start?.payload.cwd).toBe(cwd)

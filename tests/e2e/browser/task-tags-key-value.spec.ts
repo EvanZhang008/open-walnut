@@ -131,7 +131,7 @@ test('a value key reads as its id on every row, and the session header shows the
   const panel = page.locator(`.session-panel[data-session-id="${SEEDED_SESSION}"]`)
   await expect(panel).toBeVisible()
   const button = headerLabelsButton(panel)
-  // The ticket id seeded above (a V and ten digits), read by its shape.
+  // The `garden-0001` id seeded above, shown as its value alone without the key.
   await expect(button).toHaveAttribute('title', /\bgarden-0001\b/, { timeout: 15_000 })
   await expect(button.locator('.session-header-labels-count')).toHaveText('3')
   // The row (one pill and "+N") agrees with its header's labels.

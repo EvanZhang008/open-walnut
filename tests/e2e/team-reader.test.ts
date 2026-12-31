@@ -142,7 +142,7 @@ const CWD = '/home/user/project';
 function buildTeamConfig(overrides?: Partial<TeamConfig>): TeamConfig {
   return {
     name: TEAM_NAME,
-    description: 'Test investigation team',
+    description: 'Test garden team',
     createdAt: Date.now() - 60000,
     leadAgentId: 'lead-agent-001',
     leadSessionId: SESSION_ID,
@@ -158,14 +158,14 @@ function buildTeamConfig(overrides?: Partial<TeamConfig>): TeamConfig {
         name: 'researcher',
         agentType: 'general-purpose',
         model: 'sonnet',
-        prompt: 'Research the CIS audit logs and find anomalies',
+        prompt: 'Research the garden seed lists and find duplicates',
       },
       {
         agentId: 'agent-beta',
         name: 'analyzer',
         agentType: 'general-purpose',
         model: 'sonnet',
-        prompt: 'Analyze the patterns in the audit data',
+        prompt: 'Analyze the patterns in the seed data',
       },
       {
         agentId: 'agent-gamma',
@@ -193,14 +193,14 @@ function buildLeadJsonl(): string {
     // TeamCreate tool call
     assistantToolUseEvent('TeamCreate', 'tc-001', {
       team_name: TEAM_NAME,
-      description: 'Test investigation team',
+      description: 'Test garden team',
     }),
     userToolResultEvent('tc-001', 'Team created'),
     // Agent #1 — researcher
     assistantToolUseEvent('Agent', 'agent-call-001', {
       team_name: TEAM_NAME,
       name: 'researcher',
-      prompt: 'Research the CIS audit logs and find anomalies',
+      prompt: 'Research the garden seed lists and find duplicates',
       model: 'sonnet',
       subagent_type: 'general-purpose',
     }),
@@ -208,7 +208,7 @@ function buildLeadJsonl(): string {
     assistantToolUseEvent('Agent', 'agent-call-002', {
       team_name: TEAM_NAME,
       name: 'analyzer',
-      prompt: 'Analyze the patterns in the audit data',
+      prompt: 'Analyze the patterns in the seed data',
       model: 'sonnet',
       subagent_type: 'general-purpose',
     }),
@@ -382,8 +382,8 @@ describe('A. team-reader.ts', () => {
       expect(researcher!.teamName).toBe(TEAM_NAME);
       expect(researcher!.model).toBe('sonnet');
       expect(researcher!.agentType).toBe('general-purpose');
-      expect(researcher!.fullPrompt).toBe('Research the CIS audit logs and find anomalies');
-      expect(researcher!.promptSnippet).toBe('Research the CIS audit logs and find anomalies');
+      expect(researcher!.fullPrompt).toBe('Research the garden seed lists and find duplicates');
+      expect(researcher!.promptSnippet).toBe('Research the garden seed lists and find duplicates');
 
       // Check analyzer
       const analyzer = agents.find(a => a.name === 'analyzer');
@@ -419,7 +419,7 @@ describe('A. team-reader.ts', () => {
 
   describe('findSubagentJsonlByPrompt', () => {
     it('A6. matches prompt and returns correct file', async () => {
-      const prompt = 'Research the CIS audit logs and find anomalies';
+      const prompt = 'Research the garden seed lists and find duplicates';
       await writeSubagentJsonl(SESSION_ID, CWD, 'agent-aaa.jsonl',
         buildSubagentJsonl('researcher', prompt, 'uuid-aaa'));
 
@@ -430,7 +430,7 @@ describe('A. team-reader.ts', () => {
 
     it('A7. prefers larger file when multiple match the same prompt', async () => {
       const sid = SESSION_ID + '-multi';
-      const prompt = 'Analyze the patterns in the audit data';
+      const prompt = 'Analyze the patterns in the seed data';
 
       // Small file (shutdown message — 200 bytes)
       await writeSubagentJsonl(sid, CWD, 'agent-small.jsonl',

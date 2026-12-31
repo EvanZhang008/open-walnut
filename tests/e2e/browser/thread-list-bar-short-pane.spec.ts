@@ -1,23 +1,23 @@
 /**
  * The Threads list's bar row (ThreadListBar.tsx: the sweep's count and its older cards' line, List /
- * Tree, Organize) in a short pane. A 2026-12-19 walk at 390 x 844 found the row, kept at the top of
- * the Org side bar stacked above the chat, taking 120 to 140 px of a 385 px pane: the cards had about
- * 60 % of it. The row is kept whole at the top only while it takes no more than its share of the list's
+ * Tree, Organize) in a short pane. With the Org side bar stacked above the chat on a phone, a row kept
+ * whole at the top would take too much of the pane from the cards.
+ * The row is kept whole at the top only while it takes no more than its share of the list's
  * view; else the older cards' line scrolls away with the cards, and the count and the keys stay, so a
- * view is changed where he reads (thread-list-bar-model.ts barStays).
+ * view can be changed from any scroll position (thread-list-bar-model.ts barStays).
  *
  * At 1440 x 900 (the side bar beside the chat), then narrowed to 800 x 900, to 390 x 844 (the pane
- * above the chat) and to 359 x 700, then grown to 1256 x 775 (his window):
- *  1. at the list's top every part of the row is in his view: the count, the older cards' line,
+ * above the chat) and to 359 x 700, then grown to 1250 x 780 (a mid-size window):
+ *  1. at the list's top every part of the row is in view: the count, the older cards' line,
  *     List / Tree, Organize;
  *  2. the row is kept whole exactly when it takes no more than its share of the view (at 1440 and
- *     1256); else, scrolled down, the count and the keys stay whole at the top and take no more than
- *     that share, and the older cards' line is out of his view (at 390);
- *  3. at 1440, 390, 359 and 1256 the keys stand beside the count when the row's width inside its
+ *     1250); else, scrolled down, the count and the keys stay whole at the top and take no more than
+ *     that share, and the older cards' line is out of view (at 390);
+ *  3. at 1440, 390, 359 and 1250 the keys stand beside the count when the row's width inside its
  *     padding is at least the keys' threshold (KEYS_BESIDE, read from thread-list-bar.css), and on a
  *     line of their own under the count below it; the count's words inside its key, every key on one
  *     middle line and no two tap targets meeting;
- *  4. at 390 and 1256 the keyboard reaches every key of the row, each drawn with its ring.
+ *  4. at 390 and 1250 the keyboard reaches every key of the row, each drawn with its ring.
  * Every wording of the row at every width: thread-list-bar-one-height.spec.ts.
  * Made-up garden threads, seeded per run. Never production.
  */
@@ -40,7 +40,7 @@ const ON = [...PROD, SWEEP_ID, 'threads_cards_tree', 'threads_ack_clear', 'threa
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, threads_feed_stable: true, threads_ack_stays: true, [SWEEP_ID]: true }
 const PLAIN = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `th-00000000d7a${n}`)
 const OLD = ['th-00000000d781', 'th-00000000d782']
-/** Two cards that wait on his decision: in the row's one count with the results. */
+/** Two cards that wait on a decision: in the row's one count with the results. */
 const NEED = ['th-00000000d7f1', 'th-00000000d7f2']
 const RAIL = '[data-testid="org-rail"]'
 /** thread-list-bar-model.ts BAR_KEPT_SHARE (its module draws in the app's styles, which the test runner cannot load). */
@@ -132,12 +132,12 @@ async function rowHolds(page: Page, name: string): Promise<Read> {
   const down = await read(page)
   await shot(page, `${name}-scrolled`)
   console.log(`[thread-list-bar-short-pane] ${name}: at the top ${JSON.stringify(top)}; scrolled 320 px ${JSON.stringify(down)}`)
-  for (const [part, whole] of Object.entries(top.parts)) expect(whole, `at the list's top the row's ${part} is whole in his view`).toBe(true)
+  for (const [part, whole] of Object.entries(top.parts)) expect(whole, `at the list's top the row's ${part} is whole in the view`).toBe(true)
   check(top.kept, 'the count and the keys are kept at the top').toBe(true)
   check(top.tucks === 0, `the row is kept whole exactly when it takes at most ${BAR_KEPT_SHARE} of the view (row ${top.row} of ${top.view})`).toBe(top.row <= top.view * BAR_KEPT_SHARE)
   check(top.row - top.tucks, 'what stays takes no more than its share of the view').toBeLessThanOrEqual(top.view * BAR_KEPT_SHARE)
   check(Math.abs(down.rowBottom - (top.row - top.tucks)), 'scrolled down, what stays stands at the view\'s top (px from it)').toBeLessThanOrEqual(1)
-  for (const [part, whole] of Object.entries(down.parts)) check(whole, `scrolled down the row's ${part} is ${part === 'older' && top.tucks ? 'out of' : 'whole in'} his view`).toBe(part !== 'older' || !top.tucks)
+  for (const [part, whole] of Object.entries(down.parts)) check(whole, `scrolled down the row's ${part} is ${part === 'older' && top.tucks ? 'out of' : 'whole in'} the view`).toBe(part !== 'older' || !top.tucks)
   await scrollTo(page, 0)
   return top
 }
@@ -210,7 +210,7 @@ async function ringsHold(page: Page, name: string): Promise<void> {
   }
   console.log(`[thread-list-bar-short-pane] ${name}: the keyboard's ring on the row's keys: ${JSON.stringify(seen)}`)
   expect(seen, `${name}: every key of the row reached by Tab, each with the keyboard's ring`).toEqual(Object.fromEntries(want.map((k) => [k, 'ring'])))
-  // The keyboard's focus leaves the list (a key he Tabbed to holds its card in his view: useThreadsHold), as his next click would take it.
+  // The keyboard's focus leaves the list (a key reached by Tab holds its card in view: useThreadsHold), as the next click would take it.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
 }
 
@@ -244,12 +244,12 @@ test('a short pane: the bar row\'s older line scrolls away with the cards, its c
   check((await read(page)).kept, `at ${narrow} the count and the keys are kept at the top`).toBe(true)
   check((await read(page)).tucks, `at ${narrow} the older cards' line scrolls away`).toBeGreaterThan(0)
 
-  // His window (1256 x 775): the list above the chat, its row kept at the top of the list's view.
-  await page.setViewportSize({ width: 1256, height: 775 })
+  // A mid-size window (1250 x 780): the list above the chat, its row kept at the top of the list's view.
+  await page.setViewportSize({ width: 1250, height: 780 })
   await expect(rail).toHaveAttribute('data-placement', 'top')
-  const his = await rowHolds(page, 'his-1256')
-  expect(his.tucks, 'at 1256 the row is kept whole at the top of the list\'s view').toBe(0)
-  await keysAtTop(page, 'his-1256')
-  await ringsHold(page, '1256')
+  const middle = await rowHolds(page, 'middle-1250')
+  expect(middle.tucks, 'at 1250 the row is kept whole at the top of the list\'s view').toBe(0)
+  await keysAtTop(page, 'middle-1250')
+  await ringsHold(page, '1250')
   expect(errors).toEqual([])
 })

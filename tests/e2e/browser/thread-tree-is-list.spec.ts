@@ -47,22 +47,22 @@ test.setTimeout(240_000)
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 const CATALOGUE = 'th-00000000a000'
 const COVER = 'th-00000000a001'
-const COSTS = 'th-00000000a002'
+const PRINT_LAYOUT = 'th-00000000a002'
 const INDEX = 'th-00000000a003'
-const LEASE = 'th-00000000a100'
-const DEPOSIT = 'th-00000000a101'
-const VENUE = 'th-00000000a200'
-const BUDGET = 'th-00000000a300'
+const SHED_PAINT = 'th-00000000a100'
+const PAINT_SAMPLES = 'th-00000000a101'
+const MODEL_LAMP = 'th-00000000a200'
+const SEED_LIST = 'th-00000000a300'
 const NAMED = 'tp-00000000c000'
 const VAN = 'th-00000000c001'
-const DESKS = 'th-00000000c002'
+const RETURNS_BOX = 'th-00000000c002'
 const TOUR = 'th-00000000d100'
 const ROUTE = 'th-00000000d101'
 const BELOW = ['th-00000000b101', 'th-00000000b102']
 /** Each sub-thread's parent (a thread, or the named parent). */
-const PARENT_OF: Record<string, string> = { [COVER]: CATALOGUE, [COSTS]: CATALOGUE, [INDEX]: CATALOGUE, [DEPOSIT]: LEASE, [VAN]: NAMED, [DESKS]: NAMED, [ROUTE]: TOUR }
+const PARENT_OF: Record<string, string> = { [COVER]: CATALOGUE, [PRINT_LAYOUT]: CATALOGUE, [INDEX]: CATALOGUE, [PAINT_SAMPLES]: SHED_PAINT, [VAN]: NAMED, [RETURNS_BOX]: NAMED, [ROUTE]: TOUR }
 /** The node's own threads that need his decision; with the two of the task below, six. */
-const NEEDS_OWN = [COVER, LEASE, VENUE, BUDGET]
+const NEEDS_OWN = [COVER, SHED_PAINT, MODEL_LAMP, SEED_LIST]
 
 /** A decision with choices that still stands: what makes a thread his to decide (thread-status5.ts). */
 const DECISION = { ask: 'Which one do we go with?', options: [{ id: 'o-first', label: 'The first', recommended: true }, { id: 'o-second', label: 'The second' }] }
@@ -83,17 +83,17 @@ function threadsFile(lead: string, without: readonly string[] = []) {
     // A parent at work with a sub-thread that needs the user, one with a result and a closed one.
     thread(CATALOGUE, 'Release the spring catalogue', 'working', 40),
     thread(COVER, 'Pick the cover photo', 'needs', 90, under(CATALOGUE)),
-    thread(COSTS, 'Check the print layout', 'answered', 80, under(CATALOGUE)),
+    thread(PRINT_LAYOUT, 'Check the print layout', 'answered', 80, under(CATALOGUE)),
     thread(INDEX, 'Proof the index pages', 'answered', 70, { ...under(CATALOGUE), ...shut(75) }),
     // A parent that needs the user, its sub-thread at work.
-    thread(LEASE, 'Choose the paint for the garden shed', 'needs', 100, {}),
-    thread(DEPOSIT, 'Check the paint samples', 'working', 60, under(LEASE)),
+    thread(SHED_PAINT, 'Choose the paint for the garden shed', 'needs', 100, {}),
+    thread(PAINT_SAMPLES, 'Check the paint samples', 'working', 60, under(SHED_PAINT)),
     // Two more that need the user, on their own.
-    thread(VENUE, 'Choose the lamp for the lighthouse model', 'needs', 85),
-    thread(BUDGET, 'Approve the autumn seed list', 'needs', 30),
+    thread(MODEL_LAMP, 'Choose the lamp for the lighthouse model', 'needs', 85),
+    thread(SEED_LIST, 'Approve the autumn seed list', 'needs', 30),
     // Two sub-threads of a named parent.
     thread(VAN, 'Print the shelf labels', 'answered', 50, under(NAMED, 'Library shelves')),
-    thread(DESKS, 'Measure the returns box', 'pending', 45, under(NAMED, 'Library shelves')),
+    thread(RETURNS_BOX, 'Measure the returns box', 'pending', 45, under(NAMED, 'Library shelves')),
     // A closed parent with an open sub-thread.
     thread(TOUR, 'Plan the paper-boat race', 'answered', 20, shut(25)),
     thread(ROUTE, 'Which course for the second heat', 'answered', 95, under(TOUR)),
@@ -275,7 +275,7 @@ async function heldWalk(page: Page, project: string, name: string): Promise<void
   const errors = await openList(page, project)
   await openEveryGroup(page)
   const listRows = (await drawn(page)).flatMap((g) => g.rows).length
-  const card = page.locator(`${LIST} [data-testid="org-thread"][data-thread-id="${COSTS}"]:not([data-copy])`).first()
+  const card = page.locator(`${LIST} [data-testid="org-thread"][data-thread-id="${PRINT_LAYOUT}"]:not([data-copy])`).first()
   await card.scrollIntoViewIfNeeded()
   // Folded to its line by its word: opened by its own Show, as he would.
   if (await card.evaluate((el) => el.classList.contains('org-thread-folded'))) await card.getByTestId('org-thread-show').click()
@@ -293,7 +293,7 @@ async function heldWalk(page: Page, project: string, name: string): Promise<void
 
   // The Tree: its row says what the card says.
   await toTree(page, listRows)
-  const row = treeRow(page, COSTS)
+  const row = treeRow(page, PRINT_LAYOUT)
   await expect(row, 'the row is greyed as its card is').toHaveAttribute('data-ack-stay-box', '')
   await expect(row).toHaveAttribute('data-ack-until', until!)
   await expect(row.locator('.thread-ack-stay-said'), 'the row says the card\'s word').toHaveText(cardWord!)
@@ -304,11 +304,11 @@ async function heldWalk(page: Page, project: string, name: string): Promise<void
   // Under its parent, one indent in, beside the sub-thread that needs him, which is not greyed.
   const flat = (await drawn(page)).flatMap((g) => g.rows)
   const at = flat.findIndex((r) => r.id === CATALOGUE)
-  expect(flat.slice(at + 1, at + 3).map((r) => r.id).sort(), 'the parent\'s two sub-threads stand under it').toEqual([COSTS, COVER].sort())
+  expect(flat.slice(at + 1, at + 3).map((r) => r.id).sort(), 'the parent\'s two sub-threads stand under it').toEqual([PRINT_LAYOUT, COVER].sort())
   expect(flat.slice(at + 1, at + 3).map((r) => r.depth)).toEqual(['1', '1'])
   await expect(treeRow(page, COVER)).not.toHaveAttribute('data-ack-stay-box', '')
   const look = async (id: string) => treeRow(page, id).getByTestId('org-thread-title').evaluate((el) => getComputedStyle(el).color)
-  expect(await look(COSTS), 'a held row is drawn greyed, a live one is not').not.toBe(await look(COVER))
+  expect(await look(PRINT_LAYOUT), 'a held row is drawn greyed, a live one is not').not.toBe(await look(COVER))
   // No row is wider than the pane.
   const pane = (await page.locator(LIST).boundingBox())!
   const wide = await page.getByTestId('org-threads-tree').evaluate((root, right) => Array.from(root.querySelectorAll<HTMLElement>('li[data-thread-id]')).filter((li) => li.getBoundingClientRect().right > right + 1).map((li) => li.dataset.threadId), pane.x + pane.width)
@@ -322,8 +322,8 @@ async function heldWalk(page: Page, project: string, name: string): Promise<void
 
   // His Undo, on the row: the thread is live again, on its row and on its card.
   await row.getByTestId('thread-ack-stay-undo').click()
-  await expect(treeRow(page, COSTS), 'the row is live again').not.toHaveAttribute('data-ack-stay-box', '', { timeout: 20_000 })
-  await expect(treeRow(page, COSTS).getByTestId('org-thread-state')).toHaveCount(1)
+  await expect(treeRow(page, PRINT_LAYOUT), 'the row is live again').not.toHaveAttribute('data-ack-stay-box', '', { timeout: 20_000 })
+  await expect(treeRow(page, PRINT_LAYOUT).getByTestId('org-thread-state')).toHaveCount(1)
   expect(errors).toEqual([])
 }
 
@@ -387,7 +387,7 @@ test.describe('at 1440 wide', () => {
       expect(r.title, `${r.id}: the row's title is its card's, no number before it`).toBe(cardOf.get(r.id)!.title)
       expect(r.title).not.toMatch(/^T\d+\b/)
     }
-    const red = rows[0]!.rows.find((r) => r.id === VENUE)!.dot
+    const red = rows[0]!.rows.find((r) => r.id === MODEL_LAMP)!.dot
     const [rr, gg, bb] = red.match(/\d+/g)!.map(Number) as [number, number, number]
     expect(rr > 150 && rr > gg + 60 && rr > bb + 60, `Needs you is marked red (${red})`).toBe(true)
     for (const id of decides) {
@@ -399,7 +399,7 @@ test.describe('at 1440 wide', () => {
 
     // A sub-thread stands right under its parent, one indent in; the parent leads.
     const flat = rows.flatMap((g) => g.rows)
-    for (const [parent, kids] of [[CATALOGUE, [COVER, COSTS, INDEX]], [LEASE, [DEPOSIT]], [TOUR, [ROUTE]]] as const) {
+    for (const [parent, kids] of [[CATALOGUE, [COVER, PRINT_LAYOUT, INDEX]], [SHED_PAINT, [PAINT_SAMPLES]], [TOUR, [ROUTE]]] as const) {
       const at = flat.findIndex((r) => r.id === parent)
       expect(flat[at]!.depth, `${parent} is a parent`).toBe('0')
       expect(flat.slice(at + 1, at + 1 + kids.length).map((r) => r.id).sort(), `under ${parent}`).toEqual([...kids].sort())
@@ -415,27 +415,27 @@ test.describe('at 1440 wide', () => {
     await expect(name).toHaveCount(1)
     await expect(name).toHaveText('Library shelves')
     const van = flat.findIndex((r) => r.id === VAN)
-    const desks = flat.findIndex((r) => r.id === DESKS)
+    const desks = flat.findIndex((r) => r.id === RETURNS_BOX)
     expect(Math.abs(van - desks), 'the named parent\'s sub-threads stand together').toBe(1)
     expect([flat[van]!.depth, flat[desks]!.depth]).toEqual(['1', '1'])
     // A plain thread is not indented.
-    expect(flat.find((r) => r.id === VENUE)!.depth).toBe('0')
+    expect(flat.find((r) => r.id === MODEL_LAMP)!.depth).toBe('0')
 
     // A thread of a task below names that task on its row, as its card does in the List.
     for (const id of BELOW) {
       expect(flat.find((r) => r.id === id)!.from, `${id} names its task`).toContain(`Paper supply ${STAMP}`)
       expect(cardOf.get(id)!.from, `${id}'s card names its task`).toContain(`Paper supply ${STAMP}`)
     }
-    expect(flat.find((r) => r.id === VENUE)!.from, 'a thread of this task names no other task').toBeNull()
+    expect(flat.find((r) => r.id === MODEL_LAMP)!.from, 'a thread of this task names no other task').toBeNull()
 
     // A row opens its card in the List; back in the Tree, that row is the one marked.
-    await treeRow(page, DEPOSIT).getByTestId('org-thread-show').click()
+    await treeRow(page, PAINT_SAMPLES).getByTestId('org-thread-show').click()
     await expect(tree).toHaveCount(0)
-    const card = page.locator(`${LIST} [data-testid="org-thread"][data-thread-id="${DEPOSIT}"]`).first()
+    const card = page.locator(`${LIST} [data-testid="org-thread"][data-thread-id="${PAINT_SAMPLES}"]`).first()
     await expect(card).toBeInViewport({ timeout: 20_000 })
     await expect(card).not.toHaveClass(/org-thread-folded/)
     await treeKey(page).click()
-    await expect(treeRow(page, DEPOSIT)).toHaveAttribute('aria-current', 'true')
+    await expect(treeRow(page, PAINT_SAMPLES)).toHaveAttribute('aria-current', 'true')
     await expect(page.locator(`${LIST} [data-testid="org-threads-tree"] li[aria-current="true"]`)).toHaveCount(1)
     await listKey(page).click()
     await expect(tree).toHaveCount(0)
@@ -492,7 +492,7 @@ test.describe('with groups folded, at 1440 wide', () => {
     const counts = (h: Awaited<ReturnType<typeof heads>>) => Object.fromEntries(h.map((x) => [x.group, x.count]))
     expect(said.map((h) => h.group)).toEqual(open.map((g) => g.group))
     // The families that reach across groups are here: the parent at work stands in Needs you, the closed parent with its open sub-thread.
-    expect(rowsOf(open).needs).toEqual(expect.arrayContaining([CATALOGUE, COVER, COSTS, INDEX, LEASE, DEPOSIT]))
+    expect(rowsOf(open).needs).toEqual(expect.arrayContaining([CATALOGUE, COVER, PRINT_LAYOUT, INDEX, SHED_PAINT, PAINT_SAMPLES]))
     const head = (g: string) => page.locator(`${LIST} [data-testid="org-thread-group"][data-group="${g}"] [data-testid="org-thread-group-head"]`)
     const section = (g: string) => page.locator(`${LIST} [data-testid="org-thread-group"][data-group="${g}"]`)
     const folds: string[] = []
@@ -548,7 +548,7 @@ test.describe('a row stands for its card, at 1280 wide', () => {
     await treeKey(page).click()
     await expect(page.getByTestId('org-threads-tree')).toBeVisible()
     await expect(needsHead).toBeInViewport()
-    await expect(treeRow(page, VENUE)).toBeVisible()
+    await expect(treeRow(page, MODEL_LAMP)).toBeVisible()
     const before = (await drawn(page)).find((g) => g.group === 'needs')!.rows.length
     // What arrives now is no move of his: the page sent no write to the list for longer than one lets its cards land at once (OWN_MOVE_MS, 8 s).
     await expect.poll(() => Date.now() - wrote, { timeout: 60_000, intervals: [500], message: 'no write of his to the list in the last 8 s' }).toBeGreaterThan(8_500)

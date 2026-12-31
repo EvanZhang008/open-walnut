@@ -37,9 +37,9 @@ import { checkStatuses } from '../../src/core/status-consistency.js'
 const ASK_LEAD = 'Should we create three paper boat labels?'
 const ASK_CHILD = 'Create the three paper boat labels?'
 /** The background an agent's needs line carries. */
-const MORE = { ask_more: 'Each test account costs $20 a month; the alpha stages start on Monday.' }
+const MORE = { ask_more: 'Each label takes one sheet of card; the paper boat race starts on Monday.' }
 /** The choices of ASK_LEAD: a question asking a choice carries its buttons. */
-const ACCOUNTS = ['Create the accounts', 'Skip the accounts'] as const
+const ACCOUNTS = ['Create the labels', 'Skip the labels'] as const
 let base = ''
 let n = 0
 
@@ -150,7 +150,7 @@ describe('a parent and its subtask ask the same decision', () => {
     await report(lead.id, ASK_LEAD, 'spending', child.id)
     await settle()
 
-    const letter = { type: 'action_required', subject: ASK_CHILD, markdown: 'Three accounts for the alpha stages.', actions: [{ id: 'yes', label: 'Create the accounts' }, { id: 'no', label: 'Skip the accounts' }], user_kind: 'spending', user_kind_why: 'It creates paid accounts' }
+    const letter = { type: 'action_required', subject: ASK_CHILD, markdown: 'Three accounts for the alpha stages.', actions: [{ id: 'yes', label: 'Create the labels' }, { id: 'no', label: 'Skip the labels' }], user_kind: 'spending', user_kind_why: 'It creates paid accounts' }
     const bill = await asking('Billing', null, lead.id)
     const sent = await call('POST', '/api/v1/human-inbox', letter, bill.sid)
     expect(sent.status, await sent.clone().text()).toBe(201)
@@ -378,7 +378,7 @@ describe('a task\'s own Needs you and its decision letter', () => {
 
   it('a decision letter while its own status asks the user is refused, whatever its words', async () => {
     expect((await getTask(own.id)).user_status).toMatchObject({ state: 'needs', source: 'session' })
-    const res = await call('POST', '/api/v1/human-inbox', letterOf('Locker code: tap when you are here'), own.sid)
+    const res = await call('POST', '/api/v1/human-inbox', letterOf('Lighthouse model: tap when you are here'), own.sid)
     expect(res.status, await res.clone().text()).toBe(409)
     const body = JSON.stringify(await res.json())
     expect(body).toContain('same_ask')
@@ -410,21 +410,21 @@ describe('a task\'s own Needs you and its decision letter', () => {
   })
 
   it('a separate decision goes with a reason, and a letter goes once its own ask is gone', async () => {
-    const reasoned = await call('POST', '/api/v1/human-inbox', { ...letterOf('Book a second locker for the return too?'), same_ask_reason: 'It asks about a second locker, not the code' }, own.sid)
+    const reasoned = await call('POST', '/api/v1/human-inbox', { ...letterOf('Build a second lighthouse model for the shelf too?'), same_ask_reason: 'It asks about a second model, not the code' }, own.sid)
     expect(reasoned.status, await reasoned.clone().text()).toBe(201)
-    await updateTaskRaw(own.id, { status_report: { state: 'working', now: 'Waiting for the courier page to load', at: new Date(Date.now() + 1000).toISOString(), rule: 2 } } as never, { source: 'test' })
+    await updateTaskRaw(own.id, { status_report: { state: 'working', now: 'Waiting for the seed list page to load', at: new Date(Date.now() + 1000).toISOString(), rule: 2 } } as never, { source: 'test' })
     await updateTask(own.id, { phase: 'IN_PROGRESS' })
     await settle()
     // The reasoned letter is open, so it reads Needs you from that letter; its own ask is gone.
     expect((await getTask(own.id)).user_status?.source).not.toBe('session')
-    const after = await call('POST', '/api/v1/human-inbox', letterOf('Locker code: tap when you are here'), own.sid)
+    const after = await call('POST', '/api/v1/human-inbox', letterOf('Lighthouse model: tap when you are here'), own.sid)
     expect(after.status, await after.clone().text()).toBe(201)
   })
 
   it('a Board choice in the words of a question its task asks on its own Needs you is written: only an id says it is that decision', async () => {
-    const owner = await asking('Pantry board owner', 'Pick the grocery delivery slot for Saturday morning', undefined, 'Pantry')
+    const owner = await asking('Pantry board owner', 'Pick the paper boat race slot for Saturday morning', undefined, 'Pantry')
     await settle()
-    const html = `<html><body><h1>Pantry</h1><walnut-choice id="slot" title="Pick the grocery delivery slot for Saturday morning" options="a:Plan A: the eight o'clock slot,b:Plan B: the ten o'clock slot"></walnut-choice></body></html>`
+    const html = `<html><body><h1>Pantry</h1><walnut-choice id="slot" title="Pick the paper boat race slot for Saturday morning" options="a:Plan A: the eight o'clock slot,b:Plan B: the ten o'clock slot"></walnut-choice></body></html>`
     const res = await call('PUT', `/api/v1/tasks/${owner.id}/board`, { html }, owner.sid)
     expect(res.status, await res.clone().text()).toBe(200)
   })
