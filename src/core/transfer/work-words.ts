@@ -21,7 +21,7 @@ export function sameRepoUrl(a: string | undefined, b: string | undefined): boole
   return !!x && x === norm(b);
 }
 
-/** The URL another host clones this repository from: the deep upstream, else the first remote that is not a local folder. */
+/** The URL another host clones this repository from: the one its pack was measured against, else (an older server) the first remote that is not a local folder. */
 export function cloneUrlOf(meta: PackMeta): string | undefined {
   if (meta.upstreamUrl) return meta.upstreamUrl;
   return meta.remotes?.find((r) => !/^(\/|~\/|file:\/\/)/.test(r.url))?.url;

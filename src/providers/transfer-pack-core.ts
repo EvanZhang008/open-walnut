@@ -11,8 +11,8 @@
  *   untracked.tgz   git: the untracked, not ignored files (every file of a repo with
  *                   no commit yet), unless their total passes maxUntrackedBytes; then
  *                   they are listed in meta.untracked.skipped instead (at most 200)
- *   repo.bundle     git: only when HEAD is on no remote-tracking ref: the commits since
- *                   the merge base with the best remote ref (upstream, origin/HEAD, any),
+ *   repo.bundle     git: only when HEAD is not on the remote the target clones (clonedRemote):
+ *                   the commits since the merge base with its best ref (upstream, HEAD, any),
  *                   or since the commit of `haves` (what the target holds) after which the
  *                   fewest follow, or a full bundle of HEAD when there is no remote ref at
  *                   all or no remote another host can reach (none, or only folders on this
@@ -90,11 +90,11 @@ export interface PackMeta {
   headOnRemote?: boolean
   dirty?: boolean
   untracked?: PackUntracked
-  /** null when HEAD is on a remote; `{}` for a full bundle; `{base}` for base..HEAD. */
+  /** null when HEAD is on the remote the target clones; `{}` for a full bundle; `{base}` for base..HEAD. */
   /** `from: 'target'`: the base is a commit the target said it holds (`haves`, 'task-move-base-v1'). */
   bundle?: { base?: string; from?: 'target' } | null
-  /** Every remote is a folder on this host (a `--shared` clone of a local checkout):
-   *  the URL that folder's own first remote names, the one another host can clone. */
+  /** The address the target clones, the one this pack was measured against (clonedRemote): a remote of
+   *  its own, or of the folder on this host it was cloned from. An older server set only the second. */
   upstreamUrl?: string
   /** Commits in repo.bundle (HEAD past its base). */
   ahead?: number
@@ -144,6 +144,11 @@ export interface PackMeta {
 }
 
 export interface PackFile { name: string; size: number; sha256: string }
+/** A remote's branches under refs/remotes (`at`), and what lies among them that no clone brings (`not`). */
+interface RemoteRefs { at: string[]; not: string[] }
+/** Where another host gets this repository's commits (clonedRemote): `refs` in `dir` are that remote's. */
+interface ClonedRemote { dir: string; refs: RemoteRefs; url: string; deep: boolean; tips: string[] }
+
 export interface PackReply { outDir: string; meta: PackMeta; files: PackFile[] }
 
 /** `transfer.scan {dir, maxDepth?}` ('task-move-v1'): what a task directory holds. */
@@ -397,32 +402,87 @@ export function createTransferPack(deps: TransferPackDeps) {
   /** A remote URL that names a folder on this host (`/x`, `~/x`, `file:///x`), as a path; else null. */
   function localRemotePath(url: string): string | null {
     var u = String(url || '')
-    if (u.indexOf('file://') === 0) u = u.slice(7)
+    u = u.replace(/^file:\/\/[^/]*/, '')
     if (u === '~' || u.indexOf('~/') === 0) u = deps.home + u.slice(1)
     return u.charAt(0) === '/' ? u : null
   }
 
   /**
-   * Every remote is a folder here (a task directory's `--shared` clone of a shared
-   * checkout): its remote-tracking refs are that checkout's local branches, which no
-   * other host has. Read that checkout's own remote-tracking tips instead (its objects
-   * are this clone's too, through alternates) and the URL it clones from.
+   * The one remote another host gets this repository's commits from, or null when there is none: the
+   * first with an address another host can reach, one fetched here before one that never was. The pack
+   * names it to the target (meta.upstreamUrl). Only its refs say a commit is published: any other ref
+   * under refs/remotes (a folder here, a second remote, one a removed remote left) names commits the
+   * target cannot fetch.
+   *
+   * Every remote is a folder here (a task directory's `--shared` clone of a shared checkout): its
+   * remote-tracking refs are that checkout's local branches, which no other host has, so the remote
+   * is that checkout's own (its objects are this clone's too, through alternates), `deep`.
    */
-  async function deepRemote(list: Array<{ name: string; url: string }>): Promise<{ tips: string[]; url?: string } | null> {
-    if (!list.length) return null
-    for (var i = 0; i < list.length; i++) if (!localRemotePath(list[i].url)) return null
-    for (var j = 0; j < list.length; j++) {
-      var dir = localRemotePath(list[j].url) as string
-      var refs = text(await git(dir, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/remotes'])).split('\n').filter(Boolean)
-      if (!refs.length) continue
-      var head = refs.filter(function (l) { return l.indexOf('refs/remotes/origin/HEAD ') === 0 })
-      var main = refs.filter(function (l) { return /^refs\/remotes\/origin\/(main|master) /.test(l) })
-      var ordered = head.concat(main, refs)
-      var tips: string[] = []
-      ordered.forEach(function (l) { var sha = l.split(' ')[1]; if (sha && tips.indexOf(sha) < 0) tips.push(sha) })
-      var up = await remotes(dir)
-      var url = up.filter(function (r) { return !localRemotePath(r.url) })[0]
-      return { tips: tips, url: url ? url.url : undefined }
+  async function clonedRemote(root: string, list: Array<{ name: string; url: string }>, upstreamRef: string | null): Promise<ClonedRemote | null> {
+    var own = await fetchedRemote(root, list, upstreamRef)
+    if (own) return own
+    var unfetched: ClonedRemote | null = null
+    for (var i = 0; i < list.length; i++) {
+      var dir = localRemotePath(list[i].url)
+      var up = dir ? await fetchedRemote(dir, await remotes(dir), null) : null
+      if (!up) continue
+      up.deep = true
+      if (up.tips.length) return up
+      unfetched = unfetched || up
+    }
+    return unfetched
+  }
+
+  async function fetchedRemote(dir: string, list: Array<{ name: string; url: string }>, upstreamRef: string | null): Promise<ClonedRemote | null> {
+    var first: ClonedRemote | null = null
+    for (var i = 0; i < list.length; i++) {
+      // The same test as cloneUrlOf's.
+      if (/^(\/|~\/|file:\/\/)/.test(list[i].url)) continue
+      var refs = await branchRefs(dir, list[i].name)
+      var it: ClonedRemote = { dir: dir, refs: refs, url: list[i].url, deep: false, tips: await tipsOf(dir, refs, upstreamRef) }
+      if (it.tips.length) return it
+      first = first || it
+    }
+    return first
+  }
+
+  /** Where a remote's own branches are kept here: what its fetch lines say, else refs/remotes/<name>/. A line that fetches anything else (pull requests) names what no clone brings: `not`. */
+  async function branchRefs(dir: string, name: string): Promise<RemoteRefs> {
+    var specs = text(await git(dir, ['config', '--get-all', 'remote.' + name + '.fetch'])).split('\n').filter(Boolean)
+    var refs: RemoteRefs = { at: specs.length ? [] : ['refs/remotes/' + name + '/'], not: [] }
+    specs.forEach(function (s) {
+      var m = /^\+?([^:]*):(refs\/remotes\/.+)$/.exec(s)
+      if (m && m[1].indexOf('refs/heads/') === 0) refs.at.push(m[2].replace(/\/\*$/, '/'))
+      else if (m) refs.not.push(m[2].replace(/\*.*$/, ''))
+    })
+    return refs
+  }
+
+  /** `<commit> <ref>` of each of a remote's branches here; `holding`: only those that have that commit. */
+  async function branchLines(dir: string, refs: RemoteRefs, holding?: string): Promise<string[]> {
+    // With no pattern git lists every ref.
+    if (!refs.at.length) return []
+    var r = await git(dir, ['for-each-ref', '--format=%(objectname) %(refname)'].concat(holding ? ['--contains', holding] : [], refs.at))
+    return text(r).split('\n').filter(function (l) {
+      var ref = l.slice(l.indexOf(' ') + 1)
+      return !!l && !refs.not.some(function (n) { return ref.indexOf(n) === 0 && !refs.at.some(function (a) { return a.length > n.length && ref.indexOf(a) === 0 }) })
+    })
+  }
+
+  /** The commits at `refs`, the best base for a bundle first: the branch's upstream when it is one of them, the remote's HEAD, main or master, then the rest. */
+  async function tipsOf(dir: string, refs: RemoteRefs, upstreamRef: string | null): Promise<string[]> {
+    var lines = await branchLines(dir, refs)
+    var best: string[] = []
+    var firsts = [function (r: string) { return r === upstreamRef }].concat(['HEAD', 'main', 'master'].map(function (n) { return function (r: string) { return new RegExp('^refs/remotes/([^/]+/)?' + n + '$').test(r) } }))
+    firsts.forEach(function (is) { lines.forEach(function (l) { if (is(l.slice(l.indexOf(' ') + 1))) best.push(l) }) })
+    return Array.from(new Set(best.concat(lines).map(function (l) { return l.split(' ')[0] })))
+  }
+
+  /** The newest commit of HEAD's history that remote has, near its best tip: where a bundle can stop. */
+  async function publishedBase(root: string, from: ClonedRemote): Promise<string | null> {
+    for (var i = 0; i < from.tips.length && i < 200; i++) {
+      var base = text(await git(root, ['merge-base', 'HEAD', from.tips[i]]))
+      if (base) return base
     }
     return null
   }
@@ -501,15 +561,6 @@ export function createTransferPack(deps: TransferPackDeps) {
     }
   }
 
-  /** The ref a bundle can stop at: upstream, else origin/HEAD, else any remote-tracking ref. */
-  async function bundleBase(root: string, upstreamRef: string | null): Promise<string | null> {
-    var refs = text(await git(root, ['for-each-ref', '--format=%(refname)', 'refs/remotes'])).split('\n').filter(Boolean)
-    if (!refs.length) return null
-    var best = upstreamRef && refs.indexOf(upstreamRef) >= 0 ? upstreamRef
-      : refs.indexOf('refs/remotes/origin/HEAD') >= 0 ? 'refs/remotes/origin/HEAD' : refs[0]
-    return text(await git(root, ['merge-base', 'HEAD', best])) || null
-  }
-
   /**
    * How many commits `branch` has past the checkout's default branch (origin/HEAD's name, else main
    * or master), when it is another branch and has some; null otherwise.
@@ -553,35 +604,27 @@ export function createTransferPack(deps: TransferPackDeps) {
     var upstreamFull = head ? text(await git(root, ['rev-parse', '--symbolic-full-name', '@{u}'])) || null : null
     var upstream = upstreamFull ? text(await git(root, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])) || upstreamFull : null
     var remoteList = await remotes(root)
-    var deep = head ? await deepRemote(remoteList) : null
-    var headOnRemote = head ? !!text(await git(root, ['for-each-ref', '--contains', 'HEAD', '--format=%(refname)', 'refs/remotes'])) : false
-    if (deep && head) {
-      // Measured against the commits another host can get, not the checkout's own branches.
-      headOnRemote = false
-      for (var t = 0; t < deep.tips.length && !headOnRemote; t++) {
-        headOnRemote = (await git(root, ['merge-base', '--is-ancestor', 'HEAD', deep.tips[t]])).code === 0
-      }
-    }
     // Another host reaches a remote only by its URL. With none (no remote, or only
     // folders on this host) nothing can be fetched there: every commit rides in the bundle.
-    var portable = !!(deep && deep.url)
-    for (var pr = 0; pr < remoteList.length && !portable; pr++) portable = !localRemotePath(remoteList[pr].url)
-    if (!portable) headOnRemote = false
+    var from = head ? await clonedRemote(root, remoteList, upstreamFull) : null
+    var headOnRemote = !!from && (await branchLines(from.dir, from.refs, head!)).length > 0
     var tracked = text(await git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=no']))
     var meta: PackMeta = {
       kind: 'git', root: root, relCwd: relCwd, branch: branch, head: head,
       remotes: remoteList, upstream: upstream, headOnRemote: headOnRemote, dirty: false,
       untracked: { count: 0, bytes: 0, skipped: [] }, bundle: null, createdAt: '',
     }
-    if (deep && deep.url) meta.upstreamUrl = deep.url
+    if (from) meta.upstreamUrl = from.url
     if (only && only.length && head && bundleOpts.noBundle) {
       // Work a task committed on the default branch and never pushed is nowhere else.
       var none = { all: 0, own: 0 }
       if (headOnRemote) meta.unpushed = none
       else {
-        var past = ['rev-list', '--count', 'HEAD'].concat(!portable ? [] : deep ? deep.tips.map(function (x) { return '^' + x }) : ['--not', '--remotes'])
-        var allN = await git(root, past)
-        var ownN = await git(root, past.concat(['--'], only), { env: { GIT_LITERAL_PATHSPECS: '1' } })
+        // Every tip, on stdin for there may be thousands; one this clone lacks says nothing about it.
+        var past = ['rev-list', '--count', '--ignore-missing', 'HEAD', '--stdin']
+        var known = from ? from.tips.map(function (x) { return '^' + x + '\n' }).join('') : ''
+        var allN = await git(root, past, { input: known })
+        var ownN = await git(root, past.concat(['--'], only), { input: known, env: { GIT_LITERAL_PATHSPECS: '1' } })
         // Uncounted, its uncommitted files still ride.
         if (allN.code === 0 && ownN.code === 0) meta.unpushed = { all: Number(text(allN)) || 0, own: Number(text(ownN)) || 0 }
       }
@@ -617,11 +660,9 @@ export function createTransferPack(deps: TransferPackDeps) {
     // Field by field: a repository that sets only its email keeps the target's own name.
     if (idName && idName !== hostName) meta.identity = { name: idName }
     if (idEmail && idEmail !== hostEmail) meta.identity = Object.assign(meta.identity || {}, { email: idEmail })
-    if (bundleOpts.published && head && !headOnRemote && portable) {
+    if (bundleOpts.published && from && !headOnRemote) {
       // A checkout others share, set up elsewhere without its commits: at the newest one a remote has.
-      var pub: string | null = null
-      if (deep) for (var pd = 0; pd < deep.tips.length && !pub; pd++) pub = text(await git(root, ['merge-base', 'HEAD', deep.tips[pd]])) || null
-      else pub = await bundleBase(root, upstreamFull && upstreamFull.indexOf('refs/remotes/') === 0 ? upstreamFull : null)
+      var pub = await publishedBase(root, from)
       if (pub) {
         meta.unpublished = Number(text(await git(root, ['rev-list', '--count', pub + '..HEAD']))) || 0
         meta.head = pub
@@ -709,8 +750,7 @@ export function createTransferPack(deps: TransferPackDeps) {
       meta.inner = (await submodules(root)).map(function (p) { return { path: p, submodule: true as const } })
         .concat(u.nested.map(function (p) { return { path: p.replace(/\/+$/, '') } }) as never[])
       if (head) {
-        var tips = !portable ? null : deep ? deep.tips : text(await git(root, ['for-each-ref', '--format=%(objectname)', 'refs/remotes'])).split('\n').filter(Boolean).slice(0, 200)
-        var pr2 = await moveRefs.packRefs({ root: root, outDir: outDir, head: head, branch: branch, maxBytes: maxUntracked, remoteTips: tips, stays: stays, look: bundleOpts.look })
+        var pr2 = await moveRefs.packRefs({ root: root, outDir: outDir, head: head, branch: branch, maxBytes: maxUntracked, remoteTips: from && from.tips, ofCheckoutHere: !!(from && from.deep), stays: stays, look: bundleOpts.look })
         if (pr2.refs) meta.refs = pr2.refs
         if (pr2.sharedRefs) meta.sharedRefs = pr2.sharedRefs
         if (pr2.file) written.push(pr2.file)
@@ -722,14 +762,10 @@ export function createTransferPack(deps: TransferPackDeps) {
     // probe (`noFullBundle`) of a repository no other host can clone bundles only from a commit the
     // target holds, never the whole history.
     var near = head && !headOnRemote && !bundleOpts.noBundle && bundleOpts.haves.length ? await nearestHave(root, bundleOpts.haves, bundleOpts.startedAt) : null
-    if (head && !headOnRemote && !bundleOpts.noBundle && !(noFullBundle && !portable && !near)) {
-      var base: string | null = null
+    if (head && !headOnRemote && !bundleOpts.noBundle && !(noFullBundle && !from && !near)) {
       var fromTarget = false
       // A remote no other host can reach is no base: the bundle then carries every commit.
-      if (portable && deep) {
-        for (var b2 = 0; b2 < deep.tips.length && !base; b2++) base = text(await git(root, ['merge-base', 'HEAD', deep.tips[b2]])) || null
-      }
-      if (portable && !base) base = await bundleBase(root, upstreamFull && upstreamFull.indexOf('refs/remotes/') === 0 ? upstreamFull : null)
+      var base = from ? await publishedBase(root, from) : null
       // A commit the target holds is the better base when fewer commits follow it (2026-11-12: this
       // host's main reaches no remote as the same commits, so a base from the remote was 2,240
       // commits back while the target's checkout, which follows this host's main, held all but a few).

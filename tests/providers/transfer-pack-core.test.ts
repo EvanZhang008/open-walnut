@@ -15,6 +15,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { gitChildEnv } from '../../src/lib/git-env.js'
+import { cloneUrlOf } from '../../src/core/transfer/work-words.js'
 import { createTransferPack, type TransferPackDeps } from '../../src/providers/transfer-pack-core.js'
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-transfer-pack-')))
@@ -415,6 +416,171 @@ describe('transfer.pack: a base the target holds (task-move-base-v1)', () => {
     git(a.work, ['branch', '-q', 'trunk', 'main'])
     git(a.work, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk'])
     expect((await packer.pack({ cwd: a.work, outDir: path.join(a.root, 'out4'), paths: [], noBundle: true })).meta.branchAhead).toEqual({ of: 'trunk', ahead: 2 })
+  })
+})
+
+/**
+ * "A remote has it" means the one remote the target clones (cloneUrlOf). Every other ref under
+ * refs/remotes (a folder on this host, a second remote, one left by a remote that is gone) names
+ * commits the target cannot get: counted as published, they stayed behind and the check out failed.
+ */
+describe('transfer.pack: only the remote the target clones counts as having a commit', () => {
+  const URL = 'https://example.invalid/lantern.git'
+  /** Refs that hold HEAD here although the cloned remote does not. */
+  const elsewhere: Record<string, (work: string, root: string) => void> = {
+    'a remote that is a folder on this host': (work) => {
+      git(work, ['config', 'remote.trunk.url', work])
+      git(work, ['config', 'remote.trunk.fetch', '+refs/remotes/trunk/*:refs/remotes/trunk/*'])
+      git(work, ['update-ref', 'refs/remotes/trunk/main', 'HEAD'])
+    },
+    'a second remote with an address of its own, which the branch follows': (work) => {
+      git(work, ['remote', 'add', 'fork', 'https://example.invalid/fork.git'])
+      git(work, ['update-ref', 'refs/remotes/fork/main', 'HEAD'])
+      git(work, ['branch', '-q', '--set-upstream-to=fork/main'])
+    },
+    'a pull request fetched beside the branches of the cloned remote': (work) => {
+      git(work, ['config', '--add', 'remote.origin.fetch', '+refs/pull/*/head:refs/remotes/origin/pr/*'])
+      git(work, ['update-ref', 'refs/remotes/origin/pr/7', 'HEAD'])
+    },
+    'a ref left by a remote that is gone': (work) => { git(work, ['update-ref', 'refs/remotes/gone/main', 'HEAD']) },
+  }
+  function landed(name: string, hold: (work: string, root: string) => void) {
+    const r = pushedRepo(name)
+    git(r.work, ['remote', 'set-url', 'origin', URL])
+    const pushed = git(r.work, ['rev-parse', 'HEAD'])
+    write(path.join(r.work, 'src/a.txt'), 'landed, not pushed\n')
+    git(r.work, ['commit', '-q', '-am', 'landed'])
+    hold(r.work, r.root)
+    return { ...r, pushed, head: git(r.work, ['rev-parse', 'HEAD']) }
+  }
+  /** Set up as a move and a subagent's copy do: a clone of the address the pack names. */
+  async function arrives(r: { root: string; remote: string }, from: string, head: string) {
+    const out = path.join(r.root, 'out')
+    const { meta } = await packer.pack({ cwd: from, outDir: out })
+    const url = cloneUrlOf(meta as never)
+    expect(url).toBe(URL)
+    const conf = path.join(r.root, 'target.gitconfig')
+    fs.writeFileSync(conf, fs.readFileSync(gitconfig, 'utf8') + `[url "${r.remote}"]\n\tinsteadOf = ${URL}\n`)
+    const target = createTransferPack({ ...packerDeps, env: { ...env, GIT_CONFIG_GLOBAL: conf } })
+    const dest = path.join(r.root, 'target')
+    await target.apply({ dest, bundleDir: out, url })
+    expect(git(dest, ['rev-parse', 'HEAD'])).toBe(head)
+    return meta
+  }
+
+  for (const [what, hold] of Object.entries(elsewhere)) {
+    const slug = what.replace(/\W+/g, '-')
+    it(`${what}: the commit rides and the target checks it out`, async () => {
+      const r = landed('own-' + slug, hold)
+      expect(await arrives(r, r.work, r.head)).toMatchObject({ headOnRemote: false, bundle: { base: r.pushed }, ahead: 1 })
+    })
+
+    it(`${what}: the same from a --shared clone of that checkout`, async () => {
+      const r = landed('shared-' + slug, hold)
+      const clone = path.join(r.root, 'clone')
+      git(r.root, ['clone', '-q', '--shared', r.work, clone])
+      expect(await arrives(r, clone, r.head)).toMatchObject({ headOnRemote: false, bundle: { base: r.pushed }, ahead: 1, upstreamUrl: URL })
+    })
+
+    it(`${what}: a look counts it as unpushed, and a shared checkout is offered at the commit the target can clone`, async () => {
+      const r = landed('look-' + slug, hold)
+      const look = await packer.pack({ cwd: r.work, outDir: path.join(r.root, 'look'), paths: ['src/a.txt'], noBundle: true })
+      expect(look.meta).toMatchObject({ headOnRemote: false, unpushed: { all: 1, own: 1 } })
+      const pub = await packer.pack({ cwd: r.work, outDir: path.join(r.root, 'pub'), paths: [], whole: true, published: true })
+      expect(pub.meta).toMatchObject({ head: r.pushed, headOnRemote: true, unpublished: 1 })
+    })
+  }
+
+  it('the cloned remote listed after a folder still counts, whatever it is called', async () => {
+    const r = pushedRepo('second-listed')
+    git(r.work, ['remote', 'rename', 'origin', 'hub'])
+    git(r.work, ['remote', 'set-url', 'hub', URL])
+    const conf = path.join(r.work, '.git/config')
+    fs.writeFileSync(conf, `[remote "trunk"]\n\turl = ${r.work}\n` + fs.readFileSync(conf, 'utf8'))
+    const { meta } = await packer.pack({ cwd: r.work, outDir: path.join(r.root, 'out') })
+    expect(meta).toMatchObject({ headOnRemote: true, bundle: null, remotes: [{ name: 'trunk' }, { name: 'hub' }] })
+  })
+
+  for (const [what, hold] of Object.entries(elsewhere)) {
+    it(`${what}: another branch held only there rides too`, async () => {
+      const r = pushedRepo('side-' + what.replace(/\W+/g, '-'))
+      const main = git(r.work, ['rev-parse', 'HEAD'])
+      git(r.work, ['checkout', '-q', '-b', 'side'])
+      git(r.work, ['commit', '-q', '--allow-empty', '-m', 'on the side'])
+      hold(r.work, r.root)
+      git(r.work, ['checkout', '-q', 'main'])
+      const { meta } = await packer.pack({ cwd: r.work, outDir: path.join(r.root, 'out'), whole: true })
+      expect(meta).toMatchObject({ head: main, headOnRemote: true, refs: { branches: [{ name: 'side' }] } })
+    })
+  }
+
+  it('a branch of a plain clone rides although the checkout it came from has fetched since', async () => {
+    const r = pushedRepo('fetched-since')
+    git(r.work, ['remote', 'set-url', 'origin', URL])
+    const clone = path.join(r.root, 'clone')
+    git(r.root, ['clone', '-q', '--no-local', r.work, clone])
+    git(clone, ['branch', '-q', 'theirs', 'origin/main'])
+    git(clone, ['checkout', '-q', '-b', 'side'])
+    git(clone, ['commit', '-q', '--allow-empty', '-m', 'on the side'])
+    git(clone, ['checkout', '-q', 'main'])
+    git(r.work, ['commit', '-q', '--allow-empty', '-m', 'newer'])
+    git(r.work, ['update-ref', 'refs/remotes/origin/main', 'HEAD'])
+    const { meta } = await packer.pack({ cwd: clone, outDir: path.join(r.root, 'out'), whole: true })
+    expect(meta).toMatchObject({ headOnRemote: true, upstreamUrl: URL })
+    expect(meta.refs?.branches.map((b) => b.name)).toEqual(['side'])
+  })
+
+  it('an address never fetched here gives way to one that was, and the pack names that one', async () => {
+    const r = pushedRepo('never-fetched')
+    git(r.work, ['remote', 'set-url', 'origin', URL])
+    const conf = path.join(r.work, '.git/config')
+    fs.writeFileSync(conf, '[remote "fork"]\n\turl = https://example.invalid/fork.git\n' + fs.readFileSync(conf, 'utf8'))
+    const clone = path.join(r.root, 'clone')
+    git(r.root, ['clone', '-q', '--shared', r.work, clone])
+    for (const [i, cwd] of [r.work, clone].entries()) {
+      const { meta } = await packer.pack({ cwd, outDir: path.join(r.root, 'out' + i) })
+      expect(meta).toMatchObject({ headOnRemote: true, bundle: null, upstreamUrl: URL })
+    }
+    // With none fetched, the clone still names an address another host can reach.
+    git(r.work, ['update-ref', '-d', 'refs/remotes/origin/main'])
+    const { meta } = await packer.pack({ cwd: clone, outDir: path.join(r.root, 'none') })
+    expect(meta).toMatchObject({ headOnRemote: false, bundle: {}, upstreamUrl: 'https://example.invalid/fork.git' })
+  })
+
+  it('a remote\'s branches are where its fetch line keeps them, and only branches count', async () => {
+    const r = landed('refspec', (work) => {
+      git(work, ['config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/up/*'])
+      git(work, ['update-ref', 'refs/remotes/up/main', 'HEAD'])
+    })
+    expect((await packer.pack({ cwd: r.work, outDir: path.join(r.root, 'out') })).meta).toMatchObject({ headOnRemote: true, bundle: null })
+    git(r.work, ['config', 'remote.origin.fetch', '+refs/remotes/up/*:refs/remotes/up/*'])
+    expect((await packer.pack({ cwd: r.work, outDir: path.join(r.root, 'out2') })).meta).toMatchObject({ headOnRemote: false, bundle: {} })
+  })
+
+  it('a remote with hundreds of branches: only what is past all of them counts as unpushed', async () => {
+    const r = pushedRepo('many-branches')
+    const first = git(r.work, ['rev-parse', 'HEAD'])
+    for (let i = 0; i < 5; i++) { write(path.join(r.work, 'src/a.txt'), `more ${i}\n`); git(r.work, ['commit', '-q', '-am', 'more']) }
+    const tip = git(r.work, ['rev-parse', 'HEAD'])
+    const sideTree = git(r.work, ['rev-parse', 'HEAD^{tree}'])
+    const refs = Array.from({ length: 230 }, (_, i) => `create refs/remotes/origin/b${i} ${git(r.work, ['commit-tree', sideTree, '-p', first, '-m', 'b' + i])}\n`).join('')
+    execFileSync('git', ['update-ref', '--stdin'], { cwd: r.work, env: gitEnv, input: refs + `create refs/remotes/origin/zzz ${tip}\n` })
+    git(r.work, ['branch', '-q', '--unset-upstream'])
+    write(path.join(r.work, 'src/a.txt'), 'mine\n')
+    git(r.work, ['commit', '-q', '-am', 'mine'])
+    const clone = path.join(r.root, 'clone')
+    git(r.root, ['clone', '-q', '--shared', r.work, clone])
+    for (const [i, cwd] of [r.work, clone].entries()) {
+      const { meta } = await packer.pack({ cwd, outDir: path.join(r.root, 'look' + i), paths: ['src/a.txt'], noBundle: true })
+      expect(meta.unpushed).toEqual({ all: 1, own: 1 })
+    }
+  })
+
+  it('the pack asks for every remote\'s refs in one place only: the branches of the checkout a clone was made from', () => {
+    const src = ['transfer-pack-core.ts', 'transfer-refs-core.ts'].map((f) => fs.readFileSync(path.join(__dirname, '../../src/providers', f), 'utf8')).join('\n')
+    // Another reader of them is how a commit no target can get counted as published.
+    expect(src.match(/'--remotes'|'refs\/remotes'/g) ?? []).toEqual(["'--remotes'"])
+    expect(src).toContain("o.ofCheckoutHere ? ['--not', '--remotes']")
   })
 })
 

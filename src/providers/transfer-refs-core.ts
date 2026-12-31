@@ -21,7 +21,7 @@ import { staysAsSecret } from '../lib/secret-names.js'
 import type { StayList } from './transfer-stays-core.js'
 
 export interface RefsGitResult { code: number; stdout: Buffer; stderr: string; timedOut: boolean }
-export type RefsGit = (cwd: string, args: string[], extra?: { timeoutMs?: number }) => Promise<RefsGitResult>
+export type RefsGit = (cwd: string, args: string[], extra?: { timeoutMs?: number; input?: string }) => Promise<RefsGitResult>
 export interface RefsDeps { git: RefsGit; fs: typeof fsType; path: typeof pathType; lastLine(s: string): string
   /** The disk-write ledger of the server this runs in, when it has one (core/observability/disk-writes.ts). */
   noteWrite?: (file: string, bytes: number) => void
@@ -60,6 +60,8 @@ export function createTransferRefs(deps: RefsDeps) {
     root: string; outDir: string; head: string; branch: string | null; maxBytes: number
     /** Commits another host can get; null when no other host reaches a remote of it (every branch then rides). */
     remoteTips: string[] | null
+    /** Every remote of it is a checkout on this host, whose branches are not this task's. */
+    ofCheckoutHere: boolean
     stays: StayList
     /** Name them and write nothing. */
     look?: boolean
@@ -73,8 +75,13 @@ export function createTransferRefs(deps: RefsDeps) {
 
     const branches: MovedRefs['branches'] = []
     for (const b of heads) {
-      // On a remote, or in the local checkout this one was cloned from: not this task's alone.
-      if (o.remoteTips && !text(await git(root, ['rev-list', '-n', '1', b.sha, '--not', '--remotes', ...o.remoteTips]))) continue
+      // On the remote the target clones, or in the local checkout this one was cloned from: not this
+      // task's alone. A look that failed proves neither, so the branch rides. `--stdin` before `--not`,
+      // which older gits carry over to it.
+      if (o.remoteTips) {
+        const own = await git(root, ['rev-list', '-n', '1', '--ignore-missing', b.sha, '--stdin', ...(o.ofCheckoutHere ? ['--not', '--remotes'] : [])], { input: o.remoteTips.map((sha) => `^${sha}\n`).join('') })
+        if (own.code === 0 && !text(own)) continue
+      }
       if (branches.length < MAX_REFS) branches.push(b)
       else stays.add('failed', `branch ${b.name}`, undefined, `at most ${MAX_REFS} branches move`)
     }
@@ -120,7 +127,7 @@ export function createTransferRefs(deps: RefsDeps) {
         if (r.code !== 0) return allStay('failed', `git update-ref: ${why(r)}`)
       }
       // HEAD's own history is there once the checkout is set up.
-      const known = [o.head, ...(past > FAR_PAST && o.remoteTips ? o.remoteTips : [])].map((sha) => `^${sha}`)
+      const known = [o.head, ...(past > FAR_PAST && o.remoteTips ? o.remoteTips.slice(0, 200) : [])].map((sha) => `^${sha}`)
       const b = await git(bare, ['bundle', 'create', file, ...known, ...names], { timeoutMs: BUNDLE_MS })
       if (b.code !== 0) return allStay('failed', `git bundle: ${why(b)}`)
       if ((await fs.promises.stat(file)).size > o.maxBytes) {
