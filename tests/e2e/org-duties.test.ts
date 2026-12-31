@@ -27,9 +27,9 @@ import { REFLECT_HOW, REFLECT_HOW_SHORT } from '../../src/core/org/reflection/ni
 let server: HttpServer
 let port: number
 
-async function api<T = Record<string, unknown>>(method: string, p: string, body?: unknown): Promise<{ status: number; json: T }> {
+async function api<T = Record<string, unknown>>(method: string, p: string, body?: unknown, sid?: string): Promise<{ status: number; json: T }> {
   const res = await fetch(`http://localhost:${port}/api/v1${p}`, {
-    method, headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    method, headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   })
   return { status: res.status, json: await res.json().catch(() => ({})) as T }
 }
@@ -83,14 +83,16 @@ describe('org duties', () => {
     const sid = 'sess-duty-day'
     await createSessionRecord(sid, node.id, 'Pier VP', WALNUT_HOME)
     await updateTaskRaw(node.id, { org_role: 'lead', session_id: sid, phase: 'IN_PROGRESS' })
+    // Last evening: a read made now comes after its note.
+    const evening = new Date(); evening.setDate(evening.getDate() - 1); evening.setHours(23, 50, 0, 0)
+    const from = (hours: number) => new Date(evening.getTime() + hours * 3600_000).toISOString()
     await fs.mkdir(path.join(WALNUT_HOME, 'user-asks'), { recursive: true })
     await fs.writeFile(path.join(WALNUT_HOME, 'user-asks', `${task.id}.json`), JSON.stringify({
-      version: 1, taskId: task.id, asks: [{ id: 'ua-1', at: new Date(Date.now() - 3600_000).toISOString(), text: 'The list starts at the bottom, start it at the top', via: 'chat', state: 'open' }],
+      version: 1, taskId: task.id, asks: [{ id: 'ua-1', at: from(-1), text: 'The list starts at the bottom, start it at the top', via: 'chat', state: 'open' }],
     }))
     const { openNodeThread } = await import('../../src/core/org/threads-store.js')
     const card = await openNodeThread(node.id, { title: 'The pier lamp', from: 'node', state: 'needs', text: 'Which lamp goes on the pier?', options: ['Green', 'White'], user_kind: 'user_own', user_kind_why: 'It is his own pier' } as never, 'node' as never)
     await api('PUT', `/org/nodes/${node.id}/duties/reflection`, { on: true })
-    const evening = new Date(); evening.setHours(23, 50, 0, 0)
     expect(await reflectionPass(evening.getTime())).toBe(1)
     expect(await reflectionPass(evening.getTime() + 60_000)).toBe(0)
     const rows = (await getQueue(sid)).filter((m) => m.message.includes('wrote to your team since the last note'))
@@ -105,13 +107,30 @@ describe('org duties', () => {
     // Reported checked by the code on its line, the card is in no later note.
     const code = /Which lamp goes on the pier\?.* \[([0-9a-f]{8})\]/.exec(rows[0]!.message)![1]!
     expect((await api('POST', `/org/nodes/${node.id}/asks-checked`, { checked: [] })).status).toBe(400)
+    // Not read since the note: not taken, and told what to read. Another session's read, or the person's, is not the lead's.
+    const thread = `/tasks/${node.id}/threads/${card!.id}`
+    expect((await api('GET', thread)).status).toBe(200)
+    expect((await api('POST', `/org/nodes/${node.id}/asks-checked`, { checked: [code] })).json).toMatchObject({ checked: [], not_opened: [{ code, read: `thread_get {"id":"${card!.id}"}` }] })
+    expect((await api('GET', thread, undefined, sid)).status).toBe(200)
+    // A card on another task is read under that task; the task's own fields, which other ops ask for, show no question.
+    const { updateReflectionState } = await import('../../src/core/org/reflection/state.js')
+    const told = (hash: string, askedAt: { task: string; card?: string }) => updateReflectionState(node.id, (s) => { s.askedTold![hash] = from(0); s.askedAt![hash] = askedAt })
+    await told('aaaaaaaa1', { task: task.id, card: 'th-aaaaaaaaaaaa' })
+    await told('bbbbbbbb1', { task: task.id })
+    await api('GET', `/tasks/${task.id}`, undefined, sid)
+    expect((await api('POST', `/org/nodes/${node.id}/asks-checked`, { checked: ['aaaaaaaa', 'bbbbbbbb'] })).json).toMatchObject({ checked: [], not_opened: [
+      { code: 'aaaaaaaa', read: `thread_get {"id":"th-aaaaaaaaaaaa","task":"${task.id}"}` }, { code: 'bbbbbbbb', read: `task_get {"id":"${task.id}"}` },
+    ] })
+    // The route task_get reads, by the start of the id.
+    expect((await fetch(`http://localhost:${port}/api/tasks/${task.id.slice(0, -1)}`, { headers: { 'x-walnut-caller-sid': sid } })).status).toBe(200)
+    expect((await api('POST', `/org/nodes/${node.id}/asks-checked`, { checked: ['bbbbbbbb'] })).json).toEqual({ checked: ['bbbbbbbb'], unknown: [] })
     expect((await api('POST', `/org/nodes/${node.id}/asks-checked`, { checked: [code, 'nope'] })).json).toEqual({ checked: [code], unknown: ['nope'] })
     // Two hours on: only his new words, and the instructions this conversation holds in their short form.
     expect(rows[0]!.message).toContain(REFLECT_HOW)
     await fs.writeFile(path.join(WALNUT_HOME, 'user-asks', `${task.id}.json`), JSON.stringify({
       version: 1, taskId: task.id, asks: [
-        { id: 'ua-1', at: new Date(Date.now() - 3600_000).toISOString(), text: 'The list starts at the bottom, start it at the top', via: 'chat', state: 'open' },
-        { id: 'ua-2', at: new Date().toISOString(), text: 'And make the pier bell quieter', via: 'chat', state: 'open' },
+        { id: 'ua-1', at: from(-1), text: 'The list starts at the bottom, start it at the top', via: 'chat', state: 'open' },
+        { id: 'ua-2', at: from(1), text: 'And make the pier bell quieter', via: 'chat', state: 'open' },
       ],
     }))
     expect(await reflectionPass(evening.getTime() + 2 * 3600_000)).toBe(1)

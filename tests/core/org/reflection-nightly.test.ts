@@ -15,7 +15,7 @@ import type { Task } from '../../../src/core/types.js'
 import { advanceHintState } from '../../../src/core/hints/hint-send.js'
 import { swapStandingLines } from '../../../src/core/hints/standing-lines.js'
 import { messageOf, type HisMessage, type ThreadWords } from '../../../src/core/org/reflection/day-words.js'
-import { ASKS_PER_NOTE, markAsksChecked } from '../../../src/core/org/reflection/asks-checked.js'
+import { ASKS_PER_NOTE, markAsksChecked, noteOpened } from '../../../src/core/org/reflection/asks-checked.js'
 import { guidanceFileOf, leftOutFileOf, waitingFileOf } from '../../../src/core/org/reflection/guidance-file.js'
 import { notePersonGuidanceEdit } from '../../../src/core/org/reflection/guidance-user-edit.js'
 import { ASKS_HOW, ASKS_HOW_SHORT, nightlyNote, REFLECT_HOW, REFLECT_HOW_SHORT, slotOf, wordsFileOf, type NightlyDeps } from '../../../src/core/org/reflection/nightly.js'
@@ -43,8 +43,10 @@ const writeGuidance = async (...lines: string[]) => {
 }
 
 const codesOf = (i: number) => [...sent[i]!.matchAll(/ \[([0-9a-f]{8})\]$/gm)].map((m) => m[1]!)
-/** The node reports every question of note `i` checked. */
-const check = async (i: number) => { const r = await markAsksChecked(vp.id, codesOf(i), at(19, 21)); return { checked: r.checked.length, unknown: r.unknown.length } }
+/** The node reads every place note `i` names a question of: its card, else its task. */
+const open = async (i: number, atMs = at(29, 1)) => { for (const m of sent[i]!.matchAll(/^  - .*?\(([\w-]+)(?:, card (th-[0-9a-f]+))?.* \[[0-9a-f]{8}\]$/gm)) await noteOpened(async () => vp.id, m[2] ?? m[1]!, atMs) }
+/** The node reads and reports every question of note `i`. */
+const check = async (i: number) => { await open(i); const r = await markAsksChecked(vp.id, codesOf(i), at(19, 21)); return { checked: r.checked.length, unknown: r.unknown.length } }
 
 beforeEach(async () => { sent = []; await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
@@ -105,7 +107,7 @@ describe('the note', () => {
     await nightlyNote(vp, 'Marina VP', at(19, 20), deps({ [worker.id]: [said(at(19, 9), 'first')] }, { tasks }))
     const note = `<walnut-message>\n${sent[0]}\n</walnut-message>`
     const told = swapStandingLines(note, {}).told
-    expect(Object.keys(told).sort()).toEqual(['line:reflection-asks-checked', 'line:reflection-how'])
+    expect(Object.keys(told).sort()).toEqual(['line:reflection-asks-opened', 'line:reflection-how'])
     const rec = { hintState: advanceHintState(undefined, {}, told, { now: at(19, 20) }), lastCompactUuid: undefined as string | undefined }
     rec.hintState.sends += 100
     const next = swapStandingLines(note, rec).text
@@ -205,6 +207,34 @@ describe('the note', () => {
     expect(await nightlyNote(vp, 'Marina VP', at(24, 20), deps({}, { tasks: kept('Shall I raise it now?') }))).toBe('none')
   })
 
+  it('a question is reported checked only once its card or task was read after the note that named it', async () => {
+    const card = `th-${'a1'.repeat(6)}`
+    const tasks = [vp, worker, { ...worker, id: 'w-8', title: 'The buoy', user_status: { state: 'needs', ask: 'Paint the buoy?' } } as unknown as Task]
+    const d = () => deps({}, { tasks, threads: { [vp.id]: [{ id: card, title: 'The lamp', messages: [], asking: [{ ask: 'Which lamp?', id: 'ask-lamp' }] }] } })
+    const read = (place: string, atMs: number) => noteOpened(async () => vp.id, place, atMs)
+    // Read before the note only: that is what the node remembers, not what the card says now.
+    await read(card, at(19, 19))
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 20), d())).toBe('sent')
+    const [lamp, buoy] = [/Which lamp\? \[(\w{8})\]/, /Paint the buoy\? \[(\w{8})\]/].map((re) => re.exec(sent[0]!)![1]!) as [string, string]
+    const first = await markAsksChecked(vp.id, [lamp, buoy, 'ffffffff'], at(19, 21))
+    expect(first).toMatchObject({ checked: [], unknown: ['ffffffff'], not_opened: [{ code: lamp, read: `thread_get {"id":"${card}"}` }, { code: buoy, read: 'task_get {"id":"w-8"}' }] })
+    expect(first.next).toContain('were not taken')
+    // Part of its id is another task's whole one, and a read of that is not a read of this.
+    await read('w-', at(19, 21))
+    // Another task's read is not the node's; a report right behind its own read waits for that read to be kept.
+    await noteOpened(async () => 'w-8', card, at(19, 21))
+    void read(card, at(19, 21))
+    expect(await markAsksChecked(vp.id, [lamp, buoy], at(19, 21))).toMatchObject({ checked: [lamp], not_opened: [{ code: buoy }] })
+    // Not reported, it comes a day later, and the read of the day before does not count for that note.
+    await read('w-8', at(19, 22))
+    expect(await nightlyNote(vp, 'Marina VP', at(20, 20), d())).toBe('sent')
+    expect(sent[1]).toContain('Paint the buoy?')
+    expect(sent[1]).not.toContain('Which lamp?')
+    expect((await markAsksChecked(vp.id, [buoy], at(20, 21))).checked).toEqual([])
+    await read('w-8', at(20, 21))
+    expect(await markAsksChecked(vp.id, [buoy], at(20, 21))).toEqual({ checked: [buoy], unknown: [] })
+  })
+
   it('a question nobody reported checked comes again, a part of them a note, the ones named longest ago first', async () => {
     const tasks = [vp, ...Array.from({ length: ASKS_PER_NOTE + 5 }, (_, i) => ({ ...worker, id: `w-1${String(i).padStart(2, '0')}`, user_status: { state: 'needs', ask: `Paint post ${i}?` } }) as unknown as Task)]
     const posts = (i: number) => [...sent[i]!.matchAll(/Paint post (\d+)\?/g)].map((m) => Number(m[1]))
@@ -213,6 +243,7 @@ describe('the note', () => {
     expect(sent[0]).toContain('(5 more come with the next notes)')
     // One it did not get to is left out of its report.
     const codes = codesOf(0)
+    await open(0)
     expect(await markAsksChecked(vp.id, [...codes.slice(1), 'ffffffff'], at(19, 21))).toEqual({ checked: codes.slice(1), unknown: ['ffffffff'] })
     // Two hours on it is the new ones alone, a day on the one left out too, said as named before.
     expect(await nightlyNote(vp, 'Marina VP', at(19, 22), deps({ [worker.id]: [said(at(19, 21), 'look at the pier')] }, { tasks: [...tasks, worker] }))).toBe('sent')

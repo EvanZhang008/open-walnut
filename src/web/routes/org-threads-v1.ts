@@ -152,6 +152,7 @@ import { saidNewest } from '../../core/org/report-said.js'
 import { answerDeltaWhenAsked } from './threads-delta-answer.js'
 import { answerUnchangedWhenKnown } from './threads-known-digest.js'
 import { fromCopyOr } from './threads-copy-read.js'
+import { threadOpened } from './opened-by-caller.js'
 import { answerPageWhenAsked, pageAsked } from './threads-page-answer.js'
 import { threadsPage } from '../../ops/threads-page.js'
 
@@ -703,7 +704,7 @@ const unreadField = (req: Request, t: OrgThread): { unread_here?: ReturnType<typ
   return { unread_here: { ...unreadHere(t, now), covers: coversNow(t, now) } }
 }
 
-orgThreadsV1Router.get('/tasks/:id/threads/:thread', fromCopyOr(leaderOnly), route(async (req, res) => {
+orgThreadsV1Router.get('/tasks/:id/threads/:thread', threadOpened, fromCopyOr(leaderOnly), route(async (req, res) => {
   const asked = await resolveTask(param(req.params.id))
   const raw = param(req.params.thread)
   // A task that keeps no Threads of its own is served a thread opened for its question, and one another task holds.

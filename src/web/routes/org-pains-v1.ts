@@ -17,7 +17,8 @@
  *   GET   /org/nodes/:id/pains-tests       → { guardRun }   the last guard run (null before the first)
  *   PUT   /org/nodes/:id/pains-tests { at, commit?, results } → { results }   a guard run's results (scripts/pain-guards.mjs)
  *   POST  /org/nodes/:id/asks-checked { checked: [code] } → { checked, unknown }   the questions waiting on him that the
- *                                          node opened and found right: its notes name them no more
+ *                                          node opened and found right: its notes name them no more. One it has not read
+ *                                          since its note is not taken: { not_opened: [{ code, read }], next }
  *
  * Writes run on the primary only, like every other org write, and record who made them.
  */

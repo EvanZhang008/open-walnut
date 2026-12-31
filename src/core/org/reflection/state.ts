@@ -20,6 +20,10 @@ export interface ReflectionState {
   listed?: Record<string, string>;
   /** The questions of the team a note named, by a hash of their key, and when it last did (asks-checked.ts). */
   askedTold?: Record<string, string>;
+  /** Where each of those stands: the task that asks, and its card. */
+  askedAt?: Record<string, { task: string; card?: string }>;
+  /** When the node read that place, the first time since the note. */
+  askedOpened?: Record<string, string>;
   /** Of those, the ones the node reported checked, and when they were last seen open: named no more. */
   asksChecked?: Record<string, string>;
   /** The guidance lines as of the last note: what is gone since is kept in guidance-left-out.md. */

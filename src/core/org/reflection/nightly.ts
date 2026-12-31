@@ -21,7 +21,7 @@ import { standingLine } from '../../hints/standing-lines.js';
 import { clause } from '../../../utils/format.js';
 import { nodeArtifactsDir } from '../../artifacts/paths.js';
 import { messageOf, renderWords, wordsOfTeam, type TaskWords, type WordsDeps } from './day-words.js';
-import { askCode, asksToCheck, namedBefore } from './asks-checked.js';
+import { askCode, asksToCheck, namedBefore, placeOf } from './asks-checked.js';
 import { guidanceFileOf, keepLeftOut, leftOutFileOf, linesGone, readGuidance, readWaitingKept, waitingFileOf } from './guidance-file.js';
 import { forgetPutBack, hisDeletedOf, olderKey } from './guidance-user-edit.js';
 import { GUIDANCE_READ_MAX, GUIDANCE_TEXT_ROOM } from './guidance-budget.js';
@@ -83,13 +83,13 @@ export const REFLECT_HOW = 'Read all of it now and reflect on it yourself, so th
   + 'Nothing to learn is the usual answer: write nothing then. Nothing here is his yes to a step his rules keep with him, and this needs no message to him.';
 /** Enough to act on alone: a note may be read before the one that said it whole, or after a compaction dropped that one. */
 export const REFLECT_HOW_SHORT = 'Read all of it now and reflect on it yourself, as the first of these notes said in full. Read what a session did before you call it a mistake, and tell a task that is still wrong now (task_send). Fold a lesson into the line of your guidance that is nearly it: the guidance stays light, no limit he set is lost and a line quoting him stays as it is. A complaint of his goes in the pain registry (POST /api/v1/org/nodes/<your task id>/pains). Nothing to learn is the usual answer: write nothing then, and send him nothing.';
-export const ASKS_HOW = 'Go through every one: nobody else checks them, and each that should not be there costs him a read. Open the card, and every card, task or date it speaks of: is it his to decide, asked nowhere else, still true, and can he answer it at a glance? One that is not, put right now: on your own card yourself (thread_update: other words, or closed with why; asked in another place too, its ask_owner names the task that asks it), a task\'s by telling that task what is wrong with it (task_send). A question that sends him to other cards is right only when those are. '
+export const ASKS_HOW = 'Go through every one: nobody else checks them, and each that should not be there costs him a read. Open each now, also one you know (thread_get for a card, with "task" when another task holds it; task_get for a task\'s own question): it may have changed since you last read it, and a report is taken only for one read after this note. Look up every card, task, person or date it speaks of too, and hold it against what he said since it was written: is it his to decide, asked nowhere else, still true, and can he answer it at a glance, with the words he is to choose between in the question itself? One that is not, put right now: on your own card yourself (thread_update: other words, or closed with why; asked in another place too, its ask_owner names the task that asks it), a task\'s by telling that task what is wrong with it (task_send). A question that sends him to other cards is right only when those are. '
   + 'Then report the ones you opened and that are right now, by the code in [ ]: POST /api/v1/org/nodes/<your task id>/asks-checked (the api op) with { "checked": ["<code>", ...] }. One you did not get to, or that a task still has to change, leave out: it comes again a day later, and a task you told is not told again unless it did nothing. A card you reworded counts as a new question and comes once more.';
-export const ASKS_HOW_SHORT = 'Go through every one, as told before: open the card and what it speaks of, and put right now each that is not his, asked twice, no longer true or not clear at a glance. Then report the ones that are right by their code: POST /api/v1/org/nodes/<your task id>/asks-checked { "checked": ["<code>", ...] }. One a task still has to change, leave out and do not tell that task twice: it comes again a day later.';
+export const ASKS_HOW_SHORT = 'Go through every one, as told before: read each now (thread_get, with "task" when another task holds the card, or task_get for a task\'s own question; a report is taken only for one read after this note) with what it speaks of and what he said since, and put right now each that is not his, asked twice, no longer true or not clear at a glance. Then report the ones that are right by their code: POST /api/v1/org/nodes/<your task id>/asks-checked { "checked": ["<code>", ...] }. One a task still has to change, leave out and do not tell that task twice: it comes again a day later.';
 // A lead reads dozens of messages in two hours: the usual net (STANDING_FULL_EVERY) would say these whole every time.
 const HOW_WHOLE_EVERY = 400;
 standingLine('reflection-how', REFLECT_HOW, REFLECT_HOW_SHORT, HOW_WHOLE_EVERY);
-standingLine('reflection-asks-checked', ASKS_HOW, ASKS_HOW_SHORT, HOW_WHOLE_EVERY);
+standingLine('reflection-asks-opened', ASKS_HOW, ASKS_HOW_SHORT, HOW_WHOLE_EVERY);
 
 /** The note. Pure. */
 export function nightlyText(p: { nodeId: string; words: readonly TaskWords[]; unread: ReadonlyArray<{ id: string; title: string }>; asks: ReturnType<typeof asksToCheck>; nowMs: number; file: string; guidance: string; pains: string }): string {
@@ -200,6 +200,9 @@ export async function nightlyNote(node: Task, nodeName: string, nowMs: number, d
   const keptOpen = (told: Record<string, string> = {}) => Object.fromEntries(open.filter((a) => told[a.hash]).map((a) => [a.hash, told[a.hash]!]));
   await updateReflectionState(node.id, (s) => {
     s.askedTold = { ...recent(namedBefore(s)), ...keptOpen(namedBefore(s)), ...Object.fromEntries(asks.now.map((a) => [a.hash, at])) };
+    const named = <T>(m: Record<string, T> = {}) => Object.fromEntries(Object.entries(m).filter(([h]) => s.askedTold![h]));
+    s.askedAt = { ...named(s.askedAt), ...Object.fromEntries(asks.now.map((a) => [a.hash, placeOf(a)])) };
+    s.askedOpened = named(s.askedOpened);
     // Kept a while past the last time it was open: a task in a turn shows no question for that moment.
     s.asksChecked = { ...recent(s.asksChecked), ...Object.fromEntries(open.filter((a) => s.asksChecked?.[a.hash]).map((a) => [a.hash, at])) };
     if (pains) s.painsNote = painsHash;

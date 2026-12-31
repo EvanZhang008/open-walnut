@@ -3,6 +3,7 @@
  */
 
 import { callerSidOrOutside } from './changed-by.js'
+import { openedByCaller } from './opened-by-caller.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
 import { registerTaskChangeRoutes } from './task-changes.js'
@@ -867,6 +868,7 @@ tasksRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) 
   try {
     const id = param(req.params.id)
     const task = await getTask(id)
+    openedByCaller(req, res, task.id)
     const [enriched] = await enrichTasksWithSessionStatus([task])
     // The store's own rows, read only (2026-12-15: each open of a task copied every row here).
     const allTasks = await taskStoreSnapshot()
