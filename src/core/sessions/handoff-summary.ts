@@ -141,8 +141,7 @@ export interface SummaryAsk {
 /** Out of its engine's usage until a reset known to be still to come: its CLI could only answer with the limit, after its own retries. */
 export function outOfUsage(old: Pick<SessionRecord, 'usageLimit'>, now = Date.now()): boolean {
   const limit = old.usageLimit;
-  const until = limit?.resetsAt ?? limit?.dueAt;
-  return !!limit && limit.state !== 'resumed' && !!until && Date.parse(until) > now;
+  return !!limit?.resetsAt && limit.state !== 'resumed' && Date.parse(limit.resetsAt) > now;
 }
 
 export async function writeHandoffSummary(o: SummaryAsk): Promise<HandoffSummary | null> {

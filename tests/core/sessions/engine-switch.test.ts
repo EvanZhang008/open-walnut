@@ -18,6 +18,8 @@ const edges = vi.hoisted(() => ({
   stops: [] as string[],
   writes: [] as Array<{ host: string; path: string; content: string }>,
   failStart: false,
+  /** His words cannot be filed (engine-switch-words.ts). */
+  failFile: false,
   failBeforeRow: false,
   /** Set: a start answers before its row is here (a host's session); each entry makes one row. */
   rowLate: null as null | Array<() => Promise<void>>,
@@ -42,7 +44,7 @@ const edges = vi.hoisted(() => ({
   filed: [] as Array<{ taskId: string; words: string | undefined; sid: string }>,
 }));
 vi.mock('../../../src/core/sessions/engine-switch-words.js', () => ({
-  fileSwitchWords: async (taskId: string, words: string | undefined, sid: string) => { edges.filed.push({ taskId, words, sid }); },
+  fileSwitchWords: async (taskId: string, words: string | undefined, sid: string) => { if (edges.failFile) throw new Error('the threads could not be written'); edges.filed.push({ taskId, words, sid }); },
 }));
 vi.mock('../../../src/providers/claude-code-session.js', async (orig) => {
   const real = await orig<typeof import('../../../src/providers/claude-code-session.js')>();
@@ -153,7 +155,7 @@ beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
   await fsp.mkdir(WALNUT_HOME, { recursive: true });
   edges.starts.length = 0; edges.stops.length = 0; edges.writes.length = 0;
-  edges.filed.length = 0; edges.reads.length = 0; edges.stuck.clear(); edges.failStart = false; edges.failWith = undefined; edges.failBeforeRow = false; edges.rowLate = null; edges.failHistory = false; edges.history = {}; edges.outlives.clear(); edges.codexRefusal = undefined;
+  edges.filed.length = 0; edges.reads.length = 0; edges.stuck.clear(); edges.failFile = false; edges.failStart = false; edges.failWith = undefined; edges.failBeforeRow = false; edges.rowLate = null; edges.failHistory = false; edges.history = {}; edges.outlives.clear(); edges.codexRefusal = undefined;
   // The queue store keeps a copy in memory: a row an earlier test left (no runner consumes it here) must not make this one busy.
   await mutateStore((st) => { st.queues = {}; }, false, true);
   owner.clear();
@@ -382,6 +384,21 @@ describe('engine switch inside a task', () => {
       expect(await run).toMatchObject({ code: 'switch_cancelled' });
       expect((await getStore()).queues[sid]?.at(-1)?.message).toBe('Keep these words.');
       expect(edges.starts).toHaveLength(0);
+      const left = (await getTask(taskId)).engine_switch;
+      expect(left).toMatchObject({ state: 'failed', error: 'cancelled' });
+      expect(left).not.toHaveProperty('message');
+    });
+
+    it('a message the session could not take stays with the switch, shown with Send here, and goes once', async () => {
+      const { taskId, sid } = await taskOn('claude');
+      await updateTaskRaw(taskId, { engine_switch: { id: 'es-held', state: 'failed', error: 'the engine would not start', at: new Date().toISOString(), from_session_id: sid, to: { engine: 'codex' }, by: 'human', message: 'Keep these words.', file_words: true } } as never);
+      edges.failFile = true;
+      await expect(cancelPendingSwitch(taskId, { deliver: true })).rejects.toThrow('the threads could not be written');
+      expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', message: 'Keep these words.', error: expect.stringContaining('could not be written') });
+      edges.failFile = false;
+      const both = await Promise.all([cancelPendingSwitch(taskId, { deliver: true }), cancelPendingSwitch(taskId, { deliver: true })]);
+      expect(both.filter((r) => r.delivered)).toHaveLength(1);
+      expect((await getStore()).queues[sid]?.map((r) => r.message)).toEqual(['Keep these words.']);
     });
 
     it('a cancel calls off the picks that waited behind it too', async () => {

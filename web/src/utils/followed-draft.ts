@@ -5,7 +5,7 @@
  * (followDraft); the box moves the draft as it turns to the new key, after it saved its last keystrokes
  * under the old one (ChatInput's key change).
  */
-import { discardDraft, shownDraft, writeDraft } from './drafts';
+import { discardDraft, readDraft, shownDraft, writeDraft } from './drafts';
 
 /** New draft key -> the one whose draft it takes over. */
 const follows = new Map<string, string>();
@@ -16,12 +16,20 @@ export function followDraft(from: string, to: string): void {
   if (follows.size > 20) follows.delete(follows.keys().next().value!);
 }
 
-/** Move the draft `key` takes over, once; a draft `key` already holds is never written over. The key it came from, if any. */
+/**
+ * Move the draft `key` takes over, once. A draft `key` already holds stays as it is, and so does the old one, its
+ * pictures too; words that could not be stored under `key` (storage full) are never taken from where they are.
+ * The key it came from when its pictures may follow.
+ */
 export function takeFollowedDraft(key: string | null | undefined): string | undefined {
   const from = key ? follows.get(key) : undefined;
   if (!key || !from) return undefined;
   follows.delete(key);
+  if (shownDraft(key).trim()) return undefined;
   const words = shownDraft(from);
-  if (words.trim() && !shownDraft(key).trim()) { writeDraft(key, words); discardDraft(from); }
+  if (!words.trim()) return from;
+  writeDraft(key, words);
+  if (readDraft(key) !== words) return undefined;
+  discardDraft(from);
   return from;
 }

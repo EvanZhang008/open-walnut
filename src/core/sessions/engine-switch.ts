@@ -635,12 +635,26 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   return runEngineSwitch(task.id, state, { now });
 }
 
+/** A switch that holds no message any more. */
+const NO_WORDS = { message: undefined, display_text: undefined, dictation: undefined, file_words: undefined } as const;
+
 /**
  * Cancel a pending switch, or let go of the message a failed one still holds. With
  * `deliver`, that message goes to the task's current session instead. `callerSid`: the session
  * cancelling, unset for a person. An agent whose waiting switch someone else cancels is told.
  */
 export async function cancelPendingSwitch(taskId: string, opts: { deliver?: boolean; callerSid?: string } = {}): Promise<{ cancelled: boolean; delivered?: boolean }> {
+  // Its message is being sent already (a second press, another page): once is enough.
+  if (delivering.has(taskId)) return { cancelled: false };
+  if (!opts.deliver) return callOff(taskId, opts);
+  delivering.add(taskId);
+  try { return await callOff(taskId, opts); } finally { delivering.delete(taskId); }
+}
+
+/** Tasks whose cancelled switch hands its message to the current session now. */
+const delivering = new Set<string>();
+
+async function callOff(taskId: string, opts: { deliver?: boolean; callerSid?: string }): Promise<{ cancelled: boolean; delivered?: boolean }> {
   const tm = await import('../task-manager.js');
   let held: EngineSwitchState | undefined;
   await tm.updateTaskRaw(taskId, (cur) => {
@@ -648,11 +662,11 @@ export async function cancelPendingSwitch(taskId: string, opts: { deliver?: bool
     // While its summary is written nothing of the task has changed: a move waiting on that can still be called off.
     if (sw?.state === 'pending' || (sw?.state === 'switching' && sw.step === 'writing_summary' && writing.has(sw.id))) {
       held = sw;
-      return { engine_switch: { ...sw, state: 'failed', error: 'cancelled', step: undefined, message: undefined, display_text: undefined, dictation: undefined, file_words: undefined } };
+      return { engine_switch: { ...sw, state: 'failed', error: 'cancelled', step: undefined, ...(opts.deliver ? {} : NO_WORDS) } };
     }
     if (sw?.state === 'failed' && sw.message) {
       held = sw;
-      return { engine_switch: { ...sw, message: undefined, display_text: undefined, dictation: undefined, file_words: undefined } };
+      return opts.deliver ? null : { engine_switch: { ...sw, ...NO_WORDS } };
     }
     return null;
   }, { source: 'engine-switch', emitEvent: true });
@@ -673,9 +687,16 @@ export async function cancelPendingSwitch(taskId: string, opts: { deliver?: bool
   }
   if (opts.deliver && held.message) {
     let delivered = false;
+    // The message stays on the switch until the session has it: a restart, or a queue that cannot be written, loses none.
+    const settle = (patch: Partial<EngineSwitchState>) => tm.updateTaskRaw(taskId, (cur) => (
+      cur.engine_switch?.id === held!.id ? { engine_switch: { ...cur.engine_switch, ...patch } } : null), { source: 'engine-switch', emitEvent: true });
     try {
       await sendAskedWords(taskId, held.from_session_id, held);
       delivered = true;
+      await settle(NO_WORDS);
+    } catch (err) {
+      if (!delivered) await settle({ error: errClause(err) }).catch(() => {});
+      throw err;
     } finally {
       if (cancelled) void tellSwitchAsker([{ ...cancelled, delivered }]);
     }

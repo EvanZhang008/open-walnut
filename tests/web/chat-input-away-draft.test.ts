@@ -269,6 +269,18 @@ describe('the draft survives the composer going away', () => {
     await h.unmount()
   })
 
+  it('words that cannot be stored for the new session (storage full) stay where they were', async () => {
+    storage.setItem('draft:session:from', 'typed there')
+    const set = storage.setItem.bind(storage)
+    storage.setItem = (k: string, v: string) => { if (k === 'draft:session:full') throw new Error('quota'); set(k, v) }
+    const h = harness()
+    followDraft('draft:session:from', 'draft:session:full')
+    await h.render({ draftKey: 'draft:session:from' })
+    await h.render({ draftKey: 'draft:session:full' })
+    expect(storage.getItem('draft:session:from')).toBe('typed there')
+    await h.unmount()
+  })
+
   it('a draft the new session already holds is never written over', async () => {
     storage.setItem('draft:session:kept', 'already here')
     const h = harness()
