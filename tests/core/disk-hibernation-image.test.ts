@@ -255,6 +255,12 @@ describe('stepImageCredit', () => {
     }
     expect(s.tracker.episode).toBeNull();
     expect(credited).toBeLessThanOrEqual(2);
+    // Cut, then a sleep: no extension.
+    s = stepImageCredit(EMPTY_IMAGE_TRACKER, 2 * GiB, 40 * GiB, t0);
+    s = stepImageCredit(s.tracker, 40 * GiB, 0.2 * GiB, t0 + 60_000);
+    s = stepImageCredit(s.tracker, 4 * GiB, 1 * GiB, t0 + 120_000);
+    s = stepImageCredit(s.tracker, 4 * GiB, 1 * GiB, t0 + 120_000 + IMAGE_CREDIT_WINDOW_MS);
+    expect(s.tracker.episode).toBeNull();
   });
 
   it('a wake the sleep ledger saw counts as the sleep, however short the gap', () => {
@@ -270,8 +276,8 @@ describe('stepImageCredit', () => {
     s = stepImageCredit(s.tracker, 38 * GiB, 4 * GiB, t0 + 10_000);
     s = stepImageCredit(s.tracker, 38 * GiB, 0.2 * GiB, t0 + 60_000);
     s = stepImageCredit(s.tracker, 4 * GiB, 10 * GiB, t0 + 90_000);
-    expect(s.credit).toBeCloseTo(26.2 * GiB, -3);
-    s = stepImageCredit(s.tracker, 4 * GiB, 36.2 * GiB, t0 + 120_000);
+    expect(s.credit).toBeCloseTo(24.2 * GiB, -3);
+    s = stepImageCredit(s.tracker, 4 * GiB, 34.2 * GiB, t0 + 120_000);
     expect(s.ended).toBe(true);
   });
 
@@ -288,6 +294,30 @@ describe('stepImageCredit', () => {
     expect(s.tracker.baseline).toBe(4 * GiB);
     s = stepImageCredit(s.tracker, 4 * GiB, 40 * GiB, t0 + 180_000);
     expect(s.tracker.episode).toBeNull();
+  });
+
+  it('a disk something else fills after part of the space is back is not hidden', () => {
+    let s = stepImageCredit(EMPTY_IMAGE_TRACKER, 2 * GiB, 40 * GiB, t0);
+    s = stepImageCredit(s.tracker, 38 * GiB, 0.2 * GiB, t0 + 60_000);
+    s = stepImageCredit(s.tracker, 12 * GiB, 26.2 * GiB, t0 + 90_000);
+    expect(s.credit).toBeCloseTo(10 * GiB, -3);
+    s = stepImageCredit(s.tracker, 12 * GiB, 1.2 * GiB, t0 + 95_000); // a build wrote 25 GiB
+    expect(s.credit).toBeCloseTo(10 * GiB, -3);
+    s = stepImageCredit(s.tracker, 4 * GiB, 9.2 * GiB, t0 + 100_000);
+    expect(s.credit).toBeLessThanOrEqual(10 * GiB);
+  });
+
+  it('a second hibernation before all the space is back is counted from its own wake', () => {
+    let s = stepImageCredit(EMPTY_IMAGE_TRACKER, 2 * GiB, 40 * GiB, t0);
+    s = stepImageCredit(s.tracker, 38 * GiB, 0.2 * GiB, t0 + 3600_000);
+    s = stepImageCredit(s.tracker, 20 * GiB, 10 * GiB, t0 + 3660_000);
+    expect(s.tracker.episode).not.toBeNull();
+    const second = t0 + 3 * 3600_000;
+    s = stepImageCredit(s.tracker, 38 * GiB, 0.2 * GiB, second);
+    expect(s.started).toBe(true);
+    expect(s.credit).toBe(36 * GiB);
+    s = stepImageCredit(s.tracker, 30 * GiB, 8.2 * GiB, second + 30_000);
+    expect(s.credit).toBeCloseTo(28 * GiB, -3);
   });
 
   it('growth seen before the sleep is still counted at the wake: the sleep restarts the window', () => {
@@ -313,8 +343,8 @@ describe('stepImageCredit', () => {
     let s = stepImageCredit(EMPTY_IMAGE_TRACKER, 2 * GiB, 40 * GiB, t0);
     s = stepImageCredit(s.tracker, 38 * GiB, 0.25 * GiB, t0 + 60_000);
     s = stepImageCredit(s.tracker, 4 * GiB, 10.25 * GiB, t0 + 90_000);
-    expect(s.credit).toBe(26 * GiB);
-    s = stepImageCredit(s.tracker, 4 * GiB, 36.25 * GiB, t0 + 120_000);
+    expect(s.credit).toBe(24 * GiB);
+    s = stepImageCredit(s.tracker, 4 * GiB, 34.25 * GiB, t0 + 120_000);
     expect(s.ended).toBe(true);
     expect(s.credit).toBe(0);
     expect(s.tracker.baseline).toBe(4 * GiB);

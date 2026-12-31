@@ -19,11 +19,12 @@
  * found the image cut by its first 1.3 GB and 1.3 GB more free, read that as "all it let go is
  * back", ended the episode with 27 GB still held, and refused 19 writes for 42 s.
  *
- * Space anything else uses lowers the effective number while free is at its lowest; space freed
- * elsewhere is taken for the image's, so the effective number is about what free would be with no
- * other writer, for at most the window, over the real-free floor. An image that comes to rest a
- * little larger than its baseline leaves that difference credited until the window ends. The
- * episode ends once all of the growth shows as free, or IMAGE_CREDIT_WINDOW_MS after it began
+ * The credit only ever goes down in an episode, so space something else fills afterwards is never
+ * taken for the image's. Space freed elsewhere is: the effective number is about what free would be
+ * with no other writer, for at most the window, over the real-free floor. Once the image is cut to
+ * within REST_ABOVE_BYTES of its baseline, what it still holds is its resting size and is not
+ * credited. An image that grows again after a cut is the next hibernation: a fresh episode. The
+ * episode ends once nothing more is to come back, or IMAGE_CREDIT_WINDOW_MS after it began
  * (counted again once, from the wake, when the growth was seen as the machine went to sleep): a Mac
  * that keeps a full-size image for good (older Intel Macs) gets the credit once, for that window,
  * and none after, since its image never grows again. A server that starts after the wake has no
@@ -48,6 +49,8 @@ const GiB = 1024 * 1024 * 1024;
 export const HIBERNATION_IMAGE_PATH = '/private/var/vm/sleepimage';
 /** Growth smaller than this is the image's own resting-size change, not a hibernation. */
 export const MIN_IMAGE_GROWTH_BYTES = 1 * GiB;
+/** An image cut to this close to its baseline is at rest (2.0 and 3.7 GiB seen after a 2.0 GiB start). */
+export const REST_ABOVE_BYTES = 3 * GiB;
 /** How long an episode's credit may last, counted again once after the sleep that follows it. */
 export const IMAGE_CREDIT_WINDOW_MS = 5 * 60_000;
 /** A gap this long between two looks is the machine asleep (the watermark looks every minute). */
@@ -75,6 +78,15 @@ interface Episode {
   floorHit: boolean;
   /** The image's size at the last look that could read it. */
   lastSize: number;
+  /** What was still to come back at the last look: it never goes up. */
+  pending: number;
+}
+
+function newEpisode(baseline: number, size: number, free: number, now: number): Episode {
+  return {
+    baseline, peak: size, freeAtPeak: free, deadline: now + IMAGE_CREDIT_WINDOW_MS,
+    extended: false, floorHit: false, lastSize: size, pending: size - baseline,
+  };
 }
 
 export interface ImageTracker {
@@ -117,22 +129,24 @@ export function stepImageCredit(t: ImageTracker, image: number | null, free: num
     if (t.baseline === null || size < t.baseline + MIN_IMAGE_GROWTH_BYTES) {
       return { tracker: { baseline: size, episode: null, lastLookAt: now }, credit: 0, started: false, ended: false };
     }
-    ep = {
-      baseline: t.baseline, peak: size, freeAtPeak: free,
-      deadline: now + IMAGE_CREDIT_WINDOW_MS, extended: false, floorHit: false, lastSize: size,
-    };
+    ep = newEpisode(t.baseline, size, free, now);
+    started = true;
+  } else if (ep.lastSize < ep.peak && size >= ep.lastSize + MIN_IMAGE_GROWTH_BYTES) {
+    // Cut, and grown again: the next hibernation, before this one's space was all back.
+    ep = newEpisode(ep.baseline, size, free, now);
     started = true;
   } else {
     // The hibernation's own sleep (a look that saw the image grow as the machine went to sleep):
-    // count the window from the wake, once. A later sleep never extends it.
-    if (slept && !ep.extended) {
+    // count the window from the wake, once. A later sleep, or one after a cut, never extends it.
+    if (slept && !ep.extended && size === ep.peak) {
       ep.deadline = now + IMAGE_CREDIT_WINDOW_MS;
       ep.extended = true;
     }
     if (size > ep.peak) {
-      // Grown again (another hibernation before this one's space was back): count from here.
+      // Still growing (a look while the Mac goes to sleep): count from here.
       ep.peak = size;
       ep.freeAtPeak = free;
+      ep.pending = size - ep.baseline;
     } else {
       // Space taken since the peak (swap grows at the same moment) is not the image's and never
       // comes back with it.
@@ -141,11 +155,13 @@ export function stepImageCredit(t: ImageTracker, image: number | null, free: num
   }
   ep.lastSize = size;
   if (free < REAL_FREE_FLOOR_BYTES) ep.floorHit = true;
-  const pending = Math.max(0, (ep.peak - ep.baseline) - (free - ep.freeAtPeak));
-  if (now > ep.deadline || pending === 0) {
+  const atRest = size < ep.peak && size - ep.baseline < REST_ABOVE_BYTES;
+  const owed = atRest ? ep.peak - size : ep.peak - ep.baseline;
+  ep.pending = Math.max(0, Math.min(ep.pending, owed - (free - ep.freeAtPeak)));
+  if (now > ep.deadline || ep.pending === 0) {
     return { tracker: { baseline: size, episode: null, lastLookAt: now }, credit: 0, started: false, ended: true };
   }
-  return { tracker: { baseline: t.baseline, episode: ep, lastLookAt: now }, credit: ep.floorHit ? 0 : pending, started, ended: false };
+  return { tracker: { baseline: t.baseline, episode: ep, lastLookAt: now }, credit: ep.floorHit ? 0 : ep.pending, started, ended: false };
 }
 
 /** The watched filesystem's size, so the image is counted only where it takes the same space. */
