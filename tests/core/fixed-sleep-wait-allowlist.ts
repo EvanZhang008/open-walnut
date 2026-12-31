@@ -331,6 +331,7 @@ export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
   { file: "tests/integration/follower-kept-routing-twins.test.ts", sleep: "await sleep(1_500)", reason: "time under test: the follower stays away 1.5 s, so the call is proven to wait through its restart" },
   { file: "tests/integration/follower-kept-routing-twins.test.ts", sleep: "await sleep(1_500)", reason: "time under test: after the hold ends at its hello, a restart of 1.5 s is waited through again" },
   { file: "tests/integration/leader-takeover-twins.test.ts", sleep: "await sleep(2 * T)", reason: "negative/time under test: the companion must not take over within two takeover windows" },
+  { file: "tests/integration/leader-takeover-twins.test.ts", sleep: "await sleep(300)", reason: "negative: the refused old words must not reach the session's input after the refusals" },
   { file: "tests/integration/leader-takeover-twins.test.ts", sleep: "await sleep(3 * T)", reason: "negative/time under test: a link-only cut must not take over for three windows; lastDecision check after it is now a vi.waitFor" },
   { file: "tests/integration/offline-handover.test.ts", sleep: "await new Promise((r) => setTimeout(r, 50))", reason: "negative: waitForOfflineHandovers must still be pending while the handover is gated" },
   { file: "tests/integration/offline-host-gateway.test.ts", sleep: "await new Promise((r) => setTimeout(r, 1_000))", reason: "negative: the host must not report the unanswered turn (no notification to A)" },
