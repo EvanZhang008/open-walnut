@@ -187,6 +187,12 @@ describe('threads_ack_every_card: the unit rules', () => {
     expect(entryAckDrawn(closed, { ackId: 'tm-q1' }, { ackEach: true, decision: false })).toBe(true)
     expect(entryAcks({ ...closed, state: 'answered' }, { entries: 1, holding: 0, needs: false })).toBe(true)
   })
+  it('beside a decision, an unread answer keeps its Acknowledge though the summary is that answer; the card\'s own words for the question have none', () => {
+    const e = (text: string) => ({ key: 'tm-q1', kind: 'exchange', ackId: 'tm-q1', text, at: T1, described: true, exchange: { messages: [{ id: 'tm-q1' }], answer: { text: 'The bed is dug.', at: T1 } } }) as never
+    const open = { state: 'needs' } as never, gates = { ackEach: true, decision: true }
+    expect([entryAckDrawn(open, e('The bed is dug.'), gates), entryAckDrawn(open, e('Which bed?'), gates)]).toEqual([true, false])
+    expect([e('The bed is dug.'), e('Which bed?')].map((x) => unreadDrawn({ entries: [x], holding: [] }, true).length)).toEqual([1, 0])
+  })
   it('the card\'s key reads a node entry with no message to name, never a decision\'s question', () => {
     setAckEveryCard(() => true)
     const desc = { key: 'description', kind: 'description', text: 'The beds are planned for spring.', at: T1 } as never

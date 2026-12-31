@@ -133,9 +133,11 @@ export function cardAckDrawn(t: { closed?: unknown; state: string }, g: CardAckG
   return !g.needs && !g.choice && !t.closed && !g.letter && !g.known && showsAcknowledge(t) && !!patch && !doneAndRead(t);
 }
 
+/** The row says the card's own words, a decision's question where one waits. An answer drawn in its own words is no question: it keeps its key. */
+const isQuestion = (e: Pick<CardEntry, 'described' | 'text' | 'exchange'>): boolean => !!e.described && e.text !== e.exchange?.answer?.text.trim();
 /** An entry row of the card drawn without boxes has its own Acknowledge (thread-reply-entries.tsx): the card lets each row say it (`ackEach`), and it is no decision's question. */
-export function entryAckDrawn(t: { closed?: unknown }, e: Pick<CardEntry, 'ackId' | 'described'>, g: { ackEach: boolean; decision: boolean }): boolean {
-  return g.ackEach && !!e.ackId && !(g.decision && e.described) && openOrEvery(t);
+export function entryAckDrawn(t: { closed?: unknown }, e: Pick<CardEntry, 'ackId' | 'described' | 'text' | 'exchange'>, g: { ackEach: boolean; decision: boolean }): boolean {
+  return g.ackEach && !!e.ackId && !(g.decision && isQuestion(e)) && openOrEvery(t);
 }
 
 /** A holding row of the card drawn without boxes has its own Acknowledge: words for him he has not read (unreadReplyOf, the one predicate). */
@@ -184,7 +186,7 @@ export function everyBoxAck<M extends ViewMessage>(boxes: CardBoxes<M>): CardBox
  * each entry drawn (never a decision's question) and each holding row with an unread reply. Pure.
  */
 export function unreadDrawn<M extends ViewMessage>(drawn: { entries: readonly CardEntry<M>[]; holding: readonly ThreadExchange<M>[] }, decision: boolean): Array<{ id: string; at: string }> {
-  const entries = drawn.entries.filter((e) => !(decision && e.described)).map(ackSeenOfEntry);
+  const entries = drawn.entries.filter((e) => !(decision && isQuestion(e))).map(ackSeenOfEntry);
   const holding = drawn.holding.flatMap((h) => {
     const id = h.messages[h.messages.length - 1]?.id;
     // An unread reply has its answer (unreadReplyOf): its time is what the press names.

@@ -46,6 +46,8 @@ export function headingSection(line: string): BriefSectionKey | null {
   if (!isHeading && !isLabel) return null;
   // A count or a note in brackets after the words: "Needs you (2)".
   const words = bare.replace(/\s*[(（][^)）]*[)）]\s*$/, '').trim();
+  // Walnut's own earlier heading of that section: a Brief written under it still opens.
+  if (words.toLowerCase() === 'waiting / snoozed') return 'waiting';
   return BRIEF_SECTIONS.find((s) => words.toLowerCase() === s.heading.toLowerCase())?.state ?? null;
 }
 

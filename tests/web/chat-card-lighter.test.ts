@@ -75,8 +75,8 @@ describe('the row his Reply stands in', () => {
     expect((onCard(key, 'tm-1') as HTMLElement).dataset.messageId).toBe('tm-1')
     expect(onCard(key, 'tm-9')).toBeUndefined()
   })
-  it('one the server has not taken yet has no send id: his newest', () => {
-    expect((drawnRow(history, undefined) as HTMLElement).dataset.queueId).toBe('qm-2')
+  it('one the server has not taken yet has no send id: no row is taken for it, the newest may be another\'s', () => {
+    expect(drawnRow(history, undefined)).toBeUndefined()
   })
 })
 

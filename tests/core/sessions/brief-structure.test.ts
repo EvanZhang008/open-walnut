@@ -55,6 +55,8 @@ describe('the three sections', () => {
     // Other words, in any language, name no section: no list of them is ever complete.
     for (const h of ['## In progress', '## Snoozed', '**需要你：**', '## En cours']) expect(headingSection(h), h).toBeNull()
     expect(headingSection('Waiting:')).toBe('waiting')
+    // The heading Walnut itself gave that section before: a Brief stored under it still opens.
+    expect(headingSection('### Waiting / snoozed')).toBe('waiting')
     expect(headingSection('### Needs you (2)')).toBe('needs')
     expect(headingSection('- Needs you to pick a supplier')).toBeNull()
     expect(headingSection('**Needs you to pick a supplier**')).toBeNull()
