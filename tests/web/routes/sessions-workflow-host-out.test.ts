@@ -15,14 +15,20 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../../helpers/mock-local-daemon-reader.js'
+import { byteCeilingError } from '../../../src/core/byte-ceiling.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-workflow-host-out'))
 const onHost = vi.hoisted(() => new (require('node:async_hooks') as typeof import('node:async_hooks')).AsyncLocalStorage<true>())
 /** The pool's word on the link, and an error this side's own directory listing fails with. */
-const pool = vi.hoisted(() => ({ state: 'connected' as 'connected' | 'dialing', listFails: null as Error | null }))
+const pool = vi.hoisted(() => ({ state: 'connected' as 'connected' | 'dialing', listFails: null as Error | null, tooLarge: '' }))
 vi.mock('../../../src/core/daemon-file-reader.js', async () => {
-  const m = await mockLocalDaemonReader() as unknown as { DaemonFileReader: { prototype: { listDir(p: string): Promise<string[]> } } }
+  const m = await mockLocalDaemonReader() as unknown as { DaemonFileReader: { prototype: { listDir(p: string): Promise<string[]>; readFile(p: string): Promise<string | null> } } }
   const real = m.DaemonFileReader.prototype.listDir
+  const readFile = m.DaemonFileReader.prototype.readFile
+  m.DaemonFileReader.prototype.readFile = async function (p: string) {
+    if (pool.tooLarge && p.endsWith(pool.tooLarge)) throw byteCeilingError(1, p, 2)
+    return readFile.call(this, p)
+  }
   m.DaemonFileReader.prototype.listDir = async function (p: string) {
     if (pool.listFails && !onHost.getStore()) throw pool.listFails
     return real.call(this, p)
@@ -60,6 +66,10 @@ import { _resetHostHistoryReadsForTesting, _setStaleWaitForTesting, noteHostRead
 import { flushKeptAnswers } from '../../../src/core/sessions/host-history-kept-disk.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
+import { saveConfig } from '../../../src/core/config-manager.js'
+import { bus, EventNames } from '../../../src/core/event-bus.js'
+import { REPEAT_ANSWER_HEADER } from '../../../src/web/middleware/handled-failure.js'
+import { resetFinalAnswersForTest } from '../../../src/core/hosts/repeat-answers.js'
 import { markLinkFailure } from '../../../src/providers/link-failure.js'
 import { hostHistoryLink } from '../../helpers/host-history-link.js'
 
@@ -91,6 +101,8 @@ async function ran(sid: string, name: string, startTime: number): Promise<void> 
     ],
   }))
 }
+/** Whether the session's host is in Settings. */
+const inSettings = (there: boolean) => saveConfig({ version: 1, hosts: there ? { [HOST]: { hostname: 'devbox.invalid' } } : {} } as never)
 const ask = (sid: string) => request(app).get(`/api/sessions/${sid}/workflow`)
 /** This server restarts: its memory is gone, its disk stays, and no host has reported yet. */
 async function restart(...sids: string[]): Promise<void> {
@@ -110,6 +122,9 @@ beforeEach(async () => {
   resetSharedHostReadsForTest()
   pool.state = 'connected'
   pool.listFails = null
+  pool.tooLarge = ''
+  await fsp.mkdir(WALNUT_HOME as string, { recursive: true })
+  await inSettings(true)
   link.reset()
   setHostHistoryCaller((h, b) => link.call(h, b))
   noteHostReadsHistory(HOST, 'answers')
@@ -192,5 +207,43 @@ describe('the workflow panel of a session on another host', () => {
     const res = await ask(sid)
     expect(res.body.workflowName).toBe('first')
     expect(link.asks()).toHaveLength(1)
+  })
+
+  it('a host removed from Settings will never say: answered as none to show, so the page asks no more', async () => {
+    const [none, some] = [await session(), await session()]
+    await ran(some, 'first', 1)
+    const before = (await ask(some)).body
+    noteHostReadsHistory(HOST, 'down')
+    await inSettings(false)
+    expect((await ask(none)).status).toBe(204)
+    // The last panel it gave is final too: no `stale`, which would be asked again.
+    expect((await ask(some)).body).toEqual(before)
+  })
+
+  it('a run file past the read ceiling will never be read: none to show, not the run before it', async () => {
+    const sid = await session()
+    await ran(sid, 'first', 1)
+    await ran(sid, 'big', 2)
+    pool.tooLarge = 'wf_big.json'
+    expect((await ask(sid)).status).toBe(204)
+  })
+
+  it('a host that begins to answer reads is said to the pages, once per return', async () => {
+    const said: unknown[] = []
+    bus.subscribe('web-ui', (e) => { if (e.name === EventNames.HOST_ANSWERS_READS) said.push(e.data) })
+    try {
+      noteHostReadsHistory(HOST, 'down')
+      noteHostReadsHistory(HOST, 'answers')
+      noteHostReadsHistory(HOST, 'answers')
+      expect(said).toEqual([{ host: HOST }])
+    } finally { bus.unsubscribe('web-ui') }
+  })
+
+  it('many panels of one host that is out: the first answer is the one to log, the others are repeats', async () => {
+    const [a, b] = [await session(), await session()]
+    await restart(a, b)
+    resetFinalAnswersForTest()
+    expect((await ask(a)).headers[REPEAT_ANSWER_HEADER]).toBeUndefined()
+    expect((await ask(b)).headers[REPEAT_ANSWER_HEADER]).toBe('1')
   })
 })

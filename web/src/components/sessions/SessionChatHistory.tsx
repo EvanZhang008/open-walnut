@@ -7655,7 +7655,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           key={sessionId} forces a fresh remount on session switch so the panel's
           local UI state (expanded agent, open transcript modal, collapse override)
           can't leak from one session into the next. */}
-      {!activeTeamTab && sessionId && !leftHalf && <WorkflowProgress key={sessionId} sessionId={sessionId} />}
+      {!activeTeamTab && sessionId && !leftHalf && <WorkflowProgress key={sessionId} sessionId={sessionId} sessionHost={sessionHost} />}
       {!leftHalf && <BackgroundTasksPanelHost sessionId={sessionId} />}
 
       {/* Main conversation, hidden when a team tab is active. The stack frame

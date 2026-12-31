@@ -196,6 +196,8 @@ export const EventNames = {
 
   // One remote host's daemon connect moved (a step, a success, a failure)
   HOST_STATUS: 'host:status',
+  // A remote host's server began to answer reads of its sessions (it reports a moment after its link is up)
+  HOST_ANSWERS_READS: 'host:answers-reads',
 
   // Mobile client incidents (a freeze/crash line arrived in an uploaded iOS log)
   CLIENT_INCIDENT: 'client:incident',

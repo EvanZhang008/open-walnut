@@ -1794,6 +1794,7 @@ export interface EventPayloadMap {
 
   'system:health': SystemHealthEvent;
   'host:status': HostStatusEvent;
+  'host:answers-reads': { host: string };
 
   'client:incident': ClientIncidentEvent;
 

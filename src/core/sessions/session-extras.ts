@@ -348,6 +348,7 @@ const WORKFLOW_REMOTE_ANSWER_MS = 1_500;
  * The panel of a session on another host. Three answers, told apart: the payload, null (its host said no
  * workflow ran), and "not known yet" while the host is out or slow: the last panel it gave, marked
  * `stale`, else 503 host_reconnecting. The page asks again on both (web/src/hooks/useBackgroundTasks.ts).
+ * What will never be known (its host left Settings, its run file is past the read's ceiling) is null too.
  *
  * 2026-12-31: every request over 2 s in two days (18 of 238) ended 7 to 11 s after a server start: each panel
  * waited up to 4 s for its host to report, and one still out by then was answered 204, "none".
@@ -371,9 +372,17 @@ async function remoteWorkflowPayload(sessionId: string, host: string, read: () =
     if (!away) throw err;
     const { copyWhileAway } = await import('./host-history-kept.js');
     const copy = (await copyWhileAway(host, sessionId, 'reconstructWorkflowProgress'))?.value as Record<string, unknown> | null | undefined;
+    // Never to be known: a definite answer, so the page asks no more.
+    if ((err instanceof HistoryReadFailedError && err.tooLarge) || await hostIsGone(host)) return copy ?? null;
     if (copy) return { ...copy, stale: true };
     throw away;
   }
+}
+
+/** Whether `host` is no longer in Settings (a deleted pod's row is gone too); one only turned off, or a config that cannot be read, is not. */
+async function hostIsGone(host: string): Promise<boolean> {
+  const [{ refusalOf }, { getConfig }] = await Promise.all([import('../hosts/link.js'), import('../config-manager.js')]);
+  return getConfig({ view: true }).then((config) => refusalOf(host, config)).then((why) => why === 'unknown', () => false);
 }
 
 // ── Plan read ────────────────────────────────────────────────────────────────

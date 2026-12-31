@@ -18,8 +18,8 @@ import { useShedToFit } from './shed-to-fit';
 import { DisclosureButton } from '@/components/controls';
 import '@/styles/header-fit.css';
 
-export const WorkflowProgress = memo(function WorkflowProgress({ sessionId }: { sessionId: string }) {
-  const { workflowName, workflowDescription, scriptSource, inFlight, foregroundActive, tasks, phases, agents } = useBackgroundTasks(sessionId);
+export const WorkflowProgress = memo(function WorkflowProgress({ sessionId, sessionHost }: { sessionId: string; sessionHost?: string }) {
+  const { workflowName, workflowDescription, scriptSource, inFlight, foregroundActive, tasks, phases, agents } = useBackgroundTasks(sessionId, sessionHost);
   // The chat's chips and the Background tasks panel read this same ledger from the
   // store (not a context: a heartbeat must re-render the one chip that moved, not
   // the whole conversation), so every surface shows one status per agent.

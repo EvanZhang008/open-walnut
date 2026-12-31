@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useEvent } from './useWebSocket';
 import { fetchWorkflowProgress, WORKFLOW_NOT_KNOWN_YET, type WorkflowProgressSnapshot } from '@/api/sessions';
 import { log } from '@/utils/log';
 import { runWhenVisible } from '@/utils/page-visibility';
 import { keptJson } from '@/utils/same-json';
+import { RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
+import { useCommittedRef } from './useCommittedRef';
+import { getHostStatus, hostConnectedOf, useHostBack } from './useHostStatus';
 import { useResetOnChange } from './useResetOnChange';
 
 /** One background task / dynamic-workflow subagent. Mirrors the backend
@@ -96,11 +99,20 @@ export interface BackgroundTasksState {
   agents: WorkflowAgent[];
 }
 
-/** While the session's host cannot say (a server restart, a link drop), asked again after this, half as long again each time. */
+/**
+ * The asks on a clock, for a host whose link is up but that has not answered yet (its server still starting, a
+ * slow link): after this, half as long again each time, at most ASK_AGAIN_TIMES (about 40 s in all). Our own
+ * numbers: past that a clock brings nothing the host's own signals do not, and every open panel would ask all
+ * night. Raise ASK_AGAIN_TIMES if panels of a slow host stay empty. A host that is out is asked on its signals only.
+ */
 const ASK_AGAIN_MS = 2_000;
 const ASK_AGAIN_MAX_MS = 15_000;
-/** The host's last panel (`stale`) is shown from the third ask, about 5 s in: a host back by then shows its own first. */
-const STALE_SHOWN_FROM_ASK = 2;
+const ASK_AGAIN_TIMES = 6;
+/** The host's last panel (`stale`) is shown once it has not said for this long: a host back by then shows its own first. */
+const STALE_SHOWN_MS = 5_000;
+
+/** A snapshot this mount still has to get: why it was asked, the stale one held meanwhile, and whether that one may show. */
+interface Owed { why: string; held?: WorkflowProgressSnapshot; due?: true; timer?: ReturnType<typeof setTimeout> }
 
 const EMPTY: BackgroundTasksState = { inFlight: 0, tasks: [], phases: [], agents: [] };
 
@@ -141,56 +153,97 @@ function snapshotToState(snap: WorkflowProgressSnapshot): BackgroundTasksState {
   };
 }
 
-export function useBackgroundTasks(sessionId: string | undefined): BackgroundTasksState {
+export function useBackgroundTasks(sessionId: string | undefined, sessionHost?: string): BackgroundTasksState {
   const [state, setState] = useState<BackgroundTasksState>(EMPTY);
-  // True once a live event has set state — gates the persisted-manifest fallback
-  // so a slow fetch can't clobber fresher live data (race on reload of a live run).
-  const sawLiveRef = useRef(false);
+  const stateRef = useCommittedRef(state);
+  const hostRef = useCommittedRef(sessionHost);
+  const shownSignal = useContext(RouteShownSignalContext);
+  const mountId = useId();
 
   // Reset when switching sessions so a stale workflow panel doesn't leak across.
-  useResetOnChange(sessionId, () => { setState(EMPTY); sawLiveRef.current = false; });
+  useResetOnChange(sessionId, () => { setState(EMPTY); });
 
-  // The newest ask of the persisted snapshot: a later one (or a session switch, an unmount) ends it.
-  const askRef = useRef<{ over: boolean; timer?: ReturnType<typeof setTimeout> }>({ over: true });
+  // The persisted snapshot still wanted; null once the host has said or a live event did: live data is
+  // fresher, so an answer that comes after one is dropped.
+  const owedRef = useRef<Owed | null>(null);
+  /** The panel on screen is a stale one: what the host says next takes its place, "none" too. */
+  const staleShownRef = useRef(false);
+  /** Asks now for what is owed; set only while this chat's page is on show. */
+  const askNowRef = useRef<(() => void) | null>(null);
+  const owe = useCallback((next: Owed | null) => {
+    clearTimeout(owedRef.current?.timer);
+    owedRef.current = next;
+  }, []);
 
-  /** The session this mount shows now: a job a hidden tab kept back asks for no other. */
-  const shownRef = useRef<string | undefined>(undefined);
-  const mountId = useId();
-  const endAsk = useCallback(() => { askRef.current.over = true; clearTimeout(askRef.current.timer); }, []);
-
-  /** Ask for the persisted snapshot until the session's host has said, or a live event did. */
-  const askPersisted = useCallback((sid: string, why: string): void => {
-    if (shownRef.current !== sid) return;
-    endAsk();
-    const ask: { over: boolean; timer?: ReturnType<typeof setTimeout> } = { over: false };
-    askRef.current = ask;
-    const once = async (n: number): Promise<void> => {
-      const snap = await fetchWorkflowProgress(sid);
-      if (ask.over || sawLiveRef.current) return;
-      const waits = snap === WORKFLOW_NOT_KNOWN_YET || snap?.stale === true;
-      if (snap && snap !== WORKFLOW_NOT_KNOWN_YET && (!snap.stale || n >= STALE_SHOWN_FROM_ASK)) {
-        log.info('workflow', `${why}: restored workflow snapshot: tasks=${snap.tasks?.length ?? 0} agents=${snap.agents?.length ?? 0} phases=${snap.phases?.length ?? 0}`, { sessionId: sid, ...(snap.stale ? { stale: true } : {}) });
-        // The same progress as on screen keeps it: an answer that brought nothing new draws nothing.
-        // A stale one never takes the place of a panel already shown, which may be newer.
-        setState((prev) => (snap.stale && prev !== EMPTY ? prev : keptJson(prev, snapshotToState(snap))));
-      }
-      if (!waits) return;
-      ask.timer = setTimeout(() => {
-        // Hidden tabs ask when shown.
-        runWhenVisible(`bg-tasks:host-out:${sid}#${mountId}`, () => { if (!ask.over && !sawLiveRef.current) void once(n + 1); });
-      }, Math.min(ASK_AGAIN_MS * 1.5 ** n, ASK_AGAIN_MAX_MS));
-    };
-    void once(0);
-  }, [endAsk, mountId]);
-
-  // Reload persistence: pull the on-disk manifest on mount. Only applied if
-  // no live event has arrived yet (live data is authoritative + fresher).
+  // Reload persistence: the persisted snapshot is asked for on mount, and again until the host has said,
+  // while the page is on show: a page put away (Home behind another route) asks nothing and asks as it shows.
   useEffect(() => {
     if (!sessionId) return undefined;
-    shownRef.current = sessionId;
-    askPersisted(sessionId, 'mount');
-    return () => { shownRef.current = undefined; endAsk(); };
-  }, [sessionId, askPersisted, endAsk]);
+    owe({ why: 'mount' });
+    staleShownRef.current = false;
+    const stop = whileShown(shownSignal, () => {
+      let run = 0;
+      let next: ReturnType<typeof setTimeout> | undefined;
+      const show = (owed: Owed, snap: WorkflowProgressSnapshot) => {
+        // The same progress as on screen keeps it: an answer that brought nothing new draws and says nothing.
+        const to = keptJson(stateRef.current, snapshotToState(snap));
+        if (to === stateRef.current) return;
+        log.info('workflow', `${owed.why}: restored workflow snapshot: tasks=${to.tasks.length} agents=${to.agents.length} phases=${to.phases.length}`, { sessionId, ...(snap.stale ? { stale: true } : {}) });
+        setState((prev) => keptJson(prev, snapshotToState(snap)));
+      };
+      const showHeld = (owed: Owed) => {
+        // Never in the place of a panel already shown, which may be newer.
+        if (!owed.held || !owed.due || stateRef.current !== EMPTY || staleShownRef.current) return;
+        staleShownRef.current = true;
+        show(owed, owed.held);
+      };
+      const ask = async (owed: Owed, mine: number, n: number): Promise<void> => {
+        const snap = await fetchWorkflowProgress(sessionId);
+        if (mine !== run || owedRef.current !== owed) return;
+        if (snap !== WORKFLOW_NOT_KNOWN_YET && !snap?.stale) {
+          owe(null);
+          if (snap) show(owed, snap);
+          else if (staleShownRef.current) setState(EMPTY);
+          staleShownRef.current = false;
+          return;
+        }
+        if (snap !== WORKFLOW_NOT_KNOWN_YET && snap) owed.held = snap;
+        showHeld(owed);
+        // Its link is down: the host's return asks again (below), no clock.
+        if (n >= ASK_AGAIN_TIMES || hostConnectedOf(getHostStatus(hostRef.current ?? '')) === false) return;
+        next = setTimeout(() => {
+          runWhenVisible(`bg-tasks:again:${sessionId}#${mountId}`, () => { if (mine === run && owedRef.current === owed) void ask(owed, mine, n + 1); });
+        }, Math.min(ASK_AGAIN_MS * 1.5 ** n, ASK_AGAIN_MAX_MS));
+      };
+      const start = () => {
+        const owed = owedRef.current;
+        if (!owed) return;
+        clearTimeout(next);
+        if (!owed.due) owed.timer ??= setTimeout(() => { owed.due = true; if (owedRef.current === owed) showHeld(owed); }, STALE_SHOWN_MS);
+        void ask(owed, ++run, 0);
+      };
+      askNowRef.current = start;
+      start();
+      return () => {
+        run++;
+        clearTimeout(next);
+        clearTimeout(owedRef.current?.timer);
+        if (owedRef.current) owedRef.current.timer = undefined;
+        if (askNowRef.current === start) askNowRef.current = null;
+      };
+    }, { afterCommit: true });
+    return () => { stop(); owe(null); };
+  }, [sessionId, shownSignal, owe, stateRef, hostRef, mountId]);
+
+  /** Hidden tabs ask when shown (a reconnect or a host's return hits every tab). */
+  const askOwed = () => runWhenVisible(`bg-tasks:ask:${sessionId}#${mountId}`, () => askNowRef.current?.());
+
+  // The host is back: its link, and a moment later its server's word that it answers reads. Asked on both;
+  // nothing owed asks nothing.
+  useHostBack(sessionHost, askOwed);
+  useEvent('host:answers-reads', (data) => {
+    if (sessionHost && (data as { host?: string }).host === sessionHost) askOwed();
+  });
 
   // On WS reconnect, re-fetch the persisted manifest. A server restart drops the
   // in-memory ClaudeCodeSession (and thus the live event stream) but the daemon
@@ -199,14 +252,13 @@ export function useBackgroundTasks(sessionId: string | undefined): BackgroundTas
   // have missed that server-side stream state before this listener existed
   // (inc-1784012867247: no reconnect handler here means the panel kept showing
   // whatever it last got BEFORE the disconnect, forever — every other stream-backed
-  // hook in the codebase already re-syncs on reconnect, this one didn't). Setting
-  // sawLiveRef back to false lets a still-authoritative manifest fetch apply even
-  // though a live snapshot arrived before the disconnect.
+  // hook in the codebase already re-syncs on reconnect, this one didn't). Owing it
+  // again lets a still-authoritative manifest fetch apply even though a live
+  // snapshot arrived before the disconnect.
   useEvent('_ws:reconnected', () => {
     if (!sessionId) return;
-    sawLiveRef.current = false;
-    // Hidden tabs defer the manifest fetch until shown (reconnect hits every tab).
-    runWhenVisible(`bg-tasks:reconnect:${sessionId}#${mountId}`, () => askPersisted(sessionId, 'reconnect'));
+    owe({ why: 'reconnect' });
+    askOwed();
   });
 
   useEvent('session:background-tasks', (data) => {
@@ -222,7 +274,8 @@ export function useBackgroundTasks(sessionId: string | undefined): BackgroundTas
       agents?: WorkflowAgent[];
     };
     if (!sessionId || d.sessionId !== sessionId) return;
-    sawLiveRef.current = true;
+    owe(null);
+    staleShownRef.current = false;
     // debug (gated), NOT info: this fires on EVERY task_progress snapshot. During a
     // large fan-out the snapshots are frequent, and log.info routes through the
     // browser-logger forwarder to the server log file — per-snapshot info logging on

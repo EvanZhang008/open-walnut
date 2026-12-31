@@ -19,6 +19,7 @@ import { countForPage, type PageTally } from '../hosts/read-progress.js'
 import { beganBeforeRewind, changesNow, keepsNewest, noteHostAnswer } from './host-history-inflight.js'
 import { noteHostConfirmed } from './host-history-final-range.js'
 import { getConfig } from '../config-manager.js'
+import { isByteCeilingError } from '../byte-ceiling.js'
 import { experimentalEnabled } from '../experimental.js'
 
 export type CallBody = { sid: string; target: 'history'; member: string; args: unknown[]; read?: HistoryReadTag }
@@ -33,7 +34,7 @@ export interface AskIo {
   /** The host answered (`same` or whole): its degraded episode ends. */
   recovered(host: string): void
   /** The host cannot answer now: the last answer kept here, else the reader's failed read. */
-  unavailable(sid: string, host: string, key: string, member: HostHistoryRead, why: string, unreachable?: boolean, o?: { gateShut?: boolean; link?: LinkFailureKind | null }): Promise<unknown>
+  unavailable(sid: string, host: string, key: string, member: HostHistoryRead, why: string, unreachable?: boolean, o?: { gateShut?: boolean; link?: LinkFailureKind | null; tooLarge?: boolean }): Promise<unknown>
 }
 
 /** How long a host's `same` or delta about a copy still loading from disk waits for that copy. */
@@ -141,7 +142,7 @@ export async function readOnHost(sid: string, host: string, member: HostHistoryR
     // opens timed out). A read never sent says so, so the log points at the link, not the host.
     const why = requestNotSent(err) ? `the read of ${sid} could not be sent to the host ${host}: ${msg}` : `the host ${host} did not answer the read of ${sid}: ${msg}`
     // The link failure's kind goes on with it, so the answer tells a link lost from a host slow to answer.
-    return unavailable(sid, host, key, member, why, isHostAwayError(err), { link: linkFailureKind(err) })
+    return unavailable(sid, host, key, member, why, isHostAwayError(err), { link: linkFailureKind(err), tooLarge: isByteCeilingError(err) })
   }
   if (answer.k === 'same' || answer.k === 'full') io.recovered(host)
   const ms = Date.now() - startedAt
@@ -160,7 +161,7 @@ export async function readOnHost(sid: string, host: string, member: HostHistoryR
     if (io.standsForNext) noteHostAnswer(key, e.version, seq, 'asides' in asides)
     return e.value
   }
-  if (answer.k !== 'full') return unavailable(sid, host, key, member, `the host ${host} answered ${answer.k}`)
+  if (answer.k !== 'full') return unavailable(sid, host, key, member, `the host ${host} answered ${answer.k}`, false, { tooLarge: answer.k === 'too_large' })
   const value = await fromWire(answer.wire)
   // Asked before the session was rewound in place: it holds the turn that was taken back, so it answers this read and is kept nowhere.
   if (beganBeforeRewind(sid, seq)) return value

@@ -59,6 +59,7 @@ import type { HistoryReadFailedError } from '../session-history.js'
 import {
   STALE_ANSWER_MARGIN_MS, _resetKeptHostAnswersForTesting, heldFromDisk, hostReadKey, kept, loadingFromDisk, servesWhileAway, type KeptAnswer,
 } from './host-history-kept.js'
+import { bus, EventNames } from '../event-bus.js'
 import { thisHostKey } from './session-row-owner.js'
 import { markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
 import { currentReadAsk, outsideCallerReads } from '../hosts/read-progress.js'
@@ -164,6 +165,8 @@ export function noteHostReadsHistory(host: string, state: 'answers' | 'old' | 'd
     if (!was) {
       noteHostLinkBack(host)
       for (const back of hostBackListeners) back(host)
+      // A page that was told "not known yet" asks again on this, not on a clock (web/src/hooks/useBackgroundTasks.ts).
+      bus.emit(EventNames.HOST_ANSWERS_READS, { host }, ['web-ui'], { source: 'host-history-reads' })
     }
   } else if (state === 'old') wakeWaiters(host, false)
   // A host's first report after the leader started ends its expected window, whatever it says.
@@ -516,7 +519,7 @@ async function recovered(host: string): Promise<void> {
  * and so does the workflow panel: its null means "no workflow ran", which a host that is out never said.
  */
 const CALLER_FINDS_COPY: ReadonlySet<HostHistoryRead> = new Set(['readSessionHistory', 'reconstructWorkflowProgress'])
-async function unavailable(sid: string, host: string, key: string, member: HostHistoryRead, why: string, unreachable = false, o: { gateShut?: boolean; link?: LinkFailureKind | null } = {}): Promise<unknown> {
+async function unavailable(sid: string, host: string, key: string, member: HostHistoryRead, why: string, unreachable = false, o: { gateShut?: boolean; link?: LinkFailureKind | null; tooLarge?: boolean } = {}): Promise<unknown> {
   // A restart while the host is away still has the answer it kept on disk (servesWhileAway says how old).
   if (member !== 'readSessionHistory' && !kept.has(key)) await heldFromDisk(host, sid, member, key)
   const held = kept.peek(key)
@@ -537,6 +540,7 @@ async function unavailable(sid: string, host: string, key: string, member: HostH
     default: {
       const { HistoryReadFailedError: Failed } = await import('../session-history.js')
       const failed = new Failed(why, unreachable, o.gateShut === true) as HistoryReadFailedError
+      if (o.tooLarge) failed.tooLarge = true
       throw o.link ? markLinkFailure(failed, o.link) : failed
     }
   }

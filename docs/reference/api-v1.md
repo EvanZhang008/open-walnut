@@ -5528,9 +5528,12 @@ needed; an old primary answers `400 session_control_needs_upgrade`).
   - `DELETE /api/v1/sessions/:id/side-question/:qid` → `{ "status":
     "deleted" }`.
 - `GET /api/v1/sessions/:id/workflow` → the dynamic-workflow progress
-  payload, or **`204` when the session never ran a workflow**. While the
-  session's host is away: the last payload it gave with `"stale": true`, else
-  `503 host_reconnecting` (not known yet, never "none"): ask again.
+  payload, or **`204` when there is none to show**: the session never ran a
+  workflow, its host was removed from Settings, or its run file is too large to
+  read. While the session's host is away, or takes longer than 1.5 s to answer:
+  the last payload it gave with `"stale": true` if that one was read or
+  confirmed in the last 30 minutes, else `503 host_reconnecting` (not known
+  yet). Ask again on both.
 - `GET /api/v1/sessions/:id/plan` → `{ "content", "planFile"?,
   "sourceSessionId"? }`; no plan → `404 not_found`.
 - `GET /api/v1/sessions/:id/subagent/:agentId/history?workflow=1` →

@@ -682,7 +682,15 @@ export async function readWorkflowManifest(
     let best: WorkflowManifest | null = null;
     for (const name of names) {
       const filePath = `${dir}/${name}`;
-      const content = await reader.readFile(filePath);
+      let content: string | null;
+      try {
+        content = await reader.readFile(filePath);
+      } catch (err) {
+        if (!isByteCeilingError(err)) throw err;
+        // Past the read's ceiling for good, and maybe the latest run: no panel, never an older run in its place.
+        log.session.info('workflow manifest too large to show', { sessionId, host });
+        return null;
+      }
       if (!content) continue;
       try {
         const m = JSON.parse(content) as Record<string, unknown>;
