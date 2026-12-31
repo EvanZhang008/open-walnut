@@ -80,7 +80,7 @@ describe('ssh client options', () => {
 
   it('keeps the option for a client that takes it, and while nothing is known', async () => {
     expect(remoteCommandNone()).toEqual(['-o', 'RemoteCommand=none'])
-    await learnSshClient(async () => ({ stdout: 'user evan\nremotecommand none\n', stderr: '', code: 0, timedOut: false }))
+    await learnSshClient(async () => ({ stdout: 'user alice\nremotecommand none\n', stderr: '', code: 0, timedOut: false }))
     expect(remoteCommandNone()).toEqual(['-o', 'RemoteCommand=none'])
   })
 

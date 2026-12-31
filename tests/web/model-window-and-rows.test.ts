@@ -14,7 +14,7 @@ import { matchSessionModelCatalogEntry, sessionModelsAsCatalog, type SessionMode
 const row = (value: string, resolvedModel: string, displayName: string): SessionModelCatalogEntry =>
   ({ value, resolvedModel, displayName });
 
-const EVAN: SessionModelCatalogEntry[] = [
+const ALIAS_LIST: SessionModelCatalogEntry[] = [
   row('default', 'global.anthropic.claude-opus-5-5', 'Default'),
   row('opus', 'global.anthropic.claude-opus-5-5', 'Opus 5.5'),
   row('global.anthropic.claude-fable-5-1[1m]', 'global.anthropic.claude-fable-5-1', 'Fable'),
@@ -33,14 +33,14 @@ function picked(models: SessionModelCatalogEntry[], live: string): string[] {
 
 describe('one row per model', () => {
   it('a catalog naming Opus 5.5 in several rows lists it once, on the row the session runs', () => {
-    expect(picked(EVAN, 'claude-opus-5-5')).toEqual([
+    expect(picked(ALIAS_LIST, 'claude-opus-5-5')).toEqual([
       'Fable 5.1', 'Haiku 5.5', 'GPT-6 Astra', 'GPT-6.1 Sol', 'GPT-6 Luna', 'Opus 5.5 ✓',
     ]);
-    expect(picked(EVAN, 'global.anthropic.claude-opus-5-5')).toEqual([
+    expect(picked(ALIAS_LIST, 'global.anthropic.claude-opus-5-5')).toEqual([
       'Opus 5.5 ✓', 'Fable 5.1', 'Haiku 5.5', 'GPT-6 Astra', 'GPT-6.1 Sol', 'GPT-6 Luna',
     ]);
     // Running another model: the alias row stands for Opus 5.5, never the Default row.
-    expect(picked(EVAN, 'gpt-6-luna').filter((l) => l.startsWith('Opus') || l.startsWith('Default'))).toEqual(['Opus 5.5']);
+    expect(picked(ALIAS_LIST, 'gpt-6-luna').filter((l) => l.startsWith('Opus') || l.startsWith('Default'))).toEqual(['Opus 5.5']);
   });
 
   it('a 1M variant stays its own model', () => {

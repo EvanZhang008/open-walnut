@@ -327,7 +327,7 @@ describe('judgeHostExecAnswer: only Allow is a person\'s; every other prompt sto
     ['a Keychain dialog named in the output of a failed call', { error: 'a Keychain dialog would appear' }],
   ]
   it.each(stops)('%s stops', (_n, a) => { expect(judgeHostExecAnswer(a).kind).toBe('stop') })
-  it('the first call\'s 403 exec_grant_required is the one tap that is Evan\'s', () => { expect(judgeHostExecAnswer({ code: 403, error: 'exec_grant_required' }).kind).toBe('needs-allow') })
+  it('the first call\'s 403 exec_grant_required is the one tap that is the user\'s', () => { expect(judgeHostExecAnswer({ code: 403, error: 'exec_grant_required' }).kind).toBe('needs-allow') })
   it('429 busy is a wait, not a prompt', () => { expect(judgeHostExecAnswer({ code: 429, error: 'busy' }).kind).toBe('busy') })
   it('words in what the command printed (a process list with a Keychain agent, a pid 409) are not the host\'s answer', () => {
     expect(judgeHostExecAnswer({ exitCode: 0, output: '  409 1 /System/Library/CoreServices/CloudKeychainProxy\nmay_prompt in a log line' }).kind).toBe('ok')

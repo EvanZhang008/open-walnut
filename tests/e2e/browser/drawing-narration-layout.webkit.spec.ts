@@ -1,5 +1,5 @@
 /**
- * The walkthrough control keeps its place in WebKit, the Mac app's engine, where Evan saw it move
+ * The walkthrough control keeps its place in WebKit, the Mac app's engine, where it once moved
  * (2026-11-20). Its recorder reads the microphone through Web Audio, not MediaRecorder, so it runs
  * in Linux WebKit too. Scenario: drawing-narration-layout-scenario.ts.
  */

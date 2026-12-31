@@ -18,7 +18,7 @@ export function judgeHostExecAnswer(answer: unknown): AnswerVerdict {
   // numbers like 409. The words of the answer itself are read; the output only for an exit 97 (the screen gate's own).
   const rest = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? { ...(parsed as Record<string, unknown>), output: undefined } : parsed
   const text = (() => { try { return typeof rest === 'string' ? rest : JSON.stringify(rest ?? '') } catch { return String(rest) } })()
-  if (/exec_grant_required/.test(text)) return { kind: 'needs-allow', why: 'the first call of this task on that host asks Evan to allow it (a letter): the one tap that is his' }
+  if (/exec_grant_required/.test(text)) return { kind: 'needs-allow', why: 'the first call of this task on that host asks the user to allow it (a letter): the one tap that is his' }
   const stop: Array<[RegExp, string]> = [
     [/may[_ ]?prompt/i, 'host_exec refused a command that could put a password or permission dialog on the screen (409 may_prompt)'],
     [/makes[_ ]?sound/i, 'host_exec refused a command that makes sound (409 makes_sound)'],
@@ -26,7 +26,7 @@ export function judgeHostExecAnswer(answer: unknown): AnswerVerdict {
     [/screen[_ ]?gate[_ ]?files/i, 'host_exec refused a line that writes the screen gate files (409 screen_gate_files)'],
     [/screen[_ ]?in[_ ]?use/i, 'the screen gate refused the line: somebody is at the Mac (exit 97, screen_in_use)'],
     [/"status"\s*:\s*"blocked"|\bblocked\b.{0,40}dialog|found waiting at a dialog/i, 'a run was found waiting at a dialog and was stopped (blocked)'],
-    [/allow[_ ]?prompts/i, 'the answer asks for allow_prompts: that is Evan\'s to give, never ours'],
+    [/allow[_ ]?prompts/i, 'the answer asks for allow_prompts: that is the user\'s to give, never ours'],
     [/\bkeychain\b|\bpassword\b.{0,30}\b(dialog|prompt)\b|\bpermission\b.{0,30}\b(dialog|prompt)\b/i, 'the answer names a Keychain, password or permission dialog'],
     [/"(code|status)"\s*:\s*"?40[39]"?|\bHTTP 40[39]\b|^\s*(error:?\s*)?40[39]\b/i, 'host_exec answered 403 or 409 in a form this check does not know'],
   ]

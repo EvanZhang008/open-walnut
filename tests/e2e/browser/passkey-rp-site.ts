@@ -65,7 +65,7 @@ button{font:inherit;padding:8px 14px;margin:4px 6px 4px 0;border-radius:8px;bord
 button.primary{background:#2f6f9f;color:#fff;border-color:#2f6f9f}input{font:inherit;padding:7px 10px;border:1px solid #aaa;border-radius:8px;width:260px}
 #status{margin-top:18px;padding:12px 14px;border-radius:10px;background:#f2f4f7;min-height:24px}.ok{color:#1a7f37}.bad{color:#cf222e}</style></head>
 <body><h1>Passkey test shop</h1><p>A local test site (${rpId}). It checks every passkey answer itself.</p>
-<p><input id="name" placeholder="Account name" value="evan-test"></p>
+<p><input id="name" placeholder="Account name" value="alice-test"></p>
 <p><button class="primary" id="register">Create a passkey</button><button id="signin">Sign in with a passkey</button><button id="signout">Sign out</button></p>
 <div id="status" role="status">Signed out.</div>
 <script>
@@ -147,7 +147,7 @@ export async function startRpSite(rpId: string, opts: RpSiteOptions = {}): Promi
       const b = req.method === 'POST' ? await body(req) : {}
       if (u.pathname === '/reg/options') {
         regChallenge = b64u(crypto.randomBytes(32))
-        const name = String(b.name || 'evan-test')
+        const name = String(b.name || 'alice-test')
         regUser = { id: b64u(sha(`user:${name}`).subarray(0, 16)), name }
         json({
           challenge: regChallenge, rp: { id: rpId, name: 'Passkey test shop' },

@@ -103,7 +103,7 @@ beforeEach(() => {
   _resetAuthMemoryForTesting();
   configWith('client-123');
   tokenFile(HOUR);
-  mockGetAllAccounts.mockResolvedValue([{ username: 'evan@example.com' }]);
+  mockGetAllAccounts.mockResolvedValue([{ username: 'alice@example.com' }]);
   mockAcquireTokenSilent.mockResolvedValue({ accessToken: 'fresh-token', expiresOn: new Date(Date.now() + HOUR) });
   mockSerialize.mockReturnValue('{"serialized":true}');
 });
@@ -137,7 +137,7 @@ describe('getAccessToken (automatic renewal)', () => {
 
     const status = await getAuthStatus();
     expect(status.state).toBe('connected');
-    expect(status.account).toBe('evan@example.com');
+    expect(status.account).toBe('alice@example.com');
     expect(status.credentialExpiresAt).toBeTruthy();
     expect(status.signIn).toBeUndefined();
   });
@@ -151,7 +151,7 @@ describe('getAccessToken (automatic renewal)', () => {
     expect(status.state).toBe('sign-in-required');
     expect(status.detail).toContain('invalid_grant');
     expect(status.detail).toContain('Sync still works until');
-    expect(status.account).toBe('evan@example.com');
+    expect(status.account).toBe('alice@example.com');
     expect(status.lastFailureAt).toBeTruthy();
   });
 
@@ -288,7 +288,7 @@ describe('beginSignIn (device code from Settings)', () => {
     expect(await beginSignIn()).toBe(prompt);
     expect(mockAcquireTokenByDeviceCode).toHaveBeenCalledTimes(1);
 
-    finish({ accessToken: 'new-token', expiresOn: new Date(Date.now() + HOUR), account: { username: 'evan@example.com' } });
+    finish({ accessToken: 'new-token', expiresOn: new Date(Date.now() + HOUR), account: { username: 'alice@example.com' } });
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
 
@@ -298,7 +298,7 @@ describe('beginSignIn (device code from Settings)', () => {
 
     // The saved file is what status reads next.
     tokenFile(HOUR);
-    mockGetAllAccounts.mockResolvedValue([{ username: 'evan@example.com' }]);
+    mockGetAllAccounts.mockResolvedValue([{ username: 'alice@example.com' }]);
     const after = await getAuthStatus();
     expect(after.state).toBe('connected');
     expect(after.signIn).toBeUndefined();

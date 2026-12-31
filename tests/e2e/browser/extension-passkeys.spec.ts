@@ -30,7 +30,7 @@ holdVaultLock('shared', 'file')
 
 const MASTER = 'Correct Horse Battery Staple 42'
 const RP = 'shop.localhost'
-const account = `evan-test-${Date.now().toString(36)}`
+const account = `alice-test-${Date.now().toString(36)}`
 
 let ctx: BrowserContext
 let extId = ''

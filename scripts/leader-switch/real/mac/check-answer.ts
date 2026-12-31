@@ -3,7 +3,7 @@
  *
  *   walnut tools call host_exec '{...}' | bun scripts/leader-switch/real/mac/check-answer.ts
  *
- * Exit 0: the answer is fine. 10: Evan's one Allow is needed (the first call of the task). 11: a prompt, a dialog or a refusal:
+ * Exit 0: the answer is fine. 10: the user's one Allow is needed (the first call of the task). 11: a prompt, a dialog or a refusal:
  * stop the run (cleanup, report), no allow_prompts, no retry. 12: the host is busy, ask again.
  */
 import fs from 'node:fs'

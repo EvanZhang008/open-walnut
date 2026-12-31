@@ -24,7 +24,7 @@ function listNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-/** The invite's opening line: "Evan added you to the topic “Launch plan” in Walnut, with Planner and Ada." */
+/** The invite's opening line: "Alice added you to the topic “Launch plan” in Walnut, with Planner and Ada." */
 export function topicInviteLine(invite: TopicMailInvite): string {
   const title = invite.title.replace(/[\r\n]+/g, ' ').trim() || 'a topic'
   const others = invite.others.length ? `, with ${listNames(invite.others)}` : ''

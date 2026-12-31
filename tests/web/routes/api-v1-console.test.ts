@@ -46,7 +46,7 @@ const SECRET_VALUE_MARKERS = [
 const CONFIG_WITH_EVERY_SECRET = `
 version: 1
 user:
-  name: Evan
+  name: Alice
 defaults:
   priority: P2
 provider:
@@ -110,7 +110,7 @@ describe('GET /api/v1/config — allowlist projection', () => {
     await fs.writeFile(CONFIG_FILE, CONFIG_WITH_EVERY_SECRET)
     const res = await request(createApp()).get('/api/v1/config')
     expect(res.status).toBe(200)
-    expect(res.body.config.user.name).toBe('Evan')
+    expect(res.body.config.user.name).toBe('Alice')
     expect(res.body.config.provider.type).toBe('bedrock')
     expect(res.body.config.provider.bedrock_region).toBe('us-west-2')
     expect(res.body.config.agent.main_model).toBe('opus-4-8')

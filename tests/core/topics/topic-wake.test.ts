@@ -185,6 +185,6 @@ describe('the user named inside a sentence', () => {
     const { budgetLineText } = await import('../../../src/core/topics/topic-wake.js')
     const { USER_FALLBACK_NAME } = await import('../../../src/core/topics/topics-model.js')
     expect(budgetLineText(USER_FALLBACK_NAME)).toMatch(/wait for the user\.$/)
-    expect(budgetLineText('Evan')).toMatch(/wait for Evan\.$/)
+    expect(budgetLineText('Alice')).toMatch(/wait for Alice\.$/)
   })
 })

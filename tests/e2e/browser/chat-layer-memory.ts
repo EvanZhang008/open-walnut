@@ -22,7 +22,7 @@ import { MOCK_SESSION_ID, injectEvent, mockSession, streamTools, waitForStream }
 
 const TURNS = 40;
 
-/** A reply as Evan's agents write them: prose, a fenced block wider than the column and a wide table. */
+/** A reply as agents write them: prose, a fenced block wider than the column and a wide table. */
 function longReply(n: number): string {
   const line = (i: number) => `const row_${n}_${i} = compute(${Array.from({ length: 10 }, (_, k) => `"value-${n}-${i}-${k}"`).join(', ')}); // wider than the column`;
   const code = Array.from({ length: 24 }, (_, i) => line(i)).join('\n');

@@ -140,7 +140,7 @@ describe('linked plugin checkouts', () => {
   })
 
   it('masks credentials embedded in the remote URL', async () => {
-    await git(['remote', 'set-url', 'origin', 'https://evan:s3cret@example.invalid/plugins.git'], work)
+    await git(['remote', 'set-url', 'origin', 'https://alice:s3cret@example.invalid/plugins.git'], work)
     try {
       const info = await detectLinkedCheckout('sample', undefined, { externalDir })
       expect(info!.remote).toBe('https://***@example.invalid/plugins.git')

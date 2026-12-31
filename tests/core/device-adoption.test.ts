@@ -109,7 +109,7 @@ describe('adoptDeviceRecord', () => {
     for (const tokenHash of ['', 'ABC', 'A'.repeat(64), 'g'.repeat(64), sha('x').slice(1), 42, null]) {
       await expect(adoptDeviceRecord({ name: 'ok-name', tokenHash, adoptedFrom: 'cloud' })).rejects.toBeInstanceOf(AdoptionError)
     }
-    for (const name of ['', 'has space', 'evan (2)', '-leading-dash', 'x'.repeat(65), 7]) {
+    for (const name of ['', 'has space', 'alice (2)', '-leading-dash', 'x'.repeat(65), 7]) {
       await expect(adoptDeviceRecord({ name, tokenHash: sha(tok()), adoptedFrom: 'cloud' })).rejects.toThrow(/Invalid device name/)
     }
     // A console-<machine> name is the old leader's console's alone (device-store.ts): never adopted from elsewhere.

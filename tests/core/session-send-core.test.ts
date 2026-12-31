@@ -473,9 +473,9 @@ describe('performSessionSend — who is speaking decides the envelope', () => {
     expect(env.body).toContain('3 notes from automation: load-watchdog (on local, not your user)');
     for (const pid of [101, 202, 303]) expect(env.body).toContain(`pid ${pid}`);
     // In front of a person's message it is a rider: the person's words stay theirs.
-    const split = splitLeadingRiders(`${held.text}\n\nhello from Evan`);
+    const split = splitLeadingRiders(`${held.text}\n\nhello from Alice`);
     expect(split?.riders).toHaveLength(1);
-    expect(split?.body).toBe('hello from Evan');
+    expect(split?.body).toBe('hello from Alice');
   });
 
   it('a note that asks nothing cannot ask for a reply; a session\'s wake=false note is held, without it a note goes now', async () => {
@@ -756,7 +756,7 @@ describe('performSessionSend — expect_reply', () => {
       expect(await wakeOf(from, to), `${from} -> ${to}`).toBeUndefined();
     }
     // A forced message that reopens a complete task goes now.
-    expect(await wakeOf('sess-lead', 'sess-done', { force: true, reason: 'Evan saw the hedge is still too tall' }))
+    expect(await wakeOf('sess-lead', 'sess-done', { force: true, reason: 'Alice saw the hedge is still too tall' }))
       .toBe('it reopens a completed task, which must act again');
     // The sender's own word still wins: wake=true says so, wake=false holds it as a quiet note.
     expect(await wakeOf('sess-work', 'sess-lead', { wake: true })).toBe('the sender asked to wake it now (wake=true)');
@@ -766,7 +766,7 @@ describe('performSessionSend — expect_reply', () => {
     expect(sendMessageToSession).not.toHaveBeenCalled();
     // A forced reopen delivers a wake=false note as any message (send-rules.ts holdsQuietly), so it
     // goes now too.
-    expect(await wakeOf('sess-lead', 'sess-done', { force: true, reason: 'Evan saw it again', wake: false }))
+    expect(await wakeOf('sess-lead', 'sess-done', { force: true, reason: 'Alice saw it again', wake: false }))
       .toBe('it reopens a completed task, which must act again');
     // A session with no task has no place in the org to tell the way from: its note goes now.
     sessions.push(rec('sess-loose', { title: 'Loose helper' }));

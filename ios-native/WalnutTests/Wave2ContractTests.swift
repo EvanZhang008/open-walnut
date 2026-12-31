@@ -172,7 +172,7 @@ final class Wave2ContractTests: XCTestCase {
     func testServerConfigInfoDecodesAndSortsHosts() throws {
         let info = try decode(ServerConfigInfo.self, """
         { "config": {
-            "user": { "name": "Evan" },
+            "user": { "name": "Alice" },
             "defaults": { "priority": "none" },
             "provider": { "type": "bedrock", "model": "opus", "bedrock_region": "us-west-2" },
             "agent": { "main_model": "global.anthropic.claude-opus-4-8[1m]" },

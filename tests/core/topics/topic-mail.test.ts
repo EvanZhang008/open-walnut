@@ -99,7 +99,7 @@ describe('outbound schedule', () => {
   it('does not mail a person their own lines or walnut system lines', async () => {
     const s = setup()
     s.add(ADA, 'my own reply by mail')
-    s.add('walnut', "This round's 3 member wakes are used up; the rest wait for Evan.")
+    s.add('walnut', "This round's 3 member wakes are used up; the rest wait for Alice.")
     await s.bridge.pass()
     expect(s.mail.sent).toHaveLength(0)
     s.add('human', 'Thanks Ada')

@@ -34,7 +34,7 @@ export function threadSummarySource(t: Pick<OrgThread, 'reply_by' | 'reply_sid' 
 }
 
 /** Words a task wrote with no session recorded (a turn-end status line): its task's machines are
- *  asked first, then every other (2026-11-23: a VP's Done card asked Evan to pick a machine). */
+ *  asked first, then every other (so a question on a Done card is never missed). */
 function withWriterTask(src: AgentTextSource, by: string | undefined): AgentTextSource {
   const task = by?.startsWith('task:') ? by.slice(5) : '';
   return src.unknownSource && task ? { ...src, taskId: task } : src;
