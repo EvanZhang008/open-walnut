@@ -80,7 +80,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     ['decision="same"', async () => [' decision="same"', { decision: 'same' }]],
     ['decision="same" with covers="yes"', async () => [' decision="same" covers="yes"', { decision: 'same', covers: await newest() }]],
     ['covers="yes"', async () => [' covers="yes"', { covers: await newest() }]],
-    ['decision="same" with covers="yes", no ask= (its latest= is the question)', async () => [' decision="same" covers="yes" noask', { decision: 'same', covers: await newest() }]],
+    ['decision="same" with covers="yes", no ask= (the question stays, its choices change)', async () => [' decision="same" covers="yes" noask', { decision: 'same', covers: await newest() }]],
     ['its id', async () => [` decision="${askId}"`, { decision: askId }]],
   ]
   const byLine = async (attrs: string) => {
@@ -89,9 +89,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const reply = `${NEW.words}\n\n<walnut-card thread="${id}" needs="you"${noAsk ? '' : ` ask="${esc(NEW.ask)}"`} options="${NEW.options.join('; ')}" kind="${KIND.kind}" why="${KIND.why}" latest="${noAsk ? esc(NEW.ask) : 'Trellis: south wall or fence'}"${more}/>`
     return applyReplyCards({ task: { id: NODE, title: 'Garden', threads_on: true } as never, sessionId: SID, reply, replies: [reply], endedAt: ago(30), prevEndedAt: ago(45), turn: { after: ago(45), upTo: ago(30) } as never })
   }
-  const byCall = async (fields: Raw) => {
+  const byCall = async ({ noask, ...fields }: Raw) => {
     at(30)
-    await store.patchThread(NODE, id, { state: 'needs', ask: NEW.ask, reply: NEW.words, options: NEW.options.map((label) => ({ label })), user_kind: KIND.kind, user_kind_why: KIND.why, latest: 'Trellis: south wall or fence', ...fields } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true })
+    await store.patchThread(NODE, id, { state: 'needs', ...(noask ? {} : { ask: NEW.ask }), reply: NEW.words, options: NEW.options.map((label) => ({ label })), user_kind: KIND.kind, user_kind_why: KIND.why, latest: 'Trellis: south wall or fence', ...fields } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true })
   }
 
   // A write repeated: the older of two that wait, put again in its very words with the same choices (the card's own too), is that one.
@@ -117,16 +117,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     n++
     await opens(`node-both-doors-line-${n}`)
     const [attrs] = await form()
-    const told = await byLine(attrs)
+    const noAsk = attrs.includes(' noask'), told = await byLine(attrs)
     const line = await shown(id)
-    // A line with no ask= is told its latest= stands as the question, whatever its decision= says (reply-card-told.ts noAsk).
-    expect(JSON.stringify(told).includes('gave no ask=')).toBe(attrs.includes(' noask'))
+    // "Same" with no ask= is that question: it stays as it was, with the new choices, and the agent is told so (reply-card-told.ts sameNoAsk).
+    expect(JSON.stringify(told).includes('the question stays as it was')).toBe(noAsk)
+    expect(JSON.stringify(told).includes('gave no ask=')).toBe(false)
     await opens(`node-both-doors-call-${n}`)
     const [, fields] = await form()
-    await byCall({ ...fields, ...(attrs.includes(' noask') ? { latest: NEW.ask } : {}) })
+    await byCall({ ...fields, ...(noAsk ? { noask: true, latest: NEW.ask } : {}) })
     const call = await shown(id)
-    expect(line).toMatchObject({ state: 'needs', ask: NEW.ask, options: NEW.options, beside: [], open: 1 })
-    expect(line.own).toEqual({ ask: NEW.ask, text: NEW.words, options: NEW.options })
+    const ask = noAsk ? OLD.ask : NEW.ask
+    expect(line).toMatchObject({ state: 'needs', ask, options: NEW.options, beside: [], open: 1 })
+    expect(line.own).toEqual({ ask, text: NEW.words, options: NEW.options })
     expect(call).toEqual(line)
   })
 })

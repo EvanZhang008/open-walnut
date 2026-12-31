@@ -177,6 +177,8 @@ export const refusal = {
   said: (r: SaidRefusal): LineRefusal => ({ kind: 'said', thread: r.thread, key: `said:${r.thread}:${r.what}:${r.code}`, reason: r.text, rideApart: r.what, ...(r.what === 'answers' || r.what === 'words' || r.code === 'meant' ? { notice: true as const } : {}), ...(r.code === 'asked' ? { decision: true as const, over: r.his ?? [] } : {}) }),
   /** A decision line with no ask=: its latest line heads the card, for no question is read out of its words (lib/card-question.ts). Said once per session. */
   noAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'no-ask', reason: `${c.thread}: your line gave no ask=, so he reads its latest line as the question. Give a decision line ask="<the question>".`, rideApart: 'ask', standing: true, notice: true }),
+  /** decision="same" with no ask= and other choices: the question it names stays as it was, with the new choices (reply-card-decision.ts needsPatch). */
+  sameNoAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'same-no-ask', reason: `${c.thread}: your line said decision="same" with no ask=, so the question stays as it was, with the new choices. Give ask="<the question>" if it changed.`, rideApart: 'ask', standing: true, notice: true }),
   /** The line's words="..." ended no decision (answer-said.ts, whose one line says why and what to do): the line itself is written. */
   words: (c: CardTag, why: string): LineRefusal => ({ kind: 'said', thread: c.thread, key: `words:${c.thread}:${c.words}`, reason: `words="..." on ${c.thread} ended no decision: ${clause(why)}.`, notice: true }),
   /** state="done" with words that answer the thread's decision: they are kept as his answer, and no card closes by surprise (answer-said.ts). */

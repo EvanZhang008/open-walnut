@@ -41,7 +41,7 @@ import { unwrittenOf, type LineOutcome, type LineUnwritten } from '../sessions/s
 import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { saidOfLines, withAnswered, withStored } from './reply-said.js';
-import type { SaidRefusal } from './thread-requests-said.js'; import { oneQuestions } from './ask-words.js'; import { namesNoQuestion } from '../../lib/card-question.js'; import { dropAnswered } from './unnamed-answer.js'; import { idsLeft } from './request-by-id.js'; import { sameChoices } from './reply-card-asks.js';
+import type { SaidRefusal } from './thread-requests-said.js'; import { oneQuestions } from './ask-words.js'; import { namesNoQuestion } from '../../lib/card-question.js'; import { dropAnswered } from './unnamed-answer.js'; import { idsLeft } from './request-by-id.js'; import { sameChoices, saysSame } from './reply-card-asks.js';
 import { cardReadNow } from './card-read-now.js';
 import { earlierLines } from './reply-card-earlier.js';
 import { linesOff, noteLinesNotRead } from './reply-card-unread.js';
@@ -280,8 +280,11 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
         const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut, x.lines.map((l) => l.c), current.some((t) => t.id === c.thread && pressesInTurn(t, x.turn, (m) => sawMessage(t, m, x.saw))));
         if (r.yielded) { refuse(refusal.yielded(c, !bound.since, r.question, r.unheard)); yielded.push(c.thread); continue; }
         applied.push(c.thread); if (r.beside) refuse(refusal.leftUnread(...r.beside)); if (r.others) refuse(refusal.others(c.thread, ...r.others));
-        // With no ask= its latest= is the question, for decision="same" too where the choices change (reply-card-decision.ts needsPatch): told so, as for any other.
-        if (namesNoQuestion(c) && (c.decision !== 'same' || !current.some((t) => t.id === c.thread && sameChoices(t, c)))) refuse(refusal.noAsk(c));
+        // A line with no ask= that names the question waiting there (decision="same", or covers where one waits) keeps it (reply-card-decision.ts needsPatch):
+        // where its choices change, told that the question stays; any other has its latest= for the question, and is told that.
+        const was = current.find((t) => t.id === c.thread), keeps = !!was && saysSame(was, c);
+        if (namesNoQuestion(c) && !keeps) refuse(refusal.noAsk(c));
+        else if (namesNoQuestion(c) && !sameChoices(was!, c)) refuse(refusal.sameNoAsk(c));
         // A new decision is its own thread: named, so the status question after this turn lists it.
         if (r.opened) { applied.push(r.opened); opened.push({ from: c.thread, thread: r.opened }); }
       } catch (err) {

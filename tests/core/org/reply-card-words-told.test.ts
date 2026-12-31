@@ -45,6 +45,7 @@ const TOLD_SAMPLES: { [K in keyof typeof refusal]: () => LineRefusal[] } = {
   part: () => [refusal.part(T, [{ thread: T, error: `${T}: until is a duration ("4h", "3d"), a date or an ISO time, not "soon"`, part: 'until' }, { thread: T, error: `${T}: "option" is no attribute of a card line`, part: 'options' }])],
   others: () => [refusal.others(card.thread, 'ask-abc123', `${T} asks him 2 questions now: ask-abc124 "Oak?", just put, and ask-abc123 "Ash?", not answered yet.`)],
   noAsk: () => [refusal.noAsk(card)],
+  sameNoAsk: () => [refusal.sameNoAsk(card)],
   stands: () => [refusal.stands(card.thread)],
   seen: () => (['not_his', 'filed_after', 'decides', 'his_to_read', 'he_marked', 'other_request'] as const).map((why) => refusal.seen(card.thread, why)),
   noUntil: () => [refusal.noUntil({ ...card, state: 'waiting' }, 'at most 4 h')],

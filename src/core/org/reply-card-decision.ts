@@ -196,8 +196,7 @@ export function needsPatch(t: DecisionThread, line: CardTag, op?: TurnBound): Th
   const again = askedAgainWhole(t, c), another = asksAnother(t, line);
   const kept = sameChoices(t, c) && stored.findIndex((o) => o.recommended) <= 0 && !another; // what the first one's choices lead to is never another's
   return {
-    // With no ask= the line's question is its latest= (card-tag.ts): the stored one stays only where its choices stay too, so question and choices change together.
-    state: 'needs', ask: (inWords || (saysSame(t, c) && namesNoQuestion(c) && sameChoices(t, c))) && t.ask?.trim() ? t.ask : ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : again || (!(another && asksUnheard(t, line)) && !answeredAnother(t, c) && summaryIsTheDecisions(t)) ? {} : { reply: '' }), ...again,
+    state: 'needs', ask: (inWords || (saysSame(t, c) && namesNoQuestion(c))) && t.ask?.trim() ? t.ask : ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : again || (!(another && asksUnheard(t, line)) && !answeredAnother(t, c) && summaryIsTheDecisions(t)) ? {} : { reply: '' }), ...again,
     ...(c.latest ? { latest: c.latest } : {}),
     ...(c.options?.length && !kept && !again?.options ? { options: withDetails(c, !another && theseChoices(stored.map((o) => o.label), c) ? stored : []) } : another && !c.options?.length && stored.length ? { options: [] } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
