@@ -158,7 +158,7 @@ export const SAID_RULE = SAID_MARK + ' two such blocks, each with its own line. 
  * older prompts' words, still read (request-words-write.ts).
  */
 export const REQUEST_RULE = 'Head each question of his with a plain line repeating it, opening "You asked:" or "You asked me to:" (Chinese "\u4f60\u95ee\uff1a", "\u4f60\u8ba9\u6211\u505a\u7684\uff1a"), or it reads as his to do; answers under it. '
-  + 'His follow-ups, remarks and next questions stay in the Request going on; your line says nothing of it. Another thing wanted: request="new" title="<what is wanted>" about="<what, why>"; back to an older one: request="#57". It grew: request="#57" title="<wider>" about="...". '
+  + 'His follow-ups, remarks and next questions stay in the Request going on; your line says nothing of it. Another thing wanted: request="new" title="<what is wanted>" about="<what, why>"; back to an older one: request="#57", and "#57 #61" when they answer his new one (#61) too. It grew: request="#57" title="<wider>" about="...". '
   + 'His language, not his words nor "he": read alone later. Answered in part: wip, latest= what is left, else he takes it as done. ';
 /**
  * Said after those while message_reactions is in force (message-reactions-switch.ts): words that only say "received" are one

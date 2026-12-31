@@ -83,7 +83,6 @@
 3e6540a35d9d Your Brief is the short letter the user reads at the top of your chat (the Brief view on the Org page) instead of scrolling it; they answer in your chat.
 3eb087f2d727 Each item says: which task (its <task-ref/>) and what that task is for, in one sentence; what happened and why it came to this; the decision itself, in one sentence; the options and what each one leads to; which one you recommend and why; and the links, each a full URL the user can click (the code review, the ticket, the pull request, the chat thread, the pipeline).
 3fa66444054e Walnut checks these rules, puts each line in its task's section, removes a finished task's line, adds every task that asks the user to Needs you, and shows each task it names with its live status; the Brief is only your letter, so keep it to the work that matters now; a COMPLETE task is verified by the user and leaves the Brief.
-3fd2ed3940e7 Another thing wanted: request="new" title="<what is wanted>" about="<what, why>"; back to an older one: request="#57".
 409970249eeb A question a task below you asks the user that you decide: send it with task_send answers_ask=true, which takes it off the user's Needs you and tells the task once; a note or your chat alone leaves it asking.
 40bccbb2c1d4 When a Brief refresh or reminder brings no real change (an ask in other words is none), answer with the agent-ack line only: never tell the user "no change".
 43c4b6203f7f A yes covers one thing; a rule they state is their yes ahead in its words (money, people, deletes only if named): keep it in your note.
@@ -200,6 +199,7 @@
 8eb55fe79056 Your earlier threads are kept and come back when he turns Threads on.
 92002f9ca35d An explicit old task ID means continue that task.
 92a1dc41b098 Write each line bare. thread_update: split, move, tidy; close one with nothing left (close_why).
+92ac884f261a Another thing wanted: request="new" title="<what is wanted>" about="<what, why>"; back to an older one: request="#57", and "#57 #61" when they answer his new one (#61) too.
 92f44adb1d13 Ship fast, skip needless steps: a wait costs more than a slip you can revert.
 93d42e3a998a He reads each answer as its thread's card (its subject, its latest line, then your reply whole), so every reply that answers him gives each thread's words, then its line, and reads alone; your chat itself (tool calls and all) he opens only on purpose.
 94c30e015e66 - None of this permits an outward step, a public push, a destructive action or a way around a safety limit that was not already allowed.

@@ -122,4 +122,6 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   { on: '2026-12-30', meaning: '7a85fc3713cf', why: 'words that only say "received" are one more message to read and acknowledge' },
   { on: '2026-12-30', meaning: '489dcf04fa2d', why: 'an emoji shows it was received and leaves nothing to read' },
   { on: '2026-12-30', meaning: '0d324d27a368', why: 'an emoji answers no question, and the state says where the whole matter stands, not whether his message is answered' },
+  // request= names whom the words answer, and answers no other message of his (request-place.ts requestLines).
+  { on: '2026-12-31', meaning: '92ac884f261a', why: 'one number answers that message alone, and his new one goes on waiting; with both numbers the same words answer both' },
 ];

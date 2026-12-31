@@ -32,7 +32,8 @@ const CAPS: Record<string, number> = { task: 2_995, 'task, Threads only': 3_325,
 /** The two gated sentences: what a reply is to an earlier request, and what his newest message asks. */
 const SAID_MAX = 221
 // Covers request=, title= and about=: the agent titles each Request, and titles it again as it changes, so the title stays accurate.
-const REQUEST_MAX = 591
+// And whom the words answer: one number answers that message alone, both numbers both.
+const REQUEST_MAX = 645
 /** With message_reactions: an emoji on his message in place of words that only say "received". */
 const REACT_MAX = 274
 
