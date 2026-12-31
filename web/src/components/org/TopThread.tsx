@@ -222,17 +222,20 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
   }
   const pager = (short = false) => <TopPager i={i} n={n} step={step} short={short} />;
   const counts = <TopLeft left={n - i - 1} />;
+  // The card here draws one decision: any other it keeps open (kept-question.ts besideBox) was said nowhere (2026-12-29: two cards
+  // merged, the older question still his to answer). A press opens the card whole, at that question.
+  const beside = besideBox(t, true).length, more = beside + (undrawn ? 1 : 0);
+  // Beside the key to this card's own, which says what waits, it says only where the rest is: at a phone's width both stand whole.
+  const first = (elsewhere[0] ?? 0) + 1, one = elsewhere.length === 1;
   const elsewhereWords = elsewhere.length === 0 ? null
-    : elsewhere.length === 1 ? `Decision on ${elsewhere[0]! + 1} / ${n}` : `${elsewhere.length} decisions on other threads`;
+    : more > 0 ? (one ? `Also on ${first}` : `${elsewhere.length} on others`)
+    : one ? `Decision on ${first} / ${n}` : `${elsewhere.length} decisions on other threads`;
   // The key to a decision held on another thread. Short (the row, when its words leave the title no
   // room): the dot and the arrow, its words its name and its tooltip.
   const elsewhereKey = (short: boolean) => elsewhereWords !== null && (
     <WaitsKey words={elsewhereWords} testId="top-thread-elsewhere" short={short} title="A decision of this task is on another thread: show it" tip={`${elsewhereWords}: show it`}
       onShow={() => { if (nextDecision !== undefined) step(nextDecision); }} />
   );
-  // The card here draws one decision: any other it keeps open (kept-question.ts besideBox) was said nowhere (2026-12-29: two cards
-  // merged, the older question still his to answer). A press opens the card whole, at that question.
-  const beside = besideBox(t, true).length, more = beside + (undrawn ? 1 : 0);
   const moreKey = (short: boolean) => more > 0 && (
     <WaitsKey words={waitsWords(more, !!stripKey)} testId="top-thread-more-asked" className="is-asked-key" short={short} title="Another decision on this card waits on you: open it whole"
       onShow={() => {
