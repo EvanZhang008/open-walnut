@@ -84,7 +84,10 @@ const inRequest = (t: On, box: TypedIn) => {
  */
 export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: string = new Date().toISOString(), box?: HeardBox, shared: ReadonlySet<string> = new Set(), filed: typeof filedFor = filedFor, drewTo?: string): OrgThread {
   if (t.closed) return saved ? withRecord(t, saved) : t;
-  const { heldAsk: _h, ...rest } = t;
+  const { heldAsk, ...own } = t;
+  // The question is over, and its words with it: the summary was joined to them as it stood (held-ask-view.ts heldOn). Kept, they read as
+  // one more message he has not read, so his answer greyed its box alone and never the card.
+  const rest = heldAsk ? { ...own, reply: heldAsk.reply } : own;
   // His words from one box read nothing else on the card (reads-nothing.ts typedOnItsCard).
   // So does an answer to the decision the thread waits on, as the server files it (threads-model.ts fileMessage `chose`):
   // reading the whole card here would grey an older unread answer and take its thread off the top of the chat until the

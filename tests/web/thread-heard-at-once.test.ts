@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
+import { leftOnPress } from '../../web/src/components/org/thread-pressed'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { choiceReadsRead, setChoiceReadsRead } from '../../src/core/org/reads-nothing'
 
@@ -22,6 +23,20 @@ describe('heardOn', () => {
     expect(out.state).toBe('working')
     expect((out as { heldAsk?: unknown }).heldAsk).toBeUndefined()
     expect(out.messages.map((m) => m.text)).toEqual(['Now please'])
+  })
+  it('the question he answered takes its words out of the summary, so nothing on the card is left his to read', () => {
+    // As the list serves a card that holds its task's question: the summary is the question, its detail and the last answer, joined.
+    const said = 'Spread it on the tomato beds first, two inches deep.', ask = 'Spread the beds now or wait for spring?', more = 'The bin is full and the frost is due in ten days.', at = '2026-11-20T00:10:00.000Z'
+    const read = { id: 'rp-1', name: 'A1', n: 2, kind: 'answer', from: 'answer', text: said, at, filedAt: at, in: 'tm-1', acted: { at: '2026-11-20T00:20:00.000Z', how: 'ack', by: 'human' } }
+    const t = {
+      ...base, state: 'needs', askId: 'ak-1', ask, options: [{ id: 'now', label: 'Now' }, { id: 'later', label: 'Later' }], replyIs: 'reply', replyAt: at, reply: `${ask}\n\n${more}\n\n${said}`,
+      reportAsk: { id: 'ak-1', at: '2026-11-20T00:30:00.000Z', ask, options: ['Now', 'Later'], explained: more }, heldAsk: { id: 'ak-1', ask, more, reply: said, was: 'answered', at: '2026-11-20T00:30:00.000Z' },
+      messages: [{ id: 'tm-1', at: '2026-11-20T00:00:00.000Z', text: 'Which beds first?', via: 'follow-up', readsNothing: true, req: 1, round: 'A', n: 1, in: 'tm-1', readAt: '2026-11-20T00:20:00.000Z', answer: { text: said, at, part: true }, answerFiled: `${at}#x`, replies: [read] }],
+    } as unknown as OrgThread
+    expect(heardOn(t, undefined, 'Now please', '2026-11-20T01:00:00.000Z').reply).toBe(said)
+    expect(leftOnPress(t, [{ id: 'decision' }]).his, 'the card greys whole').toBe(false)
+    const unread = { ...t, messages: t.messages.map((m) => ({ ...m, readAt: undefined, replies: [{ ...read, acted: undefined }] })) } as unknown as OrgThread
+    expect(leftOnPress(unread, [{ id: 'decision' }]).his, 'an answer he has not read still waits').toBe(true)
   })
   it('his answer to a decision reads the decision alone, as the server files it, with threads_choice_reads_box on', () => {
     const was = choiceReadsRead()

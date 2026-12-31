@@ -6,7 +6,7 @@
  * description, its choices and its own field ("Reply to this decision…"), the card's tools outside
  * it in the card's foot, and no general "Reply..." field anywhere on the card (S1).
  *  X. a task's ask on a thread whose summary is the node's words for the decision (long), three
- *     options, no follow-ups: the question once (the title says it), the summary once in the decision
+ *     options, no follow-ups: the question once (the title asks it in other words), the summary once in the decision
  *     box above the options, nothing under its field, Snooze in the foot;
  *  Y. a task's ask with a detail and two follow-ups he typed in its field, the first read, the second
  *     unread: no flat text, the read answer behind Earlier, the unread one a box with no field (one
@@ -349,8 +349,8 @@ test('X: one decision box: the question once, the summary once above the options
   const card = cardIn(await open(page, cards.x.sid), cards.x.id)
   await expect(card.getByTestId('org-answer-option')).toHaveCount(3, { timeout: 30_000 })
   const box = PART2 ? decisionOf(card) : await oneDecisionBox(card, 3)
-  // The title says the question: no question line of its own.
-  await expect(card.getByTestId('action-summary')).toHaveCount(0)
+  // The title asks it in other words, so the question stands over its choices once, as it was asked (only the same words are left out).
+  await expect(card.getByTestId('action-summary')).toHaveText([X_ASK])
   // The summary once, whole, in the decision box above the options; the ask's detail, which it says, not again.
   // The head's one line may start as the summary does (2026-12-18, the approved rule: the head sums the card up): counted apart.
   const body = await card.innerText()
