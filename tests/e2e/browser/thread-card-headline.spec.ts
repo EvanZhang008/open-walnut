@@ -82,13 +82,14 @@ const HIS = {
 }
 /**
  * Threads a task opened whose first post starts with the title (answered, pending and closed: the title must be drawn
- * in the head only, not again as the reply's first paragraph): a bold line, a heading, and
- * the title reworded only in case and punctuation. `more` is the rest of the post, drawn under the head.
+ * in the head only, not again as the reply's first paragraph): a bold line, a heading, and a plain line, each a paragraph of
+ * its own (one glued to the words under it, or in other words, is kept: tests/web/reply-body-title-guard.test.ts). `more` is
+ * the rest of the post, drawn under the head.
  */
 const OPENED = {
-  answered: { title: `Mulch the rose beds ${STAMP}`, head: (t: string) => `**${t}**\n`, more: 'The bark came on Friday, four bags. Two went under the climbing roses.', answer: 'Five centimetres deep, and keep it off the stems.' },
+  answered: { title: `Mulch the rose beds ${STAMP}`, head: (t: string) => `**${t}**\n\n`, more: 'The bark came on Friday, four bags. Two went under the climbing roses.', answer: 'Five centimetres deep, and keep it off the stems.' },
   pending: { title: `Stake the young apple trees ${STAMP}`, head: (t: string) => `## ${t}\n\n`, more: 'The wind loosened two of them last night. The stakes and ties are in the shed.' },
-  closed: { title: `Clear the leaves from the pond ${STAMP}`, head: (t: string) => `${t.toUpperCase()}!\n\n`, more: 'The net caught most of them, and the pump runs clean again.' },
+  closed: { title: `Clear the leaves from the pond ${STAMP}`, head: (t: string) => `${t}\n\n`, more: 'The net caught most of them, and the pump runs clean again.' },
 }
 const ASK = `Should we net the strawberry bed before the blackbirds find it ${STAMP}?`
 const OPENER = 'The strawberries on the south bed are turning red, and the blackbirds came twice this week to look at them. '.repeat(3)

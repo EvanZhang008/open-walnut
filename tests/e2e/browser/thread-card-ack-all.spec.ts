@@ -41,6 +41,7 @@ import { ACK_STAY_MS } from '../../../web/src/components/org/ack-stay'
 import { ackRepliesLabel, ackRequestsLabel } from '../../../web/src/components/org/thread-card-ack'
 import { ACK_WORD } from '../../../web/src/components/org/stay-words'
 import { atSend, rowPlace, scrollCard, type RowPlace } from './thread-card-ack-all-rows'
+import { looksThrough } from './thread-light-helpers'
 import { storedThreads } from '../../helpers/numbered-threads.js'
 /** The card's one reply field at its end, and its Send (thread-card-field.tsx). */
 const CARD_FIELD = '.org-thread-follow.is-card-field [data-testid="org-thread-follow-input"]'
@@ -418,6 +419,7 @@ for (const where of WHERES) {
     const card = page.locator(cardSelIn(where, id))
     await expect(card).toHaveCount(1, { timeout: 30_000 })
     if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
+    await looksThrough(card)
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(4))
     expect((await scrollCard(card, 40)).tall, 'the seeded card is taller than the list').toBe(true)
     await framesDrawn(page, 6)
@@ -450,6 +452,7 @@ for (const where of WHERES) {
     const msgs = [1, 2, 3].map((i) => mid(where, CARDS.tallSteps, i))
     const card = await openCard(page, where, id)
     const all = card.getByTestId('org-thread-ack-all')
+    await looksThrough(card)
     await expect(all).toHaveText(ackRepliesLabel(3))
     expect((await scrollCard(card, 40)).tall, 'the seeded card is taller than the list').toBe(true)
     const press = async (m: string) => {
@@ -493,6 +496,7 @@ test('rail: the card of a task below draws the button in its own row at its end,
     await openList(page, 'rail')
     const card = await openCard(page, 'rail', id)
     await expect(card).toHaveClass(/\bis-popped\b/)
+    await looksThrough(card)
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(3))
     expect((await scrollCard(card, 40)).tall, 'the seeded card is taller than the list').toBe(true)
     await scrollCard(card, 'end')
@@ -514,6 +518,7 @@ test('rail: a waiting card\'s press reads its replies and the node\'s update; af
   const card = await openCard(page, 'rail', id)
   // Two replies and the update, each with its own Acknowledge: the card's button reads three.
   await expect(card.locator('[data-testid="org-thread-entry"][data-ack-id="description"]').getByTestId('org-thread-entry-ack')).toBeVisible()
+  await looksThrough(card)
   await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(3))
   const sent = patchesOf(page, id)
   const pressedFrom = await page.evaluate(() => Date.now())
@@ -556,10 +561,11 @@ for (const [k, what, widths] of FEET) for (const width of widths) {
       await loadHome(page)
       const card = await openCard(page, 'only', id)
       const all = card.getByTestId('org-thread-ack-all')
+      await looksThrough(card)
       await expect(all).toHaveText(decides ? /^Acknowledge/ : ackRequestsLabel(3))
       await expect(all).toHaveAttribute('data-n', '3')
-      const own = card.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true })
-      await expect(own).toHaveCount(3)
+      const own = card.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), asks = decides ? 1 : 0
+      await expect(own, 'one of each message, and of the decision, which this key leaves alone').toHaveCount(3 + asks)
       await all.scrollIntoViewIfNeeded()
       await stills(page, page.locator(rootSel('only')), `7-${k}-${width}-before`)
       if (width === 320) expect(await card.locator('.ask-card-tools').first().evaluate((el) => el.getBoundingClientRect().top) - await all.evaluate((el) => el.getBoundingClientRect().bottom), 'two lines of keys').toBeGreaterThan(-1)
@@ -568,7 +574,7 @@ for (const [k, what, widths] of FEET) for (const width of widths) {
       await all.click()
       const undo = card.getByRole('button', { name: 'Undo', exact: true }).filter({ visible: true })
       await expect(undo).toHaveCount(1)
-      await expect(own).toHaveCount(0)
+      await expect(own).toHaveCount(asks)
       expect(sent, 'one write, whatever it reads').toHaveLength(1)
       await framesDrawn(page, 10)
       await stills(page, page.locator(rootSel('only')), `7-${k}-${width}-after`)
@@ -579,7 +585,7 @@ for (const [k, what, widths] of FEET) for (const width of widths) {
       await undo.scrollIntoViewIfNeeded()
       const at1 = await tops()
       await undo.click()
-      await expect(own).toHaveCount(3)
+      await expect(own).toHaveCount(3 + asks)
       await expect(all).toHaveAttribute('data-n', '3')
       await framesDrawn(page, 10)
       sameLayout(before, await layoutOf(card), 'his Undo')

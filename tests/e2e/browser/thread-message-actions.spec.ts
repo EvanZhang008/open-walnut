@@ -304,7 +304,8 @@ for (const [width, view] of [[1280, 1440], [390, 390]] as const) {
     await box.evaluate((el) => el.scrollIntoView({ block: 'center' }))
     const was = await placesAtRest(page, it)
     const named = await press(page, box, 'Snooze 10 min')
-    expect(named).toEqual([{ id: rp(msg(width, DECIDE, 9)), for: '10m', words: 'Which day do we plant?' }])
+    // Named by the words stored on it, which the server holds the press to: what the agent said above its question.
+    expect(named).toEqual([{ id: rp(msg(width, DECIDE, 9)), for: '10m', words: 'The ground is dug and the bulbs are in the shed.' }])
     await expect(word(box)).toHaveText(AWAY)
     await expect(box).toHaveAttribute('data-grey', '')
     await still(page, it, 'decision-snoozed', width)
