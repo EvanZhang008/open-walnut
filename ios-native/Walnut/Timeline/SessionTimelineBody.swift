@@ -67,6 +67,12 @@ struct SessionTimelineBody: View {
         let own = store.messages.filter { (message: ChatMessage) -> Bool in
             guard let id = message.clientMessageId else { return true }
             return !Self.queueHolds(rows[id])
+        }.map { (message: ChatMessage) -> ChatMessage in
+            // Who it waits on is its row's word, read with the line.
+            guard let id = message.clientMessageId, let note = rows[id]?.waitsNote else { return message }
+            var waiting = message
+            waiting.waitsNote = note
+            return waiting
         }
         // A transcript row names its message by `walnutMessageId`: a row already in the
         // conversation is never drawn a second time from the line.
@@ -109,6 +115,7 @@ struct SessionTimelineBody: View {
         var message = ChatMessage(id: "queued-\(row.id)", role: "user", text: row.shownText,
                                   createdAt: row.enqueuedAt ?? "", kind: nil)
         message.clientMessageId = row.id
+        message.waitsNote = row.waitsNote
         return message
     }
 

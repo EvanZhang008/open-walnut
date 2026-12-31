@@ -92,7 +92,7 @@ final class TalkMacAwayUITests: XCTestCase {
         let saved = labelled(springboard, "Saved for your CEO")
         videoMark("held")
         XCTAssertTrue(film("held-card", seconds: 12) { saved.exists }, "the card does not say the words wait for the Mac")
-        XCTAssertTrue(labelled(springboard, "Your Mac is away").exists, "the card does not say why")
+        XCTAssertTrue(labelled(springboard, "Walnut has it").exists, "the card does not say that Walnut keeps it")
         XCTAssertFalse(labelled(springboard, "Sent to your CEO").exists, "the card says Sent while the Mac is away")
         _ = film("held-card-read", seconds: 4) { false }
         XCTAssertEqual(serverRows(ceo.sessionId, runTag)?.user, 0, "the CEO had the words while the Mac was away")

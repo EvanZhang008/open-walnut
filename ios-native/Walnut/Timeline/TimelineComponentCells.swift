@@ -238,7 +238,7 @@ enum TimelineHostedCell {
                 .accessibilityIdentifier("chat.retryFailed")
             }
             .padding(.horizontal, TimelineMetrics.hMargin)
-        case .queuedNotice(let delivering, let stacked, let delivered):
+        case .queuedNotice(let delivering, let stacked, let delivered, let waits):
             // An HStack (or, at accessibility sizes, a VStack), NOT a `Label`: a Label
             // merges its content into ONE accessibility element, which swallows the
             // button next to it and leaves UI automation with nothing to tap.
@@ -251,7 +251,7 @@ enum TimelineHostedCell {
             // accessibility text stays complete.
             let badge = Text(delivered ? ChatSendQueueRules.deliveredBadge
                              : delivering ? ChatSendQueueRules.deliveringBadge
-                             : ChatSendQueueRules.badge)
+                             : waits ?? ChatSendQueueRules.badge)
                 .font(.caption2.weight(.semibold))
                 .lineLimit(1)
                 .foregroundStyle(.secondary)
@@ -261,7 +261,7 @@ enum TimelineHostedCell {
                 .accessibilityIdentifier("chat.queuedBadge")
                 .accessibilityLabel(delivered ? ChatSendQueueRules.deliveredAccessibilityLabel
                     : delivering ? ChatSendQueueRules.deliveringAccessibilityLabel
-                    : ChatSendQueueRules.badgeAccessibilityLabel)
+                    : waits ?? ChatSendQueueRules.badgeAccessibilityLabel)
             // GONE once a POST is out, not disabled: the server may already have the
             // message, so there is nothing left to take back, and a control that
             // silently does nothing is worse than no control.

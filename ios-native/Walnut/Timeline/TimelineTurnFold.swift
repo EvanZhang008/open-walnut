@@ -640,6 +640,7 @@ extension ChatMessage {
         copy.uploadFailedID = uploadFailedID
         copy.clientMessageId = clientMessageId
         copy.retryNotice = retryNotice
+        copy.waitsNote = waitsNote
         copy.added = added
         copy.textWithoutContext = textWithoutContext
         copy.injectedAfter = injectedAfter

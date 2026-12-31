@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const HOST = 'devbox'
-const LABEL = 'Garden devbox'
+const LABEL = 'devbox'
 const link = vi.hoisted(() => ({ up: new Set<string>(), hostSince: 0, macSilent: false }))
 vi.mock('../../src/web/ws/bridge-registry.js', () => ({
   bridgeForHost: (host: string) => ({ connected: link.up.has(host) }),
@@ -121,6 +121,21 @@ describe('the class: nobody else says a message waits for the Mac', () => {
     const elsewhere = files('src', /\.ts$/)
       .filter((f) => /\b(waitingForName|heldNote):\s*["'`]/.test(f.text)).map((f) => f.rel)
     expect(elsewhere).toEqual(['src/core/send-wait.ts'])
+  })
+
+  it('no app guesses it: a sentence that says a wait on the Mac belongs to something only the Mac does', () => {
+    const says = /"[^"\n]*(?:[Ww]aiting (?:for|on) (?:your |the )?Mac|(?:[Yy]our|the) Mac is back|Mac (?:was|is) away[^"\n]*(?:kept|held|gets))[^"\n]*"/
+    // Each: what waits there, which is no message to a session.
+    const ONLY_THE_MAC = [
+      'ios-native/Walnut/API/ModelsInbox.swift', // a letter's reply the server marks held for the Mac
+      'ios-native/Walnut/Stores/TaskTransfers.swift', // a task's move to another machine
+      'ios-native/Walnut/Talk/TalkOutbox.swift', // words still on the phone: the server said the Mac is not connected
+      'ios-native/Walnut/Views/Inbox/LetterReplyStatus.swift', // the same letter's reply
+      'ios-native/Walnut/Views/Sessions/TaskTransferSheet.swift', // the same move
+    ]
+    const found = ['Walnut', 'WalnutWidgets', 'WalnutShare', 'Shared'].flatMap((d) => files(`ios-native/${d}`, /\.swift$/))
+      .filter((f) => says.test(f.text)).map((f) => f.rel).sort()
+    expect(found).toEqual(ONLY_THE_MAC)
   })
 
   it('the web says a send waits for the Mac only on another host\'s copy, of a session that host does not run', () => {

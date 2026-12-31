@@ -396,7 +396,8 @@ struct SessionQueuedMessage: Codable, Identifiable, Equatable {
     /// is, so a picture is never lost on the way; the tray shows `words` (or this text
     /// with the headers taken off, `shownText`).
     var message: String
-    let status: String // "pending" | "processing" | "parked" | "held"
+    /// "pending" | "processing" | "parked" | "held" (the companion keeps it for the Mac).
+    let status: String
     var enqueuedAt: String?
     /// The stored text as the session will receive it (headers, notes in front).
     var rawMessage: String? = nil
@@ -421,6 +422,14 @@ struct SessionQueuedMessage: Codable, Identifiable, Equatable {
     /// sent now or withdrawn through that computer, and its words cannot be changed from here
     /// (the server refuses the edit). nil on an older server and for every other row.
     var onHost: Bool? = nil
+    /// Who the message waits on, by name ("your Mac", a host's name), and that in a sentence. nil
+    /// when nothing keeps it: it goes within seconds, and the page says no more than that it is queued.
+    var waitingForName: String? = nil
+    var heldNote: String? = nil
+    /// True for a message the companion itself keeps, whatever its status: its list of them is always
+    /// whole, and a Stop ends one instead of setting it aside.
+    var held: Bool? = nil
+    var keptByCompanion: Bool { held == true || status == "held" }
 
     struct QueuedImage: Codable, Equatable {
         let path: String

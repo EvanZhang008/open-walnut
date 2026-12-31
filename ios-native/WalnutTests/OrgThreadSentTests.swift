@@ -164,7 +164,7 @@ final class OrgThreadSentTests: XCTestCase {
         XCTAssertEqual(OrgThreadFollowUpDraft.threadId(of: draft, nodeId: "node-1"), "th-1")
         XCTAssertNil(OrgThreadFollowUpDraft.threadId(of: draft, nodeId: "node-2"))
         let s = OrgThreadSent(held: again, key: kept.messageId)
-        XCTAssertEqual(boxes(t, [s]).open.last?.sending?.word, "Waiting for your Mac")
+        XCTAssertEqual(boxes(t, [s]).open.last?.sending?.word, "Queued")
         XCTAssertTrue(s.waits(read: Self.now.addingTimeInterval(9_000)))
         // Known by what the queue says of it, no read needed.
         XCTAssertEqual(OrgThreadSent.settled([s], key: "k-1", delivered: false, now: Self.now), [], "let go: its words are in the field again")

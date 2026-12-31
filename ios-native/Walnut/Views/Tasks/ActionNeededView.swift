@@ -213,9 +213,9 @@ enum ActionNeededModel {
         var gone = false
     }
 
-    /// What an answer the server keeps for an away Mac says under it. Said of the moment it was
-    /// sent, so it stays true once the Mac is back and the session has it.
-    static let heldLine = "Your Mac was away, so Walnut kept it: its session gets it once your Mac is back."
+    /// What an answer the server keeps for later says under it. It names nobody: the answer to the
+    /// send does not reach here with who it waits on, and it stays true once the session has it.
+    static let heldLine = "Walnut has it and gives it to its session by itself."
 
     /// The pages (the web's ask-pages.ts pagesOf): the task's asks in their order, one shown at a
     /// time, with the ones answered here kept at their place while an ask shown with them is open.

@@ -442,7 +442,7 @@ final class SessionQueueModelTests: XCTestCase {
         XCTAssertEqual([row("a", status: "parked")].headline(turnRunning: false), "Stopped \u{00B7} not sent")
         XCTAssertEqual([row("a", status: "parked")].headline(turnRunning: true), "Not sent",
                        "a turn runs again: the words say what is still true of the rows, not that the session is stopped")
-        XCTAssertEqual([row("a", status: "held")].headline(turnRunning: false), "Waiting for your Mac")
+        XCTAssertEqual([row("a", status: "held")].headline(turnRunning: false), "Queued")
         // A message that will go out wins over one that was set aside: the line is true of the next delivery.
         XCTAssertEqual([row("a", status: "parked"), row("b")].headline(turnRunning: true), "Sends after this turn")
     }
@@ -589,7 +589,29 @@ final class SessionQueueModelTests: XCTestCase {
         XCTAssertFalse(held.canEdit)
         XCTAssertFalse(held.canWithdraw)
         XCTAssertFalse(held.canSendNow)
-        XCTAssertEqual(held.statusNote, "Waiting for your Mac")
+        XCTAssertEqual(held.statusNote, "Queued")
+    }
+
+    /// A waiting row says who it waits on only by the name the server gives (core/send-wait.ts):
+    /// the Mac when it is the Mac, its host when it is the host, nobody when it goes within seconds.
+    func testAWaitingRowNamesWhoItWaitsOnOnlyFromTheServer() throws {
+        func decoded(_ json: String) throws -> SessionQueuedMessage {
+            try JSONDecoder().decode(SessionQueuedMessage.self, from: Data(json.utf8))
+        }
+        let mac = try decoded(#"{"id":"a","message":"w","status":"held","waitingForName":"your Mac","heldNote":"Your Mac isn't connected right now."}"#)
+        let host = try decoded(#"{"id":"b","message":"w","status":"pending","waitingForName":"devbox","heldNote":"Can't reach devbox right now."}"#)
+        let nobody = try decoded(#"{"id":"c","message":"w","status":"pending"}"#)
+        XCTAssertEqual(mac.statusNote, "Waiting for your Mac")
+        XCTAssertEqual([mac].headline(turnRunning: false), "Waiting for your Mac")
+        XCTAssertEqual(host.statusNote, "Waiting for devbox")
+        XCTAssertEqual([host].headline(turnRunning: false), "Waiting for devbox")
+        XCTAssertNil(nobody.statusNote)
+        XCTAssertEqual([nobody].headline(turnRunning: false), "Going out now")
+        XCTAssertEqual(SessionTimelineBody.bubble(for: host).waitsNote, "Waiting for devbox")
+        XCTAssertNil(SessionTimelineBody.bubble(for: nobody).waitsNote)
+        // One already with the session waits on nobody, whatever its row still says.
+        let gone = try decoded(#"{"id":"d","message":"w","status":"processing","waitingForName":"your Mac"}"#)
+        XCTAssertNil(gone.waitsNote)
     }
 
     /// A row the session's own computer keeps (`onHost`, a host-run session's set-aside message):
@@ -709,6 +731,26 @@ final class SessionQueueModelTests: XCTestCase {
         XCTAssertEqual(queue.sendStates["qm-sent"], .delivered)
         XCTAssertEqual(queue.rows.map(\.id), ["qm-held"])
         XCTAssertEqual(left, 1)
+    }
+
+    /// The companion's own rows are whole in every list, whoever they wait on: one it leaves out went
+    /// on or was taken back, and never stays on the page. A Stop ends one, so its question, which
+    /// promises to keep the words here, does not count it.
+    func testARowTheCompanionKeepsGoesWhenItsListLeavesItOutAndNoStopSetsItAside() async throws {
+        func kept(_ id: String) throws -> SessionQueuedMessage {
+            try JSONDecoder().decode(SessionQueuedMessage.self, from: Data(
+                #"{"id":"\#(id)","message":"w","status":"pending","held":true,"waitingForName":"devbox"}"#.utf8))
+        }
+        let transport = Transport()
+        let queue = model(transport)
+        transport.partial = true
+        transport.rows = [try kept("qm-1"), try kept("qm-2")]
+        await queue.refresh()
+        XCTAssertEqual(queue.rows.map(\.id), ["qm-1", "qm-2"])
+        XCTAssertEqual(queue.waitingToGoIn, 0)
+        transport.rows = [try kept("qm-2")]
+        await queue.refresh()
+        XCTAssertEqual(queue.rows.map(\.id), ["qm-2"])
     }
 
     /// The replica delivered a send straight to the session's host and lists only what it still

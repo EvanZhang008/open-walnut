@@ -134,8 +134,8 @@ enum HeldSessionSends {
 
     /// Read, and not there: the companion delivers only within its day, but a relay it lost the
     /// answer to may still wait on the Mac (review round 3), so the person checks before sending.
-    static let undeliveredSentence = "Not in the conversation: Walnut held this while your Mac was away, and it has not arrived. Check the conversation before you send it again."
-    static let unsettledSentence = "Walnut held this while your Mac was away and could not check whether it arrived. Check the conversation before you send it again."
+    static let undeliveredSentence = "Not in the conversation: Walnut held this for later, and it has not arrived. Check the conversation before you send it again."
+    static let unsettledSentence = "Walnut held this for later and could not check whether it arrived. Check the conversation before you send it again."
 
     /// Asks about every held send (on each return to the app): one delivered is let go, one
     /// still held stays, one never delivered comes back where it was typed. True when one came

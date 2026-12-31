@@ -66,7 +66,7 @@ extension TalkActivityAttributes.ContentState {
     }
 
     /// What a take the server keeps for an away Mac says, here and on Talk's own panel.
-    static let heldLine = "Your Mac is away: Walnut has it, and your CEO gets it when your Mac is back."
+    static let heldLine = "Walnut has it. It goes by itself."
 
     /// Only a take that did not go out and will not go by itself needs the
     /// person's attention: it alone sounds.

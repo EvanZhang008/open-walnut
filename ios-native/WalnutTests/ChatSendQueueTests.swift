@@ -1515,10 +1515,18 @@ final class ChatSendQueueTests: XCTestCase {
                                 queued: .processing, listHidden: false)
         let notice = rows.first { $0.content.reuseKind == "queuedNotice" }
         XCTAssertNotNil(notice, "the badge stays: the message is still not delivered")
-        if case .queuedNotice(let delivering, _, _) = notice?.content {
+        if case .queuedNotice(let delivering, _, _, _) = notice?.content {
             XCTAssertTrue(delivering, "and it reads as delivering, not as withdrawable")
         } else {
             XCTFail("expected a queuedNotice row")
+        }
+        // One that waits on someone says on whom, and says it no more once it is on its way.
+        message.waitsNote = "Waiting for devbox"
+        for (status, says) in [(QueuedSend.Status.pending, "Waiting for devbox" as String?), (.processing, nil)] {
+            let badge = builder.rows(for: message, width: 390, expandedRowIDs: [], queued: status, listHidden: false)
+                .first { $0.content.reuseKind == "queuedNotice" }
+            guard case .queuedNotice(_, _, _, let waits)? = badge?.content else { return XCTFail("no badge for \(status)") }
+            XCTAssertEqual(waits, says)
         }
         // And the store refuses too, so no other caller can pretend otherwise.
         chat.withdrawQueued(rowID)
@@ -1537,7 +1545,7 @@ final class ChatSendQueueTests: XCTestCase {
         message.pending = true
         let rows = builder.rows(for: message, width: 390, expandedRowIDs: [],
                                 queued: .pending, listHidden: false)
-        guard case .queuedNotice(let delivering, _, _)? = rows.first(where: {
+        guard case .queuedNotice(let delivering, _, _, _)? = rows.first(where: {
             $0.content.reuseKind == "queuedNotice"
         })?.content else {
             return XCTFail("expected a queuedNotice row")

@@ -373,7 +373,7 @@ final class ChatCardsModel {
 
     static let ackRefused = "Couldn\u{2019}t acknowledge. Try again."
     static let sent = "Sent"
-    static let queued = "Goes when your Mac is back"
+    static let queued = "Walnut has it, and it goes by itself"
 
     /// What his words from one box name, fixed as he touched it (`TimelineCardAim`): the answer his card drew then.
     struct Aim {

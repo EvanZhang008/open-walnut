@@ -173,7 +173,9 @@ enum TimelineRowContent {
     /// the Withdraw control is GONE — not disabled, gone — because there is nothing
     /// left that could take it back, and a control that silently does nothing is
     /// worse than no control.
-    case queuedNotice(delivering: Bool, stacked: Bool, delivered: Bool = false)
+    ///
+    /// `waits`: "Waiting for <name>" while something keeps it, in place of `Queued`.
+    case queuedNotice(delivering: Bool, stacked: Bool, delivered: Bool = false, waits: String? = nil)
     /// Code fence: header (language, Wrap, Copy), colored monospace text that
     /// scrolls sideways, or wraps when its Wrap is on (per block).
     case code(TimelineCodeBlock)
@@ -386,7 +388,8 @@ extension TimelineRowContent {
             hasher.combine(description.title)
         case .failedNotice(let notice):
             hasher.combine(notice)
-        case .queuedNotice(let delivering, let stacked, let delivered):
+        case .queuedNotice(let delivering, let stacked, let delivered, let waits):
+            hasher.combine(waits)
             hasher.combine(delivering)
             hasher.combine(delivered)
             // Drawn AND measured: a text-size change that only flips this must still

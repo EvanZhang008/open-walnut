@@ -29,12 +29,12 @@ extension VoiceCentral: Equatable {
             : ("Sent. Open Walnut for the answer.", "en-US")
     }
 
-    /// Said when a server keeps their words for a Mac that is away.
+    /// Said when a server keeps their words for later: it names nobody it was not told of.
     static func held(for words: String) -> (line: String, language: String) {
         let language = SpokenText.language(of: words)
         return SpokenText.isChinese(language)
-            ? ("\u{4F60}\u{7684} Mac \u{4E0D}\u{5728}\u{7EBF}\u{FF0C}\u{7B49}\u{5B83}\u{56DE}\u{6765}\u{5C31}\u{9001}\u{5230}\u{3002}", language)
-            : ("Your Mac is away. The CEO gets it when it is back.", "en-US")
+            ? ("Walnut \u{6536}\u{5230}\u{4E86}\u{FF0C}\u{4F1A}\u{81EA}\u{52A8}\u{9001}\u{5230}\u{3002}", language)
+            : ("Walnut has it. It goes by itself.", "en-US")
     }
 
     /// Read the record now, so that a send a moment later waits for nothing.

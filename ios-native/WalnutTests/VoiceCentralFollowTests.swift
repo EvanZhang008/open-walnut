@@ -96,7 +96,7 @@ final class VoiceCentralFollowTests: VoiceCentralCase {
         let sent = await page.phone.voice.sendToMain("what needs me?") { _ in true }
         XCTAssertTrue(sent)
         XCTAssertNil(page.phone.voice.central?.movedTo, "it waits on a page for an answer that is hours away")
-        await waitUntil("it says so") { self.said(page) == ["Your Mac is away. The CEO gets it when it is back."] }
+        await waitUntil("it says so") { self.said(page) == ["Walnut has it. It goes by itself."] }
     }
 
     func testThePageFollowsMainWhenNothingIsGoingOn() async {

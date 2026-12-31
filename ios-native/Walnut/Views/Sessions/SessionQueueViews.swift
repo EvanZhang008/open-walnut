@@ -661,6 +661,7 @@ struct SessionQueuedMessageSheet: View {
         if row.onHost == true {
             return "Not sent: the session's computer keeps it. Send it now or withdraw it; its words cannot be changed here."
         }
+        if row.waitsNote != nil { return row.heldNote.map { $0 + " It goes by itself after that." } ?? "It goes by itself." }
         switch row.status {
         case "pending":
             return turnRunning
@@ -668,7 +669,7 @@ struct SessionQueuedMessageSheet: View {
                 : "About to go out."
         case "processing": return "This message is with the agent now."
         case "parked": return "Not sent: the agent was stopped or interrupted first. " + (row.isDecisionAck ? "Send it, or withdraw it." : "Edit it if you like, then send it.")
-        case "held": return "Waiting for your Mac to come back online."
+        case "held": return "It goes by itself."
         default: return ""
         }
     }

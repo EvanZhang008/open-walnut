@@ -102,7 +102,7 @@ final class SessionQueueModel {
     var hasRows: Bool { !rows.isEmpty }
 
     /// The rows the card above the composer still lists: only the ones that need a hand,
-    /// set aside by a Stop or held on the companion. A waiting message is its own bubble in
+    /// set aside by a Stop or held on the companion for the Mac. A waiting message is its own bubble in
     /// the conversation, marked Queued (since 2026-11-09), so each message shows its own
     /// delivery state.
     var trayRows: [SessionQueuedMessage] { rows.filter { $0.status == "parked" || $0.status == "held" } }
@@ -267,7 +267,7 @@ final class SessionQueueModel {
 
     /// Messages waiting in line that a Stop would set aside: the person's, and the ones
     /// another task or Walnut sent, which the tray does not list.
-    var waitingToGoIn: Int { rows.filter { $0.status == "pending" }.count + othersWaiting }
+    var waitingToGoIn: Int { rows.filter { $0.status == "pending" && !$0.keptByCompanion }.count + othersWaiting }
 
     /// What the Stop question says about the messages a Stop would set aside.
     static func stopQuestion(waiting: Int, othersWaiting: Int) -> String {
@@ -307,7 +307,7 @@ final class SessionQueueModel {
             // keeps (so its list of them is whole: one it leaves out went on), and an Undo's
             // stand-in, which the read after the Undo replaces with the row sent again.
             let unseen = whole ? [] : rows.filter { row in
-                row.status != "held" && !isHidden(row.id) && !restoreStandIns.contains(row.id)
+                !row.keptByCompanion && !isHidden(row.id) && !restoreStandIns.contains(row.id)
                     && !listed.contains { $0.id == row.id }
             }
             let next = withKeptTimes(unseen + listed)
@@ -685,11 +685,12 @@ extension Array where Element == SessionQueuedMessage {
     func headline(turnRunning: Bool) -> String {
         if contains(where: { $0.status == "processing" && $0.queueStage != .written }) { return "Going out now" }
         if contains(where: { $0.status == "processing" && $0.queueStage == .written }) { return "After its current step" }
+        if let waits = first(where: { $0.status == "pending" || $0.status == "held" })?.waitsNote { return waits }
         if contains(where: { $0.status == "pending" }) {
             return turnRunning ? "Sends after this turn" : "Going out now"
         }
         if contains(where: { $0.status == "parked" }) { return turnRunning ? "Not sent" : "Stopped \u{00B7} not sent" }
-        if contains(where: { $0.status == "held" }) { return "Waiting for your Mac" }
+        if contains(where: { $0.status == "held" }) { return "Queued" }
         return ""
     }
 }
@@ -709,14 +710,21 @@ extension SessionConversationStore {
 
 extension SessionQueuedMessage {
     /// What the row says about itself when it is not simply waiting for the turn to end.
-    var statusNote: String? { Self.statusNote(status: status, stage: queueStage) }
+    var statusNote: String? { waitsNote ?? Self.statusNote(status: status, stage: queueStage) }
+
+    /// Who it waits on, as the server names it (core/send-wait.ts), while it waits here. nil: nothing
+    /// keeps it. This app never guesses who.
+    var waitsNote: String? {
+        guard status == "pending" || status == "held", let name = waitingForName, !name.isEmpty else { return nil }
+        return "Waiting for \(name)"
+    }
 
     /// The row's note by its status and how far its line got. A stage this build does not
     /// know reads as no stage (`queueStage` is nil), so an older build keeps its old words.
     static func statusNote(status: String, stage: QueueStage?) -> String? {
         switch status {
         case "parked": return "Not sent"
-        case "held": return "Waiting for your Mac"
+        case "held": return "Queued"
         case "processing":
             switch stage {
             // An older server's word for everything from "taken off the line" to "answered".

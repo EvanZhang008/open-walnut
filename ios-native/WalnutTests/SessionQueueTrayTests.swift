@@ -55,7 +55,7 @@ final class SessionQueueTrayTests: XCTestCase {
             XCTAssertEqual(processing.statusNote, c.processing, "processing, stage \(c.stage ?? "nil")")
             XCTAssertEqual(pending.statusNote, c.pending, "pending, stage \(c.stage ?? "nil")")
             XCTAssertEqual(row("parked", status: "parked", stage: c.stage).statusNote, "Not sent")
-            XCTAssertEqual(row("held", status: "held", stage: c.stage).statusNote, "Waiting for your Mac")
+            XCTAssertEqual(row("held", status: "held", stage: c.stage).statusNote, "Queued", "no name from the server: none is guessed")
             XCTAssertEqual(SessionQueueModel.shownRows([processing]).count, c.listed ? 1 : 0,
                            "stage \(c.stage ?? "nil") listed")
             XCTAssertFalse(SessionTimelineBody.queueHolds(processing),
