@@ -458,6 +458,36 @@ describe('the place kept as the page leaves is what he sees then', () => {
     expect(getPlace('s', '')!).toMatchObject({ atBottom: false, rows: [{ id: 'd' }] })
   })
 
+  it('a page loaded hidden that followed its end keeps its end through what it drew hidden', async () => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    const { c, isAtBottom } = await landed()
+    // Kept by the page before the reload: its box is not this one.
+    setPlace('s', '', { rows: [], width: 600, atBottom: true, at: 1, box: 'before' })
+    await pass(1700)
+    c.box.scrollTop = 99_999
+    c.state.late = 380
+    isAtBottom.current = false
+    leaves()
+    leaves()
+    expect(getPlace('s', '')!.atBottom).toBe(true)
+  })
+
+  it('a chat put back in the box while the page is hidden keeps the end he left it at', async () => {
+    const { c, isAtBottom, shows } = await landed()
+    await pass(1700)
+    await scrolls(c, 99_999)
+    isAtBottom.current = true
+    hidden(true)
+    // The box hears of its page anew, and no visibilitychange tells it that the page is hidden.
+    await shows('another')
+    await shows('s')
+    await pass(1700)
+    c.state.late = 380
+    isAtBottom.current = false
+    leaves()
+    expect(getPlace('s', '')!.atBottom).toBe(true)
+  })
+
   it('a page reloaded as he reads it keeps what it shows then', async () => {
     const { c, isAtBottom } = await landed()
     await pass(1700)
@@ -588,11 +618,13 @@ describe('the one watch of the rows', () => {
     expect(seen.size).toBe(0)
   })
 
-  it('is one observer of each kind for everyone watching one box, and tells each what it asked for', async () => {
-    const made: Array<{ cb: (entries: unknown[]) => void; due: Set<Element>; els: Set<Element> }> = []
+  interface Told { target: Element; contentRect: { width: number; height: number } }
+  /** The page's size observers, told of what they watch anew when `layout` runs. */
+  const watched = () => {
+    const made: Array<{ cb: (entries: Told[]) => void; due: Set<Element>; els: Set<Element> }> = []
     vi.stubGlobal('ResizeObserver', class {
       me: (typeof made)[number]
-      constructor(cb: (entries: unknown[]) => void) { this.me = { cb, due: new Set(), els: new Set() }; made.push(this.me) }
+      constructor(cb: (entries: Told[]) => void) { this.me = { cb, due: new Set(), els: new Set() }; made.push(this.me) }
       observe(e: Element) { this.me.els.add(e); this.me.due.add(e) }
       unobserve(e: Element) { this.me.els.delete(e); this.me.due.delete(e) }
       disconnect() { this.me.els.clear(); this.me.due.clear() }
@@ -608,6 +640,11 @@ describe('the one watch of the rows', () => {
       }
     }
     const row = () => { const r = document.createElement('div'); r.setAttribute('data-message-id', 'r'); return r }
+    return { made, layout, row }
+  }
+
+  it('is one observer of each kind for everyone watching one box, and tells each what it asked for', async () => {
+    const { made, layout, row } = watched()
     const box = document.createElement('div')
     const gone = row()
     box.append(row(), gone)
@@ -635,5 +672,40 @@ describe('the one watch of the rows', () => {
     anchorEnd()
     expect(made[0]!.els.size).toBe(0)
     box.remove()
+  })
+
+  it('the box watched anew is told of only to who asked for it, beside other news too', async () => {
+    const { made, layout, row } = watched()
+    const box = document.createElement('div'), out = row(), gone = row()
+    box.append(out, gone)
+    document.body.appendChild(box)
+    const anchor = vi.fn(), hold = vi.fn()
+    const ends = [watchRows(box, anchor), watchRows(box, hold, true)]
+    layout()
+    anchor.mockClear()
+    hold.mockClear()
+    const told = (f: typeof anchor) => f.mock.calls.map(([entries]) => (entries as Told[]).map((e) => e.target))
+    // One layout: a row goes, and another changes size on purpose (the layer release has it out).
+    gone.remove()
+    await Promise.resolve()
+    made[0]!.due.add(out)
+    layout()
+    expect(told(anchor), 'the row alone, so it can tell that nothing else changed').toEqual([[out]])
+    expect(told(hold)).toEqual([[box, out]])
+    ends.forEach((end) => end())
+    box.remove()
+  })
+
+  it('one ended by another in the same telling is not told', () => {
+    const { layout, row } = watched()
+    const box = document.createElement('div')
+    box.append(row())
+    const last = vi.fn()
+    let lastEnd = () => {}
+    const firstEnd = watchRows(box, () => lastEnd())
+    lastEnd = watchRows(box, last)
+    layout()
+    expect(last).not.toHaveBeenCalled()
+    firstEnd()
   })
 })

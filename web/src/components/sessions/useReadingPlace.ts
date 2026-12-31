@@ -422,7 +422,8 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       // his scroll may be old by now. What he saw last, that is: a page already hidden (a reload behind
       // another tab) shows him nothing, and what it drew since without a frame to follow its end is no
       // place of his (2026-12-30: 2 chats of 24 came back 384 px over their end, and followed it no more).
-      let seenLeft = false;
+      // Asked as the listeners are hung too: hung on a page already hidden, they hear of no change.
+      let seenLeft = document.visibilityState === 'hidden';
       const leave = () => {
         const key = keyRef.current;
         if (recordTimer.current !== undefined && !moved.current) record();

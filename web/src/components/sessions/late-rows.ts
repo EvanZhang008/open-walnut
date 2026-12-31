@@ -71,13 +71,17 @@ function watchBoxRows(box: HTMLElement): BoxRows {
     const size = own ? boxSize(own) : null;
     const boxNews = !!own && (size === null || size !== shared.boxWas);
     if (own) shared.boxWas = size;
-    // Only the box, told of because it was watched anew: news only to who asked for it.
-    const echo = rewatched && !!own && all.length === 1 && !boxNews;
+    // The box told of because it was watched anew is news only to who asked for it: the others get what
+    // else there is, as from an observer of their own (the reader anchor lets a telling of nothing but rows
+    // the layer release has out go by).
+    const others = rewatched && own && !boxNews ? all.filter((e) => e !== own) : all;
     rewatched = false;
     for (const w of [...shared.watches]) {
-      const fresh = w.fresh;
+      // Ended by one told before it.
+      if (!shared.watches.has(w)) continue;
+      const news = w.gone || w.fresh ? all : others;
       w.fresh = false;
-      if (!echo || w.gone || fresh) w.changed(all);
+      if (news === all || news.length > 0) w.changed(news);
     }
   });
   const rows = typeof MutationObserver === 'undefined' ? null : new MutationObserver((records) => {
