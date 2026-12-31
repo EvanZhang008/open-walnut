@@ -12,7 +12,7 @@
  * what each of them is told while the Mac is away is so. With it off and on, an older change the machine
  * kept never undoes the person's newer one.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -108,6 +108,8 @@ const count = (text: string, part: string) => text.split(part).length - 1
 const leads = async () => JSON.stringify((await phone('GET', '/api/leader')).body.leading ?? []).includes(CLOUD_BOX_HOST_ALIAS)
 
 describe('a person\'s controls of sessions on the companion\'s own machine, the Mac away', () => {
+  // A test that ends early never leaves the Mac away for the next one.
+  afterEach(macReturns)
   it('act there, on the session named, and the Mac takes each once when it is back', async () => {
     await refreshCloudBoxHost()
     const [a, b, c] = [await start('snapshot-long-turn:900000'), await start('snapshot-long-turn:900000'), await start('snapshot-long-turn:900000')]
@@ -175,6 +177,8 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
     for (const s of [again, left]) {
       await waitFor(() => stream(s).includes('"state":"running"'), 60_000, 'running')
       await waitFor(() => boxHolds(s), 120_000, 'the companion\'s own copy of the session')
+      await waitFor(() => hostSliceNamesSession(s), 120_000, 'the machine\'s copy')
+      await waitFor(async () => (await phone('GET', `/api/v1/sessions/${s}`)).status === 200, 120_000, 'phone sees it')
     }
     const before = pidOf(again)
     expect(works(before)).toBe(true)
