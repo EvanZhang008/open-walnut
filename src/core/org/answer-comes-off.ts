@@ -6,6 +6,7 @@
  */
 import type { OrgThread } from './thread-types.js';
 import { offMark } from './thread-answer-off.js';
+import { eachMessageRead } from './reads-nothing.js';
 import { exchangesOf, type ViewThread } from './thread-view.js';
 import { markedAnswer } from './thread-said.js';
 import { CUT_MIN, norm, says, standsIn } from './thread-text-stands.js';
@@ -64,7 +65,8 @@ function comesOff(t: OrgThread, off: ReadonlySet<string>, by: string, at: string
     const head = own === undefined ? null : e.head(own), its = head?.replies().filter((r) => keeps(r, a) && under(head, r, i, a)) ?? [];
     const slot = newest((_, k) => has(k, a)), to = slot >= 0 ? slot : newest((x) => its.some((r) => names(r, x)));
     if (to < 0 && !alone) return;
-    e.setMessage(i, { answer: undefined, answerFiled: undefined, answerOff: offMark(a, by, at) });
+    // Nobody has answered it: from now on only an answer of its own does, as for one filed today (a message stored before that rule took any word on the card for its answer).
+    e.setMessage(i, { answer: undefined, answerFiled: undefined, answerOff: offMark(a, by, at), ...(eachMessageRead() ? { ownAnswer: true as const } : {}) });
     if (own === undefined) return;
     // Its Request is answered by that reply no more, wherever the reply stands, unless another of its messages has the answer.
     if (newest((x, k) => keyOf(x) === own && has(k, a)) < 0) {

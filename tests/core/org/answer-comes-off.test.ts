@@ -3,9 +3,16 @@
  * answer others share. The card keeps an answer on each message it answers and once more as a reply, which is what he reads:
  * the question must read as unanswered, the words are never lost, and nothing else on the card changes. Invented garden data.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-answer-comes-off'))
+
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { sharedAnswerStays, takeAnswerOff } from '../../../src/core/org/answer-comes-off.js'
-import { unansweredOf } from '../../../src/core/org/thread-status5.js'
+import { status5Of, unansweredOf } from '../../../src/core/org/thread-status5.js'
 import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
 import type { ThreadMessage } from '../../../src/core/org/thread-message-types.js'
 import type { OrgThread } from '../../../src/core/org/thread-types.js'
@@ -84,5 +91,13 @@ describe('answer_off', () => {
     const after = off(card(msg('a', 10, 1, 'A', { answer: done, replies: [copy({ text: 'Done.', at: at(12), filedAt: at(12) })] }), msg('b', 40, 1, undefined, { replies: [later] })), 'a')
     expect(of(after, 'b').replies).toEqual([later])
     expect(unansweredOf(after as never)).not.toContain('b')
+  })
+  it('with each message read on its own, a question stored before that rule waits in what the card says too', async () => {
+    await updateConfig({ experimental: LIVE_THREADS_FLAGS } as never); setRequestResponse(true)
+    try {
+      const said = (t: OrgThread) => status5Of(t as never, Date.parse(at(95))).unanswered
+      const old = card(msg('a', 10, 1, 'A', { answer: shared, replies: [copy()] })), today = card(msg('a', 10, 1, 'A', { ownAnswer: true, answer: shared, replies: [copy()] }))
+      for (const t of [old, today]) { expect(said(t)).toBeUndefined(); expect(said(off(t, 'a'))).toEqual(['a']) }
+    } finally { setRequestResponse(false); await updateConfig({ experimental: {} } as never) }
   })
 })
