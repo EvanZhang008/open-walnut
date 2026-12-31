@@ -87,12 +87,12 @@ for (const w of WIDTHS) for (const v of VIEWS) for (const [y, way] of WAYS.entri
     await page.reload()
     c = await open()
     await expect(c.getByText(DONE).first()).toBeVisible({ timeout: 30_000 })
-    await expect.poll(() => chosen(c), { timeout: 15_000 }).toEqual(['Chose In May'])
     await shot('3-after-a-reload')
-    // The line opened: every option marked as the pick, on whichever asking.
+    // The line of what is handled, opened: the one choice it names, and every option marked as the pick, on whichever asking.
     for (const fold of await c.getByTestId('org-request-read').filter({ visible: true }).all()) if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.click()
     const marked = async () => [...new Set(await c.locator('[data-testid="org-answer-option"][data-chosen]').filter({ visible: true }).allInnerTexts())].map((x) => x.split('\n')[0])
     await expect.poll(marked, { timeout: 15_000 }).toEqual(['In May'])
+    await expect.poll(() => chosen(c), { timeout: 15_000 }).toEqual(['Chose In May'])
     await shot('4-opened')
   })
 }
