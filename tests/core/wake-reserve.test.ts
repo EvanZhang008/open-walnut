@@ -16,7 +16,7 @@ import {
 } from '../../src/core/wake-reserve.js';
 import { MinuteCollector } from '../../src/core/health-monitor/collect.js';
 import { BUILTIN_ALARMS } from '../../src/core/health-monitor/alarms.js';
-import { localDiskLow } from '../../src/core/task-dir-sweep.js';
+import { localDiskLow, localUnderFreeTarget } from '../../src/core/task-dir-sweep.js';
 import type { BatteryReading } from '../../src/core/battery.js';
 import {
   CRITICAL_MIN_AVAIL_BYTES, isDiskWriteBlocked, resetDiskWatermarkForTest, startDiskWatermarkMonitor,
@@ -190,6 +190,22 @@ describe('a whole empty battery', () => {
     expect(mac.pieces).toEqual([]);
   });
 
+  it('enough free just after the wake, then little: still given back at once', async () => {
+    const mac = new FakeMac(70 * GiB);
+    const r = mac.reserve();
+    await r.look(mac.look());
+    mac.image += 47 * GiB;
+    mac.now += 3600_000;
+    mac.woke = mac.now;
+    mac.now += 2_000;
+    await r.look(mac.look()); // 15 GiB free
+    expect(mac.pieces.length).toBe(PIECES);
+    mac.swapped = 11 * GiB;
+    mac.now += 5_000;
+    await r.look(mac.look());
+    expect(mac.pieces).toEqual([]);
+  });
+
   it('a server that starts again finds the pieces and gives them back once charging', async () => {
     const mac = new FakeMac(31 * GiB);
     await mac.reserve().look(mac.look());
@@ -263,7 +279,8 @@ describe('a whole empty battery', () => {
 });
 
 describe('under the real disk monitor', () => {
-  it('taken by a look, kept through the sleep, given back by the look the wake brings; no write is refused', async () => {
+  // The sleep comes between two looks, or in the middle of one: read before it, handed over after it.
+  it.each([false, true])('taken by a look, kept through the sleep, given back by the look the wake brings; no write is refused (sleep inside a look: %s)', async (inside) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     const mac = new FakeMac(31.4 * GiB);
     let mono = 0;
@@ -271,8 +288,14 @@ describe('under the real disk monitor', () => {
     __resetSleepLedgerForTest({ now: () => mac.now, monoNow: () => mono });
     resetDiskWatermarkForTest();
     const bsize = 4096;
-    _setStatfsForTest(async () => ({ bsize, blocks: FakeMac.DISK / bsize, bfree: Math.floor(mac.free() / bsize), bavail: Math.floor(mac.free() / bsize) }));
-    _setHibernationImageReaderForTest(async () => mac.image);
+    let sleepNow = false;
+    let frozenImage: number | null = null;
+    _setStatfsForTest(async () => {
+      const free = Math.floor(mac.free() / bsize);
+      if (sleepNow) { sleepNow = false; frozenImage = mac.image; mac.hibernate(); vi.setSystemTime(mac.now); }
+      return { bsize, blocks: FakeMac.DISK / bsize, bfree: free, bavail: free };
+    });
+    _setHibernationImageReaderForTest(async () => { const i = frozenImage ?? mac.image; frozenImage = null; return i; });
     const reserve = createWakeReserve({
       files: { list: async () => [...mac.pieces], take: async () => { mac.pieces.push(`p${mac.pieces.length}`); }, remove: async (f) => { mac.pieces = mac.pieces.filter((p) => p !== f); } },
       battery: async () => mac.battery, enabled: async () => true, free: async () => mac.free(), memory: MEMORY, now: () => mac.now,
@@ -284,8 +307,12 @@ describe('under the real disk monitor', () => {
       expect(mac.pieces.length).toBe(PIECES);
       await advance(20_000);
       mac.battery = batt(1);
-      mac.hibernate(); // the wall clock moves an hour, the monotonic one and the timers do not
-      expect(mac.free()).toBeLessThan(1 * GiB);
+      if (inside) {
+        sleepNow = true;
+        await advance(60_000);
+        expect(sleepNow).toBe(false);
+      } else mac.hibernate(); // the wall clock moves an hour, the monotonic one and the timers do not
+      if (!inside) expect(mac.free()).toBeLessThan(1 * GiB);
       await advance(3_000);
       expect(mac.pieces).toEqual([]);
       expect(mac.free()).toBeGreaterThan(CRITICAL_MIN_AVAIL_BYTES);
@@ -307,8 +334,10 @@ describe('the room counts as free where low free space is judged', () => {
     try {
       expect(await heldRoomBytes(root, dir, 'darwin')).toBe(0);
       await fsp.mkdir(dir);
-      for (const n of ['room-0.bin', 'room-1.bin', 'notes.txt']) await fsp.writeFile(path.join(dir, n), '');
-      expect(await heldRoomBytes(root, dir, 'darwin')).toBe(2 * PIECE_BYTES);
+      for (const n of ['room-0.bin', 'room-1.bin', 'notes.txt']) await fsp.writeFile(path.join(dir, n), Buffer.alloc(1 << 20, 1));
+      await fsp.writeFile(path.join(dir, 'room-2.bin'), ''); // a take cut short: no space
+      expect(await heldRoomBytes(root, dir, 'darwin')).toBeGreaterThanOrEqual(2 << 20);
+      expect(await heldRoomBytes(root, dir, 'darwin')).toBeLessThan(3 << 20);
       expect(await heldRoomBytes(root, dir, 'linux')).toBe(0);
       expect(await heldRoomBytes('/proc', dir, 'darwin')).toBe(0); // another disk
     } finally {
@@ -331,6 +360,9 @@ describe('the room counts as free where low free space is judged', () => {
     expect(v['disk.used_pct']).toBeCloseTo(((460 - 34) / 460) * 100, 1);
     expect(await localDiskLow(statfs, async () => false, async () => 0)).toBe(true);
     expect(await localDiskLow(statfs, async () => false, heldRoom)).toBe(false);
+    const everyday = async () => ({ bsize, blocks: (460 * GiB) / bsize, bavail: (40 * GiB) / bsize });
+    expect(await localUnderFreeTarget(everyday, async () => 0)).toBe(true);
+    expect(await localUnderFreeTarget(everyday, heldRoom)).toBe(false);
   });
 });
 

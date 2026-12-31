@@ -73,7 +73,7 @@ export interface ReserveInput {
   imageOut: boolean;
   /** This machine keeps a hibernation image on the same disk. */
   hibernates: boolean;
-  /** The Mac woke since free space was last seen over releaseFreeBytes(). */
+  /** The Mac woke since free space was last seen over releaseFreeBytes() with no image out. */
   wokeSince: boolean;
   /** Milliseconds since the last release; null: none. */
   sinceRelease: number | null;
@@ -181,7 +181,9 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
   };
 
   const judge = async (l: WatermarkLook): Promise<void> => {
-    if (l.availBytes >= releaseFreeBytes(deps.memory)) ampleAt = l.at;
+    // Not while an image is out: enough free just after the wake may be gone seconds later, to the
+    // same wake.
+    if (l.imageCreditBytes === 0 && l.availBytes >= releaseFreeBytes(deps.memory)) ampleAt = l.at;
     try {
       held ??= await deps.files.list();
       const enabled = await deps.enabled();
@@ -270,7 +272,9 @@ export async function heldRoomBytes(at: string, dir = roomDir(), platform: strin
     if (pieces.length === 0) return 0;
     // The volumes of one APFS container report the same blocks and share their free space.
     const [a, b] = await Promise.all([fsp.statfs(at), fsp.statfs(dir)]);
-    return a.blocks === b.blocks && a.bsize === b.bsize ? pieces.length * PIECE_BYTES : 0;
+    if (a.blocks !== b.blocks || a.bsize !== b.bsize) return 0;
+    // What they take, not their number: one may be on its way in, or left empty by a take cut short.
+    return (await Promise.all(pieces.map((f) => fsp.stat(f)))).reduce((sum, s) => sum + s.blocks * 512, 0);
   } catch {
     return 0;
   }
