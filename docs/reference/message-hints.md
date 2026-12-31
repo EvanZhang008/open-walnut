@@ -191,8 +191,8 @@ send (`hint-send.ts sentFromRequested`; a client's own ask of the kind is droppe
 to a person's line that reached it without one (`withSentFromNet`, which also guards a new send
 path), and a thread reply keeps its app on its delivery for the send after the gather window
 (replies from two apps gathered in one message name none). How a phone send's words were entered:
-voice mode, the app's own `input` field (docs/reference/api-v1.md), else `dictated` when they are a
-take this server transcribed in the last 15 minutes (`stt/learn-from-sends.ts recentlyDictated`),
+voice mode, the app's own `input` field (docs/reference/api-v1.md), else `dictated` when they are,
+letter for letter, a take this server transcribed in the last 15 minutes (`stt/learn-from-sends.ts sentDictation`),
 else nothing is claimed. task_history and the transcript read it back as the row's `sentFrom`
 (`{ client, input? }`). Limits: the system keyboard's own dictation reads as typed on the web; a
 phone take transcribed on the companion while its send went to the Mac is not matched; a send the
