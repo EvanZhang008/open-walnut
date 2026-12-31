@@ -52,7 +52,7 @@ const PLAIN_READS: Record<string, number> = {
   'core/human-inbox/complete-archive.ts': 1,
   'core/human-inbox/item-ledger.ts': 1,
   'core/notifications/companion-feed.ts': 1,
-  'core/notifications/store.ts': 3,
+  'core/notifications/store.ts': 2,
   'core/observability/incidents.ts': 1,
   'core/org/held-threads.ts': 2,
   'core/org/morning-report.ts': 1,
