@@ -1,6 +1,6 @@
 /** What voice mode takes as missed, and when it takes the turn as over (web/src/voice/running-texts.ts). */
 import { describe, expect, it } from 'vitest'
-import { liveTexts, sentWords, transcriptTexts } from '../../../web/src/voice/running-texts'
+import { liveTexts, sentMessage, transcriptTexts } from '../../../web/src/voice/running-texts'
 import type { StreamSnapshot } from '../../../web/src/cache/session-cache'
 import type { SessionHistoryMessage } from '../../../web/src/types/session'
 
@@ -9,7 +9,7 @@ const row = (role: 'user' | 'assistant', text: string, s: number, more: Partial<
   ({ role, text, timestamp: new Date(T + s * 1000).toISOString(), ...(role === 'assistant' ? { msgId: `m${s}` } : {}), ...more })
 const restarted = (turnOver?: true): StreamSnapshot => ({ blocks: [], isStreaming: false, ...(turnOver ? { turnOver } : {}) })
 const tool = { tools: [{ name: 'Bash', input: {} }] } as unknown as Partial<SessionHistoryMessage>
-const sent = sentWords('How is it going?', T, null)
+const sent = sentMessage('u1', T, null)
 
 describe('running texts', () => {
   it('a turn that ended during a restart: its answer, and it is over', () => {
@@ -28,10 +28,17 @@ describe('running texts', () => {
     expect(transcriptTexts(restarted(true), rows, sent).over).toBe(false)
   })
 
-  it('the same words said before are not this message, however soon', () => {
-    const again = sentWords('How is it going?', T + 30_000, sent)
+  it('the line of its id is this message, whatever its words and time', () => {
+    const rows = [row('user', 'Go on.', 1, { msgId: 'u1' }), row('assistant', 'First.', 5), row('user', 'Go on.', 31, { msgId: 'x', mergedUuids: ['u2'] }), row('assistant', 'Second.', 35)]
+    expect(transcriptTexts(restarted(true), rows, sentMessage('u2', T + 3_600_000, sent))).toMatchObject({ ours: true, texts: [{ text: 'Second.' }] })
+    expect(transcriptTexts(restarted(true), rows, sent).texts.map((t) => t.text)).toEqual(['First.', 'Second.'])
+  })
+
+  it('with no line of its id, only one the person sent since is this message', () => {
+    const again = sentMessage('u2', T + 30_000, sent)
     const rows = [row('user', 'How is it going?', 1), row('assistant', 'All done.', 5)]
     expect(transcriptTexts(restarted(true), rows, again).ours).toBe(false)
+    expect(transcriptTexts(restarted(true), [...rows, row('user', 'A skill.', 30, { injected: true })], again).ours).toBe(false)
     expect(transcriptTexts(restarted(true), [...rows, row('user', 'How is it going?', 31), row('assistant', 'Still done.', 35)], again))
       .toMatchObject({ ours: true, texts: [{ text: 'Still done.' }] })
     expect(transcriptTexts(restarted(true), [row('user', 'How is it going?', -3_600), row('assistant', 'An hour ago.', -3_500)], sent).ours).toBe(false)

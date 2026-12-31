@@ -6,6 +6,7 @@ import { fetchSessionHistory } from '../api/sessions';
 import { wsClient } from '../api/ws';
 import type { StreamSnapshot } from '../cache/session-cache';
 import type { SessionHistoryMessage } from '../types/session';
+import { sendUuidsOfRow } from '../utils/send-uuids';
 import type { RunningTexts } from './voice-answer';
 
 /** The page's clock and the session's host may differ by this much. */
@@ -14,19 +15,22 @@ const CLOCKS_APART_MS = 60_000;
 const ASKED_FOR_MS = 3_000;
 const HISTORY_TAIL = 40;
 
-/** The message sent last; `since`: no line older than this is it. */
-export interface SentWords { text: string; at: number; since: number }
+/** The message sent last: the id it went under (none on a page with no secure random), and when. `since`: no line older than this is it. */
+export interface SentMessage { id?: string; at: number; since: number }
 
-/** The same words may be said again ("go on"): then only a line nearer to this send than to the one before is it. */
-export function sentWords(text: string, at: number, before: SentWords | null): SentWords | null {
-  const words = text.trim();
-  if (!words) return null;
-  const again = !!before && before.text.includes(words);
-  return { text: words, at, since: at - (again ? Math.min(CLOCKS_APART_MS, (at - before.at) / 2) : CLOCKS_APART_MS) };
+/** A line nearer to the send before than to this one is not this one. */
+export function sentMessage(id: string | undefined, at: number, before: SentMessage | null): SentMessage {
+  return { ...(id ? { id } : {}), at, since: at - (before ? Math.min(CLOCKS_APART_MS, (at - before.at) / 2) : CLOCKS_APART_MS) };
+}
+
+/** Where the transcript holds the message: the line of its id; with no line of that id, the first one the person sent since. */
+function rowOf(messages: readonly SessionHistoryMessage[], sent: SentMessage): number {
+  const own = sent.id ? messages.findIndex((m) => sendUuidsOfRow(m).includes(sent.id!)) : -1;
+  return own >= 0 ? own : messages.findIndex((m) => m.role === 'user' && !m.injected && Date.parse(m.timestamp) >= sent.since);
 }
 
 /** The session's messages as they stand now: the server's stream of a running turn, else the transcript. */
-export async function runningTexts(sessionId: string, sent: SentWords | null): Promise<RunningTexts> {
+export async function runningTexts(sessionId: string, sent: SentMessage | null): Promise<RunningTexts> {
   const snapshot = await inTime(wsClient.sendRpc<StreamSnapshot | null>('session:stream-subscribe', { sessionId }));
   // raw: the words as they streamed, so what was read of a message is found in them.
   return liveTexts(snapshot)
@@ -43,8 +47,8 @@ export function liveTexts(snapshot: StreamSnapshot | null): RunningTexts | null 
   return texts.length && snapshot?.isStreaming ? { texts, over: false } : null;
 }
 
-export function transcriptTexts(snapshot: StreamSnapshot | null, messages: readonly SessionHistoryMessage[], sent: SentWords | null): RunningTexts {
-  const at = sent ? messages.map((m) => m.role === 'user' && m.text.includes(sent.text) && !(Date.parse(m.timestamp) < sent.since)).lastIndexOf(true) : -1;
+export function transcriptTexts(snapshot: StreamSnapshot | null, messages: readonly SessionHistoryMessage[], sent: SentMessage | null): RunningTexts {
+  const at = sent ? rowOf(messages, sent) : -1;
   const texts = messages.slice(at + 1).flatMap((m) => {
     const text = m.rawText ?? m.text;
     return m.role === 'assistant' && !m.cliError && text ? [{ msgId: m.msgId, text }] : [];

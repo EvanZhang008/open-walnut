@@ -264,7 +264,8 @@ function TaskReply({ task, line, rowState, reply, onChange }: { task: Task; line
   const last = useLastMessage(sessionId, asked.length > 1 || lastWordsKnown(task));
   const lastMessage = last.text;
   const flat = (t: string) => t.replace(/\s+/g, ' ').trim();
-  const withLast = !!lastMessage && !asked.some((a) => flat(a).includes(flat(lastMessage).slice(0, 60)));
+  // Left out only when a line above it is that very message: words it shares with one prove nothing.
+  const withLast = !!lastMessage && !asked.some((a) => flat(a) === flat(lastMessage));
   const said = withLast ? [...asked, lastMessage] : asked;
   // Each line's recorded writer; the fetched message's is the session it was read from.
   const saidSources: AgentTextSource[] = withLast ? [...askedLines.map((l) => l.source), { sessionId: last.sessionId }] : askedLines.map((l) => l.source);

@@ -48,7 +48,7 @@ import type { Take } from '../voice/take-recorder';
 import { TakeSound } from '../voice/take-sound';
 import { noteReadAloud } from '../voice/read-aloud-rows';
 import { VoiceAnswer } from '../voice/voice-answer';
-import { runningTexts, sentWords, type SentWords } from '../voice/running-texts';
+import { runningTexts, sentMessage, type SentMessage } from '../voice/running-texts';
 import { AnswerDuck, DUCK_OPTIONS } from '../voice/answer-duck';
 import { VoiceSpeaker, type Reading, type SpeakOutcome } from '../voice/voice-speaker';
 import { takeUpUnheard, unheardTakes, VOICE_SURFACE, type Unheard } from '../voice/unheard-takes';
@@ -292,8 +292,8 @@ export function useVoiceConversation(
   const stateRef = useRef<VoiceState | null>(null);
   /** The rest of this answer will not be read: what is still queued of it does not take the note away. */
   const lostRef = useRef(false);
-  /** The words sent last: what follows them in the transcript answers them. */
-  const sentRef = useRef<SentWords | null>(null);
+  /** The message sent last: what follows them in the transcript answers them. */
+  const sentRef = useRef<SentMessage | null>(null);
   const ctxRef = useRef<AudioContext | null>(null);
   const micRef = useRef<VoiceMic | null>(null);
   const speakerRef = useRef<VoiceSpeaker | null>(null);
@@ -973,12 +973,12 @@ export function useVoiceConversation(
         // Its status names the local voice once the server has checked it: a conversation opened before that asks for it from the next answer on.
         void warmUpVoice().then((status) => { if (genRef.current === gen) speakerRef.current?.localVoiceNow(status); }, () => {});
         lostRef.current = false;
-        sentRef.current = sentWords(effect.text, Date.now(), sentRef.current);
         setEngineNote(withoutReadingNote);
         const takeBack = answer().sent((turn) => speakerRef.current?.reopen(turn) ?? false);
         // What is read from here on answers these words: a stop word still with the speech engine was said over another answer.
         newAnswer();
         const userUuid = newUserUuid();
+        sentRef.current = sentMessage(userUuid, Date.now(), sentRef.current);
         const sessionId = sessionRef.current;
         const sendNow = () => sendRef.current(effect.text, userUuid);
         // The take these words came from, when they were heard ahead of its recording being kept.
