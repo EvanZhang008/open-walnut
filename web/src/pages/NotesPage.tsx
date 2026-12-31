@@ -1215,8 +1215,8 @@ export function NotesPage() {
   );
 
   // The open note's Open in new window: the last key of the note's header row, in its flow
-  // (MarkdownEditorPanel headerEnd). It once floated over the row (position: absolute) and was
-  // drawn over the time (2026-11-29, the user's screenshot).
+  // (MarkdownEditorPanel headerEnd). It must not float over the row (position: absolute), because
+  // it would then be drawn over the time.
   const popOutButton = activeNotePath ? (
     <button
       type="button"

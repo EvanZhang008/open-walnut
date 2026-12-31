@@ -366,8 +366,8 @@ export function OrgPage() {
   // (the lock always shows for the node it belongs to; homeLocksFor). One taken off
   // here (its lock or its ×) leaves this page only, never Home's lock, until Home's lock button is pressed on it
   // again (releaseHomeTakeoff).
-  // Never pruned on what a mount reads (2026-11-15: a stale read of Home's strip dropped the user's
-  // taking-off, and the panel stood beside the node again): it lapses only on Home's lock button.
+  // Never pruned on what a mount reads: a stale read of Home's strip would drop a taking-off, and the
+  // panel would stand beside the node again. It lapses only on Home's lock button.
   const [homeOff, setHomeOff] = usePageView<string[]>('org', HOME_OFF_VIEW, [], isStringArray);
   const rowKeyOf = useMemo(() => taskRowKey(channels.main, channels.rows), [channels.main, channels.rows]);
   // Only where they fit beside the chat: a window that lays side panels over the node never covers its

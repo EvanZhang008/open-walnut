@@ -1,9 +1,9 @@
 /* ── A session's chat scrolls behind its glass chrome, at both ends ──
-   2026-11-23, the user, of a session in the Mac app: the text should pass behind
-   the glass, the composer must not cover it at rest, and scrolling must never
-   show a hard dividing line. Before, the transcript stopped dead at a hard edge
-   right above the composer, Tree Mode's path bar was an opaque band with a 1px
-   rule under it, and the threads line above the chat sat in a blank band.
+   The text passes behind the glass, the composer does not cover it at rest, and
+   scrolling never shows a hard dividing line. The in-flow layout cannot do this:
+   its transcript stops at a hard edge right above the composer, Tree Mode's path
+   bar is an opaque band with a 1px rule under it, and the threads line above the
+   chat sits in a blank band.
 
    The parts, each measured into a variable the transcript pads by:
    - the header (absolute, --sp-header-h on the panel; globals.css G4 pass);
@@ -15,19 +15,18 @@
      its timeline, SessionPanel useHeightVar): the body reaches under it by a negative bottom
      margin, the transcript pads its end by the same height.
 
-   The scrollbar keeps the 2026-09-18 rule ("the scroll bar must not run on below
-   it and make people think there is more"): its track starts where the top
+   The scrollbar must not run on below the last row, which would suggest that
+   there is more to read: its track starts where the top
    chrome ends and stops where the composer starts, so scrolled to the end the
    thumb's end is the last row's end. Unmeasured, every variable is 0 and the
    layout is the in-flow one. Pinned by composer-in-flow-helpers.ts and
    session-scroll-glass.spec.ts.
 
-   Experiment chat_glass_edges (src/core/experimental.ts; 2026-11-23, the user,
-   after a before/after page: "why? I want the glass feeling why not"): every
+   Experiment chat_glass_edges (src/core/experimental.ts): every
    rule below applies only to a panel with .is-glass-chat, which SessionPanel
    sets while the switch is on (never on a phone layer). Off, nothing here
    matches, the variables stay unset, and the chat is the in-flow layout with
-   opaque chrome it always was. */
+   opaque chrome. */
 
 :root {
   /* The bands' glass is the one legible recipe (overlay-glass.css, its floors

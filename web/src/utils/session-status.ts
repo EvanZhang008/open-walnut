@@ -126,8 +126,8 @@ export const NOT_STARTED_LABEL = 'Not started';
 export const LIMITED_LABEL = 'Limited';
 
 /**
- * The words for a PHASE, in the user's status names (2026-11-03, the user's call: no surface he reads
- * shows a phase name such as "Need Action" or "In Progress"). THE one phase-to-words map of the web:
+ * The words for a PHASE, in the user status names, so that no user-facing surface shows a phase name
+ * such as "Need Action" or "In Progress". THE one phase-to-words map of the web:
  * filters and the phase menu show these and still store and send the phase itself. A spot that shows
  * the state of one task and holds the task reads `taskStatusLabel` instead, which weighs its real
  * user status. Guard: tests/web/no-phase-words-on-user-surfaces.test.ts.

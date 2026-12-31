@@ -48,11 +48,11 @@ export interface UseTaskSearchReturn {
 // HTTP request. Debouncing in the input component left a window where an
 // older response could be accepted under newly typed text.
 //
-// Two-lane timing (2026-08-26, user request): the QUICK lane (client-side
+// Two-lane timing: the QUICK lane (client-side
 // title/project/tag substring matching in TodoPanel) reacts to every keystroke
 // at deferred render priority, so typing gets instant feedback with no HTTP
 // involved. This debounce gates only the SERVER (semantic) lane, which refines
-// the quick results when the user pauses — firing it faster than a typing
+// the quick results when typing pauses: firing it faster than a typing
 // pause just wastes requests and churns the list mid-word.
 /** The pause before the server request: Home and an agent's Threads view (org/useThreadsViewSearch.ts). */
 export const SEARCH_DEBOUNCE_MS = 500;

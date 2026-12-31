@@ -1,7 +1,7 @@
-/* ── How the session chat reads (2026-11-21, the UI audit of the user's own chats) ──────────
+/* ── How the session chat reads ──────────
    The timeline and the composer use the panel's width with its plain gutter. There is no
-   centred reading column: the user, 2026-11-22, on a 496 px column with the composer under
-   it, by voice: "why did you make the margins around it so big"; it was never agreed with him. This file keeps the type scale, the reply's line and the scroll stops;
+   centred reading column: a narrow one leaves large empty margins beside the text and the
+   composer. This file keeps the type scale, the reply's line and the scroll stops;
    the turn line and the cut-row cue live with the rows (step-rows.css).
    tests/e2e/browser/chat-reading.spec.ts measures it. */
 

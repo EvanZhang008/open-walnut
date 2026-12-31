@@ -1,9 +1,9 @@
-/* A card his Acknowledge greyed in place (experiment threads_ack_stays, components/org/ack-stay.ts):
+/* A card that Acknowledge greyed in place (experiment threads_ack_stays, components/org/ack-stay.ts):
    it keeps its size and place, and its words stay readable on a grey ground. Ground and words are set
    each on their own, never one see-through layer over the card, so the words keep 4.5:1 or more on
    the ground in both themes (tests/e2e/browser/thread-ack-stays.spec.ts reads it) and still read as
    greyed. Its own controls give their place to "Acknowledged" with their room kept: nothing moves.
-   A box he acknowledged while its card stays for him ([data-ack-stay-box], stay-label.tsx useBoxStay)
+   A box acknowledged while its card stays ([data-ack-stay-box], stay-label.tsx useBoxStay)
    takes the same look inside its card. */
 /* The stay's greys are named on every card, so a card greyed whole, a greyed box and the header of a
    card whose boxes are all greyed (its dot, below) read the same ones. */
@@ -65,18 +65,18 @@ html .wn-notice.wn-notice.is-stay.is-stay { background: var(--ack-stay-ground); 
   border-color: var(--ack-stay-line) !important;
   box-shadow: none !important;
 }
-/* The field he can still type in keeps its own look whole: its ground, its words, its mic and send. The grey took
-   the grounds in it too, so the box melted into the card and the mic's level bars, drawn as grounds, were gone while
-   it recorded (2026-12-23, the user). On the grey it takes the ground a field on a grey card has (input-box.css). */
+/* A field that still takes typing keeps its own look whole: its ground, its words, its mic and send. If the grey took
+   the grounds in it too, the box would melt into the card and the mic's level bars, drawn as grounds, would vanish
+   while it records. On the grey it takes the ground a field on a grey card has (input-box.css). */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) [data-stay-live] .chat-input-container {
   --input-fill: var(--input-fill-on-ground);
   --input-edge: var(--input-edge-shown);
   color: var(--fg);
 }
-/* A key the stay turned off wears the off look at his press, with no fade of its own (buttons.css .btn fades 0.12 s):
-   the card greys at once, and a key still fading beside it looks like one he could press (2026-12-23, Add description). */
+/* A key the stay turned off wears the off look at the press, with no fade of its own (buttons.css .btn fades 0.12 s):
+   the card greys at once, and a key still fading beside it looks like one that can be pressed. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .btn[aria-disabled='true'] { transition: none; }
-/* "Undone", once his Undo put the card back live: a status a screen reader hears where the label stood,
+/* "Undone", once Undo put the card back live: a status a screen reader hears where the label stood,
    nothing drawn (D4: no word in sight, no key moves). */
 .thread-stay-undone {
   position: absolute;

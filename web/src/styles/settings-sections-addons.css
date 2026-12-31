@@ -127,7 +127,7 @@
 /* Usage summary: three equal numbers, 20px/600 tabular, muted label below. A figure is the reading,
    so it is never cut: the row goes to two columns where the figures would not fit
    (usage-breakdown.css), and a figure wider than its column still wraps rather than ending in
-   an ellipsis (2026-11-26: "$15,..." on every card at a 390px phone). The row's width is read
+   an ellipsis, which would hide digits on a narrow phone. The row's width is read
    from its settings group, already a size container (`sgroup`, settings-rows.css). */
 .settings-addons-stats {
   display: grid;

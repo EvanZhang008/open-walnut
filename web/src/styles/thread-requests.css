@@ -25,7 +25,7 @@
 @property --name-full { syntax: '*'; inherits: false; }
 :is(.org-request-title, .thread-time-head)[data-one-line] { box-sizing: border-box; min-height: var(--name-full); }
 .org-request-title[data-one-line] :is(.org-request-head, .wn-disclosure-label) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* It leaves with the last line of its words: over the rows of keys under them it named nothing he could still read (2026-12-26). A pinned
+/* It leaves with the last line of its words: over the rows of keys under them it would name nothing still in sight. A pinned
    thing stops where its own margin meets its box's end; the row after it gives the margin back, so nothing stands elsewhere. */
 .org-thread-box > .org-request-title:not(:last-child) { margin-bottom: var(--name-leaves); }
 .org-thread-box > .org-request-title + :is(.org-request-about, .org-request-asked, .org-request-decision) { margin-top: calc(-1 * var(--name-leaves)); }
@@ -93,9 +93,9 @@
 /* The card has no padding of its own, so the pinned row's room (thread-keys-below.css) is given back whole, and its last words' own space with it. */
 .org-thread.is-keys-below .org-thread-box.is-request > .org-thread-box-last { margin: 0 0 calc(-10px - var(--foot-under)); }
 .org-thread.is-keys-below .org-thread-box.is-request > .org-thread-entry-meta { margin-inline: 0; padding: 0 10px 0 var(--request-edge); }
-/* As tall as a key, with one in it or its menu alone: the Acknowledge of a lone answer goes to that answer's row once its reply has an id, and the row gave up 4 px on cards he did not press. */
+/* As tall as a key, with one in it or its menu alone: the Acknowledge of a lone answer goes to that answer's row once its reply has an id, and without this the row would give up 4 px on cards nobody pressed. */
 .org-thread.is-keys-below .org-thread-box.is-request > .org-thread-entry-meta > .org-thread-box-end { min-height: 28px; }
-/* Under the field, the room his words take more as a message with their time: sending them moves nothing below, on a card and in an item of its own (Time by conversation: 2026-12-25, 26 px). */
+/* Under the field, the room his words take more as a message with their time: sending them moves nothing below, on a card and in an item of its own (Time by conversation): 26 px. */
 :is(.org-thread.is-keys-below, .thread-time-item) .org-thread-box.is-request > .org-thread-box-reply { margin: 2px var(--request-edge, 0px) 26px; }
 
 /* --- a decision is a message of its Request, by its time, with choices under its words: no box in the box. */
@@ -103,7 +103,7 @@
 :is(.org-thread, .thread-time-item) .org-request-decision > .org-thread-box.org-thread-box.is-decision { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 
 /* As wide as its last row, whose ends reach the Request's edges, so the grey of one he answered is one width; and clear of the Request's
-   own last row, which comes up over what stands above it: it cut the keys of that row in half (2026-12-29). */
+   own last row, which comes up over what stands above it and would cut the keys of that row in half. */
 .org-thread.is-keys-below:not(.thread-light) .org-request-decision { margin-inline: 0; }
 .org-thread.is-keys-below:not(.thread-light) .org-request-decision > .org-thread-box.org-thread-box.is-decision { padding-inline: var(--request-edge, 0px); }
 .org-thread.is-keys-below:not(.thread-light) .org-thread-box.is-request > .org-request-decision + .org-thread-box-last { margin-bottom: calc(0px - var(--foot-under)); }
@@ -119,7 +119,7 @@
 .org-request-title[data-open] .wn-disclosure-chevron { position: absolute; inset-inline-start: 3px; top: 17px; }
 .org-request-title[data-open] .org-request-state { min-width: 104px; line-height: 22px; }
 .org-request-line-key .org-request-state { min-width: 0; line-height: 20px; font-weight: 400; }
-/* One he opened stands where its line stood: with the gap back over it, its name went 10 px down under his pointer (2026-12-26). */
+/* One he opened stands where its line stood: with the gap back over it, its name would go 10 px down under the pointer. */
 .org-thread-boxes > .is-line + :is(.is-line, [data-opened]) { margin-top: -10px; }
 /* An open line of what he is done with says in a word that it closes. */
 .org-request-collapse { flex: none; margin-inline-start: 12px; font-size: var(--font-size-sm); line-height: 20px; font-weight: 400; color: var(--accent); white-space: nowrap; }
@@ -127,7 +127,7 @@
 :is(.org-request-earlier, .light-handled-key) .org-request-collapse { margin-inline-start: 8px; line-height: inherit; }
 .org-request-fold { min-width: 0; }
 .org-request-fold-key { width: 100%; margin: 0; min-height: 32px; padding: 6px var(--request-edge); font-size: var(--font-size-md); line-height: 20px; font-weight: 500; color: var(--fg-muted); text-align: start; border-radius: var(--radius-sm); } /* shape: a whole row that folds, not a key */
-/* One line at every width, whatever he said or chose in it (2026-12-28, the user, over eight lines of his own replies on a folded row: "why so verbose"): its name first, then what stands at its end, cut where the row ends. */
+/* One line at every width, however long the replies or choices in it, so a folded row stays short: its name first, then what stands at its end, cut where the row ends. */
 .org-request-fold-key > .wn-disclosure-label { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .org-request-fold-key > .org-request-state { min-width: 0; max-width: 50%; margin-inline: auto 0; padding-inline-start: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 20px; }
 .org-request-title:not([data-open]) > .org-request-line-key > .org-request-state { max-width: 50%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -135,7 +135,7 @@
 .org-request-fold-key.is-answered > .wn-disclosure-label { flex: 1; }
 /* Open, it is the question whole over what asked it. */
 .org-request-fold[data-open] > .is-answered > .wn-disclosure-label { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
-/* An item of the Time view has its edge on itself; with none named here the row's width was void, and its time stood against its name. */
+/* An item of the Time view has its edge on itself; with none named here the row's width would be void, and its time would stand against its name. */
 .thread-time-item .org-request-fold { --request-edge: 0px; }
 .org-request-fold > .org-thread-boxes { margin-top: 8px; }
 /* Inside a Request: as wide as its box, over the edges of the words. */

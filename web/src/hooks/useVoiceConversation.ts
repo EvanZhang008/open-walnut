@@ -21,7 +21,7 @@
  * With the experiment `voice_answer_dip`, the answer read through such a mic turns itself
  * down for a moment when the mic hears the beginning of something (voice/answer-duck.ts).
  *
- * What the person said is never dropped (2026-12-20, the user: "my voice was lost too"). A take
+ * What the person said is never dropped, since speech that is lost cannot be recovered. A take
  * that ends without becoming a message (an answer begins over soft words, a sound over an answer
  * is taken for a noise, a quiet minute, the conversation closes) is dropped only when nothing in
  * it was over the room. Otherwise it is heard aside (`hearAside`): its words wait over the

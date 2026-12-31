@@ -217,10 +217,9 @@
   to { transform: translateX(250%); }
 }
 /* Sent, no answer text yet (neutral marks): the same solid line and sweep as the scan, in
-   the waiting amber, until the first words arrive (2026-11-22, the user: "some kind of hard
-   line but smoothly highlight from left to right like what we have for claude code is
-   working"; it was a dashed line that breathed). On a light page a dark amber line with a
-   light band: a pale line with a dark band read too faint there. */
+   the waiting amber, until the first words arrive. A solid line with a smooth left to right
+   highlight matches the working state, so both read as activity. On a light page a dark
+   amber line with a light band: a pale line with a dark band reads too faint there. */
 .thread-wait-line {
   --live-base: hsl(38 90% 34% / 0.85);
   /* The glint is the line's own amber, lit: no colour of its own to keep in step. */

@@ -1,8 +1,8 @@
 /* One input box (.claude/skills/walnut-ui-requirements/standard.md, "Inputs").
  *
- * All message boxes share one design, rounded but never an oval. Before it (2026-11-21) a Threads
- * card's reply box was an oval, and each composer had its own corner (8, 10, 12, 14 or 20 px), its
- * own mic (24, 28 or a 34 x 28 oval) and its own send (an ink circle, a blue circle, a text button).
+ * All message boxes share one design, rounded but never an oval. No composer sets its own corner,
+ * mic or send: separate values drift apart, and the same control then looks different from one
+ * place to the next.
  *
  * Every box a person types a message in carries `wn-input` (ChatInput, AnswerBox, the side
  * comment card's box), and this file alone gives it its corner, edge, fill, one-line height and
@@ -16,14 +16,11 @@
  * Guard: tests/web/ui-standard-ratchet.test.ts (restyledInput, restyledField).
  */
 :root {
-  /* 12 px: rounded, never an oval pill. 2026-11-21 the user called the Threads pill box ugly;
-     2026-11-22 he asked why the 8 px corners and square keys replaced the round look he had. */
-  /* 20 px, the session card's corner before 2026-11-21: on 2026-11-22 the user found 12 px still
-     square next to the round box he had. A one-line box takes 12 px (is-line, below): 20 px on one
-     line is the oval pill he called ugly on 2026-11-21. */
+  /* 20 px: a box of several lines reads as round, where 12 px or less looks square at that height.
+     A one-line box takes 12 px (is-line, below): 20 px on one line makes an oval pill. */
   --input-radius: 20px;
-  /* A one-line field's corner, about a third of its height, so no field reads as a pill (review,
-     2026-11-22: 12 px on a 28 px field did): 10 px at 34 px, 8 px small, 12 px on a phone. */
+  /* A one-line field's corner, about a third of its height, so no field reads as a pill
+     (12 px on a 28 px field does): 10 px at 34 px, 8 px small, 12 px on a phone. */
   --field-radius: 10px;
   --field-radius-sm: var(--radius-sm);
   --input-line: 34px;                 /* one line, its 1 px edges included: a button's height */

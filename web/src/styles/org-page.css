@@ -204,7 +204,7 @@
 .org-page.is-phone .org-router-settings-head { padding: 8px 12px; }
 /* The node's width, so its header lays out by the column it has, not the window. */
 .org-detail { flex: 1; min-height: 0; display: flex; flex-direction: column; container: org-detail / inline-size; }
-/* One row on the avatar's centre line (2026-11-23, the user's pick of the header's layouts, design 4):
+/* One row on the avatar's centre line, so the header stays one line high:
    the avatar, the name, the counts as round keys; at the right the chat's labels, its kebab and the
    side bar's switch. */
 .org-detail-head {
@@ -241,7 +241,7 @@
 .org-rail-toggle.is-on { background: var(--bg-secondary); color: var(--fg); }
 .org-rail-toggle .org-top-new { top: 3px; right: 3px; }
 /* A narrow column (about 560 px): the counts take a line under the name; the chat's labels go into
-   its kebab (OrgNodeDetail headNarrow, the user's pick, design 2), so only the kebab and the side bar's
+   its kebab (OrgNodeDetail headNarrow), so only the kebab and the side bar's
    switch stay on the name's line (its height is theirs, so the two share a centre), the avatar centred
    on both lines. */
 @container org-detail (max-width: 640px) {

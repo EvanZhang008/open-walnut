@@ -1,8 +1,8 @@
 /**
- * Says when what he looks at in a scroll box moved with no input of his (2026-12-28, the user: the page he
- * reads must not move by itself, said five times over). One log line for a move that was PAINTED, with what a fix needs to find its cause: how far the line at the middle of the box went and for how
+ * Says when what the reader looks at in a scroll box moved with no input from the reader: a page being read must
+ * not move by itself. One log line for a move that was PAINTED, with what a fix needs to find its cause: how far the line at the middle of the box went and for how
  * many frames, where the box stood, which rows changed height, came or went, and which code wrote the box's
- * scroll position. No words of his ever: ids, tags, classes and numbers alone.
+ * scroll position. Never any text of the page: ids, tags, classes and numbers alone.
  *
  * And with `far`, one rule for every code that sets the box's `scrollTop`, in the one place all of it passes (the
  * property on this one element; `scrollTo` and `scrollIntoView`, which jumps he asked for use, do not pass here):
@@ -263,10 +263,10 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far, on 
   box.addEventListener('scroll', onScroll, { passive: true });
   box.addEventListener(READER_SCROLL_EVENT, onTaken);
 
-  // What his press moved besides what he pressed: said too (2026-12-28, the user: "I was clicking one thread, all of a sudden it
-  // jumped to this"). A fold he opens moves what is under it, so this only says; a scroll or a key of his ends it.
-  // A press anywhere on the page: one on the mic, on another chat or in the list beside it moves nothing here (2026-12-30: this chat
-  // went thousands of px off and back as he pressed elsewhere, and no line said so).
+  // What a press moved besides what was pressed is logged too: a press on one thread must not make the box jump to
+  // another place. A fold that opens moves what is under it, so this only logs; a scroll or a key press ends it.
+  // A press anywhere on the page: one on the mic, on another chat or in the list beside it must move nothing here,
+  // and a jump away and back after such a press must be logged as well.
   let pressed: ReturnType<typeof setTimeout> | undefined, pressWrites: string[] = [];
   /** The line at the middle as he pressed, and the farthest off its place it was painted since. */
   let pressLine: { el: Element; top: number } | null = null, flash = 0, looks = 0;

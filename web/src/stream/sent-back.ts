@@ -1,12 +1,12 @@
 /**
  * Replies the turn-end reply-language check sent back to be written again
  * (src/core/sessions/reply-sent-back.ts), per session, by message id: replies no
- * chat drew (heldReplies below keeps one out until it reads in his language). Once
+ * chat drew (heldReplies below keeps one out until it reads in the user's language). Once
  * `session:reply-sent-back` names it, no chat draws it: the render filter hides its text blocks
  * (render-filter.ts `sentBackMsgIds`), the rewrite streams as a new message, and
  * the saved history has no row for it (its words sit only in the developer's
- * fold of the rewrite). 2026-12-02, CEO for the user: when the reply is held, he
- * sees nothing of it.
+ * fold of the rewrite). A held reply stays fully hidden, so the user reads only
+ * the version in the chosen language.
  *
  * One browser-wide copy, fed by ONE subscription (session-cache.ts
  * registerGlobalListeners), so an offscreen session's column hides it too when
@@ -142,11 +142,11 @@ const PASS_OVER = new Set(['system', 'thinking']);
  *   - the last one while the turn streams (a line the person sent since may follow it), when its
  *     words are not known to read in the user's language yet: the turn-end check may send it back,
  *     so it is not drawn until a tool follows it or the turn ends (then it stays);
- *   - one that does not read in his language followed by another message with no tool and no line
- *     of his between: the turn went on after it, which only a Stop hold does (it was sent back even
+ *   - one that does not read in the user's language followed by another message with no tool and no
+ *     user line between: the turn went on after it, which only a Stop hold does (it was sent back even
  *     when the `session:reply-sent-back` event did not reach this page);
  *   - a progress line a tool call follows, in another language (stepMissesScript): no check
- *     rewrites it, and his setting names the progress lines too.
+ *     rewrites it, and the Reply language setting names the progress lines too.
  * Their indices and message ids.
  */
 export function heldReplies(blocks: readonly StreamingBlock[], isStreaming: boolean, script: Script | null): Array<{ index: number; msgId?: string }> {

@@ -5,8 +5,8 @@
  *       ▲  ▲                                   │ (no words)            │ (the turn's answer)
  *       │  └───────────────────────────────────┘                       ▼
  *       └──────(done speaking, or the person talks over it)──── speaking
- *   paused: the mic is off; a tap listens again. Only the person pauses it (2026-12-21: "only the
- *   user says so"): silence never does, and nothing that fails does. A take that was not heard and a
+ *   paused: the mic is off; a tap listens again. Only the person pauses it, so the mic never goes
+ *   off unasked: silence never does, and nothing that fails does. A take that was not heard and a
  *   message that did not go out are said over the composer, and it listens again. The one exception is a
  *   microphone that does not open again after a pause (`mic-failed`): there is nothing to listen with, and
  *   the tap that asked for it is asked for again. `pause` is the one way in.

@@ -1,7 +1,6 @@
 /**
- * Tree Mode's split screen (the path bar design, 2026-11-03: the user picked
- * design 4 of ten): the pure rules. No React, no DOM; unit-tested in
- * tests/web/tree-split-state.test.ts.
+ * Tree Mode's split screen (the path bar design): the pure rules. No React, no
+ * DOM; unit-tested in tests/web/tree-split-state.test.ts.
  *
  * The question stack (useThreadStack) keeps the path to the page on the RIGHT
  * (the one its composer and Esc work on). The path bar shows the TRAIL: that
@@ -9,11 +8,11 @@
  * (Cmd+[ or a segment click), so moving back right (Cmd+]) needs no search.
  * Split, the pages left of it are the levels right above it on the path (its
  * parent, `Main` for a question on the main conversation): up to three pages,
- * the last levels of the path, in three vertical panels (2026-11-04, confirmed
- * 2026-11-16). Each panel can hold two questions, the previous and the current:
+ * the last levels of the path, in three vertical panels.
+ * Each panel can hold two questions, the previous and the current:
  * those are the two questions INSIDE a column, tree-sibling.ts, not two pages.
  * The pages are equal by default, parent and child alike, and each divider
- * between them drags (2026-11-11); single, the page alone.
+ * between them drags; single, the page alone.
  *
  *   Main conversation  >  6 title  >  [L] 6.1 title  >  [R] 6.1.2 title
  *

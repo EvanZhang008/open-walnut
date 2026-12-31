@@ -147,7 +147,7 @@
 }
 
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  /* R3-10: the reader's actions are a labelled row under the subject (bare
+  /* The reader's actions are a labelled row under the subject (bare
      icons in the title's corner read as nothing), each a 44 px target with
      its name under it, as iOS Mail's toolbar names nothing yet sits apart. */
   .app-shell-navigation .mail-app .mail-reader-title-row {

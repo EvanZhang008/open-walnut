@@ -20,8 +20,8 @@
 }
 
 /* ── Message card head (MessageCard.tsx), sent and received: Who · Title · Summary · Details ──
-   The user's design, 2026-11-09: who it went to as a task pill, the title, a
-   line or two of summary, and everything else folded below. Quiet: one frame,
+   The head shows who it went to as a task pill, the title, and a line or two of
+   summary; everything else is folded below. Quiet: one frame,
    muted chrome, the words in the foreground. */
 .op-card-stack {
   display: flex;

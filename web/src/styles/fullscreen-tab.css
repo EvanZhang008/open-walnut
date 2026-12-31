@@ -1,5 +1,5 @@
-/* Full screen is the full screen of the TAB, not of the app (2026-10-27, the
-   user: "during full screen I can still go from home to org"). A promoted panel
+/* Full screen is the full screen of the TAB, not of the app, so the reader can
+   still move between pages while it is on. A promoted panel
    is the same sheet as before, laid over the page area beside the sidebar, which
    stays usable; AppShell measures the page area's left edge, written to --fullscreen-left
    on the sheet and its backdrop (0 on a phone, where the sidebar is a drawer). The gutter keeps a strip of
@@ -11,8 +11,8 @@
 /* The sheet's own numbers are not inherited. Inherited (any custom property is, unregistered),
    every element inside the panel carried them, so going full screen or back, and each write of
    the sheet's place (useSheetInHost), restyled the whole chat, once for each layout read the
-   switch makes: about 200 ms a time on a heavy page in either engine, four times a click
-   (2026-12-10, a trace of fullscreen-enter on the heavy Home fixture). Registered, only the sheet
+   switch makes, several times a click and slow on a heavy page in either engine
+   (fullscreen-enter on the heavy Home fixture shows it). Registered, only the sheet
    restyles. Only the sheet's own rules read them (the Files view's and the Scratchpad's full
    screen declare their own); a script reads them off the sheet (SheetWidthEdges lengthVar). The
    initial values are the fallbacks their readers gave. Guard:
@@ -28,16 +28,15 @@
 @property --sheet-drag-side { syntax: '<length>'; inherits: false; initial-value: 0px; }
 /* The page area's left edge (components/layout/fullscreen-area.ts): written on each box below that
    reads it, never on the root, where one write restyled the whole document (a sheet's first full
-   screen on a page, 2026-12-11). Untyped with no initial value, so a box without it takes its
+   screen on a page). Untyped with no initial value, so a box without it takes its
    readers' 0px fallback. */
 @property --fullscreen-left { syntax: '*'; inherits: false; }
 /* The review column's width (useReviewSidebar): written on the sheet and on the history, each of
    which reads its own. Untyped and with no initial value, so a box without it takes its readers'
    300px fallback. */
 @property --review-col-w { syntax: '*'; inherits: false; }
-/* Height stays nearly full; each side keeps about a tenth of the page area
-   (2026-10-31, the user: "上下大概占满，但是左右各留个百分之十"), but never so
-   much that the sheet drops under 960px (the review sidebar's wide box), and a
+/* Height stays nearly full; each side keeps about a tenth of the page area,
+   but never so much that the sheet drops under 960px (the review sidebar's wide box), and a
    narrow window or a phone keeps the plain gutter. */
 html .open-walnut-fullscreen,
 html .open-walnut-fullscreen.is-changed-open {
@@ -56,8 +55,8 @@ html .open-walnut-fullscreen.is-changed-open {
 /* With the review column open beside the chat (thread-review.css: the cards'
    width, 300px unless the reader dragged it to --review-col-w, plus a 20px
    gap), the sheet grows outward by that width, half on each side,
-   so the chat keeps the width it had (2026-11-03, the user: "once there is this
-   review, it can grow outward"; "normally each side is ten percent"). The margins
+   so the chat keeps the width it had; without the column each side keeps its
+   usual tenth. The margins
    never drop under the gutter, so a narrow window gives what it has and no more.
    The chat that reserves the open column says so on the sheet (data-review-open,
    hooks/useSheetMark.ts): read off the sheet as
@@ -70,8 +69,8 @@ html .open-walnut-fullscreen[data-review-open][data-review-open] {
 }
 /* A session sheet laid out in the page row while it shows (hooks/useSheetInHost.ts): the same box
    as above, from the row's place in the window (--sheet-host-*), but `absolute`, not `fixed`. A
-   fixed sheet that opened a split beside its chat left the chat's old tiles (about 62 MB a time)
-   held by the Mac app's process until it quit (2026-11-29, 2 GB). The boxes between the sheet and
+   fixed sheet that opens a split beside its chat leaves the chat's old tiles
+   held by the Mac app's process until it quits, so memory grows with each one. The boxes between the sheet and
    the row are static meanwhile, so none of them contains or clips it. The mark is rendered with the
    full-screen class, so no layout ever sees this sheet fixed. */
 html .main-content-row .open-walnut-fullscreen[data-sheet-in-host] {
@@ -124,10 +123,10 @@ html .fv-fullscreen-backdrop {
 }
 /* A sheet opened over a sheet (the Files view's full screen, or the threads sheet,
    inside a session that is full screen) covers the same area, so the sheet under it
-   is not drawn. Drawn, it showed through the top sheet's rounded corners, and in the
-   Mac app (WebKit, composited) its top corners are square: the top sheet looked
-   square at the top and round at the bottom (2026-11-07, the user: "this corner need
-   all to be sole like bottom"). Its contents stay laid out and keep their state.
+   is not drawn. Drawn, it shows through the top sheet's rounded corners, and in the
+   Mac app (WebKit, composited) its top corners are square: the top sheet looks
+   square at the top and round at the bottom, while all four corners must look
+   round. Its contents stay laid out and keep their state.
    Each top sheet re-checks the marks it hides when it turns (useHidesHighlights in
    FileContentView and SideQuestionDrawer), and says on the sheet under it that it
    is there (data-under-sheet, hooks/useSheetMark.ts): read off that sheet as
@@ -141,8 +140,8 @@ html .open-walnut-fullscreen :is(.file-content-view.fv-fullscreen, .side-questio
   visibility: visible;
 }
 /* The Scratchpad's Full screen (notes/GlobalNotesPopup.tsx) is the same sheet over the same area
-   beside the rail, with the same gutters, rather than a 60vw box over the whole window (2026-12-10,
-   the user: "side bar need ot be able to open in fiull screen also"). */
+   beside the rail, with the same gutters, rather than a 60vw box over the whole window,
+   so a panel opened from the sidebar has the same full screen as any other. */
 html .notes-popup-sheet-overlay {
   left: var(--fullscreen-left, 0px);
 }

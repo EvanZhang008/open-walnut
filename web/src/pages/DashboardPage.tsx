@@ -103,8 +103,8 @@ export function DashboardPage() {
   // silently move the board off the project the user was looking at.
   //
   // Project, query and search are read back from localStorage: this route unmounts
-  // on every navigation, and coming back to "All Tasks, no filter, empty search"
-  // after a detour to a session was the 2026-09-23 complaint. Written by the
+  // on every navigation, and a detour to a session must not reset the page to
+  // "All Tasks, no filter, empty search" and lose the user's place. Written by the
   // effects below, so every setter path (rail click, project create/rename/delete,
   // chip removal) persists without each one remembering to.
   const [activeProject, setActiveProject] = useState<string | null>(readActiveProject);

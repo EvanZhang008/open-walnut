@@ -81,13 +81,13 @@
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
-  /* The round family (standard.md, "Shapes"; 2026-11-22, the user: "我想变成圆形"): every key, chip,
+  /* The round family (standard.md, "Shapes"): every key, chip,
      segment, tab and label is round: a capsule, or a circle when it is square. What you type in or
      read (a box, a card, a menu, a row) keeps a soft corner from the scale above. */
   --radius-full: 999px;
   /* A label is round too; only a long one that names a time ("Wait until Tomorrow 10:...", a due
-     date: .badge-long) keeps a soft 4 px corner (2026-11-22, the user: "the tag the squae like this
-     is fine, as it is kind of long, but for the smaller change round please"). */
+     date: .badge-long) keeps a soft 4 px corner: at that length
+     it reads as a line of text, not as a small mark. */
   --label-radius: var(--radius-full);
   /* The cards of one list (the ask card, the thread and review cards, approvals, side questions)
      share one corner and one padding (standard.md, "Cards"). */
@@ -453,7 +453,7 @@ textarea::placeholder { max-width: 100%; }
   flex-direction: column;
   flex-shrink: 0;
   overflow-y: auto;
-  /* Up and down only (2026-11-23, the user: "it shouldn't have this horizontal bar"). */
+  /* Up and down only: the sidebar never shows a horizontal scrollbar. */
   overflow-x: hidden;
 }
 
@@ -588,8 +588,8 @@ textarea::placeholder { max-width: 100%; }
 .sidebar.collapsed .sidebar-link {
   /* A flex box, so every key's icon sits in its middle and margin:auto centres it on the rail:
      the bottom keys are buttons (inline-block), whose icons followed their own text-align (the
-     status ring and Quick bar left, the bell centred) on a column 2 px left of the nav's
-     (2026-11-24: the user's screenshot of the four bottom keys out of line). */
+     status ring and Quick bar left, the bell centred) on a column 2 px left of the nav's,
+     so without this rule the bottom keys sit out of line with the nav. */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3936,8 +3936,8 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   text-transform: uppercase;
   color: var(--fg-muted);
 }
-/* One plain sentence under the heading saying exactly what will happen —
-   the form's antidote to "is something else going on during the turning?" */
+/* One plain sentence under the heading saying exactly what will happen,
+   so the form leaves no doubt about side effects of the conversion. */
 .promote-task-hint {
   padding: 0 12px 8px;
   font-size: var(--font-size-xs);
@@ -7422,8 +7422,8 @@ img[data-lightbox-src],
      a panel that opens or closes is at its final size in the next frame. A flex,
      width or opacity transition lays every open column out again on each frame of
      it, and the New task draft, which takes this spot, showed squeezed and faded
-     for a quarter second (2026-11-04, the user: "it should instantly show, no
-     delay"). Ratchet: tests/web/home-panels-no-transition.test.ts. */
+     for a quarter second. A panel shows at once, with no
+     delay. Ratchet: tests/web/home-panels-no-transition.test.ts. */
 }
 
 .main-page-chat.collapsed {
@@ -7944,8 +7944,8 @@ body.walnut-dragging {
   overflow: hidden;
   box-shadow: var(--sheet-shadow-full);
   background: var(--card-bg);
-  /* No enter fade: the sheet is whole in the frame after the click (2026-12-10, the user:
-     "full screen I need instant"). The 0.15 s opacity fade it had also cost WebKit (the Mac app)
+  /* No enter fade: the sheet is whole in the frame after the click, so full screen
+     opens at once. A 0.15 s opacity fade also costs WebKit (the Mac app)
      140 to 190 ms of style each way on a heavy chat, the panel's whole subtree restyled to start
      and end it, against 5 ms without (a style experiment on the heavy Home fixture). */
 }
@@ -8117,7 +8117,7 @@ body.walnut-dragging {
 }
 
 /* Ghost (no box): the phase circle stands alone; hover gets the usual soft
-   accent wash. User: "this button I don't want a box surrounding". */
+   accent wash. A box around it would compete with the circle. */
 .task-quick-phase-btn {
   display: flex;
   align-items: center;
@@ -8867,7 +8867,7 @@ body.walnut-dragging {
   background: var(--hover-bg, var(--bg-hover));
 }
 
-/* Focused tier card: NO background repaint (2026-08-31, user call). Clicking a
+/* Focused tier card: NO background repaint. Clicking a
    card used to flash accent-blue and then settle into the session-open ring —
    the transient repaint read as a glitch, and selection must never override the
    card's own state color. Selection is marked by an inset ring instead: with
@@ -8879,7 +8879,7 @@ body.walnut-dragging {
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
-/* Locate (session panel → task) is scroll-only by user call (2026-08-31):
+/* Locate (session panel → task) is scroll-only:
    no transient animation — the constant selection ring and the session-open
    chevron are the "which card" answer. The class is kept as a hook. */
 .todo-card-locate-flash {
@@ -8978,10 +8978,10 @@ body.walnut-dragging {
 }
 
 /* Recent: a task open in this window right now (a session column, the chat slot, a
-   full-screen detail) is greyed (2026-11-06, the user: "grey out the one currently open in
-   the window"). It stays clickable: a click brings it forward. */
+   full-screen detail) is greyed, which tells it from the tasks that are
+   not on screen. It stays clickable: a click brings it forward. */
 /* The words take a grey text colour rather than a fade: a faded title on the selected row's
-   blue fill (the open task is usually the selected one) read as barely there (2026-11-09).
+   blue fill (the open task is usually the selected one) reads as barely there.
    --fg-notice, not --fg-muted: it still reads 4.5:1 on that fill, muted does not. */
 .todo-recent-card-open .todo-pinned-title,
 .todo-recent-card-open .todo-recent-ago {
@@ -9017,7 +9017,7 @@ body.walnut-dragging {
   color: var(--error);
 }
 
-/* A+B drag affordance (Linear style, user-picked 2026-08-30): the whole card is
+/* A+B drag affordance (Linear style): the whole card is
    the drag activator (5px pointer distance keeps click-to-open working); this
    grip is a hover-reveal HINT floated in the 8px left gutter, swapping places
    with the unread dot on hover. It keeps pointer-events so a press ON it still
@@ -11464,8 +11464,8 @@ body.walnut-dragging {
 .tier-project-label-draggable:active { cursor: grabbing; }
 /* Drop indicator: an INSERTION LINE above the target label, not a block
    highlight — handleLabelDrop splices the dragged project in BEFORE the
-   target, and a full-row highlight read as "drop INTO this project" (user
-   report 2026-08-13). Line + left dot, the standard insertion affordance. */
+   target, and a full-row highlight reads as "drop INTO this project".
+   Line + left dot, the standard insertion affordance. */
 .tier-project-label-dropover {
   position: relative;
   color: var(--accent);
@@ -11932,8 +11932,8 @@ body.walnut-dragging {
 /* ===== Focus override: task temporarily shown outside current filters ===== */
 
 /* Quiet words, as the line under a Waiting row's title (.status-card-wait-line: grey, small), never a
-   warning label: "Hidden by Status: Open Show" (2026-11-25, the user underlined the orange badge
-   and its underlined link). */
+   warning label: "Hidden by Status: Open Show". No orange badge and no underlined link: the line
+   explains, it does not warn. */
 .task-filter-override-row {
   padding-top: 1px;
   font-size: var(--font-size-sm);
@@ -12250,8 +12250,8 @@ html .task-kebab-section-label.wn-menu-heading {
   color: var(--fg);
   white-space: nowrap;
 }
-/* The value is the row's words, not a field in a box (the user, 2026-11-23: one icon and one
-   text on every row, no box): flat, at the row's right like a hint, then the one chevron. */
+/* The value is the row's words, not a field in a box (every row is one icon and one
+   text, no box): flat, at the row's right like a hint, then the one chevron. */
 .task-kebab-project-current {
   flex: 1;
   min-width: 0;
@@ -13638,8 +13638,8 @@ html .task-kebab-section-label.wn-menu-heading {
 
 /* A popover that opens on a click (the model menu, the folder picker, the session
    finder, ...) is whole and in place in its first frame: no entrance animation at all
-   (2026-11-04, the user: "it should instantly show, no delay"; a slide in also replaced
-   the finder's own centring transform, so it opened 280 px off and slid back).
+   (it must show with no delay; a slide in would also replace
+   the finder's own centring transform, so it would open 280 px off and slide back).
    Ratchet: tests/web/home-panels-no-transition.test.ts. */
 
 /* ===== "@" File Mention Popup (mini VS Code above chat input) ===== */
@@ -17305,7 +17305,7 @@ a.tag-chip:hover .tag-chip-value,
 }
 /* No task-meta row lives inside the stack (the tier · More row was removed
    2026-09-15, see DraftLaunchBar); the folder picker below picks a folder and a
-   host only (2026-10-29). */
+   host only. */
 
 /* The draft's picker no longer anchors inside the column — it POPS OUT
    (`.sps-popout` below): position/top/right/maxHeight arrive inline from
@@ -17313,11 +17313,11 @@ a.tag-chip:hover .tag-chip-value,
 
 /* ── Popout mode (draft column) ──
    The picker POPS OUT of its host instead of boxing itself into it: a draft
-   column is ~300px wide and a browsing surface squeezed into that was unusable
-   (user: "它应该直接跳出来…不用管它自己占多少"). Portalled to <body> — an
+   column is ~300px wide and a browsing surface squeezed into that is unusable,
+   so it takes the size it needs. Portalled to <body> — an
    in-tree fixed panel stayed z-capped inside its column's stacking context and
-   sibling panels painted over it — but ANCHORED to the cwd pill ("你点哪里它就
-   从哪里 pop 出来", explicitly NOT a centered/fullscreen modal). position/top/
+   sibling panels painted over it — but ANCHORED to the cwd pill (it opens
+   where the click was, explicitly NOT a centered/fullscreen modal). position/top/
    right/maxHeight arrive INLINE from useMenuPlacement (measure → flip →
    viewport clamp), so this rule only supplies the free panel's own size and
    neutralizes the anchored-popover geometry it inherits from the base rule
@@ -17505,7 +17505,7 @@ a.tag-chip:hover .tag-chip-value,
 
 /* "Save as task": the draft's one exit besides the send arrow, so it sits
    right before the arrow (ChatInput `sendSlot`), not among the launch settings
-   on the left (user, 2026-10-03). The box's small key (`btn btn-sm`, 28 px), as
+   on the left. The box's small key (`btn btn-sm`, 28 px), as
    tall as the arrow, the mic and the mode key on its line, and behind the solid
    send arrow; one line, never shrinking: the right cluster keeps
    its size and the model select on the left is the control that gives way on a
@@ -18352,9 +18352,8 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
 
 /* ─── Search Results ─── */
 
-/* Compact search rows: icon INLINE with the title (the column layout stacked
-   a full-size icon above every title and tripled row height — the "so ugly in
-   real prod" report, 2026-08-28), snippet tucked under the title. */
+/* Compact search rows: icon INLINE with the title (a column layout stacks
+   a full-size icon above every title and triples the row height), snippet tucked under the title. */
 .notes-tree-item.notes-search-result {
   align-items: flex-start;
   gap: 7px;
@@ -18895,8 +18894,8 @@ a.file-link:hover {
   overflow: hidden;
 }
 
-/* Explorer variant: the file tree and its preview side by side. It opens big (the user,
-   2026-11-25: "this default should be bigger"), nearly the whole window up to a wide screen's
+/* Explorer variant: the file tree and its preview side by side. It opens big, so both
+   panes have room: nearly the whole window up to a wide screen's
    1760 px; its edges drag it to any size (DialogResizeEdges.tsx), kept for next time. */
 .file-viewer-panel-explorer {
   width: 94vw;
@@ -23175,13 +23174,12 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
      card (QuickAccessBar pills, quick-start bar, queue indicator) so their text
      never collides with transcript text scrolling underneath. Earlier this
      overlay was `background: transparent`, which left those rows with no
-     material at all — labels like "+ Task / + Session / fix walnut / 25%" and
-     the Quick Start path rendered directly on top of message text (user: "need
-     more fuzzy for the background, the text should be super clear even if there
-     is text in the background").
+     material at all — labels like "+ Task / + Session / water the beds / 25%" and
+     the Quick Start path rendered directly on top of message text. The wash
+     blurs what is behind so the labels stay clear over any text.
      Still NOT a slab: no border, no radius, no shadow, and it dissolves into
-     the content over --glass-g4-fade via a mask — that's what the earlier
-     "border shadow, square, nonono" feedback was about. */
+     the content over --glass-g4-fade via a mask, so no square
+     edge or border shadow shows around the composer. */
   .chat-composer-overlay {
     background: transparent;
     pointer-events: none;
@@ -26445,7 +26443,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   transition: background 0.1s;
 }
 
-/* Under the pointer a menu's row is the one light grey of every menu (the user's pick, 2026-12-15);
+/* Under the pointer a menu's row is the one light grey of every menu;
    blue is left to a current value (standard.md, "Big menus" 7; tests/web/menu-row-family.test.ts). */
 .wn-context-menu-item:hover {
   background: var(--bg-hover);
@@ -26460,7 +26458,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
 /* Its fill is the pointer's own grey, and the ring is the keyboard's alone: ContextMenu sets
    data-highlight="keys" on the box when a key moved the highlight. The pointer also moves it (so
    Enter runs the row the pointer is on), and under the pointer a row is the grey with no ring, as in
-   every other menu (the user's pick, 2026-12-15). */
+   every other menu. */
 .wn-context-menu-item.focused {
   background: var(--bg-hover);
   transition: none;
@@ -26699,8 +26697,8 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
    It sits in the flow, so it covers nothing (.is-docked): in the desktop rail
    above the bell, and in a popout as a thin bar under the composer. Only a
    window with neither (the phone layout) floats it. No transform anywhere: a fixed box drawn through a
-   translate was hit-tested a few pixels off its paint in the Mac app (2026-10-27,
-   "it has to be a bit down of Reload or x to be clickable"). Its two buttons
+   translate is hit-tested a few pixels off its paint in the Mac app, so a click
+   on Reload or x can miss. Its two buttons
    fill the notice's whole height, so the box that takes the click is the box
    that is drawn. */
 .stale-build-pill {
@@ -26840,8 +26838,8 @@ html body .stale-build-pill .stale-build-pill-later.wn-notice-close::after { con
   box-shadow: none;
 }
 
-/* In the rail the notice is one of its rows, never a box of its own (2026-11-23, the
-   user: "the reload is too big, not same style"): no frame, a row's height and padding. */
+/* In the rail the notice is one of its rows, never a box of its own, so it
+   matches the size and style of the rows around it: no frame, a row's height and padding. */
 .stale-build-pill.is-rail {
   margin: 0 0 2px;
   padding-left: 10px;
@@ -26894,8 +26892,8 @@ html body .stale-build-pill .stale-build-pill-later.wn-notice-close::after { con
 
 .sidebar.collapsed .stale-build-pill.is-rail .stale-build-pill-icon { display: block; }
 
-/* A step to click says what the click does, in words (2026-12-28, the user kept working in an old
-   page: a bare grey glyph was never noticed). The glyph sits on the accent fill, and under it are
+/* A step to click says what the click does, in words: a bare grey glyph is easy
+   to miss, and the window then stays on an old page. The glyph sits on the accent fill, and under it are
    the step's word and what it is for (data-rail-why). It spreads over all of the rail's own side
    padding (8 px) and no further, so it stays in the rail's column and the longest word, "Download",
    is not cut at the type scale's smallest size. */

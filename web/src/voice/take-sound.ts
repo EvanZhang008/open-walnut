@@ -1,13 +1,13 @@
 /**
  * Whether a take may hold words, from the mic's loudness: something in it was over the room.
  *
- * Voice mode never drops what the person said (2026-12-20, the user: "my voice was lost too").
+ * Voice mode never drops what the person said, however quiet it was.
  * A take ends without becoming a message in several ways (an answer begins, a sound over an
- * answer is taken for a noise, a tap pauses, a quiet minute, the conversation closes), and each
- * of them used to drop its recording unless voice activity had called something in it speech,
- * or near it. That level is far over what a speech engine can read: a sentence turned down to
- * -56 dBFS on average (0.002 to 0.004 as the mic reads it here) came back word for word
- * (2026-12-26, made-up speech, two voices), where the level for speech is 0.012 and more.
+ * answer is taken for a noise, a tap pauses, a quiet minute, the conversation closes). Voice
+ * activity calling something in it speech, or near it, is too strict a test for keeping the
+ * recording: that level is far over what a speech engine can read. Synthetic speech turned down
+ * to -56 dBFS on average (0.002 to 0.004 as the mic reads it here) is still transcribed word
+ * for word, where the level for speech is 0.012 and more.
  *
  * So a take is dropped only when nothing in it was 8 dB over the room's floor (and nothing over
  * -56 dBFS: under that there is no voice to read) for two samples in a row. One sample alone is

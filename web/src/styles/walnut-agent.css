@@ -2,7 +2,7 @@
 /**
  * Ask Walnut — the draft column's second tab + how its tasks read in lists.
  *
- * Design contract (user-specified, 2026-08-30):
+ * Design contract:
  *  - The draft opens with Start Task PRE-SELECTED; Ask Walnut is one explicit
  *    tab click. Both tabs always visible on a plain draft.
  *  - An Ask Walnut task is a COMPLETELY NORMAL task (folder 'Walnut', tier

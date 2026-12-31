@@ -3,10 +3,10 @@
  * them BACK there instead of to the section's front door.
  *
  * Several pages keep their view state in the URL — Calendar's `?view=&d=`, Settings'
- * `#pane`, Memory's `?path=` — which survives reload and Back, but the sidebar always
- * linked to the bare path, so the ordinary way of returning to a page threw that
- * state away (2026-09-23: "all panels need to persist the choice … even after switch
- * away and back"). Consumers: the Sidebar; any other nav (the Settings "Manage"
+ * `#pane`, Memory's `?path=` — which survives reload and Back, but a sidebar
+ * link to a bare path would throw that state away on the ordinary way of returning
+ * to a page. Every panel keeps its view choice across switching away and back, so
+ * links go through here. Consumers: the Sidebar; any other nav (the Settings "Manage"
  * links to /memory etc.) can adopt `linkTargetFor` the same way.
  *
  * Model: a section is the first path segment (`/calendar`, `/settings`, `/memory`).

@@ -72,7 +72,7 @@
   .thread-light-bar .org-organize-key:not([aria-busy]) > .org-organize-mark { display: none; }
   .thread-light-bar > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
   .thread-light-bar > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
-  /* No arrows, as on the page the user picked: "3 of 12 to acknowledge" takes their room. */
+  /* No arrows in a narrow row: the words of a count ("3 of 12 to acknowledge") need their room. */
   .thread-list-bar.thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-key > .thread-sweep-go { display: none; }
   /* Its words end where the cards do. */
   .thread-light-bar .thread-light-clear { margin-right: -10px; }

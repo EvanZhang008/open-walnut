@@ -1,5 +1,4 @@
-/* ── One row for every step of a turn (2026-11-11, the user picked design 1 of
-   session-chat-designs.html, learned from T3 Code) ──────────────────────────────
+/* ── One row for every step of a turn ─────────────────────────────────────────────
    A tool call, a command, a message sent or received, reasoning, a runtime line:
    each is the same quiet row. A 16px line icon (StepIcon.tsx), the verb or name,
    what it touched in muted grey, and a chevron that shows on hover. 26px tall, no
@@ -151,7 +150,7 @@
   flex: 1 1 auto; min-width: 0;
   font-size: 14px; font-weight: 400; color: var(--fg-muted);
   display: block; white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis; /* meta: a step row is one line by the user's design (2026-11-11); its words are whole in the opened detail */
+  text-overflow: ellipsis; /* meta: a step row is one line so a turn stays easy to scan; its words are whole in the opened detail */
 }
 :root .session-history .provenance-card .op-card-main .op-card-title > span { display: inline; }
 /* In a fold the summary is a copy of the open message's words: the row is one line. */
@@ -204,7 +203,7 @@
   line-clamp: unset;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis; /* meta: a step row's second line, one line by the user's design (2026-11-11); whole in the opened detail */
+  text-overflow: ellipsis; /* meta: a step row's second line, kept to one line so rows stay even; whole in the opened detail */
   overflow-wrap: normal;
   font-size: var(--font-size-md);
   line-height: 1.4;
@@ -217,7 +216,7 @@
 :root .session-history .chat-tool-block > .chat-tool-block-header > .chat-tool-block-desc,
 :root .session-history .chat-tool-block > .chat-tool-block-header > .chat-tool-block-summary {
   flex: 1 1 0; min-width: 2em; white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis; /* meta: a call's step row is one line by the user's design (2026-11-11); whole in the opened detail */
+  text-overflow: ellipsis; /* meta: a call's step row is one line so a turn stays easy to scan; whole in the opened detail */
 }
 :root .session-history .chat-tool-block > .chat-tool-block-header > .chat-tool-block-decision {
   order: 10;

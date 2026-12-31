@@ -2,17 +2,17 @@
    The standard (.claude/skills/walnut-ui-requirements/standard.md, "The button family") names each
    role; tests/web/ui-standard-ratchet.test.ts fails on a new button system beside it.
 
-   2026-11-21, the user: "why the ui still not consistent ... why they are not even consistent come
-   on". The console had about 25 button systems (16 corner radii, 20 heights, 14 font sizes); this
-   one file replaces them. Linked just before globals.css (global-styles.ts), where `.btn` always was.
+   One family keeps every page consistent: separate button systems drift apart in corner radius,
+   height and font size, so this one file holds them all. Linked just before globals.css
+   (global-styles.ts), which may override it.
 
-   Look: the quiet grey key the user picked on the Needs you card ("I like P1 button"): a fill and
+   Look: the quiet grey key, the same as on the Needs you card: a fill and
    no border, so it reads the same on a white page, a grey panel, a dark sheet or frosted glass.
    The fill is a tint of the text colour laid over whatever the key sits on, never a fixed grey and
-   never the text colour mixed into the page colour: mixed into --bg, a dark key was #2c2c2c and
-   vanished on the #2c2c2e cards and settings groups it sits on (2026-11-27 audit: 29 keys on the
-   Apps, Usage, Rhythm and notes-import pages). On the page itself the tint reads exactly as the
-   old mix did. A key a view places over content (absolute, over a document or a canvas) sets
+   never the text colour mixed into the page colour: mixed into --bg, a dark key is #2c2c2c and
+   vanishes on the #2c2c2e cards and settings groups it sits on (the Apps, Usage, Rhythm and
+   notes-import pages have such keys). On the page itself the tint reads exactly as a mix into
+   --bg does. A key a view places over content (absolute, over a document or a canvas) sets
    `--btn-under: var(--bg)` so it stays solid; tests/web/btn-fill-surfaces.test.ts fails on a
    surface token it would vanish on, a placed key without it, or a new fill mixed into --bg. Round (--radius-full): a capsule, a circle when
    it is an icon alone; a row of a list (.btn-block.btn-ghost) keeps the row corner. Two heights: 34 px
@@ -21,8 +21,8 @@
 /* How strong the key's fill is: a dark page is black, so it needs more of the text colour. */
 /* The off key (a key that cannot be pressed), the one look of every key in the console, the family's
    and every other: its words at full strength in --btn-off-text, on the off grey fill where it has
-   a fill. 2026-11-29, the user's pick of the design card's look changes (half strength read about
-   2.2:1). The words read 4.5:1 or more on the composited fill over every surface a key sits on:
+   a fill. Words at half strength read only about 2.2:1, too faint to make out.
+   The words read 4.5:1 or more on the composited fill over every surface a key sits on:
    light #5E5E62 on an 8% fill over --bg / --bg-secondary / --bg-tertiary 5.5 / 5.1 / 4.5:1; dark
    #AEAEB2 on an 8% fill over #000 / #1C1C1E / #2C2C2E 8.4 / 6.2 / 5.0:1 (the dark live fill is 18%,
    where no grey quieter than the live words reaches 4.3:1). A key drawn outside the family writes
@@ -155,8 +155,8 @@
 /* A small text key on a dense line of 24 px icon keys (the Agenda header: Today, the zoom, 24h):
    as tall as the keys beside it, so the line keeps one height whichever keys it shows. */
 .btn-sm.btn-dense { min-height: 24px; }
-/* A small count key: a number that opens its list, on a header's line (the Org node's "5 threads",
-   "51 working": 2026-11-23, the user's pick of the header's layouts). 24 px tall, round as every
+/* A small count key: a number that opens its list, on a header's line (the Org node's "3 threads",
+   "51 working"). 24 px tall, round as every
    key is; the plain key's fill with the quiet tool's label. */
 .btn-round {
   min-height: 24px;
@@ -169,7 +169,7 @@
 .btn-round:hover:not(:disabled):not([aria-disabled='true']) { color: var(--fg); }
 
 /* ── Outlined: the one key a row of quiet ones ends with, where the same key stands many times in a view (each answer of a
-   lighter thread card: Acknowledge, then Undo in its seat; threads_light_card, the page the user picked 2026-12-27).
+   lighter thread card: Acknowledge, then Undo in its seat; threads_light_card).
    Filled, a column of them outweighed the words they stand under. ── */
 .btn-outline { border: 1px solid var(--border-strong); background: transparent; }
 

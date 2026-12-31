@@ -3,8 +3,8 @@
  *
  * THE CHAT SPOT STARTS OPEN, on the main agent. On a browser that never chose, the
  * Ask Walnut slot is open and shows Main, the one conversation that sees all the
- * user's work (user, 2026-10-21: new users had no way to find it; it was hidden
- * from 2026-09-30, together with its toggle). A stored 'true' (the user opened it)
+ * user's work: hidden by default, a new user would have no way to find it.
+ * A stored 'true' (the user opened it)
  * or 'false' (the user closed it) is honoured as chosen. MainPage, the Sidebar
  * toggle and the Focus Dock all read through `readHomeChatVisible`, so the three
  * can never start out of step on the default.
@@ -49,8 +49,8 @@ export function hasHomeChatChoice(storage: Pick<Storage, 'getItem'> | null | und
  * Whether the Quick question slot had anything to read when this browser last drew Home. The slot
  * says nothing while it loads, and the session area's share depends on the answer (columnSizing.ts
  * sessionAreaShownPct: an empty slot leaves the columns 65%, one with content 50%), so a reload that
- * started from a fixed guess redrew every open column 15% of the row to the side once the task list
- * and the slot's history arrived (2026-11-23: 138 px at 1280, under a click aimed at Files). Starting
+ * starts from a fixed guess can redraw every open column 15% of the row to the side once the task list
+ * and the slot's history arrive, moving a button out from under a click. Starting
  * from the last answer draws the split the page had before the reload. Per device: the 'walnut.'
  * prefix keeps it out of the ui-prefs mirror (it changes with every conversation picked).
  */
@@ -72,9 +72,9 @@ export function writeAskSlotHasContent(storage: Pick<Storage, 'setItem'> | null 
 
 /**
  * THE ASK WALNUT TOGGLE IS ALWAYS THERE. The sidebar's "Ask Walnut" button and the
- * Focus Dock's chat cell are how a closed chat comes back. From 2026-10-01 they
- * showed only after the spot had been opened once, which left a new user with no
- * way to the main agent at all.
+ * Focus Dock's chat cell are how a closed chat comes back. Showing them only after
+ * the spot has been opened once would leave a new user with no way to the main
+ * agent at all.
  */
 export function showHomeChatToggle(_storage: Pick<Storage, 'getItem'> | null | undefined, _chatVisible: boolean): boolean {
   return true;
@@ -100,8 +100,8 @@ export interface FirstDraftInput {
   /**
    * The user opened the chat spot themselves (a stored 'true'). The spot's default
    * open state is not a choice: a new browser starts with it open, and counting
-   * that kept every new user on the CEO's chat instead of the New task draft
-   * (seen 2026-11-12). The draft
+   * that would keep every new user on the main agent's chat instead of the New task
+   * draft. The draft
    * borrows the open spot and gives it back when it closes or starts.
    */
   chatChosen: boolean;
@@ -146,9 +146,9 @@ export interface FocusHolder {
 /**
  * May the auto-opened first draft take the caret? It was opened FOR the person, not by them, so it
  * takes focus only when nothing else holds it. A field they type in, a control they focused, or an
- * open menu or modal dialog keeps the keyboard where it is: the draft's caret closed a Sidebar context
- * menu the person had just opened (a menu closes when focus leaves it), and took Escape away from the
- * first-run dialog (2026-11-13).
+ * open menu or modal dialog keeps the keyboard where it is: taking the caret would close an open
+ * Sidebar context menu (a menu closes when focus leaves it) and take Escape away from the
+ * first-run dialog.
  */
 export function autoDraftMayTakeFocus(holder: FocusHolder): boolean {
   return holder.active === 'none' && !holder.overlayOpen;
@@ -193,8 +193,8 @@ export interface HomeBesideTasks {
 /**
  * HOME NEVER DRAWS NOTHING. The task panel shows while its flag says so, on a phone
  * (where it is the home screen), and whenever nothing else is open beside it
- * (2026-10-31: a synced "task panel hidden" with the chat and every column closed
- * left a fresh browser, and any window that adopted the prefs, an empty page).
+ * (a synced "task panel hidden" with the chat and every column closed would
+ * leave a fresh browser, and any window that adopts the prefs, an empty page).
  * Drawing it there never writes the flag: the next thing opened takes its place again.
  */
 export function homeTaskPanelShown(todoVisible: boolean, phone: boolean, beside: HomeBesideTasks): boolean {
@@ -205,8 +205,8 @@ export function homeTaskPanelShown(todoVisible: boolean, phone: boolean, beside:
 
 /**
  * THE TASK PANEL OPENS ONLY WHEN THE PERSON ASKS. Once closed, it stays closed until the person
- * opens it or presses a control whose result is shown in it. Until 2026-12-14 a click on a task
- * link and a completion both opened it. Besides
+ * opens it or presses a control whose result is shown in it. A click on a task link or a
+ * completion does not open it. Besides
  * the panel's own toggle (the rail button, its key, the task search key), these are the asks
  * that show it, each a control the person presses to see something that lives in the panel:
  * - `locate`: a session's Locate button, a "Find on Home".

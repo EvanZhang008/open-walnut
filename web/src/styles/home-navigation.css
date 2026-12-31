@@ -55,7 +55,7 @@
 .tier-solo-heading { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 2px 8px 0 12px; flex-shrink: 0; font-size: var(--font-size-md); font-weight: 600; color: var(--fg-secondary); }
 .tier-solo-heading > :last-child { margin-left: auto; }
 
-/* One grid (the user's call, 2026-09-23): heading text and the status dots share the
+/* One grid, so rows line up in every group: heading text and the status dots share the
    column 12px in from the panel edge (the toolbar's search field starts there too), task
    circles sit at 22px whether or not a dot is showing, titles at 46px, folder members one
    16px step deeper. Hover backgrounds start at 8px. */
@@ -84,9 +84,9 @@
 .home-navigation-scroll.is-stacked .todo-pinned-section { padding: 0; }
 .home-navigation-scroll.is-stacked .todo-pinned-list-scroll { overflow: visible; max-height: none !important; }
 .home-navigation-scroll .todo-pinned-section { border-bottom: 0; }
-/* Every view runs on the same grid, not only All: a single tier, Recent and the Projects
-   list kept the old panel's 12px side padding on their section and list, which put every
-   row, label and dot 12px right of where All draws them (the user's report, 2026-09-23). */
+/* Every view runs on the same grid, not only All: without this reset a single tier, Recent
+   and the Projects list keep the panel's 12px side padding on their section and list, which
+   puts every row, label and dot 12px right of where All draws them. */
 .home-navigation-scroll .todo-pinned-section,
 .home-navigation-scroll .todo-tasks-section > .todo-panel-list { padding-left: 0; padding-right: 0; }
 /* A Recent card's "pinned in" tier glyph trails the title, so its circle stays on the
@@ -329,7 +329,7 @@
 /* The unread dot (filled: output you have not opened) and the needs-action dot (hollow: opened,
    still waiting on you) sit 10px left of the task circle: on the heading text column (12px) for
    a top-level row, one 16px step in with a folder member (28px), so every dot is the same distance
-   from its own task (the user's call, 2026-09-23). They never move the circle and never meet the
+   from its own task. They never move the circle and never meet the
    session chevron on the right. */
 .home-navigation-scroll .todo-pinned-card > .task-unread-dot, .home-navigation-scroll .todo-focus-card > .task-unread-dot { left: 4px; right: auto; }
 /* There is no drag grip here, so the dot never yields to one on hover. */

@@ -2,8 +2,8 @@
  * Which of the session's words were read aloud, for the chat: they stay on screen.
  *
  * The chat folds short words written between steps ("I will look at the build log first") into the
- * turn's row of steps (fold-rows.ts isNarration). Read aloud, that line was heard and then nowhere
- * to be seen (2026-12-28, the user: "I cannot see the sentence you said"). Two ways to know it:
+ * turn's row of steps (fold-rows.ts isNarration). A line that is read aloud must stay visible, or the
+ * listener hears a sentence that is nowhere on screen. Two ways to know it:
  *  · the message they answer was spoken: its row carries the `voice-reply` hint, so a reload and
  *    another device show the same;
  *  · this browser read them aloud (`noteReadAloud`): a turn the session began by itself while voice

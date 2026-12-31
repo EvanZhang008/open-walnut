@@ -42,8 +42,8 @@
 
 /* Any element carrying a depth level reads --thread-color / --thread-color-solid:
    one neutral, the theme's muted text, deeper levels a little lighter. No hue per
-   branch (2026-11-10, the user: "every line color is different not necessary,
-   keep it simple, few standard colors like conversation mode"); the page being
+   branch: a different colour on every line adds noise without meaning, so the tree
+   keeps to the few standard colours Conversation Mode uses. The page being
    worked on wears the accent (its quote head, the path bar's R badge). A
    question's state colours its passage mark, as in Conversation Mode.
    tests/web/tree-mode-colors-guard.test.ts fails on a stylesheet that reads a

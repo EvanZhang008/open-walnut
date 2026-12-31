@@ -14,25 +14,24 @@
  *    on from there wherever it is opened next (beside a chat, in the viewer, a tab).
  *
  * SCOPE = one session, not a directory. The scope has to satisfy two opposing
- * requirements, and getting either wrong is a shipped bug:
+ * requirements, and both must hold:
  *
  *  1. STABLE WITHIN a session. The panel is entered two ways that resolve to
- *     DIFFERENT tree roots — the Files chip roots at the session cwd, a file-path
- *     click in the chat roots at the clicked file's PARENT dir. Keying by root
- *     meant those two never met (the click wrote `…:/repo/src/web`, the chip read
- *     `…:/repo`), so the chip always reopened on the empty preview pane.
+ *     DIFFERENT tree roots: the Files chip roots at the session cwd, a file-path
+ *     click in the chat roots at the clicked file's PARENT dir. Keyed by root,
+ *     those two never meet (the click writes `…:/repo/src/web`, the chip reads
+ *     `…:/repo`), so the chip would always reopen on the empty preview pane.
  *
- *  2. UNIQUE ACROSS sessions. Fixing (1) by keying on the session CWD traded one
- *     bug for a worse one: two sessions in the same repo share a cwd, so they
- *     shared a key and leaked each other's open file and history — "I open a file
- *     in session 1, go to session 2, and it's remembered there too". Sessions are
- *     completely isolated, so the key must be the SESSION ID, which is unique by
+ *  2. UNIQUE ACROSS sessions. Keying on the session CWD satisfies (1) but breaks
+ *     isolation: two sessions in the same repo share a cwd, so they would share a
+ *     key and leak each other's open file and history. Sessions are completely
+ *     isolated, so the key must be the SESSION ID, which is unique by
  *     construction and independent of where the tree happens to be rooted.
  *
  * Callers pass `session:<id>`. Scope falls back to the tree root only for callers
  * that genuinely have no session (the standalone FileViewer overlay).
  *
- * All of it is pure navigation comfort — a miss just means "start at the top", so
+ * All of it is pure navigation comfort: a miss just means "start at the top", so
  * every read is best-effort and a corrupt/denied localStorage is non-fatal.
  * The scroll map is capped (LRU by write order) so a long-lived browser profile
  * can't grow it without bound.

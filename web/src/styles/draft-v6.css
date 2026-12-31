@@ -95,11 +95,11 @@
 .draft-v6-row-slot { display: flex; flex-direction: column; justify-content: flex-end; }
 .draft-v6-row-slot > .draft-v6-row,
 /* The line keeps its own height, a second line included: it grows up into the gap, never under the row
-   (2026-11-24: a narrow draft's gone-folder line slid under the row and hid its way out). */
+   (in a narrow draft the gone-folder line would slide under the row and hide its way out). */
 .draft-v6-row-slot > .draft-v6-line { flex: none; }
 .draft-v6-row {
   display: grid;
-  /* Where (the folder) first and wide, then the repo or package (Evan, 2026-11-23). */
+  /* Where (the folder) first and wide, then the repo or package. */
   grid-template-columns: minmax(0, 1fr) clamp(150px, 28%, 260px);
   gap: 8px;
   height: 48px;

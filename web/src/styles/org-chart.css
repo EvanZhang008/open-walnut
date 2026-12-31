@@ -143,7 +143,7 @@
 .oc-card-line { margin-top: 1px; font-size: var(--font-size-sm); color: var(--fg-muted); }
 .oc-vps {
   display: grid;
-  /* Wide enough for a task's title to read whole (2026-11-08, the user: "更宽一些"). */
+  /* Wide enough for a task's title to read whole: a narrower column would cut it. */
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   align-items: start;
   gap: 12px;

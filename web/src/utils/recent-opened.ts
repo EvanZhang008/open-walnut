@@ -2,8 +2,8 @@
  * The tasks the person opened lately: what the Home panel's Recent tab lists, newest first.
  *
  * The order is by when a task was opened, not when it was updated, so a task just looked at is
- * easy to find again. Until 2026-11-06 Recent ranked every task by
- * its last update, so tasks other agents touched buried the one just looked at. An open is the
+ * easy to find again. Ranking by last update would let tasks that other agents touch bury the
+ * one just looked at. An open is the
  * person's own act: a click on a task row (its detail, its session), a session column opened, an
  * ask picked in the chat slot, an Org node selected. A load restoring what was on screen is not
  * one, nor is an agent's update.
@@ -186,9 +186,9 @@ const NO_OPENS: RecentOpen[] = [];
  * The opens, newest first, live: this window's own, another tab's, another device's on return.
  * `whole` false: only which tasks they are, each with no time and in no order, and the reader
  * draws only when a task joins or leaves the list. The task panel reads so while its Recent tab
- * is not on screen: there it needs only the tab's count, and a click that opened a task already
- * listed (an Org node opened again) drew the whole panel and every row of its list for nothing
- * (2026-12-20, 469 draws on the user's page weight; tests/e2e/browser/todo-panel-draws.spec.ts).
+ * is not on screen: there it needs only the tab's count, and a click that opens a task already
+ * listed (an Org node opened again) would otherwise draw the whole panel and every row of its
+ * list for nothing (tests/e2e/browser/todo-panel-draws.spec.ts).
  */
 export function useRecentOpened(whole = true): RecentOpen[] {
   useEvent('recent:changed', pullAfterTouch);

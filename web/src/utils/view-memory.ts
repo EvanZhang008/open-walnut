@@ -1,8 +1,8 @@
 /**
  * The last view of every page: which tab, filter or toggle was picked, so leaving a page and
  * coming back (another page, a reload, the Mac app restarted) shows it as it was left.
- * Until 2026-11-01 leaving the Org page and returning reset it: the Threads tab was lost and
- * Task showed instead. The last view is kept for good, and for all pages, not only Org.
+ * Without this, a page would reset to its default tab each time it is left and opened again.
+ * The last view is kept for good, and for all pages, not only Org.
  *
  * One place for all of them: a key `open-walnut-view:<page>.<name>` in localStorage, which
  * ui-prefs-sync mirrors to the server's ui-prefs.json (the `open-walnut-` prefix). So a view
@@ -15,11 +15,11 @@
  * through org-place.ts; Home's columns through the layout record. A typed search, a menu,
  * a dialog or a form is a passing thing and starts empty.
  *
- * Each tab shows its own view (2026-11-02, a practice plugin open in two tabs on one problem:
- * a file picked in one tab switched the other, whose editor remounted under the user's typing).
- * localStorage is one for every tab of the browser, and the view used to be read from it on
- * every render, so any re-render (a clock ticking once a second) took another tab's latest
- * write. Now a tab reads a view from storage when it starts showing it (no mount of it on screen
+ * Each tab shows its own view: with one plugin page open in two tabs, a file picked in one tab
+ * must not switch the other, because that would remount its editor in the middle of typing.
+ * localStorage is one for every tab of the browser, so reading the view from it on every
+ * render would let any re-render (such as a ticking clock) take another tab's latest
+ * write. Instead a tab reads a view from storage when it starts showing it (no mount of it on screen
  * in this tab yet: the page loads, a page, a panel or a plugin mounts again; for a view kept per
  * id, the first mount of that id), and from then on only its own writes change it. So the view
  * another tab left is the one this tab shows the next time it opens that view afresh, never in

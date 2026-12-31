@@ -130,7 +130,7 @@
 /* "Show it live" beside a covered window's line (SessionBrowserCard.tsx). */
 .session-browser-live-btn { margin-left: 8px; vertical-align: baseline; }
 
-/* The Browser replay (SessionBrowserReplay.tsx), the user's pick of 20 designs (2026-11-15): the
+/* The Browser replay (SessionBrowserReplay.tsx), top to bottom: the
    picture, the step in plain words, the filmstrip with Play and the speed, the time ruler, and the
    list of steps, always on screen (right of the rest in Larger, under it in the small popover).
    Everything fits the popover (at most min(80vh, 720px)) in both sizes, so nothing scrolls out of view. */

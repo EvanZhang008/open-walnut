@@ -1,9 +1,9 @@
 /*
  * Text that does not fit: the one rule for the whole app (standard.md, "Text that does not fit").
  *
- * 2026-11-21, the UI audit on the user's own data: task titles, Org names, mail subjects and
- * notification titles lost the words that tell one item from the next to an ellipsis, while the
- * small icons, times and counts beside them kept all of their room.
+ * Task titles, Org names, mail subjects and notification titles must keep the words that tell one
+ * item from the next. An ellipsis would hide those words while the small icons, times and counts
+ * beside them keep all of their room, so secondary metadata gives way first.
  *
  *   .wn-title  the words that tell one item from another (a task title, a person or agent name, a
  *              mail subject, a notification title). Never cut: it wraps onto as many lines as it

@@ -66,8 +66,8 @@ function pictureBoxOf(img: HTMLImageElement): HTMLElement | null {
 /**
  * A picture failed to load (its file is gone, or its machine is away): its box says so in one
  * quiet line (globals.css `[data-picture-failed]`), never the browser's broken picture mark with
- * the file name (2026-12-18: a picture the user sent four days before drew that way on his thread
- * card). Whatever address it has: an upload has no retry, and still must not draw broken.
+ * the file name, which reads as a fault of the page. This holds on every surface, a thread card
+ * included, and whatever address it has: an upload has no retry, and still must not draw broken.
  */
 export function notePictureFailed(img: HTMLImageElement): void {
   const box = pictureBoxOf(img);

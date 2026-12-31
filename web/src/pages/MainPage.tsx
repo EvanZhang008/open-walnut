@@ -1016,8 +1016,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   }, [sessionPanel.panelRef, sessionsAreaAutoAnimateRef]);
   // Off its route the strip animates nothing and tracks no column's place: a disabled parent reads
   // nothing (web/patches, auto-animate), and its reads behind the page in front each laid out the
-  // whole page while that page drew (2026-12-10: on the user's page weight about 950 ms of forced
-  // layout in one Home to Org, app-responsiveness-budget.spec.ts). Back on Home it reads them again.
+  // whole page while that page drew (on a heavy page that forced layout dominates a Home to Org
+  // switch, app-responsiveness-budget.spec.ts). Back on Home it reads them again.
   // A hold (holdStripAnimation) ends by turning it on: Home shown during one leaves that to it.
   const shownRef = useCommittedRef(visible);
   const holdingRef = useRef(false);
@@ -1906,8 +1906,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     // The strip just grew past the user's count (every panel was pinned, so the
     // open took the lock grant). The count FOLLOWS: the setting becomes the new
     // width, so every picker (kebab, view menu, Settings) shows the number of
-    // panels on screen, and going back down is the user's own pick (2026-10-02:
-    // a strip of 3 under a picker showing "2" was confusing). Say so,
+    // panels on screen, and going back down is the user's own pick (a picker
+    // showing a lower number than the strip has panels is misleading). Say so,
     // with the picker one click away: the task panel's view menu beside New task,
     // right next to the strip it governs (Settings is too many steps from it).
     // The one-in-one-out reuse of that slot is not growth and stays quiet.
@@ -2659,7 +2659,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
         // its tier (optimistic pin), so scroll there — but do NOT let TodoPanel switch
         // the TASKS project tab: a capture routes to the default capture project
         // (e.g. Personal), and switching to it filters the list below down to almost
-        // nothing ("all my tasks disappeared"). Set focus directly from the returned
+        // nothing, which looks like data loss. Set focus directly from the returned
         // task object — dispatching the dock event alone is unreliable because the
         // task may not be in the local map yet (arrives via WS).
         setFocusScope('pinned');
@@ -3879,7 +3879,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       // That lane is a real claude session — the question, the searches and the
       // answer are in its transcript — so adopting it means the user lands in a
       // conversation that is already done and types a follow-up, instead of
-      // watching a second agent redo the same work (the whole complaint).
+      // waiting for a second agent to redo the same work.
       // Adoption is idempotent server-side, so pressing this twice reopens the
       // same session rather than forking the conversation.
       const adopted = await adoptAgentSearchSession(query, opts);

@@ -2,8 +2,7 @@
  * Progress lines in another language than the user's Reply language, shown translated
  * (POST /api/v1/progress-lines/translate, src/core/sessions/step-translate.ts). A view leaves such a
  * line out (stream/sent-back.ts) until its translation is here, then draws the translation in its
- * place. 2026-12-02, Walnut VP for the user: leaving them out only stops the bleeding, he reads
- * fewer lines.
+ * place. Leaving the line out for good would hide progress, so the translation restores it.
  *
  * One browser-wide copy: a line asked for is asked once (a failed ask is tried again after
  * RETRY_MS), the asks of one moment go out together, and every view re-renders when one lands.

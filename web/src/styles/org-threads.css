@@ -15,7 +15,7 @@
    is then above them all with one layer. Never only while the bar is kept at the top: in a narrow
    list the bar scrolls away with the cards (ThreadListBar.tsx barKeptAtTop), the pinned name of a
    card (thread-keys-below.css, layer 4) was then drawn over the dot at the view's top edge, and a
-   tap there opened the name's edit box (2026-12-23, a phone at 390 px).
+   tap there opened the name's edit box (at phone width, 390 px).
    Guards: tests/web/thread-sweep-bar-top-guard.test.ts, tests/e2e/browser/thread-feed-top-dot-over-head.spec.ts. */
 /* Every part of the root that holds cards, each named in its own selector: the groups, a list or a
    group drawn with no groups around it (the plain list's Watching and unfiled), the Tree. */
@@ -28,7 +28,7 @@
 .org-thread-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 /* A Threads list says its width, for what a card in it leaves out when narrow (thread-ack-stay.css .thread-ack-stay-more). */
 .org-threads .org-thread-list { container: thread-list / inline-size; }
-/* Packed tight (2026-11-20, the user: "shoudl be narrow"): small padding and gaps, the words whole. */
+/* Packed tight, so a list of cards stays short: small padding and gaps, the words whole. */
 /* The card frame of a thread card: never drawn twice. */
 .org-thread {
   border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; background: var(--bg);
@@ -37,22 +37,21 @@
   display: flex; flex-direction: column; gap: 6px; min-width: 0;
 }
 /* A thread card in the one ask card (PoppedThreadCard, a thread of a task below) shows what it asks
-   and its whole summary, never two lines and a cut (2026-11-20, the user: "the threa over here
-   shoud show all , not just 2 line only the one show on top"). However long, as the node's own
-   summary beside it: a block capped at fifteen lines that scrolled inside itself read as cut off
-   mid-list with no sign of more (2026-11-21, a review on his data). Only the top of a chat bounds
+   and its whole summary, never two lines and a cut: the card is where the summary is read.
+   However long, as the node's own summary beside it: a block capped at fifteen lines that scrolls
+   inside itself reads as cut off mid-list with no sign of more. Only the top of a chat bounds
    it, and there it fades at its cut with Show all (top-thread.css, TopThread useClippedWords).
    A long path or address in it reads short instead (shortLinks), which keeps a long card short.
    Guard: tests/e2e/browser/thread-card-whole-summary.spec.ts. */
 .org-thread .ask-card { gap: 3px; }
 /* Its state line says which task below it came from where a node's own card says it is this
    task's: at the line's right end, in the meta text's size; the name gives way, never the state
-   (thread-origin.ts; 2026-11-23, the user: own and from a child "must be clear"). */
+   (thread-origin.ts), so a task's own thread and one from a child are told apart at a glance. */
 .org-thread .ask-card-title:has(> .org-thread-from) { display: flex; align-items: baseline; column-gap: 8px; }
 .ask-card-title > .org-thread-from { margin-left: auto; font-size: var(--font-size-xs); flex: 0 1 auto; max-width: 50%; display: inline-flex; align-items: baseline; gap: 0.3em; justify-content: flex-end; }
 /* The task's name gives way letter by letter inside its own key, never whole: the key is one piece,
    which an ellipsis on the line replaced entirely ("From ..."), and WebKit then drew it under no
-   pointer, a live-looking key that took no press (2026-12-20, thread-reply-stays.spec.ts in WebKit).
+   pointer, a live-looking key that took no press (thread-reply-stays.spec.ts in WebKit).
    Guard: tests/web/thread-owner-key-fit-guard.test.ts. */
 .ask-card-title > .org-thread-from > .org-thread-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* With its id shown (ThreadIdMark, the developer switch): the id whole on a line of its own, at the
@@ -130,8 +129,8 @@
 /* A thread holding its task's own ask: the ask card, then the thread's own summary under it. They
    are rows of the card itself (no box of their own), so they stack and give way as its other rows
    do. A box around them could shrink below them in the top of a chat (top-thread.css) and let the
-   summary run over the "Conversation" line under it (2026-11-23, the user's screenshot at 1512 x
-   900). Guard: tests/e2e/browser/top-thread-one-ask.spec.ts (text-overlap-check.ts). */
+   summary run over the "Conversation" line under it.
+   Guard: tests/e2e/browser/top-thread-one-ask.spec.ts (text-overlap-check.ts). */
 .org-thread-held-ask { display: contents; }
 .org-thread-summary.is-stand-in p { margin: 0; }
 .org-thread-stand-in-note { display: block; margin-top: 2px; font-size: var(--font-size-xs); color: var(--fg-muted); }
@@ -184,8 +183,8 @@
 .org-thread-words > :last-child { margin-bottom: 0; }
 .org-thread-words img { max-width: min(100%, 320px); max-height: 160px; border-radius: var(--radius-sm); }
 /* A picture on a card (its summary, an answer, his words) is a thumbnail, half the chat's height;
-   a click opens it whole (AgentText, Lightbox). 2026-11-23, the user: "why picture is not render in
-   the thread?" The top of a chat keeps its own bound around the card (top-thread.css). */
+   a click opens it whole (AgentText, Lightbox), so a picture shows in the thread itself.
+   The top of a chat keeps its own bound around the card (top-thread.css). */
 .org-thread .markdown-body img.inline-image { max-height: 200px; margin: 4px 0; }
 .org-thread .inline-image-block { margin: 4px 0; }
 

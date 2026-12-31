@@ -5,9 +5,9 @@
  * Checkbox / Radio, Disclosure. A view never restyles them; it may only place them (margin,
  * flex, width). `tests/web/choice-controls-ratchet.test.ts` counts the ones still built by hand.
  *
- * 2026-11-21, the user: "why the ui still not consistent ... come on" and, on round controls,
- * "什么鬼东西都要是圆形的呀" (why must everything be round): 14 segmented controls, 14 tab bars,
- * 9 switches in 6 sizes and 49 native checkboxes with 16 accent rules became these six.
+ * One shared component per kind keeps size, shape and accent the same in every view; controls
+ * built per view drift apart. Round shapes are used only where the standard names them, so a
+ * shape tells the kind of control.
  *
  * The selected state is always read from ARIA, never from a per-view class:
  *   tab: aria-selected, segment: aria-checked, chip: aria-pressed (or aria-checked in a radiogroup),
@@ -77,8 +77,8 @@
 }
 
 /* ── Tabs: switch between the panels of one view. A 32 px strip; the picked tab is a capsule in the
-   accent's tint (standard.md, "Shapes"; 2026-11-22, the user, of the 11-19 build's round tabs:
-   "I want to curve like before"). The line under the strip is an inset shadow inside the box the
+   accent's tint (standard.md, "Shapes"), so the picked tab reads as one curved shape.
+   The line under the strip is an inset shadow inside the box the
    strip scrolls and clips, so nothing overflows by a pixel to scroll the strip up and down. ── */
 .wn-tabs {
   box-sizing: border-box;

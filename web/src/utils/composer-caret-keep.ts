@@ -1,8 +1,8 @@
 /**
  * A composer that is replaced while the person types keeps the caret.
  *
- * 2026-11-11, the Mac app's typing record: 3 keys landed on the page body two seconds after
- * keys in a composer, with nothing else focused. A focused textarea that React removes and
+ * Keys typed in a composer must not land on the page body when nothing else has been
+ * focused. A focused textarea that React removes and
  * mounts again (a parent re-keyed, a layout switch) leaves the caret on the body, and every
  * key after it is lost, while the new box under the same draft key already holds the text
  * (its draft is written at unmount). Two answers, both keyed on the box's `data-draft-key`:
@@ -13,35 +13,35 @@
  *               in is gone moves the caret into its replacement first; a focus moved during
  *               keydown takes that key's character, so it is not lost either
  *
- * 2026-11-12, the same record five times in a day: 3 to 8 keys on the body right after a send,
- * the box still on the page ("body", no "box replaced"). A box that stays but loses the caret
+ * Keys can also land on the body right after a send with the box still on the page (the typing
+ * record says "body", no "box replaced"). A box that stays but loses the caret
  * (code blurred it, a focused neighbour went away, the engine moved focus) loses the keys the
  * same way, so the key path gives the caret back to that box too, when it can still take text.
  *
- * 2026-12-24, 5 keys on the body "after a click": a mouse press on a box's own Send, or on the empty
- * part of its frame (the row of keys under the words), took the caret out of the words, and what he typed
- * on was lost. Such a press leaves the caret where it is (keepsCaret), so a send by the mouse goes on as
+ * A mouse press on a box's own Send, or on the empty part of its frame (the row of keys under the
+ * words), would by default take the caret out of the words, and the keys typed next would be lost.
+ * Such a press leaves the caret where it is (keepsCaret), so a send by the mouse goes on as
  * one by Enter does. The send empties the box, which disables its Send, and a disabled key that holds
- * the focus drops it to the page: so his own press on Send that begins with the caret anywhere else (on
+ * the focus drops it to the page: so a person's own press on Send that begins with the caret anywhere else (on
  * the page, on that key, in another box) puts it in that Send's box before the send (intoOwnBox). A press
- * code makes for him moves nothing. The one rule of every input box, a thread card's reply included
+ * made by code moves nothing. The one rule of every input box, a thread card's reply included
  * (tests/web/reply-send-focus-guard.test.ts; in a browser: chat-send-click-focus.spec.ts, thread-send-click-focus.spec.ts).
  *
- * 2026-12-25: he answered a decision and typed on, and the sentence was gone: the send had put the focus on a key, the
- * greyed card on its label. A next key caught there and sent back is not enough: the first letter of an input method
+ * Text typed right after answering a decision must not be lost, so a send must not leave the focus on a key or on the
+ * label of the greyed card. A next key caught there and sent back is not enough: the first letter of an input method
  * is typed raw while the focus is on a key, and a voice tool or a paste writes into the box that holds the focus, or
- * nowhere. So after a send the focus itself stays in the box he sent from, until he presses somewhere, Tab or Escape:
+ * nowhere. So after a send the focus itself stays in the box the send came from, until the person presses somewhere, Tab or Escape:
  * every box says its send (sentFrom, ChatInput.tsx), a field that closes as it sends stays in the page unseen under
- * his words (thread-box-reply.tsx, chat-card-reply-row.tsx; styles/thread-stay-field.css), and a page drawn anew
+ * the sent words (thread-box-reply.tsx, chat-card-reply-row.tsx; styles/thread-stay-field.css), and a page drawn anew
  * without that box gives the focus to its place at once, before anything can be typed (keepSent): the box that has its
- * draft key now, else a field of the same thread (under a decision he has just answered, its Reply); never one whose words would answer a question that waits on him
- * (answersAsk), and never another chat's composer (2026-12-26: his second sentence on a decision went into the chat box
- * at the bottom). Once he writes on, only the box with that key, which has them.
- * A menu or dialog that is open, and that his box is not in, keeps its keys, and a send that leaves only after he moved on (a picture still on its
+ * draft key now, else a field of the same thread (under a decision just answered, its Reply); never one whose words would answer a question still waiting for an answer
+ * (answersAsk), and never another chat's composer, since text that continues a decision's thread must not go into the
+ * chat box at the bottom. Once more is typed, only the box with that key, which has the words.
+ * A menu or dialog that is open, and that the box is not in, keeps its keys, and a send that leaves only after the person moved on (a picture still on its
  * way, words still being dictated) brings nothing back.
- * It is remembered until he presses or moves elsewhere (forgetSend), in one place. Code that takes the focus out of a box
- * on purpose does it by dropFocus, never a bare blur(), which would be undone. A focus that does not hold ends it too: a
- * keeper of its own that refuses the focus (hidden Home) and this one gave it to and fro for ever.
+ * It is remembered until the person presses or moves elsewhere (forgetSend), in one place. Code that takes the focus out of a box
+ * on purpose does it by dropFocus, never a bare blur(), which would be undone. A focus that does not hold ends it too: otherwise a
+ * keeper of its own that refuses the focus (hidden Home) and this one would pass it to and fro for ever.
  *
  * Only a caret code took away: a person who clicked, tapped, pressed Tab or Escape after typing
  * keeps their choice, and a remount after such a press (a Save that re-keys the composer) leaves

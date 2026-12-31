@@ -1,13 +1,13 @@
 /* The overlay family: ONE frame for everything that floats over the page
-   (2026-11-21, the UI audit: 67 portalled overlays had 7 radii, 42 shadow
-   strings, 17 z-index values and 10 scrim alphas). Each kind is one class here;
+   (without it, portalled overlays drift apart in radius, shadow, z-index and
+   scrim alpha). Each kind is one class here;
    an overlay's own CSS keeps only its size, padding and content layout, never its
    own background, border, radius, shadow or z-index
    (tests/web/overlay-family-ratchet.test.ts).
 
      wn-overlay  a menu, popover, flyout or hover card: the solid raised surface
-                 (overlay-glass.css keeps it solid: rows read through WebKit glass,
-                 2026-11-04), a hairline, --overlay-radius, --overlay-shadow,
+                 (overlay-glass.css keeps it solid: rows read through WebKit
+                 glass), a hairline, --overlay-radius, --overlay-shadow,
                  the menu layer.
      wn-menu     a wn-overlay that is a list of rows: 4 px all round, so a row's
                  hover never touches the rounded corner, rows at --overlay-row-radius.
@@ -171,8 +171,7 @@ html .wn-menu > :is(button, a) {
 }
 
 /* ONE row height for every menu: a one-line row is --overlay-row-height tall whatever its menu
-   (2026-11-23, the UI audit: 54 menus drew their rows at eleven heights from 24 to 36 px; the user:
-   "all of it should be consistent"). A row keeps its own side padding, type size and content; the
+   (when each menu sets its own, row heights drift apart and the menus look unrelated). A row keeps its own side padding, type size and content; the
    family sets its height, its top and bottom room and its line. A row of two lines by design (a
    name over a description) or a row of controls grows past it. Every row class of a menu is in this
    list or named in tests/web/menu-row-family.test.ts with why it is not. */
