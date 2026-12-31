@@ -6,6 +6,7 @@
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import { awakeTimeoutSignal } from '../lib/awake-deadline.js'
 import { FILE_SHA_RE, PodsError, SAVE_PARTS, type FileUrlRequest, type SaveUrl, type SaveUrlRequest } from './protocol.js'
 
 /** `endpoint`: an S3-compatible store that is not AWS (https), with `{bucket}` in its host or not. */
@@ -51,7 +52,7 @@ export class SaveSigner {
       return { id: this.env.AWS_ACCESS_KEY_ID, secret: this.env.AWS_SECRET_ACCESS_KEY, ...(this.env.AWS_SESSION_TOKEN ? { token: this.env.AWS_SESSION_TOKEN } : {}), until: Infinity }
     }
     const file = this.env.AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE
-    const res = await this.get(uri, { headers: file ? { authorization: fs.readFileSync(file, 'utf8').trim() } : {}, signal: AbortSignal.timeout(10_000) })
+    const res = await this.get(uri, { headers: file ? { authorization: fs.readFileSync(file, 'utf8').trim() } : {}, signal: awakeTimeoutSignal(10_000) })
     if (!res.ok) throw new PodsError(502, 'cluster', `The controller got no credentials for the bucket (${res.status})`)
     const c = await res.json() as { AccessKeyId: string; SecretAccessKey: string; Token?: string; Expiration?: string }
     this.creds = { id: c.AccessKeyId, secret: c.SecretAccessKey, ...(c.Token ? { token: c.Token } : {}), until: c.Expiration ? Date.parse(c.Expiration) : this.now() + 3_600_000 }

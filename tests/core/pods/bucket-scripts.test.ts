@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFileSync, spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -134,6 +135,24 @@ describe('a pod\'s copy', () => {
     const back = linesOf(sh(b, RESTORE_WORK, [`file://${out.dir}/work.tgz`, path.join(b, T)]))
     expect(back.lost).toBe(`the stashes of ${T}`)
     expect(git(b, path.join(b, T), 'log', '-1', '--format=%s')).toBe('one')
+  })
+  it('stashes the disk has no room to pack are said to be missed, and the rest is copied', () => {
+    const a = path.join(root, 'f1'); const T = '.local/state/open-walnut/tasks/t/demo'; const ra = path.join(a, T)
+    execFileSync('git', ['init', '-q', '-b', 'main', ra])
+    write(path.join(ra, 'a'), '1\n'); git(a, ra, 'add', '-A'); git(a, ra, 'commit', '-qm', 'one')
+    write(path.join(ra, 'a'), `${'0123456789abcdef'.repeat(8)}\n`); write(path.join(ra, 'big'), crypto.randomBytes(64 * 1024).toString('base64')); git(a, ra, 'stash', 'push', '-qum', 'kept')
+    const bin = path.join(root, 'bin'); fs.mkdirSync(bin)
+    const copied = (freeKb: number, to: string) => {
+      fs.writeFileSync(path.join(bin, 'df'), `#!/bin/sh\nprintf 'Filesystem 1024-blocks Used Available Capacity Mounted\\n/dev/x 104857600 1 ${freeKb} 1%% /\\n'\n`, { mode: 0o755 })
+      const r = spawnSync('sh', ['-c', SAVE_BUILD, 'sh', String(1024 ** 3)], { env: { ...env(a), PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
+      const b = path.join(root, to); fs.mkdirSync(b)
+      const back = linesOf(sh(b, RESTORE_WORK, [`file://${linesOf(r.stdout).dir}/work.tgz`, path.join(b, T)]))
+      expect(git(b, path.join(b, T), 'log', '-1', '--format=%s')).toBe('one')
+      return back
+    }
+    // Some 64 KB of it, three times over.
+    expect(copied(100, 'f2')).toEqual({ back: '1', lost: `the stashes of ${T}` })
+    expect(copied(1000, 'f3')).toEqual({ back: '1' })
   })
   it('a part too large, or one that cannot be packed whole, is named bad and never as made', () => {
     const home = path.join(root, 'h')

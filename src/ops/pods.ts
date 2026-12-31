@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { defineOp } from './registry.js'
 import { withOutcome } from './outcome.js'
+import { clause } from '../utils/format.js'
 import type { PodOverviewRow, PodsOverview } from '../core/pods/types.js'
 
 const NAME = z.string().min(1).describe('The pod (pods_list names them; it is also the task\'s host)')
@@ -81,7 +82,7 @@ defineOp({
   timeoutMs: 40_000,
   mapResult: ({ body }) => {
     const b = (body ?? {}) as { state?: string; pod?: string; seconds?: number; why?: string }
-    return withOutcome(b as Record<string, unknown>, b.state === 'ready' ? `${b.pod} is yours.` : b.state === 'starting' ? `${b.pod} is starting for you, about ${b.seconds} s more.` : `None: ${b.why}.`,
+    return withOutcome(b as Record<string, unknown>, b.state === 'ready' ? `${b.pod} is yours.` : b.state === 'starting' ? `${b.pod} is starting for you, about ${b.seconds} s more.` : `None: ${clause(b.why)}.`,
       b.state === 'none' ? 'Run the test elsewhere.' : 'Give it back with test_pod_return when the test ended.')
   },
   tags: { readonly: false, remote: 'allow', primaryOnly: true },

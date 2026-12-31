@@ -8,6 +8,7 @@
  * the file the way it does to any host.
  */
 import crypto from 'node:crypto'
+import { awakeTimeoutSignal } from '../../lib/awake-deadline.js'
 import { log } from '../../logging/index.js'
 import type { PodBackendConfig } from './types.js'
 import { podBackend } from './config.js'
@@ -77,7 +78,7 @@ export function forgetUpload(b: PodBackendConfig, sha256: string): void { up.del
 export async function inBucket(b: PodBackendConfig, sha256: string, size?: number): Promise<boolean> {
   try {
     const { url } = await podsClient(b).fileUrl(sha256, { op: 'get' })
-    const r = await get(url, { headers: { range: 'bytes=0-0' }, signal: AbortSignal.timeout(LOOK_MS) })
+    const r = await get(url, { headers: { range: 'bytes=0-0' }, signal: awakeTimeoutSignal(LOOK_MS) })
     await r.arrayBuffer()
     const has = Number(/\/(\d+)$/.exec(r.headers.get('content-range') ?? '')?.[1])
     return r.status === 206 && (size === undefined ? has > 0 : has === size)
@@ -130,7 +131,7 @@ async function putPart(b: PodBackendConfig, name: string, part: Uint8Array, unti
   for (let tried = 1; ; tried++) {
     try {
       url ||= (await podsClient(b).fileUrl(name, { op: 'put' })).url
-      const r = await get(url, { method: 'PUT', body: part as BodyInit, keepalive: false, signal: AbortSignal.any([until, AbortSignal.timeout(PART_MS)]) })
+      const r = await get(url, { method: 'PUT', body: part as BodyInit, keepalive: false, signal: AbortSignal.any([until, awakeTimeoutSignal(PART_MS)]) })
       if (r.ok) return
       const said = `the bucket answered ${r.status}: ${(await r.text()).slice(0, 200)}`
       // A store also says 400 RequestTimeout of an upload that stalled: that one is cut, not refused.
@@ -151,7 +152,7 @@ async function putParts(b: PodBackendConfig, sha256: string, bytes: Buffer, limi
   const count = Math.ceil(bytes.length / PART_BYTES)
   const names: string[] = new Array(count)
   const failed = new AbortController()
-  const until = AbortSignal.any([failed.signal, AbortSignal.timeout(limitMs)])
+  const until = AbortSignal.any([failed.signal, awakeTimeoutSignal(limitMs)])
   let next = 0, sent = 0
   await Promise.all(Array.from({ length: Math.min(PARTS_AT_ONCE, count) }, async () => {
     while (next < count) {

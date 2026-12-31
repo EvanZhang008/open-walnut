@@ -71,8 +71,13 @@ while IFS= read -r g; do
     # One that cannot be packed is said when it is missed: it must not keep every later commit out of the copy.
     git -C "$r" log -g --format='%H %gs' refs/stash > "$o/stashes" 2>/dev/null || true
     if [ -s "$o/stashes" ]; then
-      { cut -d' ' -f1 "$o/stashes"; echo --not; git -C "$r" rev-parse HEAD --branches "$@"; } \
-        | git -C "$r" -c pack.threads=1 pack-objects --revs --stdout -q > "$o/stashes.pack" 2>/dev/null || rm -f "$o/stashes.pack"
+      { cut -d' ' -f1 "$o/stashes"; git -C "$r" rev-parse HEAD --branches "$@" | sed 's/^/^/'; } > "$D/revs"
+      # It is on the disk three times before it goes: the pack, the part that holds it, and that part zipped.
+      # A git too old to say the size, or a stash with a file missing, is left to the packing itself.
+      need=$(git -C "$r" rev-list --objects --disk-usage --stdin < "$D/revs" 2>/dev/null) || need=0
+      if df -Pk "$HOME" | awk -v need="$need" 'NR==2 { ok=($4>=3*need/1024) } END { exit !ok }'; then
+        git -C "$r" -c pack.threads=1 pack-objects --revs --stdout -q < "$D/revs" > "$o/stashes.pack" 2>/dev/null || rm -f "$o/stashes.pack"
+      fi
     else rm -f "$o/stashes"; fi
     git -C "$r" diff --binary HEAD > "$o/changes.patch" 2>/dev/null || bad=1
     [ -s "$o/changes.patch" ] || rm -f "$o/changes.patch"

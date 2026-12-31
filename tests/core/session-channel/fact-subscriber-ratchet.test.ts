@@ -24,6 +24,7 @@ const LEADER_DATA_ONLY: Record<string, string> = {
   'src/core/session-hooks/dispatcher.ts': 'session hooks: the leader runs its hooks on the forwarded turn ends',
   'src/core/user-status-sync.ts': "the user's status: derived on the leader from the forwarded facts",
   'src/core/push-notification.ts': 'push: the leader tells the phone',
+  'src/core/pods/bucket-watch.ts': "a pod's copy: only the leader knows the bucket; it asks for one of the pod's files once its session is quiet, whoever judges that session, and writes nothing of it",
   'src/core/org/turn-queued.ts': 'the live card: a queue row of a host\'s session moved, so the leader\'s pages read the threads again; it judges nothing',
   'src/core/org/thread-answers.ts': 'org threads: the leader keeps the threads',
   'src/core/org/thread-reply.ts': 'org threads: the leader keeps the threads',
@@ -154,6 +155,8 @@ const LATE_RULES: Record<string, LateRule> = {
   'src/core/session-channel/leader-boot.ts': 'merges',
   'src/core/user-status-sync.ts': 'gathers',
   'src/core/push-notification.ts': 'unreached',
+  // The copy is of the pod's files as they are when it is made: the same after a late turn's end as after a fresh one.
+  'src/core/pods/bucket-watch.ts': 'merges',
   'src/core/org/thread-answers.ts': 'own time',
   // His reply delivered is recorded; the leaders' line about it rides their next message, never a wake.
   'src/core/org/thread-reply.ts': 'merges',

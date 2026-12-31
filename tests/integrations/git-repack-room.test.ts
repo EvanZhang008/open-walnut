@@ -715,6 +715,8 @@ describe('guard: every git command that packs a repo asks for room', () => {
     // A shell script run on another host, where reserveForRepack cannot: it reads that disk itself before it
     // writes a whole history (tests/core/pods/scripts.test.ts), and its run ends as one group (host-script-core.ts).
     'src/core/pods/scripts.ts': { calls: 1, asks: 'df -Pk "$HOME"', script: true },
+    // A pod's stashes, for its copy (tests/core/pods/bucket-scripts.test.ts).
+    'src/core/pods/bucket-scripts.ts': { calls: 1, asks: 'df -Pk "$HOME"', script: true },
   }
   /** `git ... gc ...` in a command string, or a quoted argv word. */
   const VERB = '(?:gc|repack|pack-objects|multi-pack-index repack|maintenance run)'
@@ -725,7 +727,13 @@ describe('guard: every git command that packs a repo asks for room', () => {
     `\\bgit\\w*\\(\\s*['"\`]${VERB}\\b`, // git('gc ...')
     `['"\`]${VERB} -`, // the rest of a command string split over lines
   ].join('|'), 'g')
-  const count = (text: string): number => [...text.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n').matchAll(COMMAND)].length
+  const code = (text: string): string => text.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
+  const count = (text: string): number => [...code(text).matchAll(COMMAND)].length
+  /** A script asks before the first command that packs, whatever options git is given on the way. */
+  const asksFirst = (text: string, asks: string): boolean => {
+    const at = code(text).indexOf(asks)
+    return at > -1 && at < code(text).search(COMMAND)
+  }
 
   it('the matcher sees a command string and an argv, not prose', () => {
     expect(count("git('gc --prune=now', opts)")).toBe(1)
@@ -736,6 +744,14 @@ describe('guard: every git command that packs a repo asks for room', () => {
     expect(count("spawn('git', ['gc', '--auto'])")).toBe(1)
     expect(count(' * then `git gc --prune` runs')).toBe(0)
     expect(count("log.warn('hub gc --auto waits')")).toBe(0)
+  })
+
+  it('a script that packs before it asks, or never asks, is seen', () => {
+    const pack = 'git -C "$r" -c pack.threads=1 pack-objects --revs > "$o"'
+    expect(asksFirst(`if df -Pk "$HOME"; then ${pack}; fi`, 'df -Pk')).toBe(true)
+    expect(asksFirst(`${pack}\ndf -Pk "$HOME"`, 'df -Pk')).toBe(false)
+    expect(asksFirst(` * df -Pk first\n${pack}`, 'df -Pk')).toBe(false)
+    expect(asksFirst(pack, 'df -Pk')).toBe(false)
   })
 
   it('each runs in a process group that ends as one, so none is left alone when its parent is stopped', () => {
@@ -761,9 +777,8 @@ describe('guard: every git command that packs a repo asks for room', () => {
     expect(found).toEqual(Object.fromEntries(Object.entries(PACKERS).map(([f, p]) => [f, p.calls])))
     for (const [f, p] of Object.entries(PACKERS)) {
       const text = fs.readFileSync(path.join(ROOT, f), 'utf-8')
-      if (p.script) expect(text.indexOf(p.asks), f).toBeGreaterThan(-1)
+      if (p.script) expect(asksFirst(text, p.asks), `${f} asks before it packs`).toBe(true)
       else expect(callsOf(text, p.asks), f).not.toEqual([])
-      if (p.script) expect(text.indexOf(p.asks), `${f} asks before it packs`).toBeLessThan(text.indexOf('git pack-objects'))
     }
   })
 })
