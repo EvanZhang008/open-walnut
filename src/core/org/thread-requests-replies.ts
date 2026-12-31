@@ -1180,6 +1180,8 @@ const fits = (a: { text: string; kind: ReplyKind }, b: { text: string; kind: Rep
 
 /** Holding words ("On it") beside a result: a reply of their own, which draws no card, never a tail on the result. */
 const heldBeside = (a: ReplySays, b: ReplySays): boolean => a.kind !== 'ask' && b.kind !== 'ask' && isTold(a) !== isTold(b);
+/** One of the two answers him and the other answers nothing he asked (words written before his message came): joined, the older stood as his answer. */
+const ofOne = (a: { noAnswer?: true | undefined }, b: { noAnswer?: true | undefined }): boolean => !a.noAnswer !== !b.noAnswer;
 /** Where the words of one reply made of two came from: a decision that came with words to him says so (`answer`: carriesWords). */
 const fromBoth = (a: ReplySays & { from: ThreadReply['from'] }, b: typeof a): ThreadReply['from'] =>
   ((a.kind === 'ask') === (b.kind === 'ask') ? (a.from === 'answer' ? a.from : b.from) : isTold(a) || isTold(b) ? (a.kind === 'ask' ? a : b).from : 'answer');
@@ -1390,7 +1392,7 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
         : to === undefined ? sameSession(r, ev) && grewFrom(r.text, ev.text) : sameWrite(r, ev) && partOf(r.text, ev.text));
       let i = alone ? -1 : findLast(replies, (r) => open(r) && part(r));
       // A correction is a reply of its own, beside the one it corrects and each before it, though one turn said them all.
-      if (i < 0 && !alone) i = findLast(replies, (r) => !(ev.corrects && !r.corrects) && (r.kind === 'ask' ? !actedOn(r) && !isOpenerCopy(r) && (here(r) || !carriesWords(r)) : open(r) && here(r)) && sameWrite(r, ev) && !rewordsPost(r) && !heldBeside(r, ev) && fits(r, ev));
+      if (i < 0 && !alone) i = findLast(replies, (r) => !(ev.corrects && !r.corrects) && (r.kind === 'ask' ? !actedOn(r) && !isOpenerCopy(r) && (here(r) || !carriesWords(r)) : open(r) && here(r)) && sameWrite(r, ev) && !rewordsPost(r) && !heldBeside(r, ev) && !ofOne(r, ev) && fits(r, ev));
       if (i >= 0) merge(i);
       // The question that waits there says these words already (a line's words went into it): stored once.
       else {

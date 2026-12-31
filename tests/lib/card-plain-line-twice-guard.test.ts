@@ -54,7 +54,8 @@ const ON_PLAIN: Record<Attr, string | { never: string }> = {
   supersedes: { never: ' supersedes="ask-0a1b2c"' },
   words: ' words="North, please"',
   react: ' react="\u{1F44D}"',
-  owed: ' react="\u{1F44D}" owed="yes"',
+  // With an emoji too it is a receipt, whose words are the chat's (lib/card-merge-line.ts receiptWords).
+  owed: ' owed="yes"',
 }
 const extras = Object.values(ON_PLAIN).filter((v): v is string => typeof v === 'string')
 const PLAIN_STATES = ['working', 'waiting', 'answered', 'update'] as const

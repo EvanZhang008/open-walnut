@@ -11,13 +11,18 @@
  * with words above it joined by the turn's rule (lib/card-turn.ts joinTurnWords: a later one added
  * below the earlier ones, in place only of words it says again; the lines as they name threads
  * now: cardsNow). When no
- * message of the turn holds one, the turn's last message with words gives its whole text only when
- * that message holds no card line at all and no message of the turn holds an opening line
- * (threads_card_stream: the turn is read as one, card-turn.ts, and a fault's words go on no card).
- * When that message holds lines (none opening), the words after its last line are no line's part
- * (lib/card-turn.ts textAfterLastLine): they go to the one thread whose line is left with no words
- * (the line first, the answer below it: 2026-12-16 review of the misanswer fix), and to none when two
- * are (whose they are cannot be told). Otherwise the card gets no part (its state and latest line
+ * message of the turn holds one, the words no line has are the turn's last message with words (or what stands below that
+ * message's last line), or all it said under <walnut-answer>. Whose they are is read from what the lines SAY, never from the words:
+ *  - a line at work or aside (wip, snoozed), or with owed="yes", says itself that no answer is there: it takes none. Its agent
+ *    tells how the work goes in plain words between two tool calls, and such a sentence stood on a card as an unread answer
+ *    under a message of his that came after it (2026-12-31).
+ *  - one line that is done, or puts a decision, takes them: many turns write the answer, run one more tool and end on the line
+ *    alone. Only where no message of his it may be about came after them (turn-arrivals.ts). Not a close on his own words, nor a line with an emoji.
+ *  - a merge line takes them only where no other line of the turn is left with none.
+ *  - two such lines: whose they are cannot be told, so neither does, and the session is told once which card has no words (`bare`).
+ *  - a turn whose messages hold an opening line is read as one (threads_card_stream, card-turn.ts): plain words outside its
+ *    pairs are the chat's.
+ * Otherwise the card gets no part (its state and latest line
  * only: another thread's words never land on it). reply-part.ts partWords then decides what is
  * written, as for any part.
  *
@@ -35,82 +40,113 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { namesToo } from './answers-too.js';
 import { cardReadNow } from './card-read-now.js';
 import { readTurnBlocks } from '../../lib/card-turn-blocks.js';
-import { textAfterLastLine, turnOpensCards, turnWordsOf } from '../../lib/card-turn.js';
+import { endsOnWords, namesRequest, textAfterLastLine, textOutside, turnOpensCards, turnWordsOf } from '../../lib/card-turn.js';
+import { wordsUnderMark } from '../../lib/answer-tag.js';
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
-import { cardsNow, lineSlot, saysTheDecision, turnLinesNow } from './reply-card-decision.js';
+import { cardsNow, closesNow, lineSlot, saysTheDecision, turnLinesNow } from './reply-card-decision.js';
 import { cardStreamNow } from './card-stream-switch.js';
-import type { ThreadsFile } from './threads-model.js';
+import type { Arrived } from './turn-arrivals.js';
+import { withNumbers } from './request-by-id.js';
+import { waitsOnceBack } from './unnamed-answer.js';
+import type { OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
 
-/** A card that carries no words: no part, no summary (an older-rule line keeps its summary as its words), and none of the turn's answers beside it (CardTag `also`). Pure. */
-const wordless = (c: CardTag): boolean => !replyPartText(c.part) && !c.summary?.trim() && !c.also?.length;
+/** A card that carries no words: no part, no summary (an older-rule line keeps its summary as its words), and none of the turn's answers beside it (CardTag `also`) but those said before his newest message came. Pure. */
+const wordless = (c: CardTag): boolean => !replyPartText(c.part) && !c.summary?.trim() && !c.also?.some((x) => x.asked === undefined);
+
+/** A line that ends its matter, so an answer goes with it. No close on his words, which needs none, nor one with an emoji: that line says itself what his message gets. Pure. */
+const ends = (c: CardTag): boolean => endsOnWords(c) && !closesNow(c) && !c.emoji;
 
 /** A message's text with Walnut's lines out, its paragraphs folded as the chat shows them. Pure. */
 const wholeText = (text: string): string => replyPartText(withoutWalnutControl(text).replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n'));
+
+/** Words of the turn no line has, and the message of the turn they are in. */
+export interface LooseWords { msg: number; text: string }
+
+/** What the turn said under <walnut-answer> outside every line's words, oldest first: its agent says itself that they are an answer. Pure but for the switch. */
+export function markedWords(replies: readonly string[]): LooseWords[] {
+  const { reads, texts, of } = readTurnBlocks(replies, cardReadNow());
+  return reads.flatMap((r, i) => { const text = wholeText(wordsUnderMark(textOutside(r, texts[i]))); return text ? [{ msg: of[i]!, text }] : []; });
+}
+
+/** `arrived`: where his messages reached the turn (turn-arrivals.ts);  `bare` gets the threads whose line has no words though the turn said some, for the session to be told. */
+export interface GivenHow { arrived?: Arrived; bare?: string[]; /** Gets every other one whose line ends its matter with no words that answer. */ stale?: string[]; /** The cards other tasks hold that its lines name. */ held?: readonly OrgThread[] }
 
 /**
  * The cards with their parts taken from the turn's `messages` (oldest first, each whole with its
  * card lines: see the header). `file`: the threads now, so a line naming an id a merge put under
  * another thread speaks for that thread, as the cards do. Pure but for the switch.
  */
-export function partsFromTurn(cards: readonly CardTag[], replies: readonly string[], file?: ThreadsFile): CardTag[] {
-  const { reads, texts } = readTurnBlocks(replies, cardReadNow()), messages = texts.map((x) => x ?? '');
+export function partsFromTurn(cards: readonly CardTag[], replies: readonly string[], file?: ThreadsFile, how: GivenHow = {}): CardTag[] {
+  const { reads, texts, of } = readTurnBlocks(replies, cardReadNow()), arrived = how.arrived ?? (() => 0);
   // Named as the threads are now, the one way every reader names them (reply-card-decision.ts turnLinesNow).
-  const byMessage = file ? turnLinesNow(file, reads) : reads;
-  const at = messages.map((m) => wholeText(m) !== '').lastIndexOf(true);
-  // threads_card_stream in force (cardStreamNow): a turn with an opening line is never filed whole.
-  const whole = at >= 0 && !(cardStreamNow() && turnOpensCards(reads));
-  const lastWhole = whole && !reads[at].tagged ? wholeText(messages[at]) : '';
-  // That message's words below its last line: no line's part, so the one line left with no words speaks for them (see the header).
-  const below = whole && reads[at].tagged ? wholeText(textAfterLastLine(messages[at])) : '';
-  let wholeTaken = false;
+  const byMessage = file ? turnLinesNow(file, reads) : reads, threadOf = (c: CardTag) => file?.threads.find((x) => x.id === c.thread) ?? how.held?.find((x) => x.id === c.thread);
   const turned = cards.map((c) => {
-    if (!wordless(c) || c.merge) return c;
-    if (c.state === 'needs') {
-      const t = file?.threads.find((x) => x.id === c.thread);
-      if (!byMessage.some((r) => r.cards.some((x) => x.thread === c.thread && !x.merge && !!replyPartText(x.part) && saysTheDecision(t, x)))) return c;
-    }
+    if (!wordless(c) || c.merge || c.also) return c;
+    const t = threadOf(c);
+    if (c.state === 'needs' && !byMessage.some((r) => r.cards.some((x) => x.thread === c.thread && !x.merge && !!replyPartText(x.part) && saysTheDecision(t, x)))) return c;
     // It says whom an answer that stands is for too: the turn's other words are none of its.
-    const too = namesToo(file?.threads.find((x) => x.id === c.thread), c);
+    const too = namesToo(t, c);
     if (too) return { ...c, answersToo: too };
     // The turn's words for its thread, by the turn's one rule (lib/card-turn.ts joinTurnWords).
     const { words, total } = turnWordsOf(byMessage, c.thread, { max: REPLY_PART_MAX });
     return replyPartText(words) ? { ...c, part: words, ...(total !== undefined ? { turnTotal: total } : {}) } : c;
   });
-  const left = new Set(turned.filter((c) => wordless(c) && !c.merge && !c.answersToo).map((c) => c.thread));
-  const out = turned.map((c) => {
-    if (!wordless(c) || c.merge || c.answersToo) return c;
-    if (lastWhole) { wholeTaken = true; return { ...c, part: lastWhole }; }
-    return below && left.size === 1 ? { ...c, part: below } : c;
+  const left = turned.filter((c) => wordless(c) && !c.answersToo), lines = left.filter((c) => !c.merge), ids = (cs: readonly CardTag[]) => [...new Set(cs.map((c) => c.thread))];
+  // A line that ends one Request of a card whose last line, for another of them, is at work: its words are that Request's answer all the same.
+  const over = byMessage.flatMap((r) => r.cards).filter((x) => !x.merge && wordless(x) && ends(x) && namesRequest(x) && lines.some((c) => c.thread === x.thread && !endsOnWords(c) && String(c.continues) !== String(x.continues)));
+  const ended = ids([...lines.filter(ends), ...over]), merges = ids(left.filter((c) => !!c.merge && !c.owed));
+  // `stale` is every line that ends a matter until one of them takes the words.
+  const marked = markedWords(replies), at = texts.map((x) => wholeText(x ?? '') !== '').lastIndexOf(true);
+  // Words below the last line of their message (threads_card_stream in force: a turn with an opening line is never filed whole).
+  const below = at >= 0 && reads[at]!.tagged, plain = at >= 0 && !(cardStreamNow() && turnOpensCards(reads)) ? wholeText(below ? textAfterLastLine(texts[at]) : texts[at]!) : '';
+  const loose = marked.length ? marked : plain ? [{ msg: of[at]!, text: plain }] : [];
+  how.stale?.push(...ended);
+  if (!loose.length) return turned;
+  // One line that says it is done, or puts a decision, speaks for them; words under other lines of the message, only where no line beside it is left with none.
+  const one = ended.length === 1 && (marked.length || !below || ids(lines).length === 1) ? ended[0] : undefined;
+  const joins = !lines.length && merges.length === 1 && (marked.length || !below) ? merges[0] : undefined;
+  let taken = false;
+  const out = turned.map((whole) => {
+    if (!left.includes(whole) || (whole.merge ? whole.thread !== joins || taken : whole.thread !== one)) return whole;
+    const c = whole.merge || ends(whole) ? whole : over.filter((x) => x.thread === one).at(-1)!;
+    const t = threadOf(c), last = loose.at(-1)!, his = t?.messages ?? [];
+    const words = loose.filter((w) => !his.some((m) => arrived(m) > w.msg && arrived(m) <= last.msg)).map((w) => w.text).join('\n\n');
+    // Said before a message of his came that the line may be about: whose they are cannot be told, so nobody's.
+    const names = withNumbers(t, c).continues;
+    if (his.some((m) => arrived(m) > last.msg && (!names || !m.req || names.includes(m.req)))) return whole;
+    taken = true; how.stale?.splice(0);
+    return c === whole ? { ...c, part: words } : { ...whole, also: [...(whole.also ?? []), { ...c, part: words }] };
   });
-  // A merge line takes no thread's words (its thread's state line does: turn-words.ts), only a
-  // message of words with no line at all that no other line took (review answer-once r1, A m2: never on two), which
-  // then lands where reply-card-merged.ts mergeWordsLand says.
-  return out.map((c) => {
-    if (!c.merge || !wordless(c) || !lastWhole || wholeTaken) return c;
-    wholeTaken = true;
-    return { ...c, part: lastWhole };
-  });
+  // Said once by id: a line that ends a matter with no words, and one at work whose agent put words where a line's would be read.
+  if (how.bare && !taken && !cards.some((c) => replyPartText(c.part).includes(loose.at(-1)!.text))) how.bare.push(...(ended.length ? ended : marked.length || below ? ids(lines.filter((c) => marked.length || !c.owed)) : []));
+  return out;
+}
+
+/** `cards` where a line on one of `bare` ends a matter while a question of his there has no word (`his`: his messages there the agent has read, of this turn or an older one): that matter goes on, so the line says it is at work. Answers those messages and their cards. Pure. */
+export function leftOpen(cards: CardTag[], bare: readonly string[], threads: readonly OrgThread[], his: (t: OrgThread) => readonly ThreadMessage[]): { cards: CardTag[]; his: string[]; open: string[] } {
+  const open = new Map(threads.filter((t) => bare.includes(t.id) && cards.some((c) => c.thread === t.id && c.state !== 'needs' && ends(c))).map((t) => [t.id, waitsOnceBack(t as never, his(t).map((m) => m.id))] as const).filter(([, ids]) => ids.length));
+  return { cards: cards.map((c) => (!c.merge && open.has(c.thread) ? { ...c, state: 'working' as const } : c)), his: [...open.values()].flat(), open: [...open.keys()] };
 }
 
 /**
- * The turn's lines (`cards`) and its messages' own (`reads`), a merge line with no words given the turn's message of words
+ * The turn's lines (`cards`) and its messages' own (`reads`), a merge line with no words given the turn's words
  * no other line takes (partsFromTurn). Such a line merges nothing more (it is refused, or the session's call merged its
  * thread already), but it still says which thread the turn answered: its words land there (reply-card-merged.ts
  * turnWordsNow), and the chat's read leaves them to it (thread-answer-rows.ts turnNamesThreads). Every other
  * line stays as given. Pure but for the switch.
  */
-export function withMergeWords<R extends { cards: CardTag[] }>(cards: CardTag[], reads: R[], replies: readonly string[], file?: ThreadsFile): { cards: CardTag[]; reads: R[] } {
+export function withMergeWords<R extends { cards: CardTag[] }>(cards: CardTag[], reads: R[], replies: readonly string[], file?: ThreadsFile, how: GivenHow = {}): { cards: CardTag[]; reads: R[] } {
   const all = [...cards, ...reads.flatMap((r) => r.cards)];
   if (!replies.length || !all.some((c) => c.merge && wordless(c))) return { cards, reads };
-  const worded = partsFromTurn(all, replies, file).map((c, i) => (c.merge ? c : all[i]!));
+  const worded = partsFromTurn(all, replies, file, { ...how, bare: undefined }).map((c, i) => (c.merge ? c : all[i]!));
   let at = cards.length;
   return { cards: worded.slice(0, at), reads: reads.map((r) => ({ ...r, cards: worded.slice(at, at += r.cards.length) })) };
 }
 
 /** The turn's cards, each with no words of its own given the words the turn's messages gave its thread (see the header). Pure. */
-export function withEarlierParts(cards: CardTag[], replies: readonly string[], file?: ThreadsFile): CardTag[] {
-  return cards.some(wordless) && replies.length ? partsFromTurn(cards, replies, file) : cards;
+export function withEarlierParts(cards: CardTag[], replies: readonly string[], file?: ThreadsFile, how?: GivenHow): CardTag[] {
+  return cards.some(wordless) && replies.length ? partsFromTurn(cards, replies, file, how) : cards;
 }
 
 /**

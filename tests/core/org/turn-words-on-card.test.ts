@@ -1,0 +1,229 @@
+/**
+ * Which words of a turn stand on a card. An agent tells in plain words how its work goes, between two tool calls; such a sentence stood on a card
+ * as an unread answer, under a message that came after it was written. A line says itself whether an answer is there: one at work takes no words from
+ * elsewhere in the turn, one that is done takes the turn's last words no line has, and never words older than the message they would answer.
+ * The whole turn's end is run (reply-card.ts turnEndedWith's write, applyReplyCards) on made-up garden talks, on both stores.
+ */
+import fsp from 'node:fs/promises'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-turn-words-on-card'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
+import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
+import { _forgetThreadHoldersForTesting } from '../../../src/core/org/thread-holder-find.js'
+import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import * as store from '../../../src/core/org/threads-store.js'
+import type { TurnWindow } from '../../../src/core/session-hooks/turn-window.js'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+
+type Kept = OrgThread & { messages: Array<{ id: string; text: string; req?: number; reactions?: unknown[]; replies?: Array<{ text: string; kind: string }> }> }
+let n = 0
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const PROGRESS = 'I send an agent to check this first, then I answer.'
+const ANSWER = 'The small sample file loads, with no error.'
+const THUMB = 'react="\u{1f44d}"'
+const line = (id: string, attrs: string) => `<walnut-card thread="${id}" ${attrs} latest="Garden: looked at"/>`
+const block = (id: string, words: string, attrs: string) => `<walnut-card open="${id}"/>\n${words}\n${line(id, attrs)}`
+
+beforeAll(async () => {
+  _resetThreadsBackendForTesting(false)
+  _forgetNumberMarks(); _forgetThreadHoldersForTesting(); resetHeldCards()
+  await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never)
+  await refreshPromptInputs()
+})
+afterAll(async () => {
+  closeThreadsDb(); _resetThreadsBackendForTesting(false)
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe.each([['files', false], ['the database', true]] as const)('on %s', (_store, db) => {
+  describe.each([['the writer\'s own cards', true], ['cards another task holds', false]] as const)('%s', (_whose, own) => {
+    let writer = '', holder = '', sid = ''
+    beforeEach(() => { closeThreadsDb(); _resetThreadsBackendForTesting(db); writer = `writer-${++n}`; holder = own ? writer : `holder-${n}`; sid = `sid-${writer}` })
+    /** He asks `text`, `min` minutes ago: a card of its own, or on card `on`. `row`: the queue row it was sent in. */
+    const asks = async (text: string, min: number, on?: string, row?: string): Promise<string> => {
+      const m = await store.fileThreadMessage(holder, { text, via: 'chat', at: ago(min), sid, ...(row ? { key: row } : {}) } as never)
+      if (!on) return m.thread.id
+      await store.mergeThread(holder, m.thread.id, on, `task:${holder}`, { record: false })
+      return on
+    }
+    const card = async (id: string): Promise<Kept> => (await store.readThreads(holder)).threads.find((t) => t.id === id)! as Kept
+    const words = (t: Kept) => t.messages.flatMap((m) => [...(m.replies ?? []).map((r) => r.text), ...(m.answer?.text ? [m.answer.text] : [])])
+    /** The words under each of his messages, by what he wrote. */
+    const under = (t: Kept) => Object.fromEntries(t.messages.map((m) => [m.text, (m.replies ?? []).map((r) => r.text)]))
+    const waits = (t: Kept) => { const open = status5Of(t as never, Date.now()).unanswered ?? []; return t.messages.filter((m) => open.includes(m.id)).map((m) => m.text) }
+    /** A turn that began 30 minutes ago and ends now, of these messages, each begun `began[i]` minutes ago; `takes`: the rows its CLI took, each after so many messages. */
+    const turn = async (messages: string[], began?: number[], takes: Array<[string, number]> = []): Promise<string> => {
+      const endedAt = ago(1), window: TurnWindow = { messages: messages.map((text, i) => ({ text, seq: 10 * (i + 1), ...(began ? { at: Date.now() - began[i]! * 60_000 } : {}) })), takes: takes.map(([row, after]) => ({ rowIds: [row], seq: 10 * after + 5, at: Date.now() })), opening: [] }
+      const res = await applyReplyCards({ task: { id: writer, title: 'Garden', threads_on: true } as never, sessionId: sid, reply: messages.at(-1)!, replies: messages, window, endedAt, turn: { sid, after: ago(30), upTo: endedAt } as never })
+      return [...res.refused, ...res.notes].map((r) => r.reason).join('\n')
+    }
+
+    it.each([['an emoji, still owed', `state="wip" owed="yes" ${THUMB}`], ['at work', 'state="wip"'], ['put aside', 'state="snoozed"'], ['done, but the answer still owed', 'state="done" owed="yes"']])('a plain sentence before more work is on no card where the lines say %s', async (_name, attrs) => {
+      const a = await asks('Does the small sample file load?', 40), b = await asks('Which sample column is empty?', 10)
+      const told = await turn([PROGRESS, `${line(a, attrs)}\n${line(b, attrs)}`], [20, 2])
+      for (const id of [a, b]) { const t = await card(id); expect([words(t), t.reply ?? '']).toEqual([[], '']) }
+      expect(waits(await card(b))).toEqual(['Which sample column is empty?'])
+      expect(told).not.toContain('in the chat only')
+      if (own && attrs.includes('react')) expect((await card(b)).messages[0]!.reactions).toHaveLength(1)
+    })
+
+    it('an answer before one more tool call is on the card whose line says it is done', async () => {
+      const b = await asks('Does the small sample file load?', 25)
+      expect(await turn([ANSWER, line(b, 'state="done"')], [20, 2])).toBe('')
+      expect([under(await card(b)), waits(await card(b))]).toEqual([{ 'Does the small sample file load?': [ANSWER] }, []])
+    })
+
+    it('beside a line at work, the one done line takes them', async () => {
+      const a = await asks('Which sample column is empty?', 26), b = await asks('Does the small sample file load?', 25)
+      await turn([ANSWER, `${line(a, 'state="wip"')}\n${line(b, 'state="done"')}`], [20, 2])
+      expect([words(await card(a)), under(await card(b))]).toEqual([[], { 'Does the small sample file load?': [ANSWER] }])
+    })
+
+    it('two lines for two questions of one card, one done and one at work: the done one takes them', async () => {
+      const a = await asks('Does the small sample file load?', 25)
+      await asks('Which sample column is empty?', 24, a)
+      const [one, two] = (await card(a)).messages.map((m) => m.req)
+      await turn([ANSWER, `${line(a, `state="done" request="#${one}"`)}\n${line(a, `state="wip" owed="yes" request="#${two}"`)}`], [20, 2])
+      expect([under(await card(a)), waits(await card(a))]).toEqual([{ 'Does the small sample file load?': [ANSWER], 'Which sample column is empty?': [] }, ['Which sample column is empty?']])
+    })
+
+    it('a done line that names an older question takes them, though he asked another after they were written', async () => {
+      const a = await asks('Does the small sample file load?', 25)
+      await asks('Which sample column is empty?', 10, a)
+      await turn([ANSWER, line(a, `state="done" request="#${(await card(a)).messages[0]!.req}"`)], [20, 2])
+      expect([under(await card(a)), waits(await card(a))]).toEqual([{ 'Does the small sample file load?': [ANSWER], 'Which sample column is empty?': [] }, ['Which sample column is empty?']])
+    })
+
+    it('two done lines with no words: neither takes them, and the agent is told once, by id', async () => {
+      const a = await asks('Which sample column is empty?', 26), b = await asks('Does the small sample file load?', 25)
+      const told = await turn([ANSWER, `${line(a, 'state="done"')}\n${line(b, 'state="done"')}`], [20, 2])
+      expect([words(await card(a)), words(await card(b))]).toEqual([[], []])
+      expect(told.split('\n').filter((x) => x.includes('in the chat only'))).toEqual([expect.stringMatching(new RegExp(`^${a} and ${b}: `))])
+    })
+
+    it.each([['by the place its CLI took his line at', 'row-1', [['row-1', 1]] as Array<[string, number]>, undefined], ['by time, for an engine that tells no such place', undefined, [], [20, 2]]])('words written before his message came never answer it: %s', async (_name, row, takes, began) => {
+      const b = await asks('Does the small sample file load?', 10, undefined, row)
+      const told = await turn([ANSWER, line(b, 'state="done"')], began, takes)
+      expect(words(await card(b))).toEqual([])
+      expect(waits(await card(b))).toEqual(['Does the small sample file load?'])
+      expect(told).toMatch(new RegExp(`^${b}: this line has no words, so he still waits there`, 'm'))
+    })
+
+    it('a block written before his next message on the same card answers the older one alone', async () => {
+      const a = await asks('Does the small sample file load?', 25)
+      await asks('Which sample column is empty?', 10, a)
+      await turn([block(a, ANSWER, 'state="done"'), line(a, `state="wip" owed="yes" ${THUMB}`)], [20, 2])
+      expect([under(await card(a)), waits(await card(a))]).toEqual([{ 'Does the small sample file load?': [ANSWER], 'Which sample column is empty?': [] }, ['Which sample column is empty?']])
+    })
+
+    it('so does a block no later line of its card follows', async () => {
+      const a = await asks('Does the small sample file load?', 25), c = await asks('Which sample layout is the default?', 26)
+      await asks('Which sample column is empty?', 10, a)
+      await turn([block(a, ANSWER, 'state="done"'), block(c, 'The wide one.', 'state="done"')], [20, 2])
+      expect([under(await card(a)), waits(await card(a))]).toEqual([{ 'Does the small sample file load?': [ANSWER], 'Which sample column is empty?': [] }, ['Which sample column is empty?']])
+    })
+
+    it('two blocks, one before and one after his next message, are the answers of one each', async () => {
+      const a = await asks('Does the small sample file load?', 25)
+      await asks('Which sample column is empty?', 10, a)
+      await turn([block(a, ANSWER, 'state="done"'), block(a, 'The north one.', 'state="done"')], [20, 2])
+      expect([under(await card(a)), waits(await card(a))]).toEqual([{ 'Does the small sample file load?': [ANSWER], 'Which sample column is empty?': ['The north one.'] }, []])
+    })
+
+    it('a block whose line has an emoji and says the answer is owed puts the emoji on the card alone, and the agent is told once', async () => {
+      const a = await asks('Does the small sample file load?', 10)
+      const told = await turn([block(a, PROGRESS, `state="wip" owed="yes" ${THUMB}`)], [2]), t = await card(a)
+      expect([words(t), t.reply ?? '', waits(t), t.messages[0]!.reactions?.length ?? 0]).toEqual([[], '', ['Does the small sample file load?'], own ? 1 : 0])
+      expect(told.match(/in the chat only/g)).toHaveLength(1)
+      expect(told).toContain(a)
+    })
+
+    it('with an emoji and no owed the words are an answer, and stay', async () => {
+      const a = await asks('Does the small sample file load?', 10)
+      await turn([block(a, ANSWER, `state="done" ${THUMB}`)], [2])
+      expect([under(await card(a)), waits(await card(a))]).toEqual([{ 'Does the small sample file load?': [ANSWER] }, []])
+    })
+
+    /** He writes again on card `on`, in the Request that is going on there: his messages share one number. */
+    const goesOn = async (on: string, text: string, min: number): Promise<void> => { await store.fileThreadMessage(holder, { text, via: 'chat', at: ago(min), sid, threadId: on } as never) }
+    const Q1 = 'Does the small sample file load?', Q2 = 'Which sample column is empty?'
+    const PICK = 'needs="you" ask="Which sample layout?" options="Wide; Narrow" kind="user_own" why="Both layouts fit the sample."'
+
+    it('a close he asked for closes, with no words of the turn for it', async () => {
+      const a = await asks(Q1, 25)
+      await goesOn(a, 'Close this sample card.', 10)
+      const told = await turn(['', line(a, 'state="done" words="Close this sample card."')], [20, 2])
+      expect([told, waits(await card(a)), status5Of((await card(a)) as never, Date.now()).thread]).toEqual(['', [], 'done'])
+    })
+
+    it.each([['a result', 'state="done"'], ['a decision', PICK], ['a step', 'state="wip"']])('inside one Request, the words of %s written before his next message answer the one before it alone', async (_what, attrs) => {
+      const a = await asks(Q1, 25)
+      await goesOn(a, Q2, 10)
+      const told = await turn([block(a, ANSWER, attrs), line(a, 'state="done"')], [20, 2])
+      const t = await card(a)
+      expect(new Set(t.messages.map((m) => m.req)).size).toBe(1)
+      expect([under(t)[Q2], waits(t)]).toEqual([[], [Q2]])
+      expect(under(t)[Q1]!.join()).toContain(ANSWER)
+      expect(told).toMatch(new RegExp(`^${a}: this line has no words, so he still waits there`, 'm'))
+    })
+
+    it.each([['a result', 'state="done"'], ['a decision', PICK]])('so they do where no later line of the turn names the card: %s', async (_what, attrs) => {
+      const a = await asks(Q1, 25), c = await asks('Which sample layout is the default?', 26)
+      await goesOn(a, Q2, 10)
+      await turn([block(a, ANSWER, attrs), block(c, 'The wide one.', 'state="done"')], [20, 2])
+      const t = await card(a)
+      expect([under(t)[Q2], waits(t)]).toEqual([[], [Q2]])
+      expect(under(t)[Q1]!.join()).toContain(ANSWER)
+    })
+
+    it('inside one Request, words after his next message answer it', async () => {
+      const a = await asks(Q1, 25)
+      await goesOn(a, Q2, 10)
+      expect(await turn([block(a, ANSWER, 'state="done"'), block(a, 'The third column.', 'state="done"')], [20, 2])).toBe('')
+      expect([under(await card(a)), waits(await card(a))]).toEqual([{ [Q1]: [ANSWER], [Q2]: ['The third column.'] }, []])
+    })
+
+    it('two answers owed since an earlier turn, and two done lines with no words: latest= is no answer, both wait, and the agent is told once', async () => {
+      const a = await asks(Q1, 50), b = await asks(Q2, 50)
+      await turn([`${line(a, `state="wip" owed="yes" ${THUMB}`)}\n${line(b, `state="wip" owed="yes" ${THUMB}`)}`], [45])
+      const told = await turn([ANSWER, `${line(a, 'state="done"')}\n${line(b, 'state="done"')}`], [20, 2])
+      for (const [id, q] of [[a, Q1], [b, Q2]] as const) expect([words(await card(id)), waits(await card(id))]).toEqual([[], [q]])
+      expect(told.split('\n').filter((x) => x.includes('no words'))).toEqual([expect.stringMatching(new RegExp(`^${a} and ${b}: these lines have no words, so he still waits there`))])
+    })
+
+    it('a done line where the turn has no words at all ends nothing he waits on', async () => {
+      const a = await asks(Q1, 25)
+      const told = await turn(['', line(a, 'state="done"')], [20, 2])
+      expect([words(await card(a)), waits(await card(a))]).toEqual([[], [Q1]])
+      expect(told).toContain(`${a}: this line has no words, so he still waits there`)
+    })
+
+    it.each([['done', 'state="done"'], ['done, the answer owed', 'state="done" owed="yes"'], ['at work', 'state="wip"']])('a line with an emoji takes no words from elsewhere in the turn: %s', async (_what, attrs) => {
+      const a = await asks(Q1, 25)
+      const told = await turn([PROGRESS, line(a, `${attrs} ${THUMB}`)], [20, 2])
+      expect(words(await card(a))).toEqual([])
+      expect(told).not.toContain(PROGRESS)
+    })
+
+    it('an answer said mid-work under <walnut-answer> is on the card of the done line, not the plain words after it', async () => {
+      const a = await asks('Does the small sample file load?', 25)
+      await turn([`Looked it up.\n<walnut-answer>\n${ANSWER}`, 'Now I tidy the notes.', line(a, 'state="done"')], [20, 10, 2])
+      expect(under(await card(a))).toEqual({ 'Does the small sample file load?': [ANSWER] })
+    })
+
+    it('two blocks for two cards: each has its own words', async () => {
+      const a = await asks('Does the small sample file load?', 26), b = await asks('Which sample column is empty?', 25)
+      expect(await turn([PROGRESS, `${block(a, ANSWER, 'state="done"')}\n\n${block(b, 'The north one.', 'state="done"')}`], [20, 2])).toBe('')
+      expect([under(await card(a)), under(await card(b))]).toEqual([{ 'Does the small sample file load?': [ANSWER] }, { 'Which sample column is empty?': ['The north one.'] }])
+    })
+  })
+})

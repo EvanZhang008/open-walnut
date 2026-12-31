@@ -19,8 +19,8 @@ export const MESSAGES_MAX = 24;
 export interface TurnMarks {
   /** The last number given. */
   seq: number;
-  /** Each message's number, by its window key (derive/session.ts noteTurnReply). At most MESSAGES_MAX. */
-  messages: Map<string, number>;
+  /** Each message's number and when it began, by its window key (derive/session.ts noteTurnReply). At most MESSAGES_MAX. */
+  messages: Map<string, { seq: number; at?: number }>;
   takes: TurnTake[];
   /** The queue rows of the line that began the turn: written before anything of it was seen. */
   opening: string[];
@@ -34,10 +34,10 @@ function opened(marks: TurnMarks | undefined): TurnMarks {
 }
 
 /** A message of the turn began (its first text): numbered once. */
-export function markMessage(marks: TurnMarks | undefined, key: string): TurnMarks {
+export function markMessage(marks: TurnMarks | undefined, key: string, at?: number): TurnMarks {
   const out = opened(marks);
   if (!out.messages.has(key)) {
-    out.messages.set(key, ++out.seq);
+    out.messages.set(key, { seq: ++out.seq, ...(at !== undefined ? { at } : {}) });
     if (out.messages.size > MESSAGES_MAX) out.messages.delete(out.messages.keys().next().value as string);
   }
   return out;
@@ -73,10 +73,10 @@ export function eventAt(event: { timestamp?: unknown }): number {
   return typeof t === 'number' && Number.isFinite(t) && t <= Date.now() ? t : Date.now();
 }
 
-/** The window the check before the turn's end reads: the messages with their numbers (one with none reads as before every line taken: the safe side). */
+/** The window the check before the turn's end reads, and its end's write (org/turn-arrivals.ts): the messages with their numbers (one with none reads as before every line taken: the safe side). */
 export function windowOf(replies: ReadonlyMap<string, string> | undefined, marks: TurnMarks | undefined): TurnWindow {
   const messages = [...(replies ?? new Map<string, string>()).entries()]
     .filter(([, text]) => text.trim())
-    .map(([key, text]) => ({ text, seq: marks?.messages.get(key) ?? 0 }));
+    .map(([key, text]) => ({ text, ...(marks?.messages.get(key) ?? { seq: 0 }) }));
   return { messages, takes: marks ? [...marks.takes] : [], opening: marks ? [...marks.opening] : [] };
 }

@@ -21,6 +21,11 @@ const AT_START = /^(\s{0,3})(?:<\/?walnut-answer(?![A-Za-z0-9_-])[^>\n]*>\s*)+/u
 const CLOSES = /(?<!`)<\/walnut-answer\s*>/gu;
 
 export const opensAnswer = (line: string): boolean => OPENS.test(line);
+/** The words under the mark, down to the end of `text`; '' with no mark. Pure. */
+export function wordsUnderMark(text: string): string {
+  const lines = text.includes(ANSWER_TAG) ? text.split('\n') : [], at = lines.findIndex(opensAnswer);
+  return at < 0 ? '' : lines.slice(at).map(cutAnswerTags).join('\n').trim();
+}
 /** The line without any tag of the mark. */
 export const cutAnswerTags = (line: string): string => line.replace(AT_START, '$1').replace(CLOSES, '');
 /** The line, still coming in, without a closing tag that is not whole yet. */

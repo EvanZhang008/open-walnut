@@ -119,6 +119,12 @@ export function addTailLines(read: TailLine[], r: { cards: CardTag[]; note?: str
 /** The other halves of the decision merge lines `e` is a half of. */
 const halvesOf = (read: readonly TailLine[], e: TailLine) => read.filter((o) => o !== e && o.units.some((u) => e.units.includes(u)));
 
+/** An emoji on his message while what he asked still waits: the line says that its words are no answer. Pure. */
+export const isReceipt = (c: Pick<CardTag, 'owed' | 'emoji'>): boolean => !!c.owed && !!c.emoji;
+
+/** What the agent is told, once after the turn, of words above a line that says itself they are no answer yet. */
+export const receiptWords = (thread: string): string => `${thread}: your line says owed="yes" with an emoji, so the words above it are in the chat only, not on the card. An answer goes above a line with no owed.`;
+
 /**
  * Each line's part (CardReadOptions `reply`): the words of its spans (`parts`, by span), each once. A decision takes the words above
  * its line, else those of its merge written again; its merge keeps only other words, which the writer tells
@@ -133,6 +139,7 @@ export function setParts(read: readonly TailLine[], parts: ReadonlyArray<string 
   for (const e of read) {
     const own = decided.get(e);
     const part = own ?? wordsOf(e, halvesOf(read, e).map((d) => decided.get(d)).find((w) => w !== undefined));
+    if (isReceipt(e.card)) { if (part.trim()) e.notes.push(receiptWords(e.card.thread)); e.card = { ...e.card, part: '' }; continue; }
     e.card = { ...e.card, part };
   }
   if (ownWords) for (const e of read) if (!e.words.some((n) => ownWords[n])) e.bare = true;

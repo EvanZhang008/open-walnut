@@ -451,7 +451,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   };
   // What an agent writes files nothing under a line of his it surely has not seen: one that still waits in a session's queue.
   // A status report's question is no turn's write, and says its session itself (`reader`).
-  const waitingOn = await (await import('./reply-queued.js')).waitingForWrite(writerNow() ?? opts.reader, { own: turnQueuedNow() });
+  const waitingOn = await (await import('./reply-queued.js')).waitingForWrite(writerNow() ?? opts.reader, turnQueuedNow());
   const stepAll = (raw: ThreadsFile): ThreadsFile => {
     // A card's question and the message that asks it say one thing before any rule reads them (ask-words.ts); a write that only moves things leaves them.
     const read = opts.move ? raw : oneQuestions(raw), waiting = waitingOn(read.threads);

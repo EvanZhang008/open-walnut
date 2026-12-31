@@ -159,7 +159,7 @@ export interface Pairs {
   faults: CardFault[];
   /** The state after these lines, for the turn's next message. */
   carry: PairCarry;
-  /** This message's text outside every thread's words, its tags left out (card-turn.ts turnTextOutsidePairs). */
+  /** This message's text outside every thread's words, its tags left out (card-turn.ts textOutside). */
   outside: string;
   /**
    * Whose each line of the message is, by line index: a thread's id (its words), '' (outside every

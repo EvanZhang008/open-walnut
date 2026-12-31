@@ -128,7 +128,7 @@ const END_LINES: Record<Attr, string> = {
   request: tag(`thread="${A}" state="answered" request="new" title="Seed depth"`),
   about: tag(`thread="${A}" state="answered" request="new" title="Seed depth" about="How deep the seeds go in the north bed"`),
   react: tag(`thread="${A}" state="wip" react="\u{1F44D}"`),
-  owed: tag(`thread="${A}" state="wip" react="\u{1F44D}" owed="yes"`),
+  owed: tag(`thread="${A}" state="wip" owed="yes"`),
 };
 const STATE_LINES = [...CARD_STATES.filter((s) => s !== 'needs').map((s) => end(A, s)), end(A, SAID_STATE), END_LINES.ask];
 
@@ -157,6 +157,11 @@ describe('an opened part stays its thread\'s card when the reader refuses its en
 });
 
 describe('a card drawn while its words are written is the same card once its end line comes', () => {
+  it('but for an emoji with the answer still owed: its words are plain chat words, on no card', () => {
+    const receipt = tag(`thread="${A}" state="wip" react="\u{1F44D}" owed="yes"`), words = 'I look at the roses next.';
+    for (const text of [`${words}\n\n${receipt}`, `${cardOpenLine(A)}\n${words}\n${receipt}`]) expect((chatCardPieces(text, false) ?? [{ kind: 'text', text: words }]).map((p) => [p.kind === 'card', p.text])).toEqual([[false, words]]);
+  });
+
   it('every attribute an end line may carry has an end line here, and the reader takes each alone', () => {
     expect(Object.keys(END_LINES).sort()).toEqual([...CARD_ATTRIBUTES].sort());
     for (const [attr, line] of Object.entries(END_LINES)) expect(readCardTags(line, CARD_STREAM_READ).cards, attr).toHaveLength(1);

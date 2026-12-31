@@ -203,7 +203,7 @@ describe('words that answer both', () => {
 
     it('with no words in the turn, the new one goes on waiting', async () => {
       const [, m, roof] = await roofAsked('answered')
-      expect(await ends([m!, roof!])).toEqual([`${id}: these words were there already and are not filed again; #${roof!.req} (${roof!.id}) waits for an answer. If they answer it, say them over a line with request="<its id>", one for each.`])
+      expect(await ends([m!, roof!])).toEqual([expect.stringMatching(new RegExp(`^${id}: this line has no words, so he still waits there`))])
       expect([await said(), await waits()]).toEqual([[['Old timer.'], ['It is cut.'], []], [3]])
     })
 

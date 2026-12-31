@@ -7,7 +7,7 @@
 import { hasWordsBeyondControl } from '../../lib/walnut-control-text.js';
 import { lastWordRow, spanEndsInAnswer } from '../../lib/turn-end-marker.js';
 import { readCardTags } from '../../lib/card-tag.js';
-import { readNamesThread } from '../../lib/card-turn.js';
+import { endsOnWords, readNamesThread } from '../../lib/card-turn.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { cardReadNow } from './card-read-now.js';
 import { isEngineRow } from '../sessions/engine-error-row.js';
@@ -95,12 +95,15 @@ export function turnOpensCards(rows: readonly AnswerRow[], at: number): boolean 
  * his message on Y waited, the next reply held parts for X1 and X2 only, and the words of a reply row
  * were filed under his message on Y (plain lines, or opening lines while the stream read off). A line
  * that names no thread (`unnamed`: "none", a placeholder) is no thread's part (lib/card-turn.ts
- * readNamesThread, the test turn-unpaired.ts unpairedOf shares). The words outside every part (after
- * the last line) still answer: a line with no words of its own takes them (reply-card-earlier.ts).
+ * readNamesThread). The words outside every part (after
+ * the last line) still answer: a done line with no words of its own takes them (reply-card-earlier.ts).
  * Pure but for the switch.
  */
 export function turnNamesThreads(rows: readonly AnswerRow[], at: number, own?: string): boolean {
-  return turnLinesHold(rows, at, own ? (r) => r.cards.some((c) => !!c.merge) || namedThreadsOf(r).some((t) => t !== own) : readNamesThread);
+  // Its own line says whether the turn's words are an answer: one at work, or that owes it still, says they are none (card-turn.ts endsOnWords).
+  let ends: boolean | undefined;
+  const others = turnLinesHold(rows, at, own ? (r) => { ends ??= r.cards.length ? endsOnWords(r.cards.at(-1)!) : undefined; return r.cards.some((c) => !!c.merge) || namedThreadsOf(r).some((t) => t !== own); } : readNamesThread);
+  return others || ends === false;
 }
 
 /**

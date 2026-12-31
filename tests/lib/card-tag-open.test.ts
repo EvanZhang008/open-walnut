@@ -8,8 +8,11 @@ import { describe, it, expect } from 'vitest'
 import { cardOpenLine, cardTagLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
 import { cardStreamParts } from '../../src/lib/card-stream.js'
 import { chatCardPieces } from '../../src/lib/card-chat-pieces.js'
-import { joinTurnWords, pieceOf, readCardTurn, turnTextOutsidePairs } from '../../src/lib/card-turn.js'
+import { joinTurnWords, pieceOf, readCardTurn, textOutside } from '../../src/lib/card-turn.js'
 import { stripInternalLines } from '../../src/lib/internal-lines.js'
+
+/** The turn's text outside every thread's words, its messages in order. */
+const turnTextOutsidePairs = (reads: ReturnType<typeof readCardTurn>, texts: string[]): string => reads.map((r, i) => textOutside(r, texts[i])).filter(Boolean).join('\n\n')
 
 const A = 'th-aaaaaaaaaaaa'
 const B = 'th-bbbbbbbbbbbb'

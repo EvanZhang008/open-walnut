@@ -39,7 +39,7 @@ import { closesNow, namesRequest, onlyTells, takesTurnWords } from './card-turn.
 import { blockStarts, messageBlocks } from './card-turn-blocks.js';
 import { cardPairs, emptyCarry, openingOf, tagText, withoutEmptyOpenings } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
-import { plainStateLine } from './card-merge-line.js';
+import { isReceipt, plainStateLine } from './card-merge-line.js';
 import { CARD_STREAM_READ } from './card-stream.js';
 import { stripTurnMarker } from './turn-end-marker.js';
 
@@ -188,6 +188,8 @@ export function chatCardPieces(raw: string, streaming = false, read: Readonly<Ca
       owner.fill(key, r.from, r.to);
     });
   }
+  // Words above a line that says they are no answer yet are the chat's alone (card-merge-line.ts isReceipt).
+  for (const [key, p] of parts) if (p.tag && isReceipt(p.tag)) parts.delete(key);
   const out: Array<{ owner: string; lines: string[] }> = [];
   const startsAt = new Map(spans.map((s, n) => [s.start, n] as const));
   for (let i = 0; i < lines.length; i++) {

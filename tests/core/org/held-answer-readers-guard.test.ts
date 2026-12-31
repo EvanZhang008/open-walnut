@@ -114,6 +114,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/reply-part.ts > owedBefore': 'his newest message is owed a full answer only while it has no answer at all: one under holding words keeps the held rule (mayFillHeld, review round 3 M1/S1), asked by partMessageIds beside it, so holding words are rightly "an answer is there" for this one',
   'src/core/org/reply-queued.ts > queuedOnCards': 'picks whose queues to read for a card another task holds; a message with any answer was read by the node, as sawMessage reads it',
   'src/core/org/reply-queued.ts > answerCount': 'counts the answers of a thread so a pass works it out again once one is filed; it decides nothing itself',
+  'src/core/org/reply-queued.ts > notRead': 'as queuedUnread, for one that came after the last line of its card: with any answer it was read by the node',
   'src/core/org/reply-queued.ts > queuedUnread': 'a line it cannot place leaves his messages with no answer unread; one with any answer was read by the node, as sawMessage reads it',
   'src/core/org/reply-queued.ts > sessionsOn': 'picks whose queues a write looks into: a message with any answer was read by the node, so no line of it waits',
   'src/core/org/reply-queued.ts > surelyWaiting': 'as queuedUnread, for the lines certainly waiting: one with any answer was read by the node, unless its CLI took the line after that turn ended',

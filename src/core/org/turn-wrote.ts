@@ -37,7 +37,7 @@ import { lastWordRow, spanEndsInAnswer, turnStartsOf, type MarkerTurnMessage } f
 import { commandRunsOp } from '../../lib/walnut-op-command.js';
 import { isCallId } from '../../lib/op-call-id.js';
 import { givenBy, noteLinesTold } from './lines-told.js';
-import type { QueuedLines } from './reply-queued.js';
+import type { LateRead, QueuedLines } from './reply-queued.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { joinedIds, TURN_WRITES_MAX, withIds, type FiledIds, type TurnWrite } from './turn-write-mark.js';
 import { THREADS_MARKED } from '../../lib/threads-change.js';
@@ -85,7 +85,7 @@ export const TURN_WRITE_OPS: Readonly<Record<string, string | null>> = {
 
 /** What a door knows of the turn it writes for: the session, and where the write sits in its chat. */
 /** `queued`: his lines in the session's queue as the turn's end saw it (reply-queued.ts); read at the write when absent. */
-export interface TurnDoor { sid?: string | undefined; at?: string | undefined; op?: string | undefined; row?: string | undefined; call?: string | undefined; queued?: QueuedLines | undefined }
+export interface TurnDoor { sid?: string | undefined; at?: string | undefined; op?: string | undefined; row?: string | undefined; call?: string | undefined; queued?: QueuedLines | undefined; /** His messages that came after all the turn said of their card: what it writes is no answer to them. */ late?: LateRead | undefined }
 
 /** The op call a write of it came from: its op id (`x-walnut-op-id`, lib/op-call-id.ts writeOpId) holds the call id. Pure. */
 export function callOfOpId(opId: unknown): string | undefined {
@@ -103,7 +103,7 @@ export function opTurn(source: { sid?: string | undefined } | null | undefined, 
   return { sid: source.sid, op, ...(call ? { call } : {}) };
 }
 
-interface Writing { turn: Omit<TurnWrite, 'at'> & { at?: string }; queued?: QueuedLines | undefined; live: boolean; marked?: boolean; /** By thread, what this door's writes filed there so far. */ filed: Map<string, FiledIds> }
+interface Writing { turn: Omit<TurnWrite, 'at'> & { at?: string }; queued?: QueuedLines | undefined; late?: LateRead | undefined; live: boolean; marked?: boolean; /** By thread, what this door's writes filed there so far. */ filed: Map<string, FiledIds> }
 const writing = new AsyncLocalStorage<Writing>();
 
 /**
@@ -115,7 +115,7 @@ const writing = new AsyncLocalStorage<Writing>();
  */
 export async function writtenByTurn<T>(turn: TurnDoor | null | undefined, fn: () => Promise<T>): Promise<T> {
   if (!turn?.sid) return fn();
-  const ctx: Writing = { turn: { sid: turn.sid, ...(turn.at ? { at: turn.at } : {}), ...(turn.op ? { op: turn.op } : {}), ...(turn.row ? { row: turn.row } : {}), ...(turn.call ? { call: turn.call } : {}) }, queued: turn.queued, live: true, filed: new Map() };
+  const ctx: Writing = { turn: { sid: turn.sid, ...(turn.at ? { at: turn.at } : {}), ...(turn.op ? { op: turn.op } : {}), ...(turn.row ? { row: turn.row } : {}), ...(turn.call ? { call: turn.call } : {}) }, queued: turn.queued, late: turn.late, live: true, filed: new Map() };
   try {
     return await writing.run(ctx, fn);
   } catch (err) {
@@ -137,8 +137,8 @@ export async function turnWritingNow(): Promise<TurnWrite | null> {
 /** The session whose door this write runs in, whatever the switch of the marks says; none outside a door. */
 export const writerNow = (): string | undefined => { const ctx = writing.getStore(); return ctx?.live ? ctx.turn.sid : undefined; };
 
-/** The queue the current door's turn end saw (TurnDoor.queued), if it said. */
-export const turnQueuedNow = (): QueuedLines | undefined => { const ctx = writing.getStore(); return ctx?.live ? ctx.queued : undefined; };
+/** What the current door's turn end knew he had not been answered on: the queue it saw, and what came after its words (TurnDoor). */
+export const turnQueuedNow = (): { own?: QueuedLines | undefined; late?: LateRead | undefined } => { const ctx = writing.getStore(); return ctx?.live ? { own: ctx.queued, late: ctx.late } : {}; };
 
 /**
  * The file with what this write filed (`filed`, by thread) kept on its turn's marks, with what the door's writes before it

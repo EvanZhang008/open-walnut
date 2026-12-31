@@ -38,7 +38,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CARD_SHOW_READ, cardOpenLine, cardTagLine, hasCardLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
 import { CARD_STREAM_READ, cardStreamParts } from '../../src/lib/card-stream.js'
-import { readCardTurn, turnTextOutsidePairs } from '../../src/lib/card-turn.js'
+import { readCardTurn, textOutside } from '../../src/lib/card-turn.js'
 import { splitInternalLines, stripInternalLines } from '../../src/lib/internal-lines.js'
 import { hiddenLinesOf } from '../../src/lib/reply-parts.js'
 import { NO_ACTION_TAG, readTurnMarker, stripTurnMarker } from '../../src/lib/turn-end-marker.js'
@@ -148,7 +148,6 @@ const NOT_A_READER: Record<string, string> = {
   'card-turn.ts turnJoinsRow': 'gives counts of lines already read',
   'card-turn.ts turnPiecesOf': 'picks the parts of lines already read',
   'card-turn.ts turnWordsOf': 'joins the parts of lines already read (joinTurnWords)',
-  'card-turn.ts turnTextOutsidePairs':'gives the text outside every part for the answered check, never a screen; card lines off (tests/lib/card-tag-open.test.ts)',
   'card-turn.ts textAfterLastLine': 'gives the words after a message\'s last card line (cardSpans), never a screen: no line in it',
   'card-turn.ts readNamesThread': 'answers yes or no',
   'card-tag.ts hasCardLine': 'answers yes or no',
@@ -559,7 +558,6 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/core/sessions/brief-structure.ts', 'cardLinesOf', 'rawLines.map', 'every line of the Brief'],
     ['src/core/sessions/reply-language-count.ts', 'cardLinesOf', 'lines', 'every line of the reply'],
     ['src/core/org/reply-card.ts', 'readTurnBlocks', 'turnReplyTexts', 'the turn\'s whole messages as the stream gave them, the reply last (the reply alone with the switch off)'],
-    ['src/core/org/turn-unpaired.ts', 'readTurnBlocks', 'turnReplyTexts', 'the same messages (turnReplyTexts), for the text outside every part (ReplyTurn.unpaired)'],
     ['src/core/org/reply-card-stop.ts', 'readTurnBlocks', 'tail', 'the Stop hook\'s shape, tags whole'],
     ['src/core/org/reply-card-stop.ts', 'readTurnBlocks', 'texts', 'the turn\'s whole messages so far as the stream gave them (peekTurnReplies), each holding a tag'],
     ['web/src/components/sessions/kept-cards.ts', 'hasCardLine', 'lines', 'the lines Walnut left out of one reply, whole'],
@@ -569,6 +567,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['web/src/components/sessions/chat-card-reply-model.ts', 'hasCardLine', 'splitInternalLines', 'the hidden lines of that whole block, as the store would keep them'],
     ['src/core/org/reply-held-decision.ts', 'readTurnBlocks', 'reply', 'the held reply whole, as the Stop check read it'],
     ['src/core/org/reply-card-earlier.ts', 'readTurnBlocks', 'replies', 'each whole message of the turn, as the stream gave it'],
+    ['src/core/org/reply-card-earlier.ts', 'readTurnBlocks', 'replies', 'the same messages, for what they say under <walnut-answer> outside every line (markedWords)'],
     ['src/core/org/thread-answer-rows.ts', 'readCardTags', 'row.hidden', 'a transcript row\'s hidden lines, whole (an opening among them?)'],
     ['src/core/org/thread-for-now.ts', 'readTurnBlocks', 'turnReplyTexts', 'each whole message of the turn, the reply last, read as the turn end\'s write reads them (a placing line in any of them, wherever it stands)'],
     ['src/lib/card-only-reply.ts', 'hasCardLine', 'text', 'the whole message (the parser\'s and the stream-convergence sentinel\'s card-only rule)'],
@@ -670,7 +669,7 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
     expect(partsFromTurn([{ thread: FENCE, state: 'answered' }], turn)[0].part).toBe(BOTH)
     // The live card, and the answered check's text outside every pair.
     expect(cardStreamParts(turn)).toEqual([{ thread: FENCE, words: BOTH, closed: true }])
-    expect(turnTextOutsidePairs(reads, turn)).toBe('')
+    expect(reads.map((r, i) => textOutside(r, turn[i]))).toEqual(reads.map(() => ''))
   })
 
   it('the developer\'s fold links the thread an opening line names', async () => {

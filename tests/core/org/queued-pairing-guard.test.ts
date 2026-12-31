@@ -218,7 +218,7 @@ describe('every pairing of a turn\'s words with his messages reads the queue per
     const lines = ['reply-card', 'reply-card-lines'].flatMap((f) => code(`src/core/org/${f}.ts`).split('\n'))
     const calls = lines.filter((l) => /\b(turnMessages|hisInTurn|filePartAnswers|noteRead)\(/.test(l))
     expect(calls.length).toBeGreaterThanOrEqual(4)
-    for (const l of calls) expect(l, l.trim()).toMatch(/sawMessage\(t, m, (?:x\.)?saw\)/)
+    for (const l of calls) expect(l, l.trim()).toMatch(/sawMessage\(t, m, (?:(?:x\.)?saw|readAll)\)/)
     expect(code('src/core/org/reply-card-saw.ts')).toMatch(/const sawMessage = \(t: OrgThread, m: ThreadMessage, saw: ReplySaw\): boolean => !queuedUnread\(t, saw\.queued, m\) && \(!!m\.answer \|\|/)
   })
 

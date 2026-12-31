@@ -162,13 +162,13 @@ export function dropSentBackReplies(replies: Map<string, string> | undefined, ms
 }
 
 /** Keep one main-lane text delta of the turn for its turn-end hooks (noteTurnReply). */
-function noteReply(state: SessionState, data: Record<string, unknown>): void {
+function noteReply(state: SessionState, data: Record<string, unknown>, at: number): void {
   state.replies = noteTurnReply(state.replies, data);
   const id = data.msgId;
   if (data.parentToolUseId || data.replayed === true) return;
   // Its place in the turn's order, against the lines the CLI took (turn-marks.ts): the window's key (noteTurnReply).
   const key = typeof id === 'string' && id ? id : '_';
-  if (state.replies?.has(key)) state.marks = markMessage(state.marks, key);
+  if (state.replies?.has(key)) state.marks = markMessage(state.marks, key, at);
   if (typeof id !== 'string' || !id) return;
   const ids = state.replyIds ?? (state.replyIds = []);
   if (ids.includes(id)) return;
@@ -322,7 +322,7 @@ export function deriveSessionHookPoints(
       state.lastActivityAt = Date.now();
       // Any sign of the turn opens its window: a line written after it is mid-turn (turn-marks.ts).
       if (data.replayed !== true) state.marks = markActive(state.marks);
-      if (event.name === EventNames.SESSION_TEXT_DELTA) noteReply(state, data);
+      if (event.name === EventNames.SESSION_TEXT_DELTA) noteReply(state, data, eventAt(event));
       // The turn went on after an error line: it no longer ends on it.
       if (!data.parentToolUseId && data.replayed !== true) state.endedOnError = false;
 
@@ -427,7 +427,7 @@ export function deriveSessionHookPoints(
       // command, a team): its card lines only (the dispatcher runs only the hooks that read them,
       // types.ts firesWithheld); the turn's own end comes when that work is over (review round 1, S1).
       const state = getOrCreateSessionState(states, sessionId);
-      const replyIds = takeReplyIds(state);
+      const replyIds = takeReplyIds(state), window = peekTurnWindow(state);
       const result = settledResult(data);
       const replies = withWholeLast(takeReplies(state), result);
       const endedOnError = state.endedOnError === true;
@@ -439,6 +439,7 @@ export function deriveSessionHookPoints(
           result,
           replies,
           ...(replyIds.length ? { replyIds } : {}),
+          window,
           turnIndex: state.turnIndex,
           isPlanSession: state.lastMode === 'plan',
           ...(endedOnError ? { endedOnError: true as const } : {}),
@@ -487,7 +488,7 @@ export function deriveSessionHookPoints(
       const isError = data.isError as boolean | undefined;
       const state = getOrCreateSessionState(states, sessionId);
 
-      const replyIds = takeReplyIds(state);
+      const replyIds = takeReplyIds(state), window = peekTurnWindow(state);
       const replies = withWholeLast(takeReplies(state), data.result);
       // The same words an earlier end of this turn was read with: this is that end heard again.
       const heard = endedOnError || isError ? {} : heardBefore(state, endWords(typeof data.result === 'string' ? data.result : '', replies), 'result', endGen(data), replies.length > 0);
@@ -510,6 +511,7 @@ export function deriveSessionHookPoints(
             ...(Array.isArray(data.answerBefore) ? { answerBefore: data.answerBefore as string[] } : {}),
             replies,
           ...(replyIds.length ? { replyIds } : {}),
+          window,
             totalCost: data.totalCost as number | undefined,
             duration: data.duration as number | undefined,
             turnIndex: state.turnIndex,

@@ -164,6 +164,19 @@ export interface OnModeChangePayload extends SessionHookContext {
   newMode: SessionMode;
 }
 
+/** A line the CLI took during the turn (derive/turn-marks.ts): the queue rows it carried, its place in the turn's order, and when (ms). */
+export interface TurnTake { rowIds: readonly string[]; seq: number; at: number }
+
+/** The running turn's messages so far, against the lines the CLI took (turn-window.ts). */
+export interface TurnWindow {
+  /** The turn's messages so far, oldest first, each with its place in the turn's order (0: unknown, read as before every take) and when it began (ms), where known. */
+  messages: ReadonlyArray<{ text: string; seq: number; at?: number }>;
+  /** The lines the CLI took since the window opened, oldest first. */
+  takes: readonly TurnTake[];
+  /** The queue rows of the line that began the turn (written before anything of it was seen); none when unknown. */
+  opening: readonly string[];
+}
+
 /** onTurnComplete payload */
 export interface OnTurnCompletePayload extends SessionHookContext {
   result: string;
@@ -176,6 +189,8 @@ export interface OnTurnCompletePayload extends SessionHookContext {
   replies?: string[];
   /** The ids of the turn's own chat messages (derive/session.ts replyIds), sent-back ones included. */
   replyIds?: string[];
+  /** The order of `replies` against the lines the CLI took during the turn (turn-window.ts), read as the turn ended. */
+  window?: TurnWindow;
   totalCost?: number;
   duration?: number;
   turnIndex: number;

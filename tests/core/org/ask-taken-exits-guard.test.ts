@@ -176,11 +176,12 @@ const WRITERS: Record<string, string[]> = {
 }
 /** A write of a card out of needs, as the files above write one. */
 const WRITE = /state: '(?:new|working|answered|pending)'|closed: \{ how|const closed: ThreadClosed|\.snoozed = \{|const movedTo: ThreadMove|\baskOwner: (?!_)\w/
-/** Files under src/core whose matching writes are another store's states, never a thread's (ask-id-words.ts: askOwner named in a registry string; thread-view.ts: the shared view, which asks what the card would show in another state and writes nothing; node-view-compute.ts: asks the pointer rule of a question left open, and writes nothing). */
+/** Files under src/core whose matching writes are another store's states, never a thread's (ask-id-words.ts: askOwner named in a registry string; thread-view.ts: the shared view, which asks what the card would show in another state and writes nothing; node-view-compute.ts: asks the pointer rule of a question left open, and writes nothing; reply-card-earlier.ts: what a line of the reply says, before any line is written). */
 const NOT_THREADS = new Set([
   'src/core/org/thread-view.ts',
   'src/core/org/node-view-compute.ts',
   'src/core/org/ask-id-words.ts',
+  'src/core/org/reply-card-earlier.ts',
   'src/core/cloud-chat-outbox.ts', 'src/core/hosts/exec-grants.ts', 'src/core/hosts/host-exec-grant.ts', 'src/core/human-inbox/replica-state.ts',
   'src/core/leader/switch/home-sessions.ts', 'src/core/offline-handover.ts', 'src/core/peers/envelope-kit.ts', 'src/core/plugin-jobs/manager.ts',
   'src/core/session-auto-recover.ts', 'src/core/sessions/engine-switch-watch.ts', 'src/core/sessions/engine-switch.ts', 'src/core/sessions/owed-waits.ts',

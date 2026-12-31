@@ -41,6 +41,12 @@ export const pieceOf = (c: Pick<CardTag, 'part'>): string => (c.part ?? '').trim
  */
 export const closesNow = (c: Pick<CardTag, 'state' | 'words' | 'merge'>): boolean => c.state === 'done' && !!c.words && !c.merge;
 
+/**
+ * Whether a line with no words of its own may stand for the turn's last words no line has: only one that says it is done or puts a decision. One at
+ * work or aside, or that says the answer is still owed, says itself that no answer is there: the words are its agent's account of the work. Pure.
+ */
+export const endsOnWords = (c: Pick<CardTag, 'state' | 'owed'>): boolean => !c.owed && (c.state === 'answered' || c.state === 'done' || c.state === 'needs');
+
 /** Whether a line names Requests for its words (continues, replaces), one of the thread's or not. Pure. */
 export const namesRequest = (c: Pick<CardTag, 'continues' | 'replaces' | 'byId'>): boolean => !!c.continues?.length || !!c.replaces || !!c.byId?.continues || !!c.byId?.replaces;
 /** A line whose words only tell how the work goes: they have no place of their own, and go with the words before them. Pure. */
@@ -112,17 +118,11 @@ export function turnPairsRow(reads: readonly CardRead[]): { pairs?: string[]; in
 }
 
 /**
- * The turn's text outside every thread's words (threads_card_stream): a message read
- * by pairs gives what no pair holds, one read before the turn's first opening its whole text, card
- * lines left out; a message of plain lines (no opening: each line's part is the words above it), the
- * words after its last line; a message with no line, its whole
- * text. In order, a blank line between messages, '' for none. Words of a pair that is not read (a
- * thread opened again, a malformed opening) are inside a pair, never outside. The only text of a turn
- * whose lines name threads that could be the answer to a thread no line names. `texts`: the messages `reads` were read from, in order. Pure.
+ * A message's text outside every thread's words: read by pairs (threads_card_stream), what no pair holds, or its whole text before the turn's first
+ * opening, card lines left out; of plain lines (each one's part is the words above it), the words after the last; with no line, all of it. Words of a
+ * pair that is not read (a thread opened again, a malformed opening) are inside a pair, never outside. `text`: what `read` was read from. Pure.
  */
-export function turnTextOutsidePairs(reads: readonly CardRead[], texts: ReadonlyArray<string | undefined>): string {
-  return reads.map((r, i) => (r.outside ?? (r.tagged ? textAfterLastLine(texts[i]) : r.text)).trim()).filter(Boolean).join('\n\n');
-}
+export const textOutside = (read: CardRead, text: string | undefined): string => (read.outside ?? (read.tagged ? textAfterLastLine(text) : read.text)).trim();
 
 /** A message's words after its last card line (the tag rule's spans, card-tag.ts cardSpans): no line's part. All of it with no line. Pure. */
 export function textAfterLastLine(text: string | undefined): string {
@@ -133,9 +133,7 @@ export function textAfterLastLine(text: string | undefined): string {
 
 /**
  * Whether a message's lines name a thread (an opening line, a state or merge line, read or not): the
- * one test of the whole-reply rule (org/thread-answer-rows.ts turnNamesThreads) and of the text the
- * answered check may file (org/turn-unpaired.ts unpairedOf). A line that names no thread ("none") does
- * not. Pure.
+ * test of the whole-reply rule (org/thread-answer-rows.ts turnNamesThreads). A line that names no thread ("none") does not. Pure.
  */
 export function readNamesThread(r: Pick<CardRead, 'cards' | 'opens' | 'unread'>): boolean {
   return r.cards.length > 0 || !!r.opens?.length || r.unread.length > 0;

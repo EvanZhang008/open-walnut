@@ -31,7 +31,7 @@ export interface HeadRef {
   home: (r: ThreadReply) => number;
 }
 
-/** His messages a session's queue still holds, for the length of one write step (threads-store.ts mutateThreads, reply-queued.ts linesWaitingOn). */
+/** His messages a session's queue still holds, or that came after all the turn said of their card, for the length of one write step (threads-store.ts mutateThreads, reply-queued.ts linesWaitingOn). */
 let queued: ReadonlySet<string> = new Set();
 /** `fn`, a write's step, with the messages `ids` read as not reached yet by every place that files what an agent says. The step is synchronous. */
 export function withLinesWaiting<R>(ids: ReadonlySet<string>, fn: () => R): R {
@@ -47,7 +47,7 @@ export function withLinesWaiting<R>(ids: ReadonlySet<string>, fn: () => R): R {
  */
 export const unreadByNode = (m: Pick<ThreadMessage, 'delivery'> & { id?: string }): boolean => {
   const s = m.delivery?.state;
-  return s === 'dropped' || ((s === 'pending' || s === 'claimed' || (!!m.id && queued.has(m.id))) && !m.delivery?.seen);
+  return s === 'dropped' || (!!m.id && queued.has(m.id)) || ((s === 'pending' || s === 'claimed') && !m.delivery?.seen);
 };
 const placeKey = (r: ThreadReply & { id?: string }): string => `${r.id ?? ''}|${r.name}`;
 
@@ -165,7 +165,7 @@ export class Edit {
   latestRead(): string | null { return this.newest((m) => !unreadByNode(m)) ?? this.latest(); }
 
   /** The request of his newest message by `at`, else the first post's, else his first: where words of that time stand, never under a question he asked after them. */
-  askedBy(at: string): string | null { return this.newest((m) => m.at <= at) ?? this.keys()[0] ?? null; }
+  askedBy(at: string): string | null { return this.newest((m) => m.at <= at && !unreadByNode(m)) ?? this.keys()[0] ?? null; }
 
   private newest(ok: (m: Msg) => boolean): string | null {
     for (let i = this.msgs.length - 1; i >= 0; i--) { const m = this.msgs[i]!; if (m.req !== undefined && ok(m)) return requestKey(m.req, m.reqNode); }

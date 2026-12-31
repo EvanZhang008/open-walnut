@@ -172,9 +172,9 @@ describe('a merge line with no words takes only a message of words with no line 
     expect(out[0].part ?? '').toBe('')
   })
 
-  // Review answer-once r1, A m2: words with no line, then another thread's wordless line and the merge: those words go on one card.
-  it('a message of words with no line that another wordless line takes: the merge line takes none', () => {
-    const out = partsFromTurn([...cards(line(FENCE, 'working')), ...cards(merge)], [seedsPart, `${line(FENCE, 'working')}\n${merge}`])
-    expect(out.map((c) => c.part ?? '')).toEqual([seedsPart, ''])
+  // Review answer-once r1, A m2: words with no line, then another thread's wordless line and the merge: those words go on one card at most.
+  it('beside another line with no words the merge line takes none: that line takes them where it says it is done, and nobody where it is at work', () => {
+    const of = (state?: string) => partsFromTurn([...cards(line(FENCE, state)), ...cards(merge)], [seedsPart, `${line(FENCE, state)}\n${merge}`]).map((c) => c.part ?? '')
+    expect([of(), of('working')]).toEqual([[seedsPart, ''], ['', '']])
   })
 })

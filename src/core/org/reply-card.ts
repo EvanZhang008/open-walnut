@@ -31,7 +31,7 @@ import { clearHeld, holdsCards, stopCheckDone, takeHeld } from './reply-card-hel
 import { turnDecisions } from './reply-held-decision.js'; import { hostHandOffWait } from '../host-handoff-wait.js';
 import { readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { readTurnBlocks } from '../../lib/card-turn-blocks.js'; import { turnJoinsRow, turnPairsRow, turnReplyTexts } from '../../lib/card-turn.js';
-import { unpairedOf } from './turn-unpaired.js';
+import { afterTheLines, arrivedIn, heldToTheirTime, type Arrived } from './turn-arrivals.js'; import type { TurnWindow } from '../session-hooks/turn-window.js';
 import type { Task } from '../types.js'; import { applyCloseCard, applyNeedsCard, asksStanding, cardsNow, cardsNowRead, closesNow, droppedWhy, lineSlot, needsKey, passedOverBy, unclosed, upAlready, turnLinesNow } from './reply-card-decision.js';
 import { applyThreadLines } from '../sessions/status-threads.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
@@ -43,7 +43,7 @@ import { cardStreamNow } from './card-stream-switch.js';
 import { saidOfLines, withAnswered, withStored } from './reply-said.js';
 import type { SaidRefusal } from './thread-requests-said.js'; import { oneQuestions } from './ask-words.js'; import { namesNoQuestion } from '../../lib/card-question.js'; import { dropAnswered } from './unnamed-answer.js'; import { idsLeft } from './request-by-id.js'; import { sameChoices, saysSame } from './reply-card-asks.js';
 import { cardReadNow } from './card-read-now.js';
-import { earlierLines } from './reply-card-earlier.js';
+import { earlierLines, type GivenHow, type LooseWords } from './reply-card-earlier.js';
 import { linesOff, noteLinesNotRead } from './reply-card-unread.js';
 import { noteTurnCardsRead } from './turn-cards-read.js';
 import { pressesInTurn, readOfHis, turnMessages, type ReadOfHis } from './reply-part.js';
@@ -91,7 +91,7 @@ export function resetHeldCards(): void { clearHeld(); resetReadMarks(); resetLin
  * part way loses none of it: what was collected is told and logged all the same, with the error on
  * the row (review 2026-11-30). Never throws; answers what was written and what was not, with why.
  */
-export async function applyReplyCards(input: { task: Task; sessionId: string; reply: string | undefined; replies?: readonly string[]; replyIds?: readonly string[]; now?: number; endedAt?: string; wordless?: boolean; again?: string; turn?: ReplyTurn; prevEndedAt?: string; /** When the end read before this one was, with work still open or not (turn-ends.ts noteEndRead); none given: `prevEndedAt`. */ turnSince?: string; record?: ReadMarkRecord | null; trace?: string; outrun?: boolean; earlierUnread?: boolean; replyRow?: LateReplyRow; forNow?: ForNowTurn }): Promise<{ applied: string[]; refused: CardRefusal[]; notes: CardRefusal[]; opened: Array<{ from: string; thread: string }>; held?: CardTag[] }> {
+export async function applyReplyCards(input: { task: Task; sessionId: string; reply: string | undefined; replies?: readonly string[]; replyIds?: readonly string[]; window?: TurnWindow; now?: number; endedAt?: string; wordless?: boolean; again?: string; turn?: ReplyTurn; prevEndedAt?: string; /** When the end read before this one was, with work still open or not (turn-ends.ts noteEndRead); none given: `prevEndedAt`. */ turnSince?: string; record?: ReadMarkRecord | null; trace?: string; outrun?: boolean; earlierUnread?: boolean; replyRow?: LateReplyRow; forNow?: ForNowTurn }): Promise<{ applied: string[]; refused: CardRefusal[]; notes: CardRefusal[]; opened: Array<{ from: string; thread: string }>; held?: CardTag[] }> {
   const { task, sessionId } = input;
   const refused: LineRefusal[] = [];
   const refuse = (...rs: LineRefusal[]): void => { refused.push(...rs); };
@@ -111,7 +111,9 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     await stopCheckDone(sessionId);
     const mine = takeHeld(sessionId, input.now ?? Date.now()); if (mine.cards.length) wrote.held = mine.cards; // the turn end's placing reads them too (thread-for-now.ts ForNowTurn `held`)
     // Every message of the turn is read, oldest first, the reply last; an opening line's words may end in a later one (card-turn.ts).
-    let reads = readTurnBlocks(turnReplyTexts(input), cardReadNow()).reads;
+    let { reads, of } = readTurnBlocks(turnReplyTexts(input), cardReadNow());
+    // Where his messages reached the turn, between which of its messages (turn-arrivals.ts).
+    const arrived = arrivedIn(input.window, of.at(-1)! + 1), bare: string[] = [], stale: string[] = [], given = { arrived, end: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString(), ...(input.turn?.after ? { readTo: input.turn.after } : {}), bare, stale } as GivenHow & { end: string; readTo?: string };
     read = reads[reads.length - 1];
     pairsRow = turnPairsRow(reads);
     // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.
@@ -138,19 +140,27 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const spoken = new Set([...last, ...earlier.map(lineSlot)]);
     cards = [...cardsNow(nowFile, mine.cards).filter((c) => !spoken.has(lineSlot(c))), ...earlier, ...said]; // across messages a merge keeps its own slot (lineSlot; carrier rule F2): slotsAmong holds within one message only
     // Each line has the turn's words for its thread, every message's and those of a merge done already (reply-card-merged.ts turnWordsNow); a merge= he did not ask for files its words on its own thread.
-    if (!input.wordless && input.replies?.length) ({ cards, reads } = (await import('./reply-card-earlier.js')).withMergeWords(cards, reads, input.replies, nowFile));
+    if (!input.wordless && input.replies?.length) ({ cards, reads } = (await import('./reply-card-earlier.js')).withMergeWords(cards, reads, input.replies, nowFile, given));
     // His chat messages they answer count as on their card already, so each answer goes to its own question: one of an earlier turn is put there now (thread-chat-back.ts), this turn's join below.
     const placesHis = !input.outrun || !!input.turn?.read; // an outrun end places the messages it read itself, where they are named (turn-read-his.ts)
     const his = input.forNow && !input.wordless && placesHis ? await (await import('./thread-chat-back.js')).chatAsFiled(task.id, sessionId, nowFile, [{ cards: mine.cards }, ...reads], input.turn) : { file: nowFile, asFiled: nowFile }; nowFile = his.file;
+    Object.assign(given, { held: await (await import('./card-line-below.js')).heldByOthers(task.id, nowFile, [...cards, ...reads.flatMap((r) => r.cards)]) });
+    reads = heldToTheirTime(his.asFiled, reads, of, arrived, given);
     cards = (await import('./reply-card-merged.js')).turnWordsNow(his.asFiled, cards, reads, refuse, input.endedAt);
     // Where this turn began, read before its own reading is noted, and the cards other tasks hold that it wrote.
     const began = input.turn ?? replyTurnOf(sessionId, input.endedAt ? Date.parse(input.endedAt) : input.now ?? Date.now(), input.record), held: OrgThread[] = [];
     // A card with no words of its own takes the words the turn gave its thread, from the turn's messages its end hook carries (reply-card-earlier.ts).
-    if (!input.wordless && input.replies?.length) cards = (await import('./reply-card-earlier.js')).withEarlierParts(cards, input.replies, nowFile); cards = await (await import('./card-line-below.js')).linesForBelow(task, sessionId, cards, refuse, { ...(input.endedAt ? { at: input.endedAt } : {}), ...(input.outrun ? { outrun: true } : {}), ...(input.trace !== undefined ? { trace: input.trace } : {}), op: turnBound(sessionId, input.turnSince ?? input.prevEndedAt), turn: began, held }); // threads_explicit_open: a line for a thread below is written there
+    if (!input.wordless && input.replies?.length) cards = (await import('./reply-card-earlier.js')).withEarlierParts(cards, input.replies, nowFile, given); const unread = afterTheLines(nowFile, reads, of, arrived, mine.cards), loose = input.wordless ? [] : (await import('./reply-card-earlier.js')).markedWords(turnReplyTexts(input).map((x) => x ?? ''));
+    // What this turn's end saw of his messages: its lines are written from it, and the next turn's check owes none for them.
+    const saw: ReplySaw = { queued: await queuedLines(sessionId, input.trace !== undefined ? { trace: input.trace, ...(input.endedAt ? { endedAt: input.endedAt } : {}) } : {}), ...(input.endedAt ? { endedAt: input.endedAt } : {}), unread }, readAll: ReplySaw = { ...saw, unread: undefined };
+    // A line that ends a matter he waits on with no word for him: the matter goes on and the session is told at once (reply-card-told.ts). So it is told of words of the turn on no card, beside a line with none.
+    if (bare.length || stale.length) {
+      const left = (await import('./reply-card-earlier.js')).leftOpen(cards, [...bare, ...stale], [...nowFile.threads, ...(given.held ?? [])], (t) => t.messages.filter((m) => sawMessage(t, m, readAll)));
+      cards = left.cards; if (bare.length || left.his.length) refuse(refusal.noWords([...new Set([...bare, ...left.open])], left.his));
+    }
+    cards = await (await import('./card-line-below.js')).linesForBelow(task, sessionId, cards, refuse, { ...(input.endedAt ? { at: input.endedAt } : {}), ...(input.outrun ? { outrun: true } : {}), ...(input.trace !== undefined ? { trace: input.trace } : {}), op: turnBound(sessionId, input.turnSince ?? input.prevEndedAt), turn: began, held, unread }); // threads_explicit_open: a line for a thread below is written there
     // A decision line that could not be read is named by every status question too, until a line for it is written (status-thread-asked.ts).
     if (read.unread.length) (await import('./reply-card-stop.js')).noteUnreadDecisions(task.id, nowFile, read.unread, new Set(cards.map((c) => c.thread)));
-    // What this turn's end saw of his messages: its lines are written from it, and the next turn's check owes none for them.
-    const saw: ReplySaw = { queued: await queuedLines(sessionId, input.trace !== undefined ? { trace: input.trace, ...(input.endedAt ? { endedAt: input.endedAt } : {}) } : {}), ...(input.endedAt ? { endedAt: input.endedAt } : {}) };
     // What this reply answers, read before its own reading is noted (a merge line of his question).
     // His messages still queued are named on it, so no merge of this reply reads them answered (reply-queued.ts fenceTurn).
     const turn = fenceTurn(began, nowFile, saw.queued);
@@ -173,9 +183,9 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
       cards = cards.map((c) => read(c, told)); reads = reads.map((r) => ({ ...r, cards: r.cards.map((c) => read(c)) }));
       refuse(...told.map((r) => ({ ...refusal.said(r), notice: true as const })));
     }
-    const asRead = (await import('./request-place.js')).requestLines(nowFile, [...cards, ...reads.flatMap((r) => r.cards)], (t) => turnMessages(t, turn, (m) => sawMessage(t, m, saw))); cards = cards.map(asRead); reads = reads.map((r) => ({ ...r, cards: r.cards.map(asRead) }));
+    const asRead = (await import('./request-place.js')).requestLines(nowFile, [...cards, ...reads.flatMap((r) => r.cards)], (t) => turnMessages(t, turn, (m) => sawMessage(t, m, readAll))); cards = cards.map(asRead); reads = reads.map((r) => ({ ...r, cards: r.cards.map(asRead) }));
     if (!input.wordless) {
-      const file = await store.readThreads(task.id), moved = noteRead(sessionId, { ...file, threads: [...file.threads, ...held] }, (t, m) => sawMessage(t, m, saw));
+      const file = await store.readThreads(task.id), moved = noteRead(sessionId, { ...file, threads: [...file.threads, ...held] }, (t, m) => sawMessage(t, m, readAll));
       // The mark is kept on the session's record too, for the turn after a restart (reply-turn-read.ts).
       if (moved) await keepReadMark(sessionId, moved);
     }
@@ -189,9 +199,9 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const endAt = input.endedAt ?? new Date(input.now ?? Date.now()).toISOString();
     const words = await import('./turn-words.js'), lines = words.withGivenWords(nowFile, words.turnLines(nowFile, reads), cards, reads.length);
     const row = cards.length && (await turnThreadsOn()) ? (input.replyRow && !input.replyRow.unread ? lateRowFor(input.replyRow, input) : await endReplyRow(sessionId, { ...(input.replyIds ? { replyIds: input.replyIds } : {}), ...(input.reply ? { words: input.reply } : {}), untilMs: Date.parse(endAt) }, !!input.replyRow?.unread)) : undefined;
-    if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row, queued: saw.queued }, () => writeCards({ ...(joinHis ? { joinHis } : {}), task, sessionId, cards, mine, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, lines, own, bound: turnBound(sessionId, input.turnSince ?? input.prevEndedAt), ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
+    if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row, queued: saw.queued, late: unread }, () => writeCards({ ...(joinHis ? { joinHis } : {}), loose, arrived, task, sessionId, cards, mine, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, lines, own, bound: turnBound(sessionId, input.turnSince ?? input.prevEndedAt), ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
     const reacts = input.wordless || input.outrun ? [] : reads.flatMap((r) => r.reacts ?? []); // the emoji its lines put on his messages, after the words: they never stand for an answer (message-reactions.ts)
-    if (reacts.length) wrote.applied.push(...await (await import('./message-reactions.js')).writeReactions(task.id, { reacts, turn, saw: (t, m) => sawMessage(t, m, saw), at: endAt, by: `task:${task.id}`, alone: turnLeftAt(sessionId, Date.parse(endAt))?.only ?? reactsOnly(input.reply) }));
+    if (reacts.length) wrote.applied.push(...await (await import('./message-reactions.js')).writeReactions(task.id, { reacts, turn, saw: (t, m) => sawMessage(t, m, readAll), at: endAt, by: `task:${task.id}`, alone: turnLeftAt(sessionId, Date.parse(endAt))?.only ?? reactsOnly(input.reply) }));
     if (!cards.length && !input.wordless && !input.outrun) noteCarded(task.id, []);
   } catch (err) {
     error = err instanceof Error ? err.message : String(err); if (read ? read.tagged || !!wrote.held?.length : true) refuse(refusal.notApplied(input.endedAt ?? new Date(input.now ?? Date.now()).toISOString()));
@@ -218,7 +228,7 @@ interface CardsWritten { applied: string[]; opened: Array<{ from: string; thread
  * `refuse`, and what is written goes into `out` as it is written, so a throw part way keeps it; its end
  * (reply-card-end.ts) lists every accepted line however it ends, from `refused`: a copy of the refusals.
  */
-async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, opens?: ReadonlySet<string>) => Promise<ThreadsFile>; cards: CardTag[]; mine: { asked: ReadonlySet<string>; said: readonly SaidRefusal[]; early: ReadonlyMap<string, string> }; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; refused: () => readonly LineRefusal[]; out: CardsWritten; unwritten: LineUnwritten[]; lines: readonly import('./turn-words.js').TurnLine[]; own: TurnOwn; task: Task; sessionId: string; bound: TurnBound; again?: string; prevEndedAt?: string; newer?: ReadonlySet<string> }): Promise<void> {
+async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, opens?: ReadonlySet<string>) => Promise<ThreadsFile>; cards: CardTag[]; mine: { asked: ReadonlySet<string>; said: readonly SaidRefusal[]; early: ReadonlyMap<string, string> }; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; refused: () => readonly LineRefusal[]; out: CardsWritten; unwritten: LineUnwritten[]; lines: readonly import('./turn-words.js').TurnLine[]; own: TurnOwn; loose: readonly LooseWords[]; arrived: Arrived; task: Task; sessionId: string; bound: TurnBound; again?: string; prevEndedAt?: string; newer?: ReadonlySet<string> }): Promise<void> {
   const { task, sessionId, mine, refuse } = x, began = new Date().toISOString();
   // An end older than a write a newer turn made on a thread: its lines there are not written, only told; its words are still filed (turn-end-late.ts).
   const older = olderEndLines(x.cards, x.newer);
@@ -240,7 +250,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
     const joined = await (await import('./reply-card-merged.js')).writeMerges({ task, sessionId, cards: older.cards, turn: x.turn, applied, closing, refuse, unridden });
     let { cards, all } = await (await import('./reply-card-merged.js')).afterMerges(task.id, older.cards, x.cards, closing, refuse, x.lines, unridden, x.saw.endedAt); // a thread merged now, a merge line's words (reply-card-merged.ts)
     const { turnAnswered } = await import('./answered-in-turn.js'), past = () => turnAnswered(task.id, all, { ...x, early: mine.early, endedAt: x.saw.endedAt }), { others } = await past(); [cards, all] = [others(cards), others(all)]; // a decision he made while the turn ran holds its words, with what he said: no line writes them again
-    const { ownPlaces, writeAlso } = await import('./thread-requests-also.js'), end = x.saw.endedAt ?? began, { unread, unsure } = notRead(x.saw.queued);
+    const { ownPlaces, writeAlso } = await import('./thread-requests-also.js'), end = x.saw.endedAt ?? began, { unread, unsure } = notRead(x.saw.queued, x.saw.unread);
     // Asked before a line of the turn is written, and kept: one that answers his message leaves none to read.
     const heard = new Map<string, ReadOfHis>(), readHis = (t: OrgThread): ReadOfHis => heard.get(t.id) ?? heard.set(t.id, readOfHis(t, turnMessages(t, x.turn, (m) => sawMessage(t, m, x.saw)))).get(t.id)!;
     const also = await writeAlso(task.id, all, end, { said: saidOut, changed: applied }, { ...(x.turn?.after ? { readTo: x.turn.after } : {}), unread, unsure, readHis }); // the turn's answers for other Requests than their line's, and one he wrote after: first, so they stand whatever the line comes to; on a closed card after the line that opens it
@@ -332,7 +342,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
       // Every line whose new words wrote nothing is counted now, before the part answers, so a throw there lists only written lines (told with threads_line_words_current).
       refuse(...unwrittenRefusals(said.outcomes ?? [])); x.unwritten.push(...unwrittenOf(said.outcomes ?? []));
       for (const id of saidAgain(said.outcomes ?? [], cards)) repeats.add(id);
-      await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards: now.answering(all), saw: (t, m) => sawMessage(t, m, x.saw) && now.answers(t, m), read: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, lines: now.lines, asked: { sid: sessionId, began, since: [began, ...(mine.early?.values() ?? [])].sort()[0]! }, own: x.own, ...(x.again ? { again: x.again } : {}), ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}), ...(saidLines ? { said: saidLines, saidOut } : {}), saidByAsk, overHim: new Set(overHim.keys()), elsewhere: (write) => { elsewhere.push(write); } });
+      await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards: now.answering(all), saw: (t, m) => sawMessage(t, m, x.saw) && now.answers(t, m), read: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, loose: x.loose, arrived: x.arrived, lines: now.lines, asked: { sid: sessionId, began, since: [began, ...(mine.early?.values() ?? [])].sort()[0]! }, own: x.own, ...(x.again ? { again: x.again } : {}), ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}), ...(saidLines ? { said: saidLines, saidOut } : {}), saidByAsk, overHim: new Set(overHim.keys()), elsewhere: (write) => { elsewhere.push(write); } });
       saidOut.push(...await (await import('./request-words-write.js')).writeRequestWords(task.id, cards, (t, m) => sawMessage(t, m, x.saw), closing, (t) => turnMessages(t, x.turn, (m) => sawMessage(t, m, x.saw)))); // threads_request_response: what a line says of his newest message there
       if (cards.some((c) => c.state === 'waiting' || c.state === 'done' || c.aside)) refuse(...await (await import('./reply-card-until.js')).writeUntil(task.id, cards, new Set(lines.spoke.map((s) => s.id)), nowFile, x.saw.endedAt)); // a snoozed line has a time: its until, the one that runs, or the default; a done one closes no card he put aside
     }); for (const write of elsewhere) await write(); await also.kept(new Set(lines.stays.map((s) => s.thread))); // words on another node's thread: after, never inside (thread-filings.ts)
@@ -371,7 +381,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
  * so the answered check reads that very turn (review 2026-11-30: looked up by time, two short turns
  * under a minute apart gave the first one's check the second's bounds).
  */
-export function turnEndedWith(given: { task: Task | null | undefined; sessionId: string; reply: string | undefined; replies?: readonly string[]; replyIds?: readonly string[]; turnGen?: number; settledBy?: string; settledOnly?: boolean; endedOnError?: boolean; wordsHeard?: boolean; reread?: boolean; withheld?: boolean; endedAt?: string; prevEndedAt?: string; record?: ReadMarkRecord | null; trace?: string; outrun?: boolean; earlierUnread?: boolean; replyRow?: LateReplyRow; his?: HisRows | null }): Promise<ReplyTurn | undefined> {
+export function turnEndedWith(given: { task: Task | null | undefined; sessionId: string; reply: string | undefined; replies?: readonly string[]; replyIds?: readonly string[]; window?: TurnWindow; turnGen?: number; settledBy?: string; settledOnly?: boolean; endedOnError?: boolean; wordsHeard?: boolean; reread?: boolean; withheld?: boolean; endedAt?: string; prevEndedAt?: string; record?: ReadMarkRecord | null; trace?: string; outrun?: boolean; earlierUnread?: boolean; replyRow?: LateReplyRow; his?: HisRows | null }): Promise<ReplyTurn | undefined> {
   const words = turnEndWords(given);
   const { task, sessionId } = words;
   if (!task || !sessionId) return Promise.resolve(undefined);
@@ -409,12 +419,7 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
     // The turn by value: with his messages still queued named on it.
     const spans = read ? await fencedTurn(read, task.id, input.trace) : undefined;
     // Which of his messages in that span this turn read, where it may hold more than this turn (turn-read-his.ts).
-    const fenced = spans && !input.settledOnly ? await turnReadOf(spans, { taskId: task.id, ...(input.trace !== undefined ? { trace: input.trace } : {}), ...(input.record ? { record: input.record } : {}), ...(input.reply ? { words: input.reply } : {}), ...(input.replyIds ? { replyIds: input.replyIds } : {}), ...(input.his !== undefined ? { his: input.his } : {}), ...(outrun ? { outrun: true } : {}) }) : spans;
-    // Never in the way of the lines' write: a read that fails hands nothing.
-    let unpaired: string | undefined;
-    try { unpaired = fenced ? unpairedOf(input) : undefined; } catch { unpaired = undefined; }
-    // The write files these words too, under his message no line gave words to (reply-part-answers.ts outsideAnswer).
-    const turn = fenced && unpaired !== undefined ? { ...fenced, unpaired } : fenced;
+    const turn = spans && !input.settledOnly ? await turnReadOf(spans, { taskId: task.id, ...(input.trace !== undefined ? { trace: input.trace } : {}), ...(input.record ? { record: input.record } : {}), ...(input.reply ? { words: input.reply } : {}), ...(input.replyIds ? { replyIds: input.replyIds } : {}), ...(input.his !== undefined ? { his: input.his } : {}), ...(outrun ? { outrun: true } : {}) }) : spans;
     if (turn?.read) forNow.turn = { ...forNow.turn, read: turn.read };
     if (outrun) forNow.outrun = true;
     noted(turn);
@@ -422,7 +427,7 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
       // A send this turn made on its host hands its thread on at that host's drain: the filing waits for it (bounded), asked synchronously, so with none due or running it takes no step more.
       const handOffs = cards && !input.settledOnly ? hostHandOffWait(sessionId) : undefined;
       if (handOffs) await handOffs;
-      const wrote = cards ? await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, ...(input.settledOnly || !input.replies ? {} : { replies: input.replies }), ...(input.settledOnly || !input.replyIds ? {} : { replyIds: input.replyIds }), endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(again?.filedAt ? { again: again.filedAt } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(end.since ? { turnSince: end.since } : {}), ...(input.record ? { record: input.record } : {}), ...(input.trace !== undefined ? { trace: input.trace } : {}), ...(outrun ? { outrun: true } : {}), ...(input.earlierUnread && !input.settledOnly ? { earlierUnread: true } : {}), ...(input.replyRow && !input.settledOnly ? { replyRow: input.replyRow } : {}), forNow }) : undefined; if (wrote?.held?.length) forNow.held = wrote.held;
+      const wrote = cards ? await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, ...(input.settledOnly || !input.replies ? {} : { replies: input.replies }), ...(input.settledOnly || !input.replyIds ? {} : { replyIds: input.replyIds }), ...(input.settledOnly || !input.window ? {} : { window: input.window }), endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(again?.filedAt ? { again: again.filedAt } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(end.since ? { turnSince: end.since } : {}), ...(input.record ? { record: input.record } : {}), ...(input.trace !== undefined ? { trace: input.trace } : {}), ...(outrun ? { outrun: true } : {}), ...(input.earlierUnread && !input.settledOnly ? { earlierUnread: true } : {}), ...(input.replyRow && !input.settledOnly ? { replyRow: input.replyRow } : {}), forNow }) : undefined; if (wrote?.held?.length) forNow.held = wrote.held;
     } finally {
       if (!input.settledOnly) noteEndWritten(sessionId, Date.parse(endedAt));
       // Settled at every end, an outrun one for the messages it read alone (ForNowTurn.outrun): a withheld end too (a helper still runs), whose reply placed his thread or whose mark would outlive it,

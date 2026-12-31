@@ -59,6 +59,12 @@ export interface CardTag {
   merge?: string;
   /** He reacted to the earlier answer in his own words. */
   seen?: boolean;
+  /** owed="yes": what he asked there still waits, so the line takes no words from elsewhere in the turn (card-turn.ts endsOnWords). */
+  owed?: true;
+  /** Set by the turn's end only (core/org/turn-arrivals.ts): the id of the newest message of his these words could read ('': none), where another came before the last line of their card. They answer nothing he wrote after it. */
+  asked?: string;
+  /** The line puts an emoji on his message (card-react.ts). With `owed` it is a receipt (isReceipt): the words above it stay in the chat, and the card shows the emoji and that the work goes on. */
+  emoji?: true;
   /** covers="yes" on a decision: its words hold all he has not read of its Request, so those messages go (core/org/ask-beside-reply.ts). */
   covers?: boolean;
   /** supersedes="ask-...; ask-..." on a decision: the questions of its card it replaces, by their ids, as thread_update's `supersedes` (threads-store.ts). */
@@ -131,7 +137,7 @@ export interface CardTag {
    * than this line's, each with its own words and the Request it names. Each is a reply of its own there.
    */
   also?: CardTag[];
-  /** Set by core/org/thread-requests-also.ts ownPlaces only: the line named no Request, `continues` is where Walnut keeps its words. */
+  /** Set by the turn's end only (core/org/thread-requests-also.ts ownPlaces, turn-arrivals.ts): the line named no Request, `continues` is where Walnut keeps its words. */
   kept?: true;
   /** Set by core/org/turn-words.ts cardsWithWords only, on a close that ends what earlier lines of its thread said this turn: this line's words, theirs too, are filed with it. */
   close?: 'files';
@@ -199,7 +205,7 @@ export interface CardRead {
   faults?: CardFault[];
   /** What a line that was read said and is not written (card-merge-line.ts): told once after the turn, as a fault is. Never in `errors`. Absent when none. */
   notes?: CardFault[];
-  /** Read by pairs: the message's text outside every thread's words, its tags left out (card-turn.ts turnTextOutsidePairs). */
+  /** Read by pairs: the message's text outside every thread's words, its tags left out (card-turn.ts textOutside). */
   outside?: string;
   /** With CardReadOptions `carry`: the state for the turn's next message. */
   carry?: PairCarry;

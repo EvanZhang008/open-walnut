@@ -118,7 +118,8 @@ describe('the turn\'s messages at its end', () => {
     s.take(['qm-mid'], t0 + 1000)
     s.words(`Seeds: Friday.\n${LINE}`, 'm2')
     const win = s.peek()
-    expect(win.messages).toEqual([{ text: 'Fence: posts in. And the gate.', seq: 2 }, { text: `Seeds: Friday.\n${LINE}`, seq: 4 }])
+    expect(win.messages).toEqual([{ text: 'Fence: posts in. And the gate.', seq: 2, at: expect.any(Number) }, { text: `Seeds: Friday.\n${LINE}`, seq: 4, at: expect.any(Number) }])
+    expect(win.messages.every((m) => m.at! >= t0), 'when each began').toBe(true)
     expect(win.takes).toEqual([{ rowIds: ['qm-first'], seq: 1, at: t0 }, { rowIds: ['qm-mid'], seq: 3, at: t0 + 1000 }])
     // Read, never taken: the turn's end still gets every message.
     expect(s.end()).toHaveLength(2)
@@ -152,7 +153,7 @@ describe('the turn\'s messages at its end', () => {
     for (let i = 1; i < MESSAGES_MAX + 30; i++) marks = markMessage(marks, `k${i}`)
     expect(marks.messages.size).toBe(MESSAGES_MAX)
     expect(marks.messages.has('k0')).toBe(false)
-    expect(marks.messages.get(`k${MESSAGES_MAX + 29}`)).toBe(MESSAGES_MAX + 30)
+    expect(marks.messages.get(`k${MESSAGES_MAX + 29}`)?.seq).toBe(MESSAGES_MAX + 30)
     // Through the dispatcher's state: a long turn keeps the window's messages numbered, and its end empties them.
     const s = session()
     for (let i = 0; i < MESSAGES_MAX + 30; i++) s.words(`Words ${i}.`, `m${i}`)

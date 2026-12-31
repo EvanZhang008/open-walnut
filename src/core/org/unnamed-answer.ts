@@ -235,6 +235,8 @@ export function whichText(thread: string, { which, how }: WaitingSaid): string {
   if (how === 'none') return `${thread}: ${wait} for an answer; these words name none, so they answer none. If they answer any, ${name}`;
   if (how === 'again') return `${thread}: these words were there already and are not filed again; ${wait} for an answer. If they answer it, ${name}`;
   // Never to write them again: a line of no words that names both (answers-too.ts).
+  // Of one number, only the message's id tells which waits: the words are said over it.
+  if (which.some((w) => w.req !== undefined && !w.node && how.on.includes(w.req))) return `${thread}: these words answer what he asked before; ${wait} for an answer. If they answer it too, ${name}`;
   const [w] = which, too = which.length > 1 ? '<its number>' : w!.node || w!.req === undefined ? w!.id : `#${w!.req}`;
   return `${thread}: these words went to ${all(how.on.map((req) => ({ req })))}; ${wait} for an answer. If they answer ${which.length > 1 ? 'one' : 'it'} too, end with a line there of no words: request="#${how.on[0]} ${too}".`;
 }

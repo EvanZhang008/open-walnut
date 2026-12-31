@@ -66,7 +66,7 @@
  *            Without it title= is the thread's.
  *            Read only with `request`
  *   react    one emoji for his message, in place of words that only say it was received (card-react.ts); a line may hold it alone, with no thread
- *   owed     with react, "yes": what he asked there still waits for its answer in words; without react it says nothing
+ *   owed     "yes": what he asked there still waits for its answer in words: the line takes none from elsewhere in the turn, and with react not those above it either
  *   asks     an older prompt's title for it: counts while that Request has none. Its `title` is the thread's. Read only with `request`
  * With CardReadOptions `reply` the reply itself is the card: a line is read
  * wherever it stands (no tail rule), and each line carries its part of the reply (CardTag `part`): the
@@ -218,6 +218,7 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): LineRead {
   // The emoji for his message is read beside the line (card-react.ts), never as a word of it.
   const react = got.get('react')?.trim();
   if (react !== undefined && !isOneEmoji(react)) return { error: `${got.get('thread') ?? 'a card line'}: ${reactError(react)}` };
+  const owed = got.get('owed')?.trim() === 'yes';
   got.delete('react');
   got.delete('owed');
   // Its state in the words he sees, or in the older ones: every rule below reads the older (card-line-words.ts).
@@ -256,7 +257,9 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): LineRead {
     got.delete('merge');
   }
   const read = stateLine(thread, got, opts);
-  return withLeft(thread, 'card' in read ? { cards: [aside || nothing ? { ...read.card, ...(aside ? { aside } : {}), ...(nothing ? { nothing } : {}) } : read.card], left: read.left } : read, left);
+  // A matter whose answer is still owed goes on, whatever state its line gives. A decision's words are what he decides by: they are never a receipt's.
+  const owes = owed && 'card' in read && read.card.state !== 'needs' ? { ...(read.card.state === 'waiting' ? {} : { state: 'working' as const }), owed: true as const } : undefined, emoji = react !== undefined ? { emoji: true as const } : undefined;
+  return withLeft(thread, 'card' in read ? { cards: [aside || nothing || owes || emoji ? { ...read.card, ...(aside ? { aside } : {}), ...(nothing ? { nothing } : {}), ...owes, ...emoji } : read.card], left: read.left } : read, left);
 }
 
 /** `r` with what its line got wrong (`left`, and its own), each naming the thread. Pure. */

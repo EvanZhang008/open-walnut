@@ -91,9 +91,10 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
     if (!place && !newest) { if (read.late) refused.push({ thread: t.id, what: 'answers', code: 'nothing', text: `${t.id}: these words are not kept on the card: his message there came after them. Say them again if they answer it.` }); continue; }
     // A line that is the turn's only answer there and names none stands for the Request that waited, as anywhere (unnamed-answer.ts). Beside others it is his newest one's,
     // but for a turn that read no question of his: with several left waiting it stands for none. A turn that read one answers that one, as on the writer's own card.
-    const one = place || isTold(said) || (also.length && !asksNone) ? null : unnamedAnswer(e.t as unknown as RequestThread, w.his === 'press'), his = w.his === 'asks' && !!one?.which.length, free = his ? null : one, stands = also.length && !free?.which.length ? null : free;
+    const bound = c.asked === undefined ? Infinity : e.msgs.findIndex((m) => m.id === c.asked);
+    const one = place || c.asked !== undefined || isTold(said) || (also.length && !asksNone) ? null : unnamedAnswer(e.t as unknown as RequestThread, w.his === 'press'), his = w.his === 'asks' && !!one?.which.length, free = his ? null : one, stands = also.length && !free?.which.length ? null : free;
     // Words beside others that name none are for his newest question, and for those that wait with it; standing for none, they list none.
-    const beside = !place && !stands && (also.length || his) && said.kind === 'answer' && !isTold(said) ? standsWith(was, newest!, namedBy(lines), w.readTo) : [];
+    const beside = !place && !stands && c.asked === undefined && (also.length || his) && said.kind === 'answer' && !isTold(said) ? standsWith(was, newest!, namedBy(lines), w.readTo) : [];
     const { replaces, for: others = beside.length ? beside : undefined } = place ?? {};
     // A correction, and what is said after it, goes into no words before it.
     const alone = !!c.replaces || lines.slice(0, lines.indexOf(c)).some((x) => !!x.replaces);
@@ -103,11 +104,11 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
     };
     if (stands?.which.length) { none = true; if (c === own) ownNone = true; }
     // One that names its Request takes there the same words, said before with no name.
-    const [key, ev] = stands ? unnamedPlace(e, words, stands.to, undefined, newest!) : place && !also.length ? storedOnce(e, words, [place.key]) : [place?.key ?? newest!, words];
+    const [key, ev] = stands || (c.asked !== undefined && !place) ? unnamedPlace(e, words, stands?.to ?? [], undefined, newest!) : place && !also.length ? storedOnce(e, words, [place.key]) : [place?.key ?? newest!, words];
     const head = e.head(key), { node } = splitRequestKey(key);
     if (!head) continue;
     const its = new Set([key, ...(ev.for ?? []).map((n) => requestKey(n, node))]);
-    const byEnd = (keys: ReadonlySet<string>) => e.msgs.flatMap((m, i) => (m.req !== undefined && keys.has(requestKey(m.req, m.reqNode)) && m.at <= w.at && !unreadByNode(m) ? [i] : []));
+    const byEnd = (keys: ReadonlySet<string>) => e.msgs.flatMap((m, i) => (i <= bound && m.req !== undefined && keys.has(requestKey(m.req, m.reqNode)) && m.at <= w.at && !unreadByNode(m) ? [i] : []));
     // The reply hangs on his newest message there the turn could have read.
     const to = byEnd(new Set([key])).at(-1);
     // The same short words he was told before he wrote that message ("Done.") are no answer to it.
@@ -159,7 +160,7 @@ export function ownPlaces(threads: readonly OrgThread[], cards: readonly CardTag
  * (request-groups.ts answerStands), but one a line of the turn names (`named`) and one an earlier turn read and left (`readTo`: what the last one had read, when known). Unlisted on the reply (ThreadReply.for), only the card's state said they were
  * answered: his next question put the card at work, and they read "No reply yet" again. Pure.
  */
-function standsWith(was: OrgThread, key: string, named: ReadonlySet<number>, readTo: string | undefined): number[] {
+export function standsWith(was: OrgThread, key: string, named: ReadonlySet<number>, readTo: string | undefined): number[] {
   const t = was as unknown as RequestThread, its = t.messages.filter((m) => m.req !== undefined && !m.reactsTo), newest = its.filter((m) => requestKey(m.req!, m.reqNode) === key).at(-1);
   if (!newest) return [];
   const stands = answerStands(asItWaits(t)), waits = new Set(waitsOnceBack(t, its.map((m) => m.id)));

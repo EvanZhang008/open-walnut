@@ -18,6 +18,8 @@ export interface StatusThreadLine {
   part?: true;
   /** The line said update: a working line whose words are news for him (lib/card-tag.ts), never only how the work goes. */
   update?: true;
+  /** The line puts an emoji on his message (lib/card-tag-types.ts): with no words of its own it ends the matter with nothing to read, and its latest line is no answer. */
+  emoji?: true;
   /** The card's one line of what is newest (org/thread-latest-write.ts). */
   latest?: string;
 }

@@ -26,7 +26,6 @@ import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { fileThreadMessage, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
-import { unpairedOf } from '../../../src/core/org/turn-unpaired.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 
 const QUESTION = 'When should the leeks be sown?', WHY = 'Sow the leeks after the last frost, about two weeks in. Once you pick the bed, I sow them there.'
@@ -56,25 +55,31 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const asked = Date.now()
     if (his) await fileThreadMessage(node, { text: his, via: 'follow-up', at: new Date(asked + 20).toISOString(), threadId: id, by: 'human' } as never)
     const replies = [first, ...after(id)], reply = replies.at(-1)!, endedAt = new Date(asked + (read ? 40 : 10)).toISOString()
-    const task = { id: node, title: 'Kitchen garden', status: 'todo', phase: 'IN_PROGRESS', threads_on: true } as unknown as Task, unpaired = unpairedOf({ reply, replies })
-    const out = await applyReplyCards({ task, sessionId: sid, reply, replies, endedAt, prevEndedAt: at(-360_000), turn: { after: at(-1_800_000), upTo: endedAt, ...(unpaired !== undefined ? { unpaired } : {}) } })
+    const task = { id: node, title: 'Kitchen garden', status: 'todo', phase: 'IN_PROGRESS', threads_on: true } as unknown as Task
+    const out = await applyReplyCards({ task, sessionId: sid, reply, replies, endedAt, prevEndedAt: at(-360_000), turn: { after: at(-1_800_000), upTo: endedAt } })
     const file = await readThreads(node), t = file.threads.find((x) => x.id === id)!, all = file.threads.flatMap((x) => requestsOf(x).flatMap((r) => r.replies))
     return { t, all, out, said: all.map((r) => [r.kind, r.text, r.acted?.how ?? 'waits']), under: (text: string) => t.messages.find((m) => m.text === text)?.answer?.text }
   }
 
   // A pick is owed no reply (thread-answer-earlier.ts asksOwnAnswer), on any turn.
-  it('he answers in his own words and the turn ends in plain words with no card line: they are the reply to what he wrote', async () => {
+  it('he answers in his own words and the turn says its answer under <walnut-answer> with no card line: it is the reply to what he wrote', async () => {
     // With this one on, what he writes to a decision on its card is owed no reply either (threads-model.ts `chose`).
     await flags({ threads_choice_reads_box: false })
-    const his = 'Neither, use the raised bed', { all, said, under } = await turn(his, () => [PLAIN])
+    const his = 'Neither, use the raised bed', { all, said, under } = await turn(his, () => [`<walnut-answer>\n${PLAIN}`])
     expect(under(his), JSON.stringify(said)).toBe(PLAIN)
     expect(all.filter((r) => r.text.includes(WHY)).map((r) => [r.kind, r.text, r.acted?.how])).toEqual([['ask', WHY, 'reply']])
     expect(under(QUESTION)).toBe(WHY)
   })
 
+  it('plain words with no card line and no such mark are the chat\'s: his message waits, and the check at the turn\'s end asks for its line', async () => {
+    await flags({ threads_choice_reads_box: false })
+    const his = 'Neither, use the raised bed', { said, under } = await turn(his, () => [PLAIN])
+    expect(under(his), JSON.stringify(said)).toBeUndefined()
+  })
+
   it('he answers after the turn ended its words: plain words the turn wrote without reading him are no reply to him', async () => {
     await flags({ threads_choice_reads_box: false })
-    const { said, under } = await turn('Neither, use the raised bed', () => [PLAIN], false)
+    const { said, under } = await turn('Neither, use the raised bed', () => [`<walnut-answer>\n${PLAIN}`], false)
     expect(under('Neither, use the raised bed'), JSON.stringify(said)).toBeUndefined()
   })
 

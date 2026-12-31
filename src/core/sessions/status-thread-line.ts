@@ -287,8 +287,8 @@ function withReplyMarks(t: OrgThread, line: StatusThreadLine, plan: LinePlan): L
  * waits on that task and not on this turn's words, so the status answer writes its state and its
  * latest line there, never a fill (thread-handed-on.ts; tests/e2e/reply-handed-on.test.ts). Pure.
  */
-export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'part'>): boolean {
-  if (line.part || !endsMatter(line.state) || t.closed || t.state === 'needs') return false;
+export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'part' | 'emoji'>): boolean {
+  if (line.part || line.emoji || !endsMatter(line.state) || t.closed || t.state === 'needs') return false;
   // One the agent said asks for nothing more (ThreadMessage.asksNothing: an emoji on it was all it wanted) waits for no words.
   const newest = [...t.messages].reverse().find((m) => asksAnswer(m) && !m.asksNothing);
   return !!newest && waitsForAnswer(t, newest) && !newest.answer?.handedTo;
@@ -302,9 +302,9 @@ export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state'
  * the write (A M1). A line with none is not written (nothing_to_read, told). A card already answered and
  * empty stays as it is. What the words say is judged by the state the line gives alone. Pure.
  */
-export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part'>, plan: LinePlan): LinePlan | 'nothing_to_read' {
+export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part' | 'emoji'>, plan: LinePlan): LinePlan | 'nothing_to_read' {
   const p = plan.patch;
-  if (p ? p.close || p.reply?.trim() : plan.why !== 'same') return plan;
+  if ((p ? p.close || p.reply?.trim() : plan.why !== 'same') || (line.emoji && !line.part && !line.progress?.trim())) return plan;
   const after = { ...t, ...(p?.state ? { state: p.state } : {}) };
   const words = endsMatter(line.state) ? (line.part ? line.progress : (line.progress?.trim() || line.latest)?.trim() || undefined) : undefined;
   const verdict = answeredReadable(t, after, words);

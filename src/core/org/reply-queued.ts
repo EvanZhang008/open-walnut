@@ -54,6 +54,8 @@ import type { QueuedMessage } from '../session-message-queue.js';
 export interface QueuedLine { id: string; sid: string; text: string; at: string; taken?: true; sentBy?: 'person' | 'agent'; unsure?: true; later?: true; reader?: string; /** The end it was read for (queuedLines `endedAt`). */ by?: string }
 /** His queued lines by the thread their `threads` hint names, oldest first; those no thread took yet under HELD_CHAT (reply-thread.ts), placed by their row id alone. */
 export type QueuedLines = ReadonlyMap<string, readonly QueuedLine[]>;
+/** Whether his message on `t` came after all a turn said of that card. */
+export type LateRead = (t: OrgThread, m: ThreadMessage) => boolean;
 
 /**
  * The lines of his still in `sessionId`'s queue, by thread. For a session a host runs and judges, the
@@ -298,9 +300,9 @@ export function surelyWaiting(t: Pick<OrgThread, 'id' | 'messages'>, sure: Queue
 export const queueUnsure = (queued: QueuedLines, thread: string): boolean => queued.has(ALL_THREADS) || !!queued.get(thread)?.some((l) => !l.id || l.unsure);
 
 /** What a turn's end had not read, for the answers it files (thread-requests-also.ts asTurnRead): his lines certainly waiting, and the threads where nothing says. */
-export function notRead(queued: QueuedLines): { unread: (t: OrgThread, m: ThreadMessage) => boolean; unsure: (t: OrgThread) => boolean } {
+export function notRead(queued: QueuedLines, late?: (t: OrgThread, m: ThreadMessage) => boolean): { unread: (t: OrgThread, m: ThreadMessage) => boolean; unsure: (t: OrgThread) => boolean } {
   const sure = surelyQueued(queued);
-  return { unread: (t, m) => surelyWaiting(t, sure, m), unsure: (t) => queueUnsure(queued, t.id) };
+  return { unread: (t, m) => surelyWaiting(t, sure, m) || (!m.answer && !!late?.(t, m)), unsure: (t) => queueUnsure(queued, t.id) };
 }
 
 /**
@@ -322,7 +324,7 @@ const addLines = (out: Map<string, QueuedLine[]>, lines: QueuedLines): void => {
  * line nobody can say that of counts as seen, and so does every line where the writer is not known. Everything is loaded here, before the threads are read, and only the sessions whose lines can
  * be on them are looked at then: a write never costs one look per session with a row (review-core, 2026-12-28: 80 ms at 300).
  */
-export async function waitingForWrite(writer?: string, how: { own?: QueuedLines | undefined } = {}): Promise<(threads: readonly OrgThread[]) => ReadonlySet<string>> {
+export async function waitingForWrite(writer?: string, how: { own?: QueuedLines | undefined; /** His messages that came after all the turn said of their card (turn-arrivals.ts afterTheLines). */ late?: LateRead | undefined } = {}): Promise<(threads: readonly OrgThread[]) => ReadonlySet<string>> {
   if (!writer) return () => new Set();
   const own = how.own ?? await queuedLines(writer);
   let look: ((sid: string, out: Map<string, QueuedLine[]>) => void) | undefined;
@@ -341,7 +343,8 @@ export async function waitingForWrite(writer?: string, how: { own?: QueuedLines 
       look?.(sid, lines);
       addLines(out, asTold(lines, writer));
     }
-    return linesWaitingOn(threads, out);
+    const waiting = linesWaitingOn(threads, out), late = how.late ? threads.flatMap((t) => t.messages.filter((m) => how.late!(t, m)).map((m) => m.id)) : [];
+    return late.length ? new Set([...waiting, ...late]) : waiting;
   };
 }
 
@@ -362,7 +365,7 @@ function sessionsOn(threads: readonly OrgThread[], queues: Readonly<Record<strin
 /** The messages of `threads` certainly waiting on a line of `queued`, by id: what a write of a turn's files nothing under (thread-requests-edit.ts withLinesWaiting). Pure. */
 export function linesWaitingOn(threads: readonly OrgThread[], queued: QueuedLines): ReadonlySet<string> {
   const { unread } = notRead(queued);
-  return new Set(queued.size ? threads.flatMap((t) => t.messages.filter((m) => unread(t, m)).map((m) => m.id)) : []);
+  return new Set(queued.size ? threads.flatMap((t) => t.messages.filter((m) => unread(t, m) && !m.delivery?.seen).map((m) => m.id)) : []);
 }
 
 export type QueueFate = 'taken' | 'waiting' | 'unsure';

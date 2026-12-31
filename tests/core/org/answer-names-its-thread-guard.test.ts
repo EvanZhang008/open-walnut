@@ -23,7 +23,6 @@ import { answerOfRow, answersFromRows, type AnswerRow } from '../../../src/core/
 import { emptyThreads, fileMessage, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { setCardStream } from '../../../src/core/org/card-stream-switch.js'
 import { partsFromTurn } from '../../../src/core/org/reply-card-earlier.js'
-import { unpairedOf } from '../../../src/core/org/turn-unpaired.js'
 import { cardReadNow } from '../../../src/core/org/card-read-now.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -115,19 +114,17 @@ describe('text outside every part (review of the fix): it may still answer M, ne
     expect(mOf(filed(f, j(cardTagLine(y, 'answered'), plain(x1, X1_WORDS))), y, m).answer).toBeUndefined()
   })
 
-  // Item 2: the text outside every part (ReplyTurn.unpaired) on a reply of end lines only, the switch rule turnNamesThreads uses.
+  // The line says the matter goes on: what stands below it is told as in the chat only, never guessed to be the answer.
   for (const stream of [true, false]) {
-    it(`stream ${stream ? 'on' : 'off'}: Y's progress and line, then M's answer below: the check may file the words below only`, () => {
+    it(`stream ${stream ? 'on' : 'off'}: Y's progress and its line at work, then words below: they go on no card, by the part door or the chat's read`, () => {
       switches(true, stream)
-      const reply = j('The compost is turning, halfway through.', cardTagLine('th-cccccccccccc', 'working'), '', BELOW)
-      expect(unpairedOf({ reply })).toBe(BELOW)
-      expect(unpairedOf({ reply, replies: [j(X1_WORDS, cardTagLine('th-aaaaaaaaaaaa')), reply] })).toBe(BELOW)
-      // Every word inside a part: nothing the check may file; no line at all: read whole as before (undefined).
-      expect(unpairedOf({ reply: j(plain('th-aaaaaaaaaaaa', X1_WORDS), plain('th-bbbbbbbbbbbb', X2_WORDS)) })).toBe('')
-      expect(unpairedOf({ reply: BELOW })).toBeUndefined()
-      // The chat's read files none of it whole.
+      const { f, y, m } = threeThreads(), bare: string[] = []
+      const reply = j(cardTagLine(y, 'working'), '', BELOW)
+      expect(partsFromTurn(readCardTags(reply, cardReadNow(true)).cards, [reply], f, { bare })[0]!.part ?? '').toBe('')
+      expect(bare).toEqual([y])
+      expect(mOf(filed(f, reply), y, m).answer).toBeUndefined()
       const r = [row('user', M, 23), row('assistant', reply, 37)]
-      expect(answerOfRow(r, 1)).toBeNull()
+      expect([answerOfRow(r, 1), answerOfRow(r, 1, y)]).toEqual([null, null])
     })
   }
 })

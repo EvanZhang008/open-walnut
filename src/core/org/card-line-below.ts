@@ -21,7 +21,7 @@ import { notRead, queuedLines, queuedOnCards } from './reply-queued.js';
 import { readBefore } from './reply-turn-read.js';
 import { writtenByTurn } from './turn-wrote.js';
 import { readOfHis, replyPartText, turnMessages, type ReadOfHis } from './reply-part.js';
-import { sawMessage } from './reply-card-saw.js';
+import { sawMessage, type ReplySaw } from './reply-card-saw.js';
 import type { ReplyTurn } from './thread-question.js';
 import type { ThreadMessage } from './thread-message-types.js';
 import { onlyTold, saidOfLines, withStored, type SaidLine } from './reply-said.js';
@@ -31,7 +31,7 @@ import { refusal, type LineRefusal } from './reply-card-told.js';
 import { writeRequestWords } from './request-words-write.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { noteLineWrote, type TurnBound } from './reply-card-op.js';
-import { movedAway, threadIdNow, type OrgThread, type ThreadPatch } from './threads-model.js';
+import { movedAway, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { closedWhy, closeReply, closesNow, needsPatch, unclosed } from './reply-card-decision.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { descriptionOf } from './thread-reply-view.js';
@@ -114,13 +114,20 @@ export function belowPatchOn(t: OrgThread, c: CardTag, op?: TurnBound): ThreadPa
   return p;
 }
 
+/** The threads other tasks hold that `cards` name (`file`: this task's own). Read before any line is written, for what the turn's words on them can answer (turn-arrivals.ts). */
+export async function heldByOthers(taskId: string, file: Pick<ThreadsFile, 'threads'>, cards: readonly CardTag[]): Promise<OrgThread[]> {
+  const own = new Set(file.threads.filter((t) => !t.movedTo).flatMap((t) => [t.id, ...(t.was ?? [])])), ids = [...new Set(cards.map((c) => c.thread))].filter((id) => !own.has(id));
+  if (!ids.length) return [];
+  return [...(await (await import('./thread-elsewhere.js')).holdersOf(taskId, ids)).values()].flatMap((x) => (x ? [x.thread] : []));
+}
+
 /**
  * The lines left for this task's own write: each one for a thread another node holds is out, written
  * there, its refusal to `refuse`. `at`: the turn's end, which places its mark (turn-wrote.ts). An
  * outrun end (a newer one was read first) writes none there and says so. `turn`: the turn itself, where it began (reply-turn-read.ts replyTurnOf); `held`: takes the
  * threads read there, whose messages of his the turn read too (reply-turn-read.ts noteRead).
  */
-export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, cards: CardTag[], refuse: (...rs: LineRefusal[]) => void, opts: { at?: string; outrun?: boolean; trace?: string; op?: TurnBound; turn?: ReplyTurn; held?: OrgThread[] } = {}): Promise<CardTag[]> {
+export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, cards: CardTag[], refuse: (...rs: LineRefusal[]) => void, opts: { at?: string; outrun?: boolean; trace?: string; op?: TurnBound; turn?: ReplyTurn; held?: OrgThread[]; unread?: ReplySaw['unread'] } = {}): Promise<CardTag[]> {
   if (!cards.length) return cards;
   const store = await import('./threads-store.js');
   // A thread handed on keeps a moved copy here: it is written where it lives now.
@@ -136,7 +143,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
   const { source } = await resolveThreadCaller(sessionId).catch(() => ({ source: undefined }));
   const { tellHolder } = await import('./thread-holder-told.js');
   const by = `task:${task.id}` as const;
-  const mark = { sid: sessionId, at: opts.at ?? new Date().toISOString(), queued: await queuedLines(sessionId, opts.trace !== undefined ? { trace: opts.trace, ...(opts.at ? { endedAt: opts.at } : {}) } : {}) };
+  const mark = { sid: sessionId, at: opts.at ?? new Date().toISOString(), queued: await queuedLines(sessionId, opts.trace !== undefined ? { trace: opts.trace, ...(opts.at ? { endedAt: opts.at } : {}) } : {}), late: opts.unread };
   const readTo = opts.turn?.after ?? readBefore(sessionId), span: ReplyTurn = opts.turn ?? { sid: sessionId, upTo: mark.at, ...(readTo ? { after: readTo } : {}) }; // this turn's own reading is noted once its lines are written
   const taken = new Set<CardTag>();
   // What a merge there carried: its words, filed as his answer on the thread it went into, and a decision it carried, written there (as reply-card-merged.ts writeMerges does on this node).
@@ -165,9 +172,9 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
       // What the line says of its reply goes with the write (saidThere): without it the store guessed news from the length.
       const saidOut: SaidRefusal[] = [];
       // The turn's answers there for other Requests than the line's: before it, or after a line that opens a closed card.
-      const queued = await queuedOnCards([t], sessionId, { own: mark.queued }), seen = notRead(queued);
+      const queued = await queuedOnCards([t], sessionId, { own: mark.queued }), seen = notRead(queued, opts.unread);
       // His messages there the turn read, by the same rule as on the writer's own card (reply-card.ts writeCards).
-      const sees = (x: OrgThread, m: ThreadMessage): boolean => sawMessage(x, m, { queued, endedAt: mark.at }), ofTurn = (x: OrgThread): ThreadMessage[] => turnMessages(x, span, (m) => sees(x, m));
+      const sees = (x: OrgThread, m: ThreadMessage): boolean => sawMessage(x, m, { queued, endedAt: mark.at, ...(opts.unread ? { unread: opts.unread } : {}) }), ofTurn = (x: OrgThread): ThreadMessage[] => turnMessages(x, span, (m) => sees(x, m));
       const heard = readOfHis(t, ofTurn(t));
       const also = await writtenByTurn(mark, () => writeAlso(node, [{ ...c, thread: t.id }], mark.at, { said: saidOut }, { newsOnly: true, ...(readTo ? { readTo } : {}), ...seen, readHis: () => heard }));
       let closed = false;

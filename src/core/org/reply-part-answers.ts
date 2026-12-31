@@ -67,6 +67,8 @@ import type { SaidLine } from './reply-said.js';
 import type { AskedBy, CardReply } from './thread-requests-replies.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 import { keptFromTask } from './thread-kept-from.js';
+import type { LooseWords } from './reply-card-earlier.js';
+import type { Arrived } from './turn-arrivals.js';
 
 /** A line in these states holds the work: its part is a holding answer (ThreadAnswer.interim), not the result. */
 const HOLDING: ReadonlySet<string> = new Set(['working', 'waiting', 'pending']);
@@ -361,20 +363,19 @@ export function heldBackAnswers(file: ThreadsFile, cards: readonly PartLine[], f
 }
 
 /**
- * The turn's words outside every card's (ReplyTurn.unpaired), under his messages of the turn no line gave words to, when
- * those stand on one thread: they were said to him in the turn that read those messages, and are kept nowhere but the chat
- * else (2026-12-24, production: an answer written above another card's opening left his message on its card with nothing
- * under it). Whose they are is not said, so they are holding words, which his real answer replaces, whatever that thread's own
- * line says (a lead-in, "Two things moved:", is no answer). None when two threads wait (whose they are cannot be told) or a card took them (partsFromTurn). `filed`: the messages with words. Pure.
+ * What the turn said under <walnut-answer> outside every card's words (reply-card-earlier.ts markedWords), under his messages of the turn no line
+ * gave words to, when those stand on one thread no line with no words of its own names (such a line says itself whether it takes them): its agent says they are an answer, and they are kept nowhere but the chat else.
+ * Whose they are is not said, so they are holding words, which his real answer replaces. Words with no such mark are the chat's alone: a sentence between
+ * two tool calls stood under a message of his as its answer (2026-12-31). None where two threads wait, where a card took them (partsFromTurn), or
+ * for a message that reached the turn after them (`arrived`). `filed`: the messages with words. Pure.
  */
-export function outsideAnswer(file: ThreadsFile, cards: readonly PartLine[], outside: string | undefined, filed: ReadonlySet<string>, saw: (t: OrgThread, m: ThreadMessage) => boolean, turn: { after?: string; upTo: string; read?: readonly string[] } | undefined, at: string): PartAnswer[] {
-  const words = replyPartText(outside);
-  if (!words || cards.some((c) => { const part = replyPartText(c.part); return !!part && words.includes(part); })) return [];
-  const left = file.threads.filter((t) => !t.closed && !t.movedTo && !t.mergedInto)
-    .map((t) => ({ t, ids: turnMessages(t, turn, (m) => saw(t, m)).filter((m) => !filed.has(m.id) && !m.answer && asksOwnAnswer(m) && waitsForAnswer(t, m)).map((m) => m.id) })).filter((x) => x.ids.length);
+export function outsideAnswer(file: ThreadsFile, cards: readonly PartLine[], loose: readonly LooseWords[], filed: ReadonlySet<string>, saw: (t: OrgThread, m: ThreadMessage) => boolean, turn: { after?: string; upTo: string; read?: readonly string[] } | undefined, at: string, arrived: Arrived = () => 0): PartAnswer[] {
+  const left = !loose.length ? [] : file.threads.filter((t) => !t.closed && !t.movedTo && !t.mergedInto && !cards.some((c) => c.thread === t.id && !c.merge && !replyPartText(c.part)))
+    .map((t) => ({ t, his: turnMessages(t, turn, (m) => saw(t, m)).filter((m) => !filed.has(m.id) && !m.answer && asksOwnAnswer(m) && waitsForAnswer(t, m)) })).filter((x) => x.his.length);
   if (left.length !== 1) return [];
-  const { t, ids } = left[0]!;
-  return [{ thread: t.id, messages: ids, answer: partAnswer({}, words.slice(0, cutEnd(words, REPLY_PART_MAX)), words, at, undefined, true) }];
+  const { t, his } = left[0]!, words = replyPartText(loose.filter((w) => his.some((m) => arrived(m) <= w.msg)).map((w) => w.text).join('\n\n'));
+  if (!words || cards.some((c) => { const part = replyPartText(c.part); return !!part && (words.includes(part) || part.includes(words)); })) return [];
+  return [{ thread: t.id, messages: his.filter((m) => loose.some((w) => arrived(m) <= w.msg)).map((m) => m.id), answer: partAnswer({}, words.slice(0, cutEnd(words, REPLY_PART_MAX)), words, at, undefined, true) }];
 }
 
 /**
@@ -404,7 +405,7 @@ async function fileWhereTheyLive(x: Parameters<typeof filePartAnswers>[0], skips
     if (hit && hit.node !== x.taskId && !(await keptFromTask(x.taskId, hit.node, hit.thread))) nodes.set(hit.node, [...(nodes.get(hit.node) ?? []), { ...c, thread: hit.thread.id }]);
   }
   // The lines' word goes with them (x.said): a place is read by thread id, so it applies only to a line that names one there.
-  for (const [node, cards] of nodes) await filePartAnswers({ ...x, turn: { ...x.turn, unpaired: undefined }, elsewhere: undefined, taskId: node, file: beforeOwnReply(await store.readThreads(node), x.own, x.again), cards, lines: [], ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
+  for (const [node, cards] of nodes) await filePartAnswers({ ...x, loose: undefined, elsewhere: undefined, taskId: node, file: beforeOwnReply(await store.readThreads(node), x.own, x.again), cards, lines: [], ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
 }
 
 export async function filePartAnswers(x: {
@@ -412,7 +413,7 @@ export async function filePartAnswers(x: {
   saw: (t: OrgThread, m: ThreadMessage) => boolean; queued: QueuedLines;
   /** The same for the words outside every line, where `saw` leaves out what the lines' words cannot answer (answered-in-turn.ts: a decision's words answer nothing he wrote to it). */
   read?: (t: OrgThread, m: ThreadMessage) => boolean;
-  turn: { after?: string; upTo: string; read?: readonly string[]; unpaired?: string }; lines: readonly TurnLine[]; again?: string; own: TurnOwn;
+  turn: { after?: string; upTo: string; read?: readonly string[] }; /** What it said under <walnut-answer> outside its lines, and where his messages reached it. */ loose?: readonly LooseWords[]; arrived?: Arrived; lines: readonly TurnLine[]; again?: string; own: TurnOwn;
   /** The session, and since when a decision it asked is this turn's (thread-requests-replies.ts AskedBy). */
   asked?: Omit<AskedBy, 'replies'>;
   /** When the session's turn before this one ended: a hand-off request settled since is this turn's (thread-handed-result.ts). */
@@ -440,7 +441,7 @@ export async function filePartAnswers(x: {
   for (const p of held) { const c = cards.find((y) => y.thread === p.thread && !y.merge && !closesNow(y)); if (c) noteCardReply(replies, c, [{ line: c, pieces: [] }], new Map([[c, p.messages]])); }
   keepAskedWords(replies, x.file, cards);
   onStanding(replies, cards, x.saidByAsk);
-  const outside = outsideAnswer(x.file, cards, turn.unpaired, new Set([...parts, ...held].flatMap((p) => p.messages)), x.read ?? x.saw, turn, turn.upTo);
+  const outside = outsideAnswer(x.file, cards, x.loose ?? [], new Set([...parts, ...held].flatMap((p) => p.messages)), x.read ?? x.saw, turn, turn.upTo, x.arrived);
   if (outside.length) log.task.info('reply card lines: words outside every card filed under his message', { taskId, sessionId, threads: outside.map((p) => p.thread) });
   const all = [...parts, ...held, ...outside];
   const elsewhere = (): Promise<void> => fileWhereTheyLive(x, skips);

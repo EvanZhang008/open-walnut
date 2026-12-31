@@ -94,7 +94,7 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
       // The line's own latest wins; the op's first sentence stands in only when the line gives none (review round 3, S5).
       const latest = part.latest ?? opLatest;
       const state = (c.aside ? 'waiting' : c.state) as ThreadLineState;
-      threads.push({ ...mark, title: t.title, state, ...(progress ? { progress } : {}), ...(part.part ? { part: true as const } : {}), ...(progress && newsAtWork(c) ? { update: true as const } : {}), ...(latest ? { latest } : {}) });
+      threads.push({ ...mark, title: t.title, state, ...(progress ? { progress } : {}), ...(part.part ? { part: true as const } : {}), ...(progress && newsAtWork(c) ? { update: true as const } : {}), ...(latest ? { latest } : {}), ...(c.emoji ? { emoji: true as const } : {}) });
     }
     // A line's title is written whenever it says another one (2026-12-21: no subject is kept from a rename).
     // A Request's title names an untitled thread too, and no other (request-titles.ts).

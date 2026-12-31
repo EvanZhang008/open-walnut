@@ -96,7 +96,7 @@ describe('every maker of a thread answer files at a time the chat card can find'
   it('a maker at the turn\'s end is reached only through the end\'s door, whose mark names the reply row at that same end', () => {
     const card = src.code('src/core/org/reply-card.ts')
     // The end's mark: its time is the turn's end, and it names the turn's reply row (turn-wrote.ts withMark), so the read places it on that row.
-    expect(card).toMatch(/writtenByTurn\(\{\s*sid:\s*sessionId,\s*at:\s*endAt,\s*row,\s*queued:\s*saw\.queued\s*\}/)
+    expect(card).toMatch(/writtenByTurn\(\{\s*sid:\s*sessionId,\s*at:\s*endAt,\s*row,\s*queued:\s*saw\.queued,\s*late:\s*unread\s*\}/)
     // The parts are filed inside that door (writeCards runs within it) at the turn's upper bound, read from the same end time.
     expect(card).toMatch(/replyTurnOf\(sessionId,\s*input\.endedAt \? Date\.parse\(input\.endedAt\)/)
     expect(card).toMatch(/filePartAnswers\(\{/)

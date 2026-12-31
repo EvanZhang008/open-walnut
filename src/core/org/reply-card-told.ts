@@ -33,8 +33,8 @@
  * and session (SAID_MS): the thread never opens for a session, so a second tell says nothing new
  * (2026-12-11, thread-closed-by.ts). Kept in memory.
  */
+import { decisionNote } from './card-line-note.js';
 import { log } from '../../logging/index.js';
-import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { WORDS_ON_NO_CARD, type CardRead, type CardTag } from '../../lib/card-tag.js';
 import { LATER_WORDS_ON_NO_CARD } from '../../lib/card-merge-line.js';
 import { partRefusal } from './reply-card-part.js';
@@ -78,6 +78,8 @@ export interface LineRefusal {
   decision?: true;
   /** Of such a one that went up: the messages of his that wait under it. */
   over?: readonly string[];
+  /** Lines that end a matter with no words on a card he waits on, though the turn said some: told at once, as a note of its own. */
+  bare?: true;
   /** Its reason stands whatever the turn (a thread he closed himself): told once by its key, not once per turn end (saidKey). */
   standing?: true;
   /** A line that could not be read, which asked him to decide. */
@@ -176,6 +178,12 @@ export const refusal = {
   /** A decision line with no ask=: its latest line heads the card, for no question is read out of its words (lib/card-question.ts); `sameNoAsk`: with decision="same" the question it names stays (needsPatch). Said once per session. */
   noAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'no-ask', reason: `${c.thread}: your line gave no ask=, so he reads its latest line as the question. Give a decision line ask="<the question>".`, rideApart: 'ask', standing: true, notice: true }),
   sameNoAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'same-no-ask', reason: `${c.thread}: your line said decision="same" with no ask=, so the question stays as it was, with the new choices. Give ask="<the question>" if it changed.`, rideApart: 'ask', standing: true, notice: true }),
+  /** Words of the turn no line has, beside lines that have none (reply-card-earlier.ts `bare`): once, by id. `his`: his messages that wait on those cards. */
+  noWords: (threads: readonly string[], his: readonly string[]): LineRefusal => {
+    const many = threads.length > 1, none = `${threads.join(' and ')}: ${many ? 'these lines have' : 'this line has'} no words, so`;
+    const reason = his.length ? `${none} he still waits there: what you wrote is in the chat only, or older than his last message. Write his answer right above that card's line.` : `${none} what you wrote is in the chat only, not on the card. If it is his answer, write it right above that card's line.`;
+    return { kind: 'said', thread: threads[0]!, key: `no-words:${threads.join(',')}`, reason, rideApart: 'words', notice: true, more: true, ...(his.length ? { decision: true as const, bare: true as const, over: his } : {}) };
+  },
   /** The line's words="..." ended no decision (answer-said.ts, whose one line says why and what to do): the line itself is written. */
   words: (c: CardTag, why: string): LineRefusal => ({ kind: 'said', thread: c.thread, key: `words:${c.thread}:${c.words}`, reason: `words="..." on ${c.thread} ended no decision: ${clause(why)}.`, notice: true }),
   /** state="done" with words that answer the thread's decision: they are kept as his answer, and no card closes by surprise (answer-said.ts). */
@@ -388,7 +396,7 @@ export async function tellRefusals(input: { taskId: string; sessionId: string; r
       if (again) short.add(r);
       // A thread the question lists says it on its row instead (a closed or moved one is never listed; the row says "not written", so never a notice).
       const row = r.thread && !r.notice && r.kind !== 'gone' && r.kind !== 'unnamed' ? r.thread : undefined;
-      if (r.decision && r.thread) decisions.push({ thread: r.thread, text, ride, ...(r.over ? { up: r.over } : {}), ...(row ? { row } : {}), ...(r.kind === 'leftUnread' ? { leftUnread: true as const } : {}), ...(mark ? { mark } : {}) });
+      if (r.decision && r.thread) decisions.push({ thread: r.thread, text, ride, ...(r.over ? { up: r.over } : {}), ...(r.bare ? { bare: true as const } : {}), ...(row ? { row } : {}), ...(r.kind === 'leftUnread' ? { leftUnread: true as const } : {}), ...(mark ? { mark } : {}) });
       else if (row) noteRefusedRow(taskId, row, sessionId, { ride, text, ...(mark ? { mark } : {}) }, now);
     }
     noteSaid(sessionId, out.filter((r) => r.told).map((r) => saidKey(r, turnEnd)), now);
@@ -406,7 +414,7 @@ export async function tellLineCuts(input: { taskId: string; sessionId: string; c
 }
 
 /** A decision that was not written, or (`up`: those messages) was, over words of his with no answer: its thread, the words told for it, its riding item, and the thread's row that may say it instead. */
-interface DecisionItem { thread: string; text: string; ride: string; row?: string; /** It was written: he has a message to read beside it. */ leftUnread?: true; up?: readonly string[]; /** The mark of its whole text (reply-card-again.ts), kept once told. */ mark?: string }
+interface DecisionItem { thread: string; text: string; ride: string; row?: string; /** It was written: he has a message to read beside it. */ leftUnread?: true; up?: readonly string[]; /** Its card has none of the words the turn said. */ bare?: true; /** The mark of its whole text (reply-card-again.ts), kept once told. */ mark?: string }
 
 /** The riding line of a refusal. */
 const rideText = (text: string, via?: 'status answer'): string => `- On the ${via === 'status answer' ? 'thread lines of your last status answer' : 'card lines of your last reply'}: ${text}`;
@@ -422,24 +430,6 @@ export const NOTE_ROW_MS = 10 * 60_000;
 /** The notes one message of his that waits starts, asked over again and again: then it is told as any refusal. */
 export const NOTES_PER_MESSAGE = 2;
 const NOTES_KEPT = 500;
-
-/**
- * The note for decisions that were not written (`texts`), for those he has another message to read with (`leftUnread`), and for
- * those asked over his unanswered words (`over`): Walnut's notification, each one's own words once. Pure.
- */
-export function decisionNote(texts: readonly string[], leftUnread: readonly string[] = [], over: readonly string[] = []): string {
-  const one = texts.length === 1;
-  const parts = [
-    ...(texts.length ? [[
-      `${one ? 'A decision line' : `${texts.length} decision lines`} of your last reply ${one ? 'was' : 'were'} not written, so he does not see ${one ? 'the decision' : 'these decisions'} and cannot answer until a line for ${one ? 'it' : 'each'} is written:`,
-      ...texts.map((t) => `- ${t}`),
-    ]] : []),
-    ...(over.length ? [over.map((t) => `- ${t}`)] : []),
-    ...(leftUnread.length ? [texts.length || over.length ? ['Written, with messages he has to read beside it:', ...leftUnread.map((t) => `- ${t}`)] : [...leftUnread]] : []),
-  ];
-  const note = texts.length ? `${one ? 'a decision line' : 'decision lines'} of your last reply not written` : over.length ? 'you asked him again before answering him' : 'messages he has to read beside your decision';
-  return buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut: threads', outcome: 'card-line-late', note }, body: parts.map((x) => x.join('\n')).join('\n\n') });
-}
 
 /**
  * Send the session one note now for these decisions (see the header), in place of their riding items, so
@@ -463,7 +453,7 @@ async function tellNow(taskId: string, sessionId: string, items: readonly Decisi
     told = due.filter((i) => unrideLine(sessionId, i.ride));
     if (told.length) {
       // `afterTurn`: a turn that runs is never interrupted; an idle session starts one now.
-      await sendThreadNote(sessionId, decisionNote(told.filter((i) => !i.up && !i.leftUnread).map((i) => i.text), told.filter((i) => i.leftUnread).map((i) => i.text), told.filter((i) => i.up).map((i) => i.text)), taskId, { afterTurn: true });
+      await sendThreadNote(sessionId, decisionNote(told.filter((i) => !i.up && !i.leftUnread).map((i) => i.text), told.filter((i) => i.leftUnread).map((i) => i.text), told.filter((i) => i.up && !i.bare).map((i) => i.text), told.filter((i) => i.bare).map((i) => i.text)), taskId, { afterTurn: true });
       for (const i of told) noteLineTold(sessionId, i.ride, i.mark, now);
       for (const i of told) for (const k of keys(i)) { const n = row(i, k) + 1; notesSent.delete(k); notesSent.set(k, { n, at: now }); }
       while (notesSent.size > NOTES_KEPT) notesSent.delete(notesSent.keys().next().value!);
