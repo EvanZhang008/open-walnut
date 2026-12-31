@@ -7,7 +7,8 @@
  *  3. Left empty it is the plain box again; words not sent stand in it, after a reload too.
  *  4. Sent, his words stand in the Request or the chat, the box is empty and still under his hand.
  *  5. One box at the end of a card: the card's own field is not drawn under the last Request's.
- *  6. Under a decision that waits, which has its own field and its Acknowledge: a quiet Reply key, whose field takes the key's row.
+ *  6. Each field is seen as one: its fill stands off what is under it and its edge shows, in both themes.
+ *  7. Under a decision that waits, which has its own field and its Acknowledge: a quiet Reply key, whose field takes the key's row.
  *
  * Stills: REPLY_BOX_STILLS, else test-results/reply-box/<what>-<width>.png.
  */
@@ -19,7 +20,7 @@ import { MOCK_SESSION_ID, mockSession, waitForWs } from './mock-session-harness'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { fieldBoxOnGround, removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 import { beforeAnySend } from './sent-row-time'
@@ -193,7 +194,38 @@ const wrongBoxes = (root: Locator, cards: string): Promise<string[]> => root.eva
   return out
 }, cards)
 
+/** The fields drawn in `root` a reader cannot tell from their ground, in both themes: too near it in colour, or with no edge. */
+async function unseenFields(root: Locator): Promise<string[]> {
+  const page = root.page(), out: string[] = [], fields = root.locator('.wn-input').filter({ visible: true })
+  const was = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
+  const wear = (t: string | null) => page.evaluate((v) => { if (v) document.documentElement.setAttribute('data-theme', v); else document.documentElement.removeAttribute('data-theme') }, t)
+  if (!(await fields.count())) out.push('no field')
+  for (const theme of ['light', 'dark']) {
+    await wear(theme)
+    for (const f of await fields.all()) {
+      const g = await fieldBoxOnGround(f)
+      if (g.step < 8 || !(g.edgeWidth > 0 && g.edgeAlpha > 0.05)) out.push(`${theme}: ${await f.getAttribute('class')} ${JSON.stringify(g)}`)
+    }
+  }
+  await wear(was)
+  return out
+}
+
 for (const s of SIZES) {
+  test(`each field is seen as a field on its ground, in a thread, under a decision and in the chat (${s.w})`, async ({ page }) => {
+    const card = await openCard(page, s)
+    await expect(card.locator('[data-request] .reply-open')).toHaveCount(3)
+    expect(await unseenFields(card), 'a thread').toEqual([])
+    await cardN(card, 2).getByTestId('org-thread-box-reply').click()
+    await expect(cardN(card, 2).locator('textarea')).toBeFocused()
+    await page.keyboard.type('and the small one?')
+    expect(await unseenFields(cardN(card, 2)), 'the field he types in').toEqual([])
+    expect(await unseenFields(await openCard(page, s, `th-0000002e${s.tag}040`)), 'a decision').toEqual([])
+    const chat = await openChat(page, s)
+    // The card he has not read. One he is done with is grey, and its plain box still has the grey's own colour.
+    expect(await unseenFields(chat.getByTestId('chat-thread-card').filter({ hasText: 'RB_DRIP' })), 'a card in the chat').toEqual([])
+  })
+
   test(`every Request of a thread has its field open, and nothing moves as he goes into it (${s.w})`, async ({ page }) => {
     let card = await openCard(page, s)
     await expect(card.locator('[data-request]')).toHaveCount(3)
