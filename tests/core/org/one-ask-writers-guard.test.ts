@@ -38,7 +38,7 @@ const WRITERS: Record<string, { lines: number; how: string }> = {
   'core/org/thread-decision-waits.ts': { lines: 1, how: 'only read: the card as it stood before his message, to say whether the task\'s question waits on him (taskAskWaits)' },
   'core/org/node-view-compute.ts': { lines: 2, how: 'reads a card as asking, to tell a pointer from a question of its own (pointersOf); writes nothing' },
   'core/org/one-decision-answered.ts': { lines: 1, how: 'the task\'s question moved to the card that keeps it, inside a write of the store' },
-  'core/org/held-thread-model.ts': { lines: 1, how: 'the item itself, back on its card (writeHeldThread)' },
+  'core/org/held-thread-model.ts': { lines: 2, how: 'the item itself, back on its card (writeHeldThread), and again once an answer to it is taken back, beside whatever the card asks by then (askedAgain)' },
   'core/org/letter-thread-model.ts': { lines: 1, how: 'the letter\'s own card (writeHeldThread)' },
   'core/org/choice-thread-model.ts': { lines: 1, how: 'the Board choice\'s own card (writeHeldThread)' },
   'core/human-inbox/sign-in-card.ts': { lines: 2, how: 'the one sign-in card (writeThreadsFor): no letter or choice of its own' },

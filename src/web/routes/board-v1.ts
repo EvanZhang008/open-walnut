@@ -75,6 +75,7 @@ import {
   setBoardHtml,
   setBoardMark,
   type BoardEdit,
+  type BoardChoice,
   type BoardFile,
   type BoardMessage,
 } from '../../core/boards/board-store.js'
@@ -211,6 +212,9 @@ function optionalString(b: Record<string, unknown>, field: string): string | nul
   throw new RouteError(400, 'bad_request', `\`${field}\` must be a string`)
 }
 
+/** A choice without what Walnut keeps for a take-back: the queue row its answer went as, and the answers before it. */
+const shownChoice = ({ row: _row, was: _was, ...c }: BoardChoice): Omit<BoardChoice, 'row' | 'was'> => c
+
 // `html_sources`: who wrote each part of the page (an older record reads as its last writer's).
 function publicBoard(b: BoardFile): Pick<BoardFile, 'html' | 'version' | 'updated_at' | 'updated_by' | 'updated_session_id' | 'html_sources'> {
   return {
@@ -345,8 +349,7 @@ boardV1Router.get('/tasks/:id/board', route(async (req, res) => {
     marks: board?.marks ?? {},
     projects: board?.projects ?? {},
     checks: board ? boardCheckStates(board) : {},
-    // The queue row an answer went as and the answers before it are Walnut's own, for a take-back.
-    choices: Object.fromEntries(Object.entries(board?.choices ?? {}).map(([id, { row: _row, was: _was, ...c }]) => [id, c])),
+    choices: Object.fromEntries(Object.entries(board?.choices ?? {}).map(([id, c]) => [id, shownChoice(c)])),
     reminders: board?.reminders ?? {},
     section_seen: board?.section_seen ?? {},
     ...(board?.section_seen_agent ? { section_seen_agent: board.section_seen_agent } : {}),
@@ -530,7 +533,7 @@ boardV1Router.put('/tasks/:id/board/choices/:choice', route(async (req, res) => 
     taskId: task.id, choice: choiceId, option: choice?.option ?? '', textChars: choice?.text?.length ?? 0,
     by: writer(caller), delivery: delivery.state, ...(overrideUser ? { overrideUser: true } : {}),
   })
-  res.json({ choice, delivery })
+  res.json({ choice: choice && shownChoice(choice), delivery })
 }))
 
 boardV1Router.put('/tasks/:id/board/reminders/:target', route(async (req, res) => {

@@ -450,11 +450,11 @@ describe('choices', () => {
 
   it('a pick and words live side by side: each write replaces its part and keeps the other', async () => {
     const picked = await setBoardChoice(T, 'when', { option: 'now' })
-    const worded = await setBoardChoice(T, 'when', { text: 'But tell the on-call first.' })
-    expect(worded.choice).toMatchObject({ option: 'now', label: 'Run it now', at: picked.choice!.at, text: 'But tell the on-call first.' })
+    const worded = await setBoardChoice(T, 'when', { text: 'But water the beds first.' })
+    expect(worded.choice).toMatchObject({ option: 'now', label: 'Run it now', at: picked.choice!.at, text: 'But water the beds first.' })
     // Another pick keeps the words; the same pick again is no change at all.
     const repicked = await setBoardChoice(T, 'when', { option: 'wait' })
-    expect(repicked.choice).toMatchObject({ option: 'wait', label: 'Wait for the deploy', text: 'But tell the on-call first.', text_at: worded.choice!.text_at })
+    expect(repicked.choice).toMatchObject({ option: 'wait', label: 'Wait for the deploy', text: 'But water the beds first.', text_at: worded.choice!.text_at })
     expect((await setBoardChoice(T, 'when', { option: 'wait' })).changed).toBe(false)
     // Both at once, in one write.
     const both = await setBoardChoice(T, 'when', { option: 'now', text: 'Changed my mind.' })
@@ -482,12 +482,12 @@ describe('choices', () => {
     const picked = await setBoardChoice(T, 'when', { option: 'now' }, { writer: vp })
     expect(picked.choice).toEqual({ option: 'now', label: 'Run it now', at: expect.any(String), by: 'task:lead-1', by_name: 'the Growth VP' })
     // The user adds words: the pick stays the VP's, the words are the user's.
-    const worded = await setBoardChoice(T, 'when', { text: 'Tell the on-call first.' })
-    expect(worded.choice).toEqual({ ...picked.choice, text: 'Tell the on-call first.', text_at: expect.any(String) })
+    const worded = await setBoardChoice(T, 'when', { text: 'Water the beds first.' })
+    expect(worded.choice).toEqual({ ...picked.choice, text: 'Water the beds first.', text_at: expect.any(String), was: picked.choice })
     // An unnamed agent rewrites the user's words because the user asked: only the words change hands.
     const agent = { by: 'agent' as const, by_name: 'an agent' }
-    const rewritten = await setBoardChoice(T, 'when', { text: 'Page the on-call.' }, { writer: agent, overrideUser: true })
-    expect(rewritten.choice).toMatchObject({ by: 'task:lead-1', text: 'Page the on-call.', text_by: 'agent', text_by_name: 'an agent' })
+    const rewritten = await setBoardChoice(T, 'when', { text: 'Prune the hedge.' }, { writer: agent, overrideUser: true })
+    expect(rewritten.choice).toMatchObject({ by: 'task:lead-1', text: 'Prune the hedge.', text_by: 'agent', text_by_name: 'an agent' })
     // The user's own pick takes the pick back as theirs; the agent's words stay the agent's.
     const mine = await setBoardChoice(T, 'when', { option: 'wait' })
     expect(mine.choice).not.toHaveProperty('by')
