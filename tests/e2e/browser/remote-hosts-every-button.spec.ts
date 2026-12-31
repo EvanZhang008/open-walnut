@@ -340,7 +340,9 @@ test.describe('Settings > Remote Hosts: every button', () => {
         let k = 0
         await flip(sw, async (on) => {
           const put = await routes.nth('PUT', '/api/config', base + ++k)
-          expect((put.body as { hosts: Record<string, { keep?: unknown }> }).hosts.devbox.keep).toEqual(on ? undefined : { [what]: false })
+          // Notes turned on by hand stay said in the row (a new host keeps none unless its row says so),
+          // in the later switches' saves too: notes is the first one flipped.
+          expect((put.body as { hosts: Record<string, { keep?: unknown }> }).hosts.devbox.keep).toEqual({ notes: true, ...(on ? {} : { [what]: false }) })
         })
         ran(`Hosts/switch:Keep ${what} on <host>`)
       }
