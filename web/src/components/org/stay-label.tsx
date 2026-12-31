@@ -422,14 +422,9 @@ export function StayLabel({ threadId, on, scope, within, roots, place, word = AC
     for (const f of Array.from(fields)) sized.observe(f);
     return () => { sized.disconnect(); if (frame) cancelAnimationFrame(frame); };
   });
-  // "Chose <option>" on a narrow card stands where its row's hidden status was (thread-keys-below.css), before the row's
-  // time: whether its words end before that time. They do for a short name, and the time stays; else the time gives way.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el?.hasAttribute('data-stay-chose')) return;
-    const time = el.closest('.org-thread-entry-meta')?.querySelector(':scope > .org-thread-entry-by');
-    el.toggleAttribute('data-stay-fits', !!time && el.getBoundingClientRect().right + TIME_GAP <= time.getBoundingClientRect().left);
-  });
+  // What he did ("Chose <option>", "Replied") on a narrow card stands where its row's hidden status was (thread-keys-below.css), before the
+  // row's time: whether it ends before that time. It does for a short name, and the time stays; else the time gives way.
+  useLayoutEffect(() => { if (ref.current?.matches('[data-stay-chose], [data-stay-replied]')) placeByTime(ref.current); });
   const note = noted ? <span className="thread-ack-stay-final" data-testid="thread-ack-stay-final">{NO_UNDO_WORDS}</span> : null;
   const rootless = on && !!presses && !slot, ring = threadId && <StayRing threadId={threadId} />;
   const draw = (r: Ref<HTMLSpanElement>, held: boolean): ReactNode => {
@@ -438,7 +433,8 @@ export function StayLabel({ threadId, on, scope, within, roots, place, word = AC
     const words = went ? <><span className="thread-ack-stay-word">{word}</span>{short && <span className="thread-ack-stay-short" aria-hidden="true">{short}</span>}</> : <>{ICON_CHECK}<span className="thread-ack-stay-said">{word}</span></>;
     // `data-stay-ack`: its word is "Acknowledged", which a message's own status beside it may say already (thread-keys-below.css: one word, once).
     // `data-stay-chose`: its word names the option he picked, as long as that option's name: a narrow row gives it its first line and cuts it at the line's end (thread-keys-below.css).
-    const marks = { ...(held ? AT_PRESS : {}), ...(rootless ? { 'data-stay-rootless': '' } : {}), ...(!went && word === ACK_WORD ? { 'data-stay-ack': '' } : {}), ...(!went && word.startsWith(`${CHOSE_WORD} `) ? { 'data-stay-chose': '' } : {}) };
+    // `data-stay-replied`: he answered in his own words; no check mark says that, so a narrow row keeps the word.
+    const marks = { ...(held ? AT_PRESS : {}), ...(rootless ? { 'data-stay-rootless': '' } : {}), ...(!went && word === ACK_WORD ? { 'data-stay-ack': '' } : {}), ...(!went && word.startsWith(`${CHOSE_WORD} `) ? { 'data-stay-chose': '' } : {}), ...(!went && word === REPLIED_WORD ? { 'data-stay-replied': '' } : {}) };
     // Its word alone: the same element (a span here) as the slot of keys below, so when its Undo comes React keeps
     // the element, and the focus on it (review ov6 r2 M2: a component here was replaced, the focus fell to the page).
     if (!keyed) return <span ref={r} {...marks} className={cls} data-testid="thread-ack-stay-label" role="status" {...(went ? { title: word } : {})}>{words}{ring}</span>;
@@ -470,6 +466,22 @@ function takeLabelFocus(key: HTMLButtonElement | null): void {
 
 /** The room between what he chose and the row's time after it (the row's own gap on a narrow card). */
 const TIME_GAP = 6;
+/**
+ * Whether what `el` says ends before its row's time (`data-stay-fits`). "Replied" is short enough, but not with Hide all before it: that key then
+ * goes after the time (`--after-time`), where the row holds it, so his word, the ring and the time are each in sight and none has moved.
+ */
+function placeByTime(el: HTMLElement): void {
+  const row = el.closest<HTMLElement>('.org-thread-entry-meta'), time = row?.querySelector(':scope > .org-thread-entry-by')?.getBoundingClientRect();
+  const at = el.getBoundingClientRect(), all = el.hasAttribute('data-stay-replied') ? el.querySelector<HTMLElement>(':scope > .is-clear') : null;
+  let fits = !!time && at.right + TIME_GAP <= time.left;
+  if (row && time && all) {
+    const said = [...el.children].filter((x) => !x.matches('.is-clear')).map((x) => x.getBoundingClientRect()).filter((r) => r.width > 0);
+    const wide = Math.max(...said.map((r) => r.right)) - Math.min(...said.map((r) => r.left)), after = time.right + TIME_GAP;
+    fits = said.length > 0 && at.left + wide + TIME_GAP <= time.left && after + all.getBoundingClientRect().width <= row.getBoundingClientRect().right - TIME_GAP;
+    if (fits) all.style.setProperty('--after-time', `${Math.round(after - at.left)}px`);
+  }
+  el.toggleAttribute('data-stay-fits', fits);
+}
 
 /** A label drawn at his press (StayLabel): out of every row's place rules, from the host's top left, over its keys; placeAtPress moves it. */
 const AT_PRESS: { style: CSSProperties; 'data-at-press': '' } = { style: { position: 'absolute', top: 0, left: 0, right: 'auto', bottom: 'auto', transform: 'none', zIndex: 2 }, 'data-at-press': '' };

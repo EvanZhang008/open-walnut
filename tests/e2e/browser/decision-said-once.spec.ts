@@ -4,7 +4,7 @@
  * question's explanation in one text ('longer'), the explanation alone ('update'), or the first post asked itself ('own').
  * He picks a choice, or types his answer: no painted frame has the card, the box or the card under it anywhere else, and
  * nothing is said twice. The agent's reply then adds itself alone, under that box. The page drawn anew has the question once
- * too, in its Request. And where he drew it anew before the reply came, the reply comes right under his words and nothing folds. At 2504, 1568 and 390 px. Fake data only; the Claude CLI alone is mocked.
+ * too, in its Request. The last row of a decision he answered in words of his own says "Replied" in a word at each width, with its time in sight. And where he drew it anew before the reply came, the reply comes right under his words and nothing folds. At 2504, 1568 and 390 px. Fake data only; the Claude CLI alone is mocked.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -15,7 +15,7 @@ import { readsPaint, type PaintReader } from './painted-frames'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { numberThreads, removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { decisionRow, numberThreads, removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -164,6 +164,7 @@ for (const w of WIDTHS) for (const walk of ['longer', 'typed', 'update', 'own'] 
     await shot('3-replied')
     await expect.soft(his, 'and once with the reply').toHaveCount(walk === 'typed' ? 1 : 0)
     expect.soft(await said(c, askOf(w, walk)), 'nor once the agent replied').toEqual(asked)
+    if (walk === 'typed') expect.soft(await decisionRow(box), 'its last row says what he did, and when it was asked').toEqual({ says: 'Replied', time: true, ring: false, wrong: [] })
     const now = await box.boundingBox()
     expect.soft(Math.max(Math.abs((now?.y ?? 9999) - stood!.y), Math.abs((now?.height ?? 9999) - stood!.height)), 'his box stands where it stood').toBeLessThanOrEqual(1)
     const added = await c.locator('[data-testid="org-thread-entry"]:not([data-decision-box])').filter({ hasText: REPLY }).evaluateAll((all) => all.reduce((n, el) => n + el.getBoundingClientRect().height, 0))

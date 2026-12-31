@@ -23,7 +23,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { afterRest, framesDrawn } from './thread-close-motion-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { decisionRow, removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { readsPaint, type PaintReader } from './painted-frames'
 import { PROD } from './thread-leave-stay-helpers'
 import { fetchWholeThreads } from './threads-whole-answer'
@@ -259,6 +259,8 @@ test('1440: his Hide all takes a decision he answered out of the By conversation
 
 for (const width of WIDTHS) for (const k of CARDS) for (const act of k === 'own' ? [...ACTS, 'read', 'snoozed'] as const : [...ACTS, 'snoozed'] as const) {
   test(`${width}: a decision on ${k === 'own' ? 'a card of its own' : 'a card of a task below'} answered by ${act === 'read' ? 'choice, every other answer read,' : act === 'snoozed' ? 'choice, put aside before,' : act} stands still, and the answer comes in under it`, async ({ page, request }) => {
+    // The ring of its minute is drawn with motion alone.
+    if (act === 'words') await page.addInitScript(() => localStorage.setItem('walnut.motion', 'full'))
     const id = idOf(width, k, act), c = await openCard(page, width, id)
     const decision = c.locator('[data-decision-box]'), pick = decision.getByTestId('org-answer-option').nth(1), field = fieldOf(c)
     const said = `${root}/still-${width}-${k}.txt`
@@ -282,6 +284,7 @@ for (const width of WIDTHS) for (const k of CARDS) for (const act of k === 'own'
     if (picks) await pick.click(); else await page.keyboard.press('Enter')
     await expect(decision.locator('.thread-ack-stay-label').first(), 'what he did is said on the decision').toBeVisible()
     await shot('1-pressed')
+    if (act === 'words' && k === 'own') expect.soft(await decisionRow(decision), 'the row says what he did, when it was asked, and how long it stands').toEqual({ says: 'Replied', time: true, ring: true, wrong: [] })
     // What he sent went, and the session's turn is over.
     await page.waitForTimeout(act === 'streamed' ? 1000 : 3500)
     expect.soft(await moved(), 'from his press through the turn').toEqual([])

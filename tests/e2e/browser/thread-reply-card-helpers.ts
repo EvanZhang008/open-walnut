@@ -124,6 +124,20 @@ export function chatForThread(fixtureRoot: string, words: string): { message: st
   }
 }
 
+/** What the last row of the decision says once he answered in his own words, and which of its parts lie on another. */
+export const decisionRow = (box: Locator) => box.evaluate((el) => {
+  const row = el.querySelector(':scope > .org-thread-entry-meta')!, seen = (x: Element | null) => !!x && x.getBoundingClientRect().width > 3 && getComputedStyle(x).visibility === 'visible'
+  const said = row.querySelector('.thread-ack-stay-said'), time = row.querySelector('.org-thread-entry-by')
+  const parts = [...row.querySelectorAll('.thread-ack-stay-said, .thread-ack-stay-ring, .org-thread-entry-by, button')].filter(seen).map((x) => ({ is: x.matches('svg') ? 'ring' : x.textContent!.trim(), r: x.getBoundingClientRect() })), edge = row.getBoundingClientRect()
+  return {
+    says: seen(said) ? said!.textContent : '', time: seen(time), ring: parts.some((x) => x.is === 'ring'),
+    wrong: parts.flatMap((a, i) => [
+      ...(a.r.left < edge.left - 1 || a.r.right > edge.right + 1 ? [`${a.is} past the row`] : []),
+      ...parts.slice(i + 1).flatMap((b) => (Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 1 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 1 ? [`${a.is} on ${b.is}`] : [])),
+    ]),
+  }
+})
+
 export async function removeTask(request: APIRequestContext, id: string): Promise<void> {
   const task = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
   if (task?.session_id) await request.post(`/api/v1/sessions/${task.session_id}/terminate`, { data: { force: true } })
