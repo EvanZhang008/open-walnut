@@ -18,29 +18,29 @@ import { TRANSCRIPT_CACHE_DIR, WALNUT_HOME } from '../../../src/constants.js';
 import { repairArchiveSenders, type ArchiveSenderRepairDeps } from '../../../src/core/sessions/archive-sender-repair.js';
 import { writeTranscriptCache, writeTranscriptCacheIf } from '../../../src/core/projection-cache.js';
 
-const LOOP = '/loop check the mill, rate it with two agents until 8/10';
+const LOOP = '/loop check the seed list, then water the beds twice';
 const row = (timestamp: string | undefined, text: string, sentBy: string | undefined, more: Record<string, unknown> = {}) =>
   ({ role: 'user', text, ...(timestamp ? { timestamp } : {}), ...(sentBy ? { sentBy } : {}), ...more });
 const said = (timestamp: string, text: string) => ({ role: 'assistant', text, timestamp });
-const tailOf = (sessionId: string, messages: unknown[]) => ({ version: 1, sessionId, exportedAt: '2026-12-20T16:34:22.052Z', truncated: false, messages });
+const tailOf = (sessionId: string, messages: unknown[]) => ({ version: 1, sessionId, exportedAt: '2026-01-02T16:00:00.000Z', truncated: false, messages });
 
 /** What was saved before the fix: the typed /loop and two fires, all the person's. */
 const SAVED = [
-  row('2026-12-19T16:17:44.298Z', LOOP, 'person'),
-  said('2026-12-19T16:17:50.000Z', 'Round 1.'),
-  row('2026-12-19T16:49:00.116Z', LOOP, 'person'),
-  said('2026-12-19T16:49:05.000Z', 'Round 2.'),
-  row('2026-12-19T17:20:22.053Z', LOOP, 'person', { textWithoutContext: LOOP }),
-  row('2026-12-19T17:30:00.000Z', '<walnut-message kind="notification" from="Walnut">\nA subtask stopped.\n</walnut-message>', 'agent'),
+  row('2026-01-01T16:00:00.000Z', LOOP, 'person'),
+  said('2026-01-01T16:00:05.000Z', 'Round 1.'),
+  row('2026-01-01T16:30:00.000Z', LOOP, 'person'),
+  said('2026-01-01T16:30:05.000Z', 'Round 2.'),
+  row('2026-01-01T17:00:00.000Z', LOOP, 'person', { textWithoutContext: LOOP }),
+  row('2026-01-01T17:30:00.000Z', '<walnut-message kind="notification" from="Walnut">\nA subtask stopped.\n</walnut-message>', 'agent'),
 ];
 /** What the parse gives now for the same rows. */
 const NOW = [
-  row('2026-12-19T16:17:44.298Z', LOOP, 'person'),
-  said('2026-12-19T16:17:50.000Z', 'Round 1.'),
-  row('2026-12-19T16:49:00.116Z', LOOP, 'agent'),
-  said('2026-12-19T16:49:05.000Z', 'Round 2.'),
-  row('2026-12-19T17:20:22.053Z', LOOP, 'agent'),
-  row('2026-12-19T17:30:00.000Z', '<walnut-message kind="notification" from="Walnut">\nA subtask stopped.\n</walnut-message>', 'agent'),
+  row('2026-01-01T16:00:00.000Z', LOOP, 'person'),
+  said('2026-01-01T16:00:05.000Z', 'Round 1.'),
+  row('2026-01-01T16:30:00.000Z', LOOP, 'agent'),
+  said('2026-01-01T16:30:05.000Z', 'Round 2.'),
+  row('2026-01-01T17:00:00.000Z', LOOP, 'agent'),
+  row('2026-01-01T17:30:00.000Z', '<walnut-message kind="notification" from="Walnut">\nA subtask stopped.\n</walnut-message>', 'agent'),
 ];
 
 let backupDir: string;
@@ -106,8 +106,8 @@ describe('the repair of a saved tail\'s senders', () => {
       changed: [{
         sessionId: 's-loop', backup: path.join(backupDir, 's-loop.json'),
         rows: [
-          { timestamp: '2026-12-19T16:49:00.116Z', was: 'person', to: 'agent', opens: LOOP },
-          { timestamp: '2026-12-19T17:20:22.053Z', was: 'person', to: 'agent', opens: LOOP },
+          { timestamp: '2026-01-01T16:30:00.000Z', was: 'person', to: 'agent', opens: LOOP },
+          { timestamp: '2026-01-01T17:00:00.000Z', was: 'person', to: 'agent', opens: LOOP },
         ],
       }],
     });
@@ -149,18 +149,18 @@ describe('the repair of a saved tail\'s senders', () => {
 
   it('never makes a row the person\'s, and a row that leaves the person loses personText only', async () => {
     const mixed = [
-      row('2026-12-19T10:00:00.000Z', 'a note Walnut framed', 'agent'),
-      row('2026-12-19T10:05:00.000Z', LOOP, 'person', { personText: 'old words', added: [{ kind: 'hint', text: 'h' }] }),
+      row('2026-01-01T10:00:00.000Z', 'a note Walnut framed', 'agent'),
+      row('2026-01-01T10:05:00.000Z', LOOP, 'person', { personText: 'old words', added: [{ kind: 'hint', text: 'h' }] }),
     ];
     await save('s-mixed', mixed, 'stopped', [
-      row('2026-12-19T10:00:00.000Z', 'a note Walnut framed', 'person'),
-      row('2026-12-19T10:05:00.000Z', LOOP, 'cli'),
+      row('2026-01-01T10:00:00.000Z', 'a note Walnut framed', 'person'),
+      row('2026-01-01T10:05:00.000Z', LOOP, 'cli'),
     ]);
     const result = await run();
-    expect(result.changed.map((c) => c.rows)).toEqual([[{ timestamp: '2026-12-19T10:05:00.000Z', was: 'person', to: 'cli', opens: LOOP }]]);
+    expect(result.changed.map((c) => c.rows)).toEqual([[{ timestamp: '2026-01-01T10:05:00.000Z', was: 'person', to: 'cli', opens: LOOP }]]);
     const after = await saved('s-mixed');
     expect(after.messages[0]).toEqual(mixed[0]);
-    expect(after.messages[1]).toEqual({ role: 'user', text: LOOP, timestamp: '2026-12-19T10:05:00.000Z', sentBy: 'cli', added: [{ kind: 'hint', text: 'h' }] });
+    expect(after.messages[1]).toEqual({ role: 'user', text: LOOP, timestamp: '2026-01-01T10:05:00.000Z', sentBy: 'cli', added: [{ kind: 'hint', text: 'h' }] });
   });
 
   it('a row saved with no sender, which readers take for the person\'s, gets one only when nobody typed it', async () => {
@@ -175,7 +175,7 @@ describe('the repair of a saved tail\'s senders', () => {
   });
 
   it('two sends of one drained line share a time: each is matched by its own words', async () => {
-    const at = '2026-12-19T14:00:41.000Z';
+    const at = '2026-01-01T14:00:41.000Z';
     await save('s-drained', [row(at, 'yes, ship the mill fix', 'person'), row(at, LOOP, 'person')], 'stopped',
       [row(at, 'yes, ship the mill fix', 'person'), row(at, LOOP, 'agent')]);
     const result = await run();
@@ -185,7 +185,7 @@ describe('the repair of a saved tail\'s senders', () => {
 
   it('a row an older build clipped another way is still that row when it is the only one at its time and opens the same', async () => {
     const long = `${LOOP} and then ${'keep going '.repeat(30)}`;
-    await save('s-clipped', [row('2026-12-19T16:49:00.116Z', `${long.slice(0, 120)}…`, 'person')], 'stopped', [row('2026-12-19T16:49:00.116Z', long, 'agent')]);
+    await save('s-clipped', [row('2026-01-01T16:30:00.000Z', `${long.slice(0, 120)}…`, 'person')], 'stopped', [row('2026-01-01T16:30:00.000Z', long, 'agent')]);
     expect((await run()).rowsChanged).toBe(1);
     expect((await saved('s-clipped')).messages[0]).toMatchObject({ sentBy: 'agent', text: `${long.slice(0, 120)}…` });
   });
@@ -199,7 +199,7 @@ describe('the repair of a saved tail\'s senders', () => {
   });
 
   it('a tail with no person row is not read again; a session that is alive, has no record, runs another engine or is being handed over is left alone', async () => {
-    await save('s-agents', [row('2026-12-19T10:00:00.000Z', 'a note', 'agent')], 'stopped', NOW);
+    await save('s-agents', [row('2026-01-01T10:00:00.000Z', 'a note', 'agent')], 'stopped', NOW);
     await save('s-idle', SAVED, 'idle', NOW);
     await save('s-running', SAVED, 'running', NOW);
     await save('s-norecord', SAVED, null, NOW);
@@ -227,7 +227,7 @@ describe('the repair of a saved tail\'s senders', () => {
   });
 
   // The export sweep rebuilds a stopped session's tail with its last turn (writeTranscriptCache).
-  const newer = (sid: string) => tailOf(sid, [...NOW, said('2026-12-19T18:00:00.000Z', 'The last turn.')]);
+  const newer = (sid: string) => tailOf(sid, [...NOW, said('2026-01-01T18:00:00.000Z', 'The last turn.')]);
   it.each([
     ['while its session was read', (sid: string) => { meanwhile = () => writeTranscriptCache(sid, newer(sid)); }],
     ['after the read, before the write', (sid: string) => { beforeWrite = () => writeTranscriptCache(sid, newer(sid)); }],
@@ -245,7 +245,7 @@ describe('the repair of a saved tail\'s senders', () => {
   });
 
   it('two rows of one time and one text pair off in order: only the one nobody typed changes', async () => {
-    const at = '2026-12-19T14:00:41.000Z';
+    const at = '2026-01-01T14:00:41.000Z';
     await save('s-same', [row(at, 'go', 'person'), row(at, 'go', 'person')], 'stopped', [row(at, 'go', 'cli'), row(at, 'go', 'person')]);
     const result = await run();
     expect(result.rowsChanged).toBe(1);

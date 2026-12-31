@@ -612,7 +612,7 @@ describe('start paths', () => {
 
   it('a deferred start keeps the plugin job its caller was (its replay\'s mode ceiling), only with a caller sid', async () => {
     const f = fake()
-    const job = { plugin: 'ticket-investigator', job: 'poll', host: 'devbox' }
+    const job = { plugin: 'seed-list-sorter', job: 'poll', host: 'box-one' }
     const failed = { ...gitWs, state: 'failed' as const, error: 'x', root: undefined, cwd: undefined }
     await deferTaskStart(addTask(f, { id: 'j1', workspace: failed }), { message: 'look', mode: 'bypass', callerSid: 'external', callerJob: job, source: 'api-v1' })
     expect(f.tasks.get('j1')!.workspace!.pending_start).toMatchObject({ caller_sid: 'external', caller_job: job, mode: 'bypass' })

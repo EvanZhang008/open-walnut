@@ -804,11 +804,11 @@ describe('ships and the unwatched close', () => {
     await expect(runUsageWatchAction({ action: 'exempt', kind: 'copy', reason: ' ' }, ctx)).rejects.toThrow('at most 500')
     await runUsageWatchAction({ action: 'exempt', kind: 'copy', reason: 'Only two button labels changed, no behaviour.' }, ctx)
     expect(noteClosedUnwatched('t2', now)).toBeNull()
-    // A ship watched outside Walnut (another repo's pipeline alarm) is an exemption of its own kind.
+    // A ship whose real use is watched outside Walnut is an exemption of its own kind.
     recordShip({ taskId: 't5', key: 'tu5', at: now - 60_000, how: 'git push main', state: 'done' })
     const ctx5 = { ...ctx, callerTask: 't5' }
-    await expect(runUsageWatchAction({ action: 'exempt', kind: 'elsewhere', reason: 'The pipeline alarm watches it daily.' }, ctx5)).rejects.toThrow('watched_elsewhere')
-    await runUsageWatchAction({ action: 'exempt', kind: 'watched_elsewhere', reason: 'The service pipeline alarm on 5xx watches it; its owner reads it daily.' }, ctx5)
+    await expect(runUsageWatchAction({ action: 'exempt', kind: 'elsewhere', reason: 'The lighthouse model page checks it.' }, ctx5)).rejects.toThrow('watched_elsewhere')
+    await runUsageWatchAction({ action: 'exempt', kind: 'watched_elsewhere', reason: 'The lighthouse model has its own lamp check; Alice looks at its page.' }, ctx5)
     expect(noteClosedUnwatched('t5', now)).toBeNull()
     recordShip({ taskId: 't3', key: 'tu3', at: now - 60_000, how: 'walnut-dev land', state: 'done' })
     putWatch({ ...newWatch({ taskId: 't3', targets: ['op:x'], checks: {}, who: 'this task', checkAt: now + 2 * H, createdAt: now }), state: 'failed', result: [{ target: 'op:x', uses: 30, ok: false, notes: ['largest answer 30,000 over 20,000'] }] })

@@ -26,11 +26,11 @@ const deps = {
   waitApproval: async (id: string, token: string) => {
     if (token !== `tok-${id}`) throw new Error('wrong token')
     if (used) throw Object.assign(new Error('used'), { code: 'approval_used' })
-    return { status: answer, used: false, answeredBy: 'Pat phone' }
+    return { status: answer, used: false, answeredBy: 'Alice phone' }
   },
   approvalState: async () => ({ status: answer, used }),
 }
-const requester = { host: 'devbox', taskId: 't-bw-ask', taskTitle: 'Pay a bill' }
+const requester = { host: 'box-one', taskId: 't-bw-ask', taskTitle: 'Water the beds' }
 const approval = (n: number) => ({ id: `apr-${n}`, token: `tok-apr-${n}` })
 
 beforeAll(async () => {
@@ -67,7 +67,7 @@ describe('password_bitwarden_ask', () => {
     closeVault()
     expect(await readAgentHolds()).toMatchObject({ ok: true, bitwarden: true })
     await unlockVault({ passwordKey: pwKey })
-    expect((await readAgentLog(3))[0]).toMatchObject({ kind: 'switched', approvalId: 'apr-1', approvedBy: 'Pat phone' })
+    expect((await readAgentLog(3))[0]).toMatchObject({ kind: 'switched', approvalId: 'apr-1', approvedBy: 'Alice phone' })
     // Already on: nothing asked.
     expect(await askBitwardenWhileLocked({ requester }, deps)).toEqual({ status: 'on' })
     expect(made).toBe(1)

@@ -40,7 +40,7 @@ describe('letters that only sound alike stay two letters', () => {
   it('an agent\'s letter about the battery and the battery alert\'s own, in either order', async () => {
     const r = MAC_BATTERY_LOW.render('en', MAC_BATTERY_LOW.samples[0]!)
     const alert = (n: number) => sendLetterOnce({ subject: r.subject, type: MAC_BATTERY_LOW.type, markdown: r.markdown, sender: { sessionId: 'external', host: 'local' } }, { opKey: letterOpKey(MAC_BATTERY_LOW.id, `episode-${n}`), quiet: true })
-    const agent = (n: number) => sendLetterOnce({ subject: `The Mac's battery is at 5% and its charger is too weak: please change it (${n})`, type: 'review', markdown: 'Details below.', sender: { sessionId: 'session-agent', taskId: 'task-agent' } }, { quiet: true })
+    const agent = (n: number) => sendLetterOnce({ subject: `The battery of box-one is low and its charger is too weak: please plug in another charger (${n})`, type: 'review', markdown: 'Details below.', sender: { sessionId: 'session-agent', taskId: 'task-agent' } }, { quiet: true })
     const sent = [await agent(1), await alert(1), await agent(2)]
     expect(sent.map((s) => s.duplicate)).toEqual([false, false, false])
     expect(new Set(sent.map((s) => s.letter.id)).size).toBe(3)

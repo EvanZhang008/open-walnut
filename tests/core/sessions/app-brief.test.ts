@@ -40,9 +40,9 @@ afterEach(() => {
 })
 
 async function spawned(sid?: string) {
-  const { task } = await addTask({ title: 'Practice: Interval Sum', project: 'Practice' })
+  const { task } = await addTask({ title: 'Garden: Seed List', project: 'Garden' })
   const id = sid ?? `sid-${task.id}`
-  await createSessionRecord(id, task.id, task.project ?? '', '/tmp/ws/interval-sum', { title: task.title })
+  await createSessionRecord(id, task.id, task.project ?? '', '/tmp/ws/seed-list', { title: task.title })
   await updateSessionRecord(id, { output_mode: 'markdown' })
   return { task, sid: id }
 }

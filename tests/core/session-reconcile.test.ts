@@ -2,23 +2,23 @@
  * Unit tests for session-reconcile.ts — foldSessionTail (the pure stream-tail
  * fold) + reconcileProcessStatus (the authoritative convergence primitive).
  *
- * Four incidents share the root cause (see the module header): a lost or
- * swallowed result event wedged process_status at 'running' — or the task at
- * IN_PROGRESS — with nothing to pull them back to truth.
+ * Root cause covered here (see the module header): a lost or swallowed result
+ * event can wedge process_status at 'running', or the task at IN_PROGRESS,
+ * with nothing to pull them back to truth.
  *
  * CRITICAL FIXTURE NOTE: the evidence source is the daemon STREAM file
  * (WALNUT_STREAMS_DIR/<sid>.jsonl), NOT the canonical ~/.claude/projects JSONL.
- * On real data the canonical file contains ZERO result/session_state/task_*
- * lines — a v1 of these tests wrote canonical fixtures and passed while the
- * production code path never fired. Fixtures here go to the stream dir.
+ * The canonical file contains no result/session_state/task_* lines, so
+ * canonical fixtures would pass without exercising the production code path.
+ * Fixtures here go to the stream dir.
  *
  * R1 evidence rule under test (all must hold to converge):
  *   real result after the last real user message  — turn provably ended
  *   trailing idle after that result               — CLI settled (error results exempt)
- *   gatingBgCount === 0                           — backgrounded tasks excluded (incident D)
+ *   gatingBgCount === 0                           — backgrounded tasks excluded
  *   !teamActive                                   — no team poll loop
  * Target: error→'error'; alive→'idle'; dead→'stopped'. Task phase: IN_PROGRESS
- * → NEED_ACTION, error or not (WAIT removed 2026-08-18 — the turn is over and
+ * → NEED_ACTION, error or not (there is no WAIT phase: the turn is over and
  * the ball is back with the human either way; the failure signal lives on the
  * session record, not the task phase); later phases never regressed.
  */
@@ -882,16 +882,16 @@ describe('foldSessionTail — turn-start visibility (incident inc-1783644415695)
   })
 })
 
-describe('reconcileProcessStatus — stale-evidence vetoes (incident inc-1783644415695)', () => {
-  it('INCIDENT REPLAY: old error + new init + no new result → turn-not-terminal, record stays running', async () => {
+describe('reconcileProcessStatus — stale-evidence vetoes', () => {
+  it('old error + new init + no new result → turn-not-terminal, record stays running', async () => {
     const sid = 'inc-stale-error'
     await writeStream(sid, [
-      initEvent(sid), userEvent(sid, 'yesterday'),
-      resultEvent(sid, true),           // 23:51 — previous turn's real error
+      initEvent(sid), userEvent(sid, 'water the beds'),
+      resultEvent(sid, true),           // previous turn ended with an error
       stateEvent(sid, 'idle'),
-      stateEvent(sid, 'running'),        // 00:12 — new turn (send not echoed)
+      stateEvent(sid, 'running'),        // new turn starts (send not echoed)
       initEvent(sid),
-      // ... turn still working, silent > 3min — reconciler tick fires here
+      // turn still working but silent past the threshold: reconciler tick fires here
     ])
     const record = await stuckRunningRecord(sid, { pid: process.pid })
 

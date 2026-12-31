@@ -58,15 +58,15 @@ describe('machine waiters', () => {
     expect(machineWaiters(tasks, NOW).map((t) => t.id)).toEqual(['parked', 'handed', 'own-late-move'])
   })
 
-  it('the disk wakes only a task whose write was refused with the 507, whatever its report says (2026-12-12, 12-15)', async () => {
-    // A task waited on its reader reconnecting, a wait on a machine but not on the disk.
-    const reader = { ...onDisk, waiting_on: 'the reader to reconnect' }
+  it('the disk wakes only a task whose write was refused with the 507, whatever its report says', async () => {
+    // A device that must reconnect is a wait on a machine but not on the disk.
+    const lamp = { ...onDisk, waiting_on: 'the model lamp to reconnect' }
     _setMachineWakeSleepForTesting(async () => {})
     sends.length = 0; queues.clear()
     tasks = [
-      task('wechat', { status_report: reader, phase_changed_at: ago(21) }),
+      task('lamp', { status_report: lamp, phase_changed_at: ago(21) }),
       task('names-it', { status_report: onDisk, phase_changed_at: ago(21) }),
-      task('writer', { status_report: { ...reader, waiting_on: 'retry the note write' }, phase_changed_at: ago(21) }),
+      task('writer', { status_report: { ...lamp, waiting_on: 'retry the note write' }, phase_changed_at: ago(21) }),
     ]
     noteDiskRefused('s-writer', NOW - 60_000)
     // One a day old is from an episode long over.

@@ -1,6 +1,6 @@
 /**
- * A host's own service asks the leader for the current prompt of a session it runs (src/core/sessions/leader-prompt.ts;
- * 2026-12-22: a task on a dev host that became a Pure leader while it ran kept the worker's prompt and hooks for life).
+ * A host's own service asks the leader for the current prompt of a session it runs (src/core/sessions/leader-prompt.ts):
+ * without it, a task on a host that becomes a Pure leader while it runs would keep the worker's prompt and hooks for life.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionRecord, Task } from '../../../src/core/types.js'
@@ -16,7 +16,7 @@ import { log } from '../../../src/logging/index.js'
 import { defaultInstructions } from '../../../src/core/sessions/session-context.js'
 import { promptDebtBytes, MIN_REFRESH_DEBT_BYTES } from '../../../src/core/sessions/prompt-refresh.js'
 
-const LEADER = { id: 'pl-1', title: 'Fleet cost review', project: 'Orchard', phase: 'IN_PROGRESS', pure_leader: true } as unknown as Task
+const LEADER = { id: 'pl-1', title: 'Garden seed list', project: 'Garden', phase: 'IN_PROGRESS', pure_leader: true } as unknown as Task
 const WORKER = { ...LEADER, pure_leader: undefined } as unknown as Task
 const rec = (prompt: string) => ({ claudeSessionId: 'sid-1', taskId: 'pl-1', appliedAppendSystemPrompt: prompt } as SessionRecord)
 
@@ -72,7 +72,7 @@ describe('asking the leader', () => {
     expect(await slow).toBeNull()
   })
 
-  it('goes over the link to the leader, never to this server\'s own API, which forwards nothing (2026-12-23: 101 asks, 101 times 503)', async () => {
+  it('goes over the link to the leader, never to this server\'s own API, which forwards nothing and answers 503', async () => {
     setHostLeaderClient(null)
     expect(await askOverLink({ sessionId: 'sid-1', prompt: 'p' })).toBeNull()
     const sent: unknown[] = []

@@ -1,11 +1,9 @@
 /**
- * The lines Walnut writes into a Brief itself (2026-11-10, the CEO's reflection on Main's Brief):
- *  - they led with English words ("Decide:", "Take a look:", "Can close:") in a Brief kept in the
- *    user's reply language, Chinese;
- *  - once the writer reworded its own line for a task, Walnut's earlier line for that task stayed
- *    beside it, so the task read twice.
- * Walnut's words follow the Brief's language (BRIEF_WALNUT_WORDS), and its earlier lines are written
- * again from the live state on every write and every render, so a task is named once.
+ * The lines Walnut writes into a Brief itself:
+ *  - its words ("Decide:", "Take a look:", "Can close:") follow the Brief's language
+ *    (BRIEF_WALNUT_WORDS), so a Brief in Chinese has no English lead words;
+ *  - its earlier lines are written again from the live state on every write and every render, so a
+ *    task the writer has its own line for is named once.
  *
  * The phrase table is checked against the source: every needs category and every fixed status phrase
  * Walnut puts on a line (user-status.ts, `*_TO_READ` and MARKED_ASK) needs its words in every Brief
@@ -26,7 +24,7 @@ const lead = { id: 'lead', title: 'Garden lead', phase: 'WAITING', status: 'in_p
 let n = 0
 const task = (s: Partial<UserStatus> & { state: UserStatus['state'] }, over: Partial<Task> = {}): Task => ({
   id: `t${++n}`, title: `Bed ${n}`, phase: 'NEED_ACTION', status: 'in_progress', project: 'Garden', parent_task_id: 'lead',
-  user_status: { at: '2026-11-10T12:00:00.000Z', ...s } as UserStatus, ...over,
+  user_status: { at: '2026-11-02T12:00:00.000Z', ...s } as UserStatus, ...over,
 }) as Task
 
 /** Every shape of a line Walnut writes for a task asking the user. */
@@ -100,9 +98,9 @@ describe('Walnut\'s lines follow the Brief\'s language', () => {
 })
 
 describe('one line per task: Walnut\'s earlier line goes once the writer names the task', () => {
-  // Main's 2026-11-10 Brief: Walnut had added a line for a task the letter left out; the writer then
-  // wrote its own line for it in other words, and both stayed.
-  const asker = () => task({ state: 'read', source: 'session', toRead: 'turn', waitingOn: turnToReadLine('the new day plan is set') }, { title: 'Daily planning' })
+  // Walnut adds a line for a task the letter leaves out. When the writer then writes its own line for
+  // that task in other words, only the writer's line stays.
+  const asker = () => task({ state: 'read', source: 'session', toRead: 'turn', waitingOn: turnToReadLine('the new bed plan is set') }, { title: 'Watering plan' })
 
   it('on the write: the writer\'s line stays, Walnut\'s goes', () => {
     const t = asker()
@@ -112,12 +110,12 @@ describe('one line per task: Walnut\'s earlier line goes once the writer names t
     expect(first.text).toContain(walnutLine)
     expect(walnutLine).toContain(BRIEF_WALNUT_WORDS.zh.labels.look)
     // The writer adds its own line for the task by an edit, leaving Walnut's line as it was.
-    const edited = applyBriefEdits(first.text, [{ old: '### Working', new: `- <task-ref id="${t.id}" label="Daily planning"/> \u65b0\u7684\u4e00\u5929\u5b89\u6392\u5df2\u6392\u597d\uff0c\u53bb\u5b83\u90a3\u91cc\u770b\u4e00\u4e0b\u3002\n### Working` }])
+    const edited = applyBriefEdits(first.text, [{ old: '### Working', new: `- <task-ref id="${t.id}" label="Watering plan"/> \u65b0\u7684\u6d47\u6c34\u5b89\u6392\u5df2\u6392\u597d\uff0c\u53bb\u5b83\u90a3\u91cc\u770b\u4e00\u4e0b\u3002\n### Working` }])
     const stored = { ...lead, brief: first } as Task
     const next = shapeBriefText(edited, stored, tasks, { lang: 'zh', prior: briefWalnutLines(first, stored, tasks), walnut: first.added }).brief
     const lines = next.text.split('\n').filter((l) => l.includes(`id="${t.id}"`))
     expect(lines).toHaveLength(1)
-    expect(lines[0]).toContain('\u65b0\u7684\u4e00\u5929\u5b89\u6392')
+    expect(lines[0]).toContain('\u65b0\u7684\u6d47\u6c34\u5b89\u6392')
     expect(next.added ?? []).toEqual([])
   })
 
@@ -125,8 +123,8 @@ describe('one line per task: Walnut\'s earlier line goes once the writer names t
     const t = asker()
     const tasks = [lead, t]
     const walnutLine = addedAskLine(t, false, tasks, 'en')
-    const own = `- <task-ref id="${t.id}" label="Daily planning"/> the new day plan is set, look there.`
-    const brief = { text: `### Needs you\n${walnutLine}\n${own}\n### Working\n- None\n### Waiting\n- None`, at: '2026-11-10T12:00:00.000Z', added: [walnutLine] }
+    const own = `- <task-ref id="${t.id}" label="Watering plan"/> the new bed plan is set, look there.`
+    const brief = { text: `### Needs you\n${walnutLine}\n${own}\n### Working\n- None\n### Waiting\n- None`, at: '2026-11-02T12:00:00.000Z', added: [walnutLine] }
     const shown = structureBrief(brief.text, lead.id, tasks, { live: lead, walnut: brief.added }).text
     expect(shown.split('\n').filter((l) => l.includes(`id="${t.id}"`))).toEqual([own])
   })
@@ -135,7 +133,7 @@ describe('one line per task: Walnut\'s earlier line goes once the writer names t
     const t = task({ state: 'needs', source: 'session', category: 'decide', ask: '\u4e1c\u8fb9\u82b1\u575b\u9009\u54ea\u5bb6\u4f9b\u5e94\u5546\uff1f' })
     const tasks = [lead, t]
     const english = addedAskLine(t, false, tasks, 'en')
-    const brief = { text: `### Needs you\n${english}\n### Working\n- \u65e0\n### Waiting\n- \u65e0`, at: '2026-11-10T12:00:00.000Z', added: [english] }
+    const brief = { text: `### Needs you\n${english}\n### Working\n- \u65e0\n### Waiting\n- \u65e0`, at: '2026-11-02T12:00:00.000Z', added: [english] }
     const shown = structureBrief(brief.text, lead.id, tasks, { live: lead, lang: 'zh', walnut: brief.added }).text
     expect(shown).not.toContain(english)
     expect(shown).toContain(addedAskLine(t, false, tasks, 'zh'))
@@ -146,25 +144,25 @@ describe('one line per task: Walnut\'s earlier line goes once the writer names t
     expect(kept.split('\n').filter((l) => l.includes(`id="${t.id}"`))).toHaveLength(1)
   })
 
-  // Review 2026-11-11: a line Walnut added whose task moved on stays, under its task's section.
+  // A line Walnut added whose task moved on stays, under its task's section.
   it('a task Walnut added that now works or waits keeps its line, moved to its section', () => {
     for (const state of ['working', 'waiting'] as const) {
       const t = task({ state: 'needs', source: 'session', category: 'decide', ask: 'Pick the supplier for the east bed' })
       const first = shapeBriefText('### Needs you\n- None\n### Working\n- None\n### Waiting\n- None', lead, [lead, t], { lang: 'en' }).brief
       const line = first.added![0]!
-      const moved = { ...t, phase: state === 'working' ? 'IN_PROGRESS' : 'WAITING', user_status: { state, at: '2026-11-10T13:00:00.000Z', ...(state === 'waiting' ? { kind: 'outside', waitingOn: 'a reply' } : { now: 'checking' }) } } as Task
+      const moved = { ...t, phase: state === 'working' ? 'IN_PROGRESS' : 'WAITING', user_status: { state, at: '2026-11-02T13:00:00.000Z', ...(state === 'waiting' ? { kind: 'outside', waitingOn: 'a reply' } : { now: 'checking' }) } } as Task
       const shown = structureBrief(first.text, lead.id, [lead, moved], { live: lead, walnut: first.added }).text
       const heading = state === 'working' ? '### Working' : '### Waiting'
       expect(shown, state).toContain(`${heading}\n${line}`)
     }
   })
 
-  // Review 2026-11-11: a letter stored before Walnut recorded its lines keeps every line as written,
+  // A letter stored with no record of Walnut's lines keeps every line as written,
   // even one in Walnut's shape (it may be the writer's, with words that matter).
   it('a letter with no record of Walnut\'s lines loses none of them', () => {
-    const t = task({ state: 'needs', source: 'session', category: 'decide', ask: 'Approve staging?' })
-    const own = `- <task-ref id="${t.id}" label="${t.title}"/>: Decide: Approve staging only; the production cluster is explicitly excluded.`
-    const brief = { text: `### Needs you\n${own}\n### Working\n- None\n### Waiting\n- None`, at: '2026-11-10T12:00:00.000Z' }
+    const t = task({ state: 'needs', source: 'session', category: 'decide', ask: 'Repaint the shed?' })
+    const own = `- <task-ref id="${t.id}" label="${t.title}"/>: Decide: Repaint the shed only; the greenhouse is explicitly excluded.`
+    const brief = { text: `### Needs you\n${own}\n### Working\n- None\n### Waiting\n- None`, at: '2026-11-02T12:00:00.000Z' }
     expect(structureBrief(brief.text, lead.id, [lead, t], { live: lead, ...(brief as { added?: string[] }).added ? { walnut: (brief as { added?: string[] }).added } : {} }).text).toContain(own)
     expect(shapeBriefText(brief.text, { ...lead, brief } as Task, [lead, t], { prior: briefWalnutLines(brief, lead, [lead, t]) }).brief.text).toContain(own)
   })

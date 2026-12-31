@@ -2,12 +2,11 @@
  * What a Walnut subtask IS, in the two places a session reads before it files
  * one: the task_create description and the walnut skill.
  *
- * 2026-10-01: given a brief for one mitigation to do in a subtask, a session filed
- * one task per sentence of the brief, then a fourth for the third one's
- * follow-up (in the second one's area), then a fifth for a write-up. The old
- * words invited it: "want to talk to or steer each part" and "one task per unit
- * of work". A subtask is a teammate that owns an area, one per ask, and more
- * work in its area goes to it. The session prompt half is pinned in
+ * A subtask is a teammate that owns an area, one per ask, and more work in its
+ * area goes to it. A brief such as "repaint the shed in a subtask" is one task,
+ * not one per sentence, follow-up or write-up. Wording like "want to talk to or
+ * steer each part" or "one task per unit of work" invites that split, so it must
+ * stay out. The session prompt half is pinned in
  * tests/core/sessions/session-context.test.ts.
  */
 import { describe, expect, it } from 'vitest'
@@ -29,7 +28,7 @@ describe('task_create description', () => {
     expect(desc).toMatch(/One issue \(an incident, a ticket, one cause\) is one task: its fixes, comments and replies are its steps/)
   })
 
-  it('no longer reads "talk to or steer each part" as a reason to split', () => {
+  it('does not give "talk to or steer each part" as a reason to split', () => {
     expect(desc).not.toMatch(/each part/i)
     expect(desc).toMatch(/name the parts they want as separate tasks/i)
   })
@@ -84,7 +83,7 @@ describe('walnut-board skill', () => {
     expect(BOARD).toMatch(/data-status="decide"/)
   })
 
-  it('carries the lessons: sections are areas, re-pull live state, a question is three writes, a worker owns its area', () => {
+  it('states the working rules: sections are areas, re-pull live state, a question is three writes, a worker owns its area', () => {
     expect(BOARD).toMatch(/Sections are areas of work, not buckets/)
     expect(BOARD).toMatch(/re-pull the live state/i)
     expect(BOARD).toMatch(/A user's question in a thread is three writes/)
@@ -97,7 +96,7 @@ describe('walnut-board skill', () => {
     for (const op of ['board_get', 'board_set', 'board_edit', 'board_post', 'board_project_set', 'board_remind']) expect(names).toContain(op)
   })
 
-  it('round two: projects, points, choices, reminders, and one board per team', () => {
+  it('covers projects, points, choices, reminders, and one board per team', () => {
     for (const op of ['board_project_set', 'board_remind', 'board_post_delete']) expect(BOARD).toContain(`\`${op}`)
     for (const el of ['walnut-project', 'walnut-check', 'walnut-choice']) expect(BOARD).toContain(`<${el}`)
     expect(BOARD).toContain('data-project="')
@@ -108,7 +107,7 @@ describe('walnut-board skill', () => {
     expect(BOARD).not.toMatch(/A worker updating its leader's board passes the leader's id/)
   })
 
-  it('carries the user\'s board-writing rules', () => {
+  it('states the board-writing rules', () => {
     expect(BOARD).toMatch(/Ask the user as little as possible/)
     expect(BOARD).toMatch(/Never ask the user to resolve or close something whose work is not finished/)
     expect(BOARD).toMatch(/Every ask and every point explains itself in plain words/)

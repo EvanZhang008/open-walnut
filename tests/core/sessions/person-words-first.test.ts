@@ -1,7 +1,7 @@
 /**
  * A person's words come first in the line a session reads (src/core/sessions/person-words-first.ts).
- * 2026-12-03: a status notice rode in front of the user's words from his phone, the lead read the
- * notice as the line and answered only the agent-ack line, twice.
+ * A session reads the start of a line as its subject: with a status notice in front of a person's
+ * words, it can answer only the notice with an agent-ack line and leave the words unanswered.
  *
  * What's real: the queue, its store, the riding status store, the session tracker. Mocked: constants.
  */
@@ -27,8 +27,8 @@ import { personTextOf } from '../../../src/core/sessions/transcript-sent-by.js'
 import { PERSON_ONLY_SOURCES, PERSON_SEND_SOURCES } from '../../../src/core/sessions/send-sent-by.js'
 
 const SID = 'cccccccc-1111-4222-8333-444444444444'
-const WORDS = 'So which account is it, and is it computed before the send?'
-const NOTE = 'He answered threads of tasks below you; each reply went straight to its task (nothing to forward):\n- "Plan the gamma deploy" (t-gamma): he answered its thread th-1.'
+const WORDS = 'Which seed list is it, and is it sorted before the print?'
+const NOTE = 'He answered threads of tasks below you; each reply went straight to its task (nothing to forward):\n- "Repaint the garden shed" (t-gamma): he answered its thread th-1.'
 
 beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -37,7 +37,7 @@ beforeEach(async () => {
   _resetSessionTrackerForTesting()
   clearRiding()
   _clearPersonRowsForTest()
-  await createSessionRecord(SID, 't-lead', 'Acme', '/tmp')
+  await createSessionRecord(SID, 't-lead', 'Garden', '/tmp')
 })
 
 afterEach(async () => {
@@ -89,7 +89,7 @@ describe('rows that go out as one line', () => {
     await enqueueMessage(SID, '<walnut-message kind="notification" from="Walnut" outcome="status">\nA held notice.\n</walnut-message>', { id: 'qm-n1', sentBy: 'agent' })
     await enqueueMessage(SID, 'A peer note.', { id: 'qm-n2', sentBy: 'agent' })
     await enqueueMessage(SID, WORDS, { id: 'qm-p1', sentBy: 'person' })
-    await enqueueMessage(SID, 'And the hosted code?', { id: 'qm-p2', sentBy: 'person' })
+    await enqueueMessage(SID, 'And the shelf labels?', { id: 'qm-p2', sentBy: 'person' })
     const batch = await markProcessing(SID)
     expect(batch.map((m) => m.id)).toEqual(['qm-p1', 'qm-p2', 'qm-n1', 'qm-n2'])
   })

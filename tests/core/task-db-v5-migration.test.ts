@@ -154,7 +154,7 @@ function buildStandardFixture(): void {
         title: '.metadata_category',
         category: 'Work',
         project: '.metadata_category',
-        description: 'default_host: workbox\n',
+        description: 'default_host: box-one\n',
       },
     ],
     [
@@ -254,7 +254,7 @@ describe('promoteLegacyGroup', () => {
 describe('migration ⇔ pull routing parity', () => {
   const cases: Array<{ category: string; project: string; list: string }> = [
     // Shapes that can resurrect 'Quick Start' / 'Inbox' if the two routes disagree.
-    { category: 'Passion', project: 'Quick Start', list: 'Passion / Quick Start' },
+    { category: 'Garden', project: 'Quick Start', list: 'Garden / Quick Start' },
     { category: 'Inbox', project: 'Quick Start', list: 'Inbox / Quick Start' },
     { category: 'Inbox', project: 'Inbox', list: 'Inbox' },
     { category: 'Work', project: 'quick start', list: 'Work / quick start' },
@@ -448,8 +448,8 @@ describe('task-db v5 migration', () => {
     // Project-level sentinel → the project it belonged to.
     expect(projects.get('Marina')!.meta.default_cwd).toBe('/tmp/marina');
     // Category-level sentinel → every project that category contributed to.
-    expect(projects.get('Marina')!.meta.default_host).toBe('workbox');
-    expect(projects.get('Work')!.meta.default_host).toBe('workbox');
+    expect(projects.get('Marina')!.meta.default_host).toBe('box-one');
+    expect(projects.get('Work')!.meta.default_host).toBe('box-one');
     // …and nothing else.
     expect(projects.get('Acme')!.meta.default_host).toBeUndefined();
   });

@@ -82,7 +82,7 @@ describe('the state is the phase', () => {
 describe('the words say why', () => {
   it('a handed-back task names what the user must do: the letter, the choice, the failure, its ask, else its turn', () => {
     const base = { phase: 'NEED_ACTION', hasSession: true, processStatus: 'idle' }
-    expect(deriveUserStatus({ ...base, openLetter: 'Approve the quota raise' }, NOW)).toMatchObject({ source: 'letter', ask: 'Approve the quota raise' })
+    expect(deriveUserStatus({ ...base, openLetter: 'Approve the seed list' }, NOW)).toMatchObject({ source: 'letter', ask: 'Approve the seed list' })
     expect(deriveUserStatus({ ...base, openChoice: 'Raise the quota?' }, NOW)).toMatchObject({ source: 'choice', ask: 'Raise the quota?' })
     expect(deriveUserStatus({ ...base, processStatus: 'error', errorMessage: 'auth expired' }, NOW)).toMatchObject({ source: 'error', ask: expect.stringContaining('auth expired') })
     expect(deriveUserStatus({ ...base, report: report({ state: 'needs', ask: 'Approve a real iPhone test?', now: 'Fix is live.' }) }, NOW))
@@ -112,7 +112,7 @@ describe('the words say why', () => {
     expect(deriveUserStatus({ ...base, phaseChangedAt: ago(10_000), report: report({ state: 'done', at: ago(20 * 60_000) }) }, NOW))
       .toMatchObject({ state: 'read', toRead: 'turn' })
     // What does need the user still does, report pending or not.
-    expect(deriveUserStatus({ ...base, reportPending: true, openLetter: 'Approve the quota raise' }, NOW)).toMatchObject({ state: 'needs', source: 'letter' })
+    expect(deriveUserStatus({ ...base, reportPending: true, openLetter: 'Approve the seed list' }, NOW)).toMatchObject({ state: 'needs', source: 'letter' })
     expect(deriveUserStatus({ ...base, reportPending: true, openChoice: 'Raise the quota?' }, NOW)).toMatchObject({ state: 'needs', source: 'choice' })
     expect(deriveUserStatus({ ...base, reportPending: true, pendingPermissionTool: 'AskUserQuestion' }, NOW)).toMatchObject({ state: 'needs', source: 'prompt' })
     expect(deriveUserStatus({ ...base, reportPending: true, processStatus: 'error', errorMessage: 'auth expired' }, NOW)).toMatchObject({ state: 'needs', source: 'error' })
@@ -130,12 +130,12 @@ describe('the words say why', () => {
     expect(deriveUserStatus({ ...base, personSpokeAt: ago(10 * 60_000), report: report({ state: 'needs', ask: 'Pick A or B?', at: ago(30 * 60_000) }) }, NOW)).toMatchObject({ kind: 'lead' })
     // Its own current report, a letter, a failed session: still the user's.
     expect(deriveUserStatus({ ...base, report: report({ state: 'needs', ask: 'Pick A or B?' }) }, NOW)).toMatchObject({ state: 'needs', ask: 'Pick A or B?' })
-    expect(deriveUserStatus({ ...base, openLetter: 'Approve the quota raise' }, NOW)).toMatchObject({ state: 'needs', source: 'letter' })
-    // A failed session is its lead's to retry (2026-11-09), unless only the user can fix the error.
+    expect(deriveUserStatus({ ...base, openLetter: 'Approve the seed list' }, NOW)).toMatchObject({ state: 'needs', source: 'letter' })
+    // A failed session is its lead's to retry, unless only the user can fix the error.
     expect(deriveUserStatus({ ...base, processStatus: 'error' }, NOW)).toMatchObject({ state: 'waiting', kind: 'lead', waitingOn: expect.stringContaining('Its lead, to retry it') })
     expect(deriveUserStatus({ ...base, processStatus: 'error', errorMessage: 'API Error: 401 invalid api key' }, NOW)).toMatchObject({ state: 'needs', source: 'error' })
-    // A credential fetch the network broke is its lead's too, never the user's (2026-11-19: DNS down).
-    expect(deriveUserStatus({ ...base, processStatus: 'error', errorMessage: 'API Error: 502 could not fetch AWS credentials for managed-profile: CredentialRetrievalError: dns error: failed to lookup address information: nodename nor servname provided, or not known' }, NOW))
+    // A credential fetch the network broke (a DNS failure) is its lead's too, never the user's.
+    expect(deriveUserStatus({ ...base, processStatus: 'error', errorMessage: 'API Error: 502 could not fetch AWS credentials for example-profile: CredentialRetrievalError: dns error: failed to lookup address information: nodename nor servname provided, or not known' }, NOW))
       .toMatchObject({ state: 'waiting', kind: 'lead', waitingOn: expect.stringContaining('Its lead, to retry it') })
     // No lead: its turn is there for the user to read, with nothing asked.
     expect(deriveUserStatus({ ...base, hasLeader: false }, NOW)).toMatchObject({ state: 'read', toRead: 'turn' })

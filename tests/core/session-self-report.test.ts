@@ -67,18 +67,18 @@ describe('extractField', () => {
   });
 
   it('accepts a BARE label line (no colon) with the content on the next line', () => {
-    // The shape real reports arrive in when a session treats the label as a
-    // heading. The colon-only grammar read this as a missing section, and since
-    // the summary is the first label, the whole report was logged UNPARSEABLE.
-    const bare = 'EXEC_SUMMARY\nOnboarded two deprecation campaigns into the tracker.\n'
+    // A session may treat the label as a heading. A colon-only grammar reads
+    // this as a missing section, and since the summary is the first label, the
+    // whole report is then logged UNPARSEABLE.
+    const bare = 'EXEC_SUMMARY\nAdded two seed lists to the garden planner.\n'
       + 'USER_REQUEST: unchanged';
     expect(extractField(bare, 'EXEC_SUMMARY'))
-      .toBe('Onboarded two deprecation campaigns into the tracker.');
+      .toBe('Added two seed lists to the garden planner.');
     expect(extractField(bare, 'USER_REQUEST')).toBe('unchanged');
   });
 
   it('a labelled line with nothing after it reads as empty, whatever follows', () => {
-    // A status answer with an empty FOR_USER_ASK_NEW line read the next line as its value.
+    // An empty FOR_USER_ASK_NEW line must not take the next line as its value.
     for (const gap of ['\n', '\r\n', '\n\n', '  \n  ']) {
       const answer = `FOR_USER_ASK_NEW:${gap}FOR_USER_ASK_SAME: abcd1234-5678\nFOR_USER_NOW: sowing`;
       expect(extractField(answer, 'FOR_USER_ASK_NEW')).toBe('');
@@ -167,16 +167,16 @@ describe('parseSectionAnswer', () => {
   });
 
   it('accepts EXEC_SUMMARY as a bare heading and the prose spelling of the label', () => {
-    const bare = 'EXEC_SUMMARY\nOnboarded two deprecation campaigns into the tracker.\n'
+    const bare = 'EXEC_SUMMARY\nAdded two seed lists to the garden planner.\n'
       + 'WORK_LOG: append: filed the follow-ups.';
     expect(parseSectionAnswer(bare, 'Executive Summary'))
-      .toEqual({ kind: 'rewrite', text: 'Onboarded two deprecation campaigns into the tracker.' });
+      .toEqual({ kind: 'rewrite', text: 'Added two seed lists to the garden planner.' });
 
     for (const label of [
       'EXECUTIVE SUMMARY:', 'EXECUTIVE_SUMMARY:', 'Executive Summary:', 'exec summary:', 'EXEC SUMMARY:',
     ]) {
-      expect(parseSectionAnswer(`${label} Two campaigns are tracked.`, 'Executive Summary'))
-        .toEqual({ kind: 'rewrite', text: 'Two campaigns are tracked.' });
+      expect(parseSectionAnswer(`${label} Two seed lists are planned.`, 'Executive Summary'))
+        .toEqual({ kind: 'rewrite', text: 'Two seed lists are planned.' });
     }
     expect(parseSectionAnswer('EXECUTIVE SUMMARY: unchanged', 'Executive Summary'))
       .toEqual({ kind: 'unchanged' });
@@ -189,9 +189,9 @@ describe('parseSectionAnswer', () => {
   });
 
   it('the accepted variants are an EXPLICIT list, not a loose heading parser', () => {
-    expect(parseSectionAnswer('SUMMARY: Two campaigns are tracked.', 'Executive Summary'))
+    expect(parseSectionAnswer('SUMMARY: Two seed lists are planned.', 'Executive Summary'))
       .toEqual({ kind: 'none' });
-    expect(parseSectionAnswer('OVERVIEW\nTwo campaigns are tracked.', 'Executive Summary'))
+    expect(parseSectionAnswer('OVERVIEW\nTwo seed lists are planned.', 'Executive Summary'))
       .toEqual({ kind: 'none' });
     // …and they belong to the ONE section that names them: no other label gains
     // spellings it never had.

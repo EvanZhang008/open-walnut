@@ -124,7 +124,7 @@ describe('toggleComplete', () => {
 
 describe('project field is stored verbatim', () => {
   it('rejects a " / " name instead of splitting it', async () => {
-    await expect(addTask({ title: 'No parse', project: 'idea / work idea' }))
+    await expect(addTask({ title: 'No parse', project: 'garden / seed list' }))
       .rejects.toThrow(/path separators/);
   });
 
@@ -201,13 +201,13 @@ describe('completing a parent with open subtasks', () => {
   });
 
   it('a parent with a Unicode title and many open children completes', async () => {
-    // Test data: a CJK title (escaped) like the real recurring-digest worker.
-    const { task: parent } = await addTask({ title: '\u6bcf\u65e5\u6458\u8981 leader' });
-    for (let i = 0; i < 12; i++) await addTask({ title: `Worker ${i}`, parent_task_id: parent.id });
+    // Test data: a CJK title (escaped), so completion is covered for non-ASCII text.
+    const { task: parent } = await addTask({ title: '\u6d47\u82b1\u6e05\u5355 garden' });
+    for (let i = 0; i < 10; i++) await addTask({ title: `Bed ${i}`, parent_task_id: parent.id });
 
     const { task: completed } = await completeTask(parent.id);
     expect(completed.phase).toBe('COMPLETE');
-    expect((await getChildTasks(parent.id)).filter((t) => t.phase !== 'COMPLETE')).toHaveLength(12);
+    expect((await getChildTasks(parent.id)).filter((t) => t.phase !== 'COMPLETE')).toHaveLength(10);
   });
 
   it('allows completing a task with no children', async () => {

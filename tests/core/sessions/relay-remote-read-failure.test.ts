@@ -2,14 +2,12 @@
  * A relayed read of a host that cannot be reached is the host's condition, not a
  * relay fault.
  *
- * 2026-10-22: the phone (through the cloud companion) opened a session on a host
- * whose SSH proxy login had expired. The primary's `transcript` relay logged
- * "session control relay failed" at error, so a card came up three times. The
- * reader had already written the host's LABEL into the error ("Remote read
- * failed (New big devbox): Connection to New big devbox failed 0s ago"), and a
- * label with spaces named no host, so the card had no `host:` cause and no
- * recovery key, and nothing could ever retire it. The primary's own transcript
- * route answers the same failure with a 503 and no card.
+ * The `transcript` relay must not log "session control relay failed" at error
+ * when the host's SSH proxy login is expired, because each such log raises a card.
+ * The reader writes the host's LABEL into the error message, and a label with
+ * spaces names no host, so a card made from the message alone has no `host:`
+ * cause and no recovery key, and nothing can retire it. The relay answers as the
+ * primary's own transcript route does: a 503 and no card.
  *
  * Real: session-file-reader's remote read error path, the session tracker, the
  * transcript builder, the control relay, the host display name from config.
@@ -23,8 +21,8 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-relay-remote-read'))
 
-const REMOTE = 'devbox'
-const LABEL = 'New big devbox'
+const REMOTE = 'box-one'
+const LABEL = 'Spare garden box'
 const remote = vi.hoisted(() => ({ fail: null as Error | null, content: '', boundDelayMs: 0 }))
 
 vi.mock('../../../src/core/daemon-file-reader.js', async () => {
@@ -71,16 +69,16 @@ import { activityRef } from '../../../src/core/activity-detail.js'
 import { resetFinalAnswersForTest } from '../../../src/core/hosts/repeat-answers.js'
 import { log } from '../../../src/logging/index.js'
 
-/** The pool's failure-cache wording, alias form (daemon-connection.ts), as the 2026-10-22 card carried it. */
+/** The pool's failure-cache wording, alias form (daemon-connection.ts). */
 const PROXY_LOGIN_EXPIRED = `Connection to ${REMOTE} failed 0s ago: Error: the SSH proxy refused the connection [walnut-ssh-evidence: proxy-login (the SSH proxy says its own login is invalid or expired)]`
 const SLOW_READ = 'Session file read timeout (no data for 30s)'
 const SID = '5a1e6c0d-2b7e-4f3a-9c51-7d2e8f0a1b2c'
-const CWD = '/home/tester/marina'
+const CWD = '/home/tester/garden'
 
 const line = (o: unknown) => JSON.stringify(o)
 const JSONL = [
-  line({ type: 'user', uuid: 'u1', parentUuid: null, timestamp: '2026-10-22T15:00:00.000Z', message: { role: 'user', content: 'Check the build.' } }),
-  line({ type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: '2026-10-22T15:00:05.000Z', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'The build is green.' }] } }),
+  line({ type: 'user', uuid: 'u1', parentUuid: null, timestamp: '2026-01-01T10:00:00.000Z', message: { role: 'user', content: 'Check the build.' } }),
+  line({ type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: '2026-01-01T10:00:05.000Z', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'The build is green.' }] } }),
 ].join('\n') + '\n'
 
 type Relay = { ok: true; result: { messages: Array<{ text?: string }> } } | { ok: false; error: string; errorKind: string }
@@ -94,7 +92,7 @@ const relayWarns = () => warn.mock.calls.filter(([m]) => m === 'session control 
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
-  await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `hosts:\n  ${REMOTE}:\n    hostname: devbox.example.test\n    label: ${LABEL}\n`)
+  await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `hosts:\n  ${REMOTE}:\n    hostname: box-one.example.test\n    label: ${LABEL}\n`)
   await createSessionRecord(SID, '', '', CWD, { title: 'Remote session', host: REMOTE, initialProcessStatus: 'idle' })
 })
 

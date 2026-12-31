@@ -4,8 +4,8 @@
  * - A row's line uuid is fixed by the write that first marks it, persisted with
  *   it, and kept across a server restart (loadQueue), so a redelivery goes out
  *   under the same uuid and alone: rows that went out in a line never merge
- *   with rows that did not (the r1 restart path merged them under a NEW uuid,
- *   and the CLI ran the first message twice).
+ *   with rows that did not (merging them under a NEW uuid would make the CLI
+ *   run the first message twice).
  * - `removeTaken` removes rows the CLI reported taking, whatever their state.
  * - `revertIfQueued` / `parkIfQueued` never re-insert a row that is gone: a
  *   missing row is one the CLI already took.
@@ -365,7 +365,7 @@ describe('rows whose line may be in a CLI', () => {
   const PHONE = 'qm-mobile-0a1b2c3d4e5f';
   /** A phone message whose line a Stop cancelled: removed, and left queued as a parked copy. */
   async function parkedCopy() {
-    await enqueueMessage(SID, 'said on a walk', { id: PHONE, sentBy: 'person' });
+    await enqueueMessage(SID, 'queued on the phone', { id: PHONE, sentBy: 'person' });
     const batch = await markProcessing(SID);
     await removeTaken(SID, [PHONE], { ran: false, rows: batch, keepParked: { ids: new Set([PHONE]), reason: STOP_PARKED_REASON } });
     const [copy] = await getQueue(SID);
@@ -414,7 +414,7 @@ describe('rows whose line may be in a CLI', () => {
 
   it('a copy beside a web row sent again under its id: started, then answered, and the phone row leaves the queue', async () => {
     await enqueueMessage(SID, 'typed on the web', { id: 'qm-web-1', sentBy: 'person' });
-    await enqueueMessage(SID, 'said on a walk', { id: PHONE, sentBy: 'person' });
+    await enqueueMessage(SID, 'queued on the phone', { id: PHONE, sentBy: 'person' });
     const batch = await markProcessing(SID);
     expect(new Set(batch.map((r) => r.lineUuid)).size).toBe(1);
     await removeTaken(SID, batch.map((r) => r.id), { ran: false, rows: batch, keepParked: { ids: new Set([PHONE]), reason: STOP_PARKED_REASON } });

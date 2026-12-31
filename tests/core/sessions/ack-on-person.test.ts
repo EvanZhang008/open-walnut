@@ -85,7 +85,7 @@ describe('at the Stop hook', () => {
   })
 
   it('reads only what came after his line: an earlier reply to a notice is not his answer', async () => {
-    notePersonRow('qm-mobile-3', 'And the hosted code?')
+    notePersonRow('qm-mobile-3', 'And the shelf labels?')
     await delivered(['qm-mobile-3'], 4)
     await took(['qm-peer-2'])
     says('The build passed.', 'msg_a')
@@ -203,17 +203,17 @@ describe('at the turn end', () => {
   })
 })
 
-describe('every message of his is judged by the turn that took it', () => {
+describe('every message of a person is judged by the turn that took it', () => {
   it('a second message the CLI holds for the next turn is judged there, after the first turn is judged', async () => {
-    notePersonRow('qm-mobile-p1', 'Which account is it?')
-    notePersonRow('qm-mobile-p2', 'And is it computed before the send?')
+    notePersonRow('qm-mobile-p1', 'Which seed list is it?')
+    notePersonRow('qm-mobile-p2', 'And is it sorted before the planting?')
     await delivered(['qm-mobile-p1'], 10)
     await took(['qm-mobile-p1'])
     // P2 is written while turn 10 runs (reported with that turn's generation); the CLI keeps it for turn 11.
     await delivered(['qm-mobile-p2'], 10)
-    says('It is the gamma account.', 'msg_p1')
+    says('It is the spring seed list.', 'msg_p1')
     expect(await ackOnPersonAtStop(SID)).toBeNull()
-    await result('It is the gamma account.', { turnGen: 10 })
+    await result('It is the spring seed list.', { turnGen: 10 })
     expect(sent).toHaveLength(0)
     expect(_personRowsForTest(SID)).toEqual(['qm-mobile-p2'])
     // Turn 11 takes P2 and ends on the line alone: held at its stop, and asked at its end.
@@ -222,20 +222,20 @@ describe('every message of his is judged by the turn that took it', () => {
     expect((await ackOnPersonAtStop(SID))?.rows).toEqual(['qm-mobile-p2'])
     await result(NO_ACTION_TAG, { turnGen: 11 })
     expect(sent).toHaveLength(1)
-    expect(sent[0]!.text).toContain('And is it computed before the send?')
-    expect(sent[0]!.text).not.toContain('Which account is it?')
+    expect(sent[0]!.text).toContain('And is it sorted before the planting?')
+    expect(sent[0]!.text).not.toContain('Which seed list is it?')
     expect(_personRowsForTest(SID)).toEqual([])
   })
 
   it('a line taken while the ended turn is still being judged belongs to the next turn', async () => {
-    notePersonRow('qm-mobile-i1', 'Which account is it?')
-    notePersonRow('qm-mobile-i2', 'And the hosted code?')
+    notePersonRow('qm-mobile-i1', 'Which seed list is it?')
+    notePersonRow('qm-mobile-i2', 'And the shelf labels?')
     await delivered(['qm-mobile-i1'], 20)
     await took(['qm-mobile-i1'])
     await delivered(['qm-mobile-i2'], 20)
-    says('It is the gamma account.', 'msg_i1')
+    says('It is the spring seed list.', 'msg_i1')
     // Turn 20's result is handled; before its judging settles, turn 21 takes the second line.
-    const ending = result('It is the gamma account.', { turnGen: 20 })
+    const ending = result('It is the spring seed list.', { turnGen: 20 })
     await took(['qm-mobile-i2'])
     await ending
     expect(sent).toHaveLength(0)
@@ -243,7 +243,7 @@ describe('every message of his is judged by the turn that took it', () => {
     says(NO_ACTION_TAG, 'msg_i2')
     await result(NO_ACTION_TAG, { turnGen: 21 })
     expect(sent).toHaveLength(1)
-    expect(sent[0]!.text).toContain('And the hosted code?')
+    expect(sent[0]!.text).toContain('And the shelf labels?')
   })
 
   it('two results for one turn ask him to be answered once', async () => {

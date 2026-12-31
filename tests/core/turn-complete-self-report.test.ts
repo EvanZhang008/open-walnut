@@ -1,7 +1,7 @@
 /**
  * Integration test for the turn-complete summary flow (session self-report).
  *
- * 2026-07-18 redesign: the task NOTE is the single living document (canonical sections:
+ * The task NOTE is the single living document (canonical sections:
  * Executive Summary / User Request / Context / Progress / Work Log). The session answers
  * per-section (unchanged | append | content); code assembles + persists the NOTE,
  * derives the short task.summary from Executive Summary, and decides notify via
@@ -297,7 +297,7 @@ describe('turn-complete self-report (guards)', () => {
 
   it('runTriage retries a missed CAS and preserves the concurrent edit', async () => {
     await updateNote(taskId, BASE_NOTE);
-    const concurrentLine = 'Human edit: preserve rollout ticket TASK-427.';
+    const concurrentLine = 'Human edit: preserve seed list T-100001.';
     const originalCompareAndSet = taskManager.compareAndSetNote;
     const cas = vi.spyOn(taskManager, 'compareAndSetNote')
       .mockImplementation(async (...args) => {
@@ -561,7 +561,7 @@ USER_INTENT: autonomous`;
     const before = await seed();
     const keep = vi.spyOn(nodeMemory, 'keepNoteLinesLeftOut').mockRejectedValue(new Error('disk full'));
     // Over the budget every rewritten section loses lines; References is new and loses none.
-    registerFakeSession(SID_OK, async () => REORGANIZE.replace('RECAP:', 'REFERENCES: - DOCK-7 — Fork title fallback — the ticket behind this task\nRECAP:'));
+    registerFakeSession(SID_OK, async () => REORGANIZE.replace('RECAP:', 'REFERENCES: - T-100002 — Shelf label fallback — the card behind this task\nRECAP:'));
 
     await runTriage(makePayload(SID_OK));
 
@@ -569,7 +569,7 @@ USER_INTENT: autonomous`;
     const was = parseNoteSections(before).sections;
     const now = parseNoteSections((await getTask(taskId)).note ?? '');
     for (const s of ['Executive Summary', 'Progress', 'Work Log'] as const) expect(now.sections[s]).toBe(was[s]);
-    expect(now.sections.References).toBe('- DOCK-7 — Fork title fallback — the ticket behind this task');
+    expect(now.sections.References).toBe('- T-100002 — Shelf label fallback — the card behind this task');
     expect(now.entries).toBe(splitNote(before).entries);
   });
 

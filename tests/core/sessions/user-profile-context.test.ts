@@ -1,8 +1,8 @@
 /**
  * The user's profile and standing rules (memory/USER.md) in every task session's
- * Walnut context (user-profile-context.ts). 2026-10-28: rules Main recorded there
- * reached only the Personal AI's persona, so the user repeated one to another
- * session. Every task session reads them now, and a running one hears an edit.
+ * Walnut context (user-profile-context.ts). Rules recorded there must reach more than
+ * the Personal AI's persona, so that no rule has to be repeated to each session:
+ * every task session reads them, and a running one hears an edit.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -11,8 +11,8 @@ import { randomUUID } from 'node:crypto'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-user-profile-context'))
 // Each session prompt starts a background fleet read (hosts/fleet-prompt.ts) that opens the session
-// store whenever it gets there; one landing while beforeEach wiped the data home failed that store's
-// open for the rest of this file (2026-11-06, 3 of 4 batch runs). Off here: this file has no hosts.
+// store whenever it gets there; one landing while beforeEach wipes the data home fails that store's
+// open for the rest of this file. Off here: this file has no hosts.
 process.env.WALNUT_FLEET_PROMPT_REFRESH = '0'
 import { WALNUT_HOME, USER_FILE } from '../../../src/constants.js'
 import { addTask } from '../../../src/core/task-manager.js'
@@ -30,8 +30,8 @@ import { LEGACY_TAG, versionedBlocks } from '../../helpers/versioned-block.js'
 // The file as the memory store writes it: frontmatter, the title, then "## " sections.
 const PREAMBLE = '---\nname: User Profile\ndescription: >\n  Who the user is.\n---\n\n# USER.md \u2014 User Profile\n'
 const doc = (...parts: string[]) => `${PREAMBLE}\n${parts.join('\n\n')}\n`
-const IDENTITY = '## Identity\n\nAvery, a software engineer.'
-const RULES = '## Standing rules\n\n- Private repo keys are not a leak.\n- Reply in short sentences.'
+const IDENTITY = '## Identity\n\nAlice, a rooftop gardener.'
+const RULES = '## Standing rules\n\n- Garden shed labels are always blue.\n- Reply in short sentences.'
 /** A section every version keeps, so a small change is told as a change (a block whole is sent when it is shorter). */
 const KEPT = `## Habits\n\n${Array.from({ length: 12 }, (_, i) => `- Habit ${i + 1}, the same in every version of the file.`).join('\n')}`
 
@@ -166,9 +166,9 @@ describe('every task session', () => {
       const { task } = await addTask(r)
       const prompt = (await buildSessionContext(task.id)).systemPrompt
       // The whole prompt read as the diff reads it: the rule is a line of the profile's block.
-      expect(parseInstructions(prompt).blocks.get('user-profile')?.words, r.title).toContain('- Private repo keys are not a leak.')
+      expect(parseInstructions(prompt).blocks.get('user-profile')?.words, r.title).toContain('- Garden shed labels are always blue.')
       expect(prompt, r.title).toContain('from memory/USER.md')
-      expect(defaultInstructions(task), r.title).toContain('Private repo keys are not a leak.')
+      expect(defaultInstructions(task), r.title).toContain('Garden shed labels are always blue.')
     }
     expect((await buildSessionContext('')).systemPrompt).not.toContain('memory/USER.md')
   })
@@ -192,18 +192,18 @@ describe('every task session', () => {
     await writeUser(doc(IDENTITY, RULES, KEPT))
     const added = (await instructionNoticeForSession(sid))!.text
     expect(added).toContain('Walnut changed your default instructions')
-    expect(added).toMatch(/\nNew:\n(?:[^\n]+\n)*- Private repo keys are not a leak\./)
+    expect(added).toMatch(/\nNew:\n(?:[^\n]+\n)*- Garden shed labels are always blue\./)
     expect(added).toMatch(/Only what changed since the version you hold \(v[0-9a-f]{8}\) is below, up to the next blank line, as version v[0-9a-f]{8};/)
-    // 2026-10-30: a one-line save re-sent the whole 4.9 KB profile. A kept line is not told again.
-    expect(added).not.toContain('Avery')
+    // A one-line save must not send the whole profile again: a kept line is not told again.
+    expect(added).not.toContain('Alice')
     expect(added).not.toContain('They replace every earlier version')
     // The session takes that line: told.
-    expect(await deliver(sid, 'Next step')).toContain('Private repo keys are not a leak.')
+    expect(await deliver(sid, 'Next step')).toContain('Garden shed labels are always blue.')
 
     await pastGap(sid)
     await writeUser(doc(RULES, KEPT))
     const removed = (await instructionNoticeForSession(sid))!.text
-    expect(removed).toMatch(/Removed, no longer in force:\n- ## Identity\n- Avery, a software engineer\./)
+    expect(removed).toMatch(/Removed, no longer in force:\n- ## Identity\n- Alice, a rooftop gardener\./)
     expect(removed).not.toContain('Reply in short sentences')
     // Under its own heading, not under the charter's last one.
     expect(removed).toContain('## Your user')
@@ -219,7 +219,7 @@ describe('every task session', () => {
     const whole = (await instructionNoticeForSession(sid))!.text
     expect(whole).toContain('They replace every earlier version')
     const [block] = versionedBlocks(whole)
-    expect(block?.lines).toEqual(['## Identity', 'Avery, a software engineer.', '## Standing rules', '- Private repo keys are not a leak.', '- Reply in short sentences.'])
+    expect(block?.lines).toEqual(['## Identity', 'Alice, a rooftop gardener.', '## Standing rules', '- Garden shed labels are always blue.', '- Reply in short sentences.'])
   })
 
   it('hears an undo and an emptied file too, each told once', async () => {
@@ -234,20 +234,20 @@ describe('every task session', () => {
       return m.startsWith('<walnut-message') ? m : null
     }
     await writeUser(doc(IDENTITY, RULES, KEPT))
-    expect(await tell()).toContain('Private repo keys are not a leak.')
+    expect(await tell()).toContain('Garden shed labels are always blue.')
     expect(await tell()).toBeNull()
     // Back to the spawn-time words: the added rules are named as removed, the kept one is not repeated.
     await pastGap(sid)
     await writeUser(doc(IDENTITY, KEPT))
     const undo = (await tell())!
-    expect(undo).toMatch(/Removed, no longer in force:\n- ## Standing rules\n- Private repo keys are not a leak\./)
-    expect(undo).not.toContain('Avery')
+    expect(undo).toMatch(/Removed, no longer in force:\n- ## Standing rules\n- Garden shed labels are always blue\./)
+    expect(undo).not.toContain('Alice')
     expect(await tell()).toBeNull()
     await pastGap(sid)
     await writeUser(PREAMBLE)
     const emptied = (await tell())!
     expect(emptied).toContain('none are recorded now, so no earlier version of them applies')
-    expect(emptied).toMatch(/none of its lines apply any more:\n- ## Identity\n- Avery, a software engineer\./)
+    expect(emptied).toMatch(/none of its lines apply any more:\n- ## Identity\n- Alice, a rooftop gardener\./)
     expect(await tell()).toBeNull()
   })
 
@@ -301,9 +301,9 @@ describe('the Personal AI persona of an ask', () => {
     expect(await buildLaneMemoryContext(WALNUT_HOME)).toContain('### User profile (memory/USER.md)')
     const native = await buildLaneMemoryContext(WALNUT_HOME, { omitUser: true })
     expect(native).not.toContain('memory/USER.md')
-    expect(native).not.toContain('Avery')
+    expect(native).not.toContain('Alice')
     const config = await getConfig()
-    expect((await buildLaneProfile(config, 'general')).profile.systemPrompt).toContain('Avery')
-    expect((await buildLaneProfile(config, 'general', { userInSessionContext: true })).profile.systemPrompt).not.toContain('Avery')
+    expect((await buildLaneProfile(config, 'general')).profile.systemPrompt).toContain('Alice')
+    expect((await buildLaneProfile(config, 'general', { userInSessionContext: true })).profile.systemPrompt).not.toContain('Alice')
   })
 })

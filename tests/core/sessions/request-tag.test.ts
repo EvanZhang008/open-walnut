@@ -42,7 +42,7 @@ describe('session.tag_requests', () => {
   it('the task\'s project rides beside the tag, percent-encoded; the Inbox sends none', () => {
     expect(withRequestTagHeaders(undefined, 't1', 'Walnut')).toBe(`${REQUEST_TAG_HEADER}: t1\n${REQUEST_PROJECT_HEADER}: Walnut`)
     // A space, a colon, a newline and non-ASCII letters ride one header line and decode back.
-    for (const name of ['Walnut-Idea', 'Home Lab', 'a: b\nc', '\u6838\u6843 \u00e9t\u00e9']) {
+    for (const name of ['Walnut-Shed', 'Home Lab', 'a: b\nc', '\u6838\u6843 \u00e9t\u00e9']) {
       const line = withRequestTagHeaders(undefined, 't1', name).split('\n')[1]
       expect(line).toMatch(/^x-walnut-project: [A-Za-z0-9%._~!*'()-]+$/)
       expect(decodeURIComponent(line.slice(`${REQUEST_PROJECT_HEADER}: `.length))).toBe(name)
@@ -58,9 +58,9 @@ describe('session.tag_requests', () => {
   })
 
   it('Codex: the provider the threads go to carries the header, its own headers kept', () => {
-    const tagged = resolveCodexEngine(PROVIDER, undefined, { tag: { session: 't1', project: 'Walnut Idea' } }).baseConfig as Record<string, any>
+    const tagged = resolveCodexEngine(PROVIDER, undefined, { tag: { session: 't1', project: 'Walnut Shed' } }).baseConfig as Record<string, any>
     expect(tagged.model_provider).toBe('local-proxy')
-    expect(tagged.model_providers['local-proxy'].http_headers).toEqual({ [REQUEST_TAG_HEADER]: 't1', [REQUEST_PROJECT_HEADER]: 'Walnut%20Idea' })
+    expect(tagged.model_providers['local-proxy'].http_headers).toEqual({ [REQUEST_TAG_HEADER]: 't1', [REQUEST_PROJECT_HEADER]: 'Walnut%20Shed' })
     const untagged = resolveCodexEngine(PROVIDER, undefined).baseConfig as Record<string, any>
     expect(untagged.model_providers['local-proxy'].http_headers).toBeUndefined()
     // A provider of the user's own CODEX_CONFIG is tagged too, with its headers kept.

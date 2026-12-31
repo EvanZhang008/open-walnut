@@ -107,20 +107,20 @@ describe('callSessions', () => {
   it('keeps back-to-back calls apart and joins the records of one call', () => {
     const at = (m: number, sec = 0) => m * MIN + sec * 1_000
     const sessions = callSessions([
-      // Three meetings back to back: the app's assertions split 7 and 5 seconds apart.
-      { app: 'zoom.us', startMs: at(0), endMs: at(45, 29) },
-      { app: 'zoom.us', startMs: at(45, 36), endMs: at(62, 4) },
-      { app: 'zoom.us', startMs: at(62, 9), endMs: at(146) },
+      // Three calls back to back, with gaps of only a few seconds between the app's assertions.
+      { app: 'zoom.us', startMs: at(0), endMs: at(30) },
+      { app: 'zoom.us', startMs: at(30, 7), endMs: at(60) },
+      { app: 'zoom.us', startMs: at(60, 5), endMs: at(90) },
       // The live sampler's record of the first call: its start a second off, persisted twice.
       { app: 'zoom.us', startMs: at(0, 1), endMs: at(20) },
-      { app: 'zoom.us', startMs: at(0, 1), endMs: at(45, 30) },
+      { app: 'zoom.us', startMs: at(0, 1), endMs: at(30, 1) },
       { app: 'FaceTime', startMs: at(10), endMs: at(11) },
     ])
     expect(sessions).toEqual([
-      { app: 'zoom.us', startMs: at(0), endMs: at(45, 30) },
+      { app: 'zoom.us', startMs: at(0), endMs: at(30, 1) },
       { app: 'FaceTime', startMs: at(10), endMs: at(11) },
-      { app: 'zoom.us', startMs: at(45, 36), endMs: at(62, 4) },
-      { app: 'zoom.us', startMs: at(62, 9), endMs: at(146) },
+      { app: 'zoom.us', startMs: at(30, 7), endMs: at(60) },
+      { app: 'zoom.us', startMs: at(60, 5), endMs: at(90) },
     ])
     // mergeCalls welds them into one, which is right for "time on calls" and wrong for "which meeting".
     expect(mergeCalls(sessions).filter((c) => c.app === 'zoom.us')).toHaveLength(1)
@@ -132,8 +132,8 @@ describe('notACallHost', () => {
   const conn = { app: 'Google Chrome', startMs: 0, endMs: 100 * MIN }
   const tab = (from: number, to: number, host?: string, app = 'Google Chrome') => ({ app, startMs: from * MIN, endMs: to * MIN, ...(host ? { host } : {}) })
 
-  it('a game stream in front for most of the connection is not a call, a chat tab glanced at notwithstanding', () => {
-    expect(notACallHost(conn, [tab(0, 3, 'discord.com'), tab(3, 98, 'play.geforcenow.com'), tab(98, 100, 'example.org')], SITES)).toBe('play.geforcenow.com')
+  it('a known real-time streaming site in front for most of the connection is not a call, even with a call site briefly in front', () => {
+    expect(notACallHost(conn, [tab(0, 5, 'meet.google.com'), tab(5, 95, 'play.geforcenow.com'), tab(95, 100, 'example.org')], SITES)).toBe('play.geforcenow.com')
   })
   it('a call joined from its page and then left for a doc is still a call', () => {
     expect(notACallHost(conn, [tab(-1, 2, 'meet.google.com'), tab(2, 90, 'docs.example.org')], SITES)).toBeNull()

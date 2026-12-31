@@ -2,7 +2,7 @@
  * task_move end to end over the real task, session, queue and request stores, with two
  * hosts whose daemons are the real move cores (transfer-pack-core.ts, transfer-core.ts)
  * over two folders of this machine, and real git. Only starting and stopping a CLI is
- * stubbed. The case is 2026-10-31's: a session in a SHARED checkout full of other
+ * stubbed. The case covered: a session in a SHARED checkout full of other
  * agents' uncommitted files, whose task's real work is a clone in its task directory.
  *
  * Pinned: the task keeps its id, its conversation, its open request and its queued
@@ -1311,13 +1311,13 @@ describe('task_move', () => {
       await clearCloud();
 
       // Moved for load, a task's own directory goes only while it holds nothing: a brief written
-      // there and read by a relative path would stay behind (review round 3, Sol).
+      // there and read by a relative path would stay behind.
       macAt(600);
       write(path.join(ownDir, 'brief.md'), 'Read me.\n');
       const kept = { host: '', cwd: ownDir, message: 'Read ./brief.md and do it.' };
       expect(await placeStartByLoad(task, {}, kept, 'claude')).toMatchObject({ host: '', moved: false });
       expect(kept).toMatchObject({ host: '', cwd: ownDir });
-      // For its files too (review round 4, Sol): the files in its own directory would stay.
+      // For its files too: the files in its own directory would stay.
       const forFiles = { host: '', cwd: ownDir, message: 'x' };
       expect(await placeStartByLoad(reviewer, {}, forFiles, 'claude')).toMatchObject({ host: '', moved: false });
       fs.rmSync(path.join(ownDir, 'brief.md'));
@@ -1360,7 +1360,7 @@ describe('task_move', () => {
       expect(carriedLaunch.message).toContain(`${shared}/notes/brief.md is ${dest}/notes/brief.md`);
       await clearCloud();
 
-      // Tracked once, deleted and ignored since, then written again: not in HEAD, left behind (review round 2, Sol).
+      // Tracked once, deleted and ignored since, then written again: not in HEAD, so left behind.
       write(path.join(shared, 'old-brief.md'), 'v1\n');
       git(shared, ['add', 'old-brief.md']);
       git(shared, ['commit', '-q', '-m', 'old brief']);
@@ -1371,7 +1371,7 @@ describe('task_move', () => {
       const reborn = await placeStartByLoad({ ...task, description: `Read ${shared}/old-brief.md.` }, {}, { host: '', cwd: shared, message: 'x' }, 'claude');
       expect(reborn).toMatchObject({ host: '', moved: false });
 
-      // The folder spelled through a symlink: its untracked brief still rides (review round 2, Sol).
+      // The folder spelled through a symlink: its untracked brief still rides.
       const alias = path.join(W.root, 'world', 'mac-alias');
       fs.rmSync(alias, { force: true });
       fs.symlinkSync(shared, alias);
@@ -1381,13 +1381,13 @@ describe('task_move', () => {
       expect(fs.readFileSync(`${dest}/alias-brief.md`, 'utf8')).toBe('through the alias\n');
       await clearCloud();
 
-      // A named file git ignores, or a named folder, would not ride: no move for load (review round 1, Sol).
+      // A named file git ignores, or a named folder, would not ride: no move for load.
       fs.appendFileSync(path.join(shared, '.git', 'info', 'exclude'), 'review-assets/\n');
       write(path.join(shared, 'review-assets', 'brief.md'), 'ignored brief\n');
       for (const left of [`${shared}/review-assets/brief.md`, `${shared}/notes`]) {
         const kept = await placeStartByLoad({ ...task, description: `Read ${left}.` }, {}, { host: '', cwd: shared, message: 'x' }, 'claude');
         expect(kept, left).toMatchObject({ host: '', moved: false });
-        // It names the host that has room and why the work cannot go there (review round 6).
+        // It names the host that has room and why the work cannot go there.
         expect(kept!.reason).toContain(`cloud has room but ${left}, which the task names, would not move with its repository`);
       }
 

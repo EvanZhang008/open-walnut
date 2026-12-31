@@ -1,10 +1,10 @@
 /**
- * Needs you lists and counts only what asks the user (2026-11-18, a VP's reflection: its Brief read
- * "53 more things need you" where about 12 asked him, and a decision due at noon was lost among
- * them). A task with only something to read (To read: a finished result, an answer, a turn that
- * asked nothing) sits under Needs you as ONE count line, never a line of its own and never in a
- * count of asks: in the Brief Walnut writes, in the lists brief_read hands the writer, in the
- * refresh that wakes the writer, in the report letter, on the Org page and on the phone.
+ * Needs you lists and counts only what asks the user: counting tasks that are only to read inflates
+ * the number and hides the real asks among them. A task with only something to read (To read: a
+ * finished result, an answer, a turn that asked nothing) sits under Needs you as ONE count line,
+ * never a line of its own and never in a count of asks: in the Brief Walnut writes, in the lists
+ * brief_read hands the writer, in the refresh that wakes the writer, in the report letter, on the
+ * Org page and on the phone.
  *
  * The ratchets at the end fail when a new place reads Needs you from the section (which holds To
  * read too) or counts the Org page's cards with `.length`, until it says which it means.
@@ -23,7 +23,7 @@ import { buildMorningReport } from '../../../src/core/org/morning-report.js'
 import { askCount, buildChannels, type AlertProbe } from '../../../web/src/components/org/org-channels-model.js'
 import { buildStatusBoard, chipCount, statusBrief, toLookLine } from '../../../web/src/components/board/board-status-model.js'
 
-const NOW = '2026-11-18T10:00:00.000Z'
+const NOW = '2026-01-15T10:00:00.000Z'
 const lead = { id: 'lead-0001', title: 'Garden lead', phase: 'WAITING', status: 'in_progress', org_role: 'lead', project: 'Garden' } as Task
 
 let n = 0
@@ -39,10 +39,10 @@ function task(status: Partial<UserStatus> & { state: UserStatus['state'] }): Tas
 const ask = (words: string) => task({ state: 'needs', source: 'session', ask: words })
 const look = () => task({ state: 'read', source: 'session', toRead: 'turn', waitingOn: 'Its turn ended, nothing asked' })
 
-/** A lead's team the way the reported Brief had it: a few asks among many tasks only to read. */
+/** A lead's team with a few asks among many tasks only to read. */
 function team(asks: number, looks: number): Task[] {
   return [
-    ...Array.from({ length: asks }, (_, i) => ask(`Decide release ${i}`)),
+    ...Array.from({ length: asks }, (_, i) => ask(`Choose seed list ${i}`)),
     ...Array.from({ length: looks }, look),
     task({ state: 'working', now: 'building' }),
   ]

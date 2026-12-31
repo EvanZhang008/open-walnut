@@ -226,7 +226,7 @@ describe('answers_ask with approvals off', () => {
   it('every kind the switch does not settle still needs the user\'s words', async () => {
     for (const kind of APPROVAL_KINDS) {
       if (SWITCH_OFF_SETTLES.has(kind)) continue;
-      const id = await asking(`Pay the ${kind} invoice?`, kind, 'It spends or changes access.');
+      const id = await asking(`Take the ${kind} step for the seed list?`, kind, 'This kind of step needs a yes from the user.');
       const refused = await answer(id);
       expect(refused.status, `${kind}: ${JSON.stringify(refused.body)}`).toBe(409);
       expect(JSON.stringify(refused.body)).toContain('user_words');

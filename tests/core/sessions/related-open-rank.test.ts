@@ -124,11 +124,11 @@ describe('the same subject blocks', () => {
 })
 
 /**
- * Real pairs from a copy of a real board (2026-10-26), renamed. The first group are
- * near-duplicates the first version let through (a short title inside a longer open
- * one, CJK and English); the second must keep passing.
+ * Pairs on an invented product board. The first group are near-duplicates that must
+ * block (a short title inside a longer open one, CJK and English); the second share
+ * only common words and must keep passing.
  */
-describe('regression pairs from a real board', () => {
+describe('regression pairs on a product board', () => {
   const board = productBoard()
   const onBoard = (title: string, description?: string) =>
     rankRelatedOpenTasks({ title, ...(description ? { description } : {}) }, board, { project: 'app' })
@@ -156,7 +156,7 @@ describe('regression pairs from a real board', () => {
 
   it('a short mixed title inside a long one, and a fork of a task with a " \u00b7 Suffix"', () => {
     expect(top('\u72b6\u6001\u548c Board')).toMatch(/Board \u91cd\u65b0\u8bbe\u8ba1/)
-    expect(top('Image check - fork of Shop chat channel catch-up \u00b7 Weekly')).toBe('Shop chat channel catch-up \u00b7 Weekly')
+    expect(top('Image check - fork of Library shelf label check-up \u00b7 Weekly')).toBe('Library shelf label check-up \u00b7 Weekly')
     expect(top('Routine: Weekly LLM cost table')).toBe('Routine: Weekly and monthly LLM cost')
   })
 

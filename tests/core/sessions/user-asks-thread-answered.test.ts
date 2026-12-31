@@ -2,13 +2,11 @@
  * An ask whose message the task's own Threads answered is owed to no one (src/core/sessions/
  * user-asks-threads.ts, user-asks-model.ts owedAsks).
  *
- * 2026-12-07, the Personal VP: from 12-02 every team note said a worker owed the user an answer to
- * an ask about something broken that had not been monitored correctly (filed 12-01 18:27:36Z). The task
- * had answered it on its thread at 18:27:50Z (the card read answered), but its turn-end verdict at
- * 18:27:58Z named the ask owed, the next verdict was never recorded, and its session never ran again:
- * the note repeated the ask for six days and the lead could not clear it.
+ * A turn-end verdict can name an ask owed after its thread already answered it. If no later verdict is
+ * recorded and the session never runs again, the asks file alone keeps the ask owed, and the lead's
+ * note would repeat it with no way to clear it. So readers also consult the task's threads.
  *
- * Replays that record: the lead's note (staleOwedOf) lists nothing; the same ask with the thread
+ * With the thread answered, the lead's note (staleOwedOf) lists nothing; the same ask with the thread
  * still waiting, or held only by "on it", is still listed. Then the matching rule, and the source:
  * every reader of owed asks outside the model passes the task's thread words.
  */
@@ -49,29 +47,29 @@ import { addAsk, applyOwed, emptyUserAsks, NO_THREAD_WORDS, owedAsks, type UserA
 import { sameSend, SAME_MESSAGE_MS, threadWordsOf, type ThreadOfAsks } from '../../../src/core/sessions/user-asks-threads.js'
 import { readUserAsks, staleOwedOf, wakeIdleOwed } from '../../../src/core/sessions/user-asks.js'
 
-const SID = 'sess-wechat-0001'
-const WHY = "why it is broken, not runing and ujust didn't monitor correctly"
-const PING = 'if found issue ping that task to continue,.the goal is to make the send acutlaly works in walnut'
+const SID = 'sess-garden-0001'
+const WHY = 'sample question: which shape is the lighthouse model lamp, and which shape is its base?'
+const PING = 'sample text: a paper boat has a bow, a stern and a sail, and the sail is a folded paper triangle'
 
-/** The asks file as it stood: the first ask judged owed at 18:27:58Z, the second never judged. */
+/** An asks file with two asks: the first judged owed, the second never judged. */
 function askFile(taskId: string): UserAsksFile {
   let f = emptyUserAsks(taskId)
-  f = addAsk(f, { id: 'ua-b86a96b7', at: '2026-12-01T18:27:36.703Z', text: WHY, via: 'chat', sid: SID }).file
-  f = applyOwed(f, ['ua-b86a96b7'], new Set(['ua-b86a96b7']), '2026-12-01T18:27:58.190Z').file
-  return addAsk(f, { id: 'ua-b975d4fd', at: '2026-12-01T18:29:15.434Z', text: PING, via: 'chat', sid: SID }).file
+  f = addAsk(f, { id: 'ua-00000001', at: '2026-12-01T10:00:00.001Z', text: WHY, via: 'chat', sid: SID }).file
+  f = applyOwed(f, ['ua-00000001'], new Set(['ua-00000001']), '2026-12-01T10:00:20.000Z').file
+  return addAsk(f, { id: 'ua-00000002', at: '2026-12-01T10:01:32.000Z', text: PING, via: 'chat', sid: SID }).file
 }
 
-/** Its two threads, each answered under his message (the thread files the message when it is queued). */
+/** Its two threads, each answered under the user's message (the thread files the message when it is queued). */
 function threads(answer: 'real' | 'none' | 'holding'): ThreadOfAsks[] {
   const a = (at: string, text: string) => (answer === 'none' ? {} : { answer: { at, text, ...(answer === 'holding' ? { interim: true, part: true } : {}) } })
   return [
-    { state: answer === 'real' ? 'answered' : 'working', messages: [{ at: '2026-12-01T18:27:36.702Z', text: WHY, sid: SID, ...a('2026-12-01T18:27:50.002Z', 'The cause: the hourly check only read the status ...') }] },
-    { state: answer === 'real' ? 'answered' : 'working', messages: [{ at: '2026-12-01T18:29:07.724Z', text: PING, sid: SID, ...a('2026-12-01T18:29:37.514Z', 'Handed back to the send task ...') }] },
+    { state: answer === 'real' ? 'answered' : 'working', messages: [{ at: '2026-12-01T10:00:00.000Z', text: WHY, sid: SID, ...a('2026-12-01T10:00:15.000Z', 'Sample answer: the lamp is round and the base is square ...') }] },
+    { state: answer === 'real' ? 'answered' : 'working', messages: [{ at: '2026-12-01T10:01:25.000Z', text: PING, sid: SID, ...a('2026-12-01T10:02:00.000Z', 'Sample answer: the sail has three corners ...') }] },
   ]
 }
 
 const base = { org_role: undefined, plugin_only: undefined, phase: 'NEED_ACTION' } as const
-const status = { state: 'read', toRead: 'turn', at: '2026-12-01T18:29:48.036Z', source: 'session' } as never
+const status = { state: 'read', toRead: 'turn', at: '2026-12-01T10:02:10.000Z', source: 'session' } as never
 
 describe('the lead\'s note reads the threads\' answer', () => {
   beforeAll(async () => {
@@ -85,7 +83,7 @@ describe('the lead\'s note reads the threads\' answer', () => {
   })
   afterAll(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
-  it('the 12-01 record: its thread answered the message, so no note lists it, six days on', async () => {
+  it('an ask whose thread answered the message is in no note, though its last verdict says owed', async () => {
     const now = Date.parse('2026-12-07T04:00:00Z')
     const owed = await staleOwedOf([
       { ...base, id: 'task-answered', user_status: status },
@@ -94,22 +92,22 @@ describe('the lead\'s note reads the threads\' answer', () => {
       { ...base, id: 'task-no-threads', user_status: status },
     ], now)
     expect([...owed.keys()].sort()).toEqual(['task-held', 'task-no-threads', 'task-unanswered'])
-    for (const id of ['task-held', 'task-no-threads', 'task-unanswered']) expect(owed.get(id)!.map((a) => a.id)).toEqual(['ua-b86a96b7'])
+    for (const id of ['task-held', 'task-no-threads', 'task-unanswered']) expect(owed.get(id)!.map((a) => a.id)).toEqual(['ua-00000001'])
   })
 
   it('past the week no note lists it, though no write closed it', async () => {
     const tasks = ['task-unanswered', 'task-held', 'task-no-threads'].map((id) => ({ ...base, id, user_status: status }))
-    expect([...(await staleOwedOf(tasks, Date.parse('2026-12-08T18:27:36Z'))).keys()]).toHaveLength(3)
-    expect([...(await staleOwedOf(tasks, Date.parse('2026-12-08T18:27:37Z'))).keys()]).toEqual([])
+    expect([...(await staleOwedOf(tasks, Date.parse('2026-12-08T10:00:00Z'))).keys()]).toHaveLength(3)
+    expect([...(await staleOwedOf(tasks, Date.parse('2026-12-08T10:00:01Z'))).keys()]).toEqual([])
     expect(fs.readFileSync(path.join(WALNUT_HOME, 'user-asks', 'task-no-threads.json'), 'utf8')).not.toContain('expired')
   })
 })
 
-// 2026-12-09: a worker that keeps Threads owed an ask no thread held (its one thread held only his
-// next message, answered). The wake skipped the task as one its threads wake, the thread re-check had
-// no thread to wake it about, and nothing woke the session for seven days.
+// A task that keeps Threads can owe an ask no thread holds (its one thread holds only the next message,
+// answered). The thread re-check has no thread to wake it about, so the wake must not skip the task as
+// one its threads wake, or nothing wakes the session.
 describe('the wake of a task that keeps Threads, with the org on', () => {
-  const NEXT = 'and keep the old seed trays for the spring beds'
+  const NEXT = 'sample text: a seed list has one row for each seed'
   function owedOnNoThread(taskId: string): UserAsksFile {
     let f = emptyUserAsks(taskId)
     f = addAsk(f, { id: 'ua-c0ffee01', at: '2026-12-01T09:00:00.000Z', text: 'which tomato beds still need mulch?', via: 'chat', sid: SID }).file
@@ -126,7 +124,7 @@ describe('the wake of a task that keeps Threads, with the org on', () => {
       tasksById.set(id, { ...base, phase: 'IN_PROGRESS', id, threads_on: true, user_status: status })
     }
     threadsByTask.set('task-garden-nothread', [
-      { state: 'answered', messages: [{ at: '2026-12-01T09:01:39.000Z', text: NEXT, sid: SID, answer: { at: '2026-12-01T09:02:20.000Z', text: 'Kept them.' } }] },
+      { state: 'answered', messages: [{ at: '2026-12-01T09:01:39.000Z', text: NEXT, sid: SID, answer: { at: '2026-12-01T09:02:20.000Z', text: 'Sample answer: one row each.' } }] },
     ])
     threadsByTask.set('task-garden-waits', [
       { state: 'working', messages: [{ at: '2026-12-01T08:59:59.000Z', text: 'which tomato beds still need mulch?', sid: SID }] },
@@ -148,8 +146,8 @@ describe('the wake of a task that keeps Threads, with the org on', () => {
 })
 
 describe('the two records of one send', () => {
-  const ask = { at: '2026-12-01T18:29:15.434Z', text: PING, sid: SID }
-  const msg = { at: '2026-12-01T18:29:07.724Z', text: PING, sid: SID }
+  const ask = { at: '2026-12-01T10:01:32.000Z', text: PING, sid: SID }
+  const msg = { at: '2026-12-01T10:01:25.000Z', text: PING, sid: SID }
 
   it('match by the send id when both carry it, else by session, words and time', () => {
     expect(sameSend(ask, msg)).toBe(true)
@@ -158,7 +156,7 @@ describe('the two records of one send', () => {
     expect(sameSend(ask, { ...msg, sid: 'another-session' })).toBe(false)
     expect(sameSend(ask, { ...msg, at: new Date(Date.parse(ask.at) - SAME_MESSAGE_MS - 1).toISOString() })).toBe(false)
     expect(sameSend(ask, { ...msg, text: 'a different question' })).toBe(false)
-    // Each record caps his words at its own length; a short message must be the same words.
+    // Each record caps the user's words at its own length; a short message must be the same words.
     expect(sameSend(ask, { ...msg, text: PING.slice(0, 40) })).toBe(true)
     expect(sameSend({ ...ask, text: 'ok' }, { ...msg, text: 'ok thanks' })).toBe(false)
     // A picture alone on both sides is the same send.
@@ -169,21 +167,21 @@ describe('the two records of one send', () => {
     const f = askFile('t')
     const words = threadWordsOf(f.asks, threads('real'))
     expect(owedAsks(f, status, words, Date.parse('2026-12-02T00:00:00Z'))).toEqual([])
-    expect(owedAsks(f, status, NO_THREAD_WORDS, Date.parse('2026-12-02T00:00:00Z')).map((a) => a.id)).toEqual(['ua-b86a96b7'])
-    expect(threadWordsOf(f.asks, threads('holding')).get('ua-b86a96b7')).toBe('waits')
-    // An answer under his message on a thread still at work is the turn's "on it": still owed.
+    expect(owedAsks(f, status, NO_THREAD_WORDS, Date.parse('2026-12-02T00:00:00Z')).map((a) => a.id)).toEqual(['ua-00000001'])
+    expect(threadWordsOf(f.asks, threads('holding')).get('ua-00000001')).toBe('waits')
+    // An answer under the user's message on a thread still at work is the turn's "on it": still owed.
     const atWork = threads('real').map((t) => ({ ...t, state: 'working' }))
-    expect(threadWordsOf(f.asks, atWork).get('ua-b86a96b7')).toBe('waits')
+    expect(threadWordsOf(f.asks, atWork).get('ua-00000001')).toBe('waits')
     // A holding answer that the node's result for the same request replaced is answered (holdReplaced).
-    // (He read that result at 18:29:10Z and the node's line said answered after it, at 18:29:30Z.)
-    const replaced: ThreadOfAsks = { state: 'answered', lineState: '2026-12-01T18:29:30.000Z', messages: [
-      { at: '2026-12-01T18:27:36.702Z', text: WHY, sid: SID, answer: { at: '2026-12-01T18:27:50.002Z', text: 'On it.', interim: true, part: true } },
-      { at: '2026-12-01T18:28:10.000Z', text: 'and the monitor?', sid: SID, readAt: '2026-12-01T18:29:10.000Z', answer: { at: '2026-12-01T18:29:00.000Z', text: 'The cause and the fix for both ...', part: true } },
+    // (The result is read first, and the node's line says answered after that.)
+    const replaced: ThreadOfAsks = { state: 'answered', lineState: '2026-12-01T10:01:50.000Z', messages: [
+      { at: '2026-12-01T10:00:00.000Z', text: WHY, sid: SID, answer: { at: '2026-12-01T10:00:15.000Z', text: 'On it.', interim: true, part: true } },
+      { at: '2026-12-01T10:00:30.000Z', text: 'sample question: which shape is the door?', sid: SID, readAt: '2026-12-01T10:01:30.000Z', answer: { at: '2026-12-01T10:01:20.000Z', text: 'Sample answer: the shapes of all three parts ...', part: true } },
     ] }
-    expect(threadWordsOf(f.asks, [replaced]).get('ua-b86a96b7')).toBe('answered')
+    expect(threadWordsOf(f.asks, [replaced]).get('ua-00000001')).toBe('answered')
     // The same message copied onto a second thread that still waits keeps it owed.
-    const copy = { state: 'working', messages: [{ at: '2026-12-01T18:27:36.702Z', text: WHY, sid: SID }] }
-    expect(threadWordsOf(f.asks, [...threads('real'), copy]).get('ua-b86a96b7')).toBe('waits')
+    const copy = { state: 'working', messages: [{ at: '2026-12-01T10:00:00.000Z', text: WHY, sid: SID }] }
+    expect(threadWordsOf(f.asks, [...threads('real'), copy]).get('ua-00000001')).toBe('waits')
   })
 })
 

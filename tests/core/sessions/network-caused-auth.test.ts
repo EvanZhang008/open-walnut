@@ -1,10 +1,10 @@
 /**
- * A credential fetch the network broke is transient, never the user's to fix (2026-11-19: the Mac
- * was offline for about 90 minutes, ten sessions ended on a credential error whose cause was DNS,
- * and each read Needs you with "credentials only you can fix").
+ * A credential fetch the network broke is transient, never the user's to fix: while a machine is
+ * offline, a session can end on a credential error whose cause is DNS, and it must not read
+ * Needs you with "credentials only you can fix".
  *
  * Guards for the class:
- *  - the real texts (names neutral) and their variants are retried by the daemon and are
+ *  - the known error texts and their variants are retried by the daemon and are
  *    no kind of the user's, so the task waits on its lead;
  *  - every network failure Walnut knows (each wait and drop text of the endpoint corpus, each
  *    network code in the daemon's retry list) wrapped in a credential fetch reads the same way: a
@@ -22,7 +22,7 @@ import { ENDPOINT_DROPPED_PATTERNS, ENDPOINT_UNREACHABLE_PATTERNS } from '../../
 const fetch = (cause: string) => `API Error: 502 could not fetch AWS credentials for managed-profile: CredentialRetrievalError: ${cause}`
 
 const NETWORK: string[] = [
-  // The two texts of 2026-11-19.
+  // A failed DNS lookup, in the words of two clients.
   fetch('dispatch failure: io error: error trying to connect: dns error: failed to lookup address information: nodename nor servname provided, or not known'),
   fetch('Get "https://sign-in.example.test/token": dial tcp: lookup sign-in.example.test: no such host'),
   // Other clients' words for the same outage.
@@ -37,13 +37,13 @@ const NETWORK: string[] = [
   fetch('connect: network is unreachable'),
   'Failed to refresh credentials: could not resolve host: sign-in.example.test',
   'Authentication failed: connection timed out while reaching the token service',
-  // 2026-11-19 07:59, reported again on 11-20: the whole text as the session showed it (names neutral).
-  'API Error: 502 could not fetch AWS credentials for prod-1: CredentialRetrievalError: Error when retrieving credentials from custom-process: 2026/11/19 07:59:22 Failed to force refresh the credentials: unable to retrieve credentials: unable to assume credentials for account "000000000000" and role "ModelAccess": Get "https://sign-in.example.test": dial tcp: lookup sign-in.example.test: no such host. This is a server-side issue, usually temporary \u2014 try again in a moment. If it persists, check your provider service status.',
+  // A full nested error: gateway status, credential process log line, DNS cause and closing advice.
+  'API Error: 502 could not fetch AWS credentials for example-1: CredentialRetrievalError: Error when retrieving credentials from custom-process: 2026/01/01 00:00:00 Failed to force refresh the credentials: unable to retrieve credentials: unable to assume credentials for account "000000000000" and role "ExampleRole": Get "https://sign-in.example.test": dial tcp: lookup sign-in.example.test: no such host. This is a server-side issue, usually temporary \u2014 try again in a moment. If it persists, check your provider service status.',
   // A hung credential process under the same gateway answer.
-  'API Error: 502 could not fetch AWS credentials for prod-1: credential process timed out after 30s',
+  'API Error: 502 could not fetch AWS credentials for example-1: credential process timed out after 30s',
   fetch('credential process timed out after 30s'),
   // A gateway's 503 or 504 for a credential source it could not reach, no cause named.
-  'API Error: 503 could not fetch credentials for prod-1',
+  'API Error: 503 could not fetch credentials for example-1',
   'API Error: 504 Gateway Timeout while refreshing credentials',
   'Failed to refresh credentials: status code: 503, service unavailable',
 ]
@@ -55,10 +55,10 @@ const THE_USERS: Array<[string, string]> = [
   ['API Error: invalid api key (connection reset after the answer)', 'credentials'],
   [fetch('credentials revoked'), 'credentials'],
   ['API Error: 403 Forbidden: dns error ignored', 'permissions'],
-  // A gateway's 503 when every account's login lapsed: his to sign in again.
-  ['API Error: 503 no account has working AWS credentials (prod-1: token expired); if the login expired, sign in again', 'sign-in'],
+  // A gateway's 503 when every account's login lapsed: the user's to sign in again.
+  ['API Error: 503 no account has working AWS credentials (example-1: token expired); if the login expired, sign in again', 'sign-in'],
   ['API Error: 502 could not fetch credentials: 401 Unauthorized', 'credentials'],
-  // A spend refused under a gateway status is his too.
+  // A spend refused under a gateway status is the user's too.
   ['API Error: 503 credential check: usage limit reached', 'spending'],
 ]
 

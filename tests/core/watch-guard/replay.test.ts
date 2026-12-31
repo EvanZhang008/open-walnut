@@ -10,19 +10,19 @@ import { trigger, world } from './fixtures.js';
 
 const at = (iso: string): number => Date.parse(iso);
 
-describe('a trigger that stopped and stays stopped for 64 hours', () => {
+describe('a trigger that stopped and stays stopped for 60 hours', () => {
   const STOPPED = at('2026-12-20T12:36:00.000Z');
-  const stopped = () => trigger('cr-watch', { enabled: false, state: { consecutiveErrors: 5, lastCheck: { atMs: STOPPED, outcome: 'error', error: 'timed out after 90s' } as never } });
+  const stopped = () => trigger('seed-watch', { enabled: false, state: { consecutiveErrors: 5, lastCheck: { atMs: STOPPED, outcome: 'error', error: 'timed out after 90s' } as never } });
 
   // The owner heard it that second and only acknowledged it.
   const toldOwner = (w: ReturnType<typeof world>): void => {
-    noteTold(w.ledger!, { to: 'owner', key: 'trigger-stopped:cr-watch', kind: 'trigger-stopped', sinceMs: STOPPED }, { to: 'owner', taskId: 'owner', atMs: STOPPED + 62 }, STOPPED + 62);
+    noteTold(w.ledger!, { to: 'owner', key: 'trigger-stopped:seed-watch', kind: 'trigger-stopped', sinceMs: STOPPED }, { to: 'owner', taskId: 'owner', atMs: STOPPED + 62 }, STOPPED + 62);
   };
 
-  it('the task above hears two hours later, once, and nobody hears it again for the 64 hours', async () => {
+  it('the task above hears two hours later, once, and nobody hears it again for the 60 hours', async () => {
     const w = world(at('2026-12-20T12:40:00Z'), { jobs: [stopped()] });
     toldOwner(w);
-    await w.runTo(at('2026-12-23T04:44:00Z'));
+    await w.runTo(at('2026-12-23T00:40:00Z'));
     expect(w.sent.map((s) => [s.at, s.to])).toEqual([['2026-12-20T14:40:00.000Z', 'lead']]);
     expect(w.sent[0]!.text).toContain('timed out after 90s');
     expect(w.sent[0]!.text).toContain('heard this at 2026-12-20T12:36:00.062Z and nothing changed since');
@@ -32,7 +32,7 @@ describe('a trigger that stopped and stays stopped for 64 hours', () => {
     const w = world(at('2026-12-20T12:40:00Z'), { jobs: [stopped()] });
     toldOwner(w);
     await w.runTo(at('2026-12-20T13:30:00Z'));
-    w.jobs = [trigger('cr-watch')];
+    w.jobs = [trigger('seed-watch')];
     await w.runTo(at('2026-12-21T12:40:00Z'));
     expect(w.sent).toEqual([]);
   });
@@ -50,22 +50,22 @@ describe('a trigger that stopped and stays stopped for 64 hours', () => {
 describe('an early reminder that never goes out', () => {
   const EXPIRES = '2026-12-22T19:14:00.000Z';
   // What the check prints on every quiet run: what it must say, by when, about which sign-in.
-  const line = JSON.stringify({ fire: false, due: [{ id: 'devbox-login', at: '2026-12-22T17:44:00Z', what: 'the SSH sign-in of devbox runs out at 19:14Z', sign_in: { host: 'devbox', expires: EXPIRES } }] });
+  const line = JSON.stringify({ fire: false, due: [{ id: 'box-one-login', at: '2026-12-22T17:44:00Z', what: 'the SSH sign-in of box-one runs out at 19:14Z', sign_in: { host: 'box-one', expires: EXPIRES } }] });
   const parsed = parseCheckStdout(line);
   if (!parsed.ok) throw new Error(parsed.error);
   const watching = () => trigger('login-watch', { state: { due: parsed.output.due } });
   // A letter that must not count as the reminder: it names the same host, but a different sign-in whose expiry is already past.
-  const otherAsk: AskedSignIn = { credentialAsk: { host: 'laptop', kind: 'other', also: [{ host: 'devbox', kind: 'login-cookie', expiresAt: at('2026-12-22T07:12:00Z'), folded: [{ kind: 'ssh-certificate' }] }] } as never };
+  const otherAsk: AskedSignIn = { credentialAsk: { host: 'box-two', kind: 'other', also: [{ host: 'box-one', kind: 'login-cookie', expiresAt: at('2026-12-22T07:12:00Z'), folded: [{ kind: 'ssh-certificate' }] }] } as never };
 
   it('its owner hears by 17:55Z and the task above by 18:25Z, before the sign-in runs out', async () => {
     const w = world(at('2026-12-22T16:30:00Z'), { jobs: [watching()], reads: { letters: async () => [otherAsk] } });
     await w.runTo(at('2026-12-22T19:10:00Z'));
     expect(w.sent.map((s) => [s.at, s.to])).toEqual([['2026-12-22T17:55:00.000Z', 'owner'], ['2026-12-22T18:25:00.000Z', 'lead']]);
-    expect(w.sent[0]!.text).toContain("no letter to the user asked for devbox's sign-in that runs out at 2026-12-22T19:14:00.000Z");
+    expect(w.sent[0]!.text).toContain("no letter to the user asked for box-one's sign-in that runs out at 2026-12-22T19:14:00.000Z");
   });
 
   it('a letter that asks for this very sign-in, in time, is the reminder: nobody is told', async () => {
-    const asked: AskedSignIn = { credentialAsk: { host: 'devbox', kind: 'ssh-certificate', expiresAt: at(EXPIRES) - 60_000 } as never };
+    const asked: AskedSignIn = { credentialAsk: { host: 'box-one', kind: 'ssh-certificate', expiresAt: at(EXPIRES) - 60_000 } as never };
     const w = world(at('2026-12-22T16:30:00Z'), { jobs: [watching()], reads: { letters: async () => [otherAsk, asked] } });
     await w.runTo(at('2026-12-22T19:10:00Z'));
     expect(w.sent).toEqual([]);

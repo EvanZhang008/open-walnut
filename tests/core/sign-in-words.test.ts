@@ -126,7 +126,7 @@ describe('the step', () => {
     expect(hintStep('run seedlogin and touch your key')).toEqual({ words: 'run seedlogin and touch your key' })
     expect(hintStep('run seedlogin on gardenbox')).toEqual({ words: 'run seedlogin on gardenbox' })
     expect(hintStep('run your login command')).toEqual({ words: 'run your login command' })
-    expect(hintStep('open the badge app and tap Renew')).toEqual({ words: 'open the badge app and tap Renew' })
+    expect(hintStep('open the garden app and tap Water')).toEqual({ words: 'open the garden app and tap Water' })
     expect(hintStep(' ')).toBeUndefined()
   })
   it('of another machine is the command its ask names, never one read out of the message', () => {

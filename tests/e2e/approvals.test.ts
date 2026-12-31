@@ -7,7 +7,7 @@
  *    refused (403 human_only), the guard tests/core/agent-parity-ratchet.test.ts lists;
  *  - the person answers with a tap on any device they are signed in on (this computer's window,
  *    the Mac app, a paired phone), bound to the digest it showed; an older app's key id and
- *    signature are not needed and not read (2026-11-21); an expired one is refused.
+ *    signature are not needed and not read; an expired one is refused.
  * Nothing but the Claude CLI would be mocked, and no session runs here.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -492,15 +492,15 @@ describe('who asks: Walnut checks the asking process, never only the session id 
     await withdraw(allowed)
   }, 60_000)
 
-  // 2026-12-05: a task's two "pay" asks (a browser click Walnut held) stayed on the person's devices
-  // after it finished another way: the agent holds only the request id, no token, and could not take
-  // them back. The asking task's own session withdraws by id; nobody else does, and nothing is approved.
+  // An ask Walnut made for a held browser click must not stay on the person's devices once the task
+  // finishes another way. The agent holds only the request id, no token, so the asking task's own
+  // session withdraws by id; nobody else does, and nothing is approved.
   it("the asking task's own session withdraws an ask Walnut made for its step, with no token; no one else can", async () => {
     const { task, mine, theirs, asMine } = await setup()
     const { _resetOutwardAsksForTesting, askOutward, answerOutward } = await import('../../src/core/browser-control/outward-asks.js')
     const { getApproval } = await import('../../src/core/approvals/store.js')
     _resetOutwardAsksForTesting()
-    const hold = { kind: 'buy' as const, why: '"Pay $30.00" buys or pays', what: 'click button "Pay $30.00"', url: 'https://pay.example.test/bill', sig: 'buy|pay|https://pay.example.test/bill' }
+    const hold = { kind: 'buy' as const, why: '"Order rye" buys or pays', what: 'click button "Order rye"', url: 'https://bakery.example.test/order', sig: 'buy|order|https://bakery.example.test/order' }
     const step = { owner: 'agent:mine', tab: 7, action: 'click', args: { ref: 'e12' }, hold }
     const requester = { host: 'this-mac', taskId: task.id, taskTitle: task.title, sessionId: mine, identity: 'verified' as const }
     const asked = await askOutward({ ...step, requester })

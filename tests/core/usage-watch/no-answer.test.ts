@@ -1,13 +1,12 @@
 /**
  * A Walnut call that got no answer is counted (lib/no-answer-report.ts, usage-watch/record.ts).
  *
- * 2026-11-24 daily audit: session transcripts held 12 failures where no Walnut answered and
- * `usage_watch errors` held 3; `no_daemon` had no row at all. Every one of the 9 missed fell inside a
- * deploy restart (server_stopping to server listening): the session hook counts a failed call only
- * while the server reads the session's lines live, and the recorder dropped what it was told before
- * it started. Now the client that saw the failure tells the hub with its next call that gets through,
- * the recorder keeps what it is told before it starts, and a failure both the hook and the client
- * tell counts once. One case per shape the audit missed: the MCP server's `no_daemon` (the gateway
+ * A failure during a deploy restart (server_stopping to server listening) must still reach
+ * `usage_watch errors`. The session hook alone cannot do this: it counts a failed call only while
+ * the server reads the session's lines live. So the client that saw the failure tells the hub with
+ * its next call that gets through, the recorder keeps what it is told before it starts, and a
+ * failure both the hook and the client tell counts once.
+ * One case per shape the hook cannot see: the MCP server's `no_daemon` (the gateway
  * socket gone), `hub_timeout` (the daemon restarted holding the call), `hub_unreachable` (a stopping
  * daemon's answer), and the CLI's exit-1 `hub_unreachable` and `daemon_unreachable`.
  */
@@ -394,7 +393,7 @@ describe('the CLI keeps them beside the daemon socket, one file per session', ()
 
 })
 
-describe('2026-11-25 audit: every client of a session keeps its failures in one place, and only the server takes a report', () => {
+describe('every client of a session keeps its failures in one place, and only the server takes a report', () => {
   const formatError = (e: { code: string; message: string }) => [`walnut: ${e.code}: ${e.message}`]
   const spoolOf = () => noAnswerSpoolFile(path.join(dir, 'agent-gateway.sock'), SID)
   const call = (handle: ReturnType<typeof createWalnutMcpHandler>, id: number, name: string) =>
@@ -402,7 +401,7 @@ describe('2026-11-25 audit: every client of a session keeps its failures in one 
   const told = (r: unknown) => (r as { no_answer: Array<{ op: string; code: string; client: string }> }).no_answer.map((n) => `${n.client}:${n.op}:${n.code}`)
 
   it('a report the host daemon answered for an away server (its offline catalog) is kept, and told once the server is back', async () => {
-    // task_get ab0211cd, 22:05:24: no_daemon, then a call answered 4 s later, and no row.
+    // A no_daemon failure followed by a call the daemon answers itself must still end up as a row.
     let back = false
     const reports: unknown[] = []
     let first = true

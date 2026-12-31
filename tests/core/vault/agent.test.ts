@@ -49,7 +49,7 @@ beforeAll(async () => {
     { type: 'login', title: 'GitHub', username: 'bot@example.test', password: 'gh-fake-Pass-1', urls: ['github.com'], totp: 'JBSWY3DPEHPK3PXP' },
     { type: 'api_key', title: 'Stripe test key', password: 'sk_test_fake_0000', envName: 'STRIPE_API_KEY', agentAccess: 'allow' },
     { type: 'login', title: 'Bank', password: 'bank-fake-Pass', urls: ['bank.example.test'], agentAccess: 'never' },
-    { type: 'login', title: 'Payroll', password: 'pay-fake-Pass', urls: ['payroll.example.test'], agentAccess: 'allow', sensitive: true },
+    { type: 'login', title: 'Library', password: 'lib-fake-Pass', urls: ['library.example.test'], agentAccess: 'allow', sensitive: true },
     { type: 'login', title: 'Shop A', username: 'a@example.test', password: 'shop-a-fake', urls: ['shop.example.test'] },
     { type: 'login', title: 'Shop B', username: 'b@example.test', password: 'shop-b-fake', urls: ['shop.example.test'] },
     { type: 'login', title: 'Twin', username: 'twin-ok@example.test', password: 'twin-ok-fake', urls: ['twin.example.test'] },
@@ -73,7 +73,7 @@ beforeEach(() => {
 describe('what an agent sees', () => {
   it('lists items except the ones kept from agents, with no secret', async () => {
     const items = await agentItems({ agents: 'ask' })
-    expect(items.map((i) => i.title).sort()).toEqual(['GitHub', 'Payroll', 'Shop A', 'Shop B', 'Stripe test key', 'Twin'])
+    expect(items.map((i) => i.title).sort()).toEqual(['GitHub', 'Library', 'Shop A', 'Shop B', 'Stripe test key', 'Twin'])
     const text = JSON.stringify(items)
     for (const secret of ['gh-fake-Pass-1', 'sk_test_fake_0000', 'JBSWY3DPEHPK3PXP', 'bank-fake-Pass']) expect(text).not.toContain(secret)
     expect(items.find((i) => i.title === 'GitHub')).toMatchObject({ fields: ['password', 'username', 'totp'], access: 'ask', sites: ['github.com'] })
@@ -260,7 +260,7 @@ describe('the policy', () => {
   })
 
   it('a sensitive item always asks, even when it allows agents, and the ask is a plain tap', async () => {
-    const r = await use('Payroll', 'allow')
+    const r = await use('Library', 'allow')
     expect(r.status).toBe('pending')
     expect(asked).toHaveLength(1)
     expect((r as { mode?: string }).mode).toBe('tap')

@@ -1,7 +1,7 @@
 /**
  * Waiting is only a real wait; a task's own build is Working; a finished result is To read.
- * On 2026-11-02 a task parked on its own build read Waiting although its implementation was still
- * running, and the Waiting section held rows that looked like they needed the user's input.
+ * A task parked on its own build still has its implementation running, so reading it as Waiting would
+ * fill the Waiting section with rows that look like they need the user's input.
  *
  * Guards for the class:
  *  - every report that says the task's own work goes on (FOR_USER_STATE working, or a wait of kind
@@ -41,7 +41,7 @@ const PHASES = ['WAITING', 'IN_PROGRESS', 'NEED_ACTION'] as const
 const BACK = {
   // Its live CLI carries it only through work that outlives the turn (an idle CLI alone waits on nobody).
   process: { processStatus: 'idle', outliving: ['background'] },
-  watch: { processStatus: 'stopped', triggers: ['build 8102649705'] },
+  watch: { processStatus: 'stopped', triggers: ['build 1000000001'] },
   clock: { processStatus: 'stopped', waitUntil: LATER },
 } as const
 
