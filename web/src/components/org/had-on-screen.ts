@@ -19,6 +19,7 @@
  */
 import { useContext, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
+import { whenPressServed } from '@/utils/press-served';
 import { scrollBoxOf } from '@/utils/scroll-box';
 import { asksNow } from '../../../../src/core/org/kept-served';
 import { replyBox, type ThreadReply } from '../../../../src/core/org/thread-requests';
@@ -101,11 +102,12 @@ function look(): void {
 function stays(): void {
   if (timer !== undefined || !sighted.size) return;
   const those = [...sighted];
-  timer = setTimeout(() => {
+  // It reads where they stand, so it waits for a press being served: what he pressed for is drawn first.
+  timer = setTimeout(() => whenPressServed('answers in sight', stays, () => {
     timer = undefined;
     for (const el of those) if (sighted.delete(el) && watched.has(el)) { if (onScreen(el)) sawIt(watched.get(el)!); else watched.get(el)!.missed(); }
     stays();
-  }, SIGHT.ms);
+  }), SIGHT.ms);
 }
 function hears(on: boolean): void {
   const turn = on ? document.addEventListener : document.removeEventListener;

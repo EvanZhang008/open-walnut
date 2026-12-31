@@ -66,6 +66,10 @@ export const BACKGROUND_PASSES = {
     files: ['web/src/components/org/stay-minute.ts'],
     reads: 'which greyed cards whose minute is over he is still in, and whether the line he reads can be held as they leave',
   },
+  'answers in sight': {
+    files: ['web/src/components/org/had-on-screen.ts'],
+    reads: 'whether an answer that came into sight a quarter of a second ago is still in sight, so it counts as had',
+  },
 } as const;
 export type BackgroundPass = keyof typeof BACKGROUND_PASSES;
 

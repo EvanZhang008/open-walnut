@@ -5642,8 +5642,8 @@ export class DaemonConnection {
         if (why === 'the host links are quiet') return
         log.session.info('DaemonConnection: upload pace follows the host links', { fromKBps: kb(from), toKBps: kb(to), why })
       },
-      onSlowHosts: (hosts) => log.session.info('DaemonConnection: hosts whose own link slowed the uploads to them', {
-        hosts: Object.fromEntries(Object.entries(hosts).map(([host, h]) => [host, { slowDowns: h.slowDowns, lowestKBps: kb(h.lowestBytesPerSec) }])),
+      onSlowHosts: (slowed) => log.session.info('DaemonConnection: hosts whose own link slowed the uploads to them', {
+        hosts: Object.fromEntries(Object.entries(slowed).map(([host, h]) => [host, { slowDowns: h.slowDowns, lowestKBps: kb(h.lowestBytesPerSec) }])),
       }),
     }))
   }

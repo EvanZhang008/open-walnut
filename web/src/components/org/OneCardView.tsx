@@ -25,7 +25,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { answersDecision, choseWordOf, undoOf, DECISION_BOX, NO_BOXES, type AckStays, type Stay } from './ack-stay';
 import { ACK_WORD, REPLIED_WORD } from './stay-words';
-import { AckStaysStoreContext, NO_LIST, useAckStaysNow, useAckStaysOf } from './ack-stay-store';
+import { AckStaysStoreContext, NO_LIST, useAckStaysList, useAckStaysNow, useAckStaysOf } from './ack-stay-store';
 import { decisionWaits, undoAck } from './ack-grace';
 import { voicesOnWay } from './voice-sent';
 import { didWord, LeftWords, OneCardDid, UnheardVoices, type Did } from './OneCardFoot';
@@ -128,7 +128,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const status = useExperimental('threads_conversation_status'), once = useExperimental('threads_request_response');
   const facts = useMemo(() => factsOf({ owner, shared, oneCard, askThreads }, everyAck, once, status, light), [owner, shared, oneCard, askThreads, everyAck, once, status, light]);
   const made = useMemo(() => new WeakMap<OrgThread, Conversation[]>(), [facts]); // eslint-disable-line react-hooks/exhaustive-deps -- the facts they were made with
-  const staysNow = useAckStaysNow(), undo = useContext(AckUndoContext), stayStore = useContext(AckStaysStoreContext);
+  const staysNow = useAckStaysNow(), undo = useContext(AckUndoContext), stayStore = useAckStaysList();
   // A decision he answered here stays an item of its thread, his pick marked, while the list holds his press (as By conversation, ThreadTimeList.tsx).
   const answered = useRef(new Map<string, Conversation>()), beside = useRef(new Set<string>()), keeps = useKeysBelow();
   const holdsPress = useAckStaysOf((m) => (keeps ? [...m.stays].filter(([, s]) => answersDecision(s)).map(([id]) => id).join(' ') : ''));

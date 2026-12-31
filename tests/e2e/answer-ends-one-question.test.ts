@@ -494,7 +494,8 @@ describe('the same rule where another place reads whether he wrote since', () =>
     expect(is.ask, 'the same question by its id').toBe(was.ask)
     expect(await drawn()).toBe(is.saw)
     await send(w, DECISION_ACK_TEXT, wire(is.saw))
-    await vi.waitFor(async () => expect((await seen(w, id)).state).not.toBe('needs'), SOON)
+    // The task's own question: its card waits for what the task says next.
+    await over(w, id, 'pending')
   })
 
   it.each([
@@ -541,15 +542,15 @@ describe('the same rule where another place reads whether he wrote since', () =>
   const LONG = `Which path do we lay to the gate?  It runs past the pond,\n\nthen **along** the <b>old</b> wall. ${'The stones have to carry the cart in the wet months. '.repeat(12)}`
   const PICKS = ['Round  stones', '**Flat** slabs', 'Gravel <i>and</i> edging', 'Bark, for now', `Brick, ${'laid by hand, '.repeat(6)}later`.slice(0, 80)]
   it.each([
-    ['its card\'s own question', async (w: Node, d: Decision) => { const id = await openCard(w, 'The path'); went(await cardAsks(w, id, d)); return id }],
-    ['its status\'s question', async (w: Node, d: Decision) => {
+    ['its card\'s own question', 'answered', async (w: Node, d: Decision) => { const id = await openCard(w, 'The path'); went(await cardAsks(w, id, d)); return id }],
+    ['its status\'s question', 'pending', async (w: Node, d: Decision) => {
       went(await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: d.ask, ask_more: REPLY, ask_kind: 'single', ask_options: d.picks, ...KIND }, w.sid))
       return vi.waitFor(async () => { const t = (await cardsOf(w)).find((x) => x.reportAsk); expect(t).toBeDefined(); return t!.id }, SOON)
     }],
-  ])('his Acknowledge of %s in the words the read serves is never refused, however long or marked up they are', async (_name, put) => {
+  ])('his Acknowledge of %s in the words the read serves is never refused, however long or marked up they are', async (_name, ends, put) => {
     const w = await node('The path'), id = await (put as (w: Node, d: Decision) => Promise<string>)(w, { ask: LONG.slice(0, 300).trim(), picks: PICKS })
     const { ask, saw } = await served(w, id)
     went(await call('POST', `/api/v1/sessions/${w.sid}/messages`, { text: DECISION_ACK_TEXT, messageId: `qm-path-${w.id}`, threadId: id, ...pressWire({ ask, saw }) }))
-    await vi.waitFor(async () => expect((await seen(w, id)).state).not.toBe('needs'), SOON)
+    await over(w, id, ends)
   })
 })

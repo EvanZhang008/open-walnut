@@ -159,7 +159,7 @@
   "components/settings/sections/MessageHintsGroup.tsx": [4, "unread"],
   "components/settings/sections/PasswordsSection.tsx": [6, "unread"],
   "components/settings/sections/PickerEnginesGroup.tsx": [1, "unread"],
-  "components/settings/sections/PluginConfigCards.tsx": [2, "unread"],
+  "components/settings/sections/PluginConfigCards.tsx": [3, "own", "a key in any of its boxes writes this form's own state (setField) and its stored draft, under a key nothing else reads"],
   "components/settings/sections/ProvidersSection.tsx": [4, "unread"],
   "components/settings/sections/RemoteHostSshRow.tsx": [2, "unread"],
   "components/settings/sections/ReplicaKeepRows.tsx": [1, "unread"],

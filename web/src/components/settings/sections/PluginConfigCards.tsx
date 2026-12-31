@@ -8,13 +8,14 @@
  * inset: no plugin row stands above them any more. Plugins with missing required
  * fields get a warning row naming exactly what to fill in.
  */
-import { useState, useEffect, useCallback, useRef, Fragment, type ReactNode } from 'react';
+import { useState, useEffect, useCallback, useRef, Fragment, type ReactNode, type RefObject } from 'react';
 import type { Config } from '@open-walnut/core';
 import { Link } from 'react-router-dom';
 import { ToggleSwitch } from '../inputs/ToggleSwitch';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { SegmentedControl } from '../inputs/SegmentedControl';
-import { MicField } from '@/components/common/BoxMic';
+import { MicField, type BoxMicHandle } from '@/components/common/BoxMic';
+import { useSendAfterDictation, dictationWaitProps, useDictationGroup, type DictationControl } from '@/hooks/useSendAfterDictation';
 import '@/styles/settings-mic.css';
 import { SettingsGroup, SettingsRow, SettingsTag } from '../SettingsSection';
 import { couldntSave } from '../inputs/useOptimisticSetting';
@@ -142,11 +143,11 @@ function HelpText({ text }: { text: string }) {
   );
 }
 
-/** Words of several lines (`format: multiline`), with the mic every box a person writes in has. */
-function LongTextField({ id, draftKey, invalid, text, setText }: { id: string; draftKey: string; invalid: boolean; text: string; setText: (v: string) => void }) {
+/** Words of several lines (`format: multiline`), with the mic every box a person writes in has. `fieldMic`: its handle, so the form's Save waits for its words. */
+function LongTextField({ id, draftKey, invalid, text, setText, fieldMic }: { id: string; draftKey: string; invalid: boolean; text: string; setText: (v: string) => void; fieldMic: RefObject<BoxMicHandle | null> }) {
   const boxRef = useRef<HTMLTextAreaElement>(null);
   return (
-    <MicField fieldClassName="settings-mic-field" boxRef={boxRef} text={text} setText={setText}>
+    <MicField fieldClassName="settings-mic-field" boxRef={boxRef} text={text} setText={setText} handleRef={fieldMic}>
       <textarea
         ref={boxRef}
         id={id}
@@ -161,6 +162,23 @@ function LongTextField({ id, draftKey, invalid, text, setText }: { id: string; d
   );
 }
 
+/** One plugin's Save: pressed while a box of the form still takes dictation, it saves once the last words are in. */
+function SaveKey({ pluginId, busy, fieldMic, onSaveNow }: { pluginId: string; busy: boolean; fieldMic: RefObject<DictationControl>; onSaveNow: () => void }) {
+  const gate = useSendAfterDictation([fieldMic], onSaveNow);
+  return (
+    <SettingsButton
+      variant="primary"
+      busy={busy}
+      busyLabel="Saving..."
+      data-testid={`plugin-config-save-${pluginId}`}
+      onClick={gate.send}
+      {...dictationWaitProps(gate)}
+    >
+      Save
+    </SettingsButton>
+  );
+}
+
 export function PluginConfigCards({ config, onSave, excludeIds = [], onlyIds, bare = false, ownerShownHere = false, renderEmpty }: Props) {
   const [plugins, setPlugins] = useState<PluginSettingsMeta[]>([]);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -168,6 +186,7 @@ export function PluginConfigCards({ config, onSave, excludeIds = [], onlyIds, ba
   const [saving, setSaving] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<{ id: string; message: string } | null>(null);
   const { notifySaveFailed } = useSettingsSaved();
+  const { micOf: fieldMicOf, group: fieldMic } = useDictationGroup<BoxMicHandle>();
 
   // `onlyIds` is joined into the dep key so switching which row is expanded refetches
   // instead of showing the previous plugin's fields.
@@ -378,6 +397,7 @@ export function PluginConfigCards({ config, onSave, excludeIds = [], onlyIds, ba
                         invalid={isMissing}
                         text={(value as string) ?? ''}
                         setText={(v) => setField(plugin.id, key, v)}
+                        fieldMic={fieldMicOf(fieldId)}
                       />
                     }
                   />
@@ -471,15 +491,7 @@ export function PluginConfigCards({ config, onSave, excludeIds = [], onlyIds, ba
               help={needsConfig ? 'The plugin turns on after saving.' : undefined}
               error={saveError?.id === plugin.id ? couldntSave(saveError.message) : undefined}
               control={
-                <SettingsButton
-                  variant="primary"
-                  busy={saving === plugin.id}
-                  busyLabel="Saving..."
-                  data-testid={`plugin-config-save-${plugin.id}`}
-                  onClick={() => void savePlugin(plugin)}
-                >
-                  Save
-                </SettingsButton>
+                <SaveKey pluginId={plugin.id} busy={saving === plugin.id} fieldMic={fieldMic} onSaveNow={() => void savePlugin(plugin)} />
               }
             />
           </>

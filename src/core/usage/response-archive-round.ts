@@ -14,7 +14,6 @@
  * knows no archive: it stores old responses again and builds sums without the archived rows), a usage.sqlite that was put
  * back or wiped, an archive that could not be read for a time.
  */
-import { setImmediate } from 'node:timers/promises';
 import Database from '../../lib/sqlite.js';
 import { readOffThread } from '../../lib/sqlite-read-worker.js';
 import { log } from '../../logging/index.js';
@@ -30,6 +29,8 @@ const ROUND_ROWS = 150_000;
 /** How many of the oldest days may be archived (null: every old one). The first release moves only a few, to see the page's numbers hold on real data. */
 export const ARCHIVE_FIRST_DAYS: number | null = 3;
 const PAGE = 50;
+/** The loop's other work goes between two pages. */
+const nextTurn = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
 
 export interface ArchiveRoundOpts { now?: number; firstDays?: number | null; rows?: number; moveAfterMs?: number }
 export interface ArchiveRound { moved: number; copied: number; through: string; refused?: string }
@@ -49,7 +50,7 @@ export async function archiveOldResponses(store: ResponseUsageStore, opts: Archi
   if (round.refused) log.usage.error('usage archive: nothing more is moved; the copies are made again', { why: round.refused });
   while (archive.waiting()) { // refused, or a copy cut short
     if (!archive.dropWaiting(PAGE)) { round.refused = 'usage.sqlite no longer holds a response whose copy waits: the copies stay'; log.usage.error(`usage archive: ${round.refused}`); break; }
-    await setImmediate();
+    await nextTurn();
   }
   if (!round.refused) round.copied = await copy(store, now, opts);
   round.through = archive.through();
@@ -89,7 +90,7 @@ async function copy(store: ResponseUsageStore, now: number, opts: ArchiveRoundOp
     if (rows.length && !copied) archive.copyDone(0); // under way: cut short, it is made again
     if (rows.length) archive.append(rows, contexts);
     copied += rows.length;
-    await setImmediate();
+    await nextTurn();
   }
   if (copied) archive.copyDone(now);
   return copied;
@@ -111,7 +112,7 @@ async function move(store: ResponseUsageStore, waiting: { last: number; at: numb
       if (other) return `a copy of ${other.date} differs from its original`;
       for (const { date } of page.rows) { if (!from || date < from) from = date; if (date > to) to = date; }
       at = page.last;
-      await setImmediate();
+      await nextTurn();
     }
   } finally { back.close(); }
   const before = await archive.totals(from, to);
@@ -138,7 +139,7 @@ async function takeAll(store: ResponseUsageStore, waiting: { last: number; at: n
       if (archive.lastN() === 0) rollup.archiveCounted();
       return archive.take(PAGE, waiting);
     });
-    await setImmediate();
+    await nextTurn();
   }
 }
 
@@ -178,7 +179,7 @@ export async function checkArchive(store: ResponseUsageStore): Promise<void> {
       db.transaction(() => {
         for (const n of twice.slice(i, i + PAGE)) { const p = pair.get(n) as { sessionId: string; date: string }; store.owe(p.sessionId, p.date); drop.run(n); }
       })();
-      await setImmediate();
+      await nextTurn();
     }
     // No further than the rows go now: a rowid past them is given again.
     archive.set('checked', Math.min(top, topRow(db)));

@@ -45,6 +45,7 @@ const KNOWN: Record<string, 'client' | 'raw' | 'local'> = {
   'popout/useAskSnapshots.ts': 'local', // the side panel Ask's snapshot goes to the parent frame, its history to IndexedDB
   'popout/useHomeSnapshots.ts': 'local', // the first page's snapshot goes to the parent frame by postMessage
   'components/common/FileContentView.tsx': 'local', // the unsaved text goes to localStorage and the IndexedDB draft store
+  'components/common/use-media-place.ts': 'local', // where a video or audio file stands goes to localStorage in the same call (file-view-state.ts saveMediaPlace)
   'components/sessions/useReadingPlace.ts': 'local', // the reading place it still owed goes to localStorage (reading-place.ts flushPlaces)
   // Where each Threads list was read, still owed to this tab's sessionStorage: nothing goes to the server.
   'components/org/thread-place-store.ts': 'local',

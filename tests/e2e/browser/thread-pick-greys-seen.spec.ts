@@ -15,6 +15,7 @@ import { pickCards } from './chat-cards-mode-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { beforeAnySend } from './sent-row-time'
 import { answerTaskList } from './task-list-stub'
 import { TIME_FLAGS, TIME_SERVER_ON } from './thread-time-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
@@ -36,7 +37,7 @@ const ends = (id: string, asks: boolean) => `<walnut-card thread="${id}" ${asks 
 /** One reply of the agent as the chat holds it, a card of `id`. */
 const row = (n: number, id: string, words: string, min: number, asks = false) => ({ role: 'assistant', msgId: `pk-${n}`, timestamp: at(min), text: words, hidden: `${cardOpenLine(id)}\n${ends(id, asks)}`, raw: [cardOpenLine(id), words, ends(id, asks)].join('\n') })
 const between = Array.from({ length: 8 }, (_, i) => [
-  { role: 'user', msgId: `pk-u${i}`, timestamp: at(80 - i * 2), text: `PK_ASK ${i}: how are the roses?` },
+  { role: 'user', msgId: `pk-u${i}`, timestamp: beforeAnySend(at(80 - i * 2)), text: `PK_ASK ${i}: how are the roses?` },
   { role: 'assistant', msgId: `pk-a${i}`, timestamp: at(79 - i * 2), text: `The roses are fine. ${'The bed was weeded and watered again. '.repeat(14)}` },
 ]).flat()
 const ROWS = {

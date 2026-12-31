@@ -20,7 +20,7 @@ import { NEEDS_LEADER_HEADERS, NEEDS_LEADER_MESSAGE, needsLeaderBody } from '../
 import { KIND_NOT_COPIED } from '../core/replication/kinds/gate.js'
 import { answersAsOwnServer } from '../core/leader/companion-own-server.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../core/hosts/cloud-box-host.js'
-import { hostOrigin } from '../lib/caller-origin.js'
+import { fromHost } from '../core/hosts/session-host-origin.js'
 import { CALLER_OP_HEADER } from '../lib/caller-name.js'
 import { claimedOrigin } from '../web/middleware/request-origin.js'
 import { log } from '../logging/index.js'
@@ -90,7 +90,7 @@ export function ownMachineReadNeeds(path: string): readonly OwnMachineNeed[] | n
  * Brief, a task write) reads and writes here as it does for every host: nothing here looks at it.
  */
 export async function fromOwnMachine(req: IncomingMessage): Promise<boolean> {
-  if (claimedOrigin(req) !== hostOrigin(CLOUD_BOX_HOST_ALIAS) || !isSelfCall(req) || !(await answersAsOwnServer(CLOUD_BOX_HOST_ALIAS))) return false
+  if (!isSelfCall(req) || !(await answersAsOwnServer(CLOUD_BOX_HOST_ALIAS)) || !(await fromHost(CLOUD_BOX_HOST_ALIAS, claimedOrigin(req)))) return false
   // The op's own name, which this process's executor set (ops/op-caller-name.ts); the self-call check above vouches for it.
   const op = req.headers[CALLER_OP_HEADER]
   return !(typeof op === 'string' && (await import('../core/leader/backup-gateway.js')).takenFromEveryHost(op))
