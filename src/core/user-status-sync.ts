@@ -1044,7 +1044,7 @@ function heldForHim(task: Task, facts: StatusFacts): UserStatusInput['owedHold']
   const beside = askedBeside(isTaskPointer(left) && left.unanswered ? undefined : r, takenAsksOf(r)), choices = facts.choices.get(task.id) ?? [];
   const letters = (facts.letterItems?.get(task.id) ?? []).map((l) => ({ id: l.id, subject: l.summary }));
   const items = owed.items.filter((i) => !beside.some((q) => isHeldItem(owed, i, q))).flatMap((item): HeldLine[] => {
-    const place = placeOf(owed, item, { letters, choices }), box = owed.item_ids?.[item], line = { words: heldWords(item), plain: cut(heldPlain(item)) };
+    const place = placeOf(owed, item), box = owed.item_ids?.[item], line = { words: heldWords(item), plain: cut(heldPlain(item)) };
     if (place && 'letter' in place && !facts.quietLetters?.has(place.letter)) return letters.some((l) => l.id === place.letter) ? [{ ...line, letter: place.letter }] : [];
     const choice = place && 'choice' in place ? choices.find((c) => c.id === place.choice && c.board === place.board) : undefined;
     return place && 'choice' in place && !choice ? [] : [{ ...line, ...(box ? { box } : {}), ...(box && owed.forms?.[item] ? { form: owed.forms[item], ...(owed.ids?.[item] ? { id: owed.ids[item] } : {}) } : {}), ...(choice ? { choice: { id: choice.id, board: choice.board, title: choice.title } } : {}) }];
@@ -2471,6 +2471,9 @@ export function startUserStatusSync(): void {
   markAll();
   void import('./sessions/report-phase.js').then(({ applyStoredReports }) => applyStoredReports())
     .catch((err) => log.task.warn('user-status: stored reports not applied', { error: errText(err) }));
+  void import('./sessions/hold-places.js').then(({ placeOldItems }) => placeOldItems())
+    .then((n) => { if (n) log.task.info('user-status: old holds given the place of their letter or choice', { tasks: n }); })
+    .catch((err) => log.task.warn('user-status: old holds not given their places', { error: errText(err) }));
   // Once the sessions are attached again: the reports a restart lost are asked for again.
   missedReportsTimer = setTimeout(() => {
     missedReportsTimer = null;

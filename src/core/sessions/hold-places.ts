@@ -13,9 +13,42 @@ export const choiceItemText = (title: string): string => `Answer the Board choic
 /** The end of an item whose letter or Board choice is over. */
 export const PLACE_OVER = { letter: 'Its letter no longer waits for you.', choice: 'Its Board choice no longer waits for you.' } as const;
 
-/** The place of an item, as the hold keeps it. A hold an older Walnut wrote kept none: its item asks him itself. Pure. */
-export function placeOf(owed: Pick<TaskOwed, 'places'>, item: string, _open?: unknown): HeldPlace | undefined {
+/** The place of an item, as the hold keeps it. One an older Walnut wrote with none, that placeOldItems found none for, asks him itself. Pure. */
+export function placeOf(owed: Pick<TaskOwed, 'places'>, item: string): HeldPlace | undefined {
   return owed.places?.[item];
+}
+
+/**
+ * At start: the place of an item of an open hold that a Walnut before 2026-12-29 wrote, which kept none, so its item asked him
+ * still once he had answered the letter. Only by the very line Walnut itself writes for one letter or one waiting choice of that
+ * task, and only when a single one has that line; any other item stays as it is. The place is kept, so this ends with the old holds.
+ */
+export async function placeOldItems(): Promise<number> {
+  const { listTasks, updateTaskRaw } = await import('../task-manager.js');
+  const all = await listTasks();
+  const placeless = (t: Pick<Task, 'result_report'>): string[] => { const owed = openOwed(t.result_report); return owed?.items.filter((i) => !owed.places?.[i]) ?? []; };
+  const old = all.filter((t) => placeless(t).length);
+  if (!old.length) return 0;
+  const [{ listLetters }, { readStatusFacts }] = await Promise.all([import('../human-inbox/store.js'), import('../user-status-sync.js')]);
+  const letters = [...(await listLetters({ archived: false })).letters, ...(await listLetters({ archived: true })).letters];
+  const choices = (await readStatusFacts(old, all.map((t) => t.id))).choices;
+  let placed = 0;
+  for (const task of old) {
+    const lines: Array<{ text: string; place: HeldPlace }> = [
+      ...letters.filter((l) => l.sender?.taskId === task.id).map((l) => ({ text: letterItemText(l.subject), place: { letter: l.id } })),
+      ...(choices?.get(task.id) ?? []).map((c) => ({ text: choiceItemText(c.title), place: { choice: c.id, board: c.board } })),
+    ];
+    const found = Object.fromEntries(placeless(task).flatMap((item) => { const of = lines.filter((x) => x.text === item); return of.length === 1 ? [[item, of[0].place]] : []; }));
+    if (!Object.keys(found).length) continue;
+    const { changed } = await updateTaskRaw(task.id, (cur) => {
+      const owed = openOwed(cur.result_report);
+      return owed ? { result_report: { ...cur.result_report!, owed: { ...owed, places: { ...found, ...owed.places } } } } : null;
+    }, { emitEvent: true, source: 'status-report' });
+    if (!changed) continue;
+    placed++;
+    await endHeldPlaces(task.id);
+  }
+  return placed;
 }
 
 /** How that letter or choice ended, `human` when he answered it himself. Undefined: it waits for him, or cannot be read and may wait still. */

@@ -34,6 +34,7 @@ import { noteResultReport } from '../../src/core/sessions/session-send-core.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
 import { askAgainIfCardLeft } from '../../src/core/org/ask-taken.js'
 import { inputSpeaksTo } from '../../src/core/sessions/person-input-stamp.js'
+import { placeOldItems } from '../../src/core/sessions/hold-places.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
@@ -601,7 +602,7 @@ describe('a thing he answers at its own place is asked there alone', () => {
     expect(await reads(cress, 'Approve the pots')).toEqual([])
     expect(await onHim(cress)).toEqual([`${LEFT}${NETTING}`])
   })
-  it('a hold an older Walnut wrote names no letter: its item asks him itself, until he ends it', async () => {
+  it('a hold an older Walnut wrote names no letter: its item asks him itself, until a start finds the one letter Walnut wrote that line for', async () => {
     const sorrel = await node('Sorrel')
     const letter = await letterOf(sorrel, 'Approve the sorrel pots')
     await refusedClose(sorrel)
@@ -611,6 +612,16 @@ describe('a thing he answers at its own place is asked there alone', () => {
     await answerLetterAndDeliver(letter.id, { actionId: 'a' })
     await allPasses(sorrel)
     expect((await onHim(sorrel)).join(' ')).toContain('Approve the sorrel pots')
+    // Two letters of a task with one line: which of them its item was nobody knows, so it asks him still.
+    const savory = await node('Savory')
+    const twins = [await letterOf(savory, 'Approve the savory pots'), await letterOf(savory, 'Approve the savory pots')]
+    await refusedClose(savory)
+    await updateTaskRaw(savory.id, (cur) => { const { places: _p, item_ids: _i, ...owed } = cur.result_report!.owed!; return { result_report: { ...cur.result_report!, owed } } }, { source: 'test' })
+    for (const l of twins) await answerLetterAndDeliver(l.id, { actionId: 'a' })
+    expect(await placeOldItems()).toBe(1)
+    expect(await owes(sorrel)).toEqual([])
+    expect((await owes(savory)).join(' ')).toContain('Approve the savory pots')
+    expect(await placeOldItems()).toBe(0)
   })
   /** He opened that letter ten minutes ago and answered nothing: his Needs you lists it no more. */
   async function readAWhileAgo(id: string): Promise<void> {
