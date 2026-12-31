@@ -580,6 +580,8 @@ for (const [k, what, widths] of FEET) for (const width of widths) {
       await stills(page, page.locator(rootSel('only')), `7-${k}-${width}-after`)
       sameLayout(before, await layoutOf(card), 'his press')
       expect(await tops(), 'the card stands where it stood').toBeCloseTo(at0, 0)
+      const cut = await card.locator('.thread-ack-stay-said').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width > 2 && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))
+      expect(cut, 'what he did is said whole, or not at all').toEqual([])
       if (decides) await expect(card.getByTestId('org-thread-options').getByRole('button', { name: 'East' }), 'the decision goes on asking').toBeEnabled()
       // In view first: the press itself scrolls to it.
       await undo.scrollIntoViewIfNeeded()

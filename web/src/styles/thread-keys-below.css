@@ -187,8 +187,9 @@
    (2026-12-26: the Acknowledge of a card drawn anew by the Undo of Clear all, 32 px on a phone). */
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start ~ :is(.btn, .ask-card-tools, .org-thread-closed, .org-thread-foot-ack) { display: none; }
 /* In the width those keys had (--keys-held), never the field's: what does not fit goes, the least needed first: the word a check mark
-   says, what Clear all clears, then Clear all itself (Organize has it). The Undo always stands. */
-.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start { width: var(--keys-held, 300px); justify-content: flex-end; container: keys-held / inline-size; }
+   says, what Clear all clears, then Clear all itself (Organize has it). The Undo always stands. With no field in that row (it stands in the
+   last Request) all of the label has room: 340 px, or the row's own width where that is less. */
+.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start { width: var(--keys-held, min(340px, 100%)); justify-content: flex-end; container: keys-held / inline-size; }
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-slot.is-start > .thread-ack-stay-label { flex: 0 1 auto; min-width: 0; }
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start :is(.thread-ack-stay-said, .thread-ack-stay-final) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start .thread-ack-stay-key { flex: none; }
