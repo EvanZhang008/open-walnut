@@ -324,7 +324,8 @@ describe('every decision is one box: its question, description, choices and own 
     // A decision asked in this list (thread-view.ts decidesHere: needs, and a row that may be listed for `his`).
     expect(read(POPPED)).toMatch(/const asks = asAsked\(t\), decides = boxed && decidesHere\(asks\);/)
     // Nothing but the decision box draws a box of the decision kind.
-    const boxers = webFiles().filter((f) => /is-decision/.test(blankComments(read(f))))
+    // The card above a chat finds that box to seat its keys (top-give-way.ts), and draws none.
+    const boxers = webFiles().filter((f) => /is-decision/.test(blankComments(read(f))) && f !== 'web/src/components/actions/top-give-way.ts')
     expect(boxers).toEqual([`${ORG_DIR}/thread-decision-box.tsx`])
     // The box's order: question, description, answer (the choices and own field), then status; on the lighter card (light-card.ts) the
     // description first, so the question stands right over its options.

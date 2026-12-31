@@ -69,6 +69,8 @@ export function cardAckPatch<M extends ViewMessage>(t: { messages: readonly View
 
 /** The fewest open boxes with an Acknowledge of their own for which a card drawn as boxes adds its own button (one: that box's is the card's only one). */
 export const ACK_ALL_MIN = 2;
+/** Whether a key that reads `n` answers is one for several. */
+export const readsSeveral = (n: number): boolean => n >= ACK_ALL_MIN;
 
 /** The same key where each question of his is one card (threads_request_response): it counts the Requests. */
 export const ackRequestsLabel = (n: number): string => `Acknowledge ${n} ${n === 1 ? 'request' : 'requests'}`;

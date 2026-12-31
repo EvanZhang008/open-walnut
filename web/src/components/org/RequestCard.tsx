@@ -46,7 +46,7 @@ import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import { asSaid, filedAs, footIn, saidInPlace, type SentInPlace } from './sent-in-place';
 import { Pictures } from '@/components/common/PictureStrip';
 import { useBoxSeen } from './thread-box-seen';
-import { ACK_ALL_MIN, ackAnswersPatch } from './thread-card-ack';
+import { ackAnswersPatch, readsSeveral } from './thread-card-ack';
 import { CardBoxMenu, type BoxSnooze } from './thread-card-box-menu';
 import { filed, flat, opening, type CardBox } from './thread-card-boxes-model';
 import { clock, hisWords } from './thread-card-text';
@@ -325,7 +325,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const inRow = (x: { key: string }) => x.key === lone.current && !(left.length && done);
   // Fewer than two to read together: each has its own key in its row, and this one is not there, nor any
   // room for it: the field beside it keeps its width as one comes under his reading.
-  const together = `Acknowledge all ${some ? takes.length : left.length}`, waitsForSight = some && takes.length < ACK_ALL_MIN;
+  const together = `Acknowledge all ${some ? takes.length : left.length}`, waitsForSight = some && !readsSeveral(takes.length);
   const ackKey = (key || (cardRead && mark)) && (label || (!done && !waitsForSight)) ? <>
     <CardWriteFailure failure={leave.failure} box={mark!.id} />
     {label}
