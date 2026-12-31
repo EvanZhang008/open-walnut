@@ -24,7 +24,10 @@ import { bus, EventNames } from '../event-bus.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
 import type { SyncHold, Task } from '../types.js';
 import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js';
-import { ownHold, readsAsInherited } from './hold-owner.js';
+import { asChecking, readsAsInherited } from './hold-owner.js';
+
+export { asChecking };
+import { keptFromAgents } from './agents-kept.js';
 
 /** How often the rows are read when no event asked for it. */
 const EVERY_MS = 5 * 60_000;
@@ -77,6 +80,10 @@ async function pass(now: number): Promise<number> {
     // Only the hold this pass read: a choice made meanwhile stands.
     const same = (t: Readonly<Task>) => t.sync_hold?.at === seen.at && t.sync_hold.state === seen.state;
     if (needs === 'mark') {
+      // The mark also makes whether other tasks read it follow its parent (agents-kept.ts): one that would open what
+      // its own hold keeps from them is left as it is (a task moved under a parent other tasks read), as one whose
+      // parent was freed is.
+      if (keptFromAgents(task, byId) && !keptFromAgents({ ...task, sync_hold: { ...seen, from_parent: true } }, byId)) continue;
       await tm.setTaskSyncHold(task.id, (t) => ({ ...t.sync_hold!, from_parent: true }), same);
       continue;
     }
@@ -91,13 +98,6 @@ async function pass(now: number): Promise<number> {
   return checked;
 }
 
-export function asChecking(hold: SyncHold): SyncHold {
-  const { by: _by, ...rest } = ownHold(hold);
-  return {
-    ...rest, ...(hold.no_answer && !hold.from_parent ? { no_answer: hold.no_answer } : {}),
-    state: 'checking', reason: 'Walnut is checking whether it is private', at: new Date().toISOString(),
-  };
-}
 
 let running: Promise<number> | null = null;
 let again = false;

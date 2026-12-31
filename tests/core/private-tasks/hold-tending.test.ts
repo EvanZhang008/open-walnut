@@ -113,6 +113,25 @@ describe('holds are kept in line with the rows', () => {
     });
   }
 
+  // Private follows the task, not its place (agents-kept.ts holdMoved): a parent kept by his words, not the model.
+  for (const [how, move] of Object.entries({
+    'gets another parent': async (c: Task) => updateTask(c.id, { parent_task_id: (await add('Run the rota')).id }),
+    'leaves its parent': (c: Task) => updateTask(c.id, { parent_task_id: '' }),
+  })) {
+    it(`a subtask of a parent he called private that ${how} keeps that hold as its own: not judged, not sent`, async () => {
+      const { parent, child } = await family();
+      await setTaskSyncHold(parent.id, (t) => ({ ...t.sync_hold!, state: 'private', by: 'words' }));
+      await move(child);
+      await tendHolds();
+      await settle();
+      const after = await getTask(child.id);
+      expect(judged).not.toContain(child.title);
+      expect(after.source).toBe('local');
+      expect(after.sync_hold).toMatchObject({ state: 'private', by: 'words', asked: 'unknown', reason: expect.stringContaining(`under task ${parent.id}`) });
+      expect(after.sync_hold?.from_parent).toBeUndefined();
+    });
+  }
+
   it('a freed subtask that is private itself stays local with a hold of its own', async () => {
     const parent = await add('Plan the pay phone model');
     const child = await add('Write the pay phone model notes', { parent_task_id: parent.id });

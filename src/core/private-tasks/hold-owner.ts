@@ -34,11 +34,21 @@ export const PARENT_MADE_LOCAL_REASON = 'Its parent task was made local';
 /** The reason of a subtask created, or judged, under a parent that was kept local already. */
 export const PARENT_KEPT_LOCAL_REASON = 'Its parent task is kept local';
 
-/** The hold without the marks of how it came about (its parent's, or a check with no answer):
- *  what a new decision about this very task starts from. */
+/** The hold without the marks of how it came about (its parent's, or a check with no answer) and of what its
+ *  session said of it: what a new decision about this very task starts from. A `follows_parent` left on it would let
+ *  a task found private in its own right be read as its parent is. */
 export function ownHold(hold: SyncHold): SyncHold {
-  const { from_parent: _parent, no_answer: _tries, at_birth: _born, outside_only: _said, ...own } = hold;
+  const { from_parent: _parent, follows_parent: _follows, no_answer: _tries, at_birth: _born, outside_only: _said, ...own } = hold;
   return own;
+}
+
+/** The hold of a task the gate is to judge again (hold-tending.ts, ask-to-send.ts, a move: agents-kept.ts holdMoved). */
+export function asChecking(hold: SyncHold): SyncHold {
+  const { by: _by, ...rest } = ownHold(hold);
+  return {
+    ...rest, ...(hold.no_answer && !hold.from_parent ? { no_answer: hold.no_answer } : {}),
+    state: 'checking', reason: 'Walnut is checking whether it is private', at: new Date().toISOString(),
+  };
 }
 
 /** Whether the task only stays local (its project's step, or the plain Local pick at its create) and

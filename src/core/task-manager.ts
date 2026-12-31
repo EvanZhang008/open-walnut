@@ -37,6 +37,7 @@ import { requeueTaskSearch } from './search/task-requeue.js';
 import { reportWithOwnMove, type MovingReport, type StatusReport } from './user-status.js';
 import { withWrittenTimes } from './report-written.js';
 import { tasksByIdOf } from './tasks-by-id.js';
+import { holdMoved } from './private-tasks/agents-kept.js';
 import { applyDirector, directorRefusal, type DirectorInput } from './task-director.js';
 import { returningWaitUntil } from './task-wait-resume.js';
 import { TaskSyncError, TASK_SYNC_PUSH_FAILED_LOG, taskSyncPushRecoveryKey } from './task-sync-error.js';
@@ -6599,6 +6600,11 @@ function linkTargetsOf(tags: readonly string[] | undefined): string[] {
   return (tags ?? []).map((tag) => linkTargetOfTag(tag)).filter((target): target is string => !!target);
 }
 
+/** Whether `t`'s hold was taken from its parent: what a move or a merge of its parent reads (holdMoved). */
+const inheritedHold = (t: Readonly<Task>): boolean => !!(t.sync_hold?.from_parent || t.sync_hold?.follows_parent);
+/** The rows by id, read once for a move: a map of its own, never one kept under the live list, which changes. */
+const rowMapOf = (rows: readonly Task[]): ReadonlyMap<string, Task> => new Map(rows.map((r) => [r.id, r]));
+
 /**
  * Update fields on a task by partial ID match.
  */
@@ -6879,6 +6885,8 @@ export async function updateTask(
   let parentChangeAction: (() => void) | undefined;
   if (updates.parent_task_id !== undefined) {
     const parentWas = task.parent_task_id;
+    // Read before it moves: what its parent kept, a move never opens (holdMoved).
+    const before = inheritedHold(task) ? { task: { ...task }, byId: rowMapOf(store.tasks) } : undefined;
     if (updates.parent_task_id === '') {
       // Remove parent
       const oldParent = store.tasks.find(t => t.id === task.parent_task_id);
@@ -6925,9 +6933,9 @@ export async function updateTask(
         pushToPlugin(capturedTask, 'associateSubtask', capturedParent, capturedTask).catch(() => {});
       };
     }
-    // Its parent's hold no longer speaks for it: it is judged on its own text (hold-tending.ts), and
-    // where nothing judges, only a person sends it.
-    if (task.sync_hold?.from_parent && task.parent_task_id !== parentWas) task.sync_hold = { ...task.sync_hold, asked: task.sync_hold.asked ?? 'unknown' };
+    // Its parent's hold no longer speaks for it, and private follows the task, not its place: what its parent kept
+    // stays kept, whoever moves it (holdMoved).
+    if (before && task.parent_task_id !== parentWas) task.sync_hold = holdMoved(before.task, before.byId, task.parent_task_id) ?? undefined;
   }
 
   // Sprint: direct field or via sprint:* tag convention
@@ -8289,9 +8297,13 @@ async function mergeTaskIntoNow(
     }
     survivor.updated_at = new Date().toISOString();
 
-    // Re-home the victim's children.
+    // Re-home the victim's children: what the victim kept, the move does not open (holdMoved).
+    let before: ReadonlyMap<string, Task> | undefined;
     for (const t of store.tasks) {
-      if (t.parent_task_id === victimId) t.parent_task_id = survivorId;
+      if (t.parent_task_id !== victimId) continue;
+      const held = inheritedHold(t) ? holdMoved(t, before ??= rowMapOf(store.tasks), survivorId) : t.sync_hold;
+      t.parent_task_id = survivorId;
+      if (held !== t.sync_hold) t.sync_hold = held ?? undefined;
     }
 
     const victimSnapshot = structuredClone(victim);
@@ -12033,13 +12045,15 @@ export async function setTaskSyncHold(
 export async function setTaskSyncHolds(
   ids: readonly string[],
   hold: SyncHold | null | ((current: Readonly<Task>) => SyncHold | null),
-  when?: (current: Readonly<Task>) => boolean,
+  when?: (current: Readonly<Task>, rowOf: (id: string) => Readonly<Task> | undefined) => boolean,
   opts: { allOrNone?: true } = {},
 ): Promise<Task[]> {
   const written = await withWriteLock(async () => {
     const store = await readStore();
     const wanted = new Set(ids);
-    const tasks = store.tasks.filter((t) => wanted.has(t.id) && t.source === 'local' && (!when || when(t)));
+    let byId: ReadonlyMap<string, Task> | undefined;
+    const rowOf = (id: string) => (byId ??= rowMapOf(store.tasks)).get(id);
+    const tasks = store.tasks.filter((t) => wanted.has(t.id) && t.source === 'local' && (!when || when(t, rowOf)));
     if (!tasks.length || (opts.allOrNone && tasks.length !== wanted.size)) return [];
     for (const task of tasks) {
       const next = typeof hold === 'function' ? hold(task) : hold;

@@ -214,7 +214,8 @@ describe('a private task keeps its mark', () => {
     expect((await getTask(own.id)).source).toBe(OWN_LIST);
   });
 
-  it('a subtask taken out from under its private parent is judged on its own text, never sent unjudged', async () => {
+  // Private follows the task, not its place (agents-kept.ts holdMoved): what its parent kept stays its own.
+  it('a subtask taken out from under its private parent keeps its hold as its own: never judged, never sent; a person sends it', async () => {
     const parent = await task('Greenhouse parent', true);
     const other = await task('Mover of subtasks', false);
     const { task: child } = await addTask({ title: 'Greenhouse child', project: 'Work', parent_task_id: parent.id } as never);
@@ -226,7 +227,8 @@ describe('a private task keeps its mark', () => {
       await tendHolds();
       await settle();
     } finally { setPrivacyJudgeForTest(async () => ({ private: false, reason: 'team work' })); }
-    expect(await getTask(child.id)).toMatchObject({ source: 'local', sync_hold: { state: 'private', by: 'model' } });
+    expect(await getTask(child.id)).toMatchObject({ source: 'local', sync_hold: { state: 'chosen', asked: 'unknown', reason: expect.stringContaining(`under task ${parent.id}`) } });
+    expect((await getTask(child.id)).sync_hold?.from_parent).toBeUndefined();
     expect(sentText()).not.toContain('Greenhouse child');
   });
 
@@ -241,7 +243,7 @@ describe('a private task keeps its mark', () => {
       expect((await api(`/api/tasks/${child.id}`, { parent_task_id: '' }, other.sid, 'PATCH')).status).toBeLessThan(300);
       await tendHolds();
       await settle();
-      expect(await getTask(child.id)).toMatchObject({ source: 'local', sync_hold: { state: 'unjudged' } });
+      expect(await getTask(child.id)).toMatchObject({ source: 'local', sync_hold: { state: 'chosen', asked: 'unknown' } });
       expect(sentText()).not.toContain('Greenhouse rules child');
     } finally { await ai(true); }
   });

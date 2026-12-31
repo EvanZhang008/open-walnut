@@ -3,10 +3,11 @@
  * way a mark comes about, each read both ways: kept, and read. A task kept off an outside service by its create's plain
  * pick or its project's step is read; the model's mark is kept until the task says it holds nothing private, for as
  * long as its words are the same; a mark taken from a parent follows the parent's verdict up the chain, and a parent
- * gone keeps it; every other mark is kept. Pure. Made-up garden data.
+ * gone keeps it, and a move keeps what its parent kept; every other mark is kept. Pure. Made-up garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { judgedTextHash, keptFromAgents, type AgentsKeptTask } from '../../../src/core/private-tasks/agents-kept.js'
+import { holdMoved, judgedTextHash, keptFromAgents, type AgentsKeptTask } from '../../../src/core/private-tasks/agents-kept.js'
+import { ownHold } from '../../../src/core/private-tasks/hold-owner.js'
 import { keptFrom } from '../../../src/core/org/thread-kept-from.js'
 
 const AT = '2026-12-31T08:00:00.000Z'
@@ -57,6 +58,41 @@ describe('which marks keep a task from other agents', () => {
     }
     // A chosen mark that does not say it followed its parent is its own: kept.
     expect(kept(task('c', { state: 'chosen', by: 'user' }, 'p'), told)).toBe(true)
+  })
+
+  it('a move never opens what its parent kept: his kind of hold becomes its own; the model\'s is judged again, kept meanwhile; an open one stays', () => {
+    const words = task('p', { state: 'private', by: 'words' }), open = task('u', null)
+    const model = task('m', { state: 'private', by: 'model' })
+    const told = { ...model, sync_hold: { ...model.sync_hold!, outside_only: said(model) } }
+    const now = new Date('2026-12-31T09:30:00.000Z')
+    const map = (...xs: AgentsKeptTask[]) => new Map(xs.map((x) => [x.id, x]))
+    // His words above it: that hold, its own now; only a person sends it, under an open task or under none.
+    for (const h of [{ state: 'private', by: 'model', from_parent: true }, { state: 'chosen', by: 'user', follows_parent: true }]) {
+      const child = task('c', h, 'p', 'Plum stake')
+      for (const to of ['u', undefined]) {
+        const moved = holdMoved(child, map(words, child, open), to, now)!
+        expect(moved, JSON.stringify(h)).toMatchObject({ state: 'private', by: 'words', asked: 'unknown', at: now.toISOString(), reason: 'Kept private as it was under task p, which it left at 2026-12-31 09:30 UTC.' })
+        expect(moved.from_parent ?? moved.follows_parent).toBeUndefined()
+        expect(kept({ ...child, parent_task_id: to, sync_hold: moved }, open)).toBe(true)
+      }
+    }
+    // The model's finding above it: judged again on its own text, kept meanwhile where its new place would open it.
+    const mc = task('c', { state: 'private', by: 'model', from_parent: true }, 'm', 'Fig stake')
+    const checking = holdMoved(mc, map(model, mc, open), 'u', now)!
+    expect(checking).toMatchObject({ state: 'checking', asked: 'unknown' })
+    expect(kept({ ...mc, parent_task_id: 'u', sync_hold: checking }, open)).toBe(true)
+    expect(holdMoved(mc, map(model, mc, words), 'p', now)).toEqual({ ...mc.sync_hold, asked: 'unknown' })
+    // A choice that only followed the model's finding: its own choice keeps it.
+    const fc = task('c', { state: 'chosen', by: 'user', follows_parent: true }, 'm')
+    expect(holdMoved(fc, map(model, fc, open), 'u', now)).toEqual(hold({ state: 'chosen', by: 'user' }))
+    // A parent other tasks read: the same hold, judged again as before.
+    expect(holdMoved(mc, map(told, mc, open), 'u', now)).toEqual({ ...mc.sync_hold, asked: 'unknown' })
+    expect(holdMoved(task('c', { state: 'private', by: 'words' }, 'p'), new Map(), 'u')).toEqual(hold({ state: 'private', by: 'words' }))
+  })
+
+  it('a new decision about the task starts from its own hold: what followed its parent, or what its session said, is gone', () => {
+    const own = ownHold(hold({ state: 'chosen', by: 'user', follows_parent: true, from_parent: true, outside_only: { at: AT, sid: 's', hash: 'h' } }))
+    expect(own).toEqual(hold({ state: 'chosen', by: 'user' }))
   })
 
   it('the threads rule asks it: a task read by other agents keeps no thread from them', () => {

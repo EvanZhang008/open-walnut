@@ -6,7 +6,10 @@
  * is kept until its own session says it holds nothing private (POST /tasks/:id/outside-only), while its words stay
  * as they were; one that took its parent's mark follows its parent's verdict; every other mark (his words, a person's
  * Local, a check under way) is kept, and only his own words release it. And the two routes that change it: only the
- * task's own session, only on the model's mark; the list of holds that follow a parent written whole or not at all.
+ * task's own session, only on the model's mark; the list of holds that follow a parent written whole or not at all,
+ * only a choice nobody asked for under a parent the model kept. Private follows the task, not its place: a subtask
+ * moved, or whose parent is merged away, by another task or by the person, keeps what his kind of hold kept, and one
+ * the model kept is kept while it is judged on its own text.
  * Through the real routes, the Claude CLI faked. Made-up garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -33,6 +36,7 @@ import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
 import { registry } from '../../src/core/integration-registry.js'
 import { setPrivacyJudgeForTest } from '../../src/core/private-tasks/privacy-judge.js'
 import { settleSyncGates } from '../../src/core/private-tasks/sync-gate.js'
+import { tendHolds } from '../../src/core/private-tasks/hold-tending.js'
 import { createSpySync, createMockPlugin } from '../core/plugin-test-utils.js'
 import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 import { executeOp } from '../../src/ops/index.js'
@@ -89,6 +93,14 @@ async function doors(k: string): Promise<{ read: boolean; socket: boolean; write
   // A write a kept task allows none of (thread-kept-write.ts): its card's state.
   const write = (await op('U', 'thread_update', { id: TH[k], task: T[k], state: 'wip' })).ok === true
   return { read, socket: got[0]!.includes(WORDS), write }
+}
+/** A task other tasks read, to move others under: made where the project syncs, and found fit for it. */
+async function openTask(title: string): Promise<string> {
+  const made = await rest(null, 'POST', '/api/v1/tasks', { title, project: PROJECT })
+  expect(made.status, JSON.stringify(made.body)).toBe(201)
+  await settleSyncGates(); await settleBackgroundPushes()
+  expect((await getTask(made.body.task.id)).sync_hold).toBeUndefined()
+  return made.body.task.id as string
 }
 const OPEN = { read: true, socket: true, write: true }
 const KEPT = { read: false, socket: false, write: false }
@@ -190,9 +202,82 @@ describe('which marks keep a task\'s threads from other agents, at every door', 
     // Its time is not the listed one: nothing either.
     expect((await rest(SID.U!, 'POST', '/api/v1/private-tasks/follows-parent', [{ id: T.C, at: '2026-12-30T00:00:00.000Z' }])).status).toBe(409)
     expect((await rest(null, 'POST', '/api/v1/private-tasks/follows-parent', [at('C')])).status).toBe(403)
+    // A session Walnut does not know is no task's.
+    expect((await rest('7fffffff-aaaa-4bbb-8ccc-000000000000', 'POST', '/api/v1/private-tasks/follows-parent', [at('C')])).status).toBe(403)
     const done = await rest(SID.U!, 'POST', '/api/v1/private-tasks/follows-parent', [at('C')])
     expect([done.status, done.body]).toEqual([200, { written: 1 }])
     // Its parent M said it holds nothing private: C, which follows it, is read too.
     expect(await doors('C')).toEqual(OPEN)
+  })
+
+  it('the list of holds that follow a parent takes only a choice nobody asked for, not his words, under a parent the model kept', async () => {
+    await task('A1', 'Pear spur', { state: 'chosen', by: 'user', asked: 'private', reason: 'Kept private' }, 'U')
+    await task('A2', 'Pear wall', { state: 'chosen', by: 'words', reason: 'The user said it is private' }, 'M')
+    await task('A3', 'Pear ladder', { state: 'chosen', by: 'user', reason: 'Its parent task was made local' }, 'U')
+    for (const k of ['A1', 'A2', 'A3']) {
+      const r = await rest(SID.U!, 'POST', '/api/v1/private-tasks/follows-parent', [{ id: T[k]!, at: AT }])
+      expect([r.status, r.body.error?.code, r.body.refused?.map((x: Any) => x.id)], k).toEqual([409, 'not_as_listed', [T[k]]])
+      expect((await getTask(T[k]!)).sync_hold?.follows_parent, k).toBeUndefined()
+      expect(await doors(k), k).toEqual(KEPT)
+    }
+  })
+
+  it('a subtask moved from under a parent he called private, by another task or by the person, or whose parent is merged away: that hold is its own, kept', async () => {
+    const LOCAL = 'Its parent task is kept local'
+    await task('WC', 'Rose stake', { state: 'private', by: 'words', from_parent: true, reason: LOCAL }, 'W')
+    await task('WP', 'Rose tie', { state: 'chosen', by: 'user', from_parent: true, reason: LOCAL }, 'W')
+    await task('X', 'Quince hedge', { state: 'private', by: 'words', reason: 'The user said it is private' })
+    await task('XC', 'Quince stake', { state: 'chosen', by: 'user', from_parent: true, reason: LOCAL }, 'X')
+    T.Y = await openTask('Shed roof')
+    for (const k of ['WC', 'WP', 'XC']) expect(await doors(k), k).toEqual(KEPT)
+    // Another task moves one under an open task; the person moves one out from under any parent.
+    expect((await rest(SID.U!, 'PATCH', `/api/v1/tasks/${T.WC}`, { parent_task_id: T.Y })).status).toBe(200)
+    expect((await rest(null, 'PATCH', `/api/v1/tasks/${T.WP}`, { parent_task_id: '' })).status).toBe(200)
+    // The person merges its private parent into an open task.
+    const merged = await rest(null, 'POST', `/api/tasks/${T.Y}/merge`, { victim_ids: [T.X] })
+    expect(merged.status, JSON.stringify(merged.body)).toBe(200)
+    expect((await getTask(T.XC!)).parent_task_id).toBe(T.Y)
+    expect((await getTask(T.WC!)).parent_task_id).toBe(T.Y)
+    await settleSyncGates(); await settleBackgroundPushes()
+    for (const [k, from] of [['WC', 'W'], ['WP', 'W'], ['XC', 'X']] as const) {
+      const hold = (await getTask(T[k]!)).sync_hold!
+      expect(hold, k).toMatchObject({ state: 'private', by: 'words', asked: 'unknown', reason: `Kept private as it was under task ${T[from]}, which it left at ${hold.at.slice(0, 16).replace('T', ' ')} UTC.` })
+      expect(hold.from_parent ?? hold.follows_parent, k).toBeUndefined()
+      expect(await doors(k), k).toEqual(KEPT)
+    }
+    // Its own session cannot lift what his words kept, and put back it does not follow its parent again.
+    expect((await rest(SID.WC!, 'POST', `/api/v1/tasks/${T.WC}/outside-only`, {})).body.error?.code).toBe('user_decision')
+    expect((await rest(SID.U!, 'PATCH', `/api/v1/tasks/${T.WC}`, { parent_task_id: T.W })).status).toBe(200)
+    expect(await doors('WC')).toEqual(KEPT)
+  })
+
+  it('a subtask moved from under a parent the model kept: kept while it is judged on its own text, then as the model finds it', async () => {
+    const LOCAL = 'Its parent task is kept local'
+    await task('M2', 'Fig tree', { state: 'private', by: 'model', reason: 'It did not pass the AI rule: work notes' })
+    await task('FC', 'Fig stake', { state: 'private', by: 'model', from_parent: true, reason: LOCAL }, 'M2')
+    await task('FD', 'Fig tie', { state: 'private', by: 'model', from_parent: true, reason: LOCAL }, 'M2')
+    const gate = await openTask('Gate post')
+    let judge!: () => void
+    const judging = new Promise<void>((r) => { judge = r })
+    setPrivacyJudgeForTest(async (input) => { await judging; return { private: /Fig tie/.test(input.title), reason: 'garden work' } })
+    try {
+      for (const k of ['FC', 'FD']) expect((await rest(SID.U!, 'PATCH', `/api/v1/tasks/${T[k]}`, { parent_task_id: gate })).status, k).toBe(200)
+      const pass = tendHolds()
+      for (const k of ['FC', 'FD']) {
+        const hold = (await getTask(T[k]!)).sync_hold
+        expect(hold, `${k} ${JSON.stringify(hold)}`).toMatchObject({ state: 'checking' })
+        expect(await doors(k), k).toEqual(KEPT)
+      }
+      judge()
+      await pass
+      await settleSyncGates(); await settleBackgroundPushes()
+    } finally { setPrivacyJudgeForTest(async () => ({ private: false, reason: 'garden work' })) }
+    // It passed: no hold, read. Found private: its own mark, which its own session may lift.
+    expect((await getTask(T.FC!)).sync_hold).toBeUndefined()
+    expect(await doors('FC')).toEqual(OPEN)
+    expect((await getTask(T.FD!)).sync_hold).toMatchObject({ state: 'private', by: 'model' })
+    expect(await doors('FD')).toEqual(KEPT)
+    expect((await rest(SID.FD!, 'POST', `/api/v1/tasks/${T.FD}/outside-only`, {})).status).toBe(200)
+    expect(await doors('FD')).toEqual(OPEN)
   })
 })

@@ -9,7 +9,8 @@
  *   session says it holds nothing private (`outside_only`, POST /tasks/:id/outside-only), while its title and
  *   description are as they were then (judgedTextHash). Its words change, and it is kept again.
  * - Taken from its parent (`from_parent`, or `follows_parent` on a choice that only followed it): its parent's verdict,
- *   up the chain. A parent gone or moved away leaves its own hold, which keeps it.
+ *   up the chain. A parent gone leaves its own hold, which keeps it. Kept follows the task, not its place: a move
+ *   never opens it (holdMoved).
  * - Every other hold (his words, a person's or an agent's Local, a check under way or with no answer, an older
  *   Walnut's local mark): kept. Only his own words release it.
  *
@@ -17,7 +18,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { SyncHold, Task } from '../types.js';
-import { onlyStaysLocal } from './hold-owner.js';
+import { asChecking, onlyStaysLocal } from './hold-owner.js';
 
 export type AgentsKeptTask = Pick<Task, 'id' | 'parent_task_id' | 'title' | 'description'> & { sync_hold?: SyncHold | null };
 
@@ -47,4 +48,49 @@ export function keptFromAgents(t: AgentsKeptTask, byId: ReadonlyMap<string, Agen
   }
   // A chain that comes back on itself names no parent's verdict: kept.
   return true;
+}
+
+const utcMinute = (d: Date): string => d.toISOString().slice(0, 16).replace('T', ' ');
+const inherited = (h: SyncHold): boolean => !!(h.from_parent || h.follows_parent);
+
+/** The hold up `t`'s chain that decides whether it is kept (the first not taken from a parent); null: a parent is gone or the chain loops. */
+function decidingHold(t: AgentsKeptTask, byId: ReadonlyMap<string, AgentsKeptTask>): SyncHold | null {
+  const seen = new Set<string>();
+  for (let cur: AgentsKeptTask | undefined = t; cur && !seen.has(cur.id); cur = cur.parent_task_id ? byId.get(cur.parent_task_id) : undefined) {
+    seen.add(cur.id);
+    if (!cur.sync_hold) return null;
+    if (!inherited(cur.sync_hold)) return cur.sync_hold;
+  }
+  return null;
+}
+
+/**
+ * The hold task `t` keeps when its parent changes to `to` (it moves, or its parent is merged into another), `t` and
+ * `byId` as they stand before. Private follows the task, not its place: no move opens what its parent kept, whoever
+ * moves it. Without it, one move under an open task opened a private task's subtask to every agent.
+ *
+ * - Kept by a hold that is private itself (his words, a choice, an ask, a check with no answer, a parent gone): its
+ *   hold becomes its own, as that one decided it, with the reason saying where it came from; only a person sends it.
+ * - Kept by the model's finding: judged on its own text, as any subtask that leaves its parent (hold-tending.ts), and
+ *   kept while it is (`checking`) where its new place would open it; the gate's finding is its own then.
+ * - Read by other tasks (its parent's session said it holds nothing private): the same hold, judged as before.
+ * - A `follows_parent` that only followed the model's finding: that mark goes, its own choice keeps it.
+ */
+export function holdMoved(t: AgentsKeptTask, byId: ReadonlyMap<string, AgentsKeptTask>, to: string | undefined, now = new Date()): SyncHold | null | undefined {
+  const hold = t.sync_hold;
+  if (!hold || !inherited(hold)) return hold;
+  // As a move left it before (task-manager.ts updateTask): judged on its own text, and where nothing judges, a person's.
+  const left: SyncHold = hold.from_parent ? { ...hold, asked: hold.asked ?? 'unknown' } : hold;
+  if (!keptFromAgents(t, byId)) return left;
+  const decides = decidingHold(t, byId);
+  if (decides && modelFoundPrivate(decides)) {
+    if (!hold.from_parent) { const { follows_parent: _f, ...own } = hold; return own; }
+    return keptFromAgents({ ...t, parent_task_id: to, sync_hold: left }, byId) ? left : asChecking(left);
+  }
+  const { from_parent: _p, follows_parent: _f, outside_only: _o, at_birth: _b, ...own } = hold;
+  const was = t.parent_task_id ? `task ${t.parent_task_id}` : 'its parent';
+  return {
+    ...own, ...(decides ? { state: decides.state, ...(decides.by ? { by: decides.by } : {}) } : {}),
+    asked: 'unknown', at: now.toISOString(), reason: `Kept private as it was under ${was}, which it left at ${utcMinute(now)} UTC.`,
+  };
 }
