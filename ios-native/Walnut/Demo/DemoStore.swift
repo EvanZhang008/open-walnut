@@ -40,6 +40,8 @@ struct DemoTask {
     var backgroundAt: String? = nil
     /// "main" for the demo's CEO (`DemoCentral`).
     var orgRole: String? = nil
+    /// The host the visitor chose for its first session.
+    var startHost: String? = nil
 
     /// The coarse status the projection derives from the phase.
     var status: String {
@@ -272,7 +274,7 @@ struct DemoState {
             project: t.project, description: t.description, summary: t.summary, note: t.note,
             tags: t.tags, starred: false, pinned: t.pinned, dependsOn: [], isBlocked: false,
             resolvedDependencies: [], dependents: [], children: children, parent: parent,
-            sessionIds: t.sessionIds
+            sessionIds: t.sessionIds, startHost: t.startHost.map { TaskDetail.StartHost(host: $0) }
         )
     }
 

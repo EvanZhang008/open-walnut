@@ -3442,7 +3442,7 @@ directory on that host.
   `setup_unknown`. Refusals as the move's own (`400 host_required`, `400 unknown_host`,
   `400 same_host`, `403 host_revoked`, `409 no_conversation`).
 - `POST /api/v1/tasks/:id/move { host, text?, engine?, model?, team?, wait_ms?,
-  user_request?, override_readiness?, check_only? }` (`check_only: true` moves nothing and answers as `move-check`) → `200 { state: "done", taskId, sessionId, host, fromHost,
+  user_request?, override_readiness?, check_only?, only_unstarted? }` (`check_only: true` moves nothing and answers as `move-check`) → `200 { state: "done", taskId, sessionId, host, fromHost,
   moved: [one line per piece], carriedTurns, ... }`, `202 { state: "pending" }`
   (its turn ends first) or `202 { state: "moving" }` (still copying after
   `wait_ms`, default 25000; `wait_ms: 0` answers `202 { state: "switching" }`
@@ -3450,7 +3450,8 @@ directory on that host.
   A task with no session yet answers `200 { state: "placed", taskId, host,
   fromHost, cwd?, moved, queued? }` (additive, 2026-12-30): its own files are copied,
   `Task.start_host` keeps the host for its start, a start waiting for a slot now waits
-  for that host, and nothing starts. While its files are copied `Task.start_move` (`{ host, at, by? }`)
+  for that host, and nothing starts. `only_unstarted: true` (additive, 2026-12-31) asks for that alone: a task
+  that has a session by then is `409 already_started` and stays. While its files are copied `Task.start_move` (`{ host, at, by? }`)
   says so, a start of it is refused with `409 switch_in_progress`, and a restart of Walnut runs the move again. A finished task (`COMPLETE`) moves with no turn
   unless `text` was sent, and stays finished.
   `team: true` moves every open task under it too,

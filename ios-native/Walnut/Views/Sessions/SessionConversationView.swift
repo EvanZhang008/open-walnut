@@ -46,6 +46,7 @@ struct SessionConversationView: View {
     @State private var saved: SavedMessagesModel
     @State private var showInfo = false
     @State private var showControls = false
+    @State private var showTransfer = false
     /// Full task detail for the linked task — every task capability in place.
     @State private var showTask = false
     /// An Org node's Threads, Tasks or Brief page, pushed over its chat.
@@ -321,6 +322,7 @@ struct SessionConversationView: View {
             if let voiceMode {
                 // The queue stays in view while the voice bar holds the composer's seat.
                 VStack(spacing: 0) {
+                    TaskTransferStrip(session: session) { forkedSession = $0 }
                     queueStrip
                     VoiceModeBar(
                         voice: voiceMode, activity: store.activity, working: store.streaming, compacting: store.compacting,
@@ -384,6 +386,11 @@ struct SessionConversationView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        .modifier(TaskTransferPage(
+            session: session, showTransfer: $showTransfer,
+            busy: anySheetShown || keyboardUp || voiceMode != nil, sheetUp: anySheetShown,
+            openSession: { forkedSession = $0 }
+        ))
         .panel(isPresented: $showNote) {
             SessionNoteSheet(sessionId: session.id)
                 .presentationDetents([.medium, .large])
@@ -585,7 +592,7 @@ struct SessionConversationView: View {
     }
 
     private var anySheetShown: Bool {
-        showInfo || showControls || showTask || showMemory || showThreads || showQueue || managingQueueRow != nil
+        showInfo || showControls || showTransfer || showTask || showMemory || showThreads || showQueue || managingQueueRow != nil
             || showPlan || showSideQuestions || showFiles || showNote || showFork || showLatestUpdate || showRename
     }
 
@@ -601,6 +608,7 @@ struct SessionConversationView: View {
     /// What sits above the composer: the queued messages, then the saved ones nearest the box.
     private var accessoryStack: some View {
         VStack(spacing: 0) {
+            TaskTransferStrip(session: session) { forkedSession = $0 }
             queueStrip
             SavedMessagesStrip(
                 model: saved, sendWords: { text, claim in await store.sendSaved(text, claim: claim) },
@@ -889,6 +897,7 @@ struct SessionConversationView: View {
         case .threads: if threadsKept { showThreads = true } else { Task { await turnThreads(on: true) } }
         case .threadsOff: Task { await turnThreads(on: false) }
         case .controls: showControls = true
+        case .transfer: showTransfer = true
         case .queue: showQueue = true
         case .plan: showPlan = true
         case .changes: filesPage = .changes; showFiles = true

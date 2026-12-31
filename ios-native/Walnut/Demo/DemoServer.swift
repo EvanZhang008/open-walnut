@@ -187,6 +187,7 @@ final class DemoServer: @unchecked Sendable {
         streams.reset()
         DemoPlaces.reset()
         DemoVoice.reset()
+        DemoTransfers.reset()
         DemoChanges.reset()
         Self.resetWorkCard()
     }
@@ -288,6 +289,7 @@ final class DemoServer: @unchecked Sendable {
         if s.first == "favorites", s.count == 2, s[1] == "notes" { return favorite(r) }
         if s.first == "conversations" { return routeConversations(r, s) }
         if s.first == "chat" { return routeChat(r, s) }
+        if let moved = routeTransfers(r, s) { return moved }
         if s.first == "tasks" { return routeTasks(r, s) }
         if s.first == "focus" { return routeFocus(r, s) }
         if s.first == "sessions" { return routeSessions(r, s) }

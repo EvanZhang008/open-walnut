@@ -254,7 +254,7 @@ struct NewSessionChatView: View {
             await ServerClientSettings.shared.refreshIfStale()
             latchMode()
             guard projectFirstOn else {
-                if let options { preselectFolder(options.dirs) }
+                if let options { preselectFolder(options) }
                 return
             }
             await tasks?.loadProjectSources()
@@ -847,13 +847,20 @@ struct NewSessionChatView: View {
         // latches here when the settings already answered in this run (else after their read).
         if ServerClientSettings.shared.lastRead != nil { latchMode() }
         seedProjectFirst()
-        preselectFolder(opts.dirs)
+        preselectFolder(opts)
     }
 
     /// Today's draft's preselect (never the sheet's, which seeds its own place).
-    private func preselectFolder(_ dirs: [SessionLaunchOptions.Dir]) {
-        guard !projectFirstOn, Self.preselectsFolder(inDemo: DemoMode.isActive),
-              !didPreselect, cwd.isEmpty, let top = Self.preselectedDir(dirs) else { return }
+    private func preselectFolder(_ opts: SessionLaunchOptions) {
+        guard !projectFirstOn, !didPreselect, cwd.isEmpty else { return }
+        // The host he chose for this task's start, before the last folder used anywhere.
+        if let place = TaskStartHosts.place(taskId, in: opts) {
+            (host, cwd) = place
+            (offeredHost, offeredCwd) = place
+            didPreselect = true
+            return
+        }
+        guard Self.preselectsFolder(inDemo: DemoMode.isActive), let top = Self.preselectedDir(opts.dirs) else { return }
         cwd = top.cwd
         host = top.host
         offeredCwd = cwd

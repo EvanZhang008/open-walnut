@@ -142,6 +142,7 @@ extension WalnutAPI {
     /// Full task detail — description/note readback + relations.
     func taskDetail(id: String) async throws -> TaskDetail {
         let envelope: TaskDetailEnvelope = try await get("/tasks/\(escape(id))")
+        TaskStartHosts.note(envelope.task)
         return envelope.task
     }
 

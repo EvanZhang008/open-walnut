@@ -269,6 +269,9 @@ struct TaskDetailSheet: View {
                 }
                 .accessibilityIdentifier("task.newSession")
             }
+            if let detail = detailController.detail, (detail.sessionIds ?? []).isEmpty, taskSessions.isEmpty, current.statusKind != .done {
+                TaskStartHostRow(detail: detail) { await detailController.load() }
+            }
             ForEach((detailController.detail?.sessionIds ?? []).reversed().prefix(5).filter { id in
                 !taskSessions.contains { $0.id == id }
             }, id: \.self) { id in

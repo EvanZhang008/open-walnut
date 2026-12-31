@@ -3993,6 +3993,13 @@ describe('task_move takes along what was running', () => {
     expect((await getTask(taskId)).engine_switch).toBeUndefined();
     expect(W.stops).toHaveLength(0);
   }, 60_000);
+
+  it('a move of where a task starts is refused once it has a session', async () => {
+    const { taskId } = await taskInSharedCheckout();
+    expect(await postMove(taskId, { host: 'cloud', only_unstarted: true })).toMatchObject({ status: 409, body: { code: 'already_started' } });
+    expect((await getTask(taskId)).engine_switch).toBeUndefined();
+    expect(W.stops).toHaveLength(0);
+  }, 60_000);
 });
 
 describe('task_transfer keeps the task', () => {
@@ -4163,7 +4170,7 @@ describe('task_move of every kind of task', () => {
     const { clone } = world(task.id);
     const head = git(clone, ['rev-parse', 'HEAD']);
     await recordRepoPath('cloud', repoKey(URL, 'marina'), targetBase);
-    const r = await postMove(task.id, { host: 'cloud' });
+    const r = await postMove(task.id, { host: 'cloud', only_unstarted: true });
     expect(r, JSON.stringify(r.body)).toMatchObject({ status: 200, body: { state: 'placed', taskId: task.id, host: 'cloud', fromHost: '__local__' } });
     expect(W.starts).toHaveLength(0);
     const dest = `${W.homes.cloud}/tasks/${task.id}`;

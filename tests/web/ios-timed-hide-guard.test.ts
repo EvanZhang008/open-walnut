@@ -50,6 +50,8 @@ const KNOWN: KnownHide[] = [
   k('Stores/ChatStore.swift', 'uploadFailedID = nil', 'a retry backoff sends the failed file again'),
   k('Stores/SessionConversationStore.swift', 'self.retryTasks[bubbleID] = nil', 'a retry backoff forgets its own task', 2),
   k('Stores/SessionConversationStore.swift', 'self?.stopRequestedAt = nil', 'the Stop request times out; nothing on screen goes'),
+  k('Stores/TaskTransfers.swift', 'job = nil', 'the poll of a transfer: it stops asking for a job the server no longer holds and reads the task instead; nothing on screen goes'),
+  k('Stores/TaskTransfers.swift', 'since one.askedAt', 'how old a move he asked for is: past a day it is not made and the page says so, and an end he never looked at in two days is on the board; nothing is taken off the screen', 2),
   k('Stores/FocusMusicPlayer.swift', 'self.focusWatch = nil', 'the Focus watch ends with the block; nothing is shown', 2),
   k('Stores/FocusSpacesStore.swift', 'self.expireIfDue', 'a Focus block ends at its own clock time, which the person set'),
   k('Stores/TasksStoreStatusPrediction.swift', 'self?.expirePrediction', 'a predicted status gives way to the server\'s; nothing to read or tap', 2),

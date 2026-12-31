@@ -39,6 +39,7 @@ const INLINE: Record<string, string> = {
   SessionQueueStrip: 'Views/Sessions/SessionQueueViews.swift',
   QueueUndoLine: 'Views/Sessions/SessionQueueViews.swift',
   SavedMessagesStrip: 'Views/Sessions/SavedMessagesStrip.swift',
+  TaskTransferStrip: 'Views/Sessions/TaskTransferStrip.swift',
   ChatSavedHost: 'Views/Chat/ChatSavedMessages.swift',
 }
 

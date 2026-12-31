@@ -275,6 +275,7 @@ struct RootView: View {
     /// The first activation's clocks and sends: the attention heartbeat, the lock-screen work card
     /// (it can only start while the app is in front), and what the Share extension kept.
     @MainActor private func startForegroundWork() {
+        TaskTransfers.shared.resume()
         TimeHeartbeatReporter.shared.start()
         TimeHeartbeatReporter.shared.setActive(true)
         WorkCardController.shared.appBecameActive()
@@ -473,6 +474,7 @@ struct MainTabView: View {
         // Coming forward: re-read what waits, and show the oldest one not closed yet.
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
+            TaskTransfers.shared.resume()
             Task {
                 await approvals.refresh()
                 approvals.presentNextIfAny()

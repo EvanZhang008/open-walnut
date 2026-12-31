@@ -585,6 +585,16 @@ struct TaskDetail: Codable {
     /// Who wrote `summary`, and Walnut's read of its last turn (additive; see `WalnutTask`).
     var summarySessionID: String? = nil
     var lastWords: WalnutLastWords? = nil
+    /// Where a task with no session starts, and a change of it still copying its files (additive, 2026-12-30).
+    struct StartHost: Codable, Equatable {
+        let host: String
+        var cwd: String? = nil
+    }
+    var startHost: StartHost? = nil
+    var startMove: StartHost? = nil
+    /// The task's folder, and the host it is on.
+    var cwd: String? = nil
+    var cwdPlace: StartHost? = nil
 
     /// The session the web opens for this task: its own slot first, else the newest linked one.
     var currentSessionId: String? {
@@ -598,6 +608,10 @@ struct TaskDetail: Codable {
         case id, title, status, phase, priority, project, unread, links
         case userStatus = "user_status"
         case parentTaskId = "parent_task_id"
+        case startHost = "start_host"
+        case startMove = "start_move"
+        case cwd
+        case cwdPlace = "cwd_place"
         case orgRole = "org_role"
         case threadsOn = "threads_on"
         case threadsOnly = "threads_only"

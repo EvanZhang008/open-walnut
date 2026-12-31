@@ -2,7 +2,7 @@
  * Move a task to another host in one step (core/sessions/engine-switch.ts, `move`), and
  * read every host's load (core/hosts/placement.ts).
  *
- *   POST /tasks/:id/move   { host, text?, engine?, model?, carry?, team?, same_conversation?, leave?, when?, preview?, wait_ms?, user_request?, reason?, override_readiness?, check_only? }
+ *   POST /tasks/:id/move   { host, text?, engine?, model?, carry?, team?, same_conversation?, leave?, when?, preview?, wait_ms?, user_request?, reason?, override_readiness?, check_only?, only_unstarted? }
  *                          → 200 done (same task id, its new session, what moved), 202 pending
  *                          (its turn ends first) or moving (still copying after wait_ms).
  *                          wait_ms 0: 202 switching once the move is checked and under way.
@@ -12,6 +12,7 @@
  *                          `same_conversation: true`: the new session continues the old transcript itself, or the
  *                          move is refused (409 conversation_not_continued) and the task stays.
  *                          A task with no session yet: 200 placed (its start goes there; nothing runs now).
+ *                          `only_unstarted: true`: refused (409 already_started) once it has a session.
  *                          A finished task moves without a turn. `team: true` moves every open task under
  *                          it with it, one after another (`team`), and names the ones it leaves (`team_left`).
  *   GET  /tasks/:id/move-check?host=&engine=   (the same answer as `check_only: true` on the move)
@@ -160,6 +161,10 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
     const when = body.when as 'now' | 'turn_end' | undefined
     const { taskConversation } = await import('../../core/sessions/task-session-claim.js')
     const conversation = await taskConversation(task.id)
+    // Asked for where a task starts, and it started meanwhile: moving its session is not what was asked.
+    if (conversation && body.only_unstarted === true) {
+      res.status(409).json({ error: 'This task has started, so it was not moved: transfer it from its session', code: 'already_started' }); return
+    }
     // It moves nothing, so it asks for no consent. A task with no session has nothing that stops or stays.
     if (body.preview === true) {
       const { movePreview } = await import('../../core/sessions/left-running.js')

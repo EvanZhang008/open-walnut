@@ -17,7 +17,7 @@ import UIKit
 struct SessionPageMenu: View, Equatable {
     enum Choice {
         case task, instructions, onlyChat, leaveThreadsOnly, threads, threadsOff
-        case controls, queue, plan, changes, files
+        case controls, transfer, queue, plan, changes, files
         case restart, retry, rename(String), archive, info, terminate
     }
 
@@ -59,6 +59,7 @@ struct SessionPageMenu: View, Equatable {
                 }
             }
             row("Session Controls", "slider.horizontal.3", "session.controls", .controls)
+            if taskId != nil { row("Transfer Harness/Host", "arrow.left.arrow.right", "session.transfer", .transfer) }
             Divider()
             row("Queued Messages", "tray.full", "session.queue", .queue)
             row("View Plan", "list.bullet.clipboard", "session.plan", .plan)

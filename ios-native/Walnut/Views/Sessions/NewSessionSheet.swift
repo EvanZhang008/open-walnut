@@ -448,6 +448,12 @@ struct NewSessionSheet: View {
             offeredHost = selectedHost
             offeredPath = path
             didPreselect = true
+        } else if let place = TaskStartHosts.place(task?.id, in: opts) {
+            selectedHost = place.host
+            path = place.cwd
+            offeredHost = selectedHost
+            offeredPath = path
+            didPreselect = true
         } else if NewSessionChatView.preselectsFolder(inDemo: DemoMode.isActive),
                   let top = opts.dirs.first {
             // The global default; never in the demo (see `preselectsFolder`).
