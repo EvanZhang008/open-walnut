@@ -129,6 +129,8 @@ type Send = (method: string, params?: Record<string, unknown>, sessionId?: strin
 let browser: ChildProcess | undefined
 let socket: WebSocket | undefined
 let send: Send
+/** The chats' records, held back on their way to the page while a case asks for it (null: none is). */
+let records: Array<() => void> | null = null
 test.beforeAll(async () => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-place-kept-'))
   // Four chats outgrow a test pod's 64 MB of shared memory, and the page dies: Playwright's own launch keeps them in files too.
@@ -144,7 +146,12 @@ test.beforeAll(async () => {
   const waits = new Map<number, (m: any) => void>()
   ws.addEventListener('message', (e) => {
     const m = JSON.parse(String(e.data))
-    if (m.method === 'Fetch.requestPaused') setTimeout(() => { void send('Fetch.continueRequest', { requestId: m.params.requestId }, m.sessionId).catch(() => {}) }, SLOW_PICTURE_MS)
+    if (m.method === 'Fetch.requestPaused') {
+      const goOn = () => { void send('Fetch.continueRequest', { requestId: m.params.requestId }, m.sessionId).catch(() => {}) }
+      if (String(m.params.request.url).includes('local-image')) setTimeout(goOn, SLOW_PICTURE_MS)
+      else if (records) records.push(goOn)
+      else goOn()
+    }
     else if (m.id !== undefined) { waits.get(m.id)?.(m); waits.delete(m.id) }
   })
   send = async (method, params = {}, sessionId) => {
@@ -159,7 +166,7 @@ const later = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const SIDS = [...PLACE_CHATS]
 const boxAt = (i: number) => `document.querySelector('.session-panel[data-session-id="${SIDS[i]}"] .session-history')`
 
-interface Tab { target: string; run: <T>(expression: string) => Promise<T>; wheel: (chat: number, dy: number) => Promise<void>; press: (x: number, y: number, dy?: number) => Promise<void>; key: (name: 'End') => Promise<void>; reload: () => Promise<void>; picturesInTime: () => Promise<void> }
+interface Tab { target: string; run: <T>(expression: string) => Promise<T>; wheel: (chat: number, dy: number) => Promise<void>; press: (x: number, y: number, dy?: number) => Promise<void>; key: (name: 'End') => Promise<void>; reload: () => Promise<void>; picturesInTime: () => Promise<void>; recordsHeld: () => Promise<void> }
 
 /** Home with the four chats beside each other, all drawn. */
 async function openHome(baseURL: string, visitor: Array<{ name: string; value: string }>, slowPictures = false): Promise<Tab> {
@@ -191,6 +198,7 @@ async function openHome(baseURL: string, visitor: Array<{ name: string; value: s
     key: async (name) => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: 35 }, sessionId) },
     reload: async () => { await send('Page.reload', {}, sessionId) },
     picturesInTime: async () => { await send('Fetch.disable', {}, sessionId) },
+    recordsHeld: async () => { records = []; await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/sessions/pw-place-chat-?-session' }] }, sessionId) },
   }
 }
 
@@ -213,6 +221,13 @@ async function readAt(tab: Tab, chat: number, stop: Stop): Promise<void> {
     if (!earlier) await tab.wheel(chat, by ?? -4_000)
     return still
   }, { timeout: 2 * MIN, intervals: [450], message: `chat ${chat + 1} is read ${stop.name}` }).toBeGreaterThanOrEqual(2)
+}
+
+/** Every chat has all its rows: none grew for four seconds. */
+async function allRows(tab: Tab): Promise<void> {
+  const tall = () => tab.run<string>(`${JSON.stringify(SIDS)}.map((s) => document.querySelector('.session-panel[data-session-id="' + s + '"] .session-history').scrollHeight).join()`)
+  let was = '', still = 0
+  await expect.poll(async () => { const now = await tall(); still = now === was ? still + 1 : 0; was = now; return still }, { timeout: 2 * MIN, intervals: [500], message: 'every chat has all its rows' }).toBeGreaterThanOrEqual(8)
 }
 
 /** What stands on screen now is what must stand there after the load. */
@@ -279,6 +294,34 @@ for (const [name, shownAfter] of [['loaded anew in view', null], ['moved by itse
   })
 }
 
+// Before the cases that add a turn: with that turn as its last screen, a chat hardly grows with its map, and is never too short.
+test('read just over the end, a chat whose threads come seconds after its rows is back where he read it', async ({ baseURL, storageState }) => {
+  const tab = await openHome(baseURL!, visitorOf(storageState))
+  await allRows(tab)
+  for (const i of SIDS.keys()) await readAt(tab, i, JUST_OVER_THE_END)
+  await later(2_500)
+  /** How far each box is from its chat's end. */
+  const gaps = () => tab.run<number[]>(`${JSON.stringify(SIDS)}.map((s) => { const b = document.querySelector('.session-panel[data-session-id="' + s + '"] .session-history'); return Math.round(b.scrollHeight - b.clientHeight - b.scrollTop) || 0 })`)
+  expect((await gaps()).map((px) => px > 30), 'each is read a little over its end').toEqual([true, true, true, true])
+  await leaves(tab)
+  await tab.recordsHeld()
+  await tab.reload()
+  // Its record brings a chat's threads, and with them the map beside its rows, which wraps them taller: until then the chat is too short under his row.
+  await expect.poll(() => tab.run<boolean>(`!window.firstPage && ${JSON.stringify(SIDS)}.every((s) => (window.pwLook?.(s)?.rows.length ?? 0) > 0)`).catch(() => false), { timeout: 2 * MIN, message: 'every chat has rows' }).toBe(true)
+  // Longer than a place is held for content that lands late (HOLD_LATE_MAX_MS), shorter than one waits for its rows (PENDING_MS).
+  await later(12_000)
+  expect(await tab.run<number>(`document.querySelectorAll('.session-panel .session-history .thread-map').length`), 'no map yet').toBe(0)
+  console.log(`before its threads came: ${(await gaps()).join(', ')} px from the end`)
+  expect(Math.max(...await gaps()), 'each is still too short for his row, and stands at its end').toBeLessThanOrEqual(STILL_PX)
+  for (const goOn of records!.splice(0)) goOn()
+  records = null
+  await expect.poll(() => tab.run<boolean>(`document.querySelectorAll('.session-panel .session-history .thread-map').length === ${SIDS.length} && window.pwSeen.every((s) => performance.now() - s.grewAt > ${QUIET_MS})`), { timeout: 2 * MIN, message: 'every chat has its map and all its rows' }).toBe(true)
+  const off = await tab.run<Array<number | null>>('window.pwSeen.map((s) => s.last === null ? null : Math.round(s.last * 10) / 10 || 0)')
+  console.log(`after its threads came: ${(await gaps()).join(', ')} px from the end, his row ${off.join(', ')} px off`)
+  for (const [i, px] of off.entries()) expect.soft(Math.abs(px ?? Infinity), `chat ${i + 1}: his row stands where he left it`).toBeLessThanOrEqual(STILL_PX)
+  await send('Target.closeTarget', { targetId: tab.target })
+})
+
 test('what comes only once the page is in view again leaves his line where it was', async ({ baseURL, storageState }) => {
   const stops = [PICTURE, JUST_OVER_THE_END, PICTURE, JUST_OVER_THE_END]
   const tab = await openHome(baseURL!, visitorOf(storageState))
@@ -329,9 +372,7 @@ test('taken to its end by the scrollbar, a key or the wheel, a chat follows its 
   const gap = (i: number) => tab.run<number>(`(() => { const b = ${boxAt(i)}; return Math.round(b.scrollHeight - b.clientHeight - b.scrollTop) || 0 })()`)
   const gaps = async () => [await gap(0), await gap(1), await gap(2), await gap(3)]
   // Every row is there before he reads: what comes above a chat he just scrolled up counts for his way down (follow-resume.ts `leftAt`).
-  const tall = () => tab.run<string>(`${JSON.stringify(SIDS)}.map((s) => document.querySelector('.session-panel[data-session-id="' + s + '"] .session-history').scrollHeight).join()`)
-  let was = '', still = 0
-  await expect.poll(async () => { const now = await tall(); still = now === was ? still + 1 : 0; was = now; return still }, { timeout: 2 * MIN, intervals: [500], message: 'every chat has all its rows' }).toBeGreaterThanOrEqual(8)
+  await allRows(tab)
   for (const i of SIDS.keys()) await readAt(tab, i, JUST_OVER_THE_END)
   await later(2_500)
   expect((await gaps()).map((px) => px > 30), 'each is read a little over its end').toEqual([true, true, true, true])

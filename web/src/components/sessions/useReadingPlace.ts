@@ -49,10 +49,14 @@ const HOLD_MAX_MS = 4000;
  *  is put back too; and it does not end while rows still wait for such content (`loading`).
  *  On a busy host such lines can come several seconds after a reload, and a card later still, both
  *  after HOLD_MS has passed: without the longer hold the reader would come back to a shifted place.
- *  The reader's own input still ends the hold at once. */
+ *  The reader's own input still ends the hold at once.
+ *  Nor does it end while the chat is too short under the kept row for the box to reach it: what is missing
+ *  is still to come, and is waited for as rows not drawn yet are (PENDING_MS). What rewraps the rows taller
+ *  (the threads' map beside them) can come long after the rows on a busy host, and a hold over by then
+ *  would leave a chat read a little over its end standing at its end. */
 const HOLD_LATE_MS = 1500;
 const HOLD_LATE_MAX_MS = 10_000;
-/** The longest a kept place waits for its rows (a slow load, an older page of history);
+/** The longest a kept place waits for its rows, or for a chat long enough to reach it (a slow load, an older page of history);
  *  rows that arrive in time are always tried first. */
 const PENDING_MS = 30_000;
 const BOX_INPUTS = ['wheel', 'touchstart', 'touchmove'] as const;
@@ -203,24 +207,30 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     const settling = () => { until = Math.max(until, Math.min(startedAt + HOLD_MAX_MS, performance.now() + HOLD_SETTLE_MS)); };
     /** Where this hold last left the box. */
     let leftAt = el.scrollTop;
+    /** The box stands at its end, the kept row still too low. */
+    let short = false;
+    /** The time for what lands late counts from here: the landing, or when the chat was last too short to reach the row. */
+    let lateFrom = startedAt;
     const follow = () => {
       if (el.clientWidth !== width) { width = el.clientWidth; settling(); }
       const drift = placeDrift(el, place, boxId);
+      short = false;
       if (drift !== null && Math.abs(drift) > 1) {
+        const from = el.scrollTop;
         el.scrollTop += drift;
+        short = drift - (el.scrollTop - from) > 1;
+        if (short) lateFrom = performance.now();
         // The kept row is back, with the box somewhere else than this hold last left it: something
         // landed late above it, and the next thing to land is put back too. A box that was scrolled
-        // with no word of it (a window step) ends where it was, and gets no more time; nor a row
-        // the box cannot reach (it stands at its end: the write moved nothing, and every frame
-        // would ask for more).
-        if (Math.abs(el.scrollTop - leftAt) >= 1) until = Math.max(until, Math.min(startedAt + HOLD_LATE_MAX_MS, performance.now() + HOLD_LATE_MS));
+        // with no word of it (a window step) ends where it was, and gets no more time.
+        if (Math.abs(el.scrollTop - leftAt) >= 1) until = Math.max(until, Math.min(lateFrom + HOLD_LATE_MAX_MS, performance.now() + HOLD_LATE_MS));
       }
       leftAt = el.scrollTop;
     };
     const rowsEnd = watchRows(el, follow, true);
     const tick = () => {
       const at = performance.now();
-      if (at - frameAt > NO_FRAME_MS) { startedAt += at - frameAt; until += at - frameAt; }
+      if (at - frameAt > NO_FRAME_MS) { startedAt += at - frameAt; lateFrom += at - frameAt; until += at - frameAt; }
       frameAt = at;
       if (first) {
         first = false;
@@ -235,8 +245,9 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       if (top !== lastTop) { lastTop = top; settling(); }
       follow();
       const now = performance.now();
-      // Not while rows still wait for their late content: what it brings is this hold's to put back.
-      if (now > until && !(now < startedAt + HOLD_LATE_MAX_MS && argsRef.current.loading?.())) { stop(); return; }
+      // Not while the kept row waits for what makes the chat long enough, or rows for their late content: what comes is this hold's to put back.
+      const latest = short ? startedAt + PENDING_MS : argsRef.current.loading?.() ? lateFrom + HOLD_LATE_MAX_MS : 0;
+      if (now > until && now >= latest) { stop(); return; }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);

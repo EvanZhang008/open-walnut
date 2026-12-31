@@ -215,16 +215,52 @@ describe('a kept place landing and what lands late above it', () => {
     expect(told).toHaveLength(jumps.length)
   })
 
-  it('a kept row the box cannot reach (it stands at its end) gets no more time: the hold ends after its 1.5 s', async () => {
+  /** The long row under the kept rows is `short` px shorter for now: the box stands at its end (the browser's clamp), the kept row too low. */
+  const tooShort = (c: ReturnType<typeof chat>, short: number) => { c.state.short = short; c.box.scrollTop = c.box.scrollTop }
+
+  it('a chat still too short under the kept row is held past the 1.5 s: what comes late brings the row back to its place', async () => {
+    const { c, over, landing } = await landed()
+    // 2026-12-31: the threads' map came 6 to 18 s after the rows and rewrapped them 150 px taller. The hold was over,
+    // and the line at the middle of the box, kept from there on, was that of the chat's end.
+    tooShort(c, 3000)
+    await pass(12_000)
+    expect(c.topOf('a')).toBe(100)
+    expect(landing()).toBe(true)
+    c.state.short = 0
+    await pass(32)
+    expect(c.topOf('a')).toBe(-150)
+    // Reached: what lands late above it is put back from here on as after any landing (a row took one line less, 17 px).
+    await pass(1000)
+    c.state.late = -17
+    await pass(32)
+    expect(c.topOf('a')).toBe(-150)
+    await pass(1600)
+    expect(landing()).toBe(false)
+    expect(over).toHaveLength(1)
+  })
+
+  it('a chat that stays too short under the kept row (a taller window) is let go of after 30 s, at its end', async () => {
     const { c, over, began } = await landed()
-    // The long row under the kept rows is gone for now (not drawn yet): the box stands at its end
-    // (the browser's clamp), 250 px short of the place, and every frame the kept row is that far off.
-    c.state.short = 3000
-    c.box.scrollTop = c.box.scrollTop
-    await pass(1700)
+    tooShort(c, 3000)
+    await pass(29_900)
+    expect(over).toHaveLength(0)
+    await pass(200)
     expect(c.topOf('a')).toBe(100)
     expect(over).toHaveLength(1)
-    expect(over[0]! - began).toBeLessThan(1700)
+    expect(over[0]! - began).toBeLessThan(30_100)
+  })
+
+  it('his input ends the hold of a chat too short at once', async () => {
+    const { c, over } = await landed()
+    tooShort(c, 3000)
+    await pass(3000)
+    const wheel = new window.Event('wheel')
+    Object.defineProperty(wheel, 'timeStamp', { value: clock + 1 })
+    c.box.dispatchEvent(wheel)
+    expect(over).toHaveLength(1)
+    c.state.short = 0
+    await pass(32)
+    expect(c.topOf('a')).toBe(100)
   })
 
   it('a box that was scrolled with no word of it is put back as before, and the hold gets no more time for it', async () => {
