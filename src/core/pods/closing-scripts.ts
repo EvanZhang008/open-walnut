@@ -134,7 +134,7 @@ for s in "$@"; do printf '%s\\n' "$s"; done > "$W/in"
 for m in $(git -C "$R" remote); do
   u=$(git -C "$R" remote get-url "$m") || continue
   case "$u" in https://*|http://*|ssh://*) ;; /*|.*|~*|file:*) continue ;; *@*:*) ;; *) continue ;; esac
-  if timeout 150 git -C "$R" fetch -q --prune --no-tags --no-recurse-submodules "$m" > /dev/null 2>&1; then
+  if timeout 150 git -C "$R" fetch -q --prune --no-tags --no-recurse-submodules "$m" "+refs/heads/*:refs/remotes/$m/*" > /dev/null 2>&1; then
     printf 'fetched\\t%s\\n' "$m"; printf '%s\\n' "$m" >> "$W/not"
   else printf 'failed\\t%s\\n' "$m"; fi
 done

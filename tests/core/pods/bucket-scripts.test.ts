@@ -154,20 +154,108 @@ describe('a pod\'s copy', () => {
     expect(copied(100, 'f2')).toEqual({ back: '1', lost: `the stashes of ${T}` })
     expect(copied(1000, 'f3')).toEqual({ back: '1' })
   })
-  it('a part too large, or one that cannot be packed whole, is named bad and never as made', () => {
-    const home = path.join(root, 'h')
-    write(path.join(home, '.claude/projects/-d/s.jsonl'), '{}\n')
-    write(path.join(home, '.local/state/open-walnut/tasks/t/big.bin'), 'x'.repeat(40_000))
-    const out = linesOf(sh(home, SAVE_BUILD, ['20000']))
-    expect(out.badwork).toMatch(/more than is copied/)
-    expect(out.work).toBeUndefined()
-    expect(out.talk).toMatch(/^[0-9a-f]{64} /)
-    // tar that fails half way (a full disk): the copy before stays the copy.
-    const bin = path.join(root, 'bin'); write(path.join(bin, 'tar'), '#!/bin/sh\necho cut\nexit 2\n'); fs.chmodSync(path.join(bin, 'tar'), 0o755)
-    const r = spawnSync('sh', ['-c', SAVE_BUILD, 'sh', '1000000'], { env: { ...env(home), PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
-    expect(linesOf(r.stdout)).toMatchObject({ badtalk: 'it could not be packed whole', badwork: 'it could not be packed whole' })
-    expect(linesOf(r.stdout).talk).toBeUndefined()
+  describe('a commit the new pod cannot get from its clone is in the copy', () => {
+    const URL_ = 'https://example.com/demo.git'; const T = '.local/state/open-walnut/tasks/t'
+    let hub: string, a: string, b: string, ra: string, rb: string
+    /** The address is a real one to the scripts; git takes it to a folder. */
+    const reach = (home: string) => { write(path.join(home, 'gitconfig'), `[url "file://${hub}"]\n\tinsteadOf = ${URL_}\n`) }
+    const net = (home: string, script: string, args: string[]) => {
+      const r = spawnSync('sh', ['-c', script, 'sh', ...args], { env: { ...env(home), GIT_CONFIG_GLOBAL: path.join(home, 'gitconfig') }, encoding: 'utf8' })
+      if (r.status !== 0) throw new Error(`exit ${r.status}: ${r.stderr}`)
+      return linesOf(r.stdout)
+    }
+    const g = (home: string, dir: string, ...x: string[]) => execFileSync('git', ['-C', dir, ...x], { env: { ...env(home), GIT_CONFIG_GLOBAL: path.join(home, 'gitconfig') }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+    const clone = (home: string, from: string, to: string) => { fs.mkdirSync(path.dirname(to), { recursive: true }); g(home, root, 'clone', '-q', from, to) }
+    const add = (home: string, dir: string, file: string) => { write(path.join(dir, file), `${file}\n`); g(home, dir, 'add', '-A'); g(home, dir, 'commit', '-qm', file); return g(home, dir, 'rev-parse', 'HEAD') }
+    /** Save on `a`, lose it, put back on `b`: what was lost, in words. */
+    const over = () => { const out = net(a, SAVE_BUILD, [String(1024 ** 3)]); expect(out.badwork).toBeUndefined(); fs.renameSync(a, `${a}.gone`); return net(b, RESTORE_WORK, [`file://${out.dir.replace(a, `${a}.gone`)}/work.tgz`, rb]) }
+    beforeEach(() => {
+      hub = path.join(root, 'hub.git'); a = path.join(root, 'n1'); b = path.join(root, 'n2'); ra = path.join(a, T, 'demo'); rb = path.join(b, T, 'demo')
+      execFileSync('git', ['init', '-q', '--bare', '-b', 'main', hub]); reach(a); reach(b)
+      // What the image has of the repository: its address is the real one.
+      clone(a, URL_, path.join(a, 'repos/demo')); add(a, path.join(a, 'repos/demo'), 'one'); g(a, path.join(a, 'repos/demo'), 'push', '-q', 'origin', 'HEAD:main')
+      clone(b, URL_, path.join(b, 'repos/demo'))
+      clone(a, URL_, ra); clone(b, URL_, rb)
+    })
+    it('one only another remote has', () => {
+      const other = path.join(root, 'other.git'); execFileSync('git', ['init', '-q', '--bare', '-b', 'main', other])
+      const sha = add(a, ra, 'mine'); g(a, ra, 'remote', 'add', 'mac', other); g(a, ra, 'push', '-q', 'mac', 'HEAD:main'); g(a, ra, 'fetch', '-q', 'mac')
+      expect(over()).toEqual({ back: '1' })
+      expect(g(b, rb, 'rev-parse', 'HEAD')).toBe(sha)
+    })
+    it('one on a branch its origin dropped since', () => {
+      g(a, ra, 'checkout', '-qb', 'topic'); const sha = add(a, ra, 'mine'); g(a, ra, 'push', '-q', 'origin', 'topic')
+      execFileSync('git', ['-C', hub, 'update-ref', '-d', 'refs/heads/topic'])
+      expect(over()).toEqual({ back: '1' })
+      expect(g(b, rb, 'rev-parse', 'topic')).toBe(sha)
+    })
+    it.each([
+      ['the image\'s checkout', () => path.join(a, 'repos/demo')],
+      ['the task\'s own copy, itself with work of its own', () => ra],
+    ])('those of a checkout cloned from %s, which a new pod does not have as it was', (_n, of) => {
+      const below = add(a, of(), 'below'); const side = path.join(a, T, 'side'); clone(a, of(), side); const top = add(a, side, 'top'); const was = of()
+      expect(over()).toEqual({ back: '2' })
+      const back = path.join(b, T, 'side')
+      expect(g(b, back, 'log', '--format=%H', '-2')).toBe(`${top}\n${below}`)
+      expect(g(b, back, 'config', 'remote.origin.url')).toBe(was)
+    })
+    it('a clone of one branch alone sends what is past that branch, not its history', () => {
+      g(a, ra, 'push', '-q', 'origin', 'HEAD:develop'); const side = path.join(a, T, 'side')
+      g(a, root, 'clone', '-q', '--single-branch', '-b', 'develop', URL_, side); const under = g(a, side, 'rev-parse', 'HEAD'); const top = add(a, side, 'top')
+      const out = net(a, SAVE_BUILD, [String(1024 ** 3)]); const at = fs.mkdtempSync(path.join(root, 'in-')); execFileSync('tar', ['-C', at, '-xzf', `${out.dir}/work.tgz`])
+      const bundle = execFileSync('find', [at, '-name', 'commits.bundle'], { encoding: 'utf8' }).trim()
+      expect(fs.readFileSync(bundle, 'latin1').split('\n\n')[0]).toContain(`-${under}`)
+      // The branch goes after a turn: the next one's copy has it whole.
+      execFileSync('git', ['-C', hub, 'update-ref', '-d', 'refs/heads/develop'])
+      expect(over()).toEqual({ back: '2' })
+      expect(g(b, path.join(b, T, 'side'), 'rev-parse', 'HEAD')).toBe(top)
+    })
+    it('a clone whose only remote has another name comes back by that name', () => {
+      const side = path.join(a, T, 'side'); g(a, root, 'clone', '-q', '-o', 'upstream', URL_, side); const top = add(a, side, 'top')
+      expect(over()).toEqual({ back: '2' })
+      const back = path.join(b, T, 'side')
+      expect([g(b, back, 'remote'), g(b, back, 'config', 'remote.upstream.url'), g(b, back, 'rev-parse', 'HEAD')]).toEqual(['upstream', URL_, top])
+    })
+    it('one repository too big goes without its commits and says so; every other is copied', () => {
+      const big = path.join(a, T, 'big'); execFileSync('git', ['init', '-q', '-b', 'main', big]); fs.writeFileSync(path.join(big, 'x'), crypto.randomBytes(300_000)); g(a, big, 'add', '-A'); g(a, big, 'commit', '-qm', 'big')
+      const sha = add(a, ra, 'mine')
+      const out = net(a, SAVE_BUILD, ['500000'])
+      expect(out.badwork).toBeUndefined(); expect(out.shortwork).toMatch(/^the commits of \S+\/big \(\d+ MB\): too large to copy$/)
+      const back = net(b, RESTORE_WORK, [`file://${out.dir}/work.tgz`, rb])
+      expect(back.lost).toContain('/big'); expect(back.lost).not.toContain('/demo')
+      expect(g(b, rb, 'rev-parse', 'HEAD')).toBe(sha)
+    })
+    it('and the commits its origin has are not: the copy stays small', () => {
+      add(a, ra, 'mine'); const side = path.join(a, T, 'side'); clone(a, ra, side); add(a, side, 'top')
+      const out = net(a, SAVE_BUILD, [String(1024 ** 3)]); const at = fs.mkdtempSync(path.join(root, 'in-')); execFileSync('tar', ['-C', at, '-xzf', `${out.dir}/work.tgz`])
+      const bundles = execFileSync('find', [at, '-name', 'commits.bundle'], { encoding: 'utf8' }).trim().split('\n')
+      expect(bundles).toHaveLength(2)
+      const main = g(a, path.join(a, 'repos/demo'), 'rev-parse', 'HEAD')
+      for (const f of bundles) expect(fs.readFileSync(f, 'latin1').split('\n\n')[0]).toContain(`-${main}`)
+    })
+    it('a new checkout with a cut history gets what it lacks from the origin', () => {
+      for (const f of ['two', 'three']) add(a, path.join(a, 'repos/demo'), f)
+      g(a, path.join(a, 'repos/demo'), 'push', '-q', 'origin', 'HEAD:main')
+      const sha = add(a, ra, 'mine')
+      fs.rmSync(rb, { recursive: true }); g(b, root, 'clone', '-q', '--depth', '1', URL_, rb)
+      expect(over()).toEqual({ back: '1' })
+      expect(g(b, rb, 'rev-parse', 'HEAD')).toBe(sha)
+    })
   })
+  it('a part too large, or one that cannot be packed whole, is named bad and never as made', () => {
+  const home = path.join(root, 'h')
+  write(path.join(home, '.claude/projects/-d/s.jsonl'), '{}\n')
+  write(path.join(home, '.local/state/open-walnut/tasks/t/big.bin'), 'x'.repeat(40_000))
+  const out = linesOf(sh(home, SAVE_BUILD, ['20000']))
+  expect(out.badwork).toMatch(/more than is copied/)
+  expect(out.work).toBeUndefined()
+  expect(out.talk).toMatch(/^[0-9a-f]{64} /)
+  // tar that fails half way (a full disk): the copy before stays the copy.
+  const bin = path.join(root, 'bin'); write(path.join(bin, 'tar'), '#!/bin/sh\necho cut\nexit 2\n'); fs.chmodSync(path.join(bin, 'tar'), 0o755)
+  const r = spawnSync('sh', ['-c', SAVE_BUILD, 'sh', '1000000'], { env: { ...env(home), PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
+  expect(linesOf(r.stdout)).toMatchObject({ badtalk: 'it could not be packed whole', badwork: 'it could not be packed whole' })
+  expect(linesOf(r.stdout).talk).toBeUndefined()
+})
   it('a download that is missing or cut is an error, not an empty restore', () => {
     const home = path.join(root, 'h2'); fs.mkdirSync(home)
     expect(() => sh(home, RESTORE_WORK, [`file://${root}/none.tgz`, path.join(home, 'x')])).toThrow(/exit 4/)

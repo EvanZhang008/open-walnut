@@ -227,6 +227,19 @@ describe('a done task\'s pod whose work is all elsewhere', () => {
     expect(out).toContain('fetched\thub')
     expect(out).not.toContain('left\t')
   })
+  it('a remote is asked now: a branch it dropped, or a remote that is a folder of this disk, holds nothing', async () => {
+    const sha = commit(copy(), 'c.txt', 'three\n')
+    git(copy(), 'remote', 'add', 'hub', 'https://example.com/demo.git')
+    git(copy(), 'config', `url.file://${remote}.insteadOf`, 'https://example.com/demo.git')
+    const script = REMOTE_SCRIPT.replace('remote get-url "$m"', 'config "remote.$m.url"')
+    // What git keeps of a branch pushed once and deleted there since, with a fetch narrowed to another.
+    git(copy(), 'config', 'remote.hub.fetch', '+refs/heads/main:refs/remotes/hub/main')
+    git(copy(), 'update-ref', 'refs/remotes/hub/topic', sha)
+    expect(await run('', script, [copy(), sha])).toContain(`left\t${sha}`)
+    git(copy(), 'remote', 'add', 'near', source)
+    git(copy(), 'update-ref', 'refs/remotes/near/topic', sha)
+    expect(await run('', script, [copy(), sha])).toContain(`left\t${sha}`)
+  })
 })
 
 describe('a pod is kept, with its reason, for', () => {

@@ -74,6 +74,7 @@ async function saveOnce(b: PodBackendConfig, pod: string, last: TaskPod['bucket'
     for (const part of SAVE_PARTS) {
       const what = part === 'talk' ? 'its conversations' : 'its work'
       if (out[`bad${part}`]) { failed.push(`${what}: ${out[`bad${part}`]}`); continue }
+      if (out[`short${part}`]) failed.push(out[`short${part}`])
       const sha = out[part]?.split(' ')[0]
       if (!sha || last?.[part] === sha) continue
       try {

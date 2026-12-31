@@ -1,9 +1,9 @@
 /**
  * The scripts on a pod for its copy outside the cluster (bucket.ts): POSIX sh, run over the pod's link.
  * The copy is two files: `talk` (the conversations) and `work` (for each repository in the task
- * directories: the commits on no remote, the stashes, what is not committed, and the files git neither
- * tracks nor ignores; and the task directories' files outside any repository). Never the packages, the caches, or
- * anything of Walnut's own data.
+ * directories: the commits a new clone of it would not bring, the stashes, what is not committed, and
+ * the files git neither tracks nor ignores; and the task directories' files outside any repository).
+ * Never the packages, the caches, or anything of Walnut's own data.
  *
  * A part is named only when it was packed whole and reads back whole: a full disk or a tar that failed
  * must never replace a good copy with a cut one.
@@ -15,7 +15,8 @@ const TAR = 'tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner'
 
 /**
  * $1 the most bytes of either part. Prints `dir=`, then for each part `talk=<sha256> <bytes>` or
- * `badtalk=<why>`, and the same for `work`. A part with nothing in it is not named.
+ * `badtalk=<why>`, and the same for `work`. A part with nothing in it is not named. `shortwork=<what>`:
+ * named, and without that.
  */
 export const SAVE_BUILD = `set -u
 export LC_ALL=C GIT_OPTIONAL_LOCKS=0
@@ -45,26 +46,62 @@ if [ $# -gt 0 ]; then
   part talk "$c"
 fi
 [ -d "$T" ] || exit 0
-S="$D/work"; mkdir -p "$S/repos"; bad=0
+S="$D/work"; mkdir -p "$S/repos"; bad=0; short=''
+export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=20'
+fits() {
+  # What $D/revs names, of $r: at most half of what a part may be, and on the disk three times before it
+  # goes: the pack, the part that holds it, and that part zipped. A git too old to say the size, or a file
+  # missing, is left to the packing itself.
+  need=$(git -C "$r" rev-list --objects --disk-usage --stdin < "$D/revs" 2>/dev/null) || need=0
+  [ "$need" -le $((MAX / 2)) ] && df -Pk "$HOME" | awk -v need="$need" 'NR==2 { ok=($4>=3*need/1024) } END { exit !ok }'
+}
+real() { case "$1" in /*|.*|'~'*|file:*) return 1 ;; https://*|http://*|ssh://*|*@*:*) return 0 ;; *) return 1 ;; esac; }
+from() {
+  # $1 a repository. URL: where a new pod clones it from, by the remote NAME. HELD: the commits that clone has
+  # for sure, of those here: the main branch there (any other can be gone by then, and a second remote is never
+  # asked), and for a task's own copy the commit it began at, as far as the image's checkout has it. A clone of
+  # a folder of this disk is followed to where that one came from. With no main branch known here, the remote
+  # is asked what it has now: else a big repository's whole history would be sent each time.
+  q=$1; URL=''; NAME=origin; HELD=''; k=0; all=''
+  while [ -n "$q" ] && [ "$k" -lt 6 ]; do
+    k=$((k + 1))
+    base=$(git -C "$q" config --get walnut.base 2>/dev/null || true)
+    if [ -n "$base" ]; then
+      seed=$(git -C "repos/$(basename "$q")" rev-parse -q --verify HEAD 2>/dev/null || true)
+      [ -z "$seed" ] || base=$(git -C "$q" merge-base "$base" "$seed" 2>/dev/null || echo "$base")
+      all="$all $base"
+    fi
+    m=origin; u=$(git -C "$q" config --get remote.origin.url 2>/dev/null || true)
+    if [ -z "$u" ]; then m=$(git -C "$q" remote 2>/dev/null | head -n 1); u=$(git -C "$q" config --get "remote.$m.url" 2>/dev/null || true); fi
+    [ "$k" != 1 ] || [ -z "$m" ] || NAME=$m
+    if real "$u"; then
+      URL=$u; tips=''
+      for b in HEAD main master; do tips="$tips $(git -C "$q" rev-parse -q --verify "refs/remotes/$m/$b^{commit}" 2>/dev/null || true)"; done
+      [ -n "$(echo $tips)$base" ] || tips=$(timeout 30 git ls-remote --heads "$u" 2>/dev/null | cut -f1)
+      all="$all $tips"
+      break
+    fi
+    case "$u" in '') q='' ;; file:///*) q=\${u#file://} ;; /*) q=$u ;; '~/'*) q=$H/\${u#'~/'} ;; *) q=$q/$u ;; esac
+  done
+  for c in $all; do if git -C "$1" cat-file -e "$c^{commit}" 2>/dev/null; then HELD="$HELD $c"; fi; done
+}
 find "$T" ${SKIP} -o -name .git -print -prune > "$D/git" 2>/dev/null
 i=0
 while IFS= read -r g; do
   r=\${g%/.git}; i=$((i + 1)); o="$S/repos/$i"; mkdir "$o"
   printf '%s\\n' "$r" > "$o/path"
-  git -C "$r" config --get remote.origin.url > "$o/url" 2>/dev/null || rm -f "$o/url"
+  from "$r"; was=$(git -C "$r" config --get "remote.$NAME.url" 2>/dev/null || true)
+  [ "$NAME" = origin ] || printf '%s\\n' "$NAME" > "$o/remote"
+  [ -z "$URL" ] || printf '%s\\n' "$URL" > "$o/url"
+  [ "$was" = "$URL" ] || printf '%s\\n' "$was" > "$o/origin"
   if git -C "$r" rev-parse -q --verify HEAD > "$o/head" 2>/dev/null; then
     git -C "$r" symbolic-ref -q --short HEAD > "$o/branch" 2>/dev/null || rm -f "$o/branch"
-    # What a new checkout has: the remotes, and for a task's own copy the commit it began at, as far
-    # as the image's checkout has it.
-    set -- --remotes
-    base=$(git -C "$r" config --get walnut.base 2>/dev/null || true)
-    seed=$(git -C "repos/$(basename "$r")" rev-parse -q --verify HEAD 2>/dev/null || true)
-    if [ -n "$base" ]; then
-      from=$base; [ -z "$seed" ] || from=$(git -C "$r" merge-base "$base" "$seed" 2>/dev/null || echo "$base")
-      set -- "$@" "$from"
-    fi
+    set -- $HELD
     if [ -n "$(git -C "$r" rev-list -n 1 HEAD --branches --not "$@" 2>/dev/null)" ]; then
-      git -C "$r" bundle create -q "$o/commits.bundle" HEAD --branches --not "$@" 2>/dev/null || bad=1
+      { git -C "$r" rev-parse HEAD --branches; for c in "$@"; do echo "^$c"; done; } > "$D/revs"
+      # Too much for one repository: it goes without its commits, said now, and every other one is copied.
+      if fits; then git -C "$r" bundle create -q "$o/commits.bundle" HEAD --branches --not "$@" 2>/dev/null || bad=1
+      else short="$short$r ($((need / 1048576)) MB), "; fi
     fi
     # Newest first, as its log keeps them. A pack of their own, over the branches the bundle brings: a
     # bundle holds only what a branch names.
@@ -72,10 +109,7 @@ while IFS= read -r g; do
     git -C "$r" log -g --format='%H %gs' refs/stash > "$o/stashes" 2>/dev/null || true
     if [ -s "$o/stashes" ]; then
       { cut -d' ' -f1 "$o/stashes"; git -C "$r" rev-parse HEAD --branches "$@" | sed 's/^/^/'; } > "$D/revs"
-      # It is on the disk three times before it goes: the pack, the part that holds it, and that part zipped.
-      # A git too old to say the size, or a stash with a file missing, is left to the packing itself.
-      need=$(git -C "$r" rev-list --objects --disk-usage --stdin < "$D/revs" 2>/dev/null) || need=0
-      if df -Pk "$HOME" | awk -v need="$need" 'NR==2 { ok=($4>=3*need/1024) } END { exit !ok }'; then
+      if fits; then
         git -C "$r" -c pack.threads=1 pack-objects --revs --stdout -q < "$D/revs" > "$o/stashes.pack" 2>/dev/null || rm -f "$o/stashes.pack"
       fi
     else rm -f "$o/stashes"; fi
@@ -93,6 +127,7 @@ if [ -s "$D/files" ]; then tar --null -T "$D/files" -cf "$S/files.tar" 2>/dev/nu
 if [ "$bad" = 0 ]; then ${TAR} -C "$S" -cf "$D/work.tar" . 2>/dev/null; bad=$?; fi
 rm -rf "$S"
 part work "$bad"
+[ -z "$short" ] || echo "shortwork=the commits of \${short%, }: too large to copy"
 `
 
 /** $1 the file, $2 the address it goes to. */
@@ -134,24 +169,34 @@ exec 9>"$done.lock"; if command -v flock >/dev/null; then flock 9; fi
 if [ -f "$done" ]; then cat "$done"; exit 0; fi
 mkdir "$D/w"; tar -C "$D/w" -xzf "$D/part.tgz" || exit 5
 [ ! -f "$D/w/files.tar" ] || tar -C "$H" --skip-old-files -xf "$D/w/files.tar"
+export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=20'
 n=0; lost=''
+bring() { git -C "$r" fetch -q "$s/commits.bundle" '+HEAD:refs/walnut-saved/HEAD' '+refs/heads/*:refs/walnut-saved/heads/*' 2>/dev/null; }
+more() {
+  # What the saved commits stand on and this checkout lacks: from its address, all of it when its history
+  # is cut, then from the image's checkout, which may be ahead of the address.
+  set --; [ "$(git -C "$r" rev-parse --is-shallow-repository 2>/dev/null)" != true ] || set -- --unshallow
+  [ -z "$url" ] || git -C "$r" fetch -q --no-tags "$@" "$url" '+refs/heads/*:refs/walnut-from/net/*' 2>/dev/null || true
+  for d in "$H/repos"/*/; do
+    if [ -n "$url" ] && [ "$(git -C "$d" config --get remote.origin.url 2>/dev/null)" = "$url" ]; then git -C "$r" fetch -q --no-tags "$d" '+refs/heads/*:refs/walnut-from/image/*' 2>/dev/null || true; fi
+  done
+}
 no() { lost="$lost\${lost:+; }$1 of $p"; }
 for s in "$D/w/repos"/*/; do
   s=\${s%/}; [ -f "$s/path" ] || continue
-  p=$(cat "$s/path"); r="$H/$p"; url=$(cat "$s/url" 2>/dev/null || true)
+  p=$(cat "$s/path"); r="$H/$p"; url=$(cat "$s/url" 2>/dev/null || true); was=$(cat "$s/origin" 2>/dev/null || true); m=$(cat "$s/remote" 2>/dev/null || echo origin)
   if [ ! -e "$r/.git" ]; then
     mkdir -p "$(dirname "$r")"
-    { [ -n "$url" ] && git clone -q "$url" "$r" 2>/dev/null; } || git init -q "$r"
-    [ -z "$url" ] || git -C "$r" remote add origin "$url" 2>/dev/null || true
+    { [ -n "$url" ] && git clone -q -o "$m" --reference-if-able "$H/repos/$(basename "$url" .git)" --dissociate "$url" "$r" 2>/dev/null; } || git init -q "$r"
+    was=\${was:-$url}
+    [ -z "$was" ] || git -C "$r" remote set-url "$m" "$was" 2>/dev/null || git -C "$r" remote add "$m" "$was" 2>/dev/null || true
   fi
   if [ -f "$s/commits.bundle" ]; then
-    git -C "$r" fetch -q "$s/commits.bundle" '+HEAD:refs/walnut-saved/HEAD' '+refs/heads/*:refs/walnut-saved/heads/*' 2>/dev/null \\
-      || { git -C "$r" fetch -q origin 2>/dev/null; git -C "$r" fetch -q "$s/commits.bundle" '+HEAD:refs/walnut-saved/HEAD' '+refs/heads/*:refs/walnut-saved/heads/*' 2>/dev/null; } \\
-      || no 'the commits'
+    bring || { more; bring; } || no 'the commits'
   fi
   if [ -f "$s/head" ]; then
     h=$(cat "$s/head"); b=$(cat "$s/branch" 2>/dev/null || true)
-    git -C "$r" cat-file -e "$h^{commit}" 2>/dev/null || git -C "$r" fetch -q origin 2>/dev/null || true
+    git -C "$r" cat-file -e "$h^{commit}" 2>/dev/null || more
     if [ -n "$b" ]; then git -C "$r" checkout -q -B "$b" "$h" 2>/dev/null || no 'the branch'
     else git -C "$r" checkout -q --detach "$h" 2>/dev/null || no 'the commit it was at'; fi
     git -C "$r" for-each-ref --format='%(refname) %(objectname)' refs/walnut-saved/heads | while read -r ref id; do
@@ -172,6 +217,7 @@ for s in "$D/w/repos"/*/; do
   fi
   [ ! -f "$s/changes.patch" ] || git -C "$r" apply -R --check "$s/changes.patch" 2>/dev/null || git -C "$r" apply --whitespace=nowarn "$s/changes.patch" 2>/dev/null || { cp "$s/changes.patch" "$r.uncommitted.patch"; no 'the uncommitted changes (kept beside it as a .uncommitted.patch)'; }
   [ ! -f "$s/staged.patch" ] || git -C "$r" apply --cached -R --check "$s/staged.patch" 2>/dev/null || git -C "$r" apply --cached --whitespace=nowarn "$s/staged.patch" 2>/dev/null || no 'which changes were staged'
+  git -C "$r" for-each-ref --format='delete %(refname)' refs/walnut-from | git -C "$r" update-ref --stdin 2>/dev/null || true
   [ ! -f "$s/new.tar" ] || tar -C "$r" --skip-old-files -xf "$s/new.tar" || no 'the new files'
   n=$((n + 1))
 done
