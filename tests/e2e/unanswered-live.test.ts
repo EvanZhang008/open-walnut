@@ -124,6 +124,34 @@ it('a thread_update that names none answers neither of the two that wait, and it
   expect(told).toBe(`${id}: #${no(wide)} (${wide}), #${no(deep)} (${deep}) wait for an answer; these words name none, so they answer none. If they answer any, say them over a line with request="<its id>", one for each.`)
 }, 90_000)
 
+// 2026-12-31: a thread_update after his pick left the question waiting, and the card line of the pick's own turn, which most replies end with, took it.
+it.each([
+  ['0000be000081', 'the line', (id: string) => `<walnut-card thread="${id}" state="done"/>`],
+  ['0000be000091', 'the next decision', (id: string) => `<walnut-card thread="${id}" state="needs" ask="Fine moss or coarse?" options="Fine; Coarse" kind="user_own" why="The owner of the garden picks the material."/>`],
+])('he picks a choice beside a question with no answer (%s): %s of the turn on that pick answers no question, and the session is told which waits', async (key, _what, tag) => {
+  const { id, near, nearSaid } = await twoBeds(key), WORDS = 'Moss goes on the path.'
+  const deep = await replies(id, near, nearSaid, 'how deep is it')
+  await untilSessionSettled(sid)
+  await says(id, 'It is two feet deep.')
+  expect(under(await read(id), deep)).toEqual(['It is two feet deep.'])
+  // The mock CLI says the words of the file the choice names (a choice's label is short).
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'moss-')), moss = `stream-partial-sayfile:${path.join(dir, 'w')}`
+  await fs.writeFile(path.join(dir, 'w'), `${WORDS}\n\n${tag(id)}`)
+  await api('PATCH', `/api/v1/tasks/${leadId}/threads/${id}`, { state: 'needs', ask: 'Which goes on the path?', options: [moss, 'Bark'], user_kind: 'user_own', user_kind_why: 'The owner of the garden picks the material.' }, sid)
+  await api('PATCH', `/api/v1/tasks/${leadId}/threads/${id}`, { answer_off: deep }, sid)
+  expect((await read(id)).status5.unanswered).toEqual([deep])
+  const askId = (await read(id) as Shown & { askId?: string }).askId
+  await api('POST', `/api/v1/sessions/${sid}/messages`, { text: moss, threadId: id, threadAsk: askId })
+  const said = async () => (await read(id)).messages.flatMap((m) => (m.replies ?? []) as Array<Reply & { noAnswer?: true }>).filter((r) => r.text.startsWith(WORDS))
+  await vi.waitFor(async () => expect(await said()).toHaveLength(1), { timeout: 20_000, interval: 100 })
+  await untilSessionSettled(sid)
+  const t = await read(id), no = t.messages.find((m) => m.id === deep)!.req!
+  expect(t.messages.find((m) => m.text === moss)).toMatchObject({ text: moss, picked: true })
+  expect([t.status5.unanswered, (await said()).map((r) => !!r.noAnswer)]).toEqual([[deep], [true]])
+  await vi.waitFor(() => expect(ridingKeys(sid).map((k) => ridingLine(sid, k) ?? '').join('\n')).toMatch(new RegExp(`#${no} \\(${deep}\\) waits for an answer; these words name none|he still waits for an answer to "how deep is it" \\(${deep}\\)`)), { timeout: 10_000, interval: 100 })
+  await fs.rm(dir, { recursive: true, force: true })
+}, 90_000)
+
 it('two lines of his in one Request are answered by the one answer', async () => {
   const { id, near, nearSaid } = await twoBeds('0000be000011')
   await replies(id, near, nearSaid, 'how deep is it')
@@ -150,14 +178,14 @@ it('a decision a turn asks is the reply to what he asked in it, and the one ques
   const { id, far, near, farSaid, nearSaid } = await twoBeds('0000be000031')
   const wide = await replies(id, far, farSaid, 'how wide is the far bed')
   await untilSessionSettled(sid)
-  const line = (ask: string, options: string) => `The board can go two ways here.\n\n<walnut-card thread="${id}" state="needs" ask="${ask}" options="${options}" kind="user_own" why="He asked to choose the boards himself."/>`
+  const line = (ask: string, options: string) => `The board can go two ways here.\n\n<walnut-card thread="${id}" state="needs" ask="${ask}" options="${options}" kind="user_own" why="The owner of the garden picks the material."/>`
   const deep = await replies(id, near, nearSaid, `stream-partial-say:${Buffer.from(line('Boards or stones for the near bed?', 'Boards; Stones')).toString('base64url')}`)
   await untilSessionSettled(sid)
   const asks = (t: Shown, on: string) => (t.messages.find((m) => m.id === on)?.replies as Array<Reply & { kind: string; noAnswer?: true; acted?: unknown }> | undefined ?? []).filter((r) => r.kind === 'ask' && !r.acted && !r.noAnswer).length
   await vi.waitFor(async () => { const t = await read(id); expect([t.state, t.status5.unanswered, asks(t, deep), asks(t, wide)]).toEqual(['needs', [wide], 1, 0]) }, { timeout: 10_000, interval: 100 })
   const now = await read(id), no = (x: string) => now.messages.find((m) => m.id === x)!.req!
   await vi.waitFor(() => expect(ridingKeys(sid).map((k) => ridingLine(sid, k) ?? '').join('\n')).toContain(`these words went to #${no(deep)}; #${no(wide)} (${wide}) waits for an answer`), { timeout: 10_000, interval: 100 })
-  await api('PATCH', `/api/v1/tasks/${leadId}/threads/${id}`, { reply: 'The far bed can be three or four feet wide.', state: 'needs', ask: 'Three feet or four?', options: ['Three', 'Four'], user_kind: 'user_own', user_kind_why: 'He asked to choose the boards himself.' }, sid)
+  await api('PATCH', `/api/v1/tasks/${leadId}/threads/${id}`, { reply: 'The far bed can be three or four feet wide.', state: 'needs', ask: 'Three feet or four?', options: ['Three', 'Four'], user_kind: 'user_own', user_kind_why: 'The owner of the garden picks the material.' }, sid)
   const t = await read(id)
   expect([t.status5.unanswered, asks(t, wide)]).toEqual([undefined, 1])
 }, 90_000)
