@@ -500,7 +500,12 @@ its own), through its own routes, over its copies and its journal:
   `task_get`, `task_get_bulk`) before its slice, with the fields its journal holds laid over the answer
   (`offline-host-core.ts` withHeldHere); another read of the same data says what is held and not in it.
   An older companion says nothing (the slice answers) and an older process manager reads nothing of it.
-Starting and stopping sessions still waits for the Mac. Every other host gets what it got.
+- its `leader.claim` gives the machine's live session limit too (`liveLimit`: the user's number for that
+  host less the companion's own live sessions), kept with the lead and gone with it. Its process manager
+  holds it with one count of live processes, starts and resumes under way (`start-places.ts`): what an
+  agent or a clock starts past it is `needs_leader {why:'machine_full'}` or held, kept for the Mac; what a
+  person sends passes and is counted. No number (the Mac leading, an older companion): as before.
+Starting a new session there and stopping one still wait for the Mac. Every other host gets what it got.
 E2E: `tests/e2e/companion-own-machine-ops-e2e.test.ts` (a new `host` row with no case there fails).
 
 **A write nothing can take while the leader is away is held for it, not refused.** The daemon keeps

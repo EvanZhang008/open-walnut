@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { GATEWAY_MIN_RELAY_MS } from '../../src/providers/gateway-core.js'
 import { ASK_AGAIN_CAPABILITY } from '../../src/providers/follower-gateway-core.js'
-import { MOVES_WITH_THE_LEAD, WAIT_HANDED_LINE, claimTakesWaits, movesWithTheLead, type OpenWait } from '../../src/providers/wait-hand-core.js'
+import { MOVES_WITH_THE_LEAD, WAIT_HANDED_LINE, claimLiveLimit, claimTakesWaits, movesWithTheLead, type OpenWait } from '../../src/providers/wait-hand-core.js'
 import { LED_ASK_OPS, answersWaitsOnMacAsks } from '../../src/core/leader/led-asks-gateway.js'
 import { readTwinText } from '../helpers/standalone-twin-text.js'
 
@@ -159,4 +159,12 @@ describe('the companion says it takes waits only when it would tell such a wait 
     expect(leader).toMatch(/return answersWaitsOnMacAsks\(await ledAskDeps\(\), host\)/)
     expect(read('src/core/leader/backup-gateway.ts')).toMatch(/ledAsks: await ledAskDeps\(\),/)
   })
+})
+
+it('a claim gives a live session limit only for the companion\'s own machine, 0 included, and only a whole number', () => {
+  expect(claimLiveLimit({ ownServer: true, liveLimit: 2 })).toBe(2)
+  expect(claimLiveLimit({ ownServer: true, liveLimit: 0 })).toBe(0)
+  for (const cmd of [{ liveLimit: 2 }, { ownServer: true }, { ownServer: true, liveLimit: -1 }, { ownServer: true, liveLimit: 1.5 }, { ownServer: true, liveLimit: '2' }]) {
+    expect(claimLiveLimit(cmd)).toBeUndefined()
+  }
 })

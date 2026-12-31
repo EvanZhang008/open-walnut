@@ -339,7 +339,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
 
   /** One ask's start: refusals before the CLI, the record after it runs (a failed start leaves none). */
   async function startHostAsk(home: string, p: HostStartPlan, cmd: Record<string, unknown>): Promise<HostStartAnswer> {
-    const release = hostStart.begin(home)
+    const release = hostStart.begin(home, p.sid)
     try {
       const room = cmd.run === 'task' ? offline.checkTaskStart(home, p.sid, cmd.actor) : offline.checkSession(home, p.sid, cmd.actor)
       if (!room.ok) return startRefusal(room.error)

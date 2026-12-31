@@ -55,6 +55,12 @@ export interface BackupLeaderDeps {
    * the primary's settings, which cannot change while the primary is away, so once a claim is enough.
    */
   ownServerOf?: (host: string) => Promise<boolean>
+  /**
+   * How many live sessions this box's own machine may hold for the primary now (companion-own-server.ts
+   * ownMachineLiveLimit). Said beside `ownServer` and only with it; that machine's process manager keeps
+   * to it while this lead lasts (providers/start-places.ts). Null: not said, and it keeps its own rule.
+   */
+  liveLimitOf?: () => Promise<number | null>
 }
 
 export interface BackupLeaderStatus {
@@ -219,10 +225,13 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
       // Asked before the claim: the host hands its waits over the moment it grants it.
       const takesWaits = deps.takesWaits ? await deps.takesWaits(host).catch(() => false) : false
       const ownServer = deps.ownServerOf ? await deps.ownServerOf(host).catch(() => false) : false
-      const r = await deps.request(host, 'leader.claim', { walnutId: id, epoch, ...(takesWaits ? { takesWaits: true } : {}), ...(ownServer ? { ownServer: true } : {}) }, CLAIM_TIMEOUT_MS)
+      const liveLimit = ownServer && deps.liveLimitOf ? await deps.liveLimitOf().catch(() => null) : null
+      const r = await deps.request(host, 'leader.claim', {
+        walnutId: id, epoch, ...(takesWaits ? { takesWaits: true } : {}), ...(ownServer ? { ownServer: true } : {}), ...(liveLimit !== null ? { liveLimit } : {}),
+      }, CLAIM_TIMEOUT_MS)
       if (r.ok === true && typeof r.epoch === 'number') {
         leading.set(host, { epoch: r.epoch, since: deps.now() })
-        log.leader.info('backup leader: leads host', { host, epoch: r.epoch, walnutId: id, primarySilentMs: quiet, ...(takesWaits ? { takesWaits: true } : {}) })
+        log.leader.info('backup leader: leads host', { host, epoch: r.epoch, walnutId: id, primarySilentMs: quiet, ...(takesWaits ? { takesWaits: true } : {}), ...(liveLimit !== null ? { liveLimit } : {}) })
       } else {
         log.leader.info('backup leader: claim refused', { host, epoch, code: r.errorKind ?? null, error: r.error ?? null })
       }
@@ -313,6 +322,7 @@ export async function getBackupLeader(): Promise<BackupLeader | null> {
         return answersWaitsOnMacAsks(await ledAskDeps(), host)
       },
       ownServerOf: async (host) => (await import('./companion-own-server.js')).answersAsOwnServer(host),
+      liveLimitOf: async () => (await import('./companion-own-server.js')).ownMachineLiveLimit(),
     })
   }
   return instance

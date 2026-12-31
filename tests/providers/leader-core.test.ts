@@ -118,6 +118,19 @@ describe('leader book: the companion asks for the lead', () => {
     expect(b.backupLead(HOME)).toEqual({ walnutId: WALNUT, epoch: 4 })
   })
 
+  it('the live session limit it gives that machine goes the same way', () => {
+    const { b, clock, dir } = book()
+    b.configure({ home: HOME, walnutId: WALNUT, backup: true })
+    clock.now += T * 2
+    expect(b.backupClaim(WALNUT, 2, { ownServer: true, liveLimit: 0 }).ok).toBe(true)
+    expect(book({ dir }).b.backupLead(HOME)).toMatchObject({ epoch: 2, liveLimit: 0 })
+    expect(b.primaryClaim(HOME)).not.toHaveProperty('liveLimit')
+    expect(b.backupLead(HOME)).toBeNull()
+    clock.now += T * 2
+    expect(b.backupClaim(WALNUT, 4, { ownServer: true }).ok).toBe(true)
+    expect(b.backupLead(HOME)).not.toHaveProperty('liveLimit')
+  })
+
   it('needs the user to have allowed it', () => {
     const { b, clock } = book()
     b.configure({ home: HOME, walnutId: WALNUT, backup: false })

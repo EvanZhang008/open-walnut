@@ -80,13 +80,14 @@ import { createAttachmentCopy } from './attachment-copy-core.js'
 import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { memoryLiveLimit } from '../lib/memory-live-limit.js'
+import { createStartPlaces } from './start-places.js'
 import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, takenNotOf, tookNothing, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
 import { requestIdOfMessage } from '../lib/op-call-id.js'
 import { createOpenedRequests } from './opened-requests-core.js'
 import { parseTestRunLabel } from '../lib/test-run-label.js'
 import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
 import { withCardNote } from '../core/org/card-note.js'
-import { WAIT_HANDED_LINE, claimIsOwnServer, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
+import { WAIT_HANDED_LINE, claimIsOwnServer, claimLiveLimit, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, execFileAwake, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
@@ -354,6 +355,11 @@ const dieHard = (): void => { if (options.hardExit) options.hardExit(); else exi
 // A sweep stops at its next checkpoint instead (task-dir-sweep-gate.ts).
 const daemonCommands = createDaemonCommandDrain({ passes: passesUpdatePause, yields: yieldsToUpdatePause })
 const sessionStartGate = new DaemonSessionGate()
+/** This machine's places (start-places.ts): the CLIs in the registry, the ACP workers, and every start under way. */
+const startPlaces = createStartPlaces(function* () {
+  for (const [sid, s] of sessions) if (s.state === 'running') yield sid
+  for (const w of acp.listWorkers()) if (w.state === 'running') yield w.sid
+})
 const sessionStopVersions = new Map<string, number>()
 const retryCheckVersions = new Map<string, number>()
 let cronRuntime: Awaited<ReturnType<typeof createDaemonCronRuntime>> | null = null
@@ -3136,6 +3142,7 @@ const hostJournal = createHostJournal({
     reached: async (sid, messageId) => (await core.lineReachedBefore(path.join(STREAMS_DIR, sid + '.jsonl'), fireLineUuid(messageId), [messageId])) !== null,
     // A message that would start a stopped session meets the limit a task's start here does (replica/away-starts.ts).
     liveLimit: () => memoryLiveLimit(os.totalmem()),
+    places: { ...startPlaces, limit: (home) => leaderBook.backupLead(home)?.liveLimit },
     // A stopped session's stream is still there: its size before the start is where a new request begins.
     streamOffset: (sid) => {
       try { return fs.statSync(sessions.get(sid)?.jsonlPath ?? path.join(STREAMS_DIR, sid + '.jsonl')).size } catch { return undefined }
@@ -4354,7 +4361,7 @@ function cmdLeaderClaim(ws: ServerWebSocket<WsData>, id: number, cmd: Record<str
       return sendError(ws, id, 'leader.claim: another Walnut\'s lead', { errorKind: 'not_owner' })
     }
     const led = own ? !!leaderBook.backupLead(own) : leaderBook.anyBackupLead()
-    const r = leaderBook.backupClaim(cmd.walnutId, cmd.epoch, { ownServer: claimIsOwnServer(cmd) })
+    const r = leaderBook.backupClaim(cmd.walnutId, cmd.epoch, { ownServer: claimIsOwnServer(cmd), liveLimit: claimLiveLimit(cmd) })
     if (!r.ok) return sendFrame(ws, { id, ok: false, error: r.message, errorKind: r.code, epoch: r.epoch })
     sendOk(ws, id, { epoch: r.record.epoch, holder: r.record.holder })
     // After the grant is on the link: the companion counts its lead from that answer, and answers
@@ -4633,6 +4640,7 @@ const hostStart = createHostStart({
     for (const s of sessions.values()) if (s.state === 'running' && s.foldState?.turnActive) n++
     return n
   },
+  holdPlace: startPlaces.hold,
 })
 
 /**
@@ -7099,7 +7107,7 @@ const endLeftAtBoot = async (sid: string, pgidPath: string): Promise<void> => {
 }
 const sessionStart = createDaemonSessionStart({ daemonEnv, SERVICE_MODE, STREAMS_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT: () => SECRETS_ROOT,
   secretsSessionEnv: () => secretsSessionEnv(), SESSION_RUNTIME_DIR, CLAUDE_PROJECTS_DIRS, sessions, core, spawn, execFile, childUse, spawnPool, runtimeTimers,
-  clearInterval, sessionStopVersions, sessionStartGate, cronRuntime: () => cronRuntime, daemonBootId: () => daemonBootId, demoQuiesce, cliArgvFiles, cliOwner,
+  clearInterval, sessionStopVersions, sessionStartGate, holdPlace: startPlaces.hold, cronRuntime: () => cronRuntime, daemonBootId: () => daemonBootId, demoQuiesce, cliArgvFiles, cliOwner,
   hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid,
   readStartTimeAsync, leftoverGroup, leaderGoneWithGroup: (pid) => sessionStop.leaderGoneWithGroup(pid), killProcessGroup, reapSession,
   broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata,

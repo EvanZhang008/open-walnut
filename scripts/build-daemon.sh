@@ -468,6 +468,7 @@ SOURCES=(
   src/providers/cli-owner-core.ts
   src/providers/cli-argv-files-core.ts
   src/providers/host-start-core.ts
+  src/providers/start-places.ts
   src/providers/follower-entry-core.ts
   src/providers/file-pool-deadline.ts
   src/providers/registry-writer-core.ts

@@ -655,6 +655,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/cli-argv-files-core.ts',
   // A new ask while the Mac is away (replica-start-v1): same import-or-inline rule.
   'src/providers/host-start-core.ts',
+  // The places of the machine's live session limit: same rule.
+  'src/providers/start-places.ts',
   // What the Walnut server on a host asks its daemon (follower.*): same import-or-inline rule.
   'src/providers/follower-entry-core.ts',
   // Registry writes, log appends and the trigger files (both twins: import or inline): same rule.

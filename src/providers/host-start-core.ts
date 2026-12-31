@@ -207,6 +207,8 @@ export interface HostStartDeps {
   log: (level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>) => void
   /** Sessions here mid-turn now. */
   busy: () => number
+  /** Holds the machine's place of a session while its start is under way (start-places.ts). */
+  holdPlace?: (sid: string) => () => void
 }
 
 /** The `task-create` a routine run journals for its own task (clock-host-start-core.ts). */
@@ -241,8 +243,8 @@ export interface HostStart {
   planTask(home: string, raw: TaskStartFields, hostKey: string): { ok: true; plan: HostStartPlan } | HostStartRefusal
   /** Every check `plan` makes (the limits too), with no taskId needed and nothing written: null when it passes. */
   precheck(home: string, raw: unknown): HostStartRefusal | null
-  /** A start is under way (limits). Returns the release. */
-  begin(home: string): () => void
+  /** The start of `sid` is under way: counted in these limits, and in the machine's places (start-places.ts). Returns the release. */
+  begin(home: string, sid: string): () => void
   /**
    * The start of `sid`, run once: `run` for the first ask, the first attempt's answer for
    * a retry while it runs, or for 10 minutes after it started a CLI (a failed start is
@@ -453,13 +455,14 @@ export function createHostStart(deps: HostStartDeps): HostStart {
     }
   }
 
-  function begin(home: string): () => void {
+  function begin(home: string, sid: string): () => void {
+    const leavePlace = deps.holdPlace?.(sid)
     starting++
     const list = (startedAt.get(home) ?? []).filter((t) => deps.now() - t < HOUR_MS)
     list.push(deps.now())
     startedAt.set(home, list)
     let done = false
-    return () => { if (!done) { done = true; starting-- } }
+    return () => { if (!done) { done = true; starting--; leavePlace?.() } }
   }
 
   function limits(home: string): HostStartRefusal | null {

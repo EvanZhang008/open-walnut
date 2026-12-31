@@ -37,6 +37,7 @@ import { followUpWire } from '../core/org/box-ref.js'
 import { withCardNote, type CardSent } from '../core/org/card-note.js'
 import type { BoardOffline, OfflineSliceBoard } from './offline-board-core.js'
 import type { StateFileWriter } from './state-file-writer-core.js'
+import type { StartPlaces } from './start-places.js'
 import type { HostReplica } from './host-replica-core.js'
 import type { OfflineSearch } from './offline-search-core.js'
 import type { OpenAsk, OpenItemsInput, OpenItemsText, OpenWait } from '../core/sessions/open-items-text.js'
@@ -526,6 +527,11 @@ export interface OfflineHostDeps {
   reached?: (sid: string, messageId: string) => Promise<boolean>
   /** How many live sessions this host's memory allows (lib/memory-live-limit.ts), for a message that would start one more. Absent: no limit. */
   liveLimit?: () => number
+  /**
+   * The machine's own places (start-places.ts), and the limit the companion that leads `home` gave them in
+   * its claim (leader-core.ts liveLimit; undefined: none, so `liveLimit` decides as before). Absent: none.
+   */
+  places?: StartPlaces & { limit: (home: string) => number | undefined }
   /** A journal grew while a server of that home is connected: ask it to drain. */
   onJournal?: (home: string) => void
   /** A server of that home is connected and answering (not silent, not replaced by the companion). */
@@ -1487,7 +1493,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   /** Whether a host-started session's record would be kept (noteSession's checks), journaling nothing: the twin asks before it starts a CLI. */
   function checkSession(home: string, sid: string, by?: unknown): GatewayResult {
     const a = sessionActor(home, sid, by)
-    return a.ok ? ok({ checked: true, sid }) : a.refused
+    if (!a.ok) return a.refused
+    // A person's own start (their device) passes a full machine, and is counted.
+    return (a.actor.kind === 'device' ? null : noPlaceFor(home, sid)) ?? ok({ checked: true, sid })
   }
 
   /**
@@ -2631,9 +2639,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   async function whileResuming<T>(home: string, sid: string, run: () => Promise<T>): Promise<T> {
     const key = `${walnutOf(home)}\n${sid}`
     if (resuming.has(key)) return run()
+    const leavePlace = deps.places?.hold(sid)
     const done = run()
     resuming.set(key, done)
-    try { return await done } finally { resuming.delete(key); resuming.delete(`${walnutOf(home)}\n${sid}`) }
+    try { return await done } finally { leavePlace?.(); resuming.delete(key); resuming.delete(`${walnutOf(home)}\n${sid}`) }
   }
   /**
    * The start of `sid` under way here, to wait for, or null. Asked again after each wait, and never
@@ -2662,10 +2671,28 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return { sid: pick.sid, ...(taskId ? { taskId } : {}), ...(title ? { title } : {}) }
   }
 
-  /** Why this host starts no session for a message of `from` right now, or null. Counts nothing: a call that is then held meets the same limits once, as before. */
-  function noRoomToStart(home: string, from: string): string | null {
+  /**
+   * Why this machine takes no start of `sid` nobody but an agent or a clock asked for, or null: its places
+   * are taken, by the companion's number while that leads its own machine. Never asked of a person's.
+   */
+  function machineFull(home: string, sid: string): string | null {
+    const limit = deps.places?.limit(home)
+    if (limit === undefined || deps.places!.taken(sid) < limit) return null
+    return `this machine runs its live session limit (${limit})`
+  }
+  /** The refusal of a new session on a full machine: the primary's to start, so whoever asked keeps it for that, never "try again". */
+  function noPlaceFor(home: string, sid: string): GatewayResult | null {
+    const full = machineFull(home, sid)
+    return full ? fail('needs_leader', `${full}; it starts once your Mac is back`, { detail: { why: 'machine_full' } }) : null
+  }
+
+  /** Why this host starts `sid` for no message of `from` right now, or null. Counts nothing: a call that is then held meets the same limits once, as before. */
+  function noRoomToStart(home: string, from: string, sid: string): string | null {
     if (!deps.resume) return 'this host starts no stopped session itself'
-    const limit = deps.liveLimit ? deps.liveLimit() : 0
+    const full = machineFull(home, sid)
+    if (full) return full
+    // The companion's number, when it gave one, stands for the machine's memory rule.
+    const limit = deps.places?.limit(home) === undefined && deps.liveLimit ? deps.liveLimit() : 0
     const starting = [...resuming.keys()].filter((k) => k.startsWith(`${walnutOf(home)}\n`) && !liveHere(home, k.slice(k.indexOf('\n') + 1))).length
     if (limit > 0 && liveSessionsOf(home).length + starting >= limit) return `this host runs its live session limit (${limit})`
     // The most a started message journals: the resume, the request, the delivery.
@@ -2685,7 +2712,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   async function startForMessage(home: string, from: string, to: { taskId?: string; sid?: string }, write: (target: { sid: string; taskId?: string; title?: string }) => Promise<GatewayResult>): Promise<GatewayResult> {
     const target = stoppedTarget(home, to)
     if ('why' in target) return notStarted(target.why)
-    const full = noRoomToStart(home, from)
+    const full = noRoomToStart(home, from, target.sid)
     if (full) {
       deps.log('info', 'offline host: a stopped session was not started for a message', { home, from, to: target.sid, why: full })
       return notStarted(full)
@@ -5274,6 +5301,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }
     if (!deps.resume) return { ok: false, reason: 'no live session of the target task on this host' }
     if (roomFor(home)) return { ok: false, reason: 'this host\'s journal for the Walnut server is full' }
+    // The fire stays due: it is tried again, and the primary takes what is left (trigger-events.ts).
+    const full = machineFull(home, sid)
+    if (full) return { ok: false, reason: full }
     let resumed: DeliverResult
     try {
       resumed = await resumeWithTaskRouting(home, sid, text, messageId, taskId)

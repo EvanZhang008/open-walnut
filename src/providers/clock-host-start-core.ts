@@ -174,7 +174,7 @@ export function createClockHostStart(deps: ClockHostStartDeps): ClockHostStart {
       if (!planned.ok) return refuse(key, data, planned.code, planned.message)
       const p = planned.plan
       const task = taskRecordOf(spec, ids)
-      const release = deps.hostStart.begin(home)
+      const release = deps.hostStart.begin(home, ids.sid)
       try {
         // On disk before the CLI runs: a daemon that dies before the records below are
         // kept journals them at its next boot (recoverPendingAsks), so the Mac adopts the run.

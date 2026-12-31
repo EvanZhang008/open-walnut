@@ -29,6 +29,8 @@ function cluster(hostNames: string[], opts: {
   takesWaits?: (host: string) => Promise<boolean>
   /** Whether this box says in its claim that it is that machine's own Walnut server. */
   ownServerOf?: (host: string) => Promise<boolean>
+  /** The live session limit of this box's own machine. */
+  liveLimitOf?: () => Promise<number | null>
   /** Held between a host granting a claim and its answer being read here. */
   claimAnswer?: () => Promise<void>
 } = {}) {
@@ -52,6 +54,7 @@ function cluster(hostNames: string[], opts: {
     stateFile: opts.stateFile === undefined ? null : opts.stateFile,
     ...(opts.takesWaits ? { takesWaits: opts.takesWaits } : {}),
     ...(opts.ownServerOf ? { ownServerOf: opts.ownServerOf } : {}),
+    ...(opts.liveLimitOf ? { liveLimitOf: opts.liveLimitOf } : {}),
     request: async (host, cmd, params) => {
       sent.push({ host, cmd, params })
       const h = hosts.get(host)
@@ -381,6 +384,13 @@ describe('backup leader: the waits in flight to the Mac when it takes the lead (
     for (const ownServerOf of [async (host: string) => host === 'oldbox', async () => { throw new Error('config unreadable') }]) {
       expect(claims(await lead({ ownServerOf }))).toEqual([{ walnutId: WALNUT, epoch: 2 }])
     }
+  })
+
+  it('the claim of its own machine gives the live session limit, 0 too; no other claim does', async () => {
+    const own = async (host: string) => host === 'devbox'
+    expect(claims(await lead({ ownServerOf: own, liveLimitOf: async () => 0 }))).toEqual([{ walnutId: WALNUT, epoch: 2, ownServer: true, liveLimit: 0 }])
+    expect(claims(await lead({ ownServerOf: async () => false, liveLimitOf: async () => 2 }))).toEqual([{ walnutId: WALNUT, epoch: 2 }])
+    expect(claims(await lead({ ownServerOf: own, liveLimitOf: async () => { throw new Error('settings unreadable') } }))).toEqual([{ walnutId: WALNUT, epoch: 2, ownServer: true }])
   })
 
   it('a wait the host hands over right after its grant, read here before the grant itself, is answered as the leader\'s', async () => {

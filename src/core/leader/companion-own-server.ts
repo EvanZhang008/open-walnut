@@ -24,7 +24,7 @@
  * Any other host's call is answered as before. Behind the experiment `companion_own_machine`, read
  * from the companion's copy of the primary's settings.
  */
-import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
+import { CLOUD_BOX_DEFAULT_LIMIT, CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
 import { opsAnsweredHere } from '../../replica/away-op-decisions.js'
 import { NEEDS_LEADER_MESSAGE } from '../replication/needs-leader.js'
 import { hasCapability } from '../capabilities.js'
@@ -40,6 +40,23 @@ export function isCompanionMachine(host: string | null | undefined): boolean {
 /** This companion answers `host`'s calls as that machine's own Walnut server: its own machine, and the switch is on. */
 export async function answersAsOwnServer(host: string | null | undefined): Promise<boolean> {
   return isCompanionMachine(host) && (await import('../replica-takeover.js')).leaderExperimentOn(OWN_MACHINE_EXPERIMENT)
+}
+
+/**
+ * How many live sessions of the primary this machine may hold while the companion leads it: the primary's
+ * own number for it (`session_limits`, from the copy of its settings, floored at 1 as there), less the
+ * companion's own sessions that run now, which share the machine and are in no other count. The primary
+ * counts sessions mid-turn against that number; here it is every live process, since nothing but the
+ * machine's memory stands behind it. 0: full.
+ */
+export async function ownMachineLiveLimit(): Promise<number> {
+  const [{ readConfigCopy }, { sessionRowsWhere }] = await Promise.all([import('../replication/kinds/config.js'), import('../session-tracker.js')])
+  const limits = (await readConfigCopy())?.session_limits as Record<string, unknown> | undefined
+  const said = limits?.[CLOUD_BOX_HOST_ALIAS]
+  const limit = typeof said === 'number' && Number.isFinite(said) ? Math.max(1, Math.floor(said)) : CLOUD_BOX_DEFAULT_LIMIT
+  // This box's session store holds its own sessions alone (cloud-exec.ts); one with no process takes no memory.
+  const own = await sessionRowsWhere((s) => !s.archived && s.process_status !== 'stopped' && s.pid != null && s.provider !== 'embedded' && s.provider !== 'sdk')
+  return Math.max(0, limit - own.length)
 }
 
 let ops: ReadonlySet<string> | undefined

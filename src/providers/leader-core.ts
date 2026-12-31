@@ -55,6 +55,12 @@ export interface LeaderRecord {
    * (wait-hand-core.ts claimIsOwnServer). Of that lead alone: gone with the primary's next claim.
    */
   ownServer?: true
+  /**
+   * How many live sessions this machine may hold while that companion leads, from its claim
+   * (wait-hand-core.ts claimLiveLimit): the machine is the companion's own, and shared with it. Of that
+   * lead alone, as `ownServer`. Absent: this host's own rule (memory-live-limit.ts), as before.
+   */
+  liveLimit?: number
 }
 
 export interface LeaderWitness {
@@ -255,7 +261,7 @@ export function createLeaderBook(deps: LeaderBookDeps) {
     if (!rec) return null
     noteHeard(home)
     if (rec.holder === 'primary') return rec
-    const { ownServer: _companion, ...kept } = rec
+    const { ownServer: _companion, liveLimit: _limit, ...kept } = rec
     const next: LeaderRecord = { ...kept, holder: 'primary', epoch: rec.epoch + 1, since: deps.now() }
     records.set(home, next)
     persist(next)
@@ -282,7 +288,7 @@ export function createLeaderBook(deps: LeaderBookDeps) {
   }
 
   /** The companion asks for the lead of `walnutId` at `epoch`. */
-  function backupClaim(walnutId: unknown, epoch: unknown, said: { ownServer?: boolean } = {}): { ok: true; record: LeaderRecord } | LeaderRefusal {
+  function backupClaim(walnutId: unknown, epoch: unknown, said: { ownServer?: boolean; liveLimit?: number } = {}): { ok: true; record: LeaderRecord } | LeaderRefusal {
     const rec = typeof walnutId === 'string' ? byWalnut(walnutId) : undefined
     if (!rec) return { ok: false, code: 'unknown_walnut', message: 'this host does not know that Walnut' }
     if (!rec.backup) return { ok: false, code: 'not_enabled', message: 'the user has not let the cloud companion lead this Walnut' }
@@ -293,11 +299,11 @@ export function createLeaderBook(deps: LeaderBookDeps) {
     if (age < deps.takeoverMs) {
       return { ok: false, code: 'primary_alive', message: `this host heard the primary ${Math.round(age / 1000)}s ago`, epoch: rec.epoch }
     }
-    const { ownServer: _before, ...kept } = rec
-    const next: LeaderRecord = { ...kept, holder: 'backup', epoch, since: deps.now(), ...(said.ownServer ? { ownServer: true as const } : {}) }
+    const { ownServer: _before, liveLimit: _limit, ...kept } = rec
+    const next: LeaderRecord = { ...kept, holder: 'backup', epoch, since: deps.now(), ...(said.ownServer ? { ownServer: true as const } : {}), ...(said.liveLimit !== undefined ? { liveLimit: said.liveLimit } : {}) }
     records.set(rec.home, next)
     persist(next)
-    deps.log('info', 'leader: the cloud companion leads', { home: rec.home, epoch, primarySilentMs: age })
+    deps.log('info', 'leader: the cloud companion leads', { home: rec.home, epoch, primarySilentMs: age, ...(next.liveLimit !== undefined ? { liveLimit: next.liveLimit } : {}) })
     return { ok: true, record: next }
   }
 
@@ -311,9 +317,9 @@ export function createLeaderBook(deps: LeaderBookDeps) {
   }
 
   /** The companion's lead of `home`, when it holds one. */
-  function backupLead(home: string | undefined): { walnutId: string; epoch: number; ownServer?: true } | null {
+  function backupLead(home: string | undefined): { walnutId: string; epoch: number; ownServer?: true; liveLimit?: number } | null {
     const rec = home ? records.get(home) : undefined
-    return rec && rec.holder === 'backup' && rec.backup ? { walnutId: rec.walnutId, epoch: rec.epoch, ...(rec.ownServer ? { ownServer: true as const } : {}) } : null
+    return rec && rec.holder === 'backup' && rec.backup ? { walnutId: rec.walnutId, epoch: rec.epoch, ...(rec.ownServer ? { ownServer: true as const } : {}), ...(rec.liveLimit !== undefined ? { liveLimit: rec.liveLimit } : {}) } : null
   }
 
   /** Whether the companion leads any Walnut on this host. */

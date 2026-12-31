@@ -71,5 +71,11 @@ export function claimIsOwnServer(cmd: { ownServer?: unknown }): boolean {
   return cmd.ownServer === true
 }
 
+/** The live session limit the companion's claim gives its own machine (start-places.ts counts against it); 0 is full. Undefined: none given (an older companion, or another machine). */
+export function claimLiveLimit(cmd: { ownServer?: unknown; liveLimit?: unknown }): number | undefined {
+  const n = cmd.liveLimit
+  return claimIsOwnServer(cmd) && typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : undefined
+}
+
 /** The process manager's log line for each wait it hands over (a test reads the order of events by it). */
 export const WAIT_HANDED_LINE = 'gateway: the cloud companion leads; a wait in flight to the primary goes to it'
