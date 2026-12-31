@@ -11,6 +11,7 @@
  */
 import { CUT_MIN, norm, standsIn } from './thread-text-stands.js';
 import { hisOwnAct, isTold, type ThreadReply } from './thread-requests.js';
+import { withIdsOf } from './thread-message-fields.js';
 import { wasQuestion } from './thread-requests-replies.js';
 import { hisTimes, saidTwice } from './thread-said-twice.js';
 import { countThread, isRaw, refOf, repliesIn, same, withHeads, type Joined, type Raw } from './thread-one-shape.js';
@@ -49,7 +50,7 @@ export const SAID_TWICE = ['one is the first post', 'they stand in different Req
 type Why = (typeof SAID_TWICE)[number];
 
 /** What a copy may take with it: how it was stored, and how he read it. Any other field stays unless the message that stays has the same. */
-const ITS_OWN: ReadonlySet<string> = new Set(['name', 'id', 'n', 'at', 'filedAt', 'kind', 'told', 'text', 'from', 'sid', 'host', 'msgId', 'write', 'said', 'placed', 'acted', 'was', 'keptOpen']);
+const ITS_OWN: ReadonlySet<string> = new Set(['name', 'id', 'n', 'at', 'filedAt', 'kind', 'told', 'text', 'from', 'sid', 'host', 'msgId', 'write', 'said', 'placed', 'acted', 'was', 'keptOpen', 'tookIds']);
 export const moreThan = (r: Raw): string[] => Object.keys(r).filter((k) => !ITS_OWN.has(k) && r[k] !== undefined);
 /** What a question holds beside its words: compared by `holdsAsk`, its id by who names it. */
 const OF_ASK: ReadonlySet<string> = new Set(['ask', 'options', 'askId']);
@@ -112,7 +113,8 @@ export function saidOnce(kept: Raw, read: ReadBy, now: number, named: ReadonlySe
     t ??= read(kept);
     if (!t) return;
     counts ??= countThread(kept, t, now);
-    const made = without(copy.r);
+    const its = refOf(stays.r);
+    const made = withHeads(without(copy.r), (h) => (h.id === stays.head.id && Array.isArray(h.replies) ? { ...h, replies: h.replies.map((r: unknown) => (isRaw(r) && refOf(r) === its ? withIdsOf(r, [copy.r]) : r)) } : h));
     const is = read(made), then = countThread(made, is, now), fewer = counts.unread - then.unread;
     if (!is || OWED.some((k) => then[k] !== counts![k]) || (fewer !== 0 && !(fewer === 1 && unread(copy.r)))) { two('it would change what he has to do'); return; }
     out.made = made; counts = then; gone.add(copy.r);
@@ -122,10 +124,11 @@ export function saidOnce(kept: Raw, read: ReadBy, now: number, named: ReadonlySe
   return out;
 }
 
-/** The message that stays is as it was stored, to the letter, and says all the copy said. */
+/** The message that stays is as it was stored, to the letter, but for the ids of its copies (withIdsOf), and says all the copy said. */
 export const copiesStand = (kept: Raw, made: Raw, joined: readonly Joined[]): boolean => joined.every((j) => {
   const [was, is, copy] = [messageAt(kept, j.head, j.into), messageAt(made, j.head, j.into), messageAt(kept, j.from, j.gone)];
-  return !!was && !!is && !!copy && same(was, is) && standsIn(String(copy.text), String(is.text));
+  const copies = joined.filter((x) => x.head === j.head && x.into === j.into).map((x) => messageAt(kept, x.from, x.gone));
+  return !!was && !!is && !!copy && same(withIdsOf(was, copies.filter((x) => !!x)), is) && standsIn(String(copy.text), String(is.text));
 });
 /** The message of the node `ref` names under `head`. */
 function messageAt(t: Raw, head: unknown, ref: string): Raw | undefined {

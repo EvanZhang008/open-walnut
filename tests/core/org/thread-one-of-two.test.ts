@@ -69,6 +69,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const want = structuredClone(was)
     want.messages[0].replies = []
     want.messages[1].replies[0].for = [1]
+    want.messages[1].replies[0].tookIds = [rp(1)] // a card in the chat that names the one that went finds this one
     const is = await stored()
     if (!is.messages[0].replies) delete want.messages[0].replies
     expect(withoutRequests(is)).toEqual(withoutRequests(want))
@@ -118,7 +119,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(plan.one_of_two).toEqual({ made_one: [{ node: N, thread: T, stays: rp(1), gone: rp(2), answers: [1, 3, 2], read: 'unread' }], refused: [] })
     expect([says(t), wrote.not_adding_up.count]).toEqual([[{ under: 2, id: rp(1), for: [1, 3] }], 0])
     expect(withoutRequests(t.messages[1].replies[0])).toEqual(withoutRequests(was.messages[1].replies[0]))
-    expect(withoutRequests(t.messages[1].replies[1])).toEqual({ ...withoutRequests(was.messages[1].replies[1]), for: [1, 3], tldr: 'After the frost.' })
+    expect(withoutRequests(t.messages[1].replies[1])).toEqual({ ...withoutRequests(was.messages[1].replies[1]), for: [1, 3], tldr: 'After the frost.', tookIds: [rp(2)] })
     const now = await read()
     expect([now.waits, now.status[rp(1)], now.status[rp(4)]]).toEqual([before.waits, 'read', before.status[rp(4)]])
     // The next writes leave it there.

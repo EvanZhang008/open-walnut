@@ -18,9 +18,9 @@ const T0 = Date.parse('2030-01-01T07:10:00.000Z')
 const T1 = Date.parse('2030-01-01T07:14:00.000Z')
 const ENTER_AT = '2030-01-01T07:12:00.000Z'
 const WORDS = 'The bean row is staked; the canes lean a little to the east.'
-// The newer card says the same again, so by the fold rule alone the replied card folds under it.
-const REPLIED: DrawnCard = { thread: BED, at: T0, closed: true, words: WORDS, standing: { answer: null, foot: 'missing' } }
-const ANSWER: DrawnCard = { thread: BED, at: T1, closed: true, words: WORDS, standing: { answer: null, foot: 'missing' } }
+// The newer card says the same again, so by the fold rule alone the card he replied on folds under it.
+const REPLIED: DrawnCard = { thread: BED, at: T0, closed: true, words: WORDS }
+const ANSWER: DrawnCard = { thread: BED, at: T1, closed: true, words: WORDS }
 
 describe('the Reply\'s stay (pure)', () => {
   it('begins at Enter, holds until ended, and a new Enter begins a new one', () => {

@@ -104,12 +104,12 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         if (file.endsWith('EachResponse.tsx') && /<button[^>]*data-testid="org-response-ack" onClick=\{\(\) => void leave\.patch\(ackAnswersPatch\(each\.acks\), own!\.id\)\}/.test(line)) return
         // The same on the lighter card: `ask` is there only while the answer has something to read (threads_light_card).
         if (file.endsWith('thread-light-answer.tsx') && /<button[^>]*data-testid="org-response-ack" onClick=\{ask\}>/.test(line)) return
-        // A card inside a chat reply (threads_chat_cards): the key of the one box the store filed at that reply
-        // row's time (chat-thread-card-model.ts partAnswerOf: none while the row is written, on a part still open
-        // or on an answer not shown whole), sending exactly that box's `ack` (onAck returns without one).
+        // A card inside a chat reply (threads_chat_cards): the key of the one reply its
+        // row's turn filed (chat-thread-card-model.ts partAnswerOf: none while the row is written, on a part still open
+        // or on an answer he did not see whole), sending exactly that reply's `ack` (onAck returns without one).
         // On a card greyed in its foot (chat-thread-card-grey.ts) it stays only as the hidden room the label stands over.
         // A card folded under its thread's newer card (chat-card-fold.ts cardAsksOf) asks nothing: `boxAck` is the box's key only where the card asks.
-        if (file.endsWith('chat-thread-card.tsx') && /const boxKey = boxAck \|\| grey\?\.seat === 'foot' \? <button[^>]*data-testid="chat-thread-card-ack" onClick=\{\(\) => void onAck\(\)\}/.test(line)) return
+        if (file.endsWith('chat-thread-card.tsx') && /const boxKey = boxAck \|\| \(grey\?\.seat === 'foot' && grey\.labelled\) \? <button[^>]*data-testid="chat-thread-card-ack" onClick=\{\(\) => void onAck\(\)\}/.test(line)) return
         // A chat card's own seen mark (chat-thread-card-grey.ts SEEN_BY 'mark', cardAckOf): only on a white card whose
         // standing has no box of its own to read (a quiet line), and it reads no box at all (src/core/org/card-seen.ts).
         if (file.endsWith('chat-thread-card.tsx') && /const markKey = markAck && asks\.ack \? <button[^>]*data-testid="chat-thread-card-ack" data-seen-mark="" onClick=\{\(\) => void onMark\(\)\}>Acknowledge<\/button>/.test(line)) return

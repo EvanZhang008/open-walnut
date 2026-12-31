@@ -33,9 +33,9 @@ const make = (raw: Raw) => {
 const ack = { acted: { at: at(9), how: 'ack' } }, legacy = { acted: { at: at(5), how: 'legacy' } }
 
 describe('words said twice, by two doors a moment apart', () => {
-  it('two he has both to read leave the fuller one to read, as it was stored', () => {
+  it('two he has both to read leave the fuller one to read, as it was stored, found by the id of its copy too', () => {
     const { replies, joined, before, after } = make(thread([his(0, [full(), copy()])]))
-    expect(replies).toEqual([full()])
+    expect(replies).toEqual([full({ tookIds: [copy().id] })])
     expect(joined).toEqual([{ head: 'tm-0000000000a0', into: full().id, from: 'tm-0000000000a0', gone: copy().id, unread: true }])
     expect([before.unread, after.unread, before.characters - after.characters]).toEqual([2, 1, PART.length])
   })
@@ -54,7 +54,7 @@ describe('words said twice, by two doors a moment apart', () => {
   })
   it('he handled the fuller one: the copy still unread is handled with it, and counted', () => {
     const { replies, joined, before, after } = make(thread([his(0, [full(ack), copy()])]))
-    expect([replies, joined.map((j) => j.unread), before.unread, after.unread]).toEqual([[full(ack)], [true], 1, 0])
+    expect([replies, joined.map((j) => j.unread), before.unread, after.unread]).toEqual([[full({ ...ack, tookIds: [copy().id] })], [true], 1, 0])
   })
   it('of the same text under two messages of his, the one under the later message stays: both are answered', () => {
     const one = { at: at(5), filedAt: at(5) }, { joined, before, after } = make(thread([his(0, [copy({ ...one, placed: true })]), his(1, [copy({ ...one, at: at(5), name: 'A3', id: 'rp-0000000000a3', placed: true })])]))
@@ -99,7 +99,9 @@ describe('words said twice, by two doors a moment apart', () => {
     ])('%s', (_name, a, b, more, stays) => {
       const x = both(a, b, more)
       expect([x.why, x.replies.map((r) => r.id), x.joined.map((j) => j.question), x.after.decisions]).toEqual([[], [stays], [true], x.before.decisions])
-      expect([a, b]).toContainEqual(x.replies[0])
+      const { tookIds, ...left } = x.replies[0] as Raw
+      expect([a, b]).toContainEqual(left)
+      expect(tookIds).toEqual([a, b].map((r) => r.id).filter((id) => id !== stays))
     })
     it('three times the same leave the last', () => {
       const x = both(old(legacy), late(legacy), NOW, [his(0, [late({ name: 'A3', id: 'rp-0000000000a3', n: 4, filedAt: at(9), replaces: 'A2', askId: 'ask-000000000002' })], { id: 'tm-0000000000a7', at: at(1.5) })])

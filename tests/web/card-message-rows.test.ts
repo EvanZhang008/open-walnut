@@ -283,7 +283,7 @@ describe('one row per message: its own status on every box, no empty box, an Ack
     const src = fs.readFileSync('web/src/components/sessions/chat-thread-card.tsx', 'utf8')
     expect(src).toMatch(/const boxAck = asks\.ack && !bare \? ack : null;/)
     expect(src).toMatch(/const markKey = markAck && asks\.ack \?/)
-    expect(src).toMatch(/boxStatusOf\(conv, answer \? \{ key: answer\.box, text: words, ack: answer\.ack \}/)
+    expect(src).toMatch(/onMessage\(standing\?\.said \?\? \(answer \? boxStatusOf\(conv, \{ key: answer\.box, ack: answer\.ack \}\) : null\)\)/)
     expect(src).toMatch(/<ConversationWord \{\.\.\.says\}/)
   })
   it('a stuck field keeps an opaque ground while the card is greyed (review r2, M3: the stay clears every ground inside it)', () => {

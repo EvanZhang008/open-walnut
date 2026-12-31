@@ -56,6 +56,8 @@ const REQ_FIELDS = new Set(['req', 'reqNode']);
 export class Edit {
   t: OrgThread;
   private copied = false;
+  /** The replies that are the words of the turn this write is for, by request and name (one that may move, by its id): filed now, or found there already (thread-requests-replies.ts). */
+  readonly says: Array<{ key: string; name: string; id?: string | undefined }> = [];
   private idx: { at: Map<string, number[]>; order: string[] } | null = null;
   constructor(t: OrgThread) { this.t = t; }
   get changed(): boolean { return this.copied; }

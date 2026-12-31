@@ -24,17 +24,17 @@ const thread = (asking = true) => ({
 }) as unknown as OrgThread
 
 describe('the Request of a chat card', () => {
-  it('is the one its stored reply stands under: by the reply it is, else by its words at its time', () => {
-    expect(requestOfCard(thread(), { words: 'x', at: at(5), replies: [{ id: 'rp-1', at: at(5) }], asks: false })).toMatchObject({ n: 1, title: 'The seeds' })
-    expect(requestOfCard(thread(), { words: 'The seeds are in the shed.', at: at(5), asks: false })?.n).toBe(1)
-    expect(requestOfCard(thread(), { words: 'The seeds are in the shed.', at: at(300), asks: false }), 'the same words at another time are another reply').toBeUndefined()
+  it('is the one its stored reply stands under, by that reply\'s id: none for a card nothing says the reply of', () => {
+    expect(requestOfCard(thread(), { reply: 'rp-1', asks: false })).toMatchObject({ n: 1, title: 'The seeds' })
+    expect(requestOfCard(thread(), { reply: 'rp-9', asks: false })).toBeUndefined()
+    expect(requestOfCard(thread(), { asks: false })).toBeUndefined()
   })
   it('of a decision is the one it is asked under, once he answered it too', () => {
-    expect(requestOfCard(thread(), { words: '', at: at(12), ask: ASK, asks: true })?.n).toBe(2)
-    expect(requestOfCard(thread(false), { words: '', at: at(12), ask: ASK, asks: false })?.n).toBe(2)
+    expect(requestOfCard(thread(), { ask: ASK, asks: true })?.n).toBe(2)
+    expect(requestOfCard(thread(false), { ask: ASK, asks: false })?.n).toBe(2)
   })
   it('none for a message with no title yet, and no title where it is the thread\'s own name', () => {
-    expect(requestOfCard(thread(), { words: 'It is dry.', at: at(22), asks: false })).toBeUndefined()
+    expect(requestOfCard(thread(), { reply: 'rp-3', asks: false })).toBeUndefined()
     const h = { id: 'm1', n: 1, times: 1, title: 'Which film?' }
     expect(requestTitle(h, 'Which film')).toBe('')
     expect(requestTitle(h, 'Saturday')).toBe('Which film?')

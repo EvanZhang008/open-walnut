@@ -159,6 +159,23 @@ describe('the chat card of one reply filed under two of his messages', () => {
   })
 })
 
+describe('a card whose thread is not the one its line named', () => {
+  const NAMED = 'th-0d1e2f3a4c01', NOW_ON = 'th-0d1e2f3a4c02', RID = 'rp-0d1e2f3a4c03'
+  const on = (id: string, replies: object[], more: object = {}) => ({ id, title: id === NAMED ? 'Roses' : 'Beds', titled: true, state: 'answered', createdAt: at(90), updatedAt: at(5), by: 'agent', messages: [{ id: `${id}-m`, at: at(30), text: Q1.text, via: 'follow-up', req: 1, round: 'A', replies }], ...more })
+  const its = { id: RID, name: 'A1', kind: 'answer', from: 'answer', at: at(20), filedAt: at(20), placed: true, text: MULCH }
+  it.each([
+    ['its reply went there with a split: no word of a merge', [on(NAMED, []), on(NOW_ON, [its])], 0],
+    ['its thread was merged there', [on(NOW_ON, [its], { was: [NAMED] })], 1],
+  ])('%s', async (_name, threads, merged) => {
+    Object.assign(flags, { threads_request_response: true })
+    hold.threads = threads
+    const card = createElement(ChatThreadCard, { piece: { kind: 'card' as const, thread: NAMED, text: MULCH, closed: true }, rowAt: at(20), rowId: 'msg-roses-9', nth: 0, headElsewhere: false, rowThreads: [{ id: NAMED, replies: [RID] }], rowStreaming: false, scope: 'card-0', streaming: false, md: {} } as never)
+    await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(ReplyThreadContext.Provider, { value: { chat: TASK, showOwn: () => {}, replyField: ChatCardReplyRow } }, card))) })
+    expect(host.textContent).toContain('Beds')
+    expect(host.querySelectorAll('[data-testid="chat-thread-card-merged"]').length).toBe(merged)
+  })
+})
+
 /**
  * His Reply on a card, times where the card stands in the chat (2026-12-26: on an older card it said only "Replied", and his
  * sentence stood at the far end of the chat). With another card between, the card says his words too, from his press on and

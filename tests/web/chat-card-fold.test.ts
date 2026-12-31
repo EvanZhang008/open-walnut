@@ -127,6 +127,9 @@ describe('whether a newer card of the thread is drawn below', () => {
     expect(newerSpeaks([written], false), 'a card that asked nothing says what it said then').toBe(true)
     expect(newerSpeaks([{ ...written, ask: 'Which bed next?' }], true), 'it asks him itself').toBe(true)
     expect(newerSpeaks([card(BED, T1)], true), 'its reply is filed').toBe(true)
+    // Saved, and the thread, which keeps its replies, does not hold this one yet: his answer is not there either.
+    expect(newerSpeaks([card(BED, T1)], true, true)).toBe(false)
+    expect(newerSpeaks([{ ...card(BED, T1), says: `${T1}|rp-0b1d00000002` }], true, true)).toBe(true)
   })
 
   it('a row with no time folds nothing and is never folded', () => {

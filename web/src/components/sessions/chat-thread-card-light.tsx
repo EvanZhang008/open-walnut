@@ -15,8 +15,7 @@
  * lines: the badge, the title and the keys, then the words at full width.
  *
  * Left out on purpose, as the row says only that the work goes on: the "Merged into this thread" note,
- * the Parent line, the word "Updated" (only the "Latest reply" link stays) and the "Not on the card"
- * line (the title opens the thread, where its words are).
+ * the Parent line and the word "Updated" (only the "Latest reply" link stays).
  *
  * The same row draws a card whose words a newer card of its thread says again (chat-card-fold.ts, `fold`): its words
  * are then "Updated", the family's inline disclosure (DisclosureButton) that opens and closes the card's

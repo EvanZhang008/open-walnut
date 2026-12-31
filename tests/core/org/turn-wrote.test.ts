@@ -265,7 +265,7 @@ describe('withTurnWrites', () => {
     const f = file([thread('th-a', { closed: at(1), mergedInto: { id: 'th-b', at: at(1) } } as Partial<OrgThread>), thread('th-c', { closed: at(1) } as Partial<OrgThread>), thread('th-b')])
     const end = { sid: 's1', at: at(30), row: 'msg-turn-2' }
     expect(withTurnMarks(f, ['th-a', 'th-c', 'th-b'], end).marked).toEqual(['th-b'])
-    expect(withTurnMarks(f, ['th-a', 'th-c', 'th-b'], end, new Set(['th-a', 'th-c'])).marked).toEqual(['th-a', 'th-c', 'th-b'])
+    expect(withTurnMarks(f, ['th-a', 'th-c', 'th-b'], end, { closing: new Set(['th-a', 'th-c']) }).marked).toEqual(['th-a', 'th-c', 'th-b'])
   })
 
   it('onlyMarksMoved: a write of marks alone, and one that changed anything else', () => {

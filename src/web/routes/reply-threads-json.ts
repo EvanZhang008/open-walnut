@@ -68,7 +68,7 @@ async function linedDelta(body: Record<string, unknown>, rows: ReplyRow[], behin
   const { rows: placed, turnPlaced } = await placeReplyThreads(span, { ...ctx, ...(lo === 0 && behind.fromStart ? { fromStart: true as const } : {}) });
   const messages = rows.map((r, i) => {
     const p = placed[held + i]!;
-    return p.thread || p.wrote ? { ...r, ...(p.thread ? { thread: p.thread } : {}), ...(p.wrote ? { wrote: p.wrote } : {}) } : r;
+    return p.thread || p.wrote || p.within ? { ...r, ...(p.thread ? { thread: p.thread } : {}), ...(p.wrote ? { wrote: p.wrote } : {}), ...(p.within ? { within: p.within } : {}) } : r;
   });
   // Rows before the first whole turn are read only so its first marks can be placed: their own turn is not whole here.
   // Narrow: the turn the client is in; wide: every turn whole in the span (only a line given is sent: a row keeps what it is not given).

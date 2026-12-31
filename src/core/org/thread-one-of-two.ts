@@ -22,6 +22,7 @@
 import { answerMark } from './answer-mark.js';
 import { sameEnd, twoTurns } from './one-reply.js';
 import { norm } from './thread-text-stands.js';
+import { withIdsOf } from './thread-message-fields.js';
 import { requestKey } from './thread-requests.js';
 import { status5Of, statusItemsOf, messageStatus, type Status5Thread } from './thread-status5.js';
 import { countThread, isRaw, refOf, repliesIn, same, withHeads, type Joined, type Raw } from './thread-one-shape.js';
@@ -94,7 +95,7 @@ function asOne(t: Raw, a: string, b: string, read: ReadBy, now: number, named: R
   const filed = (h: Raw): Raw => (keyOf(h) === keyOf(gone.head) && isRaw(h.answer) && !h.answerFiled && norm(String(h.answer.text)) === norm(gone.r.text) ? { ...h, answerFiled: answerMark(h.answer as { at: string; text: string }) } : h);
   const made = withHeads(t, (h) => {
     if (h !== stay.head && h !== gone.head) return filed(h);
-    const replies = (h.replies as unknown[]).filter((r) => r !== gone.r).map((r) => (r === stay.r ? one : r));
+    const replies = (h.replies as unknown[]).filter((r) => r !== gone.r).map((r) => (r === stay.r ? withIdsOf(one, [gone.r]) : r));
     // The older reading has the answer in the slot of his message read by a mark there.
     return { ...filed(h), replies, ...(h === stay.head && as === gone && gone.r.acted && gone.head.readAt && !h.readAt ? { readAt: gone.head.readAt } : {}) };
   });

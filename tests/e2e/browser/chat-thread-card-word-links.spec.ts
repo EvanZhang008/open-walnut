@@ -44,7 +44,7 @@ const HERB = `CL_HERB The herb spiral is built: thyme at the top, mint in a pot 
 const END = `<walnut-card thread="${HERB_ID}" state="answered" latest="Garden news"/>`
 const ROWS = [
   { role: 'user', text: ASK, timestamp: at(21), msgId: 'cl-u1' },
-  { role: 'assistant', text: HERB, hidden: `${cardOpenLine(HERB_ID)}\n${END}`, timestamp: REPLY_AT, msgId: 'cl-1' },
+  { role: 'assistant', text: HERB, hidden: `${cardOpenLine(HERB_ID)}\n${END}`, timestamp: REPLY_AT, msgId: 'cl-1', wrote: [{ id: HERB_ID, turnAt: FILED_AT }] },
 ]
 const WRITTEN: Record<string, string> = { 'cl-1': [cardOpenLine(HERB_ID), HERB, END].join('\n') }
 

@@ -34,15 +34,15 @@ const made: string[] = [], lead = { task: '' }
 let release: RestoreServerFlags | null = null
 
 const ends = (id: string, asks: boolean) => `<walnut-card thread="${id}" ${asks ? `state="needs" ask="${ASK[id]}" options="${LABELS.join('; ')}"` : 'state="answered"'} latest="Filed"/>`
-/** One reply of the agent as the chat holds it, a card of `id`. */
-const row = (n: number, id: string, words: string, min: number, asks = false) => ({ role: 'assistant', msgId: `pk-${n}`, timestamp: at(min), text: words, hidden: `${cardOpenLine(id)}\n${ends(id, asks)}`, raw: [cardOpenLine(id), words, ends(id, asks)].join('\n') })
+/** One reply of the agent as the chat holds it, a card of `id`, filed as the replies `are`. */
+const row = (n: number, id: string, words: string, min: number, are: number[], asks = false) => ({ wrote: [{ id, replies: are.map(rp) }], role: 'assistant', msgId: `pk-${n}`, timestamp: at(min), text: words, hidden: `${cardOpenLine(id)}\n${ends(id, asks)}`, raw: [cardOpenLine(id), words, ends(id, asks)].join('\n') })
 const between = Array.from({ length: 8 }, (_, i) => [
   { role: 'user', msgId: `pk-u${i}`, timestamp: beforeAnySend(at(80 - i * 2)), text: `PK_ASK ${i}: how are the roses?` },
   { role: 'assistant', msgId: `pk-a${i}`, timestamp: at(79 - i * 2), text: `The roses are fine. ${'The bed was weeded and watered again. '.repeat(14)}` },
 ]).flat()
 const ROWS = {
-  [A]: [{ role: 'user', msgId: 'pk-0', timestamp: at(100), text: 'PK_START how do the beds stand?' }, row(1, A, FAR, 95), ...between, row(2, A, NEAR, 30), row(3, A, WHY, 20, true)],
-  [B]: [{ role: 'user', msgId: 'pk-0', timestamp: at(100), text: 'PK_START how does the gate stand?' }, row(4, B, OTHER, 20, true)],
+  [A]: [{ role: 'user', msgId: 'pk-0', timestamp: at(100), text: 'PK_START how do the beds stand?' }, row(1, A, FAR, 95, [1]), ...between, row(2, A, NEAR, 30, [2]), row(3, A, WHY, 20, [3], true)],
+  [B]: [{ role: 'user', msgId: 'pk-0', timestamp: at(100), text: 'PK_START how does the gate stand?' }, row(4, B, OTHER, 20, [4, 5], true)],
 } as Record<string, Array<Record<string, unknown>>>
 
 test.setTimeout(240_000)

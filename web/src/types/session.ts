@@ -416,6 +416,8 @@ export interface SessionHistoryMessage {
   /** An answer: the threads its turn wrote besides `thread`, one line each (src/core/org/turn-wrote.ts,
    *  experiment reply_turn_threads). */
   wrote?: import('@open-walnut/reply-thread').ReplyThread[];
+  /** A reply with card lines, said before its turn's last words: what the turn filed on each thread, for its cards (reply-thread-index.ts). */
+  within?: import('@open-walnut/reply-thread').ReplyThread[];
   /** The CLI began a turn on this row from a line the chat does not show (a background
    *  agent's notification): a turn starts here (turnStartsOf, src/lib/turn-end-marker.ts). */
   opensTurn?: true;

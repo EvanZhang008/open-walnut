@@ -66,7 +66,7 @@ import { keepReadMark, noteRead, noteTurnRead, readBefore, replyTurnOf, resetRea
 import { turnThreadsOn, writtenByTurn } from './turn-wrote.js'; import { givenBy, noteLinesTold } from './lines-told.js';
 import { noteEndRead } from '../sessions/turn-ends.js';
 import { turnReadOf, type HisRows } from './turn-read-his.js';
-import { endCardWrite } from './reply-card-end.js';
+import { endCardWrite, saidAgain } from './reply-card-end.js';
 import { endReplyRow, lateRowFor, type LateReplyRow } from './turn-lines-durable.js';
 import { endOutrun, heardAgain, noteEndWritten, olderEndLines, resetTurnEndsHeard, turnEndWords, writtenSince } from './turn-end-late.js';
 export { turnEndWords } from './turn-end-late.js';
@@ -221,6 +221,8 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
   const { applied, opened } = x.out;
   // The threads the lines spoke for, and those their merge or close closed (listed all the same, reply-card-end.ts).
   let spoke: Array<{ id: string; upTo: string }> = [], done = false;
+  // Those whose card said the words of their line already: nothing was filed for them.
+  const repeats = new Set<string>();
   const closing = new Set<string>(), unridden = new Set<string>(), hisClose = new Set<string>();
   try {
     const store = await import('./threads-store.js');
@@ -305,7 +307,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
     if (goesOn.length) { refuse(...(await readByHisWords(task.id, goesOn, Date.now())).map((r) => refusal.seen(r.thread, r.why))); nowFile = beforeOwnReply(await store.readThreads(task.id), x.own, x.again); }
     const lines = readLines();
     refuse(...lines.refused);
-    spoke = lines.spoke; x.unwritten.push(...lines.unwritten);
+    spoke = lines.spoke; x.unwritten.push(...lines.unwritten); lines.opWon.forEach((id) => repeats.add(id));
     if (lines.opWon.length) log.task.info('reply card lines: lines that say what the turn\'s own thread_update wrote', { taskId: task.id, sessionId, threads: lines.opWon });
     // No end of an earlier turn known (a first turn, a restart with no report of its own): the op stood, and this says so.
     yielded.push(...lines.refused.filter((r) => r.kind === 'yielded').map((r) => r.thread ?? ''));
@@ -318,6 +320,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
       applied.push(...changed, ...await writeStaysUp(task.id, lines.stays)); await also.opened();
       // Every line whose new words wrote nothing is counted now, before the part answers, so a throw there lists only written lines (told with threads_line_words_current).
       refuse(...unwrittenRefusals(said.outcomes ?? [])); x.unwritten.push(...unwrittenOf(said.outcomes ?? []));
+      for (const id of saidAgain(said.outcomes ?? [], cards)) repeats.add(id);
       await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards: now.answering(all), saw: (t, m) => sawMessage(t, m, x.saw) && now.answers(t, m), read: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, lines: now.lines, asked: { sid: sessionId, began, since: [began, ...(mine.early?.values() ?? [])].sort()[0]! }, own: x.own, ...(x.again ? { again: x.again } : {}), ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}), ...(saidLines ? { said: saidLines, saidOut } : {}), saidByAsk, overHim: new Set(overHim.keys()), elsewhere: (write) => { elsewhere.push(write); } });
       saidOut.push(...await (await import('./request-words-write.js')).writeRequestWords(task.id, cards, (t, m) => sawMessage(t, m, x.saw), closing, (t) => turnMessages(t, x.turn, (m) => sawMessage(t, m, x.saw)))); // threads_request_response: what a line says of his newest message there
       if (cards.some((c) => c.state === 'waiting' || c.state === 'done' || c.aside)) refuse(...await (await import('./reply-card-until.js')).writeUntil(task.id, cards, new Set(lines.spoke.map((s) => s.id)), nowFile, x.saw.endedAt)); // a snoozed line has a time: its until, the one that runs, or the default; a done one closes no card he put aside
@@ -326,7 +329,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
     refuse(...saidOut.map(refusal.said)); // a place the store refused, the reply filed by the rule
     done = true;
   } finally {
-    await endCardWrite({ taskId: task.id, applied, spoke, refused: x.refused(), unwritten: x.unwritten, closing, carded: done && !x.newer });
+    await endCardWrite({ taskId: task.id, applied, spoke, refused: x.refused(), unwritten: x.unwritten, closing, repeats, carded: done && !x.newer });
   }
 }
 

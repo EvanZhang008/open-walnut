@@ -2,26 +2,13 @@
  * Which answer of a thread a reply's part in the chat is (experiment threads_chat_cards,
  * chat-thread-card.tsx), his presses on it, and which reply rows draw cards. Pure but for the press store.
  *
- * The store files a reply's answer under a message of his on the thread at one of two times: the
- * reply row's own (an answer read from the row, core/org/thread-answer-rows.ts), or the end of the
- * row's turn (a reply's part, filed by the turn's card lines: core/org/reply-part-answers.ts), which
- * a real session ends a second or two after the row. The row's entry for the thread (`thread` or one
- * of `wrote`, core/org/reply-thread-index.ts) names that second time (`turnAt`), from the turn's
- * mark on this very row, so the card's answer is the box of the thread's card (thread-card-boxes-model.ts
- * boxesOfCard, the Threads list's own boxes) whose answer was filed at the row's time or the entry's;
- * the words only choose between boxes of those times (one row answering two of his messages). A part
- * filed at neither (one that became the card's summary has no answer time; a row with no entry for the
- * thread has no `turnAt`) is the box whose words ARE the part's, or those cut short by the store's own
- * cut (thread-answer-max.ts isCutShortOf replays it), time only choosing between several (matching
- * on time alone misses such cards). An answer to one of his messages is taken by its words only when it was
- * filed at or after the row: an answer another, earlier turn filed is never this row's, the same words
- * or not (a merged thread's too); only the node's own boxes (summary, opener, earlier updates), whose
- * time is a write's, may be older. So an Acknowledge reads only the words this card draws. Its Acknowledge is
- * that box's, the very same write: none when the box is read already, or the answer was replaced or
- * is gone. None either while the row streams (its time is the client's, and the store's answer still
- * grows: he has not seen it whole), on a part whose end line has not come, or on a row with no time.
- * A part spread over several messages gets it only on the row the store filed it at: a lost button,
- * never an acknowledgement of words he did not see (2026-12-11 review).
+ * The part is the stored reply its row names by id (chat-card-stored-reply.ts), and says what the server says of that
+ * reply. The box of the thread's card (thread-card-boxes-model.ts boxesOfCard, the Threads list's own boxes) is only where
+ * that reply is drawn there: the first post, the card's summary, or the answer filed at its time. A row whose reply is not
+ * known has the one box filed at its own time or its turn's (`turnAt`), and none where there is no such box or several: then
+ * the card says the thread's state and is not read. No words are compared, so an Acknowledge reads only what this card draws.
+ * Its Acknowledge is that reply's, else that box's: none when it is read already, or replaced or
+ * Walnut's own bookkeeping.
  */
 import { HUMAN_BY, SEEN_UNDO_MS, boxReadByHim } from '../../../../src/core/org/card-seen';
 import { cardView } from '@open-walnut/thread-view';
@@ -35,15 +22,16 @@ import type { CardState, CardTag } from '@open-walnut/card-tag';
 import type { WriteFailure } from '@/components/org/thread-write-failure';
 import { groupBadge, type ThreadBadge } from '@/components/org/thread-badge';
 import { sameWords } from '@/components/org/thread-tldr';
+import type { onMessage, boxStatusOf } from '@/components/org/conversation-status';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
-import { cardReplyOf, drawn, flat, head, saysPart, type PartRow } from './chat-card-stored-reply';
+import { cardReplyOf, type CardReply, type PartRow } from './chat-card-stored-reply';
 
 /** The answer a part is on its thread's card: what its Acknowledge sends (null: nothing to acknowledge), and its box. */
 export interface PartAnswer { box: string; ack: { id: string; at: string; words?: string } | null; /** The same words under another message of his, read by the same press. */ also?: Array<{ id: string; at: string; words?: string }>; /** What a press names where replies record these words (org/drawn-keys.ts), read or not. */ names?: readonly string[]; /** The box's ack id where it is not its key (absent: the key), read or not: the server's Undo record of a press names it (OrgThread.ackUndo). */ ackId?: string; /** With threads_request_response: the replies these words are, by their own ids. */ replies?: readonly ReplyRef[] }
 
 /**
- * Which kinds of box a reply's part can be found in by its words (partAnswerOf), `true`, or why it can
+ * Which kinds of box a reply's part can be found in (partAnswerOf), `true`, or why it can
  * never be a reply's part. Guard: tests/web/chat-thread-card-model.test.ts (a new kind fails until placed here).
  */
 export const PART_BOX_KINDS: Record<BoxKind, true | string> = {
@@ -52,8 +40,8 @@ export const PART_BOX_KINDS: Record<BoxKind, true | string> = {
   decision: 'the decision\'s question drawn with its choices: a chat card draws it under its words (chat-thread-card.tsx `decides`), so no words of a part stand for one',
 };
 
-/** A box of the card, whether it is open, and its words as the card draws a part's (`drawn`), flattened once per run. */
-type Found = { b: CardBox; open: boolean; text: string };
+/** A box of the card, and whether it is open. */
+type Found = { b: CardBox; open: boolean };
 /** When a box's words were filed: its answer's time (the later of `at` and `filedAt`), else the box's own; no time: never newer. */
 function filedAt(b: CardBox): number {
   const a = b.exchange?.answer;
@@ -65,75 +53,52 @@ function filedAt(b: CardBox): number {
 function foundBoxesOf(t: OrgThread, shared: ReadonlySet<string>, now: number): Found[] {
   const card = cardView(t, shared, { reply: true });
   const boxes = boxesOfCard(t, card, shared, false, now);
-  const found = (b: CardBox, open: boolean): Found => ({ b, open, text: PART_BOX_KINDS[b.kind] === true && b.text ? drawn(b.text) : '' });
-  return [...boxes.open.map((b) => found(b, true)), ...boxes.earlier.map((b) => found(b, false))];
+  return [...boxes.open.map((b) => ({ b, open: true })), ...boxes.earlier.map((b) => ({ b, open: false }))].filter(({ b }) => PART_BOX_KINDS[b.kind] === true);
 }
 
-/** The box a part is: filed at the row's time or its entry's (several: by the words' start), else the one whose words ARE the part's. */
-function hitOf(all: Found[], row: PartRow, words: string): Found | undefined {
+/** The box a part is: the one its stored reply (`kept`) is drawn in, else the one filed at the row's very time or its turn's, where there is just one. */
+function hitOf(t: OrgThread, all: Found[], row: PartRow, kept: CardReply | undefined): Found | undefined {
+  const node = kept && (kept.opener ? 'opener' : t.last === kept.id ? 'description' : undefined), own = node && all.find(({ b }) => b.key === node);
+  if (own) return own;
   // By their milliseconds, never as strings: two spellings of one instant are one time.
-  const times = new Set([Date.parse(row.at), row.turnAt ? Date.parse(row.turnAt) : Number.NaN].filter(Number.isFinite));
-  const atRow = (at: string | undefined) => !!at && times.has(Date.parse(at));
-  const filed = all.filter(({ b }) => atRow(b.exchange?.answer?.at));
-  const said = head(words);
-  const timed = filed.length === 1 ? filed[0] : said ? filed.find(({ b }) => !!b.text && head(b.text) === said) : undefined;
-  if (timed) return timed;
-  // By its words: the very words this card draws, or those cut short by the store's own cut (saysPart).
-  const whole = flat(words);
-  if (!whole || !times.size) return undefined;
-  const rowAt = Math.min(...times);
-  // The turn's own span on the session's clock: from the row to its turn's end (no end known: open).
-  const turnEnd = row.turnAt ? Math.max(...times) : Number.POSITIVE_INFINITY;
-  // An answer to his message is this turn's only when the session wrote it inside that span: by its `at`
-  // (the row's clock), never `filedAt` (the server's own clock, late by design after a host link was down:
-  // reply-thread.ts), so neither an earlier turn's answer filed late nor a later turn's is this row's.
-  const inTurn = (b: CardBox) => {
-    const a = b.exchange?.answer;
-    if (!a) return true;
-    const ms = Date.parse(a.at);
-    return Number.isFinite(ms) && ms >= rowAt && ms <= turnEnd;
+  const filed = (times: ReadonlyArray<string | undefined>): Found | undefined => {
+    const ms = new Set(times.map((x) => Date.parse(x ?? '')).filter(Number.isFinite));
+    const then = (at: (b: CardBox) => string | undefined) => all.filter(({ b }) => ms.has(Date.parse(at(b) ?? '')));
+    const answers = then((b) => b.exchange?.answer?.at), found = answers.length ? answers : then((b) => (b.exchange ? undefined : b.at));
+    return found.length === 1 ? found[0] : undefined;
   };
-  const says = saysPart(words);
-  const same = all.filter(({ b, text }) => !!text && inTurn(b) && says(text));
-  if (same.length <= 1) return same[0];
-  // Several: the one filed nearest at or after the row's time, else (the node's own boxes) the newest.
-  const after = same.filter(({ b }) => filedAt(b) >= rowAt).sort((x, y) => filedAt(x.b) - filedAt(y.b));
-  return after[0] ?? [...same].sort((x, y) => filedAt(y.b) - filedAt(x.b))[0];
+  // A message's box has its turn's time, its reply the moment it was stored: the turn's is that reply's box where the turn filed no other there.
+  const alone = !row.beside && (row.replies?.length ?? 0) < 2;
+  return (kept && filed([kept.at])) ?? (!kept || alone ? filed([row.at, row.turnAt]) : undefined);
 }
 
-/** The box of `t`'s card that holds the part `words` (its end line came: `closed`) of `row`, or null. Pure. */
-export function partAnswerOf(t: OrgThread, shared: ReadonlySet<string>, now: number, row: PartRow, part: { words: string; closed: boolean }): PartAnswer | null {
+/** The answer the part (its end line came: `closed`) of `row` is on `t`'s card, or null. Pure. */
+export function partAnswerOf(t: OrgThread, shared: ReadonlySet<string>, now: number, row: PartRow, part: { closed: boolean }): PartAnswer | null {
   return partStandingOf(t, shared, now, row, part).answer;
 }
 
 /**
  * Where a part stands on its thread's card, what its foot says (chat-thread-card.tsx):
  *   ack      its box, unread: its Acknowledge. With threads_request_response, the stored reply it is, still his: in a box or
- *            in none (a newer answer took its place), and `read` once he is through with that reply (chat-card-stored-reply.ts)
- *   read     its box, read by him as the store records it (an answer's known mark, the summary's read):
- *            greyed, said "Acknowledged" where his Acknowledge read it (`how`), else "Read"
- *   replaced its box sits behind Earlier only because newer words replaced it (an earlier update,
- *            `history`) with no record he read it, so never "Read" (his Acknowledge of it before, here or in the Threads list, makes it `read`); its
- *            Acknowledge is the card's own seen mark (src/core/org/card-seen.ts), as for kept,
- *            updated and missing (chat-thread-card-grey.ts SEEN_BY)
+ *            in none (a newer answer took its place)
+ *   read     it asks him nothing any more, as the server says of that reply, or as the store records of its box (an answer's
+ *            known mark, the summary's read): greyed, "Acknowledged" where his Acknowledge read it (`how`), else its `word`, or "Read"
  *   kept     its box, open with nothing to press and no read of his recorded (a card closed another way, an
- *            answer still asked about)
- *   updated  no box holds these words, and the card has words filed after this row
- *   missing  no box holds them, and nothing newer
+ *            answer still asked about), a reply with more of it on a card below, or a row nothing says the reply of
+ *   updated  the same with no box, and the card has words filed after its turn filed its own (`turnAt`)
  * Every one draws a foot (PART_FOOTS): a finished card always has an action unless it is
  * acknowledged, then one greyed look, so no card is left without a next step.
  *   null     no foot yet: the row streams, the part's end line has not come, or the row has no time
  */
-export type PartFoot = 'ack' | 'read' | 'replaced' | 'kept' | 'updated' | 'missing';
+export type PartFoot = 'ack' | 'read' | 'kept' | 'updated';
 /** `filedAt`: on an `ack` standing, when its box's words were filed (ms), so a mark of his before it reads the box seen (card-seen.ts replySeen). */
-export interface PartStanding { answer: PartAnswer | null; foot: PartFoot | null; how?: 'acknowledged' | 'read' | 'replied'; filedAt?: number; /** Of an `ack` one: no open box of the card holds the reply it is. */ noBox?: true; /** With threads_request_response: the replies of the thread these words are, a box of its card holding them or not (a newer answer took its place): what his Reply here names (chat-card-reply-model.ts). */ replies?: readonly ReplyRef[] }
+export interface PartStanding { answer: PartAnswer | null; foot: PartFoot | null; how?: 'acknowledged' | 'read' | 'replied'; /** Of a `read` one no act of his ended: how it did (chat-card-stored-reply.ts endOf). */ word?: string; /** The reply it is, by its id, and what the server says of it. */ of?: string; said?: NonNullable<ReturnType<typeof onMessage<NonNullable<ReturnType<typeof boxStatusOf>>>>>; filedAt?: number; /** Of an `ack` one: no open box of the card holds the reply it is. */ noBox?: true; /** With threads_request_response: the replies of the thread these words are, a box of its card holding them or not (a newer answer took its place): what his Reply here names (chat-card-reply-model.ts). */ replies?: readonly ReplyRef[] }
 
 /** The words of the quiet foot lines (PART_FOOTS), written once. */
 export const UPDATED_WORDS = 'Updated';
 export const LATEST_WORDS = 'Latest reply';
 /** The same way on, at the end of the lighter card's head. */
 export const NEWER_WORDS = 'Newer reply';
-export const MISSING_WORDS = 'Not on the card';
 export const OPEN_WORDS = 'Open thread';
 
 /**
@@ -152,10 +117,8 @@ export type FootLook = { kind: 'ack' } | { kind: 'read' } | { kind: 'line'; word
 export const PART_FOOTS: Record<PartFoot, FootLook> = {
   ack: { kind: 'ack' },
   read: { kind: 'read' },
-  replaced: { kind: 'line', words: UPDATED_WORDS, link: 'latest' },
   updated: { kind: 'line', words: UPDATED_WORDS, link: 'latest' },
   kept: { kind: 'line', words: null, link: null },
-  missing: { kind: 'line', words: MISSING_WORDS, link: 'open' },
 };
 
 /**
@@ -189,15 +152,19 @@ export function plainOneLine(words: string): boolean {
  * scan; real explanation above a working line stays a full card with an Acknowledge. So:
  * finished (its own end line came), that line's state working or waiting (LIGHT_STATES), never an update
  * (CardTag `update`: news for him, read as working), its words bare holding words (bareHold, the store's
- * own cut) in plain prose on one line (plainOneLine). Decided at the part's own end line, never at the
+ * own cut) in plain prose on one line (plainOneLine), and that it asks nothing: its line says so (needs="nothing", CardTag
+ * `nothing`), or the reply it is is over with no act of his (`stands`, once it is stored: an act of his only greys a card where it
+ * stands, so one he acknowledged is never made smaller by his press), and never while the server says it is his. Decided at the part's own end line, never at the
  * end of the whole reply: its standing is not asked, so a part does not draw full until the row ends
  * and then collapse. The caller adds that the chat reads its thread here (a thread moved or gone keeps
  * its full card with its away foot). A light card asks nothing of him: no Acknowledge, whatever its
  * standing. The one rule; nothing else re-derives it. Pure.
  */
-export function lightPartOf(part: { closed: boolean; tag?: CardTag | undefined }, words: string): boolean {
+export function lightPartOf(part: { closed: boolean; tag?: CardTag | undefined }, words: string, stands?: Pick<PartStanding, 'said' | 'how'> | null): boolean {
   const tag = part.tag;
   if (!part.closed || !tag || tag.update || !tag.state || !LIGHT_STATES[tag.state]) return false;
+  const asks = stands?.said && stands.said.status !== 'acknowledged';
+  if (asks || !(tag.nothing || stands?.how === 'read')) return false;
   return bareHold(words) && plainOneLine(words);
 }
 
@@ -255,19 +222,19 @@ export const READ_WORD = 'Read';
 /** His Acknowledge read the box `ackId` filed at `at`: the one rule of every surface (src/core/org/card-seen.ts boxReadByHim). */
 const ackRead = (t: OrgThread, ackId: string, at: number): boolean => boxReadByHim(t, ackId, at);
 
-/** Where the part `words` of `row` stands on `t`'s card (PartStanding). `byReply` (threads_request_response): its Acknowledge names the reply it draws, so none beside it is read. Pure. */
-export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: number, row: PartRow, part: { words: string; closed: boolean }, byReply = false): PartStanding {
+/** Where the part of `row` stands on `t`'s card (PartStanding). `byReply` (threads_request_response): its Acknowledge names the reply it draws, so none beside it is read. Pure. */
+export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: number, row: PartRow, part: { closed: boolean }, byReply = false): PartStanding {
   if (!row.at || row.streaming || !part.closed) return { answer: null, foot: null };
   const all = foundBoxesOf(t, shared, now);
-  const hit = hitOf(all, row, part.words);
-  // The stored reply it is says whether it is still his, at the newest card and above it (chat-card-stored-reply.ts); words no reply records go by their box.
-  const kept = byReply ? cardReplyOf(t, part.words, row) : undefined;
-  if (kept?.named && (kept.done || kept.acks.length)) {
+  const reply = cardReplyOf(t, row), hit = hitOf(t, all, row, reply), kept = byReply ? reply : undefined, said = kept && { said: kept.said, of: kept.id };
+  if (kept?.named) {
     const [ack = null, ...also] = kept.acks, { key, ref } = kept.named;
     const answer: PartAnswer = { box: hit?.b.key ?? key.id, ack, ...(also.length ? { also } : {}), names: [key.id, ...also.map((k) => k.id)], ...(hit && hit.b.ackId !== hit.b.key ? { ackId: hit.b.ackId } : {}), replies: [ref] };
-    if (kept.done) return { answer, foot: 'read', how: kept.done };
-    return { answer, foot: 'ack', ...(hit?.open && (hit.b.ack || hit.b.seen) ? { filedAt: filedAt(hit.b) } : { noBox: true }) };
+    if (kept.end) return { answer, foot: 'read', ...kept.end, ...said };
+    return { answer, foot: 'ack', ...(hit?.open && (hit.b.ack || hit.b.seen) ? { filedAt: filedAt(hit.b) } : { noBox: true }), ...said };
   }
+  if (kept?.end) return { answer: null, foot: 'read', ...kept.end, ...said };
+  if (kept?.above) return { answer: null, foot: 'kept', ...said };
   if (hit) {
     // Holding words for him with no Acknowledge of their own on the Threads list (threads_holding_ack not in force):
     // the read of exactly these words (the box's `seen`) is this card's Acknowledge, so a part this long is always his to acknowledge.
@@ -276,37 +243,37 @@ export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: n
     const seen = hit.b.seen ? { id: hit.b.seen.id, at: hit.b.seen.at } : null;
     const named = byReply ? drawnKeys(t, hit.b as CardBox<OrgThreadMessage>) : null;
     const old = hit.open ? hit.b.ack ?? seen : null;
-    const [own, ...also] = !kept?.done && named && (old || named.unread) ? named.keys : [];
-    const answer: PartAnswer = { box: hit.b.key, ack: kept?.done ? null : own ?? old, ...(also.length ? { also } : {}), ...(named?.keys.length ? { names: named.keys.map((k) => k.id) } : {}), ...(hit.b.ackId !== hit.b.key ? { ackId: hit.b.ackId } : {}), ...(named ? { replies: named.replies } : {}) };
-    if (kept?.done) return { answer, foot: 'read', how: kept.done };
-    if (answer.ack) return { answer, foot: 'ack', filedAt: filedAt(hit.b) };
+    const [own, ...also] = named && (old || named.unread) ? named.keys : [];
+    const answer: PartAnswer = { box: hit.b.key, ack: own ?? old, ...(also.length ? { also } : {}), ...(named?.keys.length ? { names: named.keys.map((k) => k.id) } : {}), ...(hit.b.ackId !== hit.b.key ? { ackId: hit.b.ackId } : {}), ...(named ? { replies: named.replies } : {}) };
+    if (answer.ack) return { answer, foot: 'ack', filedAt: filedAt(hit.b), ...said };
     const ids = [hit.b.ackId, ...(answer.names ?? [])];
-    const readAt = (at: number): boolean => ids.some((id) => ackRead(t, id, at));
-    const acked = readAt(filedAt(hit.b));
-    // Behind Earlier only because newer words replaced it: white unless he read it, here or in the
-    // Threads list (review r2 M1: a box read anywhere is never asked of him again). A carried earlier
-    // note keeps no time of its own: read where his Acknowledge came after this row drew it.
-    if (!hit.open && hit.b.history) {
-      const filed = filedAt(hit.b);
-      const read = Number.isFinite(filed) ? acked : readAt(Date.parse(row.at));
-      return read ? { answer, foot: 'read', how: 'acknowledged' } : { answer, foot: 'replaced' };
-    }
+    const acked = ids.some((id) => ackRead(t, id, filedAt(hit.b)));
     if (!hit.open) return { answer, foot: 'read', how: acked ? 'acknowledged' : 'read' };
     // Open with nothing to press: read where the store records his read of it (his press, which may
     // close the card; an answer's known mark), else its words are on the card with no key.
     if (acked || hit.b.exchange?.known) return { answer, foot: 'read', how: acked ? 'acknowledged' : 'read' };
-    return { answer, foot: 'kept' };
+    return { answer, foot: 'kept', ...said };
   }
-  if (kept?.done) return { answer: null, foot: 'read', how: kept.done };
-  const rowAt = Math.max(...[row.at, row.turnAt].map((x) => (x ? Date.parse(x) : Number.NaN)).filter(Number.isFinite));
-  const newer = all.some(({ b }) => !!b.text && filedAt(b) > rowAt);
-  return { answer: null, foot: newer ? 'updated' : 'missing', ...(kept?.named ? { replies: [kept.named.ref] } : {}) };
+  // Only a row that knows when its turn filed can tell newer words from its own: any other says the thread's state.
+  const filed = Date.parse(row.turnAt ?? '');
+  return { answer: null, foot: all.some(({ b }) => !!b.text && filedAt(b) > filed) ? 'updated' : 'kept', ...said };
 }
 
 /** A reply row's thread entries as served: its `thread`, then the threads its turn wrote (`wrote`). Pure. */
 export function rowThreadsOf(row: { thread?: ReplyThread | undefined; wrote?: readonly ReplyThread[] | undefined }): ReplyThread[] {
   return [...(row.thread ? [row.thread] : []), ...(row.wrote ?? [])];
 }
+
+/** The same for the row's cards: a reply said before its turn's last words has them in `within`, with no line of its own. Pure. */
+export function cardThreadsOf(row: Parameters<typeof rowThreadsOf>[0] & { within?: readonly ReplyThread[] | undefined }): ReplyThread[] {
+  return [...rowThreadsOf(row), ...(row.within ?? [])];
+}
+
+/** What the row's entries say its turn filed on the thread `ids` name (as it is now, then as the part named it): the entry that has the replies, where a row has two of one thread, and of a merged thread what the turn filed on it alone. Pure. */
+export const filedOn = (entries: readonly ReplyThread[] | undefined, ...ids: readonly string[]): Pick<PartRow, 'turnAt' | 'replies' | 'beside'> => {
+  const its = entries?.filter((x) => ids.includes(x.id)).sort((a, b) => ids.lastIndexOf(b.id) - ids.lastIndexOf(a.id)), e = its?.find((x) => x.replies ?? x.beside) ?? its?.[0];
+  return { ...(e?.turnAt ? { turnAt: e.turnAt } : {}), ...(e?.replies ? { replies: e.replies } : {}), ...(e?.beside ? { beside: e.beside } : {}) };
+};
 
 /** His press of a chat card's Acknowledge, until his Undo: what it read, and the server's record of it (its Undo names it). */
 export interface ChatPress { ack: { id: string; at: string; words?: string }; also?: Array<{ id: string; at: string; words?: string }>; undoAt?: string }
@@ -350,8 +317,8 @@ const marks = new Map<string, ChatCardMarks>();
 const listeners = new Set<() => void>();
 const tell = () => { for (const fn of [...listeners]) fn(); };
 
-/** Of one reply's cards of a thread, one per stored reply: how many stand above it, and whether another of them says the thread's state and asks his decision. */
-export interface RowPlace { nth: number; headElsewhere: boolean }
+/** Of one reply's cards of a thread, one per stored reply: how many stand above it, whether another of them says the thread's state and asks his decision, and the lines of those below it. */
+export interface RowPlace { nth: number; headElsewhere: boolean; later: readonly (CardTag | undefined)[] }
 
 /** Where each card of a reply stands among those of its thread there. The thread's state and his decision are on the card whose line asks it, else on the last. Pure. */
 export function rowPlacesOf(pieces: ReadonlyArray<Readonly<ChatPiece>>): ReadonlyMap<Readonly<ChatPiece>, RowPlace> {
@@ -359,7 +326,7 @@ export function rowPlacesOf(pieces: ReadonlyArray<Readonly<ChatPiece>>): Readonl
   for (const p of pieces) if (p.kind === 'card') by.set(p.thread, [...(by.get(p.thread) ?? []), p]);
   return new Map([...by.values()].flatMap((cards) => {
     const head = cards.filter((p) => p.tag?.state === 'needs').at(-1) ?? cards.filter((p) => !lightPartOf(p, p.text)).at(-1);
-    return cards.map((p, nth) => [p, { nth, headElsewhere: !!head && head !== p }] as const);
+    return cards.map((p, nth) => [p, { nth, headElsewhere: !!head && head !== p, later: cards.slice(nth + 1).map((x) => x.tag) }] as const);
   }));
 }
 

@@ -63,7 +63,7 @@ function turns(tag: string, n: number, from: number): Array<Record<string, unkno
 const ROWS = [
   ...turns('MO_BEFORE', 3, 60),
   { role: 'user', text: `MO_ASK how are the beds? ${STAMP}`, timestamp: beforeAnySend(at(41)), msgId: 'mo-u1' },
-  { role: 'assistant', text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${END(id)}`).join('\n'), timestamp: REPLY_AT, msgId: 'mo-1' },
+  { role: 'assistant', text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${END(id)}`).join('\n'), timestamp: REPLY_AT, msgId: 'mo-1', wrote: PARTS.map(([id]) => ({ id, turnAt: FILED_AT })) },
   ...turns('MO_AFTER', 3, 30),
 ]
 const GATES = gateFiles(STAMP, 'moved-on')

@@ -5,7 +5,7 @@
  * after the client's cursor: a reply that came in an earlier read, or one whose turn's write was
  * recorded after it came, never learned its lines until a reload (2026-12-10). So a delta that
  * places the rows behind its slice (reply-threads-json.ts) also carries `rowLines`: for those held
- * rows, each row's id and those fields, ids and titles only (and an entry's `turnAt`, which the chat's
+ * rows, each row's id and those fields, ids and titles only (and an entry's `replies` and `turnAt`, which the chat's
  * card finds its answer by: a reply's part filed at its turn's end gets its Acknowledge with no
  * reload); and `rowLinesFrom`, the first of them
  * whose turn it placed whole, from which a held row no line names has no `wrote` any more (a line
@@ -22,16 +22,16 @@ import type { ReplyThread } from './reply-thread.js';
  * client already holds. tests/web/history-row-lines.test.ts fails on a field of the row type
  * (reply-thread-index.ts ReplyRow) typed as a thread that is not named here.
  */
-export const ROW_LINE_FIELDS = ['thread', 'wrote'] as const;
+export const ROW_LINE_FIELDS = ['thread', 'wrote', 'within'] as const;
 
 /**
  * One held row's lines: its message id and the fields it has now. `tools`: the row is a tool row.
  * A tool row and the reply may share one message id (one assistant message, its call and its words):
  * the line goes to the row of its own kind only, never to both.
  */
-export interface RowLine { msgId: string; tools?: true; thread?: ReplyThread; wrote?: ReplyThread[] }
+export interface RowLine { msgId: string; tools?: true; thread?: ReplyThread; wrote?: ReplyThread[]; within?: ReplyThread[] }
 
-interface LinedRow { msgId?: string; tools?: readonly unknown[]; thread?: ReplyThread; wrote?: readonly ReplyThread[] }
+interface LinedRow { msgId?: string; tools?: readonly unknown[]; thread?: ReplyThread; wrote?: readonly ReplyThread[]; within?: readonly ReplyThread[] }
 
 const keyOf = (msgId: string, tools: boolean): string => `${tools ? 't' : 'w'}|${msgId}`;
 const rowKey = (r: LinedRow): string | undefined => (r.msgId ? keyOf(r.msgId, !!r.tools?.length) : undefined);
@@ -40,8 +40,8 @@ const rowKey = (r: LinedRow): string | undefined => (r.msgId ? keyOf(r.msgId, !!
 export function rowLinesOf(rows: readonly LinedRow[]): RowLine[] {
   const out: RowLine[] = [];
   for (const r of rows) {
-    if (!r.msgId || (!r.thread && !r.wrote?.length)) continue;
-    out.push({ msgId: r.msgId, ...(r.tools?.length ? { tools: true as const } : {}), ...(r.thread ? { thread: r.thread } : {}), ...(r.wrote?.length ? { wrote: [...r.wrote] } : {}) });
+    if (!r.msgId || (!r.thread && !r.wrote?.length && !r.within?.length)) continue;
+    out.push({ msgId: r.msgId, ...(r.tools?.length ? { tools: true as const } : {}), ...(r.thread ? { thread: r.thread } : {}), ...(r.wrote?.length ? { wrote: [...r.wrote] } : {}), ...(r.within?.length ? { within: [...r.within] } : {}) });
   }
   return out;
 }
@@ -56,7 +56,7 @@ const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) =
 /**
  * The held rows with the lines folded in, by message id and kind: a row named takes each field its
  * line holds (a field it leaves out stays as the row has it). From the first row with id `from` on,
- * the lines are the whole answer for `wrote`: a row there no line gives it loses it. The same array
+ * the lines are the whole answer for `wrote` and `within`: a row there no line gives it loses it. The same array
  * when nothing changed. Pure.
  */
 export function applyRowLines<R extends LinedRow>(rows: readonly R[], lines: readonly RowLine[] | undefined, from?: string): readonly R[] {
@@ -72,9 +72,9 @@ export function applyRowLines<R extends LinedRow>(rows: readonly R[], lines: rea
     for (const f of ROW_LINE_FIELDS) {
       const v = line?.[f];
       if (v === undefined) {
-        if (!(whole && f === 'wrote' && r.wrote !== undefined)) continue;
+        if (!(whole && f !== 'thread' && r[f] !== undefined)) continue;
         const copy: R = { ...(next ?? r) };
-        delete copy.wrote;
+        delete copy[f];
         next = copy;
         continue;
       }

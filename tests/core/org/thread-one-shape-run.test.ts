@@ -648,9 +648,9 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       // A copy that was joined away stands there again, and the told one is as it was before.
       await change((rs) => [...rs.map((r) => (r.id === ref(1) ? was.find((x) => x.id === ref(1))! : r)), was.find((x) => x.id === ref(4))!])
       expect(await tells()).toEqual([['bed-a'], { 'joined away, and still there': 1, 'as it was before the change': 1 }, [[ref(4), 'joined away, and still there'], [ref(1), 'as it was before the change']]])
-      // One no step touched is gone, and he acted since on the one that took its words in.
+      // One that took a copy's place is gone, and he acted since on the one that took its words in.
       await change((rs) => rs.filter((r) => r.id !== ref(5) && r.id !== ref(4)).map((r) => (r.id === ref(3) ? { ...r, acted: { at: ago(0), how: 'choice' } } : r)))
-      expect((await tells())[2]).toEqual([[ref(5), 'gone, and not written down'], [ref(1), 'as it was before the change'], [ref(3), 'written on since']])
+      expect((await tells())[2]).toEqual([[ref(1), 'as it was before the change'], [ref(5), 'not there any more'], [ref(3), 'written on since']])
       expect(JSON.stringify(await takeOneShapeBack('all', { dryRun: true }))).not.toMatch(/straw|shed|barrow/i)
     })
     it('a join that is not written down on an earlier copy is told, each message of it', async () => {

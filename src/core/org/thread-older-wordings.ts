@@ -22,6 +22,7 @@ import type { AskWording } from './thread-reply-fields.js';
 import { carriesWords, decisionSettled, hisOwnAct, isAnswerToHim, isPointerThread, replyPlace } from './thread-requests.js';
 import { isRaw, refOf, repliesIn, withHeads, type Joined, type Raw } from './thread-one-shape.js';
 import { namesIt, type Placed, type ReadBy } from './thread-one-shape-once.js';
+import { withIdsOf } from './thread-message-fields.js';
 import { opened, outlastsNextWrite, seenAlike, seesOf } from './thread-step-check.js';
 import { personsReply } from './thread-answer-facts.js';
 import { norm, standsIn } from './thread-text-stands.js';
@@ -70,7 +71,7 @@ function into(t: Raw, x: Placed, on: Placed): { made: Raw; twice: number } {
     if (!Array.isArray(h.replies) || (h !== x.head && h !== on.head)) return h;
     // Its name is given to no other message (thread-requests-edit.ts drop).
     const gone = h === x.head ? { namedTo: Math.max(typeof h.namedTo === 'number' ? h.namedTo : 0, replyPlace(x.r.name)) } : {};
-    return { ...h, ...gone, replies: h.replies.filter((r) => r !== x.r).map((r) => (r === on.r ? stays : r)) };
+    return { ...h, ...gone, replies: h.replies.filter((r) => r !== x.r).map((r) => (r === on.r ? withIdsOf(stays, [x.r]) : r)) };
   });
   return { made, twice: size(had) + size(its) - size(stays.wordings) + (x.r.ask?.length ?? 0) };
 }

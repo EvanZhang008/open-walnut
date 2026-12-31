@@ -34,6 +34,7 @@ import { askSaidKey } from './ask-in-words.js';
 import { sameDoor, sameEnd, twoTurns, type FromWrite } from './one-reply.js';
 import { isPointerThread, requestKey, requestsOf } from './thread-requests.js';
 import { unansweredOf, type Status5Thread } from './thread-status5.js';
+import { withIdsOf } from './thread-message-fields.js';
 import { opened, outlastsNextWrite, seenAlike, seesOf, type Sees } from './thread-step-check.js';
 import { standsIn } from './thread-text-stands.js';
 import { isRaw, refOf, repliesIn, same, withHeads, type Joined, type Raw } from './thread-one-shape.js';
@@ -100,8 +101,8 @@ const withoutIt = (was: Sees, gone: string, less: number, is: Sees): Sees => {
   return { ...was, words, ...(less && was.thread === 'read' ? { thread: is.thread } : {}) };
 };
 
-/** Whether anything stored on `t` but the two themselves holds this very id, whatever the field is called. */
-function namedBeside(t: Raw, id: unknown, ...but: readonly Raw[]): boolean {
+/** Whether anything stored on `t` but the two themselves holds this very id, whatever the field is called. A turn's mark is no such word: what it filed is found by the one that stays (withIdsOf). */
+function namedBeside({ turnWrites: _marks, ...t }: Raw, id: unknown, ...but: readonly Raw[]): boolean {
   const want = typeof id === 'string' ? id.toLowerCase() : '';
   const holds = (x: unknown): boolean => (typeof x === 'string' ? x.toLowerCase() === want : !!x && typeof x === 'object' && !but.includes(x as Raw) && Object.values(x).some(holds));
   return !!want && holds(t);
@@ -147,7 +148,7 @@ function joinTwo(t: Raw, d: Placed, a: Placed, heads: readonly Raw[], all: reado
   // The answer's words stand in the slot of his message too: marked as filed, or the next write files them there again.
   const asked = new Set(to.map((n) => requestKey(n, a.head.reqNode as string | undefined)));
   const filed = (h: Raw): Raw => (isRaw(h.answer) && !h.answerFiled && (h === a.head || (typeof h.req === 'number' && asked.has(requestKey(h.req, h.reqNode as string | undefined)))) && String(h.answer.text).trim() === text(a.r) ? { ...h, answerFiled: answerMark(h.answer as { at: string; text: string }) } : h);
-  const made = withHeads(t, (h) => { const f = filed(h); return h === d.head || h === a.head ? { ...f, replies: (h.replies as unknown[]).filter((r) => r !== a.r).map((r) => (r === d.r ? stays : r)) } : f; });
+  const made = withHeads(t, (h) => { const f = filed(h); return h === d.head || h === a.head ? { ...f, replies: (h.replies as unknown[]).filter((r) => r !== a.r).map((r) => (r === d.r ? withIdsOf(stays, [a.r]) : r)) } : f; });
 
   const [was, is] = [read(t), read(made)];
   if (!was || !is) return { why: 'would_change' };

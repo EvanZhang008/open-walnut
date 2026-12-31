@@ -16,8 +16,8 @@ import type { OrgThread } from '@/api/org-threads';
 import type { ServedStatus5 } from '@/components/org/conversation-status';
 import type { SessionHistoryMessage } from '@/types/session';
 import { hisWordsOn } from './chat-card-reply-model';
-import { partKept } from './chat-card-stored-reply';
-import { rowThreadsOf } from './chat-thread-card-model';
+import { repliesOf } from './chat-card-stored-reply';
+import { cardThreadsOf, filedOn, rowThreadsOf } from './chat-thread-card-model';
 import { threadNow } from './hidden-card-lines-model';
 import type { cardRowsOf } from './kept-cards';
 import { useThreadsOf, type HostThread } from './reply-thread-line';
@@ -38,18 +38,25 @@ type Cards = ReturnType<typeof cardRowsOf>;
  */
 export interface OlderFolded { read: boolean; copies: number[]; handled: number[]; away: Array<{ row: number; id: string }> }
 
+/** Every reply row `m` said on `thread`, as `t` keeps them: a row folds only once all of them are over. */
+const keptBy = (t: OrgThread, m: SessionHistoryMessage, thread: string) => {
+  const { replies, beside, ...when } = filedOn(cardThreadsOf(m), t.id, thread);
+  return repliesOf(t, { at: m.timestamp ?? '', id: replyIdOf(m), streaming: false, ...when, ...(replies || beside ? { replies: [...(replies ?? []), ...(beside ?? [])] } : {}) }).map((x) => x.r);
+};
+
 /** What the threads say of the older cards (OlderFolded). Pure. */
 export function olderFolded(older: Cards['older'], messages: readonly SessionHistoryMessage[], threads: readonly HostThread[] | null): OlderFolded {
   const copies: number[] = [], handled: number[] = [], away: OlderFolded['away'] = [];
   for (const c of older) {
     const m = messages[c.key];
-    const at = threads && m ? threadNow(c.thread, threads, undefined, rowThreadsOf(m).map((e) => e.id)).thread : null;
+    const at = threads && m ? threadNow(c.thread, threads, undefined, cardThreadsOf(m).map((e) => e.id)).thread : null;
     const t = at && !at.node && !at.away ? threads!.find((x) => x.id === at.id) as (OrgThread & ServedStatus5) | undefined : undefined;
-    const kept = t && partKept(t, c.words, c.span);
+    const kept = t && m ? keptBy(t, m, c.thread) : [], ids = new Set(kept.map((r) => r.id));
     // The same words again are a copy where the thread keeps one reply for both, or the later one's alone: two turns' are two replies.
-    const copy = kept ? c.again.some((y) => partKept(t, y.words, y.span)?.id === kept.id) : c.oneTurn;
+    const copy = kept.length ? c.again.some((y) => keptBy(t!, messages[y.key]!, c.thread).some((r) => ids.has(r.id))) : c.oneTurn;
+    const over = kept.length > 0 && kept.every((r) => t!.status5?.messages?.[r.id!] === 'acknowledged' && !(r.kind === 'ask' && r.acted?.how === 'choice') && !hisWordsOn(t!, r.id!, c.span.from, threads as readonly OrgThread[]));
     if (copy) copies.push(c.key);
-    else if ((kept?.handled && !kept.chose && !hisWordsOn(t!, kept.id, c.span.from, threads as readonly OrgThread[])) || (t && !t.status5)) handled.push(c.key);
+    else if (over || (t && !t.status5)) handled.push(c.key);
     else if (at?.away) away.push({ row: c.key, id: at.id });
   }
   return { read: !!threads, copies, handled, away };

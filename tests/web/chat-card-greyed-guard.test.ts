@@ -71,7 +71,7 @@ describe('every kind of chat card has a greyed state', () => {
   const kinds = [...feet, 'light'] as ChatCardKind[]
 
   it('reads the kinds from the source', () => {
-    expect(feet.length).toBeGreaterThanOrEqual(6)
+    expect(feet.length).toBeGreaterThanOrEqual(4)
   })
 
   it('places each kind in REPLIED_SEATS, and none that is not a kind', () => {

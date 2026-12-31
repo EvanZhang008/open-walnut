@@ -128,7 +128,7 @@ export function unsplit(file: ThreadsFile, id: string, by: ThreadWriter, at: str
   }
   // What was moved into it goes on in the thread that holds it now, each move with its own Undo still.
   const had = cur;
-  const turnWrites = (t: OrgThread) => mergedTurnWrites(t.turnWrites, had.turnWrites);
+  const turnWrites = (t: OrgThread) => mergedTurnWrites(t.turnWrites, had.turnWrites, id);
   file = { ...file, threads: file.threads.map((t) => (t.id !== main.id ? t : {
     ...namedToo(file, t, { was: [id, ...(had.was ?? [])], wasBy: { ...had.wasBy, [id]: { by, at, title: had.title } } }),
     ...(turnWrites(t) ? { turnWrites: turnWrites(t) } : {}), ...(had.tookIn?.length ? { tookIn: [...had.tookIn, ...(t.tookIn ?? [])] } : {}),

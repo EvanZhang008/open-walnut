@@ -29,7 +29,7 @@ export const ITEM_TLDR_MAX = 400;
 /** On every message: his, the node's reply, the node's first post. */
 export interface ItemFields { n?: number; was?: ItemWas; by?: ThreadWriter; replyTo?: ItemRef }
 /** On a message of the node (a reply, the first post): its id too, its TL;DR and its snooze. */
-export interface ReplyItemFields extends ItemFields { id?: string; tldr?: string; snoozed?: ReplySnooze }
+export interface ReplyItemFields extends ItemFields { id?: string; tldr?: string; snoozed?: ReplySnooze; /** The ids of the messages whose place this one took, for whoever still names one (withIdsOf). */ tookIds?: string[] }
 /** On a thread. */
 export interface ItemThreadFields { nextN?: number; artifacts?: ThreadArtifact[] }
 
@@ -44,6 +44,7 @@ export interface ItemStamps {
 
 /** An id of the node's message: opaque, `rp-` and twelve hex digits (an id stored by an earlier build in another rp- form still reads). */
 export const REPLY_ID_RE = /^rp-[\w-]{3,80}$/;
+const isReplyId = (v: unknown): v is string => typeof v === 'string' && REPLY_ID_RE.test(v);
 // Shapes only: an id an older writer gave in another form still reads (never dropped, never given again).
 const THREAD_RE = /^th-[\w-]{3,80}$/;
 const MESSAGE_RE = /^tm-[\w-]{3,80}$/;
@@ -75,7 +76,7 @@ export function artifactsOf(v: unknown): ThreadArtifact[] | null {
 export type ItemRec = ReplyItemFields;
 const CHECKS: Array<[keyof ItemRec, (v: unknown) => boolean, boolean]> = [
   ['n', validN, false], ['was', validWas, false], ['by', validWriter, false], ['replyTo', validItemRef, false],
-  ['id', (v) => isStr(v) && REPLY_ID_RE.test(v), true], ['tldr', validTldr, true], ['snoozed', validSnooze, true],
+  ['id', isReplyId, true], ['tookIds', (v) => Array.isArray(v) && v.every(isReplyId), true], ['tldr', validTldr, true], ['snoozed', validSnooze, true],
 ];
 
 /** `x` without its malformed fields (his message holds no node-only field: its `id` is its own tm- id). Pure. */
@@ -88,6 +89,17 @@ export function cleanedItem<T extends ItemRec>(x: T, node: boolean): T {
     delete (out as Record<string, unknown>)[k];
   }
   return out;
+}
+
+/**
+ * `stays`, with the ids of the messages `gone` that it took the place of, and those they had taken: what was told of one
+ * (a card in the chat, TurnWrite.replies) finds this one by it. Pure.
+ */
+export function withIdsOf<R extends object>(stays: R, gone: readonly object[]): R {
+  type Of = { id?: unknown; tookIds?: unknown };
+  const { id: own, tookIds: had } = stays as Of, took = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const ids = [...new Set([...took(had), ...gone.flatMap((r) => [(r as Of).id, ...took((r as Of).tookIds)])])].filter((id): id is string => isReplyId(id) && id !== own);
+  return ids.length ? { ...stays, tookIds: ids } : stays;
 }
 
 /** The request view's copy of the first post among its replies (thread-requests.ts openerReply): the same message as the first post, never numbered again. */

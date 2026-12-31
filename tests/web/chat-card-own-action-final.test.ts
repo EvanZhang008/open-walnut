@@ -81,10 +81,10 @@ const WALKS: Record<keyof typeof OWN_ACTIONS, () => Walk | Promise<Walk>> = {
     return { pending, final, refused: greyOf(thread([ASKED]), card) }
   },
   seenMark: async () => {
-    // His press of a quiet line's Acknowledge (a card whose box newer words replaced): his mark at once.
+    // His press of a quiet line's Acknowledge (a card with newer words on its thread): his mark at once.
     const chat = 'task-tulip-bed'
     const card = { thread: 'th-00000000ef01', row: 'msg-tulip-1' }
-    const greyNow = (c: typeof card) => cardGreyOf('replaced', { replied: false, pressed: false, read: false, acknowledged: false, mark: seenMarkOf(_cardSeenMarksForTesting(chat), c), earlier: false, boxFiledAt: null })
+    const greyNow = (c: typeof card) => cardGreyOf('updated', { replied: false, pressed: false, read: false, acknowledged: false, mark: seenMarkOf(_cardSeenMarksForTesting(chat), c), earlier: false, boxFiledAt: null })
     let answer: (v: unknown) => void = () => {}
     const posted = new Promise((res) => { answer = res })
     posts.next = () => posted
@@ -104,7 +104,7 @@ const WALKS: Record<keyof typeof OWN_ACTIONS, () => Walk | Promise<Walk>> = {
 describe('every input of the card\'s grey is his action or a stored fact', () => {
   const src = code('web/src/components/sessions/chat-thread-card-grey.ts')
   const body = /export interface CardGreyState\s*\{([^}]*)\}/.exec(src)?.[1] ?? ''
-  const inputs = [...body.matchAll(/(\w+)\s*:/g)].map((m) => m[1]!)
+  const inputs = [...body.matchAll(/(\w+)\??\s*:/g)].map((m) => m[1]!)
 
   it('reads the inputs from the source', () => {
     expect(inputs.length).toBeGreaterThanOrEqual(4)

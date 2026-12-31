@@ -1153,7 +1153,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'threads_chat_cards',
     name: 'Thread cards in the chat',
     summary: 'In a task\'s chat, the part of a reply that answers a thread is drawn as that thread\'s card.',
-    description: 'In the chat of a task that keeps Threads, the part of an agent\'s reply that answers one thread is drawn as that thread\'s card: its title, its parent and its state on top, the words as the chat draws them, and Acknowledge under them, the same as on the Threads list. Everything else in the reply stays as it is. It is a mode of the + menu\'s Threads row, On, as cards, picked per task; On alone draws the chat as before. Off: the chat draws every reply as before.',
+    description: 'In the chat of a task that keeps Threads, the part of an agent\'s reply that answers one thread is drawn as that thread\'s card: its title, its parent and its state on top, the words as the chat draws them, and Acknowledge under them, the same as on the Threads list. Everything else in the reply stays as it is. A card finds its message, and so its state and its Acknowledge, only with "Show which thread a message is about" and "Link a reply to the threads its turn wrote" on too. It is a mode of the + menu\'s Threads row, On, as cards, picked per task; On alone draws the chat as before. Off: the chat draws every reply as before.',
     default: false,
     inThreadsSet: true,
   },

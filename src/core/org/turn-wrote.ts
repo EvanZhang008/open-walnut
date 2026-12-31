@@ -39,7 +39,7 @@ import { isCallId } from '../../lib/op-call-id.js';
 import { givenBy, noteLinesTold } from './lines-told.js';
 import type { QueuedLines } from './reply-queued.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
-import { TURN_WRITES_MAX, type TurnWrite } from './turn-write-mark.js';
+import { joinedIds, TURN_WRITES_MAX, withIds, type FiledIds, type TurnWrite } from './turn-write-mark.js';
 import { THREADS_MARKED } from '../../lib/threads-change.js';
 import { cardSays } from './thread-said.js';
 
@@ -103,7 +103,7 @@ export function opTurn(source: { sid?: string | undefined } | null | undefined, 
   return { sid: source.sid, op, ...(call ? { call } : {}) };
 }
 
-interface Writing { turn: Omit<TurnWrite, 'at'> & { at?: string }; queued?: QueuedLines | undefined; live: boolean; marked?: boolean }
+interface Writing { turn: Omit<TurnWrite, 'at'> & { at?: string }; queued?: QueuedLines | undefined; live: boolean; marked?: boolean; /** By thread, what this door's writes filed there so far. */ filed: Map<string, FiledIds> }
 const writing = new AsyncLocalStorage<Writing>();
 
 /**
@@ -115,7 +115,7 @@ const writing = new AsyncLocalStorage<Writing>();
  */
 export async function writtenByTurn<T>(turn: TurnDoor | null | undefined, fn: () => Promise<T>): Promise<T> {
   if (!turn?.sid) return fn();
-  const ctx: Writing = { turn: { sid: turn.sid, ...(turn.at ? { at: turn.at } : {}), ...(turn.op ? { op: turn.op } : {}), ...(turn.row ? { row: turn.row } : {}), ...(turn.call ? { call: turn.call } : {}) }, queued: turn.queued, live: true };
+  const ctx: Writing = { turn: { sid: turn.sid, ...(turn.at ? { at: turn.at } : {}), ...(turn.op ? { op: turn.op } : {}), ...(turn.row ? { row: turn.row } : {}), ...(turn.call ? { call: turn.call } : {}) }, queued: turn.queued, live: true, filed: new Map() };
   try {
     return await writing.run(ctx, fn);
   } catch (err) {
@@ -139,6 +139,18 @@ export const writerNow = (): string | undefined => { const ctx = writing.getStor
 
 /** The queue the current door's turn end saw (TurnDoor.queued), if it said. */
 export const turnQueuedNow = (): QueuedLines | undefined => { const ctx = writing.getStore(); return ctx?.live ? ctx.queued : undefined; };
+
+/**
+ * The file with what this write filed (`filed`, by thread) kept on its turn's marks, with what the door's writes before it
+ * filed there. Kept for the marks its later writes make too (markTurnLines): a write that changes no card has none yet.
+ */
+export function withFiledIds(file: ThreadsFile, filed: ReadonlyMap<string, FiledIds>, turn: TurnWrite | null): ThreadsFile {
+  const ctx = writing.getStore();
+  if (!turn || !ctx?.live) return file;
+  for (const [id, ids] of filed) ctx.filed.set(id, joinedIds(ctx.filed.get(id) ?? {}, ids));
+  const threads = file.threads.map((t) => withIds(t, turn, ctx.filed.get(t.id)));
+  return threads.some((t, i) => t !== file.threads[i]) ? { ...file, threads } : file;
+}
 
 /** The current door's write left a mark (threads-store.ts mutateThreads, when withTurnWrites changed the file). */
 export function noteTurnMarked(): void {
@@ -181,10 +193,11 @@ function replaces(w: TurnWrite, turn: TurnWrite): boolean {
   return turn.row !== undefined || w.at === turn.at;
 }
 
-/** The thread with `turn`'s mark, newest last (replaces: a mark of the same row or the same door goes). Pure. */
+/** The thread with `turn`'s mark, newest last (replaces: a mark of the same row or the same door goes, and what it filed is this one's). Pure. */
 function withMark(t: OrgThread, turn: TurnWrite): OrgThread {
-  const kept = (t.turnWrites ?? []).filter((w) => !replaces(w, turn));
-  return { ...t, turnWrites: [...kept, { ...turn }].slice(-TURN_WRITES_MAX) };
+  const all = t.turnWrites ?? [], kept = all.filter((w) => !replaces(w, turn));
+  const filed = all.filter((w) => !kept.includes(w)).reduce<FiledIds>(joinedIds, {});
+  return { ...t, turnWrites: [...kept, { ...turn, ...filed }].slice(-TURN_WRITES_MAX) };
 }
 
 /** Did `made` change nothing of `read` but the threads' turn marks? Pure; only what is not the same object is compared. */
@@ -214,19 +227,24 @@ export function withTurnWrites(cur: ThreadsFile, made: ThreadsFile, turn: TurnWr
   return changed ? { ...made, threads } : made;
 }
 
+/** What `withTurnMarks` marks besides the threads of the lines. */
+interface LineMarks { /** Threads the line's own write closed or merged, marked closed or moved too. */ closing?: ReadonlySet<string> | undefined; /** Threads whose card said the line's words already, so nothing was filed: the message those words are (OrgThread.last) is what the line says. */ repeats?: ReadonlySet<string> | undefined; /** What the turn's writes filed, by thread. */ filed?: ReadonlyMap<string, FiledIds> | undefined }
+
 /**
  * The file with `turn`'s mark on each open thread of `ids` that does not hold that very mark yet
- * (same session, time and row), whether or not the turn's write changed it; `marked`: those.
- * `closing`: threads of `ids` the line's own write closed or merged, marked closed or moved too. Pure.
+ * (same session, time and row), whether or not the turn's write changed it, each with the replies its line was
+ * filed as; `marked`: those a mark was put on or changed. Pure.
  */
-export function withTurnMarks(file: ThreadsFile, ids: readonly string[], turn: TurnWrite, closing?: ReadonlySet<string>): { file: ThreadsFile; marked: string[] } {
+export function withTurnMarks(file: ThreadsFile, ids: readonly string[], turn: TurnWrite, { closing, repeats, filed }: LineMarks = {}): { file: ThreadsFile; marked: string[] } {
   const want = new Set(ids);
   const marked: string[] = [];
   const holds = (t: OrgThread) => (t.turnWrites ?? []).some((w) => w.sid === turn.sid && w.at === turn.at && w.row === turn.row);
   const threads = file.threads.map((t) => {
-    if (!want.has(t.id) || ((t.closed || t.movedTo) && !closing?.has(t.id)) || holds(t)) return t;
-    marked.push(t.id);
-    return withMark(t, turn);
+    if (!want.has(t.id) || ((t.closed || t.movedTo) && !closing?.has(t.id))) return t;
+    const its = filed?.get(t.id) ?? {}, says = its.replies || !repeats?.has(t.id) || !t.last ? its : joinedIds(its, { replies: [t.last] });
+    const now = withIds(holds(t) ? t : withMark(t, turn), turn, says);
+    if (now !== t) marked.push(t.id);
+    return now;
   });
   return marked.length ? { file: { ...file, threads }, marked } : { file, marked };
 }
@@ -241,14 +259,15 @@ export function withTurnMarks(file: ThreadsFile, ids: readonly string[], turn: T
  * closed or merged it (`closing`). Its change event is the quiet kind (THREADS_MARKED): the write
  * changes no card. Returns the threads marked; a store that cannot be written marks none and never throws.
  */
-export async function markTurnLines(taskId: string, ids: readonly string[], closing?: ReadonlySet<string>): Promise<string[]> {
+export async function markTurnLines(taskId: string, ids: readonly string[], of: Omit<LineMarks, 'filed'> = {}): Promise<string[]> {
   const turn = await turnWritingNow();
   if (!turn || !ids.length) return [];
+  const lines: LineMarks = { ...of, filed: writing.getStore()?.filed };
   try {
     const store = await import('./threads-store.js');
-    if (!withTurnMarks(await store.readThreads(taskId), ids, turn, closing).marked.length) return [];
+    if (!withTurnMarks(await store.readThreads(taskId), ids, turn, lines).marked.length) return [];
     return await store.writeThreadsFor(taskId, (cur) => {
-      const r = withTurnMarks(cur, ids, turn, closing);
+      const r = withTurnMarks(cur, ids, turn, lines);
       // The change event names the session, so its open chat reads its rows again (turnMarkedBy).
       if (r.marked.length) noteTurnMarked();
       return { file: r.file, out: r.marked, ...(r.marked.length ? { changed: { kind: THREADS_MARKED, threadId: r.marked[0]! } } : {}) };

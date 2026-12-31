@@ -1,8 +1,8 @@
 /**
  * A thread's card in a task's chat (experiment threads_chat_cards) offers Acknowledge only for the
- * answer the store filed at THIS reply row's time (web/src/components/sessions/chat-thread-card-model.ts
- * partAnswerOf; the server's reader, core/org/reply-thread-index.ts, needs the time too). A press never
- * lands on an answer the reader did not see whole: no Acknowledge while the row streams,
+ * reply its turn filed: by its id (tests/web/chat-card-by-id.test.ts), or, on a row from before the ids, the one the store
+ * filed at the very time its turn filed it (web/src/components/sessions/chat-thread-card-model.ts partAnswerOf). No words are compared. A press never
+ * lands on an answer he did not see whole: no Acknowledge while the row streams,
  * on a part whose end line has not come, on a row with no time, nor on an old reply whose answer was
  * replaced by a newer one opening with the same words; two answers of one thread with the same
  * opening each go to their own row. And a reply cut per question (`[Qn]`, tagged-reply-split.ts)
@@ -10,12 +10,10 @@
  */
 import { replySeen } from '../../src/core/org/card-seen'
 import { afterEach, describe, expect, it } from 'vitest'
-import { AWAY_FOOTS, GONE_WORDS, LIGHT_STATES, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, lightBadgeOf, lightPartOf, partAnswerOf, plainOneLine, partStandingOf, writtenIsShown, type AwayFoot, type FootLook, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
+import { AWAY_FOOTS, GONE_WORDS, LIGHT_STATES, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, lightBadgeOf, lightPartOf, partAnswerOf, plainOneLine, partStandingOf, writtenIsShown, type AwayFoot, type FootLook, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
 import { lostChoiceOf, takenBackOf } from '../../web/src/components/org/lost-choice'
 import { BARE_HOLD_MAX, bareHold, setHoldingAckRead } from '../../src/core/org/thread-answer-facts'
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model'
-import { THREAD_REPLY_MAX, clipTo } from '../../src/core/org/thread-answer-max'
-import { replyKeyOf } from '../../src/core/org/thread-reply-view'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { cutAtTags } from '../../web/src/utils/tagged-reply-split'
@@ -106,9 +104,10 @@ describe('a part its turn\'s end filed after the reply row (ReplyThread.turnAt)'
     expect(partAnswerOf(filedLate(), EMPTY, NOW, { ...saved(ROW_AT), turnAt: END_AT }, closedPart(NEW_WORDS))).toEqual({ box: 'tm-00000000ab11', ack: { id: 'tm-00000000ab11', at: END_AT } })
   })
 
-  it('without the entry\'s time: found by its words, the very words the box holds', () => {
-    // Was none before the words rule (2026-12-11): a row with no entry for the thread has no turnAt.
-    expect(partAnswerOf(filedLate(), EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS))).toEqual({ box: 'tm-00000000ab11', ack: { id: 'tm-00000000ab11', at: END_AT } })
+  it('without the entry\'s time: nothing says which it is, so no Acknowledge, and the card is not read', () => {
+    expect(partStandingOf(filedLate(), EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS))).toEqual({ answer: null, foot: 'kept' })
+    // Read since, all the same: a card nothing says the reply of is never grey by itself.
+    expect(partStandingOf({ ...filedLate({ readAt: at(5) }) } as OrgThread, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS)).foot).toBe('kept')
   })
 
   it('an answer of the same thread another turn filed (another time) with other words: none', () => {
@@ -188,7 +187,7 @@ describe('which reply rows draw their cards', () => {
   })
 })
 
-describe('a part found by its words when no answer was filed at its row (2026-12-11)', () => {
+describe('a part that is the card\'s summary, on a row from before the ids', () => {
   const ROW_AT = at(20)
   const SUMMARY = 'The tomatoes are staked, the beans climb the netting, and the compost bin was turned this morning before the rain.'
   const LATER = 'The squash flowered overnight; the bees were on it by nine.'
@@ -201,10 +200,11 @@ describe('a part found by its words when no answer was filed at its row (2026-12
   }
   const SUMMARY_ACK = { id: 'description', at: ROW_AT }
 
-  it('a part that is the card\'s summary (no answer at the row\'s time): its box, with the summary\'s own Acknowledge', () => {
-    // The part was filed a moment after the row, and the row has no entry for the thread.
+  it('filed at the time its turn filed it: its box, with the summary\'s own Acknowledge', () => {
+    // The part was filed a moment after the row, as the row's entry says; with no entry nothing says it is this one.
     const t = summarized({ replyAt: new Date(Date.parse(ROW_AT) + 1_500).toISOString() })
-    const got = partStandingOf(t, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))
+    expect(partStandingOf(t, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toEqual({ answer: null, foot: 'kept' })
+    const got = partStandingOf(t, EMPTY, NOW, { ...saved(ROW_AT), turnAt: t.replyAt! }, closedPart(SUMMARY))
     expect(got.answer).toEqual({ box: 'description', ack: { id: 'description', at: t.replyAt } })
     expect(got.foot).toBe('ack')
     expect(partAnswerOf(summarized(), EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toEqual({ box: 'description', ack: SUMMARY_ACK })
@@ -249,80 +249,43 @@ describe('a part found by its words when no answer was filed at its row (2026-12
     expect(partStandingOf(reopened, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toEqual({ answer: { box: 'description', ack: SUMMARY_ACK }, foot: 'ack', filedAt: expect.any(Number) })
   })
 
-  it('the stored text is the part cut short by the store\'s own cut: its box', () => {
-    const long = `${SUMMARY} `.repeat(Math.ceil(THREAD_REPLY_MAX / SUMMARY.length) + 1).trim()
-    const stored = clipTo(long, THREAD_REPLY_MAX)
-    expect(stored.length).toBeLessThan(long.length)
-    expect(partAnswerOf(summarized({ reply: stored }), EMPTY, NOW, saved(ROW_AT), closedPart(long))).toEqual({ box: 'description', ack: SUMMARY_ACK })
-    // A few shared opening words, shorter than the start a head compares, are never the same words.
-    const short = clipTo(SUMMARY, 30)
-    expect(partAnswerOf(summarized({ reply: short }), EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toBeNull()
+  const NEWER_AT = new Date(Date.parse(ROW_AT) + 20_000).toISOString()
+  /** The summary filed at the row's time, then a newer answer of his message he has not read. */
+  const replaced = (): OrgThread => {
+    const t = summarized()
+    return { ...t, messages: [...t.messages, { id: 'tm-00000000ab22', at: at(21), text: 'And the squash?', via: 'chat', sid: SID, answer: { at: NEWER_AT, text: LATER, part: true, sid: SID } }] } as unknown as OrgThread
+  }
+
+  it('a summary a newer answer came after, with no read of his: still his to acknowledge on its own card', () => {
+    expect(partStandingOf(replaced(), EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toMatchObject({ foot: 'ack', answer: { ack: SUMMARY_ACK } })
   })
 
-  it('a part a newer update replaced 20 seconds later, its words behind Earlier with no read of his: updated since, never read', () => {
-    // The older part is the earlier note the newer write kept beside it while he had not seen it (reply-earlier.ts).
-    const NEWER_AT = new Date(Date.parse(ROW_AT) + 20_000).toISOString()
-    const t = summarized({ reply: LATER, replyAt: NEWER_AT, replyEarlier: SUMMARY, replyKey: replyKeyOf(LATER) } as Extra)
-    const got = partStandingOf(t, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))
-    expect(got.answer?.ack ?? null).toBeNull()
-    expect(got.foot).toBe('replaced')
+  it('nothing filed at its time: updated where the row says when its turn filed and newer words stand there, else the thread\'s state', () => {
+    const newer = summarized({ reply: LATER, replyAt: at(5) }), older = summarized({ reply: LATER, replyAt: at(40) })
+    expect(partStandingOf(newer, EMPTY, NOW, { ...saved(ROW_AT), turnAt: NEWER_AT }, closedPart(SUMMARY))).toEqual({ answer: null, foot: 'updated' })
+    expect(partStandingOf(newer, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toEqual({ answer: null, foot: 'kept' })
+    expect(partStandingOf(older, EMPTY, NOW, { ...saved(ROW_AT), turnAt: NEWER_AT }, closedPart(SUMMARY))).toEqual({ answer: null, foot: 'kept' })
   })
 
-  it('a box he read anywhere (the Threads list too) stays read once newer words replace it: never white again (review r2 M1)', () => {
-    const NEWER_AT = new Date(Date.parse(ROW_AT) + 20_000).toISOString()
-    const READ_AT = new Date(Date.parse(ROW_AT) + 10_000).toISOString()
-    const t = summarized({ reply: LATER, replyAt: NEWER_AT, replyEarlier: SUMMARY, replyKey: replyKeyOf(LATER), ackedAt: READ_AT } as Extra)
-    const got = partStandingOf(t, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))
-    expect(got.foot).toBe('read')
-    expect(got.how).toBe('acknowledged')
-    // The one rule the Threads page calls says the same of this reply.
-    expect(replySeen(t, { box: { id: 'description', filedAt: Date.parse(ROW_AT), open: false } })).toBe('acknowledged')
-  })
-
-  it('a part whose words no box holds, with a newer summary: updated since', () => {
-    const t = summarized({ reply: LATER, replyAt: at(5) })
-    const got = partStandingOf(t, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))
-    expect(got).toEqual({ answer: null, foot: 'updated' })
-  })
-
-  it('a part whose words no box holds, with nothing newer: not on its card', () => {
-    const t = summarized({ reply: LATER, replyAt: at(40) })
-    expect(partStandingOf(t, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toEqual({ answer: null, foot: 'missing' })
-  })
-
-  it('two boxes with the same words: the one filed nearest at or after the row; answers filed before it never', () => {
+  it('the very same words at another time are another reply: neither its Acknowledge nor its read', () => {
     const t = thread([
       { id: 'tm-00000000ab31', at: at(50), text: 'Bed 3?', answer: { at: at(49), text: NEW_WORDS } },
       { id: 'tm-00000000ab32', at: at(30), text: 'Bed 3 again?', answer: { at: at(29), text: NEW_WORDS } },
-      { id: 'tm-00000000ab33', at: at(10), text: 'Bed 3 once more?', answer: { at: at(9), text: NEW_WORDS } },
     ])
-    expect(partAnswerOf(t, EMPTY, NOW, saved(at(35)), closedPart(NEW_WORDS))?.box).toBe('tm-00000000ab32')
-    // All three answers were filed by earlier turns: none is this row's (review 1 M2).
-    expect(partAnswerOf(t, EMPTY, NOW, saved(at(5)), closedPart(NEW_WORDS))).toBeNull()
-  })
-
-  it('the node\'s own box filed before the row with the same words: the newest of them, never an older answer', () => {
-    // The summary is a write of the node's, so its time may come before the row; the answer is another turn's.
-    const t = summarized({ replyAt: at(25) })
-    const withOld = { ...t, messages: [...t.messages, { id: 'tm-00000000ab22', at: at(40), text: 'And the beds?', via: 'chat', sid: SID, readAt: at(38), answer: { at: at(39), text: SUMMARY, part: true, sid: SID } }] } as unknown as OrgThread
-    expect(partAnswerOf(withOld, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))?.box).toBe('description')
-  })
-
-  it('a row with no entry for the thread and an unread answer with the words: its box and Acknowledge', () => {
-    const t = thread([{ id: 'tm-00000000ab41', at: at(30), text: 'How is bed 3?', answer: { at: at(18), text: NEW_WORDS } }])
-    expect(partStandingOf(t, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS))).toEqual({ answer: { box: 'tm-00000000ab41', ack: { id: 'tm-00000000ab41', at: at(18) } }, foot: 'ack', filedAt: expect.any(Number) })
+    expect(partAnswerOf(t, EMPTY, NOW, saved(at(29)), closedPart(NEW_WORDS))?.box).toBe('tm-00000000ab32')
+    for (const min of [35, 5]) expect(partStandingOf(t, EMPTY, NOW, saved(at(min)), closedPart(NEW_WORDS)), String(min)).toEqual({ answer: null, foot: 'kept' })
   })
 
   it('a mark on a card no box held, whose box the store filed after it: the chat card stays grey, by the one rule', () => {
     const Q = { id: 'tm-00000000ab61', at: at(30), text: 'How is bed 4?' }
     const before = thread([Q])
-    expect(partStandingOf(before, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS)).foot).toBe('missing')
+    expect(partStandingOf(before, EMPTY, NOW, { ...saved(ROW_AT), turnAt: at(18) }, closedPart(NEW_WORDS)).foot).toBe('kept')
     const mark = { by: HUMAN_BY, at: at(19) }
     const base = { replied: false, pressed: false, read: false, acknowledged: false, earlier: false, boxFiledAt: null }
-    expect(cardGreyOf('missing', { ...base, mark })).toMatchObject({ seat: 'line', word: undefined, byMark: true })
-    // The box is filed after the mark, with the very words marked: its Acknowledge reads them seen through it.
+    expect(cardGreyOf('kept', { ...base, mark })).toMatchObject({ seat: 'line', word: undefined, byMark: true })
+    // The box is filed after his mark, at the time his row's turn filed it: its Acknowledge reads them seen through it.
     const after = thread([{ ...Q, answer: { at: at(18), filedAt: at(18), text: NEW_WORDS } }])
-    const standing = partStandingOf(after, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS))
+    const standing = partStandingOf(after, EMPTY, NOW, { ...saved(ROW_AT), turnAt: at(18) }, closedPart(NEW_WORDS))
     expect(standing.foot).toBe('ack')
     expect(standing.filedAt).toBe(Date.parse(at(18)))
     const grey = cardGreyOf('ack', { ...base, mark, boxFiledAt: standing.filedAt ?? null })
@@ -342,8 +305,8 @@ describe('a part found by its words when no answer was filed at its row (2026-12
   })
 })
 
-describe('every kind of box is placed for the words rule (class guard)', () => {
-  it('each kind boxesOfCard can give is findable by its words or names why it is never a reply\'s part', () => {
+describe('every kind of box is placed (class guard)', () => {
+  it('each kind boxesOfCard can give can be a reply\'s part or names why it is never a reply\'s part', () => {
     // The kinds as the model writes them, read from its source: a kind written there but not in BOX_KINDS fails too.
     const src = readFileSync(join(__dirname, '../../src/core/org/thread-card-boxes.ts'), 'utf8')
     const written = new Set([...src.matchAll(/kind: '([a-z]+)'/g)].map((m) => m[1]))
@@ -370,11 +333,9 @@ describe('every standing draws a foot (class guard, 2026-12-12)', () => {
     }
   })
 
-  it('the quiet lines: replaced and updated say Updated with the latest reply, kept the state word, missing Not on the card with Open thread', () => {
-    expect(PART_FOOTS.replaced).toEqual({ kind: 'line', words: UPDATED_WORDS, link: 'latest' })
+  it('the quiet lines: updated says Updated with the latest reply, kept the state word', () => {
     expect(PART_FOOTS.updated).toEqual({ kind: 'line', words: UPDATED_WORDS, link: 'latest' })
     expect(PART_FOOTS.kept).toEqual({ kind: 'line', words: null, link: null })
-    expect(PART_FOOTS.missing).toEqual({ kind: 'line', words: MISSING_WORDS, link: 'open' })
     expect(PART_FOOTS.ack.kind).toBe('ack')
     expect(PART_FOOTS.read.kind).toBe('read')
   })
@@ -453,7 +414,7 @@ describe('every white card can be marked seen (class guard, 2026-12-14)', () => 
   })
 
   it('the quiet lines are marked by the card\'s own seen mark, the box by its own read; the mark reads no box', () => {
-    for (const k of ['replaced', 'updated', 'kept', 'missing'] as const) expect(cardAckOf(k, null), k).toBe('mark')
+    for (const k of ['updated', 'kept'] as const) expect(cardAckOf(k, null), k).toBe('mark')
     expect(cardAckOf('ack', null)).toBe('box')
     expect(cardAckOf('read', cardGreyOf('read', unseen('read')))).toBeNull()
     expect(cardAckOf('light', cardGreyOf('light', unseen('light')))).toBeNull()
@@ -463,15 +424,15 @@ describe('every white card can be marked seen (class guard, 2026-12-14)', () => 
     // His mark on a card whose standing is `ack` (or becomes it: its box filed late) greys nothing: its box's read decides.
     expect(cardGreyOf('ack', { ...unseen('ack'), mark: HIS })).toBeNull()
     expect(cardAckOf('ack', cardGreyOf('ack', { ...unseen('ack'), mark: HIS }))).toBe('box')
-    expect(cardGreyOf('missing', { ...unseen('missing'), mark: HIS })).not.toBeNull()
-    // His press greyed an `ack` card (the box read, and his mark beside it); newer words then replaced its box: his mark keeps it grey.
+    expect(cardGreyOf('kept', { ...unseen('kept'), mark: HIS })).not.toBeNull()
+    // His press greyed an `ack` card (the box read, and his mark beside it); its box is gone since: his mark keeps it grey.
     expect(cardGreyOf('ack', { ...unseen('ack'), pressed: true, mark: HIS })).toMatchObject({ seat: 'foot', word: undefined, labelled: true, byMark: false })
-    expect(cardGreyOf('replaced', { ...unseen('replaced'), mark: HIS })).toMatchObject({ seat: 'line', word: undefined, replied: false, labelled: true, byMark: true })
+    expect(cardGreyOf('updated', { ...unseen('updated'), mark: HIS })).toMatchObject({ seat: 'line', word: undefined, replied: false, labelled: true, byMark: true })
     // Drawn before the store began (the upgrade): grey "Earlier", no Undo; a card with a box keeps the box's truth.
-    for (const k of ['replaced', 'updated', 'kept', 'missing'] as const) expect(cardGreyOf(k, { ...unseen(k), earlier: true }), k).toMatchObject({ seat: 'line', word: EARLIER_WORD, labelled: true, byMark: false })
+    for (const k of ['updated', 'kept'] as const) expect(cardGreyOf(k, { ...unseen(k), earlier: true }), k).toMatchObject({ seat: 'line', word: EARLIER_WORD, labelled: true, byMark: false })
     expect(cardGreyOf('ack', { ...unseen('ack'), earlier: true })).toBeNull()
-    // Without his mark, the replaced card is white again with the mark's Acknowledge.
-    expect(cardAckOf('replaced', cardGreyOf('replaced', unseen('replaced')))).toBe('mark')
+    // Without his mark, the updated card is white again with the mark's Acknowledge.
+    expect(cardAckOf('updated', cardGreyOf('updated', unseen('updated')))).toBe('mark')
     for (const k of kindsOfSource() as ChatCardKind[]) {
       // A session's mark greys no card that is white without it.
       if (!cardGreyOf(k, unseen(k))) expect(cardGreyOf(k, { ...unseen(k), mark: A_TASK }), `${k}: greyed by a session's mark`).toBeNull()
@@ -500,18 +461,14 @@ describe('every white card can be marked seen (class guard, 2026-12-14)', () => 
     const t = thread([{ id: 'tm-00000000ac02', at: at(60), text: 'How are the bins?', answer: { at: at(59), text: 'Ordered.' } }])
     return { ...t, state, messages: t.messages.map((m) => ({ ...m, readAt: at(58) })), reply: words, replyAt: ROW, by: 'agent', ...extra } as unknown as OrgThread
   }
-  // Newer words filed after the row took the place of `words`, kept behind Earlier with no read of his (reply-earlier.ts).
-  const replacedBy = (state: string, words: string) => summed(state, LATER, { replyAt: at(10), replyEarlier: words, replyKey: replyKeyOf(LATER) })
   const tagOf = (state: CardTag['state']): CardTag => ({ thread: T_ID, state })
-  const CASES: Array<{ name: string; t: OrgThread; words: string; tag: CardTag; kind: ChatCardKind }> = [
+  const CASES: Array<{ name: string; t: OrgThread; words: string; tag: CardTag; kind: ChatCardKind; /** When its turn filed it, as its row says. */ turnAt?: string }> = [
     { name: 'answered, full, unread', t: asked('answered', NEW_WORDS, ROW), words: NEW_WORDS, tag: tagOf('answered'), kind: 'ack' },
-    { name: 'answered, full, replaced by newer words', t: replacedBy('answered', SUMMED), words: SUMMED, tag: tagOf('answered'), kind: 'replaced' },
     { name: 'done, closed by the task, never read by him', t: summed('done', SUMMED, { closed: { how: 'acked', at: at(5), by: 'agent' } }), words: SUMMED, tag: tagOf('done'), kind: 'kept' },
-    { name: 'needs, a decision, unread, a newer answer filed after the row', t: asked('needs', LATER, at(10)), words: DECIDE, tag: tagOf('needs'), kind: 'updated' },
-    { name: 'needs, a decision, replaced by newer words', t: replacedBy('needs', DECIDE), words: DECIDE, tag: tagOf('needs'), kind: 'replaced' },
-    { name: 'working, with words, unread, a newer answer filed after the row', t: asked('working', LATER, at(10)), words: HOLD_WORDS, tag: tagOf('working'), kind: 'updated' },
-    { name: 'waiting, with words on no box, nothing newer', t: asked('pending', 'Ordered.', at(40)), words: `${HOLD_WORDS} The supplier answers tomorrow.`, tag: tagOf('waiting'), kind: 'missing' },
-    { name: 'working, light, one working line', t: asked('working', 'Still turning the compost heap.', ROW), words: 'Still turning the compost heap.', tag: tagOf('working'), kind: 'light' },
+    { name: 'needs, a decision, unread, a newer answer filed after the row', t: asked('needs', LATER, at(10)), words: DECIDE, tag: tagOf('needs'), kind: 'updated', turnAt: ROW },
+    { name: 'working, with words, unread, a newer answer filed after the row', t: asked('working', LATER, at(10)), words: HOLD_WORDS, tag: tagOf('working'), kind: 'updated', turnAt: ROW },
+    { name: 'waiting, with words on no box, nothing newer', t: asked('pending', 'Ordered.', at(40)), words: `${HOLD_WORDS} The supplier answers tomorrow.`, tag: tagOf('waiting'), kind: 'kept' },
+    { name: 'working, light, one working line', t: asked('working', 'Still turning the compost heap.', ROW), words: 'Still turning the compost heap.', tag: { ...tagOf('working'), nothing: true }, kind: 'light' },
   ]
 
   it('every card state (CARD_STATES, read from its source) is placed: light or full, and drawn by a case here', () => {
@@ -527,8 +484,8 @@ describe('every white card can be marked seen (class guard, 2026-12-14)', () => 
   for (const c of CASES) {
     it(`${c.name}: ${c.kind}, white with its Acknowledge; his mark greys it in place, a session's does not`, () => {
       const part = { words: c.words, closed: true, tag: c.tag }
-      const standing = partStandingOf(c.t, EMPTY, NOW, saved(ROW), part)
-      const kind: ChatCardKind | null = lightPartOf(part, c.words) ? 'light' : standing.foot
+      const standing = partStandingOf(c.t, EMPTY, NOW, { ...saved(ROW), ...(c.turnAt ? { turnAt: c.turnAt } : {}) }, part)
+      const kind: ChatCardKind | null = lightPartOf(part, c.words, standing) ? 'light' : standing.foot
       expect(kind, c.name).toBe(c.kind)
       const white = cardGreyOf(c.kind, unseen(c.kind))
       if (c.kind === 'light') {
@@ -626,7 +583,7 @@ describe('a part under a working or update line, the newest words of its thread,
     const FIRST_AT = at(29)
     const SECOND_AT = new Date(Date.parse(FIRST_AT) + 9_000).toISOString()
     const t = thread([{ id: 'tm-00000000ab53', at: at(30), text: 'Which compost bin do we buy?', answer: { at: SECOND_AT, text: NEW_WORDS } }])
-    const first = partStandingOf(t, EMPTY, NOW, saved(FIRST_AT), closedPart(HOLD))
+    const first = partStandingOf(t, EMPTY, NOW, { ...saved(FIRST_AT), turnAt: FIRST_AT }, closedPart(HOLD))
     const second = partStandingOf(t, EMPTY, NOW, { ...saved(FIRST_AT), turnAt: SECOND_AT }, closedPart(NEW_WORDS))
     expect(first).toEqual({ answer: null, foot: 'updated' })
     expect(second).toEqual({ answer: { box: 'tm-00000000ab53', ack: { id: 'tm-00000000ab53', at: SECOND_AT } }, foot: 'ack', filedAt: expect.any(Number) })
@@ -661,10 +618,12 @@ describe('lightBadgeOf: a light card says its own part\'s state, never the threa
   })
 })
 
-describe('lightPartOf: a finished part that only says the work goes on is one compact line', () => {
+describe('lightPartOf: a finished part that asks nothing and only says the work goes on is one compact line', () => {
   const SHORT = 'Still turning the compost heap.'
   const LONG = 'x'.repeat(BARE_HOLD_MAX)
   const tag = (state: CardTag['state'], extra: Partial<CardTag> = {}): CardTag => ({ thread: T_ID, ...(state ? { state } : {}), ...extra })
+  /** Its line says it asks nothing (needs="nothing"). */
+  const quiet = (state: CardTag['state']): CardTag => tag(state, { nothing: true })
   const done = (t?: CardTag) => ({ closed: true, ...(t ? { tag: t } : {}) })
   const lightStates = CARD_STATES.filter((s) => LIGHT_STATES[s])
 
@@ -674,24 +633,35 @@ describe('lightPartOf: a finished part that only says the work goes on is one co
   })
 
   it('working and waiting with short plain words: light', () => {
-    for (const state of lightStates) expect(lightPartOf(done(tag(state)), SHORT)).toBe(true)
+    for (const state of lightStates) expect(lightPartOf(done(quiet(state)), SHORT)).toBe(true)
+  })
+
+  // The card stood grey with "No action needed" while the Threads page asked him to read the very same message.
+  it('a line that does not say it asks nothing: a full card, unless its reply is over with no act of his', () => {
+    const acked = { status: 'acknowledged' } as const
+    for (const state of lightStates) {
+      expect(lightPartOf(done(tag(state)), SHORT), 'its line alone').toBe(false)
+      for (const status of ['read', 'decide', 'wait'] as const) for (const t of [tag(state), quiet(state)]) expect(lightPartOf(done(t), SHORT, { said: { status } }), status).toBe(false)
+      expect(lightPartOf(done(tag(state)), SHORT, { said: acked, how: 'read' })).toBe(true)
+      for (const how of ['acknowledged', 'replied'] as const) expect(lightPartOf(done(tag(state)), SHORT, { said: acked, how }), `${how}: his press only greys it`).toBe(false)
+    }
   })
 
   it('words at or over the bare-hold length: a full card', () => {
-    expect(lightPartOf(done(tag('working')), LONG)).toBe(false)
-    expect(lightPartOf(done(tag('waiting')), LONG.slice(1))).toBe(true)
+    expect(lightPartOf(done(quiet('working')), LONG)).toBe(false)
+    expect(lightPartOf(done(quiet('waiting')), LONG.slice(1))).toBe(true)
   })
 
   it('an update line is news for him: never light', () => {
-    expect(lightPartOf(done(tag('working', { update: true })), SHORT)).toBe(false)
+    expect(lightPartOf(done(tag('working', { update: true, nothing: true })), SHORT)).toBe(false)
   })
 
   it('every other state, no tag, no state, an unfinished part: a full card', () => {
-    for (const state of CARD_STATES.filter((s) => !LIGHT_STATES[s])) expect(lightPartOf(done(tag(state)), SHORT)).toBe(false)
+    for (const state of CARD_STATES.filter((s) => !LIGHT_STATES[s])) expect(lightPartOf(done(quiet(state)), SHORT)).toBe(false)
     for (const state of ['answered', 'done', 'needs'] as const) expect(CARD_STATES).toContain(state)
     expect(lightPartOf(done(), SHORT)).toBe(false)
     expect(lightPartOf(done(tag(undefined, { merge: 'th-00000000ab02' })), SHORT)).toBe(false)
-    expect(lightPartOf({ closed: false, tag: tag('working') }, SHORT)).toBe(false)
+    expect(lightPartOf({ closed: false, tag: quiet('working') }, SHORT)).toBe(false)
   })
 
   // A light card prints its words as text: markup there would show raw, so words holding any stay a full card.
@@ -715,14 +685,14 @@ describe('lightPartOf: a finished part that only says the work goes on is one co
     it(`words holding ${kind}: a full card`, () => {
       expect(bareHold(words)).toBe(true)
       expect(plainOneLine(words)).toBe(false)
-      expect(lightPartOf(done(tag('working')), words)).toBe(false)
+      expect(lightPartOf(done(quiet('working')), words)).toBe(false)
     })
   }
 
   it('plain short prose, a path in prose and words with a trailing line break: light', () => {
     for (const words of [SHORT, 'Still sorting beds/south.txt by row.', `${SHORT}\n`, 'Waiting for 2 more seed packets.']) {
       expect(plainOneLine(words)).toBe(true)
-      expect(lightPartOf(done(tag('working')), words)).toBe(true)
+      expect(lightPartOf(done(quiet('working')), words)).toBe(true)
     }
   })
 

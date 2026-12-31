@@ -7,8 +7,10 @@
  */
 import { noteCarded } from '../sessions/status-thread-carded.js';
 import { linesThatAsked } from '../sessions/status-thread-asked.js';
-import { LINE_STANDS, type LineUnwritten } from '../sessions/status-thread-line.js';
+import type { CardTag } from '../../lib/card-tag.js';
+import { LINE_STANDS, type LineOutcome, type LineUnwritten } from '../sessions/status-thread-line.js';
 import type { LineRefusal, RefusalKind } from './reply-card-told.js';
+import { replyPartText } from './reply-part.js';
 import { markTurnLines } from './turn-wrote.js';
 
 /**
@@ -40,14 +42,18 @@ export function acceptedLines(ids: readonly string[], told: ReadonlyArray<Pick<L
   return [...new Set(ids)].filter((id) => !refused.has(id));
 }
 
+/** The threads whose card said a line's words already, so the line names that message as its own. A line with no words says none again: named, an older answer would be read by a card that never showed it. Pure. */
+export const saidAgain = (outcomes: readonly LineOutcome[], cards: ReadonlyArray<Pick<CardTag, 'thread'> & { part?: string | undefined }>): string[] =>
+  outcomes.filter((o) => o.why === 'same' && !o.news && cards.some((c) => c.thread === o.id && replyPartText(c.part))).map((o) => o.id);
+
 /**
  * The tail of writeCards. `carded`: the write finished, and it was not an end a newer one outran
  * (that one's record stands): a thread its lines spoke for is not asked about by the turn's status
  * question, unless a line of it asked him to decide or it still has no title of its own. The marks
  * go on in any case (`refused`: a copy of the turn's refusals, taken when the write ended; `closing`:
- * the threads its merge and close lines closed), and never throw.
+ * the threads its merge and close lines closed; `repeats`: those whose card said its line's words already), and never throw.
  */
-export async function endCardWrite(x: { taskId: string; applied: readonly string[]; spoke: ReadonlyArray<{ id: string; upTo: string }>; refused: readonly LineRefusal[]; unwritten: readonly LineUnwritten[]; closing: ReadonlySet<string>; carded: boolean }): Promise<void> {
+export async function endCardWrite(x: { taskId: string; applied: readonly string[]; spoke: ReadonlyArray<{ id: string; upTo: string }>; refused: readonly LineRefusal[]; unwritten: readonly LineUnwritten[]; closing: ReadonlySet<string>; repeats: ReadonlySet<string>; carded: boolean }): Promise<void> {
   try {
     if (x.carded) {
       const asked = linesThatAsked(x.taskId);
@@ -56,6 +62,6 @@ export async function endCardWrite(x: { taskId: string; applied: readonly string
       noteCarded(x.taskId, x.spoke.filter((s) => !asked.has(s.id) && named(s.id)));
     }
   } finally {
-    await markTurnLines(x.taskId, acceptedLines([...x.applied, ...x.spoke.map((s) => s.id)], x.refused, x.unwritten), x.closing);
+    await markTurnLines(x.taskId, acceptedLines([...x.applied, ...x.spoke.map((s) => s.id)], x.refused, x.unwritten), { closing: x.closing, repeats: x.repeats });
   }
 }

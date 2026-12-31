@@ -60,7 +60,7 @@ const LINE = 'Pick a planting day', LABELS = ['1 November', '15 November']
 /** The thread whose question he answered with `said`, five minutes after it was put; `latest`: its line now; `pick`: the question keeps the option he picked. */
 const thread = (said: string, how: 'choice' | 'reply', latest: string, pick = false) => ({
   id: ID, title: 'Tulip bulbs', titled: true, state: 'working', by: 'agent', latest, latest_at: iso(latest === LINE ? 0 : 9), createdAt: iso(-9), updatedAt: iso(9),
-  status5: { thread: 'wip', messages: { 'rp-0d0000000001': 'replied' }, boxes: {}, ended: { 'rp-0d0000000001': 'replied' } },
+  status5: { thread: 'wip', messages: { 'rp-0d0000000001': 'acknowledged' }, boxes: {}, ended: { 'rp-0d0000000001': 'replied' } },
   messages: [
     { id: 'tm-0d0000000001', at: iso(-5), text: 'When do we plant?', via: 'chat', req: 1, replies: [{ id: 'rp-0d0000000001', name: 'A1', at: iso(0), filedAt: iso(0), turnAt: iso(0), kind: 'ask', from: 'ask', text: WORDS, ask: ASK, askId: 'ask-1', options: LABELS, acted: { at: iso(5), how, ...(pick ? { pick: { label: said } } : {}) } }] },
     { id: 'tm-0d0000000002', at: iso(5), text: said, via: 'follow-up', chose: true, took: { ask: ASK, askId: 'ask-1' }, req: 2 },

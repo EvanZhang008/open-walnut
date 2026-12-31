@@ -3,13 +3,12 @@
  * (experiment threads_chat_cards; web/src/components/sessions/chat-thread-card-light.tsx, which part:
  * chat-thread-card-model.ts lightPartOf). One reply holds six parts:
  *
- *  - Compost heap (a): a bare working part, the thread's summary, so the store holds an Acknowledge for
- *    its box: still light, no Acknowledge, and nothing is sent.
+ *  - Compost heap (a): a bare working part whose line says needs="nothing", so the store keeps it as read:
+ *    light, no Acknowledge, and nothing is sent.
  *  - Seed order (b): a bare waiting part, a newer summary filed since: light, with "Latest reply".
  *  - Hedge (c): a working part with two paragraphs of real words: a full card with its foot.
  *  - Tomato bed (d): an answered part: a full card with its Acknowledge.
- *  - Mulch (e): a bare working part whose box he read, as the store records it: light, with no greyed
- *    label and no Acknowledge.
+ *  - Mulch (e): another such part, on a thread still at work: light, with no greyed label and no Acknowledge.
  *  Every light card is greyed (it asks nothing of him: a card's colour says only whether he has looked
  *  at it, 2026-12-14, chat-thread-card-grey.ts), with no label: its status word says the work goes on.
  *  - Leaf pile (f): a bare working part of about 115 characters, just under the bare-hold length: light,
@@ -65,11 +64,12 @@ const PARTS: Array<[string, string, string]> = [[T.compost, COMPOST, 'working'],
 /** The short light cards: one row high at 1440. */
 const SHORT_LIGHT = [T.compost, T.seed, T.mulch]
 const LIGHT = [...SHORT_LIGHT, T.leaf]
-const END = (id: string, state: string) => `<walnut-card thread="${id}" state="${state}" latest="Garden news"/>`
+/** The bare parts' lines say that they ask nothing of him; the hedge's holds news. */
+const END = (id: string, state: string) => `<walnut-card thread="${id}" state="${state}"${LIGHT.includes(id) || id === T.shed ? ' needs="nothing"' : ''} latest="Garden news"/>`
 const WRITTEN = PARTS.map(([id, words, state]) => [cardOpenLine(id), words, END(id, state)].join('\n')).join('\n\n')
 const ROWS = [
   { role: 'user', text: ASK, timestamp: at(21), msgId: 'cl-u1' },
-  { role: 'assistant', text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id, , state]) => `${cardOpenLine(id)}\n${END(id, state)}`).join('\n'), timestamp: REPLY_AT, msgId: 'cl-1' },
+  { role: 'assistant', text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id, , state]) => `${cardOpenLine(id)}\n${END(id, state)}`).join('\n'), timestamp: REPLY_AT, msgId: 'cl-1', wrote: PARTS.map(([id]) => ({ id, turnAt: FILED_AT })) },
 ]
 
 test.describe.configure({ mode: 'serial' })
@@ -87,13 +87,13 @@ test.beforeAll(async ({ request }) => {
   const base = (id: string, title: string, state: string) => ({ id, title: `${title} ${STAMP}`, titled: true, state, createdAt: at(60), updatedAt: FILED_AT, by: 'agent' })
   const threads = [
     // Answered before (its stored state now): its light card still says its own part's state, working.
-    { ...base(T.compost, 'Compost heap', 'answered'), messages: old('tm-00000000c111'), reply: COMPOST, replyAt: FILED_AT },
+    { ...base(T.compost, 'Compost heap', 'answered'), messages: old('tm-00000000c111'), reply: COMPOST, replyAt: FILED_AT, entriesRead: { description: FILED_AT } },
     { ...base(T.seed, 'Seed order', 'waiting'), updatedAt: at(5), messages: old('tm-00000000c121'), reply: SEED_NEWER, replyAt: at(5) },
     { ...base(T.hedge, 'Hedge', 'working'), messages: old('tm-00000000c131'), reply: HEDGE, replyAt: FILED_AT },
     { ...base(T.tomato, 'Tomato bed', 'answered'), messages: old('tm-00000000c141'), reply: TOMATO, replyAt: FILED_AT },
     // His read of the summary box, as the store records it.
     { ...base(T.mulch, 'Mulch', 'working'), messages: old('tm-00000000c151'), reply: MULCH, replyAt: FILED_AT, entriesRead: { description: FILED_AT } },
-    { ...base(T.leaf, 'Leaf pile', 'working'), messages: old('tm-00000000c161'), reply: LEAF, replyAt: FILED_AT },
+    { ...base(T.leaf, 'Leaf pile', 'working'), messages: old('tm-00000000c161'), reply: LEAF, replyAt: FILED_AT, entriesRead: { description: FILED_AT } },
     // The streamed reply's first part.
     { ...base(T.shed, 'Potting shed', 'working'), messages: old('tm-00000000c171') },
   ]
@@ -216,8 +216,7 @@ test('bare working and waiting parts are one light row with no Acknowledge; a lo
   }
   await expect(compost.getByTestId('chat-thread-card-words')).toHaveText(COMPOST)
   await expect(seed.getByTestId('chat-thread-card-words')).toHaveText(SEED)
-  // The store holds an Acknowledge for the compost summary: the light card offers none.
-  await expect(compost).toHaveAttribute('data-foot', 'ack')
+  await expect(compost).toHaveAttribute('data-foot', 'read')
   // Newer words of the seed thread: Latest reply at the row's end; none on the compost row.
   await expect(seed).toHaveAttribute('data-foot', 'updated')
   await expect(rowOf(seed).getByTestId('chat-thread-card-line-link')).toHaveText(LATEST_WORDS)

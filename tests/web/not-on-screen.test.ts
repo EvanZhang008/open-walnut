@@ -176,8 +176,8 @@ const onFollowUp = (_id: string, text: string, _images?: unknown, box?: { drewTo
 }
 /** The server answers once this is over. */
 let gate: Promise<void> = Promise.resolve()
-/** The chat's rows, each one message of the agent; `tag`: it ends on the question. */
-let rows: Array<{ text: string; at: string; tag?: object }> = []
+/** The chat's rows, each one message of the agent, filed as the replies `are`; `tag`: it ends on the question. */
+let rows: Array<{ text: string; at: string; are: number[]; tag?: object }> = []
 const cardsStore = drawnCardsStore()
 /** The decision of a chat card, with a stay of its own over the page's rows, as ThreadRefCard.tsx DecisionCard draws it. */
 function Decision({ decisionOnly }: { decisionOnly: { keep?: string } }) {
@@ -189,7 +189,7 @@ function InChat({ state }: { state: object }) {
   chat.state = state
   const value = { chat: NODE, showOwn: () => {}, replyField: ChatCardReplyRow, refCard: Decision }
   return createElement(ReplyThreadContext.Provider, { value } as never, createElement(DrawnCardsContext.Provider, { value: cardsStore } as never, rows.map((r, i) =>
-    createElement(ChatThreadCard, { key: i, piece: { kind: 'card', thread: ID, text: r.text, closed: true, ...(r.tag ? { tag: r.tag } : {}) }, rowAt: r.at, rowId: `msg-${round}-${i}`, rowThreads: [{ id: ID, turnAt: r.at }], rowStreaming: false, scope: `card-${i}`, streaming: false, md: {} } as never))))
+    createElement(ChatThreadCard, { key: i, piece: { kind: 'card', thread: ID, text: r.text, closed: true, ...(r.tag ? { tag: r.tag } : {}) }, rowAt: r.at, rowId: `msg-${round}-${i}`, rowThreads: [{ id: ID, turnAt: r.at, replies: r.are.map((n) => `rp-${round}000000000a${n}`) }], rowStreaming: false, scope: `card-${i}`, streaming: false, md: {} } as never))))
 }
 function Drawn({ t: given }: { t: Served }) {
   // The card as the page draws it from his press on, till the server's row is there.
@@ -547,7 +547,7 @@ for (const [look, set] of Object.entries(LOOKS)) {
     // A card he replied from says so for the rest of the visit: each look has one of its own time.
     const ago = look === 'today' ? 17 : 16
     await put([ask(1, [reply(1, PEAR, 20), reply(2, PLUM, ago)])])
-    rows = [{ text: PEAR, at: at(20) }, { text: PLUM, at: at(ago) }]
+    rows = [{ text: PEAR, at: at(20), are: [1] }, { text: PLUM, at: at(ago), are: [2] }]
     await draw()
     const field = [...inChat(PLUM).querySelectorAll('.reply-open-plain, button')].find((b) => said(b) === 'Reply') as HTMLElement
     fields.clear(); chatSent.length = 0
@@ -563,7 +563,7 @@ for (const [look, set] of Object.entries(LOOKS)) {
     view = 'in the chat'
     inView.add(PEAR).add(ASK)
     await put([ask(1, [reply(1, PEAR, 20), asks(2, 10)])], DECIDES(10))
-    rows = [{ text: PEAR, at: at(20) }, { text: WHY, at: at(10), tag: asksIt() }]
+    rows = [{ text: PEAR, at: at(20), are: [1] }, { text: WHY, at: at(10), are: [2], tag: asksIt() }]
     await draw()
     expect(each()[0]).toBe('key')
     const answered = await pick()
@@ -579,7 +579,7 @@ for (const [look, set] of Object.entries(LOOKS)) {
     const ago = look === 'today' ? 9 : 8
     inView.add(PEAR).add(ASK)
     await put([ask(1, [reply(1, PEAR, 20)]), { ...ask(1, [{ ...reply(5, PEAR, 20), name: 'B1' }, { ...asks(2, ago), name: 'B2' }]), id: 'tm-0000000000b9', at: at(58), round: 'B' }], DECIDES(ago))
-    rows = [{ text: PEAR, at: at(20) }, { text: WHY, at: at(ago), tag: asksIt() }]
+    rows = [{ text: PEAR, at: at(20), are: [1, 5] }, { text: WHY, at: at(ago), are: [2], tag: asksIt() }]
     await draw()
     const answered = await pick()
     expect([...drewNot(reach())]).toEqual([])
@@ -594,11 +594,11 @@ for (const [look, set] of Object.entries(LOOKS)) {
     const MORE = `${PLUM}\n\nThe third is cut as well, so it needs a post.`
     inView.add(PEAR).add(PLUM)
     await put([ask(1, [reply(1, PEAR, 20), reply(2, PLUM, 19)])])
-    rows = [{ text: PEAR, at: at(20) }, { text: PLUM, at: at(19) }]
+    rows = [{ text: PEAR, at: at(20), are: [1] }, { text: PLUM, at: at(19), are: [2] }]
     await draw()
     inView.delete(PLUM)
     await put([ask(1, [reply(1, PEAR, 20), reply(2, MORE, 1)])])
-    rows = [{ text: PEAR, at: at(20) }, { text: MORE, at: at(1) }]
+    rows = [{ text: PEAR, at: at(20), are: [1] }, { text: MORE, at: at(1), are: [2] }]
     await draw()
     expect([...drewNot(hadTo(await served() as never))]).toEqual([`rp-${round}000000000a2`])
     await scrollTo(MORE)
@@ -610,7 +610,7 @@ for (const [look, set] of Object.entries(LOOKS)) {
     view = 'in the chat'
     inView.add(PLUM).add(QUINCE).add(ASK)
     await put([ask(1, [reply(1, PEAR, 20), reply(2, PLUM, 19), asks(3, 10)]), ask(2, [{ ...reply(4, QUINCE, 15), name: 'A1' }])], DECIDES(10))
-    rows = [{ text: PEAR, at: at(20) }, { text: PLUM, at: at(19) }, { text: QUINCE, at: at(15) }, { text: WHY, at: at(10), tag: asksIt() }]
+    rows = [{ text: PEAR, at: at(20), are: [1] }, { text: PLUM, at: at(19), are: [2] }, { text: QUINCE, at: at(15), are: [4] }, { text: WHY, at: at(10), are: [3], tag: asksIt() }]
     await draw()
     const answered = await pick()
     expect(each()).toEqual(['key', 'grey', 'key', 'grey'])
@@ -624,7 +624,7 @@ for (const [look, set] of Object.entries(LOOKS)) {
     view = 'in the chat'
     inView.add(QUINCE)
     await put([ask(1, [{ ...asks(3, 10), text: ASK }]), ask(2, [{ ...reply(4, QUINCE, 10), name: 'A1' }])], DECIDES(10))
-    rows = [{ text: QUINCE, at: at(10), tag: asksIt() }]
+    rows = [{ text: QUINCE, at: at(10), are: [3, 4], tag: asksIt() }]
     await draw()
     const answered = await pick()
     expect(each()).toEqual(['key'])

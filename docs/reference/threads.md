@@ -1271,10 +1271,11 @@ wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
   carried (`reply-thread.ts threadOfHints`); its answer is the thread's `messages[].answer` (keyed by
   the row's time and first words) or the thread of the message it answers. Both are read when the
   rows are served (`reply-thread-index.ts withReplyThreads`).
-- **What a turn's write keeps**: on the thread itself, in the same store, `turnWrites`: `{ sid, at }`
-  per write, newest last, at most 10. The mark is written inside the write that changed the thread
-  (`threads-store.ts mutateThreads`) when the write runs inside `writtenByTurn` (a door of a session's
-  turn). Additive: older data has none, an older release keeps it unread.
+- **What a turn's write keeps**: on the thread, `turnWrites`: `{ sid, at }` per write, the newest 30, with
+  the ids of the replies it filed (`replies`; the turn's other answers there: `beside`), by the same write
+  (`writtenByTurn`). A reply that takes another's place keeps its id (`tookIds`). A chat card
+  is the reply its row names so, else the one that names the row (`write`); for an older mark, what was
+  stored up to the thread's next mark. Never by its words (`chat-card-stored-reply.ts`).
 - **Which writes link** (`linkingWrite`): a new thread, a new non-empty summary, or a state moved to
   answered or needs, on a thread that is not closed or moved by that write. Nothing else links: a
   close, a merge, `known`, `add_tasks`, `tasks`, a title, a watch, a snooze, an ack.
@@ -1315,7 +1316,7 @@ wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
   it links nothing (`tests/core/org/turn-wrote-callers.test.ts`); a decision letter's or Board choice's
   held thread is listed as not linked yet.
 - **A merge keeps the line**: the marks of a merged thread go to the thread the merge keeps
-  (`threads-model.ts` `mergeThreads`, `mergedTurnWrites`: each once, the newest 30), with or without a
+  (`threads-model.ts` `mergeThreads`, `mergedTurnWrites`: each once), with or without a
   record, and stay on the record too; the read follows every merge on a node and a merge made where a
   thread moved to (`movedTo.merged`), so a reply that listed the merged thread lists the kept one for
   as long as that one lives (2026-12-10: the merge dropped the marks and the reply lost its line).

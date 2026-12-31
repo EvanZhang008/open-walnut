@@ -144,7 +144,8 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       expect(replies(y).map((r) => r.id), k).toEqual(replies(x).map((r) => r.id).filter((id) => id !== went))
       expect([d.text, gone.text].every((w) => e.text.includes(w)) && [d.text, gone.text].includes(e.text), k).toBe(true)
       // His pick, his read mark and all else of the decision.
-      const { text: _t, for: _f, askSaid: _s, msgId: _m, sid: _i, write: _w, askId, ...rest } = e
+      const { text: _t, for: _f, askSaid: _s, msgId: _m, sid: _i, write: _w, askId, tookIds, ...rest } = e
+      expect(tookIds, k).toEqual([went])
       expect(askId, k).toBe(c.id ?? d.askId)
       if (c.stays) expect(e.sid, k).toBe(SID)
       expect(d, k).toMatchObject(rest)

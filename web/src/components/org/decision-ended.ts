@@ -49,13 +49,14 @@ const sameItem = (t: OrgThread, r: ThreadReply): boolean => (['letter', 'choice'
 export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessages } }, key: string | undefined, r?: ThreadReply): Ended | undefined {
   const how = key === undefined ? undefined : t.status5?.ended?.[key];
   if (how === 'history') {
-    // Another took its place only where it was asked under the same words of his.
+    // Another took its place where it was asked under the same words of his, or, under others, where the write that filed it ended this one (one time for both).
     const on = holdersOf(t).find((h) => h.replies?.some((x) => (r ? x === r : x.id === key)) || (h === t.opener && (key === OPENER_KEY || key === h.id)));
     const old = r ?? on?.replies?.find((x) => x.id === key), at = old?.at ?? t.opener?.at ?? '';
     // The same question put again under another message of his: it waits, or ended, there (2026-12-29: the older one said "No longer asked" while his answer was still wanted).
     if (old?.askId && holdersOf(t).some((h) => h !== on && h.replies?.some((x) => x.kind === 'ask' && x.askId === old.askId && x.at > at))) return { how, same: true };
-    const newer = on?.replies?.filter((x) => x.kind === 'ask' && x.at > at) ?? [];
-    return { how, ...(newer.length ? { newer: true } : {}), ...(newer.some((x) => sameItem(t, x)) && (!old?.choices || sameItem(t, old)) ? { again: true } : {}) };
+    const newer = on?.replies?.filter((x) => x.kind === 'ask' && x.at > at) ?? [], over = old?.acted?.how === 'legacy' ? old.acted.at : undefined;
+    const taken = !!over && over > at && holdersOf(t).some((h) => h.replies?.some((x) => x !== old && x.kind === 'ask' && x.filedAt === over));
+    return { how, ...(newer.length || taken ? { newer: true } : {}), ...(newer.some((x) => sameItem(t, x)) && (!old?.choices || sameItem(t, old)) ? { again: true } : {}) };
   }
   if (how !== 'replied') return undefined;
   const on = holdersOf(t).find((h) => (r ? h.replies?.includes(r) : h.replies?.some((x) => x.id === key)) || (h === t.opener && (key === OPENER_KEY || key === h.id)));

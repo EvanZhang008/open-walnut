@@ -60,7 +60,7 @@ const PART_A = 'CC_TOMATO The seedlings go in the south bed, two feet apart.\n\n
 const MID = 'CC_MID Between the two, the hose needs a new washer.'
 const PART_B = 'CC_COMPOST The heap is still warm; I turn it again on Friday.'
 const END_A = `<walnut-card thread="${T.tomato}" state="answered" latest="South bed, two feet apart"/>`
-const END_B = `<walnut-card thread="${T.compost}" state="working" latest="Turning it on Friday"/>`
+const END_B = `<walnut-card thread="${T.compost}" state="working" needs="nothing" latest="Turning it on Friday"/>`
 /** The streamed part's words: longer than bare holding words (BARE_HOLD_MAX), so its card stays full at its end line. */
 const STREAM_WORDS = `CC_STREAM the heap is turned${', and turned again'.repeat(Math.ceil(BARE_HOLD_MAX / 18))}.`
 const WRITTEN = [cardOpenLine(T.tomato), PART_A, END_A, '', MID, '', cardOpenLine(T.compost), PART_B, END_B].join('\n')

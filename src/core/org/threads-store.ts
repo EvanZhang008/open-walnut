@@ -92,7 +92,7 @@ import { liveLetter } from './letter-thread-model.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
 import { closedUpdate, opensForNews } from './thread-closed-by.js';
 import { withLinesWaiting } from './thread-requests-edit.js';
-import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnQueuedNow, turnWritingNow, withTurnWrites, writerNow } from './turn-wrote.js';
+import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnQueuedNow, turnWritingNow, withFiledIds, withTurnWrites, writerNow } from './turn-wrote.js';
 import { THREADS_MARKED } from '../../lib/threads-change.js';
 import { identityChange, type IdentityChange } from './thread-identity-change.js';
 import { asksBranchOut } from './thread-branch-out.js';
@@ -467,7 +467,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     const stamped = new Date().toISOString();
     // What he has to read or decide opens a closed card, whichever door filed it (news-opens-card.ts), before what its close had
     // handled is his to read again (thread-close-handled.ts).
-    const filed = opts.covers ? opts.covers(r.file, stamped) : r.file;
+    const marked = withFiledIds(r.file, r.filed, turn), filed = opts.covers ? opts.covers(marked, stamped) : marked;
     const kept = withQuietRead(read, withCloseHandled(read, withNewsOpening(read, filed, stamped), stamped), stamped);
     const quiet = opts.move ? kept : stampWatchNews(read, kept, stamped, opts.his);
     out = freshOut(out, quiet);

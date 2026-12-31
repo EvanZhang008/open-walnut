@@ -2145,7 +2145,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // With the turn's line still to come, only that line says answered.
   const turn = opts.stateStays ? {} : mergedState(from, into, opts.lineToCome ? undefined : opts.replyTurn);
   // The turns that wrote `from` wrote this thread from now on: their replies list it (turn-wrote.ts).
-  const turnWrites = mergedTurnWrites(into.turnWrites, from.turnWrites);
+  const turnWrites = mergedTurnWrites(into.turnWrites, from.turnWrites, fromId);
   // A thread of its own came in, not a chat message filed onto the card.
   const named = !!from.titled || (opts.record !== false && !from.forNow && !from.chatOnly);
   const next: OrgThread = {

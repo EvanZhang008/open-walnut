@@ -66,7 +66,7 @@ const PARTS: Array<[string, string]> = [[T.drip, DRIP], [T.seed, SEED], [T.fern,
 const WRITTEN = PARTS.map(([id, words]) => [cardOpenLine(id), words, END(id)].join('\n')).join('\n\n')
 const ROWS = [
   { role: 'user', text: ASK, timestamp: beforeAnySend(at(21)), msgId: 'cr-u1' },
-  { role: 'assistant', text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${END(id)}`).join('\n'), timestamp: REPLY_AT, msgId: 'cr-1' },
+  { role: 'assistant', text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${END(id)}`).join('\n'), timestamp: REPLY_AT, msgId: 'cr-1', wrote: PARTS.map(([id]) => ({ id, turnAt: FILED_AT })) },
 ]
 // The stand-in CLI answers his Reply as a card of the thread it was filed under ({thread}), and holds
 // the answer's end at [[gate]] until the spec opens the gate, so the wait is seen for as long as needed.

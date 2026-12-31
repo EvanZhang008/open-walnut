@@ -21,6 +21,7 @@
  */
 import type { PartFoot } from './chat-thread-card-model';
 import { READ_WORD } from './chat-thread-card-model';
+import { NOTHING_WORD } from './chat-card-stored-reply';
 import type { SentReply } from './chat-card-reply-model';
 import { ACK_WORD, CHOSE_WORD, REPLIED_WORD, choseWord } from '@/components/org/stay-words';
 import { STATUS_LOOK } from '@/components/org/conversation-status';
@@ -48,10 +49,8 @@ export type ChatCardKind = PartFoot | 'light';
 export const REPLIED_SEATS: Record<ChatCardKind, 'foot' | 'line' | 'row'> = {
   ack: 'foot',
   read: 'foot',
-  replaced: 'line',
   updated: 'line',
   kept: 'line',
-  missing: 'line',
   light: 'row',
 };
 
@@ -65,10 +64,8 @@ export const REPLIED_SEATS: Record<ChatCardKind, 'foot' | 'line' | 'row'> = {
 export const SEEN_BY: Record<ChatCardKind, 'box' | 'mark' | 'grey'> = {
   ack: 'box',
   read: 'grey',
-  replaced: 'mark',
   updated: 'mark',
   kept: 'mark',
-  missing: 'mark',
   light: 'grey',
 };
 
@@ -97,13 +94,12 @@ export function repliedOn(replies: readonly Pick<SentReply, 'm'>[], going: objec
 
 /**
  * A greyed card: where its label stands and what it says (undefined: the stay's default, "Acknowledged");
- * `labelled` false: greyed with no label, its one quiet word instead (a light card nothing of his
- * greyed: NOTHING_WORD); `byMark`: greyed by his seen mark of the card, so his Undo takes that mark off.
+ * `labelled` false: greyed with no label, its one quiet word instead (nothing of his greyed it: NOTHING_WORD, or how its
+ * reply ended, chat-card-stored-reply.ts endOf), with no tick; `byMark`: greyed by his seen mark of the card, so his Undo takes that mark off.
  */
 export interface CardGrey { seat: 'foot' | 'line' | 'row'; word: string | undefined; replied: boolean; labelled: boolean; byMark: boolean }
 
-/** A light card's quiet word: seen, with nothing in it for him to read. */
-export const NOTHING_WORD = 'No action needed';
+export { NOTHING_WORD };
 
 /**
  * The label of a card with no box to read drawn before the seen-mark store began (the upgrade that
@@ -124,9 +120,10 @@ export type MarkBy = { by: string; at?: string | undefined; reply?: true | undef
  * the card's open box were filed (ms; null: no box to read), so a mark he made before it reads that box
  * seen (card-seen.ts replySeen); `noBox`: its reply is still his and no open box of the thread holds it (a newer answer took
  * its place), so his mark of the card stands where it is all a press there wrote, before a press named the reply;
- * one written beside such a press (`mark.reply`) greys nothing: that reply is unread, so he took the press back.
+ * one written beside such a press (`mark.reply`) greys nothing: that reply is unread, so he took the press back; `word`: how
+ * a read one ended with no act of his, as the server says of its reply (PartStanding.word).
  */
-export interface CardGreyState { replied: boolean; pressed: boolean; read: boolean; acknowledged: boolean; mark: MarkBy | null; earlier: boolean; boxFiledAt: number | null; noBox: boolean }
+export interface CardGreyState { replied: boolean; pressed: boolean; read: boolean; acknowledged: boolean; mark: MarkBy | null; earlier: boolean; boxFiledAt: number | null; noBox: boolean; word?: string | undefined }
 
 /**
  * Each action of his on a chat card, and the input of cardGreyOf it sets the moment he takes it, before
@@ -137,7 +134,7 @@ export interface CardGreyState { replied: boolean; pressed: boolean; read: boole
  * fails on an input that is neither, and on an action whose state right after it is not the final one.
  */
 export const OWN_ACTIONS = { reply: 'replied', acknowledge: 'pressed', seenMark: 'mark' } as const satisfies Record<string, keyof CardGreyState>;
-export const STORED_FACTS = ['read', 'acknowledged', 'earlier', 'boxFiledAt', 'noBox'] as const satisfies readonly (keyof CardGreyState)[];
+export const STORED_FACTS = ['read', 'acknowledged', 'earlier', 'boxFiledAt', 'noBox', 'word'] as const satisfies readonly (keyof CardGreyState)[];
 
 /**
  * Whether the card of `kind` is greyed and how, by the one rule of whether a reply is seen
@@ -158,7 +155,9 @@ export function cardGreyOf(kind: ChatCardKind | null, s: CardGreyState): CardGre
     : replySeen(null, { replied: s.replied, mark, read, earlier: s.earlier, box });
   if (!seen) return null;
   const byMark = seen === 'acknowledged' && !read && !box;
-  return { seat: REPLIED_SEATS[kind], word: SEEN_WORDS[seen], replied: seen === 'replied', labelled: seen !== 'nothing', byMark };
+  // No act of his ended it: its own word, never one that says he did.
+  const word = seen === 'read' || seen === 'nothing' ? s.word : undefined;
+  return { seat: REPLIED_SEATS[kind], word: word ?? SEEN_WORDS[seen], replied: seen === 'replied', labelled: !word && seen !== 'nothing', byMark };
 }
 
 /** How far before its row's time a choice made while that row was still written may stand. */

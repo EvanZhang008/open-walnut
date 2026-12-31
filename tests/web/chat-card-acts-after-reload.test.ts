@@ -28,6 +28,7 @@ import { ackAnswersPatch } from '../../web/src/components/org/thread-card-ack'
 import { REPLIED_WORD } from '../../web/src/components/org/stay-words'
 import { cardGreyOf } from '../../web/src/components/sessions/chat-thread-card-grey'
 import { replyTargetOf } from '../../web/src/components/sessions/chat-card-reply-model'
+import { saidKeysOf } from '../../web/src/components/sessions/chat-card-stored-reply'
 import { partStandingOf, pressNames, pressUndoOf, type PartStanding } from '../../web/src/components/sessions/chat-thread-card-model'
 import { requestSwitches } from '../helpers/request-page.js'
 import { SHAPES, ago, shapedThread } from '../helpers/request-shapes.js'
@@ -40,10 +41,10 @@ const served = (t: OrgThread): Served => ({ ...t, status5: status5Of(t as never,
 const statusOf = (t: OrgThread, id: string) => status5Of(t as never, Date.now()).messages[id]
 /** The thread as a page opened anew reads it. */
 const anew = async (id: string): Promise<OrgThread> => { closeThreadsDb(); return (await store.readThreads(NODE)).threads.find((t) => t.id === id)! }
-/** The chat's card of the reply `r`: its row a second before its turn filed it, as a real session ends. */
-const cardOf = (t: OrgThread, r: { text: string; at: string }) => partStandingOf(served(t), NONE, Date.now(), { at: new Date(Date.parse(r.at) - 1000).toISOString(), streaming: false, turnAt: r.at }, { words: r.text, closed: true }, true)
+/** The chat's card of the reply `r`: its row a second before its turn filed it, naming it by its id, as a real session ends. */
+const cardOf = (t: OrgThread, r: { id: string; text: string; at: string }) => partStandingOf(served(t), NONE, Date.now(), { at: new Date(Date.parse(r.at) - 1000).toISOString(), streaming: false, turnAt: r.at, replies: [r.id] }, { closed: true }, true)
 /** How the card is greyed with nothing of this page's own to go by; null: bright. */
-const greyOf = (s: PartStanding, mark: { by: string; at: string; reply?: true } | null = null) => cardGreyOf(s.foot, { replied: s.how === 'replied', pressed: false, read: s.foot === 'read', acknowledged: s.how === 'acknowledged', mark, earlier: false, boxFiledAt: s.foot === 'ack' ? s.filedAt ?? null : null, noBox: !!s.noBox })
+const greyOf = (s: PartStanding, mark: { by: string; at: string; reply?: true } | null = null) => cardGreyOf(s.foot, { replied: s.how === 'replied', pressed: false, read: s.foot === 'read', acknowledged: s.how === 'acknowledged', mark, earlier: false, boxFiledAt: s.foot === 'ack' ? s.filedAt ?? null : null, noBox: !!s.noBox, word: s.word })
 
 beforeAll(async () => {
   requestSwitches(true)
@@ -125,43 +126,45 @@ describe('a card above the newest', () => {
 
   it('his Undo of an Acknowledge there is still offered after a reload', () => {
     const acked = thread([reply(1, 5, FIRST, { acted: { at: at(59), how: 'ack' } }), reply(2, 8, LAST)], { ackUndo: [{ at: at(59), boxes: ['#1 A1'] }] })
-    const s = cardOf(acked, { text: FIRST, at: at(5) })
+    const s = cardOf(acked, { id: 'rp-0e0000000001', text: FIRST, at: at(5) })
     expect(pressUndoOf(undefined, s, served(acked), undefined, { by: 'human', at: at(59) }, Date.now())).toEqual({ at: at(59), boxes: ['#1 A1'] })
   })
 
   it('one whose question he answered with a choice is read, and one nobody answered is not called so', () => {
-    const ask = (acted?: object) => cardOf(thread([reply(1, 5, FIRST, { kind: 'ask', from: 'ask', ask: FIRST, askId: 'ask-1', ...(acted ? { acted } : {}) }), reply(2, 8, LAST)]), { text: FIRST, at: at(5) })
+    const ask = (acted?: object) => cardOf(thread([reply(1, 5, FIRST, { kind: 'ask', from: 'ask', ask: FIRST, askId: 'ask-1', ...(acted ? { acted } : {}) }), reply(2, 8, LAST)]), { id: 'rp-0e0000000001', text: FIRST, at: at(5) })
     expect(ask({ at: at(6), how: 'choice' })).toMatchObject({ foot: 'read', how: 'replied' })
-    expect(ask().foot).not.toBe('read')
+    // The thread asks it no more: over, as the server says, and no act of his.
+    expect(ask()).toMatchObject({ foot: 'read', how: 'read' })
+    expect(greyOf(ask())?.labelled).toBe(false)
   })
 
   it('one he marked read before a press there named its reply stays grey; a mark beside a box still open greys nothing', () => {
     const t = thread([reply(1, 5, FIRST), reply(2, 8, LAST)]), mark = { by: 'human', at: at(50) }
-    expect(greyOf(cardOf(t, { text: FIRST, at: at(5) }), mark)).toMatchObject({ seat: 'foot', byMark: true })
-    expect(greyOf(cardOf(t, { text: LAST, at: at(8) }), mark)).toBeNull()
+    expect(greyOf(cardOf(t, { id: 'rp-0e0000000001', text: FIRST, at: at(5) }), mark)).toMatchObject({ seat: 'foot', byMark: true })
+    expect(greyOf(cardOf(t, { id: 'rp-0e0000000002', text: LAST, at: at(8) }), mark)).toBeNull()
   })
 
   it('one he acknowledged there and took back on the Threads page is bright again: the mark beside his press greys nothing', () => {
     const undone = thread([reply(1, 5, FIRST), reply(2, 8, LAST)]), mark = { by: 'human', at: at(50), reply: true as const }
-    expect(greyOf(cardOf(undone, { text: FIRST, at: at(5) }), mark)).toBeNull()
+    expect(greyOf(cardOf(undone, { id: 'rp-0e0000000001', text: FIRST, at: at(5) }), mark)).toBeNull()
     // While his press stands the thread's own record greys it, and one a newer card took the place of keeps the mark's grey.
     const read = thread([reply(1, 5, FIRST, { acted: { at: at(50), how: 'ack' } }), reply(2, 8, LAST)])
-    expect(greyOf(cardOf(read, { text: FIRST, at: at(5) }), mark)).toMatchObject({ seat: 'foot', byMark: false })
+    expect(greyOf(cardOf(read, { id: 'rp-0e0000000001', text: FIRST, at: at(5) }), mark)).toMatchObject({ seat: 'foot', byMark: false })
   })
 
   it('the same words said twice, he read one: that card alone is read', () => {
     const t = thread([reply(1, 5, FIRST, { acted: { at: at(9), how: 'ack' } }), reply(2, 8, FIRST)])
-    expect([5, 8].map((m) => cardOf(t, { text: FIRST, at: at(m) }).foot)).toEqual(['read', 'ack'])
+    expect([5, 8].map((m, i) => cardOf(t, { id: `rp-0e000000000${i + 1}`, text: FIRST, at: at(m) }).foot)).toEqual(['read', 'ack'])
     // Two turns that say it within a minute are two messages: a press on one names that one.
     const soon = thread([reply(1, 5, FIRST, { write: 'msg-1' }), reply(2, 5.5, FIRST, { write: 'msg-2' })])
-    const keys = [5, 5.5].map((m) => { const { answer } = cardOf(soon, { text: FIRST, at: at(m) }); return pressNames({ ack: answer!.ack!, ...(answer!.also ? { also: answer!.also } : {}) }).map((k) => k.id) })
+    const keys = [5, 5.5].map((m, i) => { const { answer } = cardOf(soon, { id: `rp-0e000000000${i + 1}`, text: FIRST, at: at(m) }); return pressNames({ ack: answer!.ack!, ...(answer!.also ? { also: answer!.also } : {}) }).map((k) => k.id) })
     expect(keys).toEqual([['#1 A1'], ['#1 A2']])
   })
 
   it('one part of a reply whose other part stands on a card below is read once that reply is, and names no reply', () => {
-    const both = (acted?: object) => thread([reply(1, 5, `${FIRST}\n\n${LAST}`, acted ? { acted } : {})]), below = [Date.parse(at(5)) - 500]
-    // Only the last row of a turn is told its end (turnAt).
-    const s = partStandingOf(served(both({ at: at(9), how: 'reply' })), NONE, Date.now(), { at: new Date(Date.parse(at(5)) - 9000).toISOString(), streaming: false, below }, { words: FIRST, closed: true }, true)
+    const t = served(thread([reply(1, 5, `${FIRST}\n\n${LAST}`, { acted: { at: at(9), how: 'reply' } })]))
+    const row = { at: new Date(Date.parse(at(5)) - 500).toISOString(), streaming: false, turnAt: at(5), replies: ['rp-0e0000000001'] }
+    const s = partStandingOf(t, NONE, Date.now(), { ...row, at: new Date(Date.parse(at(5)) - 9000).toISOString(), below: saidKeysOf(t, row) }, { closed: true }, true)
     expect(s).toMatchObject({ foot: 'read', how: 'acknowledged' })
     expect(s.answer?.replies ?? s.replies).toBeUndefined()
   })

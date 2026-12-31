@@ -21,8 +21,10 @@ import { experimentalEnabled } from '../experimental.js';
 import { keepsThreads } from './keeps-threads.js';
 import { answerThreads, threadOfHints, type ReplyThread } from './reply-thread.js';
 import { ROW_AFTER_MS, ROW_BEFORE_MS, rowMatches } from './thread-answers.js';
-import type { ThreadMessage } from './threads-model.js';
-import { turnReplyRows, turnThreadsOn, type PlacedMark } from './turn-wrote.js';
+import type { ThreadReply } from './thread-requests.js';
+import type { OrgThread, ThreadMessage } from './threads-model.js';
+import type { FiledIds, TurnWrite } from './turn-write-mark.js';
+import { turnReplyRows, turnThreadsOn, wholeTurns, type PlacedMark } from './turn-wrote.js';
 import { answerTo } from './thread-said.js';
 
 /** The fields of a served row this step reads. */
@@ -30,6 +32,7 @@ export interface ReplyRow {
   role: string;
   text: string;
   timestamp: string;
+  msgId?: string;
   injected?: boolean;
   cliError?: boolean | true;
   hints?: CarriedHint[];
@@ -37,11 +40,15 @@ export interface ReplyRow {
   thread?: ReplyThread;
   /** An answer: the threads its turn wrote besides `thread` (experiment reply_turn_threads, turn-wrote.ts). */
   wrote?: ReplyThread[];
+  /** The card lines a reply holds, taken out of `text`. */
+  hidden?: string;
+  /** A reply with card lines, said before its turn's last words: what the turn filed on each thread, for its cards. The line under a reply is the last words' alone. */
+  within?: ReplyThread[];
 }
 
 /** A filed message of his, with its time read once. */
 interface Kept { m: ThreadMessage; atMs: number }
-interface Entry { id: string; title: string; closed: boolean; movedTo?: string; movedAtMs?: number; /** Merged where it moved to, into this thread there (thread-tree-merge.ts leaves no record of it there). */ mergedThere?: string; into?: string; messages: readonly Kept[]; writes?: ReadonlyArray<{ sid: string; atMs: number; op?: string; row?: string; call?: string }> }
+interface Entry { id: string; title: string; closed: boolean; movedTo?: string; movedAtMs?: number; /** Merged where it moved to, into this thread there (thread-tree-merge.ts leaves no record of it there). */ mergedThere?: string; into?: string; messages: readonly Kept[]; writes?: ReadonlyArray<{ sid: string; atMs: number; op?: string; row?: string; call?: string } & FiledIds> }
 /** An answer a thread keeps, by the time of its row: two rows of one moment are told apart by their words. */
 interface KeptAnswer { thread: string; head: string; askedAt: number }
 interface NodeIndex {
@@ -81,6 +88,23 @@ function watch(): void {
   }).catch(() => { watching = false; });
 }
 
+/**
+ * What a turn's end filed on `t`, for its mark from before marks named the replies: those stored with its row (ThreadReply.write),
+ * else, by order alone, those stored from the mark on up to the thread's next one that do not say another write, session or merge
+ * brought them. One is the row's own; several stand beside each other, for nothing says which the row's own words are. Pure.
+ */
+function filedByOrder(t: OrgThread): (w: TurnWrite) => FiledIds {
+  let all: Array<{ r: ThreadReply; ms: number }> | undefined;
+  const marks = (t.turnWrites ?? []).map((w) => Date.parse(w.at));
+  return (w) => {
+    if (w.op || w.call) return {};
+    all ??= ([t.opener, ...t.messages] as Array<{ replies?: ThreadReply[] } | undefined>).flatMap((h) => (h?.replies ?? []).filter((r) => r.id).map((r) => ({ r, ms: Date.parse(r.filedAt ?? r.at) })));
+    const from = Date.parse(w.at), to = Math.min(...marks.filter((ms) => ms > from)), of = w.row ? all.filter((x) => x.r.write === w.row) : [];
+    const its = of.length ? of : all.filter(({ r, ms }) => ms >= from && ms < to && !r.write && !r.mergeOf && (!r.sid || r.sid === w.sid)), ids = its.map((x) => x.r.id!);
+    return ids.length > 1 ? { beside: ids } : ids.length ? { replies: ids } : {};
+  };
+}
+
 async function readIndex(node: string): Promise<NodeIndex> {
   const { readThreads } = await import('./threads-store.js');
   const file = await readThreads(node);
@@ -89,7 +113,8 @@ async function readIndex(node: string): Promise<NodeIndex> {
   const timeline: NodeIndex['timeline'] = [];
   for (const t of file.threads) {
     const messages = t.messages.map((m) => ({ m, atMs: Date.parse(m.at) }));
-    const writes = t.turnWrites?.map((w) => ({ sid: w.sid, atMs: Date.parse(w.at), ...(w.op ? { op: w.op } : {}), ...(w.row ? { row: w.row } : {}), ...(w.call ? { call: w.call } : {}) }));
+    const before = filedByOrder(t);
+    const writes = t.turnWrites?.map((w) => ({ sid: w.sid, atMs: Date.parse(w.at), ...(w.op ? { op: w.op } : {}), ...(w.row ? { row: w.row } : {}), ...(w.call ? { call: w.call } : {}), ...(w.replies || w.beside ? { ...(w.replies ? { replies: w.replies } : {}), ...(w.beside ? { beside: w.beside } : {}) } : before(w)), ...(w.of ? { of: w.of } : {}) }));
     const entry: Entry = { id: t.id, title: t.title, closed: !!t.closed, ...(t.movedTo?.task && t.movedTo.task !== node ? { movedTo: t.movedTo.task, movedAtMs: Date.parse(t.movedTo.at), ...(t.movedTo.merged ? { mergedThere: t.movedTo.merged } : {}) } : {}), ...(t.closed && t.mergedInto && !t.movedTo ? { into: t.mergedInto.id } : {}), messages, ...(writes?.length ? { writes } : {}) };
     byId.set(t.id, entry);
     for (const k of messages) {
@@ -251,7 +276,7 @@ async function resolveReplyThreads<R extends ReplyRow>(rows: readonly R[], ctx: 
 async function withTurnThreads<R extends ReplyRow>(out: R[], ctx: { chat: string; sid: string; fromStart?: true }): Promise<void> {
   const own = await indexOf(ctx.chat);
   const firstMs = Date.parse(out[0]?.timestamp ?? '');
-  // Each mark's value is its index here: the thread it lists, and its time and kind for `turnAt`.
+  // Each mark's value is its index here: the thread it lists, and what it says of the turn's write.
   const marks: Array<PlacedMark<number>> = [];
   const meta: TurnMark[] = [];
   const lines = new Map<string, ReplyThread>();
@@ -264,55 +289,70 @@ async function withTurnThreads<R extends ReplyRow>(out: R[], ctx: { chat: string
     if (![...passed].some((e) => marksOf(e).length) && !movedLater) continue;
     at = await landedAt(ctx.chat, at.entry, passed);
     // Marked where it is now (a moved thread's marks went with it), here before it moved, or on the record a merge left of it.
-    const writes = [...passed].flatMap(marksOf);
+    const writes = [...passed].flatMap((e) => marksOf(e).map((w) => ({ w, on: e.id })));
     if (!writes.length) continue;
     const line = lineOf(at, ctx.chat);
     lines.set(line.id, line);
-    for (const w of writes) {
+    for (const { w, on } of writes) for (const x of [{ thread: on, replies: w.replies, beside: w.beside }, ...(w.of ?? [])]) {
       marks.push({ atMs: w.atMs, value: meta.length, op: w.op, row: w.row, call: w.call });
-      meta.push({ id: line.id, atMs: w.atMs, named: !!w.row, byEnd: !w.op && !w.call });
+      meta.push({ id: line.id, ...(x.thread !== line.id ? { was: x.thread } : {}), atMs: w.atMs, row: w.row, byEnd: !w.op && !w.call, replies: x.replies, beside: x.beside });
     }
   }
-  for (const [i, placed] of turnReplyRows(out, marks, { fromStart: !!ctx.fromStart })) {
-    const row = out[i]!;
-    const filed = turnTimes(placed.map((k) => meta[k]!));
+  const placedOn = turnReplyRows(out, marks, { fromStart: !!ctx.fromStart }), froms = new Map(placedOn.size ? wholeTurns(out).map((t) => [t.reply, t.from + 1]) : []);
+  // One message's words and its calls are rows of one id: its last stands for it.
+  const rowAt = new Map(placedOn.size ? out.flatMap((r, i) => (r.role === 'assistant' && r.msgId ? [[r.msgId, i] as const] : [])) : []);
+  for (const [i, placed] of placedOn) {
+    const row = out[i]!, from = froms.get(i) ?? i;
+    // The history may read two turns as one (a line of his that came while the first worked): each end's own row keeps what that end filed.
+    const ends = new Map<number, TurnMark[]>();
+    for (const m of placed.map((k) => meta[k]!)) { const at = (m.row && rowAt.get(m.row)) || i, end = at >= from && at < i ? at : i; ends.set(end, [...(ends.get(end) ?? []), m]); }
+    const here = turnFiled(ends.get(i) ?? []), mergedHere = filedOnMerged(ends.get(i) ?? []);
     // `turnAt` only where it is not the row's own time (an answer filed from the row is found by that).
     const rowMs = Date.parse(row.timestamp);
-    const turnAt = (id: string): string | undefined => {
-      const ms = filed.get(id);
-      return ms !== undefined && Number.isFinite(ms) && ms !== rowMs ? new Date(ms).toISOString() : undefined;
-    };
-    const entry = (base: ReplyThread): ReplyThread => {
-      const iso = turnAt(base.id);
-      return iso ? { ...base, turnAt: iso } : base;
-    };
-    const wrote = [...filed.keys()].filter((id) => id !== row.thread?.id).map((id) => entry(lines.get(id)!));
-    // The row's own thread keeps its line as read (resolveReplyThreads), with the time its turn filed it at.
-    const thread = row.thread && turnAt(row.thread.id) ? entry(row.thread) : undefined;
-    if (wrote.length || thread) out[i] = { ...row, ...(wrote.length ? { wrote } : {}), ...(thread ? { thread } : {}) };
+    const entry = (base: ReplyThread): ReplyThread => ({ ...base, ...said(here.get(base.id), rowMs) });
+    const wrote = [...new Set(placed.map((k) => meta[k]!.id))].filter((id) => id !== row.thread?.id).map((id) => entry(lines.get(id)!));
+    // The row's own thread keeps its line as read (resolveReplyThreads), with what its turn filed there and when.
+    const thread = row.thread && here.get(row.thread.id) ? entry(row.thread) : undefined;
+    const apart = row.hidden ? [...mergedHere].map(([id, m]) => ({ id, ...said(m, rowMs) })) : [];
+    if (wrote.length || thread || apart.length) out[i] = { ...row, ...(wrote.length ? { wrote } : {}), ...(thread ? { thread } : {}), ...(apart.length ? { within: apart } : {}) };
+    // What the turn said before its last words has cards too: of its own end where a row has one, else of the next end below it.
+    const within = new Map([...here, ...mergedHere].flatMap(([id, m]) => (m ? [[id, { id, ...said(m) }] as const] : [])));
+    for (let j = i - 1; j >= from; j--) {
+      const r = out[j]!;
+      for (const [id, m] of [...turnFiled(ends.get(j) ?? []), ...filedOnMerged(ends.get(j) ?? [])]) if (m?.replies ?? m?.beside) within.set(id, { id, ...said(m) });
+      if (r.role === 'assistant' && r.hidden && within.size) out[j] = { ...r, within: [...within.values()] };
+    }
   }
 }
 
-/** A turn mark as `turnTimes` reads it: `byEnd`, it carries no op and no call (only the turn's end files a reply's part). */
-interface TurnMark { id: string; atMs: number; named: boolean; byEnd: boolean }
+/** A turn mark as `turnFiled` reads it: `byEnd`, it carries no op and no call (only the turn's end files a reply's part); `was`: filed on this thread, merged into `id` since. */
+interface TurnMark extends Pick<FiledIds, 'replies' | 'beside'> { id: string; was?: string; atMs: number; row?: string | undefined; byEnd: boolean }
+
+/** What the mark `m` says of its turn's write, for an entry of its thread; `ownMs`: the time the row has itself. Pure. */
+const said = (m: TurnMark | undefined, ownMs?: number): Omit<ReplyThread, 'id'> => ({
+  ...(m && Number.isFinite(m.atMs) && m.atMs !== ownMs ? { turnAt: new Date(m.atMs).toISOString() } : {}), ...(m?.replies ? { replies: m.replies } : {}), ...(m?.beside ? { beside: m.beside } : {}),
+});
 
 /**
- * Each thread a row's turn wrote, in the order their marks came, with the time its turn's end filed it
- * at: only the end files a reply's part as the answer (reply-card.ts), through a mark that names the row,
- * or one with no row when it found none; a mark that carries an op or a call never gives the time (the
+ * Each thread a row's turn wrote, in the order their marks came, with the mark of its turn's end, the time it filed
+ * its words at and as which replies: only the end files a reply's part as the answer (reply-card.ts), through a mark that names the row,
+ * or one with no row when it found none; a mark that carries an op or a call never gives them (the
  * summary an op files may fall in its mark's millisecond: a wrong Acknowledge, 2026-12-11 review). The
- * named mark over the other, else the latest; undefined when only such marks are on the row. Pure.
+ * thread's own mark over a merged one's, the named over the other, else the latest; undefined when only such marks are on the row. Pure.
  */
-function turnTimes(marks: readonly TurnMark[]): Map<string, number | undefined> {
+function turnFiled(marks: readonly TurnMark[]): Map<string, TurnMark | undefined> {
   const best = new Map<string, TurnMark | undefined>();
   for (const m of marks) {
     const was = best.get(m.id);
     if (!best.has(m.id)) best.set(m.id, undefined);
     if (!m.byEnd) continue;
-    if (!was || (m.named && !was.named) || (m.named === was.named && m.atMs > was.atMs)) best.set(m.id, m);
+    if (was && !m.was !== !was.was ? !m.was : !was || (m.row && !was.row) || (!m.row === !was.row && m.atMs > was.atMs)) best.set(m.id, m);
   }
-  return new Map([...best].map(([id, m]) => [id, m?.atMs]));
+  return best;
 }
+
+/** What a turn filed on threads merged since, by the thread its cards name: two of them are two answers (TurnWrite.of). Pure. */
+const filedOnMerged = (marks: readonly TurnMark[]): Map<string, TurnMark | undefined> => turnFiled(marks.flatMap((m) => (m.was && m.byEnd && (m.replies ?? m.beside) ? [{ ...m, id: m.was }] : [])));
 
 /** `work` within `ms`, else `fallback` (logged): a slow store never holds the rows past their deadline. */
 async function within<T>(work: Promise<T>, ms: number, fallback: () => T, what: string, ctx: { chat: string; sid?: string | undefined }): Promise<T> {

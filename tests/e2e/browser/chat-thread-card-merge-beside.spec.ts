@@ -66,8 +66,8 @@ const QA_ROWS = [
 // onePerThread), so the thread is made and its card is in the chat: one card, no raw tag.
 const COMPOST = 'th-00000000ee21'
 const DUP_WORDS = 'DUP_LINE The compost bins are turned and the beds are mulched.'
-const DUP_REPLY = [`<${CARD_TAG_NAME} open="${COMPOST}"/>`, DUP_WORDS, tag(`thread="${COMPOST}" state="working"`), '<walnut-about tasks="task-garden1"/>',
-  tag(`thread="${COMPOST}" state="working" title="Compost bins" apart="the shed roof is another matter"`)].join('\n')
+const DUP_REPLY = [`<${CARD_TAG_NAME} open="${COMPOST}"/>`, DUP_WORDS, tag(`thread="${COMPOST}" state="working" needs="nothing"`), '<walnut-about tasks="task-garden1"/>',
+  tag(`thread="${COMPOST}" state="working" needs="nothing" title="Compost bins" apart="the shed roof is another matter"`)].join('\n')
 const DUP_ROWS = [
   { role: 'user', text: `DUP_ASK are the compost bins turned? ${STAMP}`, timestamp: at(6), msgId: 'dup-u1' },
   { role: 'assistant', text: stripTurnMarker(stripCardTags(DUP_REPLY)), timestamp: at(5), msgId: 'dup-1' },

@@ -12,11 +12,10 @@
  * Only an Acknowledge on a card may fold it, and then only as a duplicate, a card whose very words a newer
  * card shows. A new reply on the same thread never folds the one before it, read or not (an answer must stay
  * readable under its question when the user scrolls back), and an unacknowledged card never folds, even
- * when the same words come again. The newer of two with the same words takes the open
- * box over (liveStandingOf; the store files the reply once, at the first row's time, so the rewrite's row
- * reads it as filed before it), so Acknowledge on either greys both. Every other older card stays where
- * it is with its own words and keys, grey once read. A card's Acknowledge reads only what that card
- * shows (its own box, or the identical one it took over), never a folded card's box.
+ * when the same words come again. Of two with the same words the store filed one reply, and
+ * both name it (chat-card-stored-reply.ts), so his Acknowledge on either greys both. Every other older card stays where
+ * it is with its own words and keys, grey once he read it. A card's Acknowledge reads only what that card
+ * shows, never a folded card's box.
  *
  * "A newer card drawn below" is read from the cards the chat draws (DrawnCards, one store per chat history),
  * never from the rows that wrote the thread (cardTimesOf counts a turn that wrote it with no card), and
@@ -30,14 +29,13 @@
  */
 import { SEEN_UNDO_MS } from '../../../../src/core/org/card-seen';
 import { createContext, useEffect, useLayoutEffect, useState, type RefObject } from 'react';
-import type { PartStanding } from './chat-thread-card-model';
 
 /**
  * A card the chat draws: the thread it is of now (followed through a merge), its row's time (ms; a row
- * still streaming is the chat's newest), when that row began (`since`: a streaming one's too), whether its end line came, its words as drawn, and its standing
- * on the thread as it draws it (after any take-over, liveStandingOf; null: none yet).
+ * still streaming is the chat's newest), when that row began (`since`: a streaming one's too), whether its end line came, its words as drawn, and
+ * which replies of the thread it says, of which turn (`says`: chat-card-stored-reply.ts saidKeysOf, one word each).
  */
-export interface DrawnCard { thread: string; at: number; since?: number; closed: boolean; words?: string; standing?: PartStanding | null; /** One quiet row that asks nothing (lightPartOf). */ light?: boolean; /** The question its own end line asks. */ ask?: string }
+export interface DrawnCard { thread: string; at: number; since?: number; closed: boolean; words?: string; says?: string; /** One quiet row that asks nothing (lightPartOf). */ light?: boolean; /** The question its own end line asks. */ ask?: string }
 
 /** The time a card's row stands at among the chat's cards: a row still streaming is below every saved one. Pure. */
 export function drawnAtOf(rowAt: string, streaming: boolean): number {
@@ -55,10 +53,11 @@ export function newerCardsOf(cards: Iterable<DrawnCard>, own: { thread: string; 
 /**
  * Whether a newer card of its thread (`newer`) says the thread's state from here on, and this one only what it said then. One still
  * being written that asks nothing does not, on a card that put its question to him here (`asksHim`): what he answered is on the thread
- * once that reply is filed, so the choices left the card he read and what he chose came a moment later (2026-12-29: 233 px down, 223 back). Pure.
+ * once that reply is filed, so the choices left the card he read and what he chose came a moment later: the page would jump.
+ * Nor does one saved whose reply the thread as read does not hold yet (`kept`: it holds this card's own, so it keeps replies). Pure.
  */
-export const newerSpeaks = (newer: readonly DrawnCard[], asksHim: boolean): boolean =>
-  newer.some((c) => !c.light && !(asksHim && c.at === Number.POSITIVE_INFINITY && !c.ask));
+export const newerSpeaks = (newer: readonly DrawnCard[], asksHim: boolean, kept = false): boolean =>
+  newer.some((c) => !c.light && !(asksHim && !c.ask && (c.at === Number.POSITIVE_INFINITY || (kept && !c.says))));
 
 /** Whether a card of `own.thread` with its end line is drawn below `own` (a later row). Pure. */
 export function newerCardDrawn(cards: Iterable<DrawnCard>, own: { thread: string; at: number }): boolean {
@@ -152,22 +151,6 @@ export function cardFolds(under: boolean, held: boolean): boolean {
 }
 
 /**
- * A card's standing as it draws it: its own while it found a box of the thread (`answer`); else, when an
- * older card of the thread drawn above holds the very same words and found one, that card's (the same
- * reply written again: a Stop hook refused the first and the session wrote it once more; the store filed
- * the answer once, at the first row's time). Words that differ never take another card's box: an
- * Acknowledge reads only the words this card draws. Pure.
- */
-export function liveStandingOf(own: PartStanding | null, words: string, older: readonly DrawnCard[]): PartStanding | null {
-  if (!own?.foot || own.answer) return own;
-  for (let i = older.length - 1; i >= 0; i--) {
-    const c = older[i]!;
-    if (c.standing?.answer && c.standing.foot && sameWords(c.words, words)) return c.standing;
-  }
-  return own;
-}
-
-/**
  * What a card draws of the parts that ask him something. A folded card draws none of them: no state head
  * (its state word and dot), no Reply, no Acknowledge; its words only once he opens the row. The card reads
  * these, so no part that asks can show on a folded card. `decides`: it asks him the thread's decision, and
@@ -180,9 +163,7 @@ export function cardAsksOf(folded: boolean, decides = false): CardAsks {
 
 /** One string for what a drawn card says to the others: equal strings, nothing to tell. */
 function sigOf(c: DrawnCard): string {
-  const s = c.standing;
-  const a = s?.answer;
-  return [c.thread, c.at, c.since ?? '', c.closed, !!c.light, c.ask ?? '', flat(c.words), s?.foot ?? '', s?.how ?? '', s?.filedAt ?? '', a?.box ?? '', a?.ackId ?? '', a?.ack?.id ?? '', a?.ack?.at ?? ''].join('\n');
+  return [c.thread, c.at, c.since ?? '', c.closed, !!c.light, c.ask ?? '', flat(c.words), c.says ?? ''].join('\n');
 }
 
 /**
@@ -268,8 +249,8 @@ export function useThreadCardsHeard(store: DrawnCards | null, thread: string | u
 
 /**
  * Puts this card in the chat's drawn cards (a layout effect, as useThreadCardsHeard) and takes it out when
- * it leaves. `card` null: drawn nowhere (a thread the chat cannot read here). A card's standing depends
- * only on the cards above it, so what it puts here never comes back to change it.
+ * it leaves. `card` null: drawn nowhere (a thread the chat cannot read here). What a card says
+ * depends on no other card, so what it puts here never comes back to change it.
  */
 export function usePutDrawnCard(store: DrawnCards | null, key: string, card: DrawnCard | null): void {
   const thread = card?.thread;
@@ -277,14 +258,14 @@ export function usePutDrawnCard(store: DrawnCards | null, key: string, card: Dra
   const since = card?.since;
   const closed = !!card?.closed;
   const words = card?.words;
-  const standing = card?.standing;
+  const says = card?.says;
   const light = !!card?.light;
   const ask = card?.ask;
   useLayoutEffect(() => {
     if (!store) return undefined;
-    store.set(key, thread ? { thread, at, ...(since === undefined ? {} : { since }), closed, words, standing, light, ...(ask ? { ask } : {}) } : null);
+    store.set(key, thread ? { thread, at, ...(since === undefined ? {} : { since }), closed, words, ...(says ? { says } : {}), light, ...(ask ? { ask } : {}) } : null);
     return undefined;
-  }, [store, key, thread, at, since, closed, words, standing, light, ask]);
+  }, [store, key, thread, at, since, closed, words, says, light, ask]);
   useLayoutEffect(() => () => { store?.set(key, null); }, [store, key]);
 }
 

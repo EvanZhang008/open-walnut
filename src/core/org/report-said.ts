@@ -37,6 +37,7 @@ import { openedForAsk } from './held-marks.js';
 import { plainLabels } from '../../lib/card-question.js';
 import { withoutOpeningTags } from '../../lib/card-open-inline.js';
 import { actedSince, answersHis, askingOf, keepWording, lastWordsOf, withWordings, wordingOf } from './ask-wordings.js';
+import { withIdsOf } from './thread-message-fields.js';
 import type { AskWording, ReportSaid } from './thread-reply-fields.js';
 import type { OrgThread } from './threads-model.js';
 
@@ -92,16 +93,23 @@ function reworded(e: Edit, askId: string | undefined, was: AskWording, at: strin
   else if (to) fileCarried(e.head(to)!, e.round(to, FIRST_ROUND), { ...was, filedAt: at, kind: 'update', from: 'summary', noAnswer: true, placed: true, ...(his && !actedSince(e, was.at) ? {} : { acted: { at, how: 'legacy' as const } }), stoodUnder: id });
 }
 
+/** The message `on` holds the words of `gone` now, which left: whoever named one of them finds it (withIdsOf). */
+function takesIds(e: Edit, on: { key: string; name: string } | null, gone: readonly ThreadReply[]): void {
+  if (on && gone.length) replaceIn(e.head(on.key)!, (r) => r.name === on.name, (r) => withIdsOf(r, gone));
+}
+
 /** `now` stands under the question `askId`: a copy behind Earlier of words it says leaves, so opened, no words stand twice (2026-12-27: A, B, A). One he replied to, acted on or marked unread stays. */
 export function standAgain(e: Edit, askId: string | undefined, now: string): void {
   const under = askId ?? e.t.id, named = repliedTo([e.t]);
   const again = (r: ThreadReply): boolean => r.stoodUnder === under && r.acted?.how === 'legacy' && !r.unread && !(r.id && named.has(r.id)) && standsIn(r.text, now);
-  const before: AskWording[] = [];
+  const before: AskWording[] = [], left: ThreadReply[] = [];
   for (const k of e.keys()) {
     const head = e.head(k)!, gone = head.replies().filter(again);
     before.push(...gone.flatMap((r) => r.wordings ?? []));
+    left.push(...gone);
     if (gone.length) head.drop(again);
   }
+  takesIds(e, askingOf(e, askId, isAsk(askId)) ?? lastWordsOf(e, under), left);
   // What that copy said before stays with the question.
   for (const w of before) if (!standsIn(w.text, now)) reworded(e, askId, w, w.at);
 }
@@ -246,6 +254,7 @@ function endExplaining(e: Edit, askId: string | undefined, at: string): void {
       const id = r.explains!, on = askingOf(e, id), one = (x: ThreadReply): boolean => x.name === r.name;
       if (on && !answersHis(e, r.text) && !r.acted && !r.unread && !(r.id && named.has(r.id))) {
         head.drop(one);
+        takesIds(e, on, [r]);
         for (const w of [...(r.wordings ?? []), wordingOf(r, {})]) keepWording(e, on, w);
       } else replaceIn(head, one, ({ explains, ...x }) => (x.acted ? x : { ...x, stoodUnder: id, acted: { at, how: 'legacy' } }));
     }

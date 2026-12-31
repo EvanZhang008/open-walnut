@@ -1,5 +1,5 @@
 /**
- * A reply that says several things on one card draws a chat card for each stored reply, and each card finds its own
+ * A reply that says several things on one card draws a chat card for each stored reply, and each card finds its own by the ids the turn's end wrote down
  * (2026-12-26: three answers in one message were stored right, and the chat drew one card with all three texts that matched
  * none, "Not on the card"). The whole turn's end is run (reply-card.ts applyReplyCards); the cards are the chat's own
  * (card-chat-pieces.ts chatCards, chat-thread-card-model.ts partStandingOf), the thread read anew. Made-up garden data.
@@ -64,11 +64,13 @@ describe('the chat cards of a reply of several blocks', () => {
     const replies = t.messages.flatMap((m) => ((m as { replies?: Reply[] }).replies ?? []))
     const cards = chatCards(reply)!.pieces.flatMap((p) => (p.kind === 'card' ? [p] : []))
     expect(cards.map((c) => c.text)).toEqual(blocks.map(([words]) => words))
+    // What the turn's end wrote down of the replies it filed, as the row of the reply serves it (reply-thread-index.ts).
+    const filed = t.turnWrites!.at(-1)!, row = { at: new Date(Date.parse(endedAt) - 1000).toISOString(), streaming: false, turnAt: endedAt, replies: filed.replies, beside: filed.beside }
     for (const c of cards) {
-      const own = replies.find((r) => r.text === c.text)!, stands = partStandingOf(served, new Set(), Date.now(), { at: new Date(Date.parse(endedAt) - 1000).toISOString(), streaming: false, turnAt: endedAt }, { words: c.text, closed: c.closed }, true)
+      const own = replies.find((r) => r.text === c.text)!, stands = partStandingOf(served, new Set(), Date.now(), { ...row, of: c.tag }, { closed: c.closed }, true)
       expect(own, c.text).toBeTruthy()
       expect(stands.foot, c.text).toBe(own.kind === 'ask' ? stands.foot : 'ack')
-      expect(['missing', 'updated'], c.text).not.toContain(stands.foot)
+      expect(stands.of, c.text).toBe(own.id)
       if (own.kind !== 'ask') expect(stands.answer?.replies?.map((r) => r.id), c.text).toEqual([own.id])
     }
     // Each has marks of its own, so a press on one greys that one; the decision's choices stand on the card that asks it.
@@ -81,7 +83,7 @@ describe('the chat cards of a reply of several blocks', () => {
 
   it('one card of a thread in a reply keeps the marks it had: its row alone', () => {
     const [card] = chatCards(`<walnut-card open="th-00000000ef01"/>\n${PUMP}\n<walnut-card thread="th-00000000ef01" state="done"/>`)!.pieces
-    expect(rowPlacesOf([card!]).get(card!)).toEqual({ nth: 0, headElsewhere: false })
+    expect(rowPlacesOf([card!]).get(card!)).toEqual({ nth: 0, headElsewhere: false, later: [] })
     expect([pressKey('th-1', 'at-1'), seenRowOf('msg-1', 'at-1', 0), seenRowOf(undefined, 'at-1', 0)]).toEqual(['th-1\nat-1', 'msg-1', 'at:at-1'])
   })
 })

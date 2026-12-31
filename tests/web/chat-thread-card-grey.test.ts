@@ -70,7 +70,7 @@ describe('cardGreyOf', () => {
     expect(cardGreyOf('light', { ...none, replied: true })).toMatchObject({ seat: 'row', labelled: true, replied: true })
   })
   it('a quiet foot line keeps its words: the label stands beside them', () => {
-    for (const k of ['replaced', 'updated', 'kept', 'missing'] as const) expect(cardGreyOf(k, { ...none, replied: true })?.seat).toBe('line')
+    for (const k of ['updated', 'kept'] as const) expect(cardGreyOf(k, { ...none, replied: true })?.seat).toBe('line')
   })
 })
 

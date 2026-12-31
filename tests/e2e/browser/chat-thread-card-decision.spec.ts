@@ -29,7 +29,7 @@ const PRICE = 'th-00000000ce01', FENCE = 'th-00000000ce02', OLD = 'th-00000000ce
 const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
 const REPLY_AT = at(20)
 const FILED_AT = new Date(Date.parse(REPLY_AT) + 1_300).toISOString()
-const QUESTION = 'CD_Q From which day does the winter price start?'
+const QUESTION = 'CD_Q From which day is the new paint used?'
 // The ask written again since the reply: the card says it once, as it stands now.
 const PRICE_NOW = 'CD_PNOW Last year it started on the first of November; two guests found that early, and one left.'
 const PRICE_WORDS = 'CD_PRICE Last year it started on the first of November, and two guests asked why so early.'
@@ -44,13 +44,13 @@ const CHOICES = ['1 November', '15 November', '1 December']
 const endOf = (id: string) => `<walnut-card thread="${id}" state="${id === FENCE ? 'answered' : `needs" ask="${QUESTION}" options="1 November; 15 November`}" latest="Filed"/>`
 const PARTS: Array<[string, string]> = [[PRICE, PRICE_WORDS], [FENCE, FENCE_WORDS], [OLD0, GUTTER_WORDS], [OLD, ROOF_WORDS]]
 const RAW = PARTS.map(([id, words]) => [cardOpenLine(id), words, endOf(id)].join('\n')).join('\n\n')
-// A newer row of the price's thread that only says the work goes on: one light line, which takes no decision off the card above it.
-const LIGHT_RAW = [cardOpenLine(PRICE), LIGHT, `<walnut-card thread="${PRICE}" state="working" latest="Checking"/>`].join('\n')
+// A newer row of the price's thread that only says the work goes on, and that it asks nothing: one light line, which takes no decision off the card above it.
+const LIGHT_RAW = [cardOpenLine(PRICE), LIGHT, `<walnut-card thread="${PRICE}" state="working" needs="nothing" latest="Checking"/>`].join('\n')
 const ROWS = [
   { role: 'user', msgId: 'cd-1', timestamp: at(21), text: 'CD_ASK how do the price and the fence stand?' },
-  { role: 'assistant', msgId: 'cd-2', timestamp: REPLY_AT, text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${endOf(id)}`).join('\n'), wrote: [{ id: PRICE, title: 'Winter price' }, { id: FENCE, title: 'Fence' }, { id: ROOF, title: 'Roof' }] },
+  { role: 'assistant', msgId: 'cd-2', timestamp: REPLY_AT, text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${endOf(id)}`).join('\n'), wrote: [{ id: PRICE, title: 'Paint colour', turnAt: FILED_AT }, { id: FENCE, title: 'Fence', turnAt: FILED_AT }, { id: ROOF, title: 'Roof', turnAt: FILED_AT }] },
   { role: 'user', msgId: 'cd-2b', timestamp: at(16), text: 'CD_MORE is the list checked?' },
-  { role: 'assistant', msgId: 'cd-3', timestamp: at(15), text: LIGHT, hidden: `${cardOpenLine(PRICE)}\n<walnut-card thread="${PRICE}" state="working" latest="Checking"/>` },
+  { role: 'assistant', msgId: 'cd-3', timestamp: at(15), text: LIGHT, hidden: `${cardOpenLine(PRICE)}\n<walnut-card thread="${PRICE}" state="working" needs="nothing" latest="Checking"/>` },
 ]
 
 test.setTimeout(240_000)
@@ -69,7 +69,7 @@ test.beforeAll(async ({ request }) => {
     replies: [{ name: 'A1', id: 'rp-00000000ce01', at: at(59), filedAt: at(59), kind: 'answer', text: 'CD_OLD an answer from before', from: 'answer', acted: { how: 'ack', at: at(50) } },
       { name: 'A2', id: 'rp-00000000ce02', at: FILED_AT, filedAt: FILED_AT, kind: 'ask', text: PRICE_NOW, ask: QUESTION, askId: 'ak-00000000ce01', options: CHOICES, from: 'summary', write: 'cd-2' }] }
   writeLeadThreads(walnutHome, lead.task, [
-    thread(PRICE, 'Winter price', PRICE_NOW, { state: 'needs', ask: QUESTION, askId: 'ak-00000000ce01', needsAt: FILED_AT, messages: [asked], options: CHOICES.map((label, k) => ({ id: `o-${k}`, label, ...(k === 1 ? { recommended: true } : {}) })) }),
+    thread(PRICE, 'Paint colour', PRICE_NOW, { state: 'needs', ask: QUESTION, askId: 'ak-00000000ce01', needsAt: FILED_AT, messages: [asked], options: CHOICES.map((label, k) => ({ id: `o-${k}`, label, ...(k === 1 ? { recommended: true } : {}) })) }),
     thread(FENCE, 'Fence', FENCE_WORDS, {}),
     thread(OLD0, 'Old gutter', GUTTER_WORDS, { closed: { how: 'dropped', at: at(8), by: 'agent' }, mergedInto: { id: ROOF, title: `Roof ${STAMP}`, at: at(8), by: 'agent' } }),
     thread(OLD, 'Old roof', ROOF_WORDS, { closed: { how: 'dropped', at: at(8), by: 'agent' }, mergedInto: { id: ROOF, title: `Roof ${STAMP}`, at: at(8), by: 'agent' } }),
@@ -111,7 +111,7 @@ test('a card that waits on a decision asks it with its choices, and never an Ack
   await expect(price.getByText(PRICE_WORDS)).toHaveCount(0)
   await expect(price.getByText(QUESTION).filter({ visible: true })).toHaveCount(1)
   await expect(price.getByTestId('org-thread-description-add').filter({ visible: true })).toHaveCount(1)
-  await expect(price.getByText(`Winter price ${STAMP}`).filter({ visible: true })).toHaveCount(1)
+  await expect(price.getByText(`Paint colour ${STAMP}`).filter({ visible: true })).toHaveCount(1)
   await expect(price.getByRole('button', { name: /Acknowledge/ }).filter({ visible: true })).toHaveCount(0)
   await expect(price.getByTestId('chat-thread-card-reply')).toHaveCount(0)
   await expect(card(PRICE), 'the light row is there, under it').toHaveCount(2)

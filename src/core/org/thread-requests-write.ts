@@ -62,7 +62,7 @@ import { leftOpen } from './undecided.js';
 import { wasAnsweredThere, type TwinsEnd } from './answered-there.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import { bareAskNote } from './ask-words.js';
-import type { TurnWrite } from './turn-write-mark.js';
+import { joinedIds, type FiledIds, type TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
 import { waitsSaid } from './unnamed-answer.js';
 import { newestOfChain, requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
@@ -132,8 +132,8 @@ export interface WithRequestsOpts {
   twins?: TwinsEnd;
 }
 
-/** `next` with its numbers, replies and acts (see the header), the marks it leaves, the places of the lines' words it refused, and the threads it put an answer of the agent's on (`answered`: what `refused` says of those that wait there takes the place of what was told before). Pure. */
-export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequestsOpts): { file: ThreadsFile; marks: NumberMarks; refused: SaidRefusal[]; answered: string[] } {
+/** `next` with its numbers, replies and acts (see the header), the marks it leaves, the places of the lines' words it refused, and the threads it put an answer of the agent's on (`answered`: what `refused` says of those that wait there takes the place of what was told before), and the ids of the replies its turn's words are, by thread (`filed`). Pure. */
+export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequestsOpts): { file: ThreadsFile; marks: NumberMarks; refused: SaidRefusal[]; answered: string[]; filed: ReadonlyMap<string, FiledIds> } {
   const curThreads = new Map(cur.threads.map((t) => [t.id, t]));
   // Where each message was before the write, and where it is after, among the live threads (a closed
   // moved-away copy may share ids with a live thread: R3-5): a message that changed threads was moved
@@ -286,8 +286,18 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   // The Requests of each card this write left another, kept beside the older fields.
   const lineOf = (id: string): RecordsWrite['line'] => { const line = saidFor(o.said, id); return line && { kind: line.kind, ...(line.done ? { done: true } : {}), ...(placedLines.has(id) ? { reqs: line.reqs } : {}) }; };
   const earlier = recordsOf(cur.threads), seen = seenIn(cur.threads), goesOn = recordsGoOn(cur.threads, edits.map((e) => e.t)), kept = edits.map(({ t }) => { const was = curThreads.get(t.id); return was === t ? t : withRecords(t, { was, at: o.at, moves: !!o.move || !!o.acts, line: lineOf(t.id), ...(o.turn && !o.turn.op ? { turnEnd: o.turn.at } : {}), earlier, seen, goesOn }); });
-  if (!edits.some((e, i) => e.changed || kept[i] !== e.t)) return { file: next, marks, refused, answered };
-  return { file: { ...next, threads: kept }, marks, refused, answered };
+  const filed = new Map(live.filter((e) => e.changed || e.says.length || curThreads.get(e.t.id) !== e.t).map((e) => [e.t.id, filedOn(e, o.turn ?? null)] as const).filter(([, ids]) => ids.replies || ids.beside));
+  if (!edits.some((e, i) => e.changed || kept[i] !== e.t)) return { file: next, marks, refused, answered, filed };
+  return { file: { ...next, threads: kept }, marks, refused, answered, filed };
+}
+
+/** The replies on `e` that are the words of `turn`, by their ids: the line's own (Edit.says), and the others the turn filed there (`beside`), by its write key, or, where its end knew no row, by its session and very end. */
+function filedOn(e: Edit, turn: TurnWrite | null): FiledIds {
+  const write = turn?.row ?? turn?.call;
+  if (!turn) return {};
+  const all = e.keys().flatMap((key) => (e.head(key)?.replies() ?? []).map((r) => ({ key, r })));
+  const ids = (of: (x: (typeof all)[number]) => boolean): string[] => all.flatMap((x) => (x.r.id && of(x) ? [x.r.id] : []));
+  return joinedIds({ replies: ids(({ key, r }) => e.says.some((s) => (s.id ? s.id === r.id : s.key === key && s.name === r.name))) }, { beside: ids(({ r }) => (write ? r.write === write : r.sid === turn.sid && r.at === turn.at)) });
 }
 
 /** A number for each thread of `those` that has none, the oldest first; the marks the node's next numbers start at, past every one its threads hold. */

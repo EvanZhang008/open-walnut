@@ -13,6 +13,7 @@ import { CUT_MIN, norm, says, standsIn } from './thread-text-stands.js';
 import { requestKey, type ThreadReply } from './thread-requests.js';
 import { Edit, type HeadRef, type Msg } from './thread-requests-edit.js';
 import { moveReply } from './thread-requests-replies.js';
+import { withIdsOf } from './thread-message-fields.js';
 
 /** Why an answer cannot come off: the store's error code, its HTTP status and the words. */
 export interface AnswerOffRefusal { code: 'no_message' | 'bad_input' | 'he_has_it' | 'thread_closed'; status: number; message: string }
@@ -79,7 +80,8 @@ function comesOff(t: OrgThread, off: ReadonlySet<string>, by: string, at: string
     for (const r of its) {
       if (key === undefined) { head!.set({ replies: head!.replies().map((x) => (x.name === r.name ? { ...x, kind: 'update', noAnswer: true } : x)) }); continue; }
       const there = e.head(key)!;
-      if (there.replies().some((x) => there.home(x) === to && says(x.text, r.text))) { head!.drop((x) => x.name === r.name); continue; }
+      const same = there.replies().find((x) => there.home(x) === to && says(x.text, r.text));
+      if (same) { head!.drop((x) => x.name === r.name); there.set({ replies: there.replies().map((x) => (x.name === same.name ? withIdsOf(x, [r]) : x)) }); continue; }
       // Gone from its Request, its name is given to no other there.
       if (key !== own) head!.drop((x) => x.name === r.name);
       moveReply(e, { key: own, r }, key, { ...less(r, was[to]!.req!), placed: true }, to);

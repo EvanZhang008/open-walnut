@@ -436,7 +436,7 @@ describe('every message of a card has a status (2026-12-25)', () => {
     const word = (x: object) => { const each = eachOf(served(x, { 'rp-0b00000000a1': 'history' }), box, { text: NEW, at: at(-50) } as never); return eachWord(each.status!, each.ended) }
     expect(word(twice())).toBe('Asked again')
     expect(word(twice({ undecided: true, keptOpen: at(-5) }))).toBe('Asked again')
-    expect(word(twice({}, 'ask-other')), 'another question, in the same words').toBe('No longer asked')
+    expect(word(twice({}, 'ask-other')), 'another question, in the same words: the write that filed it ended this one').toBe('Replaced by a newer question')
   })
   it('the question that stands is asked by its own box, never as a message beside it', () => {
     expect(eachOf(served(t), box, { text: NEW, at: at(-10) } as never).status).toBeUndefined()

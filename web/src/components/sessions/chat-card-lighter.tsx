@@ -52,7 +52,7 @@ export interface LighterCard {
   /** A newer card of its thread stands below, or newer words on the thread's card. */
   newer: boolean;
   /** Where its Request is read from. */
-  of: CardWords;
+  of: CardWords & { /** Its words, and its row's time. */ words: string; at: string; replies?: readonly ReplyRef[] | undefined };
   /** Its words are still being written. */
   writing: boolean;
   merged: boolean;
@@ -95,8 +95,8 @@ export function lighterSaysOf(c: { greyed: ReactNode; said: Said | null; line: s
 
 export function LighterChatCard({ t, state, title, threadId, onOpen, newer, of, writing, merged, body, decision, foot }: LighterCard) {
   const rename = useWordsEdit<HTMLButtonElement>();
-  const { words, at, turnAt, replies, box, ask, asks } = of;
-  const request = useMemo(() => (t ? requestOfCard(t, { words, at, turnAt, replies, box, ask, asks }) : undefined), [t, words, at, turnAt, replies, box, ask, asks]);
+  const { words, at, replies, reply, box, ask, asks } = of;
+  const request = useMemo(() => (t ? requestOfCard(t, { reply, box, ask, asks }) : undefined), [t, reply, box, ask, asks]);
   // Drawn before its Request could be known: the line it takes on a narrow card is kept for it from here on.
   const [late] = useState(!!onOpen && (!t || writing) && !request);
   const about = request && requestTitle(request, title);

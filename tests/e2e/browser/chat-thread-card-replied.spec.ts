@@ -7,9 +7,9 @@
  * state of the tab. One reply holds a card of every kind, each with a reply of his under it, and three
  * cards with none:
  *
- *  - Herb spiral (ack), Seed tray (read), Rain barrel (replaced, with no later card of it in this chat:
+ *  - Herb spiral (ack), Seed tray (read), Rain barrel (updated, with no later card of it in this chat:
  *    a later card folds it to one row that asks nothing, chat-thread-card-older-fold.spec.ts), Pond
- *    (updated), Compost (kept), Mulch (missing), Leaf heap (light, working): each greyed whole with the
+ *    (updated), Compost (kept), Mulch (kept: its thread stored no such reply), Leaf heap (light, working): each greyed whole with the
  *    Threads list's word ("Replied"), no Acknowledge in sight, its Reply still live; a quiet line keeps
  *    its words.
  *  - Thyme (ack, nothing of his): its Acknowledge at full strength, not greyed.
@@ -78,10 +78,12 @@ const PARTS: Array<[string, string, string]> = [
   [T.mulch, W.mulch, 'answered'], [T.leaf, W.leaf, 'working'], [T.thyme, W.thyme, 'answered'], [T.shed, W.shed, 'working'], [T.order, W.order, 'waiting'],
 ]
 /** The cards he replied on, and the kind each is drawn as. */
-const REPLIED: Array<[string, string]> = [[T.herb, 'ack'], [T.seed, 'read'], [T.rain, 'replaced'], [T.pond, 'updated'], [T.compost, 'kept'], [T.mulch, 'missing'], [T.leaf, 'light']]
-const END = (id: string, state: string) => `<walnut-card thread="${id}" state="${state}" latest="Garden news"/>`
+const REPLIED: Array<[string, string]> = [[T.herb, 'ack'], [T.seed, 'read'], [T.rain, 'updated'], [T.pond, 'updated'], [T.compost, 'kept'], [T.mulch, 'kept'], [T.leaf, 'light']]
+/** The work goes on and the line says that it asks nothing of him: the light cards. */
+const NOTHING = new Set([T.leaf, T.shed, T.order])
+const END = (id: string, state: string) => `<walnut-card thread="${id}" state="${state}"${NOTHING.has(id) ? ' needs="nothing"' : ''} latest="Garden news"/>`
 const written = (parts: Array<[string, string, string]>) => parts.map(([id, words, state]) => [cardOpenLine(id), words, END(id, state)].join('\n')).join('\n\n')
-const replyRow = (parts: Array<[string, string, string]>, timestamp: string, msgId: string) => ({ role: 'assistant', text: parts.map(([, w]) => w).join('\n\n'), hidden: parts.map(([id, , state]) => `${cardOpenLine(id)}\n${END(id, state)}`).join('\n'), timestamp, msgId })
+const replyRow = (parts: Array<[string, string, string]>, timestamp: string, msgId: string) => ({ role: 'assistant', text: parts.map(([, w]) => w).join('\n\n'), hidden: parts.map(([id, , state]) => `${cardOpenLine(id)}\n${END(id, state)}`).join('\n'), timestamp, msgId, wrote: parts.map(([id]) => ({ id, turnAt: id === T.seed ? REPLY_AT : FILED_AT })) })
 const WRITTEN: Record<string, string> = { 'cd-1': written(PARTS) }
 const ROWS = [
   { role: 'user', text: ASK, timestamp: at(21), msgId: 'cd-u1' },
@@ -113,8 +115,8 @@ test.beforeAll(async ({ request }) => {
     { ...base(T.mulch, 'Mulch'), updatedAt: at(40), messages: [old('tm-00000000cd61'), his('tm-00000000cd62', 'is there bark left?')], reply: 'CD_MULCH0 The mulch was ordered.', replyAt: at(40) },
     { ...base(T.leaf, 'Leaf heap', 'working'), messages: [old('tm-00000000cd71'), his('tm-00000000cd72', 'leave the oak leaves aside')], reply: W.leaf, replyAt: FILED_AT },
     { ...base(T.thyme, 'Thyme'), messages: [old('tm-00000000cd81')], reply: W.thyme, replyAt: FILED_AT },
-    { ...base(T.shed, 'Potting shed', 'working'), messages: [old('tm-00000000cd91')], reply: W.shed, replyAt: FILED_AT },
-    { ...base(T.order, 'Seed order', 'waiting'), messages: [old('tm-00000000cda1')], reply: W.order, replyAt: FILED_AT },
+    { ...base(T.shed, 'Potting shed', 'working'), messages: [old('tm-00000000cd91')], reply: W.shed, replyAt: FILED_AT, entriesRead: { description: FILED_AT } },
+    { ...base(T.order, 'Seed order', 'waiting'), messages: [old('tm-00000000cda1')], reply: W.order, replyAt: FILED_AT, entriesRead: { description: FILED_AT } },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   writeLeadThreads(walnutHome, lead.task, threads)
@@ -207,7 +209,7 @@ async function repliedGreyed(hist: Locator): Promise<void> {
     if (await waits.count()) expect(await waits.evaluate(greenish, 'color'), `${kind}: grey wait line`).toBe(false)
   }
   // A quiet line keeps its words and link beside the label.
-  await expect(cardOf(hist, T.mulch).getByTestId('chat-thread-card-foot-line')).toContainText('Open thread')
+  await expect(cardOf(hist, T.pond).getByTestId('chat-thread-card-foot-line')).toContainText('Latest reply')
 }
 
 /** The cards with nothing of his: an answered one at full strength, the working-only ones grey with no label. */
@@ -273,7 +275,7 @@ test('at 390 px every replied card stays greyed with its word and its Reply insi
     })
     expect(out, `${id}: label or key outside the card`).toBe(0)
   }
-  for (const [id, kind] of [[T.herb, 'ack'], [T.mulch, 'missing'], [T.leaf, 'light']] as const) await shot(cardOf(hist, id), `replied-${kind}-390-light`)
+  for (const [id, kind] of [[T.herb, 'ack'], [T.mulch, 'kept'], [T.leaf, 'light']] as const) await shot(cardOf(hist, id), `replied-${kind}-390-light`)
   await shot(cardOf(hist, T.shed), 'working-390-light')
   await page.emulateMedia({ colorScheme: 'dark' })
   await shot(cardOf(hist, T.herb), 'replied-ack-390-dark')

@@ -78,7 +78,7 @@ import { reactionsOf } from './message-reactions';
 import { ChatCardPieces, useCardThreadIds, useChatCardPieces } from './chat-cards';
 import { useChatThreadRefs } from './ChatThreadRefs';
 import { ThreadInPlaceContext } from './thread-refs-context';
-import { rowThreadsOf } from './chat-thread-card-model';
+import { cardThreadsOf } from './chat-thread-card-model';
 import { answerTasks, type ReplyThread } from '@open-walnut/reply-thread';
 import { shortenFileAboutLine } from '@/utils/thread-tree';
 import { InjectedBannerRow } from './InjectedBannerRow';
@@ -1647,7 +1647,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   const plainReply = !isUser && !!bodyText && !searchAnswer && !useSegments;
   // Thread cards in the chat (experiment threads_chat_cards, chat-cards.tsx): the parts of the reply that answer threads as their cards.
   const cardPieces = useChatCardPieces(message, written, bodyText, plainReply && !laterPart);
-  const cardIds = useCardThreadIds(cardPieces, rowThreadsOf(message));
+  const cardIds = useCardThreadIds(cardPieces, cardThreadsOf(message));
   // Threads of other tasks the reply names, as reference cards under it; a thread link opens here (experiment threads_ref_cards).
   const refs = useChatThreadRefs({ role, text: bodyText, streaming: message.rawText !== undefined, lineThreads: useMemo(() => [message.thread ?? replyThread, ...(message.wrote ?? [])].filter((t) => !!t), [message.thread, message.wrote, replyThread]), cardIds, rowId: message.msgId ?? message.walnutMessageId, rowAt: timestamp, sessionId, contentRef });
   // Every hidden line not drawn in place goes after the words, once: the row is no plain reply
@@ -1799,7 +1799,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
             {shownUserText && <StableMarkdownBody text={showHintTagsAsTyped(shownUserText)} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} />}
           </>
         ) : cardPieces ? (
-          <ChatCardPieces pieces={cardPieces} msgId={message.msgId} rowAt={timestamp ?? ''} rowThreads={rowThreadsOf(message)} streaming={message.rawText !== undefined} md={{ cwd: sessionCwd, host: imageHost, inlineImages: imagesKnown }} />
+          <ChatCardPieces pieces={cardPieces} msgId={message.msgId} rowAt={timestamp ?? ''} rowThreads={cardThreadsOf(message)} streaming={message.rawText !== undefined} md={{ cwd: sessionCwd, host: imageHost, inlineImages: imagesKnown }} />
         ) : replyDrawnParts ? (
           // Hidden parts in place: the words drawn as the reply's words always are, the first under
           // the reply's own scope; marks where they were written; Walnut's own lines one closed line last.

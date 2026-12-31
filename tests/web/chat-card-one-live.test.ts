@@ -24,7 +24,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import * as fold from '../../web/src/components/sessions/chat-card-fold'
-import { cardAsksOf, cardFolds, foldsUnder, liveStandingOf, newerCardsOf, olderCardsOf, pressHolds, sameWords, type DrawnCard } from '../../web/src/components/sessions/chat-card-fold'
+import { cardAsksOf, cardFolds, foldsUnder, newerCardsOf, pressHolds, sameWords, type DrawnCard } from '../../web/src/components/sessions/chat-card-fold'
+import { saidKeysOf } from '../../web/src/components/sessions/chat-card-stored-reply'
 import { PRESS_MARK_SLACK_MS, partStandingOf, pressNames, pressUndoOf, type PartFoot, type PartStanding } from '../../web/src/components/sessions/chat-thread-card-model'
 import { HUMAN_BY, SEEN_UNDO_MS } from '../../src/core/org/card-seen'
 import { pressedReplies, withRepliesPressed } from '../../src/core/org/thread-press-replies'
@@ -64,19 +65,12 @@ const closed = (words: string) => ({ words, closed: true })
 interface Drawn { at: number; own: PartStanding | null; words: string; thread?: string; light?: boolean; done?: boolean; /** His own mark on this card (card-seen.ts), its Undo out of reach. */ mark?: boolean }
 /** As the card asks it: his mark on it, and no box of it open again since. */
 const ackedOf = (c: Pick<Drawn, 'mark'>, s: PartStanding | null) => s?.foot !== 'ack' && !!c.mark
-/** What each card of one chat draws, as chat-thread-card.tsx reads the store: oldest first, each standing from the cards above it. */
+/** What each card of one chat draws, as chat-thread-card.tsx reads the store: oldest first. */
 function chat(cards: Drawn[]) {
-  const order = cards.map((c, i) => ({ c, i })).sort((a, b) => a.c.at - b.c.at)
-  const put: DrawnCard[] = []
-  const standing = new Map<number, PartStanding | null>()
-  for (const { c, i } of order) {
-    const me = { thread: c.thread ?? T_ID, at: c.at }
-    const s = liveStandingOf(c.own, c.words, olderCardsOf(put, me))
-    standing.set(i, s)
-    put.push({ thread: me.thread, at: c.at, closed: c.done ?? true, words: c.words, standing: s })
-  }
-  return cards.map((c, i) => {
-    const s = standing.get(i) ?? null
+  const order = [...cards].sort((a, b) => a.at - b.at)
+  const put: DrawnCard[] = order.map((c) => ({ thread: c.thread ?? T_ID, at: c.at, closed: c.done ?? true, words: c.words }))
+  return cards.map((c) => {
+    const s = c.own
     const newer = newerCardsOf(put, { thread: c.thread ?? T_ID, at: c.at })
     const folded = cardFolds(foldsUnder({ ackedAt: ackedOf(c, s) ? at(24 * 60) : null, words: c.words }, newer, NOW), false)
     const asks = cardAsksOf(folded)
@@ -86,45 +80,32 @@ function chat(cards: Drawn[]) {
 }
 
 describe('1: a reply a Stop hook refused and its rewrite in the same turn (QA r8)', () => {
-  it('today, a summary box: each row finds the one box by its words, so both stand `ack` and stay; his Acknowledge on the first folds it', () => {
-    const t = thread([{ id: 'tm-00000000ce11', at: at(60), text: 'Plan the strawberry bed.', answer: { at: at(59), text: 'Started.' } }], { reply: WORDS, replyAt: END_AT })
-    const refused = partStandingOf(t, EMPTY, NOW, { at: REFUSED_AT, streaming: false }, closed(WORDS))
-    const rewrite = partStandingOf(t, EMPTY, NOW, { at: REWRITE_AT, streaming: false, turnAt: END_AT }, closed(WORDS))
-    expect(refused.foot).toBe('ack')
-    expect(rewrite.foot).toBe('ack')
-    expect(refused.answer?.box).toBe(rewrite.answer?.box)
-    const [a, b] = chat([{ at: Date.parse(REFUSED_AT), own: refused, words: WORDS }, { at: Date.parse(REWRITE_AT), own: rewrite, words: WORDS }])
-    expect([a!.folded, b!.folded]).toEqual([false, false])
-    expect(b!.standing?.answer?.ack).toEqual(rewrite.answer?.ack)
-    // One box: his press on either closes it for both, and only the one he pressed folds.
-    const read: PartStanding = { answer: { box: 'description', ack: null }, foot: 'read', how: 'acknowledged' }
-    const after = (pressed: number) => chat([REFUSED_AT, REWRITE_AT].map((x, i) => ({ at: Date.parse(x), own: read, words: WORDS, mark: i === pressed }))).map((c) => c.folded)
-    expect(after(0)).toEqual([true, false])
-    expect(after(1)).toEqual([false, false])
+  /** What the turn filed: one reply, which the store's mark names for its last row, and for the refused one above it (reply-thread-index.ts `within`). */
+  const FILED = 'rp-0000000000ce'
+  const asked = (acted?: object) => {
+    const t = thread([{ id: 'tm-00000000ce12', at: ASKED, text: 'Mulch the strawberries?' }]) as unknown as { messages: object[] }
+    const one = { ...t, messages: [{ ...t.messages[0], req: 1, round: 'A', replies: [{ id: FILED, name: 'A1', kind: 'answer', from: 'answer', at: END_AT, filedAt: END_AT, placed: true, text: WORDS, ...(acted ? { acted } : {}) }] }] }
+    return { ...one, status5: status5Of(one as never, NOW) } as unknown as OrgThread
+  }
+  const row = (rowAt: string) => ({ at: rowAt, streaming: false, turnAt: END_AT, replies: [FILED] })
+  const both = (t: OrgThread) => {
+    const below = saidKeysOf(t, row(REWRITE_AT))
+    return [partStandingOf(t, EMPTY, NOW, { ...row(REFUSED_AT), below }, closed(WORDS), true), partStandingOf(t, EMPTY, NOW, row(REWRITE_AT), closed(WORDS), true)] as const
+  }
+  const cardsOf = (t: OrgThread, pressed?: number) => both(t).map((own, i) => ({ at: Date.parse([REFUSED_AT, REWRITE_AT][i]!), own, words: WORDS, mark: i === pressed }))
+
+  it('one reply, two cards: the last one names it and has its Acknowledge, the one above follows it, and both stay', () => {
+    const [refused, rewrite] = both(asked())
+    expect(rewrite).toMatchObject({ foot: 'ack', of: FILED, answer: { ack: { id: '#1 A1' } } })
+    expect(refused).toMatchObject({ foot: 'kept', of: FILED, answer: null, said: { status: 'read' } })
+    expect(chat(cardsOf(asked())).map((c) => c.folded)).toEqual([false, false])
   })
 
-  it('today, an answer read from the first row: the first stands `ack`, the rewrite `updated` (the order QA saw inverted); the rewrite takes the box over', () => {
-    // The store files his message's answer once, at the refused row's own time, and stamps it after the turn.
-    const t = thread([{ id: 'tm-00000000ce12', at: ASKED, text: 'Mulch the strawberries?', answer: { at: REFUSED_AT, text: WORDS, filedAt: iso(Date.parse(END_AT) + 1_000) } }])
-    const refused = partStandingOf(t, EMPTY, NOW, { at: REFUSED_AT, streaming: false }, closed(WORDS))
-    const rewrite = partStandingOf(t, EMPTY, NOW, { at: REWRITE_AT, streaming: false, turnAt: END_AT }, closed(WORDS))
-    expect(refused.foot).toBe('ack')
-    // Found by neither time, and by its words only for an answer written at or after its own row: "Updated".
-    expect(rewrite.foot).toBe('updated')
-    expect(rewrite.answer).toBeNull()
-    const [a, b] = chat([{ at: Date.parse(REFUSED_AT), own: refused, words: WORDS }, { at: Date.parse(REWRITE_AT), own: rewrite, words: WORDS }])
-    expect(b!.standing).toBe(refused)
-    expect(b!.standing?.answer?.ack).toEqual({ id: 'tm-00000000ce12', at: REFUSED_AT })
-    expect([a!.folded, b!.folded]).toEqual([false, false])
-  })
-
-  it('words that differ never take another card\'s box; a card that found its own box keeps it', () => {
-    const own: PartStanding = { answer: null, foot: 'updated' }
-    const older: DrawnCard[] = [{ thread: T_ID, at: 1, closed: true, words: 'Water the beans first.', standing: { answer: { box: 'b1', ack: { id: 'b1', at: at(5) } }, foot: 'ack' } }]
-    expect(liveStandingOf(own, WORDS, older)).toBe(own)
-    const mine: PartStanding = { answer: { box: 'b2', ack: { id: 'b2', at: at(4) } }, foot: 'ack' }
-    expect(liveStandingOf(mine, 'Water the beans first.', older)).toBe(mine)
-    expect(liveStandingOf(null, WORDS, older)).toBeNull()
+  it('his Acknowledge greys both, and only a card he pressed himself folds', () => {
+    const read = asked({ at: at(5), how: 'ack' })
+    expect(both(read).map((s) => [s.foot, s.how])).toEqual([['read', 'acknowledged'], ['read', 'acknowledged']])
+    expect(chat(cardsOf(read, 0)).map((c) => c.folded)).toEqual([true, false])
+    expect(chat(cardsOf(read, 1)).map((c) => c.folded)).toEqual([false, false])
   })
 })
 
@@ -160,12 +141,12 @@ describe('1b: the refused reply\'s row in its turn, on a reload and live', () =>
 })
 
 describe('2: two cards of one thread from two replies, the older not greyed (QA WebKit r6, Chromium r10)', () => {
-  it('today, the newer reply\'s words in no box: the older box stays open (`ack`); other words he has not seen, so it stays a live card with its keys', () => {
+  it('today, nothing says which reply the newer card is: the older box stays open (`ack`); other words he has not seen, so it stays a live card with its keys', () => {
     const t = thread([{ id: 'tm-00000000ce13', at: ASKED, text: 'Mulch the strawberries?', answer: { at: REFUSED_AT, text: WORDS } }])
     const older = partStandingOf(t, EMPTY, NOW, { at: REFUSED_AT, streaming: false }, closed(WORDS))
     const newer = partStandingOf(t, EMPTY, NOW, { at: at(10), streaming: false }, closed(OTHER_WORDS))
     expect(older.foot).toBe('ack')
-    expect(newer.foot).toBe('missing')
+    expect(newer.foot).toBe('kept')
     const [a, b] = chat([{ at: Date.parse(REFUSED_AT), own: older, words: WORDS }, { at: Date.parse(at(10)), own: newer, words: OTHER_WORDS }])
     expect(a!.folded).toBe(false)
     expect(a!.standing?.answer?.ack).toEqual({ id: 'tm-00000000ce13', at: REFUSED_AT })
@@ -174,8 +155,8 @@ describe('2: two cards of one thread from two replies, the older not greyed (QA 
     expect(b!.standing).toBe(newer)
   })
 
-  it('the older box replaced or read, the newer card with other words: it stays where it is (2026-12-23)', () => {
-    for (const foot of ['replaced', 'read', 'updated', 'kept', 'missing'] as PartFoot[]) {
+  it('the older one updated since or read, the newer card with other words: it stays where it is', () => {
+    for (const foot of ['read', 'updated', 'kept'] as PartFoot[]) {
       const [a] = chat([{ at: 1, own: { answer: null, foot }, words: WORDS }, { at: 2, own: { answer: { box: 'b', ack: { id: 'b', at: at(1) } }, foot: 'ack' }, words: OTHER_WORDS }])
       expect(a!.folded, foot).toBe(false)
     }
@@ -183,10 +164,10 @@ describe('2: two cards of one thread from two replies, the older not greyed (QA 
 })
 
 describe('guard: in one chat, only a card he acknowledged folds, and only under its own words again, whatever made the two cards', () => {
-  const FOOTS: PartFoot[] = ['ack', 'read', 'replaced', 'updated', 'kept', 'missing']
+  const FOOTS: PartFoot[] = ['ack', 'read', 'updated', 'kept']
   const T0 = Date.parse(at(20))
   const T1 = Date.parse(at(10))
-  const st = (foot: PartFoot, box = 'b'): PartStanding => ({ answer: foot === 'updated' || foot === 'missing' ? null : { box, ack: foot === 'ack' ? { id: box, at: at(20) } : null }, foot })
+  const st = (foot: PartFoot, box = 'b'): PartStanding => ({ answer: foot === 'updated' ? null : { box, ack: foot === 'ack' ? { id: box, at: at(20) } : null }, foot })
   /** Every source of a chat card row a second card of the thread can come from, as the chat draws it. */
   const SOURCES: Record<string, (older: PartFoot, newer: PartFoot) => Drawn[]> = {
     'a rewrite in the same turn (Stop hook refused the first): the same words': (o, n) => [{ at: T0, own: st(o), words: WORDS }, { at: T0 + 5_000, own: st(n), words: WORDS }],
@@ -309,7 +290,7 @@ describe('3: his Acknowledge\'s Undo, on a reload or not, only for a press on th
 
   it('an older card he pressed, a newer card of its thread below: whole with its Undo while in reach, on a reload or not; folded after it (chat-thread-card-foot.spec.ts)', () => {
     // The newer card says the same again: by the fold rule alone the older would fold at once and lose its Undo.
-    const newer: DrawnCard[] = [{ thread: T_ID, at: NOW - 30_000, closed: true, words: WORDS, standing: { answer: null, foot: 'missing' } }]
+    const newer: DrawnCard[] = [{ thread: T_ID, at: NOW - 30_000, closed: true, words: WORDS }]
     const under = foldsUnder({ ackedAt: at(24 * 60), words: WORDS }, newer, NOW)
     expect(under).toBe(true)
     const press = { ack: { id: 'description', at: at(30) }, undoAt: PRESSED_AT }

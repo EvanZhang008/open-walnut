@@ -35,10 +35,14 @@ export interface ReplyThread {
    * An answer row's entry (`thread` or one of `wrote`) only, and only when it differs from the row's
    * own time: when its turn's write on this thread was filed (the turn mark placed on this row,
    * turn-wrote.ts; a reply's part is filed as the answer at that time, reply-part-answers.ts). The
-   * chat's card finds its answer by it (chat-thread-card-model.ts partAnswerOf). An older client ignores it.
+   * chat's card finds the reply of a row from before `replies` by it. An older client ignores it.
    * Compared with the answer's `at`, never ThreadAnswer.filedAt (the leader's write stamp, another time).
    */
   turnAt?: string;
+  /** An answer row's entry: the ids of the replies the turn's words were filed as there (TurnWrite.replies), so the chat's card finds its own. */
+  replies?: string[];
+  /** And of the turn's other answers there, each under another Request (TurnWrite.beside). */
+  beside?: string[];
 }
 
 /** A hint as a row carries it (hints/hint-format.ts CarriedHint). */

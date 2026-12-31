@@ -57,16 +57,17 @@ const OLD = 'OL_OLD Decide: move the rhubarb to the shady corner or leave it? I 
 const NEW = 'OL_NEW The rhubarb crowns are marked with canes, ready for the autumn move.'
 const end = (id: string) => `<walnut-card thread="${id}" state="needs" latest="A garden decision"/>`
 const written = (id: string, words: string) => [cardOpenLine(id), words, end(id)].join('\n')
-const replyRow = (id: string, words: string, timestamp: string, msgId: string) => ({ role: 'assistant', text: words, hidden: `${cardOpenLine(id)}\n${end(id)}`, timestamp, msgId })
+/** `filed`: when the turn filed its reply on the thread, as the history read serves it (ReplyThread.turnAt); a row said before its turn's last words has it as `within`. */
+const replyRow = (id: string, words: string, timestamp: string, msgId: string, filed = timestamp, as: 'wrote' | 'within' = 'wrote') => ({ role: 'assistant', text: words, hidden: `${cardOpenLine(id)}\n${end(id)}`, timestamp, msgId, [as]: [{ id, turnAt: filed }] })
 const ask = (text: string, timestamp: string, msgId: string) => ({ role: 'user', text: `${text} ${STAMP}`, timestamp, msgId })
 
 /** The Stop hook's note the CLI puts in after the reply it refused (reply-language-fixture.ts has the real shape). */
 const hookNote = (timestamp: string, msgId: string) => ({ role: 'user', injected: true, text: 'Stop hook feedback:\nOL_HOOK Name the bed you mean before you send.', timestamp, msgId })
 /** One turn: his ask, the reply a Stop hook refused, the hook's note, and its rewrite (no message of his between them). */
-const turnRows = (id: string, words: string, tag: string) => ({
+const turnRows = (id: string, words: string, tag: string, filed: string) => ({
   rows: [
-    ask(`OL_ASK_${tag}`, after(REFUSED_AT, -2_000), `ol-${tag}-u`), replyRow(id, words, REFUSED_AT, `ol-${tag}-1`),
-    hookNote(after(REFUSED_AT, 1_000), `ol-${tag}-h`), replyRow(id, words, REWRITE_AT, `ol-${tag}-2`),
+    ask(`OL_ASK_${tag}`, after(REFUSED_AT, -2_000), `ol-${tag}-u`), replyRow(id, words, REFUSED_AT, `ol-${tag}-1`, filed, 'within'),
+    hookNote(after(REFUSED_AT, 1_000), `ol-${tag}-h`), replyRow(id, words, REWRITE_AT, `ol-${tag}-2`, filed),
   ],
   written: { [`ol-${tag}-1`]: written(id, words), [`ol-${tag}-2`]: written(id, words) } as Record<string, string>,
 })
@@ -196,7 +197,7 @@ async function refusedAndRewrite(hist: Locator, id: string, words: string, refus
 
 test('a reply a Stop hook refused and its rewrite, filed as the summary: his Acknowledge greys both and keeps its Undo through a reload; the Undo brings both back', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  const { rows, written: raw } = turnRows(T_SUM, SUM, 'SUM')
+  const { rows, written: raw } = turnRows(T_SUM, SUM, 'SUM', END_AT)
   const { hist, errors } = await openChat(page, rows, raw, 'OL_ASK_SUM')
   const { older, newer } = await refusedAndRewrite(hist, T_SUM, SUM, 'ol-SUM-1')
   await shot(page, hist.locator('.session-msg', { hasText: 'OL_SUM' }).last(), 'refused-rewrite-summary')
@@ -228,10 +229,10 @@ test('a reply a Stop hook refused and its rewrite, filed as the summary: his Ack
 
 test('a refused reply and its rewrite, filed as the answer at the refused row\'s time: the rewrite takes the box over (the order QA saw inverted)', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 })
-  const { rows, written: raw } = turnRows(T_ANS, ANS, 'ANS')
+  const { rows, written: raw } = turnRows(T_ANS, ANS, 'ANS', REFUSED_AT)
   const { hist, errors } = await openChat(page, rows, raw, 'OL_ASK_ANS')
   const { newer } = await refusedAndRewrite(hist, T_ANS, ANS, 'ol-ANS-1')
-  // The rewrite's own standing was "updated"; it took over the older card's box with the very same words.
+  // Both rows are of the one turn that filed the answer, so the rewrite's key is that answer's own.
   await expect(newer.getByTestId('chat-thread-card-ack')).not.toHaveAttribute('data-seen-mark', /.*/)
   await shot(page, hist.locator('.session-msg', { hasText: 'OL_ANS' }).last(), 'refused-rewrite-answer')
   expect(errors).toEqual([])
@@ -244,7 +245,7 @@ test('two replies in two turns, the older box still open with other words: both 
   await expect(cards).toHaveCount(2, { timeout: 30_000 })
   const older = cards.first(), newer = cards.nth(1)
   await expect(older).toHaveAttribute('data-foot', 'ack', { timeout: 30_000 })
-  await expect(newer).toHaveAttribute('data-foot', 'missing')
+  await expect(newer).toHaveAttribute('data-foot', 'kept')
   for (const c of [older, newer]) {
     await expect(c).not.toHaveAttribute('data-folded', /.+/)
     await expect(c.getByTestId('chat-thread-card-ack')).toBeVisible()

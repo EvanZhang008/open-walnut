@@ -58,13 +58,15 @@ const answered = (id: string) => `<walnut-card thread="${id}" state="answered" l
 const parts = (again: boolean): Array<[string, string, string]> => [
   [T_READ, WORDS[T_READ]!, answered(T_READ)], [T_NEW, WORDS[T_NEW]!, answered(T_NEW)], [T_ASK, again ? ASK_AGAIN : ASK_OLD, needs(T_ASK, again ? ' decision="same"' : '')],
 ]
-const replyRow = (of: Array<[string, string, string]>, timestamp: string, msgId: string) => ({ role: 'assistant', text: of.map(([, w]) => w).join('\n\n'), hidden: of.map(([id, , end]) => `${cardOpenLine(id)}\n${end}`).join('\n'), timestamp, msgId })
+/** The second turn's end. The same words said twice are one stored reply, which both rows lead to; the first asking has a time of its own. */
+const FILED = after(NEW_AT, 1_300)
+const replyRow = (of: Array<[string, string, string]>, timestamp: string, msgId: string, filed?: (id: string) => string) => ({ role: 'assistant', text: of.map(([, w]) => w).join('\n\n'), hidden: of.map(([id, , end]) => `${cardOpenLine(id)}\n${end}`).join('\n'), timestamp, msgId, ...(filed ? { wrote: of.map(([id]) => ({ id, turnAt: filed(id) })) } : {}) })
 const written = (of: Array<[string, string, string]>) => of.map(([id, w, end]) => [cardOpenLine(id), w, end].join('\n')).join('\n\n')
 const ROWS = [
   { role: 'user', text: ASK, timestamp: after(OLD_AT, -2_000), msgId: 'cg-u1' },
-  replyRow(parts(false), OLD_AT, 'cg-1'),
+  replyRow(parts(false), OLD_AT, 'cg-1', (id) => (id === T_ASK ? after(OLD_AT, 1_300) : FILED)),
   { role: 'user', text: `CG_ASK2 the valve? ${STAMP}`, timestamp: after(NEW_AT, -2_000), msgId: 'cg-u2' },
-  replyRow(parts(true), NEW_AT, 'cg-2'),
+  replyRow(parts(true), NEW_AT, 'cg-2', () => FILED),
 ]
 const WRITTEN: Record<string, string> = { 'cg-1': written(parts(false)), 'cg-2': written(parts(true)) }
 
@@ -79,7 +81,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
   releaseServer = await holdServerFlags(request, walnutHome, { threads_layers: true, threads_ack_stays: true })
-  const filed = after(NEW_AT, 1_300)
+  const filed = FILED
   const base = (id: string, title: string) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', createdAt: at(60), updatedAt: filed, by: 'agent',
     messages: [{ id: `tm-${id.slice(3)}`, at: at(60), text: 'Plan the watering for the new bed.', via: 'chat', sid: MOCK_SESSION_ID, readAt: at(58), answer: { at: at(59), text: 'Started.', part: true, sid: MOCK_SESSION_ID } }] })
   const threads = [

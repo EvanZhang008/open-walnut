@@ -2,8 +2,8 @@
  * The quiet foot line of a chat thread card with nothing to press and nothing read (chat-thread-card.tsx;
  * its look per standing: chat-thread-card-model.ts PART_FOOTS). One line in the box foot's own look
  * (org-thread-entry-meta, its words in the time line's quiet class), its link a plain inline link, as
- * the card's title is: "Updated · Latest reply" when newer words replaced these, the thread's state
- * word when its box is on the card with no key, "Not on the card · Open thread" when no box holds them.
+ * the card's title is: "Updated · Latest reply" when newer words replaced these, else the thread's
+ * state word (its reply has no key here, or nothing says which reply it is).
  * While the card is white, its Acknowledge (the card's seen mark: chat-thread-card-grey.ts SEEN_BY)
  * stands after the Reply key, as in the Threads list; once greyed, the label stands there instead, one key
  * tall. The keys' seat keeps from the start the room its widest label takes ("Acknowledged" with its Undo:
