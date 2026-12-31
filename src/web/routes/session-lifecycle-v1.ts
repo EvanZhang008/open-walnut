@@ -546,7 +546,7 @@ sessionLifecycleV1Router.post('/sessions/:id/interrupt', async (req: Request, re
       // While this companion leads the session's host, that host ends the turn; one too old for it: the Mac, as before.
       const lead = await (await import('./session-stop-v1.js')).leadHostOf(sessionId)
       if (lead?.control.takesActs(lead.target)) {
-        const a = await lead.control.interrupt(lead.target, keepsStopped(routeStopper(req)))
+        const a = await lead.control.interrupt(lead.target, keepsStopped(routeStopper(req)), req.headers['x-walnut-op-id'])
         if (a.status === 503 && (a.body.error as { code?: unknown } | undefined)?.code === 'stop_pending') {
           await (await import('./session-stop-v1.js')).sendInterruptPending(res, sessionId)
           return

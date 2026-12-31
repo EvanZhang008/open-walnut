@@ -186,7 +186,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
           : route.kind === 'operated'
           ? asRelay(await ops.interruptViaHost(route.t, 'walnut', INTERRUPT_RELAY_TIMEOUT_MS))
           : lead?.control.takesActs(lead.target)
-          ? asRelay(await lead.control.interrupt(lead.target, false))
+          ? asRelay(await lead.control.interrupt(lead.target, false, req.headers['x-walnut-op-id']))
           : await (await import('./v1-control-relay.js')).callPrimaryControl('interrupt', sessionId, { person: false }, INTERRUPT_RELAY_TIMEOUT_MS)
         if (!stopped.ok) {
           const f = stopped.failure

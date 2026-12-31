@@ -20,7 +20,7 @@
  * Code's: the caller relays to the Mac as before.
  */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { ProjectedSession, SessionProjection } from '../session-projection.js'
 
 export interface HostControlAnswer { status: number; body: Record<string, unknown> }
@@ -52,6 +52,16 @@ const MAX_ANSWER_PICTURES = 5
 
 function answer(status: number, code: string, message: string): HostControlAnswer {
   return { status, body: { error: { code, message } } }
+}
+
+/**
+ * The id the host knows a press by. A client that names its action (`x-walnut-op-id`) gives the same one
+ * when it asks again after a lost answer, so the host makes it once; without one, each call is a press.
+ */
+function actIdOf(opId: unknown, ...of: string[]): string {
+  if (typeof opId !== 'string' || !opId) return randomUUID()
+  const h = createHash('sha256').update([opId, ...of].join('\n')).digest('hex')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`
 }
 
 /** How a host's refusal reads to the phone: the Mac's own codes where it has one. */
@@ -224,17 +234,17 @@ export function createHostSessionControl(deps: HostControlDeps) {
    * shape as the Mac's. `person`: his Stop, after which the session waits for his next word; false: it
    * makes room for the message that follows, and what waits in the CLI keeps its place.
    */
-  function interrupt(t: LeadHost, person: boolean): Promise<HostControlAnswer> {
+  function interrupt(t: LeadHost, person: boolean, opId?: unknown): Promise<HostControlAnswer> {
     const key = `${t.row.id}\n${person}`
     const out = interrupting.get(key)
     if (out) return out
-    const mine = interruptOnce(t, person).finally(() => { interrupting.delete(key) })
+    const mine = interruptOnce(t, person, opId).finally(() => { interrupting.delete(key) })
     interrupting.set(key, mine)
     return mine
   }
 
-  async function interruptOnce(t: LeadHost, person: boolean): Promise<HostControlAnswer> {
-    const r = await control(t, 'interrupt', { actId: randomUUID(), requestedAt: new Date().toISOString(), ...(person ? { person: true } : {}) })
+  async function interruptOnce(t: LeadHost, person: boolean, opId: unknown): Promise<HostControlAnswer> {
+    const r = await control(t, 'interrupt', { actId: actIdOf(opId, 'interrupt', t.row.id), requestedAt: new Date().toISOString(), ...(person ? { person: true } : {}) })
     if (!r.ok) return r.answer
     const name = t.row.host_label || t.host
     if (r.reply.wasRunning !== true && r.reply.leftRunning === true && person) {
@@ -249,9 +259,9 @@ export function createHostSessionControl(deps: HostControlDeps) {
   }
 
   /** A message the Mac still queues for the session: gone, or in new words, before the Mac can send it. */
-  async function queue(t: LeadHost, messageId: string, change: { remove: true } | { text: string }): Promise<HostControlAnswer> {
+  async function queue(t: LeadHost, messageId: string, change: { remove: true } | { text: string }, opId?: unknown): Promise<HostControlAnswer> {
     const r = await control(t, 'queue', {
-      actId: randomUUID(), requestedAt: new Date().toISOString(), messageId,
+      actId: actIdOf(opId, 'queue', t.row.id, messageId), requestedAt: new Date().toISOString(), messageId,
       ...('text' in change ? { change: 'edit', text: change.text } : { change: 'remove' }),
     })
     if (r.ok) return { status: 200, body: { ok: true, viaCompanion: true } }
