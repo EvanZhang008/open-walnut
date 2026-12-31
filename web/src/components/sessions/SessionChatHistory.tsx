@@ -463,7 +463,7 @@ interface SessionChatHistoryProps {
   onDeliveryWaiting?: (messageIds: string[]) => void;
   onEditQueued?: (queueId: string, newText: string) => void;
   onDeleteQueued?: (queueId: string) => void;
-  onAgentQueued?: (msg: { queueId: string; text: string; enqueuedAt?: string; sentBy?: 'person' | 'agent'; queuedText?: string; heldReason?: string; heldRetryAt?: string }) => void;
+  onAgentQueued?: (msg: { queueId: string; text: string; enqueuedAt?: string; sentBy?: 'person' | 'agent'; queuedText?: string; asSent?: string; heldReason?: string; heldRetryAt?: string }) => void;
   onRetryFailed?: (queueId: string) => void;
   onDismissFailed?: (queueId: string) => void;
   /** A row that failed because the session's folder is gone offers to continue in a new
@@ -1677,7 +1677,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // request): history hides those lines on purpose, so minting a "You" bubble for one
   // would paint a raw machine prompt into the timeline that nothing later removes.
   useEvent('session:message-queued', (data) => {
-    const d = data as { sessionId?: string; messageId?: string; message?: string; source?: string; enqueuedAt?: string; sentBy?: 'person' | 'agent'; queuedText?: string; heldReason?: string; heldRetryAt?: string };
+    const d = data as { sessionId?: string; messageId?: string; message?: string; source?: string; enqueuedAt?: string; sentBy?: 'person' | 'agent'; queuedText?: string; asSent?: string; heldReason?: string; heldRetryAt?: string };
     const plumbing = d.source === 'ui' || (d.source ?? '').startsWith('side-thread-');
     if (d.sessionId === sessionId && !plumbing && d.messageId && d.message) {
       onAgentQueued?.({
@@ -1685,6 +1685,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         ...(d.enqueuedAt ? { enqueuedAt: d.enqueuedAt } : {}),
         ...(d.sentBy === 'person' || d.sentBy === 'agent' ? { sentBy: d.sentBy } : {}),
         ...(typeof d.queuedText === 'string' ? { queuedText: d.queuedText } : {}),
+        ...(typeof d.asSent === 'string' ? { asSent: d.asSent } : {}),
         // Held for the session's next wake (sessions/cold-hold.ts): the bubble says so at once, as a reload does.
         ...(typeof d.heldReason === 'string' ? { heldReason: d.heldReason, ...(typeof d.heldRetryAt === 'string' ? { heldRetryAt: d.heldRetryAt } : {}) } : {}),
       });

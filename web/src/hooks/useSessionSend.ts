@@ -101,7 +101,7 @@ interface UseSessionSendReturn {
   handleDeliveryWaiting: (messageIds: string[]) => void;
   handleEditQueued: (sessionId: string, queueId: string, newText: string) => void;
   handleDeleteQueued: (sessionId: string, queueId: string) => void;
-  addExternalQueued: (msg: { queueId: string; text: string; enqueuedAt?: string; sentBy?: 'person' | 'agent'; queuedText?: string; heldReason?: string; heldRetryAt?: string }) => void;
+  addExternalQueued: (msg: { queueId: string; text: string; enqueuedAt?: string; sentBy?: 'person' | 'agent'; queuedText?: string; asSent?: string; heldReason?: string; heldRetryAt?: string }) => void;
   /** History shows these rows: a bubble whose uuid one carries was delivered (a send whose acknowledgement was lost). */
   settleShownInHistory: (rows: ReadonlyArray<RowWithSendUuids & { text: string }>) => void;
   clearOptimistic: () => void;
@@ -975,10 +975,10 @@ export function useSessionSend(activeSessionId: string | null, options?: {
   // Handle messages queued externally (e.g. by the agent via send_to_session)
   // These arrive via bus event after the server has already enqueued the message,
   // so we go straight to 'received' (shows "Queued" badge immediately).
-  const addExternalQueued = useCallback((msg: { queueId: string; text: string; enqueuedAt?: string; sentBy?: 'person' | 'agent'; queuedText?: string; heldReason?: string; heldRetryAt?: string }) => {
+  const addExternalQueued = useCallback((msg: { queueId: string; text: string; enqueuedAt?: string; sentBy?: 'person' | 'agent'; queuedText?: string; asSent?: string; heldReason?: string; heldRetryAt?: string }) => {
     // An agent's row as the queue stores it (a peer's note in its envelope):
     // shown as a reload shows it (queuedRowText), so it folds as the card it is.
-    const shown = msg.queuedText !== undefined ? queuedRowText(msg.queuedText) : { text: msg.text };
+    const shown = msg.queuedText !== undefined || msg.asSent !== undefined ? queuedRowText(msg.queuedText ?? msg.text, msg.asSent) : { text: msg.text };
     setOptimisticMsgs(prev => {
       // Dedup: skip if this queueId already exists (guard against double-delivery)
       if (prev.some(m => m.queueId === msg.queueId)) return prev;

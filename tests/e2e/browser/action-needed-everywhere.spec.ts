@@ -652,6 +652,9 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
         if (how === 'press') await options.filter({ hasText: 'Sign it' }).click()
         else { const field = card.locator('textarea').locator('visible=true').first(); await field.fill('Sign half of it'); await field.press('Enter') }
         await expect(options).toHaveCount(0, { timeout: 60_000 })
+        // In the chat it stands as what he picked or typed, waiting to be read.
+        await expect(pane.getByText(how === 'press' ? 'Sign it' : 'Sign half of it', { exact: true }).locator('visible=true').last()).toBeVisible()
+        await expect(pane.getByText('[Letter reply]')).toHaveCount(0)
         await page.screenshot({ path: test.info().outputPath(`letter-${how}-${on ? 'on' : 'off'}-answered-${width}.png`) })
         await stops(pane)
         // At once, not when the minute of the answer he gave is over.

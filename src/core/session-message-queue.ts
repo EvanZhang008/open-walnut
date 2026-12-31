@@ -826,6 +826,8 @@ export async function sendMessageToSession(
       // is its bare text), and the panel shows and folds the card it will become.
       ...(msg.sentBy === 'agent' && msg.message !== message ? { queuedText: msg.message } : {}),
       ...(msg.sentBy !== 'agent' && msg.message !== message ? { rowText: msg.message } : {}),
+      // His own words where `message` is Walnut's text around them (an answer to a letter, a Board choice): what his bubble shows.
+      ...(opts?.words !== undefined && msg.asSent !== undefined ? { asSent: msg.asSent } : {}),
       // The send's user line: the proof the row is that send's when its answer is lost (web api/session-send.ts).
       ...(msg.userUuid ? { userUuid: msg.userUuid } : {}),
       enqueuedAt: msg.enqueuedAt,

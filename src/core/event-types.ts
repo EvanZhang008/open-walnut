@@ -637,6 +637,8 @@ export interface SessionMessageQueuedEvent {
    *  it carried): what reached the session, read by the context recovery to resend it whole
    *  (sessions/context-full-recovery.ts). The panel ignores it. */
   rowText?: string;
+  /** A person's own words where `message` is Walnut's text around them (QueuedMessage.asSent): what the panel's bubble shows. */
+  asSent?: string;
   /** The user-line uuid the send named (QueuedMessage.userUuid): a client whose send answer
    *  was lost knows by it that the server kept the message (web api/session-send.ts). */
   userUuid?: string;
