@@ -46,6 +46,13 @@ export function subscribeModalOverlays(cb: () => void): () => void {
 export function modalOverlayCount(): number {
   return openModalClosers.size;
 }
+/**
+ * A dialog or a viewer is open over `el` (one that `el` itself stands in does not count; one whose
+ * panel is not known yet does). What opens in `el` now would open out of sight, under it.
+ */
+export function modalCovers(el: Element | null): boolean {
+  return [...openModalClosers].some((closer) => !(el && closer.panel?.()?.contains(el)));
+}
 function tellModalOverlays(): void {
   for (const l of [...modalListeners]) l();
 }

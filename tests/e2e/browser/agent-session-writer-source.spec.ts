@@ -27,7 +27,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { test, expect, type Locator, type Page, type Request, type Route } from '@playwright/test'
-import { AGENT_TEXT_BASE as base, click, closeFile, expectNoMachineChoice, openApp, openTaskSession, showPointer, tabTo, taskWithReply } from './agent-text-entry-helpers'
+import { FILE_VIEW, AGENT_TEXT_BASE as base, click, closeFile, expectNoMachineChoice, openApp, openTaskSession, showPointer, tabTo, taskWithReply } from './agent-text-entry-helpers'
 import { CONT_ASK, addEarlierAsks, openAsk } from './ask-chat-earlier-helpers'
 import { EARLIER_CONT_SESSION } from './chat-earlier-fixture'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -214,13 +214,13 @@ const docLink = (scope: Locator) => scope.locator(`a.file-link[data-file-path="$
 const pictures = (scope: Locator) => scope.locator('img[src*="local-image"]')
 
 async function expectRemoteText(page: Page): Promise<void> {
-  const viewer = page.locator('.file-viewer-overlay')
+  const viewer = page.locator(FILE_VIEW)
   await expect(viewer.locator('.cm-content')).toContainText('Remote line two from fixture-remote', { timeout: 30_000 })
   await expect(viewer.locator('.cm-content')).not.toContainText('Primary')
 }
 
 /** `viewer`: where the file opens, the overlay unless the panel shows it beside the chat. */
-async function expectPrimaryText(page: Page, viewer: Locator = page.locator('.file-viewer-overlay')): Promise<void> {
+async function expectPrimaryText(page: Page, viewer: Locator = page.locator(FILE_VIEW)): Promise<void> {
   await expect(viewer.locator('.cm-content')).toContainText('Primary line two', { timeout: 30_000 })
   await expect(viewer.locator('.cm-content')).not.toContainText('Remote')
 }
@@ -239,8 +239,7 @@ async function pressUnknownWriter(page: Page, link: Locator): Promise<void> {
   expect(locates.length, 'the press asked every machine').toBeGreaterThan(0)
   expect(locates.every((t) => t.anywhere && !t.named), 'anywhere, no machine named').toBe(true)
   expect(net.remote().slice(before.remote), 'the remote host was not asked for it').toEqual([])
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await closeFile(page)
 }
 
 /** Every picture in `scope` loaded, from the remote host only. */
@@ -298,7 +297,7 @@ test('(1) a remote peer\'s note opens and draws on its saved host; a sender Waln
   await page.keyboard.press('Enter')
   await expectRemoteText(page)
   await page.keyboard.press('Escape')
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   expect(net.primary('file-content'), 'nothing of the remote note was read on this machine').toEqual([])
 
   // Claude Code's own delivery names no session and no host: no picture, and a press asks every machine.
@@ -453,7 +452,7 @@ test('(7) a press whose writer lookup is still out opens nothing once the card i
   await expect(card).toHaveAttribute('data-folded', 'true')
   net.gate.release()
   await settle(page)
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   expect(net.reads(), 'no file was read on either host').toEqual([])
 })
 
@@ -515,6 +514,7 @@ test('(9) a plan inherited from a remote writer draws nothing from this machine 
   await expect(popover.locator('img[src*="local-image"]:not([src*="host="])'), 'the popover drew no picture from this machine').toHaveCount(0)
   await click(page, docLink(popover))
   await expectRemoteText(page)
+  await expect(page.locator('.plan-popup-overlay'), 'the popup gives way: the file is not under it').toHaveCount(0)
   expect(net.primary('file-content'), 'nothing of the inherited plan was read on this machine').toEqual([])
 })
 

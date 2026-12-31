@@ -16,7 +16,7 @@ export function AnywhereFileViewer() {
   useEffect(() => {
     const onOpen = (e: Event) => {
       const detail = (e as CustomEvent<OpenFileRequest>).detail;
-      if (!detail?.path) return;
+      if (!detail?.path || detail.beside) return;
       log.info('file-open', 'path opened in the app viewer', { path: detail.path, host: detail.host ?? 'local' });
       setReq({ ...detail });
       setGeneration((n) => n + 1);

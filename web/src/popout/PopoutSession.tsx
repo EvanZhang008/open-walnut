@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSearchParamsNow } from '@/hooks/useSearchParamsNow';
 import { SessionPanel } from '@/components/sessions/SessionPanel';
@@ -22,6 +22,7 @@ import { sessionRecordTitle } from '@/stores/entity-label-store';
 import { useLabelReader } from '@/hooks/useEntityLabels';
 import type { SessionRecord } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
+import type { OpenFileRequest } from '@/utils/open-anywhere';
 import { openPopout, openTaskInApp, popoutPath } from './openPopout';
 import './popout-session.css';
 import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
@@ -59,11 +60,35 @@ function PopoutSessionTitle({ id }: { id: string }) {
   return null;
 }
 
+const FILE_PARAMS = ['file', 'fileHost', 'line', 'endLine'] as const;
+
+function fileInAddress(params: URLSearchParams): OpenFileRequest | undefined {
+  const [path, host, line, endLine] = FILE_PARAMS.map((k) => params.get(k) ?? '');
+  if (!path) return undefined;
+  return {
+    path,
+    ...(host && host !== '__local__' ? { host } : {}),
+    ...(Number(line) > 0 ? { line: Number(line) } : {}), ...(Number(endLine) > 0 ? { endLine: Number(endLine) } : {}),
+  };
+}
+
 function PopoutSessionPanel() {
   const keptChat = useKeptChatScrollers();
   const [params, setParams] = useSearchParamsNow();
   const navigate = useNavigate();
   const id = params.get('id') ?? '';
+  // Opened for a file of this chat (a task shown on a Board): the file, with the chat beside it. Once:
+  // it leaves the address, so a reload or a session that replaces this one shows the panel as it was left.
+  const [initialFile] = useState(() => fileInAddress(params));
+  useEffect(() => {
+    if (!initialFile) return;
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      for (const k of FILE_PARAMS) next.delete(k);
+      return next;
+    }, { replace: true });
+  }, [initialFile, setParams]);
+  const fileShownIn = useRef(id);
   const [fork, setFork] = useState<DraftColumn | null>(null);
   const [forking, setForking] = useState(false);
   const { notify } = useNotificationActions();
@@ -113,6 +138,7 @@ function PopoutSessionPanel() {
       key={keptChatKey(keptChat, id)}
       sessionId={id}
       viewPlace="popout"
+      {...(initialFile && fileShownIn.current === id ? { initialFile } : {})}
       embedded
       onClose={() => window.close()}
       onSessionClick={sessionId => openPopout('session', { id: sessionId })}

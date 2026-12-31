@@ -1,7 +1,7 @@
 import { countRender, countRenderOf } from '@/utils/render-count';
 import { LoadingState } from '@/components/common/EmptyState';
 import { useCoalescedRefresh } from '@/hooks/useCoalescedRefresh';
-import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { modalCovers, useModalOverlay } from '@/hooks/useModalOverlay';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { useShownReadLane } from '@/hooks/useShownReadLane';
 import { sameJson } from '@/utils/same-json';
@@ -204,6 +204,8 @@ import { engineCaps } from '@/utils/engine-capabilities';
 import { EngineSwitchLine, useEngineSwitchPick } from './EngineSwitch';
 import type { SessionEffort } from '@open-walnut/core';
 import { minimizeHandler } from './panel-minimize';
+import { FileOpenHostContext, markFileOpenHost, type FileOpenHost } from '@/utils/file-open-host';
+import type { OpenFileRequest } from '@/utils/open-anywhere';
 import { taskNeedsAction, taskUserState } from '@/utils/session-status';
 import { nextSessionControlValue, SessionControlPills, sessionModeLabel } from './SessionControlPills';
 import { PermissionModeMenu } from './PermissionModeMenu';
@@ -444,8 +446,9 @@ interface SessionPanelProps {
   /**
    * Rendered inside another surface (an Org node's card). A nested column has no split and no
    * fullscreen of its own: the view chips, expand and popout are hidden, a view
-   * request opens the task in its own column, a file opens in a new tab, and
-   * the × means Back (onClose).
+   * request opens the task in its own column, a file opens in a new tab beside this
+   * session's chat (a subagent's pane: beside the chat it is drawn in), and the × means
+   * Back (onClose).
    */
   inset?: boolean;
   /**
@@ -464,6 +467,11 @@ interface SessionPanelProps {
    *  this session's letter (the Org page's Answer). Unlike the window-wide deep link, no other panel
    *  of the session hears it (a hidden Home column would go fullscreen over the page). */
   inboxRequest?: number;
+  /** The host's own way to put a file beside this chat (its Threads, Brief and Board stand next to the
+   *  panel, not in it): filled with the panel's opener while it is mounted. */
+  fileHostRef?: MutableRefObject<FileOpenHost | null>;
+  /** A file to show beside the chat once, as the panel's session is known (a pop-out opened for it). */
+  initialFile?: OpenFileRequest;
   /** Whether this panel is locked — pinned to the rightmost region, not evicted by new sessions. */
   locked?: boolean;
   /** Toggle the lock state. Parent re-orders slots so locked panels sit on the right. */
@@ -597,7 +605,7 @@ type RecordRead = { sid: string; state: 'reading' | 'read' | 'failed' };
 /** The standing held when the one set says the same of the same session. */
 const sameRecordReadKept = (held: RecordRead, next: RecordRead): RecordRead => (held.sid === next.sid && held.state === next.state ? held : next);
 
-const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, viewPlace, onClose, onRestoredGone, embedded, inset, headerLeading, focusComposer, inboxRequest, locked, onToggleLock, onMinimize, onTaskCompleted, onLocateTask, onOpenTaskDetail, onSessionClick, onSessionReplaced: onSessionReplacedProp, onOpenForkDraft, phoneLayer, phoneDeepLinkBaseUrl, phoneHostSlot, headerSlot, onHostBoard, headerPillsInMenu = false, plainChat, composerPill, composerBar, emptyHistory, threadsBeside = false, onHistoryShown }: SessionPanelProps & { keptChain?: KeptPanel | null }) {
+const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, viewPlace, onClose, onRestoredGone, embedded, inset, headerLeading, focusComposer, inboxRequest, locked, onToggleLock, onMinimize, onTaskCompleted, onLocateTask, onOpenTaskDetail, onSessionClick, onSessionReplaced: onSessionReplacedProp, onOpenForkDraft, phoneLayer, phoneDeepLinkBaseUrl, phoneHostSlot, headerSlot, onHostBoard, headerPillsInMenu = false, plainChat, composerPill, composerBar, emptyHistory, threadsBeside = false, onHistoryShown, fileHostRef, initialFile }: SessionPanelProps & { keptChain?: KeptPanel | null }) {
   countRender('SessionPanelBody');
   // And by host (`SessionPanelBody@org-node`): a spec can tell the Org node's chat from Home's;
   // and by the chat it shows (`SessionPanelBody@home-column/<session>`): one column from the next.
@@ -2207,23 +2215,34 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // `endLine`: the last line of a range reference (`x.go:31-34`), flashed with `line`.
   // The path is looked up first (useClickedPathOpener): a session on one host often
   // names a file on another, which then opens from the host that has it.
-  const openLocatedFile = useCallback((t: ClickedPathTarget) => {
+  const outerFileHost = useContext(FileOpenHostContext);
+  const openLocatedFile = useCallback((t: ClickedPathTarget, anywhere = false) => {
     traceInteraction('view-open:files-from-path', { sessionId });
     // From the click, the path's lookup included: what the user waits through.
     if (t.clickedAt !== undefined) traceInteraction('file-open', { sessionId, locateMs: Math.round(performance.now() - t.clickedAt) }, {}, t.clickedAt);
     const { path, line, endLine, term } = t;
-    // A nested column has no Files split: the file opens in a tab of its own (the
-    // preview's own "Open in new tab"), so the Board and this chat stay put.
-    if (inset) { openPopout('file', { path, host: t.host, line, endLine }); return; }
+    // A nested column has no Files split. A subagent's pane belongs to the chat around it, which
+    // takes the file; a task opened on a Board shows it in a tab of its own with that task's chat
+    // beside it, so the Board and this chat stay put.
+    if (inset) {
+      const at = { path, ...(t.host ? { host: t.host } : {}), ...(line ? { line } : {}), ...(endLine ? { endLine } : {}) };
+      if (plainChat && outerFileHost?.(at)) return;
+      openPopout('session', { id: sessionId, host: session?.host, cwd: session?.cwd, file: path, fileHost: t.host ?? '__local__', line, endLine });
+      return;
+    }
+    // The plan's popup covers the split: it gives way to the file its words named. Its box holds the
+    // chat's own draft, so nothing typed there goes with it.
+    setPlanPopoverOpen(false);
     // A new nonce every time: the same path again still lands on it (the explorer
     // resets on it) after the reader browsed to another file in the tree.
     setFileViewTarget((prev) => t.missing
-      ? { path: session?.cwd ?? '~', nonce: (prev?.nonce ?? 0) + 1, missing: missingPathLine(path, t.missing.checked) }
+      ? { path: session?.cwd ?? '~', nonce: (prev?.nonce ?? 0) + 1, missing: missingPathLine(path, t.missing.checked, anywhere, t.missing.unreachable) }
       : { path, line, endLine, term, nonce: (prev?.nonce ?? 0) + 1, ...(t.elsewhere ? { onHost: { host: t.host } } : {}) });
     setActiveView('files');
     // Phone: the view is a layer under the top bar (its Back closes it), never a full-screen sheet over that bar.
-    if (!isPhoneLayout()) enterFullscreen();
-  }, [enterFullscreen, inset, session?.cwd, sessionId, setActiveView, setFileViewTarget]);
+    // The chat a Board or Changed view put away for its own width comes back beside the file.
+    if (!isPhoneLayout()) { enterFullscreen(); applyOpenCollapse('files'); }
+  }, [enterFullscreen, applyOpenCollapse, inset, plainChat, outerFileHost, session?.host, session?.cwd, sessionId, setActiveView, setFileViewTarget]);
   const handleFileOpen = useClickedPathOpener(openLocatedFile, { host: session?.host ?? undefined, cwd: session?.cwd ?? undefined, sessionId });
   openDocRef.current = (path) => handleFileOpen(path);
   // A path clicked in the terminal opens in Files with the terminal docked under
@@ -2397,18 +2416,50 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     log.info('inbox', 'session inbox tab opened', { sessionId, letterId: letterId ?? '' });
   }, [enterFullscreen, sessionId, applyOpenCollapse]);
 
-  // A path inside a letter opens where every other path in a session opens: the
-  // panel's Files split. A letter must not be the one surface that pops a modal.
-  const letterFileSeq = useRef(0);
-  useLayoutEffect(() => () => { letterFileSeq.current++; }, [sessionId, session?.host, inboxLetterId, activeView]);
-  const handleLetterFileOpen = useCallback((target: { path: string; line?: number; endLine?: number; host?: string; sourceOnly?: boolean }) => {
-    const mine = ++letterFileSeq.current;
-    void locateClickedPath(target.path, { host: target.host, sourceOnly: target.sourceOnly }, target).then((located) => {
-      if (mine !== letterFileSeq.current) return;
+  // A path in anything drawn in this panel (a letter, a thread card, a tool result, the Threads and
+  // Board views, a link in a file already open) opens where every path in the chat's own text does:
+  // the Files split, the chat beside it. No surface of a chat may cover the chat with the app's
+  // viewer (utils/file-open-host.ts). A late lookup opens nothing once the person moved on: to a
+  // newer file, another view, another letter or another session.
+  const hostFileSeq = useRef(0);
+  useLayoutEffect(() => () => { hostFileSeq.current++; }, [sessionId, session?.host, inboxLetterId, activeView]);
+  // The file no machine that answered has, while another did not answer: its note offers Try again.
+  const [missedFile, setMissedFile] = useState<{ req: OpenFileRequest; path: string } | null>(null);
+  const openFileHere = useLeanCallback((req: OpenFileRequest): boolean => {
+    // Under a dialog the file would open out of sight: the app's viewer opens over it, and closes
+    // back to it. The plan's popup closes instead (openLocatedFile).
+    if (!planPopoverOpen && modalCovers(panelRef.current)) return false;
+    const mine = ++hostFileSeq.current;
+    const clickedAt = performance.now();
+    const local = !req.host || ['local', '__local__'].includes(req.host);
+    const anywhere = !!req.anywhere && !req.sourceOnly && local;
+    log.info('file-open', 'path opened beside the chat', { sessionId, path: req.path, host: req.host ?? 'local', anywhere });
+    void locateClickedPath(req.path, anywhere
+      ? { anywhere, taskId: req.taskId, hintSessions: req.hintSessions }
+      : { host: req.host, sourceOnly: req.sourceOnly }, { line: req.line, endLine: req.endLine }).then((located) => {
+      if (mine !== hostFileSeq.current) return;
       const panelHost = session?.host && !['local', '__local__'].includes(session.host) ? session.host : undefined;
-      openLocatedFile({ ...located, elsewhere: located.host !== panelHost });
+      openLocatedFile({ ...located, elsewhere: located.host !== panelHost, clickedAt }, anywhere);
+      const missed = located.missing?.unreachable?.length ? { req, path: located.path } : null;
+      if (missed || missedFile) setMissedFile(missed);
     });
-  }, [session?.host, openLocatedFile]);
+    return true;
+  }, []);
+  useLayoutEffect(() => {
+    if (!fileHostRef) return;
+    fileHostRef.current = openFileHere;
+    return () => { if (fileHostRef.current === openFileHere) fileHostRef.current = null; };
+  }, [fileHostRef, openFileHere]);
+  // `missing`: a panel whose session is gone may draw no root, and draws one once it is found.
+  useLayoutEffect(() => (panelRef.current ? markFileOpenHost(panelRef.current, openFileHere) : undefined), [openFileHere, missing]);
+  // A pop-out opened for a file: once, when the session (its host says where the file is) is known.
+  const initialFileOpened = useRef(false);
+  const sessionKnown = !!session;
+  useEffect(() => {
+    if (!initialFile || !sessionKnown || initialFileOpened.current) return;
+    initialFileOpened.current = true;
+    openFileHere(initialFile);
+  }, [initialFile, sessionKnown, openFileHere]);
   // planPopoverRef removed — modal uses backdrop click
 
   // Auto-refresh plan content when modal opens
@@ -3598,6 +3649,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   spokeHereRef.current = markReadSoon;
 
   return (
+    <FileOpenHostContext.Provider value={openFileHere}>
     <ReplyThreadContext.Provider value={replyHost}>
     <ThreadsOfChat taskId={ownKeeps || threadsReadable ? sessionTask?.id : undefined} reads={threadsReadable}>
     <SessionUsageOpenContext.Provider value={openUsageFor}>
@@ -4334,6 +4386,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                         sessionId={fileViewTarget?.onHost ? undefined : sessionId}
                         onHostNote={fileViewTarget?.onHost ? { host: fileViewTarget.onHost.host, sessionHost: session?.host ?? undefined } : undefined}
                         missingNote={fileViewTarget?.missing}
+                        onMissingRetry={missedFile && fileViewTarget?.missing?.includes(missedFile.path) ? () => { openFileHere(missedFile.req); } : undefined}
                         initialLine={fileViewTarget?.line}
                         initialEndLine={fileViewTarget?.endLine}
                         initialTerm={fileViewTarget?.term}
@@ -4371,7 +4424,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                         sessionId={sessionId}
                         openLetterId={inboxLetterId}
                         onOpenLetter={setInboxLetterId}
-                        onOpenFile={handleLetterFileOpen}
+                        onOpenFile={openFileHere}
                         barRightSlot={chatBarSlot}
                       />
                     )}
@@ -4915,6 +4968,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     </SessionUsageOpenContext.Provider>
     </ThreadsOfChat>
     </ReplyThreadContext.Provider>
+    </FileOpenHostContext.Provider>
   );
 });
 

@@ -470,3 +470,34 @@ describe('degrades safely instead of throwing', () => {
     expect(loadSelectedFile(undefined, '/repo')).toBeNull();
   });
 });
+
+describe('where a video or an audio file was left', () => {
+  it('goes on from there, and starts over from its start, its end or a shorter file', async () => {
+    const m = await load();
+    m.saveMediaPlace('box', '/a/walk.mp4', 167.34, 502);
+    expect(m.loadMediaPlace('box', '/a/walk.mp4', 502)).toBe(167.3);
+    expect(m.loadMediaPlace(undefined, '/a/walk.mp4', 502), 'another machine, another file').toBeNull();
+    expect(m.loadMediaPlace('box', '/a/walk.mp4', 100), 'replaced by a shorter one').toBeNull();
+    expect(m.loadMediaPlace('box', '/a/walk.mp4', 600), 'recorded again, longer').toBeNull();
+    m.saveMediaPlace('box', '/a/walk.mp4', 501, 502);
+    expect(m.loadMediaPlace('box', '/a/walk.mp4', 502), 'played through').toBeNull();
+    m.saveMediaPlace('box', '/a/walk.mp4', 30, 502);
+    m.saveMediaPlace('box', '/a/walk.mp4', 0, 502);
+    expect(m.loadMediaPlace('box', '/a/walk.mp4', 502), 'put back to the start').toBeNull();
+    expect(storage.getItem('open-walnut-file-view-scroll')).toBe('{}');
+  });
+
+  it('a stream with no end keeps its place, and a scroll write or a rename never drops one', async () => {
+    const m = await load();
+    m.saveMediaPlace(undefined, '/a/live.mp4', 40, Infinity);
+    expect(m.loadMediaPlace('__local__', '/a/live.mp4', Infinity), 'this machine by its other name').toBe(40);
+    expect(m.loadMediaPlace(undefined, '/a/live.mp4', Infinity)).toBe(40);
+    m.saveFileScroll(undefined, '/a/live.mp4', { top: 0 });
+    expect(m.loadMediaPlace(undefined, '/a/live.mp4', Infinity)).toBe(40);
+    m.moveFileViewState(undefined, '/a', '/b');
+    expect(m.loadMediaPlace(undefined, '/b/live.mp4', Infinity)).toBe(40);
+    m.saveFileScroll(undefined, '/b/live.mp4', { top: 300 });
+    m.saveMediaPlace(undefined, '/b/live.mp4', 0, Infinity);
+    expect(m.loadFileScroll(undefined, '/b/live.mp4')).toEqual({ top: 300 });
+  });
+});

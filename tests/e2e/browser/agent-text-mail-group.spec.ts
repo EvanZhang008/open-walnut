@@ -5,7 +5,7 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { ALL_INBOXES, deliver, getGroups, groupLine, startGroupsFixture, waitLabeled } from './mail-grouping-helpers'
 import { PANE, smartRow, type MailFixture, type MailFixtureServer } from './mail-review-helpers'
-import { click, closeFile, dragSelect, expectImage, expectNoMachineChoice, expectViewerFillsPanel, openApp, seedAgentFiles, showPointer, tabTo, type AgentFiles } from './agent-text-entry-helpers'
+import { FILE_VIEW, click, closeFile, dragSelect, expectImage, expectNoMachineChoice, expectViewerFillsPanel, openApp, seedAgentFiles, showPointer, tabTo, type AgentFiles } from './agent-text-entry-helpers'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -101,7 +101,7 @@ test('a path in a group summary opens the file; the group line stays as it was',
   await page.keyboard.press('Enter')
   await expectFoundAnywhere(3)
   await page.keyboard.press('Escape')
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   await untouched()
   await page.setViewportSize({ width: 1120, height: 720 })
   await click(page, link)
@@ -110,7 +110,7 @@ test('a path in a group summary opens the file; the group line stays as it was',
   await untouched()
   // Selecting the summary must not toggle its group.
   expect((await dragSelect(page, words, 40)).length).toBeGreaterThan(0)
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   await untouched()
   const title = line.getByTestId('mail-group-name')
   await click(page, title)

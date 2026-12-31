@@ -2,7 +2,7 @@
 // The outside site is a page.route stand-in, so nothing leaves the machine.
 // Run on WebKit: PW_WEBKIT=1 bun x playwright test tests/e2e/browser/agent-text-referrer.spec.ts --project webkit
 import { test, expect, type Request } from '@playwright/test'
-import { AGENT_TEXT_BASE as base, click, closeFile, closeLetter, expectText, openApp, seedAgentFiles, showPointer } from './agent-text-entry-helpers'
+import { FILE_VIEW, AGENT_TEXT_BASE as base, click, closeFile, closeLetter, expectText, openApp, seedAgentFiles, showPointer } from './agent-text-entry-helpers'
 
 const stamp = Date.now().toString(36)
 const OUTSIDE = 'https://outside.example'
@@ -138,7 +138,7 @@ for (const deferred of [false, true]) test(`an HTML letter sends no Referer and 
   expect(outside).toEqual([])
   await expect(frame.locator('body')).toHaveAttribute('data-layout', 'referrer')
   await expect(frame.locator('meta[name="referrer" i]:not([content="no-referrer" i]), meta[http-equiv="refresh" i]')).toHaveCount(0)
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   expect(context.pages()).toHaveLength(1)
 
   // One press each: an outside page in a new tab, sent no Referer, and nothing else.
@@ -158,7 +158,7 @@ for (const deferred of [false, true]) test(`an HTML letter sends no Referer and 
     expect(hit.referer, `Referer sent to ${path}`).toBe('')
     expect(await popup.evaluate(() => window.opener === null)).toBe(true)
     await popup.close()
-    await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+    await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   }
   expect(outside.map((o) => o.url)).not.toContain(`${OUTSIDE}/refresh`)
 

@@ -3,7 +3,7 @@ import { test, expect, type BrowserContext, type Locator, type Page } from '@pla
 import { discoverBrowserFixture } from './codex-test-audit';
 import { TINY_SILENT_MP4_BASE64 } from './fixtures/tiny-video';
 import { press as click } from './real-press';
-import { closeLinkedLetter, dragSelect, expectNoMachineChoice, openSessionBoard, showPointer, tabTo } from './agent-text-entry-helpers';
+import { FILE_VIEW, FILE_MISSING, backToBoard, closeLinkedLetter, dragSelect, expectNoMachineChoice, openSessionBoard, showPointer, tabTo } from './agent-text-entry-helpers';
 import { leadForPage } from './board-view-helpers';
 import { sessionComposer } from './session-composer';
 
@@ -58,7 +58,7 @@ async function messagesOf(card: Locator): Promise<{ answer: Locator; update: Loc
   return { answer, update };
 }
 async function expectImage(page: Page) {
-  const image = page.locator('.file-viewer-overlay img').first();
+  const image = page.locator(FILE_VIEW).locator('img').first();
   await expect(image).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), { timeout: 30_000 }).toBe(true);
 }
@@ -68,8 +68,9 @@ async function closeFile(page: Page) {
     const slug = test.info().title.replace(/[^a-zA-Z0-9]+/g, '-').slice(0, 100);
     await page.screenshot({ path: `${process.env.AGENT_TEXT_SHOTS}/${slug}-viewer.png` });
   }
-  await click(page, page.locator('.file-viewer-close'));
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0);
+  const viewer = page.locator('.file-viewer-close');
+  await click(page, (await viewer.count()) ? viewer : page.getByRole('button', { name: 'Exit full screen' }).first());
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0);
 }
 
 const shown = (url: string) => url.replace(/([#?&](?:token|t)=)[^&#]*/gi, '$1<set>');
@@ -186,7 +187,7 @@ test('video asks to play after a pointer click; missing files recover without a 
   await threads(page);
   const card = page.getByTestId('org-thread').filter({ hasText: 'Clickable agent output' });
   await click(page, card.locator(`a.file-link[data-file-path="${movie}"]`));
-  const video = page.locator('.file-viewer-overlay video');
+  const video = page.locator(FILE_VIEW).locator('video');
   await expect(video).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.readyState)).toBeGreaterThan(0);
   await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.videoWidth)).toBeGreaterThan(0);
@@ -198,7 +199,7 @@ test('video asks to play after a pointer click; missing files recover without a 
   // The person presses the controls' Play: Chromium's headless build draws its controls as a
   // row of buttons and a click on the picture asks nothing (nightly 43447259774); WebKit has
   // no such button, and its picture takes the click.
-  const playButton = page.locator('.file-viewer-overlay').getByRole('button', { name: /^Play( video)?$/ });
+  const playButton = page.locator(FILE_VIEW).getByRole('button', { name: /^Play( video)?$/ });
   await click(page, (await playButton.count()) ? playButton.first() : video);
   await expect.poll(plays).toBeGreaterThan(before);
   expect(await video.evaluate((el: HTMLVideoElement) => el.paused)).toBe(true);
@@ -206,7 +207,7 @@ test('video asks to play after a pointer click; missing files recover without a 
   await closeFile(page);
   const absent = card.locator(`a.file-link[data-file-path="${missing}"]`);
   await click(page, absent);
-  await expect(page.getByTestId('file-viewer-missing')).toContainText("Couldn't find", { timeout: 30_000 });
+  await expect(page.locator(FILE_MISSING)).toContainText("Couldn't find", { timeout: 30_000 });
   await closeFile(page);
   await fs.copyFile(picture, missing);
   await click(page, absent);
@@ -262,9 +263,9 @@ test('task, letter and external URL links activate through pointer and keyboard 
   // The node's own chat composer: the Threads side bar follows it in Tab order.
   await tabTo(page, sessionComposer(page).first(), link);
   await page.keyboard.press('Enter');
-  await expect(page.locator('.file-viewer-overlay .cm-content')).toContainText('Line two', { timeout: 30_000 });
+  await expect(page.locator(FILE_VIEW).locator('.cm-content')).toContainText('Line two', { timeout: 30_000 });
   await page.keyboard.press('Escape');
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0);
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0);
 });
 
 test('long agent output keeps links after scrolling, window resizing and text selection', async ({ page }) => {
@@ -292,7 +293,7 @@ test('long agent output keeps links after scrolling, window resizing and text se
   await page.mouse.wheel(0, 2400);
   await expect(tail).toBeVisible();
   await click(page, tail);
-  await expect(page.locator('.file-viewer-overlay .cm-content')).toContainText('Line four', { timeout: 30_000 });
+  await expect(page.locator(FILE_VIEW).locator('.cm-content')).toContainText('Line four', { timeout: 30_000 });
   await closeFile(page);
 });
 
@@ -315,7 +316,7 @@ for (const deferred of [false, true]) test(`HTML letter references open in the o
     await expect(frame.getByText('Literal * stars and # words.', { exact: true })).toBeVisible();
     for (const wanted of [picture, document, picture]) {
       await click(page, frame.locator('a[data-walnut-ref="file"]').filter({ hasText: wanted }));
-      const viewer = page.locator('.file-viewer-overlay');
+      const viewer = page.locator(FILE_VIEW);
       await expect(viewer).toBeVisible({ timeout: 30_000 });
       if (wanted === picture) {
         await expectImage(page);
@@ -382,11 +383,11 @@ test('Board page and stored posts use the same file and letter links after typin
     for (const [link, wanted] of [[frame.locator('p a[data-walnut-ref="file"]').first(), picture], [frame.getByRole('link', { name: 'Source lines' }), document], [frame.locator('walnut-thread a.file-link').first(), picture]] as const) {
       await click(page, link);
       await expectNoMachineChoice(page);
-      const viewer = page.locator('.file-viewer-overlay');
+      const viewer = page.locator(FILE_VIEW);
       await expect(viewer).toBeVisible({ timeout: 30_000 });
       if (wanted === picture) await expectImage(page);
       else await expect(viewer.locator('.cm-content')).toContainText('Line two');
-      await closeFile(page);
+      await backToBoard(page);
     }
     await click(page, frame.locator('walnut-thread .wn-reply'));
     const draft = pane.getByPlaceholder('Reply in Outputs. It goes to the leader.');
@@ -432,13 +433,13 @@ test('a tokenless reference never opens a file without an explicit user click', 
   await page.setContent(`<a href="${base}/open-ref?kind=file&path=${encodeURIComponent(document)}">Open reference</a>`);
   await click(page, page.getByRole('link', { name: 'Open reference', exact: true }));
   await expect(page.getByRole('heading', { name: 'Open in Walnut', exact: true })).toBeVisible();
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0);
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0);
   // Open is the family's main key, round as every key (until 2026-12-13 an 8 px box of its own).
   const open = page.getByRole('button', { name: 'Open', exact: true });
   await expect(open).toHaveClass(/(?:^|\s)btn-primary(?:\s|$)/);
   expect(await open.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) >= el.getBoundingClientRect().height / 2), 'Open is round').toBe(true);
   await click(page, open);
-  await expect(page.locator('.file-viewer-overlay .cm-content')).toContainText('Line two', { timeout: 30_000 });
+  await expect(page.locator(FILE_VIEW).locator('.cm-content')).toContainText('Line two', { timeout: 30_000 });
   await closeFile(page);
 });
 
@@ -451,10 +452,10 @@ test('an expired document file reference opens nothing by itself; one press on O
   await expect(status).toContainText('Open looks for this file on every machine');
   await expect(page.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
   // A link in a page never opens a file by itself: nothing was read before the press.
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0);
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0);
   expect(files).toEqual([]);
   await click(page, page.getByRole('button', { name: 'Open', exact: true }));
-  await expect(page.locator('.file-viewer-overlay .cm-content')).toContainText('Line two', { timeout: 30_000 });
+  await expect(page.locator(FILE_VIEW).locator('.cm-content')).toContainText('Line two', { timeout: 30_000 });
   await expectNoMachineChoice(page);
   const locates = files.map((u) => new URL(u)).filter((u) => u.pathname === '/api/files/locate');
   expect(locates.length, 'the press asked every machine').toBeGreaterThan(0);
@@ -497,14 +498,14 @@ test('thread summary paths and answer captions open without navigating; repeat, 
   await expect(summary.locator('a[href="https://example.com/design"]')).toHaveCount(1);
   for (let i = 0; i < 2; i++) {
     await click(page, link);
-    await expect(page.locator('.file-viewer-overlay')).toBeVisible();
+    await expect(page.locator(FILE_VIEW)).toBeVisible();
     await expectImage(page);
     await closeFile(page);
     await expect(card).toBeVisible();
   }
   const fileLink = summary.locator(`a.file-link[data-file-path="${document}"]`);
   await click(page, fileLink);
-  await expect(page.locator('.file-viewer-overlay .cm-content')).toContainText('Line two', { timeout: 30_000 });
+  await expect(page.locator(FILE_VIEW).locator('.cm-content')).toContainText('Line two', { timeout: 30_000 });
   await closeFile(page);
   // The first answer, whole on the card with nothing to open: its own picture, its own two links.
   await expect(answer.locator('img.inline-image[alt="agent-links.png"]')).toHaveCount(1);

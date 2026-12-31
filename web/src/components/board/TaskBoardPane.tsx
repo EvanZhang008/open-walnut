@@ -68,7 +68,8 @@ import { useTeamOverview } from './useTeamOverview';
 import { keepIfSame, NO_PROJECTS, projectsOfTeam, type ProjectOf } from './board-view-projects';
 import { openExternalLink, openInDefaultBrowser } from '@/plugins/link-handlers';
 import { showLinkMenu } from '@/plugins/link-menu';
-import { openFileAnywhere, openLetterAnywhere, type OpenFileRequest } from '@/utils/open-anywhere';
+import { openLetterAnywhere, type OpenFileRequest } from '@/utils/open-anywhere';
+import { useOpenFile } from '@/hooks/useOpenFile';
 import { anywhereRequest, openFromSource, type AgentTextSource } from '@/utils/agent-text-source';
 import { fetchSession, peekSessionRecord } from '@/api/sessions';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
@@ -280,6 +281,7 @@ export function TaskBoardPane({ taskId, barRightSlot, onSendToSession, renderSes
     openOnHome(full);
   }, [refs, store, taskId, openOnHome]);
 
+  const openFile = useOpenFile();
   const fileSeq = useRef(0);
   // The owner, document and stored sources an open was started under (set in the commit, below).
   const fileKeyRef = useRef('');
@@ -302,7 +304,7 @@ export function TaskBoardPane({ taskId, barRightSlot, onSendToSession, renderSes
       // Every writer Walnut saved names its machine as a hint, asked first of all.
       const hints = (Array.isArray(target) ? target.map((e) => e.source) : [target])
         .map((s) => (s.primary ? '__local__' : s.sessionId ?? '')).filter(Boolean);
-      openFileAnywhere(anywhereRequest({ unknownSource: true, ...(taskOf ? { taskId: taskOf } : {}) }, req, hints));
+      openFile(anywhereRequest({ unknownSource: true, ...(taskOf ? { taskId: taskOf } : {}) }, req, hints));
     };
     if (!one) { everywhere('several writers'); return; }
     if (one.sourceFailure) { everywhere('the saved text names no single writer'); return; }
@@ -310,7 +312,7 @@ export function TaskBoardPane({ taskId, barRightSlot, onSendToSession, renderSes
     if (!src) { everywhere('no saved writing session'); return; }
     void openFromSource(src, req, {
       lookup: { peek: peekSessionRecord, fetch: fetchSession },
-      open: (r) => { if (current()) openFileAnywhere(r.anywhere && !r.taskId ? { ...r, taskId: one.taskId } : r); },
+      open: (r) => { if (current()) openFile(r.anywhere && !r.taskId ? { ...r, taskId: one.taskId } : r); },
     });
   }, []);
 

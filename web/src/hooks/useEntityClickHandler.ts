@@ -14,7 +14,8 @@
  *  - file-link click → onFileOpen(path, line?, undefined, endLine?) → open FileViewer overlay
  *    (a range reference such as `x.go:31-34` carries data-file-end-line)
  *  - Fallback: /sessions?id=:id when no session callback is given;
- *    a file with no onFileOpen opens in the app's own FileViewer (utils/open-anywhere.ts)
+ *    a file with no onFileOpen opens beside the chat around it, else in the app's own
+ *    FileViewer (hooks/useOpenFile.ts)
  *  - letter-link anchors are the app's (useAgentLinkClickFallback opens them)
  *  - a relative lookup opens only for the newest click on the mounted surface and its source (a late answer popped a viewer elsewhere)
  */
@@ -23,7 +24,8 @@ import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { locatePath } from '@/api/files';
 import { log } from '@/utils/log';
 import { useOpenTask } from '@/hooks/useOpenTask';
-import { claimAgentLinkClick, openFileAnywhere } from '@/utils/open-anywhere';
+import { claimAgentLinkClick } from '@/utils/open-anywhere';
+import { useOpenFile } from '@/hooks/useOpenFile';
 
 type FileOpen = (path: string, line?: number, term?: undefined, endLine?: number) => void;
 interface FileSource { fileHost?: string; fileSessionId?: string }
@@ -45,6 +47,7 @@ export function useEntityClickHandler(
 ) {
   const navigate = useStableNavigate();
   const openTask = useOpenTask();
+  const openFile = useOpenFile();
   // The newest click; a relative lookup answers into nothing once this moved past it.
   const seq = useRef(0);
   // The latest opener: a handler, not a source, so a new identity each render cancels nothing.
@@ -121,7 +124,7 @@ export function useEntityClickHandler(
       const open: FileOpen = (path, line, _term, endLine) => {
         const onFileOpen = fileOpenRef.current;
         const sink = onFileOpen ?? ((p: string, l?: number, _t?: undefined, el?: number) =>
-          openFileAnywhere({ path: p, ...(l ? { line: l } : {}), ...(el ? { endLine: el } : {}), ...(fileHost ? { host: fileHost } : {}) }));
+          openFile({ path: p, ...(l ? { line: l } : {}), ...(el ? { endLine: el } : {}), ...(fileHost ? { host: fileHost } : {}) }));
         sink(path, line, undefined, endLine);
       };
       const fileLine = fileAnchor.dataset.fileLine;
@@ -162,5 +165,5 @@ export function useEntityClickHandler(
           });
       }
     }
-  }, [openTask, onSessionClick, fileHost, fileSessionId, relativeToOpener, navigate]);
+  }, [openTask, openFile, onSessionClick, fileHost, fileSessionId, relativeToOpener, navigate]);
 }

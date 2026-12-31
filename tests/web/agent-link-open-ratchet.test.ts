@@ -306,7 +306,7 @@ describe('the Board frame (its own document, so it sends them up)', () => {
       expect(at, c).toBeGreaterThan(0)
       const body = pane.slice(at, pane.indexOf('return;\n', pane.indexOf('openStoredFile(', at)))
       expect(body, c).toMatch(/openStoredFile\(/)
-      expect(body, c).not.toMatch(/openBoardFile\(|openFileAnywhere\(|fileSource\(/)
+      expect(body, c).not.toMatch(/openBoardFile\(|openFileAnywhere\(|openFile\(|fileSource\(/)
       expect(body, c).not.toMatch(/\bd\.(thread|msg|sourceOffset)\b|str\('(thread|msg|sourceOffset)'\)/)
     }
     expect(pane).not.toMatch(/\bd\.sourceOffset\b/)
@@ -349,7 +349,7 @@ describe('the Board frame (its own document, so it sends them up)', () => {
     expect(read('components/inbox/LetterReader.tsx')).toContain('fileView.sourceOnly')
     // The sender's machine first, the other machines when it lacks the file: a letter relays evidence paths.
     expect(read('components/inbox/LetterView.tsx')).not.toContain('sourceOnly: true')
-    expect(read('components/sessions/SessionPanel.tsx')).toContain('{ host: target.host, sourceOnly: target.sourceOnly }')
+    expect(read('components/sessions/SessionPanel.tsx')).toContain('{ host: req.host, sourceOnly: req.sourceOnly }')
     // Owner, document and sources fence every open in the commit itself (a layout cleanup, never a passive
     // effect); each open also checks the key it was made under.
     expect(pane).toContain('const fileKey = JSON.stringify([ownerId, nonce, sourceKey]);')
@@ -375,19 +375,19 @@ describe('the Board frame (its own document, so it sends them up)', () => {
     // No frame field ever becomes a host or a task id.
     expect(pane).not.toMatch(/\bd\.(host|taskId|task|sessionId|author)\b/)
     expect(pane).not.toMatch(/str\('(host|taskId|task|sessionId|author)'\)[^\n]*openBoardFile/)
-    // The only openFileAnywhere calls left are inside openBoardFile, behind its seq guard.
+    // The only openFile calls left are inside openBoardFile, behind its seq guard.
     const start = pane.indexOf('const openBoardFile = useCallback(')
     const end = pane.indexOf('}, []);', start)
     expect(start).toBeGreaterThan(0)
     expect(end).toBeGreaterThan(start)
     const opener = pane.slice(start, end)
-    const outside = (pane.slice(0, start) + pane.slice(end)).match(/openFileAnywhere\(/g) ?? []
-    expect(outside, 'a bare openFileAnywhere outside openBoardFile').toEqual([])
+    const outside = (pane.slice(0, start) + pane.slice(end)).match(/openFile\(/g) ?? []
+    expect(outside, 'a bare openFile outside openBoardFile').toEqual([])
     // Several writers, a text that names no single writer, and a writer with no saved session all go
     // to the every-machine lookup (the writing task first); none of them asks the person or the pane's session.
     const everywhereAt = opener.indexOf('const everywhere = (why: string) => {')
     expect(everywhereAt).toBeGreaterThan(0)
-    expect(opener).toContain('openFileAnywhere(anywhereRequest({ unknownSource: true, ...(taskOf ? { taskId: taskOf } : {}) }, req, hints));')
+    expect(opener).toContain('openFile(anywhereRequest({ unknownSource: true, ...(taskOf ? { taskId: taskOf } : {}) }, req, hints));')
     expect(opener).toContain(".map((s) => (s.primary ? '__local__' : s.sessionId ?? '')).filter(Boolean);")
     expect(opener).toContain("if (!one) { everywhere('several writers'); return; }")
     expect(opener).toContain("if (one.sourceFailure) { everywhere('the saved text names no single writer'); return; }")
@@ -404,8 +404,8 @@ describe('the Board frame (its own document, so it sends them up)', () => {
     expect(opener).not.toMatch(/sourceFailure: BOARD_SOURCE_UNKNOWN|sourceReason|retry|files\/locate|fileExists/)
     // One source reads its machine through the shared opener, which falls back to every machine itself.
     expect(opener).toMatch(/openFromSource\(src, req, \{\s*lookup: \{ peek: peekSessionRecord, fetch: fetchSession \}/)
-    expect(opener).toMatch(/open: \(r\) => \{ if \(current\(\)\) openFileAnywhere\(r\.anywhere && !r\.taskId \? \{ \.\.\.r, taskId: one\.taskId \} : r\); \},/)
-    expect(opener.match(/openFileAnywhere\(/g)?.length, 'only the every-machine call and the fenced one').toBe(2)
+    expect(opener).toMatch(/open: \(r\) => \{ if \(current\(\)\) openFile\(r\.anywhere && !r\.taskId \? \{ \.\.\.r, taskId: one\.taskId \} : r\); \},/)
+    expect(opener.match(/openFile\(/g)?.length, 'only the every-machine call and the fenced one').toBe(2)
     // A replaced document cancels a lookup just as unmounting does: every check, async ones included, reads both.
     expect(opener).toContain('const key = fileKeyRef.current;')
     expect(opener).toContain('const current = () => mine === fileSeq.current && key === fileKeyRef.current;')
@@ -425,7 +425,7 @@ describe('the Brief (its opener lives in useBriefFileOpener.tsx)', () => {
     expect(brief).toContain('useEntityClickHandler(undefined, onFileOpen.open, undefined, undefined, true)')
     expect(brief).not.toContain('onFileOpen.dialog')
     // No second opener in the view itself.
-    expect(brief).not.toMatch(/openFileAnywhere\(|openFromSource\(|fetchSession\(/)
+    expect(brief).not.toMatch(/openFileAnywhere\(|openFile\(|openFromSource\(|fetchSession\(/)
   })
 
   it('the hook reads the committed letter, fences every open, and sends unknown or several writers to every machine', () => {
@@ -436,12 +436,12 @@ describe('the Brief (its opener lives in useBriefFileOpener.tsx)', () => {
     expect(opener.match(/const current = /g)?.length).toBe(1)
     // One recorded writer: its machine first, through the shared opener, behind the fence.
     expect(opener).toContain('if (only && !writerTextSource(only).unknownSource) {')
-    expect(opener).toMatch(/open: \(r\) => \{ if \(current\(\)\) openFileAnywhere\(r\.anywhere && taskId && !r\.taskId \? \{ \.\.\.r, taskId \} : r\); \},/)
+    expect(opener).toMatch(/open: \(r\) => \{ if \(current\(\)\) openFile\(r\.anywhere && taskId && !r\.taskId \? \{ \.\.\.r, taskId \} : r\); \},/)
     // No recorded writer or several: every machine, the first writing task's (else the owner's) first.
     expect(opener).toContain("const writerTask = writers.map((w) => (w.by.startsWith('task:') ? w.by.slice(5) : '')).find(Boolean);")
-    expect(opener).toContain('openFileAnywhere(anywhereRequest({ unknownSource: true, ...((writerTask || taskId) ? { taskId: writerTask || taskId } : {}) }, req, hints));')
+    expect(opener).toContain('openFile(anywhereRequest({ unknownSource: true, ...((writerTask || taskId) ? { taskId: writerTask || taskId } : {}) }, req, hints));')
     expect(opener).toContain("const hints = writers.map((w) => (w.by === 'human' ? '__local__' : w.sessionId ?? '')).filter(Boolean);")
-    expect(opener.match(/openFileAnywhere\(/g)?.length, 'only the two calls: the fenced one and the every-machine one').toBe(2)
+    expect(opener.match(/openFile\(/g)?.length, 'only the two calls: the fenced one and the every-machine one').toBe(2)
     // Never a question to the person: no chooser, no dialog, no per-task list, and the hook returns only `open`.
     expect(opener).not.toMatch(/PathSourceChooser|ConfirmDialog|setChoices|sourceFailure|sourceReason|boardHostChoices|\bdialog\b/)
     expect(opener).toContain('return { open };')

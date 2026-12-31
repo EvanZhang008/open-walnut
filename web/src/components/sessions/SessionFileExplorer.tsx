@@ -115,6 +115,8 @@ interface SessionFileExplorerProps {
   /** No host has the clicked path: this line shows above the tree instead of a
    *  stand-in folder (useClickedPathOpener's missingPathLine). */
   missingNote?: string;
+  /** A machine that did not answer may have the missing path: asks every machine once more. */
+  onMissingRetry?: () => void;
   /** Phone: the layer of the view hosting this explorer; the file layer registers above it. */
   phoneParentId?: string;
   /**
@@ -257,7 +259,7 @@ function lastSegment(p: string): string {
   return trimmed.slice(trimmed.lastIndexOf('/') + 1) || trimmed;
 }
 
-export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initialEndLine, initialTerm, openNonce, memoryScope, onSelectCode, barRightSlot, onHostNote, missingNote, phoneParentId, phoneFileLayer = true }: SessionFileExplorerProps) {
+export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initialEndLine, initialTerm, openNonce, memoryScope, onSelectCode, barRightSlot, onHostNote, missingNote, onMissingRetry, phoneParentId, phoneFileLayer = true }: SessionFileExplorerProps) {
   const fileHostName = useHostDisplayLabel(onHostNote?.host ?? null);
   const sessionHostName = useHostDisplayLabel(onHostNote?.sessionHost ?? null);
   // Shown per open (the nonce), dismissible like the not-found note below.
@@ -1797,6 +1799,7 @@ export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initial
           {missingShown && (
             <div className="sfe-notice" data-testid="sfe-missing-note">
               {missingShown}
+              {onMissingRetry && <button type="button" className="btn btn-sm" data-testid="sfe-missing-retry" onClick={onMissingRetry}>Try again</button>}
               <NoticeClose onClose={() => setMissingShown(null)} label="Dismiss path notice" testId="sfe-missing-close" className="sfe-notice-close" />
             </div>
           )}

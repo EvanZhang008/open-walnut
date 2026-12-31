@@ -1,6 +1,6 @@
 // Agent words on Home rows, the wait card, the taskbar card, the extension pop-out and triage must open what they name, never the row.
 import { test, expect, type APIRequestContext, type APIResponse, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import {
+import { FILE_VIEW,
   AGENT_TEXT_BASE as base, click, closeFile, closeLinkedLetter, dragSelect, expectImage, expectNoMachineChoice, expectText, expectAskShownOnce, expectViewerFillsPanel, openApp, openTaskSession,
   rowAsk, seedAgentFiles, sessionColumn, setReport, showPointer, tabTo, taskWithReply, type AgentFiles,
 } from './agent-text-entry-helpers'
@@ -240,14 +240,14 @@ test('Needs you row: its ask opens the file by pointer and Enter, and the row ne
   await page.keyboard.press('Enter')
   await expectImage(page)
   await page.keyboard.press('Escape')
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   await rowUntouched(page, card, sids.needs)
   await page.setViewportSize({ width: 1024, height: 720 })
   // A bare path in an ask card reads as a short label (utils/short-link-labels.ts, 4824a55c5d): the
   // link keeps its target, and the whole address is its tooltip.
   await expect(link).toBeVisible()
   await expect(link).toHaveAttribute('title', files.picture)
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   await rowUntouched(page, card, sids.needs)
   await page.setViewportSize({ width: 1280, height: 900 })
   await click(page, link)
@@ -256,7 +256,7 @@ test('Needs you row: its ask opens the file by pointer and Enter, and the row ne
   await rowUntouched(page, card, sids.needs)
   // Selecting the sentence must not activate its row.
   expect((await dragSelect(page, line, 50)).length).toBeGreaterThan(0)
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   await rowUntouched(page, card, sids.needs)
   await click(page, link)
   await expectImage(page)
@@ -285,7 +285,7 @@ test('Needs you row: its ask opens the file by pointer and Enter, and the row ne
     return !!selection?.toString() && selection.containsNode(el.querySelector('a.file-link')!, true)
   })).toBe(true)
   await page.waitForTimeout(300)
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   await rowUntouched(page, card, sids.needs)
   await click(page, link)
   await expectImage(page)
@@ -307,7 +307,7 @@ test('Needs you row: its ask opens the file by pointer and Enter, and the row ne
     await page.mouse.up()
   } finally { await page.keyboard.up('Shift') }
   expect((await line.evaluate((el) => el.ownerDocument.getSelection()?.toString() ?? '')).length).toBeGreaterThan(0)
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   await expect(page.locator('.task-selection-bar')).toHaveCount(0)
   await rowUntouched(page, card, sids.needs)
   // A press beside the links still opens the row, as before.
@@ -386,9 +386,9 @@ test('a minimized session\'s taskbar card links its status line and last reply; 
   /** A viewer took over: the card is gone and the viewer is open; one real Escape closes the viewer. */
   const viewerTookOver = async () => {
     await expect(page.getByTestId('session-taskbar-card')).toHaveCount(0)
-    await expect(page.locator('.file-viewer-overlay')).toHaveCount(1)
+    await expect(page.locator(FILE_VIEW)).toHaveCount(1)
     await page.keyboard.press('Escape')
-    await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+    await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   }
   let card = await peek()
   const reply = card.getByTestId('session-taskbar-card-reply')
@@ -523,7 +523,7 @@ test('the extension\'s Tasks pop-out opens a path in its own viewer, a letter in
   const tab = await opened
   await expect.poll(() => new URL(tab.url()).pathname, { timeout: 15_000 }).toBe(`/tasks/${encodeURIComponent(worker)}`)
   await tab.close()
-  await expect(popout.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(popout.locator(FILE_VIEW)).toHaveCount(0)
   await expectPopup(context, popout, last.locator(`a[href="${site}"]`))
   await expect(row).toHaveClass(/is-open/)
   await popout.setViewportSize({ width: 380, height: 640 })

@@ -13,7 +13,7 @@ import { AgentText } from '@/components/common/AgentText';
 import { extractMarkdownFields, renderMarkdownWithRefs, renderUserMessage, type RenderMarkdownOptions } from '@/utils/markdown';
 import { useAgentFileOpener, type AgentFileOpener } from '@/hooks/useAgentFileOpener';
 import type { AgentTextSource, RenderContext } from '@/utils/agent-text-source';
-import { openFileAnywhere } from '@/utils/open-anywhere';
+import { useOpenFile } from '@/hooks/useOpenFile';
 import { taskPath } from '@/utils/task-path';
 import { useLabelReader } from '@/hooks/useEntityLabels';
 import { useShowPriority } from '@/hooks/useShowPriority';
@@ -686,9 +686,10 @@ export function ToolCallSection({ block, taskLookup, onSessionClick, file: fileP
   const file = fileProp ?? ownFile;
   const { cwd: renderCwd, host: renderHost, images } = file.render;
   // Input JSON path links; a surface that named no source opens as the app does.
+  const openFile = useOpenFile();
   const onFileOpen = useMemo(
-    () => file.onFileOpen ?? ((path: string, line?: number) => openFileAnywhere({ path, ...(line ? { line } : {}) })),
-    [file.onFileOpen],
+    () => file.onFileOpen ?? ((path: string, line?: number) => openFile({ path, ...(line ? { line } : {}) })),
+    [file.onFileOpen, openFile],
   );
   // Auto-expand get_session_history with plan_only: true so plan content is immediately visible
   const defaultOpen = block.name === 'session_history' && block.input?.plan_only === true;

@@ -2,14 +2,16 @@
  * Persisted per-file view state for the Files panel (SessionFileExplorer +
  * FileContentView).
  *
- * Three things survive a panel close / reload / session switch:
+ * Four things survive a panel close / reload / session switch:
  *  - which FILE was open in the preview pane, keyed per host+SCOPE, so reopening
  *    Files lands you back on the file you were reading instead of the empty
  *    "Select a file to preview" pane;
  *  - the browser-style BACK/FORWARD history of files read under that scope;
  *  - the SCROLL OFFSET (and preview/source mode) of each file, keyed per
  *    host+path, so reopening a long doc resumes where you stopped reading
- *    instead of jumping to the top.
+ *    instead of jumping to the top;
+ *  - where a VIDEO or an audio file was left, in the same per-file record, so it goes
+ *    on from there wherever it is opened next (beside a chat, in the viewer, a tab).
  *
  * SCOPE = one session, not a directory. The scope has to satisfy two opposing
  * requirements, and getting either wrong is a shipped bug:
@@ -71,6 +73,10 @@ export interface FileScrollState {
    *  are other heights (2026-11-11: a Preview offset reopened Source at line 237, not 10).
    *  Absent on entries from before, which are taken for any view. */
   topIn?: FileViewKind;
+  /** Seconds into a video or an audio file, and how long that file was: one recorded again under the
+   *  same name is another film, and starts over. */
+  mediaAt?: number;
+  mediaLen?: number;
 }
 
 /** Where a saved place puts `kind`'s view: its line when the view can find one (not the HTML
@@ -105,7 +111,8 @@ function historyKey(host: string | undefined, scope: string): string {
 }
 
 function scrollKey(host: string | undefined, path: string): string {
-  return `${host ?? 'local'}${KEY_SEP}${path}`;
+  // This machine has two names among the callers: none, and '__local__'.
+  return `${host && host !== '__local__' ? host : 'local'}${KEY_SEP}${path}`;
 }
 
 // ── Selected file (per host + scope) ──
@@ -269,13 +276,15 @@ export function saveFileScroll(
   // Back at the top with default view mode → drop the entry instead of storing a
   // no-op, so "scrolled back up" doesn't leave a stale offset behind.
   const line = state.line !== undefined && Number.isFinite(state.line) && state.line > 1 ? Math.round(state.line) : undefined;
-  if (state.top < SCROLL_MIN_PERSIST && !state.source && line === undefined) delete map[key];
+  const { mediaAt, mediaLen } = state.mediaAt !== undefined ? state : map[key] ?? {};
+  if (state.top < SCROLL_MIN_PERSIST && !state.source && line === undefined && mediaAt === undefined) delete map[key];
   else {
     // Re-insert last so JSON key order doubles as LRU-by-write for the cap below.
     delete map[key];
     map[key] = {
       top: Math.round(state.top), ...(state.source ? { source: true } : {}),
       ...(line !== undefined ? { line } : {}), ...(state.topIn ? { topIn: state.topIn } : {}),
+      ...(mediaAt !== undefined ? { mediaAt, ...(mediaLen !== undefined ? { mediaLen } : {}) } : {}),
     };
   }
   const keys = Object.keys(map);
@@ -283,6 +292,42 @@ export function saveFileScroll(
     for (const k of keys.slice(0, keys.length - SCROLL_MAX_ENTRIES)) delete map[k];
   }
   writeScrollMap(map);
+}
+
+/** Closer to the start than this is the start. */
+const MEDIA_MIN_S = 1;
+
+/** Closer to the end than this was played through: the next open starts over, never on the last frame. */
+function mediaEndZone(duration: number): number {
+  return Math.min(3, duration * 0.05);
+}
+
+/** Where to go on in a video or audio file `duration` seconds long; null: from the start. */
+export function loadMediaPlace(host: string | undefined, path: string, duration: number): number | null {
+  const saved = loadFileScroll(host, path);
+  const at = saved?.mediaAt;
+  if (typeof at !== 'number' || !Number.isFinite(at) || at < MEDIA_MIN_S) return null;
+  if (saved?.mediaLen !== undefined && Number.isFinite(duration) && Math.abs(saved.mediaLen - duration) > 0.5) return null;
+  // A stream has no end.
+  if (Number.isFinite(duration) && at >= duration - mediaEndZone(duration)) return null;
+  return at;
+}
+
+/** Remember where a video or audio file is; at its start or its end, forget it. */
+export function saveMediaPlace(host: string | undefined, path: string, at: number, duration: number): void {
+  if (!Number.isFinite(at)) return;
+  const key = scrollKey(host, path);
+  const map = readScrollMap();
+  const rest = map[key];
+  if (at >= MEDIA_MIN_S && !(Number.isFinite(duration) && at >= duration - mediaEndZone(duration))) {
+    saveFileScroll(host, path, { ...rest, top: rest?.top ?? 0, mediaAt: Math.round(at * 10) / 10, mediaLen: Number.isFinite(duration) ? Math.round(duration * 10) / 10 : undefined });
+    return;
+  }
+  if (rest?.mediaAt === undefined) return;
+  delete rest.mediaAt;
+  delete rest.mediaLen;
+  writeScrollMap(map);
+  saveFileScroll(host, path, rest);
 }
 
 function writeScrollMap(map: ScrollMap): void {

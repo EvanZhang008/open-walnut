@@ -98,15 +98,25 @@ export async function openApp(page: Page, url = `${AGENT_TEXT_BASE}/`, ready: Lo
   await expect(ready).toBeVisible({ timeout: 60_000 })
 }
 
+/**
+ * The file a press opened, wherever it opens: beside the chat (the panel's Files split) for words drawn
+ * in or next to a chat, the app's viewer for words with no chat around them (utils/file-open-host.ts).
+ */
+export const FILE_VIEW = '.file-viewer-overlay, .session-panel .session-panel-diff-col:has(.session-file-explorer)'
+/** The machine it was read from, when that is worth saying: the viewer's foot, or the split's chip. */
+export const FILE_HOST = '.file-viewer-host, .sfe-host-chip'
+/** No machine has it. */
+export const FILE_MISSING = '[data-testid="file-viewer-missing"], [data-testid="sfe-missing-note"]'
+
 export async function expectImage(page: Page): Promise<void> {
-  const image = page.locator('.file-viewer-overlay img').first()
+  const image = page.locator(FILE_VIEW).locator('img').first()
   await expect(image).toBeVisible({ timeout: 30_000 })
   await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), { timeout: 30_000 }).toBe(true)
 }
 
 /** The open file fills the viewer's panel (tree on the left, file on the right). */
 export async function expectViewerFillsPanel(page: Page): Promise<void> {
-  const panel = page.locator('.file-viewer-panel')
+  const panel = page.locator('.file-viewer-panel, .session-panel .session-panel-diff-col')
   const explorer = panel.locator('.session-file-explorer')
   const tree = explorer.locator('.session-file-explorer-tree')
   await expect(explorer).toBeVisible({ timeout: 30_000 })
@@ -131,18 +141,28 @@ export async function expectNoMachineChoice(page: Page): Promise<void> {
 }
 
 export async function expectText(page: Page, words = 'Line two'): Promise<void> {
-  await expect(page.locator('.file-viewer-overlay .cm-content')).toContainText(words, { timeout: 30_000 })
+  await expect(page.locator(FILE_VIEW).locator('.cm-content')).toContainText(words, { timeout: 30_000 })
 }
 
-/** Close the viewer with its own × and see it go. */
+/** Close the open file with its own way out and see it go. */
 export async function closeFile(page: Page): Promise<void> {
   if (process.env.AGENT_TEXT_SHOTS) {
     await fs.mkdir(process.env.AGENT_TEXT_SHOTS, { recursive: true })
     const slug = test.info().title.replace(/[^a-zA-Z0-9]+/g, '-').slice(0, 100)
     await page.screenshot({ path: `${process.env.AGENT_TEXT_SHOTS}/${slug}-viewer.png` }).catch(() => {})
   }
-  await click(page, page.locator('.file-viewer-close'))
+  const viewer = page.locator('.file-viewer-close')
+  // Beside a chat it closes with the split's own way out: back from full screen to the chat.
+  await click(page, (await viewer.count()) ? viewer : page.getByRole('button', { name: 'Exit full screen' }).first())
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
+}
+
+/** Back to the Board a file was opened from: the file took the Board's place beside the chat, and its tab brings it back. */
+export async function backToBoard(page: Page): Promise<void> {
   await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await click(page, page.locator('.session-panel:has(.session-file-explorer)').getByTestId('session-board-chip'))
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
+  await expect(page.getByTestId('task-board-pane')).toBeVisible()
 }
 
 /** Close a letter opened from the Notifications list: the reader, then the panel under it, so its backdrop takes no click. */

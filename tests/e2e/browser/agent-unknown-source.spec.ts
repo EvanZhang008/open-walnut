@@ -10,7 +10,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test, expect, type Locator, type Page, type Request, type Route } from '@playwright/test'
-import { AGENT_TEXT_BASE as base, click, closeFile, expectImage, expectNoMachineChoice, expectText, expectViewerFillsPanel, openApp, showPointer } from './agent-text-entry-helpers'
+import { FILE_VIEW, FILE_MISSING, AGENT_TEXT_BASE as base, click, closeFile, expectImage, expectNoMachineChoice, expectText, expectViewerFillsPanel, openApp, showPointer } from './agent-text-entry-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { isolateUiPrefs, openProjectDetails, presetPanelView } from './todo-panel-helpers'
 
@@ -187,7 +187,7 @@ test('an unknown-source picture never loads by itself; a press shows the picture
   expectAskedAnywhere()
   await page.screenshot({ path: '/tmp/agent-session-source/unknown-picture-opened.png' })
   await page.waitForTimeout(500)
-  const image = page.locator('.file-viewer-overlay img').first()
+  const image = page.locator(FILE_VIEW).locator('img').first()
   await expect(image).not.toHaveAttribute('src', new RegExp(REMOTE))
   expect(seen.filter((t) => t.host === REMOTE)).toEqual([])
   await closeFile(page)
@@ -204,7 +204,7 @@ test('a path no machine has says so in one line, offers no machine to pick, and 
   await page.route(match, answer)
   const summary = await openSummary(page)
   await click(page, linkTo(summary, doc))
-  const missing = page.getByTestId('file-viewer-missing')
+  const missing = page.locator(FILE_MISSING)
   await expect(missing).toBeVisible({ timeout: 20_000 })
   await expect(missing).toHaveText(`Couldn't find ${doc} on This machine or Big remote host.`)
   await expectNoMachineChoice(page)
@@ -215,7 +215,7 @@ test('a path no machine has says so in one line, offers no machine to pick, and 
   await settle(page)
   expect(seen.filter((t) => t.api !== 'files/locate'), 'nothing was read on any machine').toEqual([])
   await page.keyboard.press('Escape')
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   await page.unroute(match, answer)
 
   // A press after the file shows up asks again and opens it: a miss is never remembered.
@@ -235,7 +235,7 @@ test('a machine that did not answer is named beside the miss, Try again asks eve
   await page.route(match, silent)
   const summary = await openSummary(page)
   await click(page, linkTo(summary, doc))
-  const missing = page.getByTestId('file-viewer-missing')
+  const missing = page.locator(FILE_MISSING)
   await expect(missing).toHaveText(`Couldn't find ${doc} on This machine. Big remote host did not answer, so the file may be there.`, { timeout: 20_000 })
   await expectNoMachineChoice(page)
   const again = page.getByTestId('file-viewer-try-again')

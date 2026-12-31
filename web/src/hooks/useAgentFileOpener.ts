@@ -8,7 +8,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { fetchSession, peekSessionRecord } from '@/api/sessions';
 import { log } from '@/utils/log';
-import { openFileAnywhere } from '@/utils/open-anywhere';
+import { useOpenFile } from './useOpenFile';
 import { anywhereRequest, openFromSource, renderContextOf, sessionTextSource, sourceHostOf, sourceSessionId, type AgentTextSource, type RenderContext } from '@/utils/agent-text-source';
 
 export interface AgentFileOpener {
@@ -36,6 +36,7 @@ export function useAgentFileOpener(src: AgentTextSource | undefined): AgentFileO
   // object from an earlier render.
   const hintTask = kind === 'unknown' ? (src?.taskId || src?.task?.id || '') : '';
   const taskId = src?.task?.id;
+  const openFile = useOpenFile();
   const seq = useRef(0);
   const sourceKey = `${kind}|${host ?? ''}|${sid ?? ''}|${hintTask}|${taskId ?? ''}`;
   // The source the surface shows now, set at commit: a passive effect ran too late, so an answer
@@ -53,7 +54,7 @@ export function useAgentFileOpener(src: AgentTextSource | undefined): AgentFileO
     // An unknown writer: every machine is asked, its task's first; never a question to the person.
     if (kind === 'unknown') {
       log.info('file-open', 'path of an unrecorded writer: looking on every machine', { path, taskId: hintTask });
-      openFileAnywhere(anywhereRequest({ unknownSource: true, ...(hintTask ? { taskId: hintTask } : {}) }, req));
+      openFile(anywhereRequest({ unknownSource: true, ...(hintTask ? { taskId: hintTask } : {}) }, req));
       return;
     }
     const source = kind === 'host' ? { host: host ?? '' } : sid ? { sessionId: sid } : undefined;
@@ -61,10 +62,10 @@ export function useAgentFileOpener(src: AgentTextSource | undefined): AgentFileO
       lookup: { peek: peekSessionRecord, fetch: fetchSession },
       open: (r) => {
         if (r.anywhere) log.info('file-open', 'path of a session Walnut cannot read now: looking on every machine', { sessionId: sid ?? '', path });
-        if (live()) openFileAnywhere(r.anywhere && taskId && !r.taskId ? { ...r, taskId } : r);
+        if (live()) openFile(r.anywhere && taskId && !r.taskId ? { ...r, taskId } : r);
       },
     });
-  }, [kind, host, sid, hintTask, taskId, sourceKey]);
+  }, [kind, host, sid, hintTask, taskId, sourceKey, openFile]);
   return useMemo(() => kind === 'none' ? NO_SOURCE : {
     onFileOpen,
     ...(host ? { fileHost: host } : {}),

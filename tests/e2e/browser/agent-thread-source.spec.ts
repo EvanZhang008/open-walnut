@@ -27,7 +27,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test, expect, type APIRequestContext, type Locator, type Page, type Request, type Route } from '@playwright/test'
-import { AGENT_TEXT_BASE as base, click, closeFile, expectNoMachineChoice, openApp, showPointer } from './agent-text-entry-helpers'
+import { FILE_VIEW, FILE_MISSING, FILE_HOST, AGENT_TEXT_BASE as base, click, closeFile, expectNoMachineChoice, openApp, showPointer } from './agent-text-entry-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
@@ -276,7 +276,7 @@ const pictureLink = (scope: Locator) => scope.locator(`a.file-link[data-file-pat
 const imageIn = (scope: Locator) => scope.locator('img[src*="/api/local-image"]').first()
 
 async function expectViewerText(page: Page, words: string, not: string): Promise<void> {
-  const viewer = page.locator('.file-viewer-overlay')
+  const viewer = page.locator(FILE_VIEW)
   await expect(viewer.locator('.cm-content')).toContainText(words, { timeout: 30_000 })
   await expect(viewer.locator('.cm-content')).not.toContainText(not)
 }
@@ -310,6 +310,8 @@ test('an unknown Brief relative link reads no session, asks no machine to pick, 
   page.on('request', (req) => {
     const url = new URL(req.url())
     // The press itself asks the server once (anywhere); any other file route is a read of some machine.
+    // The Files split around the note lists the chat's own folder, no other.
+    if (url.pathname === '/api/files/list' && url.searchParams.get('sessionId') === chatSid) return
     if (FILE_API.test(url.pathname) && !(url.pathname === '/api/files/locate' && url.searchParams.get('anywhere') === '1' && !url.searchParams.has('host'))) reads.push(req.url())
     if (!url.pathname.startsWith('/api/sessions/')) return
     // The page polls its session lists on its own clock (status and git batches, model catalogs): those name no
@@ -318,11 +320,10 @@ test('an unknown Brief relative link reads no session, asks no machine to pick, 
     if (req.method() !== 'GET' || (!ownChat(url.pathname) && !list)) reads.push(req.url())
   })
   await click(page, link)
-  const missing = page.getByTestId('file-viewer-missing')
+  const missing = page.locator(FILE_MISSING)
   await expect(missing).toContainText('it is a relative path', { timeout: 20_000 })
   await expect(missing).toContainText('does not know which session')
   await expectNoMachineChoice(page)
-  await expect(page.locator('.file-viewer-line')).toHaveText(':2')
   await settle(page)
   expect(reads, 'no writer or path was guessed, no machine read').toEqual([])
   await closeFile(page)
@@ -334,7 +335,7 @@ test('a summary the remote session wrote opens on its host on the first press, a
   await expect(summary).toContainText('Summary:')
   await click(page, docIn(summary))
   await expectViewerText(page, 'Remote line two from fixture-remote', 'Primary')
-  await expect(page.locator('.file-viewer-overlay .file-viewer-host')).toContainText('SSH:')
+  await expect(page.locator(FILE_VIEW).locator(FILE_HOST)).toContainText('fixture-remote')
   await closeFile(page)
   // The host was recorded with the words: no session read, nothing read on this machine.
   expect(net.lookups()).toBe(0)
@@ -385,7 +386,7 @@ test('in one conversation each block opens from its own writer: the remote answe
   const before = net.locates().length
   const remoteBefore = net.files().filter((f) => f.includes(`host=${REMOTE}`)).length
   await click(page, docIn(unrecorded))
-  const viewer = page.locator('.file-viewer-overlay')
+  const viewer = page.locator(FILE_VIEW)
   await expectViewerText(page, 'Primary line two', 'Remote')
   await expectNoMachineChoice(page)
   const asked = net.locates().slice(before)

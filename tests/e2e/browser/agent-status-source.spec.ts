@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { test, expect, type Locator, type Page, type Request, type Route } from '@playwright/test'
-import {
+import { FILE_VIEW, FILE_HOST,
   AGENT_TEXT_BASE as base, click, closeFile, expectAskShownOnce, expectNoMachineChoice, openApp, rowAsk, sessionColumn, setReport, showPointer, tabTo, taskWithReply,
 } from './agent-text-entry-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -301,14 +301,14 @@ const needsLink = (panel: Locator, key: Key) => rowAsk(panel, ids[key]).locator(
 const waitLink = (card: Locator) => card.getByTestId('status-card-reason').locator(`a.file-link[data-file-path="${doc}"]`).first()
 
 async function expectRemoteText(page: Page): Promise<void> {
-  const viewer = page.locator('.file-viewer-overlay')
+  const viewer = page.locator(FILE_VIEW)
   await expect(viewer.locator('.cm-content')).toContainText('Remote line two from fixture-remote', { timeout: 30_000 })
   await expect(viewer.locator('.cm-content')).not.toContainText('Primary')
-  await expect(viewer.locator('.file-viewer-host')).toContainText('SSH:')
+  await expect(viewer.locator(FILE_HOST)).toContainText('SSH:')
 }
 
 async function expectPrimaryText(page: Page): Promise<void> {
-  const viewer = page.locator('.file-viewer-overlay')
+  const viewer = page.locator(FILE_VIEW)
   await expect(viewer.locator('.cm-content')).toContainText('Primary line two', { timeout: 30_000 })
   await expect(viewer.locator('.cm-content')).not.toContainText('Remote')
 }
@@ -346,7 +346,7 @@ test('a Needs you ask a remote session wrote opens on that host on the first pre
   await page.keyboard.press('Enter')
   await expectRemoteText(page)
   await page.keyboard.press('Escape')
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
 
   // Closed and opened again: still the writer's host.
   await click(page, link)
@@ -406,7 +406,7 @@ test('an ask whose writer Walnut did not record opens where Walnut finds the fil
     await expectNoMachineChoice(page)
     expectAskedAnywhere(since)
     await page.keyboard.press('Escape')
-    await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+    await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   }
   await rowUntouched(page, 'unknownNeeds')
   expect(net.lookups(), 'no session was read, the task\'s own included').toBe(0)
@@ -451,7 +451,7 @@ test('a session read still out when a person rewrites the ask opens nothing late
   net.gate.release()
   expect((await late).ok()).toBe(true)
   await settle(page)
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   expect(net.files(), 'the late answer opened nothing').toEqual([])
 
   await click(page, needsLink(panel, 'heldNeeds'))

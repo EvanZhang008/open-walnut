@@ -11,7 +11,8 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { fetchSession, peekSessionRecord } from '@/api/sessions';
-import { openFileAnywhere, type OpenFileRequest } from '@/utils/open-anywhere';
+import type { OpenFileRequest } from '@/utils/open-anywhere';
+import { useOpenFile } from '@/hooks/useOpenFile';
 import { anywhereRequest, openFromSource } from '@/utils/agent-text-source';
 import { log } from '@/utils/log';
 import { briefPathBlocks, briefPathWritersOf, writerTextSource } from './org-brief-sources';
@@ -24,6 +25,7 @@ export function useBriefFileOpener(ownerId: string | undefined, text: string, so
   const sourceKey = useMemo(() => JSON.stringify([ownerId, text, sources]), [ownerId, text, sources]);
   const shown = useMemo(() => ({ ownerId, text, sources, sourceKey }), [ownerId, text, sources, sourceKey]);
   const latest = useCommittedRef(shown);
+  const openFile = useOpenFile();
   const seq = useRef(0);
   // Before paint: a click after a new letter or its sources never finishes an older lookup.
   useLayoutEffect(() => () => { seq.current++; }, [sourceKey]);
@@ -40,7 +42,7 @@ export function useBriefFileOpener(ownerId: string | undefined, text: string, so
     if (only && !writerTextSource(only).unknownSource) {
       void openFromSource(writerTextSource(only), req, {
         lookup: { peek: peekSessionRecord, fetch: fetchSession },
-        open: (r) => { if (current()) openFileAnywhere(r.anywhere && taskId && !r.taskId ? { ...r, taskId } : r); },
+        open: (r) => { if (current()) openFile(r.anywhere && taskId && !r.taskId ? { ...r, taskId } : r); },
       });
       return;
     }
@@ -49,7 +51,7 @@ export function useBriefFileOpener(ownerId: string | undefined, text: string, so
     log.info('org-brief', 'brief path with no single writer: looking on every machine', { taskId, path, writers: bySource.size });
     // Each recorded writer's session (the person's words: the primary) is asked first of all.
     const hints = writers.map((w) => (w.by === 'human' ? '__local__' : w.sessionId ?? '')).filter(Boolean);
-    openFileAnywhere(anywhereRequest({ unknownSource: true, ...((writerTask || taskId) ? { taskId: writerTask || taskId } : {}) }, req, hints));
+    openFile(anywhereRequest({ unknownSource: true, ...((writerTask || taskId) ? { taskId: writerTask || taskId } : {}) }, req, hints));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return { open };

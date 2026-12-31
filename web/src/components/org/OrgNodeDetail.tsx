@@ -31,6 +31,9 @@ import { oneOf } from '@/hooks/usePersistentState';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
 import { yieldFullscreen } from '@/hooks/useFullscreen';
 import { useOpenTask } from '@/hooks/useOpenTask';
+import { isPhoneLayout } from '@/hooks/usePhoneLayout';
+import { FileOpenHostContext, markFileOpenHost, type FileOpenHost } from '@/utils/file-open-host';
+import type { OpenFileRequest } from '@/utils/open-anywhere';
 import type { Task } from '@open-walnut/core';
 import { SessionPanel } from '@/components/sessions/SessionPanel';
 import { threadsModeOf } from '@/components/sessions/session-threads-model';
@@ -457,6 +460,12 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   // The rail sits beside the chat when the node has the room for both (design 10 of the ten the user
   // was shown, 2026-10-31); a phone or a narrow window stacks it above.
   const detailRef = useRef<HTMLDivElement>(null);
+  // A file named in the side bar (a thread, the Brief, the Board) opens beside this node's chat, which
+  // stands next to it. A phone shows no two of them at once, and a node with no chat has nothing to
+  // open beside: there the app's viewer takes it.
+  const chatFileHost = useRef<FileOpenHost | null>(null);
+  const openFileByChat = useLeanCallback((req: OpenFileRequest) => !isPhoneLayout() && !!chatFileHost.current?.(req), []);
+  useLayoutEffect(() => (detailRef.current ? markFileOpenHost(detailRef.current, openFileByChat) : undefined), [openFileByChat]);
   const [wide, setWide] = useState(true);
   // A narrow node (the header's container query in org-page.css, same width): the chat's state pills
   // go into its kebab, so the header's right holds only the kebab and the side bar's switch (2026-11-23,
@@ -546,6 +555,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   );
 
   return (
+    <FileOpenHostContext.Provider value={openFileByChat}>
     <div ref={detailRef} className="org-detail" data-testid="org-detail" data-key={row.key}>
       {/* On the header rule; its tools take a line of their own under the name before they would
           cut it (org-page.css), so they keep their own wrap instead of the rule's actions group. */}
@@ -604,7 +614,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
           <div ref={chatHostRef} className="org-chat-host" data-testid="org-chat">
             <ReplyThreadContext.Provider value={replyHost}>
               <ReplyThreadsContext.Provider value={chatThreads}>
-                <SessionPanel key={keptChatKey(keptChat, sessionId)} sessionId={sessionId} viewPlace="org-node" embedded headerSlot={chatTools} headerPillsInMenu={headNarrow} {...(!isRouter && hasBoard && row.contactId ? { onHostBoard: openBoard } : {})} inboxRequest={chatInbox?.sid === sessionId ? chatInbox.n : 0} {...(routerEmptyChat ? { emptyHistory: routerEmptyChat } : {})} threadsBeside={threadsShown} onSessionClick={onOpenSession} />
+                <SessionPanel key={keptChatKey(keptChat, sessionId)} sessionId={sessionId} viewPlace="org-node" embedded fileHostRef={chatFileHost} headerSlot={chatTools} headerPillsInMenu={headNarrow} {...(!isRouter && hasBoard && row.contactId ? { onHostBoard: openBoard } : {})} inboxRequest={chatInbox?.sid === sessionId ? chatInbox.n : 0} {...(routerEmptyChat ? { emptyHistory: routerEmptyChat } : {})} threadsBeside={threadsShown} onSessionClick={onOpenSession} />
               </ReplyThreadsContext.Provider>
             </ReplyThreadContext.Provider>
           </div>
@@ -629,6 +639,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
       {!isRouter && !railHidden && rail}
       </div>
     </div>
+    </FileOpenHostContext.Provider>
   );
 });
 

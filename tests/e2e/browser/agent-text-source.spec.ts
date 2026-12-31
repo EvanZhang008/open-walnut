@@ -14,8 +14,8 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test, expect, type Locator, type Page, type Request, type Route } from '@playwright/test'
-import {
-  AGENT_TEXT_BASE as base, click, closeFile, closeLetter, expectNoMachineChoice, openApp, openDraftOnCwd, openSessionBoard, showCustomBoard, showPointer,
+import { FILE_VIEW, FILE_MISSING, FILE_HOST,
+  AGENT_TEXT_BASE as base, backToBoard, click, closeFile, closeLetter, expectNoMachineChoice, openApp, openDraftOnCwd, openSessionBoard, showCustomBoard, showPointer,
 } from './agent-text-entry-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
@@ -289,14 +289,14 @@ const docIn = (scope: Locator) => scope.locator(`a.file-link[data-file-path="${d
 const pictureIn = (scope: Locator) => scope.locator(`a.file-link[data-file-path="${picture}"]`).first()
 
 async function expectRemoteText(page: Page): Promise<void> {
-  const viewer = page.locator('.file-viewer-overlay')
+  const viewer = page.locator(FILE_VIEW)
   await expect(viewer.locator('.cm-content')).toContainText('Remote line two from fixture-remote', { timeout: 30_000 })
   await expect(viewer.locator('.cm-content')).not.toContainText('Primary')
-  await expect(viewer.locator('.file-viewer-host')).toContainText('SSH:')
+  await expect(viewer.locator(FILE_HOST)).toContainText(/SSH:|fixture-remote/)
 }
 
 async function expectRemotePicture(page: Page): Promise<void> {
-  const image = page.locator('.file-viewer-overlay img[src*="/api/file-raw/"]').first()
+  const image = page.locator(FILE_VIEW).locator('img[src*="/api/file-raw/"]').first()
   await expect(image).toBeVisible({ timeout: 30_000 })
   await expect(image).toHaveAttribute('src', new RegExp(`^/api/file-raw/${REMOTE}/`))
   await expect.poll(() => image.evaluate((el: HTMLImageElement) => (el.complete ? el.naturalWidth : 0)), { timeout: 30_000 }).toBe(remoteWidth)
@@ -362,9 +362,9 @@ test('a source file its writer\'s machine lacks opens from the machine that has 
       if (elsewhere) {
         // The writer's machine lacks it and this machine has a file there: that file opens, marked as this machine's.
         await expectPrimaryText(page)
-        await expect(page.locator('.file-viewer-overlay').getByTestId('sfe-host-chip')).toBeVisible()
+        await expect(page.locator(FILE_VIEW).getByTestId('sfe-host-chip')).toBeVisible()
       } else {
-        await expect(page.getByTestId('file-viewer-missing')).toContainText('Couldn\'t find')
+        await expect(page.locator(FILE_MISSING)).toContainText('Couldn\'t find')
         expect(net.files().slice(before).filter((f) => !f.includes('files/locate'))).toEqual([])
       }
       await closeFile(page)
@@ -453,7 +453,7 @@ test('a session read that answers after the letter closed opens nothing; the nex
   expect(answer.ok()).toBe(true)
   expect((await answer.json()).session.host).toBe(REMOTE)
   await settle(page)
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   expect(net.files(), 'the late answer opened nothing').toEqual([])
 
   // That answer is the page's record now: the next press opens on the remote host with no read.
@@ -485,7 +485,7 @@ test('a session read that answers after the reader moved to another letter opens
   net.gate.release()
   expect((await late).ok()).toBe(true)
   await settle(page)
-  await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+  await expect(page.locator(FILE_VIEW)).toHaveCount(0)
   await expect(page.locator('.hib-reader')).toContainText(subjects.other)
   expect(net.files(), 'the late answer opened nothing').toEqual([])
   expect(net.lookups()).toBe(1)
@@ -543,13 +543,13 @@ function expectAskedAnywhere(since: number): void {
 }
 
 async function expectPrimaryPicture(page: Page): Promise<void> {
-  const image = page.locator('.file-viewer-overlay img[src*="/api/file-raw/"]').first()
+  const image = page.locator(FILE_VIEW).locator('img[src*="/api/file-raw/"]').first()
   await expect(image).toBeVisible({ timeout: 30_000 })
   await expect.poll(() => image.evaluate((el: HTMLImageElement, width) => el.complete && el.naturalWidth > 0 && el.naturalWidth !== width, remoteWidth)).toBe(true)
 }
 
 async function expectPrimaryText(page: Page): Promise<void> {
-  const viewer = page.locator('.file-viewer-overlay')
+  const viewer = page.locator(FILE_VIEW)
   await expect(viewer.locator('.cm-content')).toContainText('Primary line two', { timeout: 30_000 })
   await expect(viewer.locator('.cm-content')).not.toContainText('Remote')
 }
@@ -595,20 +595,20 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     // A person's page: the owner's machine, which is this one.
     await click(page, pageLink)
     await expectPrimaryText(page)
-    await closeFile(page)
+    await backToBoard(page)
     expect(remoteReads()).toEqual([])
     await fs.unlink(doc)
     try {
       await click(page, pageLink)
       // This machine's name as every surface shows it (was "Local" until main's plain words pass).
-      await expect(page.getByTestId('file-viewer-missing')).toContainText(`on ${localHostLabel()}`)
-      await expect(page.locator('.file-viewer-overlay .cm-content')).toHaveCount(0)
+      await expect(page.locator(FILE_MISSING)).toContainText(`on ${localHostLabel()}`)
+      await expect(page.locator(FILE_VIEW).locator('.cm-content')).toHaveCount(0)
       expect(remoteReads(), 'a missing primary source is never replaced with the remote copy').toEqual([])
-      await closeFile(page)
+      await backToBoard(page)
     } finally { await fs.writeFile(doc, PRIMARY_TEXT) }
     await click(page, pageLink)
     await expectPrimaryText(page)
-    await closeFile(page)
+    await backToBoard(page)
 
     // Editing other text does not move a path written on this machine to the editor's machine.
     await ok(await request.post(`/api/v1/tasks/${leader}/board/edits`, {
@@ -619,7 +619,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     await expect(frame.locator('#page-heading')).toHaveText('Page title edited remotely', { timeout: 20_000 })
     await click(page, pageLink)
     await expectPrimaryText(page)
-    await closeFile(page)
+    await backToBoard(page)
     expect(remoteReads(), 'a title edit kept the original path source').toEqual([])
     await ok(await request.put(`/api/v1/tasks/${leader}/board`, {
       data: { html: boardHtml('Page title edited remotely').replace(doc, doc.replace(/notes\.txt$/, 'old notes.txt')) },
@@ -639,7 +639,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     await expectNoMachineChoice(page)
     expectAskedAnywhere(beforeDeletion)
     expect(remoteReads(), 'deleting characters cannot give the old writer the shortened path').toHaveLength(remoteBeforeDeletion)
-    await closeFile(page)
+    await backToBoard(page)
     await ok(await request.put(`/api/v1/tasks/${leader}/board`, { data: { html: boardHtml('Page title edited remotely') } }), 'restore the person source')
     // One path typed in parts: the person's text, one letter the remote session retyped, the person's
     // text again (A, B, A). Saved spans like these used to fail every press; now the press looks the path up
@@ -666,7 +666,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
       await expectNoMachineChoice(page)
       expectAskedAnywhere(beforeSplit)
       expect(net.lookups(), `press ${press} read no session`).toBe(lookupsBefore)
-      await closeFile(page)
+      await backToBoard(page)
     }
     await ok(await request.put(`/api/v1/tasks/${leader}/board`, { data: { html: boardHtml('Page title edited remotely') } }), 'restore original path source')
     await expect(pageLink).toBeVisible({ timeout: 20_000 })
@@ -684,7 +684,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
       await expectNoMachineChoice(page)
       // A copied frame offset never selects a machine: every machine is asked, none named.
       expectAskedAnywhere(beforeAmbiguous)
-      await closeFile(page)
+      await backToBoard(page)
     }
     // An unrelated Board update while the file is open leaves it open.
     await click(page, inserted)
@@ -692,7 +692,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     await ok(await request.put(`/api/v1/tasks/${leader}/board/marks/source-check`, { data: { note: 'Unrelated update while a file is open' } }), 'mark changed while a file is open')
     await settle(page)
     await expectPrimaryText(page)
-    await closeFile(page)
+    await backToBoard(page)
     await ok(await request.put(`/api/v1/tasks/${leader}/board`, { data: { html: boardHtml('Same text, new owner') } }), 'whole page changes the source')
     await expect(frame.locator('#page-heading')).toHaveText('Same text, new owner', { timeout: 20_000 })
     await ok(await request.post(`/api/v1/tasks/${leader}/board/edits`, {
@@ -705,7 +705,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     await expectPrimaryText(page)
     await page.setViewportSize({ width: 1024, height: 720 })
     await expect(unsent).toHaveValue('Keep these words while the Board changes the column width.')
-    await closeFile(page)
+    await backToBoard(page)
     await page.setViewportSize({ width: 1280, height: 900 })
     await ok(await request.post(`/api/v1/tasks/${leader}/board/edits`, {
       headers: { 'x-walnut-caller-sid': REMOTE_SID }, data: { edits: [
@@ -715,11 +715,11 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     await expect(inserted).toHaveText(picture, { timeout: 20_000 })
     await click(page, inserted)
     await expectRemotePicture(page)
-    await closeFile(page)
+    await backToBoard(page)
     const remoteAfterDesign = remoteReads().length
     await click(page, pageLink)
     await expectPrimaryText(page)
-    await closeFile(page)
+    await backToBoard(page)
     expect(remoteReads(), 'a distinct new path kept the original writer').toHaveLength(remoteAfterDesign)
     // A whole-document write deliberately replaces every source before the post-lifetime checks.
     await ok(await request.put(`/api/v1/tasks/${leader}/board`, { data: { html: boardHtml('Written by a person') } }), 'restore whole page')
@@ -737,7 +737,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     expect(net.lookups(), 'drawing a folded choice answer reads no session').toBe(0)
     await click(page, foldedPath)
     await expectRemotePicture(page)
-    await closeFile(page)
+    await backToBoard(page)
     await expect(choice).toHaveAttribute('data-folded', '')
     const lookupsAfterFoldedPath = net.lookups()
     await click(page, choice.locator('.wn-fold-toggle'))
@@ -746,7 +746,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     expect(net.lookups(), 'expanding a choice reads no additional session').toBe(lookupsAfterFoldedPath)
     await click(page, choiceLink)
     await expectRemotePicture(page)
-    await closeFile(page)
+    await backToBoard(page)
     const lookupsAfterChoice = net.lookups()
     await ok(await request.put(`/api/v1/tasks/${leader}/board/choices/source`, {
       data: { option: 'yes' },
@@ -755,7 +755,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
       .toMatchObject({ text_by: 'task:pw-task-remote-writer', text_session_id: REMOTE_SID })
     await click(page, choiceLink)
     await expectRemotePicture(page)
-    await closeFile(page)
+    await backToBoard(page)
     expect(net.lookups()).toBe(lookupsAfterChoice)
     // The pane draws the payload it last read: wait until it holds the person's version.
     const personsChoice = page.waitForResponse(async (r) => {
@@ -772,11 +772,11 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     const humanChoice = (await ok(await request.get(`/api/v1/tasks/${leader}/board`), 'human choice')).choices.source
     expect(humanChoice).not.toHaveProperty('text_by')
     expect(humanChoice).not.toHaveProperty('text_session_id')
-    const primaryImage = page.locator('.file-viewer-overlay img[src*="/api/file-raw/"]').first()
+    const primaryImage = page.locator(FILE_VIEW).locator('img[src*="/api/file-raw/"]').first()
     await click(page, choiceLink)
     await expect(primaryImage).toBeVisible({ timeout: 30_000 })
     await expect.poll(() => primaryImage.evaluate((el: HTMLImageElement, width) => el.complete && el.naturalWidth > 0 && el.naturalWidth !== width, remoteWidth)).toBe(true)
-    await closeFile(page)
+    await backToBoard(page)
     // The pane draws the payload it last read: a fold pressed before it holds the summary is drawn over.
     const withSummary = page.waitForResponse(async (r) => {
       const url = new URL(r.url())
@@ -826,7 +826,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     await expectPrimaryPicture(page)
     await expectNoMachineChoice(page)
     expectAskedAnywhere(beforeSummary)
-    await closeFile(page)
+    await backToBoard(page)
     await expect(choice).toHaveAttribute('data-folded', '')
     await ok(await request.post(`/api/v1/tasks/${leader}/board/edits`, {
       headers: { 'x-walnut-caller-sid': REMOTE_SID },
@@ -845,7 +845,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     await expectNoMachineChoice(page)
     await settle(page)
     expect(net.remote(), 'the shortened path cannot borrow the old writer').toEqual([])
-    await closeFile(page)
+    await backToBoard(page)
     await ok(await request.post(`/api/v1/tasks/${leader}/board/edits`, {
       headers: { 'x-walnut-caller-sid': REMOTE_SID },
       data: { edits: [{ old: ` summary="Encoded notes: ${picture}&#10;.bak"`, new: ` summary="Encoded notes: ${picture}&#100.bak"` }] },
@@ -863,7 +863,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     await expectNoMachineChoice(page)
     await settle(page)
     expect(net.remote(), 'the early-terminated path never reads the old machine').toEqual([])
-    await closeFile(page)
+    await backToBoard(page)
     await ok(await request.post(`/api/v1/tasks/${leader}/board/edits`, {
       data: { edits: [{ old: ` summary="Encoded notes: ${picture}&#10x.bak"`, new: '' }] },
     }), 'remove the summary before the post-lifetime checks')
@@ -906,7 +906,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     expectAskedAnywhere(beforePost)
     expect(net.gate.held, 'no session read waits on the press').toBe(0)
     expect(net.lookups()).toBe(0)
-    await closeFile(page)
+    await backToBoard(page)
     net.gate.release()
     expect(net.remote(), 'the remote host was never asked').toEqual([])
 
@@ -914,7 +914,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     await click(page, postLink())
     await expectPrimaryText(page)
     await expectNoMachineChoice(page)
-    await closeFile(page)
+    await backToBoard(page)
     expect(net.lookups()).toBe(0)
 
     // The same path on the page, after the post: still the page's writer, this machine.
@@ -922,7 +922,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     await click(page, pageLink)
     await expectPrimaryText(page)
     await expectNoMachineChoice(page)
-    await closeFile(page)
+    await backToBoard(page)
     expect(remoteReads()).toHaveLength(remoteBefore)
 
     // ── The page written by the remote session: its path opens there ──
@@ -934,7 +934,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     await expect(frame.locator('#page-heading')).toHaveText('Written by the remote session', { timeout: 20_000 })
     await click(page, pageLink)
     await expectRemoteText(page)
-    await closeFile(page)
+    await backToBoard(page)
 
     // ── The same page as an older Walnut stored it: a task writer with no session saved beside it ──
     // (no spans, no updated_session_id). That task's session now may run on another machine than the one
@@ -974,14 +974,14 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
       await expect(oldRange).toBeVisible()
       await click(page, oldRange)
       await expectPrimaryText(page)
-      await expect(page.locator('.file-viewer-line')).toHaveText(':2')
+      await expect(page.locator(FILE_VIEW).locator('.cm-jump-flash'), 'on its line').toHaveText('Primary line two')
       await expectNoMachineChoice(page)
       await settle(page)
       expectAskedAnywhere(locatesBefore)
       expect(net.remote(), 'an older task writer asks the remote host nothing').toHaveLength(remoteBeforeOlder)
       expect(net.lookups(), 'and reads no session for it').toBe(lookupsBefore)
       expect(taskReads, 'and never reads the task to guess its machine').toEqual([])
-      await closeFile(page)
+      await backToBoard(page)
     } finally {
       await page.unroute(boardRoute, asOlder)
       page.off('request', onTaskRead)
@@ -991,7 +991,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     await currentAnswer
     await click(page, pageLink)
     await expectRemoteText(page)
-    await closeFile(page)
+    await backToBoard(page)
 
     // ── A person writes it again: the session is cleared, and the page is the owner's again ──
     const forgedRow = `<script>
@@ -1023,21 +1023,21 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     await settle(page)
     expect(await frame.locator('body').evaluate(() => (window as unknown as { nonceCaptured: boolean }).nonceCaptured)).toBe(false)
     await expectNoMachineChoice(page)
-    await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+    await expect(page.locator(FILE_VIEW)).toHaveCount(0)
     const remoteAfter = remoteReads().length
     await click(page, pageLink)
     await expectPrimaryText(page)
-    await closeFile(page)
+    await backToBoard(page)
     expect(remoteReads()).toHaveLength(remoteAfter)
     // Copying a real post's DOM attributes cannot borrow that post's machine.
     await click(page, frame.locator('#forged-path'))
     await expectPrimaryText(page)
-    await closeFile(page)
+    await backToBoard(page)
     expect(remoteReads()).toHaveLength(remoteAfter)
     // The post kept its own session through both page writes: two writers still, so every machine is asked.
     await click(page, postLink())
     await expectPrimaryText(page)
-    await closeFile(page)
+    await backToBoard(page)
     expect(remoteReads()).toHaveLength(remoteAfter)
     expect(net.lookups(), 'one session read since the fresh post-lifetime page').toBe(1)
     await expect(unsent).toHaveValue('Keep these words while the Board changes the column width.')
@@ -1077,7 +1077,7 @@ test('a Board page path opens on its writer\'s machine and a post\'s path on the
     net.gate.release()
     expect((await lateAfterChange).ok()).toBe(true)
     await settle(page)
-    await expect(page.locator('.file-viewer-overlay')).toHaveCount(0)
+    await expect(page.locator(FILE_VIEW)).toHaveCount(0)
     await expectNoMachineChoice(page)
     expect(net.remote(), 'the late answer after the Board changed opened nothing').toEqual([])
     expect(net.primary(), 'nor anything on this machine').toEqual([])

@@ -22,7 +22,7 @@ import { REAL_PANEL, leaveFullscreen } from './draft-helpers'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { call, kanbanApi, pickCardsView, pollUntil, cleanKanbanTeam, seedKanbanTeam, type KanbanApi, type KanbanTeam } from './board-kanban-fixture'
 import { keepCornerToBoard } from './board-kanban-corner'
-import { click, closeFile, expectNoMachineChoice, openSessionBoard, setReport } from './agent-text-entry-helpers'
+import { FILE_VIEW, click, closeFile, expectNoMachineChoice, openSessionBoard, setReport } from './agent-text-entry-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const API = `http://localhost:${TEST_PORT}`
@@ -188,13 +188,13 @@ const card = (pane: Locator, id: string) => pane.locator(`[data-testid="kanban-c
 const linkIn = (scope: Locator) => scope.locator(`a.file-link[data-file-path="${doc}"]`).first()
 
 async function expectRemoteText(page: Page): Promise<void> {
-  const viewer = page.locator('.file-viewer-overlay')
+  const viewer = page.locator(FILE_VIEW)
   await expect(viewer.locator('.cm-content')).toContainText('Remote line two from fixture-remote', { timeout: 30_000 })
   await expect(viewer.locator('.cm-content')).not.toContainText('Primary')
 }
 
 async function expectPrimaryText(page: Page): Promise<void> {
-  const viewer = page.locator('.file-viewer-overlay')
+  const viewer = page.locator(FILE_VIEW)
   await expect(viewer.locator('.cm-content')).toContainText('Primary line two', { timeout: 30_000 })
   await expect(viewer.locator('.cm-content')).not.toContainText('Remote')
 }

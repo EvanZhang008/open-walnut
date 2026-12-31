@@ -13,6 +13,9 @@
  * plays, an image shows, anything else opens in the file viewer), and
  * `openLetterAnywhere` opens the letter in the notification center's reader, and
  * `openThreadLink` the thread in its task's Threads view (utils/thread-link-open.ts).
+ * A file asked for in or beside a chat opens beside that chat instead
+ * (utils/file-open-host.ts, hooks/useOpenFile.ts): the viewer covers the page, and
+ * the person could not talk about what they look at.
  * A surface with its own opener (a session's chat, which knows its host and
  * cwd) still opens there: useEntityClickHandler claims the click, and
  * `useAgentLinkClickFallback` opens only what no surface claimed. It listens
@@ -25,6 +28,7 @@ import { locatePath } from '@/api/files';
 import { isPopoutPath } from '@/popout/openPopout';
 import { openThreadLink } from './thread-link-open';
 import { threadLinksOn } from './thread-link-facts';
+import { fileOpenHostAt } from './file-open-host';
 
 export const OPEN_FILE_EVENT = 'walnut:open-file';
 /** Sidebar opens the notification center on it; the center opens `detail.letterId`. */
@@ -45,6 +49,9 @@ export interface OpenFileRequest {
   taskId?: string;
   /** With `anywhere`: the sessions that wrote the words ('__local__' the person), asked first of all. */
   hintSessions?: string[];
+  /** On the event only: a chat took the file, so the app's viewer leaves it. A card open
+   *  over the page still hears it and gives way, as it does to the viewer. */
+  beside?: true;
 }
 
 export function openFileAnywhere(req: OpenFileRequest): void {
@@ -90,12 +97,14 @@ export function openAgentLink(anchor: HTMLAnchorElement): void {
   const endAttr = anchor.dataset.fileEndLine;
   const endLine = line && endAttr ? parseInt(endAttr, 10) : undefined;
   const pos = { ...(line ? { line } : {}), ...(endLine ? { endLine } : {}) };
+  const host = fileOpenHostAt(anchor);
+  const open = (req: OpenFileRequest) => openFileAnywhere(host?.(req) ? { ...req, beside: true } : req);
   const path = anchor.dataset.filePath;
-  if (path) { openFileAnywhere({ path, ...pos }); return; }
+  if (path) { open({ path, ...pos }); return; }
   const rel = anchor.dataset.relPath;
   const cwd = anchor.dataset.cwd;
   if (!rel || !cwd) return;
-  void locatePath(rel, { cwd }).then((r) => openFileAnywhere({
+  void locatePath(rel, { cwd }).then((r) => open({
     path: r.found || r.missing ? r.path : `${cwd.replace(/\/$/, '')}/${rel.replace(/^\.\//, '')}`,
     ...(r.host && r.host !== '__local__' ? { host: r.host } : {}),
     ...pos,

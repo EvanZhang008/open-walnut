@@ -48,6 +48,7 @@ import { rawKind, isPlayable, isMarkdownExt } from '@/utils/file-kind';
 import { formatSize } from '@/utils/format';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { loadFileScroll } from '@/utils/file-view-state';
+import { useMediaPlace } from './use-media-place';
 import {
   saveFileDraft, loadFileDraft, deleteFileDraft, planDraftReplay, planStaleDraftRestore, stashFileDraftSync,
 } from '@/utils/file-drafts';
@@ -334,6 +335,7 @@ export function FileContentView({
   // Media playback speed — applied to the <video>/<audio> element directly.
   const [playbackRate, setPlaybackRate] = useState(1);
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
+  const mediaPlace = useMediaPlace(host, filePath);
 
   // ── Editing ────────────────────────────────────────────────────────────────
   // Editable files render an EDITOR as their default view — no Edit button, no
@@ -2530,7 +2532,8 @@ export function FileContentView({
                 src={rawFileContentUrl(filePath, host, reloadToken)}
                 ref={(el) => { mediaRef.current = el; if (el) el.playbackRate = playbackRate; }}
                 // Some browsers reset playbackRate to 1 once metadata loads — re-apply.
-                onLoadedMetadata={(e) => { e.currentTarget.playbackRate = playbackRate; }}
+                onLoadedMetadata={(e) => { e.currentTarget.playbackRate = playbackRate; mediaPlace.restore(e.currentTarget); }}
+                {...mediaPlace.handlers}
               />
             ) : (
               <audio
@@ -2538,7 +2541,8 @@ export function FileContentView({
                 preload="metadata"
                 src={rawFileContentUrl(filePath, host, reloadToken)}
                 ref={(el) => { mediaRef.current = el; if (el) el.playbackRate = playbackRate; }}
-                onLoadedMetadata={(e) => { e.currentTarget.playbackRate = playbackRate; }}
+                onLoadedMetadata={(e) => { e.currentTarget.playbackRate = playbackRate; mediaPlace.restore(e.currentTarget); }}
+                {...mediaPlace.handlers}
               />
             )}
           </div>
