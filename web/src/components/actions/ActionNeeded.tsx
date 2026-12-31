@@ -31,6 +31,7 @@ import { openApproval, useApproval, useApprovals } from '@/components/approvals/
 import { approvalAskWords } from '@/components/approvals/approval-context';
 import type { Approval } from '@/api/approvals';
 import { ApprovalReply, OrgInlineAnswer, type AnswerFailure, type AnswerSettle } from '@/components/org/OrgInlineAnswer';
+import { endsInWords } from '@/components/org/org-ask-form';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { AgentText } from '@/components/common/AgentText';
 import { taskTextSource } from '@/utils/agent-text-source';
@@ -138,6 +139,8 @@ export interface AskCardParts {
   /** Said after the status, only while it waits for him: a place that keeps an answered one drawn (org/thread-decided.ts) leaves it out. */
   whileWaits?: ReactNode;
   data: Record<`data-${string}`, string | undefined>;
+  /** Its answer ends in a field, which says the stay's word once he answered (org/stay-said.tsx HeldField). */
+  stayInField?: boolean;
   /** Snoozed now (its page greys out with its time and an Unsnooze). */
   snoozed: boolean;
 }
@@ -260,6 +263,7 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
     </>,
     ...(item.also?.length && !answered ? { whileWaits: <LeftToo also={item.also} /> } : {}),
     controls: answer,
+    stayInField: ANSWERS[item.kind] !== 'approval' && endsInWords(alertOfItem(task, item)),
     tools: snooze || pager || tools ? <>{tools}{pager}{snooze}</> : undefined,
     snoozed: !!until,
   };

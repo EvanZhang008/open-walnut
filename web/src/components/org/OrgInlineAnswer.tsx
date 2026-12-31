@@ -132,12 +132,14 @@ export const AnswerThread = createContext<OrgThread | null>(null);
 
 /** A line in the user's own words: the chat's own composer (ReplyComposer), so @, / and pictures
  *  work as in the chat. Kept under `draftKey`, this box's own, until the answer is taken. */
-function WordsField({ placeholder, draftKey, onSend: sendWords, sessionId, taskId }: {
+function WordsField({ placeholder, draftKey, onSend: sendWords, sessionId, taskId, untold = false }: {
   placeholder: string;
   draftKey: string;
   onSend: WordsSend;
   sessionId?: string | null;
   taskId?: string;
+  /** What he answered here is not said as his own words (stay-said.tsx HeldField). */
+  untold?: boolean;
 }) {
   const decision = useContext(AnswerPlaceholder);
   const of = useContext(AnswerThread), answered = useChoiceHeld(of?.id ?? '');
@@ -148,7 +150,7 @@ function WordsField({ placeholder, draftKey, onSend: sendWords, sessionId, taskI
   const card = useContext(AnswerCard), past = !!useContext(DecidedPick)?.past;
   useDecisionField(hold ? null : draftKey);
   const field = <ReplyComposer placeholder={shown} draftKey={draftKey} onSend={onSend} answers={ALWAYS} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} {...(card && !past ? { onValueChange: (v: string) => noteBegun(draftKey, v, null, undefined, hadTo(card)) } : {})} />;
-  return of ? <HeldField t={of} draft={draftKey} field={field} /> : field;
+  return of ? <HeldField t={of} draft={draftKey} field={field} untold={untold} /> : field;
 }
 
 /** Runs an answer that settles its row, and tells the box whether it was taken. */
@@ -392,6 +394,8 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
       draftKey={askReplyDraftKey(sessionId, alert.itemId ?? alert.taskId)}
       sessionId={sessionId}
       taskId={alert.taskId}
+      // What he chose here is told from his own words by the thread's options alone, and these name none of theirs: nothing is said as typed.
+      untold={failed || shape === 'yes_no' || shape === 'multi'}
       onSend={(t, images) => {
         // The words are the answer: a picture goes with them, never as "(no answer)".
         if (!t.trim() && images?.length) { onSend()({ message: 'Add a few words to go with the picture.' }); return kept; }
@@ -425,8 +429,7 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
           >Send{picked.size ? ` ${picked.size}` : ''}</button>
         </div>
       )}
-      {/* What he chose here is told from his own words by the thread's options alone, and these name none of theirs: nothing is said as typed. */}
-      {failed || shape === 'yes_no' || shape === 'multi' ? <AnswerThread.Provider value={null}>{words}</AnswerThread.Provider> : words}
+      {words}
       {!failed && <DecisionAckKey waits={ack.waits} onAck={waitsOnHim ? () => void reply(answerMessage(alert.form, summary, { words: DECISION_ACK_TEXT }), undefined, DECISION_ACK_TEXT) : null} />}
       <Failed failure={failure} />
     </>

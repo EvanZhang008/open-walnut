@@ -142,7 +142,7 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   const ownQuestion = asked && !repeats(asked) ? words(asked) : undefined;
   if (ask && held) {
     return draw(
-      { question: !heldAbove && whole && whole !== shown ? words(whole) : ask.question, ...(heldDesc ? { description: heldDesc } : {}), controls: ask.controls, status: ask.status, whileWaits: ask.whileWaits, data: { ...ask.data, 'data-ask-id': held.id } },
+      { question: !heldAbove && whole && whole !== shown ? words(whole) : ask.question, ...(heldDesc ? { description: heldDesc } : {}), controls: ask.controls, ...(ask.stayInField ? { stayInField: true as const } : {}), status: ask.status, whileWaits: ask.whileWaits, data: { ...ask.data, 'data-ask-id': held.id } },
       ask.tools || threadTools ? <div className="ask-card-answer org-thread-actions org-thread-held-foot" data-testid="org-thread-held-foot"><span className="ask-card-tools">{ask.tools}{threadTools}</span></div> : null,
     );
   }

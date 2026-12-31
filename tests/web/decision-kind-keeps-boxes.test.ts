@@ -90,6 +90,10 @@ const { createRoot } = await import('../../web/node_modules/react-dom/client.js'
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { DECISION_KINDS } = await import('../../web/src/components/org/thread-card-decision')
+const { AckStayContext } = await import('../../web/src/components/org/useAckStay')
+const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
+const { NO_STAYS, stayChose } = await import('../../web/src/components/org/ack-stay')
+const { choseWord } = await import('../../web/src/components/org/stay-words')
 const { applyApprovalEvent, approvalsSnapshot, resetApprovalsForTest } = await import('../../web/src/components/approvals/approvals-store')
 const { initDraftSync, readDraft } = await import('../../web/src/utils/drafts')
 const { wrapLocalStorageWrites } = await import('../../web/src/utils/ui-prefs-sync')
@@ -257,5 +261,32 @@ describe('a boxed card keeps every box and its field while its decision kind cha
         localStorage.clear()
       }
     }
+  })
+})
+
+/**
+ * A task's own ask above a chat said "Acknowledged, Undo" twice from his press until it was sent: once where its field
+ * was, once over its options, which were gone from sight under it (2026-12-31). Every shape an ask can have, answered.
+ */
+describe('a held ask he answered says so once, where its field was, with its options drawn', () => {
+  const form = (kind: string) => ({ kind, summary: ASK, ...(kind === 'single' || kind === 'multi' ? { options: OPTIONS } : {}) })
+  it.each([['single', 2], ['multi', 2], ['yes_no', 2], ['text', 0]] as const)('%s', async (kind, count) => {
+    const t = { ...base, ...KINDS.held.thread } as never
+    const task = { ...(owner(true) as Record<string, unknown>), user_status: { state: 'needs', actions: [{ kind: 'ask', id: ASK_ID, summary: ASK, at: at(10), form: form(kind) }] } } as never
+    const stays = stayChose(NO_STAYS, t, NOW, choseWord('Mulch now'), false)
+    const drawn = async (m: typeof NO_STAYS) => {
+      const card = createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [task], state: stateOf(t), onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: task, foldable: false })
+      const store = { get: () => m, subscribe: () => () => {} } as never
+      await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(AckStaysStoreContext.Provider, { value: store }, createElement(AckStayContext.Provider, { value: m }, card)))) })
+    }
+    const options = () => decisionBox()!.querySelectorAll('.org-answer-options > *').length
+    await drawn(NO_STAYS)
+    expect(options(), 'its options, live').toBe(count)
+    await drawn(stays)
+    expect(options(), 'its options, greyed').toBe(count)
+    const said = Array.from(decisionBox()!.querySelectorAll('[data-testid="thread-ack-stay-label"]')).filter((x) => /Mulch now/.test(x.textContent ?? ''))
+    expect(said.length, 'said once').toBe(1)
+    expect(said[0]!.closest('[data-testid="thread-stay-field"]'), 'where its field was').not.toBeNull()
+    expect(decisionBox()!.querySelector('[data-testid="thread-stay-said-words"]'), 'never as words he typed').toBeNull()
   })
 })

@@ -88,6 +88,9 @@ export function inlineShape(a: OrgAlertView): InlineShape {
   return a.form?.kind ?? 'text';
 }
 
+/** The answer ends in a line of his own words (OrgInlineAnswer.tsx), all but a session's live question, whose card has its own Other. Once he answered, the stay's word stands there. */
+export const endsInWords = (a: OrgAlertView): boolean => inlineShape(a) !== 'prompt' || (a.kind !== 'question' && !!a.itemId);
+
 /** The choices of a form: Yes / No for a yes_no (ids `yes`, `no`), else its own. */
 export function formOptions(form: AskForm | undefined): AskOption[] {
   if (!form) return [];

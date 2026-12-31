@@ -91,7 +91,7 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
 /** The decision's field, or, while the card is held by his choice, what he sent drawn in its box as he left it.
  * Only a decision's own field, in its box: a card's field at its end is never held.
  * Inside the decision's box, a box that says it in its last row (StayInRow) leaves this one's place empty: said once. */
-export function HeldField({ t, field, kept, draft = '' }: { /** Where his words for this question wait until sent. */ draft?: string; /** The thread as the decision is drawn from. */ t: Pick<OrgThread, 'id' | 'messages'>; field: ReactNode; /** Of a question kept open beside another (KeptAnswer.tsx): held by his answer to it alone, never by one to the thread's own decision. */ kept?: { held: boolean; words?: StaySent | undefined } }) {
+export function HeldField({ t, field, kept, draft = '', untold = false }: { /** What he answered cannot be told from a choice here: it is never said as his own words. */ untold?: boolean; /** Where his words for this question wait until sent. */ draft?: string; /** The thread as the decision is drawn from. */ t: Pick<OrgThread, 'id' | 'messages'>; field: ReactNode; /** Of a question kept open beside another (KeptAnswer.tsx): held by his answer to it alone, never by one to the thread's own decision. */ kept?: { held: boolean; words?: StaySent | undefined } }) {
   const threadId = t.id;
   const inRow = useContext(StayInRow);
   const lost = useContext(LostChoiceContext);
@@ -105,10 +105,10 @@ export function HeldField({ t, field, kept, draft = '' }: { /** Where his words 
   const row = useLightOptions(), alone = useContext(DecisionAloneContext) && !row, decided = useContext(DecidedTyped);
   const pick = useContext(DecidedPick), past = !!pick?.past;
   // An earlier question shows its own answer, never the answer to the one after it: one card can hold two answered questions.
-  const words = (kept ? kept.words : past ? decided ?? (pick?.pick ? undefined : typed) : typed ?? decided) ?? null;
+  const words = untold ? null : (kept ? kept.words : past ? decided ?? (pick?.pick ? undefined : typed) : typed ?? decided) ?? null;
   const held = kept ? kept.held : choiceHeld || past;
   // Words begun in the field when an option is picked are not sent: they wait in their row, and it says they did not go.
-  const unsent = useUnsentWords(draft, useLightCard() && held && !words);
+  const unsent = useUnsentWords(draft, useLightCard() && held && !words && !untold);
   // The card is told his words stand here, so no other box of it says them again (sent-in-place.ts).
   const slot = useContext(CardFieldSlotContext), told = held && words ? ownWords(words) : '', had = words?.pictures ?? 0;
   const asked = JSON.stringify([decisionOf(t as OrgThread), (t as OrgThread).needsAt ?? null]);

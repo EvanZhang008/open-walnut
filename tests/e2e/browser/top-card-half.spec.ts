@@ -1169,6 +1169,7 @@ const PRESSED = [
   ...(['wide', 'short', 'phone'] as const).flatMap((size) => [true, false].flatMap((single) => (['ack', 'pick'] as const).map((end) => ({ size, single, end, on: false })))),
   ...(['wide', 'short', 'phone'] as const).flatMap((size) => [true, false].map((single) => ({ size, single, end: 'ack' as const, on: true }))),
 ]
+const PRESSABLE = '.org-answer-options :is(button, input):not(:disabled):not([aria-disabled="true"])'
 for (const { size, single, end, on } of PRESSED) test(`${size}, Threads ${on ? 'on' : 'off'}: of a ${single ? 'single choice' : 'tick list'} with a letter beside it every part takes a real press, and ${end === 'ack' ? 'Acknowledge' : single ? 'an option' : 'Send'} closes only that decision`, async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -1232,10 +1233,18 @@ for (const { size, single, end, on } of PRESSED) test(`${size}, Threads ${on ? '
     if (end === 'ack') {
       // Undo while it waits takes it back: the key is his again, and the ask still waits. The card leaves the top at the press, so its
       // Undo stands where the top draws it then: in the strip's line of what he answered, or the one toast (ack-undo-toast.ts).
+      const tall = (await look(panel)).height
       await ack.click()
       const undo = room.getByRole('button', { name: 'Undo', exact: true }).or(page.locator('.notification-toast').getByRole('button', { name: 'Undo', exact: true })).filter({ visible: true }).first()
       await expect(undo, 'its Undo while it waits').toBeVisible({ timeout: 5_000 })
       await shot('undo')
+      if (on) {
+        // Greyed where it stood: every option still read, none to press, and what he did said once.
+        await expect.soft(options.filter({ visible: true }), 'the options while it waits').toHaveCount(5)
+        await expect.soft(card.locator(PRESSABLE).filter({ visible: true }), 'no option to press').toHaveCount(0)
+        await expect.soft(card.getByText('Acknowledged', { exact: true }).filter({ visible: true }), 'said once').toHaveCount(1)
+        expect.soft(Math.abs((await look(panel)).height - tall), 'as tall as before the press').toBeLessThanOrEqual(1)
+      }
       await undo.click()
       await expect(ack).toBeVisible()
       expect((await waitsOn(request, his.id)).some((a) => a.kind === 'ask'), 'Undo keeps the ask').toBe(true)
@@ -1258,7 +1267,7 @@ for (const { size, single, end, on } of PRESSED) test(`${size}, Threads ${on ? '
     expect((await waitsOn(request, his.id)).length, 'the letter still waits').toBe(1)
     // With Threads on the closed decision stays greyed in its place until he leaves: its options are still read, and none takes a press.
     if (!on) await expect(options.filter({ visible: true })).toHaveCount(0)
-    await expect(card.locator('.org-answer-options :is(button, input):not(:disabled):not([aria-disabled="true"])').filter({ visible: true })).toHaveCount(0)
+    await expect(card.locator(PRESSABLE).filter({ visible: true })).toHaveCount(0)
     await shot('after')
   } finally {
     await request.post(`/api/v1/human-inbox/${letterId}/archive`, { data: { archived: true } })
