@@ -146,7 +146,7 @@ final class KeptWritesTests: XCTestCase {
                 XCTAssertEqual(ComposerDrafts.shared.draft(key), "", "\(one.name): in the field and on their way at once")
                 XCTAssertEqual(next.store.sent(on: try thread()).map(\.stage), [.held], "\(one.name): not on the card")
             } else {
-                XCTAssertNotEqual(next.store.latest?.first?.state, "needs", "his choice is asked of him again")
+                XCTAssertNotEqual(next.store.threads?.first?.state, "needs", "his choice is asked of him again")
             }
             next.error = nil
             KeptWrites.wake()
@@ -443,7 +443,7 @@ final class KeptWritesTests: XCTestCase {
             await until("its card does not say that it waits") { next.store.waiting[self.id] == [kept.id] }
             XCTAssertTrue(OrgDecisionAcks.shared.waits(on: try thread()))
             XCTAssertNil(OrgDecisionAcks.shared.stages[key], "it reads as acknowledged")
-            XCTAssertEqual(next.store.latest?.first?.state, "needs", "it reads as closed")
+            XCTAssertEqual(next.store.threads?.first?.state, "needs", "it reads as closed")
             next.error = nil
             KeptWrites.wake()
             await going.value
@@ -494,7 +494,7 @@ final class KeptWritesTests: XCTestCase {
         XCTAssertEqual(OrgDecisionAcks.shared.stages[key], .undoable)
         OrgDecisionAcks.shared.suspendForBackground()
         await until("its card does not say that it waits") { r.store.waiting[self.id]?.count == 1 && OrgDecisionAcks.shared.stages.isEmpty }
-        XCTAssertEqual(r.store.latest?.first?.state, "needs", "it reads as closed")
+        XCTAssertEqual(r.store.threads?.first?.state, "needs", "it reads as closed")
         XCTAssertEqual(ComposerDrafts.shared.draft(cards), "Only for the workshop")
         let went = await r.store.followUp(id, sessionId: "s", text: "The tall one", asMessage: false, press: .init(ask: "ak-lamp01", pick: "The tall one"))
         XCTAssertEqual(went, .queued)
