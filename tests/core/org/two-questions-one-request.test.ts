@@ -115,7 +115,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
   // Two questions that begin alike are two, however many words they share; one put in other words is that one by its id alone.
   describe.each(['a thread_update', 'a card line'])('asked by %s with no id', (door) => {
-    const TREE = 'Which tree goes by the gate?', TREES = ['Apple', 'Pear'], TIN = 'Which tin of paint do I open?', TINS = ['The green tin', 'The white tin'], REWORDED = 'Shall the green tin be opened, or the white?'
+    const TREE = 'Which tree goes by the gate?', TREES = ['Apple', 'Pear'], TIN = 'Which tin of paint do I open?', TINS = ['The green tin', 'The white tin']
     const put = (id: string, ask: string, options: string[], min: number, more: Raw = {}) => (door === 'a thread_update' ? op(id, min, { ...asks(ask, options, `${options[0]} came first.`), ...more })
       : ends(`${options[0]} came first.\n\n<walnut-card thread="${id}" needs="you" ask="${ask}" options="${options.join('; ')}"${more.decision ? ` decision="${more.decision}"` : ''} kind="user_own" why="It is his garden." latest="Garden"/>`, min + 5, min))
     const heads = async (id: string) => { const m = await read(id); return [m.opener, ...m.messages].filter(Boolean) as Raw[] }
@@ -135,18 +135,40 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect([await waits(id), await picked(id)]).toEqual([[], [[TIN, TINS[0]], [TREE, TREES[1]]]])
     })
 
-    it('one put in other words, then named by its id: one question in the newest words, and his press on either wording is his answer to it', async () => {
-      for (const drawn of ['the older', 'the newer'] as const) {
+    // The one that is left holds what the write says, and what it leaves out is the newest one's, never the older one's. Every choice it
+    // shows can be pressed, on the wording he has before him, and no other one is there.
+    const OLDER = ['In March', 'In April'], NEWER = ['In March', 'In May'], FRESH = ['In June', 'In July'], WHEN = 'When do I sow the beans?', AGAIN = 'Which month for the beans?'
+    const says = async (id: string) => questionsOn(await read(id) as never).map((r) => ({ id: r.askId, ask: r.ask, says: r.text, options: r.options, details: (r.choices ?? []).map((c) => c.detail ?? '').filter(Boolean), kind: (r as Raw).userKind }))
+    const joins = (id: string, given: { options?: string[]; words?: string; kind?: string }, older: string) => {
+      const { options, words = '', kind } = given
+      if (door === 'a thread_update') return op(id, 50, { state: 'needs', ask: AGAIN, decision: older, ...(words ? { reply: words } : {}), ...(options ? { options } : {}), ...(kind ? { user_kind: kind, user_kind_why: 'The seed costs money.' } : {}) })
+      return ends(`${words ? `${words}\n\n` : ''}<walnut-card thread="${id}" needs="you" ask="${AGAIN}"${options ? ` options="${options.join('; ')}"` : ''} decision="${older}"${kind ? ` kind="${kind}" why="The seed costs money."` : ''} latest="Beans"/>`, 55, 50)
+    }
+    it.each([
+      ['the newest choices', { options: NEWER }, NEWER, ['Warm soil.']], ['the older choices', { options: OLDER }, OLDER, []], ['new choices', { options: FRESH }, FRESH, []], ['no choices', {}, NEWER, ['Warm soil.']],
+      ['words and a kind of its own', { options: NEWER, words: 'The frost is over.', kind: 'spending' }, NEWER, ['Warm soil.']],
+    ] as Array<[string, { options?: string[]; words?: string; kind?: string }, string[], string[]]>)('one put in other words, then named by its id with %s: one question, as the write says it, else as the newest', async (_n, given, options, details) => {
+      for (const [k, pick] of options.entries()) for (const drawn of ['the older', 'the newer'] as const) {
         await fresh()
-        const id = await opened('Garden', 95, TIN, TINS), [older] = await ids(id)
-        await put(id, REWORDED, TINS, 60)
+        const id = await opened('Garden', 95, WHEN, OLDER), [older] = await ids(id)
+        await op(id, 60, { ...asks(AGAIN, NEWER, 'The soil is warm in May.'), options: [{ label: 'In March' }, { label: 'In May', detail: 'Warm soil.' }], user_kind: 'outward', user_kind_why: 'The neighbour hears of it.' })
         const newer = (await ids(id)).find((x) => x !== older)!
         expect(await waits(id)).toHaveLength(2)
-        await put(id, REWORDED, TINS, 50, { decision: older })
-        expect([await waits(id), await ids(id)]).toEqual([[`${REWORDED} ${TINS.join('/')}`], [older]])
-        await press(id, drawn === 'the older' ? older! : newer, TINS[1]!, 45)
-        expect([await waits(id), await picked(id)], `pressed on ${drawn} wording`).toEqual([[], [[REWORDED, TINS[1]]]])
+        await joins(id, given, older!)
+        // thread_update gives its choices whole, so with no detail they have none; a line can only name them.
+        expect(await says(id)).toEqual([{ id: older, ask: AGAIN, says: given.words ?? 'The soil is warm in May.', options, details: door === 'a thread_update' && given.options ? [] : details, kind: given.kind ?? 'outward' }])
+        await press(id, drawn === 'the older' ? older! : newer, pick, 45)
+        expect([await waits(id), await picked(id)], `choice ${k + 1}, pressed on ${drawn} wording`).toEqual([[], [[AGAIN, pick]]])
       }
+    })
+
+    it.each(['the older', 'the newer'] as const)('a choice the join took away, pressed on %s wording: his words are kept and no other choice is stored', async (drawn) => {
+      const id = await opened('Garden', 95, WHEN, OLDER), [older] = await ids(id)
+      await op(id, 60, asks(AGAIN, OLDER, 'The soil is warm in April.'))
+      const newer = (await ids(id)).find((x) => x !== older)!
+      await joins(id, { options: FRESH }, older!)
+      await press(id, drawn === 'the older' ? older! : newer, 'In April', 45)
+      expect([await picked(id), (await heads(id)).filter((h) => h.text === 'In April').length, await waits(id)]).toEqual([[], 1, []])
     })
   })
 

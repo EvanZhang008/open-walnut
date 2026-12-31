@@ -39,7 +39,9 @@ function questionsOf(t: OrgThread): Question[] {
 /** The question of `t` that the words `text` answer; undefined: neither the send nor its words name one. */
 export function pressedQuestion(t: OrgThread, text: string, press?: PressRef): PressedQuestion | undefined {
   const all = questionsOf(t), frames = cardAnswerReadings(text);
-  const byId = press && all.find((x) => sameId(x.id, press.ask));
+  const named = press && all.find((x) => sameId(x.id, press.ask));
+  // Drawn before its agent put those very words under the id of another question here (undecided.ts leftOutFrom): one question, which waits by that id.
+  const byId = named?.asked?.acted?.how === 'legacy' ? all.find((x) => x.waits && sameWords(x.ask, named.ask)) ?? named : named;
   const quoted = frames.flatMap((f) => { const x = all.find((y) => sameWords(y.ask, f.ask)); return x ? [{ x, words: f.words }] : []; })[0];
   const q = byId ?? quoted?.x;
   // An id and quoted words that are both none of the card's: another question, whatever waits here now.

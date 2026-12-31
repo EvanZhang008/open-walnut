@@ -12,7 +12,7 @@
  *    one), so no tool call is asked of a session whose one send-back a turn is a card line.
  */
 import { othersAskNote } from './asked-answer.js';
-import { keptById } from './undecided.js';
+import { keptById, leftOutFrom } from './undecided.js';
 import { withNumbers } from './request-by-id.js';
 import { cutEnd } from '../text-cut.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
@@ -393,7 +393,9 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const by = `task:${taskId}` as const;
   const asOwn = needsPatch(before, card, op);
   // It names a question left open beside the card's own: what the line leaves out is that one's (threads-model.ts askedById).
-  const patch: ThreadPatch = keptById(before, card.decisionId) ? { ...asOwn, ...(namesNoQuestion(card) ? { ask: undefined } : {}), decision: card.decisionId as `ask-${string}` } : asOwn;
+  // Its choices are told apart from the ones it is written over, never from the ones the card shows.
+  const over = leftOutFrom(before, card.decisionId, namesNoQuestion(card) ? undefined : card.ask), stored = over ? choicesOf(over) : [];
+  const patch: ThreadPatch = over ? { ...asOwn, ...(namesNoQuestion(card) ? { ask: undefined } : {}), options: card.options?.length ? withDetails(card, theseChoices(stored.map((o) => o.label), card) ? stored : []) : undefined, decision: card.decisionId as `ask-${string}` } : asOwn;
   const spoke = speaksThere(before, card, turn);
   const lack = returnLack(before, patch, by, patchHandsToUser(before, patch), spoke);
   const [asks, cards] = await Promise.all([import('./thread-report-ask.js'), import('./card-decision.js')]);

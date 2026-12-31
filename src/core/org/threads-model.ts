@@ -111,7 +111,7 @@ import { hadOn, lastReactionAt, reactedSince } from './thread-reacted.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 // A reply he wrote himself, and one still on its way: one rule each, kept with the answer facts (thread-answer-facts.ts personsReply, deliveryOpen).
 export { deliveryOpen, personsReply } from './thread-answer-facts.js';
-import { asksDecision, keptById, keptDecisions } from './undecided.js';
+import { asksDecision, keptDecisions, leftOutFrom } from './undecided.js';
 import { choicesOf } from './thread-ask-choices.js';
 import { withoutAsk } from './thread-text-stands.js';
 import { endsOnQuestion, reopenSettled, settledByWalnut } from './thread-settle.js';
@@ -1668,16 +1668,16 @@ export const lineEndedAsk = (t: Pick<OrgThread, 'needsAt' | 'lineState'>): boole
 
 /**
  * `patch` where it names the question it asks by id: the card's own reads as "same"; one left open beside it (a merge brought it) is put again
- * with what it stands with, where the write gives nothing else, and takes its own earlier asking alone (thread-requests-replies.ts
+ * with what it stands with, where the write gives nothing else (leftOutFrom), and takes its own earlier asking alone (thread-requests-replies.ts
  * askedHere), so every other question of the card waits on. null: it names none that waits here. Pure.
  */
 function askedById(t: OrgThread, patch: ThreadPatch): ThreadPatch | null {
   const { decision: id, ...rest } = patch;
   if (!id || id === 'same' || id === 'new') return null;
   if (id === t.askId) return { ...rest, decision: 'same' };
-  const r = keptById(t, id);
+  const r = leftOutFrom(t, id, patch.ask);
   if (!r) return null;
-  const stands = { ask: r.ask, ...(withoutAsk(r.text, r.ask) ? { reply: r.text } : {}), ...(choicesOf(r).length ? { options: choicesOf(r) } : {}) };
+  const stands = { ask: r.ask, ...(r.userKind ? { user_kind: r.userKind } : {}), ...(withoutAsk(r.text, r.ask) ? { reply: r.text } : {}), ...(choicesOf(r).length ? { options: choicesOf(r) } : {}) };
   const given = Object.fromEntries(Object.entries(rest).filter(([k, v]) => v !== undefined && !(k === 'reply' && !v))) as ThreadPatch;
   return { ...stands, ...given, state: given.state ?? 'needs' };
 }

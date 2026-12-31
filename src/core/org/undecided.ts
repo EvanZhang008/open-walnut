@@ -18,6 +18,7 @@
  * hand-over (thread-closed-by.ts closedUpdate), or it is history; his Undo of his own close alone brings it back. Pure but for the switch, browser-safe.
  */
 import { eachMessageRead } from './reads-nothing.js';
+import { sameQuestionText } from './thread-text-stands.js';
 import { askStands, isPointerThread, requestsOf, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
 
 /** The parts of a thread read here (threads-model.ts OrgThread). */
@@ -98,3 +99,12 @@ export function oneWaiting(t: AskingThread | undefined): string | undefined {
 
 /** The question left open on `t` beside its own whose id is `id` (one a merge brought, say): what a write that names it asks again. Pure. */
 export const keptById = (t: AskingThread, id: string | undefined): ThreadReply | undefined => (id && id !== t.askId ? keptDecisions(t).reverse().find((r) => r.askId === id) : undefined);
+
+/**
+ * What a write that names the question `id` of `t` leaves out is read from: that question as it was; or, where the write puts it in the very words
+ * of another one that waits there (`ask`), the two are one, and it is read from that newer one. Undefined: `id` names none left open here. Pure.
+ */
+export function leftOutFrom(t: AskingThread, id: string | undefined, ask: string | undefined): ThreadReply | undefined {
+  const named = keptById(t, id);
+  return named && !sameQuestionText(named, { ask }) ? questionsOn(t).find((r) => r.askId !== named.askId && sameQuestionText(r, { ask })) ?? named : named;
+}
