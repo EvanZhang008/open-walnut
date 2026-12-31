@@ -171,6 +171,7 @@ const ALLOWED: Record<string, [number, string]> = {
   'web/src/components/tasks/AgentSearchPanel.tsx: \u2726': [3, SPARKLE],
   'web/src/components/tasks/QuickTaskComposer.tsx: \u2726': [3, SPARKLE],
   'web/src/components/tasks/QuickTaskConfirm.tsx: \u2726': [1, SPARKLE],
+  'web/src/styles/one-card-view.css: \u21b5': [2, "the name of the Enter key on its cap, once with the words a reader without the picture gets: a key's name is words"],
 }
 
 /** Where the mark itself starts in the text (the match says so: no search for its first look-alike). */

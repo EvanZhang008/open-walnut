@@ -109,9 +109,9 @@
   .one-card :is(.reply-composer, .reply-open-plain.wn-input)[data-cap] { position: relative; }
   .one-card .reply-open-plain.wn-input[data-cap]::after { position: absolute; top: calc(50% - 9px); right: 10px; margin: 0; }
   .one-card .reply-composer[data-cap]:not([data-written])::after { position: absolute; top: calc(50% - 9px); right: 84px; margin: 0; pointer-events: none; }
-  @media (max-width: 768px) { .one-card .reply-composer[data-cap]:not([data-written])::after { right: 96px; } }
+  @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) { .one-card .reply-composer[data-cap]:not([data-written])::after { right: 96px; } }
   .one-card .reply-composer[data-cap]:not([data-written]):focus-within::after { content: 'Esc'; content: 'Esc' / ''; }
-  .one-card .reply-composer[data-cap]:has(textarea:not(:placeholder-shown)):not([data-written])::after, .one-card .reply-composer[data-cap][data-written]:not([data-answers-ask])::after { display: none; }
+  .one-card .reply-composer[data-cap][data-written]:not([data-answers-ask])::after { display: none; }
   .one-card:not([data-keys]) [data-cap]:not(.reply-composer:focus-within)::after, .one-card:not([data-keys]) .org-answer-options .org-answer-option-n.org-answer-option-n, .one-card[data-on-key] [data-cap='enter']::after { opacity: 0.4; }
   /* On the lighter card his own answer is a numbered row. */
   .one-card .thread-light .light-choices .org-answer-words[data-cap]:not(:focus-within)::after { display: none; }
