@@ -75,18 +75,22 @@ const READ_YIELD_EVERY = 100;
  * `newest`: the newest task document when this server started, before it wrote one (newestTaskDoc). The
  * change came at most a cooldown before the stop, and that document is no newer than the stop, so only
  * the tasks changed since it less twice the cooldown are read, however long no server ran.
+ *
+ * `now`: its title, description, project or tags changed too (in the last seconds before the stop).
  */
-export async function tasksLeftWaiting(db: SearchIndex['db'], tasks: readonly Pick<Task, 'id' | 'updated_at'>[], newest: number, intervalMs: number): Promise<string[]> {
+export async function tasksLeftWaiting(db: SearchIndex['db'], tasks: readonly Task[], newest: number, intervalMs: number): Promise<Array<{ id: string; now: boolean }>> {
   const floor = Math.min(newest, Date.now()) - 2 * intervalMs;
-  const read = db.prepare(`SELECT updated_at AS at FROM doc WHERE kind = 'task' AND ref = ?`);
-  const left: string[] = [];
+  const read = db.prepare(`SELECT updated_at AS at, title, summary, meta FROM doc WHERE kind = 'task' AND ref = ?`);
+  const left: Array<{ id: string; now: boolean }> = [];
   let reads = 0;
   for (const task of tasks) {
     const changed = Date.parse(task.updated_at ?? '');
     if (!(changed >= floor)) continue;
     if (++reads % READ_YIELD_EVERY === 0) await new Promise<void>((resolve) => { setImmediate(resolve); });
-    const doc = read.get(task.id) as { at: number } | undefined;
-    if (!doc || doc.at < changed) left.push(task.id);
+    const doc = read.get(task.id) as ({ at: number } & IndexedTaskDoc) | undefined;
+    if (!doc) left.push({ id: task.id, now: true });
+    // The summary may be the turn's own, which waits: only a description it no longer starts with is new.
+    else if (doc.at < changed) left.push({ id: task.id, now: !holdsHead({ ...doc, summary: doc.summary.startsWith(task.description ?? '') ? joinParts([task.description, task.summary]) : '' }, task) });
   }
   return left;
 }

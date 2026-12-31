@@ -1712,8 +1712,8 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
           });
         }
         try {
-          // Not marked now: each goes when the cooldown its document's time opened is over.
-          if (!builtNow && !stopped) for (const id of await tasksLeftWaiting(index.db, await taskStoreSnapshot(), newestAtStart, taskIntervalMs)) taskQueue.enqueue(id, 'sync');
+          // Unless marked now, each goes when the cooldown its document's time opened is over.
+          if (!builtNow && !stopped) for (const { id, now } of await tasksLeftWaiting(index.db, await taskStoreSnapshot(), newestAtStart, taskIntervalMs)) taskQueue.enqueue(id, 'sync', { now });
         } catch (err) {
           log.memory.warn('search-v2: the tasks left waiting at the last stop were not read', { error: err instanceof Error ? err.message : String(err) });
         }

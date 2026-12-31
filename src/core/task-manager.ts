@@ -7461,6 +7461,8 @@ export async function updateSummary(idPrefix: string, content: string, source: {
     throw new TaskSyncError(task.source, syncResult.error);
   }
   bus.emit(EventNames.TASK_UPDATED, { task, fields: ['summary'] }, ['web-ui'], { source: 'internal' });
+  // Written by someone, not by a session's turn end: found at once.
+  if (!source.sessionId) requeueTaskSearch(task.id);
   return { task };
 }
 

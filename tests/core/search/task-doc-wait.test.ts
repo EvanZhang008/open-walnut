@@ -8,7 +8,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { EventBus, EventNames } from '../../../src/core/event-bus.js';
-import { addNote, addTask, compareAndSetNote, getTask, updateNote, updateTask } from '../../../src/core/task-manager.js';
+import { addNote, addTask, compareAndSetNote, getTask, updateNote, updateSummary, updateTask } from '../../../src/core/task-manager.js';
 import { taskToDoc } from '../../../src/core/search/serializers.js';
 import { createTaskHeadWatch, newestTaskDoc, tasksLeftWaiting } from '../../../src/core/search/task-doc-wait.js';
 import { getSearchV2Index, resetSearchV2IndexForTests, startSearchV2Wiring, type SearchV2Wiring } from '../../../src/core/search/wiring.js';
@@ -83,6 +83,8 @@ describe('the search wiring', () => {
     await until(() => doc()!.note.includes('brindlewort'), 'a note someone wrote is indexed at once');
     await addNote(task.id, 'a sorrelwick line');
     await until(() => doc()!.note.includes('sorrelwick'), 'an entry someone added is indexed at once');
+    await updateSummary(task.id, 'a hazelmoor summary');
+    await until(() => doc()!.summary.includes('hazelmoor'), 'a summary someone wrote is indexed at once');
   }, 90_000);
 
   it('a note that waited when the server stopped goes in after the next start', async () => {
@@ -117,6 +119,12 @@ describe('the search wiring', () => {
     const since = made({ id: 't-since', updated_at: at(Date.now()) } as Partial<Task>);
     index.upsert(taskToDoc(since)!);
     // Not in the index and long untouched: a task the index leaves out is not asked for at every start.
-    expect(await tasksLeftWaiting(index.db, [waited, written, old, since], newest, HOUR / 2)).toEqual(['t-waited']);
+    expect(await tasksLeftWaiting(index.db, [waited, written, old, since], newest, HOUR / 2)).toEqual([{ id: 't-waited', now: false }]);
+    // Its turn's summary waits as its note does; a rename in the last seconds before the stop does not.
+    const left = (over: Partial<Task>) => tasksLeftWaiting(index.db, [made({ ...waited, ...over })], newest, HOUR / 2);
+    expect(await left({ summary: 'what the turn did' } as Partial<Task>)).toEqual([{ id: 't-waited', now: false }]);
+    for (const over of [{ title: 'Repaint the pier sign' }, { description: 'Three coats.' }, { tags: [] }] as Partial<Task>[]) {
+      expect(await left(over), JSON.stringify(over)).toEqual([{ id: 't-waited', now: true }]);
+    }
   });
 });
