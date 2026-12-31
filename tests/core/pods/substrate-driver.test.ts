@@ -26,6 +26,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   const noteFails = { key: '', left: 0 }
   let hold = false
   let fail: string | undefined
+  let gone = 0
   let onPause: ((ms: number) => Promise<void>) | undefined
   const clock = { t: Date.parse('2030-01-01T00:00:00Z') }
   const ate = async (args: string[], input?: string, stop?: AbortSignal): Promise<string> => {
@@ -37,6 +38,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
     calls.push(`${verb} ${kind} ${name}${args.includes('--mode=sync') ? ' sync' : ''}`)
     if (hold) await new Promise<void>((r) => held.push(r))
     if (fail === verb) throw new Error(`${verb} was refused`)
+    if (verb === 'revert' && gone-- > 0) throw new Error('workflow failed at step CallAteletTerminate: while connecting to atelet on node "node-1": no atelet pod found on node: "node-1"')
     if (kind === 'egress-policy') { expect(JSON.parse(input ?? '')).toMatchObject({ rules: [{ any: 1 }] }); return '' }
     if (kind === 'tag') { if (verb === 'create') tags.set(name, new Date(clock.t).toISOString()); else tags.delete(name); return '' }
     const a = actors.get(name)
@@ -83,7 +85,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   const one = async () => (await driver.list())[0]
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)) }
   const stored = () => { for (const a of actors.values()) for (const x of a.snaps ?? []) x.durableSnapshot = { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }
-  return { driver, start, pool, tags, stored, watchPause: (f: (ms: number) => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v }, failNotes: (key: string, left: number) => { Object.assign(noteFails, { key, left }) }, unreadable: (why: string, left = Infinity) => { unread = { why, left } } }
+  return { driver, start, pool, tags, stored, watchPause: (f: (ms: number) => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v }, justGone: (n: number) => { gone = n }, failNotes: (key: string, left: number) => { Object.assign(noteFails, { key, left }) }, unreadable: (why: string, left = Infinity) => { unread = { why, left } } }
 }
 const NAME = 'pod-abc-123'
 const OWN = '0a1b2c3d'
@@ -370,6 +372,17 @@ describe('the Substrate backend', () => {
       expect(f.tags.has(tag!)).toBe(true)
       f.clock.t += 2 * 24 * 60 * MIN; await f.driver.tick()
       expect([...f.tags.keys()]).toEqual(['template-tag'])
+    })
+    it('waits for a machine that has only just gone, whichever way it goes back', async () => {
+      for (const how of ['setAside', 'recover'] as const) {
+        const { f } = await older()
+        f.unreadable(GONE, 1)
+        await f.driver.wake(NAME); await f.settle()
+        f.justGone(3)
+        await f.driver[how](NAME); for (let i = 0; i < 8; i++) await f.settle()
+        if (how === 'recover') expect((await f.one())?.state).toBe('awake')
+        else { expect(await f.driver.list()).toEqual([]); expect(f.tags.size).toBe(1) }
+      }
     })
     it('goes on with it after the controller was ended in the middle, and never touches a later pod of that name', async () => {
       const { f } = await older()

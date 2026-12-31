@@ -87,6 +87,9 @@ const SNAPSHOT_GONE = 'Its snapshot is no longer in object storage, so its clust
 /** What an actor's crash says when object storage has not got its snapshot, or a file of it. No other failed read says so. */
 const NOT_STORED_RE = /no usable local copy and no uploaded copy|object-store plugin fetch of \S+ failed \(NotFound\)/
 
+/** A revert that ends what ran on a machine, and that has just gone: Substrate finds out within a minute or two. */
+const JUST_GONE_RE = /no atelet pod found on node|while connecting to atelet/
+const JUST_GONE_MS = 3 * 60_000
 /** The newest snapshot was only on a machine, and that is gone: nothing is still on its way. */
 const MACHINE_GONE_RE = /node holding the actor's .*(no longer exists|is unknown)|actor has no local snapshot/
 
@@ -249,7 +252,7 @@ export class SubstrateDriver implements PodDriver {
       if (actor.status?.state === 'ACTOR_STATE_DELETING') { await this.remove(name); return }
       if (lastStored(actor)?.owner !== 'SNAPSHOT_OWNER_ACTOR') throw new Error('it has no snapshot of its own to set aside')
       // A tag takes the snapshot of a suspended actor, and has a copy of its own.
-      if (actor.status?.state !== 'ACTOR_STATE_SUSPENDED') await this.o.ate(['revert', 'actor', name, '-a', this.o.atespace])
+      if (actor.status?.state !== 'ACTOR_STATE_SUSPENDED') await this.toLastStored(name)
       const tag = `old-${this.now().toString(36)}-${name}`
       await this.o.ate(['create', 'tag', tag, '--actor', name, '-a', this.o.atespace])
       this.o.log(`${name}: its older snapshot is kept as ${tag}`)
@@ -653,9 +656,18 @@ export class SubstrateDriver implements PodDriver {
     }
   }
 
+  private async toLastStored(name: string): Promise<void> {
+    for (const until = this.now() + JUST_GONE_MS; ;) {
+      try { await this.o.ate(['revert', 'actor', name, '-a', this.o.atespace]); return } catch (err) {
+        if (!JUST_GONE_RE.test(message(err)) || this.now() >= until) throw err
+        await this.pause(5_000)
+      }
+    }
+  }
+
   /** Back at the last snapshot, awake. */
   private async revert(name: string): Promise<void> {
-    await this.o.ate(['revert', 'actor', name, '-a', this.o.atespace])
+    await this.toLastStored(name)
     await this.resume(name)
   }
 

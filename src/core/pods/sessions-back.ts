@@ -53,6 +53,8 @@ async function dropOld(now: number): Promise<void> {
   lookedAt = now
   const fs = await import('node:fs/promises')
   const d = await dir()
+  // Where 0.6.53's first builds kept them.
+  await fs.rm(path.join(d, '..', 'pods', 'sent'), { recursive: true, force: true }).catch(() => {})
   for (const f of await fs.readdir(d).catch(() => [] as string[])) {
     const st = await fs.stat(path.join(d, f)).catch(() => null)
     if (st && now - st.mtimeMs > KEEP_MS) await fs.rm(path.join(d, f), { force: true })
@@ -134,12 +136,15 @@ async function bringBack(pod: string, o: WentBack, s: SessionRecord): Promise<vo
   const body = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: 'pod-back', note: atWork ? 'about this machine, which was lost while you worked: carry on' : 'about this machine: not a request' }, body: [
     o.text,
     ...(atWork ? ['You were at work when it was lost, and how far that got is not certain. First check what is already done, above all what must not be done twice (a push, a message, a deploy); then carry on.'] : []),
-    ...(missing.length ? [`What was sent to you after that point is not in this conversation, so it follows again, word for word (${missing.length}).`] : []),
+    ...(missing.length ? ['What was sent to you after that point follows again, word for word, where this conversation has not got it.'] : []),
   ].join(' ') })
   const waits = (await getQueue(sid)).filter((m) => m.status !== 'parked')
   if (atWork || waits.length) {
     const id = `qm-pod-back-${sid}-${Date.parse(o.at)}`
     await enqueueMessage(sid, frameForSource(body, 'pod-back'), { id, onceById: true, sentBy: 'agent', source: 'pod-back' })
+    // Its CLI took them once, and that is remembered here by the line's id: sent again they would pass for read.
+    const { forgetLineState } = await import('../../providers/line-consumption.js')
+    for (const m of missing) if (m.lineUuid) forgetLineState(sid, m.lineUuid)
     for (const m of missing) await enqueueMessage(sid, m.message, { id: m.id, source: 'pod-back', ...(m.lineUuid ? { lineUuid: m.lineUuid } : {}), ...(m.sentBy ? { sentBy: m.sentBy } : {}), ...(m.sentAs ? { sentAs: m.sentAs } : {}) })
     // What was written since stays after it: an older request never follows the word that took it back.
     const first = Math.min(Date.now(), ...[...missing, ...waits].flatMap((m) => Date.parse(m.enqueuedAt) || []))

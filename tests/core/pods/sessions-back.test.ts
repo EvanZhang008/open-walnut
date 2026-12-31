@@ -48,6 +48,14 @@ describe('a pod that went back to an earlier state', () => {
     expect(w.restarts).toBe(1)
     expect(w.record).toMatchObject({ consumedOffset: 0, streamEpoch: expect.stringContaining('rewound:') })
   })
+  it('what its CLI once said of that line does not pass for it now', async () => {
+    const { awaitLine, noteLineState } = await import('../../../src/providers/line-consumption.js')
+    await deliver('a'); noteLineState(S, 'line-a', 'completed')
+    await back()
+    const [, row] = await getQueue(S)
+    expect(row).toMatchObject({ id: 'a' })
+    expect(awaitLine(S, 'line-a', [row!], null)).toBeUndefined()
+  })
   it('an older request never follows the word written after it', async () => {
     await deliver('deploy'); await enqueueMessage(S, 'do not deploy after all', { id: 'newer' })
     await back()
