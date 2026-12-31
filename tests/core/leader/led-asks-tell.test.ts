@@ -102,13 +102,14 @@ describe('a note handed to a led session', () => {
     const host = fs.readFileSync(path.join(ROOT, 'src/providers/offline-host-core.ts'), 'utf8')
     const from = host.indexOf('async function deliverFromLeader')
     const text = host.slice(from, host.indexOf("if (d.kind !== 'peer')", from))
-    const write = text.indexOf('await deliverWithTaskRouting(')
-    expect(write).toBeGreaterThan(0)
-    // Every refusal before the write names one of the kinds this box reads as not delivered (the room's own refusal aside: unknown, the safe side).
-    const before = [...text.slice(0, write).matchAll(/return fail\('([a-z_]+)'/g)].map((m) => m[1])
-    expect([...new Set(before)].sort()).toEqual(['bad_request', 'not_found', 'not_running'])
+    // One write for every text, the note's among them, which asks for no start (writeOrStart's other half).
+    expect(text.match(/await writeOrStart\(/g)).toHaveLength(1)
+    expect(fs.readFileSync(path.join(ROOT, 'src/core/leader/led-asks-tell.ts'), 'utf8')).not.toMatch(/start: true/)
+    // Every refusal of its own names one of the kinds this box reads as not delivered (the room's own refusal aside: unknown, the safe side).
+    const refusals = [...text.matchAll(/return fail\('([a-z_]+)'/g)].map((m) => m[1])
+    expect([...new Set(refusals)].sort()).toEqual(['bad_request', 'not_found', 'not_running'])
     // After the write was tried: `not_running` when it was not (the user stopped that session), else `internal`.
-    expect([...text.slice(write).matchAll(/return fail\('([a-z_]+)'/g)].map((m) => m[1])).toEqual(['not_running', 'internal'])
+    expect(text).toContain("return start ? notStarted(delivered.reason, delivered.code) : fail(delivered.personStopped ? 'not_running' : 'internal',")
     const own = fs.readFileSync(path.join(ROOT, 'src/core/leader/led-asks-tell.ts'), 'utf8')
     expect(own).toContain("const NOTHING_WRITTEN = new Set(['stale_epoch', 'not_leader', 'not_found', 'not_running', 'refused', 'bad_request', 'queue_full'])")
   })

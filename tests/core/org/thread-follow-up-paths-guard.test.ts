@@ -417,7 +417,7 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
       'src/core/sessions/session-command-gate.ts': 1,
     })
     const door = (re: RegExp) => callCounts(re)['src/providers/offline-host-core.ts']
-    expect(door(/\bdeliverWithTaskRouting\b/), 'a new write into a session of this host: a person\'s goes through deliverHuman').toBe(6)
+    expect(door(/\bdeliverWithTaskRouting\b/), 'a new write into a session of this host: a person\'s goes through deliverHuman').toBe(5)
     expect(door(/\bresumeWithTaskRouting\b/), 'a new start of a session with words: a person\'s goes through deliverHuman').toBe(4)
     expect(door(/\bdeps\.deliver\b/), 'only deliverWithTaskRouting writes into a session').toBe(2)
     // The process manager's own is handed to its factory, which reads nothing its module imports.

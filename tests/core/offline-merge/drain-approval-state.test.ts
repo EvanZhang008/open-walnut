@@ -94,7 +94,7 @@ describe('the kind is written only for a Mac that drains it', () => {
     // The drain names what that function says, and judges a record by the same list.
     const text = fs.readFileSync(path.join(ROOT, 'src/core/offline-handover.ts'), 'utf8')
     expect(text).toContain('kinds: await drainedV2Kinds(conn.hostKey),')
-    expect(text).toContain("conn.send('offline.drain', { home: WALNUT_HOME, ...(v2 ? { kinds: [...batch.kinds] } : {}) }, RPC_TIMEOUT_MS)")
+    expect(text).toContain("conn.send('offline.drain', { home: WALNUT_HOME, ...(v2 ? { kinds: [...batch.kinds] } : {}), ...(past > 0 ? { after: past } : {}) }, RPC_TIMEOUT_MS)")
     expect(text).toContain('const known = V1_KINDS.has(record.kind) || batch.kinds.includes(record.kind);')
     // Never the whole list again: a kind whose experiment is off would be named.
     const code = text.split('\n').filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).join('\n')
