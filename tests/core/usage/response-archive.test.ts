@@ -470,6 +470,20 @@ describe('archive of old responses', () => {
     left.close(); b.close(); a.close();
   });
 
+  it('with an archive that cannot be read, records are written all the same, in a rewrite too', async () => {
+    const { s } = await pair();
+    writeFileSync(file('usage-archive.sqlite'), 'x'.repeat(9000));
+    const tracker = new UsageTracker(file('usage.sqlite'), file('usage-archive.sqlite'));
+    const recorded = { source: 'chat', model: 'claude-opus-5-5', input_tokens: 1 } as const;
+    tracker.record(recorded);
+    expect(tracker.getSummary('all').api_calls).toBe(1);
+    const work = vacuumOffThread(file('usage.sqlite'));
+    tracker.record(recorded);
+    await work;
+    await vi.waitFor(() => expect(s.database.prepare('SELECT COUNT(*) n FROM usage').get()).toEqual({ n: 2 }));
+    tracker.close();
+  });
+
   it('sums built again write only the rows that differ', async () => {
     const { s, twin } = await pair();
     s.database.exec("DELETE FROM usage_rollup WHERE date = '2026-12-30' AND session_id = 'session-two'");

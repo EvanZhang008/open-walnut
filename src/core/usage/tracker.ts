@@ -57,9 +57,11 @@ const RECORD_SQL = `INSERT OR IGNORE INTO usage (id, timestamp, date, source, mo
   ttft_ms, generation_ms)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 const ASIDE_TABLE = 'CREATE TABLE IF NOT EXISTS usage_aside (id TEXT PRIMARY KEY, record TEXT NOT NULL)';
+const words = (err: unknown): string => err instanceof Error ? err.message : String(err);
 function withDb(file: string, use: (db: DatabaseType) => void): void {
   const db = new Database(file);
-  try { db.pragma('journal_mode = WAL'); db.pragma('synchronous = NORMAL'); use(db); } finally { db.close(); }
+  // No wait for another writer: the loop would hold still for it.
+  try { db.pragma('busy_timeout = 0'); db.pragma('journal_mode = WAL'); db.pragma('synchronous = NORMAL'); use(db); } finally { db.close(); }
 }
 
 export class UsageTracker {
@@ -126,7 +128,7 @@ export class UsageTracker {
     try { db.exec('ALTER TABLE usage ADD COLUMN ttft_ms INTEGER'); } catch { /* column already exists */ }
     try { db.exec('ALTER TABLE usage ADD COLUMN generation_ms INTEGER'); } catch { /* column already exists */ }
     ensureLateIndexes(db, USAGE_LATE_INDEXES, { report: lateIndexReport(this.dbPath) });
-    if (!vacuumRunning(this.dbPath)) this.takeBack(db); // a server that stopped in the middle of one left them
+    if (!vacuumRunning(this.dbPath)) this.takeBack(db); // a server that stopped in the middle of a rewrite left them
 
     return db;
   }
@@ -212,17 +214,27 @@ export class UsageTracker {
    * and from there to its place when the lock is free, or at the next open.
    */
   private putAside(file: string, row: RecordRow, rewriting: Promise<void>): void {
-    withDb(file, (aside) => {
-      aside.exec(ASIDE_TABLE);
-      aside.prepare('INSERT OR REPLACE INTO usage_aside VALUES (?, ?)').run(row[0], JSON.stringify(row));
-    });
+    try {
+      withDb(file, (aside) => {
+        aside.exec(ASIDE_TABLE);
+        aside.prepare('INSERT OR REPLACE INTO usage_aside VALUES (?, ?)').run(row[0], JSON.stringify(row));
+      });
+    } catch (err) {
+      log.usage.warn('a usage record could not be put aside; it waits in memory', { error: words(err) });
+      void rewriting.then(() => { this.getDb().prepare(RECORD_SQL).run(...row); }).catch((e) => log.usage.error('a usage record was not written', { error: words(e) }));
+      return;
+    }
     this.takingBack ??= rewriting.then(() => { this.takingBack = null; this.takeBack(this.getDb()); })
-      .catch((err) => log.usage.warn('usage records put aside stay there until the next open', { error: err instanceof Error ? err.message : String(err) }));
+      .catch((err) => log.usage.warn('usage records put aside stay there until the next open', { error: words(err) }));
   }
   private takingBack: Promise<void> | null = null;
+  /** Never throws: whatever is wrong with that file, this one takes records. */
   private takeBack(db: DatabaseType): void {
     const file = this.asidePath;
     if (!file || !fs.existsSync(file)) return;
+    try { this.takeBackFrom(file, db); } catch (err) { log.usage.warn('usage records put aside could not be taken back; the next open tries again', { file, error: words(err) }); }
+  }
+  private takeBackFrom(file: string, db: DatabaseType): void {
     withDb(file, (aside) => {
       if (!aside.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'usage_aside'").get()) return;
       const rows = aside.prepare('SELECT id, record FROM usage_aside').all() as { id: string; record: string }[];
