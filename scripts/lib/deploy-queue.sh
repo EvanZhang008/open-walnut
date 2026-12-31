@@ -1212,7 +1212,7 @@ dq_runner() {
     failed=$code
     if (( code == 0 )); then
       # A restart is a new build (its built-at); a skip that changed nothing production runs is none.
-      [[ "$built" != "$before" ]] && { dq_put "$q/last-restart" "$(date +%s)"; rm -f "$q/start-hold-since"; }
+      [[ "$built" != "$before" ]] && { dq_put "$q/last-restart" "$(date +%s)"; rm -f "$q/start-hold-since"; [[ -z "$DQ_USE_NOW" ]] || [[ "${urgent_now#* }" != data:* && "${urgent_now#* }" != security:* ]] || dq_put "$q/last-urgent" "$(date +%s)"; }
       (( web == 0 )) || dq_put "$q/last-swap" "$(date +%s)"
       dq_log "deployed ${target:0:12} (production serves ${served_sha:0:12})"
     else

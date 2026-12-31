@@ -657,6 +657,38 @@ describe.concurrent('the deploy queue', () => {
       await runnerGone(first); await runnerGone(later)
     }, 120_000)
 
+    it('while production answers, a broken: fix waits with the batch, and a second data: fix in the hour waits the least time in use', async () => {
+      const env = { ...knobs, WALNUT_DEPLOY_IN_USE_GAP_SECS: '25', WALNUT_DEPLOY_PREBUILD_SECS: '5' }
+      const urgent = (f: Fixture, why: string) => {
+        fs.writeFileSync(f.config, `{"build":{"commit":"${git(f.repo, 'rev-parse', 'HEAD').slice(0, 9)}","dirty":false,"builtAt":"${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}"}}`)
+        fs.writeFileSync(path.join(f.repo, 'fix.txt'), `${why}\n`)
+        git(f.repo, 'add', 'fix.txt')
+        git(f.repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '-m', 'fix: it shows', '-m', `Deploy-Urgent: ${why}`)
+        stampNow(f)
+      }
+      const card = fixture(), rows = fixture()
+      urgent(card, 'broken: a card shows the wrong count')
+      const c = call(card, { ...env, WALNUT_DEPLOY_MAC_IDLE_TEST: at(card, 5) })
+      await until(() => fs.existsSync(path.join(card.queue, 'in-use')) && /at most one restart per 15 min/.test(runnerLog(card)), 20_000, 'the hour')
+      expect(deploys(card)).toEqual([])
+      at(card, 601)
+      expect((await c.done).code).toBe(0)
+      await runnerGone(card)
+      // The first one goes at once and is written down; the second keeps the least time from that restart.
+      urgent(rows, 'data: the rows are kept')
+      const first = await call(rows, { ...env, WALNUT_DEPLOY_MAC_IDLE_TEST: at(rows, 5) }).done
+      expect(first.code, first.stderr).toBe(0)
+      expect(Number(fs.readFileSync(path.join(rows.queue, 'last-urgent'), 'utf8'))).toBeGreaterThan(0)
+      await runnerGone(rows)
+      urgent(rows, 'data: the columns are kept')
+      const t0 = Math.floor(Date.now() / 1000)
+      const second = await call(rows, { ...env, WALNUT_DEPLOY_MAC_IDLE_TEST: at(rows, 5) }).done
+      expect(second.code, second.stderr).toBe(0)
+      expect(deploys(rows).filter((d) => d.kind === 'stop').at(-1)!.at).toBeGreaterThanOrEqual(t0 + 23)
+      expect(runnerLog(rows)).not.toMatch(/the columns are kept\): the deploy does not wait/)
+      await runnerGone(rows)
+    }, 180_000)
+
     it('a fix for a broken production does not wait the hour when production answers nothing', async () => {
       const f = fixture()
       fs.mkdirSync(f.queue, { recursive: true })

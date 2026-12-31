@@ -330,28 +330,49 @@ dq_quiet_recheck() {
   dq_wait_quiet "$left"
 }
 
-# "<short commit> <why>" of the first commit in $1..$2 with a Deploy-Urgent trailer of a named kind, else
-# nothing: "broken:" (production is), "data:" (the user's words or data are lost), "security:", each with its why, which
-# waits for nothing; or, when none of those is there, "asked <message id>" (the user waits for it in a chat), which
-# waits for DQ_USE_GAP while they use Walnut and for a pause in what they type. Any other why is no kind and goes with
-# the batch: an ordinary UI bug must not restart production while someone is using it.
+# "<short commit> <why>" of the first commit in $1..$2 whose Deploy-Urgent trailer counts now, else nothing.
+# The lander writes the kind, and each believes its own bug urgent (a wrong card was called broken), so what a kind
+# lets through is decided from records, never from its words:
+# - "broken: <why>" waits for nothing, and only while production does not answer or has just crashed (dq_down). One that answers can be
+#   used: the fix goes with the batch, or as asked.
+# - "data: <why>" (words or data are being lost) and "security: <why>" wait for nothing once per DQ_URGENT_GAP
+#   ($q/last-urgent, the last restart one of them let through); the next in that time ("again: <kind>: <why>") waits as asked does.
+# - "asked <message id>" (the user waits for it in a chat) waits for DQ_USE_GAP while they use Walnut and for a
+#   pause in what they type.
+# Any other why is no kind and goes with the batch.
 # One message lets one deploy through: a commit asked by a message that production ($1) already holds a commit for
 # goes with the batch, as any follow-up does, and so does one that names no message (else each commit of one message would restart it).
 DQ_ASKED_BACK=600
+DQ_URGENT_GAP="${WALNUT_DEPLOY_URGENT_GAP_SECS:-3600}"
+[[ "$DQ_URGENT_GAP" =~ ^[0-9]+$ ]] && DQ_URGENT_GAP=$(( 10#$DQ_URGENT_GAP )) || DQ_URGENT_GAP=3600
+# Production answers nothing, three times in a row (one missed answer is a busy moment), or its server started in the
+# last 15 minutes with no planned stop before it: one that crashes and comes back answers most looks.
+dq_down() {
+  local i at now; now="$(date +%s)"; at="$(dq_server_started)"
+  if (( at > 0 && now - at < 900 && at > $(dq_last_planned_stop) + 300 )); then return 0; fi
+  for i in 1 2 3; do
+    [[ -z "$(curl -H 'x-walnut-caller: script:deploy' -s -m 5 "$(dq_config_url)" 2>/dev/null || true)" ]] || return 1
+    (( i == 3 )) || sleep "${WALNUT_DEPLOY_DOWN_POLL_SECS:-2}"
+  done
+}
 dq_urgent() {
   [[ -n "${1:-}" && -n "${2:-}" ]] || return 0
-  local t='%x1F%(trailers:key=Deploy-Urgent,valueonly,separator=%x1F)'
+  local t='%x1F%(trailers:key=Deploy-Urgent,valueonly,separator=%x1F)' down=0 again=0 at
+  if [[ -n "$(git -C "$SERVE_ROOT" log --format='%(trailers:key=Deploy-Urgent,valueonly)' "$1..$2" 2>/dev/null | grep -E '^broken:' || true)" ]] && dq_down; then down=1; fi
+  at="$(dq_num "$(dq_dir)/last-urgent")"; (( at + DQ_URGENT_GAP <= $(date +%s) )) || again=1
   { git -C "$SERVE_ROOT" log -n "$DQ_ASKED_BACK" --format="served$t" "$1"; git -C "$SERVE_ROOT" log --format="%h$t" "$1..$2"; } 2>/dev/null \
-    | awk -F "$(printf '\037')" '{ for (i = 2; i <= NF; i++) {
+    | awk -F "$(printf '\037')" -v down="$down" -v again="$again" '{ for (i = 2; i <= NF; i++) {
         split($i, w, " ")
         if (w[1] == "") continue
         if ($1 == "served") { if (w[1] == "asked") had[w[2]] = 1; continue }
-        if (w[1] ~ /^(broken|data|security):$/ && w[2] != "") { print $1 " " $i; f = 1; exit }
+        if (w[2] != "" && (w[1] == "broken:" ? down : w[1] ~ /^(data|security):$/ && !again)) { print $1 " " $i; f = 1; exit }
+        if (w[2] != "" && w[1] ~ /^(data|security):$/ && !a) a = $1 " again: " $i
         if (w[1] == "asked" && w[2] != "" && !(w[2] in had) && !a) a = $1 " " $i
       } } END { if (!f && a) print a }' || true
 }
-# $1, as dq_urgent says it, is a fix the user waits for in a chat: a restart that lacks it does not hurry for it.
-dq_asked() { [[ "${1#* }" == asked || "${1#* }" == asked\ * ]]; }
+# $1, as dq_urgent says it, waits for the least gap in use: a fix the user waits for in a chat, or the second data or
+# security fix in DQ_URGENT_GAP. A restart that lacks it does not hurry for it.
+dq_asked() { [[ "${1#* }" == asked || "${1#* }" == asked\ * || "${1#* }" == again:* ]]; }
 
 # Right before the stop (dev-prod.sh), for a build the runner began while nobody used Walnut
 # (WALNUT_DEPLOY_IN_USE_UNTIL, the in-use gap's end): someone who began using it since defers the

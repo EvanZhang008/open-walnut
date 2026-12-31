@@ -139,8 +139,12 @@ describe('Walnut in use holds restarts apart', () => {
     commit('fix(store): keep the rows', 'Deploy-Urgent: data: the rows are kept')
     const fix = git('rev-parse', 'HEAD')
     commit('fix(threads): another card', 'Refs: nothing urgent')
+    // Production answers while this file is there.
+    const config = path.join(r, 'config.json'), queue = path.join(r, 'queue')
+    fs.mkdirSync(queue)
     const urgent = (from: string, to: string) => spawnSync('bash', ['-c', `source "${LIB}"; dq_urgent "$1" "$2"`, 'x', from, to], {
-      encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: r, SERVE_ROOT: r },
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: r, SERVE_ROOT: r, WALNUT_DEPLOY_CONFIG_URL: `file://${config}`, WALNUT_DEPLOY_QUEUE_DIR: queue, WALNUT_DEPLOY_DOWN_POLL_SECS: '0' },
     }).stdout.trim()
     expect(urgent(base, plain)).toBe('')
     expect(urgent(base, 'HEAD')).toBe(`${git('rev-parse', '--short', fix)} data: the rows are kept`)
@@ -167,6 +171,9 @@ describe('Walnut in use holds restarts apart', () => {
     expect(urgent(both, 'HEAD')).toBe('')
     commit('fix(d): rows', 'Deploy-Urgent: asked m-2\nDeploy-Urgent: broken: no page opens; all of them')
     expect(urgent(both, 'HEAD')).toBe(`${git('rev-parse', '--short', 'HEAD')} broken: no page opens; all of them`)
+    // "broken" is what production is, not what the lander writes: while it answers, the fix goes with the batch.
+    fs.writeFileSync(config, '{}')
+    expect(urgent(git('rev-parse', 'HEAD~1'), 'HEAD')).toBe('')
     // A why of no named kind, or a kind with no why, goes with the batch (2026-12-28: "the page jumps" restarted it three times).
     const last = git('rev-parse', 'HEAD')
     commit('fix(page): it stays', 'Deploy-Urgent: the page jumps while someone reads')
@@ -174,7 +181,36 @@ describe('Walnut in use holds restarts apart', () => {
     commit('fix(page): as it is', 'Deploy-Urgent: urgent: the page jumps')
     expect(urgent(last, 'HEAD')).toBe('')
     commit('fix(door): it closes', 'Deploy-Urgent: security: a door stood open')
-    expect(urgent(last, 'HEAD')).toBe(`${git('rev-parse', '--short', 'HEAD')} security: a door stood open`)
+    const door = git('rev-parse', '--short', 'HEAD')
+    expect(urgent(last, 'HEAD')).toBe(`${door} security: a door stood open`)
+    // One data or security restart an hour goes at once; the next in that hour waits as one asked for does.
+    const nowS = Math.floor(Date.now() / 1000)
+    const waitsAsAsked = (line: string) => spawnSync('bash', ['-c', `source "${LIB}"; dq_asked "$1"`, 'x', line], { env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: r } }).status === 0
+    fs.writeFileSync(path.join(queue, 'last-urgent'), String(nowS - 600))
+    expect(urgent(last, 'HEAD')).toBe(`${door} again: security: a door stood open`)
+    expect([waitsAsAsked(`${door} again: security: a door stood open`), waitsAsAsked(`${door} asked m-1`), waitsAsAsked(`${door} security: a door stood open`)]).toEqual([true, true, false])
+    fs.writeFileSync(path.join(queue, 'last-urgent'), String(nowS - 3601))
+    expect(urgent(last, 'HEAD')).toBe(`${door} security: a door stood open`)
+  })
+
+  it('production is down while it answers nothing, and just after a start no planned stop explains', async () => {
+    const r = home()
+    fs.mkdirSync(path.join(r, 'local'))
+    const config = path.join(r, 'config.json')
+    const server = spawn(process.execPath, ['-e', "const s = require('net').createServer().listen(0, '127.0.0.1', () => console.log(s.address().port))"], { stdio: ['ignore', 'pipe', 'ignore'] })
+    try {
+      const port = await new Promise<string>((resolve) => server.stdout.once('data', (d) => resolve(String(d).trim())))
+      const down = (env: Record<string, string> = {}) => spawnSync('bash', ['-c', `source "${LIB}"; dq_down`], {
+        env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: r, WALNUT_DEPLOY_CONFIG_URL: `file://${config}`, WALNUT_DEPLOY_DATA_DIR_TEST: r, WALNUT_DEPLOY_DOWN_POLL_SECS: '0', ...env },
+      }).status === 0
+      expect(down()).toBe(true)
+      fs.writeFileSync(config, '{}')
+      expect(down()).toBe(false)
+      // It answers, but it came up a moment ago and nobody stopped it: a crash.
+      expect(down({ WALNUT_DEPLOY_PORT_TEST: port })).toBe(true)
+      fs.writeFileSync(path.join(r, 'local', 'last-planned-stop.json'), JSON.stringify({ takenAt: Date.now() - 20_000 }))
+      expect(down({ WALNUT_DEPLOY_PORT_TEST: port })).toBe(false)
+    } finally { server.kill() }
   })
 
   it('defaults: one restart per 20 minutes while someone uses Walnut, 10 as a base, 5 once nobody does and 20 after that first one, 10 minutes without input is out of use; dev-prod.sh checks again right before its stop (2026-12-11)', () => {
