@@ -242,7 +242,7 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
     expect(put.status).toBe(200)
     const { task: root } = await addTask({ title: 'Mend the garden shed', project: 'Orchard', pinned: false })
     const child = async (title: string) => (await addTask({ title, project: 'Orchard', parent_task_id: root.id })).task.id
-    const onPhone = await child('Choose the paint'); const closed = await child('Sand the door'); const onMac = await child('Fix the hinge'); const last = await child('Sweep the floor')
+    const onPhone = await child('Choose the paint'); const closed = await child('Sand the door'); const onMac = await child('Fix the hinge'); const last = await child('Sweep the floor'); const lastOnPhone = await child('Lock the shed')
     const { task: second } = await addTask({ title: 'Second worker', project: 'Orchard', parent_task_id: root.id })
     const [a, b] = [await start('snapshot-long-turn:900000', root.id), await start('snapshot-long-turn:900000', second.id)]
     for (const s of [a, b]) {
@@ -251,7 +251,7 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
       await waitFor(() => hostSliceNamesSession(s), 120_000, 'the machine\'s copy')
     }
     await waitFor(() => { try { return new RegExp(`companion_own_machine"?:\\s*${own}`).test(fs.readFileSync(path.join(replica.box.data, 'cache', 'replica', 'config.json'), 'utf8')) } catch { return false } }, 120_000, 'the switch at the companion')
-    for (const id of [onPhone, closed, onMac, last]) await waitFor(() => boxHasTask(id), 60_000, 'the companion\'s own copy of the task')
+    for (const id of [onPhone, closed, onMac, last, lastOnPhone]) await waitFor(() => boxHasTask(id), 60_000, 'the companion\'s own copy of the task')
     const read = async (id: string) => (await phone('GET', `/api/v1/tasks/${id}`)).body.task
 
     macLeaves()
@@ -265,6 +265,8 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
     expect((await phone('PATCH', `/api/v1/tasks/${onPhone}`, { priority: 'immediate' })).status).toBeLessThan(300)
     expect((await phone('PATCH', `/api/v1/tasks/${closed}`, { phase: 'COMPLETE' })).status).toBeLessThan(300)
     await updateTask(onMac, { priority: 'immediate' })
+    // Its last change: with the switch off the phone's changes and the sessions' are in two journals, taken one after the other.
+    expect((await phone('PATCH', `/api/v1/tasks/${lastOnPhone}`, { priority: 'backlog' })).status).toBeLessThan(300)
     await waitFor(leads, 60_000, 'the companion to lead its machine')
     // Written last of all by a session: once it is seen, all that was kept before it was handed on.
     const swept = await call(a, 'task_update', { id: last, title: 'Sweep it twice' })
@@ -276,6 +278,7 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
     macReturns()
     await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead again')
     await waitFor(async () => (await getTask(last)).title === 'Sweep it twice', 60_000, 'the Mac to take the last write')
+    await waitFor(async () => (await getTask(lastOnPhone)).priority === 'backlog', 60_000, 'the Mac to take the last change of the phone')
     expect(await getTask(onPhone)).toMatchObject({ priority: 'immediate' })
     expect(await getTask(closed)).toMatchObject({ phase: 'COMPLETE' })
     expect(await getTask(onMac)).toMatchObject({ priority: 'immediate', title: 'Fix the hinge, two screws left' })
