@@ -118,6 +118,9 @@ const MORE: Record<string, (w: Writer) => void> = {
   imageInText: (w) => w.leaf([`${w.w()} <img src="pics/${w.h()}.png" width="50"> ${w.w()}`]),
   tagged: (w) => w.leaf([`${w.w()} <kbd>${w.w()}</kbd> ${w.w()} <!-- ${w.h()} --> \`${w.w()}   ${w.w()}\``]),
   taggedList: (w) => { const c = pick(w.r, ['- ', '* ', '1. ', '- [ ] ']), deep = c === '1. ' ? '   ' : pick(w.r, ['  ', '    ']); w.leaf([w.inline()], c); w.leaf([`${w.w()} <kbd>${w.w()}</kbd>`], deep + c); w.leaf([w.inline()], deep + c); w.leaf([w.inline()], c.replace('1', '2')); },
+  // Two short paragraphs with something hidden between them, and a longer list below: what a move of the list passes over.
+  hiddenBetween: (w) => { w.leaf([w.w()]); w.lines.push('', pick(w.r, [`<!-- ${w.h()} -->`, `<div align="center" title="${w.h()}">`, '</details>', `[${w.h()}]: https://example.com/y`]), ''); w.leaf([w.w()]); w.lines.push(''); w.leaf([w.words(3)], '- [ ] '); w.leaf([w.words(3)], '- [ ] '); },
+  taggedTwo: (w) => { w.leaf([w.words(2)]); w.lines.push(''); w.leaf([`<kbd>${w.w()}</kbd> ${w.words(3)} <span title="${w.h()}">${w.words(2)}</span> ${w.w()}`]); },
   commentInList: (w) => { w.leaf([w.words(2)], '- '); w.lines.push(`<!-- ${w.h()} -->`); w.leaf([w.words(2)], '- '); },
 };
 export const ALL_KINDS = [...Object.keys(KINDS), ...Object.keys(MORE)];

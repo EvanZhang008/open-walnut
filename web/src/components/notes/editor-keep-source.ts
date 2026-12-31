@@ -16,6 +16,7 @@ import { normalizeForEditor } from './notes-content-preprocess';
 import { entityRefsToMarkdownLinks } from '@/utils/markdown';
 import { keepUntouchedSource } from '@/utils/markdown-keep-source';
 import { log } from '@/utils/log';
+import { hiddenDifference } from './hidden-source';
 import { shownDifference } from './shown-difference';
 import { sourceAroundEdits, sourceWithEdits, type Markdown } from './source-blocks';
 import { settleRawText } from './unsaved-words';
@@ -81,7 +82,8 @@ export const untouchedMarkdown = (ed: Editor, seed: string): string | null => ca
  *      space last, which a load drops. Until 2026-12-31 the whole note was then written
  *      in the editor's spelling, without its comments and tags. Such a note is built
  *      block by block (source-blocks.ts), and the result is used only when it loads as
- *      the very document shown (shown-difference.ts).
+ *      the very document shown (shown-difference.ts), with its comments, tags and
+ *      definitions where they were (hidden-source.ts).
  *   3. The editor's own spelling, which has every word shown. It is logged.
  */
 export function markdownKeepingSource(ed: Editor, seed: string | null | undefined): string {
@@ -111,7 +113,7 @@ function mergedByLines(ed: Editor, seed: string, untouched: string | null, curre
   } catch { return null; }
 }
 
-/** The text built block by block from `seed`; null when none loads as `doc`. */
+/** The text built block by block from `seed`; null when none loads as `doc` with everything hidden in place. */
 export function builtByBlocks(ed: Editor, seed: string, doc: Doc): string | null {
   let was: Doc | null = null;
   const wrong: string[] = [];
@@ -119,7 +121,7 @@ export function builtByBlocks(ed: Editor, seed: string, doc: Doc): string | null
     try {
       was ??= documentOf(ed, seed, doc);
       const text = build(markdownOf(ed), seed, was, doc);
-      const difference = shownDifference(loadDocument(ed, text), doc);
+      const difference = shownDifference(loadDocument(ed, text), doc) ?? hiddenDifference(markdownOf(ed).tokens, seed, text);
       if (difference) { wrong.push(`${way}: ${difference}`); continue; }
       saves[way]++;
       if (way === 'aroundEdits') log.info('notes', 'saved with every block from the first edit to the last respelled', { edit: shownDifference(was, doc), wrong, saves: { ...saves } });

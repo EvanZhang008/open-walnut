@@ -107,5 +107,13 @@ export const EDITS: Record<string, (ed: Editor, s: Spot, r: Rng) => boolean> = {
   'an item moved up': (ed, s) => { const i = around(ed, s, /Item$/); if (!i) return false; const $i = ed.state.doc.resolve(i.pos); if (!$i.index()) return false; ed.view.dispatch(ed.state.tr.delete(i.pos, i.pos + i.node.nodeSize).insert(i.pos - $i.nodeBefore!.nodeSize, i.node)); return true; },
   'a passage pasted': (ed, s) => { const d = loadDocument(ed, '# PASTED1\n\nPASTED2 **b**\n\n- PASTED3\n- PASTED4\n\n```js\nPASTED5  x\n```\n'); ed.view.dispatch(ed.state.tr.insert(ed.state.doc.resolve(s.pos + 1).after(1), d.content)); return true; },
   'two lines pasted': (ed, s) => { const p = (t: string): Doc => ed.schema.nodes.paragraph!.create(null, ed.schema.text(t)); ed.view.dispatch(ed.state.tr.insert(ed.state.doc.resolve(s.pos + 1).before(1), Fragment.from([p('PASTED1'), p('PASTED2')]))); return true; },
+  'two places in a block': (ed, s, r) => {
+    const others = [...s.node.textContent.matchAll(/w\d+/g)].map((m) => m[0]).filter((w) => spotOf(ed, w)?.pos === s.pos);
+    if (others.length < 2) return false;
+    for (let i = 0; i < 2; i++) { const at = spotOf(ed, pick(r, others)); if (!at) return false; pick(r, [() => type(ed, at.to, ' TYPED'), () => type(ed, at.from, 'TYPED '), () => type(ed, at.to, '  '), () => { ed.view.dispatch(ed.state.tr.delete(at.from, at.to)); return true; }])(); }
+    return true;
+  },
+  'a paragraph joined with the one above': (ed, s) => { select(ed, s.pos + 1); return ed.state.doc.resolve(s.pos).nodeBefore?.type.name === 'paragraph' && ed.commands.joinTextblockBackward(); },
+  'a block moved up over two': (ed, s) => { const $p = ed.state.doc.resolve(s.pos + 1), i = $p.index(0); if (i < 2) return false; const node = $p.node(1), to = $p.before(1) - ed.state.doc.child(i - 1).nodeSize - ed.state.doc.child(i - 2).nodeSize; ed.view.dispatch(ed.state.tr.delete($p.before(1), $p.after(1)).insert(to, node)); return true; },
   'a block deleted and brought back': (ed, s) => removeTop(ed, s) && ed.commands.undo(),
 };

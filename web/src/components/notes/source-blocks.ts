@@ -18,6 +18,7 @@
  */
 import { diffArrays, diffChars, diffWordsWithSpace } from 'diff';
 import { Fragment, type Node as Doc } from '@tiptap/pm/model';
+import { hiddenDifference } from './hidden-source';
 import { ZWSP } from './notes-content-preprocess';
 
 /** What the editor's own parser and serializer do, as this module needs them. */
@@ -320,7 +321,7 @@ export function sourceWithEdits(md: Markdown, source: string, was: Doc, now: Doc
       if (merged === after) break;
       try {
         const shape = read(merged);
-        if (shape === shapesOf(units) || shape === read(after)) return merged;
+        if ((shape === shapesOf(units) || shape === read(after)) && !hiddenDifference(md.tokens, text, merged)) return merged;
       } catch { /* the editor's spelling */ }
     }
     return after;
@@ -449,12 +450,15 @@ export function sourceWithEdits(md: Markdown, source: string, was: Doc, now: Doc
       }
       return u.list!.attrs.tight === false;
     };
+    const follows = (own: Known, above: Known): boolean => own.home === above.home && own.at === above.at + 1;
+    // Two blocks that moved together have what stood between them there, and not where they were.
+    const withMoved = new Set(plan.flatMap((e, i) => { const own = e.whole, above = plan[i - 1]?.whole; return own && above && own.home === view && follows(own, above) && hasText(gaps[own.at]!) ? [own.at] : []; }));
     const gapBefore = (e: Entry, below: Entry | undefined, next: number): void => {
       const cur = e.units[0]!, prev = last?.units[last.units.length - 1];
       // What stands above a block stands above the first of what came of it, and above a new first item of its list.
       const target = e.g >= 0 ? e.g : e.of ?? (cur.list && prev?.list !== cur.list && below?.g !== undefined && below.g >= 0 && below.units[0]!.list === cur.list ? below.g : -1);
       const open = target < 0 ? [] : owed;
-      if (target >= 0) { owed = []; for (; gapsDone <= target; gapsDone++) open.push(gapsDone); }
+      if (target >= 0) { owed = []; for (; gapsDone <= target; gapsDone++) if (!withMoved.has(gapsDone)) open.push(gapsDone); }
       if (open.length === 1 && e.g === target && (last ? last.g >= 0 && last.g === target - 1 : target === 0)) { out.push(...linesOf(gaps[target]!)); return; }
       if (head !== null && !out.length) { if (target >= 0) owed = open.filter((i) => hasText(gaps[i]!)); return; } // below the container's first line
       // Right below the block that stood above here: what was between them still is, unless a blank line is
@@ -463,7 +467,7 @@ export function sourceWithEdits(md: Markdown, source: string, was: Doc, now: Doc
         const at = e.keep && (hasBlank(gaps[target]!) || (cur.list && prev?.list && groups[target - 1]?.src.at(-1)!.list === groups[target]!.src[0]!.list)) ? target : open[0]!;
         if (hasBlank(gaps[at]!) || (cur.list && groups[at]!.src[0]!.list)) { out.push(...linesOf(gaps[at]!)); return; }
       }
-      if (e.whole && last?.whole && e.whole.home === last.whole.home && e.whole.at === last.whole.at + 1) { out.push(...e.whole.above.map((t) => ({ text: t ? rest + t : rest.trimEnd() }))); return; }
+      if (e.whole && last?.whole && follows(e.whole, last.whole) && (e.whole.home === view || e.whole.above.every(blank))) { out.push(...e.whole.above.map((t) => ({ text: t ? rest + t : rest.trimEnd() }))); return; }
       const oneList = !!prev?.list && !!cur.list && prev.list === cur.list;
       // A list right under its item's first line. One that starts at 5 would go on the paragraph above it.
       const under = head !== null && !/> ?$/.test(rest) && !!prev && !prev.list && !!cur.list && last === plan[0] && cur.list.attrs.tight !== false
@@ -577,7 +581,7 @@ export function sourceWithEdits(md: Markdown, source: string, was: Doc, now: Doc
 
     // What is left below the last block: comments and the like stay, and the end of the source is its end.
     const left = [...owed];
-    for (; gapsDone < gaps.length; gapsDone++) left.push(gapsDone);
+    for (; gapsDone < gaps.length; gapsDone++) if (!withMoved.has(gapsDone)) left.push(gapsDone);
     const end = gaps.length - 1;
     const lastIsOld = !!last && (last as Entry).g === groups.length - 1;
     for (const i of left) {

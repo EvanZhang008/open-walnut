@@ -2,7 +2,8 @@
  * No save is worse than it was before notes were built block by block (editor-keep-source.ts):
  *   - where the merge by lines loads as the text shown, its bytes are the save, as before;
  *   - where it does not, and the whole note was respelled before, the save is either that same text, or
- *     loads as the very document shown with the lines of every untouched block as they were.
+ *     loads as the very document shown with the lines of every untouched block as they were, and nothing
+ *     the editor does not show (a comment, a tag, a definition) is there twice or around other words.
  * Held on random notes and every sort of edit, against a copy of the save as it was.
  */
 import './dom-setup';
@@ -15,6 +16,9 @@ import { EDITS, leavesOf, openWithPlugins, spotOf, type Leaf } from './keep-sour
 import { ALL_KINDS, layOut, makeNote, pick, rng } from './keep-source-notes';
 import { markdownKeepingSource as savedBefore, serializeUntouched as spelledBefore } from './save-by-lines-control';
 import { loadDocument, markdownKeepingSource, saves } from '@/components/notes/editor-keep-source';
+import { hiddenDifference } from '@/components/notes/hidden-source';
+import { shownDifference } from '@/components/notes/shown-difference';
+import type { Token } from '@/components/notes/source-blocks';
 import { keepUntouchedSource } from '@/utils/markdown-keep-source';
 
 const CASES = 800;
@@ -85,6 +89,9 @@ function changedLine(note: ReturnType<typeof layOut>, eol: string, was: Doc, is:
     if (exact) while (j < kept.length && kept[j]![0] === kept[j - 1]![0] + 1 && kept[j]![1] === kept[j - 1]![1] + 1) j++;
     const lines = note.lines.slice(note.leaves[kept[i]![0]]![0], note.leaves[kept[j - 1]![0]]![1]).join(eol);
     const [b0, n0] = [before[kept[i]![0]]!, now[kept[i]![1]]!];
+    // A block that was both moved and edited is one edited block, whatever stands in it.
+    const top = (doc: Doc, l: Leaf): Doc => doc.child(doc.resolve(l.pos).index(0));
+    if (how.length > 1 && how.some((h) => /moved/.test(h)) && !top(was, b0).eq(top(is, n0))) { i = j; continue; }
     const read = !exact && (items(was, b0) !== items(is, n0) || how.some((h) => /moved/.test(h))) ? placed : numbered;
     if (!`${eol}${read(out)}${eol}`.includes(`${eol}${read(lines)}${eol}`)) return lines;
     i = j;
@@ -129,7 +136,6 @@ function runNote(seed: number, tally: Tally): void {
     if (r() < 0.3) { how.length = 0; edit(); save(); }
   } catch (err) { tally.wrong.push(`seed ${seed}, ${how.join(' + ')}: threw ${(err as Error).stack?.split('\n').slice(0, 4).join(' ')}`); } finally { ed.destroy(); }
 }
-
 
 /** Edits in place of the word named, for the examples. */
 const on = (name: string, word: string) => (ed: Editor): void => { const s = spotOf(ed, word); if (!s || !EDITS[name]!(ed, s, rng(1))) throw new Error(`no ${name} at ${word}`); };
@@ -184,13 +190,109 @@ const NAMED: Array<[string, string, (ed: Editor) => void]> = [
 /** Added below a note, with two spaces typed at its End: the merge by lines does not load as such a note. */
 const UNSTEADY = '\nEnd.\n\n<!-- below -->\n\n* star `x   y`\n- dash <kbd>k9</kbd>\n';
 
-/** What is wrong with the hidden text in `out`: a comment there more often than before, or a tag around words it was not around. */
+/**
+ * What is wrong with the hidden text in `out`. No word stands twice in these notes, so a tag is known by
+ * the words in it. Written apart from the check the save itself makes.
+ */
 function strayHidden(file: string, out: string): string {
-  for (const h of new Set(out.match(/<!--.*?-->/g))) if (out.split(h).length > Math.max(file.split(h).length, 2)) return `${h} is there more than once`;
-  const tagged = (t: string): string[] => t.match(/<(?:kbd|span)\b[^>]*>[^<]*?[\p{L}\p{N}]+/gu) ?? [];
-  const was = tagged(file);
-  return tagged(out).find((t) => !/TYPED|NEW/.test(t) && !was.some((w) => t.startsWith(w) || w.startsWith(t))) ?? '';
+  const lines = (t: string): string => t.replace(/\r\n/g, '\n').replace(/\n[ \t>]*/g, '\n');
+  const [was, is] = [lines(file), lines(out)];
+  const hidden = (t: string): string[] => t.match(/<!--[\s\S]*?-->|<\/?(?!https?:)[a-z][^>]*>|^\[(?!\^)[^\]]+\]:.*$/gim) ?? [];
+  const before = hidden(was), now = hidden(is);
+  for (const h of new Set(now)) if (now.filter((x) => x === h).length > before.filter((x) => x === h).length) return `${h} is there more often`;
+  const words = (t: string): string[] => t.replace(/<[^>]*>|\]\([^)]*\)/g, ' ').match(/w\d+|[\p{L}\p{N}]+/gu) ?? [];
+  const tagged = (t: string): Array<{ tag: string; words: string[] }> => [...t.matchAll(/(<(kbd|span)\b[^>]*>)([\s\S]*?)<\/\2>/g)].map((m) => ({ tag: m[1]!, words: words(m[3]!) }));
+  const [had, has, source] = [words(was), words(is), tagged(was)], left = new Set(has);
+  // A word there more often than before was typed, even one the note already had (the x in `$x_1$`).
+  const times = (list: string[], w: string): number => list.filter((x) => x === w).length;
+  for (const t of tagged(is)) {
+    const own = t.words.filter((w) => had.includes(w) && times(has, w) <= times(had, w));
+    if (!own.length) { if (t.words.length) return `${t.tag} is around ${t.words.join(' ')} only`; continue; }
+    const from = source.find((x) => x.tag === t.tag && x.words.includes(own[0]!));
+    const strange = !from ? own[0] : own.find((w) => !from.words.includes(w)) ?? from.words.find((w) => left.has(w) && !t.words.includes(w));
+    if (strange) return `${t.tag} is not around the words it was around: ${strange}`;
+  }
+  return '';
 }
+
+/** The block with `word` put right above the one with `below`. */
+const moved = (word: string, below: string) => (ed: Editor): void => {
+  const top = (w: string): number => ed.state.doc.resolve(spotOf(ed, w)!.pos + 1).before(1);
+  const from = top(word), node = ed.state.doc.nodeAt(from)!;
+  ed.view.dispatch(ed.state.tr.delete(from, from + node.nodeSize));
+  ed.view.dispatch(ed.state.tr.insert(top(below), node));
+};
+const BETWEEN: Record<string, string> = { 'a comment': '<!-- keep -->', 'a <div>': '<div align="center">', 'an end tag alone': '</details>', 'a link definition': '[r]: https://example.com/y' };
+/** Edits after which something the editor does not show was there twice, or around other words. */
+const HIDDEN: Array<[string, string, (ed: Editor) => void]> = [
+  ...Object.entries(BETWEEN).map(([what, line]): [string, string, (ed: Editor) => void] => [`a list moved above two paragraphs with ${what} between them`, `# Head\n\naa\n\n${line}\n\nbb\n\n- [ ] one task\n- [ ] two task\n\ntail\n`, moved('one', 'aa')]),
+  ['a word before a tag and two spaces after it', 'Press <kbd>K</kbd> now\n', both(typed('Press', ' the'), typed('K', '  '))],
+  ['a word before a tag and one after it deleted', '<kbd>Ctrl</kbd> is a key\n', both(typed('Ctrl', 'Press ', true), on('a word deleted', 'is'))],
+  ['a paragraph that starts with a tag joined with the one above', 'Buy milk\n\n<kbd>Ctrl</kbd> is a key\n', on('joined with the block above', 'Ctrl')],
+  ['two spaces typed under a tag with an attribute', '<details open>\n<summary>q1</summary>\nq2 in\n\n```ts\n```\n', typed('q2', '  ')],
+];
+
+/** `note` in a note the merge by lines cannot save, after `edit`: what was saved, and what was saved before. */
+function savedUnsteady(note: string, edit: (ed: Editor) => void): { body: string; out: string; old: string; ed: Editor } {
+  const body = note + UNSTEADY, ed = openWithPlugins(body);
+  edit(ed); typed('End', '  ')(ed);
+  return { body, ed, old: savedBefore(ed, body), out: markdownKeepingSource(ed, body) };
+}
+
+describe('what the editor does not show is there once and around its own words', () => {
+  for (const [name, note, edit] of HIDDEN) it(name, () => {
+    const { body, ed, out, old } = savedUnsteady(note, edit);
+    try {
+      expect(strayHidden(body, out)).toBe('');
+      expect(shown(loadDocument(ed, out))).toBe(shown(ed.state.doc));
+      expect(out, 'the rest of the note is not respelled').not.toBe(old);
+    } finally { ed.destroy(); }
+  });
+
+  const parse = openWithPlugins('');
+  const tokens = (body: string): Token[] => { loadDocument(parse, ''); return parse.storage.markdown.parser.md.parse(body, {}); };
+  const cases: Array<[string, string, string, string | null]> = [
+    ['a comment twice', 'a\n\n<!-- c -->\n\nb', '<!-- c -->\n\na\n\n<!-- c -->\n\nb', 'comment more often'],
+    ['a comment of several lines twice', '<!--\nc\n-->\n\nb', '<!--\nc\n-->\n\nb\n\n<!--\nc\n-->', 'comment more often'],
+    ['an end tag twice', 'a\n\n</details>\n\nb', '</details>\n\na\n\n</details>\n\nb', 'tag more often'],
+    ['a definition twice', '[a][r] b\n\n[r]: /u', '[r]: /u\n\n[a][r] b\n\n[r]: /u', 'definition more often'],
+    ['a tag changed', '<div  id="a">\nb\n</div>', '<div   id="a">\nb\n</div>', 'tag more often'],
+    ['a comment changed', '<!-- a b -->\n\nc', '<!-- a   b -->\n\nc', 'comment more often'],
+    ['a tag around a new word, its own outside', 'Press <kbd>K</kbd> now', 'Press <kbd>the</kbd> K now', 'around other words'],
+    ['a tag around a word beside it', '<kbd>K</kbd> is a key', '<kbd>K is</kbd> a key', 'around other words'],
+    ['a tag around half of its words', '<kbd>K L</kbd> is', '<kbd>K</kbd> L is', 'around other words'],
+    ['a tag around a word put in place of its own', 'Press <kbd>K</kbd> now', 'Press <kbd>Enter</kbd> now', 'around other words'],
+    ['a tag around a word joined to its own', 'Buy milk\n\n<kbd>Ctrl</kbd> is', 'Buy <kbd>milkCtrl</kbd> is', 'around other words'],
+    ['a <summary> around other words', '<details>\n<summary>More</summary>\nIn it\n</details>', '<details>\n<summary>In</summary>\nMore it\n</details>', 'around other words'],
+    ['two tags of one kind, one around other words', '<kbd>A</kbd> x <kbd>B</kbd> y', '<kbd>A</kbd> <kbd>x</kbd> B y', 'around other words'],
+    ['a word typed in a tag', '<kbd>K L</kbd> is', '<kbd>K new L</kbd> is', null],
+    ['a word in a tag deleted', '<kbd>K L</kbd> is', '<kbd>L</kbd> is', null],
+    ['a word in a tag changed', '<kbd>Ctrl</kbd> is', '<kbd>Ctrls</kbd> is', null],
+    ['everything hidden gone', 'a <kbd>K</kbd> <!-- c -->\n\n[r]: /u', 'a K', null],
+    ['a comment indented with its item', '- a\n\n    <!-- c\n    d -->', '- a\n  - b\n\n        <!-- c\n        d -->', null],
+    ['a block taken out of a <div>', '<div>\n\na\n\nb\n\n</div>', 'b\n\n<div>\n\na\n\n</div>', null],
+    ['tags typed as code', '`<b>`\n\n```\n<!-- c -->\n[r]: /u\n```', '`<b>` `<b>`\n\n```\n<!-- c -->\n<!-- c -->\n[r]: /u\n[r]: /u\n```', null],
+  ];
+  for (const [name, source, made, what] of cases) it(`the check: ${name}`, () => {
+    const found = hiddenDifference(tokens, source, made);
+    if (what) expect(found).toContain(what); else expect(found).toBeNull();
+  });
+});
+
+describe('the comparison of what is shown', () => {
+  const ed = openWithPlugins('');
+  const cases: Array<[string, string, string, string | null]> = [
+    ['a mark gone', 'a **b** c', 'a b c', 'marks'], ['a mark on more', 'a **b** c', 'a **b c**', 'marks'], ['another mark', 'a **b** c', 'a *b* c', 'marks'],
+    ['a link to another place', '[a](/u) b', '[a](/v) b', 'marks'], ['a mark gone in a cell', '| **a** |\n|---|\n| b |', '| a |\n|---|\n| b |', 'marks'],
+    ['a space gone', 'a b', 'ab', 'text'], ['a line break gone', 'a\\\nb', 'a b', 'text'], ['another level', '# a', '## a', 'attributes'],
+    ['a box ticked', '- [ ] a', '- [x] a', 'attributes'], ['another number', '3. a', '1. a', 'number'], ['a level deeper', '- a\n- b', '- a\n  - b', 'blocks'],
+    ['another spelling', '* a **b**\n\n\n1) c', '- a __b__\n\n1. c', null], ['spaces in a row', 'a  b', 'a b', null],
+  ];
+  for (const [name, a, b, what] of cases) it(name, () => {
+    const found = shownDifference(loadDocument(ed, a), loadDocument(ed, b));
+    if (what) expect(found).toContain(what); else expect(found).toBeNull();
+  });
+});
 
 describe('edits that lost something once', () => {
   for (const [name, note, edit] of NAMED) {
@@ -199,10 +301,8 @@ describe('edits that lost something once', () => {
       try { edit(ed); expect(markdownKeepingSource(ed, note)).toBe(savedBefore(ed, note)); } finally { ed.destroy(); }
     });
     it(`${name}, in a note the merge by lines cannot save`, () => {
-      const body = note + UNSTEADY, ed = openWithPlugins(body);
+      const { body, ed, out, old } = savedUnsteady(note, edit);
       try {
-        edit(ed); typed('End', '  ')(ed);
-        const old = savedBefore(ed, body), out = markdownKeepingSource(ed, body);
         if (out === old) return;
         expect(shown(loadDocument(ed, out))).toBe(shown(ed.state.doc));
         expect(out.endsWith(UNSTEADY.replace('End', 'End  '))).toBe(true);
@@ -210,6 +310,12 @@ describe('edits that lost something once', () => {
       } finally { ed.destroy(); }
     });
   }
+
+  it('an entity typed as text is saved as before: no Markdown of the editor reads back as it', () => {
+    const { ed, out, old } = savedUnsteady('One here.\n', typed('here', ' aa &amp; bb'));
+    ed.destroy();
+    expect(out).toBe(old);
+  });
 
   it('every save that respells more than the edited block is counted and logged, by kinds and never by words', () => {
     const lines: Array<{ level: string; text: string; data: { edit: string; wrong: string[] } }> = [], from = { ...saves };
