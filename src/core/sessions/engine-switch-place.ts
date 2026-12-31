@@ -25,11 +25,19 @@
  *   and no start, placement or prompt reads it (workspaces/launch.ts). A move that brings the task
  *   back into it (transfer/left-copies.ts) makes it the task's workspace again.
  */
-import type { EngineSwitchState, Task, TaskRawPatch } from '../types.js';
+import type { EngineSwitchState, SessionRecord, Task, TaskRawPatch } from '../types.js';
 import { insideRoot, isLaunchReady } from '../workspaces/decisions.js';
 import { normalizeHost } from '../transfer/planner.js';
 import { folderRecord, nodeRecord } from './folder-record.js';
 import { hasFolderRule } from './org-own-folder.js';
+
+/** The folder `old` ran in; one that kept none: the task's recorded one, only when it lives on the session's host (launch-place.ts). */
+export async function folderRunIn(task: Task, old: Pick<SessionRecord, 'cwd' | 'host'>): Promise<string | undefined> {
+  if (old.cwd) return old.cwd;
+  const [{ getProjectMetadata }, { recordedCwdOnHost }] = await Promise.all([import('../task-manager.js'), import('./launch-place.js')]);
+  const meta = await getProjectMetadata(task.project || '').catch(() => null);
+  return recordedCwdOnHost(task, normalizeHost(old.host), meta?.default_host);
+}
 
 /** The workspace the task leaves with this switch, or undefined (`fromHost`: where the old session ran). */
 export function workspaceLeftBy(task: Pick<Task, 'workspace'>, state: Pick<EngineSwitchState, 'move' | 'to'>, fromHost: string | undefined): (NonNullable<Task['workspace']> & { cwd: string }) | undefined {

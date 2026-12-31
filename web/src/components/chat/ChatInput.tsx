@@ -39,6 +39,7 @@ import { NO_AUTOFILL_PROPS } from '@/utils/no-autofill';
 import { pasteRichTextAsMarkdown } from '@/utils/html-to-markdown';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
 import { sendingKept } from '@/utils/kept-attachments-key';
+import { takeFollowedDraft } from '@/utils/followed-draft';
 import { claimFailedDraft, discardedSince, draftKeysChanged, draftSaveMark, draftSentBack, draftTaking, isSentDraftCopy, markDraftSent, onDraftSendNews, onPageGoing, readDraft, refusedInFront, refusedRowHolds, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { ComposerDirectControl } from './ComposerDirectControl';
 import { ComposerMoreMenu } from './ComposerMoreMenu';
@@ -793,6 +794,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // key's draft is restored (a timer left to fire later used to write the old
     // text under the new key, and cancelling it lost the last keystrokes).
     flushDraft();
+    const followed = takeFollowedDraft(draftKey);
 
     // The attachments go with the draft they were attached under: the previous
     // key keeps its own, and this key's come back (a reload, another session).
@@ -804,6 +806,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
         attachments.clear();
       }
       attachmentsKeyRef.current = draftKey ?? null;
+      const along = followed ? notSending(followed, readKeptAttachments(followed)) : [];
+      if (along.length > 0 && readKeptAttachments(draftKey).length === 0) { writeKeptAttachments(draftKey, along); writeKeptAttachments(followed, []); }
       const bringBack = () => {
         const back = notSending(draftKey, readKeptAttachments(draftKey));
         if (back.length === 0) return;

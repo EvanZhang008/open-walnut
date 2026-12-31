@@ -72,10 +72,13 @@ export async function switchNeedsNoSummary(
   if (state.move) return false;
   const activeCtx = await readActiveContext(old);
   if (!activeCtx.missing && !activeCtx.compacted && !activeCtx.messages.some((m) => m.role === 'assistant')) return true;
-  const [{ getSessionsForTask }, { planResume }] = await Promise.all([import('../session-tracker.js'), import('./engine-switch-resume.js')]);
-  const [rows, named] = await Promise.all([old.taskId ? getSessionsForTask(old.taskId) : [], model()]);
+  if (!old.taskId) return false;
+  const [{ getSessionsForTask }, { planResume }, { getTask }, { folderRunIn }] = await Promise.all([
+    import('../session-tracker.js'), import('./engine-switch-resume.js'), import('../task-manager.js'), import('./engine-switch-place.js'),
+  ]);
+  const [rows, named, task] = await Promise.all([getSessionsForTask(old.taskId), model(), getTask(old.taskId)]);
   const { plan } = await planResume({
-    active: old, activeCtx, rows, ...to, cwd: state.to.cwd ?? old.cwd, model: named, windowTokens: await targetWindowTokens(to.engine, named, to.host, rows),
+    active: old, activeCtx, rows, ...to, cwd: state.to.cwd ?? await folderRunIn(task, old), model: named, windowTokens: await targetWindowTokens(to.engine, named, to.host, rows),
   });
   return !!plan;
 }

@@ -119,6 +119,7 @@ import { useSessionHistory } from '@/hooks/useSessionHistory';
 import { observeSessionOpen } from '@/utils/session-open-latency';
 import type { ImageAttachment } from '@/api/chat';
 import { settleConfirmedDrafts, shownDraft, writeDraft, type DraftOrigin } from '@/utils/drafts';
+import { followDraft } from '@/utils/followed-draft';
 import { useEvent } from '@/hooks/useWebSocket';
 import { fetchSession, peekSessionRecord, keepSessionRecord, executePlanContinue, executePlanSession, restartSession, recheckSession, investigateSession, type ContinueInNewFolderResult } from '@/api/sessions';
 import { FolderGoneBanner } from './FolderGoneBanner';
@@ -632,6 +633,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
       carriedTitles.set(newId, shownTitle.current);
       if (carriedTitles.size > 20) carriedTitles.delete(carriedTitles.keys().next().value!);
     }
+    followDraft(sessionDraftKey(oldId), sessionDraftKey(newId));
     onSessionReplacedProp(oldId, newId);
   } : undefined), [onSessionReplacedProp]);
   // The navigator alone, and the notifications' actions alone: neither draws this body for a move
@@ -2860,12 +2862,15 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const sendFor = useCallback(async (message: string, images: ImageAttachment[] | undefined, targetKey?: string, origin?: DraftOrigin) => {
     const switchOpts = engineSwitch.sendOptions;
     if (switchOpts) {
+      // Taken before the send: the picker this click closes would ask for the same switch once more, without the message.
+      const picked = engineSwitch.pick;
+      engineSwitch.clear();
       const ok = await send(sessionId, message, images, origin ? { ...switchOpts, draftOrigin: origin } : switchOpts);
-      if (ok) { engineSwitch.markSent(); engineSwitch.clear(); }
+      if (ok) engineSwitch.markSent(); else engineSwitch.setPick((now) => now ?? picked);
       return ok;
     }
     return sendAnchored(message, images, false, targetKey, origin);
-  }, [sendAnchored, send, sessionId, engineSwitch.sendOptions, engineSwitch.clear, engineSwitch.markSent]);
+  }, [sendAnchored, send, sessionId, engineSwitch.sendOptions, engineSwitch.pick, engineSwitch.clear, engineSwitch.setPick, engineSwitch.markSent]);
   // Main's quick actions ride its own composer's "+", not a bar of their own.
   // Waiting = deriveDisplayStatus's rule (a live process holds the prompt); a stopped
   // Main with a stale prompt on its record takes a typed message, so it takes these too.

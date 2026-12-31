@@ -141,6 +141,8 @@ describe('mergeFetchedTasks', () => {
     expect(listRowEqual(a, { ...a, engine_switch: { ...sw } } as Task)).toBe(true);
     expect(listRowEqual(a, { ...a, engine_switch: { ...sw, state: 'done', session_id: 's2', message: undefined } } as Task)).toBe(false);
     expect(listRowEqual(task({ id: 'b' }), { ...task({ id: 'b' }), engine_switch: sw } as Task)).toBe(false);
+    // Each step it names has a line of its own ("Writing a summary...", with Cancel).
+    expect(listRowEqual(a, { ...a, engine_switch: { ...sw, step: 'writing_summary' } } as Task)).toBe(false);
   });
 
   it('detects a Partial result, its settle, and a team stop or resume, whose writes leave updated_at alone', () => {

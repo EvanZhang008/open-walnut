@@ -370,9 +370,56 @@ describe('engine switch inside a task', () => {
       expect(String(edges.starts[0].message)).toContain('Make the parser accept trailing commas');
     });
 
+    it('called off while it is written, the message sent with the pick can go to the session the task stays on', async () => {
+      const { taskId, sid } = await taskOn('claude');
+      let writing!: () => void;
+      const started = new Promise<void>((r) => { writing = r; });
+      await writers({ ask: () => { writing(); return new Promise<string>(() => {}); } });
+      const run = pick(taskId, 'codex', 'Keep these words.').catch((err: unknown) => err);
+      await started;
+      expect((await getTask(taskId)).engine_switch).toMatchObject({ step: 'writing_summary', message: 'Keep these words.' });
+      expect(await cancelPendingSwitch(taskId, { deliver: true })).toEqual({ cancelled: true, delivered: true });
+      expect(await run).toMatchObject({ code: 'switch_cancelled' });
+      expect((await getStore()).queues[sid]?.at(-1)?.message).toBe('Keep these words.');
+      expect(edges.starts).toHaveLength(0);
+    });
+
+    it('a cancel calls off the picks that waited behind it too', async () => {
+      const { taskId, sid } = await taskOn('claude');
+      let writing!: () => void;
+      const started = new Promise<void>((r) => { writing = r; });
+      await writers({ ask: () => { writing(); return new Promise<string>(() => {}); } });
+      const run = pick(taskId, 'codex', 'Keep these words.').catch((err: unknown) => err);
+      await started;
+      const behind = pick(taskId, 'codex', '').catch((err: unknown) => err);
+      await cancelPendingSwitch(taskId);
+      expect(await run).toMatchObject({ code: 'switch_cancelled' });
+      expect(await behind).toMatchObject({ code: 'switch_cancelled' });
+      expect(edges.starts).toHaveLength(0);
+      expect((await taskConversation(taskId))?.claudeSessionId).toBe(sid);
+      expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', error: 'cancelled' });
+    });
+
+    it('a second pick of the same engine, sent while the first is written, sends its words to the session the first made', async () => {
+      const { taskId } = await taskOn('claude');
+      let go!: () => void;
+      const gate = new Promise<void>((r) => { go = r; });
+      let writing!: () => void;
+      const started = new Promise<void>((r) => { writing = r; });
+      await writers({ ask: async () => { writing(); await gate; return SUMMARY; } });
+      const first = pick(taskId, 'codex', 'The first words.');
+      await started;
+      const second = pick(taskId, 'codex', 'The second words.');
+      go();
+      const made = (await first).sessionId!;
+      expect(await second).toMatchObject({ state: 'done', engine: 'codex', sessionId: made });
+      expect(edges.starts).toHaveLength(1);
+      expect((await getStore()).queues[made]?.map((r) => r.message)).toEqual(['The second words.']);
+    });
+
     it('one out of usage is not asked: Walnut writes it, and with no summary at all the conversation goes along', async () => {
       const { taskId, sid } = await taskOn('claude');
-      await updateSessionRecord(sid, { usageLimit: { state: 'waiting', engine: 'claude', since: new Date().toISOString(), resumes: 0, tries: 0 } } as never);
+      await updateSessionRecord(sid, { usageLimit: { state: 'waiting', engine: 'claude', since: new Date().toISOString(), resetsAt: new Date(Date.now() + 3_600_000).toISOString(), resumes: 0, tries: 0 } } as never);
       await writers({ ask: async (_old, q) => { asked.push(q); return SUMMARY; }, own: async () => null });
       expect(await pick(taskId, 'codex')).not.toHaveProperty('summary');
       expect(asked).toEqual([]);

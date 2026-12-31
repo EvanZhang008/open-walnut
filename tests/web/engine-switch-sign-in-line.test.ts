@@ -29,6 +29,18 @@ function line(error: string): string {
 
 const text = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&#x27;|&#39;/g, "'")
 
+describe('the line while the summary is written', () => {
+  const writing = (more: Record<string, unknown>) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(EngineSwitchLine, {
+    pick: null, catalog: CATALOG, taskId: 't-1', onUndo: () => {},
+    server: { id: 'es-2', state: 'switching', step: 'writing_summary', at: '2026-11-24T00:00:00.000Z', from_session_id: 'sid-old', to: { engine: 'antigravity' }, by: 'human', ...more } as never,
+  })))
+
+  it('names what comes next, with Cancel; a message sent with the pick is shown and can go here instead', () => {
+    expect(text(writing({}))).toBe('Writing a summary of this conversation. Then Antigravity goes on from it.Cancel')
+    expect(text(writing({ message: 'Water the seedlings.' }))).toBe('Writing a summary of this conversation. Then Antigravity goes on from it, with: Water the seedlings.Send here insteadCancel')
+  })
+})
+
 describe('the failed engine switch line', () => {
   it('a missing sign-in says so once, and leads to Settings', () => {
     const html = line(notSignedInSentence('antigravity', 'this Mac'))

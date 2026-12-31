@@ -269,7 +269,10 @@ export function EngineSwitchLine({ pick, server, refused, sending, catalog, task
         <span className="wn-spinner wn-spinner-sm" aria-hidden="true" />
         <span className="engine-switch-text">Writing a summary of this conversation. {moveTo
           ? <>Then this task moves to <strong>{moveTo}</strong> and goes on from it.</>
-          : <>Then <strong>{toName}</strong> goes on from it.</>}</span>
+          : held
+            ? <>Then <strong>{toName}</strong> goes on from it, with: <em className="engine-switch-held">{held}</em></>
+            : <>Then <strong>{toName}</strong> goes on from it.</>}</span>
+        {held && !moveTo && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel(true)}>Send here instead</button>}
         <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel(false)}>{moveTo ? 'Cancel move' : 'Cancel'}</button>
       </div>
     );

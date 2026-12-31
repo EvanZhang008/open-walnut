@@ -48,7 +48,7 @@ import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registr
 import { engineHostBlocker, LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
 import { engineSwitchedReason, isSupersededSession } from './engine-switch-marker.js';
 import { contextFingerprint, planResume, resumeEarlier, sendResumeMessage } from './engine-switch-resume.js';
-import { owedFrom, takeoverPlace } from './engine-switch-place.js';
+import { folderRunIn, owedFrom, takeoverPlace } from './engine-switch-place.js';
 import { carriedPermission } from './carried-permission.js';
 import { acpModelChanged, carriedRow, keptSettings } from './takeover-settings.js';
 import { hostGone } from './host-lost.js';
@@ -209,6 +209,7 @@ const MOVE_WAIT_MS = 15 * 60_000;
 export const BACKGROUND_CUT_NOTE = 'The previous session still had background work running (a detached command or an armed wakeup) '
   + 'when this switch ran, past the time a switch waits for it after the turn ends; that work was stopped. '
   + 'Check whether it finished, and run it again here if it is still needed.';
+/** A switch in place that writes no summary; one that does waits as a move does. */
 const SWITCH_WAIT_MS = 120_000;
 /** How many times more a switch reads the conversation when its host's server went and came back under the read. */
 const HOST_BACK_READS = 2;
@@ -336,7 +337,7 @@ export async function requestEngineSwitch(req: EngineSwitchRequest): Promise<Eng
   // and the newer one was answered with the older one's switch). Each follows the one before it,
   // from the session that one made. Its answer may come after the caller stopped waiting (the web
   // posts with `detach`), so a refusal is put on the task, where the panel on that session reads it.
-  const chain = personPicks.get(task.id) ?? { tail: Promise.resolve(), latest: 0, open: 0 };
+  const chain = personPicks.get(task.id) ?? { tail: Promise.resolve(), latest: 0, open: 0, off: 0 };
   personPicks.set(task.id, chain);
   const generation = ++chain.latest;
   const behind = chain.open > 0 || isSwitching(task.id);
@@ -346,17 +347,25 @@ export async function requestEngineSwitch(req: EngineSwitchRequest): Promise<Eng
     if (chain.latest !== generation) {
       throw new EngineSwitchError('A newer engine pick for this task took the place of this one', 409, 'switch_superseded');
     }
+    if (generation <= chain.off) throw new EngineSwitchError('This switch was cancelled or replaced', 409, 'switch_cancelled');
     return switchFrom(req, behind ? await readTask() : task);
   });
   chain.tail = turn.catch(() => {});
   try {
     return await turn;
   } catch (err) {
-    if (!behind || (err instanceof EngineSwitchError && err.code === 'switch_superseded')) throw err;
+    if (!behind || (err instanceof EngineSwitchError && (err.code === 'switch_superseded' || err.code === 'switch_cancelled'))) throw err;
     // The pick waited, and the task is now on the engine it asked for: that is what the person wanted.
     if (err instanceof EngineSwitchError && err.code === 'same_engine') {
       const { taskConversation } = await import('./task-session-claim.js');
       const now = await taskConversation(task.id).catch(() => null);
+      // What came with this pick is still owed to the task: the session the first pick made takes it.
+      if (req.message?.trim()) {
+        if (!now) throw err;
+        await sendAskedWords(task.id, now.claudeSessionId, {
+          by: 'human', message: req.message, display_text: req.displayText, dictation: req.dictation, ...(req.fileWords ? { file_words: true as const } : {}),
+        });
+      }
       return {
         state: 'done', taskId: task.id, switchId: `es-${randomUUID()}`, engine: resolveEngine(req.engine),
         host: normalizeHost(now?.host), ...(now ? { sessionId: now.claudeSessionId } : {}),
@@ -370,7 +379,7 @@ export async function requestEngineSwitch(req: EngineSwitchRequest): Promise<Eng
 }
 
 /** A person's picks per task, run in order (requestEngineSwitch). */
-const personPicks = new Map<string, { tail: Promise<unknown>; latest: number; open: number }>();
+const personPicks = new Map<string, { tail: Promise<unknown>; latest: number; open: number; /** The newest pick asked before a cancel: that one and those before it never run. */ off: number }>();
 
 /** A refusal of a pick that waited for another switch, as a failed switch from the task's current session. */
 async function noteRefusedAfterWait(req: EngineSwitchRequest, err: unknown): Promise<void> {
@@ -650,6 +659,9 @@ export async function cancelPendingSwitch(taskId: string, opts: { deliver?: bool
   if (!held) return { cancelled: false };
   let cancelled: SwitchEnd | undefined;
   if (held.state !== 'failed') {
+    // A pick still waiting behind the one called off was asked before the cancel: it is called off with it.
+    const picks = personPicks.get(taskId);
+    if (picks) picks.off = picks.latest;
     writing.get(held.id)?.abort();
     await inFlight.get(taskId)?.work.catch(() => {});
     await releaseToOldSession(taskId, held.from_session_id);
@@ -660,15 +672,9 @@ export async function cancelPendingSwitch(taskId: string, opts: { deliver?: bool
     }
   }
   if (opts.deliver && held.message) {
-    // His words go to the old session after all: filed there (engine-switch-words.ts).
-    if (held.file_words) await (await import('./engine-switch-words.js')).fileSwitchWords(taskId, held.display_text ?? held.message, held.from_session_id);
-    const { sendMessageToSession } = await import('../session-message-queue.js');
     let delivered = false;
     try {
-      await sendMessageToSession(held.from_session_id, held.display_text ?? held.message, {
-        source: held.by === 'human' ? 'ui' : 'engine-switch', taskId, enqueueMessage: held.message,
-        ...(held.dictation ? { dictation: held.dictation } : {}),
-      });
+      await sendAskedWords(taskId, held.from_session_id, held);
       delivered = true;
     } finally {
       if (cancelled) void tellSwitchAsker([{ ...cancelled, delivered }]);
@@ -677,6 +683,17 @@ export async function cancelPendingSwitch(taskId: string, opts: { deliver?: bool
   }
   if (cancelled) void tellSwitchAsker([cancelled]);
   return { cancelled: true };
+}
+
+/** The words a switch was asked with, sent to `sessionId` of the task instead; a person's are filed there too (engine-switch-words.ts). */
+async function sendAskedWords(taskId: string, sessionId: string, asked: Pick<EngineSwitchState, 'by' | 'message' | 'display_text' | 'dictation' | 'file_words'>): Promise<void> {
+  const message = asked.message!;
+  if (asked.file_words) await (await import('./engine-switch-words.js')).fileSwitchWords(taskId, asked.display_text ?? message, sessionId);
+  const { sendMessageToSession } = await import('../session-message-queue.js');
+  await sendMessageToSession(sessionId, asked.display_text ?? message, {
+    source: asked.by === 'human' ? 'ui' : 'engine-switch', taskId, enqueueMessage: message,
+    ...(asked.dictation ? { dictation: asked.dictation } : {}),
+  });
 }
 
 /** Runs whose old session writes its summary now, by switch id: a cancel ends that wait. */
@@ -716,7 +733,7 @@ export function runEngineSwitch(taskId: string, state: EngineSwitchState, opts: 
     throw err;
   }).finally(() => clearSwitchRunning(taskId, marker));
   cutMoveDecided(taskId);
-  inFlight.set(taskId, { switchId: state.id, from: state.from_session_id, work, maxMs: state.move ? MOVE_WAIT_MS : SWITCH_WAIT_MS, move: !!state.move });
+  inFlight.set(taskId, { switchId: state.id, from: state.from_session_id, work, maxMs: state.move || state.brief || state.carry === 'summary' ? MOVE_WAIT_MS : SWITCH_WAIT_MS, move: !!state.move });
   return work;
 }
 
@@ -1430,14 +1447,7 @@ async function noteStep(taskId: string, state: EngineSwitchState, step: EngineSw
 /** Everything the new session needs, computed while nothing has changed yet. */
 async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], state: EngineSwitchState, engine: SessionEngine, host: string, turnCut = false, progress: SwitchProgress = newSwitchProgress(), summary?: HandoffSummary) {
   const oldHost = normalizeHost(old.host);
-  // A session that kept no folder: the task's recorded one, only when it lives on the session's host (launch-place.ts).
-  let cwd = old.cwd ?? undefined;
-  if (!cwd) {
-    const { getProjectMetadata } = await import('../task-manager.js');
-    const { recordedCwdOnHost } = await import('./launch-place.js');
-    const meta = await getProjectMetadata(task.project || '').catch(() => null);
-    cwd = await recordedCwdOnHost(task, oldHost, meta?.default_host);
-  }
+  let cwd = await folderRunIn(task, old);
   let moveMeta: NonNullable<Parameters<typeof renderCarriedContext>[1]['move']> | undefined;
   let moved: string[] | undefined;
   let files: import('../transfer/move-files.js').MoveFiles | undefined;

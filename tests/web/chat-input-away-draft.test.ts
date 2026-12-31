@@ -28,6 +28,7 @@ vi.mock('@/hooks/useChat', () => ({ MAX_QUEUE_SIZE: 10 }))
 
 import { ChatInput } from '../../web/src/components/chat/ChatInput'
 import { discardDraft } from '../../web/src/utils/drafts'
+import { followDraft } from '../../web/src/utils/followed-draft'
 import { readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 
@@ -246,6 +247,37 @@ describe('the draft survives the composer going away', () => {
     await h.render({ draftKey: 'draft:session:s-root:q1' })
     expect(storage.getItem('draft:session:s-root')).toBe('root words')
     expect(storage.getItem('draft:session:s-root:q1')).toBeNull()
+    await h.unmount()
+  })
+
+  it('a session that takes another\'s place takes the words typed there along, the last keystrokes too', async () => {
+    const h = harness()
+    await h.render({ draftKey: 'draft:session:old' })
+    await h.type('typed while the summary was written')
+    followDraft('draft:session:old', 'draft:session:new')
+    await h.render({ draftKey: 'draft:session:new' })
+    expect(h.last()).toBe('typed while the summary was written')
+    expect(storage.getItem('draft:session:new')).toBe('typed while the summary was written')
+    expect(storage.getItem('draft:session:old')).toBeNull()
+    // Once: going back and forth later moves nothing.
+    await h.type('')
+    await h.render({ draftKey: 'draft:session:old' })
+    await h.type('a note for the old one')
+    await h.render({ draftKey: 'draft:session:new' })
+    expect(h.last()).toBe('')
+    expect(storage.getItem('draft:session:old')).toBe('a note for the old one')
+    await h.unmount()
+  })
+
+  it('a draft the new session already holds is never written over', async () => {
+    storage.setItem('draft:session:kept', 'already here')
+    const h = harness()
+    await h.render({ draftKey: 'draft:session:before' })
+    await h.type('typed there')
+    followDraft('draft:session:before', 'draft:session:kept')
+    await h.render({ draftKey: 'draft:session:kept' })
+    expect(h.last()).toBe('already here')
+    expect(storage.getItem('draft:session:before')).toBe('typed there')
     await h.unmount()
   })
 

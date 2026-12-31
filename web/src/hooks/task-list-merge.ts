@@ -20,6 +20,7 @@ import type { Task } from '@open-walnut/core';
  * tests/web/task-list-merge.test.ts fails on a Task field in neither place, so a new one is decided.
  */
 export const UNCOMPARED_TASK_FIELDS: Readonly<Record<string, string>> = {
+  id: 'the two rows compared are one task',
   // Each write of these moves updated_at with it, or reaches the UI by another event.
   description: 'written with updated_at', summary: 'written with updated_at', note: 'written with updated_at',
   conversation_log: 'written with updated_at', end_date: 'written with updated_at', created_at: 'never changes',
@@ -75,11 +76,9 @@ export function tasksShallowEqual(a: Task, b: Task): boolean {
   if ((a as { replica_sync?: unknown }).replica_sync !== (b as { replica_sync?: unknown }).replica_sync) return false;
   // The one status the user sees (src/core/user-status.ts): small, compared whole.
   if (JSON.stringify(a.user_status ?? null) !== JSON.stringify(b.user_status ?? null)) return false;
-  // An engine switch inside the task (sessions/engine-switch.ts), written raw: the composer's
-  // line follows it (pending, switching, done, failed), and updated_at stays as it was.
-  const sw = (t: Task) => (t.engine_switch
-    ? `${t.engine_switch.id}|${t.engine_switch.state}|${t.engine_switch.session_id ?? ''}|${t.engine_switch.error ?? ''}|${t.engine_switch.message ? 1 : 0}` : '');
-  if (sw(a) !== sw(b)) return false;
+  // An engine switch inside the task (sessions/engine-switch.ts), written raw: the composer's line follows it, and
+  // updated_at stays as it was. Compared whole: a field left out here is a line that never changes on the page.
+  if (a.engine_switch !== b.engine_switch && JSON.stringify(a.engine_switch ?? null) !== JSON.stringify(b.engine_switch ?? null)) return false;
   // Why a task in a project that syncs is kept local (Task.sync_hold): the gate's verdict lands
   // after the create, and the row and its Sync menu draw it.
   if ((a.sync_hold?.state ?? null) !== (b.sync_hold?.state ?? null) || a.sync_hold?.at !== b.sync_hold?.at
