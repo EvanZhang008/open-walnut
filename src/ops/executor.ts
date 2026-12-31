@@ -75,7 +75,7 @@ import { FULL_ALIAS, FULL_ARG, agentAnswer, answerFit, answersWhole, cutTextRefu
 import { COLLECTION_MAX, oversizedCollection } from '../lib/zod-rules.js'
 import { capOverCounts, countCapNote } from './count-cap.js'
 import { opLinkNotes } from '../lib/missing-links.js'
-import { GATE_SETTING_PATH, REPLY_LANGUAGE_CODE, gateSettingFor, replyLanguageRefusal } from './reply-language-gate.js'
+import { GATE_SETTING_PATH, REPLY_LANGUAGE_CODE, gateSettingFor, hasNoteRule, noteRulePath, replyLanguageRefusal } from './reply-language-gate.js'
 import { API_ERROR_OPENING, LOCAL_ONLY_CODE, OwnRefusalError, SHORTENED_TEXT_CODE, SIGN_IN_REQUIRED, ownRefusal } from './own-refusal.js'
 import { signInFailureOf } from '../core/integration-types.js'
 import { codedRefusalOf, isBadArgumentStatus } from '../lib/coded-refusal.js'
@@ -752,15 +752,19 @@ export async function executeOp(
   // A wait its caller cannot see the end of, said so in the answer (hold-clamp.ts).
   let holdNote: string | undefined
   const run = async (): Promise<OpOutcome> => {
+    const ask = (path: string) => rawRequest(base, 'GET', path, undefined, GATE_SETTING_TIMEOUT_MS, { sid: explicitSid, explicitSid, callerKind, origin, named: opCallerHeaders(op.name, args, options, pluginId) })
     // A session's words for the user in another language than his setting are not sent
     // (reply-language-gate.ts): only an agent's own tool call (forAgent), never a program's fixed
     // text. Inside the once-run: a retry of a call whose first try went out is answered from the
     // ledger, never judged again and told it was not sent.
     if (options.forAgent && !human && !pluginId && explicitSid) {
       const refusal = await replyLanguageRefusal(op.name, args, () => gateSettingFor(base, async () => {
-        const r = await rawRequest(base, 'GET', GATE_SETTING_PATH, undefined, GATE_SETTING_TIMEOUT_MS, { sid: explicitSid, explicitSid, callerKind, origin, named: opCallerHeaders(op.name, args, options, pluginId) })
+        const r = await ask(GATE_SETTING_PATH)
         return r.ok ? { answered: true, body: r.result } : { answered: r.status !== undefined }
-      }))
+      }), async (taskId) => {
+        const r = await ask(noteRulePath(taskId))
+        return r.ok && hasNoteRule(r.result)
+      })
       if (refusal) return ownRefusal(REPLY_LANGUAGE_CODE, refusal, { invalidArgs: true as const })
     }
     const prov: CallerProvenance = {

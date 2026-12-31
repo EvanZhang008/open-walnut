@@ -154,6 +154,15 @@ export function pluginContentRequirement(task: ContentRuleTask, field: string): 
   return registry.get(contentRuleSource(task))?.sync.contentRequirement?.(field) ?? null;
 }
 
+/**
+ * The rule a task's note must meet where it goes, or would go once sent: a task kept local in a
+ * synced project may be given the wording its service takes before anyone is asked to send it.
+ */
+export function noteContentRule(task: ContentRuleTask): string | null {
+  const target = task.source === 'local' ? task.sync_hold?.target : undefined;
+  return registry.get(target ?? contentRuleSource(task))?.sync.contentRequirement?.('note') ?? null;
+}
+
 /** What the content rules read of a task: its source and, while held, its hold. */
 type ContentRuleTask = { source: string; id?: string; sync_hold?: Pick<SyncHold, 'state' | 'target'> | null };
 

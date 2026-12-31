@@ -12,6 +12,10 @@
  * word in the set language goes back at the turn end with a note no chat draws
  * (core/sessions/reply-language-stop.ts).
  *
+ * A task note whose service takes only its own language (a sync plugin's contentRequirement) is not
+ * held: its "You:" lines sync with it, so refusing the service's language left no wording that both
+ * rules take, and the note could not be written at all.
+ *
  * WALNUT_REPLY_LANGUAGE_GATE=0 in the caller's env turns it off. Fails open: a server that is away, too old for the route, or slow lets the send go.
  */
 import { GATE_MIN_WORDS, gateRefusal, measureScript, readsOffScript, type Script } from '../lib/reply-language.js'
@@ -32,6 +36,17 @@ export const REPLY_LANGUAGE_CODE = 'reply_language'
 
 /** The route the gate reads, relative to the op API base. */
 export const GATE_SETTING_PATH = '/me/reply-language'
+
+/** The route that says whether a task's note must meet a service's content rule: `noteRule` in its body. */
+export function noteRulePath(taskId: string): string {
+  return `${GATE_SETTING_PATH}?note_of=${encodeURIComponent(taskId)}`
+}
+
+/** Whether the server said the note has such a rule; an older server says nothing, and the gate holds as before. */
+export function hasNoteRule(body: unknown): boolean {
+  const rule = (body as { noteRule?: unknown } | null)?.noteRule
+  return typeof rule === 'string' && rule.length > 0
+}
 
 const CACHE_MS = 30_000
 /** One server's answer: a process talks to one Walnut. */
@@ -103,9 +118,12 @@ async function userLinesOf(t: OpText | null, args: unknown): Promise<OpText | nu
 
 /**
  * The refusal for a session's call of `name` whose words for the user are in another language, or
- * null to let it run. `read` is asked only when there are words enough to judge.
+ * null to let it run. `read` is asked only when there are words enough to judge, and `noteRule`
+ * (does this task's note have a service's content rule?) only for a note about to be refused.
  */
-export async function replyLanguageRefusal(name: string, args: Record<string, unknown>, read: () => Promise<GateSetting | null>): Promise<string | null> {
+export async function replyLanguageRefusal(
+  name: string, args: Record<string, unknown>, read: () => Promise<GateSetting | null>, noteRule?: (taskId: string) => Promise<boolean>,
+): Promise<string | null> {
   if (process.env.WALNUT_REPLY_LANGUAGE_GATE === '0') return null
   let op = name
   let opArgs: unknown = args
@@ -121,8 +139,17 @@ export async function replyLanguageRefusal(name: string, args: Record<string, un
   if (!setting) return null
   const t = await userLinesOf(all, opArgs)
   if (!t || measureScript(t.text, 'latin').words < GATE_MIN_WORDS) return null
-  // Each field with words enough is judged on its own (a Chinese title never carries an English
-  // body), then all of them together (many short English labels).
+  const refusal = languageRefusal(t, setting, op)
+  if (!refusal || !t.spec.userLines || !noteRule) return refusal
+  const id = (opArgs as { id?: unknown } | null)?.id
+  return typeof id === 'string' && await noteRule(id).catch(() => false) ? null : refusal
+}
+
+/**
+ * Each field with words enough is judged on its own (a Chinese title never carries an English
+ * body), then all of them together (many short English labels).
+ */
+function languageRefusal(t: OpText, setting: GateSetting, op: string): string | null {
   for (const f of t.byField) {
     const m = readsOffScript(f.text, setting.script)
     if (m) return gateRefusal(`${t.spec.what}, its ${f.field},`, setting.rule, m, `Write it again in that language and call ${op} again.`)

@@ -2,7 +2,8 @@
  * GET /api/v1/me/reply-language: what the send gate holds a session's words for the user to
  * (ops/reply-language-gate.ts). `rule` is the user's Reply language setting, `script` the script
  * it asks for, null while the setting names none or the `reply_language_gate` experiment is off.
- * Reads config only; a replica answers from its copy.
+ * Reads config only; a replica answers from its copy. With `?note_of=<task id>`, `noteRule` is the
+ * content rule the service of that task's note states (null: none), which the gate lets a note meet.
  */
 import { Router, type Request, type Response } from 'express'
 import { readReplyLanguageGate } from '../../core/reply-language-gate-setting.js'
@@ -16,7 +17,11 @@ replyLanguageV1Router.get('/me/reply-language', async (req: Request, res: Respon
   // `holdLive`: the script live views hold a streaming reply to (lib/reply-language-live.ts); null
   // while the turn-end check is off by WALNUT_REPLY_LANGUAGE_GATE=0, as it then sends none back.
   const holdLive = process.env.WALNUT_REPLY_LANGUAGE_GATE === '0' ? null : gate.script
-  res.json({ ...gate, holdLive })
+  const noteOf = typeof req.query.note_of === 'string' ? req.query.note_of : ''
+  if (!noteOf) { res.json({ ...gate, holdLive }); return }
+  const { getTask, noteContentRule } = await import('../../core/task-manager.js')
+  const task = await getTask(noteOf).catch(() => null)
+  res.json({ ...gate, holdLive, noteRule: task ? noteContentRule(task) : null })
 })
 
 /** Lines one read may ask for, and how long it waits for their translations. */

@@ -1095,7 +1095,9 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
         taskPhase = taskRow.phase;
         reportBefore = taskRow.status_report;
         mainAgent = taskRow.org_role === 'main';
-        localNote = (await import('../task-manager.js')).contentRuleSource(taskRow) === 'local';
+        // While the user is asked to send a kept task, its note stays in the wording its service takes:
+        // a "You:" item written over in their language would leave the task behind when they press.
+        localNote = (await import('../task-manager.js')).contentRuleSource(taskRow) === 'local' && !taskRow.sync_hold?.asked_send;
         // Main, every lead and every leader keep their own MEMORY.md (sessions/agent-memory.ts).
         const leads = (await (await import('../task-manager.js')).getChildTasks(taskRow.id).catch(() => [] as Task[]))
           .some((c) => c.phase !== 'COMPLETE');

@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { GATE_MIN_SHARE, GATE_MIN_WORDS, gateScript, measureScript, readsOffScript } from '../../src/lib/reply-language.js'
-import { _resetGateSettingCache, gateSettingFor, gateSettingOf, replyLanguageRefusal } from '../../src/ops/reply-language-gate.js'
+import { _resetGateSettingCache, gateSettingFor, gateSettingOf, hasNoteRule, replyLanguageRefusal } from '../../src/ops/reply-language-gate.js'
 import '../../src/ops/index.js'
 
 const RULE = 'Answer in Chinese.'
@@ -137,6 +137,24 @@ describe('the send gate', () => {
     expect(await replyLanguageRefusal('task_note_write', { id: 't', mode: 'append', content: EN }, han)).toBeNull()
     expect(await replyLanguageRefusal('api', { method: 'PUT', path: '/api/tasks/t-1/note', body: { content: note(`- [BLOCKED] You: ${LEFT}`) } }, han))
       .toMatch(/task_note_write/)
+  })
+
+  // A sync plugin's contentRequirement holds the whole note, its "You:" lines included. Judged by the
+  // Reply language alone, such a note had no wording both rules take and could not be written.
+  it('lets a note meet the rule of the service it goes to, and asks about that only when it would refuse', async () => {
+    const line = `- [WAIT] You: ${EN}`
+    const asked: string[] = []
+    const rule = (yes: boolean) => async (id: string) => { asked.push(id); return yes }
+    const call = (content: string, noteRule?: (id: string) => Promise<boolean>) => replyLanguageRefusal('task_note_write', { id: 't-1', content: `## Progress\n${content}\n` }, han, noteRule)
+    expect(await call(line, rule(true))).toBeNull()
+    expect(await call(line, rule(false))).toMatch(/its Progress line/)
+    expect(await call(line, async () => { throw new Error('away') })).toMatch(/its Progress line/)
+    expect(asked).toEqual(['t-1', 't-1'])
+    expect(await call(`- [WAIT] You: ${CN_PLAIN}`, rule(true))).toBeNull()
+    // Words sent to the user are never a service's text.
+    expect(await replyLanguageRefusal('human_inbox_reply', { id: 't-1', letter: 'lt-abc', text: EN }, han, rule(true))).toMatch(/^Your reply in the letter/)
+    expect(asked).toEqual(['t-1', 't-1'])
+    expect([hasNoteRule({ noteRule: 'English only' }), hasNoteRule({ noteRule: null }), hasNoteRule({}), hasNoteRule(null)]).toEqual([true, false, false, false])
   })
 
   it('goes out when no gate is set, the server is away, or it is turned off', async () => {

@@ -14,7 +14,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-test-held
 
 import {
   addTask, getTask, ensureProject, releaseSyncHold, setTaskSyncHold, updateDescription, updateTask,
-  contentRuleSource, ContentValidationError, _resetForTesting, settleBackgroundPushes,
+  contentRuleSource, noteContentRule, ContentValidationError, _resetForTesting, settleBackgroundPushes,
 } from '../../../src/core/task-manager.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { registry } from '../../../src/core/integration-registry.js';
@@ -29,6 +29,7 @@ const PLUGIN = 'english-tracker';
 const PROJECT = 'Team';
 /** Test data: two CJK ideographs, escaped so the source stays ASCII. */
 const CJK = '\u4e2d\u6587';
+const NOTE_RULE = 'Must be written in English.';
 const REFUSED = (field: string) => `Tracker tasks must be in English: CJK characters detected in ${field}.`;
 
 describe('a held task meets its service\'s content rule', () => {
@@ -48,6 +49,7 @@ describe('a held task meets its service\'s content rule', () => {
     sync.createTask.mockImplementation(async () => ({ [PLUGIN]: { id: `r-${++n}` } }));
     (sync as Record<string, unknown>).validateContent = (_t: unknown, field: string, value: string) =>
       /[\u4e00-\u9fff]/.test(value) ? REFUSED(field) : null;
+    (sync as Record<string, unknown>).contentRequirement = (field: string) => (field === 'note' ? NOTE_RULE : null);
     if (registry.has(PLUGIN)) registry.unregister(PLUGIN);
     registry.register(PLUGIN, createMockPlugin({ id: PLUGIN, sync }));
     await ensureProject(PROJECT, PLUGIN);
@@ -93,6 +95,19 @@ describe('a held task meets its service\'s content rule', () => {
     expect(task.sync_hold?.state).toBe('chosen');
     expect(contentRuleSource(task)).toBe('local');
     await updateDescription(task.id, `Still mine ${CJK}`);
+  });
+
+  it('names the note rule of the service a kept task would go to, and still lets the task hold any text', async () => {
+    const { task } = await addTask({ title: 'Seed list', project: PROJECT, source: 'local', description: 'In English' });
+    await setTaskSyncHold(task.id, (t) => ({ ...t.sync_hold!, target: PLUGIN }));
+    const kept = await getTask(task.id);
+    expect(contentRuleSource(kept)).toBe('local');
+    expect(noteContentRule(kept)).toBe(NOTE_RULE);
+    await setTaskSyncHold(task.id, (t) => ({ ...t.sync_hold!, asked_send: { letter: 'lt-abc', target: PLUGIN, project: PROJECT, text: 'x' } }));
+    // An open ask (or one whose letter was put away) never refuses an edit: the press judges changed text.
+    expect(contentRuleSource(await getTask(task.id))).toBe('local');
+    await updateDescription(task.id, `Now ${CJK}`);
+    expect(noteContentRule({ source: 'local' })).toBeNull();
   });
 
   it('a person\'s Sync of such a task sends nothing and says why', async () => {
