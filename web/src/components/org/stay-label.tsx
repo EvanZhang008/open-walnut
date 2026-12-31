@@ -158,24 +158,33 @@ const replyOff = (el: Element): boolean => {
   return !!place && !place.contains(document.activeElement);
 };
 
+/** A control that is off, as it was before, and every greyed card or box that holds it off. */
+interface Quieted { tab: string | null; off: string | null; by: Set<object> }
+const quieted = new WeakMap<HTMLElement, Quieted>();
+const putBack = (el: HTMLElement, w: Quieted): void => {
+  quieted.delete(el);
+  if (w.tab === null) el.removeAttribute('tabindex'); else el.setAttribute('tabindex', w.tab);
+  if (w.off === null) el.removeAttribute('aria-disabled'); else el.setAttribute('aria-disabled', w.off);
+};
+
 /**
  * Its controls out of the keyboard's way and closed to a click while `card` is greyed (a click a
  * screen reader sends included), each put back as it was when it is not; what is live (isLive: a
- * link in its words, say) is left as it is. The returned undo does it.
+ * link in its words, say) is left as it is. The returned undo does it. Two labels can quiet one control (a box's own and
+ * its card's, two in one box): what it was is kept once for all of them, and the last to let go puts it back. Each with
+ * a copy of its own, the second took the first one's "off" for how the control was, and an Undo left the card dead.
  */
 function quietControls(card: HTMLElement): () => void {
-  type Was = { tab: string | null; off: string | null };
-  const was = new Map<HTMLElement, Was>(), live = (el: Element): boolean => isLive(el) || asksStill(el, card);
-  const back = (el: HTMLElement, w: Was) => {
-    if (w.tab === null) el.removeAttribute('tabindex'); else el.setAttribute('tabindex', w.tab);
-    if (w.off === null) el.removeAttribute('aria-disabled'); else el.setAttribute('aria-disabled', w.off);
-  };
+  const me = {}, mine = new Set<HTMLElement>(), live = (el: Element): boolean => isLive(el) || asksStill(el, card);
+  const letGo = (el: HTMLElement): void => { const w = quieted.get(el); if (w?.by.delete(me) && !w.by.size) putBack(el, w); };
   const quiet = () => {
     for (const el of Array.from(card.querySelectorAll<HTMLElement>(CONTROLS))) {
       // One that turns live during the stay (another option of what he picked) works from then on.
-      const w = was.get(el);
-      if (live(el)) { if (w) { was.delete(el); back(el, w); } continue; }
-      if (!w) was.set(el, { tab: el.getAttribute('tabindex'), off: el.getAttribute('aria-disabled') });
+      // Live to this one alone (asksStill), it stays off while another holds it.
+      if (live(el)) { letGo(el); continue; }
+      const w = quieted.get(el);
+      if (w) w.by.add(me); else quieted.set(el, { tab: el.getAttribute('tabindex'), off: el.getAttribute('aria-disabled'), by: new Set([me]) });
+      mine.add(el);
       // Written only when it differs: a key React drew again in place with its own props is quieted
       // again, and this write is no change the watch below hears twice.
       if (el.getAttribute('tabindex') !== '-1') el.setAttribute('tabindex', '-1');
@@ -204,7 +213,7 @@ function quietControls(card: HTMLElement): () => void {
   return () => {
     watch?.disconnect();
     card.removeEventListener('click', refuse, true);
-    for (const [el, w] of was) back(el, w);
+    for (const el of mine) letGo(el);
   };
 }
 
