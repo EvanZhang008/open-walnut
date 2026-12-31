@@ -78,6 +78,20 @@ describe('keepAt, as a notice over the list comes or goes too', () => {
       expect([Number.isInteger(went), went <= may, went > may - 1]).toEqual([true, true, true])
     }
   })
+  it('counts what goes with the keeper as it lets go: its room over the rows, which at the very top of the list no scroll gives back', () => {
+    for (const from of [0, 1, 600]) {
+      const l = made(), box = l.line.parentElement as unknown as { scrollTop: number; dispatchEvent: () => boolean }
+      let room = 2
+      l.y.line += room
+      box.scrollTop = from
+      // The list's keeper (useScrollAnchor.ts onJump): its room goes, and the list up by as much, as far as it can.
+      box.dispatchEvent = () => { l.y.line -= room; box.scrollTop = Math.max(0, box.scrollTop - room); room = 0; return true }
+      const was = placeInList(l.line), stood = l.shows()
+      l.y.line += 142
+      keepAt(l.line, was)
+      expect([from, l.shows()]).toEqual([from, stood])
+    }
+  })
   it('puts the line back at the place given for it', () => {
     const l = made(), was = placeInList(l.line, 300)
     l.y.line += 200

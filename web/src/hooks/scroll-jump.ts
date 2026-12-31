@@ -234,7 +234,9 @@ export function keepAt(el: Element, was: Place, most?: (box: HTMLElement) => num
   const cap = box && way > 0 && most ? most(box) : way;
   const drift = box && cap < way ? Math.floor(box.scrollTop + cap) - box.scrollTop : way;
   if (!box || Math.abs(drift) < 0.5) return;
+  // The room a keeper made over the rows goes as it lets go, and at the very top of the list no scroll of its own gives that back.
+  const edge = () => el.getBoundingClientRect()[was.end ? 'bottom' : 'top'], stood = edge();
   tellKeepers(box);
   markProgrammaticScroll(box);
-  box.scrollTop += drift;
+  box.scrollTop += drift + edge() - stood;
 }
