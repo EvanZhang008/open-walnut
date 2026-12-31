@@ -425,6 +425,7 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/core/transcript-chain.ts': { max: 0, why: CLEAN },
   'src/lib/answer-by.ts': { max: 0, why: CLEAN },
   'src/lib/awake-deadline.ts': { max: 0, why: CLEAN },
+  'src/lib/folder-limit.ts': { max: 0, why: CLEAN },
   'src/lib/sleep-ledger.ts': { max: 0, why: CLEAN },
   'src/lib/spawn-off-thread.ts': { max: 0, why: CLEAN },
   'src/lib/task-dir.ts': { max: 0, why: CLEAN },

@@ -233,7 +233,7 @@ export function writtenWithin(written: Promise<Error | null>, ms: number): Promi
  *
  * Class guard: tests/providers/whole-state-writes-ratchet.test.ts.
  */
-export function writeWhole(file: string, text: string, o: { mode?: number; mkdir?: boolean } = {}): Promise<void> {
+export function writeWhole(file: string, text: string | Uint8Array, o: { mode?: number; mkdir?: boolean } = {}): Promise<void> {
   return inTurn(file, async () => {
     const tmp = tempBeside(file)
     try {

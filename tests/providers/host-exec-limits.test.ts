@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ownGroups } from '../helpers/own-process-group.js'
 import { guardedPath } from '../setup/exec-guard.js'
 import { DAY_MS } from '../../src/lib/folder-limit.js'
@@ -79,6 +79,18 @@ describe('cutAudit', () => {
     expect(cut!.cut).toBe(all.join('').length - kept.length)
     expect(fs.statSync(auditFile).mode & 0o777).toBe(0o600)
     expect(fs.readdirSync(stateDir).sort()).toEqual([AUDIT_NAME, 'host-exec'].sort())
+  })
+
+  it('a line another process manager appends while the file is replaced is carried over', async () => {
+    fs.writeFileSync(auditFile, Array.from({ length: 100 }, (_, i) => line(`hx-run-${1000 + i}`, 'start', NOW)).join(''))
+    const theirs = line('hx-theirs-1', 'end', NOW)
+    const rename = fs.promises.rename
+    const spy = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      fs.appendFileSync(auditFile, theirs)
+      await rename(from, to)
+    })
+    try { expect(await cutAudit(auditFile, { now: NOW, maxBytes: 2_000, keepBytes: 1_000 })).not.toBeNull() } finally { spy.mockRestore() }
+    expect(fs.readFileSync(auditFile, 'utf8').endsWith(theirs)).toBe(true)
   })
 
   it('lines past the age go a piece at a time, and never a young one', async () => {

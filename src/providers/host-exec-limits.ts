@@ -13,6 +13,7 @@ import fsp from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 import { DAY_MS, limitFolder, type Removed } from '../lib/folder-limit.js'
+import { writeWhole } from './detached-registry.js'
 
 const MiB = 1024 * 1024
 export const RUN_LOG_KEEP_MS = 30 * DAY_MS
@@ -26,7 +27,8 @@ export const AUDIT_NAME = 'host-exec-audit.jsonl'
 
 /** `<run id>.log`, `<run id>.2.log`, and a detached run's exit file beside it (detached-run.ts). */
 const RUN_FILE = /^(hx-[A-Za-z0-9_-]{4,64})(?:\.\d+)?\.(?:log|exit(?:\.t|\.refused)?)$/
-const AUDIT_TEMP = /^host-exec-audit\.jsonl\.cut-\d+$/
+/** A cut's temp (detached-registry.ts tempBeside) that a killed process left. */
+const AUDIT_TEMP = /^host-exec-audit\.jsonl\.\d+\.\d+\.t$/
 
 /** The run logs directly in `<stateDir>/host-exec`. `running`: the ids of runs still going. */
 export async function limitRunLogs(stateDir: string, o: { running: ReadonlySet<string>; minAgeMs: number; now: number; maxBytes?: number }): Promise<Removed> {
@@ -60,14 +62,24 @@ async function lineFrom(fh: FileHandle, at: number): Promise<{ offset: number; t
   return { offset, time: null }
 }
 
+/** The bytes from `from` up to `to`, fewer when the file ends before. */
+async function bytesFrom(fh: FileHandle, from: number, to: number): Promise<Buffer> {
+  const buf = Buffer.alloc(Math.max(0, to - from))
+  let got = 0
+  while (got < buf.length) {
+    const { bytesRead } = await fh.read(buf, got, buf.length - got, from + got)
+    if (bytesRead === 0) break
+    got += bytesRead
+  }
+  return buf.subarray(0, got)
+}
+
 /**
  * Cuts the audit's oldest lines: those past the size, then those past the age. The rest becomes a
- * new file renamed over it, so a reader never meets a half one. Whoever else appended meanwhile (a
- * process manager being replaced) makes this try again at the next hour. The caller holds its own
- * appends back.
+ * new file renamed over it, so a reader never meets a half one. The caller holds its own appends
+ * back; what another process manager here (one being replaced) appended meanwhile is carried over.
  */
 export async function cutAudit(file: string, o: { now: number; maxBytes?: number; keepBytes?: number; stepBytes?: number; noteWrite?: (file: string, bytes: number) => void }): Promise<AuditCut | null> {
-  const temp = `${file}.cut-${process.pid}`
   await limitFolder({ dir: path.dirname(file), mine: (n) => AUDIT_TEMP.test(n), maxAgeMs: 60 * 60_000, maxBytes: Infinity, now: o.now })
   const st = await fsp.lstat(file).catch(() => null)
   if (!st?.isFile()) return null
@@ -82,21 +94,13 @@ export async function cutAudit(file: string, o: { now: number; maxBytes?: number
       cut = line.offset
     }
     if (cut <= 0 || cut >= st.size) return null
-    const rest = Buffer.alloc(st.size - cut)
-    let got = 0
-    while (got < rest.length) {
-      const { bytesRead } = await fh.read(rest, got, rest.length - got, cut + got)
-      if (bytesRead === 0) return null
-      got += bytesRead
-    }
-    await fsp.writeFile(temp, rest, { mode: 0o600 })
-    o.noteWrite?.(file, rest.length)
-    const [now, made] = await Promise.all([fsp.lstat(file), fsp.lstat(temp)])
-    if (now.ino !== st.ino || now.size !== st.size) return null
-    await fsp.rename(temp, file)
+    const rest = await bytesFrom(fh, cut, st.size)
+    if (rest.length < st.size - cut) return null
+    await writeWhole(file, rest)
+    const made = await fsp.lstat(file)
+    const late = await bytesFrom(fh, st.size, (await fh.stat()).size)
+    if (late.length > 0) await fsp.appendFile(file, late)
+    o.noteWrite?.(file, rest.length + late.length)
     return { was: st.ino, is: made.ino, cut }
-  } finally {
-    await fh.close()
-    await fsp.unlink(temp).catch(() => { /* renamed, or never made */ })
-  }
+  } finally { await fh.close() }
 }
