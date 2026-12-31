@@ -453,15 +453,19 @@ describe('transfer.pack: only the remote the target clones counts as having a co
     hold(r.work, r.root)
     return { ...r, pushed, head: git(r.work, ['rev-parse', 'HEAD']) }
   }
+  /** A host on which URL answers: the bare remote stands for it. */
+  function reaching(r: { root: string; remote: string }) {
+    const conf = path.join(r.root, 'reaching.gitconfig')
+    fs.writeFileSync(conf, fs.readFileSync(gitconfig, 'utf8') + `[url "${r.remote}"]\n\tinsteadOf = ${URL}\n`)
+    return createTransferPack({ ...packerDeps, env: { ...env, GIT_CONFIG_GLOBAL: conf } })
+  }
   /** Set up as a move and a subagent's copy do: a clone of the address the pack names. */
-  async function arrives(r: { root: string; remote: string }, from: string, head: string) {
+  async function arrives(r: { root: string; remote: string }, from: string, head: string, source = packer) {
     const out = path.join(r.root, 'out')
-    const { meta } = await packer.pack({ cwd: from, outDir: out })
+    const { meta } = await source.pack({ cwd: from, outDir: out })
     const url = cloneUrlOf(meta as never)
     expect(url).toBe(URL)
-    const conf = path.join(r.root, 'target.gitconfig')
-    fs.writeFileSync(conf, fs.readFileSync(gitconfig, 'utf8') + `[url "${r.remote}"]\n\tinsteadOf = ${URL}\n`)
-    const target = createTransferPack({ ...packerDeps, env: { ...env, GIT_CONFIG_GLOBAL: conf } })
+    const target = reaching(r)
     const dest = path.join(r.root, 'target')
     await target.apply({ dest, bundleDir: out, url })
     expect(git(dest, ['rev-parse', 'HEAD'])).toBe(head)
@@ -565,15 +569,132 @@ describe('transfer.pack: only the remote the target clones counts as having a co
     const sideTree = git(r.work, ['rev-parse', 'HEAD^{tree}'])
     const refs = Array.from({ length: 230 }, (_, i) => `create refs/remotes/origin/b${i} ${git(r.work, ['commit-tree', sideTree, '-p', first, '-m', 'b' + i])}\n`).join('')
     execFileSync('git', ['update-ref', '--stdin'], { cwd: r.work, env: gitEnv, input: refs + `create refs/remotes/origin/zzz ${tip}\n` })
+    git(r.work, ['remote', 'set-url', 'origin', URL])
+    git(r.work, ['push', '-q', r.remote, 'refs/remotes/origin/*:refs/heads/*'])
+    const live = reaching(r)
     git(r.work, ['branch', '-q', '--unset-upstream'])
     write(path.join(r.work, 'src/a.txt'), 'mine\n')
     git(r.work, ['commit', '-q', '-am', 'mine'])
     const clone = path.join(r.root, 'clone')
     git(r.root, ['clone', '-q', '--shared', r.work, clone])
     for (const [i, cwd] of [r.work, clone].entries()) {
-      const { meta } = await packer.pack({ cwd, outDir: path.join(r.root, 'look' + i), paths: ['src/a.txt'], noBundle: true })
+      const { meta } = await live.pack({ cwd, outDir: path.join(r.root, 'look' + i), paths: ['src/a.txt'], noBundle: true })
       expect(meta.unpushed).toEqual({ all: 1, own: 1 })
     }
+  })
+
+  /** A branch `side` pushed with one commit, tracked here, HEAD on it; then the remote changes. */
+  function side(name: string, then: (r: { remote: string; work: string; pushed: string }) => void) {
+    const r = pushedRepo('side-' + name)
+    const pushed = git(r.work, ['rev-parse', 'HEAD'])
+    git(r.work, ['checkout', '-q', '-b', 'side'])
+    write(path.join(r.work, 'src/a.txt'), 'on the side\n')
+    git(r.work, ['commit', '-q', '-am', 'on the side'])
+    git(r.work, ['push', '-q', r.remote, 'side'])
+    git(r.work, ['update-ref', 'refs/remotes/origin/side', 'HEAD'])
+    git(r.work, ['branch', '-q', '--set-upstream-to=origin/side'])
+    git(r.work, ['remote', 'set-url', 'origin', URL])
+    then({ ...r, pushed })
+    return { ...r, pushed, head: git(r.work, ['rev-parse', 'HEAD']) }
+  }
+  const gone: Record<string, (r: { remote: string; work: string; pushed: string }) => void> = {
+    'deleted there': (r) => { git(r.remote, ['update-ref', '-d', 'refs/heads/side']) },
+    'rewritten there': (r) => { git(r.remote, ['update-ref', 'refs/heads/side', r.pushed]) },
+    'deleted there after its commit was squashed into main': (r) => {
+      const squashed = git(r.remote, ['-c', 'user.name=a', '-c', 'user.email=a@example.com', 'commit-tree', 'side^{tree}', '-p', 'main', '-m', 'squashed'])
+      git(r.remote, ['update-ref', 'refs/heads/main', squashed])
+      git(r.remote, ['update-ref', '-d', 'refs/heads/side'])
+    },
+  }
+  for (const [what, then] of Object.entries(gone)) {
+    for (const [asks, answers] of [['answers', true], ['does not answer', false]] as const) {
+      it(`a branch ${what}, still tracked here, publishes nothing (the remote ${asks})`, async () => {
+        const slug = `${what.replace(/\W+/g, '-')}-${answers}`
+        const r = side(slug, then)
+        expect(await arrives(r, r.work, r.head, answers ? reaching(r) : packer)).toMatchObject({ headOnRemote: false, bundle: { base: r.pushed }, ahead: 1 })
+        const s = side('shared-' + slug, then)
+        const clone = path.join(s.root, 'clone')
+        git(s.root, ['clone', '-q', '--shared', s.work, clone])
+        expect(await arrives(s, clone, s.head, answers ? reaching(s) : packer)).toMatchObject({ headOnRemote: false, ahead: 1 })
+      })
+    }
+  }
+
+  it('a branch the remote still has carries nothing; a remote that does not answer makes it ride', async () => {
+    const r = side('still-there', () => {})
+    expect((await reaching(r).pack({ cwd: r.work, outDir: path.join(r.root, 'live') })).meta).toMatchObject({ headOnRemote: true, bundle: null })
+    expect(await arrives(r, r.work, r.head)).toMatchObject({ headOnRemote: false, bundle: { base: r.pushed } })
+  })
+
+  it('a default branch that moved on past what is held here is still trusted; one set back is not', async () => {
+    const r = pushedRepo('moved-on')
+    const first = git(r.work, ['rev-parse', 'HEAD'])
+    git(r.work, ['commit', '-q', '--allow-empty', '-m', 'second'])
+    git(r.work, ['push', '-q', r.remote, 'main'])
+    git(r.work, ['update-ref', 'refs/remotes/origin/main', 'HEAD'])
+    git(r.work, ['remote', 'set-url', 'origin', URL])
+    const newer = git(r.remote, ['-c', 'user.name=a', '-c', 'user.email=a@example.com', 'commit-tree', 'main^{tree}', '-p', 'main', '-m', 'newer'])
+    git(r.remote, ['update-ref', 'refs/heads/main', newer])
+    expect((await reaching(r).pack({ cwd: r.work, outDir: path.join(r.root, 'on') })).meta).toMatchObject({ headOnRemote: true, bundle: null })
+    git(r.remote, ['update-ref', 'refs/heads/main', first])
+    expect(await arrives(r, r.work, git(r.work, ['rev-parse', 'HEAD']), reaching(r))).toMatchObject({ headOnRemote: false, bundle: { base: first }, ahead: 1 })
+  })
+
+  it('a pushed branch the remote cannot vouch for: its commits ride, and a shared checkout is still offered at them', async () => {
+    for (const [i, answers] of [true, false].entries()) {
+      // With an answer: a teammate pushed on top, and nothing here knows that commit.
+      const r = side('teammate-' + i, (x) => {
+        const on = git(x.remote, ['-c', 'user.name=a', '-c', 'user.email=a@example.com', 'commit-tree', 'side^{tree}', '-p', 'side', '-m', 'on top'])
+        git(x.remote, ['update-ref', 'refs/heads/side', on])
+      })
+      const source = answers ? reaching(r) : packer
+      expect(await arrives(r, r.work, r.head, source)).toMatchObject({ headOnRemote: false, ahead: 1 })
+      const pub = await source.pack({ cwd: r.work, outDir: path.join(r.root, 'pub'), paths: [], whole: true, published: true })
+      expect(pub.meta).toMatchObject({ head: r.head, headOnRemote: true, unpublished: 0 })
+    }
+  })
+
+  it('a partial clone is only read: no commit it lacks is downloaded to answer', async () => {
+    const r = pushedRepo('partial')
+    git(r.remote, ['config', 'uploadpack.allowFilter', 'true'])
+    git(r.remote, ['config', 'uploadpack.allowAnySHA1InWant', 'true'])
+    const work = path.join(r.root, 'partial')
+    git(r.root, ['clone', '-q', '--filter=blob:none', 'file://' + r.remote, work])
+    git(work, ['remote', 'set-url', 'origin', URL])
+    for (let i = 0; i < 5; i++) git(r.remote, ['update-ref', 'refs/heads/b' + i, git(r.remote, ['-c', 'user.name=a', '-c', 'user.email=a@example.com', 'commit-tree', 'main^{tree}', '-p', 'main', '-m', 'b' + i])])
+    git(r.remote, ['update-ref', 'refs/heads/main', 'refs/heads/b0'])
+    const objects = () => git(work, ['count-objects', '-v'])
+    const before = objects()
+    expect((await reaching(r).pack({ cwd: work, outDir: path.join(r.root, 'out') })).meta).toMatchObject({ headOnRemote: true, bundle: null })
+    expect(objects()).toBe(before)
+  })
+
+  it('a default branch of another name that moved on is trusted with no origin/HEAD here; a new address is asked again', async () => {
+    const r = pushedRepo('develop')
+    git(r.work, ['branch', '-q', '-m', 'main', 'develop'])
+    git(r.work, ['push', '-q', r.remote, 'develop'])
+    git(r.work, ['update-ref', '-d', 'refs/remotes/origin/main'])
+    git(r.work, ['update-ref', 'refs/remotes/origin/develop', 'HEAD'])
+    git(r.remote, ['update-ref', '-d', 'refs/heads/main'])
+    git(r.remote, ['update-ref', 'refs/heads/develop', git(r.remote, ['-c', 'user.name=a', '-c', 'user.email=a@example.com', 'commit-tree', 'develop^{tree}', '-p', 'develop', '-m', 'newer'])])
+    git(r.work, ['remote', 'set-url', 'origin', URL])
+    const source = reaching(r)
+    expect((await source.pack({ cwd: r.work, outDir: path.join(r.root, 'out') })).meta).toMatchObject({ headOnRemote: true, bundle: null })
+    const empty = path.join(r.root, 'empty.git')
+    git(r.root, ['init', '-q', '--bare', empty])
+    git(r.work, ['remote', 'set-url', 'origin', 'ext::' + empty])
+    fs.appendFileSync(path.join(r.root, 'reaching.gitconfig'), `[url "${empty}"]\n\tinsteadOf = ext::${empty}\n`)
+    expect((await source.pack({ cwd: r.work, outDir: path.join(r.root, 'out2') })).meta).toMatchObject({ headOnRemote: false, bundle: {} })
+  })
+
+  it('a default branch rewritten there, unseen here: the target asks for the commit by its id', async () => {
+    const r = pushedRepo('rewritten')
+    git(r.work, ['remote', 'set-url', 'origin', URL])
+    const head = git(r.work, ['rev-parse', 'HEAD'])
+    const other = git(r.remote, ['-c', 'user.name=a', '-c', 'user.email=a@example.com', 'commit-tree', 'main^{tree}', '-m', 'another history'])
+    git(r.remote, ['update-ref', 'refs/heads/main', other])
+    git(r.remote, ['config', 'uploadpack.allowAnySHA1InWant', 'true'])
+    await arrives(r, r.work, head, reaching(r))
   })
 
   it('the pack asks for every remote\'s refs in one place only: the branches of the checkout a clone was made from', () => {
