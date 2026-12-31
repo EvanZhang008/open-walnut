@@ -24,11 +24,11 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { answersDecision, choseWordOf, undoOf, DECISION_BOX, NO_BOXES, type AckStays, type Stay } from './ack-stay';
-import { ACK_WORD, REPLIED_WORD } from './stay-words';
+import { ACK_WORD, CHOSE_WORD, REPLIED_WORD } from './stay-words';
 import { AckStaysStoreContext, NO_LIST, useAckStaysList, useAckStaysNow, useAckStaysOf } from './ack-stay-store';
-import { decisionWaits, undoAck } from './ack-grace';
+import { ackWaits, decisionWaits, undoAck } from './ack-grace';
 import { voicesOnWay } from './voice-sent';
-import { didWord, LeftWords, OneCardDid, UnheardVoices, type Did } from './OneCardFoot';
+import { didWord, LeftWords, OneCardDid, saysNow, UnheardVoices, type Did } from './OneCardFoot';
 import { GaveContext, InCardView } from './held-press';
 import { comesBack, dealtWith, goOn, openQueue, placeOf, rest, stepTo, takeIn, takenBack, type CardQueue, type QueuedThread } from './card-queue';
 import { useLightCard } from './light-card';
@@ -241,7 +241,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       if (l.needed && !x?.needs && stands && !through && !l.sent) Object.assign(l, { stay, boxes: stay?.boxes ?? NO_BOXES, words, wrote: 0 });
       // One he came back to asks nothing: another pick on it, or words, and he is through again.
       if (l.sent || through || (l.needed ? !x?.needs && pressed && !stands : spoke || (!!word && word !== l.word))) {
-        const y = x ?? cur!, id = q.at, hold = claimHold(y.t.id), box = lastOf(stay?.boxes ?? NO_BOXES, l.boxes) ?? stay?.pending?.box ?? stay?.lastBox;
+        const y = x ?? cur!, id = q.at, hold = claimHold(y.t.id), box = didBox(stay, l.stay, stay?.boxes ?? NO_BOXES, l.boxes) ?? stay?.pending?.box ?? stay?.lastBox;
         const wrote = l.sent || spoke || (box ? !!stay?.followed?.has(box) : l.wrote > 0);
         const one = { was: y, key: id, id, thread: y.t.id, name: y.name, ...(wrote ? { sent: true as const } : {}), ...(cur?.asks || (backTo?.id === id && backTo.asked) ? { asked: true as const } : {}), ack: gave ? WORDS : way === 'thread' ? (wrote ? undefined : box) : ackOf(stays, y.c), had: l.word, ...(wrote && backTo?.id === id && !!l.word && word === l.word ? { say: 'Sent' } : {}), at: Date.now(), ...(hold ? { hold } : {}), ...(gave ? { say: gave.word, ...(gave.grace ? { grace: gave.grace } : {}) } : {}) };
         dealt.current.set(id, { gone: !x?.needs, said: y.said });
@@ -250,7 +250,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
         q = dealtWith(q);
       } else if (l.needed && x?.needs) {
         // A part of the one he is on: said at the foot as the last thing he did, with the way back from it, while the rest of it waits.
-        const on = stay && !stay.whole ? stay.boxes : NO_BOXES, came = lastOf(on, l.boxes), left = [...l.boxes].filter((k) => !on.has(k));
+        const on = stay && !stay.whole ? stay.boxes : NO_BOXES, came = didBox(stay, l.stay, on, l.boxes), left = [...l.boxes].filter((k) => !on.has(k));
         if (came || left.length) Object.assign(l, { boxes: on, stay });
         if (spoke) { l.words = words; l.wrote = Math.max(1, here.length); leaves.current = true; leaveField(); }
         // A reply to another Request of the thread is no part of this one.
@@ -290,10 +290,22 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   // An Undo pressed before its press was filed is done once it is.
   const [owed, setOwed] = useState<Did | null>(null), can = useAckStaysOf((m) => !!owed && !!undoOf(m, owed.thread, owed.ack, true));
   useEffect(() => { if (owed && can) { setOwed(null); undo?.(owed.thread, owed.ack); } }, [owed, can, undo]);
+  // The card and the presses he asked to change his choice at: another press of his, or another card, ends it.
+  const [repick, setRepick] = useState<{ at: string | null; did: readonly Did[] } | null>(null), repicks = repick?.at === at && repick.did === did;
+  useEffect(() => setRepick(null), [at]);
+  const canUndo = (d: Did) => (!!d.hold && heldUntil(d.hold) !== null) || (!!d.grace && ackWaits(d.grace)) || decisionWaits(d.thread, d.ack) || !!undoOf(staysNow(), d.thread, d.ack, true) || (d.word === ACK_WORD && staysNow().stays.has(d.thread));
   const back = useLeanCallback((d: Did) => {
     // A part of the one on show: that part is his again, and he stays where he is.
     const here = d.part && d.id === at;
     dealtAt.current = -Infinity;
+    // It went, and the card stays: what he chose comes in sight, and the numbers are its options'.
+    if (here && !canUndo(d)) {
+      const body = bodyRef.current, word = saysNow(staysNow(), d);
+      if (!body || !word.startsWith(CHOSE_WORD)) return;
+      const its = [...body.querySelectorAll<HTMLButtonElement>('.org-answer-options [data-chosen]')].find((b) => word.endsWith(b.textContent?.trim() || '-'));
+      if (its) { toSee(body, its); setRepick(decidedOptionsOf(body).includes(its) ? { at, did } : null); }
+      return;
+    }
     setDid((all) => all.filter((x) => x.key !== d.key));
     // Taken back, what stood before is his choice again; only looked at again, the same option pressed anew is a new one.
     let undone = true;
@@ -305,7 +317,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     landed.current = drawn.current = null;
     setBackTo(undone ? d : { ...d, had: undefined });
     setQueue((q) => takenBack(q, d.id));
-  }, [undo, staysNow, at]);
+  }, [undo, staysNow, at, did]);
   const nameOf = (id: string) => threads.find((t) => t.id === id)?.title;
   const open = (thread: string) => { const x = things.find((y) => y.t.id === thread); if (x) show(x.id); };
   // Words he left on one that is in the line no more: its whole card, those words in its field.
@@ -358,7 +370,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       const row = sweepOptionsOf(el)[0], box = row?.closest('.org-thread-box-choices')?.parentElement ?? row, view = el.getBoundingClientRect();
       // Under the lines that stay pinned over it: the thread's name, and its Request's.
       const over = pinnedOver(el, row) + 12;
-      if (row && box && row.getBoundingClientRect().bottom > view.bottom) el.scrollTop = Math.max(0, box.getBoundingClientRect().top - view.top - over);
+      // The row under the pane may come with this one.
+      if (row && box && row.getBoundingClientRect().bottom > view.bottom - (belowRef.current ? 0 : 36)) el.scrollTop = Math.max(0, box.getBoundingClientRect().top - view.top - over);
     }
     const on = document.activeElement, came = wayWas.current === null, turned = came ? opened : wayWas.current !== way;
     wayWas.current = way;
@@ -376,11 +389,15 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     if (!next) return;
     toSee(body, next.closest('.org-thread-box') ?? next);
   }, [left]);
-  const keysNow = (): CardKeys | null => (bodyRef.current && cur ? cardKeysOf(bodyRef.current, backTo?.id === at && !now1?.needs) : null);
+  const keysNow = (): CardKeys | null => {
+    const body = bodyRef.current;
+    // To change a pick, while he has its options before him: another question of the card has the numbers else.
+    return body && cur ? cardKeysOf(body, (repicks && decidedOptionsOf(body).some((b) => inSight(body, b))) || (backTo?.id === at && !now1?.needs)) : null;
+  };
   // His Enter before this one: the next of a fast row of them, which read answers or bring a long one on, never closes a question.
   const enterAt = useRef(-Infinity);
-  // The question Enter would close now: since when, and whether an Enter of his brought it, so the next one of the row only shows it (light).
-  const closing = useRef<{ of: Element | null; at: number; by: boolean }>({ of: null, at: 0, by: false });
+  // The question Enter would close now: since when, whether an Enter of his brought it or its end in sight, and whether one showed it to him since (lightUp).
+  const closing = useRef<{ of: Element | null; at: number; by: boolean; lit?: boolean }>({ of: null, at: 0, by: false });
   const onKeyDown = (e: CardPress) => {
     const el = e.target as HTMLElement, body = bodyRef.current, at0 = inputPressedAt(e), inRow = at0 - enterAt.current < SETTLE_MS * 2;
     if (e.key === 'Enter') enterAt.current = at0;
@@ -425,16 +442,20 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     }
     e.preventDefault();
     if (x.closes) {
-      // Closing a question picks none of its options, so it is never what a press for something else does: words he began there come first.
+      // Closing a question picks none of its options, so it is never what a press for something else does. Words he began there come first, and
+      // no Enter outside the field sends them or puts him in it, where the next of the row would: they are shown, and 0 goes on with them.
       const begun = begunIn(x.of);
-      if (begun) { begun.focus(); return; }
+      if (begun) { if (!inSight(body, begun)) toSee(body, begun); lightUp(begun.closest('.reply-composer') ?? begun); return; }
       if (newsFirst()) return;
     }
     // Never what he has not seen: a long one comes on by a page first, and is done with at its end.
     const more = x.of.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
-    if (more > 8) { body.scrollBy(0, Math.min(more + 8, body.clientHeight - 72)); return; }
-    if (!inSight(body, x.key)) { toSee(body, x.of); return; }
-    if (x.closes && (inRow || (closing.current.by && at0 - closing.current.at < READ_MS))) { Object.assign(closing.current, { at: at0, by: true }); lightUp(x.of.querySelector('.org-answer-options') ?? x.key); return; }
+    const brings = () => { if (x.closes) Object.assign(closing.current, { at: at0, by: true, lit: false }); };
+    if (more > 8) { brings(); body.scrollBy(0, Math.min(more + 8, body.clientHeight - 72)); return; }
+    if (!inSight(body, x.key)) { brings(); toSee(body, x.of); return; }
+    // One an Enter brought is shown by the next, once, and closed by the one after: never by a fast row, never dead at a calm pace.
+    const c = closing.current;
+    if (x.closes && (inRow || (c.by && !c.lit && at0 - c.at < READ_MS))) { c.lit = true; lightUp(x.of.querySelector('.org-answer-options') ?? x.key); return; }
     x.key.click();
   };
   // With the focus nowhere (what held it went) its keys act all the same: he pressed here last, it is the one such view in sight, and
@@ -505,7 +526,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
 
   // The choices of a question further down, or the end of an answer whose key already stands at the foot: said over the foot, and brought in sight at his press.
   const [below, setBelow] = useState<'Choices' | 'More' | null>(null);
-  const [belowAt, setBelowAt] = useState(56);
+  // A card longer than the pane keeps a row under it for that, so it lies on nothing and nothing moves as it comes and goes.
+  const [longer, setLonger] = useState(false), belowRef = useRef<HTMLDivElement>(null);
   // An answer he has not read begins over what he sees and has not been on his screen (had-on-screen.ts): said in the bar, and there at his press.
   const [above, setAbove] = useState(false);
   // Which way the key Enter presses stands, where it is out of sight: the cap is on the key that leads there.
@@ -533,26 +555,22 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       const end = body.getBoundingClientRect().bottom;
       pinUnderWords(body);
       const keys = keysNow(), enter = keys?.enter, shut = enter?.closes ? enter.of : null;
-      const up = unseenAbove(body);
-      markCardKeys(body, keys && up ? { ...keys, enter: null } : keys);
+      const up = unseenAbove(body), named = up || (enter?.closes && begunIn(enter.of)) ? null : enter;
+      markCardKeys(body, keys && { ...keys, enter: named ?? null });
       if (closing.current.of !== shut) { const t = performance.now(); closing.current = { of: shut, at: t, by: t - enterAt.current < SETTLE_MS * 2 }; }
       const row = choices(), part = row?.closest('.org-thread-box-choices[data-pins]:not([data-far])')?.getBoundingClientRect().top ?? end;
-      let under = false, keyed = false;
-      for (const el of body.querySelectorAll('[data-needs-him]')) { const at = el.getBoundingClientRect(), on = at.height > 0 && at.bottom > end + 8; el.toggleAttribute('data-goes-on', on && at.top < end); under ||= on; keyed ||= on && at.top < end; }
+      let under = false;
+      for (const el of body.querySelectorAll('[data-needs-him]')) { const at = el.getBoundingClientRect(), on = at.height > 0 && at.bottom > end + 8; el.toggleAttribute('data-goes-on', on && at.top < end); under ||= on; }
       // Under choices that stay at the foot, the words they answer go on.
       const hid = part < end && row!.closest('.org-thread-box-choices')!.previousElementSibling!.getBoundingClientRect().bottom > part + 12;
-      const top = body.getBoundingClientRect().top, k = enter?.key.getBoundingClientRect();
+      const top = body.getBoundingClientRect().top, k = named?.key.getBoundingClientRect();
       room.current = part - top;
       setAbove(!!up);
       setEnterTo(up ? 'above' : !k || !k.height ? null : k.top > end - 8 ? 'below' : null);
       const drawn = [...body.querySelectorAll<HTMLButtonElement>('.org-answer-options button')].filter((b) => b.getClientRects().length > 0);
       setOff(backTo?.id === at && drawn.length > 0 && !drawn.some(pressable));
       const far = !!row && row.getBoundingClientRect().top > end - 32;
-      // Clear of what stays at the foot (the choices, or the key of an answer that goes on), and of any key or field that stands where it would.
-      const middle = (body.getBoundingClientRect().left + body.getBoundingClientRect().right) / 2;
-      const keyBoxes = [...body.querySelectorAll('button, textarea, .reply-composer')].map((el) => el.getBoundingClientRect()).filter((b) => b.height > 0 && b.left < middle + 72 && b.right > middle - 72);
-      const free = (up: number) => !keyBoxes.some((b) => b.bottom > end - up - 34 && b.top < end - up);
-      setBelowAt(hid ? Math.round(end - part) + 8 : keyed ? 56 : [10, 56, 100].find(free) ?? 10);
+      setLonger(body.scrollHeight > body.clientHeight + (belowRef.current?.offsetHeight ?? 0) + 8);
       setBelow(far ? 'Choices' : (row ? hid : under) ? 'More' : null);
     };
     read();
@@ -561,10 +579,10 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     if (body.firstElementChild) ro?.observe(body.firstElementChild);
     // A key of it that comes, goes or is off: what the card's keys act on is read again.
     const mo = new MutationObserver(later);
-    mo.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'inert', 'data-ack-stay', 'data-ack-stay-box', UNSEEN] });
+    mo.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'inert', 'data-ack-stay', 'data-ack-stay-box', 'data-written', UNSEEN] });
     body.addEventListener('scroll', later, { passive: true });
     return () => { later.cancel(); ro?.disconnect(); mo.disconnect(); body.removeEventListener('scroll', later); };
-  }, [at, way, greys, now1, elsewhere, did.length, backTo]); // eslint-disable-line react-hooks/exhaustive-deps -- `choices` reads what those drew
+  }, [at, way, greys, now1, elsewhere, did.length, backTo, repicks]); // eslint-disable-line react-hooks/exhaustive-deps -- `choices` reads what those drew
 
   // The threads he wrote on here, kept for a reload; what of them is in the line no more is named in the foot. What the foot says of such a
   // thread, or of a voice not heard, comes with the next card: a line more there moves what he reads.
@@ -610,7 +628,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       </GaveContext.Provider></SendsVoiceNow.Provider></InCardView.Provider></NewsLaterOf.Provider></OpensLines.Provider>
       {/* His words were the answer, so its choices are off: said where he comes back to choose after all. */}
       {off && backTo?.id === at && (backTo.sent || backTo.word === REPLIED_WORD) && backTo.asked && !now1?.needs && <p className="one-card-note" data-testid="one-card-note">You answered this in words. To choose after all, name your choice in Reply.</p>}
-      {below && <div className="one-card-below" data-of={below}><span className="one-card-below-key" style={{ bottom: belowAt }}><button type="button" className="btn btn-sm" data-testid="one-card-below" {...(enterTo === 'below' ? { 'data-cap': 'enter' } : {})} onClick={() => toChoices()}>{below} below {ICON_ARROW_DOWN}</button></span></div>}
+      {(longer || below) && <div ref={belowRef} className="one-card-below">{below && <button type="button" className="btn btn-sm" data-testid="one-card-below" {...(enterTo === 'below' ? { 'data-cap': 'enter' } : {})} onClick={() => toChoices()}>{below} below {ICON_ARROW_DOWN}</button>}</div>}
       <UnheardVoices key={`voices ${at}`} nameOf={nameOf} onOpen={open} only={says.current.unheard} />
       <LeftWords key={`left ${at}`} of={leftNow.filter((t) => says.current!.left.has(t.id))} onOpen={openLeft} />
       <OneCardDid key={at} did={foot} changed={changed} at={at} onBack={back} />
@@ -633,6 +651,9 @@ const wroteHere = (): ReadonlySet<string> => { try { return new Set((sessionStor
 const keepWrote = (ids: ReadonlySet<string>): ReadonlySet<string> => { try { sessionStorage.setItem(WROTE, [...ids].slice(-200).join(' ')); } catch { /* storage off: known till the page ends */ } return ids; };
 /** The box a press of his greyed since `had`: his choice, where what he read by it greyed too. */
 const lastOf = (now: ReadonlySet<string>, had: ReadonlySet<string>): string | undefined => { const came = [...now].filter((k) => !had.has(k)); return came.includes(DECISION_BOX) ? DECISION_BOX : came.pop(); };
+/** The box he acted on since: another option of the one whose pick stood greys nothing anew, and is what he did all the same. */
+const didBox = (now: Stay | null | undefined, was: Stay | null | undefined, boxes: ReadonlySet<string>, had: ReadonlySet<string>): string | undefined =>
+  (now?.word && was?.word && now.word !== was.word && boxes.has(DECISION_BOX) && had.has(DECISION_BOX) ? DECISION_BOX : lastOf(boxes, had));
 /** Brings `el` in sight in the view's middle, where it is not; its beginning `under` px from the top, where that is asked. */
 function toSee(body: HTMLElement | null, el: Element | null | undefined, under?: number): void {
   if (!body || !el) return;

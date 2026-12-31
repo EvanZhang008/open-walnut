@@ -2845,19 +2845,20 @@ List.
   the very Request he reads among them, are said where the way's switch stands, and shown at his press. When he is through, what is new waits behind a press (`rest`, `goOn`).
 - **The way back**: the foot names what he did last. Back shows it with his pick marked, to change; Undo takes
   back an Acknowledge, or an answer that has not gone yet, also after his next press and after a reload. A part
-  of the thread on show has its own line there, each with its Undo, also after the last part of it.
+  of the thread on show has its own line there, each with its Undo, also after the last part of it; for a pick that went
+  while the card stays it is Back: what he chose comes in sight, and the numbers change it while it is there.
 - **Keys** (`one-card-keys.ts` `cardKeysOf`, the one reader for what a key does and for the cap drawn on what it
   presses): 1 to 9 pick an option of the question he looks at (one he came back to too), Enter presses Acknowledge, 0
   goes to the field for his own words, where Enter sends and Esc brings him out with them kept; the arrows step, Z takes
   back. They act with the focus on the view or nowhere, and are drawn faint while he writes. Enter reads one answer at a
   time, never one whose end he has not seen: that comes in sight first. With nothing left to read it closes the question,
-  which picks nothing, and goes to the words he began there before that. A number of an option he does not see only brings it in sight,
-  and "Choices below" stands over the foot while the options are further down, "More below" while the words
-  over a key or over choices that stay at the foot go on. "Unread above" stands in the bar, where the switch of the ways is else, while an answer he has not read begins
+  which picks nothing. Over words he began there it is named on no key: it shows them, and never sends them or puts him in their field (0 does). A number of an option he does not see only brings it in sight,
+  and "Choices below" stands in a row under the pane while the options are further down, "More below" while the words
+  over a key or over choices that stay at the foot go on; a card longer than the pane keeps that row, so it lies on nothing and nothing moves for it. "Unread above" stands in the bar, where the switch of the ways is else, while an answer he has not read begins
   over what he sees and has not been on his screen (`unseenAbove`, by the page's one record, `had-on-screen.ts`: in this view the last lines of an answer are no
   sight of it, its beginning is). His pick and his words leave it unread, so the card stays for it. Enter leads there first. Where the key Enter presses
   is out of sight, its cap is on the one of these that leads there. An Enter within
-  1.5 seconds of the one that brought a question lights its choices up instead of closing it, and the wait starts anew (`READ_MS`, our own number: a calm reader presses about once a second). Choices stay there only under their own question (`pinUnderWords`). Words that came on what is on show are
+  1.5 seconds of the one that brought a question, or its end, lights its choices up instead of closing it, once: the next calm one closes it (`READ_MS`, our own number: a calm reader presses about once a second), and one of a fast row never does. Choices stay there only under their own question (`pinUnderWords`). Words that came on what is on show are
   shown before an option of it, or a key that reads all of it, takes a press.
 - **His place** (`card-at`, kept per node with the view, `view-memory.ts`): he comes back to the card he was on from the List,
   another page and a reload, the keys the card's again; the grey of a press on the card on show does not end by the clock (`stay-minute.ts`), so nothing on it changes while he looks; to another thing of its thread where that one is done with, else to the first.

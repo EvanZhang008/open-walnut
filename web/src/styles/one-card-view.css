@@ -9,8 +9,7 @@
 .one-card-way { margin-inline-start: auto; }
 /* The size container stands round the scroller, never on it: WebKit loses the place of one that is both. */
 .one-card-frame { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; container: one-card / size; }
-/* What stands over its foot (More below) lies on all it holds, whatever layer a card gives its own parts. */
-.one-card-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; outline: none; isolation: isolate; }
+.one-card-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; outline: none; }
 .one-card-list { margin: 0; }
 /* Closed or answered elsewhere: as he saw it, out of use. */
 .one-card-list[inert] { opacity: 0.5; }
@@ -56,7 +55,7 @@
 /* One whole thread: what he decides by, not what it is filed under. */
 .one-card .org-thread > .org-thread-id, .one-card .org-thread > .org-thread-description-row:has(> .org-thread-description-add) { display: none; }
 /* What stays at the foot of a whole card stands on its box's ground. */
-.one-card .org-thread:not([data-ack-stay]) .org-thread-box:not([data-grey], [data-ack-stay-box]) { --item-ground: var(--card-bg); }
+.one-card[data-way='thread'] .org-thread:not([data-ack-stay]) .org-thread-box:not([data-grey], [data-ack-stay-box]) { --item-ground: var(--card-bg); }
 /* What he is through with is greyed: his choices fade into that ground. */
 .one-card .org-thread[data-ack-stay], .one-card .org-thread-box:is([data-grey], [data-ack-stay-box]) { --item-ground: var(--ack-stay-ground, var(--bg-secondary)); }
 /* Come back to: he changes his choice, or writes by Reply. The held picture of the empty field takes neither. */
@@ -66,9 +65,8 @@
 /* It is here because it is his: said once, at the answer or the decision itself, and no empty row over the words. */
 .one-card .org-thread-head > .org-thread-state:not([data-group='done']), .one-card[data-way='thread'] .org-thread-boxes > li:only-child .org-request-state[data-needs] { display: none; }
 .one-card .org-thread-head > .org-thread-tldr.is-empty, .one-card .org-request-all-row { display: none; }
-/* The choices are further down: over the foot, in no row of its own. */
-.one-card-below { flex: none; height: 0; position: relative; z-index: 1; }
-.one-card-below-key { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; border-radius: var(--radius-full); background: var(--bg); box-shadow: var(--shadow-md); }
+/* What goes on further down is said under the pane, in a row a long card keeps. */
+.one-card-below { flex: none; min-height: 36px; display: flex; align-items: center; justify-content: center; }
 /* An answer that goes on under its own key: that says so, over a fade, so its last line in sight is never taken for its end. */
 .one-card-list .org-request-response[data-goes-on] > .org-request-foot::before { content: ''; position: absolute; inset-inline: 0; bottom: 100%; height: 40px; background: linear-gradient(to top, var(--item-ground, var(--bg)), transparent); pointer-events: none; }
 .one-card-list .org-request-response[data-goes-on] > .org-request-foot::after { content: ''; position: absolute; inset-inline: 0; top: 100%; height: 12px; background: var(--item-ground, var(--bg)); pointer-events: none; }
@@ -78,9 +76,9 @@
 .one-card[data-back] .org-thread-box { --fg: inherit !important; }
 /* What he chose before stands in its line, opened: at the end of that line it read as his answer to what is asked now. */
 .one-card-list .org-request-fold-key > .org-request-state { display: none; }
-/* Words he began under the choices go with the one he picks: said on the field's outline. */
-.one-card-list [data-takes-words]:not([data-answered]) .reply-composer[data-answers-ask][data-written] { position: relative; }
-.one-card-list [data-takes-words]:not([data-answered]) .reply-composer[data-answers-ask][data-written]::after { content: 'Goes with your pick'; position: absolute; top: 100%; right: 12px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--item-ground, var(--bg)); color: var(--fg-muted); font-size: var(--font-size-xs); line-height: 16px; pointer-events: none; }
+/* Words he began under the choices go with the one he picks: said under the field, which has the room for it from the start. */
+.one-card-list [data-takes-words] .reply-composer[data-answers-ask] { position: relative; margin-bottom: 18px; }
+.one-card-list:not([data-over]) [data-takes-words]:not([data-answered]) .reply-composer[data-answers-ask][data-written]::after { content: 'Goes with your pick'; position: absolute; top: calc(100% + 2px); right: 12px; color: var(--fg-muted); font-size: var(--font-size-xs); line-height: 16px; pointer-events: none; }
 /* Closed as he writes on it: his field takes his pointer still. */
 .one-card-list[data-over]:not([inert]) .org-thread :is(.org-thread-follow, .org-answer-words, .org-thread-box-field), .one-card-list[data-over]:not([inert]) .org-thread :is(.org-thread-follow, .org-answer-words, .org-thread-box-field) textarea, .one-card-list[data-over]:not([inert]) .org-thread :is(.org-thread-follow, .org-answer-words, .org-thread-box-field) [type='button'] { pointer-events: auto !important; }
 /* Once for each Request, at its name: an Acknowledge or the choices beside it say the rest. */

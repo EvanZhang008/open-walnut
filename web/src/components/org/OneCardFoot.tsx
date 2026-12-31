@@ -26,6 +26,9 @@ export const didWord = (m: AckStays, d: Omit<Did, 'word'>): string => choseWordO
 /** Words of his to an older question, heard of after his pick, say "Replied" on the thread: what he picked stands. */
 const liveWord = (live: string, picked: string): string => (live === REPLIED_WORD && picked.startsWith(CHOSE_WORD) ? picked : live || picked);
 
+/** What the foot says he did on it, as it stands now. */
+export const saysNow = (m: AckStays, d: Did): string => d.say ?? liveWord(didWord(m, d), d.word);
+
 /** Calls `f` when an answer of his that waits, or an Acknowledge of a decision, goes or is taken back. */
 const onNotGone = (f: () => void): (() => void) => { const offs = [onKeptChange(f), onAckWaits(f)]; return () => { for (const off of offs) off(); }; };
 
@@ -39,17 +42,17 @@ export function OneCardDid({ did, changed, at, onBack }: { /** Those whose threa
 }
 
 /** One of them: its press undone where it can be, else the card with what he chose, to change. */
-function DidOne({ d, last, here, changed, onBack }: { d: Did; /** What the key Z takes back. */ last: boolean; changed: boolean; /** A part of the one on show: nothing to go back to but its Undo. */ here: boolean; onBack: (d: Did) => void }) {
+function DidOne({ d, last, here, changed, onBack }: { d: Did; /** What the key Z takes back. */ last: boolean; changed: boolean; /** A part of the one on show: only its Undo, or what he chose, further down. */ here: boolean; onBack: (d: Did) => void }) {
   const [, again] = useReducer((n: number) => n + 1, 0), until = d.hold ? heldUntil(d.hold) : null, now = useSecondNow(until !== null, undefined, until ?? undefined);
   useEffect(() => onKeptChange(again), []);
-  const word = useAckStaysOf((m) => d.say ?? liveWord(didWord(m, d), d.word)), undo = useAckStaysOf((m) => !!undoOf(m, d.thread, d.ack, true) || (d.word === ACK_WORD && m.stays.has(d.thread))), waits = [useDecisionWaits(d.thread, d.ack), useAckWaits(d.grace ?? '')].some(Boolean), voice = useVoiceSent(d.thread);
+  const word = useAckStaysOf((m) => saysNow(m, d)), undo = useAckStaysOf((m) => !!undoOf(m, d.thread, d.ack, true) || (d.word === ACK_WORD && m.stays.has(d.thread))), waits = [useDecisionWaits(d.thread, d.ack), useAckWaits(d.grace ?? '')].some(Boolean), voice = useVoiceSent(d.thread);
   const said = voice === 'way' ? 'Sending your voice' : voice === 'unheard' ? [word.startsWith(CHOSE_WORD) ? word : '', 'Voice not sent'].filter(Boolean).join(', ') : d.failed ? 'Not sent' : word;
   return (
     <div className="one-card-did-one" data-thing={d.id}>
       <span className="one-card-did-words" title={[d.name, d.was.part, said].filter(Boolean).join(', ')}><b className="one-card-did-name">{d.name}</b>{said && <span className="one-card-did-what">{`\u00a0\u00b7 ${said}`}</span>}</span>
       {changed && until === null && waits && <span className="one-card-did-changed" data-testid="one-card-changed" title="Something was said on it since">Changed</span>}
       {until !== null && <span className="one-card-did-goes" data-testid="one-card-goes" {...(changed ? { 'data-changed': '', title: 'Something was said on it since' } : {})}>{`${changed ? 'Changed, sends' : 'sends'} in ${Math.max(1, Math.ceil((until - now) / 1000))} s`}</span>}
-      {(!here || undo || waits || until !== null) && <button type="button" className="btn btn-sm btn-link" data-testid="one-card-back" {...(last ? { 'data-cap': 'z' } : {})} onClick={() => onBack(d)}>{undo || waits || until !== null ? 'Undo' : 'Back'}</button>}
+      {(!here || undo || waits || until !== null || word.startsWith(CHOSE_WORD)) && <button type="button" className="btn btn-sm btn-link" data-testid="one-card-back" {...(last ? { 'data-cap': 'z' } : {})} onClick={() => onBack(d)}>{undo || waits || until !== null ? 'Undo' : 'Back'}</button>}
     </div>
   );
 }

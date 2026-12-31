@@ -224,19 +224,17 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     for (let i = 0; i < 6 && !(await thing(page).getByText(PLANTS).count()); i++) { await at(page, 'one-card-next').click(); await framesDrawn(page, 4) }
     await expect(thing(page)).toContainText(PLANTS)
     await still(page, '6-thread', w)
-    // What says that more stands below is whole wherever the card stands: nothing of the card lies on it.
-    const body = at(page, 'one-card-body'), end = await body.evaluate((el) => el.scrollHeight - el.clientHeight)
-    let shown = 0
+    // What says that more stands below has a row of its own under the pane: it lies on nothing, and stands still as he scrolls.
+    const body = at(page, 'one-card-body'), end = await body.evaluate((el) => el.scrollHeight - el.clientHeight), stood = new Set<string>()
     for (let top = 0; top <= end; top += 24) {
       await body.evaluate((el, y) => { el.scrollTop = y }, top)
       await framesDrawn(page, 3)
-      const under = await page.evaluate(() => {
-        const key = document.querySelector('[data-testid="one-card-below"]'), b = key?.getBoundingClientRect()
-        return !key || !b ? null : [b.top + 3, b.bottom - 3].flatMap((y) => [b.left + 12, b.right - 12].map((x) => document.elementFromPoint(x, y))).filter((el) => !key.contains(el)).map((el) => el?.className ?? '')
-      })
-      if (under) { shown++; expect(under, `at ${top}`).toEqual([]) }
+      stood.add(await page.evaluate(() => {
+        const key = document.querySelector('[data-testid="one-card-below"]')?.getBoundingClientRect(), pane = document.querySelector('[data-testid="one-card-body"]')!.getBoundingClientRect()
+        return `${Math.round(pane.bottom)} ${key ? (key.top >= pane.bottom ? 'under the pane' : 'on the card') : ''}`
+      }))
     }
-    if (end > 0) expect(shown).toBeGreaterThan(0)
+    if (end > 0) expect([...stood].filter((x) => x.includes('on the card')).concat(new Set([...stood].map((x) => x.split(' ')[0])).size === 1 ? [] : ['the pane moved']), [...stood].join(', ')).toEqual([])
     await still(page, '6-thread-more', w)
     await body.evaluate((el) => { el.scrollTop = 0 })
     const was = await thing(page).getAttribute('data-thing'), acks = thing(page).getByRole('button', { name: 'Acknowledge', exact: true })
@@ -589,21 +587,35 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(thing(page).locator('[data-picks] .org-answer-option-n').first()).toBeVisible()
     await still(page, 'u-keys', w)
     // Enter closes the question and picks nothing; Z takes it back. A fast row of Enters closes that one alone, never the next, which he has not read:
-    // there an Enter lights its choices, so no press of his is answered by nothing.
-    const errors: string[] = []
+    // there an Enter lights its choices, so no press of his is answered by nothing. Two questions in a row, whichever they are.
+    const errors: string[] = [], shown = (id: string) => page.locator(`[data-testid="one-card-list"][data-thing="${id}"]`)
     page.on('pageerror', (e) => errors.push(String(e)))
     await body.evaluate((el) => { new MutationObserver((seen) => { if (seen.some((m) => (m.target as Element).hasAttribute('data-lit'))) document.documentElement.setAttribute('data-was-lit', '') }).observe(el, { subtree: true, attributeFilter: ['data-lit'] }) })
+    const asks = async () => ({ id: (await thing(page).getAttribute('data-thing'))!, closes: (await thing(page).locator('[data-testid="org-thread-decision-ack"][data-cap="enter"]').count()) === 1 })
+    let first = await asks(), second = first
+    await expect(async () => { first = await asks(); await page.keyboard.press('ArrowRight'); await expect(shown(first.id)).toHaveCount(0, { timeout: 2_000 }); second = await asks(); expect([first.closes, second.closes]).toEqual([true, true]) }).toPass({ timeout: 60_000 })
+    await page.keyboard.press('ArrowLeft')
+    await expect(shown(first.id)).toHaveCount(1)
     await page.keyboard.press('Enter')
+    await expect(shown(second.id)).toHaveCount(1)
     for (let i = 0; i < 6; i++) await page.keyboard.press('Enter', { delay: 90 })
     await expect(page.locator('html[data-was-lit]'), 'the next one shows its choices').toHaveCount(1)
+    await expect(shown(second.id)).toHaveCount(1)
+    await expect(at(page, 'one-card-did')).toContainText('\u00b7 Acknowledged')
+    // The one the row showed him closes at his next calm press, once.
+    const since = await page.evaluate(() => performance.now())
+    await expect.poll(() => page.evaluate((t) => performance.now() - t, since)).toBeGreaterThan(900)
+    await page.keyboard.press('Enter')
+    await expect(shown(second.id)).toHaveCount(0)
+    await page.keyboard.press('z')
+    await expect(shown(second.id)).toHaveCount(1)
+    await page.keyboard.press('z')
+    await expect(shown(first.id)).toHaveCount(1)
     expect(errors).toEqual([])
+    await go('The key bench')
     await options(page).first().evaluate((el) => el.closest('.org-answer-options')!.setAttribute('data-lit', ''))
     await still(page, 'u-lit', w)
     await options(page).first().evaluate((el) => el.closest('.org-answer-options')!.removeAttribute('data-lit'))
-    await expect(at(page, 'one-card-did')).toContainText('The key bench \u00b7 Acknowledged')
-    await expect(thing(page).locator('[data-cap="enter"]')).toHaveCount(1)
-    // An answer the row read on the next card is taken back first.
-    await expect(async () => { if (!(await thing(page).getByText('The key bench', { exact: true }).count())) await page.keyboard.press('z'); await expect(thing(page).getByText('The key bench', { exact: true })).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 20_000 })
     // His own words: what he types is words, Esc brings him out with them kept, and no Enter closes the question over them.
     await page.keyboard.press('0')
     const field = thing(page).getByRole('textbox', { name: 'Reply to this decision' }).first()
@@ -615,8 +627,14 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await page.keyboard.press('Escape')
     await expect(body).toBeFocused()
     await expect(field).toHaveValue('Is 1 coat enough')
-    await expect.poll(async () => { await page.keyboard.press('Enter'); return field.evaluate((el) => el === document.activeElement) }).toBe(true)
+    // Half words: Enter is named on no key, shows them, and never sends them, at any pace. 0 goes on with them.
+    await expect(thing(page).locator('[data-cap="enter"]')).toHaveCount(0)
+    for (let i = 0; i < 3; i++) { await page.keyboard.press('Enter'); await expect(thing(page).locator('.reply-composer[data-lit]')).toHaveCount(1); await expect(thing(page).locator('[data-lit]')).toHaveCount(0) }
+    await expect(body).toBeFocused()
     expect((await stateOf('The key bench')).state, 'nothing went yet').toBe('needs')
+    await still(page, 'u-half', w)
+    await page.keyboard.press('0')
+    await expect(field).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(at(page, 'one-card-did')).toContainText(/The key bench.*(Sent|Replied)/)
     await expect.poll(async () => (await stateOf('The key bench')).messages.map((m) => m.text).join('\n')).toContain('Is 1 coat enough')
@@ -670,7 +688,8 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     const far = await nodeOpens(request, lead, { title: 'The far bed', text: `The far bed is dug over.\n\n${LONG}`, state: 'answered' })
     await nodeSays(request, lead, far, { state: 'needs', reply: 'Something has to grow in it. Which of the two?', options: labels('Clover on the whole of it, sown by hand before the first rain and raked in twice', 'Rye'), ...kind })
     const deep = await nodeOpens(request, lead, { title: 'The deep bed', text: `The deep bed is wet.\n\n${LONG}`, state: 'answered' })
-    await nodeSays(request, lead, deep, { state: 'needs', reply: 'What may stand in it?', options: labels('Reeds', 'Willow'), ...kind })
+    await nodeSays(request, lead, deep, { state: 'answered', reply: `The deep bed has a drain now.\n\n${LONG}` })
+    await nodeSays(request, lead, deep, { state: 'needs', reply: 'What may stand in it?', options: labels('Reeds', 'Willow'), ...kind, user_kind: 'outward' })
     const near = await nodeOpens(request, lead, { title: 'The near bed', text: 'The near bed wants a border.', state: 'needs', options: labels('Box', 'Stone'), ...kind })
     const low = await nodeOpens(request, lead, { title: 'The low bed', text: 'The low bed wants a path.', state: 'needs', options: labels('Bark', 'Slate'), ...kind })
     const gone = await nodeOpens(request, lead, { title: 'The side bed', text: 'The side bed is empty.', state: 'needs', options: labels('Beans', 'Peas'), ...kind })
@@ -720,6 +739,20 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect.poll(() => inPane(page, thing(page).getByText('The deep bed is wet.'))).toBe(true)
     expect((await threadsOf(request, w)).find((t) => t.id === deep)!.messages.concat((await threadsOf(request, w)).find((t) => t.id === deep)!.opener ?? []).flatMap((m) => m.replies ?? []).filter((x) => !x.acted).length, 'the answer is unread still').toBeGreaterThan(0)
     await still(page, 'v-left-unread', w)
+    // The card stays, and his pick has its way back all the same: it comes in sight, and a number changes it.
+    const foot = at(page, 'one-card-did')
+    await expect(foot.getByRole('button', { name: 'Back' })).toBeVisible({ timeout: 30_000 })
+    await page.keyboard.press('z')
+    await expect.poll(() => inPane(page, thing(page).locator('[data-chosen]').first())).toBe(true)
+    await expect(thing(page).locator('[data-picks]')).toHaveCount(1)
+    await still(page, 'v-back-here', w)
+    // It goes out to people, so the other choice waits as the first did, and its Undo leaves the first one standing.
+    await page.keyboard.press('2')
+    await expect(foot).toContainText('The deep bed \u00b7 Chose Willow')
+    await expect(foot.getByTestId('one-card-goes')).toBeVisible()
+    await page.keyboard.press('z')
+    await expect(foot.getByTestId('one-card-goes')).toHaveCount(0)
+    expect((await threadsOf(request, w)).find((t) => t.id === deep)!.messages.map((m) => m.text).join('\n')).toMatch(/Reeds(?![^]*Willow)/)
     await at(page, 'org-threads-card-request').click()
     // Another he answers in words: back on it, its choices are off and the card says why.
     await go('The low bed')
