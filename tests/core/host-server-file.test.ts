@@ -25,6 +25,7 @@ import {
   type BuildOrigin, type FileVersion, type HostFileSourceOptions,
 } from '../../src/core/host-server/host-file.js'
 import { sha512sOf } from '../../src/core/host-server/host-file-download.js'
+import { readMemoryHolders } from '../../src/core/observability/memory-ledger.js'
 import { packTar } from '../../src/lib/tar.js'
 import { WORK_OWNER, type CloneBuild } from '../../src/core/host-server/host-file-build.js'
 import { HOST_FILE_TARGETS, type HostFileTarget } from '../../src/core/host-server/host-target.js'
@@ -345,6 +346,9 @@ describe('the files beside the running build', () => {
     expect(fs.existsSync(path.join(cacheDir, 'files'))).toBe(false)
   })
 
+  /** The source itself keeps no gz any more: only an upload can. */
+  const holdOver = () => vi.waitFor(() => expect(readMemoryHolders().find((h) => h.name === 'host-file.siblings')).toMatchObject({ entries: 0 }))
+
   it('a gz an upload still holds is shared by every later ask, memory short or its hold over: never a second copy beside it', async () => {
     const bin = distBin(path.join(dir, 'stage'), ['linux-x64'])
     for (const over of [{ underPressure: () => true }, { siblingHoldMs: 0 }]) {
@@ -354,12 +358,12 @@ describe('the files beside the running build', () => {
         weakly: (value) => ({ deref: () => (used ? value : undefined) }),
       })
       const f = await src.file('linux-x64')
-      await new Promise((resolve) => setTimeout(resolve, 5))
+      await holdOver()
       for (let host = 0; host < 3; host++) {
         const next = await src.file('linux-x64')
         expect(next.gz).toBe(f.gz)
         expect(next).toMatchObject({ id: f.id, sha256: f.sha256, gzSha256: f.gzSha256 })
-        await new Promise((resolve) => setTimeout(resolve, 5))
+        await holdOver()
       }
       // The last upload ended: nothing kept it.
       used = false
