@@ -532,3 +532,22 @@ export function credentialRuleFingerprint(): string {
   for (const ch of parts.join('\u0000')) { h ^= ch.codePointAt(0)!; h = Math.imul(h, 0x01000193) >>> 0 }
   return h.toString(16).padStart(8, '0')
 }
+
+/**
+ * The rule told apart from every other version of itself, for an answer kept over a restart
+ * (private-tasks/exit-clean-kept.ts): the fingerprint, and every pattern with its flags and every judge, the ones the
+ * fingerprint leaves out too. The fingerprint itself stays as it is: a new value makes credential-originals.ts redo every
+ * masked text. A guard test names whatever of this file is missing here (tests/core/private-tasks/sync-exit-mask.test.ts).
+ */
+export function credentialRuleIdentity(): string {
+  const patterns = [
+    STRONG_LINE_RE, STRONG_GLUED_RE, ASCII_RUN_RE, SHORT_RE, CODE_RE, TOKEN_RE, CODE_SHAPE_RE, VALUE_FIRST_RE, LONG_RUN_RE,
+    BARE_CODE_RE, NOT_A_CODE_RE, PROSE_WORD_RE, ANY_WORD_RE, NUMBERED_RE, NEAR_STRONG_RE, NEAR_CODE_RE, ID_RE, PASSWORD_STORE_RE,
+    ...KEY_SHAPES,
+    // The door the exit goes through: the fingerprint holds its own two (maskCredentials and maskAll), not this one.
+    maskCredentialsUntold,
+  ].map(String).join('\u0000')
+  let h = 0x811c9dc5
+  for (const ch of patterns) { h ^= ch.codePointAt(0)!; h = Math.imul(h, 0x01000193) >>> 0 }
+  return `${credentialRuleFingerprint()}-${h.toString(16).padStart(8, '0')}`
+}

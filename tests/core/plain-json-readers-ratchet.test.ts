@@ -71,6 +71,8 @@ const PLAIN_READS: Record<string, number> = {
   'core/plugin-sources.ts': 1,
   'core/plugins/boot-sentinel.ts': 1,
   'core/plugins/plugin-storage.ts': 4,
+  // Read once in a process's life, before the first sync poll.
+  'core/private-tasks/exit-clean-kept.ts': 1,
   'core/push/quiet-hold.ts': 1,
   'core/quiet/quiet-state.ts': 1,
   'core/replication/kinds/conversations.ts': 1,

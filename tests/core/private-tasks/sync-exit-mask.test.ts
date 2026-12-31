@@ -25,6 +25,8 @@ vi.mock('../../../src/core/config-manager.js', async (importOriginal) => ({
 
 import { guardSync, setSyncGuardHooksForTest, SYNC_METHOD_DOORS, TASK_ARG_METHODS } from '../../../src/core/private-tasks/sync-guard.js'
 import { buildExitViews, exitMaskedTask, exitMaskedText, exitRuleRuns, restoreExitEcho } from '../../../src/core/private-tasks/sync-exit-mask.js'
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { cleanHeldFor } from '../../../src/core/private-tasks/exit-clean-kept.js'
 import { keepLocalText } from '../../../src/core/pulled-patch.js'
 import type { IntegrationSync } from '../../../src/core/integration-types.js'
 import type { Task } from '../../../src/core/types.js'
@@ -345,5 +347,98 @@ describe('the exit mask runs the rule once per text, and a poll never holds the 
     const src = fs.readFileSync(path.join(ROOT, 'src/web/server.ts'), 'utf8')
     expect(src).toMatch(/await buildExitViews\(localTasks, breathe\)/)
     expect(src.indexOf('await buildExitViews(localTasks, breathe)')).toBeLessThan(src.indexOf('getTasks: () => (exitMasks'))
+  })
+})
+
+// Each start ran the rule over every task's texts again, about 2 s of the loop, though nearly every text was judged
+// before the restart. What is kept over it is which texts are clean, for the rule that said so.
+describe('a restart runs the rule only over the texts not known to be clean', () => {
+  const KEPT = path.join(WALNUT_HOME, 'cache', 'sync-exit-clean.json')
+  const tasks = Array.from({ length: 300 }, (_, i) => ({ id: `r${i}`, note: `Plain words about shelf ${i}`, summary: i < 3 ? `${SUMMARY} ${i}` : '' }))
+  /** The module as a new process has it: nothing in memory, the file on disk. */
+  const started = async (): Promise<typeof import('../../../src/core/private-tasks/sync-exit-mask.js')> => {
+    vi.resetModules()
+    return await import('../../../src/core/private-tasks/sync-exit-mask.js')
+  }
+  const breathe = async (): Promise<void> => {}
+  beforeEach(() => fs.rmSync(KEPT, { force: true }))
+
+  it('the next start runs it over the texts that hold a credential, and masks them again', async () => {
+    const first = await started()
+    await first.buildExitViews(tasks, breathe)
+    await first.exitCleanSettled()
+    expect(first.exitRuleRuns()).toBe(303)
+    const next = await started()
+    const again = tasks.map((t) => ({ ...t }))
+    // Two plugins may poll at once: both wait for the one list.
+    const [views, others] = await Promise.all([next.buildExitViews(again, breathe), next.buildExitViews(again, breathe)])
+    expect(next.exitRuleRuns()).toBe(3)
+    for (const t of again.slice(0, 3)) for (const v of [views, others]) expect(v.get(t)?.summary).not.toContain(CODE)
+    expect(views.get(again[5])?.note).toBe(tasks[5].note)
+    expect(next.exitMaskedText(`${NOTE} new`)).not.toContain(PASSWORD)
+  })
+
+  it('the file holds no text, no credential and no key of a text that has one', async () => {
+    const first = await started()
+    await first.buildExitViews(tasks, breathe)
+    await first.exitCleanSettled()
+    const raw = fs.readFileSync(KEPT, 'utf8')
+    expect(raw).not.toContain(CODE)
+    expect(raw).not.toContain('shelf')
+    expect((JSON.parse(raw) as { clean: string }).clean.split(' ')).toHaveLength(300)
+  })
+
+  it('another rule, or a file that is broken, starts from nothing', async () => {
+    const first = await started()
+    await first.buildExitViews(tasks, breathe)
+    await first.exitCleanSettled()
+    const kept = JSON.parse(fs.readFileSync(KEPT, 'utf8')) as { rule: string; clean: string }
+    for (const text of [JSON.stringify({ ...kept, rule: `${kept.rule} older` }), '{"rule":', '[]', 'null']) {
+      fs.writeFileSync(KEPT, text)
+      const next = await started()
+      await next.buildExitViews(tasks, breathe)
+      await next.exitCleanSettled()
+      expect(next.exitRuleRuns()).toBe(303)
+    }
+  })
+
+  it('a list that cannot be written costs the poll nothing', async () => {
+    fs.rmSync(path.dirname(KEPT), { recursive: true, force: true })
+    fs.writeFileSync(path.dirname(KEPT), 'in the way')
+    try {
+      const first = await started()
+      const views = await first.buildExitViews(tasks, breathe)
+      expect(views.get(tasks[0])?.summary).not.toContain(CODE)
+      await first.exitCleanSettled()
+    } finally {
+      fs.rmSync(path.dirname(KEPT), { force: true })
+    }
+  })
+
+  it('whatever decides what the exit masks is in what the list holds for', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/core/credential-text.ts'), 'utf8')
+    const from = (name: string): string => { const at = src.indexOf(`export function ${name}(`); return src.slice(at, src.indexOf('\n}\n', at)) }
+    const identity = from('credentialRuleFingerprint') + from('credentialRuleIdentity')
+    const names = [...src.matchAll(/^(?:export )?(?:default )?(?:async )?(?:const|let|var|function|class)[ *]+([\w$]+)/gm)].map((m) => m[1])
+    expect(names.length).toBeGreaterThan(45)
+    const NOT_THE_RULE = new Set([
+      // Parts of the patterns that are listed.
+      'SECRET_WORDS_LATIN', 'SECRET_WORDS_CJK', 'CODE_WORDS', 'SHORT_WORDS', 'LATIN', 'GLUE', 'HARD_GLUE', 'RUN', 'NOT_SECRET_CODE',
+      // What a hidden value is shown as, and who hears of it: a text left alone has none.
+      'CREDENTIAL_MASK', 'CREDENTIAL_STAND_IN', 'maskObserver', 'setMaskObserver',
+      // Other readers of the rule, which the exit never calls.
+      'credentialValuesIn', 'maskValuesIn', 'nothingLeft',
+      'credentialRuleFingerprint', 'credentialRuleIdentity',
+    ])
+    expect(names.filter((name) => !NOT_THE_RULE.has(name) && !new RegExp(`\\b${name}\\b`).test(identity)), 'name it in credentialRuleIdentity').toEqual([])
+
+    // The exit's own step: one function, whose text the list holds for, and no call of the rule beside it.
+    expect(cleanHeldFor('a step')).not.toBe(cleanHeldFor('a step more'))
+    const exit = fs.readFileSync(path.join(ROOT, 'src/core/private-tasks/sync-exit-mask.ts'), 'utf8')
+    const at = exit.indexOf('function exitRule(')
+    const outside = exit.slice(0, at) + exit.slice(exit.indexOf('\n}\n', at))
+    expect(outside.match(/isBareCredentialLine\(|maskCredentials\w*\(/g)).toBeNull()
+    expect(outside).toContain('const masked = exitRule(text);')
+    expect(outside.match(/CleanKeys\(String\(exitRule\)/g)).toHaveLength(2)
   })
 })

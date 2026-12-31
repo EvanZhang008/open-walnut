@@ -24,6 +24,7 @@ import { log } from '../../logging/index.js';
 import { registerMemoryHolder } from '../observability/memory-ledger.js';
 import { CREDENTIAL_MASK, isBareCredentialLine, maskCredentialsUntold } from '../credential-text.js';
 import type { Task } from '../types.js';
+import { readCleanKeys, writeCleanKeys } from './exit-clean-kept.js';
 import { mergeExitEcho } from './exit-echo-merge.js';
 
 /** The fields masked at the sync exit. */
@@ -61,7 +62,54 @@ const textKey = (text: string): string => {
     : `${text.length}:${createHash('sha1').update(text).digest('base64')}`;
 };
 
-/** The text a service others read gets: a line that is nothing but a credential becomes the mask, then the rule's mask. */
+const keepAnswer = (key: string, value: string | null): void => {
+  exitCache.set(key, value);
+  exitCacheChars += entryChars(key, value);
+  if (exitCache.size > EXIT_CACHE_ENTRIES) {
+    const oldest = exitCache.keys().next().value as string;
+    exitCacheChars -= entryChars(oldest, exitCache.get(oldest) ?? null);
+    exitCache.delete(oldest);
+  }
+};
+
+/**
+ * The whole of what the exit does to a text: a line that is nothing but a credential becomes the mask, then the
+ * rule's mask. Every step stays in here: the kept list of clean texts holds for this function's own text, and a
+ * guard test finds a call of the rule made outside it.
+ */
+function exitRule(text: string): string {
+  const bare = text.split('\n').map((line) => (isBareCredentialLine(line) ? CREDENTIAL_MASK : line)).join('\n');
+  return maskCredentialsUntold(bare);
+}
+
+/**
+ * The texts an earlier run found clean (exit-clean-kept.ts), taken before the first poll, and the list written again
+ * once a poll found this many new ones: a restart then runs the rule over at most that many texts and the few that
+ * hold a credential, and a day of ordinary edits writes the list a few times. Never twice within the gap, so a store
+ * with more texts than the cache holds, which judges them all again each poll, does not write at each poll too.
+ */
+const CLEAN_KEPT_AFTER = 200;
+const CLEAN_KEPT_GAP_MS = 10 * 60_000;
+let keptTaken: Promise<void> | null = null;
+let cleanUnkept = 0;
+const takeKeptClean = (): Promise<void> => (keptTaken ??= readCleanKeys(String(exitRule)).then((keys) => {
+  for (const key of keys) if (!exitCache.has(key)) keepAnswer(key, null);
+}));
+let keepingClean: Promise<void> | null = null;
+let cleanKeptAt = -Infinity;
+/** Starts the write and leaves it: a poll never waits for it (a pull that holds the write gate can take 30 s). */
+function keepClean(): void {
+  if (cleanUnkept < CLEAN_KEPT_AFTER || keepingClean || performance.now() - cleanKeptAt < CLEAN_KEPT_GAP_MS) return;
+  cleanKeptAt = performance.now();
+  const held = cleanUnkept;
+  keepingClean = writeCleanKeys(String(exitRule), [...exitCache].filter(([, masked]) => masked === null).map(([key]) => key))
+    .then((wrote) => { if (wrote) cleanUnkept -= held; })
+    .finally(() => { keepingClean = null; });
+}
+/** Tests: the write a poll started is done. */
+export const exitCleanSettled = async (): Promise<void> => { await keepingClean; };
+
+/** The text a service others read gets (exitRule), each text judged once. */
 export function exitMaskedText(text: string): string {
   if (typeof text !== 'string' || !text) return text;
   const key = textKey(text);
@@ -72,16 +120,10 @@ export function exitMaskedText(text: string): string {
     return hit ?? text;
   }
   ruleRuns++;
-  const bare = text.split('\n').map((line) => (isBareCredentialLine(line) ? CREDENTIAL_MASK : line)).join('\n');
-  const masked = maskCredentialsUntold(bare);
+  const masked = exitRule(text);
   const value = masked === text ? null : masked;
-  exitCache.set(key, value);
-  exitCacheChars += entryChars(key, value);
-  if (exitCache.size > EXIT_CACHE_ENTRIES) {
-    const oldest = exitCache.keys().next().value as string;
-    exitCacheChars -= entryChars(oldest, exitCache.get(oldest) ?? null);
-    exitCache.delete(oldest);
-  }
+  if (value === null) cleanUnkept++;
+  keepAnswer(key, value);
   return masked;
 }
 
@@ -93,11 +135,13 @@ export async function buildExitViews<T extends ExitFields>(
   tasks: readonly T[], breathe: () => Promise<void>,
 ): Promise<WeakMap<T, T>> {
   const views = new WeakMap<T, T>();
+  await takeKeptClean();
   for (const t of tasks) {
     if (!t || views.has(t)) continue;
     views.set(t, exitMaskedTask(t));
     await breathe();
   }
+  keepClean();
   return views;
 }
 
