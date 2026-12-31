@@ -55,6 +55,8 @@ export class ResponseUsageStore {
   /** Where the rows of old days went (response-archive.ts). */
   readonly archive: ResponseArchive;
   private wholeReader: DatabaseType | undefined;
+  /** The archive `wholeReader` was opened on (the first statement of its view). */
+  private wholeView: string | undefined;
   readonly timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   /** A response's day (the `date` column): its timestamp's date in this machine's zone. */
   private readonly dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: this.timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -316,10 +318,11 @@ export class ResponseUsageStore {
   /** This store's own connection as a reader (tests, and when no worker can be started); one beside it, read only, for the archive's view. */
   ownReader(): UsageReader {
     const view = this.archive.viewSql();
+    if (this.wholeReader && this.wholeView !== view[0]) { this.wholeReader.close(); this.wholeReader = undefined; }
     if (view.length && !this.wholeReader) {
       const db = new Database(this.dbPath, { readonly: true });
       try { for (const sql of view) db.exec(sql); } catch (err) { db.close(); throw err; }
-      this.wholeReader = db;
+      this.wholeReader = db; this.wholeView = view[0];
     }
     const db = view.length ? this.wholeReader! : this.db;
     return {
@@ -365,9 +368,14 @@ export class ResponseUsageStore {
    * always runs). /api/usage/summary built four whole overviews on the loop thread: 13 s of CPU,
    * a 24 s stall.
    */
-  async getOverview(filter: UsageFilter, limit = 100, opts: { reader?: UsageReader; parts?: readonly OverviewPart[] } = {}) {
+  async getOverview(filter: UsageFilter, limit = 100, opts: { reader?: () => UsageReader | undefined; parts?: readonly OverviewPart[] } = {}) {
     const old = await this.readsArchive(filter);
-    const reader = opts.reader ?? this.ownReader();
+    const read = await this.readOverview(old, filter, limit, opts);
+    // Rows it read from usage.sqlite alone may have moved to the archive between two of its reads: then again, from both files.
+    return !old && await this.readsArchive(filter) ? this.readOverview(true, filter, limit, opts) : read;
+  }
+  private async readOverview(old: boolean, filter: UsageFilter, limit: number, opts: { reader?: () => UsageReader | undefined; parts?: readonly OverviewPart[] }) {
+    const reader = opts.reader?.() ?? this.ownReader();
     const wants = (part: OverviewPart) => !opts.parts || opts.parts.includes(part);
     const clauses: string[] = []; const args: string[] = [];
     for (const [field, value, op] of [

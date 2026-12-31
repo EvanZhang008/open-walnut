@@ -353,9 +353,11 @@ export class CostRollup {
   refreshPairs(pairs: Iterable<{ sessionId: string; date: string }>): Promise<{ sessionId: string; date: string }[]> {
     const list = [...new Map([...pairs].map(p => [`${p.sessionId}\u0000${p.date}`, p])).values()];
     return this.exclusive(async () => {
+      // Not ready under the thresholds of now is no promise of a backfill: when they change back before one, the sums stand
+      // as they were, without these pairs (2026-12-26: 95 responses on no sum). So they stay owed.
+      if (!this.isReady()) return list;
       const whole = await this.archive.whole(), through = this.archive.through();
       const later = whole ? [] : list.filter(p => p.date <= through);
-      if (!this.isReady()) return later; // the pending backfill covers the others
       const read = this.db.prepare(`SELECT rowid, date, host, source, session_id, task_id, model, agent_id, response_id,
         input_tokens, output_tokens, cache_read_tokens, cache_write_5m, cache_write_1h, cache_creation_tokens
         FROM response_usage WHERE session_id=? AND date=?`);

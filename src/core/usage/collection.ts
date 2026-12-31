@@ -151,7 +151,7 @@ export async function _closeUsageReaderForTesting(): Promise<void> {
 export async function reconciledOverview(filter: UsageFilter, limit: number, parts?: readonly OverviewPart[]) {
   const current = responseUsageStore();
   await current.readsArchive(filter); // looked at before its view is asked for
-  return { ...await current.getOverview(filter, limit, { reader: usageReader(current), parts }), collection: state };
+  return { ...await current.getOverview(filter, limit, { reader: () => usageReader(current), parts }), collection: state };
 }
 
 export function collectUsage(since?: string, until = new Date().toISOString()): Promise<unknown> {

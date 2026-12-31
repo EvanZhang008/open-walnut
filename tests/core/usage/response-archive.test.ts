@@ -10,7 +10,7 @@ import path from 'node:path';
 import { ResponseUsageStore, type UsageEvidence } from '../../../src/core/usage/response-store.js';
 import Database from '../../../src/lib/sqlite.js';
 import { archiveOldResponses, checkArchive, type ArchiveRoundOpts } from '../../../src/core/usage/response-archive-round.js';
-import { RESPONSE_COLUMNS, responseDigest } from '../../../src/core/usage/response-archive.js';
+import { RESPONSE_COLUMNS, responseDigest, type ResponseRow } from '../../../src/core/usage/response-archive.js';
 import { reconcileUsage, type ProxyUsageRecord } from '../../../src/providers/usage-reconcile-core.js';
 import type { CanonicalUsageRecord } from '../../../src/providers/usage-scan-core.js';
 
@@ -85,8 +85,9 @@ function keep(name: string): () => void {
 function older(use: (s: ResponseUsageStore) => Promise<void>): Promise<void> {
   const s = new ResponseUsageStore(file('usage.sqlite'));
   // It knows no archive: its own state says nothing is archived, and is put back as it leaves.
-  const state = s.database.prepare('SELECT * FROM usage_archive_state').all() as { key: string; value: string }[];
-  s.database.exec('DELETE FROM usage_archive_state');
+  // (`checked` stays: the trigger that keeps it right is in the file, whichever build deletes.)
+  const state = s.database.prepare("SELECT * FROM usage_archive_state WHERE key != 'checked'").all() as { key: string; value: string }[];
+  s.database.exec("DELETE FROM usage_archive_state WHERE key != 'checked'");
   s.rollup.setThresholds([200_000]);
   return use(s).finally(() => { for (const r of state) s.archive.set(r.key, r.value); s.close(); });
 }
@@ -205,13 +206,13 @@ describe('archive of old responses', () => {
     const { s, twin } = await pair();
     await round(s, { firstDays: 1 }); await round(s, { firstDays: 1, now: NOW + DAY });
     s.archive.copyDone(0);
-    s.archive.append([{ ...s.archive.page(0, 1)!.rows[0], response_id: 'msg_half' }], new Map());
+    s.archive.append([s.database.prepare(`SELECT ${RESPONSE_COLUMNS.join(', ')} FROM response_usage WHERE response_id = 'msg_d1'`).get() as ResponseRow], new Map());
     await same(s, twin);
     expect(await s.archive.whole(true)).toBe(true);
     expect(await round(s)).toMatchObject({ moved: 0, copied: 4 });
     await round(s, { now: NOW + DAY });
     await same(s, twin);
-    expect(s.archive.page(0, 100)!.rows.map(r => r.response_id)).not.toContain('msg_half');
+    expect(s.archive.page(0, 100)!.rows.filter(r => r.response_id === 'msg_d1')).toHaveLength(1);
   });
 
   it.each<[string, (s: ResponseUsageStore) => void]>([
@@ -304,6 +305,135 @@ describe('archive of old responses', () => {
     again.rollup.setThresholds([200_000]);
     await check(again);
     await same(again, twin);
+  });
+
+  it('rowids given again hide nothing: old transcripts an older build reads again and again count once', async () => {
+    const { s, twin } = await pair();
+    await round(s, { firstDays: 1 }); await round(s, { firstDays: 1, now: NOW + DAY });
+    await check(s);
+    // The other old days go: the last rowids are free, and the older build's rows take them.
+    await round(s); await round(s, { now: NOW + DAY });
+    await same(s, twin);
+    let now = s;
+    for (let i = 0; i < 2; i++) {
+      closeStore(now);
+      await older(async (o) => { await o.importHost('box', evidence([...OLD, ...RECENT]), owners); });
+      now = storeAt('usage');
+      now.rollup.setThresholds([200_000]);
+      await check(now);
+      expect(live(now)).toEqual(['msg_z1', 'msg_z2']);
+      await same(now, twin);
+    }
+    await round(now, { now: NOW + 2 * DAY });
+    expect(now.archive.lastN()).toBe(7);
+  });
+
+  it('a response stored twice before there was an archive counts as it did', async () => {
+    const { s, twin } = await pair();
+    for (const one of [s, twin]) {
+      one.database.exec(`INSERT INTO response_usage SELECT 'again', host, response_id, '2026-12-30T02:00:00.000Z', '2026-12-30', source, model, session_id, task_id, project, title, agent_id,
+        input_tokens, output_tokens, cache_read_tokens, cache_write_5m, cache_write_1h, estimate_usd, verification, pricing_version, cache_creation_tokens FROM response_usage WHERE response_id = 'msg_c1'`);
+      one.rollup.redoSums(); await one.rollup.backfill();
+    }
+    await archived(s);
+    await check(s);
+    await same(s, twin);
+  });
+
+  it.each<[string, boolean]>([['the archive back only once the pass began', false], ['a move cut off before its end', true]])('no copy that is the only one left is dropped: usage.sqlite wiped, and %s', async (_name, cut) => {
+    const { s, twin } = await pair();
+    await archived(s);
+    if (cut) { s.archive.open()!.exec("UPDATE archive_state SET value = 7 WHERE key = 'last_n'"); s.archive.set('last_n', 5); }
+    closeStore(s);
+    remove('usage.sqlite');
+    const back = keep('usage-archive.sqlite');
+    if (!cut) remove('usage-archive.sqlite');
+    const fresh = storeAt('usage');
+    fresh.rollup.setThresholds([200_000]);
+    await check(fresh);
+    await fresh.importHost('box', evidence(RECENT), owners);
+    await fresh.rollup.backfill();
+    if (!cut) back();
+    await round(fresh, { now: NOW + 2 * DAY });
+    await check(fresh);
+    await same(fresh, twin);
+  });
+
+  it('a waiting copy whose original went is kept, and nothing more is moved', async () => {
+    const { s } = await pair();
+    await round(s);
+    s.database.exec("DELETE FROM response_usage WHERE response_id = 'msg_c1'");
+    s.rollup.redoSums(); await s.rollup.backfill();
+    for (const day of [1, 2]) expect(await round(s, { now: NOW + day * DAY })).toMatchObject({ moved: 0, copied: 0, refused: expect.stringContaining('no longer holds') });
+    expect(s.archive.page(0, 100, 100)!.rows.map(r => r.response_id)).toContain('msg_c1');
+    expect(live(s)).toHaveLength(8);
+  });
+
+  it('the first days stay the first ones on a home that is just old enough', async () => {
+    const s = storeAt('usage');
+    s.rollup.setThresholds([200_000]);
+    await s.rollup.backfill();
+    await s.importHost('box', evidence(Array.from({ length: 100 }, (_, i) => record(`day${i}`, new Date(NOW - (91 - i) * DAY).toISOString())).slice(0, 91)), owners);
+    for (let i = 0; i < 12; i++) await round(s, { firstDays: 3, now: NOW + i * DAY });
+    expect(s.archive.lastN()).toBe(3);
+  });
+
+  it('an archive from before a batch was made again is not taken for the later one', async () => {
+    const { s, twin } = await pair();
+    await round(s);
+    const early = keep('usage-archive.sqlite');
+    for (const one of [s, twin]) await one.importHost('box', evidence([{ ...OLD[2], input_tokens: 700, complete: true }]), owners);
+    expect(await round(s, { now: NOW + DAY })).toMatchObject({ refused: expect.any(String) });
+    await round(s, { now: NOW + 2 * DAY }); await round(s, { now: NOW + 3 * DAY });
+    await same(s, twin);
+    closeStore(s);
+    early();
+    const again = storeAt('usage');
+    again.rollup.setThresholds([200_000]);
+    expect(await again.archive.whole()).toBe(false);
+    await check(again);
+    expect(live(again)).toEqual(['msg_z1', 'msg_z2']);
+    expect(sums(again)).toEqual(sums(twin));
+  });
+
+  it('an archive replaced under a running store is read from the new file', async () => {
+    const { s, twin } = await pair();
+    await round(s, { firstDays: 1 }); await round(s, { firstDays: 1, now: NOW + DAY });
+    await same(s, twin); // its connections are open
+    s.archive.open()!.pragma('wal_checkpoint(TRUNCATE)');
+    const back = keep('usage-archive.sqlite');
+    back();
+    await check(s);
+    await round(s); await round(s, { now: NOW + DAY });
+    expect(s.archive.lastN()).toBe(7);
+    await same(s, twin);
+  });
+
+  it('an overview read while the first rows move counts each response once in every part', async () => {
+    const { s, twin } = await pair();
+    await round(s);
+    const own = s.ownReader();
+    let moved = false;
+    const o = await s.getOverview({}, 100, { reader: () => moved ? undefined : { get: async (sql, args) => { const r = await own.get(sql, args); if (!moved) { moved = true; await round(s, { now: NOW + DAY }); } return r; }, all: own.all } });
+    expect(o.summary).toEqual((await twin.getOverview({})).summary);
+    expect(o.byModel.reduce((n, m) => n + m.api_calls, 0)).toBe(9);
+  });
+
+  it('thresholds that change and change back leave no response off the sums', async () => {
+    const { s, twin } = await pair();
+    const late = evidence([record('late', '2026-12-30T15:00:00.000Z')]);
+    s.rollup.setThresholds([100_000]);
+    await s.importHost('box', late, owners); await twin.importHost('box', late, owners);
+    s.rollup.setThresholds([200_000]);
+    await s.payOwed();
+    await same(s, twin);
+  });
+
+  it('once a day every day is counted against its sums, archived or not', async () => {
+    const { s, twin } = await pair();
+    s.database.exec("DELETE FROM usage_rollup WHERE date = '2026-12-30' AND session_id = 'session-two'");
+    await check(s);
+    await same(s, twin);
   });
 
   it('a rebuild that starts in the middle of a move counts each response once', async () => {

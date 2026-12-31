@@ -74,7 +74,7 @@ function packTime(timestamp: string): number | string {
 export function packDay(date: string): number | null {
   return /^\d{4}-\d\d-\d\d$/.test(date) ? Number(date.replaceAll('-', '')) : null;
 }
-const unpackDay = (day: number): string => String(day).padStart(8, '0').replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3');
+export const unpackDay = (day: number): string => String(day).padStart(8, '0').replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3');
 
 type Packed = Omit<ResponseRow, 'id' | 'timestamp' | 'date'> & { n: number; id: null | 0 | string; at: number | string; day: number };
 
@@ -116,7 +116,13 @@ export class ResponseArchive {
 
   /** `file` absent: a store that never archives (a test's). */
   constructor(private readonly main: DatabaseType, readonly file?: string) {
-    main.exec('CREATE TABLE IF NOT EXISTS usage_archive_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    // `checked` is the last rowid looked at for rows that count from the archive too (`doubled`). SQLite gives a rowid again
+    // once the rows at the end are deleted, so any delete there, an older build's included, takes `checked` back with it.
+    main.exec(`CREATE TABLE IF NOT EXISTS usage_archive_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TRIGGER IF NOT EXISTS usage_archive_checked AFTER DELETE ON response_usage BEGIN
+        UPDATE usage_archive_state SET value = (SELECT COALESCE(MAX(rowid), 0) FROM response_usage)
+        WHERE key = 'checked' AND CAST(value AS INTEGER) > (SELECT COALESCE(MAX(rowid), 0) FROM response_usage);
+      END`);
   }
 
   get(key: string): string | undefined { return (this.main.prepare('SELECT value FROM usage_archive_state WHERE key = ?').get(key) as { value: string } | undefined)?.value; }
@@ -134,14 +140,16 @@ export class ResponseArchive {
     return this.looking ??= this.look().finally(() => { this.looking = undefined; });
   }
   private async look(): Promise<boolean> {
-    const last = this.lastN();
+    const last = this.lastN(), batch = this.get('batch');
     try {
+      this.letGoOfReplaced();
       const db = this.open();
       if (!db) throw new Error('the file is missing');
       const [rows, contexts] = await readOffThread(db, [{ sql: 'SELECT COUNT(*) n FROM archived_response WHERE n <= ?', args: [last] }, { sql: 'SELECT COUNT(*) n FROM archived_response a WHERE NOT EXISTS (SELECT 1 FROM archive_context c WHERE c.n = a.context)' }]);
       const held = rows![0]!.n as number;
       if (held !== last) throw new Error(`${held} of its ${last} rows are there`);
       if (contexts![0]!.n !== 0) throw new Error(`${String(contexts![0]!.n)} rows have lost what their session shares`);
+      if (batch && this.own(`batch:${batch}`) < last) throw new Error('it is from before its last rows were copied');
       return this.state = true;
     } catch (err) { return this.broken(err); }
   }
@@ -169,12 +177,25 @@ export class ResponseArchive {
     const db = new Database(this.file);
     try {
       db.pragma('journal_mode = WAL');
-      // The originals go once these rows are written: a commit here is on the disk before that.
-      db.pragma('synchronous = FULL');
+      // No commit here waits for the disk on the loop: `onDisk` does, off it, before the first original goes.
+      db.pragma('synchronous = NORMAL');
       db.exec(SCHEMA);
       fs.chmodSync(this.file, 0o600);
     } catch (err) { db.close(); throw err; }
+    this.handleId = this.fileId();
     return this.handle = db;
+  }
+  /** Which file lies at the archive's path now ('' for none). */
+  private fileId(): string { const at = this.file ? fs.statSync(this.file, { throwIfNoEntry: false }) : undefined; return at ? `${at.dev}:${at.ino}` : ''; }
+  private handleId = '';
+  /** Another file was put at the archive's path: the connection is to the one that went. */
+  private letGoOfReplaced(): void { if (this.handle && this.fileId() !== this.handleId) this.close(); }
+  /** Every commit of the archive is on the disk once this ends. */
+  async onDisk(): Promise<void> {
+    for (const file of [`${this.file!}-wal`, this.file!]) {
+      const handle = await fs.promises.open(file, 'r+');
+      try { await handle.sync(); } finally { await handle.close(); }
+    }
   }
 
   /** True when this response counts from the archive. An archived one is final: read again (an old transcript in a full read), it is not stored again. */
@@ -207,7 +228,9 @@ export class ResponseArchive {
 
   /** What a connection to usage.sqlite runs to read the archive beside it. '' when nothing counts from it, or it is not whole. */
   private attachSql(): string {
-    return this.lastN() > 0 && this.state === true && fs.existsSync(this.file!) ? `ATTACH '${this.file!.replaceAll("'", "''")}' AS archive` : '';
+    const id = this.lastN() > 0 && this.state === true && this.fileId();
+    // The file's id is in the text, so a connection kept for this text is not used on another file at the same path.
+    return id ? `ATTACH '${this.file!.replaceAll("'", "''")}' AS archive /* ${id} */` : '';
   }
   /** Statements that give a connection to usage.sqlite the view `all_responses`: each response once, from whichever file holds it. */
   viewSql(): string[] {
@@ -263,42 +286,72 @@ export class ResponseArchive {
     const last = (db?.prepare('SELECT MAX(n) n FROM archived_response').get() as { n: number | null } | undefined)?.n ?? 0;
     return db && last > this.lastN() ? { last, at: this.own('copied_at') } : null;
   }
-  private own(key: string): number { return (this.open()?.prepare('SELECT value FROM archive_state WHERE key = ?').get(key) as { value: number } | undefined)?.value ?? 0; }
-  private setOwn(key: string, value: number): void { this.open(true)!.prepare('INSERT OR REPLACE INTO archive_state VALUES (?, ?)').run(key, value); }
-  /** When the waiting copies were finished; 0 while they are made. */
-  copyDone(at: number): void { this.setOwn('copied_at', at); }
+  /** What the archive notes for itself. */
+  own(key: string): number { return (this.open()?.prepare('SELECT value FROM archive_state WHERE key = ?').get(key) as { value: number } | undefined)?.value ?? 0; }
+  setOwn(key: string, value: number): void { this.open(true)!.prepare('INSERT OR REPLACE INTO archive_state VALUES (?, ?)').run(key, value); }
+  /** The copies are finished (`at` names their batch), or under way (0). */
+  copyDone(at: number): void {
+    if (at) this.setOwn(`batch:${at}`, (this.open()!.prepare('SELECT MAX(n) n FROM archived_response').get() as { n: number }).n);
+    this.setOwn('copied_at', at);
+  }
 
-  /** Removes waiting copies, the last ones first (the numbers keep no gap: `look` counts them): at most `limit`, and how many went. */
-  dropWaiting(limit: number): number {
-    this.copyDone(0);
-    return this.open()!.prepare('DELETE FROM archived_response WHERE n IN (SELECT n FROM archived_response WHERE n > ? ORDER BY n DESC LIMIT ?)').run(this.lastN(), limit).changes;
+  /**
+   * Removes at most `limit` waiting copies, the last ones first (the numbers keep no gap: `look` counts them). False, and
+   * nothing removed, when usage.sqlite no longer holds the response of one: that copy is then the only one there is.
+   */
+  dropWaiting(limit: number): boolean {
+    const db = this.open()!, from = Math.max(this.lastN(), this.waiting()!.last - limit);
+    const page = this.page(from, limit, from + limit);
+    if (!page) return false;
+    const held = this.main.prepare('SELECT 1 FROM response_usage WHERE id = ?');
+    // One response stored under two names of its machine is one row by now (cost-rollup.ts keptCopy): the other's.
+    const twin = this.main.prepare('SELECT 1 FROM response_usage WHERE session_id = ? AND date = ? AND model = ? AND response_id = ? LIMIT 1');
+    if (page.rows.some(r => !held.get(r.id) && !twin.get(r.session_id, r.date, r.model, r.response_id))) return false;
+    db.transaction(() => {
+      this.copyDone(0);
+      db.prepare('DELETE FROM archived_response WHERE n > ?').run(from);
+      db.prepare("UPDATE archive_state SET value = ? WHERE key LIKE 'batch:%' AND value > ?").run(from, from);
+    })();
+    return true;
   }
 
   /**
    * The move of one page of waiting copies: when each original is still there and equal in every column, they are deleted
    * and `last_n` is raised, in one commit. False, and nothing changed, when one is not.
    */
-  take(limit: number, upTo: number): boolean {
-    const page = this.page(this.lastN(), limit, upTo);
+  take(limit: number, waiting: { last: number; at: number }): boolean {
+    const page = this.page(this.lastN(), limit, waiting.last);
     if (!page?.rows.length) return false;
     const original = this.main.prepare(`SELECT ${RESPONSE_COLUMNS.join(', ')} FROM response_usage WHERE id = ?`);
     const drop = this.main.prepare('DELETE FROM response_usage WHERE id = ?');
     if (page.rows.some(row => !equalRows(original.get(row.id) as ResponseRow | undefined, row))) return false;
     this.main.transaction(() => {
       for (const row of page.rows) drop.run(row.id);
+      // A response stored twice before there was an archive counts twice, as it did: only rows stored from now on are looked at.
+      if (this.lastN() === 0) this.set('checked', (this.main.prepare('SELECT COALESCE(MAX(rowid), 0) n FROM response_usage').get() as { n: number }).n);
       this.set('last_n', page.last);
+      this.set('batch', waiting.at);
       this.set('through', [this.through(), ...page.rows.map(r => r.date)].sort().at(-1)!);
     })();
     return true;
   }
-  /** The archive notes for itself how far it counts, so it stands on its own beside a usage.sqlite that was wiped or put back. */
-  noteCounted(): void { if (this.own('last_n') < this.lastN()) this.setOwn('last_n', this.lastN()); }
-  /** usage.sqlite counts less from the archive than it did: true when it took that up again. */
-  takeUpAgain(): boolean {
+
+  /**
+   * How far the archive counts by its own note, so it stands on its own beside a usage.sqlite that was wiped or put back.
+   * Written before a move, for the whole of it: one cut short is then finished by `takeUpAgain`.
+   */
+  note(upTo = this.lastN()): void { if (this.own('last_n') !== upTo) this.setOwn('last_n', upTo); }
+  /** usage.sqlite counts less from the archive than the archive's note says. */
+  behind(): boolean { this.letGoOfReplaced(); return this.own('last_n') > this.lastN(); }
+  /** With usage.sqlite `behind`: true when it took the archive up again. */
+  async takeUpAgain(): Promise<boolean> {
+    if (!this.behind()) return false;
     const known = this.own('last_n');
-    if (known <= this.lastN()) return false;
-    const day = (this.open()!.prepare('SELECT MAX(day) day FROM archived_response WHERE n <= ?').get(known) as { day: number }).day;
-    this.main.transaction(() => { this.set('last_n', known); this.set('through', unpackDay(day)); this.set('checked', 0); })();
+    const [[top], [batch]] = await readOffThread(this.open()!, [{ sql: 'SELECT MAX(day) day FROM archived_response WHERE n <= ?', args: [known] },
+      { sql: "SELECT substr(key, 7) at FROM archive_state WHERE key LIKE 'batch:%' AND value >= ? ORDER BY value LIMIT 1", args: [known] }]) as [{ day: number | null }[], { at: string }[]];
+    if (!top?.day) return false;
+    this.main.transaction(() => { this.set('last_n', known); this.set('through', unpackDay(top.day!)); this.set('checked', 0); this.set('batch', batch?.at ?? ''); })();
+    this.state = undefined;
     return true;
   }
 
