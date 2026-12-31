@@ -715,6 +715,7 @@ struct SessionConversationView: View {
                     sessionId: session.id, sends: $onlySends, visit: onlyVisit, focus: onlyFocus,
                     // Taken once: a page rebuilt (Show Chat and back, a mode switch) does not replay it.
                     onFocusTaken: { onlyFocus = nil })
+                .equatable()
                 .modifier(OrgCardStreamHost(live: store.cardStream, threads: OrgThreadsStore.forNode(taskId)))
                 .environment(\.orgChatJump, chatJump)
             }

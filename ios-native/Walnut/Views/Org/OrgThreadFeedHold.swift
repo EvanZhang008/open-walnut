@@ -311,7 +311,7 @@ final class OrgThreadFeedHold {
     }
 
     /// He acted on card `id` (an answer, an Acknowledge, his words).
-    func acted(_ id: String) { actedAt[id] = Date() }
+    func acted(_ id: String) { actedAt[id] = Date(); OrgHisScroll.pressed() }
     private func actedLately(_ id: String) -> Bool {
         guard let at = actedAt[id] else { return false }
         return Date().timeIntervalSince(at) < Self.actedSeconds

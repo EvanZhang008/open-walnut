@@ -393,7 +393,7 @@ final class OrgAckStayUndoTests: XCTestCase {
         waiting.expectedFulfillmentCount = 2
         waiting.assertForOverFulfill = false
         store.pause = { _ in waiting.fulfill(); while isAway { await Task.yield() } }
-        let marks = { store.latest?.first?.messages.map { $0.readAt != nil } }
+        let marks = { store.threads?.first?.messages.map { $0.readAt != nil } }
         XCTAssertEqual(marks(), [false, false])
         let presses = row.messages.map { m in
             Task { await store.edit(row.id, .ackAnswers([OrgThreadAckSeen(id: m.id, at: m.answer?.at ?? m.at)])) }

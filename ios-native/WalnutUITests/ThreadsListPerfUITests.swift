@@ -531,4 +531,27 @@ final class ThreadsListPerfUITests: XCTestCase {
         XCTAssertEqual(element(app, field.id).value as? String, "Thanks, go ahead now", "the caret was lost on the way")
         shot(app, "back-again")
     }
+
+    /// A press, and he scrolls on: its write, the read after it and the grey they settle all come back while
+    /// the list moves, each of them once a long frame. The list is worked out again when it stands still.
+    func testScrollingOnAfterAnAcknowledgeWorksTheListOutOnlyAtRest() throws {
+        try startFixture()
+        // Slow enough that the answers come during the flings below, one after another.
+        fixture?.answerDelay = { method, path in path.contains("/threads") && method == "PATCH" ? 2.2 : 0 }
+        let app = try launch()
+        fling(app, up: true)
+        let ack = try XCTUnwrap(bringIntoSight(app, .button) { $0 == "org.thread.box.ack" }, "no Acknowledge in sight")
+        Thread.sleep(forTimeInterval: 1)
+        let before = perf(app)
+        tap(app, at: ack.frame)
+        for up in [true, false, true] { fling(app, up: up) }
+        Thread.sleep(forTimeInterval: 2)
+        let after = perf(app)
+        report("Acknowledge, then flings", before, after)
+        shot(app, "acked-and-scrolled")
+        let list = (Int(after["list"] ?? "") ?? 0) - (Int(before["list"] ?? "") ?? 0)
+        XCTAssertGreaterThanOrEqual(list, 2, "the press or its answer was never drawn")
+        print("[evidence] listInScroll \(before["listInScroll"] ?? "0") -> \(after["listInScroll"] ?? "0")")
+        XCTAssertEqual(before["listInScroll"] ?? "0", after["listInScroll"] ?? "0", "the whole list was worked out under his finger")
+    }
 }

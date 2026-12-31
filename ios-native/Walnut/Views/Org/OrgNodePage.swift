@@ -320,7 +320,7 @@ struct OrgNodePage: View {
         }
         // A read that answered says the server is reachable: the app's offline line and the
         // open's notice follow it at once, not the reachability probe's next turn.
-        .onChange(of: threads.lastRead) { _, read in
+        .onChange(beside: { threads.lastRead }) { _, read in
             if read?.failed == false { connection?.reportReachability(true, source: "org-threads-rest") }
         }
         // Back online after a read that failed: read again, so the page stops saying it is old.
@@ -331,13 +331,7 @@ struct OrgNodePage: View {
         // own reachability probe backs off to tens of seconds, and a pull reads only from the top
         // of the list, which a reveal has scrolled away from (2026-11-08 fleet run: Walnut was
         // back and the page still said it showed the phone's copy). Off screen, it stops.
-        .task(id: threads.lastRead?.failed == true) {
-            while threadsOn, threads.lastRead?.failed == true, !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(OrgThreadsStore.retrySeconds))
-                guard !Task.isCancelled, threads.lastRead?.failed == true else { return }
-                if !threads.loading { await threads.load() }
-            }
-        }
+        .background { OrgReadsAgain(store: threads) { threadsOn } }
         // A newer request for this node while its page is up (another thread's push, the same
         // one tapped again, a push while Tasks or Brief is in front): the page takes it from the
         // mailbox it observes, its view comes forward and its thread is read afresh, then shown.
@@ -353,8 +347,8 @@ struct OrgNodePage: View {
         .accessibilityIdentifier("org.node.page")
     }
 
-    /// The view switch, drawn by `OrgNodeViewPicker` from plain values: the page's body runs again
-    /// on every read of its threads (a failed read is tried again every few seconds), and a menu
+    /// The view switch, drawn by `OrgNodeViewPicker` from plain values: its label is worked out again
+    /// on every read of the threads (a failed read is tried again every few seconds), and a menu
     /// rebuilt while it is open dropped the row he tapped (OrgLargeTypeUITests: "picking Brief left
     /// the picker on View: Tasks"). Equal values leave the open menu alone.
     /// The views the picker offers: Threads leaves it while the user turned the node's Threads off
@@ -368,11 +362,14 @@ struct OrgNodePage: View {
     private var threadsShown: Bool { route.threadsTab && OrgNodeTab.threadsTabShown(node) }
 
     private var viewPicker: some View {
-        OrgNodeViewPicker(
-            tab: page.tab, tabs: tabs, labels: tabs.map { label($0) },
-            collapses: OrgNodeBarLayout.collapses(typeSize),
-            pick: { page.tab = $0 })
-            .equatable()
+        // The count in its label follows every read: apart, so a read draws the switch and not the page.
+        DrawnApart {
+            OrgNodeViewPicker(
+                tab: page.tab, tabs: tabs, labels: tabs.map { label($0) },
+                collapses: OrgNodeBarLayout.collapses(typeSize),
+                pick: { page.tab = $0 })
+                .equatable()
+        }
     }
 
     @ViewBuilder

@@ -99,13 +99,7 @@ struct TaskThreadsSheet: View {
         .onAppear { store.viewerAppeared() }
         .onDisappear { store.viewerLeft() }
         // A failed read is tried again while the sheet is up, as the Org page does.
-        .task(id: store.lastRead?.failed == true) {
-            while store.lastRead?.failed == true, !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(OrgThreadsStore.retrySeconds))
-                guard !Task.isCancelled, store.lastRead?.failed == true else { return }
-                if !store.loading { await store.load() }
-            }
-        }
+        .background { OrgReadsAgain(store: store) }
         .panel(item: $cover) { cover in
             coverView(cover)
                 .presentationDetents([.large])

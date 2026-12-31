@@ -14,8 +14,7 @@ struct OrgScrollFrames: Equatable {
     var empty = 0
     var emptyMs = 0.0
     var worstEmptyMs = 0.0
-    /// Of the late time: in a frame the list was given new threads in (by a read or his own press), and
-    /// in another one that built cards.
+    /// Of the late time: in a frame the whole list was worked out in, and in another one that built cards.
     var drawnMs = 0.0
     var builtMs = 0.0
     private var emptyFor = 0.0
@@ -46,21 +45,20 @@ struct OrgScrollFrames: Equatable {
     }
 }
 
-/// Whether a Threads list moves under his finger now, or glides on from it. What a read brings meanwhile
-/// waits to be drawn (`OrgThreadsStore.draw`): new threads drawn in the middle of a scroll take the main thread for
-/// longer than a frame, and his phone was late there most (2026-12-25, TestFlight 357: 27 frames over
-/// 100 ms in the 34 scrolls a read landed in, 10 in the 44 others).
+/// Whether a Threads list moves under his finger now, or glides on from it: nothing but his own press works
+/// the list out again meanwhile (`OrgListRest`).
 @MainActor
 enum OrgHisScroll {
     /// Between two flings the list is as good as moving.
     static let restAfter: TimeInterval = 0.3
-    /// A list held in the hand longer than this takes the news all the same.
-    static let longest: TimeInterval = 8
     private static weak var scroll: UIScrollView?
     private static var movedAt = -Double.infinity
-    /// How often a list was given new threads, and built cards: the record tells its late frames by them.
+    /// How often a list was worked out again, and built cards: the record tells its late frames by them.
     static var draws = 0
     static var builds = 0
+    /// His presses on the list: what they change shows at once, moving or not.
+    private(set) static var presses = 0
+    static func pressed() { presses += 1 }
 
     static func moved(_ s: UIScrollView) {
         scroll = s

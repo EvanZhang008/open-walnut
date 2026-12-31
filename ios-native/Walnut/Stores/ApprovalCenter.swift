@@ -58,7 +58,8 @@ final class ApprovalCenter {
     func refresh() async {
         do {
             let r = try await api.approvals()
-            pending = r.approvals.filter(\.isPending)
+            let waiting = r.approvals.filter(\.isPending)
+            if waiting != pending { pending = waiting }
             if let shown = presented, !pending.contains(where: { $0.id == shown.id }) {
                 // Answered elsewhere or expired: the sheet shows its end state from the fetch.
                 presented = (try? await api.approval(id: shown.id)) ?? shown

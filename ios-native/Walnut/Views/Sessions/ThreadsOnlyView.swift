@@ -62,10 +62,16 @@ struct ThreadsOnlyView: View {
             .barPage(OrgLight.inForce(ServerClientSettings.shared.isOn) ? OrgLightLook.page : Color(uiColor: .systemBackground))
             .overlay { ThreadsOnlyFlightsLayer(flights: flights, places: places) }
             .onChange(of: sends.map(\.id), initial: true) { _, _ in launch() }
-            .onChange(of: store.threads) { old, new in
-                land(new ?? [])
-                if live { mergedAway(old: old ?? [], new: new ?? []) }
-                if store.lastRead != nil { live = true }
+            .onChange(beside: { store.threads }) { old, new in
+                let read = store.lastRead != nil
+                let took = {
+                    land(new ?? [])
+                    if live { mergedAway(old: old ?? [], new: new ?? []) }
+                    if read { live = true }
+                }
+                // A card flies into one that is drawn: while he scrolls, the list shows neither yet.
+                guard OrgHisScroll.isOn else { return took() }
+                Task { await OrgListRest.stillness(); took() }
             }
             .onChange(of: focus, initial: true) { was, f in
                 guard let f else { return }
@@ -84,13 +90,7 @@ struct ThreadsOnlyView: View {
             .onAppear { store.viewerAppeared() }
             .onDisappear { store.viewerLeft() }
             // A failed read is tried again while the page is up, as the Threads sheet does.
-            .task(id: store.lastRead?.failed == true) {
-                while store.lastRead?.failed == true, !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(OrgThreadsStore.retrySeconds))
-                    guard !Task.isCancelled, store.lastRead?.failed == true else { return }
-                    if !store.loading { await store.load() }
-                }
-            }
+            .background { OrgReadsAgain(store: store) }
             .panel(item: $cover) { cover in
                 switch cover {
                 case .task(let target):
@@ -114,6 +114,7 @@ struct ThreadsOnlyView: View {
         for s in sends where !visit.launched.contains(s.id) {
             let id = s.id
             visit.launched.insert(id)
+            OrgHisScroll.pressed()
             topAt = Date()
             if !reduceMotion {
                 flights.append(ThreadsOnlyFlight(text: s.text, from: nil, sendId: id, mergedId: nil))
@@ -197,5 +198,17 @@ struct ThreadsOnlyView: View {
             flights.append(ThreadsOnlyFlight(text: gone.title, from: rect, sendId: nil, mergedId: gone.id))
             fly(sendId: nil, mergedId: gone.id, toPlace: into.id)
         }
+    }
+}
+
+/// Drawn again only when what the session page gives it changed: that page is drawn again as its agent writes,
+/// and as the keyboard moves, and each time went through every card again.
+extension ThreadsOnlyView: Equatable {
+    /// Never compared (tests/web/ios-thread-card-equatable-guard.test.ts reads this list): the same for as long as
+    /// the page is up. The binding is followed by SwiftUI itself.
+    static let handedThrough = ["onFocusTaken"]
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.store === b.store && a.name == b.name && a.sessionId == b.sessionId && a.visit === b.visit && a.focus == b.focus
     }
 }

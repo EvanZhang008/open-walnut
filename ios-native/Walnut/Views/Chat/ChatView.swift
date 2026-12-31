@@ -99,10 +99,6 @@ struct ChatView: View {
     /// Set once a drag has been judged NOT the drawer's, so a scroll that turns
     /// sideways halfway down the transcript cannot suddenly grab the drawer.
     @State private var dragRejected = false
-    /// True while a touch of `edgeDrag` is down. A drag the system takes away (a scroll view, the
-    /// navigation stack) never reaches `onEnded`; this going false is when such a drag is over, so
-    /// a rejected one cannot keep the next swipe from opening the sidebar.
-    @GestureState private var edgeTouch = false
     /// True for the life of a claimed drag: while it is up, nothing inside the
     /// drawer acts on a tap. A close drag starts ON a row, and a full-width
     /// `Button` fires on release even after the finger has travelled 200pt, so
@@ -167,9 +163,7 @@ struct ChatView: View {
         // this is a scroll view and a high-priority drag would swallow every
         // scroll. Running alongside it, `ChatDrawerGeometry.tracksDrag` is what
         // keeps the two apart.
-        .simultaneousGesture(edgeDrag)
-        .onChange(of: edgeTouch) { _, touching in
-            guard !touching else { return }
+        .simultaneousDrag(edgeDrag) {
             dragRejected = false
             DispatchQueue.main.async { suppressDrawerTaps = false }
             // Taken away mid-drag: settle where the drawer is.
@@ -186,7 +180,7 @@ struct ChatView: View {
         .onChange(of: connection.online) { _, online in
             if online { clearOfflineNotice() }
         }
-        .onChange(of: readNews.answeredAt) { _, _ in clearOfflineNotice() }
+        .onChange(beside: { readNews.answeredAt }) { _, _ in clearOfflineNotice() }
         .onChange(of: orgOpenNotice) { _, notice in showOrgOpenNotice(notice) }
         .onChange(of: orgOpening) { _, opening in showOrgOpening(opening) }
         // The page of the chat being replaced has left: the next chat goes up. Its page is up:
@@ -1198,7 +1192,6 @@ struct ChatView: View {
 
     private var edgeDrag: some Gesture {
         DragGesture(minimumDistance: 12)
-            .updating($edgeTouch) { _, touching, _ in touching = true }
             .onChanged { value in
                 // A travelled touch is not a tap, EVEN ONE THE DRAWER DOES NOT
                 // CLAIM. The rejected drags matter as much as the claimed ones:

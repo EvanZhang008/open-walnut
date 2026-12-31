@@ -85,7 +85,7 @@ final class OrgThreadsDrawPerfTests: XCTestCase {
         let iosRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let src = try String(contentsOf: iosRoot.appendingPathComponent("Walnut/Views/Org/OrgThreadsView.swift"), encoding: .utf8)
         // The function runs to the next one declared at its level.
-        let start = try XCTUnwrap(src.range(of: "private func content(now: Date)")).upperBound
+        let start = try XCTUnwrap(src.range(of: "private func content(now: Date, proxy: ScrollViewProxy)")).upperBound
         let end = src.range(of: "\n    private func ", range: start..<src.endIndex)?.lowerBound ?? src.endIndex
         let body = String(src[start..<end])
         // What each draw runs is the body up to its first `.onChange`: the change handlers below it

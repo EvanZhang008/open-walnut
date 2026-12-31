@@ -8,10 +8,10 @@ import UIKit
 /// when it is read, so reading it redraws nothing.
 enum OrgThreadsPerf {
     enum Counter: String, CaseIterable {
-        /// The list's content (`OrgThreadsView.content`), a card's body, a box stack's and a box
+        /// The list's content (`OrgThreadsView.content`), the same while he scrolls it, a card's body, a box stack's and a box
         /// row's, a letter or card body's Markdown asked for, a Markdown parse (any caller), a reply
         /// box's body, a sections pass, a boxes pass.
-        case list, card, boxStack, boxRow, markdown, parse, replyBox, sections, boxes
+        case list, listInScroll, card, boxStack, boxRow, markdown, parse, replyBox, sections, boxes
         /// `OrgCardWindow`: a card and a conversation built again, one taken away, one built only to be
         /// measured, everything laid out again (another width or text size).
         case builtCard, builtBox, dropped, changed, remeasured

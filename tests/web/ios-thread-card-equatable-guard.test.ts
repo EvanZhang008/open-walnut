@@ -135,6 +135,46 @@ describe('the Threads list is compared by everything its page gives it', () => {
 })
 
 /**
+ * While a finger moves the list nothing but a press works it out again (`OrgListRest`), and nothing outside
+ * it draws the page over it: each such redraw was one long frame in the scroll (measured on a phone with 38
+ * cards: the answer to an Acknowledge, the clock's minute, and the page's own note that a touch is down).
+ */
+describe('nothing draws the Threads list or its page again while it is scrolled', () => {
+  const VIEWS = path.resolve(__dirname, '../../ios-native/Walnut/Views')
+  const code = (f: string) => fs.readFileSync(path.join(VIEWS, f), 'utf8').replace(/^\s*\/\/.*$/gm, '')
+  const list = code('Org/OrgThreadsView.swift')
+  const only = code('Sessions/ThreadsOnlyView.swift')
+
+  it('the list is worked out in one place, through `rest`, inside the closure that reads it', () => {
+    expect(list.match(/\bcontent\(now:/g)).toHaveLength(2)
+    expect(list).toMatch(/ScrollViewReader \{ proxy in\n\s*let _ = restTick\n\s*rest\.list\(keeps: !owesFocus, again: \{ restTick \+= 1 \}\) \{ content\(now: now, proxy: proxy\) \}\n\s*\}/)
+    // A second reader inside it would read the stores in a closure of its own, past `rest`.
+    expect(list.match(/ScrollViewReader \{/g)).toHaveLength(1)
+  })
+
+  it('a card takes the other threads from the draw, never from the store', () => {
+    const at = list.indexOf('let drawnCard = OrgThreadCard(')
+    expect(list.slice(at, list.indexOf('\n        )\n', at))).not.toMatch(/store\.(threads|lastRead)\b/)
+  })
+
+  it('the Threads only page is compared by everything the session page gives it', () => {
+    const inputs = storedInputs(only, 'ThreadsOnlyView')
+    const compared = new Set([...only.matchAll(/\ba\.(\w+)\b/g)].map((m) => m[1]))
+    const through = [...(/static let handedThrough = \[([^\]]*)\]/.exec(only)?.[1] ?? '').matchAll(/"(\w+)"/g)].map((m) => m[1])
+    expect(inputs).toEqual(expect.arrayContaining(['store', 'visit', 'focus']))
+    expect(inputs.filter((p) => !compared.has(p) && !through.includes(p))).toEqual([])
+    expect(code('Sessions/SessionConversationView.swift')).toMatch(/onFocusTaken: \{ onlyFocus = nil \}\)\n\s*\.equatable\(\)/)
+  })
+
+  it('no page over the list follows its reads or a touch in its own body', () => {
+    for (const f of ['Sessions/ThreadsOnlyView.swift', 'Org/TaskThreadsSheet.swift', 'Org/OrgNodePage.swift', 'Chat/ChatView.swift']) {
+      expect(code(f), f).not.toMatch(/\.(?:onChange\(of|task\(id): \w+\.(?:threads|lastRead|answeredAt)\b/)
+      expect(code(f), f).not.toMatch(/@GestureState/)
+    }
+  })
+})
+
+/**
  * A card's boxes and entries are worked out once per key (`OrgThreadCardMemo`): every input of the
  * pass it caches (`OrgThreadBoxes.of`, `OrgThreadEntries.body`) and every mutable static a type it
  * reads holds (the holding rule's moments, `OrgHoldingAck.since` and `readFrom`) must be in that

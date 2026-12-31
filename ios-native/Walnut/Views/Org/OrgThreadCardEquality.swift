@@ -95,13 +95,16 @@ final class OrgThreadCardMemo {
     }
 }
 
-/// What the list works out once a draw for all the cards it draws (`OrgThreadsView.content`): each
-/// card's own approvals and where the node's chat runs. A plain object the list keeps: setting it
-/// as it draws redraws nothing.
+/// What the list works out once a draw for all the cards it draws (`OrgThreadsView.content`): the
+/// threads of that draw, each card's own approvals and where the node's chat runs. A plain object the
+/// list keeps: setting it as it draws redraws nothing, and a card given the threads from here does not
+/// follow every other thread by itself.
 final class OrgThreadsDrawn {
+    private(set) var all: [OrgThread] = []
     private(set) var approvals: [String: [Approval]] = [:]
     private(set) var place = OrgThreadSessionPlace()
-    func set(approvals: [String: [Approval]], place: OrgThreadSessionPlace) {
+    func set(all: [OrgThread], approvals: [String: [Approval]], place: OrgThreadSessionPlace) {
+        self.all = all
         self.approvals = approvals
         self.place = place
     }
