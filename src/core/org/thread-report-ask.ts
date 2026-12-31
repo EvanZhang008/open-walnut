@@ -120,6 +120,8 @@ function askOfItem(item: ActionItem): TaskAsk {
   return { id: item.id, ask: item.summary, ...(item.detail?.trim() ? { more: item.detail.trim().slice(0, ASK_MORE_MAX) } : {}), ...(options?.length ? { options } : {}), ...(item.form?.kind === 'multi' ? { several: true as const } : {}) };
 }
 
+/** `task` as read under another status: a view for the checks here, never stored. */
+const readWith = <T extends AskingTask>(task: T, status: T['user_status']): T => ({ ...task, user_status: status });
 /** The decision a stored report asks him: its id and words; null for none, or one another task holds. Pure. */
 /** The questions of `task` that a refused close alone asks now, as its status lists them (sessions/hold-items.ts). */
 const keptItems = (task: AskingTask | null | undefined): ActionItem[] => (task?.user_status?.actions ?? []).filter((i) => i.kind === 'ask' && !!i.left && !!i.form);
@@ -549,7 +551,7 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
   const ask = on ? taskAskNow(task) : null;
   const kept = on ? keptItems(task).filter((i) => !i.snoozedUntil && i.id !== ask?.id) : [];
   if (kept.length) {
-    const besides = { ...task!, user_status: { ...task!.user_status!, actions: task!.user_status!.actions!.filter((i) => !kept.includes(i)) } };
+    const besides = readWith(task!, { ...task!.user_status!, actions: task!.user_status!.actions!.filter((i) => !kept.includes(i)) });
     return withHeldAsk(besides, threads, clock).map((t) => {
       const item = t.heldAsk || !openNotWaiting(t) || snoozed(t) ? undefined : kept.find((i) => i.id === t.reportAsk?.id);
       return item && !repliedSinceAsk(t, t.reportAsk!.at) ? heldOn(t, askOfItem(item), t.reportAsk!.at) : t;
@@ -631,7 +633,7 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     // Its place goes in this same pass: left to the next one, that would write the card again after everything had settled.
     if (ask && own && join && await offByHisAct(task.id, task.status_report!, ask, await read())) {
       const after = await (await import('../task-manager.js')).getTask(task.id).catch(() => null);
-      if (after && !reportAskOf(after.status_report)) await keepAskOnThread({ ...after, user_status: undefined });
+      if (after && !reportAskOf(after.status_report)) await keepAskOnThread(readWith(after, undefined));
       return true;
     }
     if (ask === undefined) {
