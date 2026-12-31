@@ -145,7 +145,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // A decision line that could not be read is named by every status question too, until a line for it is written (status-thread-asked.ts).
     if (read.unread.length) (await import('./reply-card-stop.js')).noteUnreadDecisions(task.id, nowFile, read.unread, new Set(cards.map((c) => c.thread)));
     // What this turn's end saw of his messages: its lines are written from it, and the next turn's check owes none for them.
-    const saw: ReplySaw = { queued: await queuedLines(sessionId, input.trace !== undefined ? { trace: input.trace } : {}), ...(input.endedAt ? { endedAt: input.endedAt } : {}) };
+    const saw: ReplySaw = { queued: await queuedLines(sessionId, input.trace !== undefined ? { trace: input.trace, ...(input.endedAt ? { endedAt: input.endedAt } : {}) } : {}), ...(input.endedAt ? { endedAt: input.endedAt } : {}) };
     // What this reply answers, read before its own reading is noted (a merge line of his question).
     // His messages still queued are named on it, so no merge of this reply reads them answered (reply-queued.ts fenceTurn).
     const turn = fenceTurn(input.turn ?? replyTurnOf(sessionId, input.endedAt ? Date.parse(input.endedAt) : input.now ?? Date.now(), input.record), nowFile, saw.queued);

@@ -314,7 +314,7 @@ describe('a host-run session: every producer of a turn\'s messages reads the hos
     for (const e of ends) expect(held).toMatch(new RegExp(String.raw`case EventNames\.${e}:`))
   })
 
-  it('every turn end hands its trace on, and every read of that end\'s lines passes it', () => {
+  it('every turn end hands its trace on, and every read of that end\'s lines passes it with the end\'s own time', () => {
     const b = code('src/core/session-hooks/builtins.ts')
     const ends = b.match(/\bturnEndedWith\(\{[^\n]*/g) ?? []
     // The withheld end, a late end (session-hooks/builtins.ts, org/turn-end-late.ts) and every other end.
@@ -324,8 +324,8 @@ describe('a host-run session: every producer of a turn\'s messages reads the hos
     const turnEnd = card.slice(card.indexOf('export function turnEndedWith('))
     for (const call of turnEnd.match(/\bfencedTurn\([^)]*\)/g) ?? []) expect(call).toMatch(/input\.trace\)$/)
     expect(turnEnd).toMatch(/applyReplyCards\(\{[^\n]*trace: input\.trace/)
-    expect(card).toMatch(/queued: await queuedLines\(sessionId, input\.trace !== undefined \? \{ trace: input\.trace \} : \{\}\)/)
-    expect(code('src/core/org/reply-queued.ts')).toMatch(/queuedLines\(turn\.sid, trace !== undefined \? \{ trace \} : \{\}\)/)
+    expect(card).toMatch(/queued: await queuedLines\(sessionId, input\.trace !== undefined \? \{ trace: input\.trace, \.\.\.\(input\.endedAt \? \{ endedAt: input\.endedAt \} : \{\}\) \} : \{\}\)/)
+    expect(code('src/core/org/reply-queued.ts')).toMatch(/queuedLines\(turn\.sid, trace !== undefined \? \{ trace, endedAt: turn\.upTo \} : \{\}\)/)
   })
 })
 

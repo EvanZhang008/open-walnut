@@ -328,13 +328,17 @@ export function onHostFact(event: BusEvent): void {
  * Lines in reply-queued.ts's shape, by thread. A line no message can be (the sentinel: no id, no
  * words) fences its thread whole: on each thread with a row for 'threads', on every thread for 'every'.
  * His held chat (HELD_CHAT) is on no thread to fence, so only a host that says which rows it holds names it.
+ * `atEnd`: `rows` are a turn end's copy. A row such a host still held then went to no turn before it, so
+ * that turn never saw it (`later`), whatever has answered it since: after a cut link the answer of the
+ * next turn can be stored before this end's words are filed. An engine with no line lifecycle (ACP) lets a
+ * row go as it is delivered, so one still held went to no turn either; an older host that names no rows cannot say.
  */
-function asLines(sid: string, rows: readonly HeldRow[], known: Known): Map<string, QueuedLine[]> {
+function asLines(sid: string, rows: readonly HeldRow[], known: Known, atEnd = false): Map<string, QueuedLine[]> {
   const out = new Map<string, QueuedLine[]>();
   for (const r of rows) {
     if (r.thread === HELD_CHAT && known !== 'rows') continue;
     const lines = out.get(r.thread) ?? [];
-    lines.push({ id: r.id, sid, text: '', at: r.at });
+    lines.push({ id: r.id, sid, text: '', at: r.at, ...(atEnd && (known === 'rows' || (known === 'threads' && !engineSaysLines(sid))) ? { later: true as const } : {}) });
     out.set(r.thread, lines);
   }
   if (known === 'threads') for (const lines of out.values()) lines.push(sentinel(sid));
@@ -373,7 +377,7 @@ export function heldOnHost(sid: string, hostId: string, trace?: string): Map<str
     if (!c || c.sid !== sid) { noteWhole(trace, sid, 'no_copy', 'every'); return asLines(sid, [], 'every'); }
     if (c.why === 'no_line_rows' && c.rows.length) noteWhole(trace, sid, c.why, new Set(c.rows.map((r) => r.thread)).size);
     else if (c.why && c.why !== 'no_line_rows') noteWhole(trace, sid, c.why, 'every');
-    return asLines(sid, c.rows, c.known);
+    return asLines(sid, c.rows, c.known, true);
   }
   return asLines(sid, [...(held.get(sid)?.values() ?? [])], unreadable ? 'every' : linesKnown(sid, hostId) ? 'rows' : 'threads');
 }

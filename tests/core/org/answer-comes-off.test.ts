@@ -100,4 +100,24 @@ describe('answer_off', () => {
       for (const t of [old, today]) { expect(said(t)).toBeUndefined(); expect(said(off(t, 'a'))).toEqual(['a']) }
     } finally { setRequestResponse(false); await updateConfig({ experimental: {} } as never) }
   })
+  it('a decision put to him under the same question is no answer to it: the question waits, the decision asks on, and his pick answers only the decision', async () => {
+    await updateConfig({ experimental: LIVE_THREADS_FLAGS } as never); setRequestResponse(true)
+    try {
+      const read = (t: OrgThread) => status5Of(t as never, Date.parse(at(95)))
+      const ask = (more: Partial<ThreadReply> = {}) => copy({ id: 'rp-0000000000a2', name: 'A2', kind: 'ask', text: 'Which straw should the pond example use?', at: at(32), filedAt: at(32), options: ['Barley', 'Lavender'], ...more } as Partial<ThreadReply>)
+      const stands = { ...card(msg('a', 10, 1, 'A', { ownAnswer: true, answer: shared, replies: [copy(), ask()] })), state: 'needs', askText: 'Which straw should the pond example use?', options: ['Barley', 'Lavender'] } as OrgThread
+      expect(read(stands).unanswered).toBeUndefined()
+      const after = off(stands, 'a')
+      expect(read(after)).toMatchObject({ thread: 'decide', unanswered: ['a'], messages: { 'rp-0000000000a2': 'decide' } })
+      // The decision taken back leaves its words as an answer of their old time: still none to the question.
+      const back = { ...after, state: 'answered', messages: after.messages.map((m) => ({ ...m, replies: (m as { replies?: ThreadReply[] }).replies!.map((r) => (r.kind === 'ask' ? { ...r, kind: 'answer', ask: r.text } : r)) })) } as unknown as OrgThread
+      expect(read(back).unanswered).toEqual(['a'])
+      // He picked: the decision is over, and his question still has no answer.
+      const picked = { ...after, state: 'answered', messages: after.messages.map((m) => ({ ...m, replies: (m as { replies?: ThreadReply[] }).replies!.map((r) => (r.kind === 'ask' ? { ...r, acted: { at: at(93), how: 'choice' } } : r)) })) } as unknown as OrgThread
+      expect(read(picked).unanswered).toEqual(['a'])
+      // Words said to it since are its answer.
+      const m = picked.messages[0] as ThreadMessage & { replies: ThreadReply[] }
+      expect(read({ ...picked, messages: [{ ...m, replies: [...m.replies, copy({ id: 'rp-0000000000a3', name: 'A3', text: 'The straw goes in by the inlet.', at: at(94), filedAt: at(94) })] }] } as OrgThread).unanswered).toBeUndefined()
+    } finally { setRequestResponse(false); await updateConfig({ experimental: {} } as never) }
+  })
 })

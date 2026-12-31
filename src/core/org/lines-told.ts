@@ -13,21 +13,30 @@ type Line = Pick<ThreadMessage, 'id' | 'key' | 'delivery'>;
 
 /** The most lines kept for a session, and the most sessions: the oldest go first. */
 const LINES_MAX = 200, SESSIONS_MAX = 500;
-const told = new Map<string, Set<string>>();
+/** By session, by line id: when it was first given its words (ms). */
+const told = new Map<string, Map<string, number>>();
 const NONE: ReadonlySet<string> = new Set();
 
 /** The session `sid` was given the words of `lines`. */
 export function noteLinesTold(sid: string | undefined, lines: readonly Line[]): void {
   if (!sid || !lines.length) return;
-  const its = told.get(sid) ?? new Set<string>();
+  const its = told.get(sid) ?? new Map<string, number>(), now = Date.now();
   told.delete(sid); told.set(sid, its);
-  for (const m of lines) for (const id of [m.id, m.key, m.delivery?.queued]) if (id) { its.delete(id); its.add(id); }
-  while (its.size > LINES_MAX) its.delete(its.values().next().value!);
+  for (const m of lines) for (const id of [m.id, m.key, m.delivery?.queued]) if (id) { const first = its.get(id) ?? now; its.delete(id); its.set(id, first); }
+  while (its.size > LINES_MAX) its.delete(its.keys().next().value!);
   while (told.size > SESSIONS_MAX) told.delete(told.keys().next().value!);
 }
 
-/** The ids `sid` was given the words of: his messages', and their queue rows'. */
-export const linesToldTo = (sid: string | undefined): ReadonlySet<string> => (sid ? told.get(sid) : undefined) ?? NONE;
+/**
+ * The ids `sid` was given the words of: his messages', and their queue rows'. `by`: a turn's end, for what that turn was given;
+ * words shown to a later turn were not in it, though its end may be filed after them (a cut link brings it late).
+ */
+export function linesToldTo(sid: string | undefined, by?: string): ReadonlySet<string> {
+  const its = sid ? told.get(sid) : undefined;
+  if (!its?.size) return NONE;
+  const end = by ? Date.parse(by) : NaN;
+  return new Set(Number.isNaN(end) ? its.keys() : [...its].flatMap(([id, at]) => (at <= end ? [id] : [])));
+}
 
 /** His messages a refusal quotes whole (threads-model.ts ThreadError `gives`). */
 export const givenBy = (err: unknown): readonly Line[] => (err as { gives?: readonly Line[] } | null | undefined)?.gives ?? [];

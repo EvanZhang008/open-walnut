@@ -17,7 +17,8 @@ import { composeHinted, renderHintBlock } from '../../../src/core/hints/hint-for
 import { noteHostJudged, _resetJudgeOfForTesting } from '../../../src/core/sessions/judge-of.js'
 import { _resetSessionTrackerForTesting, createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import { ALL_THREADS, HELD_KEEP_MS, fencedWholeForTesting, forgetHeldOnHost, heldOnHost, noteHeldOnHost, noteHostReportsLines, resetHostHeldForTesting, startHostHeldLines } from '../../../src/core/org/host-held-lines.js'
-import { queuedLines } from '../../../src/core/org/reply-queued.js'
+import { noteLinesTold, resetLinesTold } from '../../../src/core/org/lines-told.js'
+import { queuedLines, queuedUnread } from '../../../src/core/org/reply-queued.js'
 
 const SID = 'a11ce000-0000-4000-8000-00000000b4c1'
 const HOST = 'oven-box'
@@ -72,6 +73,35 @@ describe('a host that says each line\'s rows: the turn end fences only the rows 
     // The leader's own reader merges them, by the trace the hook hands it.
     expect(ids(await queuedLines(SID, { trace: t1 }), OVEN)).toEqual([q2.id, q3.id])
     expect(fencedWholeForTesting()).toEqual({ no_copy: 0, unreadable: 0, no_host: 0, no_line_rows: 0 })
+  })
+
+  // After a cut link the next turn's answer can be stored before this end's words are filed: the question then had an answer, and this end took it for its own.
+  it('a row held at an end was not read by that turn, even once a later turn answered its message; one it let go was', async () => {
+    const [q1, q2] = [row(OVEN, 'Rye or wheat?'), row(OVEN, 'How long does it bake?')]
+    noteHeldOnHost(SID, [q1, q2])
+    fact(EventNames.SESSION_USER_LINE, { uuid: 'u1', rowIds: [q1.id] })
+    const t1 = turnEnd()
+    fact(EventNames.SESSION_USER_LINE, { uuid: 'u2', rowIds: [q2.id] })
+    const t2 = turnEnd()
+    const messages = [q1, q2].map((q, i) => ({ id: q.id, key: q.id, text: q.message, at: q.enqueuedAt, via: 'chat', answer: { at: new Date(Date.UTC(2026, 11, 5, 9, 5, i)).toISOString(), text: 'Forty minutes.' } }))
+    const unread = async (trace?: string) => { const lines = await queuedLines(SID, trace ? { trace } : {}); return messages.map((m) => queuedUnread({ id: OVEN, messages } as never, lines, m as never)) }
+    expect(await unread(t1)).toEqual([false, true])
+    expect(await unread(t2)).toEqual([false, false])
+    expect(await unread()).toEqual([false, false])
+  })
+
+  it('words of a held line shown to the next turn were not in the turn that ended, though its end is filed after them; shown before that end, they were', async () => {
+    const q = row(OVEN, 'How long does it bake?')
+    noteHeldOnHost(SID, [q])
+    const trace = turnEnd()
+    const m = { id: q.id, key: q.id, text: q.message, at: q.enqueuedAt, via: 'chat', answer: { at: new Date().toISOString(), text: 'Forty minutes.' } }
+    noteLinesTold(SID, [m as never])
+    const unread = async (endedAt: number) => queuedUnread({ id: OVEN, messages: [m] } as never, await queuedLines(SID, { trace, endedAt: new Date(endedAt).toISOString() }), m as never)
+    expect(await unread(Date.now() - 60_000)).toBe(true)
+    // Shown again by a later turn, the first time is the one that counts.
+    noteLinesTold(SID, [m as never])
+    expect(await unread(Date.now() + 1000)).toBe(false)
+    resetLinesTold()
   })
 
   it('a row leaves when it left the host\'s queue another way, never when it was only parked', async () => {
@@ -174,6 +204,8 @@ describe('fail closed', () => {
     const q1 = row(OVEN, 'How many loaves?')
     await noteHeldOnHost(SID, [q1])
     expect(heldOnHost(SID, HOST, turnEnd()).get(OVEN)!.some((l) => l.id === '')).toBe(true)
+    // Its rows go as they are delivered: one still held at the end went to no turn before it.
+    expect(heldOnHost(SID, HOST, turnEnd()).get(OVEN)!.filter((l) => l.later).map((l) => l.id)).toEqual([q1.id])
     fact(EventNames.SESSION_MESSAGES_DELIVERED, { count: 1, messageIds: [q1.id] })
     expect(heldOnHost(SID, HOST).size).toBe(0)
   })

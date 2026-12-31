@@ -157,6 +157,7 @@ export interface Served5 { key?: string; item: StatusItem; boxes?: readonly stri
  * (`drawnIn`), by index in `ids`. Several messages of his can share the number: a reply stored by place
  * (ThreadReply.placed) answers its message and those before it, and is drawn from the last one with a
  * reply of its own on; any other (a thread stored before) answers and is drawn in all. Neither answers what he wrote after it.
+ * A question put to him before an answer came off his message is none (besideTakenOff).
  * `byId`: the thread's messages, looked up once for all its requests. Pure.
  */
 function placesOf(byId: ReadonlyMap<string, Status5Thread['messages'][number]>, v: { replies: readonly ThreadReply[] }, ids: readonly string[]): { answers: (r: ThreadReply, i: number) => boolean; drawnIn: (r: ThreadReply) => readonly string[] } {
@@ -167,7 +168,7 @@ function placesOf(byId: ReadonlyMap<string, Status5Thread['messages'][number]>, 
   const placed = (r: ThreadReply) => (r.placed ? home.get(r.name) : undefined);
   return {
     // Words written before his message never answer it, wherever they are stored, nor do those that say they answer none.
-    answers: (r, i) => !r.noAnswer && i <= (placed(r) ?? ids.length) && !(r.at < (byId.get(ids[i]!)?.at ?? '')),
+    answers: (r, i) => { const m = byId.get(ids[i]!); return !r.noAnswer && i <= (placed(r) ?? ids.length) && !(r.at < (m?.at ?? '')) && !besideTakenOff(r, m); },
     drawnIn: (r) => {
       const at = placed(r);
       if (at === undefined) return ids;
@@ -176,6 +177,11 @@ function placesOf(byId: ReadonlyMap<string, Status5Thread['messages'][number]>, 
     },
   };
 }
+
+/** When the answer of his message was taken off it and none came since ('' for any other): thread-answer-off.ts. */
+const takenOffAt = (m: Status5Thread['messages'][number] | undefined): string => (m as { answerOff?: { at: string } } | undefined)?.answerOff?.at ?? '';
+/** `r` put him a question before the answer of `m` came off it: it stood beside that answer, and is none, whatever became of it since. */
+const besideTakenOff = (r: ThreadReply, m: Status5Thread['messages'][number] | undefined): boolean => r.at <= takenOffAt(m) && wasQuestion(r);
 
 const messagesById = (t: Status5Thread): Map<string, Status5Thread['messages'][number]> => new Map(t.messages.map((m) => [m.id, m]));
 
@@ -290,7 +296,7 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], hisIn: Re
       if (news.length || said.some((r) => !isTold(r))) continue;
       const last = said.reduce((a, r) => (r.at > a ? r.at : a), '');
       if (said.some((r) => hisOwnAct(r.acted?.how) && r.acted!.at >= last)) { heard.add(id); continue; }
-      const since = [last || reachedAt(m as { at: string; arrivedAt?: string }), hand?.settledAt ?? ''].sort().pop()!;
+      const since = [last || reachedAt(m as { at: string; arrivedAt?: string }), hand?.settledAt ?? '', takenOffAt(m)].sort().pop()!;
       // An act has no number for words to be filed under: those said after it may stand under a request he sent before. A choice asks for none, so any words after it show it was taken up.
       const answer = fullAnswers.find((x) => (unnumbered || x.asked >= m.at) && x.r.at > since && (pick || stands(x.under, id)));
       if (answer) under(answer.r, id);
@@ -574,7 +580,7 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
   const pointer = isPointer(t);
   let s: ThreadStatus5 = pointer ? 'done' : nodeStands(t, work);
   const drawnAs: Record<string, Drawn5> = {}, waits = new Set<string>(), told = new Set<string>();
-  const over: Record<string, AskEnd> = {};
+  const over: Record<string, AskEnd> = {}, byId = messagesById(t);
   const items = pointer ? [] : statusItemsOf(t).map((x) => ({ ...x, m: messageStatus(x.item, now) }));
   // Where a box he waits on stands: with the node, or with whom it handed the thread to; on a closed thread nothing is waited on.
   const waitsOn: Drawn5 = s === 'wip' ? 'works' : s === 'wait' ? s : 'acknowledged';
@@ -583,7 +589,7 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
     if (ended && m === 'acknowledged') { for (const k of [key, post]) if (k) over[k] = ended; if (drawn?.includes(OPENER_KEY)) over[OPENER_KEY] ??= ended; }
     // A message still on its way is work to come, whatever the node said before it.
     const says: Drawn5 = owed ? (t.closed ? waitsOn : onItsWay ? 'works' : withOthers ? 'wait' : waitsOn) : m;
-    for (const b of drawn ?? []) { drawnAs[b] = boxWith(drawnAs[b], elsewhere?.includes(b) ? 'acknowledged' : says); if (owed && !t.closed) waits.add(b); if ((m === 'read' || m === 'decide') && !reply?.r.noAnswer) told.add(b); }
+    for (const b of drawn ?? []) { drawnAs[b] = boxWith(drawnAs[b], elsewhere?.includes(b) ? 'acknowledged' : says); if (owed && !t.closed) waits.add(b); if ((m === 'read' || m === 'decide') && !reply?.r.noAnswer && !(reply && besideTakenOff(reply.r, byId.get(b)))) told.add(b); }
   }
   s = withAll(t, s, items.map((x) => x.m), now, children);
   // A message of his that opened no request (an ok, a choice) asks for nothing.

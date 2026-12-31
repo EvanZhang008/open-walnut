@@ -49,9 +49,9 @@ import type { QueuedMessage } from '../session-message-queue.js';
  * line while its line may be in a CLI, `lineInDoubt`; a held row of a CLI that reports its queue with
  * no word of the runner's): the fence counts it as waiting, the live card's list leaves it out
  * (surelyQueued). `later`: the CLI took it after the end this was read for (queuedLines `trace`): that turn
- * never saw it, even once a later turn answered it (a host's copy says only that it waited).
+ * never saw it, even once a later turn answered it. So is a row its host still held at that end.
  */
-export interface QueuedLine { id: string; sid: string; text: string; at: string; taken?: true; sentBy?: 'person' | 'agent'; unsure?: true; later?: true; reader?: string }
+export interface QueuedLine { id: string; sid: string; text: string; at: string; taken?: true; sentBy?: 'person' | 'agent'; unsure?: true; later?: true; reader?: string; /** The end it was read for (queuedLines `endedAt`). */ by?: string }
 /** His queued lines by the thread their `threads` hint names, oldest first; those no thread took yet under HELD_CHAT (reply-thread.ts), placed by their row id alone. */
 export type QueuedLines = ReadonlyMap<string, readonly QueuedLine[]>;
 
@@ -71,10 +71,11 @@ export type QueuedLines = ReadonlyMap<string, readonly QueuedLine[]>;
  * always wait: a row its host took leaves that ledger. A line the CLI took after the end of
  * `opts.trace` was heard waits for that end's write, in the queue or gone from it
  * (providers/lines-taken-since.ts): the turn that ended never saw it.
- * A line whose words Walnut gave `opts.reader` (the session itself when absent) already is one it has (lines-told.ts).
+ * A line whose words Walnut gave `opts.reader` (the session itself when absent) already is one it has (lines-told.ts):
+ * with `opts.endedAt`, that end's own time, only what it was given by then.
  * Never throws (the leader's queue unread: nothing is known to wait there).
  */
-export async function queuedLines(sessionId: string, opts: { trace?: string; reader?: string } = {}): Promise<Map<string, QueuedLine[]>> {
+export async function queuedLines(sessionId: string, opts: { trace?: string; reader?: string; endedAt?: string } = {}): Promise<Map<string, QueuedLine[]>> {
   const out = heldLinesOf(sessionId, opts.trace);
   try {
     const [{ getQueue }, read] = await Promise.all([import('../session-message-queue.js'), rowReaders()]);
@@ -82,14 +83,14 @@ export async function queuedLines(sessionId: string, opts: { trace?: string; rea
     const word = read.wordOf(sessionId);
     addRows(out, sessionId, await getQueue(sessionId), read, word, opts.trace);
   } catch { /* unread: nothing is known to wait */ }
-  return asTold(out, opts.reader ?? sessionId);
+  return asTold(out, opts.reader ?? sessionId, opts.endedAt);
 }
 
 /** `lines` as the session `reader` has them: one whose words Walnut gave it already (lines-told.ts) is taken, wherever its row waits. A row known as his message by its words alone is told by that message (`reader`, placeOf). */
-function asTold(lines: Map<string, QueuedLine[]>, reader: string): Map<string, QueuedLine[]> {
-  const told = linesToldTo(reader);
-  if (!told.size) return lines;
-  return new Map([...lines].map(([thread, own]) => [thread, own.map((l) => { if (!told.has(l.id)) return { ...l, reader }; const { unsure: _u, later: _l, ...line } = l; return { ...line, taken: true as const }; })]));
+function asTold(lines: Map<string, QueuedLine[]>, reader: string, by?: string): Map<string, QueuedLine[]> {
+  if (!linesToldTo(reader).size) return lines;
+  const told = linesToldTo(reader, by);
+  return new Map([...lines].map(([thread, own]) => [thread, own.map((l) => { if (!told.has(l.id)) return { ...l, reader, ...(by ? { by } : {}) }; const { unsure: _u, later: _l, ...line } = l; return { ...line, taken: true as const }; })]));
 }
 
 /** What a host still holds of `sessionId`, by thread. */
@@ -203,7 +204,7 @@ function placeOf(t: Pick<OrgThread, 'messages'>, own: readonly QueuedLine[] | un
   const put = (m: ThreadMessage, line: QueuedLine): void => {
     claimed.add(m.id);
     placed.add(line.id);
-    if (linesToldTo(line.reader).has(m.id)) { taken.add(m.id); return; }
+    if (linesToldTo(line.reader, line.by).has(m.id)) { taken.add(m.id); return; }
     if (line.taken) taken.add(m.id);
     else waiting.add(m.id);
     if (line.later) later.add(m.id);
@@ -410,7 +411,7 @@ export function fenceTurn(turn: ReplyTurn, file: Pick<ThreadsFile, 'threads'>, l
 /** fenceTurn with the task's threads and the session's queue as they are now (`trace`: as the host's turn end said, host-held-lines.ts). Never throws: a read that fails leaves the turn as it was. */
 export async function fencedTurn(turn: ReplyTurn, taskId: string, trace?: string): Promise<ReplyTurn> {
   try {
-    const [lines, file] = await Promise.all([queuedLines(turn.sid, trace !== undefined ? { trace } : {}), import('./threads-store.js').then((s) => s.readThreads(taskId))]);
+    const [lines, file] = await Promise.all([queuedLines(turn.sid, trace !== undefined ? { trace, endedAt: turn.upTo } : {}), import('./threads-store.js').then((s) => s.readThreads(taskId))]);
     return fenceTurn(turn, file, lines);
   } catch {
     return turn;

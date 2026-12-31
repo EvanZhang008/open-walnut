@@ -127,7 +127,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
   const { source } = await resolveThreadCaller(sessionId).catch(() => ({ source: undefined }));
   const { tellHolder } = await import('./thread-holder-told.js');
   const by = `task:${task.id}` as const;
-  const mark = { sid: sessionId, at: opts.at ?? new Date().toISOString(), queued: await queuedLines(sessionId, opts.trace !== undefined ? { trace: opts.trace } : {}) };
+  const mark = { sid: sessionId, at: opts.at ?? new Date().toISOString(), queued: await queuedLines(sessionId, opts.trace !== undefined ? { trace: opts.trace, ...(opts.at ? { endedAt: opts.at } : {}) } : {}) };
   const readTo = readBefore(sessionId); // this turn's own reading is noted once its lines are written
   const taken = new Set<CardTag>();
   // What a merge there carried: its words, filed as his answer on the thread it went into, and a decision it carried, written there (as reply-card-merged.ts writeMerges does on this node).
