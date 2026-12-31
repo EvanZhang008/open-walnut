@@ -43,7 +43,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, deleteTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
-import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { patchThread, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
@@ -191,7 +191,8 @@ describe('the followed card says other words under the same decision id', () => 
     await putCard(pump.id, needsCard(pump.id, 'th-b0b00001', 'ask-pump0001', 'Switch the well pump off at the wall tonight so the valve can be changed?'))
     const w = await follower('Rain barrels', 'th-b0b00001')
     expect((await getTask(w.id)).standing_asks?.[0]).toMatchObject({ decision: 'ask-pump0001' })
-    await changeCard(pump.id, 'th-b0b00001', { ask: 'Should I switch the well pump off at the wall tonight, so the valve can be changed?' })
+    // Other words are another question unless the write names this one by its id (threads-store.ts underItsId); this one does.
+    await patchThread(pump.id, 'th-b0b00001', { state: 'needs', ask: 'Should I switch the well pump off at the wall tonight, so the valve can be changed?', decision: 'ask-pump0001', options: OPTIONS.map((o) => ({ label: o.label })), user_kind: 'user_own', user_kind_why: 'It is his greenhouse.' } as never, `task:${pump.id}`)
     expect(await pass()).toEqual([])
     expect((await getTask(w.id)).standing_asks?.[0]?.ended).toBeUndefined()
   })

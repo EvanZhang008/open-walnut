@@ -1801,7 +1801,8 @@ async function askedAgainAs(taskId: string, id: string, patch: ThreadPatch): Pro
   const cur = (await readThreads(taskId)).threads.find((t) => t.id === id);
   if (!cur || cur.closed) return patch;
   const labels = (xs: readonly unknown[] | undefined): string => (xs ?? []).map((o) => (typeof o === 'string' ? o : String((o as { label?: unknown } | null)?.label ?? ''))).sort().join('\u0001');
-  const options = patch.options as readonly unknown[] | undefined;
+  // Choices left out are the card's own kept (a line leaves out the ones the card has already), as the write keeps them.
+  const options = (patch.options ?? cur.options) as readonly unknown[] | undefined;
   const again = questionsOn(cur).find((r) => !!r.askId && r.askId !== cur.askId && sameQuestionText(r, patch) && labels(choicesOf(r).map((c) => c.label)) === labels(options));
   return again ? { ...patch, decision: again.askId as `ask-${string}` } : patch;
 }

@@ -1,0 +1,481 @@
+[
+ {
+  "version": 1,
+  "taskId": "mxvliuk0-0e43",
+  "threads": [
+   {
+    "id": "th-245254d8d5ba",
+    "title": "Which seed tray, 0?",
+    "state": "needs",
+    "messages": [
+     {
+      "id": "tm-9fe0270ae34e",
+      "at": "2026-12-20T08:40:30.000Z",
+      "text": "Which seed tray, 0?",
+      "via": "chat",
+      "sid": "s-mxvliuk0-0e43",
+      "ownAnswer": true,
+      "readsNothing": true,
+      "req": 1,
+      "round": "A",
+      "n": 1,
+      "by": "human",
+      "in": "tm-9fe0270ae34e"
+     },
+     {
+      "id": "tm-ac59b8795210",
+      "at": "2026-12-20T08:41:30.000Z",
+      "text": "Which seed tray, 1?",
+      "via": "chat",
+      "sid": "s-mxvliuk0-0e43",
+      "ownAnswer": true,
+      "readsNothing": true,
+      "req": 1,
+      "n": 2,
+      "by": "human",
+      "in": "tm-9fe0270ae34e",
+      "replies": [
+       {
+        "name": "A1",
+        "filedAt": "2026-12-20T08:42:30.000Z",
+        "at": "2026-12-20T08:42:30.000Z",
+        "text": "Which one, 1?",
+        "kind": "ask",
+        "from": "ask",
+        "write": "x-4-1",
+        "ask": "Which one, 1?",
+        "options": [
+         "North",
+         "South"
+        ],
+        "choices": [
+         {
+          "label": "North",
+          "id": "o1"
+         },
+         {
+          "label": "South",
+          "id": "o2"
+         }
+        ],
+        "askId": "ask-fkzq0q",
+        "userKind": "user_own",
+        "placed": true,
+        "n": 3,
+        "id": "rp-1138c2988590",
+        "by": "task:mxvliuk0-0e43",
+        "in": "tm-9fe0270ae34e",
+        "acted": {
+         "at": "2026-12-20T08:45:30.000Z",
+         "how": "legacy"
+        }
+       }
+      ]
+     },
+     {
+      "id": "tm-ae6fcddc3f62",
+      "at": "2026-12-20T08:43:00.000Z",
+      "text": "Which seed tray, 6?",
+      "via": "follow-up",
+      "sid": "s-mxvliuk0-0e43",
+      "ownAnswer": true,
+      "chose": true,
+      "notLive": true,
+      "readsNothing": true,
+      "took": {
+       "ask": "Which one, 1?",
+       "options": [
+        {
+         "id": "o1",
+         "label": "North"
+        },
+        {
+         "id": "o2",
+         "label": "South"
+        }
+       ],
+       "askId": "ask-fkzq0q",
+       "needsAt": "2026-12-20T08:42:30.000Z",
+       "userKind": "user_own"
+      },
+      "onQuestion": {
+       "askId": "ask-fkzq0q"
+      },
+      "req": 2,
+      "round": "B",
+      "sameAs": "tm-ac59b8795210",
+      "n": 4,
+      "by": "human",
+      "in": "tm-9fe0270ae34e",
+      "answer": {
+       "text": "P9 the net is done.",
+       "at": "2026-12-20T08:45:00.000Z",
+       "part": true,
+       "msgId": "x-4-2",
+       "filedAt": "2026-12-20T08:45:00.000Z",
+       "sid": "s-mxvliuk0-0e43"
+      },
+      "answerFiled": "2026-12-20T08:45:00.000Z#iaas7y",
+      "replies": [
+       {
+        "name": "B1",
+        "filedAt": "2026-12-20T08:45:00.000Z",
+        "at": "2026-12-20T08:45:00.000Z",
+        "text": "P9 the net is done.\n\nP7 the shed is done.\n\nP8 the net is done.",
+        "kind": "ask",
+        "from": "answer",
+        "sid": "s-mxvliuk0-0e43",
+        "msgId": "x-4-2",
+        "placed": true,
+        "n": 5,
+        "id": "rp-219fa3488737",
+        "in": "tm-9fe0270ae34e",
+        "write": "x-4-2",
+        "host": "__local__",
+        "ask": "Which one, 1?",
+        "options": [
+         "North",
+         "South"
+        ],
+        "choices": [
+         {
+          "label": "North",
+          "id": "o1"
+         },
+         {
+          "label": "South",
+          "id": "o2"
+         }
+        ],
+        "askId": "ask-csklmk",
+        "userKind": "user_own",
+        "by": "task:mxvliuk0-0e43"
+       }
+      ]
+     }
+    ],
+    "createdAt": "2026-12-20T08:40:30.000Z",
+    "updatedAt": "2026-12-20T08:45:30.000Z",
+    "by": "task:mxvliuk0-0e43",
+    "tno": 1,
+    "nextN": 6,
+    "ask": "Which one, 1?",
+    "needsAt": "2026-12-20T08:45:30.000Z",
+    "turnWrites": [
+     {
+      "sid": "s-mxvliuk0-0e43",
+      "at": "2026-12-20T08:42:30.000Z",
+      "row": "x-4-1"
+     },
+     {
+      "sid": "s-mxvliuk0-0e43",
+      "at": "2026-12-20T08:45:00.000Z",
+      "row": "x-4-2"
+     }
+    ],
+    "reply": "P7 the shed is done.\n\nP8 the net is done.",
+    "reply_by": "task:mxvliuk0-0e43",
+    "reply_sid": "s-mxvliuk0-0e43",
+    "reply_host": "__local__",
+    "replyAt": "2026-12-20T08:45:30.000Z",
+    "lineReplyAt": "1970-01-01T00:00:00.000Z",
+    "options": [
+     {
+      "id": "o1",
+      "label": "North"
+     },
+     {
+      "id": "o2",
+      "label": "South"
+     }
+    ],
+    "userKind": "user_own",
+    "askId": "ask-csklmk",
+    "last": "rp-219fa3488737",
+    "reqs": [
+     {
+      "id": "tm-9fe0270ae34e",
+      "n": 0,
+      "said": "done",
+      "sawTo": "tm-ae6fcddc3f62"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "version": 1,
+  "taskId": "mxvw8ng0-2937",
+  "threads": [
+   {
+    "id": "th-d503681d1949",
+    "title": "Which seed tray, 0?",
+    "state": "answered",
+    "messages": [
+     {
+      "id": "tm-8d4adadba04a",
+      "at": "2026-12-20T13:40:30.000Z",
+      "text": "Which seed tray, 0?",
+      "via": "chat",
+      "sid": "s-mxvw8ng0-2937",
+      "ownAnswer": true,
+      "readsNothing": true,
+      "req": 1,
+      "round": "A",
+      "n": 1,
+      "by": "human",
+      "in": "tm-8d4adadba04a",
+      "replies": [
+       {
+        "name": "A1",
+        "filedAt": "2026-12-20T13:41:00.000Z",
+        "at": "2026-12-20T13:41:00.000Z",
+        "text": "Which one, 1?",
+        "kind": "ask",
+        "from": "ask",
+        "write": "x-34-1",
+        "ask": "Which one, 1?",
+        "options": [
+         "North",
+         "South"
+        ],
+        "choices": [
+         {
+          "label": "North",
+          "id": "o1"
+         },
+         {
+          "label": "South",
+          "id": "o2"
+         }
+        ],
+        "askId": "ask-38wnul",
+        "userKind": "user_own",
+        "placed": true,
+        "n": 2,
+        "id": "rp-3e9d088618ce",
+        "by": "task:mxvw8ng0-2937",
+        "in": "tm-8d4adadba04a",
+        "acted": {
+         "at": "2026-12-20T13:43:30.000Z",
+         "how": "legacy"
+        }
+       }
+      ]
+     },
+     {
+      "id": "tm-2929f96f895f",
+      "at": "2026-12-20T13:42:30.000Z",
+      "text": "Which seed tray, 7?",
+      "via": "chat",
+      "sid": "s-mxvw8ng0-2937",
+      "ownAnswer": true,
+      "readsNothing": true,
+      "beside": true,
+      "req": 2,
+      "round": "B",
+      "n": 3,
+      "by": "human",
+      "in": "tm-2929f96f895f",
+      "answer": {
+       "text": "P8 the pump is done.\n\nP11 the pump is done.",
+       "at": "2026-12-20T13:43:00.000Z",
+       "part": true,
+       "msgId": "x-34-3",
+       "filedAt": "2026-12-20T13:43:00.000Z",
+       "sid": "s-mxvw8ng0-2937"
+      },
+      "answerFiled": "2026-12-20T13:43:00.000Z#13xqja5",
+      "replies": [
+       {
+        "name": "B1",
+        "filedAt": "2026-12-20T13:43:00.000Z",
+        "at": "2026-12-20T13:43:00.000Z",
+        "text": "P8 the pump is done.\n\nP11 the pump is done.\n\nP9 the shed is done.",
+        "kind": "answer",
+        "from": "answer",
+        "sid": "s-mxvw8ng0-2937",
+        "msgId": "x-34-3",
+        "placed": true,
+        "n": 4,
+        "id": "rp-565e8a341ac9",
+        "in": "tm-2929f96f895f",
+        "write": "x-34-3",
+        "host": "__local__",
+        "ask": "Which one, 2?",
+        "options": [
+         "North",
+         "South"
+        ],
+        "choices": [
+         {
+          "label": "North",
+          "id": "o1"
+         },
+         {
+          "label": "South",
+          "id": "o2"
+         }
+        ],
+        "askId": "ask-pfcnfc",
+        "userKind": "user_own",
+        "by": "task:mxvw8ng0-2937"
+       }
+      ],
+      "readAt": "2026-12-20T13:44:00.000Z"
+     },
+     {
+      "id": "tm-7d87ad6a7ee6",
+      "at": "2026-12-20T13:44:00.000Z",
+      "text": "Which seed tray, 12?",
+      "via": "follow-up",
+      "sid": "s-mxvw8ng0-2937",
+      "ownAnswer": true,
+      "chose": true,
+      "notLive": true,
+      "readsNothing": true,
+      "took": {
+       "ask": "Which one, 2?",
+       "options": [
+        {
+         "id": "o1",
+         "label": "North"
+        },
+        {
+         "id": "o2",
+         "label": "South"
+        }
+       ],
+       "askId": "ask-pfcnfc",
+       "needsAt": "2026-12-20T13:41:00.000Z",
+       "userKind": "user_own"
+      },
+      "onQuestion": {
+       "askId": "ask-pfcnfc"
+      },
+      "req": 3,
+      "round": "C",
+      "sameAs": "tm-2929f96f895f",
+      "n": 5,
+      "by": "human",
+      "in": "tm-2929f96f895f",
+      "answer": {
+       "text": "P13 the pump is done.\n\nP17 the bed is done.",
+       "at": "2026-12-20T13:44:30.000Z",
+       "part": true,
+       "msgId": "x-34-4",
+       "filedAt": "2026-12-20T13:44:30.000Z",
+       "sid": "s-mxvw8ng0-2937"
+      },
+      "answerFiled": "2026-12-20T13:44:30.000Z#za56sa",
+      "replies": [
+       {
+        "name": "C1",
+        "filedAt": "2026-12-20T13:44:30.000Z",
+        "at": "2026-12-20T13:44:30.000Z",
+        "text": "P13 the pump is done.\n\nP17 the bed is done.\n\nP14 the shed is done.\n\nP15 the net is done.",
+        "kind": "ask",
+        "from": "answer",
+        "sid": "s-mxvw8ng0-2937",
+        "msgId": "x-34-4",
+        "placed": true,
+        "n": 6,
+        "id": "rp-a410e713f43b",
+        "in": "tm-2929f96f895f",
+        "write": "x-34-4",
+        "host": "__local__",
+        "ask": "Which one, 3?",
+        "options": [
+         "North",
+         "South"
+        ],
+        "choices": [
+         {
+          "label": "North",
+          "id": "o1"
+         },
+         {
+          "label": "South",
+          "id": "o2"
+         }
+        ],
+        "askId": "ask-xczguk",
+        "userKind": "user_own",
+        "by": "task:mxvw8ng0-2937",
+        "undecided": true,
+        "keptOpen": "2026-12-20T13:46:00.000Z"
+       },
+       {
+        "name": "C2",
+        "filedAt": "2026-12-20T13:46:00.000Z",
+        "at": "2026-12-20T13:46:00.000Z",
+        "text": "P18 the net is done.\n\nP19 the bed is done.\n\nP20 the pump is done.",
+        "kind": "answer",
+        "from": "summary",
+        "write": "x-34-5",
+        "sid": "s-mxvw8ng0-2937",
+        "host": "__local__",
+        "placed": true,
+        "n": 7,
+        "id": "rp-74349ae3097b",
+        "by": "task:mxvw8ng0-2937",
+        "in": "tm-2929f96f895f"
+       }
+      ]
+     }
+    ],
+    "createdAt": "2026-12-20T13:40:30.000Z",
+    "updatedAt": "2026-12-20T13:46:00.000Z",
+    "by": "task:mxvw8ng0-2937",
+    "tno": 1,
+    "nextN": 8,
+    "ask": "Which one, 3?",
+    "needsAt": "2026-12-20T13:45:00.000Z",
+    "turnWrites": [
+     {
+      "sid": "s-mxvw8ng0-2937",
+      "at": "2026-12-20T13:41:00.000Z",
+      "row": "x-34-1"
+     },
+     {
+      "sid": "s-mxvw8ng0-2937",
+      "at": "2026-12-20T13:43:00.000Z",
+      "row": "x-34-3"
+     },
+     {
+      "sid": "s-mxvw8ng0-2937",
+      "at": "2026-12-20T13:44:30.000Z",
+      "row": "x-34-4"
+     },
+     {
+      "sid": "s-mxvw8ng0-2937",
+      "at": "2026-12-20T13:45:30.000Z",
+      "row": "x-34-5"
+     }
+    ],
+    "reply": "P18 the net is done.\n\nP19 the bed is done.\n\nP20 the pump is done.",
+    "replyAt": "2026-12-20T13:46:00.000Z",
+    "lineReplyAt": "1970-01-01T00:00:00.000Z",
+    "askId": "ask-xczguk",
+    "reply_by": "task:mxvw8ng0-2937",
+    "reply_sid": "s-mxvw8ng0-2937",
+    "reply_host": "__local__",
+    "last": "rp-74349ae3097b",
+    "reqs": [
+     {
+      "id": "tm-8d4adadba04a",
+      "n": 0,
+      "said": "done",
+      "sawTo": "tm-8d4adadba04a"
+     },
+     {
+      "id": "tm-2929f96f895f",
+      "n": 0,
+      "said": "done",
+      "sawTo": "tm-7d87ad6a7ee6"
+     }
+    ]
+   }
+  ]
+ }
+]

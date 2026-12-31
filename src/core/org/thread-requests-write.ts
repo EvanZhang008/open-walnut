@@ -59,7 +59,7 @@ import { placeWords, settlePlace, settleReport, standAgain } from './report-said
 import { plainLabels } from '../../lib/card-question.js';
 import { endDecided, askSameOnce, endReplaced, keepMoved, keepUndecided, leaveWaiting, type PointsThere } from './undecided-write.js';
 import { eachMessageRead } from './reads-nothing.js';
-import { leftOpen } from './undecided.js';
+import { leftOpen, questionsOn } from './undecided.js';
 import { wasAnsweredThere, type TwinsEnd } from './answered-there.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import { bareAskNote } from './ask-words.js';
@@ -414,17 +414,19 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
 /**
  * A decision that came with words waited on him before this write, and waits no more after it, with no act of his on it:
  * its words are his to read, whatever ended the question (a line, another question, a later answer, a merge). The last
- * look of every write, by the readers' own test (standingAsk). One that did not wait before is left as it was.
+ * look of every write, by the readers' own test (standingAsk). One that did not wait before is left as it was, and so is one that still waits
+ * (undecided.ts questionsOn): standingAsk sees one question for each message of his, and the others beside it are no less his to decide.
  */
 function keepWords(e: Edit, before: ReadonlyMap<string, OrgThread>, threadOf: ReadonlyMap<string, string>): void {
   // A thread the write did not touch asks what it asked.
   if (e.t.closed || e.t === before.get(e.t.id)) return;
+  const waits = questionsOn(e.t), still = (r: ThreadReply) => waits.some((w) => (w.id && r.id ? w.id === r.id : w.name === r.name && w.at === r.at));
   for (const key of e.keys()) {
     const head = e.head(key), replies = head?.replies() ?? [];
     const lone = replies.filter((r) => carriesWords(r) && !r.acted);
     if (!head || !lone.length) continue;
     const stands = standingAsk(replies, e.t);
-    const over = lone.filter((r) => r !== stands && waited(r, e, before, threadOf));
+    const over = lone.filter((r) => r !== stands && !still(r) && waited(r, e, before, threadOf));
     if (over.length) head.set({ replies: replies.map((r) => (over.includes(r) ? wasAsked(r, r.at) : r)) });
   }
 }

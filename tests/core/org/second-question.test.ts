@@ -84,7 +84,10 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       it.each([['calls it new: both ask', ' decision="new"', null], ['says it holds the first: that one is over, by no act of his', ' covers="yes"', 'legacy']])('by a card line that %s', async (_n, more, over) => {
         await firstBy[by]()
         const out = await ends(`${W2}\n\n${line(id, P2, more)}`, prev)
-        expect((await card()).said).toEqual([{ ...FIRST, over }, { kind: 'ask', text: W2, options: P2, over: null }])
+        // Over by its line's word: no longer a question that waits on him, its words still there (kept as the question that was, or as words of the card).
+        const said = (await card()).said, waits = (r: (typeof said)[number]) => r.kind === 'ask' && !r.over
+        expect(said.map((r) => [r.text, r.options, waits(r)])).toEqual([[W1, P1, !over], [W2, P2, true]])
+        if (!over) expect(said[0]).toEqual(FIRST)
         expect(await others()).toEqual([])
         // Told of the older one, with the call that ends it, only where it waits still.
         expect(out.notes.filter((x) => x.reason.includes('"supersedes":["ask-'))).toHaveLength(over ? 0 : 1)

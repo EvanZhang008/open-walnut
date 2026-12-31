@@ -109,14 +109,16 @@ describe('the pure rules', () => {
     expect(() => updateThread(delivered, id, { state: 'answered', reply: 'Use the 72-cell trays.' }, 'task:owner-1', AT)).not.toThrow()
   })
 
-  it('a decision gets an ask id when it enters needs, keeps it while reworded, and a new one when it comes back', () => {
+  it('a decision gets an ask id when it enters needs, keeps it while reworded under its id, and a new one when it comes back', () => {
     const { file: opened, id } = needsFile()
     const file = updateThread(opened, id, { ask: 'Buy the 72-cell trays?' }, 'task:owner-1', AT).file
     const a = stampAskIds(emptyThreads('owner-1'), file)
     const askA = a.threads[0].askId
     expect(askA).toMatch(/^ak-[a-f0-9]{10}$/)
-    const reworded = stampAskIds(a, updateThread(a, id, { ask: 'Should we buy the 72-cell trays?' }, 'task:owner-1', AT).file)
+    // Other words are the same question only where the write names it by its id (threads-store.ts underItsId gives `one`): likeness of words says nothing.
+    const reworded = stampAskIds(a, updateThread(a, id, { ask: 'Should we buy the 72-cell trays?' }, 'task:owner-1', AT).file, id)
     expect(reworded.threads[0].askId).toBe(askA)
+    expect(stampAskIds(a, updateThread(a, id, { ask: 'Should we buy the 72-cell trays?' }, 'task:owner-1', AT).file).threads[0].askId).not.toBe(askA)
     // Another question in its place is another decision: his press under the old one never answers it (thread-popup-rules.ts asksAnother, 2026-12-24).
     const another = stampAskIds(reworded, updateThread(reworded, id, { ask: 'Which shelf do the trays go on?' }, 'task:owner-1', AT).file)
     expect(another.threads[0].askId).toMatch(/^ak-/)

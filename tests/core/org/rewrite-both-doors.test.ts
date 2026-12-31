@@ -33,6 +33,7 @@ const OLD = { ask: 'Which wall gets the trellis?', words: 'Both walls are sound.
 const NEW = { ask: 'Which wall gets the trellis, now the east one is cracked?', words: 'The east wall cracked in the frost. I recommend the south one.', options: ['South wall', 'Fence'] }
 const read = async (id: string): Promise<Raw> => (await store.readThreads(NODE)).threads.find((t) => t.id === id) as never
 const at = (min: number) => vi.setSystemTime(NOW - min * 60_000)
+const asking = (t: Raw): Raw[] => [t.opener, ...t.messages].flatMap((m: Raw) => m?.replies ?? []).filter((r: Raw) => r.kind === 'ask' && !r.acted)
 const esc = (s: string) => s.replace(/"/g, '&quot;')
 
 /** The card as he is shown it, and what waits on it, with no id or time: the same after either door. */
@@ -86,19 +87,40 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     at(30)
     const noAsk = attrs.includes(' noask'), more = attrs.replace(' noask', '')
     const reply = `${NEW.words}\n\n<walnut-card thread="${id}" needs="you"${noAsk ? '' : ` ask="${esc(NEW.ask)}"`} options="${NEW.options.join('; ')}" kind="${KIND.kind}" why="${KIND.why}" latest="${noAsk ? esc(NEW.ask) : 'Trellis: south wall or fence'}"${more}/>`
-    await applyReplyCards({ task: { id: NODE, title: 'Garden', threads_on: true } as never, sessionId: SID, reply, replies: [reply], endedAt: ago(30), prevEndedAt: ago(45), turn: { after: ago(45), upTo: ago(30) } as never })
+    return applyReplyCards({ task: { id: NODE, title: 'Garden', threads_on: true } as never, sessionId: SID, reply, replies: [reply], endedAt: ago(30), prevEndedAt: ago(45), turn: { after: ago(45), upTo: ago(30) } as never })
   }
   const byCall = async (fields: Raw) => {
     at(30)
     await store.patchThread(NODE, id, { state: 'needs', ask: NEW.ask, reply: NEW.words, options: NEW.options.map((label) => ({ label })), user_kind: KIND.kind, user_kind_why: KIND.why, latest: 'Trellis: south wall or fence', ...fields } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true })
   }
 
+  // A write repeated: the older of two that wait, put again in its very words with the same choices (the card's own too), is that one.
+  it.each(['a card line', 'thread_update'])('two wait with the same choices; the older put again word for word by %s: still two, under their ids', async (door) => {
+    n++
+    await opens(`node-both-doors-again-${n}`)
+    const LATER = 'Which wall gets the bean frame?'
+    at(60); await store.patchThread(NODE, id, { state: 'needs', ask: LATER, reply: 'The frame fits either wall.', options: OLD.options.map((label) => ({ label })), user_kind: KIND.kind, user_kind_why: KIND.why } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true })
+    const ids = async () => questionsOn(await read(id) as never).map((r) => r.askId).sort()
+    const was = await ids()
+    expect(was).toHaveLength(2)
+    at(30)
+    if (door === 'thread_update') await store.patchThread(NODE, id, { state: 'needs', ask: OLD.ask, reply: 'Still open.', options: OLD.options.map((label) => ({ label })), user_kind: KIND.kind, user_kind_why: KIND.why } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true })
+    else {
+      const reply = `Still open.\n\n<walnut-card thread="${id}" needs="you" ask="${OLD.ask}" options="${OLD.options.join('; ')}" kind="${KIND.kind}" why="${KIND.why}" latest="Trellis"/>`
+      await applyReplyCards({ task: { id: NODE, title: 'Garden', threads_on: true } as never, sessionId: SID, reply, replies: [reply], endedAt: ago(30), prevEndedAt: ago(45), turn: { after: ago(45), upTo: ago(30) } as never })
+    }
+    expect(await ids()).toEqual(was)
+    expect(asking(await read(id)).map((r) => r.ask).sort()).toEqual([LATER, OLD.ask].sort())
+  })
+
   it.each(forms)('%s: one question, the new one whole, and the same card by a line as by thread_update', async (_n, form) => {
     n++
     await opens(`node-both-doors-line-${n}`)
     const [attrs] = await form()
-    await byLine(attrs)
+    const told = await byLine(attrs)
     const line = await shown(id)
+    // A line with no ask= is told its latest= stands as the question, whatever its decision= says (reply-card-told.ts noAsk).
+    expect(JSON.stringify(told).includes('gave no ask=')).toBe(attrs.includes(' noask'))
     await opens(`node-both-doors-call-${n}`)
     const [, fields] = await form()
     await byCall({ ...fields, ...(attrs.includes(' noask') ? { latest: NEW.ask } : {}) })
