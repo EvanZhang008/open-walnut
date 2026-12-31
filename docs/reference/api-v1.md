@@ -4031,7 +4031,7 @@ Each execution host's daemon dials OUT to the cloud companion over
 can talk to live sessions even when the primary box is asleep. On the
 primary box the same endpoints serve directly — no bridge involved.
 
-- `POST /api/v1/sessions/:id/messages` body `{ "text": "...", "images"?, "messageId"?, "voice"?, "threadId"?, "threadRe"?, "threadReAt"?, "threadReply"?, "threadAsk"?, "threadPick"?, "threadDrewTo"?, "savedClaim"? }` →
+- `POST /api/v1/sessions/:id/messages` body `{ "text": "...", "images"?, "messageId"?, "voice"?, "threadId"?, "threadRe"?, "threadReAt"?, "threadReply"?, "threadAsk"?, "threadPick"?, "threadDrewTo"?, "threadSaw"?, "savedClaim"? }` →
   `202 { "messageId" }`. The message is delivered into the running CLI
   session (mid-turn sends are fine — the session reads them between turns).
   - `deliveredTo` (additive, 2026-11): the session the message went to, when it is not
@@ -4048,6 +4048,10 @@ primary box the same endpoints serve directly — no bridge involved.
     middle older than that relays the words alone, so a client may still announce
     the thread first with `PUT /tasks/:id/threads/:thread/follow-ups/:messageId`
     (below) and send with that `messageId`.
+  - `threadSaw` (additive, 2026-12-31, optional), with `threadAsk` on an Acknowledge of a decision: the question and its choices as
+    his card drew them, one a line, each with its white space as single spaces, 2000 characters at most (`box-ref.ts` `questionSaid`).
+    The question waits in other words or with other choices by then: `409 question_changed`, nothing is filed and it waits on.
+    Left out, the Acknowledge closes the question by its id, as before.
   - `threadAsk`, `threadPick` (additive, 2026-12-27), beside `threadId`: the id of the decision his press answers, as his
     card drew it, and the label of the option he pressed (none: words of his own). The server credits that decision alone, also
     when the thread asks another by now. Without them his words are read against what the thread asks as they are filed.

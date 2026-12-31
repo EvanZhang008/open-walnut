@@ -50,7 +50,7 @@ import type { StepClock } from '../../lib/step-clock.js'
 // 130 ms, and no line said where those went.
 import { sendSteps } from '../../core/sessions/send-steps.js'
 import { followUpThreadOf } from '../../core/org/thread-follow-up-intent.js'
-import { boxRefOf, pressOfWire, QUESTION_CHANGED } from '../../core/org/box-ref.js'
+import { boxRefOf, pressOfWire, QUESTION_CHANGED, QUESTION_REWORDED } from '../../core/org/box-ref.js'
 import { pressedAt } from '../../core/org/held-press.js'
 
 /**
@@ -311,6 +311,7 @@ export function registerSessionChatRpc(): void {
         taskId: record.taskId, threadId: namedThread!, text: data.message as string, person, clientId: ownId!, at: late, press: namedPress,
       })) throw new Error(QUESTION_CHANGED)
     }
+    if (namedPress?.saw && person && await (await import('../../core/org/held-send.js')).acksUnreadThere({ taskId: record?.taskId, threadId: namedThread, text: data.message as string, press: namedPress, key: ownId })) throw new Error(QUESTION_REWORDED)
     // Named with no thread: the box of a thing a close left him, which no card holds (core/sessions/hold-box.ts).
     const holdBox = !namedThread && person ? pressOfWire(data) : undefined
     const answer = record?.taskId

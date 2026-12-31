@@ -90,6 +90,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-covered.ts': [7, 'words'],
   'src/core/org/thread-decision-waits.ts': [1, 'own'],
   'src/core/org/pressed-question.ts': [1, 'own'],
+  'src/core/org/held-send.ts': [1, 'own'],
   'src/core/org/thread-for-now-propose.ts': [1, 'words'],
   'src/core/org/thread-groups.ts': [2, 'judge'],
   'src/core/org/request-replied.ts': [1, 'own'],

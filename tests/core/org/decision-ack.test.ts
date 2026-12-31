@@ -22,6 +22,8 @@ import { letterHisWords, letterOutcome } from '../../../src/core/human-inbox/let
 import { answersFor } from '../../../src/core/ask-repeat.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { DECISION_ACK_NEXT, DECISION_ACK_OUTCOME, DECISION_ACK_TEXT, isDecisionAck } from '../../../src/core/org/decision-ack.js'
+import { questionSaid } from '../../../src/core/org/box-ref.js'
+import { acksUnreadThere } from '../../../src/core/org/held-send.js'
 import { decisionsAsked } from '../../../src/core/org/ask-alike.js'
 import { choiceHisWords, choiceOutcome, openChoiceThread } from '../../../src/core/org/choice-thread-model.js'
 import { settleHeldThread } from '../../../src/core/org/held-thread-model.js'
@@ -135,6 +137,30 @@ describe.each([['files', false], ['the database', true]] as const)('a decision o
   }
   const press = async (id: string, q = Q) => { await fileThreadMessage(N, { text: DECISION_ACK_TEXT, at: new Date().toISOString(), via: 'follow-up', threadId: id, ...(await names(id, q)) } as never); await tick(); return read(id) }
   const asks = (t: Raw): Raw[] => [t.opener, ...t.messages].flatMap((m: Raw) => m?.replies ?? []).filter((r: Raw) => r.kind === 'ask')
+
+  it('of a question its node asks in other words by then closes nothing, and the node is told so', async () => {
+    const id = await ask(), t = await read(id), labels = (t.options as Raw[]).map((o) => o.label), saw = questionSaid(t.ask, labels)
+    const press = (more: object = {}) => ({ ask: t.askId as string, saw, ...more })
+    const unread = (p: object, more: object = {}) => acksUnreadThere({ taskId: N, threadId: id, text: DECISION_ACK_TEXT, press: p as never, ...more })
+    expect(await unread(press())).toBe(false)
+    await patch(id, { state: 'needs', decision: 'same', ask: 'Which wood for the bed, now that oak is gone?', reply: 'Oak is sold out.', options: [{ label: 'Larch' }, { label: 'Pine' }], ...KIND })
+    const now = await read(id)
+    expect(now.askId, 'the same question by its id').toBe(t.askId)
+    expect(await unread(press())).toBe(true)
+    // From a page or a phone of before, which says nothing of what it drew: as it always was.
+    expect(await unread({ ask: t.askId })).toBe(false)
+    // One that comes by a way that refuses nothing (a relay from another machine) leaves the question with him, whole: nothing of it is filed.
+    const relay = await prepareThreadCapture({ task: await getTask(N), message: DECISION_ACK_TEXT, inChat: true, threadId: id, press: press(), key: 'qm-relay-1' } as never)
+    expect(threadHintText(relay!.hint)).toContain('it closed nothing')
+    await relay!.commit({ told: true }); await tick()
+    const after = await read(id)
+    expect(after.messages).toEqual(now.messages)
+    expect(status5Of(after as never, Date.now())).toEqual(status5Of(now as never, Date.now()))
+    expect(decisionsAsked(after as never)).toHaveLength(1)
+    // With the new words before him his press closes it.
+    await fileThreadMessage(N, { text: DECISION_ACK_TEXT, at: new Date().toISOString(), via: 'follow-up', threadId: id, press: press({ saw: questionSaid(after.ask, ['Larch', 'Pine']) }) } as never); await tick()
+    expect(await read(id)).toMatchObject({ state: 'answered' })
+  })
 
   it('is over with no option chosen, asks nothing of the node, and is no Request of his', async () => {
     const id = await ask(), t = await press(id), [r] = asks(t), s = status5Of(t as never, Date.now()) as Raw

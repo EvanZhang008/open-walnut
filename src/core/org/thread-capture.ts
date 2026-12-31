@@ -90,6 +90,8 @@ export interface ThreadHintState {
   acked?: true;
   /** That question was over before the press came (he answered it on another screen meanwhile): it closed nothing. */
   ackedLate?: true;
+  /** It waits on in words he had not read when he pressed (ackedNothing): nothing was filed. */
+  ackedUnread?: true;
   /** Each question they ended, in quotes and with its id, on one line (endedQuestionOf). Absent: it is not known which. */
   endedQuestion?: string;
   /** His words in the chat ended questions of the task's report (sessions/report-asks-now.ts): each as `endedQuestion` names one, those with no option chosen, and those his line may choose an option of. */
@@ -145,6 +147,8 @@ export interface ThreadCapture {
 async function askThreadCapture(taskId: string, input: CaptureInput, words: NonNullable<ReturnType<typeof userWordsOf>>): Promise<ThreadCapture | null> {
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return null;
+  const nothing = await ackedNothing(taskId, input);
+  if (nothing) return nothing;
   const store = await import('./threads-store.js');
   const open = (await store.readThreads(taskId)).threads.filter((t) => isAskThread(t) && !t.closed && !t.movedTo);
   const target = input.threadId ? open.find((t) => t.id === input.threadId) : words.via === 'chat' ? cardAnswerThread(open, words.text) : null;
@@ -172,6 +176,16 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
 }
 
 type CaptureInput = Parameters<typeof prepareThreadCapture>[0];
+
+/**
+ * His Acknowledge of a question asked in other words since his card drew it, by a way that could not refuse it (a relay from
+ * another machine): filed, it would end the words he has not read, so nothing of it is, and his task is told so. Else null.
+ */
+async function ackedNothing(taskId: string, input: CaptureInput): Promise<ThreadCapture | null> {
+  const { threadId, press, message, key } = input;
+  if (!threadId || press?.saw === undefined || !await (await import('./held-send.js')).acksUnreadThere({ taskId, threadId, text: message, press, key })) return null;
+  return { hint: { threadId, title: '', created: false, duplicate: false, followUp: !!input.threadId, open: [], closed: [], ackedUnread: true }, async commit() {} };
+}
 
 /**
  * His words on a thread Walnut opened for the task's question, which it still asks him there with choices, pick none of
@@ -275,6 +289,8 @@ export async function prepareThreadCapture(input: {
   // Every replica keeps no Threads: the leader files his message when it gets it.
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return null;
+  const nothing = await ackedNothing(task.id, input);
+  if (nothing) return nothing;
   const store = await import('./threads-store.js');
   const cur = await store.readThreads(task.id);
   const at = new Date(input.now ?? Date.now()).toISOString();
@@ -494,6 +510,8 @@ function closesNothing(t: OrgThread, m: ThreadMessage, filed: boolean): boolean 
 /** What the node reads beside his Acknowledge, whose own words say that it approves nothing: which question it closed, and that no reply is due. */
 const ackedWords = (question?: string, late?: boolean): string => late ? `It closed nothing: ${question ? question : 'that question'} was over before it came, and what he answered there stands. It needs no reply.` : `It closed ${question ? question : 'the question that waited there'} without a choice. It needs no reply: go on with what does not need that answer.`;
 
+const ACKED_UNREAD = 'it closed nothing. You asked it in other words after his card was drawn, he has not read those, and the question still waits on him. It needs no reply.';
+
 /** What his words `m` ended on the card `t`, for a message told beside the first one (thread-reply.ts), whose note says its own; '' when they ended none or picked an option. */
 export function endedByWords(t: OrgThread, m: ThreadMessage): string {
   const asks = answeredAll(t, m).filter((r) => !pickedIn(r, m));
@@ -508,6 +526,7 @@ export function endedByWords(t: OrgThread, m: ThreadMessage): string {
  * text itself should be concise also"; it was 5.4 KB a message, 63% of it rules the prompt has.
  */
 export function threadHintText(s: ThreadHintState): string {
+  if (s.ackedUnread) return `his Acknowledge of the question in thread ${s.threadId}: ${ACKED_UNREAD}`;
   if (s.endedOnly) return endedQuestionWords(s.endedQuestion);
   const ended = s.endedReport ? endedQuestionWords(s.endedReport.question, s.endedReport.maybeChose) : '';
   if (s.pressedOnly) return [s.pressed ? pressedButtonLine(s.pressed) : '', ended].filter(Boolean).join(' ');

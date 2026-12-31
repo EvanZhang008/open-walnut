@@ -19,6 +19,7 @@ import { UNDONE, afterGrace, undoAck } from './ack-grace';
 import { useAckUndoToast } from './ack-undo-toast';
 import { DecisionAckKey } from './decision-ack-key';
 import { DECISION_ACK_TEXT, isDecisionAck } from '../../../../src/core/org/decision-ack';
+import { questionSaid } from '../../../../src/core/org/box-ref';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -317,9 +318,11 @@ export function useThreadChoice(t: OrgThread, onAnswer: OnAnswer, state: OrgThre
     // What he had before him as he began is what his words read (words-begun.ts): what came as he typed stays his to read.
     const seen = seenNow(draft);
     const drewTo = hadTo(t, draft), had = drewTo ? { drewTo } : {};
+    // The question as he had it before him: asked in other words while his Acknowledge waits, it is not the one he closed.
+    const saw = isDecisionAck(text) && t.ask ? { saw: questionSaid(t.ask, (t.options ?? []).map((o) => o.label)) } : {};
     let why: string | undefined;
     const ok = await leave.words(how, text, async () => {
-      const go = () => onAnswer(t.id, text, images, kept && { ...kept.box, ...had }, undefined, kept ? undefined : seen, kept || !t.askId ? undefined : { ask: t.askId, ...(pick === undefined ? {} : { pick }), ...had }).catch((e: unknown): WordsSent => ({ ok: false, ...(e instanceof FollowUpRefused ? { why: e.message } : {}) }));
+      const go = () => onAnswer(t.id, text, images, kept && { ...kept.box, ...had }, undefined, kept ? undefined : seen, kept || !t.askId ? undefined : { ask: t.askId, ...(pick === undefined ? {} : { pick }), ...had, ...saw }).catch((e: unknown): WordsSent => ({ ok: false, ...(e instanceof FollowUpRefused ? { why: e.message } : {}) }));
       const out = late ? afterGrace(t.id, go) : go();
       if (late && !leave.greys) offer(t.id);
       const sent = await out, r: WordsSent = sent === UNDONE ? { ok: false, why: UNDONE } : sent;

@@ -89,6 +89,10 @@ Two more rules the user set and every part below serves:
   (`isDecisionAck`). The page waits 10 seconds before it sends, and Undo in that time sends nothing.
   Where the card greys the Undo is on the card; where it leaves at the press (a row on Home) the Undo is a toast (`ack-undo-toast.ts`).
   Each press keeps its own Undo till it goes, whatever he presses next; the one toast offers the newest, then the one before it.
+  It closes the question he read and no other: the send carries the question and its choices as his card drew them (`threadSaw`),
+  and where the agent asked it in other words by then, under the same id, the server refuses it (`QUESTION_REWORDED`), or, on a way
+  that refuses nothing, files nothing and tells the agent so (`held-send.ts` `acksUnreadThere`; a task's own question is
+  judged by the words its status asks it in now, not those its card was given).
   Above a chat with little room the key stands beside the decision's field, where it takes no height (`thread-card-boxes.css`,
   `data-ack-key`); `tests/e2e/browser/top-thread-question.spec.ts` looks for it in every room.
   `src/core/org/decision-ack.ts`, `web/src/components/org/decision-ack-key.tsx`, `ack-grace.ts`;

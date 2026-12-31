@@ -45,6 +45,9 @@ import { letterThreadId } from '../../src/core/org/letter-thread-model.js'
 import { executeOp } from '../../src/ops/index.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
+import { questionSaid } from '../../src/core/org/box-ref.js'
+import { acksUnreadThere } from '../../src/core/org/held-send.js'
+import { DECISION_ACK_TEXT } from '../../src/core/org/decision-ack.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 let server: Server
@@ -188,6 +191,10 @@ describe('decision letters wait on the thread', () => {
     // Two decisions, counted once each.
     expect(await letterItems(trees.taskId)).toEqual([])
     expect((await statusOf(trees.taskId))?.threads?.needs).toBe(2)
+    // A client of this read (a phone) says with his Acknowledge which words it showed: they are the ones the server holds.
+    const held = (await threadOf(fresh))!, saw = questionSaid(listed!.ask, (listed!.options ?? []).map((o) => o.label))
+    expect(questionSaid(held.ask, (held.options ?? []).map((o) => o.label))).toBe(saw)
+    expect(await acksUnreadThere({ taskId: trees.taskId, threadId: held.id, text: DECISION_ACK_TEXT, press: { ask: listed!.askId ?? '', saw } })).toBe(false)
   })
 
   it('his answer from the thread card answers the letter, its asker hears it as today, and the thread closes as known', async () => {

@@ -25,7 +25,7 @@ import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
 import { settleSentSaved } from '../../core/sessions/saved-messages.js'
 import { followUpThreadOf } from '../../core/org/thread-follow-up-intent.js'
-import { boxRefOf, pressOfWire } from '../../core/org/box-ref.js'
+import { boxRefOf, pressOfWire, QUESTION_REWORDED } from '../../core/org/box-ref.js'
 
 const SID_RE = /^[A-Za-z0-9_-]+$/
 
@@ -229,6 +229,11 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     const rawMid = req.body?.messageId
     const clientMessageId = typeof rawMid === 'string' && /^qm-[A-Za-z0-9-]{1,64}$/.test(rawMid)
       ? rawMid : undefined
+    // His Acknowledge of a question asked in other words since his card drew it (`threadSaw`, additive) closes nothing: refused, as the console's.
+    if (namedPress?.saw && routeIsPerson(req) && await (await import('../../core/org/held-send.js')).acksUnreadThere({ taskId: record.taskId, threadId: namedThread, text, press: namedPress, key: clientMessageId })) {
+      sendError(res, 409, 'question_changed', QUESTION_REWORDED)
+      return
+    }
     // The phone's sends carry the same message hints as the console's
     // (core/hints/hint-send.ts): a rich session answers the phone in the same
     // style, and a voice send asks for the voice-reply hint, which goes last

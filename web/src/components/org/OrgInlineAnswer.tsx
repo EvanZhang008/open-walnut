@@ -51,6 +51,7 @@ import { AskOptions } from './ask-options';
 import { UNDONE, afterGrace, undoAck } from './ack-grace';
 import { useAckUndoToast } from './ack-undo-toast';
 import { DecisionAckKey } from './decision-ack-key';
+import { questionSaid } from '../../../../src/core/org/box-ref';
 import { DECISION_ACK_TEXT, isDecisionAck } from '../../../../src/core/org/decision-ack';
 import { answerMessage, formOptions, inlineShape, type AskOption } from './org-ask-form';
 import type { OrgAlertView } from './org-channels-model';
@@ -366,7 +367,7 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
   const failed = alert.kind === 'error' || alert.source === 'error';
   if (!sessionId) return <div className="org-answer-note">It has no session to answer. Open it to start one.</div>;
   const reply = (text: string, images?: ImageAttachment[], said?: string, pick?: string): Promise<boolean> => {
-    const go = (settle: AnswerSettle) => void send(sessionId, text, images, threadId ? { threadId, ...(alert.itemId ? { threadPress: { ask: alert.itemId, ...(pick === undefined ? {} : { pick }) } } : {}) } : alert.hold ? { threadPress: { ask: alert.hold } } : undefined).catch(() => false).then((ok) => {
+    const go = (settle: AnswerSettle) => void send(sessionId, text, images, threadId ? { threadId, ...(alert.itemId ? { threadPress: { ask: alert.itemId, ...(pick === undefined ? {} : { pick }), ...(isDecisionAck(text) ? { saw: questionSaid(summary, (alert.form?.options ?? []).map((o) => o.label)) } : {}) } } : {}) } : alert.hold ? { threadPress: { ask: alert.hold } } : undefined).catch(() => false).then((ok) => {
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape, sessionId, ok, images: images?.length ?? 0 });
       settle(ok ? undefined : { message: 'Not sent. Try again.' });
     });

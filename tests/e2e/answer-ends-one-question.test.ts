@@ -29,7 +29,9 @@ import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { syncUserStatuses } from '../../src/core/user-status-sync.js'
-import { boxWire, pressWire } from '../../src/core/org/box-ref.js'
+import { boxWire, pressWire, questionSaid, QUESTION_REWORDED } from '../../src/core/org/box-ref.js'
+import { DECISION_ACK_TEXT } from '../../src/core/org/decision-ack.js'
+import { acksUnreadThere } from '../../src/core/org/held-send.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
 import { storedOfHeld } from '../../web/src/components/org/thread-card-boxes-model.js'
 import { formOptions, inlineShape } from '../../web/src/components/org/org-ask-form.js'
@@ -426,5 +428,110 @@ describe('the same rule where another place reads whether he wrote since', () =>
     await says(orchard, other, 'The crate', 'named')
     went(await call('PUT', `/api/v1/tasks/${orchard.id}/report`, { state: 'working', next: 'Carry the crate', close_why: 'The shed has the ladders.' }, orchard.sid))
     await vi.waitFor(async () => expect((await cardOf(shed, above)).state).toBe('needs'), SOON)
+  })
+
+  it('his Acknowledge closes the question he read: asked in other words by then it is refused, by the page\'s way and the phone\'s', async () => {
+    const w = await node('The hedge'), old = { ask: 'Which hedge do we plant?', picks: ['Beech', 'Yew'] }, now = { ask: 'Which hedge do we plant, now that the beech is sold out?', picks: ['Yew', 'Hornbeam'] }
+    const id = await asking(w, 'The hedge', old), askId = (await cardOf(w, id)).askId!
+    went(await cardAsks(w, id, now, { decision: 'same' }))
+    expect((await cardOf(w, id)).askId, 'the same question by its id').toBe(askId)
+    const saw = (d: Decision) => ({ threadId: id, ...pressWire({ ask: askId, saw: questionSaid(d.ask, d.picks) }) })
+    const told = (await stored(w, id)).messages.length
+    await expect(send(w, DECISION_ACK_TEXT, saw(old))).rejects.toThrow(QUESTION_REWORDED)
+    const phone = (d: Decision) => call('POST', `/api/v1/sessions/${w.sid}/messages`, { text: DECISION_ACK_TEXT, messageId: `qm-hedge-${d.picks.length}-${d === now ? 'now' : 'old'}`, ...saw(d) })
+    const refused = await phone(old)
+    expect(refused.status).toBe(409)
+    expect(refused.text).toContain('question_changed')
+    const below = await call('POST', `/api/v1/tasks/${w.id}/threads`, { text: DECISION_ACK_TEXT, thread: id, ask_id: askId, threadSaw: questionSaid(old.ask, old.picks) })
+    expect(below.status).toBe(409)
+    expect(await seen(w, id)).toMatchObject(asks(now))
+    expect((await stored(w, id)).messages, 'nothing was filed').toHaveLength(told)
+    went(await phone(now))
+    await vi.waitFor(async () => expect((await seen(w, id)).state).toBe('answered'), SOON)
+  })
+  /** The question a client of this read shows, by its id: the card's own, else the reply that asks it (ios-native OrgDecisionAck.question). */
+  const served = async (w: Node, id: string, reworded = false): Promise<{ ask: string; saw: string }> => {
+    const t = await cardOf(w, id), ask = (t.askId ?? t.reportAsk?.id)!
+    expect(ask, 'the read names the question').toBeTruthy()
+    const own = t.askId === ask && t.ask ? { ask: t.ask, options: (t.options ?? []).map((o) => o.label) } : undefined
+    const row = [t.opener, ...t.messages].flatMap((m) => m?.replies ?? []).filter((r) => r.kind === 'ask' && r.askId === ask).at(-1)
+    const all = [own, row?.ask ? { ask: row.ask, options: (row.options ?? []) as string[] } : undefined].filter((q) => !!q).map((q) => questionSaid(q.ask, q.options))
+    // Asked in other words since, its message keeps the ones it was sent with; a client goes by the card's own.
+    if (!reworded) expect(new Set(all).size, 'every place that says it says the same').toBe(1)
+    return { ask, saw: all[0]! }
+  }
+  it('his Acknowledge of the question of a status, asked in other words by then under the same id, is refused too, and closes it with those before him', async () => {
+    const w = await node('The gate'), old = { ask: 'Which gate do we hang on the lane?', picks: ['The oak gate', 'The iron gate'] }, now = { ask: 'Which gate do we hang on the lane, now that the oak one is sold?', picks: ['The iron gate', 'The ash gate'] }
+    const id = await reportAsks(w, old), was = await served(w, id), item = async () => (await statusOf(w))!.actions!.find((i) => i.kind === 'ask')!
+    // The page says the task's own item, the phone the card: both in the same words.
+    const drawn = async () => { const i = await item(); return questionSaid(i.summary, (i.form?.options ?? []).map((o) => o.label)) }
+    expect(await drawn()).toBe(was.saw)
+    went(await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: now.ask, ask_more: REPLY, ask_kind: 'single', ask_options: now.picks, ask_id: was.ask, ...KIND }, w.sid))
+    await vi.waitFor(async () => expect(await seen(w, id)).toMatchObject(asks(now)), SOON)
+    const wire = (saw: string, ask = was.ask) => ({ threadId: id, ...pressWire({ ask, saw }) })
+    await expect(send(w, DECISION_ACK_TEXT, wire(was.saw))).rejects.toThrow(QUESTION_REWORDED)
+    await expect(send(w, DECISION_ACK_TEXT, wire(was.saw, (await item()).id)), 'named by the item the page draws').rejects.toThrow(QUESTION_REWORDED)
+    expect(await seen(w, id)).toMatchObject(asks(now))
+    const is = await served(w, id, true)
+    expect(is.ask, 'the same question by its id').toBe(was.ask)
+    expect(await drawn()).toBe(is.saw)
+    await send(w, DECISION_ACK_TEXT, wire(is.saw))
+    await vi.waitFor(async () => expect((await seen(w, id)).state).not.toBe('needs'), SOON)
+  })
+
+  it.each([
+    ['yes or no', 'yes_no', []], ['words of his own', 'text', []], ['several', 'multi', ['The hoe', 'The rake', 'The spade']], ['one, asked in other words before he read it', 'single', ['The hoe', 'The rake']],
+  ] as const)('his Acknowledge of a status\'s question that takes %s goes through while a turn runs, and one of words asked since does not', async (_name, kind, picks) => {
+    const w = await node('The shed'), asked = async (ask: string, more: object = {}) => {
+      went(await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask, ask_more: REPLY, ask_kind: kind, ...(picks.length ? { ask_options: picks } : {}), ...KIND, ...more }, w.sid))
+      return vi.waitFor(async () => { const i = (await statusOf(w))?.actions?.find((x) => x.kind === 'ask' && x.summary === ask); expect(i).toBeDefined(); return i! }, SOON)
+    }
+    const drawn = (i: NonNullable<Awaited<ReturnType<typeof asked>>>) => questionSaid(i.summary, (i.form?.options ?? []).map((o) => o.label))
+    let item = await asked('Do we tidy the shed before the frost?')
+    const card = await vi.waitFor(async () => { const t = (await cardsOf(w)).find((x) => x.reportAsk); expect(t).toBeDefined(); return t! }, SOON), id = card.reportAsk!.id
+    const old = drawn(item)
+    if (kind === 'single') item = await asked('Do we tidy the shed before the frost, now that the roof leaks?', { ask_id: id })
+    const unread = (saw: string) => acksUnreadThere({ taskId: w.id, threadId: card.id, text: DECISION_ACK_TEXT, press: { ask: id, saw } })
+    expect(await unread(drawn(item))).toBe(false)
+    // A turn runs: the status asks nothing then, and the card reads as it is stored.
+    await updateSessionRecord(w.sid, { process_status: 'running', provider: 'sdk' } as never)
+    await vi.waitFor(async () => { await syncUserStatuses(new Set([w.id])); expect((await statusOf(w))?.state).toBe('working') }, SOON)
+    expect(await unread(drawn(item)), 'the very question he read').toBe(false)
+    expect(await unread(kind === 'single' ? old : 'Another question than this one'), 'one he did not read').toBe(true)
+    await updateSessionRecord(w.sid, { process_status: 'stopped' } as never)
+  })
+
+  it('his Acknowledge of a long question of a status, one of whose boxes he asked in before, goes through as a turn starts or ends', async () => {
+    const w = await node('The wall'), ask = `Which stone do we build the garden wall from, ${'given that the frost gets into the soft ones every winter, '.repeat(4)}and by when?`.slice(0, 280)
+    went(await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask, ask_more: REPLY, ask_kind: 'single', ask_options: ['Slate', 'Flint'], ...KIND }, w.sid))
+    const card = await vi.waitFor(async () => { const t = (await cardsOf(w)).find((x) => x.reportAsk && x.state === 'needs'); expect(t).toBeDefined(); return t! }, SOON), id = card.reportAsk!.id
+    const drawn = async () => { const t = await cardOf(w, card.id); return { state: t.state, saw: questionSaid(t.ask, (t.options ?? []).map((o) => o.label)) } }
+    const unread = (saw: string) => acksUnreadThere({ taskId: w.id, threadId: card.id, text: DECISION_ACK_TEXT, press: { ask: id, saw } })
+    await send(w, 'How heavy is the slate?', { threadId: card.id, ...boxWire({ re: (await cardOf(w, card.id)).messages.at(-1)?.at ?? 'opener' }) })
+    const idle = await drawn()
+    await updateSessionRecord(w.sid, { process_status: 'running', provider: 'sdk' } as never)
+    await vi.waitFor(async () => { await syncUserStatuses(new Set([w.id])); expect((await statusOf(w))?.state).toBe('working') }, SOON)
+    const busy = await drawn()
+    expect([idle.state, busy.state], 'the card asks him through both').toEqual(['needs', 'needs'])
+    expect(busy.saw, 'whole while a turn runs, cut in the status').not.toBe(idle.saw)
+    expect([await unread(idle.saw), await unread(busy.saw), await unread('Another question')]).toEqual([false, false, true])
+    await updateSessionRecord(w.sid, { process_status: 'stopped' } as never)
+    await vi.waitFor(async () => { await syncUserStatuses(new Set([w.id])); expect((await statusOf(w))?.state).toBe('needs') }, SOON)
+    expect([await unread(idle.saw), await unread(busy.saw), await unread('Another question')]).toEqual([false, false, true])
+  })
+
+  const LONG = `Which path do we lay to the gate?  It runs past the pond,\n\nthen **along** the <b>old</b> wall. ${'The stones have to carry the cart in the wet months. '.repeat(12)}`
+  const PICKS = ['Round  stones', '**Flat** slabs', 'Gravel <i>and</i> edging', 'Bark, for now', `Brick, ${'laid by hand, '.repeat(6)}later`.slice(0, 80)]
+  it.each([
+    ['its card\'s own question', async (w: Node, d: Decision) => { const id = await openCard(w, 'The path'); went(await cardAsks(w, id, d)); return id }],
+    ['its status\'s question', async (w: Node, d: Decision) => {
+      went(await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: d.ask, ask_more: REPLY, ask_kind: 'single', ask_options: d.picks, ...KIND }, w.sid))
+      return vi.waitFor(async () => { const t = (await cardsOf(w)).find((x) => x.reportAsk); expect(t).toBeDefined(); return t!.id }, SOON)
+    }],
+  ])('his Acknowledge of %s in the words the read serves is never refused, however long or marked up they are', async (_name, put) => {
+    const w = await node('The path'), id = await (put as (w: Node, d: Decision) => Promise<string>)(w, { ask: LONG.slice(0, 300).trim(), picks: PICKS })
+    const { ask, saw } = await served(w, id)
+    went(await call('POST', `/api/v1/sessions/${w.sid}/messages`, { text: DECISION_ACK_TEXT, messageId: `qm-path-${w.id}`, threadId: id, ...pressWire({ ask, saw }) }))
+    await vi.waitFor(async () => expect((await seen(w, id)).state).not.toBe('needs'), SOON)
   })
 })

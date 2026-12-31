@@ -170,21 +170,27 @@ export function boxOfWire(x: BoxWireIn): BoxRef | undefined {
  * still drew the question before sent "Oak", and it was stored as his answer to the one that had taken its place). On the wire
  * `threadAsk` and `threadPick`, beside `threadId`; a hop that drops them leaves the words, read as an older page's are.
  * `drewTo` as a box's (BoxRef), in the same field of the wire.
+ * `saw` (`threadSaw`), with his Acknowledge: the question as his card drew it (questionSaid). The node may ask it in other words
+ * under the same id while the press waits or travels, and a question he never read is not his to close (held-send.ts
+ * acksUnreadThere). A client that says none is judged by its own look before it sends, and by nothing here.
  * With no `threadId`, `threadAsk` names a thing a task's close left him, by the id of its box (sessions/hold-box.ts); every hop
  * carries it on (holdWire), and one that drops it leaves that thing waiting for him, answered or not.
  */
-export interface PressRef { ask: string; pick?: string; drewTo?: string }
-export interface PressWire { threadAsk?: string; threadPick?: string; threadDrewTo?: string }
-export type PressWireIn = { threadAsk?: unknown; threadPick?: unknown; threadDrewTo?: unknown } | null | undefined;
-const LABEL_MAX = 400;
+export interface PressRef { ask: string; pick?: string; drewTo?: string; saw?: string }
+export interface PressWire { threadAsk?: string; threadPick?: string; threadDrewTo?: string; threadSaw?: string }
+export type PressWireIn = { threadAsk?: unknown; threadPick?: unknown; threadDrewTo?: unknown; threadSaw?: unknown } | null | undefined;
+const LABEL_MAX = 400, SAW_MAX = 2000;
+
+/** A question and its choices as one text, to tell whether two are the same. Pure. */
+export const questionSaid = (ask: string | undefined, options: readonly string[]): string => [ask ?? '', ...options].map((s) => s.replace(/\s+/g, ' ').trim()).join('\n').slice(0, SAW_MAX);
 
 /** A press as sent, or none: an id with no space in it, and a label. Anything else is ignored, never refused. Pure. */
-export function pressRefOf(ask: unknown, pick?: unknown, drewTo?: unknown): PressRef | undefined {
+export function pressRefOf(ask: unknown, pick?: unknown, drewTo?: unknown, saw?: unknown): PressRef | undefined {
   if (typeof ask !== 'string' || !/^\S{1,200}$/.test(ask)) return undefined;
-  return { ask, ...(typeof pick === 'string' && pick.trim() && pick.length <= LABEL_MAX ? { pick } : {}), ...drewToOf(drewTo) };
+  return { ask, ...(typeof pick === 'string' && pick.trim() && pick.length <= LABEL_MAX ? { pick } : {}), ...drewToOf(drewTo), ...(typeof saw === 'string' && saw.trim() && saw.length <= SAW_MAX ? { saw } : {}) };
 }
-export const pressWire = (p: PressRef | undefined): PressWire => (p ? { threadAsk: p.ask, ...(p.pick !== undefined ? { threadPick: p.pick } : {}), ...(p.drewTo ? { threadDrewTo: p.drewTo } : {}) } : {});
-export const pressOfWire = (x: PressWireIn): PressRef | undefined => (x ? pressRefOf(x.threadAsk, x.threadPick, x.threadDrewTo) : undefined);
+export const pressWire = (p: PressRef | undefined): PressWire => (p ? { threadAsk: p.ask, ...(p.pick !== undefined ? { threadPick: p.pick } : {}), ...(p.drewTo ? { threadDrewTo: p.drewTo } : {}), ...(p.saw ? { threadSaw: p.saw } : {}) } : {});
+export const pressOfWire = (x: PressWireIn): PressRef | undefined => (x ? pressRefOf(x.threadAsk, x.threadPick, x.threadDrewTo, x.threadSaw) : undefined);
 /** All a Follow up says beside its thread, box and press, from one frame or record onto the next. Pure. */
 export const followUpWire = (x: BoxWireIn & PressWireIn): BoxWire & PressWire => ({ ...boxWire(boxOfWire(x)), ...pressWire(pressOfWire(x)) });
 /** What a send that names no thread says: the thing a close left him whose box it was typed in, from one frame or record onto the next ({} for the chat). Pure. */
@@ -210,3 +216,7 @@ export function threadBoxOf(x: BoxWireIn & PressWireIn): { threadBox?: BoxRef; t
 
 /** What his page shows for a late answer to a question its card asks no more (held-press.ts), after "Not sent: ", as every refusal a card's box prints (thread-follow-up-send.ts SAYS_WHY). English UI text. */
 export const QUESTION_CHANGED = 'Not sent: this asks you something else now. Walnut was away when you answered.';
+/** The same for his Acknowledge of a question asked in other words since (held-send.ts acksUnreadThere). */
+export const QUESTION_REWORDED = 'Not sent: this asks you something else now.';
+/** Either of the two: refused before it was sent, so nothing of it stands. Pure. */
+export const asksElseNow = (said: string | undefined): said is string => said === QUESTION_CHANGED || said === QUESTION_REWORDED;

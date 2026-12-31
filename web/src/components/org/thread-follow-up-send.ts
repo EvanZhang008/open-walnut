@@ -12,7 +12,7 @@ import { replyOnOrgThread } from '@/api/org-threads';
 import type { SessionSendOptions } from '@/hooks/useSessionSend';
 import { log } from '@/utils/log';
 import { SERVER_UPDATING, serverSaid, THREAD_BOX_BELOW_CAP, THREAD_BOX_CAP } from '@/utils/server-sends';
-import { QUESTION_CHANGED, type PressRef } from '../../../../src/core/org/box-ref';
+import { asksElseNow, type PressRef } from '../../../../src/core/org/box-ref';
 import type { AckSeen } from './thread-left';
 import { randomId } from '@/utils/random-id';
 
@@ -81,7 +81,7 @@ export async function replyBelow(to: { viewer: string; owner: string; threadId: 
     return back;
   } catch (err) {
     log.warn('org-threads', 'reply below not sent', { taskId: to.viewer, threadId: to.threadId, owner: to.owner, error: err instanceof Error ? err.message : String(err) });
-    if (err instanceof Error && (err.message === QUESTION_CHANGED || err.message === SERVER_UPDATING)) throw new FollowUpRefused(err.message);
+    if (err instanceof Error && (asksElseNow(err.message) || err.message === SERVER_UPDATING)) throw new FollowUpRefused(err.message);
     throw new FollowUpRefused(images?.length ? 'Not sent. Your words and pictures are still here.' : 'Not sent. Your words are still here.');
   }
 }

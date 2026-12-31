@@ -25,7 +25,7 @@ import { onKept, sendSessionMessage, type SendAck } from '@/api/session-send';
 import { dictationField } from '@/utils/dictation-takes';
 import { applyLateKept, composerSendError, shownSendError, type SendErrorState } from '@/components/sessions/send-acceptance';
 import { parseNotSignedIn } from '../../../src/core/agents/engine-sign-in-words';
-import { boxWire, pressWire, QUESTION_CHANGED, seenWire, type PressRef } from '../../../src/core/org/box-ref';
+import { asksElseNow, boxWire, pressWire, seenWire, type PressRef } from '../../../src/core/org/box-ref';
 import { SERVER_UPDATING } from '@/utils/server-sends';
 import { dueForAutoRetry, expiredAutoRetry, nextAutoRetryExpiry, sameWaitingSend, waitsForConnectionAfter } from './send-auto-retry';
 import { clientBudgets, eventStart, type BudgetMeasure } from '@/utils/client-budgets';
@@ -639,7 +639,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       const err = e as Error;
       // Refused before it was sent (an answer to a question the card asks no more, a server that takes no box yet): the words are in
       // their box again, and no bubble offers to send them without the question or the box they were for.
-      if (err.message === QUESTION_CHANGED || err.message === SERVER_UPDATING) {
+      if (asksElseNow(err.message) || err.message === SERVER_UPDATING) {
         setOptimisticMsgs((prev) => prev.filter((m) => m.queueId !== tempId));
         chatRow({ kind: 'gone', clientId: tempId });
         opts?.onRefused?.(err.message);

@@ -137,7 +137,7 @@ function askOfReport(r: StatusReport | null | undefined, d: { id: string; ask: s
  * as one that was out of it before (2026-12-27: Threads were turned off on the task above, the task below read Needs you, and
  * its question had no card anywhere). Pure.
  */
-function askHereOf(task: AskingTask | null | undefined): TaskAsk | null {
+export function askHereOf(task: AskingTask | null | undefined): TaskAsk | null {
   const r = task?.status_report, own = reportAskOf(r);
   return own ?? (task?.user_status && !task.user_status.sameAsk ? askOfReport(r, reportQuestion(r)) : null);
 }

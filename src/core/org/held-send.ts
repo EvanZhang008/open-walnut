@@ -4,17 +4,60 @@
  */
 import { answerFollowUp } from './follow-up-answer.js';
 import { answersAnother } from './held-press.js';
+import { isDecisionAck } from './decision-ack.js';
 import { holdsChoice } from './choice-thread-model.js';
 import { keepsItem } from './kept-served.js';
 import { holdsLetter } from './letter-thread-model.js';
+import { askHereOf, withHeldAsk } from './thread-report-ask.js';
 import { readThreads, threadHolder } from './threads-store.js';
-import type { PressRef } from './box-ref.js';
+import { questionSaid, type PressRef } from './box-ref.js';
+import { askFormFrom } from '../user-status.js';
+import type { OrgThread } from './threads-model.js';
+import type { Task } from '../types.js';
 
 export async function lateSendAnswersAnother(send: { taskId: string; threadId: string; text: string; person: boolean; clientId: string; at: string; press?: PressRef }): Promise<boolean> {
   const { taskId, threadId, text, person, clientId } = send;
   const thread = (await readThreads(taskId)).threads.find((t) => t.id === threadId);
   if (!thread || !answersAnother(thread, send.at, text, send.press)) return false;
   return !(await answerFollowUp({ taskId, text, person, threadId, clientId, confirmOnly: true }));
+}
+
+const wordsOf = (ask: string | undefined, options: ReadonlyArray<{ label: string }> | undefined): string => questionSaid(ask, (options ?? []).map((o) => o.label));
+
+/**
+ * The question `id` of the card `t` (as he reads it) in the words that ask it now: a card's own; for its task's question, the
+ * ones the card shows and its report's, both as the status words them (askFormFrom, a long one cut) and as the report does, for
+ * the card changes from the one to the other as a turn starts or ends. Never the place a card keeps for such a question: it has
+ * the words of the day it was put there. None: nothing says it now, so nothing tells it was reworded. Pure.
+ */
+function askedNow(task: Task | undefined, t: OrgThread & { heldAsk?: { id: string } }, id: string): string[] {
+  const drawn = t.state === 'needs' && (t.askId === id || t.heldAsk?.id === id) ? [wordsOf(t.ask, t.options)] : [];
+  if (drawn.length && !t.heldAsk) return drawn;
+  const r = task?.status_report, place = t.reportAsk?.id;
+  if (!(place === id || drawn.length) || r?.state !== 'needs' || !r.ask || askHereOf(task)?.id !== place) return drawn;
+  const form = askFormFrom(r.ask, r.ask_kind, r.ask_options, r.ask_more);
+  return [...drawn, wordsOf(form.summary, form.options), wordsOf(r.ask, r.ask_options)];
+}
+
+/**
+ * His Acknowledge is of a question the thread asks in other words now than his card drew (box-ref.ts PressRef.saw): the doors
+ * that can answer him refuse it, and one that cannot files none of it (thread-capture.ts ackedNothing). `key`: the send's own
+ * id; one filed already stands, for its receipt was lost on the way.
+ */
+export async function acksUnreadThere(send: { taskId: string | undefined; threadId: string | undefined; text: string; press: PressRef | undefined; key?: string | undefined }): Promise<boolean> {
+  const { taskId, threadId, text, press, key } = send;
+  if (!taskId || !threadId || press?.saw === undefined || !isDecisionAck(text)) return false;
+  const { getTask } = await import('../task-manager.js');
+  const read = async (id: string) => {
+    const task = await getTask(id).catch(() => undefined);
+    const t = withHeldAsk(task, (await readThreads(id)).threads).find((x) => x.id === threadId && !x.movedTo);
+    return t && { task, t };
+  };
+  const below = async () => { const at = await (await import('./thread-popup.js')).elsewhereThread(taskId, threadId).catch(() => null); return at ? read(at.node) : undefined; };
+  const at = (await read(taskId)) ?? (await below());
+  if (!at || (key && at.t.messages.some((m) => m.key === key))) return false;
+  const now = askedNow(at.task, at.t, press.ask);
+  return now.length > 0 && !now.includes(press.saw);
 }
 
 /** For how long after its start this server waits for a host's link before it answers for that host: the page's socket is back first. */

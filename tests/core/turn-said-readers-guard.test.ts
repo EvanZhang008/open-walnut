@@ -45,7 +45,7 @@ const QUESTION: Record<string, readonly string[]> = {
     'core/sessions/standing-pointer.ts', 'core/sessions/letter-pointer.ts', 'core/sessions/letter-answered.ts', 'core/sessions/matter-news.ts', 'core/sessions/decision-twins.ts',
   ],
   'the question\'s card': [
-    'core/org/ask-threads.ts', 'core/org/card-decision.ts', 'core/org/held-through-box.ts', 'core/org/reply-card-decision.ts', 'core/org/thread-ack-outcome.ts',
+    'core/org/ask-threads.ts', 'core/org/card-decision.ts', 'core/org/held-send.ts', 'core/org/held-through-box.ts', 'core/org/reply-card-decision.ts', 'core/org/thread-ack-outcome.ts',
     'core/org/thread-popup.ts', 'core/org/thread-report-ask.ts', 'core/org/thread-settle.ts', 'core/org/thread-subject-pairs.ts', 'core/org/thread-task-ask.ts',
     'core/sessions/card-answered.ts', 'core/sessions/card-end.ts', 'web/routes/org-threads-v1.ts',
   ],

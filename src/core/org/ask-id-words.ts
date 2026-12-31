@@ -226,6 +226,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-requests-write.ts#newestAsk': { how: 'own', why: 'the newest asking on the same card of the question his pick, or its place, names' },
   'src/core/org/thread-requests-write.ts#fileHeldAsk': { how: 'own', why: 'whether a reply of the same card already keeps the question its place names' },
   'src/core/org/thread-requests-write.ts#placedElsewhere': { how: 'own', why: 'whether the card itself holds the id of the question its place named, which his words ended there' },
+  'src/core/org/held-send.ts#askedNow': { how: 'own', why: 'the question his Acknowledge names on the one card he pressed on, to read the words it is asked in now' },
   'src/core/org/pressed-question.ts#questionsOf': { how: 'own', why: 'the questions of the one card he pressed on, to find the one his page named' },
   'src/core/org/same-question.ts#namesAnother': { how: 'own', why: 'whether his message names another question of the same card than this one' },
   'src/core/org/thread-pressed.ts#pressOf': { how: 'own', why: 'the question his filed message names on the same card, for the words that tell its press' },

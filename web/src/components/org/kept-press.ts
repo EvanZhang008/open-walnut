@@ -12,7 +12,7 @@ import { draftKeysWith, draftSentBack, markDraftSent, readDraft, settleSentDraft
 import { KEPT_ATTACHMENTS_PREFIX } from '@/utils/kept-attachments-key';
 import type { OrgThreadSkip } from '@/api/org-threads';
 import { log } from '@/utils/log';
-import { QUESTION_CHANGED } from '../../../../src/core/org/box-ref';
+import { asksElseNow, QUESTION_CHANGED } from '../../../../src/core/org/box-ref';
 import { readNothing } from './org-threads-state';
 import { failureWords, LATE_WORDS, type WriteFailure } from './thread-write-failure';
 
@@ -62,7 +62,7 @@ function lateWords(w: KeptWrite, err: unknown): string {
   // Which of his picks it was: the question he picked it on is gone from the card.
   const pick = w.body?.threadPick;
   if (typeof pick === 'string' && pick && (err instanceof Error && err.message === QUESTION_CHANGED)) return `Not sent: you picked "${pick}" while Walnut was away, and this asks you something else now.`;
-  if (err instanceof Error && (err.message === QUESTION_CHANGED || err.message === LATE_WORDS)) return err.message;
+  if (err instanceof Error && (asksElseNow(err.message) || err.message === LATE_WORDS)) return err.message;
   if (err instanceof ApiError && errorBodyCode(err.body) === 'thread_changed') return LATE_WORDS;
   return failureWords(err);
 }

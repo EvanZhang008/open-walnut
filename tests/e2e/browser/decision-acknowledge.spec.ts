@@ -9,7 +9,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PROD } from './thread-leave-stay-helpers'
-import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { nodeSays, removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -18,9 +18,10 @@ const SERVER_ON = Object.fromEntries(['threads_kept_by_walnut', 'threads_card_st
 const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response', 'threads_answer_before_ask', 'threads_ack_clear', 'threads_ack_every_card']
 const SIZES = [[1568, 995, ''], [390, 844, ''], [1568, 995, 'light'], [390, 844, 'light']] as const
 const WAYS = ['alone', 'two'] as const
-type Way = (typeof WAYS)[number]
+const CARDS = [...WAYS, 'reworded'] as const
+type Way = (typeof CARDS)[number]
 const now = Date.now(), at = (min: number) => new Date(now - min * 60_000).toISOString()
-const idOf = (s: number, way: Way) => `th-0000d8${s}${WAYS.indexOf(way)}00`
+const idOf = (s: number, way: Way) => `th-0000d8${s}${CARDS.indexOf(way)}00`
 const rp = (s: number, way: Way, n: number) => `rp-${idOf(s, way).slice(3)}${n}`
 const UPDATE = 'Nine poles stand and the string is on.'
 const OLDER = ['Reed', 'Willow'], NEWER = ['The tin one', 'The long one']
@@ -28,7 +29,7 @@ const OLDER = ['Reed', 'Willow'], NEWER = ['The tin one', 'The long one']
 const PRESS = 'closed it without choosing'
 
 const cardOf = (s: number, way: Way) => {
-  const id = idOf(s, way), q = (what: string) => `${what}, bed ${s}${WAYS.indexOf(way)}?`
+  const id = idOf(s, way), q = (what: string) => `${what}, bed ${s}${CARDS.indexOf(way)}?`
   const said = (n: number, min: number, over: object) => ({ id: rp(s, way, n), name: `A${n}`, at: at(min), filedAt: at(min), placed: true, kind: 'answer', from: 'answer', ...over })
   const asks = (n: number, min: number, ask: string, options: string[], over: object = {}) => said(n, min, { kind: 'ask', from: 'ask', text: `About it: ${ask}`, ask, askId: `ak-${id.slice(3)}${n}`, options, ...over })
   return {
@@ -65,7 +66,7 @@ test.beforeAll(async ({ request }) => {
     made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Set the poles', project, source: 'local' })).task.id)
     const task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
     made.push(task)
-    writeLeadThreads(walnutHome, task, WAYS.map((way) => cardOf(s, way)))
+    writeLeadThreads(walnutHome, task, CARDS.map((way) => cardOf(s, way)))
     leads.set(s, { task, sid: await startNode(request, task) })
     await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
   }
@@ -185,4 +186,33 @@ for (const [s, [w, h, look]] of SIZES.entries()) for (const way of WAYS) test(`a
   await expect(pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"] [data-testid="org-answer-option"]:enabled`)).toHaveCount(0)
   await expect(pane).not.toContainText(PRESS)
   await shot(page, `${w}${look}-${way}-5-reloaded`)
+})
+
+for (const [s, [w, h, look]] of SIZES.entries()) test(`a decision its node asks in other words while his Acknowledge waits is left with him, ${w}${look && ' on the lighter card'}`, async ({ page, request }) => {
+  test.setTimeout(120_000)
+  const { task, sid } = leads.get(s)!, id = idOf(s, 'reworded')
+  await page.setViewportSize({ width: w, height: h })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, look ? [...PAGE_ON, 'threads_light_card'] : PAGE_ON, look ? [] : ['threads_light_card'])
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+  const card = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`), key = card.getByTestId('org-thread-decision-ack')
+  await pane.getByTestId('org-threads-view-list').click()
+  const read = async () => ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads: Array<{ id: string; state: string; ask?: string; askId?: string }> }).threads.find((t) => t.id === id)!
+  const before = await read(), ask = 'Which can waters it, now that the tin one leaks?'
+  await key.click()
+  await expect(card.getByText('Acknowledged', { exact: true }).filter({ visible: true }).first()).toBeVisible()
+  await nodeSays(request, task, id, { state: 'needs', decision: 'same', ask, reply: 'The tin one leaks since the frost.', options: [{ label: 'The long one' }, { label: 'A new one' }], user_kind: 'user_own', user_kind_why: 'Only the user knows what he likes there' })
+  expect(await read(), 'the same question by its id').toMatchObject({ state: 'needs', ask, askId: before.askId })
+  // Its ten seconds over, nothing of it is closed, and the card says why.
+  await expect(card.getByTestId('org-thread-ask-failed')).toHaveText('Not sent: this asks you something else now.', { timeout: 30_000 })
+  // The lighter card moves nothing under his eyes: what came is behind its own line, which says there is one to decide.
+  if (look) await card.getByRole('button', { name: '1 new, to decide' }).click()
+  await expect(card.getByTestId('org-answer-option').filter({ hasText: 'A new one' })).toBeEnabled()
+  expect(await read()).toMatchObject({ state: 'needs', ask })
+  await shot(page, `${w}${look}-reworded-1-asks`)
+  // Read now, it closes as any other.
+  await key.last().click()
+  await expect.poll(async () => (await read()).state, { timeout: 40_000 }).toBe('answered')
 })
