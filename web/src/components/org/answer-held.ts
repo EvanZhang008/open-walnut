@@ -21,7 +21,7 @@ const LOOK_MS = 500;
 /** `now` asks another question first, and the one `was` asks still waits beside it. Pure. */
 export function asksOther(was: OrgThread, now: OrgThread): boolean {
   const his = asAsked(was);
-  return his.state === 'needs' && !!his.askId && asAsked(now).askId !== his.askId && besideBox(now, true).some(({ r }) => r.askId === his.askId);
+  return !!his.askId && asAsked(now).askId !== his.askId && besideBox(now, true).some(({ r }) => r.askId === his.askId);
 }
 
 /** `rows`, each one he answers (`answers`, asked of the row as last drawn) as it was drawn while its question waits beside another. `rows` itself with none. Pure. */
