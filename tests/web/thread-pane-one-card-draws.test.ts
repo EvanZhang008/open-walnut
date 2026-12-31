@@ -129,6 +129,26 @@ describe('the ways an update arrives are enumerated from the hook', () => {
   })
 })
 
+/** Two questions of his on one thread, the queue of its session, and the words that session writes. */
+const asks = (() => {
+  const A = 'th-garden0007', SID = 'sess-garden-1', FIRST = 'tm-garden-q1', SECOND = 'tm-garden-q2'
+  const queue = (...ids: string[]) => emit('org-threads:queued', { taskId: NODE, queued: ids.length ? { [A]: { [SID]: ids } } : {} })
+  /** Two questions of his on thread A with no answer yet, the pane at rest beside the stream of its session, on `panes` surfaces. */
+  async function mountAsked(panes = 1) {
+    const { CardStreamContext, LiveStore } = await import('../../web/src/components/org/card-stream')
+    const ask = (id: string, minute: number, text: string) => ({ id, at: at(minute), text, via: 'chat' })
+    api.list = (api.list as OrgThread[]).map((t) => (t.id === A ? { ...t, state: 'working', messages: [ask(FIRST, 9, 'How deep is the mulch?'), ask(SECOND, 8, 'And the path beside it?')] } as OrgThread : t))
+    const store = new LiveStore(), stream = { sid: SID, store }
+    await act(async () => { rig.root!.render(createElement(CardStreamContext.Provider, { value: stream }, ...Array.from({ length: panes }, (_, key) => createElement('div', { key, 'data-pane': key }, createElement(Pane))))) })
+    await atRest()
+    const write = (words: string) => act(async () => { store.put(new Map([[A, { thread: A, words, writing: true }]])) })
+    return { write, begin: () => store.begin(Date.now()) }
+  }
+  /** The entries of A that hold the words being written, by the message each is of. */
+  const wordsAt = (pane = 0) => [...rig.host.querySelectorAll(`[data-pane="${pane}"] [data-thread-id="${A}"] [data-testid="org-thread-live"]`)].map((w) => w.closest('[data-testid="org-thread-entry"]')?.getAttribute('data-entry') ?? 'no entry')
+  return { A, SID, FIRST, SECOND, queue, mountAsked, wordsAt }
+})()
+
 for (const [label, set] of SWITCHES) {
   describe(`one thread's update draws only its card (${label})`, () => {
     beforeEach(() => set())
@@ -264,21 +284,7 @@ for (const [label, set] of SWITCHES) {
     })
 
     describe('his messages in the session\'s queue (org-threads:queued)', () => {
-      const A = 'th-garden0007', SID = 'sess-garden-1', FIRST = 'tm-garden-q1', SECOND = 'tm-garden-q2'
-      const queue = (...ids: string[]) => emit('org-threads:queued', { taskId: NODE, queued: ids.length ? { [A]: { [SID]: ids } } : {} })
-      /** Two questions of his on thread A with no answer yet, the pane at rest beside the stream of its session. */
-      async function mountAsked() {
-        const { CardStreamContext, LiveStore } = await import('../../web/src/components/org/card-stream')
-        const ask = (id: string, minute: number, text: string) => ({ id, at: at(minute), text, via: 'chat' })
-        api.list = (api.list as OrgThread[]).map((t) => (t.id === A ? { ...t, state: 'working', messages: [ask(FIRST, 9, 'How deep is the mulch?'), ask(SECOND, 8, 'And the path beside it?')] } as OrgThread : t))
-        const store = new LiveStore(), stream = { sid: SID, store }
-        await act(async () => { rig.root!.render(createElement(CardStreamContext.Provider, { value: stream }, createElement(Pane))) })
-        await atRest()
-        const write = (words: string) => act(async () => { store.put(new Map([[A, { thread: A, words, writing: true }]])) })
-        return { write, begin: () => store.begin(Date.now()) }
-      }
-      /** The entries of A that hold the words being written, by the message each is of. */
-      const wordsAt = () => [...cardOf(A).querySelectorAll('[data-testid="org-thread-live"]')].map((w) => w.closest('[data-testid="org-thread-entry"]')?.getAttribute('data-entry') ?? 'no entry')
+      const { A, SID, FIRST, SECOND, queue, mountAsked, wordsAt } = asks
 
       it('nothing being written: a message that joins the queue and leaves it draws nothing, and neither does the read after it', async () => {
         await mountAsked()
@@ -299,25 +305,52 @@ for (const [label, set] of SWITCHES) {
       })
 
       // Words are written on a card only where the reply is the card (threads_reply_is_card), which is off as the switches ship.
-      it.runIf(label === 'every experiment on')('words being written stand in the box of the message the turn answers, and move with the queue, in that card alone', async () => {
-        const { write, begin } = await mountAsked()
+      it.runIf(label === 'every experiment on')('words being written stand in the box of the message the turn answers, and move with the queue, in that card alone, on every surface', async () => {
+        const { write, begin } = await mountAsked(2)
         // The queue moved while nothing was written: the first words already know it.
         await queue(SECOND)
         begin()
         await write('Five centimetres')
         await atRest()
-        const boxed = wordsAt()
-        expect(boxed).toEqual([FIRST])
+        expect([wordsAt(0), wordsAt(1)]).toEqual([[FIRST], [FIRST]])
         cardsDrawn()
         await queue(FIRST)
-        expect(wordsAt(), 'at once, with no read').toEqual([SECOND])
+        expect([wordsAt(0), wordsAt(1)], 'at once, with no read').toEqual([[SECOND], [SECOND]])
         expect(cardsDrawn()).toEqual([A])
         // The same list again moves nothing.
         await queue(FIRST)
         expect(cardsDrawn()).toEqual([])
         await queue(SECOND)
-        expect(wordsAt()).toEqual([FIRST])
+        expect([wordsAt(0), wordsAt(1)]).toEqual([[FIRST], [FIRST]])
       })
+    })
+
+    it.runIf(label === 'every experiment on')('his Acknowledge still out as the queue empties and the first answer is stored: the words being written stay in the box they are in', async () => {
+      const { A, FIRST, SECOND, queue, wordsAt } = asks
+      const { write, begin } = await asks.mountAsked()
+      let answer!: () => void
+      await queue(SECOND)
+      begin()
+      await write('Five centimetres')
+      await atRest()
+      expect(wordsAt()).toEqual([FIRST])
+      api.patchOut = new Promise<void>((r) => { answer = r })
+      const ack = [...cardOf(A).querySelectorAll('button[data-testid]')].find((b) => /ack/i.test(b.getAttribute('data-testid')!) && !/undo/i.test(b.getAttribute('data-testid')!))
+      expect(ack, 'the update has an Acknowledge').toBeTruthy()
+      const asked = api.patches.length
+      await fire(ack!, 'click')
+      await atRest(20, 3)
+      expect(api.patches.length - asked, 'the press is out').toBe(1)
+      expect(wordsAt()).toEqual([FIRST])
+      await queue()
+      expect(wordsAt(), 'the queue emptied').toEqual([FIRST])
+      api.list = (api.list as OrgThread[]).map((t) => (t.id === A ? { ...t, messages: t.messages.map((m) => (m.id === FIRST ? { ...m, answer: { text: 'Five.', at: at(5), part: true } } : m)) } as OrgThread : t))
+      await emit('org-threads:changed', { taskId: NODE })
+      await atRest(20, 3)
+      expect(wordsAt(), 'its answer is stored').toEqual([FIRST])
+      answer()
+      await atRest()
+      expect(wordsAt(), 'the press answered').toEqual([FIRST])
     })
 
     it('a pushed change shows on its card at once', async () => {

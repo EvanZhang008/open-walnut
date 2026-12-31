@@ -33,6 +33,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { useCardStreamSession, useLiveForKey } from './card-stream';
 import { inTurn, keptMarkOf, keptStep } from './thread-fold-default';
 import { useSessionRunning } from './thread-fold';
+import type { AckStays } from './ack-stay';
 import { onClearAll } from './ack-stay-release';
 import { greysTillHeLeaves } from './fold-as-he-leaves';
 import { useLetGoOnInput } from './let-go-input';
@@ -107,10 +108,10 @@ const samePast = (a: Past, b: Past): boolean => a === b || (a.size === b.size &&
  * drawn before the news, till the next input lets it go (useAckStay.tsx letPlacesGo): else the
  * answer to a reply would take the card from Needs you to the end of the list, far out of view.
  * `shown`: the groups open on the page. A card in a folded one is not in view, so no turn holds it there: one that
- * comes to need the user goes to Needs you at once.
+ * comes to need the user goes to Needs you at once. `greyed`: the list's set, for a press still out (useLiveForKey).
  */
-export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly OrgThread[] | null, placed: ReadonlySet<string> = NO_IDS, back: ReadonlySet<string> = NO_IDS, shown?: ReadonlySet<ThreadGroup>): Groups<OrgThread> | null {
-  const liveKey = useLiveForKey(all);
+export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly OrgThread[] | null, placed: ReadonlySet<string> = NO_IDS, back: ReadonlySet<string> = NO_IDS, shown?: ReadonlySet<ThreadGroup>, greyed?: AckStays): Groups<OrgThread> | null {
+  const liveKey = useLiveForKey(all, greyed);
   const sid = useCardStreamSession();
   const running = useSessionRunning(sid);
   const now = useMemo(() => {

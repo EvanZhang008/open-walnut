@@ -17,7 +17,10 @@ vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => unde
 vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => false, experimentalOn: () => false }))
 
-const { CardStreamContext, LiveStore, useLiftedLive, useLiveFor, useLiveSwapped, useLiveWords, useLiveWriting } = await import('../../web/src/components/org/card-stream')
+const { CardStreamContext, LiveStore, useLiftedLive, useLiveFor, useLiveForKey, useLiveSwapped, useLiveWords, useLiveWriting } = await import('../../web/src/components/org/card-stream')
+const { useLiveRowsThread } = await import('../../web/src/components/org/card-live-thread')
+const { useLiveShown } = await import('../../web/src/components/org/card-live-hold')
+const { hearQueued, resetQueuedForTest } = await import('../../web/src/components/org/queued-now')
 const { hearCardsRead, noteCardsRead, resetCardsReadForTest } = await import('../../web/src/components/org/cards-read')
 const { NO_STAYS, stayAcked, stayLastBox } = await import('../../web/src/components/org/ack-stay')
 const { undoAtOnce } = await import('../../web/src/components/org/ack-stay-place')
@@ -65,6 +68,7 @@ beforeEach(() => {
   root = createRoot(host)
   renders.cardA = 0; renders.cardB = 0; renders.wordsA = 0; renders.markA = 0
   resetCardsReadForTest()
+  resetQueuedForTest()
 })
 afterEach(async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }
@@ -233,6 +237,54 @@ describe('a stream redraws only the words being written', () => {
       await act(async () => { stays.set((h) => ({ ...h, m: NO_STAYS })) })
       expect(seen.filter((x) => x.startsWith('neither'))).toEqual([])
       expect(seen.at(-1)).toBe('answer, swapped')
+    })
+  }
+
+  // The queue's list is kept beside the rows too (queued-now.ts), so it is held at the press with the row: live, the words
+  // being written went from the message they answer to the next one, and back once the press was answered.
+  for (const [what, press] of [
+    ['his Acknowledge on its last box', (row: OrgThread) => stayLastBox(NO_STAYS, row, 'description', TURN)],
+    ['his Undo', (row: OrgThread) => { const was = stayAcked(NO_STAYS, row, TURN); return undoAtOnce(was, dropStay(was, row.id), row.id) }],
+  ] as const) {
+    it(`${what} still out as the queue empties and the first answer is stored: the words stay with the message they answer`, async () => {
+      const store = new LiveStore(), SID = 'sid-garden'
+      store.begin(TURN)
+      store.put(new Map([[A, { thread: A, words: 'Forty cm', writing: true }]]))
+      const ask = (id: string, minute: number, answer?: string) => ({ id, at: `2026-12-04T09:0${minute}:00.000Z`, text: 'How deep?', via: 'chat', ...(answer ? { answer: { text: answer, at: '2026-12-04T09:02:00.000Z', part: true } } : {}) })
+      const row = (answer?: string) => ({ ...thread(A), reply: 'The bed is dug.', replyAt: '2026-12-04T08:59:00.000Z', messages: [ask('tm-1', 0, answer), ask('tm-2', 1)] }) as unknown as OrgThread
+      const seen: string[] = [], keys: string[] = []
+      /** The messages the card's words are filed under, each time it draws. */
+      function Seen({ t }: { t: OrgThread }) {
+        const live = useLiveShown(t, useLiveFor(t), SID, undefined), rows = useLiveRowsThread(t, live, SID)
+        useLiveSwapped(t)
+        seen.push(rows ? rows.t.messages.filter((m, i) => m !== t.messages[i]).map((m) => m.id).join(' ') || 'none' : 'no words')
+        return null
+      }
+      const stays = staysModel({ key: 'garden', m: NO_STAYS })
+      let take: (t: OrgThread) => void = () => {}
+      const stream = { sid: SID, store }
+      function Cards({ drawn, m }: { drawn: OrgThread[]; m: typeof NO_STAYS }) {
+        keys.push(useLiveForKey(drawn, m))
+        return createElement(AckStaysStoreContext.Provider, { value: stays.cards }, createElement(Seen, { t: drawn[0]! }))
+      }
+      function List() {
+        const [t, setT] = useState(row())
+        take = setT
+        const { m } = useSyncExternalStore(stays.held.subscribe, stays.held.get)
+        return createElement(CardStreamContext.Provider, { value: stream }, createElement(Cards, { drawn: drawStays([t], m)!, m }))
+      }
+      hearQueued('task-garden', { [A]: { [SID]: ['tm-2'] } })
+      await act(async () => { root!.render(createElement(List)) })
+      expect(seen.at(-1)).toBe('tm-1')
+      await act(async () => { stays.set((h) => ({ ...h, m: press(row()) })) })
+      seen.length = 0
+      await act(async () => { hearQueued('task-garden', {}) })
+      await act(async () => { take(row('Forty cm')) })
+      expect(seen.filter((x) => x !== 'tm-1'), 'the press is still out').toEqual([])
+      expect(new Set(keys), 'the list goes on counting it as written').toEqual(new Set([A]))
+      // The server answers the press: the row and the list are the ones now, and the turn writes for the second.
+      await act(async () => { stays.set((h) => ({ ...h, m: NO_STAYS })) })
+      expect(seen.at(-1)).toBe('tm-2')
     })
   }
 

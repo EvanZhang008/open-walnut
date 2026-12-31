@@ -56,7 +56,7 @@ vi.mock('@/contexts/TasksContext', () => ({ useTaskStoreActions: () => null }))
 vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 
 const { useOrgThreads, resetOrgThreadsForTest, OWNER_READ_GAP_MS, ownerReadWait } = await import('../../web/src/components/org/useOrgThreads')
-const { onQueue } = await import('../../web/src/components/org/queued-now')
+const { hearQueued, onQueue, queuedOf } = await import('../../web/src/components/org/queued-now')
 const { liveAnswers } = await import('../../web/src/components/org/card-live-thread')
 
 const NODE = 'vp-node-1'
@@ -67,10 +67,10 @@ const thread = (title: string): OrgThread => ({
 
 let root: ReturnType<typeof createRoot> | undefined
 let surfaces: Array<ReturnType<typeof useOrgThreads>> = []
-/** A surface as it stands now: its rows with the queue's list on them, as the words being written read a row (queued-now.ts onQueue). */
+/** A surface as it stands now: its rows with the queue's list on them, as the words being written read a row (queued-now.ts onQueue). That each surface is told of a move is held where words are drawn (thread-pane-one-card-draws.test.ts). */
 function Surface({ i }: { i: number }) {
   const state = useOrgThreads(NODE, true)
-  surfaces[i] = { ...state, get threads() { return state.threads?.map((t) => onQueue(t)) ?? null } }
+  surfaces[i] = { ...state, get threads() { return state.threads?.map((t) => onQueue(t, queuedOf(t.id))) ?? null } }
   return null
 }
 /** The Org page's node, its chat's Threads pane and its top thread: three surfaces of one node. */
@@ -314,14 +314,14 @@ describe('every read of a node goes through the one scheduler', () => {
     // Driven above: open (mount), changed, reconnect, owner-changed (task:updated), write (update, heard).
     // failed goes the way write does (DROPS_IN_FLIGHT); snooze-ended is a timer of its own read.
     expect([...reasons].sort()).toEqual(['changed', 'failed', 'open', 'reconnect', 'snooze-ended', 'write'])
-    // org-threads:queued is no read (driven below): it lays its list over the threads held.
+    // org-threads:queued is no read (driven below): its list is kept beside the rows (queued-now.ts).
     expect([...events].sort()).toEqual(['_ws:reconnected', 'org-threads:changed', 'org-threads:queued', 'task:completed', 'task:deleted', 'task:updated'])
     // An owner change never reads by itself: it goes through the node-wide, throttled timer.
     expect(src).not.toMatch(/load\('owner-changed'\)/)
   })
 })
 
-describe('the live card\'s queue list (org-threads:queued) is laid over the threads held, with no read', () => {
+describe('the live card\'s queue list (org-threads:queued) stands at once, with no read', () => {
   const SID = 'session-bakery-1'
   /** His two questions on the thread, neither answered yet; `queued` as the server's read gives it. */
   const asked = (queued?: Record<string, string[]>): OrgThread => ({
@@ -371,6 +371,30 @@ describe('the live card\'s queue list (org-threads:queued) is laid over the thre
     expect(picked()).toBe('tm-q2')
     await emit('org-threads:queued', { taskId: NODE, queued: { 'th-a1b2c3': { [SID]: ['tm-q2'] } } })
     expect(picked()).toBe('tm-q1')
+  })
+
+  it('a thread that moved here from another node keeps nothing of the list that node said, from this node\'s first read of it', async () => {
+    hearQueued('its-node-before', { 'th-a1b2c3': { [SID]: ['tm-q2'] }, 'th-below': { [SID]: ['tm-b1'] } })
+    await mount()
+    // Another thread stands here as one of a task below: its own node's list stays.
+    await answer([asked(), { ...thread('Ovens'), id: 'th-below', owner: { task_id: 'its-node-before' } } as unknown as OrgThread])
+    expect(surfaces[0].threads?.[0]?.queued).toBeUndefined()
+    expect(picked()).toBe('tm-q2')
+    expect(queuedOf('th-below')).toEqual({ [SID]: ['tm-b1'] })
+    // The node before says its list again: it holds the thread no more.
+    hearQueued('its-node-before', {})
+    await emit('org-threads:queued', { taskId: NODE, queued: { 'th-a1b2c3': { [SID]: ['tm-q2'] } } })
+    hearQueued('its-node-before', {})
+    expect(picked(), 'this node\'s list is not the other node\'s to end').toBe('tm-q1')
+  })
+
+  it('and so when this node\'s own list was told while that first read was on its way', async () => {
+    hearQueued('its-node-before', { 'th-a1b2c3': { [SID]: ['tm-q2'] } })
+    await mount()
+    await emit('org-threads:queued', { taskId: NODE, queued: {} })
+    await answer([asked()])
+    expect(surfaces[0].threads?.[0]?.queued).toBeUndefined()
+    expect(picked()).toBe('tm-q2')
   })
 
   it('with no list (an older server: no field, no event) the older rule holds: the newest with no answer', async () => {

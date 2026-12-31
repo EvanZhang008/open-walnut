@@ -11,8 +11,8 @@
  *                                   `queued: { <session id>: [message id, ...] }` (queuedOnThreads)
  *   org-threads:queued              the node's whole list, emitted only when it changed (startTurnQueued),
  *                                   or after a read served a list the pages were not told (queuedServed),
- *                                   which the page lays over its threads; heard by the live card alone
- *   the web                         card-stream-model.ts answeredByLive skips those messages
+ *                                   which the page keeps beside its rows for the words being written (web queued-now.ts)
+ *   the web                         card-live-thread.ts liveAnswers skips those messages
  *
  * A message is listed when it certainly waits in the session's queue, or when he took its row out
  * of the queue (deleted, cancelled: no turn answers it). Unsure is not listed (review 1206 livebox

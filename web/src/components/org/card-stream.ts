@@ -44,9 +44,10 @@ import { useExperimentalFlags } from '@/hooks/useExperimental';
 import { serverNow } from '@/hooks/useHostStatus';
 import { pageNow } from './page-clock';
 import type { OrgThread } from '@/api/org-threads';
-import { useAckStaysOf } from './ack-stay-store';
+import type { AckStays } from './ack-stay';
+import { pressOut, useAtPress } from './ack-stay-store';
 import { cardsReadOf, subscribeCardsRead } from './cards-read';
-import { onQueue, subscribeQueued, useOnQueue } from './queued-now';
+import { onQueue, queuedOf, subscribeQueued, useOnQueue, type Queued } from './queued-now';
 import { cardStreamIn, END_WAIT_MS, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, NONE, STREAM_READ_MS, storedTookOver, watchStep, type LiftState, type LiveCard, type LiveCards, type TurnWatch } from './card-stream-model';
 
 export type { LiveCard, LiveCards } from './card-stream-model';
@@ -137,12 +138,9 @@ export interface LiveFor { writing: boolean; at: string; seen: number; ends?: bo
  * at once, and the card showed neither till the press was answered).
  */
 function useCountRead(t: OrgThread, store: LiveStore | undefined, sid: string | undefined): number {
-  const out = useAckStaysOf((m) => { const s = m.stays.get(t.id); return !!s && (!!s.pending || !!s.undoOut); });
   // Read only while the thread has words; the count at the press is then the last one drawn, else the one now.
   const now = useSyncExternalStore(store?.subscribe ?? noSub, () => (cardOf(store, t) ? cardsReadOf(t, sid) : null));
-  const last = useRef<{ now: number | null; atPress: number | null }>({ now: null, atPress: null });
-  last.current = out ? { ...last.current, atPress: last.current.atPress ?? last.current.now ?? cardsReadOf(t, sid) } : { now, atPress: null };
-  return last.current.atPress ?? now ?? 0;
+  return useAtPress(t.id, now === null ? null : { v: now }, () => cardsReadOf(t, sid))?.v ?? 0;
 }
 
 /**
@@ -171,10 +169,10 @@ export function useLiveFor(t: OrgThread): LiveFor | null {
  */
 export function useLiveSwapped(t: OrgThread): boolean {
   const { store, sid } = useContext(CardStreamContext);
-  const read = useCountRead(t, store, sid);
+  const read = useCountRead(t, store, sid), atPress = useAtPress(t.id, null, () => queuedOf(t.id));
   return useSyncExternalStore(store?.subscribe ?? noSub, () => {
     const c = cardOf(store, t);
-    return !!c && !!store && storedTookOver(c, onQueue(t), store.turnAt, store.readAtStart(read), read, sid);
+    return !!c && !!store && storedTookOver(c, onQueue(t, (atPress ?? { v: queuedOf(t.id) }).v), store.turnAt, store.readAtStart(read), read, sid);
   });
 }
 
@@ -187,14 +185,18 @@ export function useLiveIdsKey(held = false): string {
 /**
  * The threads of `all` whose live words stand now as useLiveFor reads each card (a merged thread by its
  * `was`; none once its stored card took over), as one key: the list's groups ask what each card's fold
- * asks (turn-groups.ts), so a card is let go of at the swap, not END_WAIT_MS after it.
+ * asks (turn-groups.ts), so a card is let go of at the swap, not END_WAIT_MS after it. `stays`: the list's
+ * greyed set, for the queue of a card whose press is still out (useAtPress's rule, for many cards at once).
  */
-export function useLiveForKey(all: readonly OrgThread[] | null): string {
+export function useLiveForKey(all: readonly OrgThread[] | null, stays?: AckStays): string {
   const { store, sid } = useContext(CardStreamContext);
+  const atPress = useRef(new Map<string, Queued | undefined>()).current;
+  for (const id of atPress.keys()) if (!stays || !pressOut(stays, id)) atPress.delete(id);
+  for (const id of stays?.stays.keys() ?? []) if (!atPress.has(id) && pressOut(stays!, id)) atPress.set(id, queuedOf(id));
   return useSyncExternalStore(store?.subscribe ?? noSub, () => (store && all ? all.filter((t) => {
     const c = cardOf(store, t);
     const read = cardsReadOf(t, sid);
-    return !!c && !storedTookOver(c, onQueue(t), store.turnAt, store.readAtStart(read), read, sid);
+    return !!c && !storedTookOver(c, onQueue(t, atPress.has(t.id) ? atPress.get(t.id) : queuedOf(t.id)), store.turnAt, store.readAtStart(read), read, sid);
   }).map((t) => t.id).join(' ') : ''));
 }
 

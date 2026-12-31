@@ -105,6 +105,21 @@ export function useAckStaysOf<T extends string | number | boolean | Stay | null 
   return useSyncExternalStore(store.subscribe, read, read);
 }
 
+/** Whether his press on a card's last box, or his Undo, is still out: the card is drawn as at that press then (ack-stay-draw.ts rowDrawn). */
+export const pressOut = (m: AckStays, id: string): boolean => { const s = m.stays.get(id); return !!s && (!!s.pending || !!s.undoOut); };
+
+/**
+ * A fact kept beside the rows (cards-read.ts, queued-now.ts) as card `id` draws it: `now`, and while his press is out as it
+ * was at the press, as the card's row is, so the two are never of different moments. `now` null: the card does not
+ * read it now, and `read` says what it is should a press need it.
+ */
+export function useAtPress<V>(id: string, now: { v: V } | null, read: () => V): { v: V } | null {
+  const out = useAckStaysOf((m) => pressOut(m, id));
+  const last = useRef<{ now: { v: V } | null; atPress: { v: V } | null }>({ now: null, atPress: null });
+  last.current = out ? { ...last.current, atPress: last.current.atPress ?? last.current.now ?? { v: read() } } : { now, atPress: null };
+  return last.current.atPress ?? now;
+}
+
 /** What of a card's record the list alone reads (ack-stay-draw.ts settleStays): that its press was filed, and shown read. No part of a card draws them. */
 const LIST_MARKS: ReadonlySet<string> = new Set<keyof Stay>(['filed', 'done']);
 const isStay = (x: unknown): x is Stay => typeof x === 'object' && x !== null;

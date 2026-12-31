@@ -22,7 +22,7 @@ import { pageNow, isAfter } from './page-clock';
 import { letGoOf } from './ack-stay-release';
 import { foldsWithFirstRead } from './fold-as-he-leaves';
 import { hearCardsRead, resetCardsReadForTest } from './cards-read';
-import { hearQueued, resetQueuedForTest, takeQueued, type NodeQueued } from './queued-now';
+import { hearQueued, hearQueuedRead, resetQueuedForTest, takeQueued, type NodeQueued } from './queued-now';
 import { LEFT_HOLD_MS, drawLeft, leftAnswered, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { readEnded, readGoesOut, readsShown, type ReadsInFlight } from './reads-in-flight';
 import { heardOn, keptOpen, nextSnoozeEnd, optimistic, repliedOn, waitsEnded, type HeardBox } from './thread-drawn-now';
@@ -284,7 +284,7 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     for (const id of overtaken(node.left, next)) { dropLeft(node, id); dropped = true; }
     // Off the rows (queued-now.ts); a list heard while this read was on its way is newer than its own.
     const { rows: fresh, queued } = takeQueued(next);
-    if (node.queuedSeq === queuedAt) hearQueued(taskId, queued);
+    hearQueuedRead(taskId, fresh, node.queuedSeq === queuedAt ? queued : null);
     // A thread that did not change keeps its object (takeRows), so its card and what is cached by it stay;
     // a snooze's end still gets a new list (below), its threads kept. No list read yet (null): the answer as it came.
     const kept = node.read ? takeRows(node.read, fresh) : fresh;
