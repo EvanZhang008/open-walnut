@@ -1,9 +1,9 @@
 /**
- * A chat card he replied on keeps its place and its whole greyed look while his Reply's stay runs, even
- * once the answer's card of its thread is drawn below; his next press or key outside the card ends the
- * stay, and then it folds as an older card folds (web/src/components/sessions/chat-card-fold.ts
- * useReplyStay; the owner's rule 2026-12-18: one live card per thread, and a press never moves anything).
- * The hook is mounted for real (linkedom and the web app's own React). Invented garden data.
+ * A chat card the user replied on keeps its place and its whole greyed look while the Reply's stay runs,
+ * even once the answer's card of its thread is drawn below; the next press or key outside the card ends
+ * the stay, and then it folds as an older card folds (web/src/components/sessions/chat-card-fold.ts
+ * useReplyStay). Each thread has one live card, and a press never moves anything, so the layout stays
+ * put under the pointer. The hook is mounted for real (linkedom and the web app's own React).
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -14,23 +14,23 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { NO_REPLY_STAY, cardFolds, drawnCardsStore, endsStay, foldsUnder, replyHolds, replyStayOf, useReplyStay, useThreadCardsDrawn, type DrawnCard, type DrawnCards } from '../../web/src/components/sessions/chat-card-fold'
 
 const BED = 'th-00000000fe01'
-const T0 = Date.parse('2026-12-18T07:10:00.000Z')
-const T1 = Date.parse('2026-12-18T07:14:00.000Z')
-const ENTER_AT = '2026-12-18T07:12:00.000Z'
+const T0 = Date.parse('2030-01-01T07:10:00.000Z')
+const T1 = Date.parse('2030-01-01T07:14:00.000Z')
+const ENTER_AT = '2030-01-01T07:12:00.000Z'
 const WORDS = 'The bean row is staked; the canes lean a little to the east.'
-// The newer card says the same again, so by the fold rule alone the card he replied on folds under it.
+// The newer card says the same again, so by the fold rule alone the replied card folds under it.
 const REPLIED: DrawnCard = { thread: BED, at: T0, closed: true, words: WORDS, standing: { answer: null, foot: 'missing' } }
 const ANSWER: DrawnCard = { thread: BED, at: T1, closed: true, words: WORDS, standing: { answer: null, foot: 'missing' } }
 
-describe('his Reply\'s stay (pure)', () => {
-  it('begins at his Enter, holds until ended, and a new Enter begins a new one', () => {
+describe('the Reply\'s stay (pure)', () => {
+  it('begins at Enter, holds until ended, and a new Enter begins a new one', () => {
     expect(replyHolds(NO_REPLY_STAY), 'no Reply from the card on this page').toBe(false)
     const s = replyStayOf(NO_REPLY_STAY, ENTER_AT)
     expect(replyHolds(s)).toBe(true)
-    // His words reach the stored thread: nothing is on its way any more, the stay holds all the same.
+    // The reply reaches the stored thread: nothing is on its way any more, the stay holds all the same.
     expect(replyStayOf(s, null)).toBe(s)
     expect(replyHolds({ ...s, over: true })).toBe(false)
-    expect(replyHolds(replyStayOf({ ...s, over: true }, '2026-12-18T07:20:00.000Z')), 'a second Reply from the card').toBe(true)
+    expect(replyHolds(replyStayOf({ ...s, over: true }, '2030-01-01T07:20:00.000Z')), 'a second Reply from the card').toBe(true)
   })
 
   it('only an input outside the card ends it', () => {
@@ -88,9 +88,9 @@ describe('useReplyStay, mounted', () => {
     document.body.innerHTML = ''
   })
 
-  it('the card he replied on is not folded while its stay runs, with the answer\'s card drawn below; his press outside it folds it', async () => {
+  it('the replied card is not folded while its stay runs, with the answer\'s card drawn below; a press outside it folds it', async () => {
     const store = drawnCardsStore()
-    // His Enter on the card: his words on their way.
+    // Enter on the card: the reply is on its way.
     await draw(store, [['replied', REPLIED, ENTER_AT]])
     // Taken and filed; the answer's card of the thread lands below.
     await draw(store, [['replied', REPLIED, null], ['answer', ANSWER, null]])
@@ -99,7 +99,7 @@ describe('useReplyStay, mounted', () => {
     // A press inside the card (its own key) is no input elsewhere: still held.
     await press('replied-key')
     expect(folds.get('replied')).toBe(false)
-    // His next press outside the card ends the stay: it folds as an older card folds.
+    // The next press outside the card ends the stay: it folds as an older card folds.
     await press('elsewhere')
     expect(folds.get('replied'), 'folded after the stay').toBe(true)
     // And stays folded.

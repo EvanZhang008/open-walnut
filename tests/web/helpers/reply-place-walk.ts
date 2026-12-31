@@ -3,9 +3,9 @@
  * (tests/web/thread-card-one-reply-place.cases.ts walks ThreadItem; thread-card-one-reply-place-surfaces.test.ts
  * walks the chat card and a task's own Threads pane). Invented garden data; plain DOM reads, no web module.
  *
- * A place counts only where he can use it now (2026-12-18 review, finding 1: a greyed card's fields were
- * all counted, inert and hidden ones too): not inert or hidden, not taken out of the keyboard's way, and on
- * a greyed card marked live, by the class rules the stay's sheets use (stayHides; the guard reads the sheets).
+ * A place counts only where the user can use it now, since a greyed card still holds inert and hidden fields:
+ * not inert or hidden, not taken out of the keyboard's way, and on a greyed card marked live, by the class
+ * rules the stay's sheets use (stayHides; the guard reads the sheets).
  */
 
 export const NOW = Date.parse('2026-12-17T12:00:00.000Z')
@@ -43,8 +43,8 @@ export const SHAPES: Record<string, { thread: Record<string, unknown>; asks?: bo
   closed: { thread: { state: 'answered', closed: { at: at(1), by: 'node', why: 'done' }, messages: [answered] } },
   needs: { thread: { ...needs, ask: ASK, options: OPTIONS, messages: [answered] } },
   needsNoDecision: { thread: { ...needs, reply: 'Shall I order more bark?', replyIs: 'reply', replyAt: at(10), messages: [answered] } },
-  // A decision beside each other box mix (2026-12-19, QA: a needs card drew an answer box's field and the
-  // decision's both): an answer he has not read, his question still waiting, the node's update, two answers.
+  // A decision beside each other box mix (a needs card must not draw both an answer box's field and the
+  // decision's): an unread answer, a question still waiting, the node's update, two answers.
   // The decision is asked after the summary was written (askedAfterSummary), so it is a box apart.
   needsAnswer: { thread: { ...needs, ask: ASK, options: OPTIONS, reply: 'Five centimetres, clear of the stems.', replyIs: 'reply', replyAt: at(27), messages: [answered] } },
   needsWaiting: { thread: { ...needs, ask: ASK, options: OPTIONS, messages: [mine('tm-0c1d2e3f4a0a', 20, 'Is the bark here yet?')] } },
@@ -152,13 +152,12 @@ export type Places = ReturnType<typeof placesIn>
 
 /**
  * What is wrong with the card's places, or null. Exactly one usable reply place on every card, of every kind
- * and in every state, greyed and in the stay after his choice included (2026-12-19, the user; review r1 A2:
- * a needs card in its choice stay had none, and an exemption here hid it). With threads_box_input on a boxed card
- * that takes words (`cardField`): a card that asks him nothing has its one field at its end; one that waits on his
- * decision (`asks`) has his own answer as the last of the options, in the decision's box, and none at its end
- * (2026-12-26); held by his answer (`heldByChoice`), that decision's Reply. With that switch off (today's drawing
- * kept), a card held by his own answer draws that answer where its field was for the stay (stay-said.tsx HeldField):
- * the one card let off.
+ * and in every state, greyed and in the stay after a choice included: a needs card in its choice stay needs one
+ * too, so an exemption for it here would hide a missing place. With threads_box_input on a boxed card that takes
+ * words (`cardField`): a card that asks the user nothing has its one field at its end; one that waits on a
+ * decision (`asks`) has the user's own answer as the last of the options, in the decision's box, and none at its
+ * end; held by that answer (`heldByChoice`), that decision's Reply. With that switch off, a card held by the
+ * user's own answer draws that answer where its field was for the stay (stay-said.tsx HeldField): the one card let off.
  */
 export function wrongOf(p: Places, cardField = false, heldByChoice = false, asks = false): string | null {
   if (p.perBox.some((n) => n > 1)) return `a box with ${Math.max(...p.perBox)} fields`

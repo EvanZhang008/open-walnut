@@ -1,13 +1,13 @@
 /**
- * The Home task panel's folds are the user's (2026-11-10 review, U15): a fold the user opened or
- * closed stays that way across a reload, and nothing writes a fold without the user except a
- * locate that reveals a row nothing draws, in the one place that draws it.
+ * The Home task panel's folds belong to the user: a fold opened or closed by hand stays that way
+ * across a reload, and nothing else writes a fold except a locate that reveals a row nothing
+ * draws, in the one place that draws it.
  *
- * The reported cases:
- *   - a Completed group opened 51 s before a reload showed open, then folded 9 s after it (the
- *     60 s no-action clock ran from the opening, across the reload);
- *   - opening a completed task opened the project run the user had folded in Pinned (the task is
- *     a pin, but Completed draws it, not its tier) and pushed the list 260 px under the pointer.
+ * What must not happen:
+ *   - a Completed group opened shortly before a reload shows open, then folds soon after it (if
+ *     the 60 s no-action clock runs from the opening, across the reload);
+ *   - opening a completed task opens a folded project run in Pinned (the task is a pin, but
+ *     Completed draws it, not its tier) and pushes the list down under the pointer.
  *
  * The class, enumerated from the source: every effect a load drives (`loading`, `tasks`) that
  * writes a fold, and every fold write in the locate effect.

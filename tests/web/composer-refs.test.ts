@@ -5,8 +5,8 @@
  * an "@" pick, a paste, a restore after a failed send) is shown in the box as its
  * `@[label]` token, in place, and the message swaps the token back for its tag.
  * Every one of those paths calls inlineRefs, so the cases below are the paths,
- * expressed as text. The user asked for the reference to sit IN the box with the
- * words (2026-10-02), where a chip strip above the box used to hold it.
+ * expressed as text. The reference sits IN the box with the words, not in a chip
+ * strip above it, so its place in the sentence is kept.
  *
  * ChatInput itself has no render test here: the repo's vitest runs in `node`
  * with no jsdom or React Testing Library, so the normalizer is a pure module and
@@ -100,7 +100,7 @@ describe('inlineRefs', () => {
   });
 });
 
-// 2026-12-26: "Paint the door " kept as "Paint the door": another view drawn as he paused, he typed on, "doortoday".
+// A draft keeps its trailing blank: a box redrawn from a trimmed draft mid-typing would glue the next word to the last one.
 describe('composeDraft', () => {
   it.each(['Paint the door ', ' two spaces before', 'a line\n', 'a tab\t'])('keeps %j to the letter, and so does a box drawn from it', (text) => {
     const kept = composeDraft(text, new Map())

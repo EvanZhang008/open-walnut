@@ -2,8 +2,8 @@
  * Follow-bottom comes back only when the reader brings the view back down
  * (web/src/components/sessions/follow-resume.ts). A flick's momentum moving up
  * inside the bottom band, and the late echo of the app's own follow write after
- * the touch that left, used to turn it back on, and the echo guard then snapped
- * the reader's flick back to the bottom (2026-11-03, WebKit, half the runs of
+ * the touch that left, must not turn it back on: the echo guard would then snap
+ * the reader's flick back to the bottom (seen in WebKit, covered by
  * phone-touch-scroll-while-streaming.spec.ts).
  */
 import { describe, it, expect } from 'vitest'
@@ -19,12 +19,12 @@ describe('followResumes', () => {
     expect(followResumes(null, 3000, 40)).toBe(true)
   })
 
-  // 2026-12-29: he chose on a card at the chat's end, the card above the chat left, the chat got taller and the browser moved it
-  // to its new end: that scroll took following back, and his own row then pushed the card he had pressed up 109 px.
-  it('a card he acted on turned it off: only his own way down resumes it, never a scroll the page made', () => {
+  // A choice on a card at the chat's end can remove the card above the chat: the chat gets taller and the browser scrolls it
+  // to its new end. That scroll must not resume following, or the row added next pushes the pressed card up.
+  it('a card the reader acted on turned it off: only the reader\'s own way down resumes it, never a scroll the page made', () => {
     expect(followResumes(null, 564, 0, false, true)).toBe(false)
     expect(followResumes(null, 564, 0, true, true)).toBe(true)
-    expect(followResumes({ leftAt: 500, highestSinceLeft: 400 }, 564, 0, false, true), 'he left and came back since').toBe(true)
+    expect(followResumes({ leftAt: 500, highestSinceLeft: 400 }, 564, 0, false, true), 'the reader left and came back since').toBe(true)
   })
 
   it('a scroll that did not bring the view down never resumes', () => {
@@ -90,8 +90,8 @@ describe('the timeline scroll handler', () => {
     for (const l of ons) expect(l, l.trim()).toContain('followResumes(')
   })
 
-  // The class behind 2026-11-04 (composer-in-flow.webkit.spec.ts, every run):
-  // a return to the end made by the reader's own input must be read as theirs.
+  // A return to the end made by the reader's own input must be read as theirs
+  // (composer-in-flow.webkit.spec.ts covers it in the browser).
   // Every downward input path records it, and the scroll handler hands it on.
   it('passes the reader\'s downward input into every followResumes call', () => {
     const effect = src.slice(src.indexOf('const readerMovesDown = () => {'), src.indexOf("el.addEventListener('scroll', onScroll"))
@@ -115,22 +115,22 @@ describe('the timeline scroll handler', () => {
   })
 })
 
-// 2026-12-13 review: a chat card's Reply row holds following while it is open (holdAtCard); the
-// release pulled the reader to the end when he had turned following off himself.
+// A chat card's Reply row holds following while it is open (holdAtCard); the release must not
+// pull the reader to the end when following was already turned off by the reader.
 describe("a card's hold on following", () => {
-  it('gives following back when its row closes: the chat followed its end, he did not leave, still near the end', () => {
+  it('gives following back when its row closes: the chat followed its end, the reader did not leave, still near the end', () => {
     const h = noCardHold()
     takeCardHold(h, true, 3)
     expect(giveCardHold(h, 3, true)).toBe(true)
   })
 
-  it('never turns on a following he had turned off before the row opened (reading a little above the end)', () => {
+  it('never turns on a following the reader had turned off before the row opened (reading a little above the end)', () => {
     const h = noCardHold()
     takeCardHold(h, false, 3)
     expect(giveCardHold(h, 3, true)).toBe(false)
   })
 
-  it('never turns it back on when he left while the row was open, even back inside the end band', () => {
+  it('never turns it back on when the reader left while the row was open, even back inside the end band', () => {
     const h = noCardHold()
     takeCardHold(h, true, 3)
     expect(giveCardHold(h, 4, true)).toBe(false)
@@ -154,10 +154,10 @@ describe("a card's hold on following", () => {
     expect(h.open).toBe(0)
   })
 
-  it('what the chat grew by while the hold stood is not him leaving the end: a long reply drawn in the card', () => {
+  it('what the chat grew by while the hold stood is not the reader leaving the end: a long reply drawn in the card', () => {
     const h = noCardHold()
     takeCardHold(h, true, 3, 5000)
-    // His words made the chat 240 taller under a card top that did not move: 240 from the end, inside the band of 80 plus them.
+    // The reply made the chat 240 taller under a card top that did not move: 240 from the end, inside the band of 80 plus that growth.
     expect(heldNearEnd(h, 240, 5240, 80)).toBe(true)
     expect(heldNearEnd(h, 330, 5240, 80)).toBe(false)
     // A chat that got shorter (the row closed, nothing drawn) keeps the plain band.
@@ -178,7 +178,7 @@ describe("a card's hold on following", () => {
     const ons = hold.split('\n').filter((l) => /isAtBottom\.current\s*=\s*true/.test(l))
     expect(ons.length).toBe(1)
     expect(ons[0]).toContain('giveCardHold(')
-    // His choice has no row that closes: counted as one, it kept every row after it from giving following back.
+    // A choice has no row that closes: counted as one, it would keep every row after it from giving following back.
     expect(hold).toMatch(/if \(stands\) \{[^}]*atCard\.current = 'choice'; return/)
     expect(readFileSync(join(__dirname, '..', '..', 'web/src/components/sessions/chat-thread-card.tsx'), 'utf8')).toContain('holdAtCard?.(true)')
     const leaves = src.slice(src.indexOf('const readerLeaves = () => {'), src.indexOf('let readerDownAt = 0'))

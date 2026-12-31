@@ -1,8 +1,8 @@
 /**
- * Two answers in a row, and a question put in other words (2026-12-27, a review): the greyed boxes he answered in stand while he
- * looks, and what comes then is drawn once. The reply after two typed answers stood twice, each with its own Acknowledge; a decision
- * whose explanation was reworded folded to two lines with the same question. The store's own writes, the list's own hook and his own
- * presses; invented garden data.
+ * Two answers in a row, and a question put in other words: the greyed boxes that were answered in stay while the thread is on screen,
+ * and what comes after them is drawn once. One reply to two typed answers must not stand twice, each with its own Acknowledge; a
+ * decision whose explanation is reworded must not fold to two lines with the same question. Uses the store's own writes, the list's
+ * own hook and simulated presses; invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -63,7 +63,7 @@ afterEach(async () => {
 })
 
 let made = 0
-/** One thread as the store writes it: `post`, the agent opened it with the question; else he asked something first. */
+/** One thread as the store writes it: `post`, the agent opened it with the question; else a human message comes first. */
 class Thread {
   file: Loose
   marks: Loose = { req: 1, thread: 1 }
@@ -80,13 +80,13 @@ class Thread {
   put(t: Loose, min: number): void { const r = withRequests(this.file, { ...this.file, threads: [t] }, { node: 'garden', marks: this.marks, at: at(min) } as never) as Loose; this.file = r.file; this.marks = r.marks }
   question(min: number, ask: string, reply: string): Loose { return { state: 'needs', needsAt: at(min), ask, askId: `ask-0c1b2c3d${++this.asks}`, options: DAYS.map((label, i) => ({ id: `o${i + 1}`, label })), reply, replyAt: at(min), reply_by: 'agent', updatedAt: at(min) } }
   ask(min: number, ask = ASK, reply = WORDS): this { this.put({ ...this.t, ...this.question(min, ask, reply) }, min); return this }
-  /** He answers the question it asks him, as his press on its card sends it. */
+  /** Answers the open question, as a press on its card sends it. */
   answers(text: string, min: number): this {
     const next = fileMessage(this.file, { text, via: 'follow-up', at: at(min), threadId: this.id, answers: { ask_id: this.t.askId }, ...(DAYS.includes(text.split('\n')[0]!) ? { chose: true } : {}) } as never) as Loose
     this.put(next.file.threads[0], min)
     return this
   }
-  /** The agent's own answer to the last thing he wrote. */
+  /** The agent's own answer to the last human message. */
   replies(text: string, min: number): this {
     const last = this.t.messages.at(-1)
     this.put({ ...this.t, state: 'answered', updatedAt: at(min), messages: this.t.messages.map((m: Loose) => (m === last ? { ...m, answer: { text, at: at(min) } } : m)) }, min)
@@ -112,7 +112,7 @@ afterEach(() => { vi.useRealTimers() })
 const Q2 = 'Who opens the gate?', W2 = 'The gate is locked.'
 
 const times = (w: string) => host.textContent!.split(w).length - 1
-/** What he answered, as the lines of what he is done with say it at their end. */
+/** The given answers, as the lines of finished requests show them at their end. */
 const lines = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"] .org-request-state'), (el) => el.textContent)
 
 it.each([['the agent opened the thread with', true], ['asked under words of his', false]])('one reply to two typed answers in a row stands once, with one key: a decision %s', async (_name, post) => {
@@ -129,15 +129,15 @@ it.each([true, false].flatMap((reworded) => ([['typed', OWN, 'reply', 'Replied',
   const x = new Thread(post)
   if (reworded) x.put({ ...x.t, reply: 'Both days suit the garden, and the beds are dug.', replyAt: at(40), reply_by: 'agent', updatedAt: at(40) }, 40)
   await reload(x); await choose(x, sent, 30, how)
-  // While he looks, a pick's greyed box is the question and no line says it again; over his own words the question stands once.
+  // While the thread is on screen, a pick's greyed box is the question and no line says it again; over a typed answer the question stands once.
   if (how === 'choice') expect(lines(), host.textContent!).toEqual([]); else expect(times(ASK), host.textContent!).toBe(1)
   x.replies(NEWS, 20); await reload(x)
   expect(lines(), host.textContent!).toEqual(end ? [end] : [])
   expect(times(NEWS), host.textContent!).toBe(1)
 })
 
-// 2026-12-27: what a report says under a question has a time of its own (core/org/choice-reads.ts saidUnderAt); given to every question put twice,
-// it moved decisions no report said anything under. Such a card draws as before: one decision, nothing replaced, at its own time.
+// What a report says under a question has a time of its own (core/org/choice-reads.ts saidUnderAt). It must not apply to every question put twice,
+// since that would move decisions no report said anything under. Such a card draws one decision, nothing replaced, at its own time.
 it.each([['written again by the agent', (x: Thread) => { x.put({ ...x.t, state: 'working', updatedAt: at(40) }, 40); x.ask(20) }, 'Needs you11:40 AM'],
   ['filed a second time under the first', (x: Thread) => {
     const t = x.t, on = t.messages[0], first = on.replies.find((r: Loose) => r.kind === 'ask')

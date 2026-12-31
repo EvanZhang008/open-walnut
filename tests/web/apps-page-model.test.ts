@@ -34,7 +34,7 @@ describe('Apps page: one card per app, with its parts', () => {
     const entries = builtinEntries(coreApps(), createAppPreferences())
     expect(entries.map((entry) => entry.id)).toEqual(['org', 'home', 'notes', 'calendar', 'tasks', 'apps', 'settings'])
     const byId = new Map(entries.map((entry) => [entry.id, entry]))
-    // Evan 2026-11-21: Agenda is Calendar's side bar and Scratchpad is Notes', not apps of their own.
+    // Agenda is Calendar's side bar and Scratchpad is Notes', so each is a part of that card, not an app of its own.
     expect(partIds(byId.get('calendar')!)).toEqual(['calendar', 'home-agenda'])
     expect(partIds(byId.get('notes')!)).toEqual(['notes', 'home-scratchpad'])
     expect(partIds(byId.get('home')!)).toEqual(['home', 'home-todo', 'home-chat'])
@@ -106,7 +106,7 @@ describe('Apps page: one card per app, with its parts', () => {
     expect(entries.filter((entry) => builtinMatches(entry, 'TASK')).map((entry) => entry.id)).toEqual(['home', 'tasks'])
     expect(entries.filter((entry) => builtinMatches(entry, 'agenda')).map((entry) => entry.id)).toEqual(['calendar'])
     expect(entries.filter((entry) => builtinMatches(entry, 'scratch')).map((entry) => entry.id)).toEqual(['notes'])
-    // A part's old line still finds its app ("quick note pad" found the Scratchpad card before).
+    // A part's own line finds its app ("quick note pad" is Scratchpad's line, so it finds Notes).
     expect(entries.filter((entry) => builtinMatches(entry, 'quick note pad')).map((entry) => entry.id)).toEqual(['notes'])
     const calendar = entries.find((entry) => entry.id === 'calendar')!
     expect(builtinMatches(calendar, 'eventkit')).toBe(false)
@@ -116,8 +116,8 @@ describe('Apps page: one card per app, with its parts', () => {
 })
 
 /**
- * The class guard (2026-11-21: Calendar, its plugin and Agenda were three cards, and the
- * plugin card had no Open): every built-in page and every rail item is a part of exactly one
+ * The class guard, so that an app, its plugin and its side bar never split into separate cards
+ * and no card lacks an Open: every built-in page and every rail item is a part of exactly one
  * card, every card opens, and every part that may leave the sidebar has a switch. A new core
  * app or rail item that breaks this fails here.
  */

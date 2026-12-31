@@ -2,15 +2,14 @@
  * A handle that resizes two panes one above the other answers the pointer one way (standard.md, "A
  * seam between two panes").
  *
- * 2026-12-24, the UI audit, measured on every such handle. Six are a bar with a grip, and under the
- * pointer each did something else: a tinted bar, a blue hairline and a blue grip (a tier of the task
- * panel), a bar filled at 30 % of the accent with a grey grip (the list and detail splitters, in
- * the same panel), a tinted bar with a blue grip (the notes), a blue grip at 80 % (the calendar's
- * all-day rows), nothing (the inbox's thread bar). The reader's divider, which its own sheet
- * (`reader-split.css`) records as a design the user picked on 2026-11-16, is one step darker under
- * the pointer and the accent while dragged, which is also what the standard says of the accent: a
- * state's, never the pointer's. Two more have no grip and drew a 6 px band at 30 % and a 2 px line at full
- * strength, where the seams side by side draw 3 px at half strength.
+ * Without a shared rule each handle drifts to an answer of its own. Six are a bar with a grip (a tier
+ * of the task panel, the list and detail splitters in the same panel, the notes, the calendar's
+ * all-day rows, the inbox's thread bar), and a tinted bar, a blue hairline, a filled bar or a blue
+ * grip under the pointer would make the same gesture look different in each place. The reader's
+ * divider, a band with its own sheet (`reader-split.css`), is one step darker under the pointer and
+ * the accent while dragged, which is also what the standard says of the accent: a state's, never the
+ * pointer's. Two more have no grip and must match the seams side by side, which draw 3 px at half
+ * strength.
  *
  * So: a bar with a grip turns its grip `--fg-secondary` under the pointer and `--accent` while
  * dragged, by the two rules in `globals.css`, and gets no fill; a seam with no grip draws the
@@ -18,10 +17,9 @@
  * (`row-resize` or `ns-resize` on an element), and a bar with a grip by an `::after` that has a
  * width and a height.
  *
- * At rest the six grips were five looks (measured the same day): 32 by 4 px at 0.55 (a tier), 32 by
- * 3 px at 0.3 (the two splitters), 40 by 3 px of `--border-strong` at 0.6 (the notes), 28 by 2 px at
- * 0.3 (the calendar), 32 by 3 px of `--border-strong` (the inbox). Now one rule in `globals.css`
- * draws every grip at rest, 32 by 3 px of `--fg-muted` at 0.3, and a bar's own rule only places it.
+ * At rest the grips share one look too, so a handle is recognised wherever it is: one rule in
+ * `globals.css` draws every grip at rest, 32 by 3 px of `--fg-muted` at 0.3, and a bar's own rule
+ * only places it.
  *
  * What it cannot see: a handle with no resize cursor, and whether a component marks its bar while
  * dragged (`.dragging`) or leaves it to `:active`.
@@ -37,7 +35,7 @@ const SEAM_TOP = 'var(--seam-line-top, -1px)'
 
 /** An up and down handle with an answer of its own, and why. */
 const OWN: Record<string, string> = {
-  'session-reader-divider': 'the reader\'s divider, a band its sheet records as the user\'s pick (2026-11-16): the band too is one step darker under the pointer and tinted while dragged; its grip takes the same two colours',
+  'session-reader-divider': 'the reader\'s divider, a band drawn by its own sheet (reader-split.css): the band too is one step darker under the pointer and tinted while dragged; its grip takes the same two colours',
   'cal-chip-resize-handle': 'an event\'s bottom edge: it draws nothing, the event itself stretches',
   'dialog-resize-edge--n': 'a dialog\'s own edge: 2 px, at the strength of the outline it draws while dragged',
   'dialog-resize-edge--s': 'a dialog\'s own edge: 2 px, at the strength of the outline it draws while dragged',

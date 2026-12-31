@@ -1,14 +1,14 @@
 /**
- * The words he writes for a question belong to that question (2026-12-26, review of the two kinds of threads). His own answer
+ * The words written for a question belong to that question. The free-text answer
  * is the last of a decision's options (thread-card-answer.tsx DecisionChoices), one field in every view, and it is kept by
  * the question it answers (thread-box-draft.ts decisionDraftKey):
  *
- *   - the next question's field never holds them (they went as its answer: "yes" to a bark became "yes" to a delete); once
+ *   - the next question's field never holds them (they would go as its answer: a "yes" meant for one question would approve another); once
  *     their question is asked no more they stand under the card, that said, and go as a plain reply;
- *   - a question the thread keeps open is answered as any other: his answer stays on the card, and its picture follows;
- *   - a card of a task below draws the same choices, and has the keys he types on with after his answer;
+ *   - a question the thread keeps open is answered as any other: the answer stays on the card, and its picture follows;
+ *   - a card of a task below draws the same choices, and takes the keys typed on after the answer;
  *   - of two questions kept open, each has its own options and its own field;
- *   - what he sent from the card's own field, taken by the server, leaves no second field beside the question that comes next.
+ *   - what is sent from the card's own field, taken by the server, leaves no second field beside the question that comes next.
  *
  * Real React on a DOM, through the card every list draws (OrgThreads.tsx ThreadItem). Invented garden data.
  */
@@ -239,13 +239,13 @@ it('has one field once a question comes, though his last words went from the car
   expect(fields()).toHaveLength(1)
 })
 
-// 2026-12-26, review: the Reply under a decision he answered kept its words by the box's place, which the next question takes: the
-// start of his sentence came out in that one's box, the rest went on unseen, and a reload drew neither.
-describe('what he types on with under a decision he answered', () => {
+// The Reply under an answered decision must not keep its words by the box's place, because the next question takes that place: the
+// start of a sentence would appear in the next question's box, the rest would go on unseen, and a reload would draw neither.
+describe('what is typed on under an answered decision', () => {
   const NEXT = 'And water it', soon = () => new Date(Date.now() + 1000).toISOString()
   const next = (): Thread => { const now = soon(); return { ...asking(BED), needsAt: now, updatedAt: now } }
   const asksNow = () => [...host.querySelectorAll('[data-decision-box]')].find((b) => b.textContent!.includes(BED.ask))!
-  /** He answered the first question, and typed `begun` on. */
+  /** The first question is answered, and `begun` is typed on. */
   const answered = async (begun: string): Promise<HTMLTextAreaElement> => {
     await draw(asking(BARK))
     await type(answer()!, 'The coarse one'); await send(answer()!)

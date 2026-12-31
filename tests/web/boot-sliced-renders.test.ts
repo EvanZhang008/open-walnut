@@ -2,10 +2,9 @@
  * The big draws after a page load are drawn in slices (React transitions), so a key or a click
  * between slices goes first, and no draw lays the page out in the middle of a render.
  *
- * 2026-11-16: a Chromium boot of Home at the user's density on a 4x slower CPU
- * held the main thread 1.2 to 1.3 s in one task (the first mount, drawn at once); the Mac app
- * logged a 1.6 s block 3.2 s after a load, holding a chat's first content. Each check below
- * fails on the code before.
+ * A first mount drawn at once holds the main thread in one long task, over a second on a slow
+ * CPU with a dense Home page, and a chat's first content can block it again soon after the load.
+ * Input waits until such a task ends. Each check below fails if its draw is not sliced or deferred.
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -42,8 +41,8 @@ describe('boot draws in slices', () => {
   });
 
   it('a Back or Forward during the sliced mount is caught up after the commit', () => {
-    // BrowserRouter listens for popstate only from its commit; a popstate during the transition was
-    // lost, the address changed and the page did not (2026-11-26, settings-panes.spec C47).
+    // BrowserRouter listens for popstate only from its commit; without a replay, a popstate during
+    // the transition is lost: the address changes and the page does not (settings-panes.spec C47).
     const main = read('web/src/main.tsx');
     const router = main.slice(main.indexOf('<BrowserRouter'), main.indexOf('</BrowserRouter>'));
     expect(router).toContain('<RouterLocationResync />');

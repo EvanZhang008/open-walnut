@@ -1,10 +1,9 @@
 /**
  * A plain key (`.btn`) shows its box on every surface it can sit on, in both themes.
  *
- * The key's fill used to be the text colour mixed into the PAGE colour (`--bg`). In dark that was
- * #2c2c2c, and the cards and settings groups it sits on are `--bg-tertiary` #2c2c2e: 29 keys on the
- * Apps, Usage, Rhythm and notes-import pages read as bare text (2026-11-27 UI audit).
- * The fill is now a tint of the text colour over whatever is under the key.
+ * The key's fill is a tint of the text colour over whatever is under the key. Mixing the text colour
+ * into the PAGE colour (`--bg`) instead gives #2c2c2c in dark, while the cards and settings groups a
+ * key sits on are `--bg-tertiary` #2c2c2e, so a key there would read as bare text.
  *
  * This fails when:
  * - the key's fill (rest, hover, pressed) lands within a few steps of any opaque surface token of
@@ -138,7 +137,7 @@ describe('a plain key shows its box on every surface', () => {
     it(`${theme}: rest, hover and pressed fills stay a step away from every surface token`, () => {
       const vars = themeVars(theme)
       const list = surfaces(vars)
-      // The surfaces the audit found keys on must be among them.
+      // The surfaces keys commonly sit on must be among them.
       for (const n of ['--bg', '--bg-secondary', '--bg-tertiary', '--bg-elevated', '--card-bg', '--settings-group-bg']) {
         expect(list.map(([k]) => k)).toContain(n)
       }
@@ -154,7 +153,7 @@ describe('a plain key shows its box on every surface', () => {
     })
   }
 
-  it('reads on the page exactly as the old mix into --bg did (the look the user picked)', () => {
+  it('reads on the page the same as the text colour mixed into --bg at the same strength', () => {
     for (const theme of ['light', 'dark'] as Theme[]) {
       const vars = themeVars(theme)
       const page = colour(resolve(vars['--bg'], vars))
@@ -212,13 +211,13 @@ const MIXED_INTO_PAGE: Record<string, number> = {
   'web/src/styles/tree-split.css': 2,
   // An option row's own fill is --bg; its hover is that row a step darker.
   'web/src/components/actions/ask-card.css': 1,
-  // A card his Acknowledge greyed in place (threads_ack_stays): its ground is solid, so its words are
+  // A card that Acknowledge greys in place (threads_ack_stays): its ground is solid, so its words are
   // set against one known colour (4.5:1), on a see-through surface too.
   'web/src/styles/thread-ack-stay.css': 1,
 }
 
 describe('no new fill mixes the text colour into the page colour', () => {
-  it('matches the reviewed list', () => {
+  it('matches the list of intended exceptions', () => {
     const found: Record<string, number> = {}
     for (const f of STYLE_FILES) {
       const n = [...strip(read(f)).matchAll(/color-mix\(in srgb,\s*var\(--fg\)[^,]*,\s*var\(--bg\)\s*\)/g)].length

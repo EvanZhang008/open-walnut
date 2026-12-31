@@ -1,8 +1,8 @@
 /**
- * Source guards of the v6 new task draft (experiment project_first_start), one per class a
- * review found (round 1, 2026-11-22). Each scans the source, so a NEW member of the class (another
+ * Source guards of the v6 new task draft (experiment project_first_start), one per class of
+ * defect. Each scans the source, so a NEW member of the class (another
  * place the isolated-workspace choice is mounted or read, another clickable non-button in the
- * row, another per-draft module store) fails here, not only the case that was reported. The
+ * row, another per-draft module store) fails here, not only one known case. The
  * behaviour itself is in tests/e2e/browser/project-first-start*.spec.ts.
  */
 import { describe, expect, it } from 'vitest';
@@ -77,7 +77,7 @@ describe('the v6 row is reached by keyboard (M6) and its send label never starts
     expect(row).toMatch(/<FieldOpen testId="draft-v6-where-open"/);
   });
 
-  it('the v6 draft has no send words: the arrow alone starts it (Evan crossed out "Start task", 2026-11-23)', () => {
+  it('the v6 draft has no send words: the arrow alone starts it, with no "Start task" label beside it', () => {
     expect(read(`${SESSIONS}/DraftV6Panel.tsx`)).not.toMatch(/draft-v6-send-label/);
     expect(read(`${SESSIONS}/DraftSessionPanel.tsx`)).toMatch(/sendSlot=\{v6 \? null/);
   });
@@ -100,8 +100,8 @@ describe('per-draft module stores are emptied with the draft (M7)', () => {
   });
 });
 
-describe('the v6 additions stay out of the draft panel (review round 2)', () => {
-  // Main's file before v6 was 1256 lines (it grew under us): the experiment never makes it bigger.
+describe('the v6 additions stay out of the draft panel', () => {
+  // Main's file before v6 is 1256 lines: the experiment never makes it bigger.
   it('DraftSessionPanel.tsx is no bigger than main\'s before v6 (1256 lines)', () => {
     expect(read(`${SESSIONS}/DraftSessionPanel.tsx`).split('\n').length).toBeLessThanOrEqual(1257);
   });

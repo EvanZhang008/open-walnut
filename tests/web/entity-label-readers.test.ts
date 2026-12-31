@@ -1,15 +1,13 @@
 /**
  * A name that changes draws the surfaces that show it, and no other.
  *
- * 2026-12-21, a page as heavy as the user's (seven chat panels, 17,000 to 29,000 nodes): a task
- * that one chat names was renamed on another device, and about 440 components drew for it, every
- * message row of every open chat, each parsing its markdown again. It landed in the middle of a
- * page switch and the switch took 539 to 601 ms where it takes 139 to 219. The names every surface
- * shows came from one store with one version for all of them (stores/entity-label-store.ts): a
- * reader's snapshot was that version, so a change of any name was a change for every reader, and
- * the markdown cache was emptied whole on it.
+ * The names every surface shows come from one store (stores/entity-label-store.ts). With one
+ * version for all names as every reader's snapshot, a change of any name is a change for every
+ * reader, and the markdown cache is emptied whole on it. On a page with several chat panels open,
+ * one renamed task then draws every message row of every chat, each parsing its markdown again,
+ * and a page switch that is under way at that moment becomes much slower.
  *
- * Now a reader is told of what it read: a read on the render path is noted for the component
+ * So a reader is told only of what it read: a read on the render path is noted for the component
  * whose reader's scope stands around it (hooks/useEntityLabels.ts `labels.read(...)`), a change
  * names the keys it touched, and a cached render holds until one of the names it read changes
  * (utils/markdown.ts).

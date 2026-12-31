@@ -3,11 +3,9 @@
  * (standard.md: "A direction beside words is the chevron in `wn-dir-mark` (`is-lead` when it comes
  * before the words, a back key)"; a direction is ICON_CHEVRON_LEFT, disclosure-mark-guard.test.ts).
  *
- * 2026-12-18, the UI audit: the keys that leave a page or a pane for its list drew their mark four
- * ways. Six seated the chevron in `wn-dir-mark` (Apps, Letters, Back to inbox, Back to <file>, a
- * repository's Back, the jump rows); two dropped the bare svg beside a span of words (the Threads
- * bar's Threads and Results); two drew an arrow (the thread page's All threads); five had no mark
- * (a board card's Back, Back to tasks, Back to diff, the Time page's Back, a plugin page's link).
+ * The keys that leave a page or a pane for its list do one job, so they draw one mark. Without a
+ * guard the mark drifts: a bare svg beside a span of words, an arrow in place of the chevron, or
+ * no mark at all.
  *
  * What this reads (web/src, plugin-store, examples/plugins; comments removed): every `<button>` and
  * `<a>`.
@@ -26,11 +24,9 @@
  * named so by its class nor says "Back to" (a test id alone names many keys that take something
  * back: Take it back, Split back); a key a component draws (BackToApps is read where it is written).
  *
- * And it is one key (2026-12-20, the UI audit): with the mark in place the back keys of words still
- * came in three looks. Apps and a thread page's All threads were blue words (`btn-link`), the
- * Threads bar's Threads and Results and a repository's Back grey words (`btn-ghost`), Letters and
- * Back to tasks grey capsules (the plain `btn`). The icon keys that go back were the quiet key
- * already.
+ * And it is one key: the mark alone does not give the back keys of words one look, since they can
+ * still be blue words (`btn-link`), grey words (`btn-ghost`) or grey capsules (the plain `btn`).
+ * They take the quiet key, as the icon keys that go back do.
  * 5. A key that holds the lead mark and words is the quiet key (`btn btn-ghost`, never `btn-link`),
  *    outside `KEEPS_ITS_ROW`, with its reason: a key that stands in a row of plain keys and is one
  *    of them, and the jump rows (rows of a menu).
@@ -56,7 +52,7 @@ const ALLOWED: Record<string, string> = {
   'web/src/components/passwords/LockScreens.tsx: back to': "not moved yet: the lock screen's link under its form (Back to unlock)",
   'web/src/apps/mail/AddAccountDialog.tsx: named back': "not moved yet: the add-account form's key back to the provider choice, whose words name the action (change provider)",
   'examples/plugins/walnut-demo/src/web.tsx: back to': "an example page's one link back to its app, drawn as the plain key",
-  'web/src/components/sessions/VoiceElsewhereCard.tsx: back to': "the voice card's way back beside Turn off voice: the two plain keys of the design the user chose (2026-12-27), a notice's actions, not a page's back key",
+  'web/src/components/sessions/VoiceElsewhereCard.tsx: back to': "the voice card's way back beside Turn off voice: two plain keys of equal weight, a notice's actions, not a page's back key",
 }
 
 /** Files whose back key of words keeps the look of the row it stands in, and why. */

@@ -1,5 +1,5 @@
 /**
- * Home's panes go by content (standard.md "Panes"; 2026-11-21 UI audit on the user's data):
+ * Home's panes go by content (standard.md "Panes"):
  *   - nothing open beside the task panel: the room says what it is for (HomeEmptyPane), never a
  *     blank two thirds of the window;
  *   - the New task draft's mode cards sit right above the input they lead to, not centred
@@ -61,13 +61,13 @@ describe("Home's panes go by content", () => {
   })
 
   it('the session area\'s width is derived from the layout, and the task panel width ignores the sidebar', () => {
-    // Round 2 capped it in an effect on the slot's opening and wrote the graduated width in another on
-    // a column added: Quick question first then a column, or a reload with both open, missed the cap
-    // (2026-11-22 review). The width shown is now one derivation (columnSizing.sessionAreaShownPct).
+    // The width shown is one derivation (columnSizing.sessionAreaShownPct). Separate effects for the
+    // slot's opening and for an added column would miss the cap when Quick question opens first and
+    // then a column, or on a reload with both open.
     expect(main).toMatch(/const sessionAreaShown = sessionAreaShownPct\(usersSessionWidth\(sessionPanel\), colCount, askSlot\)/)
     // The slot counts as shown only while it has something to read (an empty one keeps the smaller share).
     // The answer is sampled when the row changes (a column opens or closes, Quick question shows or
-    // hides), so a report while the same columns stay open never moves them (2026-11-23).
+    // hides), so a report while the same columns stay open never moves them.
     expect(main).toMatch(/const askSlot: QuickQuestionSlot = !chatVisible \|\| phoneLayout \? 'closed' : shareSample\.has \? 'shown' : 'empty';/)
     expect(main).toMatch(/if \(shareSample\.key !== shareKey\) setShareSample\(\{ key: shareKey, has: askSlotHasContent \}\)/)
     expect(main).toMatch(/onContentChange=\{handleAskSlotContent\}/)
@@ -117,7 +117,7 @@ describe('useResizablePanel: a dragged width is the user\'s', () => {
     stateWrites.length = 0
     // The divider is left of the area ('right'): dragging 120 px left widens it by 12%.
     drag.onStart?.(); drag.onMove?.({ dx: -120 })
-    // Mid-drag it is already his (no frame drawn as the program's width), and it moved from 40.
+    // Mid-drag it is already the user's (no frame drawn as the program's width), and it moved from 40.
     expect(stateWrites).toEqual([true, true, 52])
     drag.onEnd?.()
     expect(store.raw.get(KEY)).toBe('52')

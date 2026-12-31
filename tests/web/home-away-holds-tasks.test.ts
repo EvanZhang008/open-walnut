@@ -3,10 +3,10 @@
  * of its task list; once Home is shown the list paints as it was held, and the latest one follows a
  * frame later, never in the commit that shows the page (TasksContext.tsx TasksHeldWhileAway, around
  * MainPage's TodoPanel). The page itself keeps reading the live list: its controllers act on it
- * while he is elsewhere.
+ * while another page is shown.
  *
- * 2026-12-11, his data under live traffic: on the Org page every task write drew hidden Home's task
- * list whole (TodoPanel drew 88 times for 3.6 s, its rows 1.5 s more, in 2 minutes).
+ * Without the hold, every task write on another route (the Org page, for example) draws hidden Home's
+ * whole task list, TodoPanel and its rows, which costs render time for a list nobody can see.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'

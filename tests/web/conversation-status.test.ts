@@ -220,7 +220,7 @@ describe('a box reads its message\'s served status', () => {
     expect(boxStatusOf(picked, { ...his, waits: false })).toEqual({ status: 'acknowledged' });
   });
 
-  // 2026-12-24: 57 messages he had handled still said WIP on two lists of his.
+  // A handled message must not say WIP: the lists that show it would report work nobody waits for.
   it('his ask says WIP only while the server says he waits there: he heard the "on it", or read the answer elsewhere that covers it', () => {
     const his = (id: string, waits?: false) => ({ key: id, kind: 'holding', messages: [{ id }], ...(waits === false ? { waits } : {}) });
     const heard = one([reply('A1', 50, 'working', 'On it.', read)], { state: 'working' });

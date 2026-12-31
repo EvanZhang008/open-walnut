@@ -1,10 +1,10 @@
 /**
- * What he opened by hand in a Threads card and is not done with is there again after a reload of the page
+ * A part opened by hand in a Threads card and still in use is there again after a reload of the page
  * (web/src/components/org/card-opens.ts), and only then: a card drawn again on the same page starts
  * folded, as it always did. Covered: what is written and when, what the next page's cards take, a
  * list still being read when the page reloads again, storage that refuses, that no part kept this way can
- * draw what he is done with (2026-12-29: grey messages he had opened stood open after every reload), and
- * that both kinds of card keep the parts that are his to go on with.
+ * draw finished (grey) messages, since those would then stand open after every reload, and
+ * that both kinds of card keep the parts that are still in use.
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -73,7 +73,7 @@ describe('what was open is kept over a reload', () => {
     refusing.hold(KEY, () => true)
     expect(() => refusing.write()).not.toThrow()
     expect(refusing.left(KEY)).toBe(false)
-    // The pairs are what the build before 2026-12-29 wrote, the grey parts among them: none is taken.
+    // The pairs are an older stored format, which could include grey parts: none is taken.
     for (const raw of [null, '', 'x', '{}', '[1, null, "", ["a", true], ["b", "tm-7"]]']) expect(parseOpens(raw).size, String(raw)).toBe(0)
   })
 
@@ -107,7 +107,7 @@ describe('a card draws what the page before had open', () => {
   })
 })
 
-/** Every part of a card kept open over a reload, and why it can never draw what he is done with (grey). A part that can is plain useState. */
+/** Every part of a card kept open over a reload, and why it can never draw finished (grey) messages. A part that can is not kept. */
 const NEVER_GREY: Record<string, string> = {
   replies: 'the reply field: it draws what he writes, and no message of the thread',
   unfolded: 'the answers he has not seen: one he is done with leaves that list, and with none left it is not drawn',
@@ -132,7 +132,7 @@ describe('only what he is not done with is kept', () => {
     const source = read(file)
     for (const part of kept) expect(new RegExp(`useKeptOpen\\([^,]+, '${part}'\\)`).test(source), part).toBe(true)
     for (const state of plain) expect(new RegExp(`\\[${state}, set\\w+\\] = useState`).test(source), state).toBe(true)
-    // Each can hold what he is done with: it shuts as he leaves the page, the window hidden too (open-till-he-leaves.ts).
+    // Each can hold finished messages: it shuts when the page is left, the window hidden too (open-till-he-leaves.ts).
     for (const state of shuts) expect(new RegExp(`\\[${state}, set\\w+\\] = useOpenTillHeLeaves\\(`).test(source), state).toBe(true)
   })
 

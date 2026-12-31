@@ -1,11 +1,11 @@
 /**
- * A card line is never drawn bare as a hidden part (2026-12-14, the owner: a thread's card line never shows to him as
- * a raw tag, in any mode, with chat_hidden_parts on or off). QA saw a reply naming a thread id Walnut never gave
- * (`th-1`) draw its opening and its state line raw in the hidden-mark colour, and a line still streaming draw half
- * of itself there for about 2 s. Since the lead's fold (hidden-card-lines-model.ts hiddenRuns and replyDrawn,
- * 2026-12-15 owner's call) a card line of any shape is inside the reply's one closed line of Walnut's own lines, and
- * a card line still being written is in it from its first tag name on, at every character after (2026-12-15
- * review: it went in, out and in again as it was typed), never in the words or a mark.
+ * A card line is never drawn bare as a hidden part: a thread's card line never shows to the user as a raw tag, in
+ * any mode, with chat_hidden_parts on or off. This includes a reply naming a thread id Walnut never gave (`th-1`),
+ * whose opening and state line must not show raw in the hidden-mark colour, and a line still streaming, which must
+ * not show half of itself there. With the fold (hidden-card-lines-model.ts hiddenRuns and replyDrawn) a card line
+ * of any shape is inside the reply's one closed line of Walnut's own lines, and a card line still being written is
+ * in it from its first tag name on, at every character after, so it does not flicker in and out as it is typed. It
+ * is never in the words or a mark.
  *
  * The class: every card-line shape (each attribute and alias, an opening alone or inline, a merge, a made-up id, a
  * tag over several lines, one that never closes, a wrong close), whole and at every character while it streams,

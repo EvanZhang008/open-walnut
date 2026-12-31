@@ -138,7 +138,7 @@ export const OPENS: Record<string, () => Promise<void>> = {
   'the agent opened with a text and the decision after it, in one go': async () => { go(10); id = (await store.openNodeThread(NODE, { title: 'The old bench', from: 'node', text: 'I walked the garden and saw the bench, w10.', ...needs(10) } as never, by())).id },
   'the agent opened with a text, then he wrote, asked under his': async () => { go(1); id = (await store.openNodeThread(NODE, { title: 'The old bench', from: 'node', text: 'I walked the garden, w1.', state: 'answered' } as never, by())).id; await he(5, 'The gate'); await asks(10) },
   'the agent opened with the decision itself': async () => { go(10); id = (await store.openNodeThread(NODE, { title: 'The old bench', from: 'node', text: `It stands in the way of the path, w10.`, ...needs(10) } as never, by())).id },
-  // 2026-12-29: one he can only type an answer to stood twice once the agent wrote on, the second time under what it wrote.
+  // A decision with no options takes only a typed answer. It must stand once, also after the agent writes on, and not again under the later text.
   'he wrote, asked under his message with nothing to pick': async () => { await he(1, 'The path'); await asks(10, { options: [] }) },
   'he wrote, asked by the words alone': async () => { await he(1, 'The path'); await asks(10, { options: [], ask: undefined, reply: 'The path is ready. Which bench goes, w10?' }) },
   'the agent opened with the decision, by its words alone': async () => { go(10); id = (await store.openNodeThread(NODE, { title: 'The old bench', from: 'node', text: 'The path is ready. Which bench goes, w10?', state: 'needs', user_kind: 'user_own', user_kind_why: 'Only the user decides about the bench' } as never, by())).id },

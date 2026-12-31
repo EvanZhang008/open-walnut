@@ -1,22 +1,22 @@
 /**
- * Two cards of one thread in one chat (web/src/components/sessions/chat-card-fold.ts), 2026-12-16 QA on
- * production: one decision drawn as two white "Needs you" cards, each with Acknowledge (a Stop hook refused
- * the reply, the session wrote it again in the same turn), and two cards of one thread from two replies,
- * the older one not greyed. Each is reproduced here on the rule that draws it (partStandingOf), then put
- * through the user's rule (2026-12-23): only his Acknowledge may fold a card, and then only one whose very
- * words a newer card shows; any other older card stays where it is with its own words and keys, a duplicate
- * he has not acknowledged too. A card's Acknowledge reads only what it shows.
+ * Two cards of one thread in one chat (web/src/components/sessions/chat-card-fold.ts). Two shapes are
+ * covered: one decision drawn as two white "Needs you" cards, each with Acknowledge (a Stop hook refuses
+ * the reply, the session writes it again in the same turn), and two cards of one thread from two replies,
+ * the older one not greyed. Each is built here on the rule that draws it (partStandingOf), then checked
+ * against the fold rule: only the user's Acknowledge may fold a card, and then only one whose very words
+ * a newer card shows; any other older card stays where it is with its own words and keys, an unacknowledged
+ * duplicate too, so nothing unread is hidden. A card's Acknowledge reads only what it shows.
  *
  * The guard walks every way two cards of one thread can be drawn in one chat (each source of a chat card
  * row: a saved row, a streaming row, a rewrite in the same turn, a later turn, a merge, a light row, an
- * older card with other open words) and fails when a card he has not acknowledged folds or loses its
- * keys, or when an Acknowledge would read a folded card's box. And his Acknowledge's Undo:
+ * older card with other open words) and fails when a card the user has not acknowledged folds or loses its
+ * keys, or when an Acknowledge would read a folded card's box. It also covers the Undo of an Acknowledge:
  * there after a reload while in reach, only for a press made on this card, gone after it with or without
  * one (pressUndoOf). Invented garden data.
  *
  * A refused reply and its rewrite in one turn come to the fold model only when the refused row is drawn at
  * all: short words before the turn's answer sit in its "Worked for" fold (fold-rows.ts joinsQuiet), live and
- * after a reload alike (turn-shape.ts watchedTurn), so the chat draws the rewrite's card alone until he opens
+ * after a reload alike (turn-shape.ts watchedTurn), so the chat draws the rewrite's card alone until the user opens
  * the fold. Section 1b walks that turn rule and the fold model together (chat-thread-card-one-live.spec.ts).
  */
 import { describe, expect, it } from 'vitest'

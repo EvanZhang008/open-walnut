@@ -1,6 +1,6 @@
 /**
  * The card's own key counts what is left on two Requests or more (web/src/components/org/CardAckAll.tsx): one left has its own
- * Acknowledge, and a second key for the same press is redundant (2026-12-25). Real React on a DOM;
+ * Acknowledge, and a second key for the same press is redundant. Real React on a DOM;
  * invented garden words.
  */
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
@@ -107,7 +107,7 @@ it('counts two left, gives way to the last one\'s own key with its room kept, an
   expect(host.textContent).toContain('Bed 1 is dug.')
 })
 
-// 2026-12-26: two boxes with no title and five answers said "Acknowledge 2 replies", and his press read all five.
+// A box with no title can hold several answers, and one press reads them all: a count of boxes would understate what the key reads.
 it.each([['none has a title', []], ['one has none', [1, 3]]])('says no number where a box it reads is no Request: %s', async (_what, titled) => {
   Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
   titles = new Set(titled)
@@ -140,7 +140,7 @@ it('one he just acknowledged stays open with its Undo when the next answer comes
   expect([says(1), says(2), says(3)], host.textContent!).toEqual([1, 1, 1])
 })
 
-// 2026-12-26: three threads merged into one, all he had read in none: the first post's box held two messages, and the key named one of them. They are one Request now, with one key for all (2026-12-28).
+// Threads merged into one can put two unread messages in the first post's box. They are one Request with one key for all, so the key must name every one of them.
 it('names every message he has not read, the ones that share a box too', async () => {
   Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
   const said = (n: number, ago: number, text: string, more: object = {}) => ({ name: `A${n}`, n, id: `rp-0a1b2c3d4e2${n}`, at: at(ago), filedAt: at(ago), kind: 'update', from: 'summary', text, ...more })
@@ -156,7 +156,7 @@ it('names every message he has not read, the ones that share a box too', async (
   for (const at_ of [at(18), at(19), at(17)]) expect(named, host.textContent!).toContain(at_)
 })
 
-// 2026-12-26: after the Undo of his Clear all the Request he had acknowledged came back as its line, with no grey and no Undo of its own.
+// The Undo of Hide all restores an acknowledged Request as it stood: greyed with its own Undo, or as its line if it was already folded.
 it.each([
   ['whole and greyed, as it stood in front of him', false],
   // The page folds one he is through with once its card is out of his sight (request-folds.tsx).
@@ -223,7 +223,7 @@ it('the Undo of his Hide all brings a card he acknowledged whole back as it stoo
   under = null
 })
 
-// 2026-12-26: a Request held the line "Acknowledged, 2" over what he had yet to read. The card left with his Clear all, and its Undo drew that line open.
+// A Request can hold a folded line of acknowledged messages ("Acknowledged, 2") above unread ones. When Hide all removes the card, its Undo must draw that line folded again.
 it('the Undo of his Hide all leaves a line of messages the line it was, and what he pressed open', async () => {
   Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
   const rows = (read: readonly number[]) => {

@@ -1,7 +1,7 @@
 /**
- * He picks on one card and another card that asks the same ends with it (web/src/components/org/answered-there-stay.ts): the other
- * is held as his pick on it would hold it, so nothing in his sight moves (2026-12-27: it was drawn anew, or left the list, and what
- * stood under it moved). With words he has not read on it, only its decision greys. Asked again, it is his at once.
+ * A pick on one card also ends another card that asks the same (web/src/components/org/answered-there-stay.ts): the other is held
+ * as a pick on it would hold it, so nothing in sight moves (drawn anew, or gone from the list, it would shift what stands under
+ * it). With unread words on it, only its decision greys. Asked again, it waits for an answer at once.
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
@@ -202,7 +202,7 @@ describe('a decision he answered on another card, on a card that asks him a seco
     expect(pickOn(drawn(back, was))).toBeUndefined()
   })
 
-  // 2026-12-27: he answered the last question on the card, and it left the card with its words and its choices.
+  // The last question on a card, once answered, must stay drawn with its words and its choices, not leave the card.
   it.each([['its decision answered on another card', true], ['its decision answered on this one', false]])('the older question he answers here then stays where it asked, with his pick, %s', (_how, there) => {
     const was = askingBoth('shelf'), [, bedIs] = replies(was), asked = replies(was)[0]!
     const mine = (t: OrgThread, name: string, label: string): OrgThread => ({ ...t, state: 'working', messages: (t.messages as unknown as Array<{ replies: Asked[] }>).map((m) => ({ ...m, replies: m.replies.map((r) => (r.ask === name ? { ...r, acted: { at: iso(1), how: 'choice', pick: { label } } } : r)) })) }) as unknown as OrgThread

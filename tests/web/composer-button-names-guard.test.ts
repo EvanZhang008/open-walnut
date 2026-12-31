@@ -1,8 +1,8 @@
 /**
- * The composer's two buttons keep the user's names, "Notes" (the session note) and "btw" (the side
- * chat): he asked for them back (2026-11-22, 11-23) after dc9949e416 (11-22) had renamed them
- * "Session note" and "Side chat". Every place reads SESSION_NOTE_LABEL / SIDE_CHAT_LABEL from
- * composer-words.ts; a new place that writes an old name, or its own copy of one, fails here.
+ * The composer's two buttons are named "Notes" (the session note) and "btw" (the side chat), not
+ * "Session note" and "Side chat": one short name per button, the same everywhere. Every place reads
+ * SESSION_NOTE_LABEL / SIDE_CHAT_LABEL from composer-words.ts; a web file that shows one of the
+ * long names as its own text fails here.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -17,7 +17,7 @@ function files(dir: string): string[] {
   });
 }
 
-describe('the composer\'s two buttons keep the user\'s names: Notes and btw', () => {
+describe('the composer\'s two buttons are named Notes and btw', () => {
   it('the shared labels read Notes and btw', () => {
     expect(SESSION_NOTE_LABEL).toBe('Notes');
     expect(SIDE_CHAT_LABEL).toBe('btw');

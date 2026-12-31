@@ -1,16 +1,15 @@
 /**
  * A card head's line never says its title again, and is never empty while the thread has other words
  * (experiment threads_conversation_status; web/src/components/org/thread-tldr.ts headTldrOf).
- * 2026-12-17: a Board choice's card read its question twice, its title and a TLDR that was its ask,
- * which is also its title. 2026-12-18 (the approved rule, then the user's correction): the line is the
- * thread's own `latest` when it has one, else what he decides while it waits on him, else the first
- * sentence of its summary that is not the title; a line a box starts with stays (the head sums the
+ * A Board choice's ask is also its title, so a TLDR made of the ask would show the question twice.
+ * The line is the thread's own `latest` when it has one, since that is its newest state, else what
+ * the user decides while it waits on them, else the first sentence of its summary that is not the title; a line a box starts with stays (the head sums the
  * card up, the boxes are its conversation), one that is a drawn text whole gives way to the next.
  *
  * Every card kind is run with the words it draws, listed by that kind's own helper as the card
  * calls it: the node's own card (a Board choice, a letter decision, its own decision, a held ask,
  * plain, boxed), a thread of a task below (a sub-thread card, with a decision and with its question
- * row) and the chat card (full or light). The title check is the plain one he makes: the line's words
+ * row) and the chat card (full or light). The title check is the plain one a reader makes: the line's words
  * found again, whole words, in the title.
  *
  * Fails when a card kind's head repeats its title, goes empty while another line is there, takes a
@@ -38,10 +37,10 @@ const wholeOf = (line: string, drawn: readonly Drawn[]) => drawn.some((d) => !!d
 type Kind = { kind: string; t: { title: string; state?: string; ask?: string; reply?: string; latest?: string }; ask?: string; drawn: Drawn[]; line: string | null }
 
 const CASES: Kind[] = [
-  // The red of 2026-12-17: a Board choice titled with its question, whose ask is that question, and no other words: no line.
+  // A Board choice titled with its question, whose ask is that question, and no other words: no line.
   { kind: 'node card, Board choice (title = its question, nothing else)', t: { title: 'Net the cherries now or in May?', state: 'needs', ask: 'Net the cherries now or in May?' },
     drawn: drawnOnNodeCard({ boxes: { decision: {}, open: [] }, decision: {} }), line: null },
-  // Review r1 of 2026-12-19: a card waiting on his decision says what he decides unless its ask is word for word the title.
+  // A card waiting on the user's decision says what is to be decided unless its ask is word for word the title.
   { kind: 'node card, Board choice with a title cut short', t: { title: 'Net the cherries now or\u2026', state: 'needs', ask: 'Net the cherries now or in May?' },
     drawn: drawnOnNodeCard({ boxes: { decision: {}, open: [] }, decision: {} }), line: 'Net the cherries now or in May?' },
   { kind: 'node card, letter decision (title = its subject)', t: { title: 'Open the garden gate to visitors this weekend?', state: 'needs', ask: 'Open the garden gate to visitors this weekend?' },
@@ -51,7 +50,7 @@ const CASES: Kind[] = [
     drawn: drawnOnNodeCard({ boxes: { decision: {}, open: [] }, decision: {} }), line: 'Should visitors come through the garden gate this weekend?' },
   { kind: 'node card, a title its ask holds with only filler around it', t: { title: 'Order compost for the bed', state: 'needs', ask: 'Should we order compost for the bed?' }, drawn: drawnOnNodeCard({}), line: 'Should we order compost for the bed?' },
   { kind: 'chat card, light (title = its question)', t: { title: 'Water the seedlings tonight?', state: 'needs', ask: 'Water the seedlings tonight?' }, drawn: drawnOnChatCard({ words: null }), line: null },
-  // What he decides, while it waits on him: the decision box drops the question (questionRepeatsHead), never the head its line.
+  // What the user decides, while the thread waits on them: the decision box drops the question (questionRepeatsHead), never the head its line.
   { kind: 'node card, its own decision', t: { title: 'Compost order', state: 'needs', ask: 'Order 180 litres of compost or 240?\nThe bed is 4 m long.' },
     drawn: drawnOnNodeCard({ boxes: { decision: { text: 'Two sizes fit the bed.' }, open: [] }, decision: {} }), line: 'Order 180 litres of compost or 240?' },
   { kind: 'node card, a decision with no ask: its box\'s words', t: { title: 'Compost order', state: 'needs', ask: '', reply: 'Two sizes fit the bed. The 240 litre one is cheaper per litre.' },
@@ -82,7 +81,7 @@ const CASES: Kind[] = [
     drawn: drawnOnNodeCard({ latest: 'Planting the last row now.' }), line: 'Two rows are done.' },
   { kind: 'node card, folded in Watching, its latest line', t: { title: 'Tulip bed', state: 'working', reply: 'Planting the last row now. Two rows are done.' },
     drawn: drawnOnNodeCard({ folded: true, latest: 'Planting the last row now.' }), line: 'Two rows are done.' },
-  // Review r1 of 2026-12-20, B3: the box says it, so the head says it no second time (before: still the line).
+  // The box says it, so the head says it no second time.
   { kind: 'node card, a one-sentence summary a box draws whole: no line, the box says it, nothing else is left', t: { title: 'Tulip bed', state: 'answered', reply: 'The tulips are in.' },
     drawn: drawnOnNodeCard({ boxes: { decision: null, open: [{ text: 'The tulips are in.' }] } }), line: null },
   { kind: 'node card, boxed, its summary behind Earlier', t: { title: 'Tulip bed', state: 'working', reply: 'The tulip bed is planned for October. Bone meal is still to decide.' }, drawn: drawnOnNodeCard({ boxes: { decision: null, open: [{ text: 'Early singles, in March.' }] } }), line: 'The tulip bed is planned for October.' },
@@ -90,16 +89,16 @@ const CASES: Kind[] = [
   { kind: 'node card, a question under a subject title', t: { title: 'Orchard', state: 'needs', ask: 'Net the cherries now or in May?' }, drawn: drawnOnNodeCard({}), line: 'Net the cherries now or in May?' },
   { kind: 'node card, a decision folded in Watching', t: { title: 'Orchard', state: 'needs', ask: 'Net the cherries now or in May?' },
     drawn: drawnOnNodeCard({ folded: true, boxes: { decision: {}, open: [] }, decision: {}, held: 'Net the cherries now or in May?' }), line: 'Net the cherries now or in May?' },
-  // Review r1 (2): a short line is not said by a title that only uses its word.
+  // A short line is not said by a title that only uses its word.
   { kind: 'node card, "No." under a title with "now"', t: { title: 'Cover the beds now', state: 'answered', reply: 'No. The frost has passed.' }, drawn: drawnOnNodeCard({}), line: 'No.' },
   { kind: 'node card, "Done." under a latest line that says done', t: { title: 'Tulip bed', state: 'answered', reply: 'Done. All four rows are in.' }, drawn: drawnOnNodeCard({ latest: 'Two rows are done' }), line: 'Done.' },
-  // Review r1 (3): a title inside a line that adds words keeps them ("before Friday").
+  // A title inside a line that adds words keeps them ("before Friday").
   { kind: 'node card, a title its ask holds with new words', t: { title: 'Order compost for the bed', state: 'needs', ask: 'Order compost for the bed before Friday?' }, drawn: drawnOnNodeCard({}), line: 'Order compost for the bed before Friday?' },
   { kind: 'node card, a CJK title its ask holds with new words', t: { title: '\u6d47\u82d7\u5e8a\u7684\u6c34\u91cf', state: 'needs', ask: '\u4eca\u665a\u6d47\u82d7\u5e8a\u7684\u6c34\u91cf\u5417' }, drawn: drawnOnNodeCard({}), line: '\u4eca\u665a\u6d47\u82d7\u5e8a\u7684\u6c34\u91cf\u5417' },
-  // The user's correction of 2026-12-18: the thread's own latest, always, whatever the boxes say.
+  // The thread's own latest comes before its ask and its summary, unless a box draws that latest whole.
   { kind: 'node card, its own latest over an ask and boxes', t: { title: 'Compost order', state: 'needs', ask: 'Order 180 litres of compost or 240?', reply: 'Two sizes fit the bed.', latest: 'Waiting on your pick of the compost size' },
     drawn: drawnOnNodeCard({ latest: 'Waiting on your pick of the compost size', boxes: { decision: { text: 'Waiting on your pick of the compost size' }, open: [] }, decision: {}, questions: ['Order 180 litres of compost or 240?'] }), line: 'Two sizes fit the bed.' },
-  // 2026-12-19 (head-line-box-echo-guard.test.ts): a latest its box draws whole gives way to the next of its chain; a latest beside other words stays.
+  // See head-line-box-echo-guard.test.ts: a latest its box draws whole gives way to the next of its chain; a latest beside other words stays.
   { kind: 'node card, its own latest over an ask and a box that says more', t: { title: 'Compost order', state: 'needs', ask: 'Order 180 litres of compost or 240?', reply: 'Two sizes fit the bed.', latest: 'Waiting on your pick of the compost size' },
     drawn: drawnOnNodeCard({ boxes: { decision: { text: 'Two sizes fit the bed.' }, open: [] }, decision: {} }), line: 'Waiting on your pick of the compost size' },
   { kind: 'sub-thread card, its own latest', t: { title: 'Berry nets', state: 'answered', reply: 'Netted both rows.', latest: 'Both rows netted, fine mesh' }, drawn: drawnOnPoppedCard({ ask: '', detail: 'Netted both rows.' }), line: 'Both rows netted, fine mesh' },
@@ -159,18 +158,18 @@ describe('every card kind hands its head the words it draws', () => {
   it('the chat card: its words', () => {
     const chat = read('web/src/components/sessions/chat-thread-card.tsx')
     expect(chat).toContain('<CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} />')
-    // Its words while drawn (none while its fold is shut, review r1 of 2026-12-19).
+    // Its words while drawn (none while its fold is shut).
     expect(chat).toContain('const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null, questions: t && decides ? questionsDrawn(t, !t.heldAsk, t.heldAsk?.ask) : [] });')
   })
   it('no CardHeadName anywhere without its card\'s drawn words, made by its kind\'s helper', () => {
     const dirs = ['web/src/components/org', 'web/src/components/sessions']
     const uses = dirs.flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.tsx')).flatMap((f) => { const src = read(`${d}/${f}`); return [...src.matchAll(/<CardHeadName\b[^>]*\/>/g)].map((m) => ({ use: `${f}: ${m[0]}`, src })) }))
     // The node's card, a thread of a task below, the chat card, a merge's record (its line from the thread
-    // it went into, 2026-12-18), and a row of another task's thread under a reply (threads_ref_cards, folded as that record is).
+    // it went into), and a row of another task's thread under a reply (threads_ref_cards, folded as that record is).
     expect(uses.length).toBe(5)
     expect(uses.some((u) => u.use.startsWith('MergedThreadRow.tsx: <CardHeadName t={t} drawn={drawnOnFoldedRow()} />'))).toBe(true)
     for (const { use, src } of uses) expect(handsHelperList(use, src), use).toBe(true)
-    // Review r1 (4): a list of the card's own making passed the old check; an empty one says the card draws nothing.
+    // A list of the card's own making is refused: an empty one would say the card draws nothing.
     expect(handsHelperList('X.tsx: <CardHeadName t={t} drawn={[]} />', '')).toBe(false)
     expect(handsHelperList('X.tsx: <CardHeadName t={t} drawn={[t.ask]} />', '')).toBe(false)
     expect(handsHelperList('X.tsx: <CardHeadName t={t} drawn={headDrawn} />', 'const headDrawn = [];')).toBe(false)
@@ -195,7 +194,7 @@ describe('a head\'s TLDR line is drawn, or not, as it was when its hold began (h
     let was: HeldTldr = { held: false, line: null }
     return steps.map(([now, hold]) => { const line = heldTldrOf(was, now, hold); was = { held: hold, line }; return line })
   }
-  it('none at the hold\'s start: none while held, though the card stops drawing the words that said it (2026-12-18: 21 px after a decision\'s stay)', () => {
+  it('none at the hold\'s start: none while held, though the card stops drawing the words that said it (else the card jumps by a line after a decision\'s stay)', () => {
     expect(walk([[null, false], [null, true], ['Mulch the south beds.', true], ['Mulch the south beds.', false]])).toEqual([null, null, null, 'Mulch the south beds.'])
   })
   it('one at the hold\'s start: kept while held with its newest words, though the card draws them now', () => {
@@ -211,7 +210,7 @@ describe('a head\'s TLDR line is drawn, or not, as it was when its hold began (h
     const head = read('web/src/components/org/ConversationStatus.tsx')
     expect(head).toMatch(/const tldr = heldTldrOf\(was, now, hold, words\);/)
   })
-  it('a sentence the decision\'s box leaves out for the head stays there while that box draws those words (2026-12-29: 21 px at 390 as a reply came)', () => {
+  it('a sentence the decision\'s box leaves out for the head stays there while that box draws those words (else the card jumps by a line on a narrow screen as a reply comes)', () => {
     const asks = 'The bench is old. Which one goes?', was: HeldTldr = { held: false, line: 'The bench is old.', leftOut: asks }
     expect(heldTldrOf(was, 'The path is swept.', false, asks)).toBe('The bench is old.')
     expect(heldTldrOf(was, null, false, asks)).toBe('The bench is old.')

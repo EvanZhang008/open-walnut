@@ -1,7 +1,7 @@
 /**
- * An engine switch survives a server restart (2026-11-05, the user's switch read "Load failed"
- * while a deploy restarted Walnut): switchTaskEngine (web/src/api/engine-switch.ts) tries a
- * request that got no answer again under the same op id until the server is back, so the
+ * An engine switch survives a server restart: a request whose connection is lost while Walnut
+ * restarts must not surface as "Load failed". switchTaskEngine (web/src/api/engine-switch.ts) tries
+ * a request that got no answer again under the same op id until the server is back, so the
  * server's op-id ledger applies the pick once, and a retry that finds the earlier attempt took
  * effect reads as that. A refusal the server gave on the first attempt stays a refusal.
  *
@@ -70,7 +70,7 @@ describe('an engine switch across a server restart', () => {
   })
 
   it('a newer pick for the task ends the older one\'s retries: it never sends again', async () => {
-    // Review round 5: a Pi pick still retrying after the user picked Codex could switch the task back.
+    // A Pi pick that keeps retrying after a newer Codex pick could switch the task back.
     answers.push('network', { status: 200, body: { state: 'done', taskId: 't1', sessionId: 'codex-1' } })
     const pi = switchTaskEngine('t1', { engine: 'pi' }).then((ok) => ({ ok }), (err) => ({ err }))
     await vi.advanceTimersByTimeAsync(10)
@@ -82,7 +82,7 @@ describe('an engine switch across a server restart', () => {
   })
 
   it('a withdrawal (the engine the task is on, picked again) stops the older pick, and same_engine reads as done', async () => {
-    // Review round 6: picking Claude again sent nothing, so the Pi pick switched once Walnut was back.
+    // Picking the current engine again must send a request, or the older Pi pick switches once Walnut is back.
     answers.push('network', { status: 400, body: { error: 'This task already runs on Claude Code', code: 'same_engine' } })
     const pi = switchTaskEngine('t1', { engine: 'pi' }).then((ok) => ({ ok }), (err) => ({ err }))
     await vi.advanceTimersByTimeAsync(10)

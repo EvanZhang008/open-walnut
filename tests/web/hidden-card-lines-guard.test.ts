@@ -1,7 +1,7 @@
 /**
- * Two classes, enumerated from web/src (2026-11-29: the user keeps the developer switch on and asked
- * for each thread's id on its card; 2026-11-30: the hidden card lines read as the session wrote
- * them, with only their thread ids a link):
+ * Two classes, enumerated from web/src. With the developer switch on, each thread card shows its
+ * thread's id, and the hidden card lines read as the session wrote them, with only their thread
+ * ids a link:
  *  1. A reader of a reply's hidden text never draws a card line without its id links: the fold's
  *     block (`chat-hidden-lines`) is drawn by hidden-card-lines.tsx alone, and every file that
  *     computes hidden lines (hiddenLinesOf) hands them to the fold, whose body is HiddenCardLines.
@@ -47,7 +47,7 @@ describe('a reply\'s hidden text keeps its card lines raw, with their thread ids
     const body = fold.slice(0, fold.indexOf('\n}\n'))
     expect(body).toMatch(/<HiddenCardLines text=\{text\} \/>/)
     expect(body).not.toMatch(/>\{text\}</)
-    // His message he only typed says where Walnut filed it, with the same switch (FiledThreadLine).
+    // A message the user only typed says where Walnut filed it, with the same switch (FiledThreadLine).
     // ...with the message's time, so a thread the list does not hold yet reads as not placed (filedRow).
     expect(msg).toMatch(/<FiledThreadLine hints=\{message\.hints\} sentAt=\{message\.timestamp\} \/>/)
   })

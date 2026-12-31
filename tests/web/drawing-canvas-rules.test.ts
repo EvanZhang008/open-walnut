@@ -20,8 +20,8 @@ describe('lists in a canvas text box', () => {
   });
 
   it('counts a numbered list on', () => {
-    expect(enter('1. CRUD of the schedule api')).toBe('1. CRUD of the schedule api\n2. |');
-    expect(enter('Non functional\n\n9) load')).toBe('Non functional\n\n9) load\n10) |');
+    expect(enter('1. Water the bed of the red tulip')).toBe('1. Water the bed of the red tulip\n2. |');
+    expect(enter('Seed list\n\n9) peas')).toBe('Seed list\n\n9) peas\n10) |');
   });
 
   it('ends the list on an empty item', () => {
@@ -34,7 +34,7 @@ describe('lists in a canvas text box', () => {
     expect(enter('1. one|\n2. two')).toBe('1. one\n2. |\n3. two');
   });
 
-  // Typing a numbered list ("1.", "2.") and pressing Enter starts the next line with the next number (2026-11-29).
+  // Pressing Enter inside a numbered list ("1.", "2.") starts the next line with the next number, so the items below count on.
   it('counts the items below on when one goes in between', () => {
     expect(enter('1. a|\n2. b\n3. c')).toBe('1. a\n2. |\n3. b\n4. c');
     // Their sub-lists are passed over; a line back at the list's indent that is no item ends it.

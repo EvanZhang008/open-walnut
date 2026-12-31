@@ -1,8 +1,8 @@
 /**
- * A card's head line is never read again as the opening of a box under it (2026-12-19, QA on the
- * user's data: a card whose stored `latest` was word for word the first sentence of its newest reply
- * read that sentence under the title and again in the reply box; his rules of 12-18: the thread's own
- * TLDR is always shown, nothing is read twice). web/src/components/org/thread-tldr.ts headTldrOf and
+ * A card's head line is never read again as the opening of a box under it. When a card's stored
+ * `latest` is word for word the first sentence of its newest reply, that sentence would otherwise
+ * show under the title and again in the reply box. Two requirements hold together: the thread's own
+ * TLDR is always shown, and nothing is read twice. web/src/components/org/thread-tldr.ts headTldrOf and
  * bodyWithoutHead; the cards hand the line to their boxes through CardHeadLine (thread-card-text.tsx).
  *
  * The rule: the head keeps its line; a reply, answer or summary whose leading sentence(s) say the line
@@ -12,7 +12,7 @@
  * box is drawn as the card draws it (title out, then the head's line out). The check is the reader's
  * own: the box's leading sentences, read whole words, never say the head's line.
  *
- * Review r1 of 2026-12-19: the boxes read the line the head DRAWS (useHeadLine, held while the head is
+ * Edge cases: the boxes read the line the head DRAWS (useHeadLine, held while the head is
  * held), only what a card draws counts (a shut fold, closed Load earlier: not; entries drawn without
  * boxes: yes), the line taken after the latest gave way is never the question the decision box draws,
  * a streaming box draws as it comes, and a colon or a semicolon never ends the opening.

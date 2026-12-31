@@ -3,9 +3,8 @@
  * as the model picker's rail: the ones Settings, Sessions turns on (by default the few common
  * ones), plus the one already chosen.
  *
- * The picker shows only the common engines; the others live in Settings (decided 2026-11-20). On
- * 2026-11-25 a rail of nine engines appeared instead of the four defaults: a proof video's frame,
- * recorded on the browser fixture, which turned every engine on. The class has two halves:
+ * The picker shows only the common engines; the others live in Settings. A rail that lists every
+ * engine instead of the defaults can come from either of two causes:
  *   - a surface that lists an engine list as it is (the rail, a project's default engine, the
  *     transfer dialog's harnesses) instead of through `offeredEngines` (web/src/utils/engines.ts);
  *   - the browser fixture turning engines on, so every proof video shows a rail nobody has.
@@ -52,10 +51,10 @@ function files(dir: string): string[] {
 
 const sources = files(WEB_SRC).map((f) => ({ rel: relative(WEB_SRC, f), text: readFileSync(f, 'utf8') }));
 
-describe('the picker shows the engines Evan named, and no other by default', () => {
-  // Evan, 2026-11-20, named the four the model picker shows by default: Claude Code, Codex,
-  // OpenCode and Pi; the rest are turned on in Settings, Sessions. A new engine joins this
-  // list only when he names it (2026-11-23 Antigravity joined unasked and he asked why).
+describe('the picker shows the four common engines, and no other by default', () => {
+  // The model picker shows four engines by default: Claude Code, Codex, OpenCode and Pi; the
+  // rest are turned on in Settings, Sessions. Supporting a new engine does not add it to this
+  // list: the default rail stays short, so a change to it must be deliberate.
   it('is exactly Claude Code, Codex, OpenCode and Pi', () => {
     expect([...DEFAULT_PICKER_ENGINES]).toEqual(['claude', 'codex', 'opencode', 'pi']);
   });

@@ -1,7 +1,7 @@
 /**
  * The Board's Status view model (web/src/components/board/board-status-model.ts): the team
- * by the one user status, its order, its counts and its brief, on the shapes of the real
- * Walnut lead board of 2026-10-25 (two tasks needed the user; the old Board said none).
+ * by the one user status, its order, its counts and its brief, on a
+ * lead board with every state (a task that needs the user must always be counted and named).
  * The iOS twin is ios-native/WalnutTests/TeamStatusModelTests.swift.
  */
 import { describe, expect, it } from 'vitest';
@@ -130,7 +130,7 @@ describe('buildStatusBoard', () => {
     const asks = buildStatusBoard({ ownerId: 'lead', tasks: team(), now: NOW, doneWindowDays: 7 });
     expect(asks.groups.needs.length).toBeGreaterThan(0);
     expect(defaultStatusFilter(asks)).toBe('needs');
-    // The same team with its asks answered: nothing needs him, the board opens on All open.
+    // The same team with its asks answered: nothing needs the user, the board opens on All open.
     const quiet = buildStatusBoard({ ownerId: 'lead', tasks: team().filter((t) => t.user_status?.state !== 'needs'), now: NOW, doneWindowDays: 7 });
     expect(quiet.groups.needs.length).toBe(0);
     expect(defaultStatusFilter(quiet)).toBe('open');
@@ -152,11 +152,11 @@ describe('waitingLine', () => {
     expect(waitingLine({ state: 'waiting', kind: 'time', waitingOn: 'Its next check', until: ago(-60) }, fmt)).toBe('Waiting until Mon 9:00');
     expect(waitingLine({ state: 'waiting', kind: 'not-started', waitingOn: 'Not started yet' }, fmt)).toBe('Not started yet');
   });
-  it('a start that did not start, or an old queued one, reads whole on the row (2026-11-06, the VP)', () => {
+  it('a start that did not start, or an old queued one, reads whole on the row', () => {
     for (const us of [
       { state: 'waiting', kind: 'not-started', waitingOn: 'Did not start: clouddev has no room (all 24 slots taken).' },
       { state: 'waiting', kind: 'machine', waitingOn: 'Queued by an older Walnut for room on clouddev (all 24 slots taken): Walnut tries it once more, then says why if it does not start' },
-      // A start or a held resume waiting for a machine or a slot: never "Waiting on waiting for ..." (2026-11-30).
+      // A start or a held resume waiting for a machine or a slot: never "Waiting on waiting for ...".
       { state: 'waiting', kind: 'machine', waitingOn: 'Waiting for a machine with macos because it mentions "xcodebuild" (box-two is out of reach): Walnut starts it automatically when one is back' },
       { state: 'waiting', kind: 'machine', waitingOn: 'Waiting for a free slot on clouddev (all 24 slots taken): Walnut starts it automatically when there is room' },
     ] as UserStatus[]) {
@@ -167,8 +167,8 @@ describe('waitingLine', () => {
 });
 
 describe('a wait whose decision shows elsewhere names who or where first (sameAskLine)', () => {
-  // 2026-11-05 UI review: one line on the row cut "Waiting on the same decisio..." before the task
-  // that holds it and the lead that answered it.
+  // The row has one line and cuts long text, so the task that holds the decision or the lead that
+  // answered it comes first, ahead of any "Waiting on the same decision" wording.
   const fmt = () => 'Mon 9:00';
   const fold = { id: 'b', title: 'Plugin rollout', ask: 'Should the deploy handler wait for the plugin rollout?', key: 'k', stamp: 's', at: ago(5) };
   const answer = { key: askKey('Should the deploy handler wait?'), ask: 'Should the deploy handler wait?', text: 'Wait up to ten minutes.', by: 'lead', byTitle: 'Orchard lead', at: ago(1) };

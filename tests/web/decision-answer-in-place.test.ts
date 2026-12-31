@@ -224,15 +224,15 @@ async function openLines(): Promise<void> {
   }
 }
 
-// 2026-12-26: one unread reply opened every decision he had ever answered in its Request, on 38 of 399 cards.
-describe('of several he answered all are in one line with none of his words, and only the answer he waits on stands beside it', () => {
+// An unread reply must not open the decisions already answered in its Request: only the answer still waiting for a reply stands open.
+describe('several answered decisions fold into one line with none of the answer words, and only the answer still waiting for a reply stands beside it', () => {
   const LAST = 'the third is for the shop'
   const three = () => {
     const x = new Thread(false).answers('mine to the first', 48).replies('Noted the first.', 46).ask(44, 'Who opens the gate?', 'The gate is locked.')
       .answers('mine to the second', 42).replies('Noted the second.', 40).read(39)
     return x.ask(38, 'Who waters it?', 'It is dry.').answers(LAST, 36)
   }
-  /** How many of his answers each folded line says: none, to keep the line short; his words are in it once it is open. */
+  /** How many of the answers each folded line says: none, to keep the line short; the answer words are in it once it is open. */
   const ends = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"][aria-expanded="false"]'), (el) => [LAST, 'mine to the first', 'mine to the second'].filter((w) => el.textContent!.includes(w)).length), BOTH = [0]
   /** What is drawn whole, its options in sight. */
   const wholes = () => Array.from(host.querySelectorAll('[data-testid="org-request-answered"] .org-thread-q, [data-testid="org-request-answered"] .session-msg-user'), (el) => el.textContent!.trim()).filter((x, i, a) => a.indexOf(x) === i)

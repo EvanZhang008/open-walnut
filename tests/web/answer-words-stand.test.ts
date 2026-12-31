@@ -1,8 +1,8 @@
 /**
- * His own words to a decision stand in its field from his press on, whatever holds the decision: a letter, a Board choice, a task's
- * ask, as they do on the thread's own (web/src/components/org/stay-said.tsx HeldField). 2026-12-29: what he typed to a decision
- * letter left the card the moment he sent it, and was back only once the page was drawn anew.
- * Cards mounted for real in a list that holds his presses; the composer and the server are played. Invented orchard data.
+ * Words typed to a decision stand in its field from the press on, whatever holds the decision: a letter, a Board choice, a task's
+ * ask, as they do on the thread's own (web/src/components/org/stay-said.tsx HeldField). Without this, words sent to a decision
+ * letter would leave the card on send and return only once the page is drawn anew.
+ * Cards mounted for real in a list that holds the presses; the composer and the server are played. Invented orchard data.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -106,7 +106,7 @@ describe.each([['the card', false], ['the lighter card', true]] as const)('his o
   })
 })
 
-// 2026-12-29: "no reply yet" came beside them only once the page was drawn anew.
+// "no reply yet" must stand beside sent words at once, without waiting for the page to be drawn anew.
 describe('words he sends on the lighter card say that nobody replied, from his press on', () => {
   beforeEach(() => { light = true })
   const click = (at: string) => act(async () => { const el = host.querySelector(at); expect(el, at).toBeTruthy(); el!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
@@ -134,7 +134,7 @@ describe('words he sends on the lighter card say that nobody replied, from his p
     await say(host.querySelector('[data-decision-box] [data-testid="org-thread-box-reply-field"] [data-draft-key]'), WORDS)
     expect(said(WORDS), host.textContent!).toEqual([1, 1])
   })
-  // 2026-12-29: with an answer still to read on the card, words to the whole thread went as a second answer to it, and took his pick away.
+  // With an answer still to read on the card, words to the whole thread must not go as a second answer to the decision: that would clear the pick.
   it('sent to the thread once he answered its decision: about the thread, and his pick stands', async () => {
     went.length = 0
     await draw({ state: 'needs', needsAt: iso(-1), ask: ASK, askId: 'ask-0d3', options: ACTIONS, reply: 'The net is in the shed.', replyIs: 'reply', replyAt: iso(-1), messages: [READ] })

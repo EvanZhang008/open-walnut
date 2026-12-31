@@ -3,8 +3,8 @@
  * painted, in a render of its own that the page around it does not share; shown, it gets the list
  * at once (web/src/components/tasks/FirstListAfterPaint.tsx, around MainPage's TodoPanel).
  *
- * 2026-12-13, a copy of the user's data in WebKit: the collapsed panel's first render with the list
- * sat in the scheduler task that painted the first screen (492 to 1,090 ms, its subtree 199 to 510 ms).
+ * Reason: with a long list, the collapsed panel's first render is a large part of the scheduler task
+ * that paints the first screen, so sharing that task delays the paint for rows nobody can see yet.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'

@@ -1,8 +1,8 @@
 /**
  * The approval card's two quiet lines (web/src/components/approvals/approval-marks.tsx), in the
- * words the user agreed to on 2026-12-15 (the design page "card marks": four sentences, each with
- * the condition it shows on). A line shows only when the record carries its fact; the phone's card
- * uses the same words, so a change here is a change of what he approved.
+ * exact words of the design page "card marks": four sentences, each with the condition it shows on.
+ * A line shows only when the record carries its fact; the phone's card uses the same words, so a
+ * change here must be made there too.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { createElement } from '../../web/node_modules/react/index.js';
@@ -22,7 +22,7 @@ function approval(over: Partial<Approval> = {}, requester: Partial<Approval['req
 
 const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el);
 
-describe('the words he agreed to', () => {
+describe('the fixed words of the card marks', () => {
   it('are the four sentences of the design, exactly', () => {
     expect(hostWordText('build-box')).toBe('Task name from build-box (not verified by Walnut)');
     expect(ASKED_AGAIN_WORDS).toBe('Asked again while your Mac was away. Your approval did not apply to the new request.');

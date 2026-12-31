@@ -1,7 +1,7 @@
 /**
- * An older chat card of a thread he acknowledged folds to one grey row once a newer card of the thread that
+ * An older chat card of a thread the user acknowledged folds to one grey row once a newer card of the thread that
  * says the same again is drawn below it with its end line (web/src/components/sessions/chat-card-fold.ts). What
- * he has not acknowledged never folds, and a new reply that says something else folds nothing (2026-12-23). A guard fails
+ * is not acknowledged never folds, and a new reply that says something else folds nothing. A guard fails
  * when a card that is not its thread's newest would draw a state head, a Reply or an Acknowledge; the
  * hook is mounted for real (linkedom and the web app's own React), so the order cards register in, a
  * newer card still streaming and one leaving are read as the chat reads them. Invented garden data.
@@ -23,8 +23,8 @@ const SOURCES = join(__dirname, '../../web/src/components/sessions')
 const read = (name: string) => readFileSync(join(SOURCES, name), 'utf8')
 const BED = 'th-00000000fd01'
 const HEDGE = 'th-00000000fd02'
-const T0 = Date.parse('2026-12-15T19:10:36.000Z')
-const T1 = Date.parse('2026-12-15T19:12:24.000Z')
+const T0 = Date.parse('2026-01-05T10:00:00.000Z')
+const T1 = Date.parse('2026-01-05T10:02:00.000Z')
 
 describe('a card folds under a newer card of its thread', () => {
   it('folds only with a newer card drawn, no Reply row of his open on it and no press of his holding it', () => {
@@ -33,7 +33,7 @@ describe('a card folds under a newer card of its thread', () => {
     expect(cardFolds(true, false), 'newer below').toBe(true)
   })
 
-  it('the card folds through foldsUnder alone, with the standing it draws (2026-12-16: two white cards of one decision, both `ack`)', () => {
+  it('the card folds through foldsUnder alone, with the standing it draws (two cards of one decision can both stand at `ack`)', () => {
     const src = read('chat-thread-card.tsx')
     expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ ackedAt: mark\?\.by === HUMAN_BY \? mark\.at : null, words \}, cardsDrawn\.newer\), held \|\| stayedWhole\);/)
     // What asks or is held whole stays whole for as long as the page draws it.
@@ -43,7 +43,7 @@ describe('a card folds under a newer card of its thread', () => {
   })
 })
 
-describe('only his Acknowledge folds a card, and only a duplicate (the user\'s rule, 2026-12-23)', () => {
+describe('only the user\'s Acknowledge folds a card, and only a duplicate', () => {
   const FIRST = 'The bed was watered twice.'
   const OPENED = T1 + 3_600_000
   const ACKED = new Date(OPENED - SEEN_UNDO_MS - 60_000).toISOString()
@@ -120,7 +120,7 @@ describe('whether a newer card of the thread is drawn below', () => {
     expect(drawnAtOf(new Date(T1).toISOString(), false)).toBe(T1)
     expect(newerCardDrawn([card(BED, drawnAtOf(new Date(T0 - 60_000).toISOString(), true))], { thread: BED, at: T0 })).toBe(true)
   })
-  // 2026-12-29: he answered in the chat, the next reply began with a card of the thread, and his choices left the card he read till it was filed.
+  // A reply that begins with a card of the thread must not take the choices off the card the user is reading before that reply is filed.
   it('one still being written leaves the question on the card that put it to him, unless it asks him itself', () => {
     const written = card(BED, Number.POSITIVE_INFINITY)
     expect(newerSpeaks([written], true)).toBe(false)
@@ -134,7 +134,7 @@ describe('whether a newer card of the thread is drawn below', () => {
     expect(newerCardDrawn([card(BED, Number.NaN)], { thread: BED, at: T0 })).toBe(false)
   })
 
-  it('the store tells its listeners only on a change, and only those of the card\'s own thread (review r1 item 6)', () => {
+  it('the store tells its listeners only on a change, and only those of the card\'s own thread', () => {
     const s = drawnCardsStore()
     let heard = 0
     let other = 0

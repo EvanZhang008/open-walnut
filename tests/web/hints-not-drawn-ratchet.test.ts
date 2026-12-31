@@ -1,10 +1,10 @@
 /**
- * No chat draws a message hint (until 2026-11-01 a line under the user's message
- * said what Walnut added; it served no purpose for the reader). The
+ * No chat draws a message hint: a line under a message that says what Walnut
+ * added serves no purpose for the reader. The
  * hints are for the model; the session's Raw input & output shows them. A history
  * row still carries `hints` (question numbers and the raw view read the kinds), so
- * this fails when a web component or page reads a message's `hints`, which is how
- * the line came in (SessionMessage drew MessageHintsRow from `message.hints`).
+ * this fails when a web component or page reads a message's `hints`, the read that
+ * drawing such a line needs (e.g. a row component fed from `message.hints`).
  * The server half (no `added` hint items, no hint words in any read) is
  * tests/web/routes/hints-never-raw.test.ts.
  */

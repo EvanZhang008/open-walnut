@@ -1,14 +1,14 @@
 /**
  * Chat lab — replayable scenarios for the "stale thing pinned at the bottom /
- * refresh clears it" incident family.
+ * refresh clears it" bug family.
  *
- * THE LOOP THIS ENABLES (the user's requirement): every production incident in
- * this family becomes a scenario here. Step 1 REPRODUCE: script the incident's
- * event order against the PRE-FIX contract (fault knobs on) and assert the
- * artifact IS present — proving the lab can replicate the bug. Step 2 PROVE:
+ * THE LOOP THIS ENABLES: every bug in this family becomes a scenario here.
+ * Step 1 REPRODUCE: script the bug's event order against the PRE-FIX contract
+ * (fault knobs on) and assert the artifact IS present, proving the lab can
+ * replicate the bug. Step 2 PROVE:
  * run the same order against the shipped contract and assert the oracles hold.
  * A fix without a reproducing scenario is not accepted; a scenario that can't
- * reproduce its incident means the root cause is NOT understood yet.
+ * reproduce its bug means the root cause is NOT understood yet.
  *
  * Every module under test is REAL production code (see headless-client.ts).
  * Runs headless in milliseconds — `npm run test:focus tests/web/chat-lab`
@@ -112,9 +112,9 @@ describe('chat-lab: incident ab0078cd / inc-1786072428043 — subagent finishes 
     client.result();
     client.textDelta('still working', { parentToolUseId: agentToolId, subagentType: 'lab-explorer' });
 
-    // No notification yet — the agent is live. The 2026-09-08 report: the user
-    // saw the SAME agent twice, a ✓ history card at the spawn position and a
-    // live box at the tail, and could not tell which one was current. The
+    // No notification yet, so the agent is live. The SAME agent must not render
+    // twice (a ✓ history card at the spawn position plus a live box at the
+    // tail), because nothing would tell which one is current. The
     // Claude Code model has one answer: the persisted Agent row is the card;
     // the live run is the Background ledger's job. The streamed lane block is
     // still HELD (no absorption proof — it is what the ledger reads), just not

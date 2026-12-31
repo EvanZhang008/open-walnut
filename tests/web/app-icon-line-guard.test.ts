@@ -1,11 +1,10 @@
 /**
  * Icons that sit side by side draw one line.
  *
- * The UI audit of 2026-12-09 measured every icon on the user's pages (WebKit, 1512 px): of the
- * rail's 13 icons at 16 px, 7 drew a 1.33 px line and 6 a 1.13 px one, on every page. Four app
- * icons, the quick bar's rail key and the side panel icon declared a 1.7 line on their 24 box
- * where the rest of the set declares 2, one of them had no round caps, the shipped plugins'
- * icons declared 1.8 and a plugin the user installed 1.7.
+ * An icon's drawn line scales with its box: at 16 px, a line of 2 on a 24 box draws 1.33 px and a
+ * line of 1.7 draws 1.13 px, so icons that declare different lines look uneven next to each other.
+ * The app icons, the quick bar's rail key, the side panel icon and the plugins' icons all share
+ * the rail or sit beside it, so they follow one rule:
  *
  *  - `web/src/apps/icons.tsx` is one set: a 24 box, a line of 2, round caps and joins.
  *  - Every file that draws a rail link (`sidebar-link`) draws its 24 box icons with that line,

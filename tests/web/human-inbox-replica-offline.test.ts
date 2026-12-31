@@ -1,11 +1,10 @@
 /**
  * The phone's inbox on a cloud REPLICA while the primary (the Mac) is out of reach.
  *
- * 2026-10-03, measured on the user's companion: 29 inbox loads and 13 read
- * marks answered `503 bridge_offline` in one day, although the replica held a
- * complete git-synced copy of every letter. So whenever the Mac slept the inbox
- * stopped updating and every read the human made was taken back. This pins the
- * replacement:
+ * The replica holds a complete git-synced copy of every letter, so an inbox load
+ * or a read mark must not answer `503 bridge_offline` just because the primary
+ * sleeps: that would stop the inbox from updating and take back every read made
+ * in the meantime. This pins the required behavior:
  *
  *  - reads answer from the synced copy when the primary cannot be reached
  *    (`servedFrom: 'mirror'`), and from the primary whenever it answers;

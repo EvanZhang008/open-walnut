@@ -301,11 +301,11 @@ describe('diagram', () => {
     const left = nodes.filter((n) => n.side === 'left').map((n) => n.y)
     for (let i = 1; i < left.length; i++) expect(left[i] - left[i - 1]).toBeGreaterThanOrEqual(TOPO.nodeH)
   })
-  // 2026-11-22 audit: "Garden-Laptop-Pro" ran past its node and a longer name ended in an ellipsis.
+  // A long name must stay inside its node and be readable in full, so it wraps and never ends in an ellipsis.
   it('wraps a long name over lines, never cuts it, and taller nodes keep their gap', () => {
     expect(nameLines('This Mac', NAME_CHARS.plain)).toEqual(['This Mac'])
-    expect(nameLines('Garden-Laptop-Pro', NAME_CHARS.plain)).toEqual(['Garden-Laptop-', 'Pro'])
-    expect(nameLines('New big clouddev', NAME_CHARS.plain)).toEqual(['New big clouddev'])
+    expect(nameLines('Garden-Beacon-Two', NAME_CHARS.plain)).toEqual(['Garden-Beacon-', 'Two'])
+    expect(nameLines('New big workshop', NAME_CHARS.plain)).toEqual(['New big workshop'])
     expect(nameLines('Spare box with a rather long label', NAME_CHARS.plain)).toEqual(['Spare box with a', 'rather long', 'label'])
     expect(nameLines('build-box-7f3a91c2.region-west-2.example.invalid', NAME_CHARS.plain).join('')).toBe('build-box-7f3a91c2.region-west-2.example.invalid')
     for (const line of nameLines('abcdefghijklmnopqrstuvwxyz0123456789', NAME_CHARS.marked)) expect(line.length).toBeLessThanOrEqual(NAME_CHARS.marked)

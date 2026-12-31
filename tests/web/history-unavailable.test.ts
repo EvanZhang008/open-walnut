@@ -2,13 +2,12 @@
  * REGRESSION: "History unavailable — Session history file not found" on a
  * brand-new, perfectly healthy session.
  *
- * Reported symptom: creating a task ALWAYS flashed that card. Reproduced from
- * logs — the UI fetches history ~0.8s after launch, but the CLI writes its first
- * JSONL line ~4.8s after spawn, so for that gap the transcript really is absent.
- * The server no longer calls that a fault during startup; this file pins the
- * CLIENT-side backstop: the card must never be painted above visible content.
- * The user's screenshot showed exactly that contradiction — a Running session
- * with "2 system messages" sitting under a "file not found" box.
+ * The UI fetches history shortly after launch, but the CLI writes its first
+ * JSONL line only some seconds after spawn, so for that gap the transcript
+ * really is absent. The server does not call that a fault during startup; this
+ * file pins the CLIENT-side backstop: the card must never be painted above
+ * visible content. Otherwise a Running session that already renders system
+ * messages would contradict itself with a "file not found" box.
  */
 import { describe, it, expect } from 'vitest';
 import {
@@ -34,8 +33,8 @@ describe('visibleHistoryUnavailable', () => {
     expect(visibleHistoryUnavailable(UNAVAILABLE, false)).toBe('Session history file not found');
   });
 
-  it('SUPPRESSES the card when the session already has content (the reported bug)', () => {
-    // The screenshot's exact state: an unavailable answer alongside rendered rows.
+  it('SUPPRESSES the card when the session already has content', () => {
+    // The contradictory state: an unavailable answer alongside rendered rows.
     expect(visibleHistoryUnavailable(UNAVAILABLE, true)).toBeNull();
   });
 

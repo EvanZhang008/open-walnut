@@ -1,17 +1,16 @@
 /**
  * A card head never shows a raw sentence of the conversation as its thread's line (web/src/components/
- * org/thread-tldr.ts headTldrOf). 2026-12-19, QA on his data copy: on a task whose closed threads were
- * mostly without a stored `latest`, 10 cards drew, under the title, a sentence that was word for word
- * one of the thread's replies. The user's rule (2026-12-18): a thread has its own one-line TLDR, never a
- * copy of the conversation. The line is its `latest`, its ask while it waits on him, its decision's
- * words, its summary or its own description; a reply keeps no line of its own, so with none of those:
- * no line. Every card kind reads the one rule through its own drawn helper; a merge's record and a
- * move's pointer (`went`) too.
+ * org/thread-tldr.ts headTldrOf). A closed thread may have no stored `latest`; a fallback to its replies
+ * would draw, under the title, a sentence the card already shows as a reply. So a thread has its own
+ * one-line TLDR, never a copy of the conversation. The line is its `latest`, its ask while it waits on
+ * the user, its decision's words, its summary or its own description; a reply keeps no line of its own,
+ * so with none of those: no line. Every card kind reads the one rule through its own drawn helper; a
+ * merge's record and a move's pointer (`went`) too.
  *
- * Fails when any card kind draws a sentence of an answer, of his message or of the node's opener on a
+ * Fails when any card kind draws a sentence of an answer, of the user's message or of the node's opener on a
  * thread that has none of its own words, a summary that is one of those messages filed again included
- * (review r1 of 2026-12-19: src/core/org/thread-reply-view.ts summaryHost stores an answer again as the
- * summary; the line then was the first sentence of the reply drawn below). A merge's record and a move's
+ * (src/core/org/thread-reply-view.ts summaryHost can store an answer again as the summary; the line
+ * would then be the first sentence of the reply drawn below). A merge's record and a move's
  * pointer get their `went` from the server's own rule (src/core/org/thread-went-words.ts wentWordsOf).
  * Invented garden data.
  */
@@ -30,7 +29,7 @@ const ANSWERS = [
 /** Every sentence of every message on it: none of them may be the line. */
 const RAW = [OPENER, HIS, ...ANSWERS].flatMap((x) => x.split(/(?<=[.?!:])\s+/))
 
-const AT = '2026-12-19T08:00:00.000Z'
+const AT = '2026-01-01T08:00:00.000Z'
 const twoAnswers = [{ text: HIS, answer: { text: ANSWERS[0] } }, { text: 'Is it done?', answer: { text: ANSWERS[1] } }]
 /** A thread the server reads (its messages with times), for the `went` a record of it is sent. */
 const stored = (t: HeadThread): OrgThread => ({ id: 'th-into', createdAt: AT, updatedAt: AT, replyAt: AT, ...t, messages: (t.messages ?? []).map((m, i) => ({ id: `tm-${i}`, at: AT, via: 'chat', text: m.text, ...(m.answer ? { answer: { at: AT, text: m.answer.text } } : {}) })), ...(t.opener ? { opener: { text: t.opener.text, at: AT, from: 'chat', by: 'agent' } } : {}) } as unknown as OrgThread)
@@ -40,10 +39,10 @@ const recordOf = (into: HeadThread): HeadThread => {
   return { title: TITLE, state: 'answered', messages: [], ...(went ? { went } : {}) }
 }
 const ON_ITS_OWN: Array<{ name: string; t: HeadThread }> = [
-  { name: 'his thread, two answers, no summary, closed', t: { title: TITLE, state: 'answered', messages: twoAnswers } },
+  { name: 'the user\'s thread, two answers, no summary, closed', t: { title: TITLE, state: 'answered', messages: twoAnswers } },
   { name: 'the node\'s thread, an opener and an answer', t: { title: TITLE, state: 'answered', opener: { text: OPENER }, messages: [{ text: HIS, answer: { text: ANSWERS[1] } }] } },
-  { name: 'working, his message alone', t: { title: TITLE, state: 'working', messages: [{ text: HIS }] } },
-  // Review r1: the stored summary is an answer stored again (summaryHost), at any time, or a part of a chat reply (replyIs), or the node's first post.
+  { name: 'working, the user\'s message alone', t: { title: TITLE, state: 'working', messages: [{ text: HIS }] } },
+  // The stored summary is an answer stored again (summaryHost), at any time, or a part of a chat reply (replyIs), or the node's first post.
   { name: 'its summary the first answer stored again', t: { title: TITLE, state: 'answered', messages: twoAnswers, reply: ANSWERS[0] } },
   { name: 'its summary the newest answer stored again', t: { title: TITLE, state: 'answered', messages: twoAnswers, reply: ANSWERS[1] } },
   { name: 'its summary a part of a chat reply', t: { title: TITLE, state: 'answered', messages: twoAnswers, reply: 'Take out the crossing branches first.', replyIs: 'reply' } },
@@ -87,8 +86,8 @@ describe('no card head shows a raw reply sentence as its line', () => {
     expect(headTldrOf(recordOf({ title: TITLE, state: 'answered', messages: twoAnswers, description: 'Keep the gate path clear of the quince.' }), { drawn: drawn() })).toBe('Keep the gate path clear of the quince.')
   })
   /**
-   * A card waiting on his decision always says what he decides (review r1 of 2026-12-19): its ask's
-   * line, unless that is word for word the title (then the decision box asks it).
+   * A card waiting on the user's decision always says what there is to decide: its ask's line, unless
+   * that is word for word the title (then the decision box asks it).
    */
   it.each([
     { kind: 'node card, boxed decision', drawn: () => drawnOnNodeCard({ boxes: { decision: {}, open: [] }, decision: {} }) },

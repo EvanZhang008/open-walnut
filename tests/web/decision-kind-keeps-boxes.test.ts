@@ -1,22 +1,22 @@
 /**
- * A boxed card keeps every box and its field while its decision kind changes in place (2026-12-17,
- * thread-decision-card.spec.ts Y on a busy host). The kind follows the task's state and the thread's
- * (OrgThreads.tsx decisionKind): his task's ask in (held), a step behind (behind), the thread's own
- * decision (needs), a letter, a Board choice, or none. The held card drew its boxes inside AskCard and
- * the others beside it, so each change of the task's state mounted every box field anew: the field he
- * typed in, or the one his Follow up put the focus in, lost the focus (a 3 s follow gave it back only
- * while it ran). Now every kind draws the boxes through the one door (thread-card-decision.tsx draw()),
+ * A boxed card keeps every box and its field while its decision kind changes in place (see also
+ * thread-decision-card.spec.ts Y). The kind follows the task's state and the thread's
+ * (OrgThreads.tsx decisionKind): the task's ask in (held), a step behind (behind), the thread's own
+ * decision (needs), a letter, a Board choice, or none. If the held card drew its boxes inside AskCard and
+ * the others beside it, each change of the task's state would mount every box field anew: the field being
+ * typed in, or the one Follow up put the focus in, would lose the focus (a 3 s follow gives it back only
+ * while it runs). So every kind draws the boxes through the one door (thread-card-decision.tsx draw()),
  * in one tree.
  *
- * There is exactly one usable reply place per card (2026-12-19, the user): his own answer, the last of the
- * decision's options, in its box (2026-12-26), else the card's field at its end. Each kind's own answer has a
- * draft key of its own, so his words and his caret go with the question as its kind changes, and to the card's
- * end once it is no longer asked (card-foot-field.ts).
+ * There is exactly one usable reply place per card, so it is always clear where to type: the user's own answer,
+ * the last of the decision's options, in its box, else the card's field at its end. Each kind's own answer has a
+ * draft key of its own, so the typed words and the caret go with the question as its kind changes, and to the
+ * card's end once it is no longer asked (card-foot-field.ts).
  *
- * Rendered with real React on a DOM: one card drawn as each kind in turn; his words, his last letters too (the
- * kind may flip inside the composer's 300 ms save, A3), and the focus are in the card's one field through every
- * flip between kinds (the class: every pair). His typing reaches React as a browser hands it (its value setter and
- * an input event, review r1 A4). The kinds are read from DECISION_KINDS: a new kind fails until it has a drawing here.
+ * Rendered with real React on a DOM: one card drawn as each kind in turn; the typed words, the last letters too (the
+ * kind may flip inside the composer's 300 ms save), and the focus are in the card's one field through every
+ * flip between kinds (the class: every pair). Typing reaches React as a browser hands it (its value setter and
+ * an input event). The kinds are read from DECISION_KINDS: a new kind fails until it has a drawing here.
  * Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'

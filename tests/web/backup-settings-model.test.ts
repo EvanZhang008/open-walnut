@@ -80,7 +80,7 @@ describe('testHelp', () => {
     // A new computer (no key of its own): its own backups, asked for the key it saved, no warning.
     expect(testHelp({ ok: true, hasBackups: true, keyMatches: false, hasKey: false, savedNow: true }, false))
       .toBe('Connected and saved: backups go here now. It already has Walnut backups: enter the recovery key you saved for them below.');
-    expect(testHelp({ ok: true, hasBackups: true, keyMatches: true, thisWriter: false, writer: 'Old-Mac' }, false)).toMatch(/computer "Old-Mac"/);
+    expect(testHelp({ ok: true, hasBackups: true, keyMatches: true, thisWriter: false, writer: 'box-two' }, false)).toMatch(/computer "box-two"/);
     expect(testHelp({ ok: false, error: 'No bucket named "x".' }, false)).toBe('Couldn\'t connect. No bucket named "x".');
   });
 });
@@ -128,7 +128,7 @@ describe('fieldProblem', () => {
 });
 
 describe('secretNeedsRetyping', () => {
-  const mask = '\u2022\u2022\u2022\u2022NEVG';
+  const mask = '\u2022\u2022\u2022\u2022wxyz';
   const saved = { ...r2, secret_access_key: mask };
   it('a masked key on the place it was saved for is fine; pointed elsewhere it must be typed again', () => {
     expect(secretNeedsRetyping(saved, [saved])).toBe(false);
@@ -171,7 +171,7 @@ describe('S3 with an endpoint keeps its keys', () => {
   });
 });
 
-describe('encryption is a switch, off by default (2026-11-19)', () => {
+describe('encryption is a switch, off by default', () => {
   const r2 = { type: 'r2' as const, bucket: 'b', account_id: 'a', access_key_id: 'k', secret_access_key: 's' };
   it('reads as the server does: the switch as set, else on only for a setup that saved its key', async () => {
     const { backupEncryptedOf } = await import('../../web/src/components/settings/sections/backup/backup-model');

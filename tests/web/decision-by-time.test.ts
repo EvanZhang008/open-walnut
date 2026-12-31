@@ -43,8 +43,8 @@ const inSight = (): Set<number> => new Set([...host.querySelectorAll('[data-test
   return minutes(own.textContent ?? '')
 }))
 /**
- * His own words fold with what he handled, but where the message right before or right after them, in their Request, is not handled yet (2026-12-29:
- * his typed answer was in the line, and the reply to it, unread, stood alone). Asked with every line open; `seen`: what stood in the open before.
+ * The user's own words fold with what is handled, except where the message right before or right after them, in their Request, is not handled yet:
+ * an unread reply must not stand alone while the typed answer it replies to is in a line. Asked with every line open; `seen`: what stood in the open before.
  */
 function hidden(t: Row, seen: ReadonlySet<number>): string[] {
   const his = new Set((t.messages as Array<{ text: string }>).flatMap((m) => minutes(m.text)))
@@ -72,7 +72,7 @@ for (const [w, [look, open]] of WAYS.entries()) describe(`${look}, ${open}`, () 
   })
 })
 
-// 2026-12-29, a tester: he answered one of two open decisions, each in a Request of its own; loaded again, the other stood in his answer's Request.
+// With two open decisions, each in a Request of its own, answering one leaves the other in its own Request, also when the card is loaded again.
 describe.each(['the card', 'the lighter card'] as const)('%s, two Requests with an open decision each', (look) => {
   it.each([null, ...DID])('he answered: %s', async (did) => {
     if (look === 'the lighter card') flags.threads_light_card = true
@@ -94,7 +94,7 @@ describe.each(['the card', 'the lighter card'] as const)('%s, two Requests with 
   })
 })
 
-// 2026-12-28, the user: his own words fold with what he handled, but where the message right beside them is not handled yet.
+// The user's own words fold with what is handled, except where the message right beside them is not handled yet: an unread reply needs the words it answers.
 describe.each(['the card', 'the lighter card'] as const)('%s, his typed answer beside the reply to it', (look) => {
   const HIS = 'Ask the neighbour first, w20.', REPLY = 'The path is swept, w30.'
   /** How often his words, the reply and the question stand in the open, no line of what he handled among them. */
@@ -120,7 +120,7 @@ describe.each(['the card', 'the lighter card'] as const)('%s, his typed answer b
   })
 })
 
-// 2026-12-29: a message of thanks, marked by an agent as asking nothing, headed a Request of its own, or stood in the one after it.
+// A message of thanks, marked by an agent as asking nothing, stays in the Request before it: it heads none of its own and does not go to the one after it.
 const post = async () => { await opened(1, { text: 'I walked the garden, w1.', state: 'answered' }) }
 /** The minutes said in each Request, by its number, every line on it open: null where no agent titled it. */
 const SAID: Record<string, { make: () => Promise<void>; is: Array<[string | null, number[]]> }> = {
@@ -155,8 +155,8 @@ describe.each(['the card', 'the lighter card'] as const)('%s, his thanks that as
 })
 
 /**
- * 2026-12-29, at 390 px: a reply came under a decision that waits, and his choices went 21 px down. The first sentence of the decision had stood under the
- * card's title; the reply gave it back to the decision, whose words became a question's line, of two rows. Nothing over his choices is said elsewhere, or otherwise.
+ * A reply under a decision that waits must not move the choices, also on a narrow screen. If the first sentence of the decision stood under the card's title
+ * and the reply gave it back to the decision, its words would take one more row and push the choices down. So the words over the choices stay as they are.
  */
 describe('a reply under a decision that waits leaves the words over his choices as they are', () => {
   const FIRST = 'The old one stands in the way of the path.', WHICH = 'Which one goes?'

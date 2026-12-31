@@ -3,9 +3,9 @@
  * TimelineTurnFold.isQuiet): every step of the work joins the stretch of quiet
  * steps around it, in every kind of turn; only a row the person reads ends one.
  *
- * 2026-10-30, the user's fourth report of the same split: each earlier fix folded
- * one more row kind and left the rest, so a failed command and the runtime's error
- * lines still cut one stretch into three rows. The guards below read the row kinds
+ * Folding row kinds one at a time leaves the rest unplaced: a failed command or the
+ * runtime's error lines would then cut one stretch into three rows. So every row
+ * kind must have a place in the rule. The guards below read the row kinds
  * from the source (the timeline's part union, the history's system variants, the
  * fold line's step kinds, the phone's message kinds) and fail when a new one
  * appears that the rule does not place. The rendered rows are pinned by
@@ -159,14 +159,14 @@ describe('the rule', () => {
     expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', beforeAnswer: false, afterPerson: true, narration: true })).toBe(false)
   })
   it('narration with more of a turn with no answer after it folds; a real answer there does not', () => {
-    // 2026-11-11: one short line split a running turn in two; adjacent steps must share one fold.
+    // One short line must not split a running turn in two; adjacent steps must share one fold.
     expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', afterPerson: true, narration: true, beforeEnd: true })).toBe(true)
     expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', afterPerson: true, narration: false, beforeEnd: true })).toBe(false)
     expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', afterPerson: true, narration: true, beforeEnd: false })).toBe(false)
     expect(joinsQuiet({ ...base, role: 'reads', turn: 'answered', afterPerson: true, narration: true, beforeEnd: true })).toBe(false)
   })
   it('words read aloud in voice mode stay on screen, in any turn kind; steps there still fold', () => {
-    // 2026-12-28, the user: he heard the first sentence and could not find it in the chat.
+    // A sentence that is read aloud must be findable in the chat, so its row never folds.
     for (const turn of ['open', 'answered', 'hidden', null] as const) {
       for (const afterPerson of [false, true]) {
         const row = { ...base, turn, afterPerson, beforeAnswer: true, beforeEnd: true, narration: true, readAloud: true }

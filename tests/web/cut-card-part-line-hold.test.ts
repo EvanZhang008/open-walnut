@@ -1,11 +1,11 @@
 /**
- * A card he reads, cut by the list's top edge, holds the part of it he looks at
+ * A card being read, cut by the list's top edge, holds the part of it in view
  * (web/src/hooks/scroll-anchor-rows.ts lookedPart and partSeen, read by scroll-anchor.ts cutReadTop):
- *  - the part cut by that edge too: the line of it at the edge holds, the words he reads there, so what
- *    grows inside the part above the view moves nothing in view (review of rsfix2, medium 1: a 120 px
- *    picture opened in the part above the view dropped the text he read 120 px, the part's top held);
- *  - his field drawn anew where he pressed, in the same commit that changes the card's height: the box
- *    around it, still drawn, holds (minor 1: only the field was kept, and the card's top held).
+ *  - the part cut by that edge too: the line of it at the edge holds, the words being read there, so what
+ *    grows inside the part above the view moves nothing in view (with the part's top held instead, a 120 px
+ *    picture opened in the part above the view would drop the text being read by 120 px);
+ *  - the pressed field drawn anew, in the same commit that changes the card's height: the box
+ *    around it, still drawn, holds (with only the field kept, the card's top would hold instead).
  * A fake layout on linkedom (as tests/web/line-anchor-top-line.test.ts): each element's box is set by the
  * test, each text node's lines run LINE px apart from the top the test gives it.
  */
@@ -156,7 +156,8 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     expect(cutReadTop(-900, 1200, 1260, 400, false, partSeen(held))).toBe(-900)
   })
 
-  // 2026-12-29: his card's top in view, the part he had pressed folded away by a newer one, and the words at the middle went up 125 px.
+  // With the card's top in view, a newer part can fold the pressed part away. Holding the card's top then would
+  // move the words at the middle up by the height that left, so the part at the middle holds instead.
   it('the part he pressed leaves: the words at the middle of the view hold, wherever the card\'s top is', () => {
     const card = el('div', 'org-thread', 48, 340)
     const pressed = el('div', 'org-thread-entry', 60, 117)
@@ -189,7 +190,8 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     expect(partSeen(held)?.moved).toBe(moved)
   })
 
-  // 2026-12-29: he pressed Reply in the message he read and sent; what that brought into it over his line moved the line 202 px.
+  // A reply sent from inside a message can add content to it above the line being read. The part's top does not
+  // move then, but the line does, so the line is what must hold.
   it.each(['in the part he pressed', 'in a part inside it'])('the middle of the view is %s: the line there holds, not the part\'s top', (where) => {
     const card = el('div', 'org-thread', 40, 340)
     const entry = el('div', 'org-thread-entry', 60, 320)
@@ -210,8 +212,8 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     expect(partSeen(held)?.moved).toBe(202)
   })
 
-  // 2026-12-23, 800 px: his Follow up filed his words above the field he typed them in, pinned at the list's
-  // bottom, and holding that field scrolled his card 54 px up.
+  // A sent follow up is filed above the field it was typed in. While that field is pinned at the list's bottom,
+  // its place on screen does not tell where the card is, so holding it would scroll the card.
   it('a field pinned at the bottom of the view is no part to hold, the box above it is; at its own place, the card ending in view, it is', () => {
     const card = el('div', 'org-thread', -30, 445)
     const entry = el('div', 'org-thread-entry', 133, 121)
@@ -227,9 +229,9 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     expect(lookedPart(card, look, 0, 420).part).toBe(field)
   })
 
-  // 2026-12-23, typing mid list: a card 855 px tall landed above the card he typed in, which was cut by the top
-  // edge with its end in view. Before the scroll was put back the card ended below the view, where the box pins
-  // the field he pressed in 157 px up in its card; read as the field's own move, the card was held 157 px lower.
+  // A card can land above the card being typed in, which is cut by the top edge with its end in view. Until the
+  // scroll is put back, that card ends below the view, where the box pins the pressed field higher up in its card.
+  // Read as the field's own move, that shift would hold the card too low by the same amount.
   it('a pinned field he pressed in is not read while its card ends below the view: what landed above moves the card nowhere', () => {
     const card = el('div', 'org-thread', -31, 422)
     const field = el('div', 'reply-composer', 310, 68)
@@ -405,8 +407,8 @@ describe('the field at a card\'s end, the card ending in view', () => {
   })
 })
 
-// 2026-12-25, the user, again and again: he types in the field at a card's foot, the agent writes an answer to that
-// card, and the field went down by the answer's height (73 px at 1440): with the card's top in view, that top held.
+// While the user types in the field at a card's foot, an answer the agent writes to that card must not move the field.
+// Holding the card's top when it is in view would push the field down by the answer's height, so the field itself holds.
 describe('the field his caret is in holds by its own place on the screen', () => {
   const VIEW = 600
   /** A card at `top`, `height` tall, its field (68 px) in a row pinned at the list's bottom (`sticky`) and ending at the card's end. */

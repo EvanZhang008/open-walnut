@@ -2,17 +2,14 @@
  * No rule makes WebKit check whole subtrees again when the focus or the pointer moves
  * (css-state-keys.ts says how WebKit files a rule that reads a state).
  *
- * 2026-12-18, Home at the user's weight (20,100 elements, four columns) in Playwright's WebKit: a
- * change of focus between two columns' composers took 350 to 410 ms where Chromium took 4, and a
- * press into another column's composer waited 257 to 620 ms between its mousedown and its focusin.
- * With every `:focus-within` rule of the page made to match nothing a change took 33 to 39 ms.
- * The cost followed the page's size and nothing else: the other columns hidden changed nothing,
- * a move inside one column cost as much as a move between two, half the rules off cost as much
- * as all of them on.
+ * On a large page such a rule makes a change of focus in WebKit many times slower than in Chromium,
+ * and a press into another column's composer waits between its mousedown and its focusin. The cost
+ * follows the page's size and nothing else: hiding the other columns does not lower it, a move
+ * inside one column costs as much as a move between two, and one such rule left on costs about as
+ * much as several.
  *
- * Four rules had the shape `.row:is(:hover, :focus-within) .actions` (the letters' rows of the
- * inbox, the rows of a question map), two more the same with `:focus-visible` (a thread tree's
- * rows). Inside the brackets the state stands in a compound of its own, with no class to file the
+ * The costly shape is `.row:is(:hover, :focus-within) .actions` (rows of the inbox, rows of a
+ * question map), and the same with `:focus-visible` (a thread tree's rows). Inside the brackets the state stands in a compound of its own, with no class to file the
  * rule under, so WebKit takes the rule for every element whose state flips; `:focus-within` flips
  * on every ancestor of the focused element, and for each of them WebKit checked everything below
  * it: the whole page, once per ancestor, when the focus left and again when it landed.
@@ -90,7 +87,7 @@ describe('stateUses: the key and the relation WebKit files a state under', () =>
   })
 })
 
-/** The six rules as they stood until 2026-12-18, and as they were written out. */
+/** Six rules in the costly shape, and the same rules written out. */
 const WERE = [
   '.hib-index-row:is(:hover, :focus-within) .hib-row-actions',
   '.hib-inbox-pane[data-density="compact"] .hib-row:is(:hover, :focus-within) .hib-row-actions',

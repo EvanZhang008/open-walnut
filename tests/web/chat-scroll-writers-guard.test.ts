@@ -3,8 +3,7 @@
  * experiment chat_reader_anchor): whatever grows late above the line read (a thread card that gains
  * rows, a picture, hidden lines a slow read brings, the card over the chat's top) is seen by that
  * hold's observers and put back by it, with no code of its own. Before it, each cause got a hold of
- * its own, and each new cause moved the line until someone wrote one more (2026-12-12, the user's
- * chat: 68 px, and up to 704 px).
+ * its own, and each new cause moved the line until one more hold was written for it.
  *
  * This keeps it one. Every write of a scroll position in the chat's code (the files of
  * web/src/components/sessions that are not about threads, every other file of web/src that names
@@ -14,7 +13,7 @@
  *   - 'older hold': the holds that came before it. The list is closed: each asks the one hold first
  *     (`readerAnchor.put`) and writes only when it has no place, or is off while the experiment is on;
  *   - 'cause': keeps a place across a cause of its own that is no late growth (the box changed size,
- *     his selection, WebKit's layer release, the passage he asked about). Closed too;
+ *     the reader's selection, WebKit's layer release, the passage a question is about). Closed too;
  *   - 'moves': moves the reader on purpose (the chat's end, a jump, a landing);
  *   - 'his input': a scroll on his own press or key;
  *   - 'own box': a box of its own, not the chat;
@@ -362,8 +361,8 @@ describe('every scroll write in a session chat\'s code', () => {
     expect(after, 'a hold declared after the reader anchor\'s settle: its layout effect would run after the place was put back').toEqual([])
   })
 
-  // 2026-12-13, the user's chat: a thread's card 445 px tall over the chat's top left a room of 337 px,
-  // and a jump to a reply taller than that put its middle there, its first 426 px behind the card.
+  // A thread's card over the chat's top can leave a room smaller than a reply. A jump that centers such
+  // a reply in the box puts its first lines behind the card, so the target is placed by the room.
   it('a jump puts its target in the room the chat shows rows in, never in the middle of the box by itself', () => {
     /** A box of its own, or a target that lands by a rule of its own. */
     const OWN: Record<string, string> = {

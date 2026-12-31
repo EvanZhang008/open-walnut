@@ -1,6 +1,6 @@
 /**
  * Who speaks for a host or Claude Code problem now that no card on the page
- * carries it (host-attention.ts, useAttentionDots.ts, 2026-11-16):
+ * carries it (host-attention.ts, useAttentionDots.ts):
  *   landing    the panel opens on Needs Action, else All (which leads with the problems)
  *   bell       bellDotReason + bellPresentation over every input the bell reads
  *   local      localNoticeShows: outdated never shows; a dismissal for this state hides it
@@ -123,11 +123,11 @@ describe('localNoticeShows (the panel row and the bell share it; C50)', () => {
 describe('onRemoteHostsPane', () => {
   it('Settings > Remote hosts, or one host row there; nothing else', () => {
     expect(onRemoteHostsPane('/settings', '#remote-hosts')).toBe(true)
-    expect(onRemoteHostsPane('/settings', '#rh-host-netbox')).toBe(true)
+    expect(onRemoteHostsPane('/settings', '#rh-host-box-one')).toBe(true)
     expect(onRemoteHostsPane('/settings', '')).toBe(false)
     expect(onRemoteHostsPane('/settings', '#engines')).toBe(false)
     expect(onRemoteHostsPane('/', '#remote-hosts')).toBe(false)
-    expect(onRemoteHostsPane('/notes', '#rh-host-netbox')).toBe(false)
+    expect(onRemoteHostsPane('/notes', '#rh-host-box-one')).toBe(false)
   })
 })
 
@@ -135,7 +135,7 @@ describe('the rail dot and the bell reason (no card covers a host problem any mo
   it('railDotShows: on for a host problem on every route but the remote hosts pane', () => {
     for (const pathname of ['/', '/notes', '/settings']) expect(railDotShows(true, pathname)).toBe(true)
     expect(railDotShows(true, '/settings', '#remote-hosts')).toBe(false)
-    expect(railDotShows(true, '/settings', '#rh-host-netbox')).toBe(false)
+    expect(railDotShows(true, '/settings', '#rh-host-box-one')).toBe(false)
     expect(railDotShows(true, '/settings', '#engines')).toBe(true)
     expect(railDotShows(false, '/')).toBe(false)
     expect(railDotShows(false, '/settings')).toBe(false)
@@ -147,7 +147,7 @@ describe('the rail dot and the bell reason (no card covers a host problem any mo
     expect(dots(true, false, '/notes')).toEqual({ railSettingsDot: true, bellReason: 'hosts' })
     expect(dots(false, true)).toEqual({ railSettingsDot: false, bellReason: 'local' })
     expect(dots(true, true)).toEqual({ railSettingsDot: true, bellReason: 'both' })
-    expect(dots(true, true, '/settings', '#rh-host-netbox')).toEqual({ railSettingsDot: false, bellReason: 'local' })
+    expect(dots(true, true, '/settings', '#rh-host-box-one')).toEqual({ railSettingsDot: false, bellReason: 'local' })
     expect(dots(false, false)).toEqual({ railSettingsDot: false, bellReason: null })
   })
 })
@@ -160,15 +160,15 @@ describe('hostAttentionOf runs the problem-row model', () => {
   })
 
   it('a dismissed row lights nothing', () => {
-    const s = [failed('netbox', 'Net box')]
+    const s = [failed('box-one', 'Box one')]
     expect(hostAttentionOf({ statuses: s, dismissed: new Set(), now: NOW }).on).toBe(true)
-    expect(hostAttentionOf({ statuses: s, dismissed: new Set(['netbox|connect']), now: NOW }).on).toBe(false)
+    expect(hostAttentionOf({ statuses: s, dismissed: new Set(['box-one|connect']), now: NOW }).on).toBe(false)
   })
 
   it('a host Walnut reconnects by itself lights nothing (Walnut Health lists it); the same host after the person\'s own Retry does', () => {
-    const s = [failed('othermac', 'Other Mac', 'unreachable')]
+    const s = [failed('box-two', 'Box two', 'unreachable')]
     expect(hostAttentionOf({ statuses: s, dismissed: new Set(), now: NOW }).on).toBe(false)
-    expect(hostAttentionOf({ statuses: s, dismissed: new Set(), now: NOW, engaged: new Set(['othermac']) }).on).toBe(true)
+    expect(hostAttentionOf({ statuses: s, dismissed: new Set(), now: NOW, engaged: new Set(['box-two']) }).on).toBe(true)
   })
 
   it('a reconnect with a cause flips on at 2 minutes, and says when (no new frame needed)', () => {

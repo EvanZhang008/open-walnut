@@ -1,7 +1,7 @@
 /**
  * Older pages of a windowed transcript: the pure folds behind "Load earlier messages"
- * on a session past the full read's byte ceiling (2026-10-04: a 38 MB session whose
- * button re-served the same tail on every click).
+ * on a session past the full read's byte ceiling (the button must not re-serve the
+ * same tail on every click).
  *
  * Pinned here: a fresh tail never throws away pages the reader loaded above it, a
  * page only joins where it provably touches, and the cursor (a count of the array the
@@ -180,11 +180,11 @@ describe('a full read never takes away rows already shown (2026-11-17)', () => {
     expect(folded.kept).toBe(81);
   });
 
-  it('a window that slid forward as the transcript grew keeps the rows that fell off its top (40697029 shape)', () => {
-    // 2026-11-17 03:01Z, a 140 MB local session served as its 4 MB tail: the open showed 214 rows
-    // (the 212-row window of 02:39 plus the 2 rows a delta appended), the file had grown 37 KB, so
-    // the window start moved forward and now cut through a message (its later tool_use line, parsed
-    // with that line's timestamp). The full read answered 212 rows and the 2 rows above them vanished.
+  it('a window that slid forward as the transcript grew keeps the rows that fell off its top', () => {
+    // A large local session is served as its 4 MB tail. The screen holds 214 rows (a 212-row window
+    // plus 2 rows a delta appended). As the file grows, the window start moves forward and can cut
+    // through a message (its later tool_use line, parsed with that line's timestamp). The full read
+    // then answers 212 rows, and the 2 rows above them must stay.
     const held = range(0, 214);
     const cutMsg = held[2]!;
     const half = { ...cutMsg, timestamp: new Date(Date.parse(cutMsg.timestamp!) + 900).toISOString(), text: 'tool_use line' };
@@ -212,9 +212,9 @@ describe('a full read never takes away rows already shown (2026-11-17)', () => {
   });
 });
 
-describe('a cached copy behind the click\'s own screen is not what the open shows (2026-11-17)', () => {
-  // ab0028cd: the IndexedDB copy ended 5 h before the open, its last rows machine turns folded out
-  // of sight; it won the race at 77 ms and the chat showed nothing until the 5.8 s full read.
+describe('a cached copy behind the click\'s own screen is not what the open shows', () => {
+  // An IndexedDB copy can end well before the open, with its last rows machine turns folded out of
+  // sight. If it wins the race, the chat shows nothing until the slower full read arrives.
   it('the screen\'s newest row missing from the copy means the copy is behind', () => {
     const copy = range(0, 400);
     expect(cacheBehindScreen(copy, range(420, 460))).toBe(true);
@@ -263,8 +263,8 @@ describe('a cached copy behind the click\'s own screen is not what the open show
   });
 });
 
-describe('a windowed fork\'s refresh (2026-11-17)', () => {
-  // ab0087cd, ab0021cd: an older server answered [parent][4 MB window], the fix answers the window.
+describe('a windowed fork\'s refresh', () => {
+  // An older server answers [parent][4 MB window], a current one answers only the window.
   it('rows held from the older [ancestors][window] answer are not kept above the fork\'s own window', () => {
     const fresh = { windowed: true, forkedFromSessionId: 'parent' };
     expect(heldForkPrefixIsStale(fresh, 3, false)).toBe(true);

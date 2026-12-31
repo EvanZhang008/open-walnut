@@ -1,13 +1,11 @@
 /**
- * His Follow up from a box's own field, sent by a click on its Send (web/src/components/org/ack-stay-focus.ts
- * boxPressOf, focusAfterWords): the focus goes to the new box his words made, as by Enter (main's rule,
- * review C2; the task owner's decision 2026-12-13).
+ * A Follow up from a box's own field, sent by a click on its Send (web/src/components/org/ack-stay-focus.ts
+ * boxPressOf, focusAfterWords): the focus goes to the new box the sent words make, as by Enter.
  *
- * Round z, 2026-12-13: on the org rail's Threads list the focus landed on the card's head instead. The
- * place he pressed was read at the send's answer, when both facts it needs were gone: the clicked Send
- * had been disabled as the field emptied (the focus fell to the page and the list's keepFocusHome put
- * it on the card's head), and his words' box was drawn already (no box read as new). Read at his press,
- * before the send, they hold. Invented garden data.
+ * The pressed place must be read at the press, before the send. At the send's answer both facts it needs
+ * are gone: the clicked Send is disabled as the field empties (the focus falls to the page and the list's
+ * keepFocusHome puts it on the card's head), and the sent words' box is drawn already (no box reads as
+ * new). Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -106,7 +104,7 @@ describe('his clicked Send on a box: the focus goes to his new box', () => {
     const press = boxPressOf(ID)
     expect(press?.before).toEqual(new Set(['tm-plums00001']))
     // The send: the Send disabled as the field empties (the focus falls), the list puts it on the card's head,
-    // and his words' box is drawn, all before the send's answer (heard).
+    // and the sent words' box is drawn, all before the send's answer (heard).
     active = c.head
     const mine = c.addBox('local-1796600000000')
     focusAfterWords(ID, press)
@@ -114,7 +112,7 @@ describe('his clicked Send on a box: the focus goes to his new box', () => {
     expect(active, 'the focus in his new box\'s field').toBe(mine)
     c.list.remove()
   })
-  // 2026-12-24: the card's own field is always drawn, and took the words he typed on after a Reply.
+  // The card's own field is always drawn, so it must not take the focus: words typed after a Reply would land in it.
   it('from a message\'s own Reply the focus is the Reply\'s to place: the card\'s own field never takes it', async () => {
     const c = card()
     const place = document.createElement('div')
@@ -246,18 +244,18 @@ describe('his clicked Send on a box: the focus goes to his new box', () => {
       focusAfterWords(ID, press)
       vi.advanceTimersByTime(3_001)
       await frames()
-      expect(active, 'the focus where he left it').toBe(c.field)
+      expect(active, 'the focus where the user left it').toBe(c.field)
       c.list.remove()
     } finally { vi.useRealTimers() }
   })
 })
 
-// Review rz M1 (the task owner's decision 2026-12-13): once his box's field holds the focus and is still
-// on the page, his focus anywhere else ends the follow; nothing is pulled back.
-describe('his send from the card\'s one field (thread-card-field.tsx): the focus stays in it', () => {
-  // The one field is the card's, at its end, filing under the newest box (2026-12-20): no box has a field, so
-  // his words' new box is no field to go to; the field he typed in is the one that takes the focus, never blurred.
-  // A card of a task below draws its one field in its answer row (PoppedThreadCard.tsx): with no name for it here, that field was blurred at his send.
+// Once the box's field holds the focus and is still on the page, a focus moved anywhere else ends the
+// follow: nothing is pulled back, so the page never takes the focus from where the user put it.
+describe('a send from the card\'s one field (thread-card-field.tsx): the focus stays in it', () => {
+  // The one field is the card's, at its end, filing under the newest box: no box has a field, so the sent
+  // words' new box is no field to go to; the field typed in is the one that takes the focus, never blurred.
+  // A card of a task below draws its one field in its answer row (PoppedThreadCard.tsx): with no name for it here, that field would be blurred at the send.
   for (const [whose, id, open, close] of [
     ['its own', 'org-thread-follow', '<div data-testid="org-thread-follow" class="org-thread-follow is-card-field" data-files-under="tm-plums00001">', '</div>'],
     ['a task below\'s', 'org-thread-popped', '<div class="ask-card"><div class="ask-card-answer"><div data-testid="reply-composer">', '</div></div></div>'],

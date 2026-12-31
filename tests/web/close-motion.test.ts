@@ -16,7 +16,7 @@ import * as closeMotion from '../../web/src/components/org/close-motion'
 import { EASE, MOTION_MS } from '../../web/src/utils/motion'
 
 describe('the constants, each pinned once', () => {
-  it('are the plan the user asked for', () => {
+  it('are the fade, cover, glide and settle values of the plan', () => {
     expect({ OUT_MS, COVER_OPACITY, GLIDE_MS_PER_PX, GLIDE_MIN_MS, REDUCED_FADE_MS, SETTLE_MAX_MS }).toEqual({
       OUT_MS: 230, COVER_OPACITY: 0.15, GLIDE_MS_PER_PX: 1.35, GLIDE_MIN_MS: 220, REDUCED_FADE_MS: MOTION_MS.fast, SETTLE_MAX_MS: 2_000,
     })
@@ -27,7 +27,7 @@ describe('the constants, each pinned once', () => {
     expect(FLIP_AHEAD_MS).toBe(150)
   })
 
-  it('has no grey box and no hold any more', () => {
+  it('has no grey box and no hold', () => {
     for (const gone of ['GREY_MS', 'HOLD_MS', 'releasePlan']) expect(closeMotion, gone).not.toHaveProperty(gone)
   })
 })
@@ -144,7 +144,7 @@ describe('the glide curve', () => {
     for (const d of [24, 60, 120, 237, 400, 800, 900]) {
       expect(peakStepPx(d), `${d} px`).toBeLessThanOrEqual(20.5)
     }
-    // The prototype's measure: 19.6 px at its peak for a card of 237 px.
+    // A card of 237 px peaks at about 19.6 px a frame.
     expect(peakStepPx(237)).toBeGreaterThan(18)
   })
 

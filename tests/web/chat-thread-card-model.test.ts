@@ -2,7 +2,7 @@
  * A thread's card in a task's chat (experiment threads_chat_cards) offers Acknowledge only for the
  * answer the store filed at THIS reply row's time (web/src/components/sessions/chat-thread-card-model.ts
  * partAnswerOf; the server's reader, core/org/reply-thread-index.ts, needs the time too). A press never
- * lands on an answer he did not see whole (2026-12-11 review): no Acknowledge while the row streams,
+ * lands on an answer the reader did not see whole: no Acknowledge while the row streams,
  * on a part whose end line has not come, on a row with no time, nor on an old reply whose answer was
  * replaced by a newer one opening with the same words; two answers of one thread with the same
  * opening each go to their own row. And a reply cut per question (`[Qn]`, tagged-reply-split.ts)
@@ -313,14 +313,14 @@ describe('a part found by its words when no answer was filed at its row (2026-12
     expect(partStandingOf(t, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS))).toEqual({ answer: { box: 'tm-00000000ab41', ack: { id: 'tm-00000000ab41', at: at(18) } }, foot: 'ack', filedAt: expect.any(Number) })
   })
 
-  it('his mark of a card no box held, whose box the store filed after it: the chat card stays grey, by the one rule (owner 2026-12-15)', () => {
+  it('a mark on a card no box held, whose box the store filed after it: the chat card stays grey, by the one rule', () => {
     const Q = { id: 'tm-00000000ab61', at: at(30), text: 'How is bed 4?' }
     const before = thread([Q])
     expect(partStandingOf(before, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS)).foot).toBe('missing')
     const mark = { by: HUMAN_BY, at: at(19) }
     const base = { replied: false, pressed: false, read: false, acknowledged: false, earlier: false, boxFiledAt: null }
     expect(cardGreyOf('missing', { ...base, mark })).toMatchObject({ seat: 'line', word: undefined, byMark: true })
-    // The box is filed after his mark, with the very words he marked: its Acknowledge reads them seen through it.
+    // The box is filed after the mark, with the very words marked: its Acknowledge reads them seen through it.
     const after = thread([{ ...Q, answer: { at: at(18), filedAt: at(18), text: NEW_WORDS } }])
     const standing = partStandingOf(after, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS))
     expect(standing.foot).toBe('ack')

@@ -1,11 +1,11 @@
 /**
  * Every place that answers an approval says, above its Approve and Deny, what the dialog leads
  * with: Walnut's summary (and the request's own line under it), or the asker's line and why, whole,
- * never behind a Details click (decided 2026-11-14): Details holds only the technical part.
+ * never behind a Details click: Details holds only the technical part.
  *
- * 2026-12-01: Home's card, the dialog and a thread's card led with the summary, but the browser
- * panel's Ask card, its Tasks view and a task's Action needed card still led with the request's
- * raw line, the summary nowhere. The places are found from the source: on the web, every
+ * The rule covers Home's card, the dialog, a thread's card, the browser panel's Ask card, its
+ * Tasks view and a task's Action needed card: one that leads with the request's raw line hides
+ * the summary. The places are found from the source: on the web, every
  * `<ApprovalButtons>` (the one way a page answers: decideApproval is called nowhere else), each
  * checked where it stands, the JSX around it and the function that draws it; on the phone, every
  * view that answers through the ApprovalCenter. A new one that leads with anything else fails here.
@@ -121,8 +121,8 @@ describe('every place with Approve leads with the summary', () => {
   });
 
   it('on the web, each Approve says when its task is its host\'s word, but the places not built yet', () => {
-    // 2026-12-15, the design he agreed to: the line under who asks wherever Approve stands; a
-    // task's Action needed card and the browser panel are left for later, named here.
+    // The line stands under who asks wherever Approve stands. A task's Action needed card and
+    // the browser panel do not have it yet, so they are named in HOST_WORD_NOT_BUILT.
     const places = web.filter((f) => f.endsWith('.tsx') && /<ApprovalButtons\b/.test(read(f))).flatMap(placesIn);
     const without = [...new Set(places.filter((p) => !draws(p, HOST_WORD)).map((p) => p.file))].sort();
     expect(without, 'an Approve that does not say its task is its host\'s word').toEqual([...HOST_WORD_NOT_BUILT].sort());

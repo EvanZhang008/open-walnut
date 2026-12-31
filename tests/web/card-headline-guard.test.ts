@@ -204,9 +204,9 @@ describe('the cards use the rule', () => {
 })
 
 /**
- * Every group and row kind of the cards he reads after the work (2026-12-18, QA on his data: 44 cards
- * of the Closed, Archived, Done and For your information groups drew their name and nothing else). His
- * threads there: the words are only his first message (the title) and an answer. Rows that keep no
+ * Every group and row kind of the cards read after the work: a card in the Closed, Archived, Done and
+ * For your information groups must not draw its name and nothing else when its thread has words. The
+ * hard shape there: a thread whose only words are its first message (the title) and an answer. Rows that keep no
  * words of their own (a merge's record, a move's pointer, the closed copy a hand-off leaves) read the
  * thread they went into (`went`, src/core/org/thread-went-words.ts), each row kind as its card draws it.
  */

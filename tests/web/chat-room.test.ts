@@ -1,9 +1,8 @@
 /**
  * Where a jump puts its target in a session chat (web/src/utils/chat-room.ts): in the room the chat
- * shows rows in, the box less what lies over it. 2026-12-13, the user's chat: a thread's card 445 px
- * tall over the chat's top left a room of 337 px (box 0 to 900, the composer's 118 px under it); a
- * jump to a reply 1188 px tall put the reply's middle in the room's middle, so its first 426 px
- * stood behind the card.
+ * shows rows in, the box less what lies over it (a thread's card at the top, the composer at the
+ * bottom). A target taller than the room must land with its start at the room's top: centered, its
+ * first lines would stand behind the card.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { chatRoom, jumpBlock, jumpBlockFor, roomMiddleShift } from '../../web/src/utils/chat-room'
