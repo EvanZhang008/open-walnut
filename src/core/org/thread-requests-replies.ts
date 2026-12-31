@@ -190,6 +190,11 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   if (place && !place.replaces && was && said?.kind === 'ask' && !said.alone && sameQuestionText(was as { ask?: string }, t) && saysNothingNew(was as unknown as OrgThread, words, [t.ask]) && passedInSilence(was as unknown as OrgThread)) place = null;
   // Answer slots not filed yet, grouped by the answer: one answer on several requests is one reply.
   const byAnswer = new Map<string, { keys: string[]; at: number[]; ev: Filing; placed?: true }>();
+  const toPress = new Map<string, { i: number[]; key: string; ev: Filing }>();
+  let presses: ReadonlySet<string> | undefined;
+  /** The answers kept on these messages stand among the replies now. */
+  const markFiled = (idx: readonly number[]): void => { for (const i of idx) e.setMessage(i, { answerFiled: answerMark(e.msgs[i]!.answer!) }); };
+  const onPress = (id: string): boolean => (presses ??= pressesOn(was as never)).has(id);
   e.uniqueNames();
   // The reply this turn's line filed takes its own words and place first.
   const written = e.msgs.filter((m) => m.req !== undefined && !!m.answer?.text?.trim() && wroteSlot(m));
@@ -251,7 +256,14 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const to = idx.filter((i) => e.msgs[i]!.req !== undefined && requestKey(e.msgs[i]!.req!, e.msgs[i]!.reqNode) === last).pop();
     const on = named ? placed(to === undefined ? ev : { ...ev, to }) : to === undefined ? ev : { ...ev, to };
     push(...storedOnce(e, on, keys));
-    for (const i of idx) e.setMessage(i, { answerFiled: answerMark(e.msgs[i]!.answer!) });
+    markFiled(idx);
+  }
+  for (const [sig, { i: idx, key, ev }] of toPress) {
+    if (!e.head(key)) continue;
+    // The same words are the answer of another message of the turn: they stand there.
+    const had = filedBefore(e, ev), theirs = e.msgs.some((m, i) => !idx.includes(i) && !!m.answer && `${m.answer.at}\u0001${m.answer.text}` === sig);
+    if (!theirs && (!had || had.r.noAnswer)) { none = true; push(...unnamedPlace(e, ev, [], undefined, had?.key ?? key)); }
+    markFiled(idx);
   }
   // The summary this write changed: under the line's checked place, else his newest request the node has read. Words another write
   // filed first (the chat's answer read) are never moved here: a line's word acts only with the reply as the card, whose
