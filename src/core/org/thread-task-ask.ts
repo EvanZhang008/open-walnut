@@ -199,9 +199,10 @@ export function askOwnerTask<T extends Pick<Task, 'id' | 'parent_task_id'>>(ref:
 
 /**
  * The owner as the store keeps it (patch `ask_owner`): that task must ask him something now, in
- * the node's area. Throws a plain message the store turns into a 409. Pure.
+ * the node's area. Throws a plain message the store turns into a 409; `quotes`: it may name that task's card by its
+ * title (false when that task's threads are kept from the reader: its id alone). Pure.
  */
-export function askOwnerOf(taskId: string, node: AreaScoped, task: AskTask | undefined, by: ThreadAskOwner['by'], at: string): ThreadAskOwner {
+export function askOwnerOf(taskId: string, node: AreaScoped, task: AskTask | undefined, by: ThreadAskOwner['by'], at: string, quotes = true): ThreadAskOwner {
   if (!task || task.id === node.id || !sameTaskArea(node, task)) {
     throw new Error(`No task ${taskId} in this node's team to point the thread at: name a task above, below or beside yours (its id or a unique prefix), never your own.`);
   }
@@ -210,7 +211,7 @@ export function askOwnerOf(taskId: string, node: AreaScoped, task: AskTask | und
   // "asks nothing" would leave a lead with two cards for one decision.
   if (!ask && asksOnThread(task)) {
     const th = task.user_status?.threads;
-    throw new Error(`Task ${taskId} asks the user on a thread of its own${th?.id ? ` (${th.id}${th.title ? ` "${th.title.slice(0, 80)}"` : ''})` : ''}, and ask_owner follows only a `
+    throw new Error(`Task ${taskId} asks the user on a thread of its own${th?.id ? ` (${th.id}${quotes && th.title ? ` "${th.title.slice(0, 80)}"` : ''})` : ''}, and ask_owner follows only a `
       + 'question in a task\'s status. When that card asks this decision, take this thread off his Needs you instead: thread_update with state snoozed '
       + 'and a summary of this thread\'s own result (or have that task write its card with supersedes naming this thread).');
   }

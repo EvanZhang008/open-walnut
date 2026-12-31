@@ -170,7 +170,7 @@ const VIEWER_WORDS_MAX = 160;
  * its session cannot tell where the reply went. The leaders' line after delivery (tellAbove) still
  * comes: it says the task read it. Never throws.
  */
-async function tellViewer(viewer: string, owner: string, t: Pick<OrgThread, 'id' | 'title'>, text: string): Promise<void> {
+async function tellViewer(viewer: string, owner: string, t: Pick<OrgThread, 'id' | 'title' | 'tasks'>, text: string): Promise<void> {
   try {
     const [{ orgTasks, leadSession }, { orgDisplayTitle }, { rideAnswered }] = await Promise.all([
       import('./org-store.js'), import('./org-tree.js'), import('./thread-answered-notes.js'),
@@ -180,6 +180,13 @@ async function tellViewer(viewer: string, owner: string, t: Pick<OrgThread, 'id'
     if (!ownerTask || !s) return;
     const words = Array.from(text.replace(/\s+/g, ' ').trim());
     const said = words.length > VIEWER_WORDS_MAX ? `${words.slice(0, VIEWER_WORDS_MAX - 1).join('')}\u2026` : words.join('');
+    // A card that task keeps private from this one (thread-kept-from.ts): where his reply went, never its title or his words.
+    const { keptFromIn, keptWords } = await import('./thread-kept-from.js');
+    const all = await orgTasks();
+    if (keptFromIn(viewer, owner, t, tasksByIdOf(all))) {
+      await rideAnswered(s.claudeSessionId, `- ${q(orgDisplayTitle(ownerTask))} (${owner}): his reply on its card ${t.id}, typed in your Threads, goes to it, not to you. ${keptWords(t.id)}`);
+      return;
+    }
     await rideAnswered(s.claudeSessionId, `- ${q(orgDisplayTitle(ownerTask))} (${owner}): his reply on its card ${t.id} ${q(t.title)}, typed in your Threads, goes to it, not to you${said ? `: ${q(said)}` : ''}.`);
   } catch (err) {
     log.task.warn('org thread reply: the node he typed in was not told', { viewer, owner, threadId: t.id, error: err instanceof Error ? err.message : String(err) });
@@ -602,6 +609,7 @@ async function tellAbove(owner: string): Promise<void> {
     const { keepsThreads } = await import('./keeps-threads.js');
     const { orgDisplayTitle } = await import('./org-tree.js');
     const { rideAnswered } = await import('./thread-answered-notes.js');
+    const { keptFromIn, keptWords } = await import('./thread-kept-from.js');
     const all = await orgTasks();
     const ownerTask = all.find((t) => t.id === owner);
     if (!ownerTask) return;
@@ -612,7 +620,7 @@ async function tellAbove(owner: string): Promise<void> {
       if (!v || !keepsThreads(v) || !openTask(v)) continue;
       const s = await leadSession(id).catch(() => null);
       if (!s) continue;
-      for (const { t, m } of untold) await rideAnswered(s.claudeSessionId, `- ${q(name)} (${owner}): he answered its thread ${t.id} ${q(t.title)}.`);
+      for (const { t } of untold) await rideAnswered(s.claudeSessionId, keptFromIn(id, owner, t, byId) ? `- ${q(name)} (${owner}): he answered its thread ${t.id}. ${keptWords(t.id)}` : `- ${q(name)} (${owner}): he answered its thread ${t.id} ${q(t.title)}.`);
     }
   } catch (err) {
     log.task.warn('org thread reply: the leaders were not told', { owner, error: err instanceof Error ? err.message : String(err) });

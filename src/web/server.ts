@@ -2734,6 +2734,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       markPersonRequest(res, next)
     })
   }
+  // An agent's answer carries nothing of a thread a task keeps private from its task (middleware/kept-exit.ts): read
+  // after the caller is placed (the person's mark above), before every route.
+  app.use('/api', (await import('./middleware/kept-exit.js')).keptExit)
   app.use('/api', (await import('./middleware/router-area-access.js')).routerAreaAccess)
   // A host replica answering alone (the Mac away, no companion standing in): a
   // session that runs on the Mac (or another host) cannot be read here beyond

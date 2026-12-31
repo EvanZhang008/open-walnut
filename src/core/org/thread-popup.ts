@@ -35,7 +35,7 @@ import { freezeReadForTests } from './frozen-read.js';
 import { isReadOnlyThread, markReadOnly } from './thread-kept.js';
 import { newestChangeFirst } from './thread-order.js';
 import type { NodeViewReader } from './node-view-readers.js';
-import { keptLocal } from '../private-tasks/visibility.js';
+import { keptFrom } from './thread-kept-from.js';
 
 export { setThreadsPopUp, stampAskIds, threadsPopUpNow, threadsPopUpOn } from './thread-popup-rules.js';
 
@@ -309,19 +309,7 @@ export async function watchedBelow(viewerId: string): Promise<PoppedThread[]> {
   return out;
 }
 
-/**
- * Whether `ownerId`'s threads are kept from `viewerId`'s agent: it is kept local (any sync_hold, one not judged yet too), or a task
- * between it and the viewer is, a mark put on that one later included. A lead's own hold is not passed down, as hold-tending.ts
- * holdNeeds reads it. Without the viewer on its chain, every task above it counts. Pure.
- */
-export function keptFrom(ownerId: string, viewerId: string, byId: ReadonlyMap<string, Pick<Task, 'id' | 'parent_task_id' | 'org_role' | 'sync_hold'>>): boolean {
-  const seen = new Set<string>();
-  for (let t = byId.get(ownerId); t && t.id !== viewerId && !seen.has(t.id); t = t.parent_task_id ? byId.get(t.parent_task_id) : undefined) {
-    seen.add(t.id);
-    if (keptLocal(t) && (t.id === ownerId || t.org_role !== 'lead')) return true;
-  }
-  return false;
-}
+export { keptFrom } from './thread-kept-from.js';
 
 /** keptFrom for `viewerId`, read against the tasks as they are now. */
 export async function keptFromViewer(viewerId: string): Promise<(ownerId: string) => boolean> {

@@ -22,18 +22,16 @@ export type Lives = { node: string; thread: Pick<OrgThread, 'id' | 'tasks'> } | 
 export type KeptAsk = 'read' | 'take'
 
 /**
- * Whether the caller of `req`, calling as task `viewer` (the route's task), is kept from the thread that `lives` names. A
- * session counts as its own task, never as the id it types (an id is easy to type, a session is not): a task named on the thread has it through any
- * id Walnut gave it (ask-card-ended's moved cards); to `read`, the private task's own id named in the call still reads it,
- * as task_get gives as much, but the id of a task it was handed to does not, for that hand-off was to that task only; to
- * `take`, only its own task counts. A session Walnut cannot place is kept from every private thread; a script with no
- * session is judged by the task it names, as before (askerOf).
+ * Whether the caller of `req` is kept from the thread that `lives` names. The caller is the calling session's own task,
+ * never an id it types (an id is easy to type, a session is not), to read as to take: a task named on the thread has it
+ * through any id Walnut gave it (ask-card-ended's moved cards), and naming the private task's id, or that of a task it
+ * was handed to, gives nothing (else any session could read a private thread by typing its task's id). `viewer` is
+ * the route's task, kept for the doors that pass it.
  */
-export async function keptFromCaller(req: CallerRequest, viewer: string, lives: Lives, ask: KeptAsk): Promise<boolean> {
+export async function keptFromCaller(req: CallerRequest, _viewer: string, lives: Lives, _ask: KeptAsk): Promise<boolean> {
   if (!lives) return false
-  const own = await askerOf(req, viewer)
-  if (own === undefined || !(await keptFromTask(own, lives.node, lives.thread))) return false
-  return !(ask === 'read' && viewer === lives.node)
+  const own = await readerOf(req)
+  return own !== undefined && await keptFromTask(own, lives.node, lives.thread)
 }
 
 /** Refused whole, quoting nothing of it: `ask` on a thread kept from its caller. */
@@ -59,15 +57,28 @@ export async function livesOnNode(node: string, id: string): Promise<Lives> {
 }
 
 /**
- * The task that asks for a write through this request, for the store's rule on a thread kept from it (WriteOpts.asker):
- * undefined for his page; the session's own task, never the id it types; '' for a session Walnut cannot place, kept from
- * every private thread. A script with no session writes as the task it names, as before.
+ * Whether the caller of `req` is he himself on his page: the one question every private-thread door asks first, so it
+ * is answered in one place (callerSidOrOutside: no session, and a request that only he can make).
  */
-export async function askerOf(req: CallerRequest, viewer: string): Promise<string | undefined> {
-  if (callerSidOrOutside(req) === undefined) return undefined
+export function heHimself(req: CallerRequest): boolean {
+  return callerSidOrOutside(req) === undefined
+}
+
+/**
+ * The task that reads or writes through this request, for the rule on a thread kept from it: undefined for him on his
+ * page; the calling session's own task, never an id it types; '' for a session Walnut cannot place, or a call that is
+ * neither his nor a session's, kept from every private thread (else a script could read one by leaving its session out).
+ */
+export async function readerOf(req: CallerRequest): Promise<string | undefined> {
+  if (heHimself(req)) return undefined
   const sid = callerSidHeader(req)
-  if (!sid) return viewer
+  if (!sid) return ''
   // A subagent's own session acts for the session that ran it (sessions/acp-caller-sid.ts): that session's task.
   const { canonicalCallerSid } = await import('../../core/sessions/acp-caller-sid.js')
   return (await (await import('../../core/sessions/user-spoke.js')).callerTaskOf(canonicalCallerSid(sid))) || ''
+}
+
+/** The task that asks for a write through this request (WriteOpts.asker): readerOf. */
+export async function askerOf(req: CallerRequest, _viewer?: string): Promise<string | undefined> {
+  return readerOf(req)
 }
