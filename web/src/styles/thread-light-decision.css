@@ -108,9 +108,9 @@
 .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-conversation-status > .wn-notice-status[data-tone='muted'] > .wn-dot { order: 1; visibility: hidden; }
 .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-conversation-status > .wn-notice-status[data-tone='muted'] > .org-thread-state-stay::before { font-weight: 600; }
 .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-entry-by { visibility: visible !important; }
-/* One row at every width: what it has on a narrow card of the older look, a line of its own for the keys, is not needed. */
+/* One row, but on the narrowest cards (the container rules below): what a narrow card of the older look has, a line of its own for the keys, is not needed. */
 .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-end { flex: 0 1 auto; min-height: 0; margin-inline-start: auto; }
-.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-card-key { flex: 0 0 auto; }
+.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-card-key:not(:has(> .reply-open)) { flex: 0 0 auto; }
 .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-card-key + .org-thread-box-end { margin-inline-start: 0; }
 .thread-light .org-thread-box.is-decision > .org-thread-entry-meta .thread-ack-stay-key.is-clear { display: none !important; }
 .thread-light .org-thread-box.is-decision > .org-thread-entry-meta .thread-ack-stay-label:not(.is-went, .is-went *, .is-keyed) { position: absolute !important; width: 1px !important; min-width: 0 !important; height: 1px !important; min-height: 0 !important; margin: -1px !important; padding: 0 !important; overflow: clip !important; clip-path: inset(50%) !important; }
@@ -147,9 +147,11 @@
   .thread-light .light-choices .org-answer-words .chat-send-group:has(> :disabled) { display: none; }
   .thread-light .light-choices .org-answer-words:focus-within .chat-send-group:has(> :disabled) { display: inline-flex; }
 }
-/* The Reply his choice brings has a row of its own there, whose room is there before it. */
-@container thread-cards (max-width: 264px) {
+/* Two rows from the start, as under every other message at these widths (thread-light-card.css): its Acknowledge, and the Reply his
+   choice brings, have the second. In one row they stood past the card's edge. */
+@container thread-cards (max-width: 320px) {
   .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta { flex-wrap: wrap; row-gap: 0; min-height: 72px; align-content: flex-start; padding-top: 6px; }
+  .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > :is(.org-thread-box-card-key, .org-thread-box-end:not(.org-thread-box-card-key + *)) { flex: 1 0 100%; justify-content: flex-end; }
 }
 /* By conversation the item is the card: its edge is on itself. */
 .thread-light .thread-decision-only { --request-edge: 0px; }

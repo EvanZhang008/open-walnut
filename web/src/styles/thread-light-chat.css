@@ -54,7 +54,7 @@
 .btn.chat-lighter-said { position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; line-height: 20px; }
 .chat-lighter-said-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-lighter-said > .wn-text-icon { flex: none; }
-@container thread-cards (min-width: 321px) { .chat-lighter-foot.org-request-foot:has(> .org-request-when > .chat-lighter-says > .chat-lighter-said) { flex-wrap: nowrap; } }
+@container thread-cards (min-width: 401px) { .chat-lighter-foot.org-request-foot:has(> .org-request-when > .chat-lighter-says > .chat-lighter-said) { flex-wrap: nowrap; } }
 .chat-lighter-standing { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-thread-card.thread-light[data-ack-stay-box] .org-thread-box-menu { visibility: visible; }
 .chat-thread-card.thread-light[data-ack-stay-box] .btn-ghost { border-color: transparent !important; }
@@ -71,8 +71,13 @@
   .chat-lighter-chose { display: none; }
   /* The words have the room of the time. */
   .org-request-when:has(> .chat-lighter-says > .chat-lighter-said) > .chat-lighter-when { display: none; }
-  /* One row at 390 px with the longest time too ("10:54 AM"). */
   .thread-light .chat-lighter-foot > .org-request-when { gap: 4px; }
   .thread-light .chat-lighter-foot > .org-thread-box-menu { margin-inline: -2px; }
   .chat-lighter-foot .org-request-clock { display: none; }
+}
+/* A phone's: two rows from the start, whatever it says, the field with its key in the second, where there is room to write. A row that
+   broke by what stood in it broke only once its thread came, and the card grew. Heavier than the field's own width (open-reply.css). */
+@container thread-cards (max-width: 400px) {
+  .thread-light .chat-lighter-foot.org-request-foot { min-height: 52px; }
+  .thread-light .chat-lighter-foot.org-request-foot > .org-request-foot-end.org-request-foot-end { flex: 1 0 100%; justify-content: flex-end; }
 }

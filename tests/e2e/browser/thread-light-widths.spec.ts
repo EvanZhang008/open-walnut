@@ -16,6 +16,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { crowded, key } from './thread-light-helpers'
 import { firstTurnOver, removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { threadsOf } from './thread-sweep-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -58,7 +59,8 @@ test.beforeEach(async ({ request }, info) => {
   lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
   made.push(lead)
   sid = await firstTurnOver(request, walnutHome, lead)
-  writeLeadThreads(walnutHome, lead, threads())
+  // The lead's own first turn may still be writing its list: the threads are there once the server says so.
+  await expect.poll(async () => { if ((await threadsOf(request, lead)).some((t) => t.id === id('th', 7))) return true; writeLeadThreads(walnutHome, lead, threads()); return false }, { timeout: 60_000, intervals: [500] }).toBe(true)
   await send(request, 'patch', `/api/v1/tasks/${lead}/threads/${id('th', 7)}`, { merge_into: id('th', 6) })
 })
 test.afterEach(async ({ request }) => { for (const x of made.splice(0).reverse()) await removeTask(request, x).catch(() => {}); await release?.(request) })
@@ -114,7 +116,9 @@ test('in the chat', async ({ page }) => {
   const cards = { older: all.first(), ...Object.fromEntries(names.map((k) => [k, of(k)])) }
   expect(await walk(page, cards), 'before he acts').toEqual([])
   await press(page, of)
-  await key(of('replied'), 'Reply').click()
+  // The field that comes in the decision's own row at his pick has room to write in, at every width.
+  for (const w of WIDTHS) { await wide(page, w); expect((await of('chosen').getByTestId('chat-thread-card-reply').boundingBox())!.width, `the field after his pick, ${w} wide`).toBeGreaterThan(90) }
+  await of('replied').getByTestId('chat-thread-card-reply').click()
   await page.keyboard.type('Thank you, and please put the old ones in the cellar')
   expect(await walk(page, { replied: of('replied') }), 'as he writes').toEqual([])
   await page.keyboard.press('Enter')

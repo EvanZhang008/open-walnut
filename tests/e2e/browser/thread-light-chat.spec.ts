@@ -2,7 +2,7 @@
  * The lighter thread card in the chat (threads_light_card), on a desk and on a phone.
  *
  *  1. One head line: the thread's name, its Request, and on an older card the way to the newer one; its words; one row with
- *     when, Needs you and the menu at the left, Reply and Acknowledge at the right. A decision's options stand straight in the
+ *     when, Needs you and the menu at the left, then the reply field, which stands open, and Acknowledge at the right. A decision's options stand straight in the
  *     card. What left the card is in no part of it; Rename is in the menu.
  *  2. Drawn before its thread is read, the card is as tall as after, and nothing in it moves as the thread comes.
  *  3. Acknowledge turns to Undo in its own seat, nothing moves on any frame, and a reload keeps what he did.
@@ -78,6 +78,8 @@ async function chat(page: Page, w: Width): Promise<{ cards: Locator; pane: Locat
 }
 const box = async (l: Locator) => (await l.boundingBox())!
 const key = (l: Locator, name: string) => l.getByRole('button', { name, exact: true }).filter({ visible: true })
+/** The reply field in the card's last row: a plain box till he uses it. */
+const openField = (l: Locator) => l.getByTestId('chat-thread-card-reply')
 const shot = async (l: Locator, name: string) => {
   if (!process.env.LOOK_SHOTS) return
   const theme = (to: string | null) => l.page().evaluate((x) => { const root = document.documentElement, was = root.dataset.theme ?? ''; if (x) root.dataset.theme = x; else delete root.dataset.theme; return was }, to)
@@ -116,11 +118,19 @@ for (const w of WIDTHS) {
       await expect(card.getByText(LINE, { exact: true })).toHaveCount(0)
       await expect(card.getByText('Needs you', { exact: true }).filter({ visible: true }), 'said once').toHaveCount(1)
     }
-    // One row: when, what it says, the menu at the left; Reply, then Acknowledge at the right.
+    // When, what it says, the menu at the left; the reply field, which stands open, then Acknowledge at the right. One line; on a
+    // phone two, the field and its key in the second, as wide as the row, so there is room to write.
     const row = now.getByTestId('chat-thread-card-foot'), r = await box(row)
-    const parts = await Promise.all([row.getByTestId('chat-thread-card-says'), row.getByTestId('org-thread-box-more'), key(row, 'Reply'), key(row, 'Acknowledge')].map(box))
-    for (const [i, p] of parts.entries()) { expect(Math.abs(p.y + p.height / 2 - r.y - r.height / 2)).toBeLessThan(2); if (i) expect(p.x, `part ${i} after the one before it`).toBeGreaterThanOrEqual(parts[i - 1]!.x + parts[i - 1]!.width - 1) }
+    const parts = await Promise.all([row.getByTestId('chat-thread-card-says'), row.getByTestId('org-thread-box-more'), openField(row), key(row, 'Acknowledge')].map(box))
+    const lines = w === 390 ? [parts.slice(0, 2), parts.slice(2)] : [parts], mid = (p: { y: number; height: number }) => p.y + p.height / 2
+    for (const line of lines) for (const [i, p] of line.entries()) { expect(Math.abs(mid(p) - mid(line[0]!)), 'on its line').toBeLessThan(2); if (i) expect(p.x, `part ${i} after the one before it`).toBeGreaterThanOrEqual(line[i - 1]!.x + line[i - 1]!.width - 1) }
+    if (w === 390) { expect(mid(parts[2]!) - mid(parts[0]!), 'under the first').toBeGreaterThan(18); expect(Math.round(parts[2]!.x - r.x), 'from where the words begin').toBe(0) }
+    else expect(Math.abs(mid(parts[0]!) - mid(r))).toBeLessThan(2)
+    expect(parts[2]!.width, 'room to write').toBeGreaterThan(180)
     expect(Math.round(parts[3]!.x + parts[3]!.width - r.x - r.width)).toBe(0)
+    await expect(openField(row).getByRole('textbox', { name: /^Reply to / }), 'seen without a press').toHaveText('Reply')
+    expect(parts[2]!.height, 'as tall as the key beside it').toBe(parts[3]!.height)
+    await expect(key(row, 'Reply'), 'no key of its own').toHaveCount(0)
     expect(await row.getByTestId('chat-thread-card-says').evaluate((e) => e.scrollWidth - e.clientWidth), 'whole').toBeLessThanOrEqual(0)
     // The question and its options straight in the card: as wide as its words, and no edge around them.
     const [words, group] = await Promise.all([box(asks.getByTestId('chat-thread-card-words')), box(asks.locator('.light-choices'))])
@@ -129,8 +139,9 @@ for (const w of WIDTHS) {
     const question = await box(asks.getByTestId('org-thread-decision-question'))
     expect([question.y - words.y - words.height, group.y - question.y - question.height].map(Math.round), 'the question under the words, right over its options').toEqual([10, 6])
     await expect(asks.locator('[data-decision-box]')).toHaveCSS('border-top-width', '0px')
-    await expect(key(asks, 'Acknowledge')).toHaveCount(0)
+    await expect(key(asks, 'Acknowledge'), 'it can be closed without choosing').toHaveCount(1)
     await expect(key(asks, 'Reply')).toHaveCount(0)
+    await expect(openField(asks), 'its own answer stands under the options').toHaveCount(0)
     for (const [card, rows] of [[now, ['Snooze 10 min', 'Snooze longer…', 'Copy', 'Rename']], [asks, ['Snooze 10 min', 'Snooze longer…', 'Copy', 'Rename']]] as const) {
       await card.getByTestId('org-thread-box-more').click()
       await expect(page.getByTestId('org-thread-box-menu').getByRole('menuitem')).toHaveText([...rows])
@@ -178,7 +189,7 @@ for (const w of WIDTHS) {
     await old.scrollIntoViewIfNeeded()
     await framesDrawn(page, 20)
     const seat = await under(page, key(old, 'Acknowledge'))
-    const moved = await watch(page, [old, now, old.getByTestId('chat-thread-card-words'), old.getByTestId('org-thread-box-more'), key(old, 'Reply'), key(now, 'Acknowledge')])
+    const moved = await watch(page, [old, now, old.getByTestId('chat-thread-card-words'), old.getByTestId('org-thread-box-more'), openField(old), key(now, 'Acknowledge')])
     await key(old, 'Acknowledge').click()
     await expect(old.getByTestId('chat-thread-card-says')).toHaveText('Acknowledged')
     await expect(key(old, 'Undo')).toBeFocused()
@@ -197,7 +208,7 @@ for (const w of WIDTHS) {
     await expect(old.getByTestId('chat-thread-card-says')).toHaveText('Acknowledged')
     await expect(old).toHaveAttribute('data-ack-stay-box', /.*/)
     await expect(now.getByTestId('chat-thread-card-says')).toHaveText('Needs you')
-    await key(old, 'Reply').click()
+    await openField(old).click()
     await expect(old.getByRole('textbox')).toBeFocused()
     await shot(old, `${w}-reply`)
   })
