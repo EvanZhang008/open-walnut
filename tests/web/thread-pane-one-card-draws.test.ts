@@ -344,12 +344,13 @@ for (const [label, set] of SWITCHES) {
         'a task no thread is with starts to work': { write: () => write('task-elsewhere-1', { user_status: { state: 'working', now: 'Elsewhere', at: at(0) } }), of: () => [] },
         'a status line of the node\'s own task': { write: () => write(NODE, { updated_at: at(0), last_session_update: at(0), user_status: { state: 'waiting', now: 'Reading', at: at(0), threads: { needs: 3, answered: 9 } } }), of: () => [] },
       }
-      // The cards say whose move it is, so they draw; the field in each says nothing of it (chat/steady-props.ts).
-      it('the node\'s own task changes its phase: the cards draw, and no reply field in them', async () => {
+      // The cards say the node's name, so they draw; the field in each says nothing of it (chat/steady-props.ts). Its phase, which no
+      // card says of the node, draws none of them since 2026-12-31 (thread-owner-reads.test.ts), so that is no longer the write here.
+      it('the node\'s own task changes its title: the cards draw, and no reply field in them', async () => {
         await mountPane()
         expect(rig.host.querySelectorAll('textarea').length, 'fields on the page').toBeGreaterThan(2)
         delete counts().ChatInput
-        await act(async () => { rig.store!.latest = rig.store!.latest.map((t) => (t.id === NODE ? { ...t, phase: 'NEED_ACTION' } as never : t)); for (const l of [...rig.store!.listeners]) l() })
+        await act(async () => { rig.store!.latest = rig.store!.latest.map((t) => (t.id === NODE ? { ...t, title: 'Kitchen garden' } as never : t)); for (const l of [...rig.store!.listeners]) l() })
         await atRest()
         expect(counts().ChatInput ?? 0).toBe(0)
         expect(cardsDrawn().length, 'not green by drawing nothing').toBeGreaterThan(20)

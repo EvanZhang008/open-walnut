@@ -17,9 +17,9 @@
  *   t       the thread's row by identity, less the list's own mark on it (`left`, thread-left.ts: the user acted on it): which list
  *           it stands in reads the mark, no card draws it, and it comes and goes around every press of the user's
  *   foldPlace  two booleans made anew per draw: by their values
- *   owner   the node's task, replaced on every status write of it (its thread counts move with every
- *           reply): by its fields, its status by the actions a held ask reads; a card holding its
- *           task's ask, by identity
+ *   owner   the node's task, replaced on every write of it (its thread counts move with every reply, its phase
+ *           and its read mark at each turn's end): by the fields a card reads of it (OWNER_READS), its status
+ *           by the actions a held ask reads; a card holding its task's ask, by identity
  *   tasks   the tasks the list's threads name, a new array at every write of one of them: by the ones
  *           this card's own thread names (agents write their tasks' status lines all the time, and
  *           by identity each write would draw every card and the reply field in it); the
@@ -98,15 +98,19 @@ function sameReads(a: readonly OrgThread[], b: readonly OrgThread[], prev: ItemP
   return sameJson(linesOf(a).get(id), linesOf(b).get(id));
 }
 
-/** The node's task as the card reads it: every field but the times its session's turns move, its status only by its actions (heldItem). */
+/**
+ * What a card reads of the node's task, field by field: who it is, its sessions, its place in the org and the task above it
+ * (what an approval waits under), with its status's `actions` below. A field a card starts to read is added here, or the
+ * card keeps what it drew when that field changes. Named by what is read, never by what to leave out: each turn's end
+ * writes the task's phase, which no card says of the node, and all 42 cards of a list drew twice for it (2026-12-31).
+ * A card that says a task's status is with that task, waits on it or had a question handed to it, the node included,
+ * and goes by the whole task (sameTasks). tests/web/thread-owner-reads.test.ts holds the cards' source and draws to this.
+ */
+export const OWNER_READS = ['id', 'title', 'org_role', 'parent_task_id', 'session_id', 'exec_session_id', 'plan_session_id', 'session_ids'] as const satisfies ReadonlyArray<keyof Task>;
 const ownerKeys = new WeakMap<Task, string>();
 function ownerKey(t: Task): string {
   let k = ownerKeys.get(t);
-  if (k === undefined) {
-    const { user_status: status, updated_at: _at, last_session_update: _turn, session_status: _session, ...rest } = t as Task & { updated_at?: unknown; last_session_update?: unknown; session_status?: unknown };
-    k = JSON.stringify([rest, status?.actions ?? null]);
-    ownerKeys.set(t, k);
-  }
+  if (k === undefined) ownerKeys.set(t, (k = JSON.stringify([...OWNER_READS.map((f) => t[f]), t.user_status?.actions])));
   return k;
 }
 function sameOwner(a: Task | undefined, b: Task | undefined, _prev: ItemProps, next: ItemProps): boolean {
