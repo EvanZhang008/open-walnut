@@ -68,7 +68,7 @@ struct OrgThreadPlacesSheet: View {
                     ForEach(rows) { row($0) }
                 } header: {
                     HStack {
-                        Text(ticks ? "Untick what you do not want" : model.viewer == .main ? "By VP" : model.viewer == .lead ? "By project" : "By task")
+                        Text(ticks ? "Untick what you do not want" : model.viewer == .main ? "By VP" : model.viewer == .lead ? BoardGrouping.project.label : "By task")
                         Spacer()
                         if !ticks {
                             Button(hidden > 0 ? "\(hidden) hidden" : "Hide some") { ticks = true }
