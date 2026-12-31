@@ -102,7 +102,7 @@ describe('a pod', () => {
 })
 
 /** Of a snapshot's fields, those that are no work. A new field is work until it is named here. */
-const NO_WORK = new Set(['v', 'cliState', 'untoldBgCount', 'cronUntil', 'cronJobs', 'lastResult', 'pid', 'exitCode', 'streamEpoch', 'rewrittenFrom'])
+const NO_WORK = new Set(['v', 'cliState', 'untoldBgCount', 'cronUntil', 'cronJobs', 'lastResult', 'pid', 'exitCode', 'streamEpoch', 'rewrittenFrom', 'rewrittenEarlier'])
 it('every signal of work a snapshot has keeps a pod awake', () => {
   const src = fs.readFileSync(new URL('../../src/providers/daemon-fold.ts', import.meta.url), 'utf8')
   const body = src.slice(src.indexOf('export interface SessionSnapshot {'), src.indexOf('\n}', src.indexOf('export interface SessionSnapshot {')))
