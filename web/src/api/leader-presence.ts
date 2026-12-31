@@ -277,6 +277,12 @@ export const NEEDS_LEADER_REASONS: Readonly<Record<string, string>> = {
   needs_mac: 'Only your Mac can do this.',
   // A call of a session on the companion's own machine (core/leader/backup-gateway.ts readNeedsPrimary).
   own_machine: 'The cloud companion holds no copy of this; your Mac answers it.',
+  // A start on the companion's own machine (core/leader/start-here.ts, providers/leader-start-core.ts).
+  machine_full: 'That machine runs as many live sessions as its limit allows; it goes on when your Mac is back.',
+  not_leading: 'The cloud companion does not lead its machine right now; try again in a moment.',
+  not_linked: 'The part of that machine that runs sessions could not be reached; try again in a moment.',
+  not_sent: 'The message did not reach that session; nothing was sent.',
+  target_host_judged: 'That session is run by its own host, which the cloud companion cannot reach right now; try again in a minute.',
   // A session's reads (away-session-reads.ts).
   session_on_mac: 'This session runs through your Mac; its conversation is there.',
   session_files_need_mac: 'Reading this session\'s files needs your Mac for now.',

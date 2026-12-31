@@ -183,6 +183,27 @@ describe.skipIf(!BUN)('the companion starts a task\'s session on its own machine
     await lost
   }, 90_000)
 
+  it('the process dies with the start written down and no CLI yet: nothing ran, and the start asked again starts it', async () => {
+    const r = await rig({ env: { WALNUT_TEST_DIE_AFTER_ASK_SPAWN: '1' } })
+    const first = randomUUID(), sid = randomUUID(), taskId = 'mtasknew-0004'
+    const pending = path.join(base, `${r.name}-j`, 'offline-host', 'pending-starts')
+    const lost = r.start({ sid: first }).catch((e: Error) => e.message)
+    await waitFor(() => !r.companion.linked(), 20_000, 'the process to die')
+    // What it leaves on disk for a start, as it would be for one whose CLI it had no time to run.
+    const left = path.join(pending, fs.readdirSync(pending).find((f) => f.endsWith(`-${first}.json`))!)
+    const entry = JSON.parse(fs.readFileSync(left, 'utf8'))
+    fs.writeFileSync(left.replace(first, sid), JSON.stringify({ ...entry, sid, opId: 'start-second-session', record: { ...entry.record, sid, taskId } }))
+    await r.restart()
+    expect((await r.list()).sessions.map((s: { sid: string }) => s.sid)).toEqual([first])
+    expect(fs.readdirSync(pending)).toEqual([])
+    const again = await r.start({ sid, taskId })
+    expect(again).toMatchObject({ ok: true, sid })
+    expect(again.duplicate).toBeUndefined()
+    await waitFor(() => r.clis().length === 2, 20_000, 'the CLI')
+    expect(r.clis()).toEqual([first, sid])
+    await lost
+  }, 90_000)
+
   it('the process dies with the record kept: the start asked again starts nothing', async () => {
     const r = await rig()
     const sid = randomUUID()

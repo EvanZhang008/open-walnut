@@ -541,7 +541,9 @@ machine (`task_create`, `task_start`) and for the person (`POST /api/v1/tasks/:i
 - `leader.sessions` lists what runs there until the Mac's copy names it (`src/core/leader/own-started.ts`, joined in
   `src/core/companion-sessions.ts` alone), so the phone sees it, writes to it and stops it.
 A session whose record the Mac leaves waiting for its task goes on being answered on its machine, by its own
-calls alone (`follower-entry-core.ts` mayWrite). Twins: `tests/integration/leader-start-twins.test.ts`; both journal orders on real
+calls alone, where that machine has a Walnut server of its own (`follower-entry-core.ts` mayWrite). The
+companion's own machine has none once the Mac leads again: until the Mac read the companion's journal, a call there
+about the new task is refused (`hub_unreachable`, nothing written) and can be asked again. Twins: `tests/integration/leader-start-twins.test.ts`; both journal orders on real
 servers: `tests/e2e/companion-starts-handover-e2e.test.ts`.
 
 **A write nothing can take while the leader is away is held for it, not refused.** The daemon keeps

@@ -53,7 +53,7 @@ describe('a daemon answers a call itself while its host has a follower', () => {
 
   it('in sendGatewayRequest, the follower comes first: its hand-off, then its wait, then any own answer', () => {
     const { body } = fnBody('sendGatewayRequest')
-    const handOff = body.indexOf('if (home && followers && followerGateway.answers(home)) {')
+    const handOff = body.indexOf('if (home && followers && followerGateway.answers(home, callerSid)) {')
     const wait = body.indexOf('if (followers && waitForFollower()) return')
     expect(handOff, 'the hand-off').toBeGreaterThan(0)
     expect(wait, 'the wait for a follower kept here').toBeGreaterThan(handOff)
