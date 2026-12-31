@@ -9,6 +9,8 @@
 #  4. Its keys, typing into another app, camera, microphone and a notice (tests/desktop/app-keys.mjs):
 #     to read, never a failure: macOS may not let a CI Mac try them.
 #  5. The memory of both on one page (tests/desktop/app-memory.mjs): numbers to read, never a failure.
+# Sunday's nightly runs 4 and 5 (UTC), every other night 1 to 3: all of them do not fit the job's 45 minutes (it took
+# 44 with fewer of 1 to 3, and with all of them it was ended at 45, 2026-12-31).
 set -euo pipefail
 if [ "${GITHUB_ACTIONS:-}" != true ]; then
     echo "test-desktop-electron: runs on a CI Mac only, never on a Mac a person uses"
@@ -83,11 +85,14 @@ update() {
     }
     rm -rf "$OUT/$name"
 }
-NEW_SWIFT="$OUT/swift-9.0.1/Walnut.app"
-update change-and-back "$SWIFT" "$NEW_SWIFT" --change "$CHROMIUM" --seed
-update back-by-menu "$NEW_SWIFT" "$NEW_SWIFT" --change "$CHROMIUM" --by-menu
-update change-fails "$OUT/swift-9.0.2/Walnut.app" "$OUT/swift-9.0.2/Walnut.app" --change "$OUT/9.0.2/Walnut.app" --back
-update update-fails "$CHROMIUM" "$OUT/9.0.2/Walnut.app" --back
+if [ "$(date -u +%u)" != 7 ]; then
+    NEW_SWIFT="$OUT/swift-9.0.1/Walnut.app"
+    update change-and-back "$SWIFT" "$NEW_SWIFT" --change "$CHROMIUM" --seed
+    update back-by-menu "$NEW_SWIFT" "$NEW_SWIFT" --change "$CHROMIUM" --by-menu
+    update change-fails "$OUT/swift-9.0.2/Walnut.app" "$OUT/swift-9.0.2/Walnut.app" --change "$OUT/9.0.2/Walnut.app" --back
+    update update-fails "$CHROMIUM" "$OUT/9.0.2/Walnut.app" --back
+    exit "$failed"
+fi
 
 say "keys, typing, camera, microphone, a notice"
 # Its entry point has to be in a file named main.swift.
@@ -101,4 +106,3 @@ bun tests/desktop/app-memory.mjs --swift "$SWIFT" --chromium "$CHROMIUM" --meter
     echo "the memory of the two was not measured"
     tail -n 30 "$OUT"/memory/*/app.log || true
 }
-exit "$failed"
