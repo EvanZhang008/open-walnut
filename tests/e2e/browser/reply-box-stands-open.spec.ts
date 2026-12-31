@@ -270,7 +270,9 @@ for (const s of SIZES) {
     const reads = card.getByText('One had a torn fin'), high = await box.evaluate((x) => x.getBoundingClientRect().height)
     const before = { reads: await top(reads), next: await top(cardN(card, 3)) }
     const moved = async () => [(await top(reads)) - before.reads, (await top(cardN(card, 3))) - before.next, (await box.evaluate((x) => x.getBoundingClientRect().height)) - high]
-    await reply.click()
+    // By the mouse where the field stands: a click of the test's own tool may scroll the list first, to its end, and that was read as a move of the page.
+    const goIn = async () => { const r = (await reply.boundingBox())!; await page.mouse.click(r.x + r.width / 3, r.y + r.height / 2) }
+    await goIn()
     await expect(field).toBeFocused()
     expect(await moved(), 'the line he reads, the Request under it, its height').toEqual([0, 0, 0])
     await micTakesPress(box, s)
@@ -281,7 +283,8 @@ for (const s of SIZES) {
     expect(await moved()).toEqual([0, 0, 0])
 
     const words = `Which bed ${s.w}`
-    await reply.click()
+    await goIn()
+    await expect(field).toBeFocused()
     await page.keyboard.type(words)
     await expect(field).toHaveValue(words)
     expect(await moved()).toEqual([0, 0, 0])
