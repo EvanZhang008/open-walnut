@@ -248,9 +248,9 @@ for (const s of SIZES) {
       const heads = await cardN(card, 1).locator('.org-request-title').evaluate((el) => el.getBoundingClientRect().bottom - (el.closest('.org-thread')!.closest('[data-testid="threads-only-view"]')!.getBoundingClientRect().top))
       expect(heads, 'the list\'s row, the thread\'s name and the Request\'s').toBeLessThan(250)
     }
-    // Back later: the two he handled are one line, and each is a line of its own in it.
+    // Back later: the two he handled are one line, which says no more than that (its name for a screen reader says which), and each is a line of its own in it.
     card = await openCard(page, s, 2)
-    const both = card.getByTestId('org-request-fold').filter({ hasText: 'Requests 1 to 2' })
+    const both = card.getByTestId('org-request-fold').filter({ has: page.getByRole('button', { name: 'Acknowledged: Requests 1 to 2' }) })
     await expect(both).toHaveCount(1)
     await expect(cardN(card, 1)).toHaveCount(0)
     await both.getByTestId('org-request-read').click()
@@ -286,9 +286,10 @@ for (const s of SIZES) {
     }
     await still(page, `4-picked-${n}`, s)
     if (n > 4) {
-      // What he is through with is one line, which says in the List what he chose too; opened, line by line, all of it is there.
+      // What he is through with is one line, which says no more than that; opened, line by line, all of it is there, his choice marked.
       await expect(card).toContainText('Which vent for the roof?')
-      if (n === 5) await expect(card).toContainText('Replied (Chose Wait until Monday)')
+      if (n === 5) await expect(card).toContainText('Acknowledged')
+      await expect(card, 'what he chose is said where the decision stands').not.toContainText('Chose')
       await expect(card.getByText(news)).toHaveCount(0)
       const shut = card.locator('[aria-expanded="false"]:not(.org-thread-head *, .org-thread-head)').filter({ hasText: /Acknowledged|Replied|Request|vent/ }).filter({ visible: true })
       for (let i = 0; i < 4 && !(await card.getByText(news).count()); i++) { await shut.first().click(); await framesDrawn(page, 10) }
