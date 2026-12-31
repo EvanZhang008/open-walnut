@@ -5121,6 +5121,14 @@ export class DaemonConnection {
   }
 
   /**
+   * Look at sessions the host started by itself as a reconnect does, whatever their records say, and
+   * attach to those at work. Not awaited: nobody waits on these probes.
+   */
+  lookAgainAt(sessionIds: readonly string[]): void {
+    void this.recoverDisconnectedSessions(new Set(sessionIds)).catch(() => {})
+  }
+
+  /**
    * What the offline handover drives on this host. `rescue`: sessions the host
    * started again while we were away (a trigger fire it delivered itself) get
    * the reconnect look now, as if their records did not say stopped. Not
@@ -5138,9 +5146,7 @@ export class DaemonConnection {
       journalKey: this.journalName(),
       aliases,
       send: (cmd, params, timeoutMs) => this.send(cmd, params, timeoutMs),
-      rescue: async (sessionIds) => {
-        void this.recoverDisconnectedSessions(new Set(sessionIds)).catch(() => {})
-      },
+      rescue: async (sessionIds) => this.lookAgainAt(sessionIds),
       // journal-v2: the drain names its kinds, reads the host clock, acks exact seqs.
       journalV2: this.hasCapability('journal-v2'),
       alive: () => this._connected,

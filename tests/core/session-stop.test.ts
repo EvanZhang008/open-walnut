@@ -104,13 +104,13 @@ function makeHarness(records: SessionRecord[]) {
   })
 
   // Mirror the real contract: a conditional update by request.id that writes the stopped state only when confirmed, so "confirm was called" does not mean the ACK succeeded.
-  const confirm = vi.fn(async (sid: string, request: StopRequest): Promise<SessionRecord | null> => {
+  const confirm = vi.fn(async (sid: string, request: StopRequest, since?: { pid?: number }): Promise<SessionRecord | null> => {
     log.push(`confirm:${sid}:${request.state}`)
     const current = store.get(sid)
     if (current?.stopRequest?.id !== request.id || current.stopRequest.state !== 'pending') return null
     return write(sid, {
       stopRequest: request,
-      ...(request.state === 'confirmed'
+      ...(since ? since : request.state === 'confirmed'
         ? {
             process_status: 'stopped' as const,
             pid: undefined,
@@ -354,6 +354,39 @@ describe('SessionStopCoordinator.request', () => {
       'park:s1', 'send:s1', 'park:s1', 'send:s1',
     ])
     expect(h.read('s1').process_status).toBe('stopped')
+  })
+})
+
+describe('SessionStopCoordinator with a stop its host carried out before', () => {
+  const doneBefore = { ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: true, pid: 5151 }
+
+  it('confirms it on a host that comes back, as one the session works on behind, and has it looked at', async () => {
+    const h = makeHarness([makeRecord('s1', { stopRequest: newRequest('away-stop') })])
+    const worksOn = vi.fn()
+    h.deps.worksOn = worksOn
+    h.setConnection('devbox', makeConnection(h.log, { auto: doneBefore }).conn)
+    await h.build().flush('devbox')
+    expect(h.park).toHaveBeenCalledTimes(1)
+    expect(h.confirm.mock.calls).toEqual([['s1', { ...newRequest('away-stop'), state: 'confirmed' }, { pid: 5151 }]])
+    expect(h.ended).toHaveBeenCalledWith('s1')
+    expect(worksOn.mock.calls.map(([r]) => r.claudeSessionId)).toEqual(['s1'])
+    expect(h.scheduled).toEqual([])
+  })
+
+  it('looks at it also when a retry gets that answer, and not when nothing was started since', async () => {
+    const h = makeHarness([makeRecord('s1', { stopRequest: newRequest('away-stop') }), makeRecord('s2', { stopRequest: newRequest('other-stop') })])
+    const worksOn = vi.fn()
+    h.deps.worksOn = worksOn
+    const remote = makeConnection(h.log)
+    h.setConnection('devbox', remote.conn)
+    remote.reply(0, { ok: false, error: 'busy' })
+    remote.reply(1, { ...doneBefore, running: false, pid: undefined })
+    remote.reply(2, doneBefore)
+    await h.build().flush('devbox')
+    expect(h.read('s2')).toMatchObject({ process_status: 'stopped', stopRequest: { state: 'confirmed' } })
+    expect(worksOn).not.toHaveBeenCalled()
+    h.scheduled.at(-1)!.fn()
+    await vi.waitFor(() => expect(worksOn).toHaveBeenCalledTimes(1))
   })
 })
 

@@ -37,10 +37,14 @@ export interface SessionStopConnection {
   hasCapability?(cap: string): boolean
 }
 
+/** The process that works now, started after the stop its host answers for was carried out there. */
+export interface WorksSince { pid?: number }
+
 export interface SessionStopDeps {
   get(sid: string): Promise<SessionRecord | null>
   save(sid: string, updates: Partial<SessionRecord>): Promise<SessionRecord>
-  confirm(sid: string, request: StopRequest): Promise<SessionRecord | null>
+  /** `since`: the stop is done and the session works again, so the record keeps saying that it runs. */
+  confirm(sid: string, request: StopRequest, since?: WorksSince): Promise<SessionRecord | null>
   pending(host: string): Promise<SessionRecord[]>
   /** Every pending stop, on any host (startup arms their deadlines). */
   pendingAll?(): Promise<SessionRecord[]>
@@ -67,6 +71,8 @@ export interface SessionStopDeps {
    */
   ended?(sid: string): Promise<void>
   changed(record: SessionRecord): void
+  /** The session works again on its host behind a stop that is done: look at it and attach, as a reconnect does. */
+  worksOn?(record: SessionRecord): void
   /** Run `fn` after `ms` (tests drive their own clock); returns a cancel. */
   schedule?(fn: () => void, ms: number): () => void
 }
@@ -169,8 +175,53 @@ export class SessionStopCoordinator {
       if (current.stopRequest?.id !== stopRequest.id) this.asides.set(stopRequest.id, { from: current.stopRequest?.id ?? null, ids: [] })
       const record = await this.deps.save(sid, { stopRequest })
       this.deps.changed(record)
-      return this.settle(sid, await this.deliver(record))
+      const said: { since?: WorksSince } = {}
+      const settled = this.settle(sid, await this.deliver(record, undefined, said))
+      if (!said.since) return settled
+      // The stop that waited was done long ago; what this one asks to end was started after it, so it is a new stop.
+      const next: StopRequest = { ...asked(stopRequest), id: randomUUID(), requestedAt: new Date().toISOString(), state: 'pending', ...(cause ? { by: cause.by, why: cause.why } : {}) }
+      this.asides.set(next.id, { from: stopRequest.id, ids: [] })
+      const again = await this.deps.save(sid, { stopRequest: next })
+      this.deps.changed(again)
+      return this.settle(sid, await this.deliver(again))
     })
+  }
+
+  /** A stop asked again on its own (a retry, a host that came back): one done long ago may find the session at work. */
+  private async deliverAgain(record: SessionRecord, connection?: SessionStopConnection): Promise<StopRequest> {
+    const said: { since?: WorksSince } = {}
+    const request = await this.deliver(record, connection, said)
+    if (said.since) this.deps.worksOn?.(record)
+    return request
+  }
+
+  /**
+   * The host's own journal says it started the session again after it carried this stop out: the stop is
+   * done, and is never sent (a host of an older build would end what was started since). `since`: the
+   * process that works now; none: it ended meanwhile, and the record says stopped as after any stop.
+   */
+  settleDone(sid: string, id: string, since?: WorksSince): Promise<void> {
+    return this.serial(sid, async () => {
+      const current = await this.deps.get(sid)
+      if (current?.stopRequest?.state !== 'pending' || current.stopRequest.id !== id) return
+      await this.deps.park(sid)
+      const updated = await this.confirmed(sid, current.stopRequest, since)
+      this.settle(sid, updated?.stopRequest ?? { ...current.stopRequest, state: 'confirmed' })
+    })
+  }
+
+  /** The host carried `request` out: the record says so, and what only the ended process held is kept. */
+  private async confirmed(sid: string, request: StopRequest, since?: WorksSince): Promise<SessionRecord | null> {
+    const settled: StopRequest = { ...asked(request), state: 'confirmed' }
+    let updated = await (since ? this.deps.confirm(sid, settled, since) : this.deps.confirm(sid, settled))
+    // A lost session's host came back and ended it: the record says so.
+    if (updated?.hostLost && !updated.hostLost.endedAt) {
+      updated = await this.deps.save(sid, { hostLost: { ...updated.hostLost, endedAt: new Date().toISOString() } }).catch(() => updated)
+      const { log } = await import('../../logging/index.js')
+      log.session.info('host lost: its host came back and ended the session', { sessionId: sid, host: updated?.hostLost?.host })
+    }
+    if (updated) { await this.deps.ended?.(sid); this.deps.changed(updated) }
+    return updated
   }
 
   /** After a try: a stop still pending is tried again later (STOP_RETRY_DELAYS_MS), one that settled is done. */
@@ -222,7 +273,7 @@ export class SessionStopCoordinator {
           if (this.retries.get(sid) === entry) this.retries.delete(sid)
           return
         }
-        this.settle(sid, await this.deliver(current))
+        this.settle(sid, await this.deliverAgain(current))
       }).catch(() => {})
     }, STOP_RETRY_DELAYS_MS[attempt]!)
     return request
@@ -275,7 +326,7 @@ export class SessionStopCoordinator {
         if (held && !held.armed) return
         held?.cancel()
         this.retries.delete(record.claudeSessionId)
-        this.settle(record.claudeSessionId, await this.deliver(current, connection))
+        this.settle(record.claudeSessionId, await this.deliverAgain(current, connection))
       })
     }
   }
@@ -380,7 +431,8 @@ export class SessionStopCoordinator {
     }).catch(() => {})
   }
 
-  private async deliver(record: SessionRecord, connection?: SessionStopConnection): Promise<StopRequest> {
+  /** `said.since`: the host had carried this stop out before, and what works now was started after it (daemon-session-stop.ts). */
+  private async deliver(record: SessionRecord, connection?: SessionStopConnection, said: { since?: WorksSince } = {}): Promise<StopRequest> {
     const sid = record.claudeSessionId
     const request = record.stopRequest!
     const parked = await this.deps.park(sid)
@@ -404,15 +456,9 @@ export class SessionStopCoordinator {
       else {
         const reply = await conn.send('stop', { sid, reason: 'user', stopRequestId: request.id, ...provenance }, 10_000)
         if (reply.ok === true && reply.stopped === true) {
-          const confirmed: StopRequest = { ...asked(request), state: 'confirmed' }
-          let updated = await this.deps.confirm(sid, confirmed)
-          // A lost session's host came back and ended it: the record says so.
-          if (updated?.hostLost && !updated.hostLost.endedAt) {
-            updated = await this.deps.save(sid, { hostLost: { ...updated.hostLost, endedAt: new Date().toISOString() } }).catch(() => updated)
-            const { log } = await import('../../logging/index.js')
-            log.session.info('host lost: its host came back and ended the session', { sessionId: sid, host: updated?.hostLost?.host, noop: reply.noop === true, reason: reply.reason })
-          }
-          if (updated) { await this.deps.ended?.(sid); this.deps.changed(updated) }
+          const since = reply.noop === true && reply.running === true ? { ...(typeof reply.pid === 'number' ? { pid: reply.pid } : {}) } : undefined
+          const updated = await this.confirmed(sid, request, since)
+          if (updated) said.since = since
           return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? request
         }
         const refusal = stopRefusalOf(reply)
@@ -522,11 +568,11 @@ export async function openOwnLink(): Promise<SessionStopConnection | null> {
 export const sessionStops = new SessionStopCoordinator({
   get: async (sid) => (await import('../session-tracker.js')).getSessionByClaudeId(sid),
   save: async (sid, updates) => (await import('../session-tracker.js')).updateSessionRecord(sid, updates),
-  confirm: async (sid, request) => {
+  confirm: async (sid, request, since) => {
     const { updateSessionRecordConditionally } = await import('../session-tracker.js')
     return updateSessionRecordConditionally(sid, (row) => ({
       stopRequest: request,
-      ...(request.state === 'confirmed' ? {
+      ...(since ? (since.pid !== undefined ? { pid: since.pid } : {}) : request.state === 'confirmed' ? {
         process_status: 'stopped' as const, pid: undefined,
         errorMessage: undefined, activity: undefined,
         ...endStamp(row, causeOf(request)),
@@ -596,6 +642,13 @@ export const sessionStops = new SessionStopCoordinator({
     // Taken from the session here; its store is not waited for, so a disk that refuses holds no stop.
     const { sessionRunner } = await import('../../providers/claude-code-session.js')
     void sessionRunner.findSessionByClaudeId(sid)?.keepUnreadStartLine('stopped')
+  },
+  worksOn: (record) => {
+    const host = cliHostOf(record)
+    void import('../../providers/daemon-connection.js')
+      .then((m) => m.getConnectedDaemonConnection(host)?.lookAgainAt([record.claudeSessionId]))
+      // Not looked at: the record says what it said until the host's next snapshot or reconnect.
+      .catch(() => {})
   },
   changed: (record) => {
     void import('../session-tracker.js').then(({ emitSessionStatusChanged }) => {

@@ -294,6 +294,7 @@ export function _resetOfflineHandoverForTesting(): void {
   logDiskErrorHosts.clear();
   heldLoggedAt.clear();
   resumesToRescue.clear();
+  stopsToRun.clear();
   for (const d of due.values()) d.resolve();
   due.clear();
 }
@@ -402,9 +403,21 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
   if (batch.retryIn !== null) scheduleRetry(conn, batch.retryIn);
   // No record waits: every error this host's retries raised has healed (drain-recovery.ts).
   else void noteDrainSettled(conn.hostKey);
-  if (stopsToRun.delete(conn.hostKey)) {
+  const stops = stopsToRun.get(conn.hostKey);
+  if (stops) {
+    stopsToRun.delete(conn.hostKey);
     try {
-      await (await import('./sessions/session-stop.js')).sessionStops.flush(conn.hostKey);
+      const { sessionStops } = await import('./sessions/session-stop.js');
+      for (const [sid, stop] of stops) {
+        if (!stop.resumedAfter) continue;
+        // The host started it again after that stop, so the stop is done and is not sent: a host of an
+        // older build would end what runs now. The rescue below attaches to it.
+        const now = await conn.send('status', { sid }).catch(() => null);
+        await sessionStops.settleDone(sid, stop.id, now?.ok !== false && now?.alive === true ? { ...(typeof now.pid === 'number' ? { pid: now.pid } : {}) } : undefined);
+        stops.delete(sid);
+        log.session.info('offline handover: a stop made while away was done before the session was started again; not sent', { host: conn.hostKey, sessionId: sid, stopRequestId: stop.id, alive: now?.alive ?? null });
+      }
+      if (stops.size > 0) await sessionStops.flush(conn.hostKey);
     } catch (err) {
       // Each stays pending on its record; the next connect runs it again.
       log.session.warn('offline handover: the stops the companion sent did not run yet', { host: conn.hostKey, error: err instanceof Error ? err.message : String(err) });
@@ -1791,6 +1804,8 @@ async function applyRecord(
       const set = resumesToRescue.get(host) ?? new Set<string>();
       set.add(record.sid);
       resumesToRescue.set(host, set);
+      const before = stopsToRun.get(host)?.get(record.sid);
+      if (before) before.resumedAfter = true;
       result.replayed++;
       log.session.info('offline handover: the host resumed a stopped session with a fire or a message', { host, sessionId: record.sid, taskId: record.taskId, messageId: record.messageId });
       return;
@@ -1801,7 +1816,8 @@ async function applyRecord(
       // becomes this server's own stop request, same id and time, so the phone's
       // next message is fenced by the stop it saw; handover() then runs it
       // through the usual stop path, which parks the queued messages and finds
-      // the process already gone.
+      // the process already gone. Started again since: a `resume` after it in this
+      // journal says so here, else the host does (daemon-session-stop.ts).
       const { getSessionByClaudeId, updateSessionRecord } = await import('./session-tracker.js');
       const existing = await getSessionByClaudeId(record.sid);
       if (!existing) return;
@@ -1811,7 +1827,9 @@ async function applyRecord(
         return;
       }
       await updateSessionRecord(record.sid, { stopRequest: { id: record.stopRequestId, requestedAt: record.requestedAt, state: 'pending' } });
-      stopsToRun.add(host);
+      const stops = stopsToRun.get(host) ?? new Map<string, { id: string; resumedAfter?: true }>();
+      stops.set(record.sid, { id: record.stopRequestId });
+      stopsToRun.set(host, stops);
       result.replayed++;
       log.session.info('offline handover: a stop made while this Mac was away is recorded', { host, sessionId: record.sid, stopRequestId: record.stopRequestId, by: (record as { actor?: { kind?: string } }).actor?.kind ?? 'companion' });
       return;
@@ -1834,8 +1852,8 @@ function isRefusal(message: string): boolean {
   return ['bad_request', 'conflict', 'forbidden', 'not_found', 'unauthorized', 'validation_error', 'user_kind'].includes(code)
 }
 
-/** Hosts whose drained stops this handover still runs (handover()). */
-const stopsToRun = new Set<string>();
+/** The stops drained from a host that its handover still runs, by session; `resumedAfter`: the host started it again later. */
+const stopsToRun = new Map<string, Map<string, { id: string; resumedAfter?: true }>>();
 /** Sessions a host resumed itself, by host, that this handover still looks at (handover()). */
 const resumesToRescue = new Map<string, Set<string>>();
 
