@@ -4,7 +4,7 @@
  * writes again while the decision waits; the user answers in words of his own; he writes once more in that Request, and is answered. After each step the
  * decision is in a Request, over what came after it, and at none of them does it move on the screen; so it is once the page is
  * loaded again, By conversation, and on the lighter card. And of two Requests with a decision each, the one he answers is whole in an item of its own
- * By conversation, never his first words alone in the other's. Real server and real clicks; the CLI is the mock. Invented garden data.
+ * By conversation, never his first words alone in the other's. There his Hide all puts what he picked in the line, and leaves a sentence nobody answered. Real server and real clicks; the CLI is the mock. Invented garden data.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -182,20 +182,22 @@ const twoDecisions = (task: string) => {
       his(2, 'B', 40, 'Please look at the gate.', 'The gate', [said(2, 'B1', 30, { kind: 'answer', from: 'summary', text: PAINTED, acted: { how: 'ack', at: ago(29) } }), said(3, 'B2', 20, { kind: 'ask', from: 'ask', text: 'Both would fit.', ask: GATE, askId: 'ask-gate', ...choices('The oak one', 'The iron one') })]),
     ] }
 }
+/** The list anew, By conversation. */
+async function byConversation(page: Page, l: Look, lead: Lead): Promise<Locator> {
+  const pane = await openPane(page, l, lead)
+  await pane.getByTestId('org-threads-view-time').first().click()
+  const way = pane.getByTestId('thread-time-way').first(), wide = pane.getByTestId('org-threads-time-conversation').first()
+  await expect(way.or(wide).filter({ visible: true }).first()).toBeVisible()
+  if (await wide.isVisible()) await wide.click()
+  else { await way.click(); await page.getByTestId('thread-time-way-menu').getByText('By conversation').click() }
+  await expect(pane.getByTestId('thread-time-item').first()).toBeVisible()
+  return pane
+}
 for (const l of LOOKS) test(`two Requests with a decision each: By conversation the one he answered is whole in its own item, ${nameOf(l)}`, async ({ page, request }) => {
   const lead = leads.get(nameOf(l))!
   writeLeadThreads(home, lead.task, [twoDecisions(lead.task)])
   await numberThreads(request, lead.task, TWO)
-  const conversations = async () => {
-    const pane = await openPane(page, l, lead)
-    await pane.getByTestId('org-threads-view-time').first().click()
-    const way = pane.getByTestId('thread-time-way').first(), wide = pane.getByTestId('org-threads-time-conversation').first()
-    await expect(way.or(wide).filter({ visible: true }).first()).toBeVisible()
-    if (await wide.isVisible()) await wide.click()
-    else { await way.click(); await page.getByTestId('thread-time-way-menu').getByText('By conversation').click() }
-    await expect(pane.getByTestId('thread-time-item').first()).toBeVisible()
-    return pane
-  }
+  const conversations = () => byConversation(page, l, lead)
   let pane = await conversations()
   const items = () => pane.getByTestId('thread-time-item'), of = (request: 1 | 2) => pane.locator(`[data-testid="thread-time-item"][data-group$="/tm-0d2c1000000${request}"]`)
   await shot(page, pane, `byconv-${nameOf(l)}-1-both-wait`)
@@ -213,6 +215,40 @@ for (const l of LOOKS) test(`two Requests with a decision each: By conversation 
   await expect(of(1)).toContainText(BENCH)
   await expect(of(1)).not.toContainText('Please look at the gate.')
   await shot(page, pane, `byconv-${nameOf(l)}-3-every-line-open`)
+})
+
+/** One Request of three sentences: one nobody answered (OILED), between ones he is through with, and a decision that waits under the last. */
+const OILED = 'And is the gate oiled by now?', THREE = 'th-0d2c10000003'
+const oneUnanswered = (task: string) => {
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString(), first = 'tm-0d2c10000041'
+  const said = (n: number, min: number, more: object) => ({ id: `rp-0d2c1000004${n}`, name: `A${n}`, at: ago(min), filedAt: ago(min), placed: true, n, by: `task:${task}`, ...more })
+  const read = (n: number, min: number, text: string) => said(n, min, { kind: 'answer', from: 'answer', text, acted: { how: 'ack', at: ago(min - 1) } })
+  const his = (n: number, min: number, text: string, replies: object[]) => ({ id: `tm-0d2c1000004${n}`, at: ago(min), text, via: 'chat', by: 'human', ownAnswer: true, readsNothing: true, req: n, round: 'A', n, ...(n === 1 ? { asks: 'The path and the gate' } : { re: first, sameAs: first }), replies })
+  const options = [{ id: 'a', label: 'The oak one' }, { id: 'b', label: 'The iron one' }]
+  return { id: THREE, title: 'The garden', titled: true, state: 'needs', by: 'agent', tno: 91, nextN: 9, createdAt: ago(60), updatedAt: ago(20), reply: 'Both would fit.', replyAt: ago(20), ask: GATE, askId: 'ask-gate-three', needsAt: ago(20), options, user_kind: 'user_own', user_kind_why: 'The test plays a decision only the user makes',
+    messages: [his(1, 60, 'Please look at the path.', [read(1, 50, 'The path is swept.')]), his(2, 40, OILED, []), his(3, 30, 'Please look at the old gate.', [read(2, 25, PAINTED), said(3, 20, { kind: 'ask', from: 'ask', text: 'Both would fit.', ask: GATE, askId: 'ask-gate-three', options: options.map((o) => o.label), choices: options })])] }
+}
+for (const l of LOOKS.filter((x) => !x.light)) test(`By conversation his Hide all takes the decision he picked in, and the sentence nobody answered stands from that press on, ${nameOf(l)}`, async ({ page, request }) => {
+  const lead = leads.get(nameOf(l))!
+  writeLeadThreads(home, lead.task, [oneUnanswered(lead.task)])
+  await numberThreads(request, lead.task, THREE)
+  const pane = await byConversation(page, l, lead), item = pane.getByTestId('thread-time-item'), oiled = item.getByText(OILED).filter({ visible: true }), choices = item.getByTestId('org-answer-option').filter({ visible: true })
+  await expect(choices).toHaveCount(2)
+  await expect(oiled, 'in the line while the decision waits').toHaveCount(0)
+  const unanswered = async () => ((await (await request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; status5?: { unanswered?: string[] } }> }).threads.find((t) => t.id === THREE)?.status5?.unanswered
+  await choices.filter({ hasText: 'The oak one' }).click()
+  await expect.poll(unanswered, 'the server says that it waits').toEqual(['tm-0d2c10000042'])
+  await framesDrawn(page, 30)
+  await expect(choices, 'nothing goes at his pick').toHaveCount(2)
+  await shot(page, pane, `hideall-${nameOf(l)}-1-picked`)
+  await item.getByTestId('thread-ack-stay-clear').filter({ visible: true }).first().click()
+  await framesDrawn(page, 30)
+  await shot(page, pane, `hideall-${nameOf(l)}-2-hidden`)
+  await expect.soft(choices, 'the decision is in the line').toHaveCount(0)
+  await expect.soft(oiled, 'his sentence stands').toHaveCount(1)
+  const stood = (await item.first().boundingBox())!
+  await framesDrawn(page, 180)
+  expect((await item.first().boundingBox())!, 'and nothing comes out of the line later').toEqual(stood)
 })
 
 // 2026-12-29: the last row of the Request stood over all choices but the first, as if there were no other.

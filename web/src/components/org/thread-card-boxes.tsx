@@ -573,12 +573,12 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const atFoot = inPlace && !!foot;
   // A card that holds nothing else as he comes to it (one that is done) has that line open: he opened the card to read it.
   const holdsMore = useRef<boolean | null>(null);
-  // What he turned in this drawing (drawn-open.ts); a card with none of its own (an item of By conversation has its item's) has one till his Clear all.
-  const itsHeld = useHeld(), [heldAnew, setAlone] = useState<Held | null>(null), alone = heldAnew ?? itsHeld, heldWas = useRef<Held | null>(null);
+  // What he turned in this drawing (drawn-open.ts); a card with none of its own (an item of By conversation has its item's) has one till his Clear all, and then the one after it (`anew`).
+  const itsHeld = useHeld(), alone = itsHeld.anew ?? itsHeld, heldWas = useRef<Held | null>(null);
   const together = useRef<ReadonlySet<string>>(new Set()), long = useLongAnswers(t);
   const [, drawAgain] = useReducer((n: number) => n + 1, 0);
   const lines = useLines(), pickHere = useContext(ChangePickContext);
-  useFoldAway(drawing, groundRef, !compact && (inPlace || !!unfolded), folds ? undefined : { ends: () => !!alone.open, anew: () => { setAlone(heldAgain()); return () => setAlone(heldAnew); } });
+  useFoldAway(drawing, groundRef, !compact && (inPlace || !!unfolded), folds ? undefined : { ends: () => !!alone.open, anew: () => { const was = itsHeld.anew; itsHeld.anew = heldAgain(); return () => { itsHeld.anew = was; }; } });
   const onFreed = useLeanCallback((pictures: readonly object[]) => { endPictures(drawing, pictures); drawAgain(); }, [drawing]);
   usePinnedName(groundRef, !!heads, !!stay);
   useTableEdges(groundRef);

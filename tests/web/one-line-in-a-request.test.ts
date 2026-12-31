@@ -260,6 +260,21 @@ describe.each(LOOKS)('%s', (_look, light) => {
     expect(drawn(all), text(host)).toEqual(['Acknowledged', 'his 2'])
   })
 
+  it.each((['the List', 'By conversation'] as const).flatMap((view) => (['before', 'after'] as const).map((when) => [view, when] as const)))('he picks, and his Hide all takes the decision and leaves the sentence nobody answered: %s, the server says so %s it', async (view, when) => {
+    const all: Said[] = (['his', 'read', 'his', 'his', 'read', 'asks'] as Kind[]).map((kind, n) => ({ kind, n, min: 400 - n * 10 })), chosen = thread(all, () => true)
+    await draw(thread(all), view)
+    expect(drawn(all), 'while the decision waits').toEqual(['Acknowledged', 'his 3', 'asks 5'])
+    await press('[data-testid="org-answer-option"]')
+    const { unanswered: _, ...rest } = chosen.status5 as Row
+    await draw(when === 'before' ? chosen : { ...chosen, status5: rest }, view)
+    expect(drawn(all), 'nothing moves at his pick').toEqual(['Acknowledged', 'his 3', 'asks 5'])
+    await act(async () => { hideAll() })
+    await draw(chosen, view)
+    // By conversation what only waits for the agent may be under the list's own line for that.
+    if (!request()) await press('[data-testid^="thread-time-rest"]')
+    expect(drawn(all), text(host)).toEqual(['Acknowledged', 'his 2'])
+  })
+
   it.each(['the List', 'By conversation'] as const)('his sentence stands over a decision that waits, with an answer to it he has read between them: %s', async (view) => {
     const all: Said[] = (['his', 'read', 'asks'] as Kind[]).map((kind, n) => ({ kind, n, min: 400 - n * 10 }))
     await draw(thread(all), view)
