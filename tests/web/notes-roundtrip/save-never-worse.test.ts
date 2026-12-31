@@ -362,16 +362,24 @@ describe('edits that lost something once', () => {
 });
 
 describe('random notes and every sort of edit, against the save as it was', () => {
-  it(`${CASES} notes: the same bytes where the merge by lines was right, else no less than before`, () => {
+  // In parts, so that none comes near its time limit on a busy machine: the same notes, judged together in the last test.
+  const PARTS = 8, tally: Tally = { ways: { byLines: 0, byBlocks: 0, aroundEdits: 0, respelled: 0 }, edits: new Map(), unplaced: 0, wrong: [] };
+  let ran = 0;
+  for (let part = 0; part < PARTS; part++) it(`notes ${part * CASES / PARTS + 1} to ${(part + 1) * CASES / PARTS}: none goes wrong`, () => {
     for (const level of ['log', 'warn'] as const) vi.spyOn(console, level).mockImplementation(() => {});
-    const tally: Tally = { ways: { byLines: 0, byBlocks: 0, aroundEdits: 0, respelled: 0 }, edits: new Map(), unplaced: 0, wrong: [] };
-    for (let seed = FIRST_SEED; seed < FIRST_SEED + CASES; seed++) runNote(seed, tally);
-    vi.restoreAllMocks();
+    const before = tally.wrong.length;
+    try { for (let seed = FIRST_SEED + part * CASES / PARTS; seed < FIRST_SEED + (part + 1) * CASES / PARTS; seed++) { runNote(seed, tally); ran++; } } finally { vi.restoreAllMocks(); }
+    const wrong = tally.wrong.slice(before);
+    expect(wrong.length, `${wrong.length} went wrong\n${wrong.slice(0, 40).join('\n')}`).toBe(0);
+  }, 60_000);
+
+  it(`${CASES} notes: the same bytes where the merge by lines was right, else no less than before`, () => {
+    expect(ran, 'every part ran').toBe(CASES);
     process.stdout.write(`saves: ${JSON.stringify(tally.ways)}, not placed ${tally.unplaced}\n${[...tally.edits].map(([k, v]) => `  ${k}: ${Object.values(v).join(' ')}`).join('\n')}\n`);
     const rest = tally.ways.byBlocks + tally.ways.aroundEdits + tally.ways.respelled;
     expect(rest, 'the merge by lines leaves enough notes to judge').toBeGreaterThan(CASES / 4);
     expect(tally.ways.respelled / rest, 'notes respelled as a whole, of those the merge by lines cannot save').toBeLessThan(0.18);
     expect(tally.ways.aroundEdits / rest, 'notes respelled from the first edit to the last').toBeLessThan(0.04);
     expect(tally.wrong.length, `${tally.wrong.length} went wrong\n${tally.wrong.slice(0, 40).join('\n')}`).toBe(0);
-  }, 60_000);
+  });
 });

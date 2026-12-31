@@ -304,33 +304,41 @@ function smallest(note: Note, how: string, target: string, seed: number): Note {
 }
 
 describe('random notes, one random edit each', () => {
-  it(`${CASES} notes: the lines outside the edited block are the same bytes, and the note saved is the note shown`, () => {
-    const failed: string[] = [];
-    let bad = 0;
-    seen.skipped = 0; seen.respelled = 0;
+  // In parts, so that none comes near its time limit on a busy machine: the same notes, judged together in the last test.
+  const PARTS = 8, failed: string[] = [], kinds = new Map<string, number>();
+  let bad = 0, ran = 0;
+  for (let part = 0; part < PARTS; part++) it(`notes ${part * CASES / PARTS + 1} to ${(part + 1) * CASES / PARTS}: none goes wrong`, () => {
+    if (!part) { seen.skipped = 0; seen.respelled = 0; }
     vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.spyOn(console, 'log').mockImplementation(() => {});
-    const kinds = new Map<string, number>();
-    for (let seed = FIRST_SEED; seed < FIRST_SEED + CASES; seed++) {
-      const r = rng(seed), note = makeNote(r), how = pick(r, Object.keys(EDITS));
-      const words = layOut(note).leaves.flatMap(([from, to]) => layOut(note).lines.slice(from, to).join(' ').match(/w\d+/g) ?? []);
-      const target = pick(r, words);
-      const why = wrong(note, how, target, seed);
-      if (!why) continue;
-      bad++;
-      const kind = why.split(':')[0]!; kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
-      if (failed.length >= 6) continue;
-      const small = smallest(note, how, target, seed), body = small.front.replace(/\n/g, small.eol) + layOut(small).body;
-      const ed = open(splitFrontmatter(body).body);
-      let out = '';
-      try { EDITS[how]!(ed, leavesOf(ed.state.doc).find((l) => new RegExp(`${target}(?!\\d)`).test(l.text))!, rng(seed)); out = String(built(ed, splitFrontmatter(body).body)); } catch (err) { out = String(err); } finally { ed.destroy(); }
-      failed.push(`seed ${seed}, ${how} at ${target}: ${wrong(small, how, target, seed)}\n  note  ${JSON.stringify(body)}\n  saved ${JSON.stringify(out)}`);
-    }
-    vi.restoreAllMocks();
+    const was = bad, said = failed.length;
+    try {
+      for (let seed = FIRST_SEED + part * CASES / PARTS; seed < FIRST_SEED + (part + 1) * CASES / PARTS; seed++) {
+        ran++;
+        const r = rng(seed), note = makeNote(r), how = pick(r, Object.keys(EDITS));
+        const words = layOut(note).leaves.flatMap(([from, to]) => layOut(note).lines.slice(from, to).join(' ').match(/w\d+/g) ?? []);
+        const target = pick(r, words);
+        const why = wrong(note, how, target, seed);
+        if (!why) continue;
+        bad++;
+        const kind = why.split(':')[0]!; kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+        if (failed.length >= 6) continue;
+        const small = smallest(note, how, target, seed), body = small.front.replace(/\n/g, small.eol) + layOut(small).body;
+        const ed = open(splitFrontmatter(body).body);
+        let out = '';
+        try { EDITS[how]!(ed, leavesOf(ed.state.doc).find((l) => new RegExp(`${target}(?!\\d)`).test(l.text))!, rng(seed)); out = String(built(ed, splitFrontmatter(body).body)); } catch (err) { out = String(err); } finally { ed.destroy(); }
+        failed.push(`seed ${seed}, ${how} at ${target}: ${wrong(small, how, target, seed)}\n  note  ${JSON.stringify(body)}\n  saved ${JSON.stringify(out)}`);
+      }
+    } finally { vi.restoreAllMocks(); }
+    expect(bad - was, `${bad - was} went wrong\n${failed.slice(said).join('\n')}`).toBe(0);
+  }, 60_000);
+
+  it(`${CASES} notes: the lines outside the edited block are the same bytes, and the note saved is the note shown`, () => {
+    expect(ran, 'every part ran').toBe(CASES);
     process.stdout.write(`random notes: ${CASES}, not placed ${seen.skipped}, not built ${seen.respelled}\n`);
     expect(seen.respelled, 'nearly every edit can be built').toBeLessThan(CASES * 0.15);
     expect(seen.skipped, 'nearly every note is one the test can judge').toBeLessThan(CASES / 20);
     expect(bad, `${bad} of ${CASES} went wrong (${[...kinds].map(([k, n]) => `${k}: ${n}`).join('; ')})\n${failed.join('\n')}`).toBe(0);
-  }, 60_000);
+  });
 });
 
 describe('a note saved again and again', () => {
