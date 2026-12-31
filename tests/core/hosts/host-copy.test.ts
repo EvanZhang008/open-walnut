@@ -533,6 +533,83 @@ describe('host_copy', () => {
     for (const n of names) expect(fs.readFileSync(path.join(hosts.macbox!.home, `${n}.bin`), 'utf8')).toBe(`body of ${n}`)
   })
 
+  // 2026-12-30: four 156 MB copies held all four places for 100 s, and 26 copies of a few hundred bytes were refused.
+  it('big copies never hold up a small one, of their own task or another: three copy at a time, the rest wait their turn and land', async () => {
+    setHostCopyTuningForTest({ chunkBytes: 1024, bigBytes: 4 * 1024 })
+    hosts.linuxbox!.knobs.readDelayMs = 40
+    const big = ['a', 'b', 'c', 'd', 'e', 'f']
+    const slow = { from_host: 'linuxbox', to_host: 'macbox' }
+    gate.budget = 1_050 // each call hands its copy back as running
+    const ids: Array<[string, string]> = []
+    for (const [i, n] of big.entries()) {
+      put('linuxbox', `${n}.bin`, crypto.randomBytes(20 * 1024))
+      as(`task-${i % 3}`)
+      const r = await copyBetweenHosts({ ...slow, from: `~/${n}.bin`, to: `~/${n}.bin` }, SID)
+      expect(r.running).toBe(true)
+      ids.push([`task-${i % 3}`, String(r.copyId)])
+    }
+    const standing = async () => Promise.all(ids.map(([task, copy_id]) => { as(task); return copyResult({ copy_id, wait_ms: 0 }, SID) }))
+    await vi.waitFor(async () => {
+      const now = await standing()
+      expect(now.filter((r) => r.running && !r.waiting)).toHaveLength(3)
+      expect(now.filter((r) => r.waiting && r.sent === 0)).toHaveLength(3)
+    })
+
+    gate.budget = Number.POSITIVE_INFINITY
+    for (const task of ['task-0', 'task-9']) {
+      as(task)
+      put('devbox', `${task}.txt`, 'small')
+      expect(await copyBetweenHosts({ from: `~/${task}.txt`, to_host: 'macbox', to: `~/${task}.txt` }, SID)).toMatchObject({ running: false, bytes: 5 })
+    }
+    expect((await standing()).some((r) => r.waiting)).toBe(true) // the small ones went past them
+    for (const [task, copy_id] of ids) { as(task); expect(await copyResult({ copy_id, wait_ms: 30_000 }, SID)).toMatchObject({ running: false, bytes: 20 * 1024 }) }
+  }, 30_000)
+
+  it('a big copy reads its source again when its turn comes', async () => {
+    setHostCopyTuningForTest({ chunkBytes: 1024, bigBytes: 4 * 1024 })
+    hosts.linuxbox!.knobs.readDelayMs = 40
+    for (const n of ['a', 'b', 'd', 'c']) put('linuxbox', `${n}.bin`, crypto.randomBytes(16 * 1024))
+    const go = (n: string) => copyBetweenHosts({ from_host: 'linuxbox', from: `~/${n}.bin`, to_host: 'macbox', to: `~/${n}.bin` }, SID)
+    const first = [go('a'), go('b'), go('d')]
+    await vi.waitFor(() => expect(new Set(writes('macbox').map((s) => s.params.path)).size).toBe(3))
+    const last = go('c')
+    await vi.waitFor(() => expect(hosts.linuxbox!.sent.some((s) => String(s.params.path).endsWith('c.bin'))).toBe(true))
+    const later = crypto.randomBytes(20 * 1024)
+    put('linuxbox', 'c.bin', later)
+    await Promise.all(first)
+    expect(await last).toMatchObject({ running: false, bytes: later.length, sha256: sha(later) })
+  }, 30_000)
+
+  it('a task whose big copies fill the places lets another task\'s big copy in before its own next one', async () => {
+    setHostCopyTuningForTest({ chunkBytes: 1024, bigBytes: 4 * 1024 })
+    hosts.linuxbox!.knobs.readDelayMs = 40
+    gate.budget = 1_050
+    const ids: Array<[string, unknown]> = []
+    for (const [task, n] of [['task-0', 'a'], ['task-0', 'b'], ['task-0', 'c'], ['task-0', 'd'], ['task-9', 'e']]) {
+      put('linuxbox', `${n}.bin`, crypto.randomBytes(20 * 1024))
+      as(task!)
+      ids.push([task!, (await copyBetweenHosts({ from_host: 'linuxbox', from: `~/${n}.bin`, to_host: 'macbox', to: `~/${n}.bin` }, SID)).copyId])
+    }
+    gate.budget = Number.POSITIVE_INFINITY
+    for (const [task, copy_id] of ids) { as(task); expect(await copyResult({ copy_id, wait_ms: 30_000 }, SID)).toMatchObject({ running: false }) }
+    const begun = [...new Set(writes('macbox').map((s) => path.basename(String(s.params.path))[0]))]
+    expect(begun.slice(3)).toEqual(['e', 'd'])
+  }, 30_000)
+
+  it('a big copy that waits as long as a copy may take is refused busy with nothing written', async () => {
+    setHostCopyTuningForTest({ chunkBytes: 1024, bigBytes: 4 * 1024, deadlineMs: 400 })
+    hosts.linuxbox!.knobs.readDelayMs = 60
+    const got = await Promise.all(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].map((n) => {
+      put('linuxbox', `${n}.bin`, crypto.randomBytes(40 * 1024))
+      as(`task-${n}`)
+      return refusal(copyBetweenHosts({ from_host: 'linuxbox', from: `~/${n}.bin`, to_host: 'macbox', to: `~/${n}.bin` }, SID))
+    }))
+    const busy = got.filter((g) => g.code === 'busy')
+    expect(busy.length).toBeGreaterThanOrEqual(2)
+    for (const g of busy) expect(g).toMatchObject({ status: 429, data: { cap: 'copies-big' }, message: expect.stringContaining('nothing was copied') })
+    expect(got.filter((g) => g.code !== 'busy').every((g) => g.code === 'copy_deadline')).toBe(true)
+  }, 30_000)
+
   it('a file that became the user\'s data while its copy waited for a place is not sent', async () => {
     setHostCopyTuningForTest({ chunkBytes: 1024 })
     for (const n of ['a', 'b']) put('devbox', `${n}.bin`, crypto.randomBytes(4 * 1024))

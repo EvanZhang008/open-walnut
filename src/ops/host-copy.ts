@@ -26,6 +26,10 @@ function copyOutcome(body: unknown) {
   const b = (body ?? {}) as Record<string, unknown>
   const from = `${String(b.from_host)}:${String(b.from)}`
   const to = `${String(b.to_host)}:${String(b.to)}`
+  if (b.running && b.waiting) {
+    return withOutcome(b, `Not copying ${from} to ${to} yet: copy ${String(b.copyId)} waits for ${String(b.waiting)}.`,
+      `host_copy_result ${JSON.stringify({ copy_id: b.copyId })} waits for it (up to a minute a call); never start it again: it keeps its turn.`)
+  }
   if (b.running) {
     const sofar = typeof b.bytes === 'number' ? `: ${sizeText(b.sent)} of ${sizeText(b.bytes)} so far` : ''
     return withOutcome(b, `Still copying ${from} to ${to} as copy ${String(b.copyId)}${sofar}. Not done yet.`,

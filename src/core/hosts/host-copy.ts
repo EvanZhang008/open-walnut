@@ -22,8 +22,10 @@
  *     dialog on that Mac's screen, and the copy would wait in it (409 may_prompt);
  *   - one copy at a time onto one file of one host (409 target_busy);
  *   - the copy runs here as a job, at most 2 at once per task and 4 on this server (a call past
- *     that waits for a place in the time it has, place-line.ts, and is refused only then),
- *     stopped at its 1-hour deadline, or when a grant it uses is revoked or the user closes a
+ *     that waits for a place in the time it has, place-line.ts, and is refused only then). A big
+ *     one (BIG_COPY_BYTES) leaves those places once its size is read and waits its turn for one of
+ *     the 3 big places, as a job that answers `running`, so it never holds up a small one. A copy is
+ *     stopped at its 1-hour deadline (counted from its turn), or when a grant it uses is revoked or the user closes a
  *     host it uses, read right before every part it sends either way. The call waits
  *     up to a minute, or what the caller's own deadline leaves (src/lib/answer-by.ts: a
  *     session on another host, whose gateway gives up at 20 s), then answers `running`
@@ -50,6 +52,15 @@ import { clause } from '../../utils/format.js'
 export const MAX_COPY_BYTES = 2 * 1024 ** 3
 export const MAX_COPIES_PER_TASK = 2
 export const MAX_COPIES_RUNNING = 4
+/**
+ * A copy over this size takes one of the places for big copies, never one a small copy needs.
+ * 2026-12-30: four 156 MB copies to four hosts held all four places for 100 s each, and 26 copies of
+ * a few hundred bytes, each done in 0.3 s, were refused after an 11 s wait (host.busy{cap=copies-all}).
+ * About what crosses in those 11 s, the wait of a call from another host, at the 1.6 MB/s they ran at.
+ */
+const BIG_COPY_BYTES = 16 * 1024 ** 2
+/** Three, for they share this machine's link: four at once ran at 1.6 MB/s each, two or three at 2.3. */
+export const MAX_BIG_COPIES_RUNNING = 3
 const COPY_MAX_MS = 60 * 60_000
 /** A copy's answer stays readable this long after it ended. */
 const KEEP_ENDED_MS = 30 * 60_000
@@ -72,7 +83,7 @@ const FINAL_PART_BYTES_PER_S = 25 * 1024 * 1024
 const COPY_ID_RE = /^hc-[A-Za-z0-9_-]{4,64}$/
 const LOCAL = '__local__'
 
-const DEFAULT_TUNING = { deadlineMs: COPY_MAX_MS, chunkBytes: CHUNK_BYTES }
+const DEFAULT_TUNING = { deadlineMs: COPY_MAX_MS, chunkBytes: CHUNK_BYTES, bigBytes: BIG_COPY_BYTES }
 let tuning = { ...DEFAULT_TUNING }
 
 /** Tests: a short deadline, a frequent grant check, small chunks (null = back to the defaults). */
@@ -95,9 +106,14 @@ interface CopyJob {
   to: string
   total: number | null
   sent: number
+  /** Over BIG_COPY_BYTES: it waits for a big copy's place, or copies in one. Unset: it holds a small copy's place. */
+  big?: 'waiting' | 'copying'
   /** A part was sent toward the receiver (it may hold a partial file even with nothing acknowledged). */
   wroteAny?: boolean
+  /** When it began; for a big copy, when its turn came. */
   startedAt: number
+  /** How long a big copy waited for its turn. */
+  waitedMs?: number
   endedAt?: number
   /** The file this copy holds while it writes it (targets). */
   lockKey?: string
@@ -124,6 +140,34 @@ function where(host: string, p: string): string {
 
 function running(): CopyJob[] {
   return [...new Set(jobs.values())].filter((j) => !j.endedAt)
+}
+
+/** The copies that hold the places a new call takes: every one not known to be big. */
+function smallRunning(): CopyJob[] {
+  return running().filter((j) => !j.big)
+}
+
+/**
+ * A copy found to be big gives its place back and waits its turn among the big ones, as long as a copy
+ * may take. While another caller's big copy waits, a caller that has one copying takes no second place.
+ */
+async function takeBigPlace(job: CopyJob): Promise<void> {
+  job.big = 'waiting'
+  places.freed()
+  const copying = (): CopyJob[] => running().filter((j) => j.big === 'copying')
+  const othersTurn = (): boolean => copying().some((j) => j.owner === job.owner) && running().some((j) => j.big === 'waiting' && j.owner !== job.owner)
+  const got = await places.wait({
+    full: () => copying().length >= MAX_BIG_COPIES_RUNNING || othersTurn() ? 'copies-big' as const : null,
+    take: () => {
+      job.big = 'copying'
+      job.waitedMs = Date.now() - job.startedAt
+      job.startedAt = Date.now()
+    },
+    maxMs: tuning.deadlineMs,
+  })
+  if ('full' in got) {
+    throw new HostExecError(`Walnut already copies ${MAX_BIG_COPIES_RUNNING} big files between hosts (${copiesSaid(copying(), job.taskId)}), ${waitedSaid(got.waitedMs)}; nothing was copied. Copy it again later.`, 429, 'busy', { cap: got.full, copying: copiesOf(copying()) })
+  }
 }
 
 /** The copies that hold a full cap, as its refusal names them (2026-12-09: a refusal named none). */
@@ -347,8 +391,12 @@ async function runCopyThroughDrops(job: CopyJob, mine: { from: boolean; to: bool
 async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grantIds: Map<string, string>): Promise<void> {
   const grants = await import('./exec-grants.js')
   const abort = new AbortController()
-  const deadline = setTimeout(() => abort.abort(new CopyStopped('deadline')), tuning.deadlineMs)
-  deadline.unref?.()
+  let deadline: ReturnType<typeof setTimeout> | undefined
+  const startClock = (): void => {
+    clearTimeout(deadline)
+    deadline = setTimeout(() => abort.abort(new CopyStopped('deadline')), tuning.deadlineMs)
+    deadline.unref?.()
+  }
   // Right before every read or write leaves for either host (the probes that size the source and
   // plan the target too): a revoke or the user closing a host since the grant sends nothing more.
   // The reads are synchronous, so nothing waits between this look and the send.
@@ -359,11 +407,13 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
     }
     if (command === 'fs.writePart') job.wroteAny = true
   }
-  try {
-    const name = path.posix.basename(trimSlashes(job.from))
+  const name = path.posix.basename(trimSlashes(job.from))
+  const askedTo = job.to
+  /** Both ends as they are now: refuses what it cannot copy, else holds the target for this copy. */
+  const readEnds = async (): Promise<{ size: number; replaced: boolean }> => {
     const [size, plan] = await Promise.all([
       sourceSize(job.fromHost, job.from, mine.from, gate),
-      planTarget(job.toHost, job.to, name, async (p) => {
+      planTarget(job.toHost, askedTo, name, async (p) => {
         // Every place the target side reads, the one inside a folder `to` names included.
         if (!job.allowPrompts) await refuseMacPlace(job.toHost, p, job.macs.to, 'write')
         return (await probe(job.toHost, p, gate)).at
@@ -377,14 +427,29 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
     else if (!job.dialog && job.macs.to && macPlace(plan.path, job.macs.to)) job.dialog = { host: job.toHost, path: plan.path }
     const lockKey = `${job.toHost}\u0000${path.posix.normalize(plan.path)}`
     const holder = targets.get(lockKey)
-    if (holder && !holder.endedAt) {
+    if (holder && holder !== job && !holder.endedAt) {
       const theirs = holder.taskId === job.taskId ? ` (copy ${holder.id}: host_copy_result waits for it)` : ''
       throw new HostExecError(`Another copy writes ${where(job.toHost, plan.path)} right now${theirs}; wait for it, or copy to another path.`, 409, 'target_busy', { path: plan.path })
     }
+    if (job.lockKey && job.lockKey !== lockKey) targets.delete(job.lockKey)
     targets.set(lockKey, job)
     job.lockKey = lockKey
     job.to = plan.path
     job.total = size
+    return { size, replaced: plan.replaced }
+  }
+  startClock()
+  try {
+    let ends = await readEnds()
+    if (ends.size > tuning.bigBytes) {
+      // The wait has its own limit; a clock left running would stop the copy the moment its turn came.
+      clearTimeout(deadline)
+      await takeBigPlace(job)
+      startClock()
+      // Its turn may come long after its ends were read: what goes, and where, is read again.
+      ends = await readEnds()
+    }
+    const { size, replaced } = ends
     const { relayFile } = await import('../transfer/daemon-transfer-client.js')
     // The call may have waited for its place since it judged the file: what goes is judged as it is now.
     await (await import('./user-data-copy.js')).refuseUserDataCopy(job.fromHost, job.from, job.toHost)
@@ -397,13 +462,13 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
     })
     job.answer = {
       copyId: job.id, running: false, from_host: job.fromHost, to_host: job.toHost, from: job.from, to: job.to,
-      bytes: r.bytes, sha256: r.sha256, ms: Date.now() - job.startedAt, chunks: r.chunks, retries: r.retries, replaced: plan.replaced,
+      bytes: r.bytes, sha256: r.sha256, ms: Date.now() - job.startedAt, chunks: r.chunks, retries: r.retries, replaced,
     }
     // This process writes what it receives (2026-12-23: 5 GB in ten hours that no line named).
     if (job.toHost === LOCAL) noteDiskWrite('host-copy/received', r.bytes)
     log.session.info('host copy', {
       copyId: job.id, taskId: job.taskId, fromHost: job.fromHost, toHost: job.toHost, from: job.from, to: job.to,
-      bytes: r.bytes, ms: job.answer.ms, chunks: r.chunks, retries: r.retries, replaced: plan.replaced,
+      bytes: r.bytes, ms: job.answer.ms, chunks: r.chunks, retries: r.retries, replaced, ...(job.waitedMs ? { waitedMs: job.waitedMs } : {}),
     })
   } catch (err) {
     const failure = await copyFailure(err, job)
@@ -492,7 +557,8 @@ function answerOf(job: CopyJob, same = false): Record<string, unknown> {
   if (job.answer) return { ...job.answer, ...mark }
   return {
     copyId: job.id, running: true, from_host: job.fromHost, to_host: job.toHost, from: job.from, to: job.to,
-    bytes: job.total, sent: job.sent, ms: Date.now() - job.startedAt, ...mark,
+    bytes: job.total, sent: job.sent, ms: Date.now() - job.startedAt,
+    ...(job.big === 'waiting' ? { waiting: `its turn: ${MAX_BIG_COPIES_RUNNING} big files are copied at a time, and it starts by itself` } : {}), ...mark,
   }
 }
 
@@ -555,7 +621,7 @@ export async function copyBetweenHosts(input: CopyParams, callerSid: string | un
     return same
   }
   const owner = placeOwner(caller)
-  const mine = (): CopyJob[] => running().filter((j) => j.owner === owner)
+  const mine = (): CopyJob[] => smallRunning().filter((j) => j.owner === owner)
   const begin = (): CopyJob => {
     const job: CopyJob = {
       id: asked ?? `hc-${randomUUID()}`, key, taskId: caller.taskId, owner, fromHost, toHost, from, to,
@@ -573,7 +639,7 @@ export async function copyBetweenHosts(input: CopyParams, callerSid: string | un
     return job
   }
   const got = await places.wait({
-    full: () => twin() ? null : mine().length >= MAX_COPIES_PER_TASK ? 'copies-task' as const : running().length >= MAX_COPIES_RUNNING ? 'copies-all' as const : null,
+    full: () => twin() ? null : mine().length >= MAX_COPIES_PER_TASK ? 'copies-task' as const : smallRunning().length >= MAX_COPIES_RUNNING ? 'copies-all' as const : null,
     take: () => { const same = twin(); return { job: same ?? begin(), same: same !== undefined } },
     maxMs: holdFor(caller, t0), ...(gone ? { gone } : {}),
   })
@@ -584,7 +650,7 @@ export async function copyBetweenHosts(input: CopyParams, callerSid: string | un
     if (got.full === 'copies-task') {
       throw new HostExecError(`${ownerSaid(caller)} already copies ${MAX_COPIES_PER_TASK} files between hosts (${copiesSaid(held, caller.taskId)}), ${late}. Wait for one (host_copy_result), then copy again.`, 429, 'busy', { cap: got.full, copying: copiesOf(held) })
     }
-    const live = running()
+    const live = smallRunning()
     const wait = held.length ? 'Wait for one of this task\'s (host_copy_result), or try again in a minute' : 'Try again in a minute'
     throw new HostExecError(`Walnut already copies ${MAX_COPIES_RUNNING} files between hosts (${copiesSaid(live, caller.taskId)}), ${late}. ${wait}.`, 429, 'busy', { cap: got.full, copying: copiesOf(live) })
   }
