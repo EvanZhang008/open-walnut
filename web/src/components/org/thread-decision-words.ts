@@ -20,6 +20,9 @@ import { exchangesOf } from '@open-walnut/thread-view';
 import { withoutLeftToo } from '@open-walnut/user-status';
 import { anothersWords, questionMessage } from '../../../../src/core/org/choice-reads';
 import { heldReplyHost } from '../../../../src/core/org/thread-reply-view';
+import { actedOn, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { lastMessageOf } from '../../../../src/core/org/thread-said';
+import { standsIn } from '../../../../src/core/org/thread-text-stands';
 import type { OrgThread } from '@/api/org-threads';
 import type { ActionItem } from '@open-walnut/user-status';
 import { sameWords } from '../../../../src/core/org/title-said';
@@ -49,6 +52,19 @@ export interface HeldDecision {
   summaryHere: boolean;
   /** The summary the boxes draw (a follow-up's answer, an earlier update), or none. */
   boxReply?: string;
+}
+
+/**
+ * What the card said before the question was put, still his to read: a message of the card (its id is `last`), which the question's
+ * words leave out (core/org/held-ask-view.ts). A card with message boxes draws it there. One without draws it over the
+ * question, or it would be read only behind the closed conversation. Pure.
+ */
+export function saidBeforeHeld(t: OrgThread): string | undefined {
+  const held = t.heldAsk, is = lastMessageOf<ThreadReply>(t as Parameters<typeof lastMessageOf>[0]), put = t.reportAsk?.at ?? held?.at;
+  if (!held || held.reply?.trim() || !is || !put || actedOn(is)) return undefined;
+  if (is.askId === held.id || is.explains === held.id || is.at >= put) return undefined;
+  // The very words the question is explained with are drawn there.
+  return held.more && standsIn(is.text, held.more) ? undefined : is.text;
 }
 
 /**

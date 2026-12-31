@@ -154,6 +154,7 @@ export const replyAsksDecision = (r: { askId?: string; askIdAlike?: true }, id: 
  *  - other: the `askId` of something that is no card (a reply record, an answer, an approval).
  */
 export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 'sentence' | 'other'; why: string }>> = {
+  'web/src/components/org/thread-decision-words.ts#saidBeforeHeld': { how: 'own', why: 'whether the last message of the one card is the question it holds, so what was said before it is drawn beside it once' },
   'web/src/components/org/EachResponse.tsx#askOf': { how: 'own', why: 'which kept asking of the one card is the question that card asks now, watched on his screen under its own reply id' },
   'web/src/components/org/light-request.ts#underPost': { how: 'own', why: 'whether the first post of the same card keeps the question that card asks: a place to draw it' },
   'src/core/org/request-groups.ts#onPost': { how: 'own', why: 'whether his words answer a question kept under the first post of the same card: a place to draw them, by the id his answer names' },

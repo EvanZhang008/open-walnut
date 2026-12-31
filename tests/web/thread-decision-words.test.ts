@@ -13,7 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { askFormFrom } from '../../src/core/user-status'
-import { heldDecisionOf, ownQuestionOf, wholeQuestion } from '../../web/src/components/org/thread-decision-words'
+import { heldDecisionOf, ownQuestionOf, saidBeforeHeld, wholeQuestion } from '../../web/src/components/org/thread-decision-words'
 import { drawnOnNodeCard, headTldrOf, type Drawn } from '../../web/src/components/org/thread-tldr'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -111,7 +111,7 @@ describe('the description, once, above the choices: the node\'s reply', () => {
     expect(head([]), 'untold, the head says it again').toBe(line)
     expect(head([words.boxReply])).not.toBe(line)
     const source = fs.readFileSync(path.resolve(__dirname, '../../web/src/components/org/OrgThreads.tsx'), 'utf8')
-    expect(source, 'the card tells its head of it').toMatch(/entries: boxed \? null : \[[^\n]*heldWords\?\.boxReply/)
+    expect(source, 'the card tells its head of it').toMatch(/entries: boxed \? null : \[[^\n]*heldOver\]/)
   })
 })
 
@@ -168,5 +168,25 @@ describe('card Y as stored: the decision keeps its own words (B2)', () => {
   })
   it('with no detail and no reply of its own that set needs, nothing else is the decision\'s: the answer is still never taken for it', () => {
     expect(heldDecisionOf(y(), Y_ASK)).toEqual({ questionInTitle: true, summaryHere: false, boxReply: TOMATO })
+  })
+})
+
+describe('what a card without message boxes said before the question', () => {
+  const EARLIER = 'Example answer: the fern bed is dug.'
+  const said = (reply: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => card({
+    last: 'rp-00000000000a', heldAsk: { id: 'as-1', ask: REWORDED, more: MORE, was: 'answered' },
+    messages: [{ id: 'tm-00000000000a', at: at(60), text: 'How is the bin?', replies: [{ id: 'rp-00000000000a', at: at(40), text: EARLIER, ...reply }] }], ...extra,
+  } as never)
+  it('stands over the question while it is his to read', () => {
+    expect(saidBeforeHeld(said())).toBe(EARLIER)
+  })
+  it.each([
+    ['he acted on it', { acted: { at: at(30), how: 'ack' } }, {}],
+    ['it came after the question', { at: at(10) }, {}],
+    ['it is the question\'s own message', { askId: 'as-1' }, {}],
+    ['the question is explained with those very words', {}, { heldAsk: { id: 'as-1', ask: REWORDED, more: EARLIER, was: 'answered' } }],
+    ['the question carries the card\'s words itself', {}, { heldAsk: { id: 'as-1', ask: REWORDED, reply: EARLIER, was: 'answered' } }],
+  ])('is not drawn there once %s', (_why, reply, extra) => {
+    expect(saidBeforeHeld(said(reply, extra))).toBeUndefined()
   })
 })

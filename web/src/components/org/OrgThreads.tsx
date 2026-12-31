@@ -133,7 +133,7 @@ import { LightHead } from './thread-light-head';
 import { LightReply } from './thread-light-reply';
 import { useRowDisclosure } from '@/components/sessions/row-disclosure';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
-import { heldDecisionOf, wholeQuestion } from './thread-decision-words';
+import { heldDecisionOf, saidBeforeHeld, wholeQuestion } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { backingNode, type WorkingTasks, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, drawnGroups, groupThreads, inAcknowledged, isKnown, resultOver } from '@open-walnut/thread-groups';
 import { ThreadParentLine, useParentLine } from './ThreadParentLine';
@@ -357,6 +357,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const heldQuestion = held ? wholeQuestion(heldItem, held.ask) : undefined;
   const heldWords = useMemo(() => (held ? heldDecisionOf(t, heldQuestion ?? '', shared) : null), [held, heldQuestion, t, shared]);
   // Its item a step behind: the question (unless the title says it) and the description, in the agent's own rendering.
+  const heldOver = held ? heldWords?.boxReply ?? saidBeforeHeld(t) : undefined;
   const heldText = held ? [heldWords?.questionInTitle ? '' : held.ask, heldWords?.detail ?? ''].filter((x) => x.trim()).join('\n\n') || held.ask : '';
   // It waits on him: the one ask card's answer row (its choices, the box, Snooze), never Acknowledge,
   // which is only for a card that asks no choice.
@@ -546,7 +547,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
     folded, body: bodyWhole, latest: names || fold.latestHeld ? null : headLatest?.text, boxes: boxed ? boxes : null,
     decision: decisionKind ? { detail: heldWords?.detail, summary: desc?.text } : null,
     held: held && !boxed ? heldText : null, description: description?.text,
-    entries: boxed ? null : [...(drawn ? entryWords(entries, holding) : []), held && heldWords?.boxReply], earlierOpen,
+    entries: boxed ? null : [...(drawn ? entryWords(entries, holding) : []), heldOver], earlierOpen,
     questions: boxed ? questionsDrawn(t, !!decisionKind && !held, decisionKind && held ? held.ask : undefined) : [],
   });
   // Folded, its row skips the same box sentences its open head does (thread-tldr.ts everyBoxText): one line both ways.
@@ -638,7 +639,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       <ThreadOutdated t={t} />
       {asked && <AskedIn a={t.askedIn!} />}
       {/* What the node said beside its question, which has an explanation of its own: never only behind the conversation (2026-12-27). */}
-      {held && !boxed && heldWords?.boxReply && <CardWords testId="org-thread-held-said"><AgentText text={heldWords.boxReply} compact shortLinks {...threadSummarySource(t)} /></CardWords>}
+      {!boxed && heldOver && <CardWords testId="org-thread-held-said"><AgentText text={heldOver} compact shortLinks {...threadSummarySource(t)} /></CardWords>}
       {held && !boxed && (
         <div className="org-thread-held-ask" data-testid="org-thread-held-ask" data-ask-id={held.id}>
           {/* Its status a step behind (no item yet): the question in the agent's own rendering until it comes. */}
