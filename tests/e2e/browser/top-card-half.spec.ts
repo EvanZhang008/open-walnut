@@ -39,6 +39,7 @@ import { pickCards, pickMode } from './chat-cards-mode-helpers'
 import { loadHome, presetPanelMode, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { dailyPageFlags, pinPageFlags } from './page-flags'
+import { holdPanelCountLock } from './panel-count-lock'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { nodeSays, removeTask, send } from './thread-reply-card-helpers'
 import { ASK_OPTIONS_MAX as MOST } from '../../../src/core/ask-choice-count'
@@ -105,6 +106,8 @@ const option = (n: number, label: string, detail?: string) => ({ id: `o${n}`, la
 
 test.describe.configure({ mode: 'default' })
 test.setTimeout(420_000)
+// It sets how many panels a page shows, one value the fixture's specs share.
+holdPanelCountLock('test')
 
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
@@ -235,6 +238,7 @@ async function openTop(page: Page, size: Size, boxed: boolean, more: readonly st
   if (size === 'phone') {
     await page.setContent(`<a href="http://localhost:${TEST_PORT}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+    await page.waitForLoadState('load')
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 90_000 })
     await page.getByRole('button', { name: new RegExp(`^${who.name}`) }).first().click()
     panel = page.locator(`.session-panel.is-phone-layer[data-session-id="${who.sid}"]`)
@@ -415,21 +419,21 @@ for (const size of Object.keys(SIZES) as Size[]) {
         // The end of the last one: whole, or as much as the block holds.
         await expect.poll(() => block.evaluate((b) => Math.round(b.scrollHeight - b.clientHeight - b.scrollTop))).toBeLessThanOrEqual(1)
         await settled(panel)
-        const end = await look(panel)
-        expect.soft([end.height, end.field, end.fades], `${it}: scrolled to its end, the card and its field stand still, no fade`).toEqual([l.height, l.field, false])
-        expect.soft(end.faults, `${it}, scrolled`).toEqual([])
+        const low = await look(panel)
+        expect.soft([low.height, low.field, low.fades], `${it}: scrolled to its end, the card and its field stand still, no fade`).toEqual([l.height, l.field, false])
+        expect.soft(low.faults, `${it}, scrolled`).toEqual([])
         // 4. He types several lines: the card keeps its height, the options where he scrolled them stay in reach.
         const field = top.locator('textarea').first()
         await typeLines(page, field)
         await settled(panel)
         const typed = await look(panel)
         expect.soft(Math.abs(typed.height - l.height), `${it}: typing keeps the card's height`).toBeLessThanOrEqual(1)
-        expect.soft([typed.room, typed.options, typed.first, typed.faults], `${it}: typing folds and moves nothing`).toEqual([l.room, l.options, end.first, []])
-        expect.soft(Math.abs(typed.said - end.said), `${it}: typing leaves the chat's words where they stood`).toBeLessThanOrEqual(1)
+        expect.soft([typed.room, typed.options, typed.first, typed.faults], `${it}: typing folds and moves nothing`).toEqual([l.room, l.options, low.first, []])
+        expect.soft(Math.abs(typed.said - low.said), `${it}: typing leaves the chat's words where they stood`).toBeLessThanOrEqual(1)
         if (SHOTS && name === 'many') await panel.screenshot({ path: `${SHOTS}/${size}-${boxed ? 'boxed' : 'plain'}-${name}-typed.png` })
         await field.fill('')
         await settled(panel)
-        expect.soft(Math.abs((await look(panel)).said - end.said), `${it}: emptied, the chat's words still stand`).toBeLessThanOrEqual(1)
+        expect.soft(Math.abs((await look(panel)).said - low.said), `${it}: emptied, the chat's words still stand`).toBeLessThanOrEqual(1)
       }
       if (SHOTS) fs.writeFileSync(`${SHOTS}/${size}-${boxed ? 'boxed' : 'plain'}.json`, JSON.stringify(looks, null, 1))
       console.log(`[top-half] ${size} ${boxed ? 'boxed' : 'plain'}: ${NAMES.map((n) => `${n} ${looks[n]!.height}/${looks[n]!.seen} ${looks[n]!.room} opts ${looks[n]!.whole}+${looks[n]!.cut}/${looks[n]!.options} words ${looks[n]!.words || looks[n]!.answer} chat ${looks[n]!.lines}`).join(' | ')} (column ${looks.two!.column})`)
@@ -865,6 +869,7 @@ for (const size of ['short', 'phone'] as const) test(`${size === 'short' ? '1280
   if (size === 'phone') {
     await page.setContent(`<a href="http://localhost:${TEST_PORT}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+    await page.waitForLoadState('load')
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 90_000 })
     await page.getByRole('button', { name: new RegExp(`^Bulbs offlong ${STAMP}`) }).first().click()
     panel = page.locator(`.session-panel.is-phone-layer[data-session-id="${ticks.offlong}"]`)

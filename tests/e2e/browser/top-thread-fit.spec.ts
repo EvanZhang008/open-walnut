@@ -166,14 +166,14 @@ for (const boxed of [true, false]) {
         await page.setViewportSize({ width: 1280, height })
         await page.waitForTimeout(400)
         const level = (await room.getAttribute('data-room')) ?? ''
-        const { took, seen } = await room.evaluate((el) => {
+        const { tall, seen } = await room.evaluate((el) => {
           const own = el.closest('.session-panel')!
           const t = el.getBoundingClientRect(), header = own.querySelector(':scope > .session-panel-header'), composer = own.querySelector('.session-panel-input')
-          return { took: t.height, seen: (composer?.getBoundingClientRect().top ?? el.parentElement!.getBoundingClientRect().bottom) - Math.max(el.parentElement!.getBoundingClientRect().top, header?.getBoundingClientRect().bottom ?? 0) }
+          return { tall: t.height, seen: (composer?.getBoundingClientRect().top ?? el.parentElement!.getBoundingClientRect().bottom) - Math.max(el.parentElement!.getBoundingClientRect().top, header?.getBoundingClientRect().bottom ?? 0) }
         })
-        console.log(`[top-fit] ${boxed ? 'boxed' : 'plain'} ${count} choices at 1280x${height}: room ${level}, the top ${Math.round(took)} of ${Math.round(seen)} px he sees`)
+        console.log(`[top-fit] ${boxed ? 'boxed' : 'plain'} ${count} choices at 1280x${height}: room ${level}, the top ${Math.round(tall)} of ${Math.round(seen)} px he sees`)
         levels.push(level)
-        expect(took, `at 1280 x ${height}, ${level}: at most half of what he sees`).toBeLessThanOrEqual(seen / 2 + 1)
+        expect(tall, `at 1280 x ${height}, ${level}: at most half of what he sees`).toBeLessThanOrEqual(seen / 2 + 1)
         // Nothing of the top runs past it over the chat, at any level.
         expect(await room.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
         // The box he types in stays in sight.
