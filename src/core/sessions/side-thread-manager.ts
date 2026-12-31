@@ -419,7 +419,7 @@ class SideThreadManager {
           const { noteLaunchPrompt } = await import('./launch-prompts.js');
           noteLaunchPrompt(threadSessionId, await framed(asked), Date.now(), true);
           const { sendMessageToSession } = await import('../session-message-queue.js');
-          await sendMessageToSession(threadSessionId, await framed(prepared.enqueueText), { source, hinted: true, clock });
+          await sendMessageToSession(threadSessionId, await framed(prepared.enqueueText), { source, hinted: true, words: asked, clock });
           clock.mark('enqueue');
           await prepared.commit();
           clock.mark('commit');

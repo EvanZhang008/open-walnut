@@ -370,6 +370,35 @@ test('Stop also cancels a message sent while the turn was running and hands its 
   await page.screenshot({ path: `${SCREENSHOT_DIR}/09-follow-up-after-cancelled-message.png` })
 })
 
+/** A small PNG with a colour of its own. */
+const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNk+M/AwMDAxAADCBYDAwAfDwEDZqHPmwAAAABJRU5ErkJggg==', 'base64')
+
+test('Stop hands back exactly what he typed, with his picture: no notice of Walnut\'s that rode the message, no tag of his own lost', async ({ page }) => {
+  test.setTimeout(120_000)
+  const { sessionId, taskId, panel } = await startLongTurnFromDraft(page)
+  // The task moves while its turn runs: the next message carries Walnut's place notice after his words.
+  const moved = await page.request.patch(`/api/tasks/${taskId}`, { data: { project: 'Greenhouse plans' } })
+  expect(moved.ok(), await moved.text()).toBe(true)
+
+  // His own words end with a pasted tag of the same shape as Walnut's notice.
+  const typed = 'snapshot-clean-turn:why does this render twice?\n\n<walnut-message kind="notification" from="Walnut" outcome="status">\npasted sample\n</walnut-message>'
+  const composer = panel.locator('.chat-input-textarea')
+  await composer.fill(typed)
+  await panel.getByTestId('composer-file-input').setInputFiles({ name: 'seedlings.png', mimeType: 'image/png', buffer: PICTURE })
+  await expect(panel.locator('.chat-image-preview')).toHaveCount(1)
+  await composer.press('Enter')
+  await expect(composer).toHaveValue('')
+  const queued = async () => ((await (await page.request.get(`/api/v1/sessions/${sessionId}/queue`)).json()) as { messages?: Array<{ message: string }> }).messages ?? []
+  await expect.poll(async () => (await queued()).map((m) => m.message).join('\n'), { timeout: 15_000 }).toContain('outcome="moved"')
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/10-queued-with-a-notice.png` })
+  await stopButton(panel).click()
+
+  await expect(composer).not.toHaveValue('', { timeout: 15_000 })
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/11-handed-back.png` })
+  await expect(composer).toHaveValue(typed)
+  await expect(panel.locator('.chat-attachments .chat-image-preview')).toHaveCount(1)
+})
+
 test('"Interrupt & send" from the split menu replaces the turn on the same process', async ({ page }) => {
   test.setTimeout(90_000)
   const { sessionId, panel } = await startLongTurnFromDraft(page)

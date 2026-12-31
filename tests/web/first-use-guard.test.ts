@@ -54,13 +54,21 @@ describe('first-use defaults', () => {
     expect(scanned).toBeGreaterThan(0);
     expect(offenders).toEqual([]);
   });
-  it('cancelled text uses the stored event text before a stale optimistic bubble', () => {
-    const source = read('web/src/components/sessions/SessionPanel.tsx');
-    const start = source.indexOf("useEvent('session:queued-cancelled'");
-    expect(start).toBeGreaterThan(-1);
-    const handler = source.slice(start, source.indexOf('setPrefillNonce', start));
-    expect(handler).toContain("d.messages?.[i] !== undefined ? stripSendPrefixes(d.messages[i]) : bubble?.text ?? ''");
-    expect(handler).not.toContain('bubble?.text ?? stripSendPrefixes');
+  it('every page that takes a cancelled message back reads it through the one reader', () => {
+    // hooks/handed-back.ts gives the person's own words; the event's `messages` hold Walnut's notices too.
+    const takers: string[] = [];
+    const scan = (dir: string) => {
+      for (const entry of readdirSync(resolve(root, dir), { withFileTypes: true })) {
+        const file = `${dir}/${entry.name}`;
+        if (entry.isDirectory()) { scan(file); continue; }
+        if (!/\.tsx?$/.test(file)) continue;
+        const text = read(file);
+        if (/useEvent\(\s*'session:queued-cancelled'/.test(text)) takers.push(file);
+        if (takers.at(-1) === file) expect(text, file).toContain('handedBackOf(');
+      }
+    };
+    scan('web/src');
+    expect(takers).toEqual(['web/src/components/sessions/SessionPanel.tsx']);
   });
   it('Files opens the host home, while explicit file targets keep their path', () => {
     expect(read('web/src/components/sessions/SessionPanel.tsx')).toContain("cwd={fileViewTarget?.path ?? '~'}");

@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { ImageAttachment } from '@/api/chat';
+import { clipHeaderName, type SplitAttachments } from '@open-walnut/attachment-headers';
 import { uploadImageWithProgress } from '@/api/image-upload';
 import {
   FileUploadError, MAX_FILES, MAX_FILE_BYTES, formatBytes, newUploadId, safeUploadName, uploadFile,
@@ -420,6 +421,40 @@ export function useComposerAttachments(target: UploadTarget | null): ComposerAtt
 export function sentImages(items: readonly ComposerAttachment[]): ImageAttachment[] {
   return items.filter((a) => a.kind === 'image' && a.image).map((a) => a.image!);
 }
+
+const PICTURE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+
+/**
+ * What a message carried, as its box held it before the send: `sent` is the message's headers read
+ * back (lib/attachment-headers.ts), `images` the pictures its bubble still holds, with their bytes.
+ * A picture is named by its upload; the same one always gets the same id, so a box never holds it twice.
+ */
+export function sentAttachments(
+  sent: Pick<SplitAttachments, 'images' | 'files' | 'clips'> | undefined, images?: readonly ImageAttachment[],
+): ComposerAttachment[] {
+  const held = images ?? [];
+  const pictures: ImageAttachment[] = !sent?.images.length ? [...held] : sent.images.map((p, i) => {
+    const name = baseName(p);
+    // The bubble's pictures are the message's, in its order; else the upload alone names it.
+    const own = held.length === sent.images.length ? held[i] : undefined;
+    return { data: own?.data ?? '', mediaType: own?.mediaType ?? PICTURE_TYPES[name.split('.').pop()!.toLowerCase()] ?? 'image/png', name: own?.name ?? name, url: `/api/images/${name}` };
+  });
+  const files = (sent?.files ?? []).map((path): ComposerAttachment => {
+    const name = baseName(path);
+    const clip = sent!.clips.find((c) => c.name === clipHeaderName(name));
+    return {
+      id: `back-${path}`, kind: 'file', name, size: 0, mediaType: '', status: 'done', sent: 0, path,
+      ...(clip ? { clip: { durationMs: clip.durationMs ?? 0, stills: clip.stills.map((p) => ({ name: baseName(p), path: p })), ...(clip.narration ? { narration: clip.narration } : {}) } } : {}),
+    };
+  });
+  return [
+    ...pictures.map((image, i): ComposerAttachment => ({
+      id: `back-${image.url ?? `${image.name}-${i}-${image.data.length}`}`, kind: 'image', name: image.name, size: 0, mediaType: image.mediaType, status: 'done', sent: 0, image,
+    })),
+    ...files,
+  ];
+}
+const baseName = (p: string): string => p.split('/').pop() || p;
 
 /** The files of a send, by their saved paths. */
 export function sentFilePaths(items: readonly ComposerAttachment[]): string[] {

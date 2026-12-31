@@ -17,12 +17,17 @@
  *               scrolls to (placed first, a draft of four lines or more pushed it
  *               out of view); a box that already holds exactly that message keeps
  *               it once
+ *   handed-back what a Stop gives back: in front of what is typed, as its own
+ *               paragraph, by the one rule of a send that came back
+ *               (draft-send-news.ts refusedInFront), the caret at the end of the box
  *
  * Only 'replace' throws typed words away. A session's composer never gets it
  * (tests/web/prefill-place.test.ts): 2026-12-25, a rewind's text and a code selection
  * each replaced a sentence he had half typed.
  */
-export type PrefillMode = 'replace' | 'keep-draft' | 'append' | 'stack' | 'attach' | 'restore';
+import { refusedInFront } from '@/utils/draft-send-news';
+
+export type PrefillMode = 'replace' | 'keep-draft' | 'append' | 'stack' | 'attach' | 'restore' | 'handed-back';
 
 export interface PlacedPrefill {
   text: string;
@@ -53,6 +58,7 @@ export function placePrefill(mode: PrefillMode, typed: string, prefill: string):
     const alone = !head.trim() || head.trim() === prefill.trim();
     return { text: alone ? prefill : `${head}\n\n${prefill}`, caret: 'end' };
   }
+  if (mode === 'handed-back') return { text: refusedInFront(prefill, typed), caret: 'end' };
   if (mode === 'stack' && holdsQuote(typed)) {
     return { text: `${typed.replace(/\s+$/, '')}\n\n${prefill}`, caret: 'end' };
   }

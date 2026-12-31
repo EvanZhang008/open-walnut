@@ -29,6 +29,7 @@
  */
 
 import { dictationEventFields, type SentDictation } from './stt/dictation-ids.js';
+import { asSentEdited, asSentOf } from './sessions/as-sent.js';
 import { noteRecentHumanMessage } from './recent-task-touch.js';
 import { log } from '../logging/index.js';
 import { lineUuidFor, noteLineCarries, splitBatchAtUuid } from '../providers/batch-uuid.js';
@@ -159,6 +160,8 @@ export async function enqueueMessage(
     sentAs?: QueuedMessage['sentAs'];
     /** A person's send: its dictations (QueuedMessage.dictation). */
     dictation?: SentDictation;
+    /** A person's send as he sent it (QueuedMessage.asSent). */
+    asSent?: string;
     /** With heldReason: the readiness kind the row waits on (QueuedMessage.waitsFor). */
     waitsFor?: string;
     /** With heldReason: a cold hold's send (QueuedMessage.coldSend). */
@@ -214,6 +217,7 @@ export async function enqueueMessage(
     ...(standIn ? { standIn } : {}),
     ...(opts?.sentAs && opts.sentBy === 'agent' && !standIn ? { sentAs: opts.sentAs } : {}),
     ...(opts?.dictation?.ids.length ? { dictation: opts.dictation } : {}),
+    ...(opts?.asSent !== undefined && opts.sentBy === 'person' ? { asSent: opts.asSent } : {}),
   };
   // Every row is on disk (synced) before its sender hears "queued" (2026-11-23, the user: a
   // message is never lost, a restart or crash included). A row only the cache held, flushed a
@@ -446,6 +450,8 @@ export async function sendMessageToSession(
     sentAt?: number;
     /** The text already went through the hint pipeline (hints/hint-send.ts prepareHintedSend): enqueued as it is. */
     hinted?: boolean;
+    /** A person's own words, when `message` holds more than them (a block the companion composed into a relayed send). */
+    words?: string;
     /** The send's step clock (lib/step-clock.ts): its slow line names which part of the enqueue held it. */
     clock?: import('../lib/step-clock.js').StepClock;
     /** Asked right before the row is stored: false drops the send (SendNoLongerWantedError). */
@@ -697,6 +703,8 @@ export async function sendMessageToSession(
         ...(queueSentBy(opts?.source) ? { sentBy: queueSentBy(opts?.source) } : {}),
         ...(opts?.source ? { sentAs: { source: opts.source, ...(opts.endsWait ? { endsWait: true as const } : {}) } } : {}),
         ...(opts?.dictation && hisWords ? { dictation: opts.dictation } : {}),
+        // His words before anything of Walnut's goes around them, whichever way he sent them (sessions/as-sent.ts).
+        ...(hisWords ? { asSent: asSentOf(opts?.words ?? message, opts?.enqueueMessage ?? message) } : {}),
         ...(heldForMove || heldForTurn ? { heldReason: heldForMove ?? heldForTurn } : {}),
         ...(heldCold || heldForStop ? { heldReason: heldForStop ?? heldCold, coldSend: { source: opts?.source ?? 'unknown', ...(opts?.endsWait ? { endsWait: true as const } : {}) } } : {}),
         ...(opts?.source ? { source: opts.source } : {}), ...(opts?.taskId ? { taskId: opts.taskId } : {}),
@@ -1216,6 +1224,8 @@ export async function editMessage(
     } else {
       delete msg.sentAs;
     }
+    if (automated) delete msg.asSent;
+    else if (msg.asSent !== undefined) msg.asSent = asSentEdited(msg.asSent, newText);
     if (!automated && msg.standIn) {
       delete msg.standIn;
       if (msg.coldSend && standInSourceOf(msg.coldSend.source)) msg.coldSend = { ...msg.coldSend, source: releasedRowSource(msg) };

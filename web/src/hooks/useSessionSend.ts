@@ -109,15 +109,22 @@ interface UseSessionSendReturn {
   queueSync: QueueSyncState;
 }
 
+/** A composed queue row without anything Walnut put around it: what the person attached (its headers) and typed. */
+export function queuedRowSend(raw: string): string {
+  return withoutRiders(toDisplayedUserText(raw));
+}
+
 /**
  * A queue row's text as the panel shows it (`text`), and what history will show
  * for it once delivered (`dedupText`, when different): the stored row carries
  * the server's image-ref prefix and the notices Walnut put ahead of the words (or after a person's),
  * which history shows as their own card. One rule for a reload and a live row.
+ * `asSent`: the row's own record of what the person sent (sessions/as-sent.ts), so a tag he
+ * pasted himself stays; without it the words are read off the composed text.
  */
-function queuedRowText(raw: string): { text: string; dedupText?: string } {
+function queuedRowText(raw: string, asSent?: string): { text: string; dedupText?: string } {
   const historyBasis = toDisplayedUserText(raw);
-  const text = stripImageRefPrefix(withoutRiders(historyBasis));
+  const text = stripImageRefPrefix(asSent ?? queuedRowSend(raw));
   return text !== historyBasis ? { text, dedupText: historyBasis } : { text };
 }
 
@@ -164,6 +171,8 @@ function stripImageRefPrefix(message: string): string {
 export interface QueueRowWire {
   id: string;
   message: string;
+  /** A person's row as he sent it, before Walnut composed anything around it (absent: an older row, or not his). */
+  asSent?: string;
   status: string;
   enqueuedAt?: string;
   /** The thread the row's words were filed under (experiment reply_thread_line). */
@@ -204,7 +213,7 @@ export function queueRowBubble(m: QueueRowWire, draftOrigin?: DraftOrigin): Opti
   // preamble, so that (not the raw row) is the matching basis (OptimisticMessage.dedupText).
   // A queued row also holds any notice Walnut put in front of the words
   // (history-walnut-riders.ts): history shows those as their own card.
-  const { text: display, dedupText } = queuedRowText(m.message);
+  const { text: display, dedupText } = queuedRowText(m.message, m.asSent);
   // 'parked' = the server set this row aside (not delivered). It keeps Retry + Discard; one the
   // server's clock tries again by itself says when (`autoRetryAt`), never that retrying stopped.
   // One reading of a row for a reload and for every later queue read (queue-reconcile.ts rowVerdict):
@@ -293,7 +302,7 @@ export function toDisplayedUserText(message: string): string {
  *  peeled off in the order it was applied (outermost first). Exported for the
  *  contract test that pins it against the emitter. */
 export function stripSendPrefixes(message: string): string {
-  return stripImageRefPrefix(toDisplayedUserText(message));
+  return queuedRowText(message).text;
 }
 
 /**

@@ -165,6 +165,13 @@ export interface QueuedMessage {
    */
   dictation?: SentDictation;
   /**
+   * A person's send as he sent it: the headers of what he attached, then his words, before Walnut
+   * composed anything around them (sessions/as-sent.ts). What a Stop hands back to his message box
+   * and what the queue card shows. Crosses between a leader and a host with the row. Absent on every
+   * other row and on rows of older versions.
+   */
+  asSent?: string;
+  /**
    * A person sent it (the composer, the phone, the `walnut` CLI, a plan button),
    * or a leader answering its worker's question: delivering it answers a pending
    * permission prompt with a deny, since the person moved on. A row without it (a

@@ -18,7 +18,8 @@ function percent(a: ComposerAttachment): number {
 }
 
 function fileDetail(a: ComposerAttachment): string {
-  const size = formatBytes(a.size);
+  // One a Stop handed back is known by its path alone (sentAttachments): no size to say.
+  const size = a.size > 0 || a.status !== 'done' ? formatBytes(a.size) : 'Attached';
   if (a.status === 'failed') return a.error ? `Not uploaded: ${a.error}` : 'Not uploaded';
   // A dropped link is waited out by itself (upload-retry.ts): said plainly, never as a failure.
   if (a.waiting) return `${isConnectionReason(a.waiting) ? 'Waiting to reconnect' : `Waiting: ${a.waiting}`} · ${size}`;

@@ -89,6 +89,13 @@ export async function removeTaken(sessionId: string, ids: string[], opts?: { ran
     return gone;
   }, !ran, !ran);
   if (found === false) return [];
+  // The engine switch's carried conversation rode a cancelled row the session never read: the next send carries it (as deleteMessage does).
+  if (!ran) for (const m of found) {
+    if (opts?.keepParked?.ids.has(m.id)) continue;
+    const { switchContextIn, keepSwitchContext } = await import('./sessions/engine-switch-io.js');
+    const carried = switchContextIn(m.message);
+    if (carried) await keepSwitchContext(sessionId, carried);
+  }
   log.session.debug('taken messages removed from queue', { sessionId, count: found.length });
   // A cancelled fire was never read: a trigger's prompt only it carried is said whole again.
   if (!ran) for (const m of found) if (isTriggerFireMessageId(m.id)) await (await import('./routines/trigger-fire-text.js')).forgetFireRow(sessionId, m.id);

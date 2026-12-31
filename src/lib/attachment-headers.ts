@@ -126,11 +126,13 @@ export interface SplitAttachments {
 /** One recorded video's blocks as read back: its name, its stills' paths and what was said. */
 export interface VideoClipRead {
   name: string
+  /** Its length as the stills' header says it, to the second (absent: it has no stills). */
+  durationMs?: number
   stills: string[]
   narration?: string
 }
 
-const STILLS_NAME_RE = /^\[Video stills \u2014 frames of (.+) \(\d+:\d\d\), time in each name\b/
+const STILLS_NAME_RE = /^\[Video stills \u2014 frames of (.+) \((\d+):(\d\d)\), time in each name\b/
 const NARRATION_NAME_RE = /^\[Video narration \u2014 what was said in (.+)\]$/
 
 /** A block's kind: a spilled paste (`[Large text attached …]`) is read only where asked (it is the person's words). */
@@ -144,8 +146,9 @@ export interface HeaderBlock {
   /** The line of its first `- ` line. */
   first: number
   next: number
-  /** A recorded video's block: the video's name. */
+  /** A recorded video's block: the video's name, and its length when the block says it. */
   clip?: string
+  durationMs?: number
 }
 
 /** One block at line `i`, or null. A CRLF message reads the same (the CR is not part of a line's value). */
@@ -161,10 +164,12 @@ function blockAt(lines: string[], i: number, paste: boolean): HeaderBlock | null
   const video = VIDEO_LINE_RE.exec(head)
   if (video) {
     const kind = video[1] === 'stills' ? 'stills' : 'narration'
-    const clip = (kind === 'stills' ? STILLS_NAME_RE : NARRATION_NAME_RE).exec(head)?.[1] ?? ''
+    const named = (kind === 'stills' ? STILLS_NAME_RE : NARRATION_NAME_RE).exec(head)
+    const clip = named?.[1] ?? ''
+    const length = named?.[2] !== undefined ? { durationMs: (Number(named[2]) * 60 + Number(named[3])) * 1000 } : {}
     // The words of a video are one line, never paths.
     const { paths, next } = list(i + 1, kind === 'narration')
-    return paths.length ? { kind, paths, first: i + 1, next, clip } : null
+    return paths.length ? { kind, paths, first: i + 1, next, clip, ...length } : null
   }
   const header = HEADER_LINE_RE.exec(head)
   if (header && (paste || header[1] !== 'Large text')) {
@@ -243,6 +248,7 @@ export function splitAttachmentHeaders(text: string): SplitAttachments {
     if (block.clip === undefined) continue
     let clip = clips.find((c) => c.name === block.clip)
     if (!clip) { clip = { name: block.clip, stills: [] }; clips.push(clip) }
+    if (block.durationMs !== undefined) clip.durationMs = block.durationMs
     if (block.kind === 'stills') clip.stills.push(...block.paths)
     else clip.narration = block.paths[0]
   }

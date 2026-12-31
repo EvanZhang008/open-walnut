@@ -149,6 +149,8 @@ export interface QueuedLine {
   standIn?: string
   /** What the row was sent as (QueuedMessage.sentAs), for the same release. */
   sentAs?: { source: string; endsWait?: true }
+  /** A person's row as he sent it (QueuedMessage.asSent): a Stop on the host hands back these words. */
+  asSent?: string
   /** The row's place in its line (QueuedMessage.lineAt): a resend on the host keeps the line's order. */
   lineAt?: number
   /**

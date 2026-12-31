@@ -574,6 +574,8 @@ export interface SessionQueuedCancelledEvent {
   messageIds: string[];
   /** Their text as queued, one entry per id (send wrappers included). */
   messages: string[];
+  /** Each as the person sent it (QueuedMessage.asSent), null for a row that kept none: what goes back to his box. Absent when none did. */
+  asSent?: Array<string | null>;
 }
 
 /** Rows that left a session's queue by a way that is not their delivery (session-queue-exits.ts). */

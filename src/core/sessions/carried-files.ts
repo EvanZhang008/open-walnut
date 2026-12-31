@@ -59,7 +59,9 @@ export async function withCarriedFiles<T extends QueuedMessage>(rows: T[], switc
     return [...rows, ...(transit.rows as T[]).filter((r) => !given.has(r.id))].map((r) => {
       const words = own.get(r.id);
       return words !== undefined && r.message.endsWith(words)
-        ? { ...r, message: r.message.slice(0, r.message.length - words.length) + rewriteShipped(words, here, stayed, { anywhere: true }) } : r;
+        ? { ...r, message: r.message.slice(0, r.message.length - words.length) + rewriteShipped(words, here, stayed, { anywhere: true }),
+          // What a Stop hands back names the same files; one that stayed keeps its path, with no note in his box.
+          ...(r.asSent !== undefined ? { asSent: rewriteShipped(r.asSent, here) } : {}) } : r;
     });
   } catch (err) {
     log.session.warn('engine switch: the files of the messages it carries could not be looked at', { switchId, to, error: err instanceof Error ? err.message : String(err) });

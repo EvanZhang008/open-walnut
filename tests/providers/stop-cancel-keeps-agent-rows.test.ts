@@ -64,7 +64,7 @@ afterEach(async () => {
 async function queuedLine(written = true) {
   await createSessionRecord(SID, 'stop-cancel-task', 'proj', os.tmpdir(), { initialProcessStatus: 'running' })
   const agent = await enqueueMessage(SID, 'note from another task', { sentBy: 'agent' })
-  const person = await enqueueMessage(SID, 'use plan B', { sentBy: 'person' })
+  const person = await enqueueMessage(SID, 'use plan B', { sentBy: 'person', asSent: 'plan B, as he typed it' })
   const unknown = await enqueueMessage(SID, 'row from an older version')
   const batch = await markProcessing(SID)
   // His row leads the line (sessions/person-words-first.ts).
@@ -97,7 +97,7 @@ describe('a Stop that cancels a queued line', () => {
     h.inner.handleStreamLine(JSON.stringify({ type: 'command_lifecycle', command_uuid: h.uuid, state: 'cancelled' }))
     await vi.waitFor(() => expect(h.returned).toHaveLength(1))
     await vi.waitFor(() => expect(h.inner._cancelReturnsInFlight.size).toBe(0))
-    expect(h.returned).toEqual([{ sessionId: SID, messageIds: [h.person.id], messages: ['use plan B'] }])
+    expect(h.returned).toEqual([{ sessionId: SID, messageIds: [h.person.id], messages: ['use plan B'], asSent: ['plan B, as he typed it'] }])
     const queue = await getQueue(SID)
     expect(queue.map((r) => r.id)).toEqual([h.agent.id, h.unknown.id])
     // The CLI's cancel frame does not say a person's Stop made it: Walnut sends these again by
@@ -140,7 +140,7 @@ describe('a Stop that cancels a queued line', () => {
     const h = await queuedLine(false)
     expect(await h.session.cancelUnwrittenBatch(h.batch)).toBe(true)
     await vi.waitFor(() => expect(h.returned).toHaveLength(1))
-    expect(h.returned).toEqual([{ sessionId: SID, messageIds: [h.person.id], messages: ['use plan B'] }])
+    expect(h.returned).toEqual([{ sessionId: SID, messageIds: [h.person.id], messages: ['use plan B'], asSent: ['plan B, as he typed it'] }])
     const queue = await getQueue(SID)
     expect(parkedIds(queue)).toEqual([h.agent.id, h.unknown.id])
     expect(queue).toHaveLength(2)

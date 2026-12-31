@@ -96,6 +96,7 @@ export async function queueLinesOnHost(sid: string, lines: readonly QueuedLine[]
         ...(l.lineUuid && typeof l.lineAt === 'number' ? { lineAt: l.lineAt } : {}),
         ...(l.closesPrompt ? { closesPrompt: true } : {}), ...(l.sentBy ? { sentBy: l.sentBy } : {}),
         ...(l.standIn ? { standIn: l.standIn } : {}), ...(l.sentAs ? { sentAs: l.sentAs } : {}),
+        ...(typeof l.asSent === 'string' ? { asSent: l.asSent } : {}),
         ...held,
       })
       if (l.id && !had.has(l.id)) added.push(l.id)

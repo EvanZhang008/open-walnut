@@ -5007,6 +5007,9 @@ export class DaemonConnection {
           })
           clock.mark('hints')
           const { sendMessageToSession } = await import('../core/session-message-queue.js')
+          // What the companion composed into them (voice mode's hint) is not his words (sessions/as-sent.ts).
+          const { splitHinted } = await import('../core/hints/hint-format.js')
+          const words = splitHinted(message, upstreamPersonBlocks())?.text
           // The row and the id's fate are one write (relay-fates.ts): no crash
           // point leaves a queued message the companion would be told is unseen.
           const msg = await sendMessageToSession(sessionId, message, {
@@ -5017,6 +5020,7 @@ export class DaemonConnection {
             relayTaken: true,
             ...(sentAt !== undefined ? { sentAt } : {}),
             ...(outputMode.changed || leftBlock ? { enqueueMessage: outputMode.enqueueText } : {}),
+            ...(words !== undefined ? { words } : {}),
             hinted: true,
             clock,
           })

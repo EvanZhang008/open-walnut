@@ -27,6 +27,7 @@ import path from 'node:path';
 import { splitAttachmentHeaders } from '../../lib/attachment-headers.js';
 import { withoutRiders } from '../../lib/history-walnut-riders.js';
 import { displayQueueRow } from './reference-cards.js';
+import { sentWordsOf } from './as-sent.js';
 
 /** Every stage, in order. The phone's QueueStage enum names the same (a test compares them). */
 export const QUEUE_STAGES = ['waiting', 'written', 'taken'] as const;
@@ -130,13 +131,15 @@ export function queueRowFacts(
  * headers, no Walnut notices in front or after); `images`/`files` name what it carries.
  * An edit with `words` alone keeps the row's headers and notices (editMessage).
  */
-export function queueRowView<T extends { id: string; status?: string; message: string }>(
-  row: T,
+export function queueRowView<T extends { id: string; status?: string; message: string; asSent?: string }>(
+  stored: T,
   sessionId: string,
   live: LiveLineWords,
-): T & QueueRowFacts & { rawMessage?: string; words?: string } {
+): Omit<T, 'asSent'> & QueueRowFacts & { rawMessage?: string; words?: string } {
+  const { asSent: _asSent, ...row } = stored;
   if (typeof row.message !== 'string') return { ...row, ...factsOf(row, undefined, sessionId, live) };
   const shown = displayQueueRow(row);
-  const { text: words } = attachmentsOf(shown.message, sessionId);
+  // His words as he sent them, when the row kept them: a tag he pasted is his (sessions/as-sent.ts).
+  const words = sentWordsOf(stored) ?? attachmentsOf(shown.message, sessionId).text;
   return { ...shown, words, ...factsOf(row, shown.message, sessionId, live) };
 }

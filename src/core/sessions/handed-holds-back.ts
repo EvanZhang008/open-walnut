@@ -59,6 +59,7 @@ function lineOf(m: QueuedMessage): QueuedLine {
     ...(m.lineUuid && typeof m.lineAt === 'number' ? { lineAt: m.lineAt } : {}),
     ...(m.closesPrompt ? { closesPrompt: true as const } : {}), ...(m.sentBy ? { sentBy: m.sentBy } : {}),
     ...(m.standIn ? { standIn: m.standIn } : {}), ...(m.sentAs ? { sentAs: m.sentAs } : {}),
+    ...(m.asSent !== undefined ? { asSent: m.asSent } : {}),
     held: heldOf(m)!,
   }
 }
@@ -299,6 +300,7 @@ async function takeIn(host: string, handed: HandedBack[]): Promise<{ taken: Reco
               ...(l.lineUuid && typeof l.lineAt === 'number' ? { lineAt: l.lineAt } : {}),
               ...(l.closesPrompt ? { closesPrompt: true } : {}), ...(l.sentBy ? { sentBy: l.sentBy } : {}),
               ...(l.standIn ? { standIn: l.standIn } : {}), ...(l.sentAs ? { sentAs: l.sentAs } : {}),
+              ...(typeof l.asSent === 'string' ? { asSent: l.asSent } : {}),
             })
             added.push(l.id)
             reasons.add(held.heldReason)

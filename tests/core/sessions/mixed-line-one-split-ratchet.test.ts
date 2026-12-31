@@ -62,7 +62,7 @@ const ALLOWED_UNITS: Record<string, string> = {
   'src/core/session-message-queue.ts :: export async function markProcessing(': 'orders the rows that go out as one line, his first; hands no text on as his',
   'src/core/session-message-queue.ts :: export async function markNextProcessing(sessionId: string): Promise<QueuedMessage[]> {': 'takes the next rows to deliver; hands no text on as his',
   'src/core/sessions/handed-holds.ts :: export async function queueLinesOnHost(sid: string, lines: readonly QueuedLine[], source: string): P': 'forwards the leader\'s queue rows to a host\'s queue as they are, their sender kept',
-  'src/providers/claude-code-session.ts :: private clearCancelledLine(uuid: string, rows: QueuedMessage[], markers: Array<{ message: string; me': 'queue bookkeeping of a cancelled line; hands no text on as his',
+  'src/providers/claude-code-session.ts :: private clearCancelledLine(uuid: string, rows: QueuedMessage[], markers: LineMarker[] | undefined): ': 'queue bookkeeping of a cancelled line; hands no text on as his',
   'src/core/session-queue-lines.ts :: export async function removeTaken(sessionId: string, ids: string[], opts?: { ran?: boolean; rows?: Q': 'takes rows out of the queue, or leaves a cancelled one parked in place, whole; the sender only says whose removal it was, and the text is read for Walnut\'s own notice',
   // The send's own words, before Walnut composes its notes into the line.
   'src/core/hints/hint-send.ts :: async function reportAsksOf(record: HintRecord | null | undefined, task: Task | undefined, opts: Hin': 'reads which questions of the report wait on him; the sender says whose send it is, and no text is read or handed on',

@@ -143,11 +143,15 @@ import { settleStrandedAcpRows } from './acp-stranded-rows.js'
 import { cancelledRows, cancelledSessionIds, repairCancelledTaken } from '../core/session-queue-lines.js'
 import { CANCELLED_UNRUN_REASON, STOP_PARKED_REASON, forgetRelayedHandOut, isPhoneMessageId } from '../core/relay-fates.js'
 
+/** A queued row as its line carries it: what a cancelled line hands back to the composer. */
+export interface LineMarker { message: string; messageId: string; /** QueuedMessage.asSent */ asSent?: string }
+const markerOf = (r: QueuedMessage): LineMarker => ({ message: r.message, messageId: r.id, ...(r.asSent !== undefined ? { asSent: r.asSent } : {}) })
+
 interface CancellationScope {
   uuid: string
   rows: QueuedMessage[]
-  markers: Array<{ message: string; messageId: string }> | undefined
-  returned: Array<{ message: string; messageId: string }>
+  markers: LineMarker[] | undefined
+  returned: LineMarker[]
   queuedRows?: QueuedMessage[]
   registeredRows?: QueuedMessage[]
   takeover?: 'started' | 'answered'
@@ -1328,8 +1332,8 @@ export class ClaudeCodeSession {
   private _interruptPromise: Promise<void> | undefined
   /** User lines written behind a running turn, by the uuid they went out under,
    *  until the CLI starts them. Ones a Stop drops go back to the composer. */
-  private _queuedLines = new Map<string, Array<{ message: string; messageId: string }>>()
-  private _cancelledLines: Array<{ message: string; messageId: string }> = []
+  private _queuedLines = new Map<string, LineMarker[]>()
+  private _cancelledLines: LineMarker[] = []
   /** A lifecycle frame and its Stop receipt can cancel the same row before its disk write finishes. */
   private _cancelReturnsInFlight = new Map<string, Promise<boolean>>()
   private _cancelRetryPromise: Promise<boolean> | null = null
@@ -3745,7 +3749,7 @@ export class ClaudeCodeSession {
        * batch carries one (pickBatchUuid). Absent ⇒ envelope unchanged.
        */
       uuid?: string
-      markers?: Array<{ message: string; messageId: string }>
+      markers?: LineMarker[]
       stopFence?: string | null
     },
   ): void {
@@ -5815,7 +5819,7 @@ export class ClaudeCodeSession {
    * pickBatchUuid). Optional; absent leaves the envelope exactly as it was.
    */
   async writeMessage(message: string, opts?: {
-    uuid?: string; markers?: Array<{ message: string; messageId: string }>; stopFence?: string | null
+    uuid?: string; markers?: LineMarker[]; stopFence?: string | null
     /** The line may already be in the CLI: the daemon writes it only if it cannot tell what became of it. */
     dedupe?: boolean
     /** Queue rows this line carries: for a CLI that reports its queue they stay queued until it takes the line (line-consumption.ts). */
@@ -6688,7 +6692,7 @@ export class ClaudeCodeSession {
    * stdin. `untracked`: this CLI does not report its queue, so a waiting line
    * follows the old rule (its rows leave now).
    */
-  private settleLineFate(uuid: string, rows: QueuedMessage[], markers: Array<{ message: string; messageId: string }>,
+  private settleLineFate(uuid: string, rows: QueuedMessage[], markers: LineMarker[],
     known: { fate: string; state?: string; answer?: 'yes' | 'pending' }, untracked = false): void {
     const sid = this.claudeSessionId
     if (!sid || rows.length === 0) return
@@ -6700,7 +6704,7 @@ export class ClaudeCodeSession {
     if (known.state === UNACKNOWLEDGED_LINE) { this.parkLineRows(rows, LINE_UNACKNOWLEDGED_KEPT_REASON); return }
     if (known.fate === 'cancelled') {
       const registered = lineRows(sid, uuid)
-      const returned = markers.length ? markers : rows.map((r) => ({ message: r.message, messageId: r.id }))
+      const returned = markers.length ? markers : rows.map(markerOf)
       // A cold resume can learn cancellation before any line registration exists.
       if (uuid && !this._queuedLines.has(uuid)) this._queuedLines.set(uuid, returned)
       const queued = this._queuedLines.get(uuid)
@@ -6744,7 +6748,7 @@ export class ClaudeCodeSession {
    * rows are now kept for this process.
    */
   private cutLineHold(uuid: string | undefined, rows: QueuedMessage[], lineSid: string | null,
-    markers: Array<{ message: string; messageId: string }>, ends = this._processEnds,
+    markers: LineMarker[], ends = this._processEnds,
     callerOnCut?: () => void): {
       onCut: () => void; hold: (why: 'cut' | 'behind') => boolean; held: () => boolean; behind: () => boolean
       awaitWord: () => boolean
@@ -6821,7 +6825,7 @@ export class ClaudeCodeSession {
    */
   settleSpawnLine(uuid: string, rows: QueuedMessage[], outcome: { fate?: { fate: string; state?: string }; cut?: boolean },
     endsBefore: number): void {
-    const markers = rows.map((r) => ({ message: r.message, messageId: r.id }))
+    const markers = rows.map(markerOf)
     if (outcome.fate) {
       this.settleLineFate(uuid, rows, markers, outcome.fate, true)
       if (outcome.fate.fate !== 'waiting') this.endSpawnTurnUnopened()
@@ -7551,7 +7555,7 @@ export class ClaudeCodeSession {
       if (typeof uuid !== 'string') return true
       const rows = lineRows(this.claudeSessionId, uuid)
       const markers = this._queuedLines.get(uuid)
-      const cancelled = this.cancellationScope(uuid, rows, markers, markers ?? rows.map((r) => ({ message: r.message, messageId: r.id })))
+      const cancelled = this.cancellationScope(uuid, rows, markers, markers ?? rows.map(markerOf))
       return this.returnCancelledRows(cancelled.queuedRows ?? cancelled.rows, cancelled.returned, 'cancelled', () => this.clearCancelledLine(uuid, cancelled.rows, cancelled.markers), cancelled).then((removed) => {
         if (removed && this._pendingCancellations.get(uuid) === cancelled) this._pendingCancellations.delete(uuid)
         return removed
@@ -7564,7 +7568,7 @@ export class ClaudeCodeSession {
   async cancelUnwrittenBatch(rows: QueuedMessage[]): Promise<boolean> {
     const uuid = rows[0]?.lineUuid
     if (!uuid || !this.claudeSessionId) return false
-    const markers = rows.map((r) => ({ message: r.message, messageId: r.id }))
+    const markers = rows.map(markerOf)
     // Registered as a cancellation learned before any line (settleLineFate): only this marker list is cleared.
     this._queuedLines.set(uuid, markers)
     const scope = this.cancellationScope(uuid, rows, markers, markers)
@@ -7752,7 +7756,7 @@ export class ClaudeCodeSession {
   }
 
   /** Clear only the registration this cancellation read, never a newer write of the same uuid. */
-  private clearCancelledLine(uuid: string, rows: QueuedMessage[], markers: Array<{ message: string; messageId: string }> | undefined): boolean {
+  private clearCancelledLine(uuid: string, rows: QueuedMessage[], markers: LineMarker[] | undefined): boolean {
     const current = lineRows(this.claudeSessionId, uuid)
     const sameRows = current.length === rows.length && current.every((r, i) => r === rows[i])
     const queued = this._queuedLines.get(uuid)
@@ -7764,7 +7768,7 @@ export class ClaudeCodeSession {
   }
 
   /** Claim synchronously, remove durably, then return once. A failed delete keeps the existing registration for a later cancellation. */
-  private async returnCancelledRows(rows: QueuedMessage[], markers: Array<{ message: string; messageId: string }>,
+  private async returnCancelledRows(rows: QueuedMessage[], markers: LineMarker[],
     why: 'cancelled' | 'stopped', clear: () => boolean, scope?: CancellationScope): Promise<boolean> {
     const ids = new Set([...rows.map((r) => r.id), ...markers.map((m) => m.messageId)])
     const joined = [...new Set([...ids].map((id) => this._cancelReturnsInFlight.get(id)).filter((p): p is Promise<boolean> => !!p))]
@@ -7838,7 +7842,7 @@ export class ClaudeCodeSession {
       if (clear() && (deleted.length > 0 || captured.length === 0 && rows.length === 0 && queued.length === 0)) {
         const returned = deleted.length ? new Set(deleted.map((r) => r.id)) : owns
         this.returnToComposer(deleted.length
-          ? deleted.filter((r) => owns.has(r.id) && !keepParked.ids.has(r.id)).map((r) => ({ message: r.message, messageId: r.id }))
+          ? deleted.filter((r) => owns.has(r.id) && !keepParked.ids.has(r.id)).map(markerOf)
           : markers.filter((m) => owns.has(m.messageId) && returned.has(m.messageId)))
       }
     } catch (err) {
@@ -7852,7 +7856,7 @@ export class ClaudeCodeSession {
   }
 
   /** Hand messages back to the composer (one event per burst: a Stop's cancellations arrive as several frames at once). */
-  private returnToComposer(markers: Array<{ message: string; messageId: string }>): void {
+  private returnToComposer(markers: LineMarker[]): void {
     if (markers.length === 0) return
     if (this._cancelledLines.length === 0) {
       setTimeout(() => {
@@ -7867,6 +7871,7 @@ export class ClaudeCodeSession {
           sessionId: this.claudeSessionId,
           messageIds: lines.map((l) => l.messageId),
           messages: lines.map((l) => l.message),
+          ...(lines.some((l) => l.asSent !== undefined) ? { asSent: lines.map((l) => l.asSent ?? null) } : {}),
         }, ['web-ui'], { source: 'session-runner' })
       }, 0)
     }
@@ -7891,7 +7896,7 @@ export class ClaudeCodeSession {
     for (const uuid of cancelled) {
       const rows = lineRows(this.claudeSessionId, uuid)
       const markers = this._queuedLines.get(uuid)
-      tentative.scopes.set(uuid, this._pendingCancellations.get(uuid) ?? { uuid, rows, markers, returned: markers ?? rows.map((r) => ({ message: r.message, messageId: r.id })) })
+      tentative.scopes.set(uuid, this._pendingCancellations.get(uuid) ?? { uuid, rows, markers, returned: markers ?? rows.map(markerOf) })
     }
     this._tentativeStop = tentative
     try {
@@ -18574,7 +18579,7 @@ export class SessionRunner {
       let delivered: boolean
       try {
         delivered = await targetSession.writeMessage(combined, {
-          uuid, stopFence, markers: newMsgs.map((msg) => ({ message: msg.message, messageId: msg.id })),
+          uuid, stopFence, markers: newMsgs.map(markerOf),
           rows: newMsgs, dedupe: (newMsgs[0].lineTries ?? 1) > 1 || onHost === 'asked',
           onFate: (f) => { known = f },
           onHeld: () => this.announceHeld(sessionId, newMsgs),
@@ -20640,7 +20645,7 @@ export class SessionRunner {
         let written: boolean
         try {
           written = await targetSession.writeMessage(combined, {
-            uuid: lineUuid, stopFence, markers: msgs.map((msg) => ({ message: msg.message, messageId: msg.id })),
+            uuid: lineUuid, stopFence, markers: msgs.map(markerOf),
             rows: msgs, dedupe,
             onFate: (f) => { known = f },
             onHeld: () => this.announceHeld(sessionId, msgs),
@@ -20832,7 +20837,7 @@ export class SessionRunner {
             {
               ...resumeProfileOpts(spawnProfile, resolvedLane, resolvedResumeAt, lineUuid, resolvedSubagentModel),
               stopFence,
-              markers: msgs.map((msg) => ({ message: msg.message, messageId: msg.id })),
+              markers: msgs.map(markerOf),
             })
           claimedResume = undefined
 
@@ -20900,7 +20905,7 @@ export class SessionRunner {
         {
           ...resumeProfileOpts(spawnProfile, resolvedLane, resolvedResumeAt, lineUuid, resolvedSubagentModel),
           stopFence,
-          markers: msgs.map((msg) => ({ message: msg.message, messageId: msg.id })),
+          markers: msgs.map(markerOf),
         })
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err)

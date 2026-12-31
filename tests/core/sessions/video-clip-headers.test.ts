@@ -80,8 +80,8 @@ describe('every reader takes a video\'s blocks off the person\'s words', () => {
       + videoClipBlocks({ name: 'b.mp4', durationMs: 9000, stills: ['/v/b-still-0m00s.jpg'], narration: 'second' })
       + 'both'
     expect(splitAttachmentHeaders(two).clips).toEqual([
-      { name: 'camera-141605.webm', stills: STILLS },
-      { name: 'b.mp4', stills: ['/v/b-still-0m00s.jpg'], narration: 'second' },
+      { name: VIDEO.split('/').pop(), durationMs: 5000, stills: STILLS },
+      { name: 'b.mp4', durationMs: 9000, stills: ['/v/b-still-0m00s.jpg'], narration: 'second' },
     ])
   })
 

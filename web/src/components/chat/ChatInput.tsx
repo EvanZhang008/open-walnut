@@ -52,7 +52,7 @@ import { placePrefill, type PrefillMode } from './prefill-place';
 import type { ComposerControlsBarHandle } from './ComposerControlsBar';
 import { IMAGE_ACCEPT, MAX_IMAGES, pastedImageFiles } from '@/components/common/image-attachments';
 import { claimKeptKey, offerKept, releaseKeptKey, takeKeptKey, type FilesBox } from '@/components/common/kept-files-keeper';
-import { keptAttachmentsKey, parseSavedAttachments, savedAttachments, sentImages, useComposerAttachments, type ComposerAttachment } from '@/components/common/composer-attachments';
+import { keptAttachmentsKey, parseSavedAttachments, savedAttachments, sentImages, useComposerAttachments, type ComposerAttachment, type ComposerAttachments } from '@/components/common/composer-attachments';
 import { ComposerAttachmentStrip } from './ComposerAttachmentStrip';
 import { MAX_FILES, type UploadTarget } from '@/api/file-upload';
 import { withAttachmentText } from '@/components/common/composer-clip';
@@ -145,6 +145,18 @@ async function readUploadedPicture(url: string): Promise<string | null> {
     });
   } catch { return null; }
 }
+
+/** Uploaded attachments put back into a box. A send that inlines pictures (a new session's first
+ *  message, a fork) needs their bytes, which are not kept: read them back from the upload. */
+function bringAttachmentsBack(box: Pick<ComposerAttachments, 'restore' | 'fillImage'>, back: readonly ComposerAttachment[]): void {
+  box.restore([...back]);
+  for (const a of back) {
+    if (a.kind !== 'image' || !a.image?.url || a.image.data) continue;
+    void readUploadedPicture(a.image.url).then((data) => { if (data) box.fillImage(a.id, data); });
+  }
+}
+/** The ones a box took already (ChatInputProps.attachmentsBack). */
+const attachmentsTakenBack = new WeakSet<ComposerAttachment>();
 
 /**
  * The boxes in one session panel that take dropped files. The panel has one set
@@ -377,6 +389,8 @@ interface ChatInputProps {
    *  mode that throws typed words away: only for a box that holds none, or a text
    *  built from what it holds. */
   prefillMode?: PrefillMode;
+  /** What a Stop took back with its words (hooks/handed-back.ts): these join the box's attachments, each once. */
+  attachmentsBack?: readonly ComposerAttachment[];
   /** Bump this (monotonic, >0) to focus the box and LEAVE THE DRAFT ALONE. The
    *  thread-anchor path needs this: "Ask about this passage" moves the user to the
    *  composer without writing the quote into it (the quote rides the chip and is
@@ -522,7 +536,7 @@ function replaceBox(dictationRef: { current: ComposerDictation }, shownTextRef: 
   if (waitsForComposition(dictationRef.current)) landAfterComposition(end);
 }
 
-function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, overBoxSlot, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
+function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, overBoxSlot, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', attachmentsBack, focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
   countRender('ChatInput');
   // ONE read of the persisted draft, split once for both pieces of state below.
   const [initialDraft] = useState(() => readDraftSplit(draftKey));
@@ -793,13 +807,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       const bringBack = () => {
         const back = notSending(draftKey, readKeptAttachments(draftKey));
         if (back.length === 0) return;
-        attachments.restore(back);
-        // A send that inlines pictures (a new session's first message, a fork)
-        // needs their bytes, which are not kept: read them back from the upload.
-        for (const a of back) {
-          if (a.kind !== 'image' || !a.image?.url || a.image.data) continue;
-          void readUploadedPicture(a.image.url).then((data) => { if (data) attachments.fillImage(a.id, data); });
-        }
+        bringAttachmentsBack(attachments, back);
       };
       const box: FilesBox = {
         id: keeperRef.current,
@@ -975,6 +983,14 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     prefillCaret.current = placeCaret;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefillNonce]);
+  useEffect(() => {
+    // Each once, whatever remounts this box: one he removed or sent since never comes back.
+    const fresh = (attachmentsBack ?? []).filter((a) => !attachmentsTakenBack.has(a));
+    for (const a of fresh) attachmentsTakenBack.add(a);
+    // Of two boxes of one draft, the one that keeps its attachments takes them, as after a refused send.
+    if (fresh.length > 0 && (keepsKeyRef.current || !acceptsFiles)) bringAttachmentsBack(attachments, fresh);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attachmentsBack]);
   // Its caret, after the text above (declared after it, so it runs after it in the same commit).
   // A competing focus handler that wins a frame is retried too (focusWhenShown checks activeElement).
   useFocusRequest(prefillNonce && prefillText ? prefillNonce : 0, () => textareaRef.current, (el) => prefillCaret.current?.(el));

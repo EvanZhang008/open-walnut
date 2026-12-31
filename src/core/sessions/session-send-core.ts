@@ -568,11 +568,12 @@ export async function deliverToSession(
     assertAreaDelivery(fresh, sid, opts.source, opts.messageId);
     const { enqueueMessage } = await import('../session-message-queue.js');
     const { escapeHintTags } = await import('../hints/hint-format.js');
+    const { asSentOf } = await import('./as-sent.js');
     const sentBy = queueSentBy(opts.source);
     // No deadline: a raw enqueue starts its store at once, and a store under way is answered by
     // its own outcome, never "timed out, retry" (lib/send-deadline.ts); the store bounds itself.
     // Escaped like every queued send (hints/hint-format.ts); no hint rides a parked row.
-    const parked = await enqueueMessage(sid, frameForSource(escapeHintTags(opts.enqueueText), opts.source), { recentText: opts.busText, ...(opts.messageId ? { id: opts.messageId } : {}), ...(sentBy ? { sentBy } : {}), ...(opts.onceById ? { onceById: true } : {}), ...relayedRowOpts(opts.relayed, sid), ...(guard ? { stopFence: guard.stopFence } : {}) });
+    const parked = await enqueueMessage(sid, frameForSource(escapeHintTags(opts.enqueueText), opts.source), { recentText: opts.busText, asSent: asSentOf(opts.busText, opts.enqueueText), ...(opts.messageId ? { id: opts.messageId } : {}), ...(sentBy ? { sentBy } : {}), ...(opts.onceById ? { onceById: true } : {}), ...relayedRowOpts(opts.relayed, sid), ...(guard ? { stopFence: guard.stopFence } : {}) });
     // Parked behind a prompt is still sent: an ask from outside the team is its leader's to know
     // now, as sendMessageToSession's own rows are (org/team-asks.ts, org/direction-notice.ts).
     void import('../org/team-asks.js').then((m) => m.noteTeamAsk(sid, opts.busText, opts.enqueueText, opts.source, parked.id)).catch(() => {});

@@ -111,7 +111,9 @@ import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
-import { stripSendPrefixes, useSessionSend } from '@/hooks/useSessionSend';
+import { useSessionSend } from '@/hooks/useSessionSend';
+import { handedBackOf, type QueuedCancelledWire } from '@/hooks/handed-back';
+import type { ComposerAttachment } from '@/components/common/composer-attachments';
 import { useSlashCommands } from '@/hooks/useSlashCommands';
 import { useSessionHistory } from '@/hooks/useSessionHistory';
 import { observeSessionOpen } from '@/utils/session-open-latency';
@@ -1651,6 +1653,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const [prefillText, setPrefillText] = useState<string | undefined>(undefined);
   const [prefillNonce, setPrefillNonce] = useState(0);
   const [prefillMode, setPrefillMode] = useState<PrefillMode>('replace');
+  const [attachmentsBack, setAttachmentsBack] = useState<readonly ComposerAttachment[] | undefined>(undefined);
   const handleSelectCode = useCallback((filePath: string, line: number | undefined, code: string) => {
     // The Changed tab already hands a repo-relative path; the Files tab browses the
     // whole filesystem and hands an absolute one. Shorten against the session cwd so
@@ -1828,20 +1831,18 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     [requestCommentJump],
   );
   // Messages the CLI had queued behind the turn that a Stop dropped: like Esc in
-  // Claude Code, their text goes back into the input (ahead of anything typed since)
-  // and the "Delivered" bubbles go, since the model never saw them.
+  // Claude Code, they go back into the input as he sent them (hooks/handed-back.ts),
+  // ahead of anything typed since, and the "Delivered" bubbles go, since the model never saw them.
   useEvent('session:queued-cancelled', (data) => {
-    const d = data as { sessionId?: string; messageIds?: string[]; messages?: string[] };
+    const d = data as QueuedCancelledWire;
     if (d.sessionId !== sessionId || !Array.isArray(d.messageIds)) return;
-    const texts = d.messageIds.map((id, i) => {
-      const bubble = optimisticMsgs.find((m) => m.queueId === id);
-      dismissFailed(id);
-      return d.messages?.[i] !== undefined ? stripSendPrefixes(d.messages[i]) : bubble?.text ?? '';
-    }).filter((t) => t.trim() !== '');
+    const back = handedBackOf(d, (id) => optimisticMsgs.find((m) => m.queueId === id));
+    for (const id of d.messageIds) dismissFailed(id);
     log.info('session-panel', 'stop returned queued messages to the composer', { sessionId, messageIds: d.messageIds });
-    if (texts.length === 0) return;
-    setPrefillText(texts.join('\n\n'));
-    setPrefillMode('keep-draft');
+    if (back.attachments.length > 0) setAttachmentsBack((held) => [...(held ?? []), ...back.attachments]);
+    if (!back.text) return;
+    setPrefillText(back.text);
+    setPrefillMode('handed-back');
     setPrefillNonce((n) => n + 1);
   });
   // A line comment from the diff → send straight to this session's main agent.
@@ -4908,6 +4909,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             prefillText={prefillText}
             prefillNonce={prefillNonce}
             prefillMode={prefillMode}
+            attachmentsBack={attachmentsBack}
             onToggleMode={toggleSessionMode}
             // Tree Mode, a question's page: the text box, the mic and send only;
             // the "+" menu, Bypass and the model are the main conversation's.
