@@ -152,7 +152,7 @@ actor TimelineLayoutActor {
         let cards = TimelineRowBuilder.richIdentities(in: snapshot.rows)
         guard !cards.isEmpty else { return snapshot }
         let rows = TimelineRowBuilder().rebankRichHeights(snapshot.rows, width: snapshot.width, changed: cards)
-        return TimelineSnapshot(rows: rows, width: snapshot.width, generation: snapshot.generation)
+        return TimelineSnapshot(rows: rows, width: snapshot.width, generation: snapshot.generation, folds: snapshot.folds)
     }
 
     /// Synchronous build — actor-serialized. Exposed for tests (deterministic
@@ -536,8 +536,16 @@ actor TimelineLayoutActor {
         }
         rows.append(contentsOf: afterLiveRows)
         rows.append(contentsOf: queuedRows)
-        if input.cards != nil { rows = TimelineCardAim.tellingOnce(rows) }
-        return TimelineSnapshot(rows: rows, width: input.width, generation: generation)
+        var folds = TimelineCardFold.Kept()
+        if let cards = input.cards {
+            rows = TimelineCardAim.tellingOnce(rows)
+            if cards.light {
+                let his = Dictionary(input.messages.lazy.filter { $0.isUser && $0.kind == nil && ($0.sentBy ?? "person") == "person" }
+                    .map { (TimelineRow.messageID(fromRowID: "\(TimelineScope.namespace(input.scope, $0.id))#0"), $0) }, uniquingKeysWith: { a, _ in a })
+                (rows, folds) = TimelineCardFold.folded(rows, cards: cards, his: his, expanded: input.expandedRowIDs) { builder.acksRow(id: $0, open: $1) }
+            }
+        }
+        return TimelineSnapshot(rows: rows, width: input.width, generation: generation, folds: folds)
     }
 
     /// Fold the heights measured since the last build into the memo.

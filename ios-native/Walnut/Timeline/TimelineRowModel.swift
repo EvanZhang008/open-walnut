@@ -506,7 +506,9 @@ extension TimelineRowContent {
     var isTappableChip: Bool {
         switch self {
         case .toolChip, .thinking, .toolRun, .liftedStep: return true
-        case .threadCard(let row): return row.part == .line
+        case .threadCard(let row):
+            if case .acks = row.part { return true }
+            return row.part == .line
         default: return false
         }
     }
@@ -656,6 +658,8 @@ struct TimelineSnapshot {
     let width: CGFloat
     /// Monotonic build counter, for latest-wins ordering on the main side.
     let generation: Int
+    /// The rows that stand in one line of what he is through with, and those that will (`TimelineCardFold`).
+    var folds = TimelineCardFold.Kept()
 }
 
 /// What the activity drawer shows for ONE tapped row (a thinking row or a tool
@@ -912,8 +916,11 @@ enum TimelineCardAct {
     case choose(TimelineCardOptions, OrgThread.Option)
     /// The words over this foot have been on his screen (`OrgHadOnScreen`).
     case saw(TimelineCardFoot)
-    /// He touched the box: the real field takes its place (the timeline's own, never the page's).
-    /// The box of that card: to type in it, or to speak.
+    /// He touched the box, to type in it or to speak: the real field takes its place (the timeline's own, never the page's).
     case write(TimelineCardFoot, speaks: Bool)
+    /// These (`TimelineCards.foldKey`) go into the one line of what he is through with.
+    case fold([String])
+    /// The answer over this foot is put aside; nil: no more.
+    case snooze(TimelineCardFoot, Date?)
 }
 

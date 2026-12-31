@@ -46,6 +46,9 @@ final class TimelineCollectionController: UIViewController {
     var openField: TimelineCardField?
     /// The boxes he left, while they may hold words (`carryLeftWords`).
     var leftFields: [(target: TimelineCardFoot, rowID: String)] = []
+    /// The one lines of what he is through with, and what goes into one next (`foldDue`).
+    private(set) var folds = TimelineCardFold.Kept()
+    var foldTimer: Task<Void, Never>?
     /// The conversation drawn: a box he types in is one card's of it, and goes with it.
     var cardScope: String? {
         didSet {
@@ -70,7 +73,7 @@ final class TimelineCollectionController: UIViewController {
     /// The user's finger (or its momentum) currently owns the scroll position.
     /// Programmatic scrolls never set these flags, so this is the authoritative
     /// "a human is scrolling" signal — every follow/pin action must yield to it.
-    private var userScrollActive: Bool {
+    var userScrollActive: Bool {
         if let scrollActiveForTesting { return scrollActiveForTesting }
         guard let collectionView else { return false }
         return collectionView.isTracking || collectionView.isDragging
@@ -104,7 +107,7 @@ final class TimelineCollectionController: UIViewController {
         collectionView.contentInsetAdjustmentBehavior = .always
         // Tap anywhere on the transcript also dismisses. Non-cancelling so
         // cell taps (links, code copy, bubbles) still land.
-        let tapAway = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard))
+        let tapAway = UITapGestureRecognizer(target: self, action: #selector(tapped))
         tapAway.cancelsTouchesInView = false
         tapAway.delegate = self
         collectionView.addGestureRecognizer(tapAway)
@@ -143,8 +146,9 @@ final class TimelineCollectionController: UIViewController {
         }
     }
 
-    @objc private func dismissKeyboard() {
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
         view.window?.endEditing(true)
+        tapAnswer(at: tap.location(in: collectionView))
     }
 
     @objc private func refreshPulled() {
@@ -228,6 +232,8 @@ final class TimelineCollectionController: UIViewController {
         guard isViewLoaded else { return }
         guard snapshot.generation > appliedGeneration else { return } // stale build
         appliedGeneration = snapshot.generation
+        folds = snapshot.folds
+        defer { foldDue() }
 
         let diff = TimelineDiff.compute(old: rows, new: snapshot.rows)
         if diff.isEmpty { return }
@@ -502,6 +508,12 @@ final class TimelineCollectionController: UIViewController {
                                 + cv.adjustedContentInset.bottom)
             return min(max(minY + candidate.offsetDelta, minOffset), maxOffset)
         }
+        // All of it went into a line: that line stands at the top.
+        for candidate in anchor.candidates {
+            guard let line = folds.hid[candidate.rowID], let i = rows.firstIndex(where: { $0.id == line }), let minY = layout.rowMinY(i) else { continue }
+            let top = -cv.adjustedContentInset.top
+            return min(max(minY + top - layout.topInset, top), max(top, cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom))
+        }
         return nil
     }
 
@@ -527,6 +539,8 @@ final class TimelineCollectionController: UIViewController {
     // MARK: - A message asked for
 
     private var asked: (messageID: String, then: () -> Void)?
+    /// The message a line was opened for: once.
+    private var openedFor: String?
 
     /// Brings a message in sight, under the top edge, and marks it a moment: now, or with the rows that hold it.
     func show(messageID: String, then: @escaping () -> Void) {
@@ -535,9 +549,15 @@ final class TimelineCollectionController: UIViewController {
     }
 
     private func showAsked() {
+        // It stands in a closed line: that opens first.
+        if let to = asked, let line = folds.hid.first(where: { messageID(fromRowID: $0.key) == to.messageID })?.value, openedFor != to.messageID {
+            openedFor = to.messageID
+            return onAction(.toggleExpanded(rowID: line))
+        }
         guard isViewLoaded, let cv = collectionView, let to = asked,
               let i = rows.firstIndex(where: { messageID(fromRowID: $0.id) == to.messageID }), let minY = layout.rowMinY(i) else { return }
         asked = nil
+        openedFor = nil
         // He reads it, no longer the end.
         programmaticFreezeUntil = CACurrentMediaTime() + 0.25
         setPinned(false)
@@ -631,7 +651,7 @@ final class TimelineCollectionController: UIViewController {
         let contentWidth = TimelineCardLook.width(of: row, page: self.contentWidth)
         switch row.content {
         case .text(let text):
-            (cell as? TimelineTextCell)?.configure(text: text, delegate: self)
+            (cell as? TimelineTextCell)?.configure(text: text, delegate: self, fills: row.card?.light != nil)
         case .userBubble(let text, let size, let failed, let pending, let added, let reactions):
             (cell as? TimelineUserBubbleCell)?.configure(
                 text: text, textSize: size, failed: failed, pending: pending,
@@ -715,6 +735,9 @@ extension TimelineCollectionController: UICollectionViewDataSource, UICollection
         pinCodeHeaders()
         loadEarlierNearTop()
     }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { foldDue() }
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) { if !decelerate { foldDue() } }
 
     /// A reader scrolling up loads the older page by themselves, before they reach the
     /// top, as a chat does: the Load earlier row stays for a tap (and is the retry after

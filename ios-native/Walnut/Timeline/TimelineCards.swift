@@ -37,6 +37,21 @@ struct ChatCardFact: Hashable, Sendable {
         var question: String?
         /// What he can answer it with, while it waits and for the rest of the visit he answered it in.
         var choice: Choice?
+
+        // The new look's (`TimelineCards.light`).
+        /// The title of its Request; nil: it has none, or the thread's own.
+        var request: String?
+        /// His messages it answers, and those he wrote on it, by time.
+        var asked: [Said] = []
+        var after: [Said] = []
+        /// Put aside until then.
+        var snoozed: String?
+        /// What a Snooze of it names.
+        var reply: String?
+        /// It asks him too, while the thread's one question is another: that is answered in the thread.
+        var asksToo = false
+        /// It only tells how the work goes.
+        var tells = false
     }
 
     /// A decision to answer on its card: by an option (`OrgOptionButtons`; it may offer none) or in his own words.
@@ -98,26 +113,36 @@ struct TimelineCards: Equatable, Sendable {
     let undoable: Set<String>
     /// The server closes a question he acknowledges (`OrgDecisionAck`).
     let acksDecisions: Bool
+    /// The new look (`lightExperiment`), and since when each answer he was through with on this visit is so, by `foldKey`.
+    let light: Bool
+    let since: [String: Date]
+    /// When this visit began.
+    let opened: Date
     /// Of each of `facts`, all its card is drawn from. Made once here: a build asks it of every reply with cards.
     private let stamps: [String: Int]
 
     init(taskId: String = "", facts: [String: ChatCardFact] = [:], folded: Set<String> = [], notes: [String: String] = [:],
-         undoable: Set<String> = [], acksDecisions: Bool = false) {
+         undoable: Set<String> = [], acksDecisions: Bool = false, light: Bool = false, since: [String: Date] = [:], opened: Date = .distantPast) {
         self.taskId = taskId
         self.facts = facts
         self.folded = folded
         self.notes = notes
         self.undoable = undoable
         self.acksDecisions = acksDecisions
+        self.light = light
+        self.since = since
+        self.opened = opened
         stamps = facts.mapValues { fact in
             var h = Hasher()
             h.combine(fact)
             h.combine(acksDecisions)
+            h.combine(light)
             for a in fact.answers.map(\.key) + [nil] {
                 let key = Self.foldKey(fact.threadId, a)
                 h.combine(folded.contains(key))
                 h.combine(notes[key])
                 h.combine(undoable.contains(key))
+                h.combine(since[key])
             }
             return h.finalize()
         }
@@ -146,6 +171,8 @@ struct TimelineCardPlace: Hashable {
     /// The id of the card's first row.
     let id: String
     let greyed: Bool
+    /// Nil: the old look.
+    var light: TimelineCardLit?
 }
 
 /// A card's own rows (`TimelineRowContent.threadCard`): its head, the one line it folds to, and its foot. The words
@@ -157,6 +184,11 @@ struct TimelineCardRow: Hashable {
         case line
         case foot(TimelineCardFoot)
         case options(TimelineCardOptions)
+        /// The new look's: the Request's title over the thread's (nil: that alone), his words, the row of the keys where the box is not in it, and the one line of what he is through with.
+        case name(request: String?, waits: Bool)
+        case said(TimelineCardSaid)
+        case end(TimelineCardFoot)
+        case acks(open: Bool)
     }
     let part: Part
     let threadId: String
@@ -196,7 +228,7 @@ struct TimelineCardFoot: Hashable {
     let title: String
     /// The answer it is (`ChatCardFact.Answer.key`); nil: none is known.
     let answer: String?
-    let line: String
+    var line: String
     /// Where the words he types here are kept: the same draft as that answer's box on the Threads page.
     let draftKey: String
     /// The thread's own draft key: one send of a thread at a time (`OrgThreadFollowUpSends`).
@@ -207,13 +239,14 @@ struct TimelineCardFoot: Hashable {
     let rowAt: String?
     /// The question its box answers in his own words. Nil: a reply.
     let asks: ChatCardFact.Choice?
-    let key: Key
+    var key: Key
     let takesWords: Bool
     let stacked: Bool
     /// It asked, with a key: the key's room stays when he answered, so nothing under the card moves.
     var keepsKeyRoom = false
     /// It says the words he left unsent: of the cards that share a draft, the last.
     var tellsDraft = true
+    var light: TimelineCardLight?
 
     /// The words of its box at rest.
     var resting: String { asks == nil ? "Reply\u{2026}" : OrgThreadBoxRow.ownAnswerLabel }
@@ -240,7 +273,7 @@ enum TimelineCardLook {
     static let rowGap: CGFloat = 6
 
     static func width(_ page: CGFloat) -> CGFloat { max(80, page - inset * 2) }
-    static func width(of row: TimelineRow, page: CGFloat) -> CGFloat { row.card == nil ? page : width(page) }
+    static func width(of row: TimelineRow, page: CGFloat) -> CGFloat { row.card.map { $0.light == nil ? width(page) : lightWidth(page) } ?? page }
 
     static func titleFont() -> UIFont { .systemFont(ofSize: TimelineTextStyler.subheadlineFont.pointSize, weight: .semibold) }
 
@@ -251,6 +284,7 @@ enum TimelineCardLook {
     }
     static func statusHeight() -> CGFloat { max(line, ceil(TimelineMetrics.hostedLineHeight(TimelineTextStyler.footnoteFont))) }
     static func footHeight(_ foot: TimelineCardFoot) -> CGFloat {
+        if let light = foot.light { return lightHeight(light, stacked: foot.stacked) }
         let box = foot.takesWords ? boxHeight() : 0, key = foot.key == .none && !foot.keepsKeyRoom ? 0 : keyHeight
         let below = foot.stacked && box > 0 && key > 0 ? box + rowGap + key : max(box, key)
         return statusHeight() + (below > 0 ? rowGap + below : 0)

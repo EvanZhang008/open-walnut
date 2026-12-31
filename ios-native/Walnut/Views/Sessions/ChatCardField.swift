@@ -22,35 +22,46 @@ struct ChatCardField: View {
         _aim = State(initialValue: model.aim(target))
     }
 
+    /// The field, on the ground its card gives a box.
+    private func field(_ edge: MessageBoxEdge) -> some View {
+        ReplyBox(
+            placeholder: target.light != nil && target.asks == nil ? "" : target.resting, draftKey: target.draftKey, idPrefix: "chat.card.box.\(target.threadId)",
+            scope: .init(selfTaskId: model.taskId, commands: true),
+            fieldLabel: target.fieldLabel, voiceBox: "thread-box-follow-up",
+            draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept),
+            busy: OrgThreadFollowUpSends.shared.inFlight.contains(target.cardKey),
+            failureNote: "Not sent. Your words and pictures are still here.",
+            // The box is as big as its row: a list floating over it would take no touch there.
+            requiresWords: false, listOpensBelow: true, letsGo: went, slim: true, edge: edge, failureWords: model.refusals[target.draftKey], focusRequest: focus, micRequest: mic,
+            onEmpty: hooks.empty, answers: model.answerFields,
+            drew: { model.threads.threads?.first { $0.id == target.threadId }?.drawn_to }
+        ) { text, images in
+            let sent = await model.send(aim, drawn: drawn, text, images)
+            went = sent
+            // What went has left the draft before the rest of it may move to another.
+            if sent { ComposerDrafts.shared.taken(target.draftKey) }
+            hooks.sent()
+            return sent
+        }
+    }
+
     var body: some View {
-        OrgBoxFieldRow(writing: true) {
-            TimelineCardFootWords(foot: drawn, writing: true)
-        } stand: {
-            EmptyView()
-        } field: {
-            ReplyBox(
-                placeholder: target.resting, draftKey: target.draftKey, idPrefix: "chat.card.box.\(target.threadId)",
-                scope: .init(selfTaskId: model.taskId, commands: true),
-                fieldLabel: target.fieldLabel, voiceBox: "thread-box-follow-up",
-                draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept),
-                busy: OrgThreadFollowUpSends.shared.inFlight.contains(target.cardKey),
-                failureNote: "Not sent. Your words and pictures are still here.",
-                // The box is as big as its row: a list floating over it would take no touch there.
-                requiresWords: false, listOpensBelow: true, letsGo: went, slim: true, failureWords: model.refusals[target.draftKey], focusRequest: focus, micRequest: mic,
-                onEmpty: hooks.empty, answers: model.answerFields,
-                drew: { model.threads.threads?.first { $0.id == target.threadId }?.drawn_to }
-            ) { text, images in
-                let sent = await model.send(aim, drawn: drawn, text, images)
-                went = sent
-                // What went has left the draft before the rest of it may move to another.
-                if sent { ComposerDrafts.shared.taken(target.draftKey) }
-                hooks.sent()
-                return sent
+        Group {
+            if drawn.light != nil {
+                TimelineCardLightFoot(foot: drawn, act: model.act) { field($0) }
+            } else {
+                OrgBoxFieldRow(writing: true) {
+                    TimelineCardFootWords(foot: drawn, writing: true)
+                } stand: {
+                    EmptyView()
+                } field: {
+                    field(.filled)
+                } ack: {
+                    TimelineCardKey(foot: drawn, act: model.act)
+                } smallAck: {
+                    TimelineCardKey(foot: drawn, small: true, act: model.act)
+                }
             }
-        } ack: {
-            TimelineCardKey(foot: drawn, act: model.act)
-        } smallAck: {
-            TimelineCardKey(foot: drawn, small: true, act: model.act)
         }
         .padding(.horizontal, TimelineMetrics.hMargin)
         .fixedSize(horizontal: false, vertical: true)

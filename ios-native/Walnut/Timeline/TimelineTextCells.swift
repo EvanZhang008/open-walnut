@@ -138,6 +138,8 @@ protocol TimelineCellActionDelegate: AnyObject {
 final class TimelineTextCell: UICollectionViewCell {
     static let reuseID = "text"
     private let textView = TimelineTextView()
+    /// Its words take the whole width (`TimelineRowBuilder.fillsText`).
+    private var fills = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -147,7 +149,8 @@ final class TimelineTextCell: UICollectionViewCell {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(text: NSAttributedString, delegate: TimelineCellActionDelegate?) {
+    func configure(text: NSAttributedString, delegate: TimelineCellActionDelegate?, fills: Bool = false) {
+        if fills != self.fills { self.fills = fills; setNeedsLayout() }
         textView.attributedText = text
         textView.actionDelegate = delegate
         textView.spokenText = text.length > 0
@@ -159,7 +162,7 @@ final class TimelineTextCell: UICollectionViewCell {
         textView.frame = contentView.bounds.inset(by: UIEdgeInsets(
             top: TimelineMetrics.textVPad, left: TimelineMetrics.hMargin,
             bottom: TimelineMetrics.textVPad,
-            right: TimelineMetrics.hMargin + TimelineMetrics.assistantTrailingGap
+            right: TimelineMetrics.hMargin + (fills ? 0 : TimelineMetrics.assistantTrailingGap)
         ))
     }
 }

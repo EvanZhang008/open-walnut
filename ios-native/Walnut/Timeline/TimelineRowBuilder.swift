@@ -159,8 +159,8 @@ enum TimelineMetrics {
     }
 
     /// Width available to assistant text at a given page width.
-    static func assistantTextWidth(_ pageWidth: CGFloat) -> CGFloat {
-        max(40, pageWidth - hMargin * 2 - assistantTrailingGap)
+    static func assistantTextWidth(_ pageWidth: CGFloat, fills: Bool = false) -> CGFloat {
+        max(40, pageWidth - hMargin * 2 - (fills ? 0 : assistantTrailingGap))
     }
 
     /// Width the content of an expanded card (tool sections, reasoning excerpt)
@@ -201,6 +201,8 @@ final class TimelineRowBuilder {
     var cards: TimelineCards?
     /// The finished parts of a live reply with cards, as laid out (`liveCardRows`).
     var livePieces: [String: [TimelineRow]] = [:]
+    /// The words being laid out take the whole width of their row (`TimelineCards.light`).
+    var fillsText = false
 
     // MARK: - Message rows
 
@@ -737,7 +739,7 @@ final class TimelineRowBuilder {
 
     private func textRow(id: String, revision: Int, attributed: NSAttributedString,
                          width: CGFloat) -> TimelineRow {
-        let h = measurer.height(attributed, width: TimelineMetrics.assistantTextWidth(width))
+        let h = measurer.height(attributed, width: TimelineMetrics.assistantTextWidth(width, fills: fillsText))
         return TimelineRow(id: id, revision: revision, content: .text(attributed),
                            height: h + TimelineMetrics.textVPad * 2)
     }
@@ -1668,8 +1670,10 @@ final class TimelineRowBuilder {
         // the one SwiftUI will wrap this text into, and a styled paragraph's
         // extra leading is not part of that question.
         let attributed = NSAttributedString(string: text, attributes: [.font: font])
-        return max(1, measurer.lineCount(attributed, width: max(40, width)))
+        return wrappedLineCount(attributed, width: width)
     }
+    /// The same of words in several fonts.
+    func wrappedLineCount(_ text: NSAttributedString, width: CGFloat) -> Int { max(1, measurer.lineCount(text, width: max(40, width))) }
 
     private func notificationRow(_ message: ChatMessage, namespace: String, width: CGFloat,
                                  expandedRowIDs: Set<String>) -> TimelineRow {

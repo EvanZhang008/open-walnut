@@ -4,35 +4,37 @@ import XCTest
 /// reply that answers a thread as that thread's card, in its place in the chat. The card's box is there
 /// at once with Acknowledge to its right, a send names the answer it stands under, a card acknowledged
 /// greys where it stands with its Undo and is one line at the next visit, which opens on a tap. A decision
-/// has its options on its card.
+/// has its options on its card. The new look of these cards (`threads_light_card`) has its own walks, ChatThreadLightCardsUITests.swift.
 ///
 /// Paired to `ChatPlaceFixtureServer` (a loopback server this runner hosts: no Walnut, nobody's data).
 final class ChatThreadCardsUITests: XCTestCase {
 
     private var fixture: ChatPlaceFixtureServer?
-    private let state = FixtureState()
+    let state = FixtureState()
 
     private static let taskID = ChatPlaceFixtureServer.askTaskID
     private static let sessionID = ChatPlaceFixtureServer.askSessionID
-    private static let hoseID = "th-7c5000a1"
-    private static let bulbsID = "th-7c5000a2"
-    private static let hoseWords = "Twenty-five metres reaches the far bed."
-    private static let bulbWords = "Plant them fifteen centimetres deep."
+    static let hoseID = "th-7c5000a1"
+    static let bulbsID = "th-7c5000a2"
+    static let hoseWords = "Twenty-five metres reaches the far bed."
+    static let bulbWords = "Plant them fifteen centimetres deep."
     private static let ownWords = "I looked at both."
-    private static let lastWords = "The rest of the plan stands."
+    static let lastWords = "The rest of the plan stands."
 
     fileprivate static func iso(_ minutesAgo: Double) -> String {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.string(from: Date().addingTimeInterval(-minutesAgo * 60))
     }
-    private static let asked = iso(30), answered = iso(28)
+    static let asked = iso(30), answered = iso(28)
 
     /// What the page wrote, and so what the fixture now says of its two threads.
     final class FixtureState: @unchecked Sendable {
         private let lock = NSLock()
         /// The hose's answer asks him to choose. Set before the start.
         var asks = false
+        /// The new look of the cards is on. Set before the start.
+        var light = false
         /// The record of each Acknowledge, by its message, and the Undos he pressed.
         private var records: [String: String] = [:]
         private var undone: [String] = []
@@ -99,6 +101,7 @@ final class ChatThreadCardsUITests: XCTestCase {
         }
         var row: [String: Any] = ["id": id, "title": title, "state": more.isEmpty ? "answered" : "working", "createdAt": asked, "updatedAt": answered,
                                   "shown": true, "counted": more.isEmpty, "messages": [first] + more]
+        if state.light { row["requests"] = [["ids": [message], "title": request(id)]] }
         if let at = state.filed[message] { row["ackUndo"] = [["at": at, "boxes": [message]]] }
         if state.asks, id == hoseID, more.isEmpty {
             row.merge(["state": "needs", "one_card": true, "askId": "ask-hose", "ask": answer, "reply": answer, "replyAt": answered,
@@ -106,6 +109,9 @@ final class ChatThreadCardsUITests: XCTestCase {
         }
         return row
     }
+
+    /// The title of a thread's one Request, in the new look.
+    private static func request(_ id: String) -> String { id == hoseID ? "The longer of the two" : "The first of the two" }
 
     private static func hose(_ state: FixtureState) -> [String: Any] {
         thread(hoseID, "Garden hose", message: "tm-c50101", ask: "How long a hose for the back beds?", answer: hoseWords, state: state)
@@ -122,7 +128,7 @@ final class ChatThreadCardsUITests: XCTestCase {
         return row
     }
 
-    private func startFixture() throws {
+    func startFixture() throws {
         var options = ChatPlaceFixtureServer.Options()
         var said = ChatPlaceFixtureServer.historyRow(role: "user", text: "How long a hose, and how deep do the bulbs go?", at: Self.asked)
         said["reactions"] = [["emoji": "\u{1F44D}", "at": Self.answered]]
@@ -139,6 +145,7 @@ final class ChatThreadCardsUITests: XCTestCase {
                     "threads_modes": true, "threads_chat_cards": true, "threads_close_settled": true, "threads_done_group": true,
                     "threads_reply_is_card": true, "threads_reply_tag": true, "threads_one_matter": true,
                     "threads_card_boxes": true, "threads_box_input": true, "threads_ack_stays": true,
+                    "threads_light_card": state.light,
                 ]], "sendCapabilities": ["thread-box-v1"]])
             case ("GET", "/api/v1/tasks"):
                 return (200, ["tasks": [Self.taskRow(on: state.on)], "syncedAt": Self.iso(0)])
@@ -182,7 +189,7 @@ final class ChatThreadCardsUITests: XCTestCase {
     // MARK: - Helpers
 
     /// The task's chat, opened the way a push tap opens it. `again`: he comes back to it, the app paired already.
-    private func openChat(again: Bool = false) throws -> XCUIApplication {
+    func openChat(again: Bool = false) throws -> XCUIApplication {
         let server = try XCTUnwrap(fixture).url
         let token = "chat-place-fixture"
         let app = UITestLaunch.launch(["-walnut.serverUrl", server, "-walnut.deviceToken", token,
@@ -200,27 +207,27 @@ final class ChatThreadCardsUITests: XCTestCase {
         return app
     }
 
-    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+    func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }
 
     /// Words of a reply, which the chat draws as text views.
-    private func words(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+    func words(_ app: XCUIApplication, _ text: String) -> XCUIElement {
         app.textViews.matching(NSPredicate(format: "value CONTAINS %@", text)).firstMatch
     }
 
-    private func shot(_ app: XCUIApplication, _ name: String) {
+    func shot(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
     }
 
-    private func poll(_ ok: () -> Bool) -> Bool { pollUntil(timeout: 15, ok) }
+    func poll(_ ok: () -> Bool) -> Bool { pollUntil(timeout: 15, ok) }
 
     /// Scroll until the element is in sight, clear of the page's box and of the keyboard. A card stands
     /// above the chat's end, where the page opens, so the search goes up first.
-    private func bringIntoSight(_ app: XCUIApplication, _ el: XCUIElement, avoiding field: XCUIElement? = nil) -> Bool {
+    func bringIntoSight(_ app: XCUIApplication, _ el: XCUIElement, avoiding field: XCUIElement? = nil) -> Bool {
         let box = element(app, "chat.composer")
         let band = { () -> ClosedRange<CGFloat> in
             let list = listBand(app)
@@ -233,7 +240,7 @@ final class ChatThreadCardsUITests: XCTestCase {
     }
 
     /// The `+` menu's Threads row, then "On, as cards".
-    private func pickCards(_ app: XCUIApplication) {
+    func pickCards(_ app: XCUIApplication) {
         let plus = element(app, "chat.plus")
         XCTAssertTrue(plus.waitForExistence(timeout: 15), "no + key")
         plus.tap()

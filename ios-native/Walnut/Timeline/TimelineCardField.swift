@@ -91,6 +91,7 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
         layout.rowHeights = rows.map(\.height)
         layout.rowIsStep = rows.map(\.content.isStepRow)
         layout.rowCards = rows.contains { $0.card != nil } ? rows.map(\.card) : []
+        layout.dots = Set(dotRows)
         if let field = openField, let i = rows.firstIndex(where: { $0.id == field.rowID }) {
             layout.rowHeights[i] = max(rows[i].height, field.height)
         }
@@ -106,10 +107,15 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
     /// Words of a card that ask him to read or decide are watched till he has had them; its head and its keys are no words of it.
     func watchCard(_ cell: UICollectionViewCell, at path: IndexPath) {
         guard rows.indices.contains(path.item), rows[path.item].card != nil else { return OrgHadOnScreen.shared.leaves(ObjectIdentifier(cell)) }
-        if case .threadCard = rows[path.item].content { return OrgHadOnScreen.shared.leaves(ObjectIdentifier(cell)) }
-        OrgHadOnScreen.shared.watch(cell, sees: { [weak cell] in cell.map { OrgHadOnScreen.sees($0) } ?? false }) { [weak self, weak cell] in
+        // In the new look it is had with its last line (`endsAnswer`); before, with any line of it.
+        let light = rows[path.item].card?.light != nil
+        if light ? !endsAnswer(path.item) : rows[path.item].isCardPart { return OrgHadOnScreen.shared.leaves(ObjectIdentifier(cell)) }
+        OrgHadOnScreen.shared.watch(cell, sees: { [weak self, weak cell] in
+            guard let cell else { return false }
+            return light ? self?.seesEnd(cell) == true : OrgHadOnScreen.sees(cell)
+        }) { [weak self, weak cell] in
             guard let self, let cell, let at = collectionView.indexPath(for: cell), rows.indices.contains(at.item), let card = rows[at.item].card else { return true }
-            guard let foot = feet.first(where: { $0.foot.card == card.id })?.foot else { return false }
+            guard let foot = rows.lazy.compactMap(\.cardEnd).first(where: { $0.card == card.id }) else { return false }
             onAction(.card(.saw(foot)))
             return true
         }
@@ -243,6 +249,8 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
 }
 
 extension TimelineRow {
+    /// A row the card draws itself, none of the reply's words.
+    var isCardPart: Bool { if case .threadCard = content { return true } else { return false } }
     /// The foot this row is, when it is one.
     var cardFoot: TimelineCardFoot? {
         guard case .threadCard(let row) = content, case .foot(let foot) = row.part else { return nil }

@@ -57,3 +57,32 @@ struct ChatCardHeld: Equatable {
         }?.messageId
     }
 }
+
+/// The page's model, made with its first frame: the cards stand in the first rows it lays out.
+@MainActor
+final class ChatCardsHolder {
+    private var model: ChatCardsModel?
+
+    /// Nil with the choice off. Picked again, it is a new visit.
+    func model(taskId: String?, sessionId: String?) -> ChatCardsModel? {
+        guard let taskId, let sessionId else { model = nil; return nil }
+        if let model, model.taskId == taskId, model.sessionId == sessionId { return model }
+        let made = ChatCardsModel(taskId: taskId, sessionId: sessionId)
+        model = made
+        return made
+    }
+}
+
+extension ChatCardsModel {
+    /// What a send from the card names, the web's `replyTargetOf`: the answer he touched. With none, the thread's
+    /// newest box and no reply of it, so nothing is read; on a thread that waits on his decision its summary, so
+    /// the words are never taken for the decision's answer. Nil: a plain follow up on the thread.
+    static func ref(_ t: OrgThread, _ aim: Aim, in list: [OrgThread]) -> OrgThreadBoxes.Ref? {
+        guard t.closed == nil else { return nil }
+        if let ref = aim.ref { return ref }
+        guard OrgThreadBoxes.takesBoxInput(t) else { return .init(re: "description", at: nil) }
+        let boxes = OrgThreadReads(thread: t, shared: OrgThreadModel.sharedAnswers(list), now: AppClock.now())
+            .boxes(byReply: ServerClientSettings.shared.acksByReply, sent: [])
+        return boxes?.open.last { OrgThreadBoxes.ref($0) != nil }.flatMap(OrgThreadBoxes.ref).map { .unread($0.re, card: aim.cardAt) }
+    }
+}

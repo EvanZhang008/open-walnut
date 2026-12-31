@@ -11,7 +11,7 @@ final class ChatCardsModel {
     let sessionId: String
     @ObservationIgnored let threads: OrgThreadsStore
     /// How his last press on a card went, by `TimelineCards.foldKey`: a line of its foot.
-    private(set) var notes: [String: String] = [:]
+    var notes: [String: String] = [:]
     /// The record of each Acknowledge he pressed here, for its Undo, by `foldKey` (`OrgAckStay.filedPress`).
     private(set) var presses: [String: OrgThreadAckPress] = [:]
     /// What he answered here, by its thread: it stands on its card for the visit, or till it is known not to have gone.
@@ -41,11 +41,15 @@ final class ChatCardsModel {
 
     // MARK: - What the timeline draws
 
-    @ObservationIgnored private var folded: Set<String> = []
-    @ObservationIgnored private var met: Set<String> = []
-    @ObservationIgnored private var facts: (named: Set<String>, of: [OrgThread], switches: [Bool], cards: [String: ChatCardFact])?
+    @ObservationIgnored var folded: Set<String> = []
+    @ObservationIgnored var met: Set<String> = []
+    /// Of the new look (ChatCardLight.swift): since when he is through with each answer, and how often some were folded.
+    @ObservationIgnored var since: [String: Date] = [:]
+    var folds = 0
+    @ObservationIgnored private let opened = AppClock.now()
+    @ObservationIgnored private var facts: (named: Set<String>, of: [OrgThread], switches: [Bool], sent: [String: [OrgThreadSent]], cards: [String: ChatCardFact])?
     /// What was handed out last: made again only from other facts or notes.
-    @ObservationIgnored private var made: (cards: TimelineCards, presses: Set<String>, picks: [String: ChatCardPick], acks: [String: OrgDecisionAcks.Stage])?
+    @ObservationIgnored private var made: (cards: TimelineCards, presses: Set<String>, picks: [String: ChatCardPick], acks: [String: OrgDecisionAcks.Stage], folds: Int)?
     @ObservationIgnored private var names = ChatCardNames()
 
     /// The cards for the threads the page's replies name. Read in the page's body, so a thread that changes
@@ -54,11 +58,13 @@ final class ChatCardsModel {
         var named = names.of(live: liveText)
         for m in messages { named.formUnion(names.of(m)) }
         let settings = ServerClientSettings.shared
-        let list = threads.threads ?? [], switches = [settings.acksByReply, settings.listsNoWords, OrgKeysBelow.inForce(settings.isOn)]
-        if facts == nil || facts?.named != named || facts?.of != list || facts?.switches != switches {
+        let light = settings.isOn(TimelineCards.lightExperiment)
+        let list = threads.threads ?? [], switches = [settings.acksByReply, settings.listsNoWords, OrgKeysBelow.inForce(settings.isOn), light]
+        let sent = light ? sending(named, in: list) : [:]
+        if facts == nil || facts?.named != named || facts?.of != list || facts?.switches != switches || facts?.sent != sent {
             made = nil
-            facts = (named, list, switches, Self.facts(named, in: list, byReply: settings.acksByReply, now: AppClock.now()))
-            for fact in Set(facts!.cards.values) where met.insert(fact.threadId).inserted {
+            facts = (named, list, switches, sent, Self.facts(named, in: list, byReply: settings.acksByReply, now: AppClock.now(), sent: light ? sent : nil))
+            for fact in Set(facts!.cards.values) where !light && met.insert(fact.threadId).inserted {
                 for a in fact.answers where (a.acknowledged || a.over != nil) && !a.wip { folded.insert(TimelineCards.foldKey(fact.threadId, a.key)) }
             }
         }
@@ -71,7 +77,7 @@ final class ChatCardsModel {
                 notes[TimelineCards.foldKey(f.threadId, a.key)] = KeptWrites.waitingWords
             }
         }
-        if let made, made.cards.notes == notes, made.presses == Set(presses.keys), made.picks == picks, made.acks == acks, made.cards.acksDecisions == takesAck { return made.cards }
+        if let made, made.cards.notes == notes, made.presses == Set(presses.keys), made.picks == picks, made.acks == acks, made.folds == folds, made.cards.acksDecisions == takesAck { return made.cards }
         var drawn = picks.isEmpty ? facts!.cards : facts!.cards.mapValues { f in picks[f.threadId].map { Self.picked($0.choice, on: f) } ?? f }
         var undoable = Set(presses.keys)
         // The question he acknowledged, here or on another page, reads so from his press on.
@@ -86,8 +92,10 @@ final class ChatCardsModel {
                 return f
             }
         }
-        let cards = TimelineCards(taskId: taskId, facts: drawn, folded: folded, notes: notes, undoable: undoable, acksDecisions: takesAck)
-        made = (cards, Set(presses.keys), picks, acks)
+        let since = light ? through(Set(drawn.values), notes: notes) : [:]
+        let cards = TimelineCards(taskId: taskId, facts: drawn, folded: folded, notes: notes, undoable: undoable, acksDecisions: takesAck,
+                                  light: light, since: since, opened: opened)
+        made = (cards, Set(presses.keys), picks, acks, folds)
         return cards
     }
 
@@ -102,40 +110,43 @@ final class ChatCardsModel {
     }
 
     /// What the chat needs of each thread named, under every id it goes by.
-    static func facts(_ named: Set<String>, in list: [OrgThread], byReply: Bool, now: Date) -> [String: ChatCardFact] {
+    /// `sent`: his words on their way, by thread, for the new look; nil: the old one.
+    static func facts(_ named: Set<String>, in list: [OrgThread], byReply: Bool, now: Date, sent: [String: [OrgThreadSent]]? = nil) -> [String: ChatCardFact] {
         guard !named.isEmpty else { return [:] }
         let shared = OrgThreadModel.sharedAnswers(list)
         var out: [String: ChatCardFact] = [:]
         for t in list {
             let ids = named.intersection([t.id] + (t.closed == nil ? t.was ?? [] : []))
             guard !ids.isEmpty else { continue }
-            let fact = fact(t, shared: shared, byReply: byReply, now: now)
+            let fact = fact(t, shared: shared, byReply: byReply, now: now, sent: sent.map { $0[t.id] ?? [] })
             // A thread that went into another stays on the list as a closed record: the one it went into answers.
             for id in ids where id != t.id || out[id] == nil { out[id] = fact }
         }
         return out
     }
 
-    static func fact(_ held: OrgThread, shared: Set<String>, byReply: Bool, now: Date) -> ChatCardFact {
+    static func fact(_ held: OrgThread, shared: Set<String>, byReply: Bool, now: Date, sent: [OrgThreadSent]? = nil) -> ChatCardFact {
         // The one question the Threads page's card asks now: another that waits, while its own is put aside.
-        let (t, asked) = OrgThreadItems.asking(held)
+        let (t, asked) = OrgThreadItems.asking(sent.map { OrgThreadSent.drawn(held, $0) } ?? held)
         let reads = OrgThreadReads(thread: t, shared: shared, now: now)
         let boxes = reads.boxes(byReply: byReply, sent: [])
         let below = OrgKeysBelow.inForce(ServerClientSettings.shared.isOn)
         let snoozed = t.snoozed.flatMap { WalnutTask.parseISO($0.until) }.map { $0 > now } ?? false
         let status = OrgKeysBelow.headStatus(served: t.status5?.thread, boxes: boxes, closed: reads.closed, snoozed: snoozed, cardKey: false,
                                              whole: t.status5?.boxes != nil)
+        let lighter = sent.map { ChatCardLighter(t, boxes: [boxes?.decision].compactMap { $0 } + (boxes?.open ?? []) + (boxes?.earlier ?? []), sent: $0) }
         func answer(_ b: OrgThreadBoxes.Box, earlier: Bool) -> ChatCardFact.Answer {
             let said = OrgKeysBelow.status(b, earlier: earlier, closed: reads.closed, served: t.status5?.boxes)
             let decides = b.kind == .decision && !reads.closed && !earlier
             let words = OrgThreadEntries.flat(b.text ?? ""), question = decides ? OrgThreadBoxes.ownQuestion(t.ask, title: t.title) : nil
-            return ChatCardFact.Answer(
+            let plain = ChatCardFact.Answer(
                 key: b.key, words: words, at: ChatCardFact.milliseconds(b.answer?.at ?? b.at),
                 answersHim: b.answer != nil, cut: b.cut, ackAt: decides || earlier ? nil : b.ack?.at,
                 // An older update that newer words took the place of was not read for that.
                 acknowledged: said == .acknowledged && !b.history && !decides && b.asksNoMore == nil, wip: b.wip, over: b.asksNoMore,
                 decides: decides, question: question,
                 choice: decides && reads.waitsOnHim ? .init(ask: Self.askKey(asked, t), words: words, question: question, options: reads.choices) : nil)
+            return lighter?.of(plain, b) ?? plain
         }
         return ChatCardFact(
             threadId: t.id, title: t.title,
@@ -156,7 +167,9 @@ final class ChatCardsModel {
         case .open(let threadId, let title):
             OrgNodeLink.shared.open(taskId: taskId, threadId: threadId, tab: .threads, title: title)
         case .acknowledge(let foot, let at): Task { await acknowledge(foot, at: at) }
-        case .undo(let foot): Task { await undo(foot) }
+        case .undo(let foot): Task { if foot.light?.snoozes != nil { await snooze(foot, until: nil) } else { await undo(foot) } }
+        case .snooze(let foot, let until): Task { await snooze(foot, until: until) }
+        case .fold(let keys): fold(keys)
         case .choose(let row, let option): choose(row, option)
         case .ackDecision(let foot): ackDecision(foot)
         case .saw(let foot):
@@ -178,7 +191,7 @@ final class ChatCardsModel {
     }
 
     /// The card says that his press on it is not saved yet, till it is (`KeptWrites`).
-    private func keptHere(_ card: String) -> () -> Void { { [weak self] in self?.notes[card] = KeptWrites.waitingWords } }
+    func keptHere(_ card: String) -> () -> Void { { [weak self] in self?.notes[card] = KeptWrites.waitingWords } }
 
     /// What a press on the question thread `threadId` asks now waits under (`OrgDecisionAcks`), and that question.
     private func ackKey(_ threadId: String) -> (key: String, ask: String)? {
@@ -457,23 +470,12 @@ final class ChatCardsModel {
     private func settles(_ outcome: OrgThreadsStore.FollowUpOutcome, _ aim: Aim, _ key: String) -> Bool {
         switch outcome {
         case .notSent(let words): refusals[aim.foot.draftKey] = words
-        case .taken: notes[key] = Self.sent
+        // In the new look his words stand on the card.
+        case .taken: notes[key] = aim.foot.light == nil ? Self.sent : nil
         case .queued: notes[key] = Self.queued
         case .elsewhere: break
         }
         return outcome.went
-    }
-
-    /// What a send from the card names, the web's `replyTargetOf`: the answer he touched. With none, the thread's
-    /// newest box and no reply of it, so nothing is read; on a thread that waits on his decision its summary, so
-    /// the words are never taken for the decision's answer. Nil: a plain follow up on the thread.
-    static func ref(_ t: OrgThread, _ aim: Aim, in list: [OrgThread]) -> OrgThreadBoxes.Ref? {
-        guard t.closed == nil else { return nil }
-        if let ref = aim.ref { return ref }
-        guard OrgThreadBoxes.takesBoxInput(t) else { return .init(re: "description", at: nil) }
-        let boxes = OrgThreadReads(thread: t, shared: OrgThreadModel.sharedAnswers(list), now: AppClock.now())
-            .boxes(byReply: ServerClientSettings.shared.acksByReply, sent: [])
-        return boxes?.open.last { OrgThreadBoxes.ref($0) != nil }.flatMap(OrgThreadBoxes.ref).map { .unread($0.re, card: aim.cardAt) }
     }
 
     // MARK: - While the page is open
@@ -487,19 +489,4 @@ final class ChatCardsModel {
     }
 
     func left() { threads.viewerLeft() }
-}
-
-/// The page's model, made with its first frame: the cards stand in the first rows it lays out.
-@MainActor
-final class ChatCardsHolder {
-    private var model: ChatCardsModel?
-
-    /// Nil with the choice off. Picked again, it is a new visit.
-    func model(taskId: String?, sessionId: String?) -> ChatCardsModel? {
-        guard let taskId, let sessionId else { model = nil; return nil }
-        if let model, model.taskId == taskId, model.sessionId == sessionId { return model }
-        let made = ChatCardsModel(taskId: taskId, sessionId: sessionId)
-        model = made
-        return made
-    }
 }

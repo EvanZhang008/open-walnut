@@ -5,6 +5,7 @@ import UIKit
 final class TimelineCardGround: UICollectionReusableView {
     static let kind = "threadCard"
     static let greyedKind = "threadCard.greyed"
+    static let lightKind = "threadCard.light"
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -12,14 +13,26 @@ final class TimelineCardGround: UICollectionReusableView {
         layer.cornerRadius = TimelineCardLook.corner
         layer.cornerCurve = .continuous
         backgroundColor = UIColor(OrgKeysBelowLook.card)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: TimelineCardGround, _) in view.paintEdge() }
     }
+
+    /// The new look's: a thin line on the page's own ground.
+    private var outlined = false {
+        didSet {
+            layer.cornerRadius = outlined ? TimelineCardLook.lightCorner : TimelineCardLook.corner
+            layer.borderWidth = outlined ? 1 : 0
+            paintEdge()
+        }
+    }
+    private func paintEdge() { layer.borderColor = outlined ? Theme.Chat.outlineColor.resolvedColor(with: traitCollection).cgColor : nil }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
     override func apply(_ attributes: UICollectionViewLayoutAttributes) {
         super.apply(attributes)
-        backgroundColor = attributes.representedElementKind == Self.greyedKind ? OrgLightLook.handled : UIColor(OrgKeysBelowLook.card)
+        outlined = attributes.representedElementKind == Self.lightKind
+        backgroundColor = outlined ? .systemBackground : attributes.representedElementKind == Self.greyedKind ? OrgLightLook.handled : UIColor(OrgKeysBelowLook.card)
     }
 }
 
@@ -33,6 +46,10 @@ struct TimelineCardRowView: View {
         switch row.part {
         case .head(let folds): head(folds: folds)
         case .line: line
+        case .name(let request, let waits): TimelineCardName(row: row, request: request, waits: waits, act: act)
+        case .said(let said): TimelineCardBubble(row: said, thread: row.threadId, onOpen: onFold)
+        case .end(let foot): TimelineCardFootView(foot: foot, act: act)
+        case .acks(let open): TimelineCardAcks(open: open, onToggle: onFold)
         case .foot(let foot): TimelineCardFootView(foot: foot, act: act)
         case .options(let row):
             OrgOptionButtons(choices: row.choice.options, answered: row.choice.word, picked: row.choice.picked,
@@ -113,7 +130,9 @@ struct TimelineCardFootView: View {
 
     var body: some View {
         Group {
-            if foot.takesWords {
+            if foot.light != nil {
+                TimelineCardLightFoot(foot: foot, act: act) { TimelineCardStand(foot: foot, edge: $0, act: act) }
+            } else if foot.takesWords {
                 OrgBoxFieldRow(writing: false) {
                     TimelineCardFootWords(foot: foot)
                 } stand: {

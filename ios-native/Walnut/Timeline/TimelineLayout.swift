@@ -16,6 +16,8 @@ final class TimelineLayout: UICollectionViewLayout {
     /// The thread card each row stands in ("On, as cards"): its rows are inset and stand on one ground.
     /// Empty when the timeline draws none, and then nothing here differs from before.
     var rowCards: [TimelineCardPlace?] = []
+    /// The rows of them with the red dot, in the new look.
+    var dots: Set<Int> = []
     var topInset: CGFloat = 12
     var bottomInset: CGFloat = 12
 
@@ -29,6 +31,8 @@ final class TimelineLayout: UICollectionViewLayout {
         super.init()
         register(TimelineCardGround.self, forDecorationViewOfKind: TimelineCardGround.kind)
         register(TimelineCardGround.self, forDecorationViewOfKind: TimelineCardGround.greyedKind)
+        register(TimelineCardGround.self, forDecorationViewOfKind: TimelineCardGround.lightKind)
+        register(TimelineCardDot.self, forDecorationViewOfKind: TimelineCardDot.kind)
     }
 
     @available(*, unavailable)
@@ -46,14 +50,17 @@ final class TimelineLayout: UICollectionViewLayout {
             guard let card = rowCards[i] else { continue }
             if let at = grounds.last, at.last == i - 1, rowCards[i - 1]?.id == card.id { grounds[grounds.count - 1].last = i } else { grounds.append((i, i, card.greyed)) }
         }
-        var y = topInset + (card(0) == nil ? 0 : TimelineCardLook.pad)
+        var y = topInset + pad(0)
         for (i, h) in rowHeights.enumerated() {
             yOffsets.append(y)
             y += h
             if i + 1 < rowHeights.count { y += gap(after: i) }
         }
-        contentHeight = y + bottomInset + (card(rowHeights.count - 1) == nil ? 0 : TimelineCardLook.pad)
+        contentHeight = y + bottomInset + pad(rowHeights.count - 1)
     }
+
+    /// The room of the card row `i` stands in above its first row and below its last; none for a row in no card.
+    private func pad(_ i: Int) -> CGFloat { card(i).map { $0.light == nil ? TimelineCardLook.pad : TimelineCardLook.lightPad } ?? 0 }
 
     /// The space between row `i` and the next.
     func gap(after i: Int) -> CGFloat {
@@ -62,12 +69,14 @@ final class TimelineLayout: UICollectionViewLayout {
         guard !rowCards.isEmpty else { return plain }
         let above = card(i), below = card(i + 1)
         if let above, above.id == below?.id { return TimelineCardLook.gap }
-        return plain + (above == nil ? 0 : TimelineCardLook.pad) + (below == nil ? 0 : TimelineCardLook.pad)
+        return plain + pad(i) + pad(i + 1)
     }
 
     /// A row's place across: the page's width, or its card's.
     private func column(_ i: Int) -> (x: CGFloat, width: CGFloat) {
-        card(i) == nil ? (0, width) : (TimelineCardLook.inset, TimelineCardLook.width(width))
+        guard let card = card(i) else { return (0, width) }
+        return card.light == nil ? (TimelineCardLook.inset, TimelineCardLook.width(width))
+            : (TimelineCardLook.lightInset + TimelineCardLook.lightLead, TimelineCardLook.lightWidth(width))
     }
 
     /// Where row `i` is drawn (nil out of range), in content coordinates.
@@ -79,18 +88,32 @@ final class TimelineLayout: UICollectionViewLayout {
 
     private func groundAttributes(_ g: (first: Int, last: Int, greyed: Bool)) -> UICollectionViewLayoutAttributes? {
         guard g.last < yOffsets.count else { return nil }
-        let attrs = UICollectionViewLayoutAttributes(forDecorationViewOfKind: g.greyed ? TimelineCardGround.greyedKind : TimelineCardGround.kind,
-                                                     with: IndexPath(item: g.first, section: 0))
-        let top = yOffsets[g.first] - TimelineCardLook.pad
-        attrs.frame = CGRect(x: TimelineCardLook.inset, y: top, width: TimelineCardLook.width(width),
-                             height: yOffsets[g.last] + rowHeights[g.last] + TimelineCardLook.pad - top)
+        let attrs = UICollectionViewLayoutAttributes(forDecorationViewOfKind: groundKind(g), with: IndexPath(item: g.first, section: 0))
+        let top = yOffsets[g.first] - pad(g.first), light = card(g.first)?.light != nil
+        attrs.frame = CGRect(x: light ? TimelineCardLook.lightInset : TimelineCardLook.inset, y: top,
+                             width: light ? TimelineCardLook.lightWidth(width) + TimelineCardLook.lightLead : TimelineCardLook.width(width),
+                             height: yOffsets[g.last] + rowHeights[g.last] + pad(g.last) - top)
         attrs.zIndex = -1
         return attrs
     }
 
     override func layoutAttributesForDecorationView(ofKind kind: String, at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
-        grounds.first { $0.first == indexPath.item && kind == ($0.greyed ? TimelineCardGround.greyedKind : TimelineCardGround.kind) }
-            .flatMap(groundAttributes)
+        if kind == TimelineCardDot.kind { return dotAttributes(indexPath.item) }
+        return grounds.first { $0.first == indexPath.item && kind == groundKind($0) }.flatMap(groundAttributes)
+    }
+
+    private func groundKind(_ g: (first: Int, last: Int, greyed: Bool)) -> String {
+        card(g.first)?.light != nil ? TimelineCardGround.lightKind : g.greyed ? TimelineCardGround.greyedKind : TimelineCardGround.kind
+    }
+
+    /// Left of the first line of row `i`.
+    private func dotAttributes(_ i: Int) -> UICollectionViewLayoutAttributes? {
+        guard dots.contains(i), i < yOffsets.count, card(i)?.light != nil else { return nil }
+        let attrs = UICollectionViewLayoutAttributes(forDecorationViewOfKind: TimelineCardDot.kind, with: IndexPath(item: i, section: 0))
+        let size = TimelineCardLook.dot, line = UIFont.preferredFont(forTextStyle: .body, compatibleWith: collectionView?.traitCollection).lineHeight
+        attrs.frame = CGRect(x: column(i).x + TimelineMetrics.hMargin - TimelineCardLook.dotOut,
+                             y: yOffsets[i] + TimelineMetrics.textVPad + (line - size) / 2, width: size, height: size)
+        return attrs
     }
 
     override var collectionViewContentSize: CGSize {
@@ -103,7 +126,7 @@ final class TimelineLayout: UICollectionViewLayout {
         let attrs = UICollectionViewLayoutAttributes(forCellWith: indexPath)
         let across = column(i)
         attrs.frame = CGRect(x: across.x, y: yOffsets[i], width: across.width, height: rowHeights[i])
-        if card(i)?.greyed == true { attrs.alpha = TimelineCardLook.greyedAlpha }
+        if let card = card(i), card.greyed { attrs.alpha = card.light == nil ? TimelineCardLook.greyedAlpha : TimelineCardLook.lightGreyed }
         return attrs
     }
 
@@ -122,6 +145,7 @@ final class TimelineLayout: UICollectionViewLayout {
             if let attrs = layoutAttributesForItem(at: IndexPath(item: i, section: 0)) {
                 out.append(attrs)
             }
+            if let dot = dotAttributes(i) { out.append(dot) }
             i += 1
         }
         for g in grounds { if let attrs = groundAttributes(g), attrs.frame.intersects(rect) { out.append(attrs) } }

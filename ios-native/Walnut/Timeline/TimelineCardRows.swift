@@ -32,6 +32,11 @@ extension TimelineRowBuilder {
                 let id = "\(namespace)#card\(i)"
                 let answer = fact.part(words: words, at: message.createdAt)
                 let key = TimelineCards.foldKey(fact.threadId, answer?.key)
+                if cards.light {
+                    rows += lightCard(id, fact: fact, answer: answer, words: words, message: message, closed: closed, note: cards.notes[key], namespace: namespace,
+                                      from: &next, width: width, expanded: expandedRowIDs)
+                    continue
+                }
                 let folds = (answer?.acknowledged == true || answer?.over != nil) && cards.folded.contains(key)
                 if folds, !expandedRowIDs.contains(id) {
                     rows.append(foldedRow(id: id, fact: fact, word: answer?.over ?? OrgStatusWords.acknowledged, width: width))
@@ -76,7 +81,9 @@ extension TimelineRowBuilder {
             case .words(let t): (t, nil)
             case .card(let thread, let t, _): (t, cards.facts[thread])
             }
-            let at = fact == nil ? width : inner
+            let at = fact == nil ? width : cards.light ? TimelineCardLook.lightWidth(width) : inner
+            fillsText = cards.light && fact != nil
+            defer { fillsText = false }
             let built: [TimelineRow]
             if last {
                 let shown = TimelineTurnMarker.stripLive(text, listHidden: listHidden)
@@ -91,8 +98,9 @@ extension TimelineRowBuilder {
             }
             next += built.count
             guard let fact else { rows += built; continue }
-            let place = TimelineCardPlace(id: "\(namespace)#card\(i)", greyed: false)
-            rows.append(headRow(place, fact: fact, answer: nil, folds: false, width: width))
+            let id = "\(namespace)#card\(i)"
+            let place = TimelineCardPlace(id: id, greyed: false, light: cards.light ? .init(key: "", done: false, since: nil, waits: false) : nil)
+            rows.append(cards.light ? lightHead(place, fact: fact, answer: nil, width: width) : headRow(place, fact: fact, answer: nil, folds: false, width: width))
             rows += built.map { $0.inCard(place) }
         }
         livePieces = kept
@@ -100,7 +108,7 @@ extension TimelineRowBuilder {
     }
 
     /// The chat's own rows for some of a reply's words, numbered on from the ones before them.
-    private func wordRows(_ text: String, width: CGFloat, namespace: String, from index: Int,
+    func wordRows(_ text: String, width: CGFloat, namespace: String, from index: Int,
                           cache: MarkdownParser.CacheMode = .shared, revision: Int = 0) -> [TimelineRow] {
         guard !text.isEmpty else { return [] }
         return assistantRows(ChatMessage(id: namespace, role: "assistant", text: text, createdAt: "", kind: nil),
@@ -138,6 +146,15 @@ extension TimelineRowBuilder {
 
     private func footRow(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, message: ChatMessage, words: String,
                          note: String?) -> TimelineRow {
+        let foot = foot(place, fact: fact, answer: answer, message: message, words: words, note: note)
+        return TimelineRow(id: "\(place.id)foot", revision: 0,
+                           content: .threadCard(TimelineCardRow(part: .foot(foot), threadId: fact.threadId, title: fact.title, word: "")),
+                           height: TimelineCardLook.footHeight(foot), card: place)
+    }
+
+    /// What the last row of a card says and does.
+    func foot(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, message: ChatMessage, words: String,
+              note: String?) -> TimelineCardFoot {
         let keys = cards ?? TimelineCards()
         // Till he answered it: from then his words are a reply like any other, never a second answer.
         let asks = answer?.decides == true && answer?.choice?.word == nil ? answer?.choice : nil
@@ -149,16 +166,13 @@ extension TimelineRowBuilder {
             : (answer?.choice?.word == nil ? answer?.ackAt : nil).map { .acknowledge(at: $0) } ?? (undoable ? .undo : .none)
         // Said once on a card, at its head where that says it.
         let works = answer?.wip == true && Self.word(fact, answer).word != OrgStatusWords.wip
-        let foot = TimelineCardFoot(
+        return TimelineCardFoot(
             card: place.id, threadId: fact.threadId, title: fact.title, answer: answer?.key,
             line: note ?? ([Self.clock(message.createdAt)] + (works ? [OrgStatusWords.wip] : [])).filter { !$0.isEmpty }.joined(separator: " \u{00B7} "), draftKey: keys.draftKey(fact.threadId, answer?.key),
             cardKey: keys.draftKey(fact.threadId, nil), said: TimelineCardFoot.said(words),
             rowAt: ChatCardPieces.isSaved(message) ? message.createdAt : nil, asks: asks, key: key, takesWords: takesWords,
             stacked: OrgThreadCardLayout.actionsStack(Self.typeSize(TimelineTextStyler.adoptedCategory)),
             keepsKeyRoom: keys.acksDecisions && answer?.choice != nil)
-        return TimelineRow(id: "\(place.id)foot", revision: 0,
-                           content: .threadCard(TimelineCardRow(part: .foot(foot), threadId: fact.threadId, title: fact.title, word: "")),
-                           height: TimelineCardLook.footHeight(foot), card: place)
     }
 
     /// A decision's options (`OrgOptionButtons`), each as tall as its words make it.
@@ -187,7 +201,7 @@ extension TimelineRowBuilder {
     }
 
     /// When a card's words were written: the time today, with its day before.
-    private static func clock(_ at: String) -> String {
+    static func clock(_ at: String) -> String {
         guard let date = WalnutTask.parseISO(at) else { return "" }
         let time = date.formatted(date: .omitted, time: .shortened)
         return Calendar.current.isDateInToday(date) ? time : "\(date.formatted(.dateTime.month(.abbreviated).day())), \(time)"
