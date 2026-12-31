@@ -718,6 +718,7 @@ describe('every free-form map in the Config type is accounted for', () => {
     host_engines: 'a replica copy only: keyed by host name; each value is a typed EngineProviderEntry (env_key names a variable, never a key; a provider that held a credential is copied as withheld)',
     organize_prompts: 'keyed by Organize action id (compact, close, merge, stale); each value is the prompt he wrote for that action in Settings, when and who saved it (src/core/org/organize/prompts.ts): words for a model, never a key',
     session_limits: 'numbers',
+    shared_hosts: 'keyed by host key; each value is true or false (src/core/hosts/shared-host.ts)',
     placement_weights: 'a placement weight (0 to 100) per host alias (src/core/hosts/placement.ts)',
     plugin_ai: 'keyed by plugin id; each value is an on/off switch and a monthly budget',
     plugin_jobs: 'keyed by plugin id; each value names the machine its jobs run on',

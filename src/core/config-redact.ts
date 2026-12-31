@@ -63,7 +63,7 @@ const DROPPED_FIELDS_BY_PARENT: Record<string, Set<string>> = {
  * (tests/core/replication/config-allowlist.test.ts walks the allowlist).
  */
 const NAME_KEYED_MAPS: readonly (readonly string[])[] = [
-  'plugins', 'providers', 'engines', 'hosts', 'host_engines', 'session_limits', 'placement_weights',
+  'plugins', 'providers', 'engines', 'hosts', 'host_engines', 'session_limits', 'shared_hosts', 'placement_weights',
   'tag_display', 'tag_links', 'link_tags', 'hooks.overrides', 'external_session_import.excluded_cwds',
   'experimental', 'experimental_on', 'stt_corrections', 'ui.shortcuts', 'ui.shortcuts.*',
 ].map((p) => p.split('.'))

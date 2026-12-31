@@ -1684,10 +1684,9 @@ export interface SyncHold {
    *  person sends it. `private`: its maker said so (AddTaskInput private_asked), not a launch's default;
    *  the companion writes it so the primary keeps the hold in a project that syncs nowhere too. */
   asked?: 'unknown' | 'private';
-  /** Local was its create's plain choice (a launch's default, the Local pick), and nobody said the
-   *  task is private: only this and `via: 'project'` mean "just stays here", every other hold reads
-   *  as private. Dropped by any later decision. Absent on holds an older Walnut wrote, whose record
-   *  cannot tell the two apart, so they read as private. */
+  /** Local was its create's plain choice (a launch's default, the Local pick), not a decision about its
+   *  text. Dropped by any later decision. Absent on holds an older Walnut wrote. A hold is about
+   *  syncing out, whatever made it. */
   at_birth?: true;
   /** Taken from its parent, which was kept local, not decided for this task: it lasts only while
    *  the parent is kept local, then the task is judged on its own (hold-tending.ts). Absent on
@@ -2187,6 +2186,9 @@ export interface Config {
    *  Other keys = host aliases from config.hosts (e.g. 'box-one', 'box-two').
    *  Default: local=7, remote hosts=20. */
   session_limits?: Record<string, number>;
+  /** Machines other people use too, by host key: `true` marks one (core/hosts/shared-host.ts). A task kept
+   *  local is not moved there without the user's words, and its text stays off that machine's copies. */
+  shared_hosts?: Record<string, boolean>;
   /** How much placement by load prefers each host when the default one is over a cap
    *  (core/hosts/placement.ts), in four steps: 100 prefer, 50 normal (the default),
    *  25 less often, 0 never (as `hosts[x].place: false`). Keys: 'local' (this Mac) or a

@@ -17,6 +17,7 @@ import { localHostLabel } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import type { Config } from '@open-walnut/core';
 import { apiGet, apiPut } from '@/api/client';
+import { updateConfigKeys } from '@/api/config';
 import { allowExecGrant, fetchExecGrants, revokeExecGrant, setExecHostClosed, type ExecDenied, type ExecGrant } from '@/api/host-exec';
 import { deleteSecret, fetchSecrets, saveSecret, type FleetSecret, type SecretChange } from '@/api/secrets';
 import { log } from '@/utils/log';
@@ -72,11 +73,20 @@ export interface SessionLimits {
   set: (update: (prev: Record<string, string | number>) => Record<string, string | number>) => void;
 }
 
+export interface SharedHosts {
+  /** Whether other people use this machine too (config.shared_hosts). */
+  on: (host: string) => boolean;
+  set: (host: string, on: boolean) => Promise<void>;
+  busy: string | null;
+  error: { host: string; text: string } | null;
+}
+
 export interface HostSettings {
   servers: HostServers;
   exec: ExecGrants;
   secrets: Secrets;
   limits: SessionLimits;
+  shared: SharedHosts;
   /** Each host's name as the list shows it (This Mac for `__local__`). */
   label: (host: string) => string;
 }
@@ -275,22 +285,47 @@ function useSecretsData(): Secrets {
   return { state, load, save, remove, busy, setBusy };
 }
 
-export function HostSettingsProvider({ hosts, labels, limits, onLimits, children }: {
+/** One switch per host, each written alone. A flip shows at once and goes back, with why, when the save is refused. */
+function useShared(saved: Config['shared_hosts']): SharedHosts {
+  const [flipped, setFlipped] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<SharedHosts['error']>(null);
+  // A read of the settings is the truth again.
+  useEffect(() => setFlipped({}), [saved]);
+  const set = useCallback(async (host: string, on: boolean) => {
+    setBusy(host);
+    setError(null);
+    setFlipped((prev) => ({ ...prev, [host]: on }));
+    try {
+      await updateConfigKeys('shared_hosts', { [host]: on || undefined });
+    } catch (err) {
+      setFlipped((prev) => ({ ...prev, [host]: !on }));
+      setError({ host, text: `Could not change it: ${err instanceof Error ? err.message : String(err)}` });
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+  return useMemo(() => ({ on: (host: string) => flipped[host] ?? saved?.[host] === true, set, busy, error }), [flipped, saved, set, busy, error]);
+}
+
+export function HostSettingsProvider({ hosts, labels, limits, onLimits, sharedHosts, children }: {
   hosts: Config['hosts'];
   labels: Record<string, string>;
   limits: SessionLimits['values'];
   onLimits: SessionLimits['set'];
+  sharedHosts?: Config['shared_hosts'];
   children: ReactNode;
 }) {
   const servers = useServers(hosts);
   const exec = useExec();
   const secrets = useSecretsData();
+  const shared = useShared(sharedHosts);
   const labelsKey = JSON.stringify(labels);
   const platform = useServerPlatform();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const label = useCallback((host: string) => (host === '__local__' || host === 'local' ? localHostLabel() : labels[host] || host), [labelsKey, platform]);
   const limitsValue = useMemo(() => ({ values: limits, set: onLimits }), [limits, onLimits]);
-  const value = useMemo(() => ({ servers, exec, secrets, limits: limitsValue, label }), [servers, exec, secrets, limitsValue, label]);
+  const value = useMemo(() => ({ servers, exec, secrets, limits: limitsValue, shared, label }), [servers, exec, secrets, limitsValue, shared, label]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

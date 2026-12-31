@@ -1,7 +1,7 @@
 /**
  * Which holds a project-level change may clear (2026-11-21, the lead: a project made local only
  * stops syncing to the outside service; it never lifts a task's own `private` or `chosen` hold,
- * which also keeps the task off every host's copies, replication/host-private.ts).
+ * which only a person, or a check that passes it, takes off).
  *
  * A hold is the task's own (any state: the user's words or the model found it private, the
  * model could not judge it, a person or an agent chose Local, the model is judging it) unless a
@@ -51,8 +51,8 @@ export function asChecking(hold: SyncHold): SyncHold {
   };
 }
 
-/** Whether the task only stays local (its project's step, or the plain Local pick at its create) and
- *  nobody called it private. Every other hold reads as private, an older Walnut's included. */
+/** Whether the hold came with the task's place (its project's step, or the plain Local pick at its create), not from
+ *  a decision about this task. A hold is about syncing out, whatever made it. */
 export function onlyStaysLocal(hold: Pick<SyncHold, 'via' | 'reason' | 'at_birth'>): boolean {
   return hold.at_birth === true || projectOwnsHold(hold);
 }

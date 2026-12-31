@@ -99,6 +99,7 @@ const ALLOW: Record<string, AllowSpec> = {
   // Copy-only (derived from session.codex_default_mode, only where it is set), a row of its own for the same reason.
   codex_default_mode: true,
   session_limits: { '*': true },
+  shared_hosts: { '*': true },
   session: {
     cron_policy: true, output_mode: true, acp_walnut_mcp: true, acp_walnut_tools: true, idle_timeout_minutes: true, max_idle: true,
     permission_prompt: true, auto_approve_bypass: true, enabled_modes: true, stream_partial_messages: true, premount_walnut_mcp: true,

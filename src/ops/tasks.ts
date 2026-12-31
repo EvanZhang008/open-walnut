@@ -713,7 +713,7 @@ defineOp({
     director: z.enum(['yes', 'no']).optional().describe(`${DIRECTOR_DESCRIPTION}; omit for auto`),
     pure_leader: z.boolean().optional().describe(PURE_LEADER_DESCRIPTION),
     role: z.enum(TASK_ROLES).optional().describe('reviewer: this subtask reviews your work (it is asked for a score, and is not counted as work you lead)'),
-    local: z.boolean().optional().describe('true makes the task private, in any project: kept out of outside services, and an agent moves it to a new host only with the user\'s words (a private matter: the user\'s own promotion or performance, feedback on a colleague, pay, health, immigration, money, family, a job search, a personal side project). Default: the project\'s service, after Walnut checks it is not private'),
+    local: z.boolean().optional().describe('true makes the task private, in any project: kept out of outside services, and an agent moves it to a machine other people use too only with the user\'s words (a private matter, one of those task_make_local names). Default: the project\'s service, after Walnut checks it is not private'),
     pinned: z.boolean().optional().describe('Join the pinned board. Default: your task\'s (from inside a task), otherwise true. false keeps the task off the board'),
     // Exact ids only — this rides straight to the server, which validates
     // against the registry. Label tolerance lives in the agent tool.

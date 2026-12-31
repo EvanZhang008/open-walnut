@@ -62,6 +62,8 @@ export const CONFIG_SECTION_WRITE: { readonly [K in keyof Required<Config>]: Con
   plugin_jobs: 'replace',
   hosts: 'replace',
   session_limits: 'replace',
+  // One switch per host, written alone: a write names only the host it flips.
+  shared_hosts: 'merge',
   placement_weights: 'replace',
   tag_display: 'replace',
   tag_links: 'replace',

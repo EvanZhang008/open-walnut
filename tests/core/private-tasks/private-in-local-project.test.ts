@@ -15,11 +15,12 @@ import {
 } from '../../../src/core/task-manager.js';
 import { applyTaskOp } from '../../../src/core/task-outbox.js';
 import { createForkSiblingTask } from '../../../src/core/sessions/session-controls.js';
-import { privateFirstTime } from '../../../src/core/transfer/private-consent.js';
+import { newOnSharedHost } from '../../../src/core/transfer/private-consent.js';
 import { keptFromHosts } from '../../../src/core/replication/host-private.js';
 import { keptFromProviders } from '../../../src/core/private-tasks/visibility.js';
 import { keptFromAgents } from '../../../src/core/private-tasks/agents-kept.js';
 import { listTasks } from '../../../src/core/task-manager.js';
+import { updateConfig } from '../../../src/core/config-manager.js';
 import { settleSyncGates } from '../../../src/core/private-tasks/sync-gate.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { registry } from '../../../src/core/integration-registry.js';
@@ -85,7 +86,9 @@ describe('a private task carries its mark in every project', () => {
         const task = await getTask((await make(project)).id);
         expect(task.source).toBe('local');
         expect(task.sync_hold).toMatchObject({ state: 'chosen', target });
-        expect(await privateFirstTime(task, 'devbox')).toBe(true);
+        expect(await newOnSharedHost(task, 'devbox')).toBe(false);
+        await updateConfig({ shared_hosts: { 'shared-box': true } });
+        expect(await newOnSharedHost(task, 'shared-box')).toBe(true);
         expect(keptFromHosts(task)).toBe(true);
         expect(keptFromProviders(task, await getStoreProjects())).toBe(true);
         // Kept from other agents too: a task its maker called private is never one that only stays local (agents-kept.ts).
@@ -98,6 +101,7 @@ describe('a private task carries its mark in every project', () => {
   }
 
   it('a task merely made where nothing syncs has no mark: a default Local, a plain create, and one from the companion', async () => {
+    await updateConfig({ shared_hosts: { 'shared-box': true } });
     for (const project of LOCAL_PLACES) {
       const made = [
         (await addTask({ title: 'A launch', project, source: 'local' } as never)).task,
@@ -107,7 +111,7 @@ describe('a private task carries its mark in every project', () => {
       for (const t of made) {
         const task = await getTask(t.id);
         expect(task.sync_hold, `${project}: ${task.title}`).toBeUndefined();
-        expect(await privateFirstTime(task, 'devbox')).toBe(false);
+        expect(await newOnSharedHost(task, 'shared-box')).toBe(false);
         expect(keptFromHosts(task)).toBe(false);
         expect(keptFromAgents(task, new Map())).toBe(false);
       }

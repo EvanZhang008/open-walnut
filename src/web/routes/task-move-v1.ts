@@ -35,7 +35,7 @@ import { log } from '../../logging/index.js'
 import { endOfFailure, tellSwitchAsker, type SwitchEnd } from '../../core/sessions/switch-asker.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
-import { PRIVATE_NEEDS_OK, PRIVATE_WORDS, privateFirstTime, refusePrivateMove } from '../../core/transfer/private-consent.js'
+import { PRIVATE_NEEDS_OK, PRIVATE_WORDS, newOnSharedHost, refusePrivateMove } from '../../core/transfer/private-consent.js'
 import { FINISHED } from '../../core/sessions/team-move.js'
 import { callerSid, sendSwitchError, switchWithin } from './session-switch-route.js'
 
@@ -120,7 +120,7 @@ async function planTeam(root: Task, host: string, privateOk: ReadonlySet<string>
     if (!s && !isFinished(t) && t.start_host?.host === host && !t.start_move) { plan.here.push(t); continue }
     if (s && normalizeHost(s.host) === host) { if (!isFinished(t)) plan.here.push(t); continue }
     if (isFinished(t)) { if (s) stays('finished, so it stays where it ran; move it by its own id if you need it there', FINISHED) }
-    else if (!privateOk.has(t.id) && await privateFirstTime(t, host)) stays(PRIVATE_WORDS, PRIVATE_NEEDS_OK)
+    else if (!privateOk.has(t.id) && await newOnSharedHost(t, host)) stays(PRIVATE_WORDS, PRIVATE_NEEDS_OK)
     else if (s) plan.move.push(t)
     else plan.place.push(t)
   }
@@ -174,10 +174,10 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
         : { fromHost: (await placeNow(task)).host, running: [] }) })
       return
     }
-    // Only a person confirms a private task (private-consent.ts); an agent that moves one quotes the user's words for it, checked in the record.
+    // Only a person confirms a task kept local going to a machine other people use (private-consent.ts); an agent that moves one quotes the user's words for it, checked in the record.
     const byAgent = !!callerSid(req) || !!callerUnprovenOf(req)
     if (byAgent && body.private_ok !== undefined) {
-      res.status(403).json({ error: 'private_ok is the user\'s own word: only they confirm that a private task goes to a new host', code: 'private_ok_person_only' }); return
+      res.status(403).json({ error: 'private_ok is the user\'s own word: only they confirm that a task kept local goes to a machine other people use', code: 'private_ok_person_only' }); return
     }
     const refusal = byAgent ? await refusePrivateMove(task, host, body.user_request) : null
     if (refusal) { res.status(403).json({ error: refusal, code: PRIVATE_NEEDS_OK }); return }

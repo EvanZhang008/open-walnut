@@ -54,6 +54,7 @@ export const REGISTRY: Record<string, { check: string; optional?: true }> = {
   'Hosts/button.hc-other': { check: 'shows and hides the other commands' },
   'Hosts/button#rh-readiness-recheck': { check: 'Checking..., then Check again; the server checked once' },
   'Hosts/button.hft-details': { check: 'shows and hides the failure details' },
+  'Hosts/switch#rh-host-shared-switch-<host>': { check: 'This host: marks a machine other people use too, and takes the mark off' },
   'Hosts/switch#rh-host-exec-switch-<host>': { check: 'This host: flips and saves the host closed (it says Off), then open' },
   'Hosts/button:Revoke <task> on <host>': { check: 'This host: revokes (routed); the grant goes' },
   'Hosts/button:Allow <task> on <host>': { check: 'This host: allows (routed); it becomes a grant' },

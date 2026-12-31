@@ -128,6 +128,7 @@ function DetailsBody({ alias, name, card, now, linked, kind, rowProblem, system,
             // keyed by host; review: the old list offered it, this part did not).
             limitKey={local ? 'local' : alias}
             server={kind === 'ssh' || kind === 'net'}
+            shareable={kind === 'ssh' || kind === 'net'}
             secrets={kind !== 'fleet'}
           />
         )}

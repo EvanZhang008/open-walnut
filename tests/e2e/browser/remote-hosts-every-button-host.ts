@@ -80,6 +80,17 @@ export async function checkAlphaThisHost(ctx: StepCtx, details: Locator): Promis
   await limit.fill('3')
   expect(await limits(3)).toEqual({ devbox: 3 })
 
+  // Other people use it too: each flip writes this host's key alone.
+  const shared = part.getByRole('switch', { name: 'Other people use Alpha box' })
+  const configPuts = routes.callsTo('PUT', '/api/config').length
+  await shared.click()
+  await expect(shared).toHaveAttribute('aria-checked', 'true')
+  expect((await routes.nth('PUT', '/api/config', configPuts + 1)).body).toEqual({ shared_hosts: { devbox: true } })
+  await shared.click()
+  await expect(shared).toHaveAttribute('aria-checked', 'false')
+  expect((await routes.nth('PUT', '/api/config', configPuts + 2)).body).toEqual({ shared_hosts: { devbox: null } })
+  ran('Hosts/switch#rh-host-shared-switch-<host>')
+
   // Tasks on other hosts may use it: only Off explains itself. The first flip is pressed while
   // the row above loses a line (the press still flips it).
   const exec = part.getByTestId('rh-host-exec')

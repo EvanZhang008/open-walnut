@@ -104,9 +104,11 @@ vi.mock('../../../src/core/agents/host-engines.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/agents/host-engines.js')>()),
   hostEngineAvailability: async (_h: unknown, engine: string) => (engine === 'claude' && W.claudeVersion ? { installed: true, version: W.claudeVersion, reason: null } : null),
 }));
+/** The machines other people use too, as the settings mark them. */
+const S = vi.hoisted(() => ({ shared: {} as Record<string, boolean> }));
 vi.mock('../../../src/core/config-manager.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/config-manager.js')>();
-  return { ...real, getConfig: async () => ({ ...(await real.getConfig()), hosts: { cloud: { hostname: 'cloud', enabled: true } }, experimental: { ...W.experimental } }) };
+  return { ...real, getConfig: async () => ({ ...(await real.getConfig()), hosts: { cloud: { hostname: 'cloud', enabled: true } }, shared_hosts: { ...S.shared }, experimental: { ...W.experimental } }) };
 });
 vi.mock('../../../src/core/sessions/task-dir-place.js', () => ({
   taskDirForHost: async (taskId: string, host?: string | null) => `${W.homes[host && host !== 'local' ? host : '__local__']}/tasks/${taskId}`,
@@ -4675,6 +4677,9 @@ describe('the work left on a host that could not be reached', () => {
 
 describe('a team move shows where each task stands (Task.team_move)', () => {
   let teamN = 0;
+  // The host of these moves is one other people use too; the test below says what holds on one that is not.
+  beforeEach(() => { S.shared = { cloud: true }; });
+  afterEach(() => { S.shared = {}; });
   /** A lead with work on this Mac, a member with a session, one not started, one finished, one private. */
   async function team() {
     const { followTeamMoves } = await import('../../../src/core/sessions/team-move.js');
@@ -4743,6 +4748,15 @@ describe('a team move shows where each task stands (Task.team_move)', () => {
     const agent = { 'x-walnut-caller-sid': 'mac-sid' };
     expect(await postMove(task.id, { host: 'cloud' }, agent)).toMatchObject({ status: 403, body: { code: 'private_needs_ok' } });
     expect((await postMove(task.id, { host: 'cloud' })).body).toMatchObject({ state: 'done' });
+  }, 180_000);
+
+  it("a private task goes to the user's own machine like any other: an agent needs no words, and a team takes it along", async () => {
+    S.shared = {};
+    const t = await team();
+    expect((await postMove(t.lead, { host: 'cloud', team: true }, { 'x-walnut-caller-sid': 'mac-sid' })).body).toMatchObject({ state: 'done' });
+    await vi.waitFor(async () => expect((await statesOf(t.lead)).Private).toBe('there'), { timeout: loadScaled(60_000) });
+    // The mark stays: only syncing out asks for the user's words.
+    expect((await getTask(t.priv)).sync_hold).toMatchObject({ state: 'private' });
   }, 180_000);
 
   it('an agent moves a private task on one whole message the user wrote about it, and on nothing less', async () => {

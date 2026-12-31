@@ -291,7 +291,7 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
 
   const empty = hosts.length === 0 && machines.length === 0 && !local && !network.invite && !network.inviteError && !network.making;
   return (
-    <HostSettingsProvider hosts={config.hosts} labels={hostLabels} limits={editor.sessionLimits} onLimits={editor.setSessionLimits}>
+    <HostSettingsProvider hosts={config.hosts} labels={hostLabels} limits={editor.sessionLimits} onLimits={editor.setSessionLimits} sharedHosts={config.shared_hosts}>
       <LeaderHostsProvider labels={hostLabels} closeDetails={() => setDetails(null)}>
       <SectionCard
         id="remote-hosts"

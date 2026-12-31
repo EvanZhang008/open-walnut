@@ -29,6 +29,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Config } from '@open-walnut/core';
 import { COMPANION_ALIAS } from '@open-walnut/companion-keep';
 import { useSettingsAutoSave } from '../inputs/useSettingsAutoSave';
+import { updateConfigKeys } from '@/api/config';
 import { answerFoundHost } from '@/api/hosts';
 import { useExperimental } from '@/hooks/useExperimental';
 import { seedHostStatus } from '@/hooks/useHostStatus';
@@ -266,6 +267,9 @@ export function useSshHostEditor({ config, onSave, netAliases }: {
     sentHosts.current = [...sentHosts.current, JSON.stringify(normalizeHosts(sent))].slice(-ECHOES_KEPT);
     sentLimits.current = [...sentLimits.current, limitsSent].slice(-ECHOES_KEPT);
     try {
+      // A renamed host stays marked as one other people use (config.shared_hosts is keyed by alias).
+      const renamed = hosts.filter((h) => h.savedAlias && h.savedAlias !== h.alias && Object.hasOwn(sent, h.alias) && config.shared_hosts?.[h.savedAlias] === true);
+      if (renamed.length) await updateConfigKeys('shared_hosts', Object.fromEntries(renamed.flatMap((h) => [[h.savedAlias!, undefined], [h.alias, true]])));
       await onSave({ hosts: sent, session_limits: limits });
     } catch (err) {
       // A new host whose save failed is a draft again, with the reason on its row; its dial waits.

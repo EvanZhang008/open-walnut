@@ -50,10 +50,10 @@ export async function transferInTask(req: TransferRequest, transferId = `xf-${ra
     try { await capStartMode(req.callerSid, req.permissionMode, { unproven: req.callerUnproven }); }
     catch (err) { throw new TransferError(err instanceof Error ? err.message : String(err), 403, 'mode_above_caller'); }
   }
-  // A private task's first time on a host needs the user's word (private-consent.ts): task_move takes it.
+  // A task kept local goes to a machine other people use only on the user's word (private-consent.ts): task_move takes it.
   if ((req.callerSid || req.callerUnproven) && plan.changesHost) {
-    const { PRIVATE_NEEDS_OK, privateFirstTime } = await import('./private-consent.js');
-    if (await privateFirstTime(task, plan.target.host)) throw new TransferError('This task is private and never ran on that host: move it with task_move and the user\'s words for it in user_request', 403, PRIVATE_NEEDS_OK);
+    const { PRIVATE_NEEDS_OK, newOnSharedHost } = await import('./private-consent.js');
+    if (await newOnSharedHost(task, plan.target.host)) throw new TransferError('This task is kept local and other people use that machine too: move it with task_move and the user\'s words for it in user_request', 403, PRIVATE_NEEDS_OK);
   }
   const cwd = plan.target.cwd === 'auto' ? undefined : plan.target.cwd;
   const newFolder = !!cwd && cwd !== plan.source.cwd;

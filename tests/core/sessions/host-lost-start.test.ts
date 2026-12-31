@@ -78,14 +78,25 @@ describe('a start on another host when the session host is gone', () => {
     expect(probed).toEqual(['clouddev', 'laptop'])
   })
 
-  it('a private task moves off the lost host for the user, and for an agent only on his recorded words', async () => {
+  it('a private task moves off the lost host to a shared machine for the user, and for an agent only on his recorded words', async () => {
     const { task } = await taskOnLaptop('stopped')
     Object.assign(task, { sync_hold: { target: 'x', state: 'private', at: '2026-12-01T00:00:00Z' } })
     unreachable()
     const start = (extra: Record<string, unknown>) => moveFromLostHost(task, { taskIdPrefix: task.id, host: 'clouddev', message: 'Go on.', source: 'test', ...extra })
+    const { updateConfig } = await import('../../../src/core/config-manager.js')
+    await updateConfig({ shared_hosts: { clouddev: true } })
     await expect(start({ callerSid: 'lead-sid', userRequest: 'Please move the parser to the other machine' })).rejects.toMatchObject({ statusCode: 403, body: { code: 'private_needs_ok' } })
     expect(M.moves).toEqual([])
     expect(await start({})).toMatchObject({ hostLost: { from: 'laptop' } })
+  })
+
+  it("a private task moves off the lost host to the user's own machine with no words asked", async () => {
+    const { task } = await taskOnLaptop('stopped')
+    Object.assign(task, { sync_hold: { target: 'x', state: 'private', at: '2026-12-01T00:00:00Z' } })
+    const { updateConfig } = await import('../../../src/core/config-manager.js')
+    await updateConfig({ shared_hosts: { clouddev: null as never } })
+    unreachable()
+    expect(await moveFromLostHost(task, { taskIdPrefix: task.id, host: 'clouddev', message: 'Go on.', source: 'test', callerSid: 'lead-sid' })).toMatchObject({ hostLost: { from: 'laptop' } })
   })
 
   it('a start with no message sends the task\'s description, as a continue does; a stopped conversation moves too', async () => {

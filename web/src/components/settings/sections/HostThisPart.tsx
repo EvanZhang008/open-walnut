@@ -2,7 +2,8 @@
  * "This host", the part of a host's Details that holds the settings of that one host (2026-11-04
  * review: one host's settings sat in its row, its menu, its Details and four groups under More
  * settings, and two buttons named "Retry" meant different things). In order: how many sessions it
- * works on at once (config.yaml's session_limits, saved with the hosts), whether tasks on other
+ * works on at once (config.yaml's session_limits, saved with the hosts), whether other people use
+ * it too (shared_hosts), whether tasks on other
  * hosts may use it (its switch, the tasks that did and a Revoke for each, the ones declined and
  * an Allow), Walnut on it (HostServersGroup.tsx: Update to this build, Restart tunnel), and which
  * secrets are copied to it. The data is the page's one read (host-settings-data.tsx).
@@ -52,7 +53,7 @@ export function copyLine(copy: { version: number | null; error?: string } | unde
   return local ? 'Not given to sessions here.' : 'Not copied here.';
 }
 
-export function HostThisPart({ host, name, limitKey, server = false, secrets = true }: {
+export function HostThisPart({ host, name, limitKey, server = false, shareable = false, secrets = true }: {
   /** The host's key: '__local__' for this Mac, else its alias. */
   host: string;
   name: string;
@@ -60,6 +61,8 @@ export function HostThisPart({ host, name, limitKey, server = false, secrets = t
   limitKey?: string;
   /** Walnut can run on it (a remote host saved here). */
   server?: boolean;
+  /** Someone else may work on it too: any machine but this Mac and the user's own cloud server. */
+  shareable?: boolean;
   /** Secrets can be copied to it (this Mac, or a host saved here). */
   secrets?: boolean;
 }) {
@@ -103,6 +106,23 @@ export function HostThisPart({ host, name, limitKey, server = false, secrets = t
                 if (v === undefined) delete next[limitKey]; else next[limitKey] = v;
                 return next;
               })}
+            />
+          }
+        />
+      )}
+      {shareable && (
+        <SettingsRow
+          label="Other people use this machine"
+          help="On: a task kept local moves here only when you ask for it."
+          error={ctx.shared.error?.host === host ? ctx.shared.error.text : undefined}
+          data-testid="rh-host-shared"
+          control={
+            <ToggleSwitch
+              checked={ctx.shared.on(host)}
+              busy={ctx.shared.busy === host}
+              aria-label={`Other people use ${name}`}
+              data-testid={`rh-host-shared-switch-${id}`}
+              onChange={(v) => void ctx.shared.set(host, v)}
             />
           }
         />
