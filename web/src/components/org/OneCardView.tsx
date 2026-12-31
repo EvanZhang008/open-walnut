@@ -558,7 +558,9 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     if (body && !of && below === 'More') body.scrollBy(0, Math.max(80, room.current - 48));
     if (!body || !row || (!of && below === 'More')) return;
     const all = (row.closest('.org-thread-box-choices') ?? row).getBoundingClientRect(), view = body.getBoundingClientRect(), fits = all.height <= view.height - 24, its = fits || !of ? all : row.getBoundingClientRect();
-    body.scrollBy(0, fits && its.bottom > view.bottom ? its.bottom - view.bottom + 12 : its.top - view.top - 64);
+    const by = fits && its.bottom > view.bottom ? its.bottom - view.bottom + 12 : its.top - view.top - 64;
+    // More of them than the pane holds, and their first ones before him: the next of them.
+    body.scrollBy(0, !of && !fits && by < 8 ? Math.max(80, view.height - 160) : by);
   };
   useLayoutEffect(() => {
     const body = bodyRef.current;
@@ -583,7 +585,9 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       setEnterTo(up ? 'above' : !k || !k.height ? null : k.top > end - 8 ? 'below' : null);
       const drawn = [...body.querySelectorAll<HTMLButtonElement>('.org-answer-options button')].filter((b) => b.getClientRects().length > 0);
       setOff(backTo?.id === at && drawn.length > 0 && !drawn.some(pressable));
-      const far = !!row && row.getBoundingClientRect().top > end - 32;
+      // One of them out of sight is enough: a question whose first choice alone shows reads as if it had but one.
+      const last = row && [...row.closest('.org-answer-options')!.querySelectorAll('button')].filter((b) => b.getClientRects().length > 0).pop();
+      const far = !!row && (row.getBoundingClientRect().top > end - 32 || (!!last && last.getBoundingClientRect().bottom > end + 2));
       setLonger(body.scrollHeight > body.clientHeight + (belowRef.current?.offsetHeight ?? 0) + 8);
       setBelow(far ? 'Choices' : (row ? hid : under) ? 'More' : null);
     };

@@ -732,6 +732,13 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(above).toHaveCount(0)
     expect(await inPane(page, thing(page).getByText('The far bed is dug over.'))).toBe(false)
 
+    // Its choices cut at the pane's foot: while one of them is out of sight, that more stand below is said.
+    await body.evaluate((el) => { const all = [...el.querySelectorAll('[data-testid="org-answer-option"]')], first = all[0]!.getBoundingClientRect(); (el as HTMLElement).style.maxHeight = `${el.clientHeight / 2}px`; el.scrollTop += first.bottom - el.getBoundingClientRect().bottom + 6 })
+    const cut = await body.evaluate((el) => { const end = el.getBoundingClientRect().bottom, all = [...el.querySelectorAll('[data-testid="org-answer-option"]')].map((b) => b.getBoundingClientRect()); return all[0]!.top < end - 32 && all.at(-1)!.bottom > end + 2 })
+    if (cut) await expect(at(page, 'one-card-below')).toContainText('Choices below')
+    await still(page, 'v-cut', w)
+    expect(cut, 'the picture this asks for').toBe(true)
+    await body.evaluate((el) => { (el as HTMLElement).style.maxHeight = '' })
     // Another tab of the pane and back by the pointer: a number picks at once.
     await go('The near bed')
     if (w !== 390) { await at(page, 'org-top-task').click(); await expect(thing(page)).toHaveCount(0); await at(page, 'org-top-threads').click() } else { await at(page, 'org-threads-view-list').click(); await at(page, 'org-threads-view-card').click() }
@@ -762,6 +769,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect.poll(() => inPane(page, thing(page).locator('[data-chosen]').first())).toBe(true)
     await expect(thing(page).locator('[data-picks]')).toHaveCount(1)
     await still(page, 'v-back-here', w)
+    expect(await thing(page).locator('.thread-stay-field[data-held]').first().evaluate((el) => el.getBoundingClientRect().height - el.querySelector('.reply-composer')!.getBoundingClientRect().height), 'the held field has no empty box under it').toBeLessThan(4)
     // It goes out to people, so the other choice waits as the first did, and its Undo leaves the first one standing. The answer the card stays for is unread as
     // before, though its beginning was in sight, and comes again.
     const unreadOn = async () => (await threadsOf(request, w)).find((t) => t.id === deep)!.messages.concat((await threadsOf(request, w)).find((t) => t.id === deep)!.opener ?? []).flatMap((m) => m.replies ?? []).filter((x) => !x.acted).length

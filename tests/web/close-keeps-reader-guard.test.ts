@@ -33,7 +33,7 @@ const WRITE = /\bscroll(?:Top|Left)\s*(?:[-+*/]?=(?!=)|\+\+|--)|(?:\+\+|--)\s*[\
 /** `file: the line as written (trimmed)` → why it writes the scroll. */
 const WRITES: Record<string, string> = {
   'OneCardView.tsx: if (row && box && row.getBoundingClientRect().bottom > view.bottom - (belowRef.current ? 0 : 36)) el.scrollTop = Math.max(0, box.getBoundingClientRect().top - view.top - over);': 'the Card view\'s middle, a box of its own with one thing in it: a whole thread that asks him comes at its question, as his press brings it',
-  'OneCardView.tsx: body.scrollBy(0, fits && its.bottom > view.bottom ? its.bottom - view.bottom + 12 : its.top - view.top - 64);': 'the Card view\'s middle, a box of its own with one thing in it: his press on Choices below, or on a number of an option out of sight, brings the options in sight',
+  'OneCardView.tsx: body.scrollBy(0, !of && !fits && by < 8 ? Math.max(80, view.height - 160) : by);': 'the Card view\'s middle, a box of its own with one thing in it: his press on Choices below, or on a number of an option out of sight, brings the options in sight',
   'OneCardView.tsx: if (body && !of && below === \'More\') body.scrollBy(0, Math.max(80, room.current - 48));': 'the same box: his press on More below brings the next page of a long answer, as Space does',
   'OneCardView.tsx: el.scrollTop = 0;': 'the Card view\'s middle, a box of its own with one thing in it: each comes at its start as his press brings it, and no list of cards is in it',
   'OneCardView.tsx: if (under !== undefined || at.top > view.bottom - 80 || at.bottom < view.top + 40) body.scrollBy({ top: at.top - view.top - (under ?? 64), behavior: matchMedia(\'(prefers-reduced-motion: reduce)\').matches ? \'auto\' : \'smooth\' });':

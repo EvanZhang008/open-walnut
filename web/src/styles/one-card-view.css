@@ -80,6 +80,9 @@
 .one-card-list .org-request-fold-key > .org-request-state { display: none; }
 /* Words he began under the choices go with the one he picks: said under the field, which has the room for it from the start. */
 .one-card-list [data-takes-words] .reply-composer[data-answers-ask] { position: relative; margin-bottom: 18px; }
+/* Held after his pick, the room is under the box that stands for the field, not in it. */
+.one-card-list [data-takes-words] .thread-stay-field { margin-bottom: 18px; }
+.one-card-list [data-takes-words] .thread-stay-under .reply-composer[data-answers-ask] { margin-bottom: 0; }
 .one-card-list:not([data-over]) [data-takes-words]:not([data-answered]) .reply-composer[data-answers-ask][data-written]::after { content: 'Goes with your pick'; position: absolute; top: calc(100% + 2px); right: 12px; color: var(--fg-muted); font-size: var(--font-size-xs); line-height: 16px; pointer-events: none; }
 /* Closed as he writes on it: his field takes his pointer still. */
 .one-card-list[data-over]:not([inert]) .org-thread :is(.org-thread-follow, .org-answer-words, .org-thread-box-field), .one-card-list[data-over]:not([inert]) .org-thread :is(.org-thread-follow, .org-answer-words, .org-thread-box-field) textarea, .one-card-list[data-over]:not([inert]) .org-thread :is(.org-thread-follow, .org-answer-words, .org-thread-box-field) [type='button'] { pointer-events: auto !important; }
