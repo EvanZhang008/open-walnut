@@ -166,7 +166,7 @@ export const LIFECYCLE_WAITS: readonly LifecycleWait[] = [
   {
     id: 'held-subtask-notices',
     file: 'src/core/sessions/subtask-batch.ts',
-    waitsFor: 'a completion notice held for an idle parent until its team settles',
+    waitsFor: 'a completion notice held for an idle parent until its team settles; a stop notice past the limit until its window opens',
     limits: ['HOLD_MAX_MS'],
     atEnd: 'released to the parent',
     restart: 'resumes (subtask-notices-held.json)',

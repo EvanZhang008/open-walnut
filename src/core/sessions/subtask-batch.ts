@@ -15,6 +15,7 @@
  *     on a trigger for good) must never keep its leader from hearing the rest.
  *
  * Errors, replies and the request fallback keep their own rules (subtask-notices.ts header).
+ * A stop past the limit of subtask-notices.ts (STOPS_MAX) is held here too, until its window opens.
  * Held notices are kept on disk (WALNUT_HOME/subtask-notices-held.json), so a restart
  * delivers them instead of losing them.
  */
@@ -123,7 +124,7 @@ export function teamSettled(open: readonly OpenSibling[] | null): boolean {
   return !open || !open.some((s) => s.state === 'working' || s.atWork);
 }
 
-// ── Held completions ──
+// ── Held notices ──
 
 const FILE = () => path.join(WALNUT_HOME, 'subtask-notices-held.json');
 /** A held notice older than this goes out at the next sweep whatever the team does. */
@@ -175,14 +176,22 @@ export async function holdNotices<N>(parentTaskId: string, notices: readonly N[]
   void save();
 }
 
-/** Take (and forget) what is held for a parent. */
-export async function takeHeld<N>(parentTaskId: string): Promise<N[]> {
+/** Take (and forget) what is held for a parent, or only the notices `which` names. */
+export async function takeHeld<N>(parentTaskId: string, which: (n: N) => boolean = () => true): Promise<N[]> {
   const file = await load();
   const entry = file[parentTaskId] as HeldEntry<N> | undefined;
-  if (!entry) return [];
-  delete file[parentTaskId];
+  const taken = entry?.notices.filter(which) ?? [];
+  if (!entry || taken.length === 0) return [];
+  const left = entry.notices.filter((n) => !taken.includes(n));
+  if (left.length > 0) file[parentTaskId] = { ...entry, notices: left };
+  else delete file[parentTaskId];
   void save();
-  return entry.notices;
+  return taken;
+}
+
+/** What is held for a parent, left where it is. */
+export async function heldNotices<N>(parentTaskId: string): Promise<readonly N[]> {
+  return ((await load())[parentTaskId] as HeldEntry<N> | undefined)?.notices ?? [];
 }
 
 /** Drop what is held for a parent (it completed: a closed leader hears nothing). */

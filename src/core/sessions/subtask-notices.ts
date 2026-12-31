@@ -114,6 +114,8 @@ export interface SubtaskNotice {
   byPerson?: boolean;
   /** When it was queued (ms): a stop is undone only by a turn that started after it. */
   queuedAt?: number;
+  /** A stop past STOPS_MAX, held on disk (subtask-batch.ts): when it may go out on its own (ms). */
+  notBefore?: number;
 }
 
 /**
@@ -178,20 +180,23 @@ function completionTold(n: SubtaskNotice, now: number): boolean {
  * child had written then. A second `stopped` with nothing written since is the same stop told again
  * (2026-11-19: a lead read "stopped without completing its task" three times in four minutes about a
  * worker nobody wrote to); a new row is a new stop, whatever its words ("Done" twice is two results).
- * A child that keeps waking itself is held by the count: STOPS_MAX in STOPS_WINDOW_MS with nothing
- * sent into it since (sessions/task-input-clock.ts). Any other notice about the child clears it.
+ * A child that keeps waking itself is held by the count: past STOPS_MAX in STOPS_WINDOW_MS with nothing
+ * sent into it since (sessions/task-input-clock.ts) its newest stop waits on disk and goes out when the
+ * window opens (holdStop): late, never lost. Any other notice about the child clears the count.
  */
 const stopsTold = new Map<string, { at: number[]; lastRowAt?: string }>();
 export const STOPS_MAX = 5;
 export const STOPS_WINDOW_MS = 10 * 60_000;
 
-function repeatedStop(n: SubtaskNotice): boolean {
-  if (n.kind !== 'stopped') return false;
+/** 'told': the stop its parent already heard. A number: past the limit, and when the window opens again. */
+function stopLimit(n: SubtaskNotice): 'told' | number | undefined {
+  if (n.kind !== 'stopped') return undefined;
   const told = stopsTold.get(`${n.parentTaskId}/${n.child.id}`);
-  if (!told) return false;
-  const since = Math.max(lastTaskInputAt(n.child.id) ?? 0, Date.now() - STOPS_WINDOW_MS);
-  const lately = told.at.filter((at) => at > since);
-  return lately.length >= STOPS_MAX || (!!n.lastRowAt && n.lastRowAt === told.lastRowAt && (lastTaskInputAt(n.child.id) ?? 0) < told.at.at(-1)!);
+  if (!told) return undefined;
+  const input = lastTaskInputAt(n.child.id) ?? 0;
+  if (n.lastRowAt && n.lastRowAt === told.lastRowAt && input < told.at.at(-1)!) return 'told';
+  const lately = told.at.filter((at) => at > Math.max(input, Date.now() - STOPS_WINDOW_MS));
+  return lately.length >= STOPS_MAX ? lately[0] + STOPS_WINDOW_MS : undefined;
 }
 
 function noteStopsTold(notices: readonly SubtaskNotice[]): void {
@@ -481,10 +486,9 @@ export async function queueSubtaskNotice(n: SubtaskNotice): Promise<void> {
       log.session.info('subtask notice skipped: its turn was only an agent-ack', { parentTaskId: n.parentTaskId, childTaskId: n.child.id });
       return;
     }
-    if (repeatedStop(n)) {
-      log.session.info('subtask notice skipped: this stop was told, or too many were with nothing sent into the child', {
-        parentTaskId: n.parentTaskId, childTaskId: n.child.id,
-      });
+    const limit = stopLimit(n);
+    if (limit === 'told') {
+      log.session.info('subtask notice skipped: this stop was told', { parentTaskId: n.parentTaskId, childTaskId: n.child.id });
       return;
     }
     const toldAlready = () => {
@@ -518,6 +522,12 @@ export async function queueSubtaskNotice(n: SubtaskNotice): Promise<void> {
     }
     // Again after the reads above: another edge's flush may have told it meanwhile.
     if (toldAlready()) return;
+    // A newer stop, or the end of the task, says more than the stop still held for this child.
+    if (n.kind === 'stopped' || n.kind === 'completed') await dropHeldStop(n);
+    if (limit !== undefined) {
+      await holdStop({ ...n, notBefore: limit });
+      return;
+    }
     const sid = dest.claudeSessionId;
     const slot = pending.get(sid);
     if (slot) {
@@ -537,6 +547,36 @@ export async function queueSubtaskNotice(n: SubtaskNotice): Promise<void> {
   }
 }
 
+/** Past the limit (STOPS_MAX): the newest stop of a child waits on disk for the window to open. */
+async function holdStop(n: SubtaskNotice): Promise<void> {
+  await (await import('./subtask-batch.js')).holdNotices(n.parentTaskId, [n]);
+  armHeldWatch();
+  log.session.info('subtask stop held: too many were told with nothing sent into the child', {
+    parentTaskId: n.parentTaskId, childTaskId: n.child.id, until: new Date(n.notBefore!).toISOString(),
+  });
+}
+
+async function dropHeldStop(n: SubtaskNotice): Promise<void> {
+  await (await import('./subtask-batch.js')).takeHeld<SubtaskNotice>(n.parentTaskId, (h) => h.notBefore !== undefined && h.child.id === n.child.id);
+}
+
+/**
+ * Take the held stops that may go now: every one when a message goes out anyway (`riding`), else those
+ * whose window opened. One whose child is in a newer turn stays: that turn's own stop replaces it.
+ */
+async function takeHeldStops(parentTaskId: string, riding: boolean, now = Date.now()): Promise<SubtaskNotice[]> {
+  const batch = await import('./subtask-batch.js');
+  const due = (await batch.heldNotices<SubtaskNotice>(parentTaskId)).filter((h) => h.notBefore !== undefined && (riding || h.notBefore <= now));
+  if (due.length === 0) return [];
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  const ready = new Set(await withoutUndoneStops(due, getSessionByClaudeId));
+  return batch.takeHeld<SubtaskNotice>(parentTaskId, (h) => ready.has(h));
+}
+
+/** The held completions: what an idle parent is woken for. */
+async function takeHeldCompletions(parentTaskId: string): Promise<SubtaskNotice[]> {
+  return (await import('./subtask-batch.js')).takeHeld<SubtaskNotice>(parentTaskId, (h) => h.notBefore === undefined);
+}
 
 /**
  * The completions in `notices` learn what is left of the team: the last one carries the
@@ -606,7 +646,7 @@ async function flush(parentSid: string): Promise<void> {
       const edgeIds = new Set(notices.map((n) => n.child.id));
       const others = (await batch.openSiblings(parentTaskId, edgeIds));
       const settled = batch.teamSettled(others);
-      const held = settled || notices.some((n) => n.kind === 'error') ? await batch.takeHeld<SubtaskNotice>(parentTaskId) : [];
+      const held = settled || notices.some((n) => n.kind === 'error') ? await takeHeldCompletions(parentTaskId) : [];
       if (!settled && !notices.some((n) => n.kind === 'error')) {
         const completions = notices.filter((n) => n.kind === 'completed');
         if (completions.length > 0) {
@@ -641,9 +681,10 @@ async function flush(parentSid: string): Promise<void> {
       if (notices.length === 0) return;
     } else {
       // Mid-turn: anything held rides this message (the parent is reading now).
-      const held = await batch.takeHeld<SubtaskNotice>(parentTaskId);
+      const held = await takeHeldCompletions(parentTaskId);
       if (held.length > 0) notices = [...held, ...notices];
     }
+    notices = [...await takeHeldStops(parentTaskId, true), ...notices];
     await deliverOrHold(target, coalesce(notices));
   } catch (err) {
     log.session.warn('subtask notice delivery failed', {
@@ -685,19 +726,19 @@ export async function withoutUndoneStops(
 }
 
 /**
- * Deliver; when that fails, the completions go back to the hold, so a daemon hiccup never loses a
+ * Deliver; when that fails, the completions (and a stop that came from the hold) go back to it, so a daemon hiccup never loses a
  * whole batch (the next edge, turn or sweep sends them).
  */
 async function deliverOrHold(target: SessionRecord, notices: SubtaskNotice[]): Promise<void> {
   try {
     await deliverNotices(target, notices);
   } catch (err) {
-    const completions = notices.filter((n) => n.kind === 'completed');
-    if (completions.length > 0) {
+    const back = notices.filter((n) => n.kind === 'completed' || n.notBefore !== undefined);
+    if (back.length > 0) {
       const batch = await import('./subtask-batch.js');
-      await batch.holdNotices(completions[0].parentTaskId, completions);
+      await batch.holdNotices(back[0].parentTaskId, back);
       // Held is on its way: the next edge of the same completion is no news (noteCompletionsTold).
-      noteCompletionsTold(completions);
+      noteCompletionsTold(back);
       armHeldWatch();
     }
     throw err;
@@ -743,7 +784,8 @@ let heldBeat: WatchLoop | null = null;
 let heldListening = false;
 
 /**
- * Held completions leave by three doors besides a settling edge: the parent's next turn
+ * A held stop (holdStop) rides any message to its parent, or goes on its own once its window opened and
+ * the parent is mid-turn; it never wakes one. Held completions leave by three doors besides a settling edge: the parent's next turn
  * (whatever starts it, they ride it mid-turn), a sweep that finds the team settled without
  * an edge reaching here (a session that died, a status the sync moved) or the hold a day
  * old, and the parent completing (dropped: a closed leader hears nothing).
@@ -766,7 +808,7 @@ function armHeldWatch(): void {
 }
 
 /** Deliver what is held for a parent now, if it can hear. */
-async function releaseHeld(parentTaskId: string, why: 'parent-turn' | 'settled' | 'too-old' | 'before-reap' | 'gone'): Promise<number> {
+async function releaseHeld(parentTaskId: string, why: 'parent-turn' | 'settled' | 'too-old' | 'before-reap' | 'gone', now = Date.now()): Promise<number> {
   const batch = await import('./subtask-batch.js');
   if (!(await batch.hasHeld(parentTaskId))) return 0;
   const { getTask } = await import('../task-manager.js');
@@ -781,15 +823,21 @@ async function releaseHeld(parentTaskId: string, why: 'parent-turn' | 'settled' 
     // parent is never woken for a notice. It reads what is open when it next runs (open_items).
     if (why !== 'parent-turn') {
       const n = await batch.dropHeld(parentTaskId);
-      if (n) log.session.info('held subtask completions dropped: the parent can no longer hear', { parentTaskId, why, count: n });
+      if (n) log.session.info('held subtask notices dropped: the parent can no longer hear', { parentTaskId, why, count: n });
     }
     return 0;
   }
   // A turn already running hears them mid-turn; otherwise only a settled team (or an old hold) wakes it.
   if (why === 'parent-turn' && dest.process_status !== 'running') return 0;
-  const held = await batch.takeHeld<SubtaskNotice>(parentTaskId);
-  if (held.length === 0) return 0;
-  log.session.info('held subtask completions released', { parentTaskId, why, children: held.map((n) => n.child.id) });
+  const completions = await takeHeldCompletions(parentTaskId);
+  const riding = completions.length > 0;
+  const held = [...(riding || dest.process_status === 'running' ? await takeHeldStops(parentTaskId, riding, now) : []), ...completions];
+  if (held.length === 0) {
+    // A stop alone never wakes an idle parent, and a day old it is no news: task_get says where the child stands.
+    if (why === 'too-old') await batch.dropHeld(parentTaskId);
+    return 0;
+  }
+  log.session.info('held subtask notices released', { parentTaskId, why, children: held.map((n) => n.child.id) });
   await deliverOrHold(dest, coalesce(held));
   return held.length;
 }
@@ -813,7 +861,10 @@ async function sweepHeld(now = Date.now()): Promise<void> {
       const idleSince = Date.parse(dest.last_status_change ?? dest.lastActiveAt ?? '');
       const nearReap = dest.process_status !== 'running' && Number.isFinite(idleSince) && awakeBetween(idleSince, now) >= batch.RELEASE_BEFORE_REAP_MS;
       if (old || nearReap || batch.teamSettled(await batch.openSiblings(h.parentTaskId))) {
-        await releaseHeld(h.parentTaskId, old ? 'too-old' : nearReap ? 'before-reap' : 'settled');
+        await releaseHeld(h.parentTaskId, old ? 'too-old' : nearReap ? 'before-reap' : 'settled', now);
+      } else if (dest.process_status === 'running') {
+        const stops = await takeHeldStops(h.parentTaskId, false, now);
+        if (stops.length > 0) await deliverOrHold(dest, stops);
       }
     } catch (err) {
       log.session.warn('held subtask notices: sweep failed', { parentTaskId: h.parentTaskId, error: err instanceof Error ? err.message : String(err) });

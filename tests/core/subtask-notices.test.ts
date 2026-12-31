@@ -63,6 +63,7 @@ import {
   _resetSubtaskNoticeMemory,
   type SubtaskNotice,
   STOPS_MAX,
+  STOPS_WINDOW_MS,
 } from '../../src/core/sessions/subtask-notices.js';
 import { _clearHeldNotices, pendingHeldNotices } from '../../src/core/sessions/held-notices.js';
 import { isTaskReport } from '../../src/core/sessions/line-taken.js';
@@ -71,6 +72,8 @@ import { bus, EventNames } from '../../src/core/event-bus.js';
 import { noteTaskInput, resetTaskInputClockForTest } from '../../src/core/sessions/task-input-clock.js';
 import { REQUESTS_FILE, createSessionRequest, getSessionRequest } from '../../src/core/session-requests.js';
 import fs from 'node:fs';
+import path from 'node:path';
+import { WALNUT_HOME } from '../../src/constants.js';
 import { lastTurnOf, turnStarterOf } from '../../src/core/sessions/session-request-notify.js';
 import { buildWalnutMessage, parseWalnutMessage } from '../../src/core/peers/walnut-message-tag.js';
 import { parseSessionEnvelopes } from '@open-walnut/history-session-envelope';
@@ -344,14 +347,63 @@ describe('delivery to the parent', () => {
     expect(delivered(6).text).toContain('(child-a)');
   });
 
-  it('a child that keeps waking itself is told STOPS_MAX times in the window, then again once someone wrote to it', async () => {
+  describe('a child that keeps waking itself: past STOPS_MAX the newest stop waits, and is never lost', () => {
     const stop = async (i: number) => { await queueSubtaskNotice(notice({ lastWords: { text: `Round ${i}.` }, lastRowAt: `2026-12-01T10:00:${10 + i}.000Z` })); await vi.advanceTimersByTimeAsync(COALESCE_MS + 10); };
-    for (let i = 0; i < STOPS_MAX + 3; i++) await stop(i);
-    expect(sendMessageToSession).toHaveBeenCalledTimes(STOPS_MAX);
-    noteTaskInput('child-a', Date.now() + 5);
-    await vi.advanceTimersByTimeAsync(10);
-    await stop(20);
-    expect(sendMessageToSession).toHaveBeenCalledTimes(STOPS_MAX + 1);
+    const pastTheLimit = async () => { for (let i = 0; i < STOPS_MAX + 3; i++) await stop(i); expect(sendMessageToSession).toHaveBeenCalledTimes(STOPS_MAX); };
+
+    it('the newest one goes out when the window opens, once, and not before', async () => {
+      await pastTheLimit();
+      await sweepHeldSubtaskNotices(Date.now() + 60_000);
+      expect(sendMessageToSession).toHaveBeenCalledTimes(STOPS_MAX);
+      await sweepHeldSubtaskNotices(Date.now() + STOPS_WINDOW_MS + 1000);
+      expect(sendMessageToSession).toHaveBeenCalledTimes(STOPS_MAX + 1);
+      expect(delivered(STOPS_MAX).text).toContain(`Round ${STOPS_MAX + 2}.`);
+      expect(delivered(STOPS_MAX).text).not.toContain(`Round ${STOPS_MAX + 1}.`);
+      await sweepHeldSubtaskNotices(Date.now() + 2 * STOPS_WINDOW_MS);
+      expect(sendMessageToSession).toHaveBeenCalledTimes(STOPS_MAX + 1);
+    });
+
+    it('it is on disk, so a restart keeps it', async () => {
+      await pastTheLimit();
+      await vi.waitFor(() => expect(fs.readFileSync(path.join(WALNUT_HOME, 'subtask-notices-held.json'), 'utf8')).toContain(`Round ${STOPS_MAX + 2}.`));
+    });
+
+    it('it rides any other message to the parent', async () => {
+      await pastTheLimit();
+      await queueSubtaskNotice(notice({ child: { id: 'child-b', title: 'B' }, kind: 'completed' }));
+      await vi.advanceTimersByTimeAsync(COALESCE_MS + 10);
+      expect(delivered(STOPS_MAX).text).toContain(`Round ${STOPS_MAX + 2}.`);
+      expect(await heldParents()).toEqual([]);
+    });
+
+    it('it never wakes a parent whose turn is over: it waits for the next one', async () => {
+      await pastTheLimit();
+      sessions = [rec(PARENT_SID, { process_status: 'idle' })];
+      await sweepHeldSubtaskNotices(Date.now() + STOPS_WINDOW_MS + 1000);
+      expect(sendMessageToSession).toHaveBeenCalledTimes(STOPS_MAX);
+      sessions = [rec(PARENT_SID, { process_status: 'running' })];
+      await sweepHeldSubtaskNotices(Date.now() + STOPS_WINDOW_MS + 1000);
+      expect(delivered(STOPS_MAX).text).toContain(`Round ${STOPS_MAX + 2}.`);
+    });
+
+    it('it stays while the child is in a newer turn, whose own stop replaces it', async () => {
+      await pastTheLimit();
+      const later = Date.now() + STOPS_WINDOW_MS + 1000;
+      sessions = [rec(PARENT_SID, { process_status: 'running' }), rec('child-sid-a', { taskId: 'child-a', process_status: 'running', statusUpdatedAt: new Date(Date.now() + 5000).toISOString() } as Partial<SessionRecord>)];
+      await sweepHeldSubtaskNotices(later);
+      expect(sendMessageToSession).toHaveBeenCalledTimes(STOPS_MAX);
+      expect(await heldParents()).toHaveLength(1);
+    });
+
+    it('someone writes to the child: its next stop is told at once, and the held one is gone', async () => {
+      await pastTheLimit();
+      noteTaskInput('child-a', Date.now() + 5);
+      await vi.advanceTimersByTimeAsync(10);
+      await stop(20);
+      expect(sendMessageToSession).toHaveBeenCalledTimes(STOPS_MAX + 1);
+      expect(delivered(STOPS_MAX).text).toContain('Round 20.');
+      expect(await heldParents()).toEqual([]);
+    });
   });
 
   it('a pending redelivery or parked notice never absorbs a new event', async () => {
