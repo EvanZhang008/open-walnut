@@ -75,7 +75,6 @@ const PLAIN_READS: Record<string, number> = {
   'core/quiet/quiet-state.ts': 1,
   'core/replication/kinds/conversations.ts': 1,
   'core/replication/kinds/prefs.ts': 1,
-  'core/router/areas.ts': 1,
   'core/router/reconcile.ts': 1,
   'core/router/simplify-migration.ts': 2,
   // Its told record (one small entry per silenced job), read once per 5-minute sweep.

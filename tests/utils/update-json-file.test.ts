@@ -9,6 +9,8 @@
  *   - fallback is used when the file doesn't exist
  *   - a mutation that leaves the bytes the same writes nothing (2026-12-10: a reflection pass
  *     rewrote a 367 KB state file about every 7 s on the Mac, most writes the same bytes)
+ *   - `readErrors: 'throw'` refuses a change of a file that is there and cannot be read
+ *   - no mutation in src/ reads the file it changes (the guard at the end)
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fsp from 'node:fs/promises';
@@ -257,5 +259,41 @@ describe('updateJsonFile: changes that wait together share one write', () => {
       await Promise.all([section, outside]);
       expect(await readJsonFile(file(), null)).toEqual({ cards: { inside: 'on', outside: 'on' } });
     } finally { setWriteGateEnabled(false); }
+  });
+});
+
+describe('a mutation works on what it is given', () => {
+  it('a file that is there and cannot be read refuses the change that asks for it', async () => {
+    const dir = path.join(tmpDir, 'not-a-file.json');
+    await fsp.mkdir(dir);
+    let ran = false;
+    await expect(updateJsonFile(dir, { n: 0 }, () => { ran = true; }, { readErrors: 'throw' })).rejects.toThrow();
+    expect(ran).toBe(false);
+  });
+
+  /** The text of each `updateJsonFile(...)` call in a source, its brackets matched. */
+  const callsIn = (src: string): string[] => [...src.matchAll(/(?<!function )\bupdateJsonFile\b(?:<[^;{]*?>)?\(/g)].map((m) => {
+    let depth = 0;
+    for (let i = m.index! + m[0].length - 1; i < src.length; i++) {
+      if (src[i] === '(') depth++;
+      else if (src[i] === ')' && --depth === 0) return src.slice(m.index!, i + 1);
+    }
+    return src.slice(m.index!);
+  });
+  const READS = /\b(?:readJson\w*|readFile(?:Sync)?)\s*(?:<[^;{(]*>)?\(/;
+
+  // Changes that wait together share one write, so the file does not hold the ones before this one yet:
+  // twenty router areas changed at once kept the last of them only.
+  it('none in src/ reads a file of its own: the one it changes does not hold the changes before it yet', async () => {
+    const root = path.resolve(import.meta.dirname, '../..');
+    const files = (await fsp.readdir(path.join(root, 'src'), { recursive: true })).filter((f) => /\.tsx?$/.test(f)).map((f) => path.join('src', f));
+    const calls: Array<{ file: string; call: string }> = [];
+    for (const file of files) {
+      const src = await fsp.readFile(path.join(root, file), 'utf-8');
+      if (src.includes('updateJsonFile')) for (const call of callsIn(src)) calls.push({ file, call });
+    }
+    expect(calls.length, 'the scan sees the calls').toBeGreaterThan(40);
+    expect(calls.filter((c) => READS.test(c.call)).map((c) => `${c.file}: ${c.call.slice(0, 120)}`), 'use the value the mutation is given').toEqual([]);
+    expect(READS.test(callsIn("await updateJsonFile<A>(file, empty(), async () => fix(await readJsonFile<unknown>(file, empty())))")[0]!)).toBe(true);
   });
 });

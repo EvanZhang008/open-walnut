@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { readJsonFile, updateJsonFile } from '../../utils/fs.js'
+import { updateJsonFile } from '../../utils/fs.js'
 import { deepFreeze, readJsonFileKept } from '../../utils/json-kept.js'
 import { ROUTER_SOURCE_KINDS, type RouterSource, type RouterSourceKind } from './types.js'
 import { ensureRouterDataVersion, RouterDataVersionError } from './data-version.js'
@@ -457,8 +457,8 @@ export async function updateRouterAreas(
   return updateJsonFile<RouterAreasFile>(
     file,
     emptyFile(),
-    async () => {
-      const before = normalizeRouterAreas(await readJsonFile<unknown>(file, emptyFile(), { readErrors: 'throw' }))
+    async (current) => {
+      const before = normalizeRouterAreas(current)
       const proposed = await change(structuredClone(before))
       const after = normalizeRouterAreas(proposed)
       assertNoReassignment(before, after)
@@ -466,7 +466,7 @@ export async function updateRouterAreas(
       if (after.areas.length > 0) await ensureAreasDataVersion(home)
       return after
     },
-    { durable: true },
+    { durable: true, readErrors: 'throw' },
   )
 }
 

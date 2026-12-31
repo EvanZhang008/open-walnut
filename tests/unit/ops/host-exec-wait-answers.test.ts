@@ -301,7 +301,7 @@ describe('the sixth review round (2026-11-04: code review 6, usability review cl
     expect(answer('host_exec', { ...running, groupKept: true, waitedFor: { matched: 'port', match: '127.0.0.1:1', ms: 200 } }, { command: 'srv & sleep 9', wait_for: { port: 1 } }).outcome).not.toContain('is stopped about 2 s after its shell exits')
     const d = getOp('host_exec')!.description
     expect(d).toContain('(`cmd &`, `nohup cmd &` too) stays in its process group: about 2 s after its shell exits it gets SIGTERM')
-    expect(d).toContain('start it as its own job, background:true and no `&`, and wait on it with wait_for')
+    expect(d).toContain('start it as its own job, background:true and no `&`, with wait_for')
     expect(d).not.toMatch(/setsid/)
   })
 

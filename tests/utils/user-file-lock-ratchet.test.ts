@@ -31,6 +31,7 @@ const repoRoot = path.resolve(__dirname, '../..');
  * `authFilePath()` locks, which now live in device-store.ts), while a call on any other path text fails.
  */
 const STORE_LOCKS = new Set<string>([
+  'src/core/notifications/store.ts: NOTIFICATIONS_FILE',        // WALNUT_HOME/notifications.json (or the companion's own file there), set aside when it does not parse
   'src/core/router/route-lock.ts: lock',                        // WALNUT_HOME/router/areas/<area>/items.sqlite route lock
   'src/core/triage/routing-rules.ts: file',                     // WALNUT_HOME/triage/routing-rules.json
   'src/core/sessions/saved-messages.ts: SAVED_MESSAGES_FILE()', // WALNUT_HOME/session-saved-messages.json (Save for later)

@@ -363,6 +363,9 @@ export async function readJsonFileAndText<T>(
  * `writeJsonFile`. Returns the persisted value. Changes that wait for the lock at the same time
  * share one write (openGroups below).
  *
+ * RULE: a mutation works on the `current` it is given and never reads the file itself: the changes
+ * before it in its group are in `current` and not yet on disk, so a read of its own loses them.
+ *
  * A mutation that leaves the file's text as it was read writes nothing (below);
  * another text is always written, whatever this process remembers of the file.
  *
@@ -374,8 +377,11 @@ export function updateJsonFile<T>(
   filePath: string,
   fallback: T,
   mutate: (current: T) => T | Promise<T> | undefined | Promise<undefined>,
-  /** `onUnchanged`: told when the text was as read, so the file was not replaced (a reader's kept parse of it still holds). */
-  { onUnchanged, ...options }: Pick<WriteOptions, 'mode' | 'durable'> & { onUnchanged?: () => void } = {},
+  /**
+   * `onUnchanged`: told when the text was as read, so the file was not replaced (a reader's kept parse of it still
+   * holds). `readErrors: 'throw'`: a file that is there and cannot be read refuses the change (readJsonFile).
+   */
+  { onUnchanged, readErrors, ...options }: Pick<WriteOptions, 'mode' | 'durable'> & { onUnchanged?: () => void; readErrors?: 'fallback' | 'throw' } = {},
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const change: JsonChange = {
@@ -385,14 +391,14 @@ export function updateJsonFile<T>(
       mutate: AsyncResource.bind((current: unknown) => asInsideWriteGate(() => (mutate as JsonChange['mutate'])(current))),
     };
     // A change from inside another locked section passes a closed write gate, so it never joins one that waits there.
-    const key = [path.resolve(filePath), options.mode, options.durable, insideWriteGate()].join('\0');
+    const key = [path.resolve(filePath), options.mode, options.durable, readErrors, insideWriteGate()].join('\0');
     const open = openGroups.get(key);
     if (open) { open.push(change); return; }
     const group = [change];
     openGroups.set(key, group);
     // Closed as the file is read: a change asked for later belongs to the next group.
     const close = (): void => { if (openGroups.get(key) === group) openGroups.delete(key); };
-    withFileLock(filePath, () => { close(); return applyChanges(filePath, group, options); }).then(
+    withFileLock(filePath, () => { close(); return applyChanges(filePath, group, options, readErrors); }).then(
       (settle) => settle(),
       (err: unknown) => { close(); for (const c of group) c.reject(err); },
     );
@@ -421,7 +427,9 @@ const GROUP_TURN_MS = 10;
 const loopImmediate = globalThis.setImmediate;
 
 /** Under the lock: the group's changes in the order they were asked, then one write. Returns what tells the callers. */
-async function applyChanges(filePath: string, group: readonly JsonChange[], options: Pick<WriteOptions, 'mode' | 'durable'>): Promise<() => void> {
+async function applyChanges(
+  filePath: string, group: readonly JsonChange[], options: Pick<WriteOptions, 'mode' | 'durable'>, readErrors?: 'fallback' | 'throw',
+): Promise<() => void> {
   let before: string | null = null;
   let text: string | null = null;
   const tell: Array<() => void> = [];
@@ -435,7 +443,7 @@ async function applyChanges(filePath: string, group: readonly JsonChange[], opti
     }
     let current: unknown;
     if (text === null) {
-      ({ value: current, text } = await readJsonFileAndText<unknown>(filePath, change.fallback));
+      ({ value: current, text } = await readJsonFileAndText<unknown>(filePath, change.fallback, { readErrors }));
       before = text;
     } else {
       // Parsed again: no two callers ever hold the same objects.

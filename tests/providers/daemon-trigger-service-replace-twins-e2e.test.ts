@@ -62,7 +62,7 @@ describe.skipIf(!BUN)('a --service daemon replaced by a new one', () => {
       "  const input = JSON.parse(raw || '{}')",
       "  const startedAt = (input.state && input.state.startedAt) || Date.now()",
       `  const items = JSON.parse(fs.readFileSync(${JSON.stringify(FEED)}, 'utf8'))`,
-      "  const lines = ['Watch summary:'].concat(items.map((it, i) => '[' + it.kind + '] s' + (1000 + i) + ' ' + it.words + ' | since today'))",
+      "  const lines = ['Watch summary:'].concat(items.map((it) => '[' + it.kind + '] ' + it.id + ' ' + it.words + ' | since today'))",
       "  console.log(JSON.stringify({ fire: items.length > 0, items: items.map((it) => ({ id: it.id, title: '[' + it.kind + '] ' + it.words })), input: lines.join('\\n'), state: { startedAt } }))",
       '})',
     ].join('\n') + '\n')
@@ -118,7 +118,7 @@ describe.skipIf(!BUN)('a --service daemon replaced by a new one', () => {
     expect(itemIds(next)).toEqual([fresh.id])
     expect(next.epoch).toBe(before.epoch)
     expect(next.seq).toBe(before.seq + 1)
-    expect(next.input).toBe(`Watch summary:\n[change] s1000 ${fresh.words} | since today`)
+    expect(next.input).toBe(`Watch summary:\n[change] ${fresh.id} ${fresh.words} | since today`)
     expect(await b.rpc({ cmd: 'triggers.ack', triggerId: ID, seq: next.seq, home: WALNUT })).toMatchObject({ acked: true })
     await b.stop()
   }, 240_000)

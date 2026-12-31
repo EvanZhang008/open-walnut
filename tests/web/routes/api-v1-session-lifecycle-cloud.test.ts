@@ -123,7 +123,7 @@ describe('lifecycle relay payloads on a REPLICA', () => {
     expect(res.body).toEqual({ status: 'terminated', sessionId: SID })
     expect(bridgeRequestMock).toHaveBeenCalledWith(
       '__local__', 'session.control',
-      { action: 'terminate', sessionId: SID, params: { force: true } },
+      { action: 'terminate', sessionId: SID, params: { force: true, person: true } },
       30_000,
     )
   })
@@ -139,7 +139,7 @@ describe('lifecycle relay payloads on a REPLICA', () => {
     expect(res.body.error.message).toMatch(/retry/i)
     expect(bridgeRequestMock).toHaveBeenCalledWith(
       '__local__', 'session.control',
-      { action: 'terminate', sessionId: SID, params: { force: false } },
+      { action: 'terminate', sessionId: SID, params: { force: false, person: true } },
       30_000,
     )
   })
