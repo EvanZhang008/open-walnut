@@ -226,6 +226,21 @@ async function openCard(page: Page, view: View, id: string, decision = true): Pr
 
 const decisionOf = (card: Locator) => card.locator('[data-testid="org-thread-entry"][data-kind="decision"]')
 
+/**
+ * He reads the answer above the decision before he answers. The page counts it as had once a line of it stood in his sight for a moment
+ * (had-on-screen.ts SIGHT) and marks it as he leaves it sooner: gone past at once, it stays his and the card rightly does not grey whole.
+ */
+async function readsAbove(card: Locator, above: Locator): Promise<void> {
+  const words = above.getByText(ANSWER1.slice(0, 40)).first(), notHad = card.locator('[data-not-on-screen]').filter({ hasText: ANSWER1.slice(0, 40) })
+  await expect(async () => {
+    await words.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await framesDrawn(card.page(), 30)
+    await decisionOf(card).getByTestId('org-answer-option').first().evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await framesDrawn(card.page(), 4)
+    expect(await notHad.count(), 'the answer above was on his screen').toBe(0)
+  }).toPass({ timeout: 20_000 })
+}
+
 /** The card greys whole at his answer to its decision: `above`, the answer that stood before it in its Request, is read with it, and no box greys by itself. */
 async function greyedWhole(card: Locator, above: Locator): Promise<void> {
   await expect(card, 'the card greyed whole in place').toHaveAttribute('data-ack-stay', '')
@@ -291,6 +306,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     const decision = decisionOf(card)
     const first = boxOf(card, mid(k, 1))
     await expect(first.getByTestId('org-thread-entry-ack'), 'his follow-up\'s answer waits for him').toBeVisible()
+    await readsAbove(card, first)
     await decision.getByTestId('org-thread-follow-input').click()
     await page.keyboard.type(words, { delay: 2 })
     await framesDrawn(page, 4)
@@ -430,6 +446,7 @@ for (const { how, k, width } of [{ how: 'typed', k: REPLY_BELOW, width: 1280 }, 
   const first = boxOf(card, mid(k, 1))
   await expect(first.getByTestId('org-thread-entry-ack'), 'his follow-up\'s answer waits for him').toBeVisible()
   await expect(card, 'drawn with its keys below').toHaveClass(/is-keys-below/)
+  await readsAbove(card, first)
   // The field he answers the decision in stands in the card's last row here.
   // The option under the pointer before anything is measured: the scroll that brings it clear of the pinned field is not his press (364 px, read as the card moving).
   if (how === 'typed') { await card.getByTestId('org-thread-follow-input').click(); await page.keyboard.type(TYPED_LINE, { delay: 2 }) } else await decision.getByTestId('org-answer-option').first().hover()
@@ -612,6 +629,7 @@ test(`${STAY_KINDS.choice!.walk}: the option he clicked marked, no blank, no dea
   await preparePage(page, view, PAGE_FLAGS)
   const card = await openCard(page, view, id)
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await readsAbove(card, boxOf(card, mid(CHOICE, 1)))
   const before = (await card.boundingBox())!
   const posted = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads` && r.ok(), { timeout: 30_000 })
   expect((await noteBoxes(card)).containers, 'the decision\'s field has its controls row drawn').toBeGreaterThan(0)
@@ -858,6 +876,7 @@ for (const { width, k } of WIDTHS) {
       const card = await openCard(page, view, tid(k))
       await page.setViewportSize({ width, height: view.height })
       await resting(page, page.getByTestId('org-rail'))
+      await readsAbove(card, boxOf(card, mid(k, 1)))
       const input = card.getByTestId('org-thread-follow-input')
       await input.click()
       await page.keyboard.type(TYPED_LINE, { delay: 2 })
