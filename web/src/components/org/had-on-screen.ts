@@ -30,6 +30,8 @@ import { LongAnswersOf } from './long-answer';
 export const UNSEEN = 'data-not-on-screen';
 /** The answer (or the box) the key `key` stands in is one of them. */
 export const isUnseen = (key: Element): boolean => !!key.closest(`[${UNSEEN}]`);
+/** Written on a Request while its one Acknowledge for several answers is not drawn only because too few of them have been on his screen (RequestCard.tsx). */
+export const KEY_WAITS = 'data-key-waits';
 
 /** Its own rows of keys: pinned to the end of the view while the words are further down. */
 const KEY_ROWS = '.org-request-foot, .org-thread-entry-meta';

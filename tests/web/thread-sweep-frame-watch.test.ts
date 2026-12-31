@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { SWEEP_AT, markSweepFrame, watchSweepFrame } from '../../web/src/components/org/thread-sweep-frame'
-import { UNSEEN } from '../../web/src/components/org/had-on-screen'
+import { KEY_WAITS, UNSEEN } from '../../web/src/components/org/had-on-screen'
 import { UNOPENED } from '../../web/src/components/org/long-answer'
 
 const BOX = '<div class="org-thread-box"><button data-testid="org-thread-entry-ack">Acknowledge</button></div>'
@@ -62,16 +62,22 @@ describe('the line that says "Enter Acknowledge" has its room from the landing o
     markSweepFrame(frame)
     return { at: frame.getAttribute(SWEEP_AT), room: frame.getAttribute(ROOM) }
   }
+  const SEVERAL = `<div class="org-thread-box" ${KEY_WAITS}>${`<div class="org-request-response" ${UNSEEN}><button data-testid="org-response-ack">Acknowledge</button></div>`.repeat(2)}</div>`
   const unseen = (body: string) => body.replace(' class="', ` ${UNSEEN} class="`)
 
   it('on a card whose answer has not been on the screen yet: the line comes with nothing moved', () => {
     expect(landOn(unseen(BOX))).toEqual({ at: '', room: 'ack' })
     expect(landOn(BOX)).toEqual({ at: 'ack', room: 'ack' })
   })
+  it('on a Request whose one key for several answers is not drawn until they have been on the screen', () => {
+    expect(landOn(SEVERAL)).toEqual({ at: '', room: 'ack' })
+    expect(landOn(SEVERAL.replace(` ${KEY_WAITS}`, ''))).toEqual({ at: '', room: null })
+  })
   it.each([
     ['has no Acknowledge', '<div class="org-thread-box"><button data-testid="org-thread-reply">Reply</button></div>', false],
     ['has its Acknowledge off', unseen(BOX).replace('<button', '<button disabled'), false],
-    ['is the lighter one, which draws no such line', unseen(LIGHT), true],
+    ['is the lighter one, which draws no such line', unseen(BOX), true],
+    ['is the lighter one, with a Request whose key waits', SEVERAL, true],
   ])('and none on a card that %s', (_name, body, light) => {
     expect(landOn(body, light)).toEqual({ at: '', room: null })
   })

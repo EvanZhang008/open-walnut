@@ -15,7 +15,7 @@
 import { viewOf } from '@/utils/clip-ancestors';
 import { LIGHT_CARD, useLightCard } from './light-card';
 import { UNOPENED, isUnopened } from './long-answer';
-import { UNSEEN, isUnseen } from './had-on-screen';
+import { KEY_WAITS, UNSEEN, isUnseen } from './had-on-screen';
 import { CARD_HEAD } from './thread-focus';
 import { listRowOf } from './thread-list-bar-model';
 import { inTreeFrame } from './thread-tree-row';
@@ -116,8 +116,10 @@ export function markSweepFrame(frame: HTMLElement): void {
   const keys = footKeys({ ack: !!sweepAckOf(frame), options: options.some(pressable) });
   if (frame.getAttribute(SWEEP_AT) !== keys) frame.setAttribute(SWEEP_AT, keys);
   // One line's room at most, and once given never taken while he may be looking: a key that went leaves it empty. A key that waits only
-  // for its answer to have been on his screen has it from here on, so its line comes with nothing moved; the lighter card draws no such line.
-  const room = keys || (!frame.classList.contains(LIGHT_CARD) && boxKeysOf(frame).length ? 'ack' : '');
+  // for its answers to have been on his screen, drawn already or not (KEY_WAITS), has it from here on, so its line comes with nothing
+  // moved; the lighter card draws no such line.
+  const waits = !frame.classList.contains(LIGHT_CARD) && (boxKeysOf(frame).length > 0 || !!frame.querySelector(`[${KEY_WAITS}]`));
+  const room = keys || (waits ? 'ack' : '');
   if (room && frame.getAttribute(SWEEP_ROOM) !== room) frame.setAttribute(SWEEP_ROOM, room);
   const last = keys === 'pick' ? pickKeys(options.length)?.last ?? null : null;
   const cap = frame.querySelector<HTMLElement>(`[${PICK_LAST}]`);

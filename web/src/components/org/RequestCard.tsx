@@ -65,6 +65,7 @@ import { BoxLast } from './box-last';
 import { useLightCard } from './light-card';
 import { LightAnswer } from './thread-light-answer';
 import { LightOpening } from './thread-light-opening';
+import { KEY_WAITS } from './had-on-screen';
 import { messageOf, useLeftOut, useUnopened } from './long-answer';
 import { LeftReplies } from './thread-light-left';
 import { besideOpen, LightTitle, useBegunHere, useEarlier, useSaidAway, type SaidAt } from './thread-light-request';
@@ -354,7 +355,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const flat = (of: readonly Entry[]): ReactElement[] => partsOf(of).map((p) => (p.node ? <ol key={p.key} className="org-request-decision">{p.node}</ol> : part(p.g!, p.key, p.items.map((x) => ('m' in x ? saidHere(p.g!, x.m) : answersHere(p.g!, x.pieces))), p.g!.last && newest.has(p.end))));
   const lastRow = !light || (!served && (!!key || done));
   return (
-    <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} data-opened={opened ? '' : undefined} {...doneOpen(!!doneHere)} data-done-in={doneIn ? '' : undefined} data-with-choices={inside?.length ? '' : undefined} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey && !light ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || asking || left.length || light ? {} : { ...stay.attrs })}>
+    <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} {...(key && !done && waitsForSight ? { [KEY_WAITS]: '' } : {})} data-opened={opened ? '' : undefined} {...doneOpen(!!doneHere)} data-done-in={doneIn ? '' : undefined} data-with-choices={inside?.length ? '' : undefined} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey && !light ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || asking || left.length || light ? {} : { ...stay.attrs })}>
       <AtPressRoot scope={ENTRY_ROWS}>
         <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined} data-open={fold ? '' : undefined} style={tall.current ? { minHeight: tall.current } : undefined}>
           {/* The chosen option stands marked in the decision below. Said here too, it would take the name's line (at a width of 390, one word a row) and change with every new pick. */}
