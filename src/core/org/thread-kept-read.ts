@@ -163,14 +163,31 @@ function standIn(o: Obj, id: string, words = keptWords(id)): Obj {
   return { ...out, kept_private: words };
 }
 
-/** `o`, a record about a task whose threads are kept from the reader, without what Walnut filled from them. */
-function wordless(o: Obj): Obj {
+/**
+ * What stands where a kept task's threads were left out of an answer: that they are private, how many when the answer
+ * listed them, and how to learn more. Without it a list read as complete (a count of open threads and no threads, and
+ * "nothing more to do").
+ */
+export const keptListWords = (task: string, n?: number): string =>
+  `Task ${task} keeps its threads private: ${n === undefined ? 'what they hold is' : `${n} of them ${n === 1 ? 'is' : 'are'}`} not shown here. To learn more, ask that task with task_send.`;
+/** The same for search results left out (isHitOnKept). */
+export const keptHitsWords = (n: number): string =>
+  `${n} ${n === 1 ? 'result is' : 'results are'} in threads their tasks keep private, not shown here. To learn more, ask that task with task_send.`;
+
+const said = (v: unknown): boolean => (Array.isArray(v) ? v.length > 0 : isObj(v) ? Object.keys(v).length > 0 : typeof v === 'string' ? v.trim() !== '' : v !== undefined && v !== null);
+
+/** `o`, a record about task `task` whose threads are kept from the reader, without what Walnut filled from them, and saying so (keptListWords). */
+function wordless(o: Obj, task: string): Obj {
   const out: Obj = {};
+  let cut = false;
   for (const [k, v] of Object.entries(o)) {
-    if (FROM_THREADS.has(k)) continue;
-    if ((k === 'user_status' || REPORT_KEYS.has(k)) && isObj(v)) out[k] = Object.fromEntries(Object.entries(v).filter(([f]) => STATUS_WORDLESS.has(f)));
-    else out[k] = v;
+    if (FROM_THREADS.has(k)) { cut ||= said(v); continue; }
+    if ((k === 'user_status' || REPORT_KEYS.has(k)) && isObj(v)) {
+      cut ||= Object.entries(v).some(([f, x]) => !STATUS_WORDLESS.has(f) && said(x));
+      out[k] = Object.fromEntries(Object.entries(v).filter(([f]) => STATUS_WORDLESS.has(f)));
+    } else out[k] = v;
   }
+  if (cut) out.kept_private = keptListWords(task, Array.isArray(o.threads) ? o.threads.length : undefined);
   return out;
 }
 
@@ -185,10 +202,10 @@ function keptThreadOf(o: Obj, ix: KeptIndex): string | undefined {
   return undefined;
 }
 /** Whether `o` is a record about a task whose threads are kept from the reader. A thread's own record that names its task is not: it is judged as a thread (one handed to the reader stays whole). */
-function keptNodeOf(o: Obj, ix: KeptIndex): boolean {
-  if (typeof o.id === 'string' && o.id.startsWith('th-')) return false;
-  for (const k of TASK_KEYS) { const v = o[k]; if (typeof v === 'string' && ix.nodes.has(v)) return true; }
-  return false;
+function keptNodeOf(o: Obj, ix: KeptIndex): string | undefined {
+  if (typeof o.id === 'string' && o.id.startsWith('th-')) return undefined;
+  for (const k of TASK_KEYS) { const v = o[k]; if (typeof v === 'string' && ix.nodes.has(v)) return v; }
+  return undefined;
 }
 
 /** A search hit (core/search.ts: `type: 'thread'` with the thread it found) on a thread kept from the reader. */
@@ -240,7 +257,8 @@ function walk(v: unknown, ix: KeptIndex, depth: number): unknown {
     const unsure = unplacedOf(o, ix);
     if (unsure) return standIn(o, unsure, uncheckedWords(unsure));
   }
-  if (keptNodeOf(o, ix)) o = wordless(o);
+  const node = keptNodeOf(o, ix);
+  if (node) o = wordless(o, node);
   // A status that leaves its ask to such a task (its fold, same-ask.ts foldWords) says that ask in its wait: the id alone.
   else if (isObj(o.sameAsk) && keptNodeOf(o.sameAsk, ix) && typeof o.waitingOn === 'string') o = { ...o, waitingOn: `the same decision, asked in task ${String(o.sameAsk.id)}, whose threads are kept private` };
   let out: Obj | null = o === v ? null : o;
@@ -249,10 +267,13 @@ function walk(v: unknown, ix: KeptIndex, depth: number): unknown {
     // A map keyed by an id: its value is about that thread or task.
     if (ix.threads.has(k)) next = isObj(x) ? standIn({ id: k }, k) : typeof x === 'string' || Array.isArray(x) ? keptWords(k) : x;
     else if (ix.unread?.size && unplaced(k, ix) && (isObj(x) || typeof x === 'string' || Array.isArray(x))) next = isObj(x) ? standIn({ id: k }, k, uncheckedWords(k)) : uncheckedWords(k);
-    else if (ix.nodes.has(k) && isObj(x)) next = walk(wordless(x), ix, depth + 1);
-    else if (ix.nodes.has(k) && Array.isArray(x)) next = walk(x.filter((e) => typeof e !== 'string').map((e) => (isObj(e) ? wordless(e) : e)), ix, depth + 1);
+    else if (ix.nodes.has(k) && isObj(x)) next = walk(wordless(x, k), ix, depth + 1);
+    else if (ix.nodes.has(k) && Array.isArray(x)) next = walk(x.filter((e) => typeof e !== 'string').map((e) => (isObj(e) ? wordless(e, k) : e)), ix, depth + 1);
     else next = walk(x, ix, depth + 1);
     if (next !== x) (out ??= { ...o })[k] = next;
+    // Search results left out of a list here: the object that holds the list says how many (keptHitsWords).
+    const hits = Array.isArray(x) ? x.filter((e) => isHitOnKept(e, ix)).length : 0;
+    if (hits) { const cur = out ?? o; (out ??= { ...o }).kept_private = [cur.kept_private, keptHitsWords(hits)].filter(Boolean).join(' '); }
   }
   // What a pointer says of the thread it went into (`went`: that thread's words) goes with where it went.
   if (isPointer(o) && (out ?? o).went !== undefined) {

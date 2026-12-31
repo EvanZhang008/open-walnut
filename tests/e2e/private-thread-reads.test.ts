@@ -321,6 +321,15 @@ describe('what an agent reads of a thread its task is kept from', () => {
     expect(leaked.map((x) => `${x.door} as ${x.as}: ${x.leaks.join(', ')} | ${x.text.slice(0, 700)}`)).toEqual([])
   }, 900_000)
 
+  it('a list that leaves P\'s threads out says so: they are private, how many, and to ask that task with task_send', async () => {
+    const listed = await op('L', 'thread_list', { task: T.P })
+    const outcome = String(json(listed).result?.outcome ?? json(listed).outcome ?? listed.text)
+    expect(outcome, listed.text).toMatch(new RegExp(`Task ${T.P} keeps its threads private: \\d+ of them (is|are) not shown here\\. To learn more, ask that task with task_send\\.`))
+    expect(listed.text).not.toContain('No further action is required')
+    // A record of P keeps its own fields and says what was left out (a search's count: tests/core/org/thread-kept-read.test.ts).
+    expect((await rest('U', 'GET', `/api/v1/tasks/${T.P}`)).text).toContain(`Task ${T.P} keeps its threads private`)
+  })
+
   it('P, H and he on his page read it whole; P\'s own session lists it', async () => {
     for (const who of ['P', 'H']) expect((await op(who, 'thread_get', { id: TH.P })).text).toContain('Slate or wood for the pond lid')
     expect((await rest(null, 'GET', v1('P', TH.P))).text).toContain('Slate or wood for the pond lid')

@@ -6,11 +6,13 @@
  * Made-up garden data. Pure: no store.
  */
 import { describe, it, expect } from 'vitest'
-import { keptOut, keptWalked, type KeptIndex } from '../../../src/core/org/thread-kept-read.js'
+import { keptHitsWords, keptListWords, keptOut, keptWalked, type KeptIndex } from '../../../src/core/org/thread-kept-read.js'
 
 const P = 'mrose0bd-0001', L = 'mfence00-0002', TH_P = 'th-aaaaaaaaaaa1', TH_L = 'th-bbbbbbbbbbb2'
 const ix: KeptIndex = { reader: L, nodes: new Set([P]), threads: new Set([TH_P, 'th-fffffffffff6']), own: new Set(['th-ccccccccccc3', 'th-ddddddddddd4']) }
 const SAID = `Thread ${TH_P} is kept private by its task.`
+/** What a record about P says where its threads' words were left out. */
+const OUT = keptListWords(P)
 
 describe('keptOut', () => {
   it('a kept thread, wherever it stands, is its id and the one sentence', () => {
@@ -22,10 +24,12 @@ describe('keptOut', () => {
 
   it('a record about a task whose threads are kept keeps its own fields, never their words', () => {
     const task = { id: P, title: 'Rose bed', phase: 'IN_PROGRESS', description: 'Dig the bed.', user_status: { state: 'needs', ask: 'Slate or wood?', threads: { id: TH_P, title: 'Lid' }, lines: [{ what: 'Slate or wood?' }], category: 'decide' } }
-    expect(keptOut({ task }, ix)).toEqual({ task: { id: P, title: 'Rose bed', phase: 'IN_PROGRESS', description: 'Dig the bed.', user_status: { state: 'needs', category: 'decide' } } })
+    expect(keptOut({ task }, ix)).toEqual({ task: { id: P, title: 'Rose bed', phase: 'IN_PROGRESS', description: 'Dig the bed.', user_status: { state: 'needs', category: 'decide' }, kept_private: OUT } })
+    // A list of its threads left out says how many, and how to learn more.
+    expect(keptOut({ task_id: P, title: 'Rose bed', threads: [{ id: TH_P }, { id: 'th-fffffffffff6' }] }, ix)).toEqual({ task_id: P, title: 'Rose bed', kept_private: keptListWords(P, 2) })
     // The rows of the reader's own status that are about it: its asks, its fold, a child row.
     const mine = { id: L, title: 'Mend the fence', user_status: { state: 'needs', ask: 'Green or brown?', asks: [{ id: P, title: 'Rose bed', ask: 'Slate or wood?' }], sameAsk: { id: P, ask: 'Slate or wood?', key: 'slate wood' } }, children: [{ id: P, title: 'Rose bed', user_status: { state: 'needs', ask: 'Slate or wood?' } }] }
-    expect(keptOut(mine, ix)).toEqual({ id: L, title: 'Mend the fence', user_status: { state: 'needs', ask: 'Green or brown?', asks: [{ id: P, title: 'Rose bed' }], sameAsk: { id: P, key: 'slate wood' } }, children: [{ id: P, title: 'Rose bed', user_status: { state: 'needs' } }] })
+    expect(keptOut(mine, ix)).toEqual({ id: L, title: 'Mend the fence', user_status: { state: 'needs', ask: 'Green or brown?', asks: [{ id: P, title: 'Rose bed', kept_private: OUT }], sameAsk: { id: P, key: 'slate wood', kept_private: OUT } }, children: [{ id: P, title: 'Rose bed', user_status: { state: 'needs' }, kept_private: OUT }] })
   })
 
   it('a thread of that task handed to the reader stays whole, its task named or not', () => {
@@ -33,24 +37,24 @@ describe('keptOut', () => {
     expect(keptOut({ threads: [handed] }, ix)).toEqual({ threads: [{ ...handed, owner: { task_id: P, title: 'Rose bed' } }] })
   })
 
-  it('a search hit on a kept thread is left out whole', () => {
+  it('a search hit on a kept thread is left out whole, and the list says how many', () => {
     const results = [{ type: 'thread', title: 'Lid', taskId: P, thread: { node: P, threadId: TH_P }, snippet: 'quiet in the rain' }, { type: 'thread', title: 'Fence posts', taskId: L, thread: { node: L, threadId: TH_L } }]
-    expect(keptOut({ results }, ix)).toEqual({ results: [results[1]] })
+    expect(keptOut({ results }, ix)).toEqual({ results: [results[1]], kept_private: keptHitsWords(1) })
   })
 
   it('a pointer of the reader\'s own keeps its fields; where it went into a kept thread is the id and the sentence, with no words of it', () => {
     const row = { id: 'th-ccccccccccc3', title: 'Fence latch', closed: { how: 'merged' }, mergedInto: { id: TH_P, title: 'Frost cloth', task: P, taskTitle: 'Rose bed' }, went: { latest: 'Cloth is short', reply: 'herbs froze' } }
     expect(keptOut({ threads: [row] }, ix)).toEqual({ threads: [{ id: 'th-ccccccccccc3', title: 'Fence latch', closed: { how: 'merged' }, mergedInto: { id: TH_P, task: P, kept_private: SAID } }] })
     const moved = { id: 'th-ddddddddddd4', title: 'Gate hinge', movedTo: { task: P, title: 'Rose bed', why: 'Frost cloth words' }, went: { latest: 'Cloth is short' } }
-    expect(keptOut(moved, ix)).toEqual({ id: 'th-ddddddddddd4', title: 'Gate hinge', movedTo: { task: P, title: 'Rose bed' } })
+    expect(keptOut(moved, ix)).toEqual({ id: 'th-ddddddddddd4', title: 'Gate hinge', movedTo: { task: P, title: 'Rose bed', kept_private: OUT } })
   })
 
   it('a record a move or merge left on the private task is its id too; words beside a kept thread, or keyed by it, too', () => {
     expect(keptOut({ merged_from: { id: 'th-fffffffffff6', into: { id: TH_P, title: 'Lid' }, words: 'was merged into "Lid"' } }, ix)).toEqual({ merged_from: { id: 'th-fffffffffff6', into: { id: TH_P }, kept_private: 'Thread th-fffffffffff6 is kept private by its task.' } })
     expect(keptOut({ rows: [{ thread: { id: TH_P }, text: 'quiet in the rain' }] }, ix)).toEqual({ rows: [{ thread: { id: TH_P }, kept_private: SAID }] })
     expect(keptOut({ said: { [TH_P]: 'quiet in the rain' } }, ix)).toEqual({ said: { [TH_P]: SAID } })
-    expect(keptOut({ byNode: { [P]: [{ id: 'x1', ask: 'Slate or wood?' }, 'Slate or wood?'] } }, ix)).toEqual({ byNode: { [P]: [{ id: 'x1' }] } })
-    expect(keptOut({ node: P, text: 'Fence', reply: 'Slate lasts' }, ix)).toEqual({ node: P, text: 'Fence' })
+    expect(keptOut({ byNode: { [P]: [{ id: 'x1', ask: 'Slate or wood?' }, 'Slate or wood?'] } }, ix)).toEqual({ byNode: { [P]: [{ id: 'x1', kept_private: OUT }] } })
+    expect(keptOut({ node: P, text: 'Fence', reply: 'Slate lasts' }, ix)).toEqual({ node: P, text: 'Fence', kept_private: OUT })
   })
 
   it('nothing kept: the very same object; a reader with nothing kept is never walked', () => {

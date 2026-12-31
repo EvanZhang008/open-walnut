@@ -20,6 +20,7 @@ vi.mock('../../../src/core/org/thread-kept-read.js', async (orig) => ({
 }))
 
 import { attachWss, broadcastEvent, closeWss, programSendsSettled } from '../../../src/web/ws/handler.js'
+import { keptListWords } from '../../../src/core/org/thread-kept-read.js'
 
 let server: HttpServer
 let port = 0
@@ -57,7 +58,7 @@ describe('the live socket and private threads', () => {
     expect(his.got.map((g) => g.data)).toEqual([EVENT, THREAD])
     expect(JSON.stringify(prog.got)).not.toMatch(/Slate or wood|Lid over the deep water/)
     expect(prog.got.map((g) => g.data)).toEqual([
-      { taskId: 'mrose0bd-0001', task: { id: 'mrose0bd-0001', title: 'Rose bed', phase: 'IN_PROGRESS', user_status: { state: 'needs' } } },
+      { taskId: 'mrose0bd-0001', task: { id: 'mrose0bd-0001', title: 'Rose bed', phase: 'IN_PROGRESS', user_status: { state: 'needs' }, kept_private: keptListWords('mrose0bd-0001') } },
       { taskId: 'mfence00-0002', thread: { id: 'th-aaaaaaaaaaa1' }, kept_private: 'Thread th-aaaaaaaaaaa1 is kept private by its task.' },
     ])
     his.ws.close(); prog.ws.close()

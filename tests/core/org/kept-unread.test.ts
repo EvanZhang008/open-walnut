@@ -25,7 +25,7 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
-import { keptIndexFor, keptOut, uncheckedWords } from '../../../src/core/org/thread-kept-read.js'
+import { keptHitsWords, keptIndexFor, keptListWords, keptOut, uncheckedWords } from '../../../src/core/org/thread-kept-read.js'
 import { log } from '../../../src/logging/index.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
@@ -85,11 +85,11 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     // A thread nobody can place, with words: its id and the sentence; a search hit on it is left out; a map by its id the same.
     const unsure = uncheckedWords(TH.Q)
     expect(keptOut({ threads: [{ id: TH.Q, title: 'Frogs at night' }, { id: TH.L, title: 'Fence posts' }] }, ix)).toEqual({ threads: [{ id: TH.Q, kept_private: unsure }, { id: TH.L, title: 'Fence posts' }] })
-    expect(keptOut({ results: [{ type: 'thread', title: 'Frogs', thread: { node: Q, threadId: TH.Q } }] }, ix)).toEqual({ results: [] })
+    expect(keptOut({ results: [{ type: 'thread', title: 'Frogs', thread: { node: Q, threadId: TH.Q } }] }, ix)).toEqual({ results: [], kept_private: keptHitsWords(1) })
     expect(keptOut({ states: { [TH.Q]: { title: 'Frogs at night' } }, said: { [TH.Q]: 'Frogs at night' } }, ix)).toEqual({ states: { [TH.Q]: { id: TH.Q, kept_private: unsure } }, said: { [TH.Q]: unsure } })
     // What goes out: Q's own record without its threads' words, L's own thread, ids alone, a kept thread read right.
     const task = { id: Q, title: 'Pond', phase: 'IN_PROGRESS', user_status: { state: 'needs', ask: 'Frogs or fish?' } }
-    expect(keptOut({ task }, ix)).toEqual({ task: { id: Q, title: 'Pond', phase: 'IN_PROGRESS', user_status: { state: 'needs' } } })
+    expect(keptOut({ task }, ix)).toEqual({ task: { id: Q, title: 'Pond', phase: 'IN_PROGRESS', user_status: { state: 'needs' }, kept_private: keptListWords(Q) } })
     expect(keptOut({ thread: { id: TH.L, title: 'Fence posts' } }, ix)).toEqual({ thread: { id: TH.L, title: 'Fence posts' } })
     expect(keptOut({ moved: { thread: TH.Q, task: Q } }, ix)).toEqual({ moved: { thread: TH.Q, task: Q } })
     expect(keptOut({ id: TH.P, title: 'Lid' }, ix)).toEqual({ id: TH.P, kept_private: expect.any(String) })

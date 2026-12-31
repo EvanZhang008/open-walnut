@@ -27,7 +27,7 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
-import { keptIndexFor, keptOut } from '../../../src/core/org/thread-kept-read.js'
+import { keptIndexFor, keptListWords, keptOut } from '../../../src/core/org/thread-kept-read.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
 const { P, L } = T
@@ -67,7 +67,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(keptOut(about, await keptIndexFor(''))).toBe(about)
     // Marked private: the store hands a new list, so the next event's index is read again.
     T.list = T.list.map((t) => (t.id === Q ? { ...t, sync_hold: { state: 'private' } } : t))
-    expect(keptOut(about, await keptIndexFor(''))).toEqual({ taskId: Q, task: { id: Q, title: 'Pond', user_status: { state: 'needs' } } })
+    expect(keptOut(about, await keptIndexFor(''))).toEqual({ taskId: Q, task: { id: Q, title: 'Pond', user_status: { state: 'needs' }, kept_private: keptListWords(Q) } })
   })
 
   it('once read, an event reads no task\'s threads again: it costs the cut alone', async () => {

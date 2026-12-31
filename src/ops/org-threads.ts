@@ -163,14 +163,17 @@ defineOp({
     const got = await call('GET', `/tasks/${encodeURIComponent(id)}/threads?${withClosed ? '' : 'open=1&'}${pageQuery(caller?.answer ? 'lean' : 'whole', args as PageAsk)}`) as Record<string, unknown>
     // A server from before the page (2026-12-24) sends the whole list: the same cut, here.
     const { open_count: open, missing = [], next: _next, ...body } = got.page ? got as ReturnType<typeof threadsPage> : threadsPage(got, args as PageAsk)
-    const said = `"${String(body.title)}" has ${open} open thread(s)${body.closed_count ? ` (${String(body.closed_count)} closed this week)` : ''}.${copyWords(body)}`
-    if (!ids && !state && offset === undefined && limit === undefined) return withOutcome(body, said, 'No further action is required.')
+    // Threads its task keeps private from the caller are left out at the exit (core/org/thread-kept-read.ts), which says so.
+    const kept = typeof body.kept_private === 'string' ? ` ${body.kept_private}` : ''
+    const said = `"${String(body.title)}" has ${open} open thread(s)${body.closed_count ? ` (${String(body.closed_count)} closed this week)` : ''}.${kept}${copyWords(body)}`
+    const next = kept ? 'Ask that task with task_send for what you need of them.' : 'No further action is required.'
+    if (!ids && !state && offset === undefined && limit === undefined) return withOutcome(body, said, next)
     const matched = body.page.total
     return withOutcome(
       { ...body, matched, ...(missing.length ? { missing } : {}) },
       `${said} ${matched} match${state ? ` state ${state}` : ''}${ids ? ` of the ${ids.length} id(s) asked` : ''}.`
         + (missing.length ? ` Not here: ${missing.join(', ')} (a closed thread is kept a week; a merged one is under the thread it went to).` : ''),
-      'No further action is required.',
+      next,
     )
   },
   answer: { kind: 'content', whole: READ_WHOLE, shape: ({ result, args, max }) => threadListAnswer(result, args, max) },
