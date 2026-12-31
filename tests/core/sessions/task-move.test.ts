@@ -4724,6 +4724,8 @@ describe('a team move shows where each task stands (Task.team_move)', () => {
     const agent = { 'x-walnut-caller-sid': 'mac-sid' };
     expect(await postMove(t.lead, { host: 'cloud', team: true, private_ok: [t.priv] }, agent)).toMatchObject({ status: 403, body: { code: 'private_ok_person_only' } });
     expect(await postMove(t.priv, { host: 'cloud' }, agent)).toMatchObject({ status: 403, body: { code: 'private_needs_ok' } });
+    // A sentence the agent typed is no ask of the user's.
+    expect(await postMove(t.priv, { host: 'cloud', user_request: 'Please move the seed catalogue to the cloud host' }, agent)).toMatchObject({ status: 403, body: { code: 'private_needs_ok' } });
     expect((await getTask(t.lead)).team_move).toBeFalsy();
     await postMove(t.lead, { host: 'cloud', team: true, private_ok: [t.priv] });
     await vi.waitFor(async () => expect((await statesOf(t.lead)).Private).toBe('there'), { timeout: loadScaled(60_000) });
