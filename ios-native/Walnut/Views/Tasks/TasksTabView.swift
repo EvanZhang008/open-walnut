@@ -138,6 +138,9 @@ struct TasksTabView: View {
 
     private func openContentDraft() {
         guard let request = contentLink.consumeDraft() else { return }
+        // With the draft taken nothing else says the page is spoken for: said here, not when the
+        // sheet's seed changes, or the kept session could draw for a frame in between.
+        restored = true
         let drafts = ComposerDrafts.shared
         let key = ContentActionLink.newSessionDraftKey
         drafts.setDraft(ContentActionLink.merged(existing: drafts.draft(key), adding: request.text), key: key)
