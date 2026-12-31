@@ -143,7 +143,7 @@ function realPlacementDeps(): PlacementDeps {
   return {
     async hosts() {
       const { getConfig, isFallbackConfig } = await import('../config-manager.js');
-      const config = await getConfig();
+      const config = await getConfig({ view: true });
       if (isFallbackConfig(config)) return null;
       return new Set(Object.keys(config.hosts ?? {}).filter((h) => h && h !== '__local__'));
     },

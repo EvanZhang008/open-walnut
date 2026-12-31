@@ -20,6 +20,7 @@ import { keepNotOfferedRows } from './hosts/found-host-offer.js';
 import { withoutAddresslessNewHosts } from './net/net-hosts.js';
 import { newHostsKeepNoNotes } from './hosts/new-host-keep.js';
 import { noteRequestTagConfig } from './sessions/request-tag.js';
+import { deepFreeze } from '../utils/json-kept.js';
 import { copyCallerCounter } from './observability/memory-ledger.js';
 import { firstRunStampAllowed, homeHoldsWork, stampFirstRun } from './first-run.js';
 import { writeConfigSection, type ConfigWriteOptions } from './config-section-write.js';
@@ -334,11 +335,11 @@ function mergedConfig(doc: Record<string, unknown>, discovered: ReadonlyMap<stri
  * every host, and each caller of getConfig walked them again: with 186 of them a wave of reads held
  * the event loop 1.6 s, most of it in that walk (2026-12-31 01:11Z).
  */
-let kept: { from: readonly unknown[]; config: Config; plan: CopyPlan } | null = null;
+let kept: { from: readonly unknown[]; config: Config; plan: CopyPlan; view?: Config } | null = null;
 let merges = 0;
 /** Tests: how many times a config was merged with its hosts. */
 export const _configMergesForTesting = (): number => merges;
-function copyOfMerged(doc: Record<string, unknown>, discovered: ReadonlyMap<string, DiscoveredHost> | null): Config {
+function copyOfMerged(doc: Record<string, unknown>, discovered: ReadonlyMap<string, DiscoveredHost> | null, view = false): Config {
   // Everything the merge reads beside constants: the file's parse, ~/.ssh/config's, the companion as
   // last known (each replaced whole when it changes), this server's role, the run's experiments, the model a config with none gets.
   const from = [doc, discovered, getCloudBoxState(), isFollower(), runExperimentIds().join(), (MODEL_CATALOG.bedrock ?? [])[0]?.id];
@@ -346,6 +347,15 @@ function copyOfMerged(doc: Record<string, unknown>, discovered: ReadonlyMap<stri
     const config = mergedConfig(doc, discovered);
     merges++;
     kept = { from, config, plan: copyPlanOf(config as unknown as Record<string, unknown>) };
+  }
+  // One frozen copy for every caller that only reads (getConfig `view`).
+  if (view) {
+    if (!kept.view) {
+      const all = copyConfigDoc(kept.config, kept.plan);
+      void Object.values(all); // Every section copied now: what is frozen holds values, no copy still to make.
+      kept.view = deepFreeze(all);
+    }
+    return kept.view;
   }
   return copyConfigDoc(kept.config, kept.plan);
 }
@@ -356,8 +366,10 @@ const noteConfigRead = copyCallerCounter('configRead', 16, 2);
 /**
  * Read config.yaml. Returns default config if file doesn't exist.
  * Also merges auto-discovered SSH hosts.
+ * `view`: for a caller that only reads, on a path that runs for every host or file read. It gets one
+ * frozen config shared with the others and copies nothing; a reader of `hosts` copied every host of it.
  */
-export async function getConfig(): Promise<Config> {
+export async function getConfig(o: { view?: boolean } = {}): Promise<Config> {
   noteConfigRead();
   if (isHostReplicaProgram()) return replicaConfig();
   try {
@@ -370,7 +382,7 @@ export async function getConfig(): Promise<Config> {
     const scan = realSshReachAllowed() ? await scanSshConfig() : null;
     const discovered = scan?.size ? scan : null;
     // The backup answering for the file is read afresh each time: its config is this caller's own.
-    const config = read.source === 'primary' ? copyOfMerged(read.doc, discovered) : mergedConfig(read.doc, discovered);
+    const config = read.source === 'primary' ? copyOfMerged(read.doc, discovered, o.view) : mergedConfig(read.doc, discovered);
     // A backup answering for a file that does not parse runs the system on the
     // last good settings, but says nothing about what the user's newest text
     // holds: a caller that acts on something being absent must not act on it.

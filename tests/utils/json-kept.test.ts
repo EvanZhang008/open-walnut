@@ -144,3 +144,12 @@ describe('router areas: a looking reader parses the file once per version', () =
     expect(jsonIoTop(50).find((r) => r.file === areas)?.reads).toBe(1);
   });
 });
+
+describe('deepFreeze', () => {
+  it('freezes all but raw bytes, which cannot be frozen', async () => {
+    const { deepFreeze } = await import('../../src/utils/json-kept.js')
+    const doc = deepFreeze({ rows: [{ id: 'a' }], key: new Uint8Array([1, 2]) })
+    expect(Object.isFrozen(doc.rows[0])).toBe(true)
+    expect([...doc.key]).toEqual([1, 2])
+  })
+})

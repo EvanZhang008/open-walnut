@@ -110,7 +110,7 @@ export async function sameMachineAs(alias: string): Promise<string | null> {
   const name = alias.trim()
   if (!name || normHost(name) === LOCAL) return null
   const [{ getConfig }, { foundTwinAliasOf }] = await Promise.all([import('../config-manager.js'), import('./joined-twins.js')])
-  const config = await getConfig()
+  const config = await getConfig({ view: true })
   const to = foundTwinAliasOf(config.hosts ?? {}, config.net)(name)
   return to && to !== name ? to : null
 }

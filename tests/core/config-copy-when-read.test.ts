@@ -53,6 +53,23 @@ describe('a config read by many callers', () => {
     expect((await read()).hosts[CLOUD_BOX_HOST_ALIAS]).toBeUndefined()
   })
 
+  it('callers that only read share one frozen config, made again when the file changes', async () => {
+    const view = async (): Promise<Loose> => await getConfig({ view: true }) as unknown as Loose
+    const first = await view()
+    expect(await view()).toBe(first)
+    expect(first).toEqual(await read())
+    expect(Object.keys(first.hosts)).toHaveLength(HOSTS)
+    expect(() => { first.hosts['machine-0'].hostname = 'elsewhere' }).toThrow(TypeError)
+    expect(() => { first.user = {} }).toThrow(TypeError)
+    // A copy made after it is still its caller's own.
+    const own = await read()
+    own.hosts['machine-0'].hostname = 'elsewhere'
+    expect((await view()).hosts['machine-0'].hostname).toBe('10.0.0.0')
+    await updateConfig({ user: { name: 'Bo' } } as never)
+    expect((await view()).user.name).toBe('Bo')
+    expect(first.user.name).toBe('Ada')
+  })
+
   it('a caller of one setting copies no host', async () => {
     const config = await read()
     expect(config.user.name).toBe('Ada')

@@ -18,7 +18,7 @@ let kept: TriggerSignInConfig[] = [];
 export async function readTriggerSignIns(): Promise<TriggerSignInConfig[]> {
   try {
     const { getConfig } = await import('../config-manager.js');
-    const raw: unknown = (await getConfig()).trigger_sign_ins;
+    const raw: unknown = (await getConfig({ view: true })).trigger_sign_ins;
     kept = Array.isArray(raw) ? raw.filter((s): s is TriggerSignInConfig => !!s && typeof s === 'object') : [];
   } catch { /* the last value read stands */ }
   return kept;

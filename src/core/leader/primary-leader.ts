@@ -221,7 +221,7 @@ export async function backupLeaderAllowed(): Promise<boolean> {
   if (IS_EPHEMERAL) return process.env.WALNUT_EPHEMERAL_BACKUP_LEADER === '1'
   try {
     const { getConfig } = await import('../config-manager.js')
-    return (await getConfig()).cloud_bridge?.backup_leader !== false
+    return (await getConfig({ view: true })).cloud_bridge?.backup_leader !== false
   } catch {
     return true
   }

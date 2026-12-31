@@ -75,7 +75,8 @@ export async function keptStampOf(filePath: string): Promise<string | null> {
 const stampOf = keptStampOf;
 
 export function deepFreeze<T>(v: T): T {
-  if (v && typeof v === 'object' && !Object.isFrozen(v)) {
+  // Raw bytes stay as they are: freezing a typed array that holds any throws.
+  if (v && typeof v === 'object' && !Object.isFrozen(v) && !ArrayBuffer.isView(v)) {
     Object.freeze(v);
     for (const k of Object.keys(v)) deepFreeze((v as Record<string, unknown>)[k]);
   }

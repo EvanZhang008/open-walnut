@@ -46,7 +46,7 @@ export class DaemonFileReader implements SessionFileReader {
     // Only the check that the host is known (UnknownHostError otherwise): the link
     // (hosts/link.ts) dials it. The local daemon and a host replica's own host need
     // no config entry.
-    if (this.host !== '__local__' && !isSelfHost(this.host)) linkTarget(this.host, await getConfig())
+    if (this.host !== '__local__' && !isSelfHost(this.host)) linkTarget(this.host, await getConfig({ view: true }))
     this.known = true
   }
 

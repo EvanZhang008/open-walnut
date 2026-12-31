@@ -161,7 +161,7 @@ async function remoteTarget(key: string): Promise<SshTarget | 'own'> {
   let hit = targets.get(key)
   if (!hit || Date.now() - hit.at >= TARGET_TTL_MS) {
     const { getConfig } = await import('../config-manager.js')
-    const config = await getConfig()
+    const config = await getConfig({ view: true })
     const hosts = config.hosts ?? {}
     const def = Object.hasOwn(hosts, key) ? hosts[key] : undefined
     const own = !!def && isOwnHostRow(config, key)
