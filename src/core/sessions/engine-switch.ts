@@ -448,10 +448,10 @@ export async function runWaitingPicks(taskId: string): Promise<void> {
   if (!next || busy()) return;
   const { pick, engine } = next;
   log.session.info('engine switch: a pick that waited over a restart runs now', { taskId, pick: pick.id, to: engine, words: !!pick.message });
-  void requestEngineSwitch({
+  void keepRunning(keptWork('engineSwitch'), requestEngineSwitch({
     taskId, engine, source: pick.source, detach: true, model: pick.to.model, effort: pick.to.effort, permissionMode: pick.to.permission_mode, when: pick.when,
     ...(pick.brief ? { brief: true } : pick.carry ? { carry: pick.carry } : {}),
-  }, pick.id).catch((err: unknown) => log.session.warn('engine switch: that pick did not run', { taskId, pick: pick.id, error: err instanceof Error ? err.message : String(err) }));
+  }, pick.id).catch((err: unknown) => log.session.warn('engine switch: that pick did not run', { taskId, pick: pick.id, error: err instanceof Error ? err.message : String(err) })));
 }
 
 /** A person's picks per task, run in order (requestEngineSwitch). */
@@ -931,6 +931,8 @@ export function runEngineSwitch(taskId: string, state: EngineSwitchState, opts: 
     await runWaitingPicks(taskId);
     await clearSwitchRunning(taskId, marker);
   });
+  // Often nobody awaits it (`detach`): its last steps are waited out by whoever takes the stores away.
+  void keepRunning(keptWork('engineSwitch'), work.catch(() => { /* the caller's, or on the task */ }));
   cutMoveDecided(taskId);
   inFlight.set(taskId, { switchId: state.id, from: state.from_session_id, work, maxMs: state.move || state.brief || state.carry === 'summary' ? MOVE_WAIT_MS : SWITCH_WAIT_MS, move: !!state.move });
   return work;

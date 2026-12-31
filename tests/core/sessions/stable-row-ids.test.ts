@@ -202,6 +202,7 @@ const CALLERS: Record<string, { kind: 'resend' | 'unique' | 'event' | 'forward';
   'src/core/hosts/host-exec-stale-reads.ts': { kind: 'event', why: 'the stale-read notice of one job, onto the one still queued, else new' },
   'src/core/sessions/missing-walnut-tool.ts': { kind: 'event', why: 'the notice about one missing tool, onto the one still queued, else new' },
   'src/core/org/thread-reply.ts': { kind: 'unique', why: 'qm-reply-<uuid>' },
+  'src/core/sessions/engine-switch.ts': { kind: 'resend', why: 'qm-<switch or pick id> with onceById: the words a switch held go to the session once, however often a restart sends them again' },
   'src/core/task-wait-until.ts': { kind: 'resend', why: 'qm-wait-until-<task>-<clock> with onceById: one clock is one wake, ever; a sweep after a restart meets the row still queued or the id taken' },
   'src/core/pods/sessions-back.ts': { kind: 'unique', why: 'qm-pod-back-<session>-<time of the loss> with onceById: the next loss has its own time' },
   'src/core/router/wake.ts': { kind: 'unique', why: "a fresh nonce per wake under the router task's key, or the id of its wake still queued" },

@@ -772,7 +772,7 @@ describe('engine switch inside a task', () => {
     it('called off for the session behind an agent\'s switch: the person\'s words go once, that of the agent apart', async () => {
       const { taskId, sid } = await taskOn('claude');
       await updateTaskRaw(taskId, {
-        engine_switch: { id: 'es-agent', state: 'pending', at: new Date().toISOString(), from_session_id: sid, to: { engine: 'codex' }, by: 'task:other', message: 'From the agent.', typed: true },
+        engine_switch: { id: 'es-agent', state: 'pending', at: new Date().toISOString(), from_session_id: sid, to: { engine: 'codex' }, by: 'automation:nightly', message: 'From the agent.', typed: true },
         engine_picks: [{ id: 'ep-own', at: new Date().toISOString(), source: 'ui', to: { engine: 'pi' }, message: 'From the person.' }],
       } as never);
       expect(await cancelPendingSwitch(taskId, { deliver: true })).toEqual({ cancelled: true, delivered: true });
@@ -782,11 +782,13 @@ describe('engine switch inside a task', () => {
 
     it('an automation\'s pick is not kept with a person\'s', async () => {
       const { taskId, go } = await starting();
-      const other = requestEngineSwitch({ taskId, engine: 'pi', message: 'By a script.', source: 'automation:nightly' }).catch(() => {});
-      await new Promise((r) => { setTimeout(r, 50); });
-      expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
+      const other = requestEngineSwitch({ taskId, engine: 'pi', message: 'By a script.', source: 'automation:nightly' }).catch((err: unknown) => err);
+      await pick(taskId, 'opencode', 'By the person.');
+      expect((await getTask(taskId)).engine_picks?.map((p) => p.message)).toEqual(['By the person.']);
       go();
-      await other;
+      expect(await other).toMatchObject({ code: 'switch_superseded' });
+      await settled(taskId, 'opencode');
+      expect(String(edges.starts[1].message)).not.toContain('By a script.');
     });
 
     it('an automation\'s pick that waited and was refused is shown under its own name', async () => {
@@ -804,15 +806,15 @@ describe('engine switch inside a task', () => {
       edges.hostEngines = {};
     });
 
-    it('one to another folder is not kept as a pick: its text and place are its own', async () => {
+    it('one to another folder is not kept as a pick: its text never goes out as the person\'s', async () => {
       const { taskId, go } = await starting();
-      const other = requestEngineSwitch({ taskId, engine: 'pi', cwd: `${WALNUT_HOME}/other`, message: 'Handed on by Walnut.', source: 'task-move' });
-      await new Promise((r) => { setTimeout(r, 50); });
-      expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
+      const other = requestEngineSwitch({ taskId, engine: 'pi', cwd: `${WALNUT_HOME}/other`, message: 'Handed on by Walnut.', source: 'ui' }).catch((err: unknown) => err);
+      await pick(taskId, 'opencode', 'By the person.');
+      expect((await getTask(taskId)).engine_picks?.map((p) => p.message)).toEqual(['By the person.']);
       go();
-      await other;
-      await settled(taskId, 'pi');
-      expect(edges.starts).toHaveLength(2);
+      expect(await other).toMatchObject({ code: 'switch_superseded' });
+      await settled(taskId, 'opencode');
+      expect(String(edges.starts[1].message)).not.toContain('Handed on by Walnut.');
     });
 
     it('the same words with another picture are two messages', async () => {
@@ -829,8 +831,9 @@ describe('engine switch inside a task', () => {
       expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
       go();
       await settled(taskId, 'codex');
-      await new Promise((r) => { setTimeout(r, 100); });
-      expect(edges.starts).toHaveLength(1);
+      // The next one asked runs in its place: the one called off never did.
+      await requestEngineSwitch({ taskId, engine: 'opencode', source: 'ui' });
+      expect(edges.starts.map((x) => x.engine)).toEqual(['codex', 'opencode']);
     });
   });
 
