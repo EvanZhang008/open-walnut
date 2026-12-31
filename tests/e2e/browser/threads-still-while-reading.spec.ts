@@ -435,7 +435,8 @@ test(`he leaves half a sentence in ${what} he is done with: its field stands whe
   await mine.getByTestId('org-thread-box-reply').filter({ visible: true }).nth(1).click()
   const field = mine.locator('textarea:focus')
   await field.pressSequentially('And the far row')
-  await field.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  // Over the middle, so the list has more to scroll back than what folds over the field: at its start a list stays at its start.
+  await field.evaluate((el, sel) => { const b = document.querySelector<HTMLElement>(sel)!; b.scrollTop += el.getBoundingClientRect().top - b.getBoundingClientRect().top - b.clientHeight * 0.3 }, BOX())
   // What is typed in a field is its value, no text a locator can filter by.
   const top = () => mine.evaluate((x) => { const f = [...x.querySelectorAll('textarea')].find((t) => t.value === 'And the far row'); return f?.getClientRects().length ? Math.round(f.getBoundingClientRect().y) : null })
   await rests(page, 1200)
@@ -626,7 +627,8 @@ test('he sends several lines from the foot of a card with answers on it: the wor
   await open(page)
   const field = await footOf(page.locator(`${BOX()} ${CARD}[data-thread-id="${id}"]`).first())
   await field.fill(['Mulch them after the frost', 'and water the far bed', 'then sweep the path', 'and close the gate'].join('\n'))
-  await field.evaluate((el, sel) => { const b = document.querySelector<HTMLElement>(sel)!; b.scrollTop += el.getBoundingClientRect().bottom - b.getBoundingClientRect().top - b.clientHeight * 0.95 }, BOX())
+  // Over the card's own last row, which stands over what is under it: a field behind that row comes up from it as he sends.
+  await field.evaluate((el, sel) => { const b = document.querySelector<HTMLElement>(sel)!; b.scrollTop += el.getBoundingClientRect().bottom - b.getBoundingClientRect().top - b.clientHeight * 0.9 }, BOX())
   await field.focus()
   await rests(page, 1000)
   const tall = (await field.boundingBox())!.height

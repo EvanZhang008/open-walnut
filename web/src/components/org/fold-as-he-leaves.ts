@@ -59,7 +59,7 @@ const pinnedNow = (box: HTMLElement | null, field: Element, card: Element): bool
 /** His fields with words not sent in a card. */
 const fieldsOf = (card: Element): HTMLTextAreaElement[] => [...card.querySelectorAll('textarea')].filter((f) => !!f.value.trim());
 /**
- * What to hold in `box`, best first: a field with words of his in what he read, or nearer the middle than that (what is over it in its own
+ * What to hold in `box`, best first: a field with words of his in what he read, or nearer the middle than that, else right after it (what is over it in its own
  * message may be drawn again as he comes back: 2026-12-30, held by that message it stood 163 px lower), but one pinned to the view's bottom, then what he read nearest the middle of his view that no fold takes, then a card whose head he sees. With
  * none of those what filled his view folds, and its place is gone: the nearest of that card that stands, then its line, come into his view.
  */
@@ -73,8 +73,10 @@ function toHold(box: HTMLElement | null): Hold[] {
   const near = rows.filter(({ r }) => sees(r)).sort((a, b) => off(a.r) - off(b.r) || a.r.height - b.r.height), heads = cards.filter(({ r }) => r.top >= view.top), over = cards[0];
   const beside = over ? rows.filter(({ el, r }) => !sees(r) && over.el.contains(el)).sort((a, b) => off(a.r) - off(b.r)).slice(0, 2) : [];
   const hold = ({ el, r }: { el: HTMLElement; r: DOMRect }, top = r.top): Hold => ({ el, at: placeInList(el, top), ...(el.matches(CARDS) ? { id: el.dataset.threadId, group: groupOf(el) } : {}) });
-  const at = near[0], his = fields.filter(({ el, r }) => !at || at.el.contains(el) || off(r) < off(at.r)).slice(0, 1);
-  return [...his.map(({ el, r, of }) => ({ ...hold({ el, r }), field: { of, words: el.value } })), ...near.slice(0, 6).map((x) => hold(x)), ...heads.slice(0, 2).map((x) => hold(x)), ...beside.map((x) => hold(x, Math.min(Math.max(x.r.top, view.top + 8), low))), ...(over ? [hold(over, view.top + 8)] : [])];
+  const at = near[0], mine = fields[0], his = mine ? [{ ...hold(mine), field: { of: mine.of, words: mine.el.value } }] : [];
+  // Right after what he read nearest the middle, else first: that may fold, and another message held then would take his field along by what folds between them.
+  const first = at && mine && !at.el.contains(mine.el) && off(at.r) <= off(mine.r) ? 1 : 0, read = near.slice(0, 6).map((x) => hold(x));
+  return [...read.slice(0, first), ...his, ...read.slice(first), ...heads.slice(0, 2).map((x) => hold(x)), ...beside.map((x) => hold(x, Math.min(Math.max(x.r.top, view.top + 8), low))), ...(over ? [hold(over, view.top + 8)] : [])];
 }
 
 type Held = ReadonlyMap<HTMLElement | null, readonly Hold[]>;
