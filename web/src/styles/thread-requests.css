@@ -45,9 +45,9 @@
 /* What he was answered before a decision, a row of its own over it: no name line and no last row, so their room is its own. */
 .org-thread-box.is-request > .org-request-asked:only-child { padding-block: 12px 12px; }
 /* Clear of the shade over the pinned last row. */
-.org-request-asked:has(+ :is(.org-thread-box-last, .org-request-sent)) { padding-bottom: 16px; }
-/* What he sent from here, over the row with its field. */
-.org-request-asked.org-request-sent { box-sizing: border-box; padding-block: 0 16px; }
+.org-request-asked:has(+ .org-thread-box-last) { padding-bottom: 16px; }
+/* What he sent from here, over the row with its field: as far under the message before it as once it is filed, or all over it moved then. */
+.org-request-asked.org-request-sent { box-sizing: border-box; padding-block: 4px 16px; }
 /* The edge a cut text goes on over, wherever he sent it from: its end. */
 .org-thread-box-sent[data-cut] > .org-thread-box-sent-words, .thread-stay-said[data-cut] { mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
 .org-sent-whole.org-sent-whole { font-size: var(--font-size-sm); }

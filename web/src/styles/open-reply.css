@@ -22,8 +22,9 @@
    with its row's room under it. */
 .org-thread.is-keys-below .org-thread-box .reply-open :is(textarea, .btn, a[href], [tabindex]) { scroll-margin-block: 96px var(--keys-foot); }
 .org-thread.is-keys-below .org-thread-box .reply-open { scroll-margin-block: 96px calc(var(--keys-foot) + 8px); }
-/* In a Request the row is as high as at rest with one line of words; with more it keeps its room over and under the field. So is it
+/* In a Request the row is as high as at rest with one line of words (its least, 46px: the end of the row is all of it but the
+   room over and under, or a field of more lines ends lower than one of one line); with more it keeps its room over and under the field. So is it
    while a question in it waits and only the field's room is there (RequestCard.tsx REPLY_ROOM): the field comes at his pick. */
-.org-thread.is-keys-below .org-thread-box.is-request > .org-thread-entry-meta > .org-thread-box-end:has(> :is(.reply-open, .org-thread-box-reply-key.is-room)) { margin-block: 8px; }
+.org-thread.is-keys-below .org-thread-box.is-request > .org-thread-entry-meta > .org-thread-box-end:has(> :is(.reply-open, .org-thread-box-reply-key.is-room)) { min-height: 30px; margin-block: 8px; }
 /* A greyed card keeps it, quiet, to write in. */
 .org-thread[data-ack-stay] .org-thread-box .reply-open .org-thread-follow { visibility: visible; }
