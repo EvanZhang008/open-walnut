@@ -195,16 +195,12 @@ struct HTMLFilePreviewSheet: View {
                 .navigationTitle(target.displayName)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        if let url = WalnutAPI.rawFileContentURL(path: target.path, host: target.host) {
-                            ShareLink(item: url)
-                        }
-                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Done") { dismiss() }
                             .accessibilityIdentifier("file.preview.done")
                     }
                 }
+                .fileShareButton(path: target.path, host: target.host)
         }
         .onAppear { dock?.present(target) }
         .onDisappear { dock?.collapse(target) }

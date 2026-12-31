@@ -406,7 +406,8 @@ enum MarkdownAttributed {
 
     // MARK: - Inline styling (bold / italic / underline / strike / images)
 
-    private static let inlinePattern = #"!\[\[([^\]]+)\]\]|!\[([^\]]*)\]\(([^)]+)\)|\*\*([^\*]+?)\*\*|<u>([^<]+?)</u>|~~([^~]+?)~~|\*([^\*\n]+?)\*|_([^_\n]+?)_"#
+    private static let inlinePattern = #"!\[\[([^\]]+)\]\]|!\[([^\]]*)\]\(([^)]+)\)|\*\*([^\*]+?)\*\*|<u>([^<]+?)</u>|~~([^~]+?)~~|\*([^\*\n]+?)\*|_([^_\n]+?)_|"#
+        + NoteFileReference.linkPattern
 
     private static func inlineAttributed(
         _ text: String, maxImageWidth: CGFloat, baseAttributes: [NSAttributedString.Key: Any]
@@ -424,6 +425,15 @@ enum MarkdownAttributed {
             result.append(NSAttributedString(string: ns.substring(with: range), attributes: baseAttributes))
         }
 
+        /// As written (an underscore in a file's name is no italic). A file opens on a tap while
+        /// reading (WysiwygEditor.handleTap), so it looks like a link.
+        func appendReference(_ range: NSRange) {
+            appendPlain(range)
+            guard NoteFileReference.at(range.location, in: text) != nil else { return }
+            result.addAttribute(.foregroundColor, value: Theme.tintColor,
+                                range: NSRange(location: result.length - range.length, length: range.length))
+        }
+
         for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             if match.range.location > cursor {
                 appendPlain(NSRange(location: cursor, length: match.range.location - cursor))
@@ -437,7 +447,7 @@ enum MarkdownAttributed {
                     )
                     result.append(NSAttributedString(attachment: attachment))
                 } else {
-                    appendPlain(match.range)
+                    appendReference(match.range)
                 }
             } else if match.range(at: 2).location != NSNotFound {
                 let raw = ns.substring(with: match.range)
@@ -452,7 +462,7 @@ enum MarkdownAttributed {
                 attrs[.walnutDelimClose] = delims.1
                 result.append(NSAttributedString(string: inner, attributes: attrs))
             } else {
-                appendPlain(match.range)
+                appendReference(match.range)
             }
             cursor = match.range.location + match.range.length
         }

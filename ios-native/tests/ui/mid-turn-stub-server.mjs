@@ -313,6 +313,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { scenarios as peerScenarios, withSender } from './peer-message-server.mjs'
+import { answerFiles, filesMessage } from './stub-files.mjs'
 
 const PROBE = process.argv.includes('--probe')
 const RECORD_PATH = process.env.WALNUT_STUB_RECORD
@@ -2553,6 +2554,11 @@ const server = http.createServer(async (req, res) => {
       })
     }
     if (p === '/__stub/requests') return json(res, 200, records)
+    // The chat holds one message that names files of many types (stub-files.mjs).
+    if (p === '/__stub/files' && req.method === 'POST') {
+      history.push({ id: `m${history.length + 1}`, role: 'assistant', text: filesMessage(), createdAt: nowISO() })
+      return json(res, 200, { ok: true })
+    }
     if (p === '/__stub/write-delay' && req.method === 'POST') {
       laneWriteDelayMs = Math.max(0, Number(url.searchParams.get('ms') || 0))
       console.log(`[stub] lane writes answer after ${laneWriteDelayMs}ms`)
@@ -2787,6 +2793,7 @@ const server = http.createServer(async (req, res) => {
   // Answered with the smallest valid body rather than 404 only where a 404
   // costs something (a retry loop, a visible banner). The probe run is what
   // decided this list; see the header.
+  if (answerFiles(p, req, res, url)) return
   if (answerSaved(p, req, res, raw)) return
   if (answerMidTurn(p, req, res, raw)) return
   if (answerSessionLifecycle(p, req, res)) return

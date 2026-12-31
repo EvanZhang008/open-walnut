@@ -181,6 +181,48 @@ final class SessionMediaLoaderTests: XCTestCase {
         XCTAssertEqual(loader.phase, .failed(FilePreviewLink.failure(for: APIError.notConfigured)))
     }
 
+    /// A file of any type is asked for as a download: read as text, its bytes would not survive.
+    func testAnyFileIsDownloadedWholeUnderItsOwnName() async throws {
+        let savedURL = AppConfig.processServerURLOverride
+        let savedToken = AppConfig.processTokenOverride
+        defer {
+            AppConfig.processServerURLOverride = savedURL
+            AppConfig.processTokenOverride = savedToken
+        }
+        AppConfig.processServerURLOverride = URL(string: "https://media.example.test:8443")!
+        AppConfig.processTokenOverride = "unit-test-credential"
+        let request = try SessionMediaDownload.request(path: "/tmp/a b.mp4", host: "buildbox")
+        XCTAssertFalse(request.url?.query()?.contains("download=1") ?? true)
+        for name in ["plan.pdf", "sheet.xlsx", "bundle.zip", "tool", "notes.txt", "\u{62A5}\u{544A} 1.pdf"] {
+            let temporary = try makeDiskFile("transfer-\(UUID().uuidString)", bytes: 3 * 1_048_576)
+            let asked = AskedURL()
+            let loader = SessionMediaLoader(directory: directory, download: { request in
+                await asked.set(request.url)
+                return (temporary, Self.response(request, status: 200))
+            }, makeRequest: SessionMediaDownload.fileRequest, unauthorized: {}, accepts: { _ in true })
+            await loader.start(path: "/tmp/\(name)", host: "buildbox")?.value
+            guard case .ready(let url) = loader.phase else { return XCTFail("Expected \(name), got \(loader.phase)") }
+            XCTAssertEqual(url.lastPathComponent, name)
+            XCTAssertEqual(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, 3 * 1_048_576)
+            let sent = await asked.url
+            let items = URLComponents(url: try XCTUnwrap(sent), resolvingAgainstBaseURL: false)?.queryItems ?? []
+            XCTAssertEqual(items.first { $0.name == "download" }?.value, "1")
+            XCTAssertEqual(items.first { $0.name == "raw" }?.value, "1")
+            XCTAssertEqual(items.first { $0.name == "path" }?.value, "/tmp/\(name)")
+            XCTAssertEqual(items.first { $0.name == "host" }?.value, "buildbox")
+            loader.teardown()
+        }
+    }
+
+    func testDocumentEndingsOpenWholeAndSourceCodeDoesNot() {
+        for path in ["/a/plan.pdf", "/a/Plan.PDF", "/a/b.docx", "/a/b.xlsx", "/a/b.pptx", "/a/b.zip", "/a/b.key"] {
+            XCTAssertTrue(DocumentFile.isDocument(path), path)
+        }
+        for path in ["/a/b.ts", "/a/b.swift", "/a/b.md", "/a/b.csv", "/a/b.html", "/a/b.png", "/a/b.mp4", "/a/Makefile"] {
+            XCTAssertFalse(DocumentFile.isDocument(path), path)
+        }
+    }
+
     func testUnexpectedResponseCleansUpDownload() async throws {
         let temporary = try makeDiskFile("bad-response")
         let loader = makeLoader { request in
@@ -212,7 +254,7 @@ final class SessionMediaLoaderTests: XCTestCase {
         }, makeRequest: { _, _ in URLRequest(url: URL(string: "https://media.example.test/file")!) })
         await loader.start(path: "/tmp/clip.mp4", host: "buildbox")?.value
         guard case .failed(let failure) = loader.phase else { return XCTFail("Expected disk failure") }
-        XCTAssertEqual(failure.kind, .hostReadFailed("Couldn't save the downloaded media on this phone."))
+        XCTAssertEqual(failure.kind, .hostReadFailed("Couldn't save the downloaded file on this phone."))
         XCTAssertTrue(failure.isRetryable)
         XCTAssertFalse(FileManager.default.fileExists(atPath: temporary.path))
     }
@@ -447,4 +489,9 @@ private actor MediaDownloadProbe {
     func fail(_ index: Int, error: Error) {
         pending.removeValue(forKey: index)?.resume(throwing: error)
     }
+}
+
+private actor AskedURL {
+    private(set) var url: URL?
+    func set(_ url: URL?) { self.url = url }
 }

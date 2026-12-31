@@ -311,6 +311,8 @@ extension WalnutAPI {
             query += "&anywhere=1"
             if let taskID, !taskID.isEmpty { query += "&taskId=\(escapeQuery(taskID))" }
         }
+        // This build shows or downloads any file, so a PDF comes back under its own name.
+        query += "&opensAnyFile=1"
         return try await get("/files/locate?\(query)")
     }
 

@@ -17,7 +17,6 @@ struct TaskTagPills: View {
 
     /// Hidden tags shown: the reader's pick, kept (`ViewMemory`).
     @AppStorage(ViewMemory.key("tags", "showHidden"), store: AppPrefs.defaults) private var showHidden = false
-    @State private var shownFile: LinkTagView?
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -63,17 +62,11 @@ struct TaskTagPills: View {
             }
         }
         .task { await TagDisplayStore.shared.refreshIfStale() }
-        .alert(shownFile?.name ?? "", isPresented: Binding(get: { shownFile != nil }, set: { if !$0 { shownFile = nil } }), presenting: shownFile) { link in
-            Button("Copy Path") { UIPasteboard.general.string = link.target }
-            Button("OK", role: .cancel) {}
-        } message: { link in
-            Text(verbatim: "\(link.kind.replacingOccurrences(of: "-", with: " ")): \(link.target)")
-        }
     }
 
     /// A link pill: the kind's icon and the name, like the console's (no trailing arrow: the icon
-    /// already says it is a link). A URL opens; a file shows its whole path (the phone cannot open
-    /// a file on the host from here). One a display rule hides reads muted when revealed.
+    /// already says it is a link). A URL opens, and so does a file, from the machine that has it
+    /// (the row's `handlingFilePathLinks`). One a display rule hides reads muted when revealed.
     @ViewBuilder
     private func linkPillView(_ link: LinkTagView, muted: Bool = false) -> some View {
         let url = link.file == true ? nil : URL(string: link.target)
@@ -108,11 +101,11 @@ struct TaskTagPills: View {
             }
         }
         Button {
-            if let url { openURL(url) } else { shownFile = link }
+            if let opens = url ?? FilePreviewLink.url(for: FilePathRef(path: link.target)) { openURL(opens) }
         } label: { label }
             .buttonStyle(.plain)
             .accessibilityLabel("\(link.name), \(link.kind.replacingOccurrences(of: "-", with: " "))")
-            .accessibilityHint(url != nil ? "Opens \(url?.host() ?? "the link")" : "Shows the file's path")
+            .accessibilityHint(url != nil ? "Opens \(url?.host() ?? "the link")" : "Opens the file")
             .accessibilityAddTraits(url != nil ? .isLink : .isButton)
             .accessibilityIdentifier("task.tag.\(link.tag)")
     }

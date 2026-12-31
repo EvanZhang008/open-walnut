@@ -276,7 +276,8 @@ struct SessionDirectoryList: View {
 
 /// Plain-text file viewer over GET /v1/file-content, for ANY absolute path —
 /// a file picked out of the browser above, or a path a message mentioned and the
-/// reader tapped. Binary and too-large states degrade to clear copy; a missing
+/// reader tapped. A document, a binary file and a text too large for the text read
+/// open whole in the system's viewer (`AnyFileView`); a missing
 /// file is a 200 with `error` set. HTML files default to a rendered WKWebView
 /// preview (raw=1 URL — the same document the web console's preview iframe
 /// loads), with a Source toggle falling back to this text body.
@@ -354,6 +355,17 @@ struct SessionFileViewer: View {
     /// found instead.
     private var shownPath: String { (readIsCurrent ? healedPath : nil) ?? path }
     private var hostParam: String? { host.isEmpty ? nil : host }
+    /// The views that hold the file itself bring their own share button; the rest get the one that downloads it.
+    private var offersShare: Bool {
+        guard missingNote == nil else { return false }
+        // The page is on screen, whatever its source's read said.
+        if isHTMLPreviewable && !showSource { return true }
+        guard liveFailure == nil, !opensWhole else { return false }
+        return !SessionMediaKind.isPlayable(shownPath)
+    }
+    private var opensWhole: Bool {
+        DocumentFile.isDocument(shownPath) || liveContent?.binary == true || liveFailure?.kind == .tooLarge
+    }
     private var isHTMLPreviewable: Bool { FilePreviewLink.isPreviewablePath(shownPath) }
 
     var body: some View {
@@ -388,6 +400,8 @@ struct SessionFileViewer: View {
                     } else if SessionMediaKind.forPath(shownPath) != nil {
                         SessionMediaView(path: shownPath, host: hostParam,
                                          reference: ref?.decorated ?? path, cwd: cwd, sessionID: sessionID)
+                    } else if DocumentFile.isDocument(shownPath) {
+                        wholeFile
                     } else if isHTMLPreviewable && !showSource {
                         HTMLFilePreview(path: shownPath, host: hostParam)
                     } else {
@@ -409,6 +423,7 @@ struct SessionFileViewer: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
             }
+            .fileShareButton(path: shownPath, host: hostParam, enabled: offersShare)
         }
         // Another tapped target in the same viewer: nothing of the last one's read stays on screen.
         .onChange(of: inputKey) { restartRead() }
@@ -432,13 +447,19 @@ struct SessionFileViewer: View {
                 HStack { ProgressView(); Text("Loading…").foregroundStyle(.secondary) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .padding(.top, 40)
+            } else if opensWhole {
+                if let healedNotice = liveHealedNotice {
+                    Label(healedNotice, systemImage: "arrow.triangle.branch")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(12)
+                }
+                wholeFile
             } else if let loadFailure = liveFailure {
                 unavailable(loadFailure)
             } else if let content = liveContent {
                 if content.error != nil {
                     unavailable(FilePreviewLink.failure(fromPayloadError: content.error, host: hostParam))
-                } else if content.binary == true {
-                    unavailable(FileReadFailure(kind: .unsupportedType, host: hostParam))
                 } else {
                     notices(for: content)
                     FileSourceLinesView(
@@ -450,6 +471,10 @@ struct SessionFileViewer: View {
             }
         }
         .task(id: shownKey) { await load() }
+    }
+
+    private var wholeFile: some View {
+        AnyFileView(path: shownPath, host: hostParam) { _ in await resolve()?.path }
     }
 
     private func unavailable(_ failure: FileReadFailure) -> some View {

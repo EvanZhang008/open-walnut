@@ -261,6 +261,8 @@ struct TaskPropertiesList: View {
                 .font(.body)
                 .foregroundStyle(.primary)
             TaskTagPills(tags: tags, links: links ?? [])
+                // A link tag does not say who wrote it: the file is looked up on every machine, the task's first.
+                .handlingFilePathLinks(source: LinkSource(unknownSource: true, taskID: task.id))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)

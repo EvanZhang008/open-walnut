@@ -60,6 +60,7 @@ struct NoteDetailView: View {
     /// notices under the note, the words inserted at the caret.
     @State private var voice = VoiceRecorder()
     @State private var dictation = EditorDictationBridge()
+    @State private var openFile: NoteFileSheet.Target?
 
     private var title: String {
         (path.split(separator: "/").last.map(String.init) ?? path)
@@ -105,6 +106,7 @@ struct NoteDetailView: View {
                 Task { await flushSave() }
             }
         }
+        .panel(item: $openFile) { NoteFileSheet(target: $0) }
         .panel(isPresented: $showRawEditor, onDismiss: adoptRawEdits) {
             RawMarkdownSheet(path: path, text: $rawContent)
         }
@@ -193,7 +195,8 @@ struct NoteDetailView: View {
                     // Same in-flight protection as scheduleAutosave.
                     saveTask = Task { await Task { await flushSave() }.value }
                 },
-                dictation: dictation
+                dictation: dictation,
+                onOpenFile: { openFile = NoteFileSheet.Target(file: $0, note: path) }
             )
             .accessibilityIdentifier("note.editor")
             voiceRows

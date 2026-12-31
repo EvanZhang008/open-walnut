@@ -12,6 +12,11 @@ enum SessionMediaKind: Equatable {
         default: return nil
         }
     }
+
+    static func isPlayable(_ path: String) -> Bool {
+        guard let kind = forPath(path) else { return false }
+        return kind != .unsupported
+    }
 }
 
 enum SessionMediaPhase: Equatable {
@@ -30,12 +35,23 @@ enum SessionMediaDownload {
     }
 
     static func request(path: String, host: String?) throws -> URLRequest {
-        guard let url = WalnutAPI.rawFileContentURL(path: path, host: host),
-              let token = AppConfig.token else { throw APIError.notConfigured }
+        guard let url = WalnutAPI.rawFileContentURL(path: path, host: host) else { throw APIError.notConfigured }
+        return try authorized(url)
+    }
+
+    static func authorized(_ url: URL) throws -> URLRequest {
+        guard let token = AppConfig.token else { throw APIError.notConfigured }
         var request = URLRequest(url: url)
         request.authorizeForWalnut(token: token)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 300
+        return request
+    }
+
+    /// The same read as a download: the exact bytes of a file of any type.
+    static func fileRequest(path: String, host: String?) throws -> URLRequest {
+        var request = try request(path: path, host: host)
+        request.url?.append(queryItems: [URLQueryItem(name: "download", value: "1")])
         return request
     }
 
@@ -89,6 +105,7 @@ enum SessionMediaDownload {
     }
 }
 
+/// One file's download, for the media player and for `AnyFileView`.
 @Observable
 @MainActor
 final class SessionMediaLoader {
@@ -102,23 +119,26 @@ final class SessionMediaLoader {
     @ObservationIgnored private let download: SessionMediaDownload.Download
     @ObservationIgnored private let makeRequest: (String, String?) throws -> URLRequest
     @ObservationIgnored private let unauthorized: SessionMediaDownload.NotifyUnauthorized
+    @ObservationIgnored private let accepts: (String) -> Bool
 
     init(directory: URL = SessionMediaDownload.cacheDirectory,
          download: @escaping SessionMediaDownload.Download = { request in
              try await AppHTTP.session.download(for: request)
          },
          makeRequest: @escaping (String, String?) throws -> URLRequest = SessionMediaDownload.request,
-         unauthorized: @escaping SessionMediaDownload.NotifyUnauthorized = SessionMediaDownload.notifyUnauthorized) {
+         unauthorized: @escaping SessionMediaDownload.NotifyUnauthorized = SessionMediaDownload.notifyUnauthorized,
+         accepts: @escaping (String) -> Bool = SessionMediaKind.isPlayable) {
         self.directory = directory
         self.download = download
         self.makeRequest = makeRequest
         self.unauthorized = unauthorized
+        self.accepts = accepts
     }
 
     @discardableResult
     func start(path: String, host: String?, resolve: Resolve? = nil) -> Task<Void, Never>? {
         teardown()
-        guard let kind = SessionMediaKind.forPath(path), kind != .unsupported else {
+        guard accepts(path) else {
             phase = .failed(FileReadFailure(kind: .unsupportedType, host: host))
             return nil
         }
@@ -168,7 +188,7 @@ final class SessionMediaLoader {
                 guard let self, self.generation == current, !Task.isCancelled else { return }
                 if error is SessionMediaDownload.Failure {
                     self.phase = .failed(FileReadFailure(
-                        kind: .hostReadFailed("Couldn't save the downloaded media on this phone."), host: host))
+                        kind: .hostReadFailed("Couldn't save the downloaded file on this phone."), host: host))
                 } else {
                     self.phase = .failed(FilePreviewLink.failure(for: error, host: host))
                 }

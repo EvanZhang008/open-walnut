@@ -17,6 +17,8 @@ struct WysiwygEditor: UIViewRepresentable {
     /// Walnut's mic in the accessory bar, and a way in for its transcript at the
     /// caret. nil = no mic.
     var dictation: EditorDictationBridge? = nil
+    /// A tap, while reading, on a file the note names (`![[plan.pdf]]`).
+    var onOpenFile: ((String) -> Void)? = nil
 
     func makeUIView(context: Context) -> WalnutTextView {
         let textView = WalnutTextView()
@@ -219,10 +221,8 @@ struct WysiwygEditor: UIViewRepresentable {
             typing.removeValue(forKey: .attachment)
             typing.removeValue(forKey: .walnutDelimOpen)
             typing.removeValue(forKey: .walnutDelimClose)
-            if typing[.foregroundColor] == nil {
-                let kind = (typing[.walnutBlock] as? WalnutBlockKind) ?? .body
-                typing[.foregroundColor] = MarkdownAttributed.color(for: kind)
-            }
+            // Always the paragraph's own colour: words typed after a file's name are not part of its link.
+            typing[.foregroundColor] = MarkdownAttributed.color(for: (typing[.walnutBlock] as? WalnutBlockKind) ?? .body)
             return typing
         }
 
@@ -245,6 +245,10 @@ struct WysiwygEditor: UIViewRepresentable {
                 pushBinding(from: textView)
                 parent.onChange()
                 return false
+            }
+            if !text.isEmpty, textView.markedTextRange == nil {
+                textView.typingAttributes[.foregroundColor] =
+                    Self.typingAttributes(at: range.location, in: textView.textStorage)[.foregroundColor]
             }
             if text.isEmpty, range.length == 1 {
                 if let attachment = textView.textStorage.attribute(.attachment, at: range.location, effectiveRange: nil),
@@ -464,6 +468,12 @@ struct WysiwygEditor: UIViewRepresentable {
             }
             if let table = value as? TableAttachment {
                 presentTableEditor(for: table, at: index, in: textView, tapPoint: point)
+                return true
+            }
+            // Only while reading: in an edit the same tap places the caret, so the name can be changed.
+            if !textView.isEditable, let open = parent.onOpenFile,
+               let file = NoteFileReference.at(index, in: textView.textStorage.string) {
+                open(file)
                 return true
             }
             return false
@@ -918,6 +928,18 @@ final class WalnutTextView: UITextView, UIGestureRecognizerDelegate {
     override var inputAccessoryView: UIView? {
         get { isEditable ? super.inputAccessoryView : nil }
         set { super.inputAccessoryView = newValue }
+    }
+
+    /// VoiceOver cannot tap one word of the note: each file it names is an action of its own.
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        get {
+            guard let open = coordinator?.parent.onOpenFile else { return super.accessibilityCustomActions }
+            let files = NoteFileReference.all(in: textStorage.string).map { file in
+                UIAccessibilityCustomAction(name: "Open \((file as NSString).lastPathComponent)") { _ in open(file); return true }
+            }
+            return (super.accessibilityCustomActions ?? []) + files
+        }
+        set { super.accessibilityCustomActions = newValue }
     }
 
     func gestureRecognizer(

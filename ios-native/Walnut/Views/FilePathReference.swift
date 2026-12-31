@@ -371,7 +371,7 @@ struct FileReadFailure: Equatable {
         case .refused:
             return "Walnut won't read this path: keys, .env files and other secrets are blocked on \(hostLabel) itself."
         case .tooLarge:
-            return "This file is too big to send to the phone. Open it on \(hostLabel)."
+            return "This file is too big to preview here. Save it with the share button, or open it on \(hostLabel)."
         case .hostNeedsUpgrade:
             // The ONE case that must not fall back to "your Mac". A 501 comes from
             // a box whose daemon predates the bounded read, and in cloud mode that
