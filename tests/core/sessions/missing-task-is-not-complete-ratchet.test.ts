@@ -73,6 +73,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/routines/clock-placement.ts': [2, 'the leader places each clock on a host'],
   'src/core/routines/offline-run.ts': [1, 'a routine of a task kept local keeps its clock off the host (routines/clock-kept.ts)'],
   'src/core/routines/run-start.ts': [2, CLOCK],
+  'src/core/sessions/answer-taken-back.ts': [1, ORG],
   'src/core/sessions/app-state.ts': [1, 'a plugin\'s app state is kept on the leader'],
   'src/core/sessions/folder-back.ts': [2, CLOCK],
   'src/core/sessions/host-judged-complete.ts': [1, 'a missing task leaves the leader\'s word on the completion as it is'],
