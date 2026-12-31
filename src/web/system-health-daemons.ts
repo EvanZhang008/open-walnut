@@ -25,7 +25,7 @@ export interface DaemonHealthRow {
 
 /** Every configured host but the leading machine's own row (hosts/this-machine-row.ts) and pods, which sleep (core/pods/rows.ts), with its link now. */
 export async function daemonHealthRows(): Promise<DaemonHealthRow[]> {
-  const config = await getConfig()
+  const config = await getConfig({ view: true })
   const hosts = config.hosts ?? {}
   let active = new Map<string, { connected: boolean; bridgeConnected?: boolean | null }>()
   try {

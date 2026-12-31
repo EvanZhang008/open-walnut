@@ -273,7 +273,7 @@ export function getHostServerManager(): HostServerManager | null {
       const { getConfig } = await import('../config-manager.js')
       // The tunnel is placed by machine (expose/placement.ts machineKeyOf): the first read of the pairs comes first.
       await daemonTwinsReadyWithin()
-      const config = await getConfig()
+      const config = await getConfig({ view: true })
       let settings = hostServerSettingsOf(hostKey, config)
       if (!settings) return null
       // Off only because it reads as a new machine: a host from before that just joined under a new name reads so
@@ -304,7 +304,7 @@ export function getHostServerManager(): HostServerManager | null {
     },
     label: async (hostKey) => {
       const [{ getConfig }, { rowLabel }] = await Promise.all([import('../config-manager.js'), import('../hosts/daemon-twins.js')])
-      return rowLabel(((await getConfig()).hosts ?? {}) as never, hostKey)
+      return rowLabel(((await getConfig({ view: true })).hosts ?? {}) as never, hostKey)
     },
     walnutId: async () => (await import('../device-auth.js')).getInstanceId(),
     home: WALNUT_HOME,
@@ -402,7 +402,7 @@ export function getHostServerManager(): HostServerManager | null {
   let stopped = false
   void quietly(import('../event-bus.js').then(({ bus, EventNames }) => {
     if (stopped) return
-    bus.subscribe(name, () => { void quietly(reconcileAllHostServers(), 'reconciling the hosts') }, { global: true, interest: [EventNames.CONFIG_CHANGED] })
+    bus.subscribe(name, () => { void quietly(reconcileChangedHostServers(), 'reconciling the hosts') }, { global: true, interest: [EventNames.CONFIG_CHANGED] })
     offBus = () => bus.unsubscribe(name)
   }), 'watching the config')
   unsubscribe = () => { stopped = true; offProviders(); offKeeping(); offTwins(); twinsMoved.cancel(); keeping.cancel(); offBus?.() }
@@ -424,8 +424,31 @@ export async function reconcileAllHostServers(): Promise<void> {
   const m = getHostServerManager()
   if (!m) return
   const { getConfig } = await import('../config-manager.js')
-  const hosts = new Set([...Object.keys((await getConfig()).hosts ?? {}), ...m.views().map((v) => v.hostKey)])
-  // Soft: a setup that waits to try again keeps its pace unless this host's own settings changed.
+  await reconcileEach(m, new Set([...Object.keys((await getConfig({ view: true })).hosts ?? {}), ...m.views().map((v) => v.hostKey)]))
+}
+
+/** The config the last round after a config write went by. */
+let roundConfig: object | null = null
+
+/**
+ * After a config write: every host, or only the pods whose own rows changed when nothing else did
+ * (pods/config-change.ts): a pod's row says nothing about another host's server.
+ */
+export async function reconcileChangedHostServers(): Promise<void> {
+  const m = getHostServerManager()
+  if (!m) return
+  const { getConfig } = await import('../config-manager.js')
+  const config = await getConfig({ view: true })
+  const { podsAloneChanged } = await import('../pods/config-change.js')
+  const pods = roundConfig && podsAloneChanged(roundConfig, config)
+  roundConfig = config
+  // The tunnel picked onto a pod (nobody is offered one): its going moves the tunnel, so every host hears.
+  if (!pods || pods.includes(config.expose?.run_on ?? '')) return reconcileAllHostServers()
+  await reconcileEach(m, pods)
+}
+
+/** Soft: a setup that waits to try again keeps its pace unless this host's own settings changed. */
+async function reconcileEach(m: HostServerManager, hosts: Iterable<string>): Promise<void> {
   await Promise.all([...hosts].map((key) => m.reconcile(key, { soft: true }).catch((err) => {
     log.session.warn('host server: reconcile failed', { host: key, error: err instanceof Error ? err.message : String(err) })
   })))
@@ -462,6 +485,7 @@ export function _resetHostServerManagerForTesting(): void {
   unsubscribe?.()
   manager = null
   unsubscribe = null
+  roundConfig = null
   fileSource = null
   tunnelSeen.clear()
   if (tunnelRecheck) clearTimeout(tunnelRecheck)

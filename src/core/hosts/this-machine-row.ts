@@ -75,7 +75,7 @@ export async function asLocalIfOwnRow(alias: string): Promise<string> {
 /** This machine's own rows by the config as it is now (a part that holds no config). */
 export async function ownRowsNow(): Promise<string[]> {
   const { getConfig } = await import('../config-manager.js')
-  return ownHostRowsOf(await getConfig())
+  return ownHostRowsOf(await getConfig({ view: true }))
 }
 
 /** Whether host row `alias` is this machine, by the config as it is now. */

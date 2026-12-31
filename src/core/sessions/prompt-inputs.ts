@@ -41,7 +41,7 @@ import { isFollower } from '../server-role.js'
 export async function readSwitches(o: { ofLeader?: true } = {}): Promise<void> {
   try {
     const [{ getConfig, isFallbackConfig, readsSwitches }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')])
-    const own = await getConfig()
+    const own = await getConfig({ view: true })
     // The switches the user set are the leader's: a follower's own config need not have them (as replica-takeover.ts
     // leaderExperimentOn). Asked only for a read of its threads copy: its own sessions' prompts follow its own config.
     const set = o.ofLeader && isFollower() ? await (await import('../replication/kinds/config.js')).readConfigCopy() : null

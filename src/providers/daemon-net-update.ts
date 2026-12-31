@@ -865,7 +865,7 @@ async function defaultFollower(): Promise<boolean> {
 export async function defaultAutofixOff(host: string, load?: () => Promise<{ hosts?: Record<string, unknown> } | null>): Promise<string | null> {
   const [{ autofixDisabledReason }, { getConfig }] = await Promise.all([import('../core/hosts/host-autofix.js'), import('../core/config-manager.js')])
   // A config that cannot be read holds the update: a machine someone guards is never changed on a guess.
-  const config = await (load ?? getConfig)().catch(() => null)
+  const config = await (load ?? (() => getConfig({ view: true })))().catch(() => null)
   if (!config) return 'config-unreadable'
   return autofixDisabledReason(process.env, config.hosts?.[host] as Parameters<typeof autofixDisabledReason>[1])
 }

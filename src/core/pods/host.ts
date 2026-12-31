@@ -84,7 +84,7 @@ export async function setPodRowOn(name: string, on: boolean): Promise<void> {
 
 export async function podRowThere(name: string): Promise<boolean> {
   const { getConfig } = await import('../config-manager.js')
-  return Object.hasOwn((await getConfig() as Config).hosts ?? {}, name)
+  return Object.hasOwn((await getConfig({ view: true }) as Config).hosts ?? {}, name)
 }
 
 async function podLinked(name: string): Promise<boolean> {

@@ -201,7 +201,7 @@ async function configNow(): Promise<Config | typeof NO_COPY | null> {
   try {
     const [{ getConfig }, { isHostReplicaProgram }] = await Promise.all([import('../config-manager.js'), import('../server-role.js')])
     if (isHostReplicaProgram() && !(await (await import('../replication/kinds/config.js')).readConfigCopy())) return NO_COPY
-    return await getConfig()
+    return await getConfig({ view: true })
   } catch {
     return null
   }

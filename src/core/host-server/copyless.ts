@@ -36,7 +36,7 @@ const COPYLESS_GATES: ReadonlySet<FollowerGateReason> = new Set(['memory', 'disk
 export async function copylessWanted(): Promise<boolean> {
   try {
     const { getConfig } = await import('../config-manager.js')
-    return experimentalEnabled((await getConfig()).experimental, 'service_without_copy')
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'service_without_copy')
   } catch {
     return false
   }

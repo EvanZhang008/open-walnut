@@ -67,11 +67,16 @@ export function pluginJobsOffReason(env: NodeJS.ProcessEnv = process.env): strin
   return offCache
 }
 
-/** The settings a plugin job depends on: a config change elsewhere sends no daemon anything. */
-async function jobsConfigFingerprint(): Promise<string> {
+/**
+ * The settings a plugin job depends on: a config change elsewhere sends no daemon anything. A pod's row
+ * is elsewhere (no plugin's jobs are placed on a pod; it gets its set as it connects): each pod that
+ * opened or slept sent every machine its whole set again.
+ */
+export async function jobsConfigFingerprint(): Promise<string> {
   const { getConfig } = await import('../config-manager.js')
-  const c = await getConfig()
-  return JSON.stringify([c.plugins ?? {}, c.plugin_jobs ?? {}, c.hosts ?? {}])
+  const c = await getConfig({ view: true })
+  const { rowsButPods } = await import('../pods/config-change.js')
+  return JSON.stringify([c.plugins ?? {}, c.plugin_jobs ?? {}, rowsButPods(c.hosts)])
 }
 
 export function getPluginJobsManager(): PluginJobsManager | null {
@@ -101,7 +106,7 @@ export function getPluginJobsManager(): PluginJobsManager | null {
     // host network machine does over its link (DaemonConnection.uploadFile).
     hosts: async () => {
       const { getConfig } = await import('../config-manager.js')
-      const config = await getConfig()
+      const config = await getConfig({ view: true })
       // Each machine once (a host joined twice is one choice): hosts/joined-twins.ts.
       const { pickableHosts } = await import('../hosts/joined-twins.js')
       return pickableHosts(config.hosts ?? {}, config.net, config)

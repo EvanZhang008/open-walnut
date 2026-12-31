@@ -132,7 +132,7 @@ export async function generateHostSummary(
 async function stillAHost(host: string): Promise<boolean> {
   if (host === LOCAL_HOST) return true;
   const { getConfig } = await import('../config-manager.js');
-  return Object.hasOwn((await getConfig()).hosts ?? {}, host);
+  return Object.hasOwn((await getConfig({ view: true })).hosts ?? {}, host);
 }
 
 let queueTail: Promise<unknown> = Promise.resolve();

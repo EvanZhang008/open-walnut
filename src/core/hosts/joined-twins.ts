@@ -85,7 +85,19 @@ function foundJoinedTwins(hosts: HostRows, net: unknown): Array<{ alias: string;
   if (!net || typeof net !== 'object' || (net as { enabled?: unknown }).enabled !== true) return []
   const joined = Object.entries(hosts).filter(([, h]) => h?.transport === 'net' && typeof h.endpoint === 'string' && h.enabled !== false) as Array<[string, NonNullable<HostRows[string]>]>
   if (joined.length === 0) return []
-  const where = whereOf(net)
+  // The found rows and the one address or name each could match by. Only those are looked for: with a pod
+  // per task, every read of the pairs walked each machine's addresses for no found row at all.
+  const found: Array<{ alias: string; by: 'address' | 'name'; key: string }> = []
+  for (const [alias, h] of Object.entries(hosts)) {
+    if (!h || h.discovered !== true || h.transport === 'net' || typeof h.hostname !== 'string') continue
+    const name = h.hostname.trim().toLowerCase().replace(/^\[|\]$/g, '')
+    const dot = name.indexOf('.')
+    if (isIP(name)) found.push({ alias, by: 'address', key: name })
+    else if (dot < 0 || LOCAL_SUFFIX.test(name.slice(dot + 1))) found.push({ alias, by: 'name', key: dot < 0 ? name : name.slice(0, dot) })
+  }
+  if (found.length === 0) return []
+  const wanted = new Set(found.map((f) => f.key))
+  const where = found.some((f) => f.by === 'address') ? whereOf(net) : {}
   // Each address and each name with the machines that have it; one held by two names neither.
   const at = new Map<string, Set<string>>()
   const named = new Map<string, Set<string>>()
@@ -93,17 +105,13 @@ function foundJoinedTwins(hosts: HostRows, net: unknown): Array<{ alias: string;
   for (const [alias, h] of joined) {
     for (const s of where[h.endpoint as string]?.self ?? []) {
       const ip = ipOf(s)
-      if (namesOneMachine(ip)) add(at, ip, alias)
+      if (wanted.has(ip) && namesOneMachine(ip)) add(at, ip, alias)
     }
-    for (const n of new Set([alias, typeof h.label === 'string' ? h.label : ''])) if (n) add(named, n.toLowerCase(), alias)
+    for (const n of new Set([alias, typeof h.label === 'string' ? h.label : ''])) if (n && wanted.has(n.toLowerCase())) add(named, n.toLowerCase(), alias)
   }
   const out: Array<{ alias: string; joined: string }> = []
-  for (const [alias, h] of Object.entries(hosts)) {
-    if (!h || h.discovered !== true || h.transport === 'net' || typeof h.hostname !== 'string') continue
-    const name = h.hostname.trim().toLowerCase().replace(/^\[|\]$/g, '')
-    const dot = name.indexOf('.')
-    const local = dot < 0 || LOCAL_SUFFIX.test(name.slice(dot + 1))
-    const seen = isIP(name) ? at.get(name) : local ? named.get(dot < 0 ? name : name.slice(0, dot)) : undefined
+  for (const { alias, by, key } of found) {
+    const seen = (by === 'address' ? at : named).get(key)
     if (seen?.size === 1) out.push({ alias, joined: [...seen][0] })
   }
   return out

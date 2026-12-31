@@ -11,7 +11,7 @@ export async function serviceLauncherWanted(): Promise<boolean> {
   if (forced === '1' || forced === '0') return forced === '1'
   try {
     const { getConfig } = await import('../core/config-manager.js')
-    return experimentalEnabled((await getConfig()).experimental, 'service_launcher')
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'service_launcher')
   } catch {
     return false
   }
@@ -28,7 +28,7 @@ export async function hostUpdateHandoverWanted(): Promise<boolean> {
   if (forced === '1' || forced === '0') return forced === '1'
   try {
     const { getConfig } = await import('../core/config-manager.js')
-    return experimentalEnabled((await getConfig()).experimental, 'host_update_handover')
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'host_update_handover')
   } catch {
     return false
   }
@@ -66,7 +66,7 @@ export async function hostServiceOfferWanted(hostKey: string, machineIdOf?: (hos
   try {
     const [{ getConfig }, { isFollower }] = await Promise.all([import('../core/config-manager.js'), import('../core/server-role.js')])
     if (isFollower()) return false
-    const config = await getConfig()
+    const config = await getConfig({ view: true })
     const offer = serviceOfferFor(config, hostKey, machineIdOf)
     if (offer === true) return true
     // A host the leader runs without a copy (experiment service_without_copy) runs only as the one
@@ -99,7 +99,7 @@ export async function oneServiceRefused(hostKey: string): Promise<boolean> {
   if (forced === '1' || forced === '0') return forced === '0'
   try {
     const { getConfig } = await import('../core/config-manager.js')
-    return serviceRefusedBy(await getConfig(), hostKey)
+    return serviceRefusedBy(await getConfig({ view: true }), hostKey)
   } catch {
     return true
   }

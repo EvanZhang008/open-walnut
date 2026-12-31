@@ -29,7 +29,7 @@ export async function hostServiceSetsWanted(): Promise<boolean> {
   if (forced === '1' || forced === '0') return forced === '1'
   try {
     const { getConfig } = await import('../core/config-manager.js')
-    return experimentalEnabled((await getConfig()).experimental, 'host_service_sets')
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'host_service_sets')
   } catch {
     return false
   }

@@ -57,7 +57,7 @@ export async function pushTurnSnapshotSettings(hostKey: string): Promise<void> {
       ? entry
       : (dc.listConnectedDaemonsByHost().get(entry?.host || hostKey) ?? []).find((c) => c.hasCapability(TURN_SNAPSHOT_CAPABILITY))
     if (!conn) return
-    const settings = turnSnapshotSettingsFrom(await getConfig())
+    const settings = turnSnapshotSettingsFrom(await getConfig({ view: true }))
     const key = JSON.stringify(settings)
     if (lastPushed.get(hostKey) === key) return
     const reply = await conn.send('turns.configure', { ...settings, home: WALNUT_HOME }, PUSH_TIMEOUT_MS)
