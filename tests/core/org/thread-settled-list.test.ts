@@ -278,9 +278,10 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const was = await now(), before = await says()
     const { plan, wrote } = await step([{ thread: A, reply: id(3), unread: true }])
     expect([plan.settled!.refused, wrote.settled!.unread.map((x) => x.reply), wrote.after.unread, wrote.not_adding_up.count]).toEqual([[], [id(3)], wrote.before.unread + 1, 0])
-    // The question it stands under had no words but these: it is answered now.
+    // The question it stands under had no words but these: it is answered now, and served as handled.
     expect([wrote.before.unanswered, wrote.after.unanswered]).toEqual([1, 0])
-    expect(await says()).toEqual({ ...before, thread: 'read', [id(3)]: 'read' })
+    const question = was[0]!.messages.find((m) => (m.replies ?? []).some((r) => r.id === id(3)))!.id
+    expect([before[question], await says()]).toEqual([undefined, { ...before, thread: 'read', [id(3)]: 'read', [question]: 'acknowledged' }])
     const t = (await now())[0]!
     expect([said(t)[1]!.told, said(t)[1]!.acted, said(t)[1]!.unread.by, said(t)[1]!.text]).toEqual([undefined, undefined, 'agent', 'The frost took nine of the ten plums.'])
     expect([0, 2].map((i) => said(t)[i])).toEqual([0, 2].map((i) => said(was[0]!)[i]))

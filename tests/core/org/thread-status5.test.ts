@@ -95,8 +95,12 @@ describe('the table: every reply kind x act x snooze x state x closed', () => {
     const wrong = rows.filter(([, gotT, gotM, wantT, wantM]) => gotT !== wantT || gotM !== wantM).map(([name, gotT, gotM, wantT, wantM]) => `${name}: got ${gotT}/${gotM}, want ${wantT}/${wantM}`)
     expect(wrong).toEqual([])
   })
-  it('his own message is acknowledged from the start, in every row', () => {
-    for (const state of THREAD_STATES) expect(status5Of(thread([his([])], { state } as Partial<OrgThread>), NOW).messages['tm-aaaaaa000001']).toBe('acknowledged')
+  it('his own message is never served as handled while nobody answered it, and is acknowledged once nothing waits on it', () => {
+    for (const state of THREAD_STATES) {
+      const s = status5Of(thread([his([])], { state } as Partial<OrgThread>), NOW)
+      expect(s.messages['tm-aaaaaa000001'], state).toBe(s.unanswered?.includes('tm-aaaaaa000001') ? undefined : 'acknowledged')
+      expect(status5Of(thread([his([])], { state, closed: { how: 'acked', at: at(9), by: 'human' } } as Partial<OrgThread>), NOW).messages['tm-aaaaaa000001'], `${state}, closed`).toBe('acknowledged')
+    }
   })
 })
 
@@ -181,7 +185,8 @@ describe('beyond the table', () => {
   it('a task\'s held ask in words (needs, heldAsk, no choices, no reply of its own) is his to answer, under the decision key (review r1, 1)', () => {
     const heldAsk = { id: 'ask-shed', ask: 'Is the shed roof still leaking?', was: 'working' }
     const held = status5Of(thread([his([])], { state: 'needs', heldAsk } as Partial<OrgThread>), NOW)
-    expect(held).toMatchObject({ thread: 'decide', messages: { 'tm-aaaaaa000001': 'acknowledged', [DECISION_KEY]: 'decide' } })
+    expect(held).toMatchObject({ thread: 'decide', messages: { [DECISION_KEY]: 'decide' } })
+    expect(held.messages['tm-aaaaaa000001']).toBe(held.unanswered?.includes('tm-aaaaaa000001') ? undefined : 'acknowledged')
     expect(status5Of(thread([his([])], { state: 'needs', heldAsk, askedIn: { task: 'task-shed', answered: false } } as Partial<OrgThread>), NOW).thread, 'asked in a task: answered there').toBe('wait')
     expect(status5Of(thread([his([])], { state: 'working', heldAsk } as Partial<OrgThread>), NOW).thread, 'only while it waits on him').toBe('wip')
   })

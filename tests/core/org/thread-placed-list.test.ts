@@ -77,7 +77,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(under(after)).toEqual({ [rp(1)]: 1, [rp(3)]: 3, [rp(4)]: 2 })
     const { name: _a, noAnswer: _no, ...same } = one(before)
     expect(one(after)).toEqual({ ...same, name: 'B1' })
-    expect(is.status).toEqual(was.status)
+    // What waited no more before is handled now, and served so; nothing else he sees changes.
+    expect(is.status).toEqual({ ...was.status, ...Object.fromEntries(plan.placed.waits_no_more.map((w: { message: string }) => [w.message, 'acknowledged'])) })
     if (!its.told) expect(is.waits).toEqual([])
     // The copy of its words went with it: his message holds it as its answer, the other one no more.
     expect([after.messages[1].answer?.text, after.messages[2].answer]).toEqual([SAID, undefined])

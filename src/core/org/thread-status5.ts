@@ -94,7 +94,8 @@ export interface Status5 {
   /**
    * His messages here that nobody answered yet (THE rule: coveredIn), absent when there are none. That is what the request's
    * and the thread's WIP says; a message has no such status (2026-12-25), so while the node is at work its box has no entry
-   * in `boxes`, never "acknowledged": a page or a phone from before reads a missing one as still waiting.
+   * in `boxes` nor in `messages`, never "acknowledged", whatever the node wrote since: a page or a phone from before reads a missing
+   * one as still waiting.
    */
   unanswered?: string[];
   /**
@@ -607,6 +608,9 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
   // One whose box says a word of the node's has that word for its answer; words that say they answer none are none, for a question that needs its own.
   const { own } = answerStands(t);
   const unanswered = (waits.size ? t.messages.map((m) => m.id) : []).filter((b) => waits.has(b) && ((boxes[b] !== 'read' && boxes[b] !== 'decide') || (own(b) && !told.has(b))));
+  // What nobody answered (unansweredOf: `waits`, on an open card) is never served as handled, whatever the node wrote since: it is the
+  // work going on, not a message he is through with.
+  for (const m of t.messages) if (waits.has(m.id) && messages[m.id] === 'acknowledged') delete messages[m.id];
   const unrecorded = pointer ? undefined : unrecordedWords(t, items.some((x) => x.boxes?.includes(SUMMARY_KEY)), now);
   return { thread: s, messages, boxes, ...(unrecorded ? { unrecorded } : {}), ...(Object.keys(over).length ? { ended: over } : {}), ...(unanswered.length ? { unanswered } : {}) };
 }

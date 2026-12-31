@@ -188,6 +188,22 @@ describe('where each Request stands, on a card that keeps its Requests', () => {
     })
   })
 
+  it('his question the agent wrote other words after is never served as handled: it stays out of the fold, its Request at work; answered by name, it folds', async () => {
+    const { withResultSince } = await import('../../../src/core/org/still-waits.js')
+    const base = kept([rec('tm-000001', 1, 'done'), rec('tm-000002', 2, 'done')], mine(1, 'tm-000001', 'read', { asks: 'The gate' }), mine(2, 'tm-000002', 'none', { asks: 'The path' }))
+    // Other words of the agent's since, about something else: the card's summary.
+    const asked = { ...base, state: 'working', reply: 'The hinges are oiled.', replyAt: at(5) } as unknown as RequestThread
+    const s = status5Of(asked as never, NOW)
+    expect([s.unanswered, s.messages['tm-000002'], s.boxes['tm-000002']]).toEqual([['tm-000002'], undefined, undefined])
+    expect(withResultSince(asked as never).messages.find((m) => m.id === 'tm-000002')).toMatchObject({ node_wrote_since: true })
+    expect(facts(asked)).toEqual([['tm-000001', 'done', false, 0, 0], ['tm-000002', 'wip', true, 0, 0]])
+    // Answered in its own Request: handled, and the Request done once he read it.
+    const answered = { ...asked, messages: [asked.messages[0], mine(2, 'tm-000002', 'read', { asks: 'The path' })] } as unknown as RequestThread
+    const after = status5Of(answered as never, NOW)
+    expect([after.unanswered, after.messages['tm-000002']]).toEqual([undefined, 'acknowledged'])
+    expect(facts(answered)).toEqual([['tm-000001', 'done', false, 0, 0], ['tm-000002', 'done', false, 0, 0]])
+  })
+
   it('a choice of his, or words he typed in the decision\'s field, the agent has not acted on yet: that Request is at work', () => {
     const asked = { id: 'rp-0000a1', name: 'A1', from: 'ask', at: at(2), filedAt: at(2), text: 'Larch or oak?', kind: 'ask', ask: 'Larch or oak?', askId: 'ak-1', options: ['Larch', 'Oak'], in: 'tm-000001', acted: { at: at(3), how: 'choice' } }
     const card = (his: object) => ({ ...kept([rec('tm-000001', 1, 'done'), rec('tm-000002', 2, 'done')], mine(1, 'tm-000001', 'read', { asks: 'The frame', replies: [asked] }), mine(2, 'tm-000002', 'read', { asks: 'The path' }), { id: 'tm-000009', at: at(3), via: 'follow-up', readsNothing: true, in: 'tm-000001', ...his }), state: 'working' }) as unknown as RequestThread
