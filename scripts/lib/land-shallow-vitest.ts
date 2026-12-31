@@ -2,6 +2,7 @@
  * The quick tier's config for scripts/land-shallow.mjs: many guards to a process, in the order they are
  * named (vitest puts the largest file first), so a run that is stopped did the likely ones.
  */
+import path from 'node:path'
 import { mergeConfig } from 'vitest/config'
 import { BaseSequencer, type TestSpecification } from 'vitest/node'
 import quick from '../../vitest.quick.config'
@@ -13,4 +14,4 @@ class AsNamed extends BaseSequencer {
   }
 }
 
-export default mergeConfig(quick, { test: { isolate: false, sequence: { sequencer: AsNamed } } })
+export default mergeConfig(quick, { test: { isolate: false, setupFiles: [path.resolve(import.meta.dirname, 'land-shallow-room.ts')], sequence: { sequencer: AsNamed } } })

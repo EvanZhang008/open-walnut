@@ -34,6 +34,8 @@ const RUN_MAX_S = 300
 const RECENT = 40
 /** All that runs again, on the base and on the land. */
 const JUDGE_MAX_S = 150
+/** What the test processes may hold together (lib/land-shallow-room.ts): a test machine has 12 to 14 GB. */
+const ROOM_MB = 6400
 /** The exit code of a refusal. */
 const OWN_RED = 10
 /** The same words that send a deploy at once: such a land is told, never held. */
@@ -93,7 +95,7 @@ function runFiles(files, { shared, maxS, workers }) {
   const { cmd, args } = vitestCommand(['run', '--config', shared ? 'scripts/lib/land-shallow-vitest.ts' : 'vitest.quick.config.ts', `--maxWorkers=${workers}`,
     `--reporter=${path.join(ROOT, 'scripts/lib/file-lines-reporter.mjs')}`, ...files.map((f) => path.join(ROOT, f))])
   const t0 = Date.now()
-  const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', timeout: Math.max(1, Math.round(maxS)) * 1000, env: { ...process.env, WALNUT_FILE_LINES_OUT: out }, maxBuffer: 1 << 28 })
+  const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', timeout: Math.max(1, Math.round(maxS)) * 1000, env: { ...process.env, WALNUT_FILE_LINES_OUT: out, WALNUT_SHALLOW_ROOM_MB: String(Math.floor(ROOM_MB / workers)) }, maxBuffer: 1 << 28 })
   const seconds = Math.round((Date.now() - t0) / 1000)
   let lines = []
   try { lines = fs.readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { /* nothing ended */ }
