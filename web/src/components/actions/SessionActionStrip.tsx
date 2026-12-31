@@ -36,7 +36,7 @@ import { whenRoomGoes } from '@/components/org/leave-handover';
 import { motionMode } from '@/utils/motion';
 import { CHAT_IN_VIEW, ChatBeside } from '@/components/org/thread-chat-beside';
 import { DECISION_WORDS_BLOCK, TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
-import { OPTIONS_BLOCK, fillTo, giveWay, keepSaid, keepScrolls, lacksOf, markAsked, markMore, readsEarlier, readsWhole, saidHeight, seatAck } from './top-give-way';
+import { OPTIONS_BLOCK, fillTo, giveWay, keepSaid, keepScrolls, lacksOf, markAsked, markMore, readsEarlier, readsWhole, saidHeight, seatAck, holdsUnsent, withUnsent } from './top-give-way';
 import { headerOf, topRooms } from './top-half';
 import { writes, writtenOn, type Written } from './top-written';
 import { floorBoxes, markOptional, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
@@ -324,7 +324,12 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
       // The line under his field (where his words go, one on its way) stands beside the card's tools, unless a key is there already (top-thread.css).
       el.toggleAttribute('data-note-beside', !el.querySelector('.top-thread-list > .org-thread > .org-thread-actions :is(.org-thread-foot-ack, .org-thread-ack-all, .org-thread-ack-all-room)'));
       const same = last && last.card === card && last.room === room ? last : null;
-      if (same && (typingIn(el) || fieldTaken())) keepAsItStood(same, half);
+      const fitted = (level: () => RoomLevel): NonNullable<typeof last> => ({ level: level(), card, ask, room, height: el.getBoundingClientRect().height, cut: cutShort(el), said: saidHeight(el), whole, earlier, head: headHeight(el) });
+      if (same && (typingIn(el) || fieldTaken())) {
+        keepAsItStood(same, half);
+        // His caret went with his words into a row this level has no room for: fitted anew, that row held at the card's end.
+        if (el.hasAttribute('data-words-held') && !same.level.one) last = fitted(() => fitCard(h, half));
+      }
       // Its options scrolled already: what comes onto the card (an answer, his own pick) leaves it, and every row of it, as it stood.
       else if (same?.level.options !== undefined && same.cut && same.ask === ask && same.whole === whole && same.earlier === earlier) {
         keepAsItStood(same, half);
@@ -332,7 +337,7 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
       } else if (same && earlier && same.ask === ask && same.whole === whole) {
         keepLevel(same.level, half);
         last = { ...same, height: el.getBoundingClientRect().height, cut: true, said: saidHeight(el), earlier };
-      } else last = { level: fitCard(h, half), card, ask, room, height: el.getBoundingClientRect().height, cut: cutShort(el), said: saidHeight(el), whole, earlier, head: headHeight(el) };
+      } else last = fitted(() => withUnsent(el, () => fitCard(h, half), holdsUnsent));
       keepHeld(el);
       back(opened);
       seatAck(el);
@@ -351,12 +356,14 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     // (a card with room left grows up to the half, as it always did); its options give the lines he adds.
     const keepAsItStood = (was: NonNullable<typeof last>, half: number) => {
       const cap = was.cut ? was.height : Math.max(was.height, half);
-      floorWords(el, was.level.floor);
-      floorBoxes(el);
-      el.style.maxHeight = `${cap}px`;
-      // A headline that comes takes its line from the words: nothing under them moves.
-      keepSaid(el, was.said && Math.max(1, was.said - Math.max(0, headHeight(el) - was.head)));
-      giveWay(el, cap, { words: false, options: 1, exact: true, one: !!was.level.one });
+      withUnsent(el, () => {
+        floorWords(el, was.level.floor);
+        floorBoxes(el);
+        el.style.maxHeight = `${cap}px`;
+        // A headline that comes takes its line from the words: nothing under them moves.
+        keepSaid(el, was.said && Math.max(1, was.said - Math.max(0, headHeight(el) - was.head)));
+        return giveWay(el, cap, { words: false, options: 1, exact: true, one: !!was.level.one });
+      }, (fits) => fits && holdsUnsent(was.level));
     };
     // He opened what the decision said before: its words alone take it, up to the half, and scroll (data-earlier, top-thread.css). At a level
     // of its own the line he pressed went from under his pointer, or the words with it (2026-12-28, 390 px wide).
@@ -471,6 +478,9 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     // stand (top-held-height.ts). Held before he types: the chat read even the one layout between his line and its fit as less room.
     const caretIn = () => { typedIn = typingIn(el) ? document.activeElement : null; if (last && typedIn) { holdHeight(el, last.height); fit(); } };
     el.addEventListener('focusin', caretIn);
+    // He left the words he had kept on: they give their row back to the question.
+    const caretOut = () => { if (el.hasAttribute('data-words-held')) { last = null; later(); } };
+    el.addEventListener('focusout', caretOut);
     let frame = 0;
     const later = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(refit); };
     // The words of the card or of its field changed, or the height it held is let go: fitted anew, whatever stands.
@@ -504,7 +514,7 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     // Mode's path bar on glass lies over the body's first 44 px, session-scroll-glass.css).
     const column = body.closest('.session-panel-chat-col');
     if (column) changed.observe(column, { attributes: true, attributeFilter: ['class'] });
-    return () => { letGo(); grown.disconnect(); el.removeEventListener('scroll', scrolled, true); el.removeEventListener('focusin', caretIn); el.removeEventListener('input', typed); resized.disconnect(); moved.disconnect(); changed.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(moving); };
+    return () => { letGo(); grown.disconnect(); el.removeEventListener('scroll', scrolled, true); el.removeEventListener('focusin', caretIn); el.removeEventListener('focusout', caretOut); el.removeEventListener('input', typed); resized.disconnect(); moved.disconnect(); changed.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(moving); };
   }, [shown]);
   useTopFloat(ref, shown && float, leaves, going);
   return ref;

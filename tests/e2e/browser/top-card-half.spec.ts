@@ -718,7 +718,7 @@ test('1280 x 700 at 125%: where not half of the next option shows, the options s
   expect(errors).toEqual([])
 })
 
-test('a new question on the card is fitted anew, and one he is typing under keeps its level', async ({ page, request }) => {
+test('a new question on the card is fitted anew, and one he is typing under keeps its height, with his words', async ({ page, request }) => {
   const { panel, top } = await openTop(page, 'short', true)
   await pageTo(page, panel, top, CARDS.long)
   const before = await look(panel)
@@ -741,10 +741,16 @@ test('a new question on the card is fitted anew, and one he is typing under keep
   await expect(top.locator('.top-thread-list')).toContainText('Which week do we plant?')
   await settled(panel)
   const typed = await look(panel)
-  expect([typed.room, typed.faults]).toEqual([many.room, []])
+  // No room for one more field beside the question's own: the card is one scroller, and the field he writes in is the one held at its end.
+  expect([many.room, typed.room, typed.faults]).toEqual(['lean', 'lean+one', []])
   expect(typed.height).toBeLessThanOrEqual(many.height + 1)
-  // The new question has a field of its own; what he typed is kept with the one it was for (thread-box-draft.ts decisionDraftKey).
-  expect(await page.evaluate(() => Object.values({ ...localStorage }).some((v) => v.includes('Plan 2, I think')))).toBe(true)
+  // What he typed is for the question before it, and stands in a field of its own, his caret with it: in sight, and no answer to the new one.
+  const left = top.locator('.org-thread-words-left textarea')
+  await expect(left).toHaveValue('Plan 2, I think')
+  await expect(left).toBeFocused()
+  await expect(left).toBeInViewport({ ratio: 1 })
+  await expect(top.getByText('Which week do we plant?')).toBeInViewport({ ratio: 1 })
+  await expect(top.locator('.org-thread-box-choices textarea')).toHaveValue('')
 })
 
 for (const size of ['wide', 'short', 'small'] as const) test(`${size}: the card that floats from the one row above the chat takes at most half too, its options scroll and its field stays`, async ({ page }) => {

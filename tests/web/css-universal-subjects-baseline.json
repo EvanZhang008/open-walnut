@@ -381,11 +381,11 @@
     ".top-thread-row[data-fit=\"measure\"] > *"
   ],
   "styles/top-thread.css": [
-    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .ask-card > :not(.ask-card-answer, .ask-card-detail)",
+    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .ask-card > :not(.ask-card-answer, .ask-card-detail, .org-thread-words-left)",
     ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .org-thread-head > :not(.org-thread-title)",
     ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .org-thread.is-popped .ask-card > .ask-card-question *",
     ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list :is(.ask-card-tools, .org-thread-held-ask > :not(.ask-card, .org-thread-summary))",
-    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list > .org-thread > :not(.ask-card, .org-thread-follow, .org-thread-held-ask, .org-thread-head, .org-thread-actions, .org-thread-entries, .org-thread-summary, .org-thread-boxes-ground)",
+    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list > .org-thread > :not(.ask-card, .org-thread-follow, .org-thread-held-ask, .org-thread-head, .org-thread-actions, .org-thread-entries, .org-thread-summary, .org-thread-boxes-ground, .org-thread-words-left)",
     ".top-thread-line > *",
     ".top-thread-list .org-thread .ask-card > *",
     ".top-thread-list .org-thread-held-ask > *",

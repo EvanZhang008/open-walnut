@@ -60,12 +60,14 @@ const WORD_BLOCKS = TOP_WORD_BLOCKS_SELECTOR;
  * the bar then offers "Show all" for words the card holds and does not show, since a summary hidden
  * in a small window needs a named way to read it. `key` names the card on show.
  */
-function useClippedWords(root: RefObject<HTMLElement | null>, key: string | undefined): boolean {
-  const [clipped, setClipped] = useState(false);
+function useClippedWords(root: RefObject<HTMLElement | null>, key: string | undefined): { clipped: boolean; /** Words he wrote and did not send are on the card, and the room draws none of them. */ unsent: boolean } {
+  const [clipped, setClipped] = useState(false), [unsent, setUnsent] = useState(false);
   useLayoutEffect(() => {
     const el = root.current;
-    if (!el || !key) { setClipped(false); return; }
+    if (!el || !key) { setClipped(false); setUnsent(false); return; }
     const blocks = () => [...el.querySelectorAll<HTMLElement>(WORD_BLOCKS)];
+    // The fit says on it when it takes the row of those words out (actions/top-give-way.ts withUnsent).
+    const top = el.closest('.session-top');
     const check = () => {
       let any = wordsUnderHeldRow(el);
       for (const b of blocks()) {
@@ -75,6 +77,7 @@ function useClippedWords(root: RefObject<HTMLElement | null>, key: string | unde
         else delete b.dataset.clipped;
       }
       setClipped(any);
+      setUnsent(!!top?.hasAttribute('data-words-out') && [...el.querySelectorAll<HTMLTextAreaElement>('.top-thread-list .org-thread-words-left textarea')].some((f) => !!f.value.trim()));
     };
     check();
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check);
@@ -82,9 +85,11 @@ function useClippedWords(root: RefObject<HTMLElement | null>, key: string | unde
     for (const c of el.querySelectorAll('.top-thread-list > .org-thread')) ro?.observe(c);
     for (const b of blocks()) { ro?.observe(b); for (const c of b.children) ro?.observe(c); }
     el.addEventListener('scroll', check, true);
-    return () => { ro?.disconnect(); el.removeEventListener('scroll', check, true); };
+    const out = typeof MutationObserver === 'undefined' ? null : new MutationObserver(check);
+    if (top) out?.observe(top, { attributes: true, attributeFilter: ['data-words-out'] });
+    return () => { ro?.disconnect(); out?.disconnect(); el.removeEventListener('scroll', check, true); };
   }, [root, key]);
-  return clipped;
+  return { clipped, unsent };
 }
 
 /** Whether the boxed card above the chat draws none of the decision it asks him (`asks`): it has room for one box, and he has a newer answer to read. */
@@ -197,7 +202,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
   // The chat's host brings its own Threads into view (reply-thread-line.tsx): there the card reads whole.
   const host = useContext(ReplyThreadContext);
   const openThread = useOpenThread();
-  const clipped = useClippedWords(rootRef, hidden || row || !t ? undefined : `${t.id}:${t.updatedAt}`);
+  const { clipped, unsent } = useClippedWords(rootRef, hidden || row || !t ? undefined : `${t.id}:${t.updatedAt}`);
   const undrawn = useDecisionOut(rootRef, form === 'card' && !!t && !t.closed && asksHim(t));
   // Nothing for him: no top.
   if (!t) return null;
@@ -289,6 +294,8 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
           <button type="button" className="top-thread-whole" data-testid="top-thread-whole" onClick={whole} {...(cut ? {} : { 'data-folded-only': 'true' })} {...(choices > 1 ? { 'data-choices': choices } : {})}
             title={cut ? 'Its words are cut off here: open it whole in the Threads view' : 'Its choices do not fit here: open it whole in the Threads view'}><span className="top-thread-whole-all">Show all</span>{choices > 1 && <span className="top-thread-whole-choices">{choices} choices</span>}</button>
         )}
+        {/* What he wrote for a question another one took the place of, where the room has no field for it: the card whole does. */}
+        {unsent && <button type="button" className="btn btn-link btn-sm top-thread-elsewhere" data-testid="top-thread-unsent" onClick={showAll} title="What you wrote for the question before this one is kept: open the card whole to see it"><span className="top-thread-elsewhere-words">Your unsent words</span></button>}
         {/* Its × folds the top to one line that counts the threads (the Show line), never closes one. */}
         <NoticeClose onClose={() => setHidden(true)} label="Fold it to one line that counts the threads" testId="top-thread-hide" className="top-thread-close" />
       </div>

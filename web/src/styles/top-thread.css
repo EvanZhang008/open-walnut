@@ -95,18 +95,21 @@
    too, taking what the rest needs even past the share, so the words he types stay in sight, under the
    question they answer, and nothing runs over the chat. Box: that card is one scroller
    (data-one), his field held at its end. No level hides the words of what he is asked, or of an answer (2026-12-28, 1280 x 640:
-   an answer of 16,000 characters showed none; tests/web/top-words-never-hidden.test.ts). */
+   an answer of 16,000 characters showed none; tests/web/top-words-never-hidden.test.ts), nor of what he wrote for a
+   question another one took the place of and did not send: they stand under it, its options giving them the room, and where that leaves the
+   question none of its own (data-words-out, once his caret is elsewhere) the bar has a key to them (TopThread.tsx). */
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list :is(.org-thread-unread, .org-thread-conversation),
-.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list > .org-thread > :not(.ask-card, .org-thread-follow, .org-thread-held-ask, .org-thread-head, .org-thread-actions, .org-thread-entries, .org-thread-summary, .org-thread-boxes-ground),
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list > .org-thread > :not(.ask-card, .org-thread-follow, .org-thread-held-ask, .org-thread-head, .org-thread-actions, .org-thread-entries, .org-thread-summary, .org-thread-boxes-ground, .org-thread-words-left),
 /* Its id (ThreadIdMark, the developer switch) takes a line of its own under the head: the first thing to
    give way, from snug down, so that line never costs the card's words their room (else, with
    the id shown, an open conversation could fall to lean and be hidden). */
 .session-top[data-room="snug"] .top-thread-list > .org-thread > .org-thread-id,
+.session-top[data-words-out] .top-thread-list .org-thread-words-left,
 /* A thread card's answer row (ask-card.css) keeps only its box there: not its Acknowledge or Reopen. */
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-actions > :is(.btn, .org-thread-closed, .org-thread-foot-ack),
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .ask-card-answer::before,
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-head > :not(.org-thread-title),
-.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .ask-card > :not(.ask-card-answer, .ask-card-detail),
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .ask-card > :not(.ask-card-answer, .ask-card-detail, .org-thread-words-left),
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list :is(.ask-card-tools, .org-thread-held-ask > :not(.ask-card, .org-thread-summary)),
 .session-top:is([data-room="snug"], [data-room="lean"], [data-room="min"], [data-room="box"]) > .action-needed.is-strip,
 .session-top:is([data-room="min"], [data-room="box"]) .top-thread-list .org-answer-options,
@@ -161,6 +164,13 @@
 .session-top[data-one] .top-thread-list :is(.org-thread-box-choices, .org-thread.is-popped > .ask-card > .ask-card-answer, .org-thread-held-ask > .ask-card > .ask-card-answer, .org-thread > .org-thread-ask, .org-thread > .org-thread-follow, .org-thread > .org-thread-actions) { position: sticky; bottom: var(--one-end, 0px); z-index: 1; background: var(--one-ground, var(--card-bg)) !important; box-shadow: 0 16px 0 var(--one-ground, var(--card-bg)) !important; }
 /* Greyed by his answer they stand on that ground, solid still: everything in a greyed card is drawn on the card's own (thread-ack-stay.css), and the words under them showed through. */
 .session-top[data-one] .top-thread-list :is([data-ack-stay], [data-ack-stay-box]) { --one-ground: var(--ack-stay-ground); }
+/* He writes on in the field of an older question (data-words-held, actions/top-give-way.ts withUnsent): that one is held there, and the question's own scrolls under it. */
+.session-top[data-words-held] .top-thread-list .org-thread-words-left { position: sticky; bottom: var(--one-end, 0px); background: var(--one-ground, var(--card-bg)); box-shadow: 0 16px 0 var(--one-ground, var(--card-bg)); }
+.session-top[data-one][data-words-held] .top-thread-list :is(.org-thread-box-choices, .org-thread.is-popped > .ask-card > .ask-card-answer) { position: static; z-index: auto; box-shadow: none; }
+/* Its two rows leave the question a line at least: the title over it goes, and where the words go is said in one line. */
+.session-top[data-words-held][data-asks] .top-thread-list .org-thread-head { display: none; }
+.session-top[data-words-held] .top-thread-list .org-thread-words-left > .org-thread-field-target { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-top[data-one][data-field][data-words-held] .top-thread-list .org-thread-box.is-decision[data-ack-key] > .org-thread-entry-meta { position: relative; bottom: auto; z-index: auto; }
 /* Its one cut line gives that field its room, as in the card that floats: with it the field ran 17 px under the card's end (2026-12-29, 800 x 600). */
 .session-top[data-one] .top-thread-list .org-thread-head > .org-thread-tldr { display: none; }
 /* It stands where the card's end leaves it (--one-end, actions/top-give-way.ts), so no scroll moves it, and no words show under it. A caret in his field

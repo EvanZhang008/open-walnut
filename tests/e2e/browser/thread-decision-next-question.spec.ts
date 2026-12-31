@@ -3,7 +3,8 @@
  * of threads: "yes" written to one question went out as the answer to the next). He begins an answer and leaves; the agent asks
  * another question in its place; he comes back. The new question's field is empty, his words stand under it in a field of their
  * own that says their question is no longer open, and go as a reply: the new question still waits. A card of a task below draws
- * the same field, and has the keys he types on with after his answer. Real server, real keys, invented garden words.
+ * the same field, and has the keys he types on with after his answer. The card above a chat, whose room is bounded, draws them in every
+ * room too. Real server, real keys, invented garden words.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -14,9 +15,11 @@ import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-ha
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PROD } from './thread-leave-stay-helpers'
-import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { nodeSays, removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { mainComposer } from './threads-helpers'
 import { answerTaskList } from './task-list-stub'
+import { framesDrawn } from './thread-close-motion-helpers'
 import { cardOpenLine, stripCardTags } from '../../../src/lib/card-tag'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -31,7 +34,7 @@ type View = typeof VIEWS[number]
 const CASES = VIEWS.flatMap((view, v) => SIZES.map(([w, h], s) => ({ view, w, h, n: `${v}${s}` })))
 const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const FIRST = { ask: 'Pine bark or oak bark?', said: 'Both are in the yard.', options: ['Pine', 'Oak'] }, SECOND = { ask: 'May I dig out the old rose bed?', said: 'It has not flowered for three years.', options: ['Dig it out', 'Leave it'] }
-const WORDS = 'Yes, the coarse one please', ANSWER = 'Leave it for one more year', NEXT = 'and feed it in March'
+const WORDS = 'Yes, the coarse one please', MORE = ', two bags', ANSWER = 'Leave it for one more year', NEXT = 'and feed it in March'
 const idOf = (n: string) => `th-0000c3${n}0000`
 /** A thread that asks `q`, put `min` minutes ago. */
 const asking = (n: string, q: typeof FIRST, min: number, more: object = {}) => ({
@@ -122,11 +125,8 @@ for (const { view, w, h, n } of CASES) test(`his words for one question never an
   page = await context.newPage()
   card = await look()
   await expect(card).toContainText(SECOND.ask, { timeout: 60_000 })
-  // The card above a phone's chat has room for the question, its options and its field alone (thread-card-boxes.css): his words are on the thread's other cards.
-  const small = view === 'above the chat' && w === 390
-  await expect.poll(() => fields(card), 'the new question has his words for none').toEqual(small ? [''] : ['', WORDS])
+  await expect.poll(() => fields(card), 'the new question has his words for none').toEqual(['', WORDS])
   await expect(decision(card)).toHaveValue('')
-  if (small) return still('2-next-question')
   await expect(card).toContainText('no longer open')
   await decision(card).scrollIntoViewIfNeeded()
   // Under the question, over nothing of it (2026-12-26: drawn over its options in the List).
@@ -145,6 +145,48 @@ for (const { view, w, h, n } of CASES) test(`his words for one question never an
     await expect(card.getByTestId('org-answer-option').first()).toBeEnabled()
     await still('3-went-as-a-reply')
   }
+})
+
+// The card above a chat stands in a bounded room, down to that of a short window. The question changes while he writes: the new one and its
+// field are in sight, and his words with them, or, where there is no room for one more field, a key in the bar that opens the card with them.
+const ROOMS = [[1568, 995, true], [1280, 640, false], [390, 844, true], [390, 560, false]] as const
+for (const [i, [w, h, roomy]] of ROOMS.entries()) test(`above the chat, the question is replaced as he types: his words are in sight or one press away, ${w} x ${h}`, async ({ page, request }) => {
+  test.setTimeout(300_000)
+  const n = `7${i}`, task = await leadOf(request, n)
+  writeLeadThreads(home, task, [asking(n, FIRST, 15)])
+  // The question is the lead's own to replace, by its session; the page has the mocked chat.
+  await startNode(request, task)
+  const card = await drawView(page, 'above the chat', task, MOCK_SESSION_ID, n, { width: w, height: h })
+  const decision = card.locator('.org-thread-box-choices textarea'), left = card.locator('.org-thread-words-left'), key = page.getByTestId('top-thread-unsent')
+  await expect(card).toContainText(FIRST.ask, { timeout: 60_000 })
+  await expect(key).toHaveCount(0)
+  await decision.click()
+  await page.keyboard.type(WORDS)
+  await nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options })
+  await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
+  await expect(decision).toHaveValue('')
+  // He types on: his caret is with his words, and the new question gets none of them.
+  await page.keyboard.type(MORE, { delay: 20 })
+  await expect(left.locator('textarea')).toHaveValue(WORDS + MORE)
+  await expect(left.locator('textarea')).toBeFocused()
+  await expect(decision).toHaveValue('')
+  // In sight as it stands, with no scroll of his: what is at a third of each is that thing itself.
+  const seen = (at: Locator) => at.evaluate((el) => { const r = el.getBoundingClientRect(), on = document.elementFromPoint(r.x + r.width / 3, r.y + r.height / 2); return !!on && (el.contains(on) || on.contains(el)) && r.height > 0 && on.closest('.session-top') !== null })
+  const question = card.getByText(SECOND.ask).filter({ visible: true }).first()
+  await framesDrawn(page, 4)
+  await page.screenshot({ path: `${STILLS}/live-${w}x${h}.png`, animations: 'disabled' })
+  expect([await seen(question), await seen(left.locator('textarea'))], 'the new question, and the words he writes').toEqual([true, true])
+  if (roomy) { await expect(left).toContainText('no longer open'); expect(await seen(decision), 'its field').toBe(true); return expect(key).toHaveCount(0) }
+  // Elsewhere, he has the question and its field, and a key to his words.
+  await mainComposer(page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)).click()
+  await expect(key).toBeVisible()
+  await framesDrawn(page, 4)
+  await page.screenshot({ path: `${STILLS}/live-${w}x${h}-left.png`, animations: 'disabled' })
+  expect([await seen(question), await seen(decision), await seen(key)], 'the new question, its field, the key to his words').toEqual([true, true, true])
+  await key.click()
+  const whole = page.locator(`[data-testid="org-thread"][data-thread-id="${idOf(n)}"]`).locator('textarea').filter({ visible: true })
+  await expect.poll(() => whole.evaluateAll((all) => all.map((x) => (x as HTMLTextAreaElement).value)), { timeout: 30_000 }).toContain(WORDS + MORE)
+  await page.screenshot({ path: `${STILLS}/live-${w}x${h}-whole.png`, animations: 'disabled' })
 })
 
 for (const [w, h] of SIZES) test(`a card of a task below has the same field, and the keys he types on with: ${w}`, async ({ page, request }) => {

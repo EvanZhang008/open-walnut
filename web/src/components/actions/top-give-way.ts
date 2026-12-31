@@ -123,7 +123,7 @@ const CARD = '.top-thread-list > .org-thread';
 /** The least of that scroller: his field, and a line of what it answers. */
 const CARD_MIN = 64;
 /** What is held at its end, and the least that stays in sight over it: two lines and the card's own padding. */
-const HELD_AT_END = '.org-thread-box-choices, .ask-card-answer:not(.org-thread-box-choices), :scope > .org-thread-ask, :scope > .org-thread-follow, :scope > .org-thread-actions';
+const HELD_AT_END = '.org-thread-box-choices, .ask-card-answer:not(.org-thread-box-choices), :scope > .org-thread-ask, :scope > .org-thread-follow, :scope > .org-thread-actions, .org-thread-words-left';
 const SEEN_AS_ONE = 46;
 /** The rows held at the end of the card where it is one scroller. */
 const heldRows = (top: HTMLElement): HTMLElement[] => [...(top.querySelector<HTMLElement>(CARD)?.querySelectorAll<HTMLElement>(HELD_AT_END) ?? [])].filter((k) => k.offsetHeight > 0 && getComputedStyle(k).position === 'sticky');
@@ -251,6 +251,25 @@ export function seatAck(top: HTMLElement): void {
     box.style.setProperty('--ack-end', `${inner - f.bottom}px`);
     box.style.setProperty('--ack-row-end', `${r.bottom - f.bottom}px`);
   }
+}
+
+/** The row of what he wrote for a question another one took the place of and did not send (org/thread-box-reply.tsx WordsAtEnd). */
+const UNSENT = '.top-thread-list .org-thread-words-left';
+/** A room where the card is more than its question, its options and its field: past it, that row has none (top-thread.css data-words-out). */
+export const holdsUnsent = (level: { room: string; one?: true }): boolean => !level.one && level.room !== 'min' && level.room !== 'box';
+
+/**
+ * Fits the card with that row in it; where `fit` says it has no room, once more without it: the new question keeps its own, and the bar
+ * has a key to those words (TopThread.tsx). While he writes in it (the caret goes with his words) it stays, held at the card's end in
+ * the place of the question's own field (top-thread.css data-words-held).
+ */
+export function withUnsent<T>(top: HTMLElement, fit: () => T, holds: (at: T) => boolean): T {
+  top.removeAttribute('data-words-out');
+  top.removeAttribute('data-words-held');
+  const at = fit(), row = top.querySelector(UNSENT);
+  if (!row || holds(at)) return at;
+  top.setAttribute(row.contains(document.activeElement) ? 'data-words-held' : 'data-words-out', '');
+  return fit();
 }
 
 /** What the card's scrolling blocks still hold out of sight (px): how much taller it would stand whole. */
