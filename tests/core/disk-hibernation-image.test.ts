@@ -320,6 +320,17 @@ describe('stepImageCredit', () => {
     expect(s.credit).toBeCloseTo(28 * GiB, -3);
   });
 
+  it('a second, larger hibernation before any cut is counted from its own wake', () => {
+    let s = stepImageCredit(EMPTY_IMAGE_TRACKER, 2 * GiB, 40 * GiB, t0);
+    s = stepImageCredit(s.tracker, 25 * GiB, 0.2 * GiB, t0 + 3600_000); // the first wake
+    s = stepImageCredit(s.tracker, 25 * GiB, 8.2 * GiB, t0 + 3610_000); // something gave 8 GiB back
+    const second = t0 + 2 * 3600_000;
+    s = stepImageCredit(s.tracker, 33 * GiB, 0.2 * GiB, second);
+    expect(s.credit).toBe(31 * GiB);
+    s = stepImageCredit(s.tracker, 33 * GiB, 0.2 * GiB, second + IMAGE_CREDIT_WINDOW_MS - 1);
+    expect(s.credit).toBe(31 * GiB);
+  });
+
   it('growth seen before the sleep is still counted at the wake: the sleep restarts the window', () => {
     let s = stepImageCredit(EMPTY_IMAGE_TRACKER, 2 * GiB, 40 * GiB, t0);
     s = stepImageCredit(s.tracker, 38 * GiB, 4 * GiB, t0 + 10_000); // a look during the sleep's entry

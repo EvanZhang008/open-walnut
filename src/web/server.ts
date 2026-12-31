@@ -824,6 +824,7 @@ let gitAutoCommitHandle: GitAutoCommitHandle | null = null
 export function tickGitForTest(): Promise<void> | false {
   return gitAutoCommitHandle ? gitAutoCommitHandle.tick() : false
 }
+let wakeReserveHandle: { stop: () => Promise<void> } | null = null
 let diskWatermarkHandle: { stop: () => void; poll: () => Promise<unknown> } | null = null
 let backupSchedulerHandle: import('../core/backup/backup-scheduler.js').BackupSchedulerHandle | null = null
 let restoreDrillHandle: import('../core/backup/restore-drill-runtime.js').DrillRuntime | null = null
@@ -5158,6 +5159,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     const { startDiskWatermarkMonitor } = await import('../core/disk-watermark.js')
     // Room held while the battery runs out, given back at the wake (core/wake-reserve.ts); null off a Mac.
     const wakeReserve = bootPolicy('disk-watermark') ? await (await import('../core/wake-reserve.js')).startWakeReserve() : null
+    wakeReserveHandle = wakeReserve
     if (bootPolicy('disk-watermark')) diskWatermarkHandle = startDiskWatermarkMonitor({
       afterLook: (look) => { void wakeReserve?.look(look) },
       // Both levels share the 'disk' condition: freeing space fixes them
@@ -9518,6 +9520,11 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   if (diskWatermarkHandle) {
     diskWatermarkHandle.stop()
     diskWatermarkHandle = null
+  }
+  if (wakeReserveHandle) {
+    const room = wakeReserveHandle
+    wakeReserveHandle = null
+    shutdownWork('wake room', () => room.stop())
   }
   if (backupSchedulerHandle) {
     backupSchedulerHandle.stop()

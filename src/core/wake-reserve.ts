@@ -12,11 +12,13 @@
  * about the size of the memory plus the swap it is all taken. Space already taken by a file is not.
  *
  * What it does: at MAKE_PCT or less, not charging, it takes up to PIECES files of 1 GiB (space
- * only, nothing is written: F_PREALLOCATE), always leaving LEAVE_BYTES, far over what the image
- * needs at least (7 GB that day). It gives them back when
- *   - free space is under RELEASE_FREE_BYTES after a wake: this is what they are for;
+ * only, nothing is written: F_PREALLOCATE), always leaving leaveBytes(), far over what the image
+ * needs at least (7 GB that day, on 48 GB of memory; both limits grow with the memory, as that need
+ * does): an image that does not fit would lose what was open. It gives them back when
+ *   - free space is under releaseFreeBytes() after a wake: this is what they are for;
  *   - free space is under it with no hibernation under way: something here needs the room;
- *   - the Mac charges, or the charge is over CLEAR_PCT, or the experiment is off.
+ *   - the Mac charges, or the charge is over CLEAR_PCT, or the experiment is off;
+ *   - the server stops (a restart takes them again): nothing is left behind by an uninstall.
  * While the image grows and no wake was seen, the Mac is going to sleep: they stay.
  *
  * Pieces, not one file: APFS took 17 s to take 4 GiB and 5 s to give it back on that Mac's
@@ -28,6 +30,7 @@
  * Behind the experiment `mac_wake_room`, macOS only, off on an isolated server.
  */
 import fsp from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { log } from '../logging/index.js';
 import { accountKeptDir } from '../lib/kept-state-dir.js';
@@ -41,10 +44,11 @@ export const PIECES = 8;
 /** The charge at which the room is taken: about 13 minutes before the sleep on 2026-12-30. */
 export const MAKE_PCT = 8;
 export const CLEAR_PCT = 12;
-/** Free space left whatever it takes, so the image always fits. */
-export const LEAVE_BYTES = 20 * GiB;
-export const RELEASE_FREE_BYTES = 12 * GiB;
-/** Fewer pieces than this are not worth taking. */
+/** Free space left whatever it takes, so the image always fits: 20 GiB on 48 GiB of memory. */
+export const leaveBytes = (memory: number): number => Math.max(20 * GiB, (memory * 5) / 12);
+/** Under this the room goes back: 12 GiB on 48 GiB of memory. */
+export const releaseFreeBytes = (memory: number): number => Math.max(12 * GiB, memory / 4);
+/** Fewer pieces than this are not worth starting for. */
 const MIN_PIECES = 2;
 /** After giving the room back, it is not taken again for this long (a loose charger cable). */
 export const REMAKE_AFTER_MS = 5 * 60_000;
@@ -58,6 +62,8 @@ export interface ReserveInput {
   battery: BatteryReading | null;
   /** Free bytes, as statfs reads them. */
   free: number;
+  /** The machine's memory, bytes. */
+  memory: number;
   /** The hibernation image has grown and its space is not back yet (the watermark's credit). */
   imageOut: boolean;
   /** This machine keeps a hibernation image on the same disk. */
@@ -73,18 +79,19 @@ export type ReserveStep = { do: 'nothing' } | { do: 'take'; pieces: number } | {
 /** What to do now. Pure, for tests. */
 export function reserveStep(i: ReserveInput): ReserveStep {
   const charging = i.battery !== null && i.battery.onAc && i.battery.charging === true;
+  const low = i.free < releaseFreeBytes(i.memory);
   if (i.held > 0) {
     if (!i.enabled) return { do: 'release', why: 'off' };
-    if (i.free < RELEASE_FREE_BYTES && i.wokeSince) return { do: 'release', why: 'woke with little free space' };
-    if (i.free < RELEASE_FREE_BYTES && !i.imageOut) return { do: 'release', why: 'free space is low' };
+    if (low && i.wokeSince) return { do: 'release', why: 'woke with little free space' };
+    if (low && !i.imageOut) return { do: 'release', why: 'free space is low' };
     if (charging) return { do: 'release', why: 'charging' };
     if (i.battery !== null && i.battery.pct >= CLEAR_PCT) return { do: 'release', why: 'battery is up' };
-    return { do: 'nothing' };
   }
   if (!i.enabled || !i.hibernates || i.imageOut || i.battery === null || charging || i.battery.pct > MAKE_PCT) return { do: 'nothing' };
   if (i.sinceRelease !== null && i.sinceRelease < REMAKE_AFTER_MS) return { do: 'nothing' };
-  const pieces = Math.min(PIECES, Math.floor((i.free - LEAVE_BYTES) / PIECE_BYTES));
-  return pieces >= MIN_PIECES ? { do: 'take', pieces } : { do: 'nothing' };
+  // A take the Mac's sleep cut short is topped up.
+  const pieces = Math.min(PIECES - i.held, Math.floor((i.free - leaveBytes(i.memory)) / PIECE_BYTES));
+  return pieces >= (i.held > 0 ? 1 : MIN_PIECES) ? { do: 'take', pieces } : { do: 'nothing' };
 }
 
 export interface ReserveFiles {
@@ -100,13 +107,18 @@ export interface ReserveDeps {
   battery(): Promise<BatteryReading | null>;
   enabled(): Promise<boolean>;
   free(): Promise<number | null>;
+  memory: number;
   now?: () => number;
   wokeAt?: () => number | undefined;
 }
 
 export interface WatermarkLook { availBytes: number; imageCreditBytes: number; hibernates: boolean }
 
-export interface WakeReserve { look(l: WatermarkLook): Promise<void> }
+export interface WakeReserve {
+  look(l: WatermarkLook): Promise<void>;
+  /** Gives the room back and takes no more. */
+  stop(): Promise<void>;
+}
 
 export function createWakeReserve(deps: ReserveDeps): WakeReserve {
   const now = deps.now ?? Date.now;
@@ -116,7 +128,8 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
   let releasedAt: number | null = null;
   let reading: BatteryReading | null = null;
   let readAt = -Infinity;
-  let busy = false;
+  let busy: Promise<void> | null = null;
+  let stopped = false;
 
   const battery = async (): Promise<BatteryReading | null> => {
     const every = reading !== null && reading.pct > 2 * CLEAR_PCT ? BATTERY_EVERY_HIGH_MS : BATTERY_EVERY_MS;
@@ -142,7 +155,7 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
     for (; n < pieces; n++) {
       // The room is taken over half a minute: stop once the Mac slept, or something else took space.
       const free = await deps.free();
-      if (wokeSince() || free === null || free - PIECE_BYTES < LEAVE_BYTES) break;
+      if (stopped || wokeSince() || free === null || free - PIECE_BYTES < leaveBytes(deps.memory)) break;
       try {
         await deps.files.take();
       } catch (err) {
@@ -156,29 +169,37 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
     log.web.info('wake room: taken, so a sleep on an empty battery leaves space for the wake', { pieces: held.length, asked: pieces, pct: reading?.pct });
   };
 
+  const judge = async (l: WatermarkLook): Promise<void> => {
+    try {
+      held ??= await deps.files.list();
+      const enabled = await deps.enabled();
+      // With nothing held and nothing to do, the battery is not read at all.
+      if (held.length === 0 && (!enabled || !l.hibernates)) return;
+      const base = {
+        enabled, held: held.length, free: l.availBytes, memory: deps.memory, imageOut: l.imageCreditBytes > 0, hibernates: l.hibernates,
+        wokeSince: wokeSince(), sinceRelease: releasedAt === null ? null : now() - releasedAt,
+      };
+      // At a wake the room goes back before anything else runs: no battery read in front of it.
+      const urgent = held.length > 0 ? reserveStep({ ...base, battery: null }) : null;
+      const step = urgent?.do === 'release' ? urgent : reserveStep({ ...base, battery: await battery() });
+      if (step.do === 'release') await release(step.why);
+      else if (step.do === 'take') await take(step.pieces);
+    } catch (err) {
+      log.web.warn('wake room: look failed', { error: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
   return {
     async look(l) {
-      if (busy) return;
-      busy = true;
-      try {
-        held ??= await deps.files.list();
-        const enabled = await deps.enabled();
-        // With nothing held and nothing to do, the battery is not read at all.
-        if (held.length === 0 && (!enabled || !l.hibernates)) return;
-        const base = {
-          enabled, held: held.length, free: l.availBytes, imageOut: l.imageCreditBytes > 0, hibernates: l.hibernates,
-          wokeSince: wokeSince(), sinceRelease: releasedAt === null ? null : now() - releasedAt,
-        };
-        // At a wake the room goes back before anything else runs: no battery read in front of it.
-        const urgent = held.length > 0 ? reserveStep({ ...base, battery: null }) : null;
-        const step = urgent?.do === 'release' ? urgent : reserveStep({ ...base, battery: await battery() });
-        if (step.do === 'release') await release(step.why);
-        else if (step.do === 'take') await take(step.pieces);
-      } catch (err) {
-        log.web.warn('wake room: look failed', { error: err instanceof Error ? err.message : String(err) });
-      } finally {
-        busy = false;
-      }
+      if (busy || stopped) return;
+      busy = judge(l);
+      await busy;
+      busy = null;
+    },
+    async stop() {
+      stopped = true;
+      await busy;
+      if (held !== null && held.length > 0) await release('the server stops');
     },
   };
 }
@@ -235,6 +256,7 @@ export async function startWakeReserve(): Promise<WakeReserve | null> {
     files: reserveFilesIn(dir, (program, args) => execFileAsync(program, args, { timeout: 60_000 })),
     battery: () => readBattery(),
     free: () => freeBytesAt(path.dirname(dir)),
+    memory: os.totalmem(),
     enabled: async () => {
       const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('./config-manager.js'), import('./experimental.js')]);
       return experimentalEnabled((await getConfig()).experimental, 'mac_wake_room');

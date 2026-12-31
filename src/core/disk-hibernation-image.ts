@@ -23,7 +23,7 @@
  * taken for the image's. Space freed elsewhere is: the effective number is about what free would be
  * with no other writer, for at most the window, over the real-free floor. Once the image is cut to
  * within REST_ABOVE_BYTES of its baseline, what it still holds is its resting size and is not
- * credited. An image that grows again after a cut is the next hibernation: a fresh episode. The
+ * credited. An image that grows again is the next hibernation: a fresh episode. The
  * episode ends once nothing more is to come back, or IMAGE_CREDIT_WINDOW_MS after it began
  * (counted again once, from the wake, when the growth was seen as the machine went to sleep): a Mac
  * that keeps a full-size image for good (older Intel Macs) gets the credit once, for that window,
@@ -131,8 +131,8 @@ export function stepImageCredit(t: ImageTracker, image: number | null, free: num
     }
     ep = newEpisode(t.baseline, size, free, now);
     started = true;
-  } else if (ep.lastSize < ep.peak && size >= ep.lastSize + MIN_IMAGE_GROWTH_BYTES) {
-    // Cut, and grown again: the next hibernation, before this one's space was all back.
+  } else if (size >= ep.lastSize + MIN_IMAGE_GROWTH_BYTES) {
+    // Grown again, cut in between or not: the next hibernation, before this one's space was all back.
     ep = newEpisode(ep.baseline, size, free, now);
     started = true;
   } else {
@@ -143,7 +143,7 @@ export function stepImageCredit(t: ImageTracker, image: number | null, free: num
       ep.extended = true;
     }
     if (size > ep.peak) {
-      // Still growing (a look while the Mac goes to sleep): count from here.
+      // A little larger still: count from here.
       ep.peak = size;
       ep.freeAtPeak = free;
       ep.pending = size - ep.baseline;

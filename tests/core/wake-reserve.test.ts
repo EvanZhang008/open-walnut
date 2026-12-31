@@ -12,14 +12,21 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-wakeroom-tes
 
 import {
   createWakeReserve, reserveFilesIn, reserveStep,
-  LEAVE_BYTES, MAKE_PCT, CLEAR_PCT, PIECE_BYTES, PIECES, RELEASE_FREE_BYTES, REMAKE_AFTER_MS, type ReserveInput,
+  leaveBytes, releaseFreeBytes, MAKE_PCT, CLEAR_PCT, PIECE_BYTES, PIECES, REMAKE_AFTER_MS, type ReserveInput,
 } from '../../src/core/wake-reserve.js';
 import type { BatteryReading } from '../../src/core/battery.js';
-import { CRITICAL_MIN_AVAIL_BYTES } from '../../src/core/disk-watermark.js';
+import {
+  CRITICAL_MIN_AVAIL_BYTES, isDiskWriteBlocked, resetDiskWatermarkForTest, startDiskWatermarkMonitor,
+  _setHibernationImageReaderForTest, _setStatfsForTest,
+} from '../../src/core/disk-watermark.js';
+import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js';
 
 const GiB = 1024 ** 3;
+const MEMORY = 48 * GiB;
+const LEAVE_BYTES = leaveBytes(MEMORY);
+const RELEASE_FREE_BYTES = releaseFreeBytes(MEMORY);
 const batt = (pct: number, onAc = false, charging: boolean | null = false): BatteryReading => ({ pct, onAc, remainingMin: null, charging });
-const base: ReserveInput = { enabled: true, held: 0, battery: batt(8), free: 31 * GiB, imageOut: false, hibernates: true, wokeSince: false, sinceRelease: null };
+const base: ReserveInput = { enabled: true, held: 0, battery: batt(8), free: 31 * GiB, memory: MEMORY, imageOut: false, hibernates: true, wokeSince: false, sinceRelease: null };
 const step = (o: Partial<ReserveInput>) => reserveStep({ ...base, ...o });
 
 describe('when the room is taken', () => {
@@ -36,6 +43,18 @@ describe('when the room is taken', () => {
     expect(step({ free: LEAVE_BYTES + 5.5 * PIECE_BYTES })).toEqual({ do: 'take', pieces: 5 });
     expect(step({ free: LEAVE_BYTES + 1.9 * PIECE_BYTES }).do).toBe('nothing');
     expect(step({ free: 5 * GiB }).do).toBe('nothing');
+  });
+  it('a Mac with more memory leaves more, and gives back sooner: its image needs more', () => {
+    const memory = 128 * GiB;
+    expect(step({ memory, free: 45 * GiB }).do).toBe('nothing');
+    expect(step({ memory, free: leaveBytes(memory) + 3 * PIECE_BYTES })).toEqual({ do: 'take', pieces: 3 });
+    expect(step({ memory, held: 3, free: 25 * GiB }).do).toBe('release');
+    // A small Mac keeps the same least numbers.
+    expect(leaveBytes(16 * GiB)).toBe(20 * GiB);
+  });
+  it('tops up a take that a sleep cut short', () => {
+    expect(step({ held: 1 })).toEqual({ do: 'take', pieces: PIECES - 1 });
+    expect(step({ held: 1, free: LEAVE_BYTES + 0.5 * PIECE_BYTES }).do).toBe('nothing');
   });
   it('never when off, on a Mac with no image, while an image is out, or just after a release', () => {
     for (const o of [{ enabled: false }, { hibernates: false }, { imageOut: true }, { sinceRelease: REMAKE_AFTER_MS - 1 }]) expect(step(o).do).toBe('nothing');
@@ -76,19 +95,25 @@ class FakeMac {
   batteryReads = 0;
   failTake = false;
   static DISK = 460 * GiB;
-  static MEMORY = 48 * GiB;
+  static MEMORY = MEMORY;
+  sleepAtPiece: number | null = null;
   constructor(free: number) { this.otherUse = FakeMac.DISK - free - this.image; }
   free(): number { return FakeMac.DISK - this.otherUse - this.image - this.swapped - this.pieces.length * PIECE_BYTES; }
   reserve() {
     return createWakeReserve({
       files: {
         list: async () => [...this.pieces],
-        take: async () => { if (this.failTake) throw new Error('no space'); this.now += 4_000; this.pieces.push(`p${this.pieces.length}`); },
+        take: async () => { if (this.failTake) throw new Error('no space'); 
+          this.now += 4_000;
+          this.pieces.push(`p${this.pieces.length}`);
+          if (this.pieces.length === this.sleepAtPiece) { this.now += 600_000; this.woke = this.now; }
+        },
         remove: async (f) => { this.now += 1_200; this.pieces = this.pieces.filter((p) => p !== f); },
       },
       battery: async () => { this.batteryReads++; return this.battery; },
       enabled: async () => this.enabled,
       free: async () => this.free(),
+      memory: MEMORY,
       now: () => this.now,
       wokeAt: () => this.woke,
     });
@@ -117,7 +142,7 @@ describe('a whole empty battery', () => {
     mac.now += 60_000;
     await r.look(mac.look());
     expect(mac.pieces.length).toBe(PIECES);
-    mac.battery = batt(2, true, true);
+    mac.battery = batt(2); // no charger yet: the wake alone gives the room back
     mac.hibernate();
     expect(mac.image).toBeGreaterThan(8 * GiB); // the image still has far more than it needs
     const woke = mac.now;
@@ -145,7 +170,28 @@ describe('a whole empty battery', () => {
     expect(mac.pieces).toEqual([]);
   });
 
-  it('stops taking when something else fills the disk meanwhile, and when the Mac sleeps in the middle', async () => {
+  it('the Mac sleeps in the middle of a take: it stops, and tops up at the next look', async () => {
+    const mac = new FakeMac(31 * GiB);
+    mac.sleepAtPiece = 1;
+    const r = mac.reserve();
+    await r.look(mac.look());
+    expect(mac.pieces.length).toBe(1);
+    mac.now += 60_000;
+    await r.look(mac.look());
+    expect(mac.pieces.length).toBe(PIECES);
+  });
+
+  it('a server stop gives the room back and takes no more', async () => {
+    const mac = new FakeMac(31 * GiB);
+    const r = mac.reserve();
+    await r.look(mac.look());
+    await r.stop();
+    expect(mac.pieces).toEqual([]);
+    await r.look(mac.look());
+    expect(mac.pieces).toEqual([]);
+  });
+
+  it('stops taking when something else fills the disk meanwhile', async () => {
     const mac = new FakeMac(31 * GiB);
     const r = mac.reserve();
     const l = mac.look();
@@ -175,6 +221,44 @@ describe('a whole empty battery', () => {
     await mac.reserve().look(mac.look());
     await mac.reserve().look({ ...mac.look(), hibernates: false });
     expect(mac.batteryReads).toBe(0);
+  });
+});
+
+describe('under the real disk monitor', () => {
+  it('taken by a look, kept through the sleep, given back by the look the wake brings; no write is refused', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    const mac = new FakeMac(31.4 * GiB);
+    let mono = 0;
+    vi.setSystemTime(mac.now);
+    __resetSleepLedgerForTest({ now: () => mac.now, monoNow: () => mono });
+    resetDiskWatermarkForTest();
+    const bsize = 4096;
+    _setStatfsForTest(async () => ({ bsize, blocks: FakeMac.DISK / bsize, bfree: Math.floor(mac.free() / bsize), bavail: Math.floor(mac.free() / bsize) }));
+    _setHibernationImageReaderForTest(async () => mac.image);
+    const reserve = createWakeReserve({
+      files: { list: async () => [...mac.pieces], take: async () => { mac.pieces.push(`p${mac.pieces.length}`); }, remove: async (f) => { mac.pieces = mac.pieces.filter((p) => p !== f); } },
+      battery: async () => mac.battery, enabled: async () => true, free: async () => mac.free(), memory: MEMORY, now: () => mac.now,
+    });
+    const monitor = startDiskWatermarkMonitor({ intervalMs: 60_000, afterLook: (l) => { void reserve.look(l); } });
+    const advance = async (ms: number) => { mac.now += ms; mono += ms; vi.setSystemTime(mac.now); await vi.advanceTimersByTimeAsync(ms); };
+    try {
+      await advance(5_000);
+      expect(mac.pieces.length).toBe(PIECES);
+      await advance(20_000);
+      mac.battery = batt(1);
+      mac.hibernate(); // the wall clock moves an hour, the monotonic one and the timers do not
+      expect(mac.free()).toBeLessThan(1 * GiB);
+      await advance(3_000);
+      expect(mac.pieces).toEqual([]);
+      expect(mac.free()).toBeGreaterThan(CRITICAL_MIN_AVAIL_BYTES);
+      expect(isDiskWriteBlocked()).toBe(false);
+    } finally {
+      monitor.stop();
+      _setStatfsForTest(null);
+      resetDiskWatermarkForTest();
+      __resetSleepLedgerForTest(null);
+      vi.useRealTimers();
+    }
   });
 });
 

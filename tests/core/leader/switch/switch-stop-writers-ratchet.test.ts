@@ -65,6 +65,7 @@ const STOPS: Record<string, [Kind, string]> = {
   'recordingReaperHandle.stop': ['short', 'removes old files under tmp/recordings'],
   'replaySweeperHandle.stop': ['short', 'a sweep in flight removes old browser replays'],
   'diskWatermarkHandle.stop': ['short', 'a poll in flight may write notifications.json'],
+  'room.stop': ['none', 'core/wake-reserve.ts: removes its own files in the account\'s state dir (wake-room), nothing of the data home'],
   'restoreDrillHandle.stop': ['short', 'runs in the OS temp dir; its end may write notifications.json'],
   'revokeQueueHandle.stop': ['short', 'a drain in flight writes push tokens into config.yaml'],
   'threadFollowHandle.stop': ['short', 'a sweep in flight writes threads (org/)'],
