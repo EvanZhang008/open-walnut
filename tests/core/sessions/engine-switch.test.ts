@@ -641,6 +641,96 @@ describe('engine switch inside a task', () => {
     expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', session_id: last.sessionId });
   });
 
+  describe('a pick that waits behind another switch is on the task, its message too', () => {
+    /** A switch to codex that is starting, held there until `go`. */
+    const starting = async () => {
+      const made = await taskOn('claude');
+      let go!: () => void;
+      edges.gate = new Promise<void>((r) => { go = () => { edges.gate = undefined; r(); }; });
+      const first = requestEngineSwitch({ taskId: made.taskId, engine: 'codex', message: 'The first words.', source: 'ui', detach: true });
+      await first;
+      await vi.waitFor(() => expect(edges.starts).toHaveLength(1));
+      return { ...made, go };
+    };
+    const pick = (taskId: string, engine: string, message = '') => requestEngineSwitch({ taskId, engine, message, source: 'ui', detach: true } as never);
+    const settled = (taskId: string, engine: string) => vi.waitFor(async () => {
+      expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', to: { engine } });
+    }, { timeout: 10_000 });
+
+    it('before its sender is answered, and off the list once its switch holds the words', async () => {
+      const { taskId, go } = await starting();
+      expect(await pick(taskId, 'pi', 'The second words.')).toMatchObject({ state: 'pending', engine: 'pi' });
+      expect((await getTask(taskId)).engine_picks).toMatchObject([{ to: { engine: 'pi' }, message: 'The second words.' }]);
+      go();
+      await settled(taskId, 'pi');
+      expect(String(edges.starts[1].message)).toContain('The second words.');
+      expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
+    });
+
+    it('a newer pick goes with the words of the one it takes the place of', async () => {
+      const { taskId, go } = await starting();
+      await pick(taskId, 'pi', 'The second words.');
+      await pick(taskId, 'opencode', 'The third words.');
+      go();
+      await settled(taskId, 'opencode');
+      expect(edges.starts).toHaveLength(2);
+      expect(String(edges.starts[1].message)).toMatch(/The second words\.\n\nThe third words\./);
+      expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
+    });
+
+    it('a restart: the switch it cut runs, then the pick with its message', async () => {
+      const { taskId, sid } = await taskOn('claude');
+      const at = new Date().toISOString();
+      await updateTaskRaw(taskId, {
+        engine_switch: { id: 'es-cut', state: 'pending', at, from_session_id: sid, to: { engine: 'codex' }, by: 'human', message: 'The first words.', typed: true },
+        engine_picks: [{ id: 'ep-1', at, source: 'ui', to: { engine: 'pi' }, message: 'The second words.' }],
+      } as never);
+      await resumeEngineSwitches();
+      await settled(taskId, 'pi');
+      expect(edges.starts.map((x) => x.engine)).toEqual(['codex', 'pi']);
+      expect(String(edges.starts[0].message)).toContain('The first words.');
+      expect(String(edges.starts[1].message)).toContain('The second words.');
+      expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
+    });
+
+    it('a restart after the first switch was over: the pick runs once, whoever looks', async () => {
+      const { taskId } = await taskOn('claude');
+      await updateTaskRaw(taskId, { engine_picks: [{ id: 'ep-2', at: new Date().toISOString(), source: 'ui', to: { engine: 'pi' }, message: 'Water the seedlings.' }] } as never);
+      await Promise.all([resumeEngineSwitches(), resumeEngineSwitches()]);
+      await settled(taskId, 'pi');
+      expect(edges.starts).toHaveLength(1);
+    });
+
+    it('one that cannot run is shown as not sent, with its words', async () => {
+      const { taskId, go } = await starting();
+      await pick(taskId, 'pi', 'The second words.');
+      edges.failStart = true;
+      go();
+      await vi.waitFor(async () => expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', message: expect.stringContaining('The second words.') }), { timeout: 10_000 });
+      edges.failStart = false;
+      expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
+    });
+
+    it('called off alone while the switch before it starts: it never runs, and that switch goes on', async () => {
+      const { taskId, go } = await starting();
+      await pick(taskId, 'pi', 'The second words.');
+      expect(await cancelPendingSwitch(taskId)).toEqual({ cancelled: true });
+      expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
+      go();
+      await settled(taskId, 'codex');
+      await new Promise((r) => { setTimeout(r, 100); });
+      expect(edges.starts).toHaveLength(1);
+    });
+  });
+
+  it('a new pick takes along the words a failed one still shows as not sent', async () => {
+    const { taskId, sid } = await taskOn('claude');
+    const failed = { id: 'es-failed', state: 'failed', error: 'it would not start', at: new Date().toISOString(), from_session_id: sid, to: { engine: 'codex' }, by: 'human', message: 'Keep these words.', typed: true };
+    await updateTaskRaw(taskId, { engine_switch: failed } as never);
+    await requestEngineSwitch({ taskId, engine: 'pi', message: 'And these.', source: 'ui' });
+    expect(String(edges.starts[0].message)).toMatch(/Keep these words\.\n\nAnd these\./);
+  });
+
   it('a pick of the engine the task is on, queued behind a switch, turns it back; once there, it reads as done', async () => {
     const { taskId, sid } = await taskOn('claude');
     let release!: () => void;

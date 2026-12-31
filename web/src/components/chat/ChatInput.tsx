@@ -794,13 +794,15 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // key's draft is restored (a timer left to fire later used to write the old
     // text under the new key, and cancelling it lost the last keystrokes).
     flushDraft();
-    const { pictures: followed, typing } = takeFollowedDraft(draftKey);
+    const { pictures: followed, typing, keys } = takeFollowedDraft(draftKey);
     // The caret too, so what he types next lands in this box; never taken from where he put it since.
     if (typing) requestAnimationFrame(() => {
       const el = textareaRef.current, at = document.activeElement;
-      if (!el || (at && at !== document.body)) return;
-      el.focus({ preventScroll: true });
-      el.setSelectionRange(el.value.length, el.value.length);
+      if (el && (!at || at === document.body)) {
+        el.focus({ preventScroll: true });
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+      keys?.land(el);
     });
 
     // The attachments go with the draft they were attached under: the previous

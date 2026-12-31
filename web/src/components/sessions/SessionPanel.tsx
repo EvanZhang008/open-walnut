@@ -4731,7 +4731,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           <TransferLinks task={sessionTask} className="xfer-links-panel" testId="session-transfer-links" />
           {/* A phone says one plain sentence for a session that is gone (N29). */}
           {!(phoneLayer && !loading && !session) && (
-            <SessionSupervisionBar sid={sessionId} snapshot={supervisionSnapshot} onRetryStop={handleTerminate} archived={session?.archived} />
+            <SessionSupervisionBar sid={sessionId} snapshot={supervisionSnapshot} replacing={engineSwitch.server?.state === 'switching' || engineSwitch.server?.state === 'done'} onRetryStop={handleTerminate} archived={session?.archived} />
           )}
           <CronJobsCard sid={sessionId} snapshot={supervisionSnapshot} open={cronDetailOpen} onClose={() => setCronDetailOpen(false)} archived={session?.archived} />
           {/* With chat_glass_edges on, the strip is the last of the rows above the timeline: alone (the
@@ -4810,6 +4810,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           <EngineSwitchLine
             pick={engineSwitch.pick}
             server={engineSwitch.server}
+            waiting={engineSwitch.waiting}
+            sessionId={sessionId}
             refused={engineSwitch.refused}
             sending={engineSwitch.sending}
             catalog={engineCatalog}

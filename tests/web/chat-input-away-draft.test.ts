@@ -269,6 +269,48 @@ describe('the draft survives the composer going away', () => {
     await h.unmount()
   })
 
+  it('keys pressed between the old box and the new one\'s caret go to the new session, and open no shortcut', async () => {
+    const listeners: Array<(e: unknown) => void> = []
+    const removed: unknown[] = []
+    const real = window
+    vi.stubGlobal('window', new Proxy(real, {
+      get: (t, k) => k === 'addEventListener' ? (type: string, fn: (e: unknown) => void, capture?: unknown) => { if (type === 'keydown' && capture === true) listeners.push(fn); else real.addEventListener(type, fn as never, capture as never) }
+        : k === 'removeEventListener' ? (type: string, fn: (e: unknown) => void) => { if (listeners.includes(fn)) removed.push(fn); else real.removeEventListener(type, fn as never) }
+        : Reflect.get(t, k),
+    }))
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => frames.push(fn))
+    let at: unknown = null
+    Object.defineProperty(doc, 'activeElement', { configurable: true, get: () => at })
+    const h = harness()
+    try {
+      await h.render({ draftKey: 'draft:session:gap-old' })
+      await h.type('Water the see')
+      at = h.textarea()
+      listeners.length = 0
+      followDraft('draft:session:gap-old', 'draft:session:gap-new')
+      const press = (key: string, more: Record<string, unknown> = {}) => {
+        const e = { key, isComposing: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault: vi.fn(), stopImmediatePropagation: vi.fn(), ...more }
+        for (const fn of listeners) fn(e)
+        return e
+      }
+      // The old box still has the caret: its own key.
+      expect(press('x').preventDefault).not.toHaveBeenCalled()
+      at = doc.body
+      expect(press('d').stopImmediatePropagation).toHaveBeenCalled()
+      press('l'); press('?'); press('Backspace')
+      expect(press('k', { metaKey: true }).preventDefault).not.toHaveBeenCalled()
+      await h.render({ draftKey: 'draft:session:gap-new' })
+      ;(h.textarea() as unknown as { setSelectionRange: () => void }).setSelectionRange = () => {}
+      for (const fn of frames.splice(0)) fn(0)
+      expect(storage.getItem('draft:session:gap-new')).toBe('Water the seedl')
+      expect(removed).toEqual(listeners)
+    } finally {
+      delete (doc as unknown as Record<string, unknown>).activeElement
+      await h.unmount()
+    }
+  })
+
   it('words that cannot be stored for the new session (storage full) stay where they were', async () => {
     storage.setItem('draft:session:from', 'typed there')
     const set = storage.setItem.bind(storage)

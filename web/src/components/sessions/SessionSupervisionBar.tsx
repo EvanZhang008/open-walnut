@@ -91,13 +91,16 @@ export function useSessionSupervision(sid: string, host?: string | null, gone = 
 /** How long a stop that ended unconfirmed is still shown. */
 const FAILED_STOP_SHOWN_MS = 6 * 60 * 60_000;
 
-export function SessionSupervisionBar({ sid, snapshot, onRetryStop, archived }: {
+export function SessionSupervisionBar({ sid, snapshot, onRetryStop, archived, replacing }: {
   sid: string;
   snapshot: SupervisionSnapshot;
   onRetryStop: () => void;
   archived?: boolean;
+  /** A switch or a move is replacing this session now: the stop in flight is its own step, and its line says what happens. */
+  replacing?: boolean;
 }) {
-  const { value, error, unavailable, unreachable, writing, stopping, stopPending, requestedEnabled } = snapshot;
+  const { value, error, unavailable, unreachable, writing, stopping, requestedEnabled } = snapshot;
+  const stopPending = snapshot.stopPending && !replacing;
   const supervision = value?.supervision;
   const activeCron = useActiveSessionCron(sid);
   const recovering = supervision?.enabled && ['watching', 'checking', 'restarting'].includes(supervision.state);

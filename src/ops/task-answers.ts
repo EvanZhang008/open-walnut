@@ -95,7 +95,7 @@ const CLOSING = ['hint', 'error', 'code', 'ref', 'instruction', 'outcome', 'next
 /** Never in a receipt, whatever their size: the object written and Walnut's bookkeeping of it. */
 const NEVER = new Set([
   'note', 'summary', 'description', 'history', 'messages', 'conversation_log', 'field_at', 'applied_ops',
-  'asks_answered', 'asks_withdrawn', 'engine_switch', 'completions', 'session_ids', 'legacy_session_ids',
+  'asks_answered', 'asks_withdrawn', 'engine_switch', 'engine_picks', 'completions', 'session_ids', 'legacy_session_ids',
 ])
 /** Any other key of a result is kept when it is this small (a count, a flag, an id list, a reason). */
 const SMALL_JSON = 400
@@ -264,7 +264,7 @@ const EXT_MAX = 600
 const BOOKKEEPING = new Set([
   'status', 'field_at', 'person_wrote', 'person_closed_at', 'person_parked_at', 'applied_ops', 'created_by_op', 'completions', 'session_ids', 'legacy_session_ids',
   'plan_session_id', 'exec_session_id', 'summary_session_id', 'launch_source', 'routine_start', 'start_queue',
-  'engine_pick', 'ledger_desc', 'last_session_update', '_syncedAt', '_synced_at', 'auto_links', 'link_names', 'link_record',
+  'engine_pick', 'engine_picks', 'ledger_desc', 'last_session_update', '_syncedAt', '_synced_at', 'auto_links', 'link_names', 'link_record',
   'family_group_id', 'org_avatar', 'brief', 'brief_refresh', 'promise_alarm', 'needs_recheck', 'letter_recheck',
   'matter_news', 'standing_asks', 'answers_listed_at', 'card_follows', 'pick_follows', 'letter_follows', 'recheck_watch', 'last_words', 'work_words', 'action_snoozes', 'asks_withdrawn', 'conversation_log',
   'has_note', 'has_summary', 'has_ext',

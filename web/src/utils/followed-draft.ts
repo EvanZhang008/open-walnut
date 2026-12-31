@@ -8,30 +8,64 @@
 import { discardDraft, shownDraft, writeDraft } from './drafts';
 
 /** New draft key -> the one whose draft it takes over, and whether he was typing in that box. */
-const follows = new Map<string, { from: string; typing: boolean }>();
+const follows = new Map<string, { from: string; typing: boolean; keys?: CaughtKeys }>();
 
 export function followDraft(from: string, to: string): void {
   if (from === to) return;
   const at = document.activeElement;
-  follows.set(to, { from, typing: at?.tagName === 'TEXTAREA' && at.getAttribute('data-draft-key') === from });
+  const typing = at?.tagName === 'TEXTAREA' && at.getAttribute('data-draft-key') === from;
+  follows.set(to, { from, typing, ...(typing ? { keys: catchKeys(to) } : {}) });
   if (follows.size > 20) follows.delete(follows.keys().next().value!);
+}
+
+/** What he types between the old box's end and the new one's caret. `land`: into `el` when it has the caret, else onto the draft. */
+export interface CaughtKeys { land(el: HTMLTextAreaElement | null): void }
+
+const CATCH_MS = 5_000;
+
+/** For a few frames no box has the caret and a key goes to the page: it is kept for the new box, never lost, and opens no shortcut. */
+function catchKeys(key: string): CaughtKeys {
+  let words = '';
+  const onKey = (e: KeyboardEvent) => {
+    const at = document.activeElement;
+    if ((at && at !== document.body) || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Backspace' && words) words = words.slice(0, -1);
+    else if (e.key.length === 1) words += e.key;
+    else return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  window.addEventListener('keydown', onKey, true);
+  const land = (el: HTMLTextAreaElement | null) => {
+    clearTimeout(timer);
+    window.removeEventListener('keydown', onKey, true);
+    const typed = words;
+    words = '';
+    if (!typed) return;
+    // As typed there: the box's own change handler runs, and undo takes it back.
+    if (el && document.activeElement === el && document.execCommand('insertText', false, typed)) return;
+    writeDraft(key, shownDraft(key) + typed);
+  };
+  // No box came for it (the panel closed): kept with the draft.
+  const timer = setTimeout(() => land(null), CATCH_MS);
+  return { land };
 }
 
 /**
  * Move the draft `key` takes over, once. A draft `key` already holds stays as it is, and so does the old one, its
  * pictures too; words that could not be stored under `key` (storage full) are never taken from where they are.
- * `pictures`: the key whose pictures may follow; `typing`: he was typing there, so the new box takes the caret.
+ * `pictures`: the key whose pictures may follow; `typing`: he was typing there, so the new box takes the caret, and `keys` what he typed meanwhile.
  */
-export function takeFollowedDraft(key: string | null | undefined): { pictures?: string; typing: boolean } {
+export function takeFollowedDraft(key: string | null | undefined): { pictures?: string; typing: boolean; keys?: CaughtKeys } {
   const was = key ? follows.get(key) : undefined;
   if (!key || !was) return { typing: false };
   follows.delete(key);
-  const { from, typing } = was;
-  if (shownDraft(key).trim()) return { typing };
+  const { from, typing, keys } = was;
+  if (shownDraft(key).trim()) return { typing, keys };
   const words = shownDraft(from);
-  if (!words.trim()) return { pictures: from, typing };
+  if (!words.trim()) return { pictures: from, typing, keys };
   writeDraft(key, words);
-  if (shownDraft(key) !== words) return { typing };
+  if (shownDraft(key) !== words) return { typing, keys };
   discardDraft(from);
-  return { pictures: from, typing };
+  return { pictures: from, typing, keys };
 }

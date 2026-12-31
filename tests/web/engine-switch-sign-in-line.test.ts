@@ -41,6 +41,23 @@ describe('the line while the summary is written', () => {
   })
 })
 
+describe('a pick that waits behind another switch', () => {
+  const at = '2026-11-24T00:00:00.000Z'
+  const waiting = [{ id: 'ep-1', at, source: 'ui', to: { engine: 'antigravity' }, message: 'Water the seedlings.' }]
+  const shown = (server: Record<string, unknown> | undefined) => text(renderToStaticMarkup(createElement(MemoryRouter, null, createElement(EngineSwitchLine, {
+    pick: null, catalog: CATALOG, taskId: 't-1', sessionId: 'sid-old', onUndo: () => {}, waiting: waiting as never,
+    server: server && { id: 'es-2', at, from_session_id: 'sid-old', to: { engine: 'antigravity' }, by: 'human', ...server } as never,
+  }))))
+
+  it('is named with its message in every state, and can be called off', () => {
+    const next = 'Next it switches to Antigravity, with: Water the seedlings.'
+    for (const server of [undefined, { state: 'pending' }, { state: 'switching', step: 'writing_summary' }, { state: 'switching' }, { state: 'done' }, { state: 'failed', error: 'x' }]) {
+      expect(shown(server), JSON.stringify(server)).toContain(next)
+      expect(shown(server), JSON.stringify(server)).toContain('Cancel')
+    }
+  })
+})
+
 describe('the failed engine switch line', () => {
   it('a missing sign-in says so once, and leads to Settings', () => {
     const html = line(notSignedInSentence('antigravity', 'this Mac'))

@@ -959,6 +959,9 @@ export interface Task {
   /** The latest engine switch inside this task (sessions/engine-switch.ts): pending until the
    *  running turn ends, then switching, then done (or failed, with the old session restored). */
   engine_switch?: EngineSwitchState;
+  /** The person's engine picks made while another switch of the task runs, oldest first, each with the message sent
+   *  with it (sessions/engine-switch-picks.ts): the newest runs next, with the words of all. An older Walnut ignores them. */
+  engine_picks?: WaitingEnginePick[] | null;
   /** This task's session started on the fallback engine because the default engine was out of
    *  usage (core/agents/fallback-engine.ts); cleared by a switch of its engine or the user. */
   engine_fallback?: EngineFallbackNote | null;
@@ -4140,6 +4143,20 @@ export interface SessionTurnSpeedLane {
   durationMs?: number;
 }
 
+/** One of Task.engine_picks: what a person asked for while another switch ran. */
+export interface WaitingEnginePick {
+  id: string;
+  at: string;
+  to: Pick<EngineSwitchState['to'], 'engine' | 'model' | 'effort' | 'permission_mode'>;
+  source: string;
+  carry?: 'whole' | 'summary';
+  brief?: true;
+  message?: string;
+  display_text?: string;
+  dictation?: { ids: string[]; text?: string };
+  file_words?: true;
+}
+
 /** Task.engine_switch: one switch of the task's engine, as the user (or an agent) asked for it. */
 export interface EngineSwitchState {
   id: string;
@@ -4166,6 +4183,8 @@ export interface EngineSwitchState {
   message?: string;
   /** The words the user typed, for the composer's pending row. */
   display_text?: string;
+  /** The waiting picks (Task.engine_picks) whose words `message` holds: they leave that list as this state is written. */
+  picks?: string[];
   /** `message` is the asker's own words, not Walnut's handoff for a move: an end without a new session says they
    *  reached nobody (sessions/switch-asker.ts). Unset on a move an older Walnut recorded. */
   typed?: true;

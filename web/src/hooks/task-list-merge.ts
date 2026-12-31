@@ -79,6 +79,7 @@ export function tasksShallowEqual(a: Task, b: Task): boolean {
   // An engine switch inside the task (sessions/engine-switch.ts), written raw: the composer's line follows it, and
   // updated_at stays as it was. Compared whole: a field left out here is a line that never changes on the page.
   if (a.engine_switch !== b.engine_switch && JSON.stringify(a.engine_switch ?? null) !== JSON.stringify(b.engine_switch ?? null)) return false;
+  if (a.engine_picks !== b.engine_picks && JSON.stringify(a.engine_picks ?? null) !== JSON.stringify(b.engine_picks ?? null)) return false;
   // Why a task in a project that syncs is kept local (Task.sync_hold): the gate's verdict lands
   // after the create, and the row and its Sync menu draw it.
   if ((a.sync_hold?.state ?? null) !== (b.sync_hold?.state ?? null) || a.sync_hold?.at !== b.sync_hold?.at
