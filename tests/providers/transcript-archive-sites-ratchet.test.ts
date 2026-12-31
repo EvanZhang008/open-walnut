@@ -102,6 +102,7 @@ const SITES: Record<string, string> = {
   'src/providers/host-vitals-core.ts': 'not a transcript (vitals log)',
   'src/providers/session-io.ts': 'not a transcript (stream captures)',
   'src/providers/stream-compact-core.ts': 'not a transcript (stream captures)',
+  'src/providers/stream-copies-core.ts': 'compares a rested stream file with its transcript: an archived one is not found (transcriptPathOf), so that stream keeps every line',
   'src/providers/usage-budget-store.ts': 'not a transcript (budget journals)',
 }
 

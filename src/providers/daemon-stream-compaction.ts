@@ -197,7 +197,7 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
         if (!st) continue
         waits = streamCompact.copiesDue(c.jsonlPath, st, countOnly)
         // Looked at and still due (an error, a swap refused, a mark that did not land): the others get their turn first.
-        if (waits && streamWriterGone(c.sid)) notNow.set(c.sid, Date.now() + COPIES_RETRY_MS)
+        if (waits && !took.live) notNow.set(c.sid, Date.now() + COPIES_RETRY_MS)
       }
       const copyBytes = streamCompact.copyBytesCounted(c.jsonlPath, st) ?? 0
       const day = now - st.mtimeMs >= 24 * 60 * 60_000
@@ -214,8 +214,8 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
     }
   }
 
-  /** One file's look: `refused` when there was nothing to compare or no way to, `bytes` what was read for it. */
-  async function lookAtCopies(sid: string, jsonlPath: string, size: number, countOnly: boolean): Promise<{ refused: boolean; bytes: number }> {
+  /** One file's look: `refused` when there was nothing to compare or no way to, `live` when its CLI came back meanwhile, `bytes` what was read for it. */
+  async function lookAtCopies(sid: string, jsonlPath: string, size: number, countOnly: boolean): Promise<{ refused?: boolean; live?: boolean; bytes: number }> {
     // Asked before a transcript is read: neither changes with what it says.
     if (await cliOwner.holderOf(sid) || (!countOnly && !streamCompact.roomFor(jsonlPath, size))) return { refused: true, bytes: 0 }
     const transcript = await streamFold.transcriptPathOf(CLAUDE_PROJECTS_DIRS, sid)
@@ -225,14 +225,14 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
     let aborted = false
     const held = await streamCopies.readTranscripts(files, () => (aborted = !streamWriterGone(sid)))
     const { bytes, stillHeld } = record
-    if (aborted) return { refused: false, bytes }
+    if (aborted) return { live: true, bytes }
     if (!held || held.size === 0) return { refused: true, bytes }
     const judge = streamCopies.judgeOf(held)
     await compactOneStream(sid, jsonlPath, {
       judge: judge.judge, keepTailBytes: COPIES_KEEP_TAIL, countOnly, stillHeld,
     })
     if (judge.longBytes() > 0) logMsg('info', 'stream copies: lines too long to compare stay', { sid, bytes: judge.longBytes() })
-    return { refused: false, bytes: bytes + size }
+    return { bytes: bytes + size }
   }
 
   async function compactOneStream(sid: string, jsonlPath: string, copies?: NonNullable<StreamCompactOptions['copies']> & { stillHeld: () => boolean }): Promise<void> {

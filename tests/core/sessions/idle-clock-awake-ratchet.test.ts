@@ -133,7 +133,8 @@ const WALL_QUIET_TIMERS: Record<string, number> = {
   // Trusted clients' quiet (1; the tiers' own reading moved to relay-link-core.ts linkTier, 2026-12-17)
   // and a test server's isolated process manager with no server (1).
   'src/providers/daemon-standalone.ts': 2,
-  'src/providers/daemon-stream-compaction.ts': 1,
+  // How long a stream file rested before its copies are looked at (1), and before they are counted as a day old (1): it stops nothing.
+  'src/providers/daemon-stream-compaction.ts': 2,
   'src/providers/offline-journal-core.ts': 1,
   // Moved from task-dir-core.ts with the build-output code (2026-12-12).
   'src/providers/task-dir-builds.ts': 1,
