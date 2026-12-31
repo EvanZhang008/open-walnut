@@ -1,9 +1,10 @@
 /**
  * A press on one part of a card greys that part alone. A card under "Needs you" with two answers he has not read:
- * his Reply from the first answer's own key greys that answer's box, the other keeps its Acknowledge and stays his
- * to read, the card's head keeps its status word and dot ("Needs you") and the card stands where it was. The
+ * his Reply from the first answer's own field greys that answer's box, the other keeps its Acknowledge and stays his
+ * to read, the card's head keeps its status word and dot ("Needs you"), and the end of the box he wrote in stays with all
+ * under it: his words come in over the field, and the words over them go up (foot-sent.ts replyStays). The
  * card greys whole only once nothing on it is unread; its head still says its status then. Clear all puts away what
- * is greyed. The same from the card's bottom field: it files under the newest answer, which then says he replied, the other
+ * is greyed. The same from the field at the card's end, which is the last Request's (open-reply.tsx): it files under the newest answer, which then says he replied, the other
  * stays his to read, and his words stand in the newest Request over the field (since 2026-12-26, 99de39ec54). The words over
  * them go up, so the field and all under it stay, unless that would take an answer he has not read off the screen
  * (web/src/components/org/foot-sent.ts). Walked in the List and in the Time view by thread, at a desk's width and a phone's, on made-up garden
@@ -82,7 +83,6 @@ const stored = async (request: APIRequestContext, id: string): Promise<Stored> =
 const reads = (t: Stored) => t.messages.map((m) => ({ id: m.id, text: m.text.slice(0, 24), read: !!m.readAt || !!m.answer?.readAt, answer: !!m.answer }))
 
 const boxOf = (card: Locator, ack: string) => card.locator(`[data-testid="org-thread-entry"][data-ack-id="${ack}"]`).first()
-const groupsTop = (page: Page) => page.evaluate((rail) => document.querySelector(`${rail} .org-rail-body`)?.scrollTop ?? 0, RAIL)
 
 /** What he reads of the card now. */
 async function seen(card: Locator) {
@@ -117,6 +117,8 @@ async function seen(card: Locator) {
       head: (c.querySelector<HTMLElement>('[data-testid="org-thread-head"]')?.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 160),
       labels: Array.from(c.querySelectorAll<HTMLElement>('[data-testid="thread-ack-stay-label"], [data-testid="thread-ack-stay-final"], .thread-ack-stay-word')).map((e) => (e.innerText ?? '').replace(/\s+/g, ' ').trim()),
       top: c.getBoundingClientRect().top,
+      // Where each message begins and ends: one he writes in keeps its end.
+      boxes: Object.fromEntries(Array.from(c.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]')).map((b) => [b.dataset.ackId ?? '', [b.getBoundingClientRect().top, b.getBoundingClientRect().bottom]])) as Record<string, [number, number]>,
       // The cards under it, where they stand.
       below: (() => { const all = Array.from(c.closest('[data-testid="org-rail"]')?.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy])') ?? []); return all.slice(all.indexOf(c) + 1, all.indexOf(c) + 4).map((x) => x.getBoundingClientRect().top) })(),
     }
@@ -128,6 +130,14 @@ async function seen(card: Locator) {
 type Seen = Awaited<ReturnType<typeof seen>>
 /** What message `id` says of itself in sight, and the status of each answer in it. */
 const wordOf = (s: Seen, id: string) => s.words.find((x) => x.id === id) ?? { said: [], each: [] }
+/** The field at the end of a card whose last message is answered: the last Request's, opened as he does it. The card draws none of its own under it. */
+async function openEndField(card: Locator): Promise<Locator> {
+  const reply = card.getByTestId('org-thread-box-reply').last()
+  await expect(card.getByTestId('org-thread-follow-input'), 'one field at the end of the card').toHaveCount(0)
+  await reply.locator('.reply-open-plain').click()
+  await expect(reply.locator('textarea')).toBeFocused()
+  return reply.locator('textarea')
+}
 /** How far the cards below moved between two reads. */
 const belowMoved = (a: Seen, b: Seen) => Math.max(0, ...a.below.map((y, i) => (b.below[i] === undefined ? 0 : Math.abs(y - b.below[i]!))))
 
@@ -165,7 +175,6 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   await field.fill(`${sayDirective(ANSWER, gate)} ${WORDS}`)
   await framesDrawn(page, 8)
   const typed = await seen(card)
-  const scrolled = await groupsTop(page)
   await field.press('Enter')
   await expect.poll(async () => (await stored(request, w.id)).messages.some((m) => m.text.includes(WORDS)), { timeout: 30_000 }).toBe(true)
   await page.waitForLoadState('networkidle').catch(() => undefined)
@@ -185,7 +194,7 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   expect.soft(await card.evaluate((el, words) => (el as HTMLElement).innerText.split(words).length - 1, WORDS), 'his words are drawn once').toBe(1)
   expect.soft(replied.state, 'the head keeps its status word').toMatch(/Needs you/)
   expect.soft(replied.dot, 'and its dot').toBe(start.dot)
-  expect.soft(Math.abs(replied.top - typed.top) + Math.abs((await groupsTop(page)) - scrolled), 'the card stands where it stood').toBeLessThanOrEqual(1)
+  expect.soft(Math.abs(replied.boxes[w.first]![1] - typed.boxes[w.first]![1]), 'the end of the message he wrote in, his field with it, stands where it stood').toBeLessThanOrEqual(1)
   // Greyed, the message he sent his words from says what he did, once, and asks him nothing any more.
   expect.soft(wordOf(replied, w.first).said, `the greyed message says what he did, once: ${JSON.stringify(replied.words)}`).toEqual(['Replied'])
   expect.soft(wordOf(replied, w.first).each, 'and it asks him nothing any more').toEqual(['acknowledged'])
@@ -302,14 +311,16 @@ async function place(page: Page, id: string) {
     const edge = (x: Element) => list.getBoundingClientRect().top + Math.max(parseFloat(getComputedStyle(list).scrollPaddingTop) || 0, pinned(card.querySelector(':scope > .org-thread-head')), pinned(x.closest('[data-request]')?.querySelector('.org-request-title')))
     const inSight = (x: Element) => { const r = x.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + 6); return !!hit && x.contains(hit) }
     // The first answer he has not read: how far under that edge it begins, null while it is out of his sight.
+    // The one field of the card he writes in: the others are plain boxes till he presses them (open-reply.tsx).
+    const field = card.querySelector('[data-testid="org-thread-box-reply"] textarea')
     const unread = card.querySelector('[data-testid="org-thread-entry-ack"]')?.closest('.org-request-response')
     return {
       room: unread && inSight(unread) ? Math.round((unread.getBoundingClientRect().top - edge(unread)) * 10) / 10 : null,
       // The box he writes in, as he sees it: his long words leave it, and once they are filed it is one line again.
-      field: Math.round((card.querySelector('[data-testid="org-thread-follow-input"]')?.closest('.chat-input-container')?.getBoundingClientRect().bottom ?? NaN) * 10) / 10,
-      fieldTop: Math.round((card.querySelector('[data-testid="org-thread-follow-input"]')?.closest('.chat-input-container')?.getBoundingClientRect().top ?? NaN) * 10) / 10,
+      field: Math.round((field?.closest('.chat-input-container')?.getBoundingClientRect().bottom ?? NaN) * 10) / 10,
+      fieldTop: Math.round((field?.closest('.chat-input-container')?.getBoundingClientRect().top ?? NaN) * 10) / 10,
       // Where his words start in it: after a send his next ones start where the last did (8996fcc89b).
-      typesTop: Math.round((card.querySelector('[data-testid="org-thread-follow-input"]')?.getBoundingClientRect().top ?? NaN) * 10) / 10,
+      typesTop: Math.round((field?.getBoundingClientRect().top ?? NaN) * 10) / 10,
       cardBottom: Math.round(card.getBoundingClientRect().bottom * 10) / 10,
       shownTo: Math.round(list.getBoundingClientRect().bottom * 10) / 10,
       top: Math.round(card.getBoundingClientRect().top * 10) / 10,
@@ -397,8 +408,7 @@ for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its
   await expect(card).toBeVisible({ timeout: 30_000 })
   await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
-  const field = card.locator('textarea').last()
-  await expect(field, 'the card has its foot field').toBeVisible()
+  const field = await openEndField(card)
   console.log(`[${name}] 0 the Done card: ${await card.getByTestId('org-thread-entry-ack').count()} Acknowledge key(s) on it, served ${JSON.stringify((await stored(request, id)).status5)}`)
   expect((await stored(request, id)).status5?.thread, 'the server says Done').toBe('done')
   const gate = await GATES.make(name)
@@ -451,8 +461,7 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from t
   await expect(card).toBeVisible({ timeout: 30_000 })
   await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
-  const field = card.getByTestId('org-thread-follow').getByTestId('org-thread-follow-input')
-  await expect(field, 'the card has its bottom field').toBeVisible()
+  const field = await openEndField(card)
   await expect(card.getByTestId('org-thread-entry-ack'), 'two answers unread, each with its Acknowledge').toHaveCount(2)
   const gate = await GATES.make(name)
   const once = (words: string) => timesDrawn(card, words)

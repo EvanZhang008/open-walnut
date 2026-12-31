@@ -5,7 +5,7 @@
  * after the first load, in a node's grouped Threads with his switches (Organize and the sweep on, so the
  * switch shares the bar with the Organize key and the sweep's count), at 1440x900, 800 wide and 390 wide:
  *  - the bar holds List / Tree beside the Organize key, List picked, the keys beside the count from the
- *    keys' threshold up (KEYS_BESIDE) and under it below; the cards as before;
+ *    keys' threshold up and under it below (keysBesideFirstLine); the cards as before;
  *  - Tree: the same list, every card as its one folded line, in the List's groups (Needs you first), each
  *    sub-thread under its parent one indent in, a named parent's name over its sub-threads, a closed
  *    thread with a sub-thread still with it; the threads of a task below (threads_pop_up) name that
@@ -30,7 +30,7 @@ import { pinPageFlags } from './page-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { cardBefore, holdSweepMoment } from './thread-sweep-helpers'
-import { KEYS_BESIDE, firstLineOf, firstLineSays, keysBesideFirstLine } from './thread-clear-all-top-helpers'
+import { firstLineOf, firstLineSays, keysBesideFirstLine } from './thread-clear-all-top-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -249,12 +249,12 @@ async function walk(page: Page, project: string): Promise<void> {
   // rule, read by firstLineOf); in a narrower row the count key is on its own line above them (the row's
   // width alone decides: thread-list-bar.css).
   const count = await page.getByTestId('thread-sweep-key').boundingBox()
-  const keysTop = Math.min(...tops.map(([top]) => top))
   const inner = await page.getByTestId('thread-list-bar-keys').evaluate((el) => { const row = el.parentElement!; const cs = getComputedStyle(row); return row.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })
   // Soft from here: one layout run reports every rule of the row it breaks, not only the first.
   const first = await firstLineOf(page, '[data-testid="org-threads"]')
   if (count && keysBesideFirstLine(first)) expect.soft(first.apart, firstLineSays(first)).toBeLessThan(2)
-  if (count && inner < KEYS_BESIDE) expect.soft(count.y + count.height, `a row ${inner} px wide: the count key stands on its own line above the keys`).toBeLessThanOrEqual(keysTop + 1)
+  // By their middles: on a phone a key's box is its target too, taller than what it draws.
+  if (count && !keysBesideFirstLine(first)) expect.soft(mids[0]! - (count.y + count.height / 2), `a row ${inner} px wide: the count key stands on its own line above the keys (px from middle to middle)`).toBeGreaterThanOrEqual(28)
   const seg = (await treeKey(page).boundingBox())!
   // On a phone too: a small switch keeps its drawing and takes a 44 px target about its middle
   // (choice-controls.css; the target is held by thread-list-bar-phone-keys.spec.ts).

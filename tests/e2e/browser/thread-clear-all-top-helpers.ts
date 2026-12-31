@@ -34,6 +34,8 @@ const thresholdOf = (part: string): number => {
 }
 export const KEYS_BESIDE = thresholdOf('.thread-list-bar-keys')
 export const OLDER_BESIDE = thresholdOf('.thread-sweep-older-ask')
+/** With the Filter key among them (threads_by_place) the keys have a line of their own under the count up to this width of the row (thread-places.css). */
+export const FILTER_UNDER = Number(fs.readFileSync('web/src/styles/thread-places.css', 'utf8').match(/@container thread-list-bar \(max-width: ([\d.]+)px\) \{\n[^\n]*\.has-filter[^\n]*\.thread-list-bar-keys \{ grid-column: 1 \/ -1; grid-row: 2;/)?.[1] ?? NaN)
 /** From this width the Organize key beside a count says its word; under it the key is its icon (thread-organize.css: the one block that names no lower width). */
 export const ORGANIZE_WORD = Math.ceil(Number(fs.readFileSync('web/src/styles/thread-organize.css', 'utf8').match(/@container thread-list-bar \(max-width: ([\d.]+)px\) \{/)?.[1] ?? NaN))
 /** The width of the bar row in `root` inside its padding (px): what its layout follows. */
@@ -43,7 +45,8 @@ export const rowInner = (p: Page, root = RAIL) => p.locator(`${root} .thread-lis
  * THE BAR ROW'S RULE, read once for every spec that checks where its keys stand
  * (thread-list-bar-phone-keys.spec.ts, thread-list-bar-short-pane.spec.ts, thread-cards-tree.spec.ts):
  * the keys (List / Tree, Organize) take no line of their own: from the keys' threshold up
- * (KEYS_BESIDE) they stand at the right of the row's FIRST line, the count's.
+ * (KEYS_BESIDE) they stand at the right of the row's FIRST line, the count's. With the Filter key among
+ * them they are three, and up to FILTER_UNDER they have the line under it.
  *
  * `apart`: how far the keys' middle line is from that of the count key, or of the words in its place
  * (px). `clear`: from there to the keys (px). A key's middle is that of what it draws (a ground
@@ -62,6 +65,7 @@ export const firstLineOf = (p: Page, root = RAIL) => p.locator(`${root} .thread-
   const keys = row.querySelector<HTMLElement>('.thread-list-bar-keys')
   const key = keys?.firstElementChild ?? null
   return {
+    filter: row.classList.contains('has-filter'),
     inner: row.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
     apart: count && key ? r1(Math.abs(mid(count) - mid(key))) : null,
     clear: count && keys ? r1(keys.getBoundingClientRect().left - count.getBoundingClientRect().right) : null,
@@ -69,7 +73,7 @@ export const firstLineOf = (p: Page, root = RAIL) => p.locator(`${root} .thread-
 })
 export type FirstLine = Awaited<ReturnType<typeof firstLineOf>>
 /** The rule holds in this row: it is wide enough for the keys to stand beside its first line (under that they are the line under the count). */
-export const keysBesideFirstLine = (at: FirstLine): boolean => at.inner >= KEYS_BESIDE && at.apart !== null
+export const keysBesideFirstLine = (at: FirstLine): boolean => (at.filter ? at.inner > FILTER_UNDER : at.inner >= KEYS_BESIDE) && at.apart !== null
 /** What a check of `apart` says. */
 export const firstLineSays = (at: FirstLine): string => `a row ${at.inner} px wide: the keys share the middle line of the row's first line, the count's (px apart)`
 

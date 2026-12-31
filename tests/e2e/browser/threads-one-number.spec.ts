@@ -5,22 +5,24 @@
  *
  * A lead with four results and a decision of its own, and three decisions of two tasks below it:
  * eight cards need him. On its Threads on the Org page:
- *  - the Threads tab, the header's "N threads", the filter's All chip, the head of Needs you and the
- *    bar's key ("8 need you") all say 8, and the chips after All add up to it;
+ *  - the Threads tab, the header's "N threads", All in the list of places (the Filter key,
+ *    ThreadPlaces.tsx), the head of Needs you and the bar's key ("8 need you") all say 8, and the places
+ *    under All add up to it;
  *  - he acknowledges two results: the cards stay, greyed, and every one of those places says 6;
- *  - under the chip of a task below, the bar and the head say that chip's number, and the tab keeps
+ *  - with one task below chosen there, the bar and the head say that place's number, the bar how many of the whole, and the tab keeps
  *    the whole.
  * Read at 1440 and at 390 wide; a picture of each, before and after, goes to ONE_OUT.
  * Invented garden data. Condition waits only. Never production.
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 import { asked, card, cardBase, greyed, holdSweepMoment, key, rail, railShot, threadsOf } from './thread-sweep-helpers'
+import { OWN_PLACE, closePlaces, openPlaces, placeNumbers, placeRow, showPlace, taskPlace } from './thread-places-helpers'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -93,36 +95,42 @@ test.afterAll(async ({ request }) => {
 })
 
 const num = (s: string | null | undefined) => Number(/\d+/.exec(s ?? '')?.[0] ?? 0)
-const chip = (p: Page, origin: string) => rail(p).locator(`[data-testid="org-threads-origin-chip"][data-origin="${origin}"]`)
 const head = (p: Page, group: string) => rail(p).locator(`[data-testid="org-thread-group"][data-group="${group}"] [data-testid="org-thread-group-count"]`)
 const text = async (p: Page, l: ReturnType<Page['locator']>) => ((await l.count()) ? await l.first().textContent() : null)
 
 /** Every place of the page that says how many cards still need him, as he reads them now. */
-async function places(p: Page) {
-  const chips = await rail(p).locator('[data-testid="org-threads-origin-chip"]').evaluateAll((els) => els.map((el) => ({ id: el.getAttribute('data-origin')!, n: Number(el.querySelector('.wn-chip-count')?.textContent ?? 0) })))
+async function said(p: Page, list: Locator) {
+  const inPlaces = await placeNumbers(list)
   const tab = rail(p).getByTestId('org-top-threads')
   return {
     // The tab draws no number at zero; the header's pill is on wide windows only.
     tab: (await tab.count()) ? num(await text(p, tab.locator('.org-top-count'))) : null,
     pill: (await p.getByTestId('org-pill-threads').count()) ? Number(await p.getByTestId('org-pill-threads').first().getAttribute('data-threads')) : null,
-    all: chips.find((c) => c.id === 'all')?.n ?? null,
-    parts: chips.filter((c) => c.id !== 'all').reduce((n, c) => n + c.n, 0),
+    all: inPlaces.all,
+    parts: inPlaces.rows.reduce((n, c) => n + c, 0),
     heads: num(await text(p, head(p, 'needs'))),
     bar: num(await text(p, key(p))),
   }
 }
 
-/** Every place says `n`, and the chips after All add up to it. */
+/** Every place says `n`, and the rows under All add up to it. */
 async function allSay(p: Page, n: number, label: string): Promise<void> {
-  await expect.poll(async () => { const at = await places(p); return [at.tab ?? n, at.pill ?? n, at.all, at.parts, at.heads, at.bar] }, { timeout: 30_000, message: label }).toEqual([n, n, n, n, n, n])
+  const list = await openPlaces(rail(p))
+  await expect.poll(async () => { const at = await said(p, list); return [at.tab ?? n, at.pill ?? n, at.all, at.parts, at.heads, at.bar] }, { timeout: 30_000, message: label }).toEqual([n, n, n, n, n, n])
+  await closePlaces(p)
 }
 
-/** The list at its top, so a picture shows the bar and the chips under it. */
+/** The list at its top, so a picture shows the bar. */
 async function toTop(p: Page): Promise<void> {
   await rail(p).locator('.org-rail-body').evaluate((el) => { el.scrollTop = 0 })
   await framesDrawn(p, 6)
 }
-const chipCount = (p: Page, origin: string) => chip(p, origin).locator('.wn-chip-count')
+/** What each place says needs him. */
+async function placesSay(p: Page, want: Record<string, string>): Promise<void> {
+  const list = await openPlaces(rail(p))
+  for (const [place, n] of Object.entries(want)) await expect((await placeRow(list, place)).locator('.thread-place-count'), place).toHaveText(n)
+  await closePlaces(p)
+}
 
 async function acknowledge(p: Page, id: string): Promise<void> {
   const c = card(p, id)
@@ -131,21 +139,18 @@ async function acknowledge(p: Page, id: string): Promise<void> {
   await greyed(c)
 }
 
-test('the tab, the header, the chips, the group heads and the bar say one number, before and after cards are acknowledged', async ({ page: p }) => {
+test('the tab, the header, the places, the group heads and the bar say one number, before and after cards are acknowledged', async ({ page: p }) => {
   await preparePage(p, V, ON)
   await openLead(p, PROJECT, OWN.results[0]!)
   await expect(rail(p).getByTestId('thread-sweep')).toBeVisible({ timeout: 30_000 })
-  await expect(rail(p).getByTestId('org-threads-origin')).toBeVisible({ timeout: 30_000 })
+  await expect(rail(p).getByTestId('thread-places-key')).toBeVisible({ timeout: 30_000 })
 
   // Eight cards need him: four results, his own decision, three decisions from the tasks below.
   await allSay(p, 8, 'before any card is acknowledged')
-  const before = await places(p)
-  expect(before.tab, 'the tab is drawn at 1440').toBe(8)
-  expect(before.pill, 'the header pill is drawn at 1440').toBe(8)
+  await expect(rail(p).getByTestId('org-top-threads').locator('.org-top-count'), 'the tab is drawn at 1440').toHaveText(/8/)
+  await expect(p.getByTestId('org-pill-threads').first(), 'the header pill is drawn at 1440').toHaveAttribute('data-threads', '8')
   await expect(key(p)).toHaveText('8 need you')
-  await expect(chipCount(p, 'own')).toHaveText('5')
-  await expect(chipCount(p, ids.soil)).toHaveText('2')
-  await expect(chipCount(p, ids.seeds)).toHaveText('1')
+  await placesSay(p, { [OWN_PLACE]: '5', [taskPlace(ids.soil)]: '2', [taskPlace(ids.seeds)]: '1' })
   await toTop(p)
   await railShot(p, OUT, 'before-1440')
 
@@ -154,17 +159,17 @@ test('the tab, the header, the chips, the group heads and the bar say one number
   await acknowledge(p, OWN.results[1]!)
   await allSay(p, 6, 'after two cards were acknowledged')
   await expect(card(p, OWN.results[0]!), 'the greyed card is still drawn').toBeVisible()
-  await expect(chipCount(p, 'own')).toHaveText('3')
+  await placesSay(p, { [OWN_PLACE]: '3' })
   await expect(key(p)).toHaveText('6 need you')
   await toTop(p)
   await railShot(p, OUT, 'after-1440')
 
-  // Under the chip of a task below: the bar and the head say that chip's number, the tab keeps the whole.
-  await chip(p, ids.soil).click()
-  await expect(chip(p, ids.soil)).toHaveAttribute('aria-pressed', 'true')
-  await expect(key(p)).toHaveText('2 need you', { timeout: 30_000 })
-  await expect.poll(async () => { const at = await places(p); return [at.tab, at.all, at.heads, at.bar] }, { timeout: 30_000 }).toEqual([6, 6, 2, 2])
-  await chip(p, 'all').click()
+  // One task below chosen: the bar and the head say that place's number, the bar beside it the whole, as the tab.
+  await showPlace(rail(p), taskPlace(ids.soil))
+  await expect(key(p)).toHaveText('2 of 6 need you', { timeout: 30_000 })
+  const list = await openPlaces(rail(p))
+  await expect.poll(async () => { const at = await said(p, list); return [at.tab, at.all, at.heads, at.bar] }, { timeout: 30_000 }).toEqual([6, 6, 2, 2])
+  await showPlace(rail(p), null)
   await allSay(p, 6, 'back under All')
 
   // The same page at a phone's width: the same number in every place it draws there.

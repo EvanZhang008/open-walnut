@@ -223,6 +223,8 @@ async function openCard(page: Page, width: Width, id: string, on = true, whole =
   const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`).getByTestId('threads-only-view')
   await expect(view).toBeVisible({ timeout: 30_000 })
   await expect(view.locator('[data-testid="org-thread"]').first()).toBeVisible({ timeout: 30_000 })
+  // At 1280 the cards are walked in their wide layout: the column of places beside them (ThreadPlaces.tsx) leaves them a narrow one, walked at 390.
+  if (width === 1280) await view.getByTestId('thread-places-away').click()
   const card = view.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
   for (let i = 0; i < 6 && !(await card.count()); i++) {
     const shut = view.locator('[data-testid="org-thread-group-head"][aria-expanded="false"]')

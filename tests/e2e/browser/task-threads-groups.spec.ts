@@ -12,14 +12,14 @@
  *     one head, Needs you, newest first (thread-groups.ts headOf); no card of one state stands
  *     between cards of another; Needs you open, the rest folded;
  *  2. a fold and an unfold are kept over a reload;
- *  3. the source chips (All / This task / the team task) filter before grouping, and the heads count
+ *  3. a place chosen in the Filter key (this task, the team task) filters before grouping, and the heads count
  *     what is shown;
  *  4. the heads, counts and folded lines fit: the pane at 360, 480 and 720 px, Threads only at 1440
  *     and 800 windows; light and dark stills (TG_STILLS, TG_LABEL names them before or after).
  * In the pane: an Acknowledge greys the card, it stays, then leaves its group; a Follow up from a
  * box; a new answer arriving enters Needs you first and nothing in view moves. The feed's rules in the
  * grouped pane (useFeedHold.ts): a new card waits behind one dot at its place and a click or Enter
- * lands it (R1); the window focused or the page shown again lands nothing; a chip pick leaves a new
+ * lands it (R1); the window focused or the page shown again lands nothing; a chosen place leaves a new
  * card waiting behind its dot (thread-origin.ts pickBrings). In Threads only: his
  * message in the box is a card in Pending triage at once. With the switch off: the flat list.
  * Invented garden data, written into the tasks' files before their first read (each reply with its
@@ -35,6 +35,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { afterRest, framesDrawn } from './thread-close-motion-helpers'
 import { sessionComposer } from './session-composer'
+import { OWN_PLACE, closePlaces, openPlaces, showPlace, taskPlace } from './thread-places-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -247,7 +248,7 @@ const DEFAULT: Drawn[] = [
 ]
 
 for (const view of ['pane', 'only'] as const) {
-  test(`${view}: the groups by state as on the Org page, folds kept over a reload, the chips filter before grouping`, async ({ page, request }) => {
+  test(`${view}: the groups by state as on the Org page, folds kept over a reload, a chosen place filters before grouping`, async ({ page, request }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     let { root } = await open(page, request, view)
@@ -279,21 +280,19 @@ for (const view of ['pane', 'only'] as const) {
     await head(root, 'needs').click()
     await head(root, 'waiting').click()
     await expect(head(root, 'waiting')).toHaveAttribute('aria-expanded', 'false')
-    // 3. The chips: This task leaves the team task's card out of Needs you; the team task shows it alone.
+    // 3. The places (the Filter key): this task alone leaves the team task's card out of Needs you; the team task shows it alone.
     // A pick is his own: the cards it shows are drawn at once, never held behind the feed's dot.
-    const chip = (o: string) => root.locator(`[data-testid="org-threads-origin-chip"][data-origin="${o}"]`)
     const noDot = async () => expect(root.getByTestId('thread-feed-dot'), 'nothing a pick shows waits behind a dot').toHaveCount(0)
-    await expect(chip('all')).toBeVisible()
-    await chip('own').click()
+    await showPlace(root, OWN_PLACE)
     await expect.poll(async () => (await drawn(root)).find((g) => g.group === 'needs')?.count).toBe('3')
     await expect(cardIn(root, T.team)).toHaveCount(0)
     await noDot()
     await checkRuns(root)
-    await chip(ids.team).click()
+    await showPlace(root, taskPlace(ids.team))
     await expect.poll(async () => (await drawn(root)).map((g) => `${g.group}:${g.count}:${g.cards}`)).toEqual(['needs:1:1'])
     await expect(cardIn(root, T.team)).toBeVisible()
     await noDot()
-    await chip('all').click()
+    await showPlace(root, null)
     await expect.poll(async () => drawn(root)).toEqual(DEFAULT)
     await noDot()
     await checkRuns(root)
@@ -331,8 +330,8 @@ test('widths and looks: heads, counts and folded lines fit in the pane at 360, 4
     }
     await sizePane(page, 480)
     await page.waitForTimeout(800)
-    await root.getByTestId('org-threads-origin').evaluate((el) => el.scrollIntoView({ block: 'center' }))
-    await still(root.getByTestId('org-threads-origin'), `pane-480-chips-${tone}`)
+    await still(await openPlaces(root), `pane-480-places-${tone}`)
+    await closePlaces(page)
     for (const width of [1440, 800]) {
       ;({ root } = await open(page, request, 'only', { dark, width }))
       if (PLAIN) { await expect(cardIn(root, T.needs)).toBeVisible({ timeout: 30_000 }); await still(root, `only-${width}-${tone}`); continue }
@@ -432,7 +431,7 @@ async function answered(request: APIRequestContext, words: string): Promise<stri
   return openAsAgent(request, { title, text: `${title}: done.`, reply: `${words}: done this morning.` })
 }
 
-test('pane, grouped: a new card waits behind one dot at its place (R1), at his return too, and a chip pick leaves it waiting', async ({ page, request }) => {
+test('pane, grouped: a new card waits behind one dot at its place (R1), at his return too, and a chosen place leaves it waiting', async ({ page, request }) => {
   const { root } = await open(page, request, 'pane')
   await expect.poll(async () => (await drawn(root)).map((g) => g.group), { timeout: 30_000 }).toEqual(orderNow())
   // The head of Needs you is in view, so a card entering first there lands among rows he sees.
@@ -498,19 +497,18 @@ test('pane, grouped: a new card waits behind one dot at its place (R1), at his r
     await page.mouse.move(5, 5)
   }
 
-  // A chip pick lands what the pick brings back, never a new card waiting behind its dot.
-  const chip = (o: string) => root.locator(`[data-testid="org-threads-origin-chip"][data-origin="${o}"]`)
+  // A chosen place lands what the pick brings back, never a new card waiting behind its dot.
   const five = await answered(request, 'Cold frame lid')
   await waits(five)
   const countNow = async () => Number((await drawn(root)).find((g) => g.group === 'needs')?.count)
   const all = await countNow()
-  await chip('own').click()
+  await showPlace(root, OWN_PLACE)
   await page.mouse.move(5, 5)
   // The team task's one card is left out.
   await expect.poll(countNow).toBe(all - 1)
   await page.waitForTimeout(600)
   await waits(five)
-  await chip('all').click()
+  await showPlace(root, null)
   await page.mouse.move(5, 5)
   await expect.poll(countNow).toBe(all)
   await page.waitForTimeout(600)

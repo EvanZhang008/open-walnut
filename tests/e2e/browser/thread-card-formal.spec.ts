@@ -298,7 +298,8 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
   // In view first, so the click itself scrolls nothing between the two reads. What stays put is what he
   // reads: the first open box while it is in view at his press, else (the loaded ones taller than the
   // view) the control he pressed (thread-card-boxes.tsx foldEarlier); one of the two never moves.
-  await load.scrollIntoViewIfNeeded()
+  // Well inside the view, clear of the list's bar: from under it the press itself scrolls the list first, and that is no move of the page.
+  await load.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const first = (await open.count()) ? open.first() : null
   const y = async (l: Locator | null) => (l ? (await l.boundingBox())!.y : 0)
   // Measured, not guessed: the button's scroller, and every scroll the page itself writes to it during the
@@ -324,6 +325,8 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
     }
   })
   const boxBefore = await y(first)
+  const cardEnd = () => card.evaluate((el) => el.getBoundingClientRect().bottom)
+  const endBefore = await cardEnd()
   const loadBefore = await y(load)
   const sBefore = await scrollOf()
   await load.click()
@@ -334,6 +337,7 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
   await card.page().evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   const boxMoved = (await y(first)) - boxBefore
   const loadMoved = (await y(load)) - loadBefore
+  const endMoved = (await cardEnd()) - endBefore
   const sAfter = await scrollOf()
   const writes = await load.evaluate((el) => {
     let n = el.parentElement
@@ -345,7 +349,7 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
     delete (box as unknown as Record<string, unknown>).scrollBy
     return w
   })
-  const measured = `before ${JSON.stringify(sBefore)}, after ${JSON.stringify(sAfter)}, page writes ${JSON.stringify(writes)}; the open conversations ${boxMoved} px, the control ${loadMoved} px`
+  const measured = `before ${JSON.stringify(sBefore)}, after ${JSON.stringify(sAfter)}, page writes ${JSON.stringify(writes)}; the open conversations ${boxMoved} px, the control ${loadMoved} px, the card's end ${endMoved} px`
   console.log(`[loadfold] ${measured}`)
   if (Math.min(first ? Math.abs(boxMoved) : Infinity, Math.abs(loadMoved)) > 1) {
     // The one move allowed: the browser's clamp (measured 2026-12-21: 2408 to 2173, the new end, the button
@@ -354,6 +358,12 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
     // the list's end. A write of the page's then may only name that end (the card's own hold, its half a
     // pixel of drift: measured scrollTop=2173.5), never move it elsewhere. The button stays in view.
     const end = Math.max(0, sAfter.scrollHeight - sAfter.clientHeight)
+    // Where the control cannot be held (the list's new end is over its scrollTop), the page may keep all under the folded ones still instead:
+    // the card's end and the cards below it, to the pixel (2026-12-31: 276 px folded, the list up by 276, its end 24 px off).
+    if (sBefore.scrollTop > end + 1 && Math.abs(endMoved) <= 1) {
+      expect(sAfter.inView, `the button left the view: ${measured}`).toBe(true)
+      return
+    }
     for (const w of writes) {
       const m = /^scrollTop=(-?[\d.]+)$/.exec(w)
       expect(m && Math.abs(Number(m[1]) - end) <= 1, `the page wrote a scroll other than to the list's end (${w}): ${measured}`).toBe(true)

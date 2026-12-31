@@ -126,8 +126,9 @@ async function openCard(page: Page, width: number, id: string, more: string[] = 
 }
 const stored = async (request: APIRequestContext, node: string, id: string) =>
   (((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads ?? []).find((t) => t.id === id)
-/** Where he writes on a card: his own answer to the decision it asks, else the card's field at its end. */
+/** Where he writes on a card: his own answer to the decision it asks, else the card's field at its end (a card drawn by its Requests: the last one's, lastReply). */
 const fieldOf = (c: Locator) => c.locator('[data-decision-box] [data-testid="org-thread-decision-answer"] textarea, .org-thread-follow.is-card-field textarea, .ask-card > .ask-card-answer textarea')
+const lastReply = (c: Locator) => c.getByTestId('org-thread-box-reply').last()
 const inMiddle = async (page: Page, el: Locator) => { await el.evaluate((x) => x.scrollIntoView({ block: 'center' })); await afterRest(page) }
 
 /**
@@ -396,9 +397,10 @@ async function watchFoot(page: Page, id: string, grows = false): Promise<() => P
     const w = window as never as PaintReader & { foot: string[] }, t0 = performance.now()
     let was: { high: number; field: number } | null = null
     w.foot = []
-    w.onPaint(() => [card(), card()?.querySelector('.ask-card > .ask-card-answer .chat-input-box')], ([c, f]) => {
+    w.onPaint(() => [card(), card()?.querySelector('.ask-card > .ask-card-answer .chat-input-box') ?? card()?.querySelector('[data-testid="org-thread-box-reply"] .chat-input-box')], ([c, f]) => {
       const is = { high: c?.height ?? 0, field: f?.top ?? 0 }
       was ??= is
+      if (!is.field && !w.foot.length) w.foot.push('no field on the card')
       if (((!grows && Math.abs(is.high - was.high) > 1) || Math.abs(is.field - was.field) > 1) && w.foot.length < 20) w.foot.push(`${Math.round(performance.now() - t0)} ms: card ${was.high.toFixed(1)} to ${is.high.toFixed(1)} high, field at ${was.field.toFixed(1)} to ${is.field.toFixed(1)}`)
     })
   }, { id, grows })
@@ -429,9 +431,9 @@ for (const width of WIDTHS) {
     await expect(head(c)).not.toHaveText(/Needs you/)
   })
 
-  for (const act of ['lines', 'after'] as const) test(`${width}: a line ${act === 'after' ? 'in the Reply of the decision he answered,' : 'as his own answer,'} on a card of a task below reads the newest answer alone`, async ({ page, request }) => {
+  for (const act of ['lines', 'after'] as const) test(`${width}: a line ${act === 'after' ? 'in the Reply of the decision he answered,' : 'in the field at its end,'} on a card of a task below reads the newest answer alone`, async ({ page, request }) => {
     const id = idOf(width, 'below', act), m = id.replace('th-', 'tm-').slice(0, -1), older = `${m}2`, newer = `${m}3`
-    const c = await openCard(page, width, id, HIS), decision = c.locator('[data-decision-box]'), field = act === 'after' ? decision.getByTestId('org-thread-box-reply-field').locator('textarea') : fieldOf(c), said = 'Mind the frost on Friday'
+    const c = await openCard(page, width, id, HIS), decision = c.locator('[data-decision-box]'), field = act === 'after' ? decision.getByTestId('org-thread-box-reply-field').locator('textarea') : lastReply(c).locator('textarea'), said = 'Mind the frost on Friday'
     await expect(boxAck(c, older), 'two answers he has not read').toBeVisible()
     await expect(boxAck(c, newer)).toBeVisible()
     if (act === 'after') {
@@ -440,6 +442,9 @@ for (const width of WIDTHS) {
       await expect(decision.locator('[data-chosen]')).toHaveText(DAYS[1]!)
       await expect.poll(async () => (await filed(request, task.below, id)).state, { timeout: 30_000 }).toBe('working')
       await decision.getByTestId('org-thread-box-reply').click()
+    } else {
+      await inMiddle(page, lastReply(c))
+      await lastReply(c).click()
     }
     await inMiddle(page, field)
     await field.click()
@@ -462,7 +467,7 @@ for (const width of WIDTHS) {
     await page.screenshot({ path: `${STILLS}/${width}-${act}-0-on-its-way.png` })
     expect.soft(await moved(), 'its field stands while his line is on its way').toEqual([])
     letGo()
-    // His own answer reads the newest one; a line in the Reply of the decision is about that decision and reads neither.
+    // A line from the card's end reads the newest one; a line in the Reply of the decision is about that decision and reads neither.
     const reads = act === 'lines'
     await (reads ? expect(boxAck(c, newer), 'the answer his line names is greyed').toBeHidden() : expect(boxAck(c, newer), 'an answer he said nothing of is his to read').toBeVisible())
     await afterRest(page)

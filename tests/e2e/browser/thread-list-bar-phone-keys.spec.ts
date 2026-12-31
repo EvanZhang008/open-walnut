@@ -6,9 +6,9 @@
  *
  *  - keys standing side by side in one line read as one line: the List / Tree switch and the Organize
  *    key are drawn at one height, on one middle line, and each still takes a finger (44 px about its
- *    middle, reached by a real probe above and below it, never a neighbour's). The keys take no line
- *    of their own: they stand at the right of the row's FIRST line, the count's, and the row is that
- *    line alone, whatever needs him (to read or to decide: one count);
+ *    middle, reached by a real probe above and below it, never a neighbour's). The row is the count's
+ *    line and the keys' line, each a finger tall and no more, whatever needs him (to read or to decide:
+ *    one count): with the Filter key among them the keys have no room beside the count on a phone;
  *  - the Organize menu is never taller than the room the window gives it: its box is inside the
  *    window and under the phone's top bar, it scrolls inside itself when it must, its first and last
  *    rows can be reached, and Escape gives the focus back to the Organize key with no menu left.
@@ -20,7 +20,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, type View } from './thread-leave-stay-helpers'
 import { PHASE, SHOTS, cleanLook, note, openLook, seedLook, type Look } from './thread-look-helpers'
-import { KEYS_BESIDE, ORGANIZE_WORD, firstLineOf, firstLineSays, keysBesideFirstLine, type FirstLine } from './thread-clear-all-top-helpers'
+import { FILTER_UNDER, ORGANIZE_WORD, firstLineOf, type FirstLine } from './thread-clear-all-top-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 let look: Look | undefined
@@ -106,9 +106,9 @@ const keysOf = (page: Page) => page.evaluate((rail) => {
 }, RAIL)
 
 /**
- * The row's rule on a phone, read from one drawing of it: the keys take no line of their own; a line
- * is a finger tall. So the row is one line, the count's, with the keys at its right (the one rule of
- * the row, read by firstLineOf for every spec that checks it). `width`: the phone's.
+ * The row's rule on a phone, read from one drawing of it: the count's line, then the keys' (with the Filter
+ * key they are three), each a finger tall and 2 px apart. The one rule of the row, read by firstLineOf for
+ * every spec that checks it. `width`: the phone's.
  */
 function rowHolds(at: Awaited<ReturnType<typeof keysOf>>, line: FirstLine, width: number): void {
   expect(at.drawn.length, 'the switch and the Organize key stand in the line').toBeGreaterThanOrEqual(2)
@@ -126,15 +126,12 @@ function rowHolds(at: Awaited<ReturnType<typeof keysOf>>, line: FirstLine, width
   expect.soft(at.cut, 'keys whose words are cut').toEqual([])
   expect.soft(at.out, 'keys that run out of the row').toEqual([])
   expect.soft(at.meet, 'keys whose boxes meet').toEqual([])
-  // From the keys' threshold up (a phone at 390) the keys stand at the right of the row's first line, on
-  // its middle line and clear of its key; under it (a row narrower than a phone at 359) on the line under the count.
-  // The keys take no line of their own at either width (2026-12-23: at 359 they did, and the row with
-  // nothing but a count was 98 px, not 52): the row has the count's line alone, a finger tall, inside
-  // the row's 8 px of padding.
+  // Two lines and no third: the count's and the keys', inside the row's 8 px of padding.
   expect.soft(at.count, 'the fixture has cards that need him: the count key is in the row').not.toBeNull()
-  expect.soft(at.inner, `a phone ${width} px wide holds the keys beside the row's first line`).toBeGreaterThanOrEqual(KEYS_BESIDE)
-  expect.soft(at.lines, 'the row\'s lines: the count\'s with the keys in it').toBe(1)
-  expect.soft(at.bar, 'a row of one line is this tall (px)').toBe(8 + 44)
+  expect.soft(line.filter, 'the Filter key is among the keys').toBe(true)
+  expect.soft(at.inner, `a row on a phone ${width} px wide is under the width that holds three keys beside the count`).toBeLessThanOrEqual(FILTER_UNDER)
+  expect.soft(at.lines, 'the row\'s lines: the count\'s, then the keys\'').toBe(2)
+  expect.soft(at.bar, 'a row of two lines is this tall (px)').toBe(8 + 44 + 2 + 44)
   if (at.count) {
     // The count key shows that it goes somewhere: an arrow after its words, and a name that says what a press does.
     expect.soft(at.count.arrow, 'the count key draws its arrow').toBe(true)
@@ -144,10 +141,7 @@ function rowHolds(at: Awaited<ReturnType<typeof keysOf>>, line: FirstLine, width
     // Organize keeps its name at every width; its word shows exactly where the count's line has room for it.
     expect.soft(at.organize?.name, 'the Organize key keeps its name').toBe('Organize')
     expect.soft(at.organize && [at.organize.word, at.organize.icon], `a row ${at.inner} px wide: Organize says its word from the word's threshold, and is its icon under it`).toEqual(at.inner >= ORGANIZE_WORD ? [true, false] : [false, true])
-    if (keysBesideFirstLine(line)) {
-      expect.soft(line.apart, firstLineSays(line)).toBeLessThanOrEqual(0.5)
-      expect.soft(line.clear, 'the keys start clear of the count key (px)').toBeGreaterThanOrEqual(8)
-    } else expect.soft(at.drawn[0]!.top - at.count.middle, `a row ${at.inner} px wide: the keys stand on the line under the count`).toBeGreaterThanOrEqual(22)
+    expect.soft(at.drawn[0]!.top - at.count.middle, `a row ${at.inner} px wide: the keys stand on the line under the count`).toBeGreaterThanOrEqual(22)
   }
   expect.soft(at.stripScrolls, 'the switch scrolls up and down by (px)').toBeLessThanOrEqual(0)
   expect.soft(at.wraps, 'the keys\' line is cut sideways by (px)').toBeLessThanOrEqual(0)

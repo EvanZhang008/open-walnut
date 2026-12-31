@@ -222,6 +222,10 @@ test('after his Enter one press of the Reply key opens a row, and the accept lea
   await page.waitForTimeout(500)
   await expect(rowOf(drip)).toBeVisible()
   await stillThere(page, fieldOf(drip), 'MO_AGAIN one', ' two')
+  // Escape leaves words not sent where they are; an empty field gives its place back to the plain box.
+  await page.keyboard.press('Escape')
+  await expect(fieldOf(drip)).toHaveValue('MO_AGAIN one two')
+  await fieldOf(drip).fill('')
   await page.keyboard.press('Escape')
   await expect(rowOf(drip)).toHaveCount(0)
   expect(errors).toEqual([])
