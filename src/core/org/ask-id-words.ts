@@ -348,6 +348,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'web/src/components/org/kept-question.ts#drawnBeside': { how: 'own', why: 'one stored question of a card against another reading of that same question' },
   'web/src/components/org/kept-question.ts#answerTakenBack': { how: 'own', why: 'whether his answer to the question this very card asks was taken back, by the id the answer names' },
   'web/src/components/org/kept-question.ts#inBoxOf': { how: 'own', why: 'the box of this very card his words were written in stands under that question of it' },
+  'web/src/components/org/answer-held.ts#asksOther': { how: 'own', why: 'the question a card was drawn with, among those the same card still asks' },
   'web/src/components/org/kept-question.ts#askedAs': { how: 'own', why: 'the question a card keeps open, put on that very card as the one it asks' },
   'web/src/components/org/request-words-home.ts#aboutOf': { how: 'own', why: 'the message of the same card the question his words were written on is stored under' },
   'web/src/components/org/thread-light-reply.tsx#askedUnder': { how: 'own', why: 'which message of this card holds the question the card itself asks' },
