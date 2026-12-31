@@ -121,7 +121,7 @@ const DRIVES_HOME_SCREEN = /com\.apple\.springboard/
 // Fixture classes that probe their server and skip on the offline pairing, so CI runs
 // them as skips. A new fixture class goes here (when it probes) or into IOS_CI_SKIP_UI.
 const PROBES_ITS_FIXTURE = [
-  'AgentTextLinksUITests', 'BoardOrderParityUITests', 'CalendarFocusSpaceUITests', 'DemoModeUITests', 'InboxSelectUITests', 'LetterReplyUITests',
+  'AgentTextLinksUITests', 'AnyFileUITests', 'BoardOrderParityUITests', 'CalendarFocusSpaceUITests', 'DemoModeUITests', 'InboxSelectUITests', 'LetterReplyUITests',
   'MidTurnQueueUITests', 'ModelPillHealUITests', 'ProvenanceAndInboxUITests', 'ReplySuggestUITests', 'SavedMessagesUITests', 'SendOnceUITests',
   'SessionLeaderAwayUITests', 'SessionLongScrollUITests', 'SessionMidTurnOrderUITests', 'SessionStreamStormUITests',
   // Its send-once harness (run-send-once-ui.sh) is probed in setUp: it skips without one,

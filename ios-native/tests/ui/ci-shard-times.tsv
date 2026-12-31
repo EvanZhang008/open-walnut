@@ -30,6 +30,11 @@ AgentTextLinksUITests/testTeamStatusFileLinkOpensHereNotTheTask	0.2	1
 AgentTextLinksUITests/testTeamStatusLetterLinkOpensHereNotTheTask	0.1	1
 AgentTextLinksUITests/testWorkCardStatusFileLinkOpensHereNotTheTask	0.1	1
 AgentTextLinksUITests/testWorkCardStatusLetterLinkOpensHereNotTheTask	0.1	1
+AnyFileUITests	1012.1	4
+AnyFileUITests/testAFileNoAppKnowsIsOfferedToSave	123.6	1
+AnyFileUITests/testAPDFNamedAsAPageIsDrawnByThePageView	106.5	1
+AnyFileUITests/testDocumentsOpenAndCanBeSaved	543.9	1
+AnyFileUITests/testTextAndAWebPageAreSharedAsTheirFiles	238.1	1
 ApprovalSheetUITests	144.3	4
 ApprovalSheetUITests/testAPushLeadsWithItsSummaryAndApprovesWithATap	31.7	1
 ApprovalSheetUITests/testARequestThatRunsOutOfTimeWhileOpenSaysSo	49.0	1

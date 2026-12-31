@@ -2557,6 +2557,8 @@ const server = http.createServer(async (req, res) => {
     // The chat holds one message that names files of many types (stub-files.mjs).
     if (p === '/__stub/files' && req.method === 'POST') {
       history.push({ id: `m${history.length + 1}`, role: 'assistant', text: filesMessage(), createdAt: nowISO() })
+      // The app opens the newest conversation: with none it shows an empty chat, whatever the history holds.
+      conversations.unshift({ id: `conv-stub-${generation}-files`, title: 'Files', updatedAt: nowISO(), messageCount: history.length })
       return json(res, 200, { ok: true })
     }
     if (p === '/__stub/write-delay' && req.method === 'POST') {
