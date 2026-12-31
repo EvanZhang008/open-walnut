@@ -26,6 +26,7 @@ const LEADER_DATA_ONLY: Record<string, string> = {
   'src/core/push-notification.ts': 'push: the leader tells the phone',
   'src/core/pods/bucket-watch.ts': "a pod's copy: only the leader knows the bucket; it asks for one of the pod's files once its session is quiet, whoever judges that session, and writes nothing of it",
   'src/core/org/turn-queued.ts': 'the live card: a queue row of a host\'s session moved, so the leader\'s pages read the threads again; it judges nothing',
+  'src/core/sessions/item-taken-back.ts': "an answer he took back: the leader keeps the letters and the Board choices, and asks them again by the row's id",
   'src/core/org/thread-answers.ts': 'org threads: the leader keeps the threads',
   'src/core/org/thread-reply.ts': 'org threads: the leader keeps the threads',
   'src/core/topics/topic-replies.ts': 'topics: the leader keeps the topics',
@@ -202,6 +203,8 @@ const LATE_RULES: Record<string, LateRule> = {
   'src/core/sessions/thread-takeaway.ts': 'merges',
   'src/core/sessions/thread-title.ts': 'merges',
   'src/core/stt/learn-from-sends.ts': 'merges',
+  // The answer comes off by the row it went as, so a later one stands: the same late as fresh.
+  'src/core/sessions/item-taken-back.ts': 'merges',
   // A page reads the threads again, and the queue as it is then: the same late as fresh.
   'src/core/org/turn-queued.ts': 'merges',
 }

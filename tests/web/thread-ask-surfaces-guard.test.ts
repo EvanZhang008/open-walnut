@@ -71,6 +71,7 @@ const SURFACES: Record<string, { kind: Kind; why: string }> = {
   'web/src/components/org/org-channels-model.ts': { kind: 'line', why: 'the Org list\'s team line and the Needs you rows\' model (drawn by OrgTaskRail)' },
   'web/src/components/org/org-ask-form.ts': { kind: 'line', why: 'askSummary: the words of a rail row, drawn by OrgTaskRail, which turns a thread\'s Needs you to its card first' },
   'web/src/components/actions/ActionNeeded.tsx': { kind: 'none', why: 'the Action needed items: a thread is no item (action-needed.ts ACTION_KIND_OF_SOURCE)' },
+  'web/src/components/org/thread-card-decision.tsx': { kind: 'none', why: 'the thread card\'s own decision; the items it reads are what else a close left him, one line above the choices' },
   'web/src/components/org/OrgThreads.tsx': { kind: 'none', why: 'the thread card itself' },
   'web/src/components/org/ThreadChoiceAnswer.tsx': { kind: 'none', why: 'a thread\'s Board choice, answered on the thread card' },
   'web/src/components/org/ThreadDecisionOnly.tsx': { kind: 'none', why: 'a thread\'s own decision, drawn inside that thread\'s card in the chat; the status item it reads is the held ask of that thread' },

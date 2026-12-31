@@ -46,7 +46,6 @@ const READS: Record<string, string> = {
   'src/core/boards/board-choice-answer.ts': 'records the answer and delivers buildChoicePrompt\'s text',
   'src/core/boards/board-items.ts': 'the Board\'s own record',
   'src/core/human-inbox/duplicate-letter.ts': 'whether a letter still waits',
-  'src/core/human-inbox/normalize.ts': 'a letter read from disk',
   'src/core/human-inbox/replica-state.ts': 'whether a turn is the same answer',
   'src/core/human-inbox/store.ts': 'a refusal to whoever answers twice',
   'src/core/offline-merge/apply-inbox-reply.ts': 'whether a turn is the same answer',
@@ -99,8 +98,9 @@ describe('a pressed button reaches a session as a press', () => {
 
   it('a function that reads a press in a delivering file is one of its deliveries, or a reader named here', () => {
     const inFile: Record<string, string[]> = {
-      // The answer's bus event, the replica's and the primary's turn: each hands the label to buildLetterDeliveryText.
-      'src/core/human-inbox/letter-ops.ts': ['emitLetterAnswered', 'answerLetterAndDeliver', 'deliverPendingAnswer'],
+      // The answer's bus event, the replica's and the primary's turn: each hands the label to buildLetterDeliveryText,
+      // and the delivery itself, which keeps what he picked beside that text for his own page.
+      'src/core/human-inbox/letter-ops.ts': ['emitLetterAnswered', 'answerLetterAndDeliver', 'deliverPendingAnswer', 'deliverLetterToOrigin'],
       // Whether his words ended the question (a press does not), and whether the question his Acknowledge names was over before it.
       'src/core/org/thread-capture.ts': ['endsAskThread', 'closesNothing'],
     }

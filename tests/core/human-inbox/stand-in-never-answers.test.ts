@@ -531,6 +531,11 @@ describe('every caller of a letter\'s turn writers is listed with how a stand-in
         /\): Promise<AnsweredLetter> \{\s*refuseStandIn\(\);\s*await refuseApprovalByTask\(id, input\.by, \{ text:/,
       ],
     },
+    'src/core/sessions/hold-places.ts': {
+      calls: 1,
+      how: 'his words in the box of a letter\'s item, already sent to the task: the turn function they are recorded through refuses a stand-in first',
+      reads: [/await humanReplyAndDeliver\(letter, \{ text: sent\.text, clientId: sent\.id,/],
+    },
     'src/core/human-inbox/relay.ts': {
       calls: 5,
       how: 'a replica\'s relayed turn: answeredByCaller refuses before the answer, the settle, the renewal and the reply, and a relayed press runs executeInboxItem, which refuses',

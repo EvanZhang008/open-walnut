@@ -71,6 +71,7 @@ const STOPS: Record<string, [Kind, string]> = {
   'threadFollowHandle.stop': ['short', 'a sweep in flight writes threads (org/)'],
   'threadRepliesHandle.stop': ['short', 'a sweep in flight writes threads (org/)'],
   'letterThreadsHandle.stop': ['short', 'a sweep in flight writes letters (human-inbox/)'],
+  'itemsTakenBackHandle.stop': ['short', 'an answer being taken off writes its letter or Board choice, and may open its task again'],
   'choiceThreadsHandle.stop': ['short', 'a sweep in flight writes threads (org/)'],
   'threadAnswersHandle.stop': ['short', 'a sweep in flight writes threads (org/)'],
   'mergedIdsHandle.stop': ['short', 'its one pass, when in flight, writes threads (org/); it asks homeWritesStopped() before it starts and before each task'],

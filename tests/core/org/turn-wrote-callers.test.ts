@@ -43,6 +43,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-covered.ts writeThreadsFor': [1, 'quiet: a reply the question after it says again is marked as held by that question: no words, summary or state'],
   'src/core/org/ask-on-reply.ts patchThread': [1, REPORT],
   'src/core/sessions/decision-twins.ts endAnsweredThere': [1, 'quiet: his answer on another card ends the question here: no words of a session\'s'],
+  'src/core/boards/choice-threads.ts noteWordsTakenBack': [1, 'quiet: his answer to a Board choice, marked as taken back: no words of a session\'s'],
   'src/core/sessions/decision-twins.ts reopenAnsweredThere': [1, 'quiet: he took that answer back, so the question waits again: no words of a session\'s'],
   'src/core/org/ask-on-reply.ts writeThreadsFor': [1, REPORT],
   'src/core/org/ask-explained.ts writeThreadsFor': [1, REPORT],
