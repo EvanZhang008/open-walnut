@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
   /** Where task_start would run a kept start, and the machine's link. */
   host: '',
   link: { cap: true, asked: [] as string[], fails: null as Error | null },
+  letters: [] as Array<{ subject: string; markdown: string; taskRefs?: string[] }>,
+  companion: true,
 }))
 
 vi.mock('../../../src/core/sessions/task-launch-plan.js', () => ({ resolveTaskLaunchReadOnly: async () => { if (h.host === 'unknown') throw new Error('the project names no machine now'); return { host: h.host } } }))
@@ -39,6 +41,7 @@ vi.mock('../../../src/core/hosts/link.js', () => ({
   },
 }))
 
+vi.mock('../../../src/core/human-inbox/store.js', () => ({ sendLetter: async (l: { subject: string; markdown: string }) => { h.letters.push(l); return { id: 'letter-1' } } }))
 vi.mock('../../../src/core/server-role.js', () => ({ role: () => h.role }))
 vi.mock('../../../src/lib/leader-clocks.js', () => ({ homeWritesStopped: () => false }))
 vi.mock('../../../src/core/offline-handover.js', () => ({ handoverRunningFor: (host: string) => h.running.has(host) }))
@@ -47,6 +50,7 @@ vi.mock('../../../src/core/offline-merge/apply-fields.js', () => ({
   resolveTaskId: (_host: string, id: string) => id,
 }))
 vi.mock('../../../src/core/offline-merge/ledger.js', () => ({
+  LEDGER_TTL_MS: 86_400_000,
   lookupDrained: (_home: string, opId: string, host: string) => (h.drained.has(`${host}|${opId}`) ? { outcome: 'applied' } : null),
 }))
 vi.mock('../../../src/core/session-tracker.js', () => ({
@@ -75,6 +79,14 @@ import {
   MAX_ASK_AGE_MS, TASK_WAIT_MS, _resetAskedStartsForTesting, askedStarts, keepAskedStart, noteDrainEnded, runAskedStarts, startAskedStarts, type AskedStart,
 } from '../../../src/core/offline-merge/asked-starts.js'
 
+import { _setCompanionForTesting } from '../../../src/core/offline-merge/companion-read.js'
+import { resetCloudBoxStateForTest, setCloudBoxState } from '../../../src/core/hosts/cloud-box-host.js'
+
+/** The companion's own machine, as a host of the Mac. */
+const BOX = '__cloudbox__'
+/** Its journal read to its end after the starts kept so far were asked. */
+const boxRead = () => noteDrainEnded([BOX], false)
+
 const SID = '3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d'
 let n = 0
 
@@ -101,10 +113,16 @@ beforeEach(() => {
   h.during = null
   h.host = ''
   h.link = { cap: true, asked: [], fails: null }
+  h.letters.length = 0
+  h.companion = true
+  _setCompanionForTesting({ configured: async () => h.companion, read: async () => undefined })
+  setCloudBoxState({ domain: 'box.example.test', secure: true, capability: 'ready', checkedAt: null })
 })
 
 afterAll(() => {
   _resetAskedStartsForTesting()
+  _setCompanionForTesting(null)
+  resetCloudBoxStateForTest()
   fs.rmSync(WALNUT_HOME, { recursive: true, force: true })
 })
 
@@ -125,6 +143,7 @@ describe('the Mac runs a start asked while away', () => {
     const id = `ask${(++n).toString(36).padStart(5, '0')}`
     h.tasks.set(id, { id, title: 'Marina companion', phase: 'TODO', status: 'todo', created_by_op: 'op-c1', applied_ops: ['companion|op-c1|1'] })
     await keepAskedStart(ask(id, 'companion', { callerHost: 'devbox-7' }))
+    boxRead()
     await runAskedStarts('test')
     expect(h.calls).toHaveLength(1)
     // The host is the label; the origin stays the companion's.
@@ -135,6 +154,7 @@ describe('the Mac runs a start asked while away', () => {
     const id = `ask${(++n).toString(36).padStart(5, '0')}`
     h.tasks.set(id, { id, title: 'Marina local claim', phase: 'TODO', status: 'todo', created_by_op: 'op-c2', applied_ops: ['companion|op-c2|1'] })
     await keepAskedStart(ask(id, 'companion', { callerHost: '__local__' }))
+    boxRead()
     await runAskedStarts('test')
     expect(h.calls).toHaveLength(1)
     // Not the record's name: the session's own host as this Mac knows it, under the companion's origin.
@@ -298,6 +318,7 @@ describe('a start the companion kept waits for the machine it would run on', () 
   async function keptByCompanion(extra: Partial<AskedStart> = {}): Promise<string> {
     const id = madeTask('companion')
     await keepAskedStart(ask(id, 'companion', extra))
+    boxRead()
     return id
   }
 
@@ -386,6 +407,77 @@ describe('a start the companion kept waits for the machine it would run on', () 
     h.host = 'newdev'
     const id = madeTask('devbox')
     await keepAskedStart(ask(id, 'devbox'))
+    await runAskedStarts('test')
+    expect(h.calls).toHaveLength(1)
+    expect(h.link.asked).toEqual([])
+  })
+})
+
+describe('a start the companion kept waits for the companion\'s own machine, whatever machine it is for', () => {
+  /** Kept by the companion, its machine's journal not read since. */
+  async function kept(): Promise<string> {
+    const id = madeTask('companion')
+    await keepAskedStart(ask(id, 'companion'))
+    return id
+  }
+  const later = async () => {
+    vi.useFakeTimers({ now: Date.now() + TASK_WAIT_MS + 1_000, toFake: ['Date'] })
+    try { await runAskedStarts('later') } finally { vi.useRealTimers() }
+  }
+
+  it('for this Mac, for another machine: read first, and the session that machine started for the task is found', async () => {
+    for (const host of ['', 'harbourbox']) {
+      h.host = host
+      h.link.asked = []
+      const id = await kept()
+      if (host) noteDrainEnded([host], false)
+      await runAskedStarts('test')
+      expect(h.calls).toEqual([])
+      await vi.waitFor(() => expect(h.link.asked).toEqual([BOX]))
+      h.tasks.set(id, { ...h.tasks.get(id)!, session_id: SID, session_ids: [SID] })
+      boxRead()
+      await runAskedStarts('drain')
+      expect(h.calls).toEqual([])
+      expect(askedStarts()).toEqual([])
+    }
+    expect([h.told, h.letters]).toEqual([[], []])
+  })
+
+  it('it brought none: the start runs, and no letter is sent', async () => {
+    const id = await kept()
+    await runAskedStarts('test')
+    boxRead()
+    await runAskedStarts('drain')
+    expect(h.calls.map((c) => c.args.id)).toEqual([id])
+    expect(h.letters).toEqual([])
+  })
+
+  it('it never answers: the start runs after the task\'s own wait, and one letter says which machine was not read', async () => {
+    h.link.fails = new Error('no route')
+    const id = await kept()
+    await runAskedStarts('test')
+    expect(h.calls).toEqual([])
+    await later()
+    expect(h.calls.map((c) => c.args.id)).toEqual([id])
+    expect(h.letters).toEqual([expect.objectContaining({ taskRefs: [id], subject: 'A task started before every machine was read', markdown: expect.stringContaining('what ran on the cloud companion\'s machine could not be read') })])
+  })
+
+  it('it is no host here yet, right after a boot: not known is no "none", while a companion is set up', async () => {
+    h.link.fails = Object.assign(new Error('no such host'), { name: 'UnknownHostError' })
+    await kept()
+    await runAskedStarts('test')
+    await new Promise((r) => setTimeout(r, 20))
+    await runAskedStarts('again')
+    expect(h.calls).toEqual([])
+    // The companion was taken away since: there is no such machine.
+    h.companion = false
+    await runAskedStarts('unpaired')
+    await vi.waitFor(() => expect(h.calls).toHaveLength(1))
+  })
+
+  it('a companion that hosts no session of this Mac holds nothing', async () => {
+    setCloudBoxState({ domain: 'box.example.test', secure: true, capability: 'exec_off', checkedAt: null })
+    await kept()
     await runAskedStarts('test')
     expect(h.calls).toHaveLength(1)
     expect(h.link.asked).toEqual([])

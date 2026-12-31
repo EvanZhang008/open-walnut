@@ -25,9 +25,11 @@
  *           dropped; otherwise task_start as its asker (the session, so its reply goes back to it), the
  *           call id from the record, so a run again after a restart meets the first try's start in the
  *           applied-ops ledger and never starts it twice.
- *           A start the companion kept waits for one journal more: the one of the machine it would run on,
- *           whose process manager may have started the task itself (apply-session.ts). It is read once
- *           after the ask before anything starts here, so one task never gets a second session.
+ *           A start the companion kept waits for two journals more: the companion's own machine's, which
+ *           may have started the task while the companion led (leader/start-here.ts) wherever the task would
+ *           start now, and the one of the machine it would run on. Each is read once after the ask
+ *           before anything starts here, so one task never gets a second session. TASK_WAIT_MS bounds it:
+ *           past that the start runs, and the user's letter says which machine was not read.
  *   failed  the asker is told, as a start that fails online answers its caller; so is an ask older
  *           than MAX_ASK_AGE_MS (a record a rolled-back Mac left undrained, taken much later), and one
  *           whose task its writer did not make.
@@ -50,6 +52,8 @@ import { journalCallId } from '../../lib/op-call-id.js';
 import type { Task } from '../types.js';
 import type { JournalActorLike } from './journal-actor.js';
 import { COMPANION_HANDOVER_HOST as COMPANION_HOST } from '../companion-journal-drain.js';
+import { CLOUD_BOX_HOST_ALIAS, cloudBoxRefusal } from '../hosts/cloud-box-host.js';
+import { companionConfigured } from './companion-read.js';
 
 /** The journal kind. */
 export const START_ASKED_KIND = 'start-asked';
@@ -214,30 +218,53 @@ async function machineOf(s: AskedStart, task: Task): Promise<string | null | und
   }
 }
 
+/** The journal of `host` was not read to where it says whether that machine started the task of `s`. */
+async function journalUnread(host: string, s: AskedStart): Promise<boolean> {
+  // A companion that hosts no session of this Walnut (it said so itself) started none.
+  if (noJournal.has(host) || (host === CLOUD_BOX_HOST_ALIAS && cloudBoxRefusal() !== null)) return false;
+  return await journalLeft(host, s.taskId) || (drainEndedAt.get(host) ?? 0) < Math.min(s.askedAt, s.keptAt);
+}
+
 /**
- * The machine a companion's kept start would run on may have started the task itself, and its journal was
- * not read since the start was asked: read it (its link is dialled if it is down) and wait.
+ * The machines that may have started the task of a companion's kept start themselves and whose journal was not
+ * read since it was asked: the companion's own, whatever machine the start is for (a start that named it, or a
+ * project moved since, ran there), and the one it would run on now (undefined: not known, so it may be one).
  */
-async function machineUnread(s: AskedStart, task: Task): Promise<boolean> {
-  if (await ranElsewhere(s.taskId)) return true;
-  const host = await machineOf(s, task);
-  // Not known now: it may be a machine that ran the task already. Bounded as every wait here (TASK_WAIT_MS).
-  if (host === undefined) return true;
-  if (!host || noJournal.has(host)) return false;
-  if (await journalLeft(host, s.taskId)) return true;
-  if ((drainEndedAt.get(host) ?? 0) >= Math.min(s.askedAt, s.keptAt)) return false;
+async function unreadMachines(s: AskedStart, task: Task): Promise<Array<string | undefined>> {
+  const out: Array<string | undefined> = [];
+  for (const host of new Set([CLOUD_BOX_HOST_ALIAS, await machineOf(s, task)])) {
+    if (host === undefined || (host && await journalUnread(host, s))) out.push(host);
+  }
+  return out;
+}
+
+/** Read `host`'s journal now (its link is dialled if it is down). Not awaited: a dial can take long, and the drain it brings runs the kept starts again (offline-handover.ts). */
+function readJournalSoon(host: string, taskId: string): void {
   const none = (): void => { noJournal.add(host); void runAskedStarts(`no journal on ${host}`); };
-  // Not awaited: a dial can take long, and the drain it brings runs the kept starts again (offline-handover.ts).
   void (async () => {
     const { link } = await import('../hosts/link.js');
     const conn = await link(host);
     if (conn.hasCapability('offline-host-v1')) conn.drainJournalSoon();
     else none();
-  })().catch((err: unknown) => {
-    if (err instanceof Error && (err.name === 'UnknownHostError' || err.name === 'DoorOnlyHostError')) none();
-    else log.session.info('asked starts: the machine a kept start would run on does not answer yet', { taskId: s.taskId, host, error: err instanceof Error ? err.message : String(err) });
+  })().catch(async (err: unknown) => {
+    // The companion's machine becomes a host here some time after a boot: not known yet is no "none" while a companion is set up.
+    const noHost = err instanceof Error && (err.name === 'UnknownHostError' || err.name === 'DoorOnlyHostError');
+    if (noHost && (host !== CLOUD_BOX_HOST_ALIAS || !(await companionConfigured()))) none();
+    else log.session.info('asked starts: a machine that may have started the task does not answer yet', { taskId, host, error: err instanceof Error ? err.message : String(err) });
   });
-  return true;
+}
+
+/** The user hears that a start ran though a machine that may have started the task was never read: once, in a letter of its own. */
+async function letterUnread(s: AskedStart, taskId: string, hosts: readonly string[]): Promise<void> {
+  const [{ ConflictLog }, { closeDrainLog, openDrainLog, sendConflictLetter }] = await Promise.all([import('./conflict-log.js'), import('./letter.js')]);
+  const conflicts = new ConflictLog(COMPANION_HOST, WALNUT_HOME);
+  openDrainLog(conflicts.drainId);
+  try {
+    conflicts.addDurable([{ kind: 'started-unread', seq: 0, opId: s.opId, recordKind: START_ASKED_KIND, taskId, field: hosts.join(', ') }]);
+    await sendConflictLetter(conflicts);
+  } finally {
+    closeDrainLog(conflicts.drainId);
+  }
 }
 
 /** The kept ask is still `s` (no later ask of its task replaced it meanwhile). */
@@ -335,7 +362,14 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
     await tellAsker(s, `it was not made while your Mac was away by the machine that asked for its start (${s.hostKey}), so your Mac did not start it`);
     return 'done';
   }
-  if (s.hostKey === COMPANION_HOST && Date.now() - s.keptAt < TASK_WAIT_MS && await machineUnread(s, task)) return 'wait';
+  let unread: string[] = [];
+  if (s.hostKey === COMPANION_HOST) {
+    const inTime = Date.now() - s.keptAt < TASK_WAIT_MS;
+    if (inTime && await ranElsewhere(s.taskId)) return 'wait';
+    const machines = await unreadMachines(s, task);
+    unread = machines.filter((h): h is string => h !== undefined);
+    if (inTime && machines.length) { for (const h of unread) readJournalSoon(h, s.taskId); return 'wait'; }
+  }
   // The journal read meanwhile may have brought the task its session.
   if (await alreadyStarted((await exactTask(s.taskId)) ?? task)) {
     log.session.info('asked starts: the task already started; not started again', { taskId: task.id, host: s.hostKey });
@@ -372,7 +406,10 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
   // A start still coming up (start_unconfirmed) goes on by itself; one that met a session (its asker
   // started it a moment ago) is that start: neither is a failure to tell.
   if (r.ok || r.code === 'start_unconfirmed' || r.code === 'session_exists') {
-    log.session.info('asked starts: a start asked while away ran', { taskId: task.id, host: s.hostKey, opId: s.opId, ...(r.ok ? {} : { code: r.code }) });
+    log.session.info('asked starts: a start asked while away ran', { taskId: task.id, host: s.hostKey, opId: s.opId, ...(unread.length ? { unread } : {}), ...(r.ok ? {} : { code: r.code }) });
+    if (unread.length && r.code !== 'session_exists') {
+      await letterUnread(s, task.id, unread).catch((err: unknown) => log.session.warn('asked starts: the letter of a start that ran before a machine was read was not sent', { taskId: task.id, unread, error: err instanceof Error ? err.message : String(err) }));
+    }
     return 'done';
   }
   await tellAsker(s, `the start failed: ${r.message ?? 'no reason given'}`);

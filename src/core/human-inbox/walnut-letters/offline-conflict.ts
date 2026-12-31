@@ -15,6 +15,7 @@ import {
 import type { ByLang, LetterLang } from './languages.js';
 import { letterKind } from './kind.js';
 import { clause } from '../../../utils/format.js';
+import { CLOUD_BOX_HOST_ALIAS } from '../../hosts/cloud-box-host.js';
 
 export interface ConflictLetter {
   subject: string;
@@ -38,6 +39,10 @@ interface Words {
   head: (who: string) => string;
   /** A letter that only says what waits: nothing was changed or dropped. */
   waitingOnly: { subject: (n: number) => string; head: string };
+  /** A letter that only says a start ran before every machine was read. */
+  startedOnly: { subject: (n: number) => string; head: string };
+  /** The companion's own machine, where a host key names it. */
+  companionMachine: string;
   settledLine: (n: number, all: string) => string;
   moreLine: (n: number, all: string) => string;
   line: (target: string, item: string, entryLink: string) => string;
@@ -66,6 +71,7 @@ interface Words {
     refused: (reason: string) => string;
     givenUp: (reason: string) => string;
     waiting: (reason: string) => string;
+    startedUnread: (machines: string) => string;
     actorDropped: (reason?: string) => string;
     parentRefused: (reason: string) => string;
     createCollision: (reason: string) => string;
@@ -99,6 +105,11 @@ const WORDS: ByLang<Words> = {
       subject: (n) => `${n === 1 ? 'A session' : `${n} sessions`} started while your Mac was away ${n === 1 ? 'waits for its task' : 'wait for their tasks'}`,
       head: 'Nothing was ended or lost. Your Mac takes over what is listed here by itself once what it waits for arrives.\n\n',
     },
+    startedOnly: {
+      subject: (n) => `${n === 1 ? 'A task' : `${n} tasks`} started before every machine was read`,
+      head: 'A start asked while your Mac was away waits until your Mac has read what ran on your other machines meanwhile, at most 30 minutes. That time ran out.\n\n',
+    },
+    companionMachine: 'the cloud companion\'s machine',
     settledLine: (n, all) => {
       const one = n === 1;
       return `\n${n} other change${one ? '' : 's'} to task settings (a phase, a priority, a date, a place, a link) ${one ? 'was' : 'were'} settled automatically: the newer change was kept (on a tie, the Mac's). ${one ? 'It needs' : 'They need'} nothing from you and ${one ? 'is' : 'are'} in [the full list](${all}).\n`;
@@ -126,6 +137,7 @@ const WORDS: ByLang<Words> = {
       refused: (reason) => `the Mac refused a change made while away: ${clause(reason)}.`,
       givenUp: (reason) => `could not apply: ${clause(reason)}.`,
       waiting: (reason) => `waits, nothing of it is lost: ${clause(reason)}.`,
+      startedUnread: (machines) => `your Mac started it, though what ran on ${machines} could not be read. If it was started there too, that second session is ended once it can be read, and a letter tells you so.`,
       actorDropped: (reason) => `a change from a device that is no longer paired was not applied${reason ? ` (${reason})` : ''}.`,
       parentRefused: (reason) => `the parent link was not applied: ${clause(reason)}.`,
       createCollision: (reason) => `a task created while away got a new id (${reason}).`,
@@ -158,6 +170,11 @@ const WORDS: ByLang<Words> = {
       subject: (n) => `你的 Mac 离线期间启动的 ${n} 个会话正在等它的任务`,
       head: '没有任何会话被结束，也没有丢失任何内容。等的东西一到，你的 Mac 会自动接手下面列出的会话。\n\n',
     },
+    startedOnly: {
+      subject: (n) => `${n} 个任务在读完所有机器之前就启动了`,
+      head: '你的 Mac 离线期间请求的启动，会先等 Mac 读完其他机器上这段时间运行过什么，最多等 30 分钟。这次等待已经到时。\n\n',
+    },
+    companionMachine: '云端伴侣所在的机器',
     settledLine: (n, all) => `\n另有 ${n} 处任务设置的改动（阶段、优先级、日期、位置、链接）已自动处理：保留了较新的改动（时间相同时保留 Mac 上的）。这些不需要你处理，都在[完整列表](${all})里。\n`,
     moreLine: (n, all) => `\n还有 ${n} 项在[完整列表](${all})里。\n`,
     line: (target, item, entryLink) => `- ${target}：${item} [完整记录](${entryLink})\n`,
@@ -182,6 +199,7 @@ const WORDS: ByLang<Words> = {
       refused: (reason) => `Mac 拒绝了离线期间的一处改动：${reason}。`,
       givenUp: (reason) => `无法应用：${reason}。`,
       waiting: (reason) => `正在等待，内容都还在：${reason}。`,
+      startedUnread: (machines) => `Mac 已经启动了它，但没能读到 ${machines} 上运行过什么。如果那边也启动过，等读到以后，那个多出来的会话会被结束，并会有一封信告诉你。`,
       actorDropped: (reason) => `一台已不再配对的设备所做的改动没有应用${reason ? `（${reason}）` : ''}。`,
       parentRefused: (reason) => `父任务链接没有应用：${reason}。`,
       createCollision: (reason) => `离线期间新建的一个任务换了新 id（${reason}）。`,
@@ -230,6 +248,7 @@ function itemLine(w: Words, e: ConflictEntry, drainId: string): string {
     case 'task-field': return i.taskField(fieldName(w, e.field), e.kept === 'replica', p(e.mac), p(e.replica));
     case 'task-deleted': return i.taskDeleted(fieldName(w, e.field), p(e.replica));
     case 'waiting': return i.waiting(reasonOf(w, e));
+    case 'started-unread': return i.startedUnread(String(e.field ?? '').replace(CLOUD_BOX_HOST_ALIAS, w.companionMachine));
     case 'refused': return `${i.refused(reasonOf(w, e))}${e.bodiesLost ? w.lost : ''}`;
     case 'given-up': return `${i.givenUp(reasonOf(w, e))}${e.bodiesLost ? w.lost : w.attached}`;
     case 'actor-dropped': return i.actorDropped(e.reason ? p(e.reason) : undefined);
@@ -296,8 +315,9 @@ export function conflictLetterIn(lang: LetterLang, file: ConflictLogFile): Confl
   const settledLine = settled > 0 ? w.settledLine(settled, all) : '';
   // Room for the tail: the settled line and the longest "more" line it may need.
   const budget = LETTER_BODY_MAX - Buffer.byteLength(settledLine) - Buffer.byteLength(w.moreLine(n, all));
-  const waitingOnly = needed.every((i) => file.entries[i].kind === 'waiting');
-  let body = waitingOnly ? w.waitingOnly.head : w.head(who);
+  const every = (kind: ConflictEntry['kind']): boolean => needed.every((i) => file.entries[i].kind === kind);
+  const only = every('waiting') ? w.waitingOnly : every('started-unread') ? w.startedOnly : null;
+  let body = only ? only.head : w.head(who);
   let shown = 0;
   for (const i of needed) {
     const e = file.entries[i];
@@ -312,7 +332,7 @@ export function conflictLetterIn(lang: LetterLang, file: ConflictLogFile): Confl
   if (shown < n) body += w.moreLine(n - shown, all);
   body += settledLine;
   if (shown < n || settled > 0) links.push(all);
-  return { subject: waitingOnly ? w.waitingOnly.subject(n) : w.subject(n), markdown: body, taskRefs: taskRefs.slice(0, 20), links, needed: n, listed: shown, settled };
+  return { subject: only ? only.subject(n) : w.subject(n), markdown: body, taskRefs: taskRefs.slice(0, 20), links, needed: n, listed: shown, settled };
 }
 
 const SAMPLE_BASE = { v: 2 as const, home: '/tmp/walnut-sample', startedAt: '2026-11-02T00:00:00.000Z' };
@@ -336,6 +356,10 @@ export const OFFLINE_CONFLICT = letterKind<ConflictLogFile>({
         { kind: 'note', seq: 3, recordKind: 'note', notePath: 'Acme/plan.md', why: 'conflict', copyPath: 'Acme/plan (conflict).md' },
         { kind: 'memory', seq: 4, recordKind: 'memory', field: 'MEMORY.md', why: 'conflict' },
       ],
+    },
+    {
+      ...SAMPLE_BASE, drainId: 'd-sample-3', hostKey: 'companion',
+      entries: [{ kind: 'started-unread', seq: 0, recordKind: 'start-asked', taskId: 't-5', field: '__cloudbox__' }],
     },
     {
       ...SAMPLE_BASE, drainId: 'd-sample-2', hostKey: 'dev-box',
