@@ -45,8 +45,8 @@ describe('every own away answer of the daemon is behind ownAnswersOff', () => {
       if (name === 'handleLocal' || /follower_linked/.test(line)) return `${name}: same_host ${/if \(noOwn\) return relayToPrimary\(/.test(SRC.slice(at - 1200, at))}`
       // The rest: sendGatewayRequest's own away answer, which a block of its own ends first.
       const fn = SRC.lastIndexOf('\nfunction sendGatewayRequest(', at)
-      const block = SRC.indexOf('  if (home && noOwn && (!target || (offlineHost.pendingHandover(home) && !external))) {', fn)
-      const away = SRC.indexOf('  if (home && (!target || (offlineHost.pendingHandover(home) && (!external || readable))) && offlineHost.hasHome(home)) {', fn)
+      const block = SRC.indexOf('  if (home && noOwn && (!target || (offlineHost.pendingHandover(home, callerSid) && !external))) {', fn)
+      const away = SRC.indexOf('  if (home && (!target || (offlineHost.pendingHandover(home, callerSid) && (!external || readable))) && offlineHost.hasHome(home)) {', fn)
       return `${name}: away ${fn > 0 && block > fn && away > block && (name === 'noteOwnOffline' || at > away)}`
     })
     expect(verdicts.sort()).toEqual([

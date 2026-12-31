@@ -63,7 +63,7 @@ describe('a daemon answers a call itself while its host has a follower', () => {
     // The wait asks the fact, never "linked right now".
     expect(body).toMatch(/const waitForFollower = \(\): boolean => \{\n\s+if \(!home \|\| plan\.never \|\| plan\.ownServerAsked \|\| !followerHere\(home\)\.kept\) return false/)
     // An outside caller's read is the follower's too (case 1); its writes never reached an own answer.
-    expect(body).toContain('const followers = !!home && (!target || offlineHost.pendingHandover(home)) && (!external || readable) && !plan.ownServerAsked')
+    expect(body).toContain('const followers = !!home && (!target || offlineHost.pendingHandover(home, callerSid)) && (!external || readable) && !plan.ownServerAsked')
     expect(body).not.toContain('callerSid !== EXTERNAL_CALLER_SID && !plan.ownServerAsked')
   })
 

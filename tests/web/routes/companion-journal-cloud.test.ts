@@ -72,9 +72,9 @@ import { _resetCloudIngestForTesting, postToCloudJournal, postToCloudReplica } f
 import { syncTaskReplica } from '../../../src/core/replication/task-replica.js'
 import { APPLIED_V2_KINDS } from '../../../src/core/offline-merge/apply-v2.js'
 import {
-  _resetCompanionJournalForTesting, companionJournalRecords, companionJournalTaskIds, macDrains, tellMacJournalDue,
+  _resetCompanionJournalForTesting, companionJournalRecords, companionJournalTaskIds, drainCompanionJournal, macDrains, tellMacJournalDue,
 } from '../../../src/core/companion-journal.js'
-import { _resetKnownTaskRowsForTesting, flushTaskQueue, listQueuedOps } from '../../../src/core/task-queue.js'
+import { _resetKnownTaskRowsForTesting, flushTaskQueue, listQueuedOps, undeliveredTaskOps } from '../../../src/core/task-queue.js'
 import { _resetTaskReplicaStoreForTesting } from '../../../src/core/replication/task-replica-store.js'
 import { enqueueSessionPatch, flushControlQueue } from '../../../src/core/control-queue.js'
 import { CONTROL_QUEUE_DIR, HUMAN_INBOX_QUEUE_DIR } from '../../../src/constants.js'
@@ -211,6 +211,13 @@ describe('the Mac away, before it ever drained the journal', () => {
     expect(companionJournalRecords()).toEqual([])
   })
 
+  it('each read of the journal says how many task writes wait in the queue beside it', async () => {
+    const queued = (await listQueuedOps()).length
+    expect(queued).toBeGreaterThan(0)
+    expect(await undeliveredTaskOps()).toBe(queued)
+    expect((await drainCompanionJournal(null)).taskQueue).toBe(queued)
+  })
+
   it('a new task is queued as before, not journaled', async () => {
     X = (await createTask({ title: 'Acme kickoff, from the phone', project: 'Acme' })).id
     const [op] = await waitFor(async () => { const q = await queuedFor(X); return q.length ? q : null }, 'the create of X to be queued')
@@ -240,6 +247,7 @@ describe('the Mac drained once: away writes go into the journal', () => {
     const r = await postToCloudJournal('offline.drain', { home: '/Users/someone/.open-walnut', kinds: [...APPLIED_V2_KINDS] })
     expect(r).toMatchObject({ ok: true, records: [], more: false })
     expect(typeof r.now).toBe('number')
+    expect(r.taskQueue).toBe((await listQueuedOps()).length)
     expect(macDrains('task-fields')).toBe(true)
     const saved = JSON.parse(await fs.readFile(path.join(WALNUT_HOME, 'cache', 'journal', 'drains.json'), 'utf8'))
     expect(saved.kinds).toEqual([...APPLIED_V2_KINDS].sort())

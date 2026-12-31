@@ -22,6 +22,32 @@ afterEach(() => {
   cleanupJournalDirs()
 })
 
+describe('what the server leaves here for a session whose task it does not have yet', () => {
+  const RAN = 'cccccccc-3333-4333-8333-333333333333'
+  it('holds this host away for that session\'s own calls alone, and for everyone again once something new is here', () => {
+    const { host, journal } = journalHost(journalTmpDir(), { now: T0 })
+    host.configure(jslice())
+    journal.append(JHOME, { kind: 'session', sid: RAN, taskId: 'mtaskelse-0001', run: 'task' })
+    journal.append(JHOME, { kind: 'settings', sid: RAN, effort: 'high' })
+    journal.append(JHOME, { kind: 'settings', sid: SID_A, effort: 'high' })
+    host.drain(JHOME, JOURNAL_V2_DRAINS)
+    host.ack(JHOME, { seqs: [3], waits: [1, 2] })
+    expect(host.pendingHandover(JHOME)).toBe(false)
+    expect(host.pendingHandover(JHOME, SID_A)).toBe(false)
+    expect(host.pendingHandover(JHOME, RAN)).toBe(true)
+    expect(host.hasRecords(JHOME)).toBe(true)
+    // An older server names nothing: its records hold as before.
+    journal.append(JHOME, { kind: 'settings', sid: SID_A, effort: 'low' })
+    expect(host.pendingHandover(JHOME, SID_A)).toBe(true)
+    host.drain(JHOME, JOURNAL_V2_DRAINS)
+    host.ack(JHOME, { seqs: [4] })
+    expect(host.pendingHandover(JHOME, SID_A)).toBe(false)
+    // Taken at last: nothing is held for anyone.
+    host.ack(JHOME, { seqs: [1, 2] })
+    expect(host.pendingHandover(JHOME, RAN)).toBe(false)
+  })
+})
+
 describe('journal v2: append, reload, compaction', () => {
   it('appends NDJSON lines with seq, opId, rev and actor, and a second store reads them back', () => {
     const dir = journalTmpDir()
@@ -58,6 +84,18 @@ describe('journal v2: append, reload, compaction', () => {
     // The frozen records are still frozen after the rewrite: an ack of them still lands.
     expect(again.ack(JHOME, { seqs: [8, 9, 10] }).acked.map((r) => r.seq)).toEqual([8, 9, 10])
     expect(journalStore(dir, clock).records(JHOME).map((r) => r.seq)).toEqual([11])
+  })
+
+  it('a drain reads on past the records the server left, and hands those out again when asked from the start', () => {
+    const j = journalStore(journalTmpDir(), { now: T0 })
+    for (let i = 0; i < 5; i++) j.append(JHOME, { kind: 'settings', sid: SID_A, effort: `e${i}` })
+    expect(j.drain(JHOME, { kinds: JOURNAL_V2_DRAINS, batch: 2 })).toMatchObject({ records: [{ seq: 1 }, { seq: 2 }], more: true })
+    expect(j.drain(JHOME, { kinds: JOURNAL_V2_DRAINS, batch: 2, after: 2 })).toMatchObject({ records: [{ seq: 3 }, { seq: 4 }], more: true })
+    expect(j.drain(JHOME, { kinds: JOURNAL_V2_DRAINS, batch: 2, after: 4 })).toMatchObject({ records: [{ seq: 5 }], more: false })
+    expect(j.drain(JHOME, { kinds: JOURNAL_V2_DRAINS, after: 5 }).records).toEqual([])
+    // What was handed out past the others can be acked alone.
+    expect(j.ack(JHOME, { seqs: [3, 5] }).acked.map((r) => r.seq)).toEqual([3, 5])
+    expect(j.drain(JHOME, { kinds: JOURNAL_V2_DRAINS }).records.map((r) => r.seq)).toEqual([1, 2, 4])
   })
 
   it('nextSeq comes from disk when state.json is stale, and never goes back after a compaction', () => {

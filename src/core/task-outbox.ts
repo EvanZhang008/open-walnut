@@ -55,6 +55,7 @@ import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
 import { asItsTestRun } from './test-run.js';
 import type { Task } from './types.js';
+import { mintTaskOpId } from './task-op-id.js';
 import { opByPerson, type TaskWriter } from './user-ask-park.js';
 import { appendNoteEntry } from './note-sections.js';
 
@@ -208,8 +209,6 @@ function clockSilentStateDiffers(
   return pinStateDiffers(projected, row) || phaseStateDiffers(projected, row);
 }
 
-let opSeq = 0;
-
 /**
  * @deprecated LEGACY git lane. Drops one op FILE into tasks/outbox/ on the
  * CLOUD box; no-op on the primary. Since Phase 4 nothing in production calls
@@ -229,8 +228,7 @@ export async function recordTaskOp(
   if (!CLOUD_MODE) return;
   try {
     const at = new Date().toISOString();
-    // Lexicographic sort == chronological sort: zero-padded ms timestamp first.
-    const opId = `${Date.now().toString().padStart(15, '0')}-${(opSeq++).toString().padStart(4, '0')}`;
+    const opId = mintTaskOpId();
     const file = path.join(OUTBOX_DIR, `${opId}.json`);
     const payload: TaskOp = op.type === 'delete'
       ? { opId, type: 'delete', at, id: op.id }

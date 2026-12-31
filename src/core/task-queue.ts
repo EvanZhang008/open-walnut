@@ -61,6 +61,7 @@ import { log } from '../logging/index.js';
 import { projectOrInbox } from './inbox-project.js';
 import type { Task } from './types.js';
 import type { TaskOp } from './task-outbox.js';
+import { mintTaskOpId } from './task-op-id.js';
 import { personWrote, type TaskWriter } from './user-ask-park.js';
 import { QUEUEABLE_TASK_FIELDS } from '../providers/offline-host-core.js';
 import type { CarriedReport } from './offline-merge/carried-report.js';
@@ -85,13 +86,6 @@ const FLUSH_INTERVAL_MS = 60_000;
  *  write + plugin push). The next sweep picks up the rest. */
 const FLUSH_BATCH_MAX = 100;
 
-let opSeq = 0;
-
-/** Mint the opId. Lexicographic sort == chronological sort (zero-padded ms). */
-function mintOpId(): string {
-  return `${Date.now().toString().padStart(15, '0')}-${(opSeq++).toString().padStart(4, '0')}`;
-}
-
 /** What a replica-side mutation hands to dispatchTaskOp. `touched`/`append`
  *  scope an update (see TaskOp in task-outbox.ts); the two reorder kinds carry
  *  whole-list ordering (no per-row LWW clock). */
@@ -103,7 +97,7 @@ export type TaskOpInput =
   | { type: 'reorder-pins'; taskIds: string[] };
 
 export function buildTaskOp(op: TaskOpInput): TaskOp {
-  const opId = mintOpId();
+  const opId = mintTaskOpId();
   const at = new Date().toISOString();
   switch (op.type) {
     case 'delete':
@@ -758,6 +752,19 @@ export async function queuedTaskOpCount(): Promise<number> {
     return (await queuedNames()).length;
   } catch {
     return 0;
+  }
+}
+
+/**
+ * How many task writes the Mac has not taken from here yet: on their way, or queued. Undefined when the
+ * queue cannot be read, which is not "none": the Mac ends a wait on this word (offline-merge/companion-read.ts).
+ */
+export async function undeliveredTaskOps(): Promise<number | undefined> {
+  try {
+    const files = (await fsp.readdir(TASK_QUEUE_DIR)).filter((n) => n.endsWith('.json')).length;
+    return Math.max(files, liveOps);
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? liveOps : undefined;
   }
 }
 

@@ -1086,11 +1086,15 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
    * Hand the server its next batch. The kinds filter runs before the batch cut, so parked
    * records at the head never starve the rest. Every record handed out is frozen until
    * acked (persisted before the answer), so a redrain after a crash sees the same content.
+   * `after`: only records past this seq, for a server that left the ones before it here (they wait
+   * for something): a batch full of those never hides the rest. A change makes a new seq, so nothing
+   * new is ever before it.
    */
-  function drain(home: string, opts: { kinds?: string[] | null; batch?: number } = {}): { records: JournalRecord[]; more: boolean; now: number; error?: string; why?: string } {
+  function drain(home: string, opts: { kinds?: string[] | null; batch?: number; after?: number } = {}): { records: JournalRecord[]; more: boolean; now: number; error?: string; why?: string } {
     const batchSize = opts.batch ?? 200
     const pick = (j: HomeJournal) => {
-      const all = drainable(j, opts.kinds)
+      const after = opts.after ?? 0
+      const all = after > 0 ? drainable(j, opts.kinds).filter((r) => r.seq > after) : drainable(j, opts.kinds)
       return { all, batch: all.slice(0, batchSize) }
     }
     let out: { all: JournalRecord[]; batch: JournalRecord[] }

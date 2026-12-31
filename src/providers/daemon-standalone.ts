@@ -4843,19 +4843,19 @@ function cmdSessionLeft(ws: ServerWebSocket<WsData>, id: number, cmd: Record<str
   sendOk(ws, id, { applied })
 }
 
-/** `kinds` (journal-v2): the v2 kinds the Mac applies; absent, an older Mac's v1 prefix. The reply carries this host's clock. */
+/** `kinds` (journal-v2): the v2 kinds the Mac applies; absent, an older Mac's v1 prefix. `after`: the records past that seq alone. The reply carries this host's clock. */
 function cmdOfflineDrain(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   if (typeof cmd.home !== 'string' || !cmd.home) return sendError(ws, id, 'offline.drain: missing home')
   if (refuseForeignHome(ws, id, cmd, 'offline.drain')) return
   const kinds = Array.isArray(cmd.kinds) ? cmd.kinds.filter((k): k is string => typeof k === 'string') : null
-  const out = offlineHost.drain(cmd.home, kinds)
+  const out = offlineHost.drain(cmd.home, kinds, typeof cmd.after === 'number' ? cmd.after : undefined)
   // A batch whose freeze could not be saved is never handed out (its ack could not be saved either).
   if (out.error) return sendError(ws, id, 'offline.drain: ' + out.error, { errorKind: 'journal_unwritable', why: out.why })
   if (out.records.length) logMsg('info', 'journal: drained', { home: cmd.home, records: out.records.length, more: out.more, kinds: kinds ? kinds.join(',') : 'v1', firstSeq: out.records[0].seq, lastSeq: out.records[out.records.length - 1].seq })
   sendOk(ws, id, out as unknown as Record<string, unknown>)
 }
 
-/** `seqs` (journal-v2) names exactly what the Mac applied or gave up on; `upTo` is an older Mac's watermark. */
+/** `seqs` (journal-v2) names exactly what the Mac applied or gave up on, `waits` what it leaves here until something else reaches it; `upTo` is an older Mac's watermark. */
 function cmdOfflineAck(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   const seqs = Array.isArray(cmd.seqs) ? cmd.seqs : undefined
   if (typeof cmd.home !== 'string' || !cmd.home || (typeof cmd.upTo !== 'number' && !seqs)) return sendError(ws, id, 'offline.ack: missing home, seqs or upTo')
@@ -4865,7 +4865,7 @@ function cmdOfflineAck(ws: ServerWebSocket<WsData>, id: number, cmd: Record<stri
   const held = holdsHere()
   const handingOver = offlineHost.pendingHandover(cmd.home)
   // `now`: the Mac's clock as it acks (a host replica's overlay compares on it, overlay.ts).
-  const r = offlineHost.ack(cmd.home, seqs ? { seqs, ...(typeof cmd.now === 'number' ? { leaderNow: cmd.now } : {}) } : (cmd.upTo as number))
+  const r = offlineHost.ack(cmd.home, seqs ? { seqs, ...(typeof cmd.now === 'number' ? { leaderNow: cmd.now } : {}), ...(Array.isArray(cmd.waits) ? { waits: cmd.waits } : {}) } : (cmd.upTo as number))
   if (r.error) return sendError(ws, id, 'offline.ack: ' + r.error, { errorKind: 'journal_unwritable' })
   logMsg('info', 'journal: acked', { home: cmd.home, ...(seqs ? { seqs: seqs.length } : { upTo: cmd.upTo }), remaining: r.remaining, ...(r.ignored ? { ignored: r.ignored.length } : {}) })
   sendOk(ws, id, r)
@@ -5169,7 +5169,7 @@ function sendGatewayRequest(
   // daemon's own away answer), so the leader runs it as that session with its own checks when it is
   // back (offline-host-core.ts holdOwnClose; 2026-12-08: the companion completed one at once, with no
   // ship or watch to look at). A bulk call's own row is held and the rest goes on as before.
-  if (home && !external && !noOwn && capability === 'tools.call' && !plan.ownCloseAsked && (!target || offlineHost.pendingHandover(home))) {
+  if (home && !external && !noOwn && capability === 'tools.call' && !plan.ownCloseAsked && (!target || offlineHost.pendingHandover(home, callerSid))) {
     const own = offlineHost.holdOwnClose(home, callerSid, capability, payload)
     if (own) {
       logMsg('info', 'gateway: a session\'s close of its own task is held for the leader', { callerSid, op: payload.name, taskId: own.taskId, ok: own.held.ok, rest: !!own.rest })
@@ -5184,7 +5184,7 @@ function sendGatewayRequest(
   // A test run's write is no host's to take (offline-host-core.ts testRunWrite): to the companion below, or refused.
   // A read the leader named in its hello stays the own server's.
   const testWrite = !!home && capability === 'tools.call' && offlineHost.testRunWrite(payload, home) && !namedReadOps.has(String(payload.name))
-  const followers = !!home && (!target || offlineHost.pendingHandover(home)) && (!external || readable) && !plan.ownServerAsked && !testWrite
+  const followers = !!home && (!target || offlineHost.pendingHandover(home, callerSid)) && (!external || readable) && !plan.ownServerAsked && !testWrite
   if (home && followers && followerGateway.answers(home)) {
     const fallback = () => sendGatewayRequest(capability, callerSid, payload, respond, { ...plan, ownServerAsked: true })
     const left = () => gatewayCallerLeft.get(respond)?.() === true
@@ -5246,7 +5246,7 @@ function sendGatewayRequest(
   // not seated yet (the service starting): retryable at once, nothing ran. Seated but not allowed to
   // write yet (the leader's quiet window not over), or a call it left: looked at again each step
   // within the call's own time, then no server.
-  if (home && noOwn && (!target || (offlineHost.pendingHandover(home) && !external))) {
+  if (home && noOwn && (!target || (offlineHost.pendingHandover(home, callerSid) && !external))) {
     if (!followerGateway.answers(home) && !followerHere(home).linked && !plan.ownServerAsked) {
       logMsg('info', 'gateway: this host\'s Walnut service is not seated yet', { capability, callerSid, op: payload.name })
       return respond(serviceStartingAnswer())
@@ -5258,7 +5258,7 @@ function sendGatewayRequest(
   // Answer here while the Walnut is away, and while its server is still taking
   // the handover: an id it has not imported yet must never reach it. An outside
   // caller's write still goes to that server, which drains this host first.
-  if (home && (!target || (offlineHost.pendingHandover(home) && (!external || readable))) && offlineHost.hasHome(home)) {
+  if (home && (!target || (offlineHost.pendingHandover(home, callerSid) && (!external || readable))) && offlineHost.hasHome(home)) {
     // A search goes to the companion first while it leads: its copy holds every
     // task, this host's only its own. Answered here when the companion cannot. So does a read of
     // tasks, where the companion is this machine's own Walnut server (askedElsewhereFirst); what neither

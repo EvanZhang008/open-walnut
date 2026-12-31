@@ -670,9 +670,10 @@ export function startCompanionJournalDue(): { stop: () => void } {
  * The Mac's next batch; `kinds` (what it applies) is kept for the writers. `writes`: the switched
  * kinds this build writes (SWITCHED_KINDS_WRITTEN), which the Mac reads before it names one.
  * `holds`: those of them the Mac is still owed something of (kindsStillHeld), read after the batch
- * was taken, so a record of this very batch counts until it is acked.
+ * was taken, so a record of this very batch counts until it is acked. `taskQueue`: how many task writes
+ * the Mac has not taken from the task queue (offline-merge/companion-read.ts). `after`: the records past that seq alone.
  */
-export async function drainCompanionJournal(kinds: string[] | null): Promise<{ ok: boolean; records: JournalRecord[]; more: boolean; now: number; writes: string[]; holds: string[]; error?: string; why?: string }> {
+export async function drainCompanionJournal(kinds: string[] | null, after?: number): Promise<{ ok: boolean; records: JournalRecord[]; more: boolean; now: number; writes: string[]; holds: string[]; taskQueue?: number; error?: string; why?: string }> {
   if (kinds) {
     const next = [...new Set(kinds)].sort()
     const have = [...readDrains()].sort()
@@ -687,12 +688,14 @@ export async function drainCompanionJournal(kinds: string[] | null): Promise<{ o
       }
     }
   }
-  const out = journalOf().drain(COMPANION_JOURNAL_HOME, { kinds, batch: COMPANION_DRAIN_BATCH })
+  // Counted before the journal is read: a write that goes from the queue into the journal is seen in one of them.
+  const taskQueue = await import('./task-queue.js').then((m) => m.undeliveredTaskOps()).catch(() => undefined)
+  const out = journalOf().drain(COMPANION_JOURNAL_HOME, { kinds, batch: COMPANION_DRAIN_BATCH, ...(after !== undefined ? { after } : {}) })
   const writes = [...SWITCHED_KINDS_WRITTEN, CREATES_SAY_NOT_LOCAL]
   const holds = await kindsStillHeld()
   if (out.error) return { ok: false, ...out, writes, holds }
   if (out.records.length) log.session.info('companion journal: drained', { records: out.records.length, more: out.more, firstSeq: out.records[0].seq, lastSeq: out.records[out.records.length - 1].seq })
-  return { ok: true, ...out, writes, holds }
+  return { ok: true, ...out, writes, holds, ...(taskQueue !== undefined ? { taskQueue } : {}) }
 }
 
 /** `macNow`: the Mac's clock after it applied them (the handover sends it with the ack). */

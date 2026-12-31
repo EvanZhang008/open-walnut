@@ -75,6 +75,7 @@ export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: stri
   writtenAsOf: { fold: 'dropped with from\'s copy (configure writes to\'s)' },
   sliceWrittenAt: { fold: 'dropped with from\'s copy: to\'s own write time stands' },
   sliceDue: { fold: 'dropped with from\'s copy: its file stays as it is, and configure writes to\'s' },
+  leftWaiting: { fold: 'dropped: as heldClosesTaken, to\'s next drain names what waits again' },
   heldClosesTaken: { fold: 'dropped: from\'s records move under new seqs, and to\'s next drain takes its held closes again' },
   journal: { fold: 'the journal store moves from\'s pending records, rows and settled copies into to\'s file (offline-journal-core.ts foldHome)' },
   hostStarted: { fold: 'sessions started here: merged into to\'s, to\'s row kept' },
@@ -1021,6 +1022,14 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * after a restart it holds the host away again until the next drain takes it.
    */
   const heldClosesTaken = new Map<string, Set<number>>()
+  /**
+   * Records the leading Mac read and leaves here until something else reaches it (`offline.ack` `waits`): a
+   * session started here for a task another place recorded, and what it did (offline-handover.ts). That
+   * can last as long as the other place is away, so they hold this host away for that session's own
+   * calls alone (pendingHandover): what it does goes on being kept behind them, in order. By seq, with
+   * the record's op id (a journal may start its numbers again). In memory, as heldClosesTaken.
+   */
+  const leftWaiting = new Map<string, Map<number, string>>()
   /** The requests this host's sessions opened at a leader, until the leader's list names or settles them (opened-requests-core.ts). */
   const openedRequests = deps.openedRequests?.({ now: deps.now })
 
@@ -1377,6 +1386,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     sliceDue.delete(from)
     // The held closes a drain of `from` took move with its records under new seqs: `to`'s next drain takes them again.
     heldClosesTaken.delete(from)
+    leftWaiting.delete(from)
     openedRequests?.foldHome(from, to)
     const folded = journal.foldHome(from, to)
     // Sessions started here for `from`: acked ones are known only to this overlay until the Mac's next copy lists them.
@@ -1578,24 +1588,30 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   /**
    * Records made while the server was away that it has not taken yet: while any
    * exist the gateway answers here. A record made while it answered (`online`)
-   * holds nothing back: the server drains it before it answers a relayed call.
+   * holds nothing back: the server drains it before it answers a relayed call. `sid`: the session whose
+   * call asks; what waits on the server for a session's task counts for that session alone (leftWaiting).
    */
-  function pendingHandover(home: string | undefined): boolean {
+  function pendingHandover(home: string | undefined, sid?: string): boolean {
     if (!home) return false
     // Only what the leading Mac can drain counts: a record parked for a newer Mac never
     // pins the gateway (or the follower) away. Nor does a held close its drain took (heldClosesTaken).
     // By its seq AND its shape: a journal that starts its numbers again while this process lives
     // must not have a new record read as a close already taken (round 3 review, R3-2).
     const taken = heldClosesTaken.get(home)
-    return journal.drainableRecords(home, drainsOf(home)).some((r) => !r.online && !(taken?.has(r.seq) && isHeldCloseRecord(r)))
+    const waits = leftWaiting.get(home)
+    return journal.drainableRecords(home, drainsOf(home)).some((r) => {
+      if (r.online || (taken?.has(r.seq) && isHeldCloseRecord(r))) return false
+      return waits?.get(r.seq) !== String(r.opId ?? '') || (!!sid && r.kind === 'session' && r.sid === sid)
+    })
   }
 
   /**
    * The server's next batch. `kinds` (journal-v2): the v2 kinds it applies; absent (an old
-   * Mac), only the v1 prefix before the first record it cannot take is handed out.
+   * Mac), only the v1 prefix before the first record it cannot take is handed out. `after`: the
+   * records past that seq alone (offline-journal-core.ts drain).
    */
-  function drain(home: string, kinds?: string[] | null): { records: OfflineJournalRecord[]; more: boolean; now: number; error?: string; why?: string; fill: { records: number; max: number; peak: number; refused: number } } {
-    const out = journal.drain(home, { kinds: Array.isArray(kinds) ? kinds.filter((k) => typeof k === 'string') : null, batch: DRAIN_BATCH })
+  function drain(home: string, kinds?: string[] | null, after?: number): { records: OfflineJournalRecord[]; more: boolean; now: number; error?: string; why?: string; fill: { records: number; max: number; peak: number; refused: number } } {
+    const out = journal.drain(home, { kinds: Array.isArray(kinds) ? kinds.filter((k) => typeof k === 'string') : null, batch: DRAIN_BATCH, ...(after !== undefined && after > 0 ? { after } : {}) })
     // The server may notice a row it just imported; this host stays quiet on it
     // meanwhile, or the asker could hear twice.
     for (const r of out.records) if (r.kind === 'row') handingOver.set((r as unknown as { row: OfflineRequestRow }).row.id, deps.now())
@@ -1662,7 +1678,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   const leaderOffsets = new Map<string, number>()
   /** That clock itself at the last ack: what a replica that hears of the ack later compares a copy round with (overlay.ts). */
   const leaderAckAt = new Map<string, number>()
-  function ack(home: string, req: number | { seqs?: unknown; upTo?: unknown; leaderNow?: unknown }): { remaining: number; ignored?: number[]; error?: string } {
+  function ack(home: string, req: number | { seqs?: unknown; upTo?: unknown; leaderNow?: unknown; waits?: unknown }): { remaining: number; ignored?: number[]; error?: string } {
     const asked = typeof req === 'number' ? { upTo: req } : (req ?? {})
     if (typeof asked.upTo !== 'number' && !Array.isArray(asked.seqs)) return { remaining: recordsOf(home).length }
     const leaderNow = (asked as { leaderNow?: unknown }).leaderNow
@@ -1679,6 +1695,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const handed = new Set<string>()
     for (const x of r.acked) if (x.kind === 'row') handed.add((x as unknown as { row: OfflineRequestRow }).row.id)
     for (const x of r.acked) heldClosesTaken.get(home)?.delete(x.seq)
+    const waits = (asked as { waits?: unknown }).waits
+    if (Array.isArray(waits)) {
+      const named = new Set(waits)
+      leftWaiting.set(home, new Map(recordsOf(home).filter((x) => named.has(x.seq)).map((x) => [x.seq, String((x as { opId?: unknown }).opId ?? '')])))
+    } else for (const x of r.acked) leftWaiting.get(home)?.delete(x.seq)
     // A row whose latest state the server took is the server's now; a later
     // record for it (written during the handover) keeps it here one more round.
     const stillOwed = new Set(recordsOf(home).filter((x) => x.kind === 'row').map((x) => (x as { row: OfflineRequestRow }).row.id))

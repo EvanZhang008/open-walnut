@@ -60,7 +60,7 @@ describe('follower gateway daemon wiring', () => {
     expect(src).toMatch(/holdForLeader: (\(call, about\) => \(ownAnswersOff\(call\.home\) \? null : |function \(call, about\) \{ return )offlineHost\.holdWrite\(call\.home, call\.callerSid, call\.capability, call\.payload, undefined, holdOptionsOf\(about\)\)/)
     // A session's call while the leader still takes this host's journal goes to the follower too, and
     // so does an outside caller's read (D2: never answered from the copy while a follower answers).
-    expect(src).toContain('const followers = !!home && (!target || offlineHost.pendingHandover(home)) && (!external || readable) && !plan.ownServerAsked')
+    expect(src).toContain('const followers = !!home && (!target || offlineHost.pendingHandover(home, callerSid)) && (!external || readable) && !plan.ownServerAsked')
     // The daemon's own away answer is counted once per call, a call that waited and came again included.
     expect(src.match(/followerGateway\.noteOwnOffline\(/g)).toHaveLength(1)
     // (the plan a waiting call goes again with: its own, or the one an identify wait moved, `p`)
