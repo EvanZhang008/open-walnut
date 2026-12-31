@@ -98,7 +98,23 @@ for (const look of ['today', 'lighter'] as const) for (const [width, height] of 
     await expect(lower).not.toHaveAttribute('data-not-on-screen')
     await stands('in his sight')
     await shot('3-below')
-    if (act === 'Reply') return
+    if (act === 'Reply') {
+      // Read again minutes later: a row its record gives no time takes the time of the read, so its answer is told by the row's own id.
+      await page.route(/\/api\/sessions\/[^/]+\/history/, async (r) => {
+        const res = await r.fetch(), body = await res.json().catch(() => null) as { messages?: Array<{ timestamp?: string }> } | null
+        for (const m of body?.messages ?? []) if (m.timestamp) m.timestamp = new Date(Date.parse(m.timestamp) + 5 * 60_000).toISOString()
+        await (body ? r.fulfill({ response: res, json: body }) : r.fulfill({ response: res }))
+      })
+      await page.reload()
+      await expect(upper).toBeVisible({ timeout: 60_000 })
+      await expect(keyOf(lower)).toHaveCount(1, { timeout: 60_000 })
+      await expect(upper, 'after a reload: what he replied on').toHaveAttribute('data-ack-stay-box', '')
+      await expect(upper).toContainText('Replied')
+      await expect(upper).not.toContainText('Not on the card')
+      await expect(lower, 'after a reload: the one below').not.toHaveAttribute('data-ack-stay-box')
+      await shot('4-loaded-again')
+      return
+    }
     // It has been before him now: his next click reads the chat, and its own key reads it.
     await keyOf(lower).click()
     await expect(lower).toHaveAttribute('data-ack-stay-box', '')
