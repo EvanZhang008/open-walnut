@@ -44,10 +44,25 @@ export function clusterHelp(b: PodsOverview['backends'][number]): string {
   return b.error ?? (b.opens ? 'New coding tasks on the repositories you chose run here, one pod each.' : 'This cluster opens no new pod; the ones it has go on.');
 }
 
-/** The month over every cluster, and whose limits these are. Pure. */
-export function monthWords(m: NonNullable<PodsOverview['month']>, tests?: PodsOverview['tests']): string {
-  const part = tests || m.tests_usd ? ` Coding tasks: ${usd(Math.max(0, m.usd - m.tests_usd))} of ${usd(m.tasks_stop_usd)}. Pods that run tests: ${usd(m.tests_usd)} of ${usd(m.tests_stop_usd)}.` : ` Coding tasks may use ${usd(m.tasks_stop_usd)} of it.`;
-  return `${usd(m.usd)} of ${usd(m.stop_usd)} (estimate).${part} Past its amount no new pod opens; the ones there go on, and those that run tests are not woken. These amounts and the number awake are limits of this Walnut, not of the clusters: change the three amounts under pods in config.yaml, and the most awake in each controller's config.json.`;
+export interface MonthRow { id: string; label: string; spent: string; help: string; setting: string }
+
+/** The month over every cluster, then each kind of pod with an amount of its own: what happens there, and the setting that moves it. Pure. */
+export function monthRows(m: NonNullable<PodsOverview['month']>, tests?: PodsOverview['tests']): MonthRow[] {
+  const spent = (n: number, stop: number) => `${usd(n)} of ${usd(stop)}`;
+  const hasTests = !!tests || m.tests_usd > 0;
+  const rows: MonthRow[] = [{
+    id: 'all', label: 'All pods this month', spent: `${spent(m.usd, m.stop_usd)} (estimate)`, setting: 'pods.month_stop_usd',
+    help: 'Walnut\'s own limit, not the clusters\': at it no new pod opens. The most awake is in each controller\'s config.json.',
+  }];
+  if (hasTests || m.tasks_stop_usd !== m.stop_usd) rows.push({
+    id: 'tasks', label: 'Coding tasks', spent: spent(Math.max(0, m.usd - m.tests_usd), m.tasks_stop_usd), setting: 'pods.tasks_month_stop_usd',
+    help: 'At this amount no new pod opens for a task; the ones there go on.',
+  });
+  if (hasTests) rows.push({
+    id: 'tests', label: 'Pods that run tests', spent: spent(m.tests_usd, m.tests_stop_usd), setting: 'pods.tests_month_stop_usd',
+    help: 'At this amount none opens or wakes for a test; a running test goes on.',
+  });
+  return rows;
 }
 
 /** What a pod keeps, costs and when it goes, in one line. Pure. */
@@ -80,10 +95,15 @@ export function PodClusterRows() {
       <PodLines rows={data.pods.filter((p) => p.backend === b.id)} onChanged={load} />
     </SettingsDisclosure>
   ))}
-    {data.month && <div className="settings-row" data-testid="pods-month"><span className="settings-row-copy">
-      <span className="settings-row-label">All pods this month</span>
-      <span className="settings-row-help">{monthWords(data.month, data.tests)}</span>
-    </span></div>}
+    {data.month && monthRows(data.month, data.tests).map((r) => (
+      <div key={r.id} className={r.id === 'all' ? 'settings-row' : 'settings-row settings-row-indent'} data-testid={`pods-month-${r.id}`}>
+        <span className="settings-row-copy">
+          <span className="settings-row-label">{r.label}</span>
+          <span className="settings-row-help">{r.help} Change the amount in config.yaml: <code>{r.setting}</code></span>
+        </span>
+        <span className="settings-row-actions"><span className="settings-row-value">{r.spent}</span></span>
+      </div>
+    ))}
   </>;
 }
 

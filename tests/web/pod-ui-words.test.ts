@@ -7,7 +7,7 @@ import { pickDraftPod, placeNamesMachine, podLaunchOf, podOf, podOptionLine, res
 import { withPodTabs, type HostTab } from '../../web/src/components/sessions/path-selector/host-tabs'
 import { podStaysWords } from '../../web/src/components/pods/PodStaysLine'
 import { podWakingWords } from '../../web/src/components/pods/PodWakingLine'
-import { clusterHelp, clusterSummary, monthWords, podFacts } from '../../web/src/components/settings/sections/PodClusterRows'
+import { clusterHelp, clusterSummary, monthRows, podFacts } from '../../web/src/components/settings/sections/PodClusterRows'
 import { startQueueWords } from '../../web/src/utils/start-queue-words'
 import { hostDisplayLabel } from '../../web/src/utils/host-display-label'
 import { waitingStartColumnOf } from '../../web/src/components/workspaces/preparing-columns'
@@ -82,9 +82,12 @@ describe('words', () => {
     expect(clusterSummary({ id: 'east', label: 'k8s cluster', opens: true, status })).toBe('3 of 10 pods awake, $41 this month (estimate)')
     expect(clusterSummary({ id: 'east', label: 'k8s cluster', opens: true, error: 'not connected' })).toBe('Cannot be read')
     const month = { month: '2030-01', usd: 1000, tests_usd: 600, stop_usd: 5000, tasks_stop_usd: 2000, tests_stop_usd: 3000, tell_usd: 1500 }
-    expect(monthWords(month)).toContain('$1,000 of $5,000 (estimate). Coding tasks: $400 of $2,000. Pods that run tests: $600 of $3,000. Past its amount no new pod opens')
-    expect(monthWords(month)).toContain('are limits of this Walnut, not of the clusters')
-    expect(monthWords({ ...month, tests_usd: 0 })).toContain('Coding tasks may use $2,000 of it.')
+    const lines = (m: typeof month) => monthRows(m).map((r) => `${r.label}: ${r.spent}, ${r.setting}`)
+    expect(lines(month)).toEqual(['All pods this month: $1,000 of $5,000 (estimate), pods.month_stop_usd', 'Coding tasks: $400 of $2,000, pods.tasks_month_stop_usd', 'Pods that run tests: $600 of $3,000, pods.tests_month_stop_usd'])
+    expect(monthRows(month)[0].help).toContain('Walnut\'s own limit, not the clusters\'')
+    // Nothing runs tests: a task may use the whole, or the amount set for tasks.
+    expect(lines({ ...month, tests_usd: 0, tasks_stop_usd: 5000 })).toHaveLength(1)
+    expect(lines({ ...month, tests_usd: 0 })).toHaveLength(2)
     expect(podFacts({ name: 'pod-a', backend: 'east', state: 'asleep', kept_gb: 40, month_usd: 1.5, delete_at: '2026-12-30T00:00:00Z' }, () => 'Dec 30')).toBe('40 GB disk, $1.50 this month, Goes Dec 30')
     expect(podFacts({ name: 'pod-a', backend: 'east', state: 'asleep', delete_at: 'x', kept_reason: 'marina has 1 uncommitted change.' }, () => '')).toBe('Kept: marina has 1 uncommitted change')
   })
