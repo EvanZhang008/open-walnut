@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { log } from '../../../src/logging/index.js'
 
 vi.mock('../../../src/constants.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/constants.js')>()), ...createMockConstants('walnut-apply-session-act'),
@@ -214,6 +215,7 @@ describe('a change of a queued message is never given up', () => {
   it.each([['queue-remove', {}, []], ['queue-edit', { text: 'New words' }, ['New words']]] as const)('%s of a row that stays in a delivery past every try: the old words never go, and the record behind it is taken at once', async (name, more, sent) => {
     _setHandoverBackoffForTesting([20, 20, 20])
     const again = vi.spyOn(sessionRunner, 'sendHeldAgain').mockImplementation(() => {})
+    const aside = vi.spyOn(log.session, 'error')
     await put('qm-mobile-1', 'Old words')
     const taken = await markProcessing(S)
     const h = heldJournal(act(1, { act: name, rowId: 'qm-mobile-1', ...more }), act(2, { act: 'interrupt', sid: OTHER }))
@@ -221,10 +223,14 @@ describe('a change of a queued message is never given up', () => {
     await runOfflineHandover(h.conn)
     expect(h.acked).toEqual([2])
     expect(again).not.toHaveBeenCalled()
+    // Past every try the delivery still has the old words: the record stays, and with it the host's hold on them.
+    await vi.waitFor(() => expect(aside.mock.calls.length).toBeGreaterThan(0), { timeout: 40_000, interval: 50 })
+    expect(h.acked).toEqual([2])
+    expect((await rows())[0]).toMatchObject(['qm-mobile-1', 'Old words', 'processing'])
+    // The host refuses that delivery: the row comes back, and the change is made on it.
+    await revertToPending(taken)
     await vi.waitFor(() => expect(h.journal).toEqual([]), { timeout: 40_000, interval: 50 })
     expect(again).toHaveBeenCalledWith(S)
-    // The delivery that had it fails now: nothing of the old message comes back.
-    await revertToPending(taken)
     expect((await markProcessing(S)).map((m) => m.message)).toEqual(sent)
     expect(await letterSubjects()).toEqual([])
   }, 60_000)

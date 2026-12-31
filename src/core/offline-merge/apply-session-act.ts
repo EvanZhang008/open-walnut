@@ -12,7 +12,9 @@
  * Until the host hears that a record was taken it writes nothing of this Mac's into that session, so
  * the old words cannot pass this. So a change of a queued message is never given up: while its row is
  * in a delivery, or the queue cannot be written, the record waits apart (WaitsApart untilDone), and past
- * its tries the row is set aside, out of the runner's hands, where the next try makes the change.
+ * its tries a row at rest is set aside, out of the runner's hands, where the next try makes the change.
+ * A row in a delivery is left there however long that takes (a big attachment's upload): the runner holds
+ * its old words and does not read the row again, so only the host's hold, which ends with this record, stops them.
  * Idempotent by the act's id and the row. Logs name ids only.
  */
 import { log } from '../../logging/index.js';
@@ -69,7 +71,7 @@ async function onQueue(sid: string, messageId: string, make: () => Promise<boole
 
 async function setAside(sid: string, messageId: string): Promise<void> {
   const { getQueue, parkIfQueued } = await import('../session-message-queue.js');
-  await parkIfQueued((await getQueue(sid)).filter((m) => m.id === messageId), CHANGE_WAITS_REASON);
+  await parkIfQueued((await getQueue(sid)).filter((m) => m.id === messageId && m.status !== 'processing'), CHANGE_WAITS_REASON);
 }
 
 /** The task's session changed and took the message along: this change does not reach it there. */
