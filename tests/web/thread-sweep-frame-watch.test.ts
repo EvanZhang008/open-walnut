@@ -54,14 +54,17 @@ describe('the sweep reads what its keys do again when a mark that held a key bac
 })
 
 describe('the line that says "Enter Acknowledge" has its room from the landing on', () => {
-  const landOn = (body: string, light = false) => {
+  const drawn = (body: string, { light = false, grey = false } = {}) => {
     const frame = dom.document.createElement('li') as unknown as HTMLElement
     frame.className = light ? 'org-thread thread-light' : 'org-thread'
+    if (grey) frame.setAttribute('data-ack-stay', '')
     frame.innerHTML = body
     dom.document.body.appendChild(frame as never)
     markSweepFrame(frame)
-    return { at: frame.getAttribute(SWEEP_AT), room: frame.getAttribute(ROOM) }
+    return frame
   }
+  const says = (frame: HTMLElement) => ({ at: frame.getAttribute(SWEEP_AT), room: frame.getAttribute(ROOM) })
+  const landOn = (body: string, light = false) => says(drawn(body, { light }))
   const SEVERAL = `<div class="org-thread-box" ${KEY_WAITS}>${`<div class="org-request-response" ${UNSEEN}><button data-testid="org-response-ack">Acknowledge</button></div>`.repeat(2)}</div>`
   const unseen = (body: string) => body.replace(' class="', ` ${UNSEEN} class="`)
 
@@ -72,6 +75,21 @@ describe('the line that says "Enter Acknowledge" has its room from the landing o
   it('on a Request whose one key for several answers is not drawn until they have been on the screen', () => {
     expect(landOn(SEVERAL)).toEqual({ at: '', room: 'ack' })
     expect(landOn(SEVERAL.replace(` ${KEY_WAITS}`, ''))).toEqual({ at: '', room: null })
+  })
+  it('also where that mark comes to a Request with nothing else changed on the card', async () => {
+    const frame = drawn(SEVERAL.replace(` ${KEY_WAITS}`, ''))
+    const stop = watchSweepFrame(frame, () => markSweepFrame(frame))
+    frame.querySelector('.org-thread-box')!.setAttribute(KEY_WAITS, '')
+    await told()
+    expect(says(frame)).toEqual({ at: '', room: 'ack' })
+    stop()
+  })
+  it.each([
+    ['whose key is drawn', unseen(BOX)],
+    ['whose key waits', SEVERAL],
+  ])('and none for a Request %s once the card, or the Request alone, is greyed', (_name, body) => {
+    expect(says(drawn(body, { grey: true })), 'the card').toEqual({ at: '', room: null })
+    expect(landOn(body.replace(' class="org-thread-box"', ' data-ack-stay-box="" class="org-thread-box"')), 'the Request').toEqual({ at: '', room: null })
   })
   it.each([
     ['has no Acknowledge', '<div class="org-thread-box"><button data-testid="org-thread-reply">Reply</button></div>', false],

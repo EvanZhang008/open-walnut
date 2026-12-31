@@ -118,7 +118,7 @@ export function markSweepFrame(frame: HTMLElement): void {
   // One line's room at most, and once given never taken while he may be looking: a key that went leaves it empty. A key that waits only
   // for its answers to have been on his screen, drawn already or not (KEY_WAITS), has it from here on, so its line comes with nothing
   // moved; the lighter card draws no such line.
-  const waits = !frame.classList.contains(LIGHT_CARD) && (boxKeysOf(frame).length > 0 || !!frame.querySelector(`[${KEY_WAITS}]`));
+  const waits = !frame.classList.contains(LIGHT_CARD) && (boxKeysOf(frame).length > 0 || [...frame.querySelectorAll<HTMLElement>(`[${KEY_WAITS}]`)].some(shownKey));
   const room = keys || (waits ? 'ack' : '');
   if (room && frame.getAttribute(SWEEP_ROOM) !== room) frame.setAttribute(SWEEP_ROOM, room);
   const last = keys === 'pick' ? pickKeys(options.length)?.last ?? null : null;
@@ -130,14 +130,15 @@ export function markSweepFrame(frame: HTMLElement): void {
 
 /**
  * Calls `changed` when the card's children or words change, or one of the marks below; answers what ends it. Those marks hold a key
- * back or move the keys to another answer, and can come and go with nothing else changed on the card. Not every mark that
- * `markSweepFrame` reads is among them: a greyed box's and an answered decision's usually come with other children. An answer that comes into
- * the view as the jump lands loses its mark after the frame was marked, so its key is looked for again.
+ * back, say that one is still to be drawn, or move the keys to another answer, and are looked at whether or not anything else changed on
+ * the card with them. Of the marks `markSweepFrame` reads, a greyed box's and an answered decision's are not among them: those usually
+ * come with other children. An answer that comes into the view as the jump lands loses its mark after the frame was marked, so its key
+ * is looked for again.
  */
 export function watchSweepFrame(frame: HTMLElement, changed: () => void): () => void {
   if (typeof MutationObserver === 'undefined') return () => {};
   const mo = new MutationObserver(changed);
-  mo.observe(frame, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'aria-disabled', 'data-live-room', LIGHT_HERE, UNSEEN, UNOPENED] });
+  mo.observe(frame, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'aria-disabled', 'data-live-room', LIGHT_HERE, UNSEEN, UNOPENED, KEY_WAITS] });
   return () => mo.disconnect();
 }
 
@@ -177,8 +178,8 @@ export function sweepFoldedShowOf(root: Element, id: string): HTMLButtonElement 
 export const pressable = (b: HTMLButtonElement): boolean => !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !b.hasAttribute('data-live-room');
 const keysOf = (frame: Element, testId: string): HTMLButtonElement[] => [...frame.querySelectorAll<HTMLButtonElement>(`button[data-testid="${testId}"]`)].filter(pressable);
 
-/** A key the card still shows: never one a greyed box or a greyed card keeps hidden in its room (thread-ack-stay.css). */
-export const shownKey = (b: HTMLButtonElement): boolean => {
+/** A key the card still shows, or a Request whose key is still to be drawn (KEY_WAITS): never one a greyed box or a greyed card keeps hidden in its room (thread-ack-stay.css). */
+export const shownKey = (b: HTMLElement): boolean => {
   if (b.closest('[data-ack-stay-box], .org-thread[data-ack-stay]')) return false;
   const view = b.ownerDocument.defaultView;
   return !view?.getComputedStyle || view.getComputedStyle(b).visibility !== 'hidden';

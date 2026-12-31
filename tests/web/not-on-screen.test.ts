@@ -92,7 +92,7 @@ const { createRoot } = await import('../../web/node_modules/react-dom/client.js'
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { heardOn } = await import('../../web/src/components/org/thread-drawn-now')
-const { SIGHT, newsUnseen, onScreen } = await import('../../web/src/components/org/had-on-screen')
+const { KEY_WAITS, SIGHT, newsUnseen, onScreen } = await import('../../web/src/components/org/had-on-screen')
 const { hadTo } = await import('../../web/src/components/org/words-begun')
 SIGHT.ms = 4
 const { LongAnswersOf, useLongAnswers } = await import('../../web/src/components/org/long-answer')
@@ -280,6 +280,19 @@ it('the key reads and counts the two he had on his screen, and its Undo stands w
   expect(await unread()).toEqual([QUINCE])
   expect(said(answer(QUINCE))).toContain('Needs you')
   expect(said(answer(PEAR)) + said(answer(PLUM))).toContain('Undo')
+})
+
+it('a Request says that its key for several waits for his sight, for as long as that alone keeps it away', async () => {
+  const waits = () => [...host.querySelectorAll(`[${KEY_WAITS}]`)].map((el) => (el as HTMLElement).dataset.n)
+  await put([ask(1, [reply(1, PEAR, 20), reply(2, PLUM, 19)]), ask(2, [reply(3, QUINCE, 18)])])
+  await draw()
+  expect(waits(), 'none of its two seen; the one with a single answer has that answer\'s own key').toEqual(['1'])
+  await scrollTo(PEAR)
+  expect([waits(), all().map(said)], 'one of the two seen').toEqual([['1'], []])
+  await scrollTo(PLUM)
+  expect([waits(), all().map(said)], 'both seen: the key is there, and the mark is gone').toEqual([[], ['Acknowledge all 2']])
+  await press(all()[0])
+  expect([waits(), await unread()], 'both read').toEqual([[], [QUINCE]])
 })
 
 it('one that stood under the view as the card was drawn is no news, and is left out as well', async () => {
