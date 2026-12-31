@@ -11,7 +11,8 @@
  * the wake, for about a minute. So freeing a few GiB more before the sleep does not help: under
  * about the size of the memory plus the swap it is all taken. Space already taken by a file is not.
  *
- * What it does: at MAKE_PCT or less, not charging, it takes up to PIECES files of 1 GiB (space
+ * What it does: at MAKE_PCT or less, on battery or on a charger too weak for the load (battery.ts
+ * runsOut: macOS may say "charging" all the way down to the sleep), it takes up to PIECES files of 1 GiB (space
  * only, nothing is written: F_PREALLOCATE), always leaving leaveBytes(), far over what the image
  * needs at least (7 GB that day, on 48 GB of memory; both limits grow with the memory, as that need
  * does): an image that does not fit would lose what was open. It gives them back when
@@ -19,7 +20,7 @@
  *     since free space was last seen over it counts: the Mac may wake for a moment while the battery
  *     runs out, and that wake must not give the room to the image that comes after it;
  *   - free space is under it with no hibernation under way: something here needs the room;
- *   - the Mac charges, or the charge is over CLEAR_PCT, or the experiment is off;
+ *   - a charger strong enough charges it, or the charge is over CLEAR_PCT, or the experiment is off;
  *   - the server stops (a restart takes them again): nothing is left behind by an uninstall.
  * While the image grows and no wake was seen, the Mac is going to sleep: they stay.
  *
@@ -40,14 +41,14 @@ import path from 'node:path';
 import { log } from '../logging/index.js';
 import { localProductionLogDir } from '../lib/daemon-dir.js';
 import { lastWokeAt } from '../lib/sleep-ledger.js';
-import type { BatteryReading } from './battery.js';
+import { runsOut, type ChargerReading } from './battery.js';
 
 const GiB = 1024 ** 3;
 
 export const PIECE_BYTES = 1 * GiB;
 export const PIECES = 8;
-/** The charge at which the room is taken: about 13 minutes before the sleep on 2026-12-30. */
-export const MAKE_PCT = 8;
+/** The charge at which the room is taken: 5 to 15 minutes before the sleep on battery. */
+export const MAKE_PCT = 9;
 export const CLEAR_PCT = 12;
 /** Free space left whatever it takes, so the image always fits: 20 GiB on 48 GiB of memory. */
 export const leaveBytes = (memory: number): number => Math.max(20 * GiB, (memory * 5) / 12);
@@ -64,7 +65,7 @@ export interface ReserveInput {
   enabled: boolean;
   /** Pieces held now. */
   held: number;
-  battery: BatteryReading | null;
+  battery: ChargerReading | null;
   /** Free bytes, as statfs reads them. */
   free: number;
   /** The machine's memory, bytes. */
@@ -83,7 +84,7 @@ export type ReserveStep = { do: 'nothing' } | { do: 'take'; pieces: number } | {
 
 /** What to do now. Pure, for tests. */
 export function reserveStep(i: ReserveInput): ReserveStep {
-  const charging = i.battery !== null && i.battery.onAc && i.battery.charging === true;
+  const charging = i.battery !== null && !runsOut(i.battery);
   const low = i.free < releaseFreeBytes(i.memory);
   if (i.held > 0) {
     if (!i.enabled) return { do: 'release', why: 'off' };
@@ -109,7 +110,7 @@ export interface ReserveFiles {
 
 export interface ReserveDeps {
   files: ReserveFiles;
-  battery(): Promise<BatteryReading | null>;
+  battery(): Promise<ChargerReading | null>;
   enabled(): Promise<boolean>;
   free(): Promise<number | null>;
   memory: number;
@@ -137,12 +138,12 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
   let held: string[] | null = null;
   let ampleAt = now();
   let releasedAt: number | null = null;
-  let reading: BatteryReading | null = null;
+  let reading: ChargerReading | null = null;
   let readAt = -Infinity;
   let busy: Promise<void> | null = null;
   let stopped = false;
 
-  const battery = async (): Promise<BatteryReading | null> => {
+  const battery = async (): Promise<ChargerReading | null> => {
     const every = reading !== null && reading.pct > 2 * CLEAR_PCT ? BATTERY_EVERY_HIGH_MS : BATTERY_EVERY_MS;
     // Clock set back or slept through: the wall clock says when the reading is old either way.
     if (Math.abs(now() - readAt) < every) return reading;
@@ -177,7 +178,7 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
       }
     }
     held = await deps.files.list();
-    log.web.info('wake room: taken, so a sleep on an empty battery leaves space for the wake', { pieces: held.length, asked: pieces, pct: reading?.pct });
+    log.web.info('wake room: taken, so a sleep on an empty battery leaves space for the wake', { pieces: held.length, asked: pieces, pct: reading?.pct, chargerW: reading?.chargerW });
   };
 
   const judge = async (l: WatermarkLook): Promise<void> => {
@@ -285,13 +286,13 @@ export async function startWakeReserve(): Promise<WakeReserve | null> {
   if (process.platform !== 'darwin') return null;
   if (!(await (await import('./search/semantic-default.js')).isRealInstall())) return null;
   const dir = roomDir();
-  const [{ readBattery }, { execFile }, { promisify }, { freeBytesAt }] = await Promise.all([
+  const [{ readBatteryAndCharger }, { execFile }, { promisify }, { freeBytesAt }] = await Promise.all([
     import('./battery.js'), import('../lib/spawn-off-thread.js'), import('node:util'), import('./disk-reserve.js'),
   ]);
   const execFileAsync = promisify(execFile);
   return createWakeReserve({
     files: reserveFilesIn(dir, (program, args) => execFileAsync(program, args, { timeout: 60_000 })),
-    battery: () => readBattery(),
+    battery: () => readBatteryAndCharger(),
     free: () => freeBytesAt(path.dirname(dir)),
     memory: os.totalmem(),
     enabled: async () => {

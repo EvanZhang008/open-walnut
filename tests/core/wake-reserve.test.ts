@@ -17,7 +17,7 @@ import {
 import { MinuteCollector } from '../../src/core/health-monitor/collect.js';
 import { BUILTIN_ALARMS } from '../../src/core/health-monitor/alarms.js';
 import { localDiskLow, localUnderFreeTarget } from '../../src/core/task-dir-sweep.js';
-import type { BatteryReading } from '../../src/core/battery.js';
+import { readBatteryAndCharger, type ChargerReading } from '../../src/core/battery.js';
 import {
   CRITICAL_MIN_AVAIL_BYTES, isDiskWriteBlocked, resetDiskWatermarkForTest, startDiskWatermarkMonitor,
   _setHibernationImageReaderForTest, _setStatfsForTest,
@@ -28,7 +28,7 @@ const GiB = 1024 ** 3;
 const MEMORY = 48 * GiB;
 const LEAVE_BYTES = leaveBytes(MEMORY);
 const RELEASE_FREE_BYTES = releaseFreeBytes(MEMORY);
-const batt = (pct: number, onAc = false, charging: boolean | null = false): BatteryReading => ({ pct, onAc, remainingMin: null, charging });
+const batt = (pct: number, onAc = false, charging: boolean | null = false, chargerW: number | null = null): ChargerReading => ({ pct, onAc, remainingMin: null, charging, chargerW });
 const base: ReserveInput = { enabled: true, held: 0, battery: batt(8), free: 31 * GiB, memory: MEMORY, imageOut: false, hibernates: true, wokeSince: false, sinceRelease: null };
 const step = (o: Partial<ReserveInput>) => reserveStep({ ...base, ...o });
 
@@ -65,6 +65,33 @@ describe('when the room is taken', () => {
   });
 });
 
+describe('a charger too weak for the load, while macOS says "charging"', () => {
+  const pmset = (pct: number) => `Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t${pct}%; charging; 20:00 remaining present: true\n`;
+  const io = (w: number) => `      "AdapterDetails" = {"Description"="pd charger","Watts"=${w}}\n      "IsCharging" = Yes\n`;
+  const read = (pct: number, charger: string | null) => readBatteryAndCharger(async (cmd) => cmd.endsWith('pmset') ? { ok: true, stdout: pmset(pct) } : { ok: charger !== null, stdout: charger ?? '' });
+
+  it('takes the room, and keeps it', async () => {
+    const battery = await read(6, io(18));
+    expect(battery).toMatchObject({ pct: 6, onAc: true, charging: true, chargerW: 18 });
+    expect(step({ battery, free: 22.9 * GiB })).toEqual({ do: 'take', pieces: 2 });
+    expect(step({ battery, held: PIECES, free: 23 * GiB }).do).toBe('nothing');
+  });
+  it('a strong charger, or one that says no watts, gives it back', async () => {
+    for (const c of [io(96), '      "IsCharging" = Yes\n']) {
+      expect(step({ battery: await read(6, c) }).do).toBe('nothing');
+      expect(step({ battery: await read(6, c), held: PIECES, free: 23 * GiB }).do).toBe('release');
+    }
+  });
+  it('a charger that could not be read changes nothing', async () => {
+    const battery = await read(6, null);
+    expect(battery).toBeNull();
+    expect(step({ battery, held: PIECES, free: 23 * GiB }).do).toBe('nothing');
+  });
+  it('back at 12% it goes back on any charger', async () => {
+    expect(step({ battery: await read(CLEAR_PCT, io(18)), held: PIECES, free: 23 * GiB }).do).toBe('release');
+  });
+});
+
 describe('when it is given back', () => {
   const held = { held: PIECES };
   it('at the wake that finds the disk full, whatever the battery says', () => {
@@ -93,7 +120,7 @@ class FakeMac {
   swapped = 0;
   pieces: string[] = [];
   otherUse: number;
-  battery: BatteryReading | null = batt(8);
+  battery: ChargerReading | null = batt(8);
   enabled = true;
   batteryReads = 0;
   failTake = false;
