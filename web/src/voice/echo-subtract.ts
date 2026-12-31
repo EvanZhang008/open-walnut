@@ -323,7 +323,7 @@ export class EchoSubtractor {
    */
   process(ref: Float32Array, mic: Float32Array, left: Float32Array, echo: Float32Array): void {
     const { taps, w, hist, size, fed } = this;
-    this.before.heard(ref, mic, this.back === null ? null : w, this.at, this.usualRate);
+    this.before.took(ref, mic, this.back === null ? null : w, this.at, this.usualRate);
     for (let n = 0; n < mic.length; n++) {
       // The delay is looked for in the sounds as they are; the filter gets them pre-emphasised.
       // (Both read first: `left` may be the very array `mic` is.)

@@ -42,7 +42,7 @@ function heard(movedAt: number | null, filter?: (at: number) => Float32Array, si
   const before = new FiltersBefore(TAPS, 400, 0);
   // Up to a fifth of a second after the word, as a clip is cut.
   const end = Math.floor((wordAt + word.length + 3200) / BLOCK) * BLOCK;
-  for (let i = 0; i < end; i += BLOCK) before.heard(played.subarray(i, i + BLOCK), mic.subarray(i, i + BLOCK), (filter ?? ((at) => room(movedAt !== null && at >= movedAt ? 34 : 40)))(i), AT, 0);
+  for (let i = 0; i < end; i += BLOCK) before.took(played.subarray(i, i + BLOCK), mic.subarray(i, i + BLOCK), (filter ?? ((at) => room(movedAt !== null && at >= movedAt ? 34 : 40)))(i), AT, 0);
   const length = end - (wordAt - LEAD);
   return { before, word, length, tail: length - LEAD - WORD, at: (n: number) => n - (wordAt - LEAD) };
 }
@@ -156,7 +156,7 @@ describe('a clip\'s sound made again with the filter held still', () => {
   it('no filter kept from before the sound: nothing is made', () => {
     const before = new FiltersBefore(TAPS, 400, 0);
     const quiet = new Float32Array(BLOCK);
-    for (let i = 0; i < 20; i++) before.heard(quiet, quiet, null, AT, 0);
+    for (let i = 0; i < 20; i++) before.took(quiet, quiet, null, AT, 0);
     expect(before.left(new Float32Array(4000), 0, 800, 200, null, AT, 0)).toBeNull();
   });
 

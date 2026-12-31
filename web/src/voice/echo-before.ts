@@ -136,7 +136,7 @@ export class FiltersBefore {
    * One block of both sounds, before the subtraction goes over it. `w`: the filter as it is now (null: none,
    * nothing is taken out), `at` the delay it reads the played sound at and `rate` how fast that usually moves.
    */
-  heard(played: Float32Array, mic: Float32Array, w: Float32Array | null, at: number, rate: number): void {
+  took(played: Float32Array, mic: Float32Array, w: Float32Array | null, at: number, rate: number): void {
     if (w !== null && this.heardOf - this.keptAt >= KEEP_EVERY) {
       this.keptAt = this.heardOf;
       const one = this.kept[this.next]!;
