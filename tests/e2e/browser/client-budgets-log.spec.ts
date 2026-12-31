@@ -15,6 +15,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { draftComposer, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { taskRowFromSearch } from './home-search-open'
 import { budgetLines, tabOf } from './client-budget-lines'
+import { idle } from './click-draws-page'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 
@@ -79,6 +80,13 @@ test('typing, Cmd+N, a chat opening, a send and a page switch reach the server l
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible({ timeout: 20_000 })
   await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+
+  // A click settles once the page draws 150 ms with no long frame, and the next click or leaving
+  // ends its measure without a settle time: on a slow machine each step above cut the one before it.
+  // So one more click, on the page at rest, given its time to settle.
+  await idle(page)
+  await page.locator('body').click({ position: { x: 5, y: 5 } })
+  await idle(page)
 
   // Leaving the page: pagehide sends the window by beacon.
   await page.goto('about:blank')
