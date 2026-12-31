@@ -38,6 +38,7 @@ import { answerLetter, getLetter, sendLetter, setArchived } from '../../src/core
 import { getBoard, setBoardHtml } from '../../src/core/boards/board-store.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { deleteMessage, getQueue, markNextProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
+import type { AnswerTo } from '../../src/core/sessions/given-back.js'
 import { boxWire } from '../../src/core/org/box-ref.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
 
@@ -272,5 +273,65 @@ describe('an answer to a Board choice that he takes back before the task read it
     await vi.waitFor(async () => expect(await choice(w)).toBeUndefined(), SOON)
     await card(w, 'needs')
     expect((await close(w)).status).toBe(409)
+  })
+})
+
+describe('the words he took back, once he answers the same thing elsewhere', () => {
+  const HTML = '<html><body><walnut-choice id="edge" title="What edges the beds?" options="stone:Stone,wood:Wood"></walnut-choice></body></html>'
+  /** What his chat box is told those words had answered. */
+  const told = async (run: () => Promise<unknown>, row: string): Promise<{ to: AnswerTo[]; at: string }> => {
+    const said: Array<{ row: string; to: AnswerTo[]; at: string }> = [], name = `test-given-back-${row}`
+    bus.subscribe(name, (e) => { if (e.name === EventNames.SESSION_ANSWER_GIVEN_BACK && (e.data as { row: string }).row === row) said.push(e.data as never) }, { global: true })
+    try { await run(); await vi.waitFor(() => expect(said).not.toHaveLength(0), SOON) } finally { bus.unsubscribe(name) }
+    return { to: said.flatMap((x) => x.to), at: said[0]!.at }
+  }
+  /** Asked as his chat box asks it. */
+  const answered = async (w: Node, to: AnswerTo, since: string): Promise<boolean> => {
+    const r = await call('GET', `/api/sessions/${w.sid}/answered-since?${new URLSearchParams({ to: JSON.stringify(to), since }).toString()}`)
+    went(r)
+    return (JSON.parse(r.text) as { answered: boolean }).answered
+  }
+  interface Kind { ask(w: Node): Promise<{ to: AnswerTo; first(): Promise<unknown>; again(): Promise<unknown>; other(): Promise<unknown> }> }
+  const KINDS: Record<string, Kind> = {
+    letter: { ask: async (w) => {
+      const l = await letterOf(w, 'Approve the sloe order'), press = (actionId: string) => call('POST', `/api/v1/human-inbox/${l.id}/answer`, { actionId }).then(went)
+      await asking(w, l.id)
+      const beside = await letterOf(w, 'Approve the sloe crates')
+      return { to: { kind: 'letter', id: l.id }, first: () => press('a'), again: () => press('b'), other: () => call('POST', `/api/v1/human-inbox/${beside.id}/answer`, { actionId: 'a' }).then(went) }
+    } },
+    'Board choice': { ask: async (w) => {
+      await setBoardHtml(w.id, HTML, { by: `task:${w.id}` })
+      const pick = (option: string) => call('PUT', `/api/v1/tasks/${w.id}/board/choices/edge`, { option }).then(went)
+      return { to: { kind: 'choice', task: w.id, id: 'edge' }, first: () => pick('stone'), again: () => pick('wood'), other: () => send(w, 'The gate squeaks again.') }
+    } },
+    'question on a card': { ask: async (w) => {
+      went(await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: 'Which bed for the sloes?', ask_kind: 'single', ask_options: ['The north bed', 'The south bed'], user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes' }, w.sid))
+      const card = () => vi.waitFor(async () => { await allPasses(w); const t = (await cardsOf(w)).find((x) => x.ask === 'Which bed for the sloes?' && x.state === 'needs'); expect(t).toBeTruthy(); return t! }, SOON)
+      const says = async (text: string) => { const c = await card(); return send(w, text, { threadId: c.id, ...boxWire(keptQuestionOf(asAsked(c as never))?.box) }) }
+      return { to: { kind: 'ask', task: w.id, id: (await card()).askId! }, first: () => says('The north bed'), again: () => says('The south bed'), other: () => send(w, 'The gate squeaks again.') }
+    } },
+  }
+  it.each(Object.keys(KINDS).flatMap((kind) => (['Delete', 'Stop'] as const).map((way) => [kind, way] as const)))('a %s, by %s: his box is told what they had answered, and learns only of an answer he gives to that one after it', async (kind, way) => {
+    const w = await node('Sloe'), q = await KINDS[kind]!.ask(w)
+    await q.first()
+    const row = await queued(w), said = await told(() => takesBack(w, row, way), row)
+    expect(said.to).toContainEqual(q.to)
+    expect(await answered(w, q.to, said.at), 'the answer he took back is none').toBe(false)
+    await q.other()
+    expect(await answered(w, q.to, said.at), 'nor is what he says of another thing').toBe(false)
+    await q.again()
+    await vi.waitFor(async () => expect(await answered(w, q.to, said.at)).toBe(true), SOON)
+    expect(await answered(w, q.to, new Date(Date.now() + 60_000).toISOString()), 'and not of one given before').toBe(false)
+  })
+  it('a line he typed in the chat had answered nothing by name: his box is told of nothing, and the words stay his', async () => {
+    const w = await node('Rowan'), said: unknown[] = [], name = 'test-given-back-none'
+    bus.subscribe(name, (e) => { if (e.name === EventNames.SESSION_ANSWER_GIVEN_BACK) said.push(e.data) }, { global: true })
+    try { await send(w, 'The gate squeaks again.'); await takesBack(w, await queued(w), 'Stop'); await allPasses(w) } finally { bus.unsubscribe(name) }
+    expect(said).toEqual([])
+  })
+  it('what cannot be read is no answer, and a question that names nothing is refused', async () => {
+    const w = await node('Hazel'), since = new Date(Date.now() - 60_000).toISOString()
+    for (const to of [{ kind: 'letter', id: 'no-such-letter' }, { kind: 'ask', task: 'no-such-task', id: 'q-1' }, { kind: 'choice', task: 'no-such-task', id: 'edge' }] as const) expect(await answered(w, to, since)).toBe(false)
+    for (const q of [`to=&since=${since}`, 'to=%7B%22kind%22%3A%22letter%22%7D&since=x', `to=${encodeURIComponent('{"kind":"choice","id":"edge"}')}&since=${since}`]) expect((await call('GET', `/api/sessions/${w.sid}/answered-since?${q}`)).status).toBe(400)
   })
 })

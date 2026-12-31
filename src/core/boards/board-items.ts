@@ -449,9 +449,10 @@ function withoutRows(c: BoardChoice | undefined, rows: readonly string[]): Board
 
 /**
  * He took back what went as `rows` before the task read it: each choice of the Board of `taskId` one of them answered has the answer
- * before it that he did not take back too, or none, and then waits on him. The answers taken off, by choice.
+ * before it that he did not take back too, or none, and then waits on him. The answers taken off, by choice, with the rows they went as.
  */
-export async function takeBackChoices(taskId: string, rows: readonly string[]): Promise<Array<{ id: string; at: string }>> {
+export async function takeBackChoices(taskId: string, rows: readonly string[]): Promise<Array<{ id: string; at: string; rows: string[] }>> {
+  const rowsIn = (c: BoardChoice | undefined): string[] => (c ? [...(c.row && rows.includes(c.row) ? [c.row] : []), ...rowsIn(c.was)] : []);
   const went = (c: BoardChoice | undefined): boolean => !!c && ((!!c.row && rows.includes(c.row)) || went(c.was));
   const its = (b: BoardFile | null): Array<[string, BoardChoice]> => Object.entries(b?.choices ?? {}).filter(([, c]) => went(c));
   if (!its(await getBoard(taskId).catch(() => null)).length) return [];
@@ -464,7 +465,7 @@ export async function takeBackChoices(taskId: string, rows: readonly string[]): 
   });
   for (const [id] of back) emitChanged({ taskId, kind: 'choice', choice: id, version: next.version });
   // One he had answered again since: that answer stands, and only what it would go back to changed.
-  return back.filter(([, c]) => !!c.row && rows.includes(c.row)).map(([id, c]) => ({ id, at: c.text_at ?? c.at }));
+  return back.filter(([, c]) => !!c.row && rows.includes(c.row)).map(([id, c]) => ({ id, at: c.text_at ?? c.at, rows: rowsIn(c) }));
 }
 
 /**

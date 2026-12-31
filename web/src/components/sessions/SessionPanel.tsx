@@ -112,7 +112,8 @@ import { useOpenTask } from '@/hooks/useOpenTask';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { useSessionSend } from '@/hooks/useSessionSend';
-import { handedBackOf, type QueuedCancelledWire } from '@/hooks/handed-back';
+import { handedBackByRow, handedBackOf, type QueuedCancelledWire } from '@/hooks/handed-back';
+import { useGivenBack } from '@/hooks/useGivenBack';
 import type { ComposerAttachment } from '@/components/common/composer-attachments';
 import { useSlashCommands } from '@/hooks/useSlashCommands';
 import { useSessionHistory } from '@/hooks/useSessionHistory';
@@ -1662,6 +1663,15 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const [prefillNonce, setPrefillNonce] = useState(0);
   const [prefillMode, setPrefillMode] = useState<PrefillMode>('replace');
   const [attachmentsBack, setAttachmentsBack] = useState<readonly ComposerAttachment[] | undefined>(undefined);
+  const [attachmentsGone, setAttachmentsGone] = useState<readonly string[] | undefined>(undefined);
+  // An answer he took back and then gave elsewhere: its words leave the box they came back to.
+  const noteGivenBack = useGivenBack(sessionId, ({ text, files }) => {
+    if (files.length) setAttachmentsGone(files);
+    if (!text) return;
+    setPrefillText(text);
+    setPrefillMode('withdraw');
+    setPrefillNonce((n) => n + 1);
+  });
   const handleSelectCode = useCallback((filePath: string, line: number | undefined, code: string) => {
     // The Changed tab already hands a repo-relative path; the Files tab browses the
     // whole filesystem and hands an absolute one. Shorten against the session cwd so
@@ -1842,7 +1852,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   useEvent('session:queued-cancelled', (data) => {
     const d = data as QueuedCancelledWire;
     if (d.sessionId !== sessionId || !Array.isArray(d.messageIds)) return;
-    const back = handedBackOf(d, (id) => optimisticMsgs.find((m) => m.queueId === id));
+    const bubbleOf = (id: string) => optimisticMsgs.find((m) => m.queueId === id), back = handedBackOf(d, bubbleOf);
+    noteGivenBack(handedBackByRow(d, bubbleOf).map((r) => ({ row: r.row, text: r.text, files: r.attachments.map((a) => a.id) })));
     for (const id of d.messageIds) dismissFailed(id);
     log.info('session-panel', 'stop returned queued messages to the composer', { sessionId, messageIds: d.messageIds });
     if (back.attachments.length > 0) setAttachmentsBack((held) => [...(held ?? []), ...back.attachments]);
@@ -4928,6 +4939,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             prefillNonce={prefillNonce}
             prefillMode={prefillMode}
             attachmentsBack={attachmentsBack}
+            attachmentsGone={attachmentsGone}
             onToggleMode={toggleSessionMode}
             // Tree Mode, a question's page: the text box, the mic and send only;
             // the "+" menu, Bypass and the model are the main conversation's.

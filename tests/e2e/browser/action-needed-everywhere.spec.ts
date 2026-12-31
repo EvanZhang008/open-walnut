@@ -687,6 +687,70 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
   })
 }
 
+// A Stop gives him his unread answer back in the message box. Answered otherwise where it was asked, those words are what he
+// decided against, one press of Enter from being sent: they leave the box, and what he typed beside them stays.
+for (const [width, height] of [[1568, 980], [390, 844]] as const) {
+  test(`an answer he took back leaves the message box once he answers otherwise, ${width} wide: a letter and a question on a card, his own words beside it kept, a reload between`, async ({ page, request }) => {
+    test.setTimeout(480_000)
+    const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+    const THREADS = [...PROD, 'ask_threads', 'threads_leave_at_once', 'threads_time_view', 'threads_choice_reads_box', 'threads_requests', 'letters_as_threads']
+    const release = await holdServerFlags(request, walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(THREADS.map((k) => [k, true])) })
+    try {
+      const works = async (sid: string) => { const r = await request.post(`/api/v1/sessions/${sid}/messages`, { data: { text: 'slow:900000 Rake the path first.' } }); expect(r.status(), await r.text()).toBe(202) }
+      const shown = async (sid: string): Promise<Locator> => {
+        await page.setViewportSize({ width: 1568, height: 980 })
+        await seedColumns(page, [sid])
+        await loadHome(page)
+        await page.setViewportSize({ width, height })
+        return panelOf(page, sid)
+      }
+      await isolateUiPrefs(page)
+      await pinPageFlags(page, THREADS, [])
+      const task = await createTask(request, `Millet ${width} ${STAMP}`), sid = await startSession(request, task, `Millet ready ${width} ${STAMP}`)
+      await expect.poll(async () => (await (await request.get(`/api/tasks/${task}`)).json()).task?.phase, { timeout: 90_000 }).toBe('NEED_ACTION')
+      expect((await request.patch(`/api/tasks/${task}`, { data: { threads_on: true } })).ok()).toBe(true)
+      const sent = await request.post('/api/v1/human-inbox', { headers: { 'x-walnut-caller-sid': sid }, data: { subject: `Sign the millet order ${width} ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'Pick one. Both cost the same.', actions: [{ id: 'a', label: 'Sign it' }, { id: 'b', label: 'Not yet' }] } })
+      expect(sent.status(), await sent.text()).toBe(201)
+      const { id: letterId } = await sent.json() as { id: string }
+      const t = await refusedOver(request, `Millet beds ${width} ${STAMP}`, `Which bed for the millet ${width} ${STAMP}?`, ['The north bed', 'The south bed'], undefined, undefined, false)
+      expect((await request.patch(`/api/tasks/${t.task}`, { data: { threads_on: true } })).ok()).toBe(true)
+
+      for (const q of [
+        { how: 'letter', sid, picks: ['Sign it', 'Not yet'], elsewhere: () => request.post(`/api/v1/human-inbox/${letterId}/answer`, { data: { actionId: 'b' } }) },
+        { how: 'card', sid: t.sid, picks: ['The north bed', 'The south bed'], elsewhere: undefined },
+      ]) {
+        let pane = await shown(q.sid)
+        const options = () => pane.getByTestId('session-top').locator(ASKED_OPTIONS).locator('visible=true')
+        const input = () => pane.getByRole('textbox', { name: 'Send a message to this session' })
+        await expect(options()).toHaveText(q.picks, { timeout: 90_000 })
+        await works(q.sid)
+        await options().first().click()
+        await expect(options()).toHaveCount(0, { timeout: 60_000 })
+        await pane.locator('.chat-stop-btn-icon').first().click()
+        await expect(input()).toHaveValue(new RegExp(`${q.picks[0]}$`), { timeout: 30_000 })
+        const back = await input().inputValue()
+        await expect(options()).toHaveText(q.picks, { timeout: 60_000 })
+        await input().press('End')
+        for (let n = 0; n < 2; n++) await input().press('Shift+Enter')
+        await input().pressSequentially('And oil the hinge.')
+        await expect(input()).toHaveValue(`${back}\n\nAnd oil the hinge.`)
+        await page.screenshot({ path: test.info().outputPath(`given-back-${q.how}-${width}.png`) })
+        pane = await shown(q.sid)
+        await expect(input()).toHaveValue(`${back}\n\nAnd oil the hinge.`, { timeout: 60_000 })
+        await expect(options()).toHaveText(q.picks, { timeout: 60_000 })
+        // The phone's width: he answers the letter on another device, this page only open.
+        if (width < 600 && q.elsewhere) expect((await q.elsewhere()).ok()).toBe(true)
+        else await options().last().click()
+        await expect(input()).toHaveValue('And oil the hinge.', { timeout: 30_000 })
+        await page.screenshot({ path: test.info().outputPath(`given-back-${q.how}-answered-${width}.png`) })
+        // And so it stays, on a page loaded again.
+        pane = await shown(q.sid)
+        await expect(input()).toHaveValue('And oil the hinge.', { timeout: 60_000 })
+      }
+    } finally { await release(request) }
+  })
+}
+
 for (const alone of [true, false]) {
   test(`he writes in the chat, answers on the card and takes that answer back, ${alone ? 'the one thing left' : 'two other things left beside it'}: the card asks again, and the top counts it once`, async ({ page, request }) => {
     test.setTimeout(480_000)

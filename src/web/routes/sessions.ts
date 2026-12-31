@@ -3201,6 +3201,21 @@ sessionsRouter.get('/:sessionId/settings', async (req: Request, res: Response, n
   }
 })
 
+// GET /api/sessions/:sessionId/answered-since?to=<JSON AnswerTo>&since=<ISO>: whether he answered, after `since`, what words
+// back in this session's chat box had answered (core/sessions/given-back.ts). Reads records only; what it cannot read is `false`.
+sessionsRouter.get('/:sessionId/answered-since', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { answeredSince, answerToOf } = await import('../../core/sessions/given-back.js')
+    let raw: unknown
+    try { raw = JSON.parse(String(req.query.to ?? '')) } catch { raw = null }
+    const to = answerToOf(raw), since = Date.parse(String(req.query.since ?? ''))
+    if (!to || !Number.isFinite(since)) { res.status(400).json({ error: 'to and since are required' }); return }
+    res.json({ answered: await answeredSince(to, since) })
+  } catch (err) {
+    next(err)
+  }
+})
+
 // GET /api/sessions/:sessionId/cost: what the session cost, priced per request
 // from the engine's own usage records (core/usage/session-cost.ts). Answers within
 // its own deadline with status 'unavailable' rather than hanging on a slow host.

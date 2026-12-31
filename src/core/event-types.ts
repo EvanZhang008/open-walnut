@@ -578,6 +578,14 @@ export interface SessionQueuedCancelledEvent {
   asSent?: Array<string | null>;
 }
 
+/** The queue row of an answer he took back, and what it answered: his chat box, which holds its words again, drops them once he
+ *  answers that elsewhere (sessions/given-back.ts). `at`: when he took it back. */
+export interface SessionAnswerGivenBackEvent {
+  row: string;
+  to: Array<import('./sessions/given-back.js').AnswerTo>;
+  at: string;
+}
+
 /** Rows that left a session's queue by a way that is not their delivery (session-queue-exits.ts). */
 export interface SessionQueueLeftEvent {
   sessionId: string;
@@ -1720,6 +1728,7 @@ export interface EventPayloadMap {
   'session:messages-delivered': SessionMessagesDeliveredEvent;
   'session:queued-cancelled': SessionQueuedCancelledEvent;
   'session:queue-left': SessionQueueLeftEvent;
+  'session:answer-given-back': SessionAnswerGivenBackEvent;
   'session:batch-completed': SessionBatchCompletedEvent;
   'session:batch-failed': SessionBatchFailedEvent;
   'session:delivery-held': SessionDeliveryHeldEvent;

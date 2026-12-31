@@ -24,6 +24,11 @@ export interface HandedBack {
   attachments: ComposerAttachment[];
 }
 
+/** Each row's own part of that, by its id: what one answer he took back put in the box (hooks/useGivenBack.ts). */
+export function handedBackByRow(d: QueuedCancelledWire, bubbleOf: Parameters<typeof handedBackOf>[1]): Array<HandedBack & { row: string }> {
+  return (d.messageIds ?? []).map((id, i) => ({ row: id, ...handedBackOf({ messageIds: [id], ...(d.messages?.[i] !== undefined ? { messages: [d.messages[i]] } : {}), asSent: [d.asSent?.[i] ?? null] }, bubbleOf) }));
+}
+
 /** One box's worth of what the event's rows held, in order. `bubbleOf` finds a row's bubble on this page. */
 export function handedBackOf(d: QueuedCancelledWire, bubbleOf: (id: string) => Pick<OptimisticMessage, 'text' | 'images'> | undefined): HandedBack {
   const texts: string[] = [];

@@ -391,7 +391,14 @@ async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ 
 
 async function markWithdrawn(owner: string, qm: string): Promise<void> {
   await settleByRow(owner, qm, (d, at) => ({ ...d, state: 'dropped', at, withdrawn: true }));
-  await (await import('./threads-store.js')).noteWordsTakenBack(owner, qm);
+  await saidWhatItAsked(owner, qm);
+}
+
+/** The words of row `qm` on the threads of `owner` are taken back, and his chat box is told which questions they were to. */
+async function saidWhatItAsked(owner: string, qm: string): Promise<void> {
+  const [store, { askedByRow, saysGivenBack }] = await Promise.all([import('./threads-store.js'), import('../sessions/given-back.js')]);
+  await store.noteWordsTakenBack(owner, qm);
+  saysGivenBack(qm, askedByRow((await store.readThreads(owner)).threads, qm).map((id) => ({ kind: 'ask', task: owner, id })));
 }
 
 const takeBackMissed = (err: unknown): void => log.task.warn('org thread replies: a take-back was not written', { error: err instanceof Error ? err.message : String(err) });
@@ -399,7 +406,7 @@ const takeBackMissed = (err: unknown): void => log.task.warn('org thread replies
 /** He took back a row of his own chat: his words on its task's threads (their key is the row's id: hints/hint-send.ts rowId). */
 async function markChatWithdrawn(sid: string | undefined, qm: string): Promise<void> {
   const owner = sid ? (await import('../session-db.js')).sessionTaskAndEngineInStore(sid)?.taskId : undefined;
-  if (owner) await (await import('./threads-store.js')).noteWordsTakenBack(owner, qm);
+  if (owner) await saidWhatItAsked(owner, qm);
 }
 
 /**

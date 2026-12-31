@@ -54,6 +54,7 @@ import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { openOwed } from '../../src/core/peers/structured-reply.js'
 import { getQueue, markNextProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
+import { answeredSince, type AnswerTo } from '../../src/core/sessions/given-back.js'
 import { boxWire } from '../../src/core/org/box-ref.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
 
@@ -350,11 +351,20 @@ describe('the box of one held thing', () => {
   })
   it('he takes those words back before the task read them: the thing is his again', async () => {
     const mint = await twoSteps('Mint')
-    const row = await inBox(mint, NETTING, 'Ordered.')
+    const row = await inBox(mint, NETTING, 'Ordered.'), said: Array<{ row: string; to: AnswerTo[]; at: string }> = []
     expect(await owes(mint)).toHaveLength(1)
+    bus.subscribe('test-held-given-back', (e) => { if (e.name === EventNames.SESSION_ANSWER_GIVEN_BACK) said.push(e.data as never) }, { global: true })
     went(await call('DELETE', `/api/v1/sessions/${mint.sid}/queue/${row}`))
     await vi.waitFor(async () => expect(await owes(mint)).toHaveLength(2), SOON)
     await vi.waitFor(async () => expect(await onHim(mint)).toEqual([expect.stringContaining(NETTING), expect.stringContaining('oil the hinge')]), SOON)
+    // His chat box, where those words stand again, is told what they were to, and hears once he answers it anew.
+    await vi.waitFor(() => expect(said).not.toHaveLength(0), SOON)
+    bus.unsubscribe('test-held-given-back')
+    const to = said[0]!.to.find((x) => x.kind === 'held')!
+    expect([said[0]!.row, to]).toEqual([row, { kind: 'held', task: mint.id, id: expect.any(String) }])
+    expect(await answeredSince(to, Date.parse(said[0]!.at))).toBe(false)
+    await inBox(mint, NETTING, 'Borrowed instead.')
+    await vi.waitFor(async () => expect(await answeredSince(to, Date.parse(said[0]!.at))).toBe(true), SOON)
   })
 })
 

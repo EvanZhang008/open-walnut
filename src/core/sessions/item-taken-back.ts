@@ -12,6 +12,7 @@
 import { bus, EventNames } from '../event-bus.js';
 import { rowsHeTookBack } from './person-row-guard.js';
 import type { HeldKind } from '../org/held-marks.js';
+import { saysGivenBack } from './given-back.js';
 import { log } from '../../logging/index.js';
 
 /** Rows he took back whose item did not say yet which row its answer went as: whoever writes that asks takenBackMeanwhile next. The newest ones. */
@@ -37,7 +38,7 @@ export async function lettersTakenBack(rows: readonly string[], byHim = true): P
     const { takeBackLetterTurns } = await import('../human-inbox/store.js');
     const { awaitsUserDecision } = await import('../human-inbox/open-decision.js');
     for (const l of await takeBackLetterTurns(rows)) {
-      for (const t of l.thread) if (t.delivery?.row) early.delete(t.delivery.row);
+      for (const t of l.thread) if (t.delivery?.row) { early.delete(t.delivery.row); if (byHim && rows.includes(t.delivery.row)) saysGivenBack(t.delivery.row, [{ kind: 'letter', id: l.id }]); }
       log.session.info('a letter\'s answer was taken back before the task read it, so the letter asks again', { letterId: l.id });
       // Its card is opened again on this event (human-inbox/letter-threads.ts), and an open page reads the letter again (useHumanInbox.ts).
       bus.emit('human-inbox:state', { letterId: l.id, field: 'read', value: !!l.read }, ['web-ui'], { source: 'human-inbox' });
@@ -52,6 +53,7 @@ async function choicesTakenBack(rows: readonly string[], sessionId: string): Pro
   const back = await (await import('../boards/board-items.js')).takeBackChoices(owner, rows);
   if (!back.length) return;
   for (const r of rows) early.delete(r);
+  for (const c of back) for (const r of c.rows) saysGivenBack(r, [{ kind: 'choice', task: owner, id: c.id }]);
   log.session.info('a Board choice\'s answer was taken back before the task read it, so the choice asks again', { taskId: owner, choices: back.map((c) => c.id) });
   await (await import('../boards/choice-threads.js')).choicesAskAgain(owner, back);
   await openAgain(owner, Date.parse(back[0]!.at));

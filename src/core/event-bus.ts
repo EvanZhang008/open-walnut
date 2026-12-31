@@ -87,6 +87,8 @@ export const EventNames = {
   SESSION_QUEUED_CANCELLED: 'session:queued-cancelled',
   // Rows that left a session's queue unsent, or moved to another session's (session-queue-exits.ts): the delivery ledger's step.
   SESSION_QUEUE_LEFT: 'session:queue-left',
+  /** What an answer he took back was to (sessions/given-back.ts). */
+  SESSION_ANSWER_GIVEN_BACK: 'session:answer-given-back',
   SESSION_BATCH_COMPLETED: 'session:batch-completed',
   SESSION_BATCH_FAILED: 'session:batch-failed',
   SESSION_DELIVERY_HELD: 'session:delivery-held',
