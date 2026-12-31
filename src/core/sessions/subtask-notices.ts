@@ -177,9 +177,8 @@ function completionTold(n: SubtaskNotice, now: number): boolean {
 
 /**
  * Parent/child → the stops of that child its parent was told: when each was queued, and the last row the
- * child had written then. A second `stopped` with nothing written since is the same stop told again
- * (2026-11-19: a lead read "stopped without completing its task" three times in four minutes about a
- * worker nobody wrote to); a new row is a new stop, whatever its words ("Done" twice is two results).
+ * child had written then. A second `stopped` with nothing written since is the same stop told again;
+ * a new row is a new stop, whatever its words ("Done" twice is two results).
  * A child that keeps waking itself is held by the count: past STOPS_MAX in STOPS_WINDOW_MS with nothing
  * sent into it since (sessions/task-input-clock.ts) its newest stop waits on disk and goes out when the
  * window opens (holdStop): late, never lost. Any other notice about the child clears the count.

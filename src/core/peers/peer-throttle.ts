@@ -51,7 +51,7 @@ export type ThrottleDecision =
   /**
    * `undo` takes back a send that was never delivered (its delivery threw): its slot in the window and
    * its mark go, so the sender's retry is admitted, not refused as a repeat of a message that never
-   * arrived (2026-11-23: a failed delivery must stay retryable, or it is lost).
+   * arrived: a failed delivery must stay retryable, or it is lost.
    * `idTaken`: its id named another message lately. It goes under a new one: what is keyed by the id
    * (the queue's row, a held note) would take it for that message and drop it.
    */

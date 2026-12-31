@@ -145,8 +145,8 @@ export interface SessionRequest {
   /**
    * The answer that settled it, as a fingerprint (answerDigest), and the asker session it was
    * delivered to: the same bytes again on this request, or seconds later on another one of that
-   * asker's, are the same answer, delivered once (2026-11-04: a worker answered its lead's two open
-   * requests with one text each round, and the lead read every answer twice). Additive, 2026-11.
+   * asker's, are the same answer, delivered once: a worker may answer two open requests of its lead
+   * with one text. Additive, 2026-11.
    */
   answerDigest?: string;
   deliveredTo?: string;
