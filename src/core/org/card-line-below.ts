@@ -32,7 +32,7 @@ import { movedAway, threadIdNow, type OrgThread, type ThreadPatch } from './thre
 import { closedWhy, closeReply, closesNow, needsPatch, unclosed } from './reply-card-decision.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { descriptionOf } from './thread-reply-view.js';
-import { ownPlaces, writeAlso } from './thread-requests-also.js';
+import { ownPlaces, withAllAnswered, writeAlso } from './thread-requests-also.js';
 import { unreadByNode } from './thread-requests-edit.js';
 import { carrierOf, placedOn } from './turn-words.js';
 import { untilError } from './reply-card-until.js';
@@ -195,6 +195,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         const patch = belowPatchOn(t, wrong ? { ...c, until: undefined } : c, opts.op);
         if (!patch || !Object.keys(patch).length) { await writtenByTurn(mark, also.opened); await writtenByTurn(mark, also.kept); refuse(...saidOut.map(refusal.said)); continue; }
         if (c.also) [c] = ownPlaces((await store.readThreads(node)).threads, [{ ...c, thread: t.id }], mark.at, saidOut, seen.unread, () => heard) as [CardTag];
+        else if (heard !== 'none' && heard !== 'press') c = withAllAnswered((await store.readThreads(node)).threads.find((x) => x.id === t.id) ?? t, c, mark.at, seen.unread);
         const said = withStored(saidThere(c, t.id, !!patch.reply, { at: mark.at, readTo, his: heard }), new Map([...also.stored.values()].map((at) => [t.id, at])));
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(readTo ? { readTo } : {}), ...(said ? { said, saidOut } : {}) }));
         if (c.state === 'needs') noteLineWrote([after], opts.op, t.replyAt);

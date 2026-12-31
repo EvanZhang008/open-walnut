@@ -679,6 +679,7 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   and each one left is a question of its own (`notePassed`: a `passedAt` no other number has): later words that name none answer it only where it
   waits alone, else none of them. Two passed over by a turn that named none are one question, and such words answer both. The same holds on a card another task
   holds, where what the session read there counts as read (`card-line-below.ts` saidThere, `held`).
+  Words that answer several list them all on the reply (`for`, `thread-requests-also.ts` standsWith), so a later question that puts the card at work asks none of them again.
   Only the agent says it, but for the box he typed in (below); nothing reads his words for it. Stored on his message (`asks`, `sameAs`,
   `followsTo`) by one write of its own at the turn's end (`request-words-write.ts` writeRequestWords),
   after the turn's replies are filed: his words, his numbers and every answer stay where they are, so
@@ -698,7 +699,7 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   the Request stands on (`request-groups.ts`, the one grouping, asked by the card and by every write), by one write whatever the door (`request-titles.ts` titleRequest, writeTitles): a card line;
   `thread_update` `request: {"in":"#18","title","about"}` (`request-call.ts`; the route takes a list, all of it written or
   none; a closed thread takes it and stays closed), and a `reply` in that call stands under the message `in` names and answers it alone (`replyPlace`, 2026-12-31;
-  a list naming several answers none, a `covers` with a time alone none too); the lines added to older questions (`request-asks-fill.ts`). A line titles it again as often as the title no
+  a list naming several Requests answers none, one naming several messages of one Request the first named, a `covers` with a time alone none too); the lines added to older questions (`request-asks-fill.ts`). A line titles it again as often as the title no
   longer fits, naming it by a number; a line for an earlier request (`continues`, `replaces`) with `request="new"` titles
   nothing and is told, so a late result never renames his newest Request. A title a later message had before `same` put it
   with an earlier one stays on it unseen, and is its own again when that is taken off; `asks="..."`, what an older prompt writes, counts while it has none. A title is no message: it moves no

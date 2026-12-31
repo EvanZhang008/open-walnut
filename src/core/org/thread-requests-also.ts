@@ -22,7 +22,8 @@ import { says, standsIn } from './thread-text-stands.js';
 import { threadIdNow, type OrgThread } from './threads-model.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { turnWritingNow } from './turn-wrote.js';
-import { keepAsWaited, namedAlone, unnamedAnswer, waitsSaid } from './unnamed-answer.js';
+import { answerStands } from './request-groups.js';
+import { asItWaits, keepAsWaited, namedAlone, unnamedAnswer, waitsOnceBack, waitsSaid } from './unnamed-answer.js';
 
 /** `at`: the turn's end. `filedAt`: the write's time. `newsOnly`: a done line's words are a result he has not read (card-line-below.ts saidThere). `readTo`: what the turn before this one had read (SaidLine.readTo). */
 interface AlsoWrite { at: string; filedAt: string; homes: () => RequestHomes; turn: TurnWrite | null; newsOnly?: boolean; readTo?: string; unread?: Unread; unsure?: Unsure; /** What the turn read of his there. */ his?: ReadOfHis }
@@ -87,16 +88,18 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
     const newest = e.askedBy(w.at);
     // Nothing of his there the turn could read: its words answer none, and the card keeps none that do.
     if (!place && !newest) { if (read.late) refused.push({ thread: t.id, what: 'answers', code: 'nothing', text: `${t.id}: these words are not kept on the card: his message there came after them. Say them again if they answer it.` }); continue; }
-    const { replaces, for: others } = place ?? {};
+    // A line that is the turn's only answer there and names none stands for the Request that waited, as anywhere (unnamed-answer.ts). Beside others it is his newest one's,
+    // but for a turn that read no question of his: with several left waiting it stands for none.
+    const free = place || isTold(said) || (also.length && !asksNone) ? null : unnamedAnswer(e.t as unknown as RequestThread, w.his === 'press'), stands = also.length && !free?.which.length ? null : free;
+    // Words beside others that name none are for his newest question, and for those that wait with it; standing for none, they list none.
+    const beside = !place && !stands && also.length && said.kind === 'answer' && !isTold(said) ? standsWith(was, newest!, namedBy(lines)) : [];
+    const { replaces, for: others = beside.length ? beside : undefined } = place ?? {};
     // A correction, and what is said after it, goes into no words before it.
     const alone = !!c.replaces || lines.slice(0, lines.indexOf(c)).some((x) => !!x.replaces);
     const words: Filing = {
       at: w.at, text, ...(alone ? { alone } : {}), ...kindSaid(said, { kind: 'answer' }, w.at), from: 'answer', now: true, ...(sid ? { sid, ...(write ? { write } : {}) } : {}),
       ...(place && !replaces ? { named: true as const } : {}), ...(others ? { for: others } : {}), ...(replaces ? { replaces, corrects: true as const } : {}),
     };
-    // A line that is the turn's only answer there and names none stands for the Request that waited, as anywhere (unnamed-answer.ts). Beside others it is his newest one's,
-    // but for a turn that read no question of his: with several left waiting it stands for none.
-    const free = place || isTold(said) || (also.length && !asksNone) ? null : unnamedAnswer(e.t as unknown as RequestThread, w.his === 'press'), stands = also.length && !free?.which.length ? null : free;
     if (stands?.which.length) { none = true; if (c === own) ownNone = true; }
     // One that names its Request takes there the same words, said before with no name.
     const [key, ev] = stands ? unnamedPlace(e, words, stands.to, undefined, newest!) : place && !also.length ? storedOnce(e, words, [place.key]) : [place?.key ?? newest!, words];
@@ -146,9 +149,32 @@ export function ownPlaces(threads: readonly OrgThread[], cards: readonly CardTag
     if (!key || keyOf(e, req) !== key) return c;
     told.push(...refused);
     if ((his === 'none' || his === 'press') && unnamedAnswer(was as unknown as RequestThread, his === 'press')?.which.length) return c;
-    const { replaces: _none, ...rest } = c;
-    return { ...rest, continues: [req], kept: true as const };
+    const { replaces: _none, ...rest } = c, text = replyPartText(c.part)!, stood = e.head(key)!.replies().filter((r) => r.at === at && r.text === text).at(-1)?.for ?? [];
+    return { ...rest, continues: [...stood, req], kept: true as const };
   });
+}
+
+/**
+ * The other questions words under the Request `key` stand for when their line names none: those that wait with his newest one there, asked together
+ * (request-groups.ts answerStands), but one a line of the turn names (`named`). Unlisted on the reply (ThreadReply.for), only the card's state said they were
+ * answered: his next question put the card at work, and they read "No reply yet" again. Pure.
+ */
+function standsWith(was: OrgThread, key: string, named: ReadonlySet<number>): number[] {
+  const t = was as unknown as RequestThread, its = t.messages.filter((m) => m.req !== undefined && !m.reactsTo), newest = its.filter((m) => requestKey(m.req!, m.reqNode) === key).at(-1);
+  if (!newest) return [];
+  const stands = answerStands(asItWaits(t)), waits = new Set(waitsOnceBack(t, its.map((m) => m.id)));
+  return [...new Set(its.filter((m) => waits.has(m.id) && m.req !== newest.req && m.reqNode === newest.reqNode && !named.has(m.req!) && stands(newest.id, m.id)).map((m) => m.req!))];
+}
+
+/**
+ * The line `c` for a card another task holds, the turn's only answer there, with the questions its words stand for where it names none. On the writer's
+ * own card the part's filing lists them (reply-part-answers.ts). Pure.
+ */
+export function withAllAnswered(t: OrgThread, c: CardTag, at: string, unread?: Unread): CardTag {
+  const line = replyPartText(c.part) ? saidOfLine({ ...c, thread: t.id }) : null;
+  if (!line || line.kind !== 'answer' || isTold(line) || line.reqs?.length || line.replaces || c.also || c.byId || closesNow(c)) return c;
+  const was = asTurnRead(t, new Set(), { at, unread }).t, key = new Edit(was).askedBy(at), others = key ? standsWith(was, key, new Set()) : [];
+  return others.length ? { ...c, continues: [...others, splitRequestKey(key!).req], kept: true } : c;
 }
 
 /**
