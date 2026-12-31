@@ -9,7 +9,8 @@
  *   before the companion leads            nothing is done, and the phone is told so
  *
  * And with `companion_own_machine` on: what a session there writes on its task the phone reads at once, and
- * what each of them is told while the Mac is away is so.
+ * what each of them is told while the Mac is away is so. With it off and on, an older change the machine
+ * kept never undoes the person's newer one.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import crypto from 'node:crypto'
@@ -28,7 +29,7 @@ import { hostSliceNamesSession } from '../../src/providers/daemon-connection.js'
 import { enqueueMessage, getQueue } from '../../src/core/session-message-queue.js'
 import { personStopNow } from '../../src/core/sessions/person-stop.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../../src/core/hosts/cloud-box-host.js'
-import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { addTask, getTask, updateTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { refreshCloudBoxHost } from '../../src/core/hosts/cloud-box-probe.js'
 
 let base = ''; let isolation: SshIsolation | null = null; let replica: CloudBoxReplica; let primaryPort = 0
@@ -87,6 +88,11 @@ const boxHolds = (sid: string): boolean => {
   const has = (...p: string[]) => { try { return fs.readFileSync(path.join(replica.box.data, 'cache', ...p), 'latin1').includes(sid) } catch { return false } }
   const copied = has('replica', 'home', 'sessions.sqlite') || has('replica', 'home', 'sessions.sqlite-wal')
   return fs.existsSync(path.join(replica.box.data, 'cache', 'replica', 'config.json')) ? copied : has('projections', 'sessions.json')
+}
+/** The companion's own store has task `id` (the phone's reads are the Mac's while it answers). */
+const boxHasTask = (id: string): boolean => {
+  const dir = path.join(replica.box.data, 'tasks')
+  return fs.readdirSync(dir).some((f) => { try { return fs.readFileSync(path.join(dir, f), 'latin1').includes(id) } catch { return false } })
 }
 /** One call of session `sid` on the machine's own gateway, as its `walnut` sends it. */
 function call(sid: string, name: string, args: Record<string, unknown>): Promise<any> {
@@ -229,5 +235,49 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
     expect(await getTask(task.id)).toMatchObject({ phase: 'IN_PROGRESS' })
     const landed = await waitFor(() => getTask(sub.id).catch(() => null), 60_000, 'the Mac to take the subtask')
     expect({ parent: landed.parent_task_id, pinned: !!landed.pinned }).toEqual({ parent: task.id, pinned: false })
+  }, 420_000)
+
+  it.each([['off', false], ['on', true]] as const)('an older change the machine kept never undoes a newer one of the person, on the phone or on the Mac: the switch %s', async (_name, own) => {
+    const put = await fetch(`http://127.0.0.1:${primaryPort}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { companion_own_machine: own } }) })
+    expect(put.status).toBe(200)
+    const { task: root } = await addTask({ title: 'Mend the garden shed', project: 'Orchard', pinned: false })
+    const child = async (title: string) => (await addTask({ title, project: 'Orchard', parent_task_id: root.id })).task.id
+    const onPhone = await child('Choose the paint'); const closed = await child('Sand the door'); const onMac = await child('Fix the hinge'); const last = await child('Sweep the floor')
+    const { task: second } = await addTask({ title: 'Second worker', project: 'Orchard', parent_task_id: root.id })
+    const [a, b] = [await start('snapshot-long-turn:900000', root.id), await start('snapshot-long-turn:900000', second.id)]
+    for (const s of [a, b]) {
+      await waitFor(() => stream(s).includes('"state":"running"'), 60_000, 'running')
+      await waitFor(() => boxHolds(s), 120_000, 'the companion\'s own copy of the session')
+      await waitFor(() => hostSliceNamesSession(s), 120_000, 'the machine\'s copy')
+    }
+    await waitFor(() => { try { return new RegExp(`companion_own_machine"?:\\s*${own}`).test(fs.readFileSync(path.join(replica.box.data, 'cache', 'replica', 'config.json'), 'utf8')) } catch { return false } }, 120_000, 'the switch at the companion')
+    for (const id of [onPhone, closed, onMac, last]) await waitFor(() => boxHasTask(id), 60_000, 'the companion\'s own copy of the task')
+    const read = async (id: string) => (await phone('GET', `/api/v1/tasks/${id}`)).body.task
+
+    macLeaves()
+    // Nobody leads: the machine keeps what its sessions write, two of them on one task.
+    const kept = async (sid: string, id: string, fields: Record<string, unknown>) => expect(await waitFor(async () => { const r = await call(sid, 'task_update', { id, ...fields }); return r.ok ? r : null }, 20_000, 'a write with nobody leading')).toMatchObject({ result: { queued: true } })
+    await kept(a, onPhone, { priority: 'backlog' })
+    await kept(a, closed, { phase: 'NEED_ACTION' })
+    await kept(a, onMac, { title: 'Fix the hinge, two screws left' })
+    await kept(b, onMac, { priority: 'backlog' })
+    // Then the person changes the same fields, on the phone and on the Mac.
+    expect((await phone('PATCH', `/api/v1/tasks/${onPhone}`, { priority: 'immediate' })).status).toBeLessThan(300)
+    expect((await phone('PATCH', `/api/v1/tasks/${closed}`, { phase: 'COMPLETE' })).status).toBeLessThan(300)
+    await updateTask(onMac, { priority: 'immediate' })
+    await waitFor(leads, 60_000, 'the companion to lead its machine')
+    // Written last of all by a session: once it is seen, all that was kept before it was handed on.
+    const swept = await call(a, 'task_update', { id: last, title: 'Sweep it twice' })
+    expect(swept.ok, JSON.stringify(swept)).toBe(true)
+    if (own) await waitFor(async () => (await read(last))?.title === 'Sweep it twice', 30_000, 'the phone to read the last write')
+    expect(await read(onPhone)).toMatchObject({ priority: 'immediate' })
+    expect(await read(closed)).toMatchObject({ phase: 'COMPLETE' })
+
+    macReturns()
+    await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead again')
+    await waitFor(async () => (await getTask(last)).title === 'Sweep it twice', 60_000, 'the Mac to take the last write')
+    expect(await getTask(onPhone)).toMatchObject({ priority: 'immediate' })
+    expect(await getTask(closed)).toMatchObject({ phase: 'COMPLETE' })
+    expect(await getTask(onMac)).toMatchObject({ priority: 'immediate', title: 'Fix the hinge, two screws left' })
   }, 420_000)
 })

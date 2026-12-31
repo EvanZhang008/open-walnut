@@ -166,7 +166,7 @@ describe('every caller of a task note writer is known for what it is', () => {
     // The merge marks every note write that is not a person's, and reads the mark where it merges and where it merges ahead.
     // (What the mark does to a session's, a device's and an unnamed writer's record: tests/core/offline-merge/drain-correctness.test.ts.)
     expect(code('src/core/offline-merge/apply-fields.ts'))
-      .toMatch(/const asSent = ctx\.hostKey === COMPANION_HOST_KEY \|\| record\.person === true \|\| actorRules\(record\.actor\)\.person;\s+fields = \{ \.\.\.fields, note: \{ \.\.\.fields\.note, keepEntries: !asSent \} \}/)
+      .toMatch(/const asSent = \(ctx\.hostKey === COMPANION_HOST_KEY && !record\.actor\) \|\| record\.person === true \|\| actorRules\(record\.actor\)\.person;\s+fields = \{ \.\.\.fields, note: \{ \.\.\.fields\.note, keepEntries: !asSent \} \}/)
     const merge = code('src/core/offline-merge/task-fields.ts')
     expect(merge).toMatch(/const kept = withMacEntries\(str\(r\.take\), str\(mac\[field\]\)\)/)
     expect(merge.match(/noteWriteKeepingEntries\(fields\[field\], mac\[field\]\)/g)?.length).toBe(2)

@@ -74,6 +74,8 @@ const CORE_HELPERS = new Set([
   'src/core/hints/hint-format.ts',
   // The credential rule (strings in, strings out): offline search snippets are cut through it.
   'src/core/credential-text.ts',
+  // The list of why the companion takes nothing of a call, and how each reason passes: codes, no task.
+  'src/core/leader/not-taken-why.ts',
   // The outside-content frame (strings in, strings out) a trigger fire's items ride (trigger-envelope-core.ts).
   'src/core/outside-content.ts',
   'src/core/history-parse.ts',
