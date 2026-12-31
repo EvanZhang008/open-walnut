@@ -225,13 +225,11 @@ export function parseBashFileOps(command: string, cwd: string | undefined): Bash
     // `cd <dir>` updates the running cwd for subsequent statements.
     if (cmd === 'cd') {
       const dir = toks[idx + 1];
-      // The task directory, whose path the command does not say: never the folder the session runs in, so what
-      // follows is of no known place (a move told of such files as gone from the session's folder).
-      if (dir && /^\$(?:WALNUT_TASK_DIR|\{WALNUT_TASK_DIR\})(?:\/|$)/.test(dir)) runningCwd = undefined;
-      else if (dir && isSafeOperand(dir)) {
-        const abs = resolveOperand(dir, runningCwd);
-        if (abs) runningCwd = abs;
-      }
+      // The top of the repository the session works in: where it is already, most often.
+      if (dir?.startsWith('$(git')) continue;
+      // Anywhere the command does not say (a variable, `~`, `-`, a bare cd): what follows is of no known place, never
+      // of the folder the session runs in (a move told of such files as gone from there).
+      runningCwd = dir && dir !== '-' && isSafeOperand(dir) ? resolveOperand(dir, runningCwd) ?? undefined : undefined;
       continue;
     }
 

@@ -37,7 +37,7 @@ import { sameStreamEpoch, streamEpochOf } from './stream-epoch-core.js';
  * they produce; tests/providers/changes-parser-version.test.ts pins their
  * source so a change without a bump fails.
  */
-export const CHANGES_PARSER_VERSION = 'changes-parser-5';
+export const CHANGES_PARSER_VERSION = 'changes-parser-6';
 
 // ── Public result types (the wire + frontend shape) ──
 

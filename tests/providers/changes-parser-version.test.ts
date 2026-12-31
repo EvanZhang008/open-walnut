@@ -36,7 +36,7 @@ function parserSource(): string {
 }
 
 // Update both together: bump the version, then put the new hash here.
-const PINNED = { version: 'changes-parser-5', sha256: '03940267031c742f8f0a8fad70256a25ff0781fdbb3c06ecb5511b3f4e40c8f6' }
+const PINNED = { version: 'changes-parser-6', sha256: '316945d6a8f87e02076069606938419f01faba2dea6007ef420c3e8420f03ca3' }
 
 describe('changes parser version', () => {
   it('changes with the parser source', () => {

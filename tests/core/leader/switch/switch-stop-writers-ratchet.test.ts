@@ -347,6 +347,7 @@ function serverStarters(): string[] {
  * their text. Plugins' own timers are not under src/ at all: their writes go through the plugin API and storage.
  */
 const EVENT_GATES: Record<string, string> = {
+  'src/core/transfer/left-memory.ts': 'a host\'s connect brings the memory earlier moves left: asked before the look and before each task',
   'src/core/plugins/server-api.ts': 'a plugin\'s writes of tasks, config and router items, and its API timers (its own native timers outlive its dispose)',
   // Its gate (mayWrite) is the one the sync poll's and the notices' tables ask (plugin-sync-writes.ts,
   // plugin-notice-writes.ts): every entry of the three, tests/core/plugins/plugin-api-writes-guard.test.ts.

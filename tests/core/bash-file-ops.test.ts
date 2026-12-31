@@ -98,10 +98,12 @@ describe('parseBashFileOps — conservative refusals (correctness over recall)',
     expect(parseBashFileOps('mv a b', undefined)).toEqual([]);
   });
 
-  it('after a cd to the task directory, a relative path is of no known place, never of the session\'s folder', () => {
-    for (const dir of ['"$WALNUT_TASK_DIR"', '${WALNUT_TASK_DIR}', '$WALNUT_TASK_DIR/notes']) {
+  it('after a cd whose place the command does not say, a relative path is of no known place, never of the session\'s folder', () => {
+    for (const dir of ['"$WALNUT_TASK_DIR"', '${WALNUT_TASK_DIR}', '$WALNUT_TASK_DIR/notes', '"$D"', '"${D:-/tasks/t1}"', '~/notes', '-', '"$(mktemp -d)"', '']) {
       expect(parseBashFileOps(`cd ${dir} && printf x > notes.md && cd made-here && touch a.txt`, CWD)).toEqual([]);
     }
+    expect(parseBashFileOps('set -e\nD="${WALNUT_TASK_DIR:-/tasks/t1}"\nmkdir -p "$D"; cd "$D"; ls\necho x > notes.md\nmkdir made-here; cd made-here; git init -q\necho y > a.txt', CWD)).toEqual([]);
+    expect(parseBashFileOps('cd "$(git rev-parse --show-toplevel)" && touch a.txt', CWD)).toEqual([{ kind: 'create', path: `${CWD}/a.txt` }]);
     expect(parseBashFileOps('cd $WALNUT_TASK_DIR && touch a.txt && cd /other && touch b.txt', CWD)).toEqual([{ kind: 'create', path: '/other/b.txt' }]);
   });
 

@@ -117,6 +117,7 @@ export async function bringMissedMemory(host: string): Promise<Record<string, 'b
     const { taskStoreSnapshot } = await import('../task-manager.js');
     // One at a time: they copy over the same links.
     for (const t of (await taskStoreSnapshot()).filter((x) => owed(x, host))) {
+      if (homeWritesStopped()) return out;
       if (running.has(t.id)) continue;
       running.add(t.id);
       try { out[t.id] = await bringOne(t); } catch (err) {
