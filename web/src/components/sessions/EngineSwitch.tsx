@@ -26,6 +26,8 @@ import { engineEntry, hostEngineLockReason, resolveEngine } from '@/utils/engine
 import type { EngineCatalogEntry } from '@/utils/engines';
 import { useHostEngineAvailability } from '@/hooks/useHostEngineAvailability';
 import type { SessionSendOptions } from '@/hooks/useSessionSend';
+import { leadStoredDraft, sessionDraftKey } from '@/utils/composer-insert';
+import { shownDraft } from '@/utils/drafts';
 import { log } from '@/utils/log';
 import { EngineSignInButton, parseNotSignedIn } from './EngineSignInNote';
 import '@/styles/engine-switch.css';
@@ -223,10 +225,17 @@ export function EngineSwitchLine({ pick, server, refused, sending, catalog, task
   useServerPlatform();
   const [busy, setBusy] = useState(false);
   const [dismissedFail, setDismissedFail] = useState<string | null>(null);
-  const cancel = useCallback(async (deliver: boolean) => {
+  const cancel = useCallback(async (deliver: boolean, back?: { sessionId: string; words: string }) => {
     if (!taskId) return;
     setBusy(true);
-    try { await cancelEngineSwitch(taskId, deliver); } catch (err) {
+    try {
+      const out = await cancelEngineSwitch(taskId, deliver);
+      // Called off, what he typed with the pick is his again: back in the box, ahead of anything typed since.
+      if (out.cancelled && back) {
+        const key = sessionDraftKey(back.sessionId);
+        leadStoredDraft(key, shownDraft(key).trim() ? `${back.words}\n\n` : back.words);
+      }
+    } catch (err) {
       log.warn('engine-switch', 'cancel failed', { taskId, error: err instanceof Error ? err.message : String(err) });
     } finally { setBusy(false); }
   }, [taskId]);
@@ -239,6 +248,7 @@ export function EngineSwitchLine({ pick, server, refused, sending, catalog, task
   // A move to another host (task_move) is the same switch with another host: it reads as a move.
   const moveTo = server?.move ? (!server.to.host || server.to.host === '__local__' ? localHostWords() : server.to.host) : null;
   const asker = switchAsker(server, taskId);
+  const callOff = () => void cancel(false, server && held && !moveTo && !asker ? { sessionId: server.from_session_id, words: held } : undefined);
 
   if (server?.state === 'pending') {
     const why = reasonTail(server.reason);
@@ -258,7 +268,7 @@ export function EngineSwitchLine({ pick, server, refused, sending, catalog, task
         </span>
         {/* A move's held text is Walnut's handoff for the new host, never a message for here. */}
         {!moveTo && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel(true)}>Send here instead</button>}
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel(false)}>{moveTo ? 'Cancel move' : 'Cancel'}</button>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={callOff}>{moveTo ? 'Cancel move' : 'Cancel'}</button>
       </div>
     );
   }
@@ -273,7 +283,7 @@ export function EngineSwitchLine({ pick, server, refused, sending, catalog, task
             ? <>Then <strong>{toName}</strong> goes on from it, with: <em className="engine-switch-held">{held}</em></>
             : <>Then <strong>{toName}</strong> goes on from it.</>}</span>
         {held && !moveTo && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel(true)}>Send here instead</button>}
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel(false)}>{moveTo ? 'Cancel move' : 'Cancel'}</button>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={callOff}>{moveTo ? 'Cancel move' : 'Cancel'}</button>
       </div>
     );
   }
