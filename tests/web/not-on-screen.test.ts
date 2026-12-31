@@ -92,7 +92,7 @@ const { createRoot } = await import('../../web/node_modules/react-dom/client.js'
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { heardOn } = await import('../../web/src/components/org/thread-drawn-now')
-const { SIGHT, onScreen } = await import('../../web/src/components/org/had-on-screen')
+const { SIGHT, newsUnseen, onScreen } = await import('../../web/src/components/org/had-on-screen')
 const { hadTo } = await import('../../web/src/components/org/words-begun')
 SIGHT.ms = 4
 const { LongAnswersOf, useLongAnswers } = await import('../../web/src/components/org/long-answer')
@@ -376,6 +376,25 @@ it('a line of its words, not the room round them, is what he has had', () => {
     expect(onScreen(el as never), `clear from ${from} to ${to}`).toBe(seen)
   }
   document.elementsFromPoint = at
+})
+
+it('the Card view: a press shows what came first only while that has not been on his screen, nor stands there', async () => {
+  inView.add(PEAR)
+  await put([ask(1, [reply(1, PEAR, 20)])])
+  await draw()
+  expect(newsUnseen(host, at(20)), 'none drawn yet').toBe(true)
+  await put([ask(1, [reply(1, PEAR, 20), reply(2, PLUM, 2)])])
+  await draw()
+  expect(newsUnseen(host, at(20))).toBe(true)
+  inView.add(PLUM)
+  expect(newsUnseen(host, at(20)), 'it stands before him at his press').toBe(false)
+  await scrollTo(PLUM)
+  await scrollTo(PEAR)
+  expect(newsUnseen(host, at(20)), 'he had it, and went back').toBe(false)
+  // It says more since, out of his sight.
+  await put([ask(1, [reply(1, PEAR, 20), reply(2, `${PLUM}\n\nThe third is cut as well.`, 1)])])
+  await draw()
+  expect(newsUnseen(host, at(2))).toBe(true)
 })
 
 for (const [look, set] of Object.entries(LOOKS)) {

@@ -50,6 +50,7 @@ import { useReplacedLaterIn } from './replaced-words-later';
 import type { OrgThreadsState } from './useOrgThreads';
 import { inputPressedAt } from '@/utils/input-time';
 import { COVER_LIST_PROPS } from './leave-motion-names';
+import { newsUnseen } from './had-on-screen';
 import { newestIn, newestOn, newestSaid, pinUnderWords, stoodFor, waitsStill, writesIn } from './one-card-still';
 import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { cardDraftKey, unsentInto, unsentOn } from './thread-box-draft';
@@ -318,8 +319,6 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const leaves = useRef(false);
   const leaveField = () => { const on = document.activeElement; if (on && bodyRef.current?.contains(on) && (isResting(on) || (leaves.current && isEmptyField(on)))) bodyRef.current.focus({ preventScroll: true }); };
   const [, seen] = useReducer((n: number) => n + 1, 0);
-  const newsKey = news1.map((x) => `${x.id} ${x.said}`).join('\n'), newsSince = useRef(0);
-  useLayoutEffect(() => { newsSince.current = performance.now(); }, [newsKey]);
   const showFresh = () => {
     const x = news1[0]!, body = bodyRef.current, l = landed.current, from = l?.newest ?? '';
     // Another thing of the line: it comes next to this one. Else it is on this card, further down.
@@ -440,11 +439,11 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     return () => { later.cancel(); document.removeEventListener('click', onClick); window.removeEventListener('keydown', onKey); document.removeEventListener('focusin', later); document.removeEventListener('focusout', later); document.removeEventListener('pointerdown', later); };
   }, [root]);
   // Words came on it since he came to it: they are in sight before he answers what stood there, or reads all of it at once.
-  // What stands whole in sight, and did for a moment, he has seen: the press is his answer.
+  // What he has had on his screen by the page's one record of it, or stands there now, he has seen: the press is his answer.
   const newsFirst = () => {
     if (elsewhere || !news1.some((x) => way === 'thread' || x.id === at)) return false;
-    const l = landed.current, from = l?.newest ?? '', body = bodyRef.current, els = [...(body?.querySelectorAll<HTMLElement>('[data-said-at]') ?? [])].filter((el) => el.dataset.saidAt! > from);
-    if (l && body && els.length > 0 && els.every((el) => inSight(body, el)) && performance.now() - newsSince.current > SETTLE_MS * 2) { l.newest = newestOn(cur!.t); seen(); return false; }
+    const l = landed.current, body = bodyRef.current;
+    if (l && body && !newsUnseen(body, l.newest)) { l.newest = newestOn(cur!.t); seen(); return false; }
     showFresh();
     return true;
   };

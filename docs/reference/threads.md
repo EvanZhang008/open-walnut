@@ -904,7 +904,8 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   a message is grey or has a key, never neither: a card of the chat he picked on greys, or keeps the Acknowledge of words that are another
   Request's in the decision's last row (`tests/web/light-every-message.cases.ts`, "grey or with a key"). "Acknowledge all before <day>"
   reads by the day, as it says. `tests/web/not-on-screen.test.ts`, `tests/web/reads-several-guard.test.ts` (each place that reads several),
-  `tests/e2e/browser/thread-not-on-screen.spec.ts`, `tests/e2e/browser/thread-pick-greys-seen.spec.ts`
+  `tests/e2e/browser/thread-not-on-screen.spec.ts`, `tests/e2e/browser/thread-pick-greys-seen.spec.ts`. In the Card view a press while
+  words came on the card he is on goes by the record too (`newsUnseen`): it shows them, and counts once they have been on his screen
 - **By conversation** (`thread-light-conversation.tsx`): one quiet line over the Request's title (its thread, that
   thread's latest, "1 to decide", the thread's menu, whose "Description and tasks" shows them in place:
   `thread-light-item-details.tsx`); the foot only where the Request holds more than one answer, for

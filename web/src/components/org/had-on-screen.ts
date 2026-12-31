@@ -63,6 +63,12 @@ export function onScreen(el: HTMLElement): boolean {
   return far > 0 && (clear(top + half) || clear(bottom - half));
 }
 
+/** Words in `body` said after `from` have not been on his screen, nor stand there at this press; so too where none of them is drawn. For the Card view, whose card he is on may get more (OneCardView.tsx). */
+export function newsUnseen(body: Element, from: string): boolean {
+  const all = [...body.querySelectorAll<HTMLElement>('[data-said-at]')].filter((el) => el.dataset.saidAt! > from);
+  return !all.length || all.some((el) => el.hasAttribute(UNSEEN) && !onScreen(el));
+}
+
 /** One answer as it is drawn, or a card of the chat, which may hold several (`ids`). `also`: older ones its words say whole, drawn nowhere else. `at`: when it was said. */
 export interface Drawn { thread: string; ids: ReadonlyArray<string | undefined>; also?: readonly string[]; at: string | undefined; decides?: boolean; /** Each unread answer of its thread that is drawn anywhere names itself so: one that does not is on no screen (notHad). */ each?: true }
 interface Watch extends Drawn { seen: () => void; /** It is drawn, and out of his sight. */ missed: () => void }
