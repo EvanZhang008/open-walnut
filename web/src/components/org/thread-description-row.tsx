@@ -53,7 +53,7 @@ export function ThreadDescriptionRow({ t, state, row, description, source, close
 
 /**
  * The chat card's Description (sessions/chat-thread-card.tsx), decided once for its head and its row
- * (review r1 of 2026-12-18, P3): the thread's own description, never its summary (cardDescriptionOf). None without a thread, or off (threads_conversation_status).
+ * on purpose: the thread's own description, never its summary (cardDescriptionOf). None without a thread, or off (threads_conversation_status).
  */
 export function useChatCardDescription(t: OrgThread | undefined): ThreadDescription | null {
   const on = useCardNames();

@@ -994,8 +994,8 @@ function summaryUnreadNow(t: ViewThread): boolean {
 /**
  * The earlier note a write carried with the summary (thread-reply-view.ts carriedNote: the result it
  * replaced while he had not seen it), kept beside the summary or in its end. It has no read state of
- * its own: it is read exactly when its summary is (summaryUnread), as every client draws it (review
- * round 2 of 2026-12-06). It is drawn whole, whatever the boxes of the card say. Pure.
+ * its own: it is read exactly when its summary is (summaryUnread), as every client draws it:
+ * it is drawn whole, whatever the boxes of the card say. Pure.
  */
 export function carriedNoteText(t: ViewThread): string | undefined {
   return (earlierNoteOf(t) ?? carriedNote(t).note)?.trim() || undefined;
