@@ -1,0 +1,90 @@
+/**
+ * What limits the growth of the top-level stores from the routines to the end of
+ * src/core/home-manifest/home-entries.ts: routines, settings, plugins, hosts, records of this
+ * machine, indexes and the places older versions left. The kinds are explained in types.ts.
+ */
+import { capped, fixed, kept, open, type GrowthTable } from './types.js'
+
+export const MACHINE_STORES: GrowthTable = {
+  // Routines.
+  'cron-jobs': open('one definition per routine and trigger (src/core/cron/store.ts); a trigger of a completed task is paused, never removed, so the list grows with the tasks that armed one'),
+  'cron-steps': capped('src/core/cron/definition-steps-file.ts', 'STEPS_MAX_SHARE', 'the steps stay under half of cron-jobs.json: past that, or after 30 minutes, the whole file is written and the steps are emptied'),
+  'cron-state': open('one state per routine and trigger, each with at most 30 runs (src/core/cron/run-log.ts); it grows with the paused triggers cron-jobs.json never drops'),
+  'cron-audit': open('the last 12 checks and 10 fires of each trigger (src/core/cron/trigger-audit.ts); it grows with the paused triggers cron-jobs.json never drops'),
+  'routine-state': open('each watcher file is pruned and goes with its routine, but task-completion-pauses.json keeps a row per completed task that had a trigger until the task is reopened or deleted (src/core/routines/trigger-completion-pause.ts)'),
+  'triage-state': capped('src/core/triage/state.ts', 'PENDING_SLACK_CAP', 'at most 120 waiting rows, the oldest go first; a run that takes a batch removes it'),
+  'triggers': open('check scripts agents wrote for their triggers, a folder each; nothing removes one when its trigger or task is gone'),
+  'hooks': fixed('policy hook rules the user writes by hand; Walnut only reads them'),
+  // Settings and credentials.
+  'config-yaml': fixed('one settings file'),
+  'config-history': capped('src/core/config-history.ts', 'pruneConfigHistory', 'after each saved copy: the newest 10 stay, and the first and last copy of each of the last 7 days'),
+  'config-dir': capped('src/web/routes/ui-prefs.ts', 'MAX_KEYS', 'ui-prefs.json holds at most 1000 keys of 8 KB, the removed and the oldest go first; beside it is only the vocabulary the user types'),
+  'stt-vocab-legacy': fixed('nothing writes it any more; it is moved into config/share once'),
+  'ui-prefs-legacy': fixed('nothing writes it any more; it is moved into config/share once'),
+  'auth': fixed('one row per paired device, and the 64 character hash of each token ever revoked'),
+  'secrets': fixed('one small file per plugin or provider that signs in'),
+  'vault-in-home': kept('the saved logins of a throwaway server; its log of agent reads keeps the newest 500'),
+  'locked-notes-key-backup': fixed('one file: the sealed key items, and the backup of each earlier vault of this home'),
+  'locked-notes-key-backup-unreadable': fixed('one file each time the key backup is found damaged'),
+  'locked-notes-wipe-pending': fixed('one mark file naming the notes that wait for the wipe, removed when it is done'),
+  'router': open('one row per incoming item and its aliases in areas/<area>/items.sqlite (src/core/router/store.ts), and nothing deletes one; the mail cache never evicts a mail a row names'),
+  'approvals': capped('src/core/approvals/store.ts', 'settleClock', 'a decided ask goes after 30 days, and at most 500 are kept; held asks and mirrored asks are pruned the same way'),
+  'host-exec-grants': open('one grant per task and host (src/core/hosts/exec-grants.ts), with its last command; a revoked grant and a grant of a completed task stay'),
+  'host-history-readers': fixed('a list of host names'),
+  'browser-control': fixed('one settings file with the sites the user approved'),
+  'pods-saved': kept('the conversations and files of pods whose disks were deleted: the only copy'),
+  'workspaces': capped('src/core/workspaces/scripts-trust.ts', 'TRUST_KEEP', 'the newest 50 allowed file hashes stay'),
+  'sync': fixed('a mixed folder: each child the code names has a statement of its own'),
+  'triage': capped('src/core/triage/routing-rules.ts', 'MAX_ROUTING_RULES', 'at most 200 rules'),
+  // Plugins.
+  'plugins': fixed('one folder per plugin the user installed'),
+  'plugin-data': open('a plugin keeps what it likes in its own folder and Walnut sets no size limit there (src/core/plugins/plugin-storage.ts); only the mail plugin removes its old messages itself, after 180 days'),
+  'plugin-registry': fixed('one catalog file the user adds by hand'),
+  'plugin-files': capped('src/core/plugins/plugin-file-area.ts', 'SYNCED_AREA_MAX_BYTES', 'a write past the limit is refused: 5 MB a plugin, 20 MB at most, and 1000 files'),
+  'plugin-stores': fixed('one shallow clone per plugin source the user added, removed with the source'),
+  // Hosts.
+  'hosts': fixed('one small profile per host; the profile of a pod goes with the pod'),
+  'frequent-dirs': open('one row per folder and host a session ever ran in (src/core/frequent-dirs.ts recordDirectory), with no limit on the count'),
+  'mention-dirs': capped('src/core/mention-dirs.ts', 'MAX_ENTRIES', 'at most 300 folders, the lowest ranked go'),
+  'host-servers': fixed('one row per host'),
+  'host-expose': fixed('one settings file'),
+  'session-channel': open('the fact log is compacted at 8 MB and spilled prompts go after 3 days, but facts-<id>.state.json keeps a counter and last lines per session for ever (src/core/session-channel/fact-log.ts)'),
+  'distributed-skills': fixed('one file per skill Walnut ships, written over on each update'),
+  'cloud-setup-job': fixed('one file for the setup that runs'),
+  'code-server': open('the editor writes its own data in data/ and extensions/ (src/providers/vscode-server-core.ts starts it there): a state folder per opened folder, file history and caches that Walnut never cleans'),
+  'diagnostics': fixed('nothing writes it any more; heap snapshots go to the runtime folder'),
+  // Time, health, places.
+  'time-tracking': kept('the user\'s own time records, a file a day'),
+  'health': kept('the user\'s own health data'),
+  'places': kept('the user\'s own place visits'),
+  'stt-compare': capped('src/core/stt/compare/store.ts', 'MAX_TAKES', 'at most 500 takes, the ones touched longest ago go'),
+  'browser-replays': capped('src/core/browser-control/replay-store.ts', 'sweepReplays', 'every hour: steps older than the days set (7 by default) go, then the oldest past 2 GB'),
+  // This machine.
+  'local': fixed('a mixed folder: each child the code names has a statement of its own'),
+  'server-lock': fixed('one lock file, removed when the server stops'),
+  'locks': fixed('one lock per file being written now, removed when the write ends'),
+  'browser-extension': fixed('one build per browser, the old one removed when a new one is put in'),
+  'demo-terminal-stop': fixed('one file, removed when the terminals have stopped'),
+  'replica-devices': fixed('one row per signed-in device'),
+  // Caches, indexes, scratch.
+  'cache': fixed('a mixed folder: each child the code names has a statement of its own'),
+  'tmp': fixed('a mixed folder: each child the code names has a statement of its own'),
+  'search-index': capped('src/core/search/wiring.ts', 'sweepSearchV2Files', 'it follows its sources: a row goes when its file, task or session is gone, so it is as large as what it indexes'),
+  'notes-index': capped('src/core/notes-index.ts', 'deleteNoteByPath', 'it follows the notes: the rows of a note or attachment go when the file is gone'),
+  'models': fixed('one downloaded model at its older place, moved under cache/ once'),
+  'components': capped('src/core/components/install.ts', 'pruneOld', 'each install removes the older versions, their archives and crashed leftovers'),
+  'obsidian-search': open('a notes app plugin writes it, not Walnut: text pieces and embeddings that grow with the notes'),
+  'smart-env': open('a notes app plugin writes it, not Walnut: embeddings that grow with the notes, and Walnut never cleans it'),
+  'data-repo': kept('the history of the user\'s synced files; old commits are thinned to one a day after 7 days and one a week after 30 (src/integrations/git-compaction.ts)'),
+  'data-repo-ignore': fixed('one ignore list'),
+  'logs': fixed('nothing in the server writes here any more; a monitor script keeps two files of 2 MB here'),
+  'hook-errors': open('a line per error of a session hook, appended (src/hooks/shared.ts logHookError) and never cut'),
+  // Older versions' places.
+  'stt-debug-legacy': fixed('nothing writes it any more; recordings go to tmp/stt-recordings'),
+  'recordings-legacy': fixed('nothing writes it any more; recordings go to tmp/recordings'),
+  'recording-state-legacy': fixed('nothing writes it any more; the state is in tmp/'),
+  'bin-legacy': fixed('nothing writes it any more; helper binaries go to tmp/bin'),
+  'last-compaction-legacy': fixed('one timestamp, written over'),
+  'sessions-db-legacy': fixed('nothing writes it any more; an empty file of an older version'),
+  'tasks-db-legacy': fixed('nothing writes it any more; an empty file of an older version'),
+}
