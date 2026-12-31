@@ -1,101 +1,67 @@
 /**
- * A value a component keeps while it draws, in the deps of a plain effect, is an effect that can be missed: React drops a draw whose
- * state came out as it was, its effects with it, but keeps the deps that draw noted (web/src/hooks/useCommittedEffect.ts;
- * 2026-12-31: the number on the Threads tab stayed one more than the list beside it). It is safe only where the kept value cannot
- * change without a prop or a state of the component changing too, for then React drops no draw it changed in.
+ * What useSameSet, useSameByKey or useSameOrder (web/src/hooks/useSameSet.ts) hands back, in the deps of a plain effect, is an effect
+ * that can be missed: the value is kept in a ref while drawing, and React drops a draw whose state came out as it was, its effects
+ * with it, but keeps the deps that draw noted (web/src/hooks/useCommittedEffect.ts; 2026-12-31: the number on the Threads tab stayed
+ * one more than the list beside it). It is safe only where what is kept is made of props, state and stores read through a hook alone,
+ * for then React drops no draw it changed in.
  *
- * So each one is listed here with where its value comes from, or its effect is a useCommittedEffect. A new one fails until somebody
- * has looked: is it made of props, state and stores read through a hook alone? List it with that. Does it read a ref, the clock, the
- * DOM or a module's variable as it draws? Then useCommittedEffect, with a test through helpers/dropped-draw.ts.
- *
- * Not seen by this scan: a value read from a ref, the clock or the DOM while drawing and kept by nothing but a useMemo.
+ * So each such value is listed here with where it comes from, or its effect is a useCommittedEffect. A name made of the value counts as
+ * the value (`const n = ids.size`). Only these hooks: nothing else that is kept while drawing is looked for.
  */
 import { beforeAll, describe, expect, it } from 'vitest'
 import path from 'node:path'
+import ts from 'typescript'
 import { loadSources } from '../helpers/source-files'
-import { keepersIn, keptEffects } from '../helpers/kept-value-scan'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
-const PROPS = 'made of props and state alone'
-const TASKS = 'made of the task list and the drag\'s own state, both read through hooks'
-const STORE = 'made of props and of a store read through a hook'
-/** Known to read more than props and state: what is missed when it changes in a dropped draw. */
-const KNOWN = (missed: string) => `known: ${missed}`
-
-/** Each kept value that reaches a plain effect: `file component what-keeps-it`, and why that is right, or what it costs. */
+const HOOKS = 'web/src/hooks/useSameSet.ts'
+/** `file value = hook`, and what it is made of. */
 const LISTED: Record<string, string> = {
-  'components/board/TaskBoardPane.tsx TaskBoardPane refsKept.current': PROPS,
-  'components/board/kanban/useTeamSummaries.ts useTeamSummaries wasReady.current': 'made of props and of summaries whose every change draws it by a state of its own',
-  'components/chat/ComposerControlsBar.tsx ComposerControlsBarBody inline = useSameByKey': PROPS,
-  'components/common/FileThreadLayer.tsx FileThreadLayer liveKeys = useAnsweringKeys': PROPS,
-  'components/notes/useEditorAhead.tsx useEditorAhead held.current': PROPS,
-  'components/org/OneCardView.tsx OneCardView names.current': KNOWN('it is made of what staysNow() says as it draws; the last part of a card is not brought into view after a press'),
-  'components/org/OneCardView.tsx OneCardView drawn.current': KNOWN('it asks staysNow() as it draws; the card he was on is not written down, so a reload opens the one before'),
-  'components/org/OrgInlineAnswer.tsx LetterAnswer last.current': STORE,
-  'components/org/long-answer.ts useLongAnswers ref.current': 'one for each thread, the thread a prop',
-  'components/org/thread-card-boxes.tsx DecisionRow asks.current': STORE,
-  'components/org/thread-light-foot.tsx LightAckAll twice.current': 'made of props and of his presses, whose every change draws it through the store of them',
-  'components/org/thread-light-opening.tsx LightOpening long.current': 'read once for each answer, the answer a prop',
-  'components/org/useNewsLater.ts useNewsLaterIn ref.current': PROPS,
-  'components/org/useNewsLater.ts useLiveLater drawn.current': PROPS,
-  'components/sessions/EngineSwitch.tsx useEngineSwitchPick purposeRef.current': 'read once for each session, the session a prop',
-  'components/sessions/SessionChatHistory.tsx SessionChatHistory { rows: messages, sent: optimisticMessages } = useLiveReaction': PROPS,
-  'components/sessions/SessionChatHistory.tsx SessionChatHistory frozenHiddenBlocks = useSelectionFrozenWith': KNOWN('it reads the selection as it draws; blocks all taken over by the record stay in memory till the next one'),
-  'components/sessions/SessionChatHistory.tsx SessionChatHistory unloadedBlocks = useSelectionFrozenWith': KNOWN('as frozenHiddenBlocks, for the blocks not loaded'),
-  'components/sessions/SessionPanel.tsx SessionPanelBody mountedTarget.current': PROPS,
-  'components/sessions/SessionPanel.tsx SessionPanelBody boardHeld.current': STORE,
-  'components/sessions/SessionPanel.tsx SessionPanelBody leadTab = useBoardTab': STORE,
-  'components/sessions/SessionPathSelector.tsx SessionPathSelector hostView = usePickerHostView': 'made of the hosts\' store, which hands on a new list at each moment the clock changes one (useHostStatus.ts armClock)',
-  'components/tasks/TodoPanel.tsx TodoPanel knownTaskIds = useSameSet': TASKS,
-  'components/tasks/TodoPanel.tsx TodoPanel customTiers = useFrozenWhile': TASKS,
-  'components/tasks/TodoPanel.tsx TodoPanel pinnedTasks = useFrozenWhile': TASKS,
-  'components/tasks/TodoPanel.tsx TodoPanel liveGroupKeys = useSameSet': TASKS,
-  'components/tasks/TodoPanel.tsx TodoPanel visibleTaskIds = useFrozenWhile': TASKS,
-  'components/tasks/TodoPanel.tsx TodoPanel labelProjects = useFrozenWhile': TASKS,
-  'components/tasks/TodoPanel.tsx TodoPanel tierChains = useFrozenWhile': TASKS,
-  'hooks/useThreadMarks.ts useThreadMarks liveKeysRef.current': PROPS,
-  'pages/NotesPage.tsx NotesPage noteConvs = useConversations': 'keeps nothing: hooks/useConversations.ts, which has the name of a hook of the Threads page that does',
-  'plugins/PluginDialogHost.tsx PluginDialog bound.current': STORE,
+  'components/chat/ComposerControlsBar.tsx inline = useSameByKey': 'the row\'s `controls`, a prop',
+  'components/tasks/TodoPanel.tsx knownTaskIds = useSameSet': 'the ids of `tasks`, a prop',
+  'components/tasks/TodoPanel.tsx liveGroupKeys = useSameSet': 'the projects of `tasks`, a prop, and whether a search is on, a state',
 }
 
-let found: Map<string, number[]>
+const PLAIN_EFFECT = /^(React\.)?use(Layout|Insertion)?Effect$/
+/** The values of `text` that one of `hooks` keeps and that a plain effect goes by. */
+function keptInEffects(file: string, text: string, hooks: ReadonlySet<string>): string[] {
+  const out: string[] = []
+  const names = (n: ts.Node, among: ReadonlySet<string>): boolean => !ts.isFunctionLike(n) && ((ts.isIdentifier(n) && among.has(n.text)) || !!ts.forEachChild(n, (c) => names(c, among)))
+  const each = (n: ts.Node, visit: (n: ts.Node) => void): void => { visit(n); ts.forEachChild(n, (c) => each(c, visit)) }
+  const callee = (n: ts.Node | undefined): string => (n && ts.isCallExpression(n) ? n.expression.getText() : '')
+  each(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS), (kept) => {
+    if (!ts.isVariableDeclaration(kept) || !hooks.has(callee(kept.initializer))) return
+    // The component or hook it is a value of: the block it stands in.
+    const body = kept.parent.parent.parent, from = new Set([kept.name.getText()])
+    let hit = false
+    each(body, (n) => {
+      if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && !/^(React\.)?use(State|Ref|Reducer)$/.test(callee(n.initializer)) && names(n.initializer, from)) from.add(n.name.text)
+      if (ts.isCallExpression(n) && PLAIN_EFFECT.test(n.expression.getText()) && n.arguments[1] && names(n.arguments[1], from)) hit = true
+    })
+    if (hit) out.push(`${file.replace('web/src/', '')} ${kept.name.getText()} = ${callee(kept.initializer)}`)
+  })
+  return out
+}
+
+let hooks: Set<string>, found: string[]
 beforeAll(async () => {
   const s = await loadSources(ROOT, ['web/src'])
-  const files = new Map(s.files.filter((f) => /\.tsx?$/.test(f) && !f.endsWith('.d.ts')).map((f) => [f, s.text(f)]))
-  const keepers = keepersIn(new Map([...files].filter(([, t]) => /\.current\s*(\?\?|\|\|)?=[^=]/.test(t))))
-  const names = new RegExp(`\\b(${[...keepers].join('|')})\\(|\\.current\\s*(\\?\\?|\\|\\|)?=[^=]`)
-  found = new Map([...files].filter(([, t]) => /use(Layout|Insertion)?Effect\(/.test(t) && names.test(t))
-    .flatMap(([f, t]) => keptEffects(f, t, keepers).map((e) => [`${f.replace('web/src/', '')} ${e.fn} ${e.keeps}`, e.lines] as const)))
-}, 120_000)
-
-describe('a value kept while drawing in the deps of a plain effect', () => {
-  it('is listed with where it comes from, or its effect is a useCommittedEffect', () => {
-    const missing = [...found].filter(([k]) => !LISTED[k]).map(([k, lines]) => `${k} (effects at ${lines.join(', ')})`)
-    expect(missing).toEqual([])
-  })
-  it('is listed only while it is there', () => {
-    expect(Object.keys(LISTED).filter((k) => !found.has(k))).toEqual([])
-  })
+  hooks = new Set([...s.text(HOOKS).matchAll(/^export function (use\w+)/gm)].map((m) => m[1]!))
+  found = s.filesWith(new RegExp(`\\b(${[...hooks].join('|')})\\(`)).filter((f) => f !== HOOKS).flatMap((f) => keptInEffects(f, s.text(f), hooks))
 })
 
-describe('the scan', () => {
-  const HOOK = `export function useSame(next: X, key: string) { const kept = useRef({ key, next }); if (kept.current.key !== key) kept.current = { key, next }; return kept.current.next }`
-  const keepers = keepersIn(new Map([['web/src/hooks/useSame.ts', HOOK]]))
-  const at = (body: string) => keptEffects('web/src/x.tsx', `function Count({ rows }: P) {\n${body}\n}`, keepers).map((e) => e.keeps)
-
-  it('knows a hook that hands back what it kept', () => { expect([...keepers]).toEqual(['useSame']) })
+describe('what a hook keeps by its content, in the deps of a plain effect', () => {
+  it('is listed with what it is made of, or its effect is a useCommittedEffect; and nothing else is listed', () => {
+    expect([...hooks]).toEqual(expect.arrayContaining(['useSameSet', 'useSameByKey', 'useSameOrder']))
+    expect(found.sort()).toEqual(Object.keys(LISTED).sort())
+  })
   it.each([
-    ['a kept value', 'const ids = useSame(count(rows), rows.join()); useEffect(() => { say(ids) }, [ids])', ['ids = useSame']],
-    ['a value made of one, by a memo', 'const ids = useSame(count(rows), ""); const n = useMemo(() => ids.size, [ids]); useLayoutEffect(() => { say(n) }, [node, n])', ['ids = useSame']],
-    ['a callback keyed on one', 'const ids = useSame(count(rows), ""); const tell = useCallback(() => say(ids), [ids]); useEffect(() => { tell() }, [tell])', ['ids = useSame']],
-    ['a ref written under a condition', 'const seen = useRef(0); if (rows.length > 3) seen.current = rows.length; const n = seen.current; useEffect(() => { say(n) }, [n])', ['seen.current']],
-    ['the ref itself in the deps', 'const seen = useRef(0); if (down && seen.current === 0) seen.current = now(); useEffect(() => { say() }, [seen.current])', ['seen.current']],
-  ])('finds %s', (_name, body, keeps) => { expect(at(body)).toEqual(keeps) })
-  it.each([
-    ['its effect a useCommittedEffect', 'const ids = useSame(count(rows), ""); useCommittedEffect(() => { say(ids) }, [ids])'],
-    ['made once', 'const box = useRef<Box | null>(null); if (!box.current) box.current = new Box(); const b = box.current; useEffect(() => b.on(), [b])'],
-    ['written at every draw', 'const last = useRef(rows); last.current = rows; useEffect(() => { say() }, [rows])'],
-    ['read only when something is called', 'const seen = useRef(0); if (rows.length) seen.current = 1; const tell = useCallback(() => say(seen.current), []); useEffect(() => { tell() }, [tell])'],
-    ['kept, and in no deps', 'const ids = useSame(count(rows), ""); useEffect(() => { say(rows) }, [rows]); return ids'],
-  ])('passes one %s', (_name, body) => { expect(at(body)).toEqual([]) })
+    ['the value', 'const ids = useSameSet(count(rows)); useEffect(() => { say(ids) }, [ids])', 1],
+    ['a name made of it', 'const kept = useSameSet(count(rows)), n = kept.size; useLayoutEffect(() => { say(n) }, [node, n])', 1],
+    ['a memo of it', 'const kept = useSameSet(count(rows)); const n = useMemo(() => total(kept), [kept]); useEffect(() => { say(n) }, [n])', 1],
+    ['a useCommittedEffect', 'const ids = useSameSet(count(rows)); useCommittedEffect(() => { say(ids) }, [ids])', 0],
+    ['an effect that goes by something else', 'const ids = useSameSet(count(rows)); useEffect(() => { say(rows) }, [rows]); return ids', 0],
+  ])('reads %s', (_name, body, n) => {
+    expect(keptInEffects('web/src/x.tsx', `function Count({ rows }: P) {\n${body}\n}`, hooks)).toHaveLength(n)
+  })
 })

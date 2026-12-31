@@ -6,6 +6,8 @@
  * Held here, with real React on a DOM, for every input the count reads (the names are read from
  * `NeedsHimList` in the source, so a new one is held from the day it is added):
  *   an input that is new with the same in it   the reader is drawn 0 times, the list keeps its set
+ *   the same cards in another order            the same
+ *   one card in for another                    the list has the new cards, the reader is drawn 0 times
  *   the cards that need him changed            the reader has the new number once the commit's own
  *                                              effects have run, with no timer and no frame between
  *   they changed in a draw React dropped       the reader has the new number at the list's next draw that
@@ -95,6 +97,16 @@ describe('the same cards counted again', () => {
     expect(tab.length - drawn, 'the tab drawn for a number that did not move').toBe(0)
     expect(new Set(sets).size, 'the sets the list handed on').toBe(1)
   })
+
+  it('in another order, as an update of the lower card brings', () => {
+    draw(inputs([asks(1), asks(2)]))
+    const drawn = tab.length
+    const moved = [{ ...asks(1), replyAt: at(-1), updatedAt: at(-1) }, asks(2)]
+    expect(mod.needsHimOfRows(moved, NOW), 'the two change places').toEqual([...mod.needsHimOfRows([asks(1), asks(2)], NOW)].reverse())
+    draw(inputs(moved))
+    expect(tab.length - drawn, 'the tab drawn for a number that did not move').toBe(0)
+    expect(new Set(sets).size, 'the sets the list handed on').toBe(1)
+  })
 })
 
 describe('the cards that need him changed', () => {
@@ -114,9 +126,11 @@ describe('the cards that need him changed', () => {
 
   it('one for another: the list hands on the new cards, and the next change is still said', () => {
     draw(inputs([asks(1)]))
+    const drawn = tab.length
     draw(inputs([asks(2)]))
     expect([...sets.at(-1)!]).toEqual([asks(2).id])
     expect(tab.at(-1)).toBe(1)
+    expect(tab.length - drawn, 'the tab drawn for a number that did not move').toBe(0)
     draw(inputs([asks(2), asks(3)]))
     expect(tab.at(-1)).toBe(2)
   })

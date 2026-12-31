@@ -212,7 +212,7 @@ describe('source guard: every place that shows the number reads the one count', 
     expect(node).toMatch(/threadsCount=\{threadsCount\}/)
     expect(node).toMatch(/threads=\{threadsTab \? threadsPill : undefined\}/)
     // Only the list in the rail, the one under the tab, says the tab's number: a list of the same node on another page holds other presses.
-    expect(src('thread-needs-him.ts')).toMatch(/if \(!node \|\| !ids \|\| place !== 'org-rail'\) return undefined;/)
+    expect(src('thread-needs-him.ts')).toMatch(/if \(!node \|\| n === undefined \|\| place !== 'org-rail'\) return undefined;/)
     // The tab draws the number it is given, nothing of its own.
     expect(src('OrgTaskRail.tsx')).toMatch(/<span className="org-top-count"[^>]*>\{threadsCount\}<\/span>/)
     const list = src('OrgThreads.tsx')

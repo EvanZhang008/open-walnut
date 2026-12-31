@@ -1,7 +1,7 @@
 import { useEffect, useRef, type DependencyList } from 'react';
 
 /**
- * `useEffect` for a dep that a draw can change by itself: one kept in a ref while drawing (useSameByKey, a "last seen"), or read
+ * `useEffect` for a dep that a draw can change by itself: one kept in a ref while drawing (useSameSet, a "last seen"), or read
  * then from the clock, the DOM or a module's variable.
  *
  * React drops a draw whose props and state all came out as they were, its effects with it, but keeps the deps that draw noted.
@@ -11,8 +11,8 @@ import { useEffect, useRef, type DependencyList } from 'react';
  * in a dropped draw is told at the next one that is not.
  *
  * As useEffect: `effect` is the committed draw's, what it returned runs before the next one and when the component goes. A dep that
- * comes from props and state alone needs none of this. tests/web/kept-value-effect-guard.test.ts fails on a kept value in the deps
- * of a plain effect.
+ * comes from props and state alone needs none of this. tests/web/kept-value-effect-guard.test.ts fails on what useSameSet, useSameByKey
+ * or useSameOrder hands back in the deps of a plain effect.
  */
 export function useCommittedEffect(effect: () => void | (() => void), deps: DependencyList): void {
   const ran = useRef<{ deps: DependencyList; stop: void | (() => void) } | null>(null);

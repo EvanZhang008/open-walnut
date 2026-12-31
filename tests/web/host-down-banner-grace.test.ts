@@ -9,7 +9,7 @@
  *   - a drop that is back within the grace never shows it;
  *   - a failed or switched-off host shows it at once;
  *   - once shown, it stays until the host is connected again;
- *   - a drop first read in a draw React dropped shows it as any other does (useCommittedEffect.ts);
+ *   - also when its grace passed in a draw React dropped (useCommittedEffect.ts);
  *   - every kind of host problem is classified (a new one fails here until it is).
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -95,18 +95,21 @@ describe('the host-down notice waits out a short drop', () => {
     expect(shown()).toBe(false)
   })
 
-  it('a drop first read in a draw React dropped still shows it after the grace, and takes it away once connected', async () => {
+  it('stays through a re-dial whose own grace is not over, also when the grace of the drop passed in a draw React dropped', async () => {
     let out: unknown = null
-    state.current = up
+    // Down for a while before the panel opened: the notice is due sooner than a grace from now.
+    state.current = reconnecting(T0 - HOST_DOWN_GRACE_MS + 4_000)
     const at = mountForDrops(() => { out = SessionHostDownBanner({ host: 'devbox', label: 'Dev box' }) })
-    state.current = reconnecting(T0)
+    expect(out, 'within the grace').toBeNull()
+    // The grace is over by the clock, and the banner's own timer, which waits 50 ms longer, has not come.
+    await advance(4_010)
     at.dropped()
+    await advance(100)
+    expect(out, 'shown').not.toBeNull()
+    state.current = dialing
     at.drawn()
-    expect(out).toBeNull()
-    await advance(HOST_DOWN_GRACE_MS + 100)
-    expect(out, 'shown after the grace').not.toBeNull()
+    expect(out, 'still shown while it is dialled again').not.toBeNull()
     state.current = { ...up, at: Date.now() }
-    at.dropped()
     at.drawn()
     expect(out, 'gone once connected').toBeNull()
     at.unmount()

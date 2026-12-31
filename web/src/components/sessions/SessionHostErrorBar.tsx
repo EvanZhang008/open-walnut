@@ -205,7 +205,8 @@ export function SessionHostDownBanner({ host, label }: { host: string; label: st
   const showAt = down ? hostDownShowsAt(p, firstSeen.current ?? serverNow(), idle || dialing) : null;
   const [tick, rerender] = useState(0);
   // Armed again after each fire (`tick`): a fire a moment early (the server clock's skew moved) waits on.
-  // Both effects go by the clock and a ref read while drawing, so a draw React drops can change what they go by.
+  // The grace can pass by the clock in a draw React drops. A plain effect would then never set `held`, and a re-dial whose own grace
+  // counts from later would take the notice away. (A new status never comes in such a draw: it is a store's value.)
   useCommittedEffect(() => {
     if (showAt === null) return;
     const wait = showAt - serverNow();

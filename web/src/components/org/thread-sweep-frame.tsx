@@ -125,9 +125,10 @@ export function markSweepFrame(frame: HTMLElement): void {
 }
 
 /**
- * Calls `changed` whenever what `markSweepFrame` reads on `frame` may read otherwise; answers what ends it. The attributes are the
- * marks that hold a key back or move the keys to another answer: each comes and goes with no other change on the card. An answer
- * that comes into the view as the jump lands loses its mark after the frame was marked, so its key is looked for again.
+ * Calls `changed` when the card's children or words change, or one of the marks below; answers what ends it. Those marks hold a key
+ * back or move the keys to another answer, and can come and go with nothing else changed on the card. Not every mark that
+ * `markSweepFrame` reads is among them: a greyed box's and an answered decision's usually come with other children. An answer that comes into
+ * the view as the jump lands loses its mark after the frame was marked, so its key is looked for again.
  */
 export function watchSweepFrame(frame: HTMLElement, changed: () => void): () => void {
   if (typeof MutationObserver === 'undefined') return () => {};

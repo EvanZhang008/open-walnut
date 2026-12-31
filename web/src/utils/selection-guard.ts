@@ -284,7 +284,8 @@ export function useSelectionFrozenWith<T>(hostRef: RefObject<HTMLElement | null>
   // selectionchange can fire before our render reads the new state. (Ordering
   // note: the module-level `clear` registered first also runs first on
   // pointerup, so unfreeze reads an already-cleared pointerDownTarget.)
-  // The selection is read while drawing, so a draw React drops can start or end the lag.
+  // The selection is read while drawing, so the lag can end in a draw React drops: a plain effect would leave the watch on till the
+  // next event of the selection. It can begin in one only for a value that changes with no prop and no state.
   useCommittedEffect(() => {
     if (!lagging) return;
     const unfreeze = () => {

@@ -1,7 +1,9 @@
 /**
  * What a selection holds frozen catches up once the selection is over (web/src/utils/selection-guard.ts useSelectionFrozenWith),
- * also where the lag began or ended in a draw React dropped: the selection is read while drawing, so the watch for its end was
- * never set up, or never taken down, by an effect keyed on what that draw read. Real React on a DOM; the selection is a stand-in.
+ * also where the lag ended in a draw React dropped: the selection is read while drawing, so an effect keyed on what that draw read
+ * left the watch on till the next event of the selection. A lag that begins in such a draw needs a value that changes with no prop and
+ * no state, which none of the hook's users had when this was written; it is held here for one that does. Real React on a DOM; the
+ * selection is a stand-in.
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -42,7 +44,7 @@ describe('a value frozen by a selection', () => {
     at.unmount()
   })
 
-  it('that fell behind in a dropped draw catches up too', () => {
+  it('that changed with no prop and no state, and so fell behind in a dropped draw, catches up too', () => {
     const at = mount()
     selecting = true
     live = 'two beds'
