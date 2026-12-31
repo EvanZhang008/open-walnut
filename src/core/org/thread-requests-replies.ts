@@ -362,9 +362,10 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     }
   }
   if (place && !place.replaces && said?.kind === 'ask') askToItsPlace(e, place, at, filed);
+  const apart = filed.some((f) => f.byLine);
   if (before) namedAlone(e, before as unknown as RequestThread, filed, at);
-  if (before && filed.length) keepAsWaited(e, before as unknown as RequestThread, at, readTo);
-  return tellWaiting(e, was, filed, { none, again, unheard, named: !!place && !none && !said?.kept }, at, asked?.began);
+  if (before && filed.length) keepAsWaited(e, before as unknown as RequestThread, at, readTo, apart);
+  return tellWaiting(e, was, filed, { none, again, unheard, named: !!place && !none && !said?.kept, apart }, at, asked?.began);
 }
 
 /** The words this write puts on the card are that message's (ThreadReply.onCard). */
@@ -396,11 +397,11 @@ export function askedOver(t: RequestThread): WaitingSaid | null {
 }
 
 /** What the agent is told once its words are filed (WaitingSaid), noted on the replies that say them: a Request that waits is told of once, but words that answer none each time. */
-export function tellWaiting(e: Edit, was: RequestThread | undefined, filed: ReadonlyArray<{ key: string; name: string; named?: boolean }>, is: { none: boolean; again: boolean; unheard?: boolean; named?: boolean }, at: string, began: string | undefined): WaitingSaid | null | undefined {
+export function tellWaiting(e: Edit, was: RequestThread | undefined, filed: ReadonlyArray<{ key: string; name: string; named?: boolean }>, is: { none: boolean; again: boolean; unheard?: boolean; named?: boolean; apart?: boolean }, at: string, began: string | undefined): WaitingSaid | null | undefined {
   if (!was || (!filed.length && !is.again && !is.unheard) || e.t.closed) return undefined;
-  const now = e.t as unknown as RequestThread, which = stillWaiting(now);
+  const now = e.t as unknown as RequestThread, which = stillWaiting(now, '', is.apart);
   if (!which.length) return null;
-  const told = toldAt(was, began), fresh = stillWaiting(now, told), mark = is.none || fresh.length ? at : told;
+  const told = toldAt(was, began), fresh = stillWaiting(now, told, is.apart), mark = is.none || fresh.length ? at : told;
   const on = new Set<string>();
   for (const key of new Set(filed.map((f) => f.key))) {
     const its = filed.filter((f) => f.key === key), names = new Set(its.map((f) => f.name)), byName = new Set(its.filter((f) => is.named || f.named).map((f) => f.name)), head = e.head(key)!;

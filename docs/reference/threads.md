@@ -649,7 +649,7 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   Requests than that line's ride with it (`CardTag.also`, `turn-words.ts` byRequest) and are filed as replies of their own,
   before that line is written (`thread-requests-also.ts`). They are of the turn's end: a message he sent since is answered by
   none of them, and an end read twice files them once. A result that names none, or a place the card does not take, is for his
-  newest question; a progress word, or the same words again, goes with the line before it (2026-12-26: two late results were one reply under neither Request).
+  newest question, or for none where he asked nothing in that turn and several still wait (2026-12-31, `readHis`: the agent is told of each); a progress word, or the same words again, goes with the line before it (2026-12-26: two late results were one reply under neither Request).
   The same on a card another task holds, with what the line says of his Requests (`request`, `same`, `follows`).
   One message may say several things on one card. Where it says more after the card had its line, a new block starts
   (`card-turn-blocks.ts`), at an opening line or at a line with none, and the turn's end reads each block as a message of
@@ -671,8 +671,10 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   that no line of the turn takes goes on waiting, in #57's Request where nothing waited there, else in the one going on when he wrote it, and
   the turn's end tells the agent so. `request="#57 #61"` answers both, at once; on a later line of no words it says that the answer #57 has is
   #61's too (`answers-too.ts`: the stored reply names both, and is drawn once), where he asked #61 before it was said; else #61 goes on waiting
-  and the agent is told so. An older question left waiting beside #57 by the same turn goes on waiting too (`unnamed-answer.ts` namedAlone);
-  words that name none answer both.
+  and the agent is told so. An older question left waiting beside #57 by the same turn goes on waiting too (`unnamed-answer.ts` namedAlone),
+  and each one left is a question of its own (`notePassed`: a `passedAt` no other number has): later words that name none answer it only where it
+  waits alone, else none of them. Two passed over by a turn that named none are one question, and such words answer both. The same holds on a card another task
+  holds, where what the session read there counts as read (`card-line-below.ts` saidThere, `held`).
   Only the agent says it, but for the box he typed in (below); nothing reads his words for it. Stored on his message (`asks`, `sameAs`,
   `followsTo`) by one write of its own at the turn's end (`request-words-write.ts` writeRequestWords),
   after the turn's replies are filed: his words, his numbers and every answer stay where they are, so

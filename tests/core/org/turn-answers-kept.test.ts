@@ -147,14 +147,11 @@ describe.each(WHOSE)('words that name none of two that wait, said again with the
     const stands = async () => (await kept(c)).messages.flatMap((m) => (m.replies ?? []).filter((r) => r.text === words).map((r) => [m.req, !!r.noAnswer]))
     const [first, second] = LATER[later as keyof typeof LATER]
     if (first !== undefined) await writes(c, his(6, ago(first), on(3)))
-    // On another task's card a line answers his newest question, and the other is told of; once he wrote after, as on its own.
-    const none = own || first !== undefined
-    expect(await end(c, [{ words, attrs: 'state="done"' }], ago(4), ago(6))).toContain(none ? '#4 (tm-his-4), #5 (tm-his-5) wait for an answer; these words name none, so they answer none' : 'these words went to #5; #4 (tm-his-4) waits for an answer')
-    expect(await stands()).toEqual([[5, none]])
+    expect(await end(c, [{ words, attrs: 'state="done"' }], ago(4), ago(6))).toContain('#4 (tm-his-4), #5 (tm-his-5) wait for an answer; these words name none, so they answer none')
+    expect(await stands()).toEqual([[5, true]])
     if (second !== undefined) await writes(c, his(7, ago(second), on(3)))
     const told = await end(c, [{ words, attrs: 'state="done" continues="#4"' }], ago(1), ago(4))
-    // Short words answer many things: those that answer #5 stay its answer.
-    expect(await stands(), told).toEqual(none || words === LONG ? [[4, false]] : [[4, false], [5, false]])
+    expect(await stands(), told).toEqual([[4, false]])
   })
 })
 

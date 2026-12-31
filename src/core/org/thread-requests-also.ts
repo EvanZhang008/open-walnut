@@ -10,7 +10,7 @@
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import { closesNow } from '../../lib/card-turn.js';
-import { replyPartText } from './reply-part.js';
+import { replyPartText, type ReadOfHis } from './reply-part.js';
 import { saidOfLine, type StoredAt } from './reply-said.js';
 import { asksAnswer, waitsForAnswer } from './thread-answer-facts.js';
 import { answerMark, FIRST_ROUND, isPointerThread, isTold, requestKey, splitRequestKey, type RequestThread, type ThreadReply } from './thread-requests.js';
@@ -25,7 +25,7 @@ import { turnWritingNow } from './turn-wrote.js';
 import { keepAsWaited, namedAlone, unnamedAnswer, waitsSaid } from './unnamed-answer.js';
 
 /** `at`: the turn's end. `filedAt`: the write's time. `newsOnly`: a done line's words are a result he has not read (card-line-below.ts saidThere). `readTo`: what the turn before this one had read (SaidLine.readTo). */
-interface AlsoWrite { at: string; filedAt: string; homes: () => RequestHomes; turn: TurnWrite | null; newsOnly?: boolean; readTo?: string; unread?: Unread; unsure?: Unsure }
+interface AlsoWrite { at: string; filedAt: string; homes: () => RequestHomes; turn: TurnWrite | null; newsOnly?: boolean; readTo?: string; unread?: Unread; unsure?: Unsure; /** What the turn read of his there. */ his?: ReadOfHis }
 /** The threads where nothing says which of his lines the session took (reply-queued.ts queueUnsure). */
 type Unsure = (t: OrgThread) => boolean;
 /** His messages the turn had not read, beside those the store knows of (thread-requests-edit.ts unreadByNode): still in the session's queue. */
@@ -59,18 +59,21 @@ const namedBy = (lines: readonly CardTag[]): Set<number> => new Set(lines.flatMa
 
 /**
  * `t` with the turn's other answers there filed, then the line's own words (`own`), itself when they stand already; and what
- * is told: the places refused, and the Requests that wait on when he wrote after the turn, for no write after this one says it. Pure.
+ * is told: the places refused, and the Requests that wait on when he wrote after the turn, for no write after this one says it,
+ * or where words here answer none. `ownNone`: the line's own words do. Pure.
  */
-export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | null, w: AlsoWrite): { t: OrgThread; refused: SaidRefusal[] } {
+export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | null, w: AlsoWrite): { t: OrgThread; refused: SaidRefusal[]; ownNone?: true } {
   const lines = own ? [...also, own] : also, read = asTurnRead(t, namedBy(lines), w), was = read.t;
   const e = new Edit(was), refused: SaidRefusal[] = [], filed: Array<{ key: string; name: string; keys: string[]; named: boolean; byLine: boolean }> = [];
   const sid = w.turn?.sid, write = w.turn?.row ?? w.turn?.call;
-  let none = false;
+  let none = false, ownNone: true | undefined;
   // The turn's replies that a line above has: each is one line's, for an answer said again after its correction is a new one.
   const taken = new Set<string>(), slotted = new Set<number>();
   // What the turn said last of each Request: the very same words after them say nothing more.
   const last = new Map<string, string>();
-  for (const c of lines) {
+  // Such a line is filed after those that name what they answer: what waits then is what none of them answered.
+  const asksNone = w.his === 'none' || w.his === 'press', names = (c: CardTag): boolean => namedBy([c]).size > 0;
+  for (const c of asksNone ? [...lines.filter(names), ...lines.filter((c) => !names(c))] : lines) {
     const text = replyPartText(c.part), line = text ? saidOfLine({ ...c, thread: t.id }) : null;
     if (!text || !line) continue;
     const { done, ...news } = line, said = w.newsOnly ? news : line;
@@ -91,9 +94,10 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
       at: w.at, text, ...(alone ? { alone } : {}), ...kindSaid(said, { kind: 'answer' }, w.at), from: 'answer', now: true, ...(sid ? { sid, ...(write ? { write } : {}) } : {}),
       ...(place && !replaces ? { named: true as const } : {}), ...(others ? { for: others } : {}), ...(replaces ? { replaces, corrects: true as const } : {}),
     };
-    // A line that is the turn's only answer there and names none stands for the Request that waited, as anywhere (unnamed-answer.ts).
-    const stands = place || also.length || isTold(said) ? null : unnamedAnswer(was as unknown as RequestThread);
-    if (stands?.which.length) none = true;
+    // A line that is the turn's only answer there and names none stands for the Request that waited, as anywhere (unnamed-answer.ts). Beside others it is his newest one's,
+    // but for a turn that read no question of his: with several left waiting it stands for none.
+    const free = place || isTold(said) || (also.length && !asksNone) ? null : unnamedAnswer(e.t as unknown as RequestThread, w.his === 'press'), stands = also.length && !free?.which.length ? null : free;
+    if (stands?.which.length) { none = true; if (c === own) ownNone = true; }
     // One that names its Request takes there the same words, said before with no name.
     const [key, ev] = stands ? unnamedPlace(e, words, stands.to, undefined, newest!) : place && !also.length ? storedOnce(e, words, [place.key]) : [place?.key ?? newest!, words];
     const head = e.head(key), { node } = splitRequestKey(key);
@@ -115,28 +119,33 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
   if (!e.changed) return { t, refused };
   // His other questions there wait on, as after any words filed (unnamed-answer.ts).
   namedAlone(e, was as unknown as RequestThread, filed, w.filedAt);
-  keepAsWaited(e, was as unknown as RequestThread, w.filedAt, w.readTo);
-  const waits = read.late ? tellWaiting(e, was as unknown as RequestThread, filed, { none, again: false }, w.filedAt, undefined) : null;
+  // On a card another task holds no later write notes what this turn read and left (card-line-below.ts saidThere).
+  const byLine = filed.some((f) => f.byLine);
+  keepAsWaited(e, was as unknown as RequestThread, w.filedAt, w.newsOnly && byLine ? w.at : w.readTo, byLine);
+  const waits = read.late || (none && also.length) ? tellWaiting(e, was as unknown as RequestThread, filed, { none, again: false, apart: byLine }, w.filedAt, undefined) : null;
   if (waits) refused.push(waitsSaid(t.id, waits));
   // What he wrote after goes back where it was.
   const now = new Map(e.t.messages.map((m) => [m.id, m]));
-  return { t: was === t ? e.t : { ...e.t, messages: t.messages.map((m) => now.get(m.id) ?? m) }, refused };
+  return { t: was === t ? e.t : { ...e.t, messages: t.messages.map((m) => now.get(m.id) ?? m) }, refused, ...(ownNone ? { ownNone } : {}) };
 }
 
 /**
  * The lines with the place of their own words named, where the turn answered other Requests of the card too and these words
  * name none: his newest question up to the turn's end, as `withAlso` files such words. Left to the card's own rule they
  * would be stored nowhere once a newer message arrives before the end is read: the other answer, stored first, reads as
- * the last one given. A place the line named and the card does not take goes to `told`. Pure.
+ * the last one given. A place the line named and the card does not take goes to `told`. Where the turn read no question of his
+ * (`readHis`) and several wait, they answer none, and no place is named (withAlso). Pure.
  */
-export function ownPlaces(threads: readonly OrgThread[], cards: readonly CardTag[], at: string, told: SaidRefusal[], unread?: Unread): CardTag[] {
+export function ownPlaces(threads: readonly OrgThread[], cards: readonly CardTag[], at: string, told: SaidRefusal[], unread?: Unread, readHis?: ReadHis): CardTag[] {
   return cards.map((c) => {
     const t = c.also?.length && !c.merge && !closesNow(c) && replyPartText(c.part) ? threads.find((x) => x.id === c.thread && !isPointerThread(x)) : undefined, line = t && saidOfLine(c);
     if (!t || !line || line.kind === 'ask' || isTold(line)) return c;
+    const his = readHis?.(t);
     const was = asTurnRead(t, namedBy([...c.also!, c]), { at, unread }).t, e = new Edit(was), { place, refused } = validateSaid(e, line, was, () => requestHomes(threads));
     const key = place ? null : e.askedBy(at), req = key ? splitRequestKey(key).req : 0;
     if (!key || keyOf(e, req) !== key) return c;
     told.push(...refused);
+    if ((his === 'none' || his === 'press') && unnamedAnswer(was as unknown as RequestThread, his === 'press')?.which.length) return c;
     const { replaces: _none, ...rest } = c;
     return { ...rest, continues: [req], kept: true as const };
   });
@@ -160,9 +169,10 @@ function standsThere(t: OrgThread, c: CardTag, how: { since?: (r: ThreadReply) =
 /** A line whose words are an answer for him and no decision, merge or close, which file their own. */
 const answersAlone = (c: CardTag): boolean => { const l = !c.merge && c.state !== 'needs' && !closesNow(c) && replyPartText(c.part) ? saidOfLine(c) : null; return !!l && !isTold(l); };
 
-/** `newsOnly`, `readTo`, `unread`, `unsure`: AlsoWrite's. `answersHis`: the turn answered a message of his there, whose words its own write files under it (reply-part-answers.ts). */
-interface AlsoOpts { newsOnly?: boolean; readTo?: string; unread?: Unread; unsure?: Unsure; answersHis?: (t: OrgThread) => boolean }
-/** `stored`: the threads whose line's only answer stands now, so the line's own write files it no more (SaidLine.stored). `opened`: run once the lines are written, for the cards that were closed. `kept`: run last, for the words no write of the line's stored; `asked`: the threads whose decision, asked by the turn's thread_update, left the line its latest alone (reply-card-op.ts StaysUp). */
+type ReadHis = (t: OrgThread) => ReadOfHis | undefined;
+/** `newsOnly`, `readTo`, `unread`, `unsure`: AlsoWrite's. `readHis`: what the turn read of his there, before any of its lines is written; words on a message of his its own write files under it (reply-part-answers.ts). Not given: not known. */
+interface AlsoOpts { newsOnly?: boolean; readTo?: string; unread?: Unread; unsure?: Unsure; readHis?: ReadHis }
+/** `stored`: the threads whose line's only answer, or its own words where they answer none, stand now, so the line's own write files it no more (SaidLine.stored). `opened`: run once the lines are written, for the cards that were closed. `kept`: run last, for the words no write of the line's stored; `asked`: the threads whose decision, asked by the turn's thread_update, left the line its latest alone (reply-card-op.ts StaysUp). */
 export interface AlsoAfter { stored: ReadonlyMap<string, StoredAt>; opened: () => Promise<void>; kept: (asked?: ReadonlySet<string>) => Promise<void> }
 
 /**
@@ -177,7 +187,7 @@ export interface AlsoAfter { stored: ReadonlyMap<string, StoredAt>; opened: () =
  * nothing on the card.
  */
 export async function writeAlso(node: string, cards: readonly CardTag[], at: string, out: { said: SaidRefusal[]; changed?: string[] }, opts: AlsoOpts = {}): Promise<AlsoAfter> {
-  const { answersHis, ...how } = opts, closed: CardTag[] = [], stored = new Map<string, StoredAt>(), alone = cards.filter((c) => !c.also?.length && answersAlone(c));
+  const { readHis, ...how } = opts, closed: CardTag[] = [], stored = new Map<string, StoredAt>(), alone = cards.filter((c) => !c.also?.length && answersAlone(c));
   const store = await import('./threads-store.js'), began = new Date().toISOString();
   // Said by this turn: after what the one before it had read, or by a write since this began.
   const since = (r: ThreadReply): boolean => r.filedAt >= began || (!!how.readTo && r.at > how.readTo);
@@ -191,9 +201,9 @@ export async function writeAlso(node: string, cards: readonly CardTag[], at: str
       if (!t) return { file: cur, out: undefined };
       if (t.closed && !last) { closed.push(c); return { file: cur, out: undefined }; }
       const { also, ...own } = c;
-      const got = withAlso(t, also ?? [], own.state === 'needs' || own.merge || closesNow(own) ? null : own, { at, filedAt: new Date().toISOString(), homes: () => requestHomes(cur.threads), turn, ...how });
+      const got = withAlso(t, also ?? [], own.state === 'needs' || own.merge || closesNow(own) ? null : own, { at, filedAt: new Date().toISOString(), homes: () => requestHomes(cur.threads), turn, ...how, his: readHis?.(t) });
       out.said.push(...got.refused);
-      const stands = !also && standsThere(got.t, c, { since });
+      const stands = (!also || got.ownNone) && standsThere(got.t, c, { since });
       if (stands && stands !== true) stored.set(c.thread, stands);
       if (got.t === t) return { file: cur, out: undefined };
       out.changed?.push(t.id);
@@ -207,6 +217,6 @@ export async function writeAlso(node: string, cards: readonly CardTag[], at: str
     await write(alone.filter((c) => { const t = of(file.threads, threadIdNow(file, c.thread)); return !!t && !t.closed && when(t, c, asTurnRead(t, namedBy([c]), { at, ...how }).late); }), true);
   };
   await write(cards.filter((c) => c.also?.length), false);
-  await only((t, _c, late) => late && !answersHis?.(t));
+  await only((t, _c, late) => late && (!!how.newsOnly || (readHis?.(t) ?? 'none') === 'none')); // on a card another task holds no other write files them
   return { stored, opened: () => write(closed.splice(0), true), kept: (asked) => only((t, c, late) => (late || asked?.has(t.id) ? !standsThere(t, c, { since }) : !standsThere(t, c, { named: at }))) };
 }

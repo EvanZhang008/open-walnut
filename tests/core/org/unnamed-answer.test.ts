@@ -389,6 +389,25 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(await waits()).toEqual([])
   })
 
+  it('a turn on his pick alone that also answers another Request by name: the words that name none are no answer to the one that waits', async () => {
+    const bell = await pickedBesideOne(); await later()
+    const { writeAlso } = await import('../../../src/core/org/thread-requests-also.js'), STEEL = 'The steel hinge goes on the gate.', MORE = 'The tulips froze on the first night.', other = (await thread()).messages.find((m: Raw) => m.id === tm(2)).req, said: Raw[] = []
+    const line = { thread: ID, state: 'done', part: STEEL, also: [{ thread: ID, state: 'done', part: MORE, continues: [other] }] }
+    await writeAlso(N, [line as never], new Date().toISOString(), { said: said as never }, { readHis: () => 'press' })
+    expect([await waits(), (await stands(STEEL)).map(([, none]: Raw) => none), (await stands(MORE)).map(([, none]: Raw) => none)]).toEqual([[bell.id], [true], [false]])
+    expect(said.map((x) => x.text)).toEqual([expect.stringMatching(new RegExp(`${bell.id}\\) waits for an answer; these words name none`))])
+  })
+  it('he picked and asked something new in one turn: its line answers the new question, and never the one that waits beside the choice', async () => {
+    const after = new Date().toISOString(); await later()
+    const bell = await pickedBesideOne(); await later()
+    const tulips = await ask('and the tulips', 2), since = (await thread()).messages.find((m: Raw) => m.text === 'Steel').at
+    expect(await waits()).toEqual([bell.id, tulips.id])
+    // The turn read the choice and the new question; the older one was read by a turn before it.
+    const from = new Date(Date.parse(since) - 1).toISOString(), told = await turnEnd(from > after ? from : after, [], 'The tulips froze on the first night.')
+    // Said in one write of the two that file them, that the words went to the new one: never that they answer none.
+    expect(told.at(-1)).toContain(`these words went to #${tulips.req}; ${await named(bell.req)} waits`)
+    expect(await waits()).toEqual([bell.id])
+  })
   it('beside a choice he pressed, a close refused for the question says how to name it, and a merge\'s note takes no choice up', async () => {
     const bell = await pickedBesideOne()
     const { closed, message } = await patchThread(N, ID, { close: 'acked' } as never, BY).then(() => ({ closed: true, message: '' }), (e: Error) => ({ closed: false, message: e.message }))

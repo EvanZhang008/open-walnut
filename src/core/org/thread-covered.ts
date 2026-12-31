@@ -19,7 +19,7 @@ import { fileCarried, fileSummary, hisOwnWords, tellWaiting } from './thread-req
 import { summaryUnsaid, type Status5Thread } from './thread-status5.js';
 import { keptDecisions } from './undecided.js';
 import { requestAt } from './thread-requests-said.js';
-import { namedAlone, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
+import { keepAsWaited, namedAlone, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
 import { Edit } from './thread-requests-edit.js';
 import { FIRST_ROUND, isTold, numberedHolds, requestKey, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { carriedNote, descriptionOf, notesIn, reportSaidOn, splitEarlier, withoutCarriedNote } from './thread-reply-view.js';
@@ -89,7 +89,7 @@ export const BESIDE_DECISION = 'Filed as a message under the question, which sta
  * under the message its call names (`names`, else `covers`) and answers that one alone. Naming none, a plain reply answers the one that waits;
  * a summary says again what stands there and answers none, for it says nothing of a message it does not name. Else under the last he wrote that the agent read.
  */
-export function putSummary(e: Edit, s: Summary, covers: string, names?: readonly number[]): { waits: WaitingSaid | null | undefined } | null {
+export function putSummary(e: Edit, s: Summary, covers: string, names?: readonly number[], readTo?: string): { waits: WaitingSaid | null | undefined } | null {
   fileUnsaid(e, s.at);
   if (saidAlready(e.t, s).length) return null;
   const { ref, time } = coversSaid(covers), named = ref === undefined ? undefined : requestNamed(e.t, ref);
@@ -101,9 +101,10 @@ export function putSummary(e: Edit, s: Summary, covers: string, names?: readonly
   // It says what those say: an answer where one of them is, or where he waits for one. Under a decision that waits it is no answer to it.
   const answers = !standingAsk(e.head(key)!.replies(), e.t as never) && (!!on || holds.some((r) => r.kind === 'answer'));
   const { name } = fileCarried(e.head(key)!, e.round(key, FIRST_ROUND), { at: s.at, filedAt: s.at, kind: answers ? 'answer' : 'update', text: s.text, from: 'summary', placed: true, ...(none ? { noAnswer: true as const } : {}), by: s.by, ...(s.source ? { sid: s.source.sid, host: s.source.host } : {}) });
-  const filed = [{ key, name, keys: [key], named: !!(its || named), byLine: !!(its || named) }];
+  const byLine = !!(its || named), filed = [{ key, name, keys: [key], named: byLine, byLine }];
   namedAlone(e, before, filed, s.at);
-  return { waits: tellWaiting(e, before, filed, { none, again: false }, s.at, undefined) };
+  if (byLine) keepAsWaited(e, before, s.at, readTo, true);
+  return { waits: tellWaiting(e, before, filed, { none, again: false, apart: byLine }, s.at, undefined) };
 }
 
 /**

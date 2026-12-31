@@ -86,7 +86,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const messages = (texts: Part[]) => (blocks ? [`Two things.\n\n${texts.map((x) => x(id, true)).join('\n\n')}`] : texts.map((x) => x(id)))
     const read = async (texts: Part[]) => {
       const said = messages(texts)
-      const res = await applyReplyCards({ task: { id: writer, title: 'Pond', threads_on: true } as never, sessionId: `sid-${n}`, reply: said.at(-1)!, replies: said, endedAt: ended, turn: { after: ago(6), upTo: ended } as never })
+      const res = await applyReplyCards({ task: { id: writer, title: 'Pond', threads_on: true } as never, sessionId: `sid-${n}`, reply: said.at(-1)!, replies: said, endedAt: ended, turn: { after: ago(65), upTo: ended } as never }) // it began before his questions: they are of this turn
       return JSON.stringify([...res.refused, ...res.notes])
     }
     const turn = async (texts: Part[], more?: Record<string, unknown>) => { id = await card(holder, more); return read(texts) }

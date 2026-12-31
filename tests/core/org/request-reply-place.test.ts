@@ -63,6 +63,8 @@ async function update(patch: object): Promise<string> {
 const said = async (): Promise<string[][]> => (await his()).map((m) => (m.replies ?? []).filter((r: Any) => r.text.trim()).map((r: Any) => `${r.noAnswer ? '(none) ' : ''}${r.text}`))
 /** His messages that wait once the card is handed back, by their place. */
 const waits = async (): Promise<number[]> => { const t = await kept(), open = status5Of({ ...t, state: 'pending' } as never, Date.now()).unanswered ?? []; return t.messages.flatMap((m, i) => (open.includes(m.id) ? [i + 1] : [])) }
+/** When the newest words he has not read were said. */
+const newest = async (): Promise<string> => (await his()).flatMap((m) => (m.replies ?? []).filter((r: Any) => !r.acted).map((r: Any) => r.at)).sort().at(-1)
 const titles = async (): Promise<Array<[string | undefined, number[]]>> => { const t = await kept(); return requestsOn(t).map((r) => [r.title, t.messages.flatMap((m, i) => (r.ids.includes(m.id) ? [i + 1] : []))]) }
 
 describe.each([['files', false], ['the database', true]] as const)('a reply of thread_update, on %s', (_store, db) => {
@@ -106,6 +108,20 @@ describe.each([['files', false], ['the database', true]] as const)('a reply of t
     expect([(await said())[1], await waits()]).toEqual([['It is dry.', 'The roof stayed dry in the storm.'], [4]])
   })
 
+  it.each([['by its request', () => ({ request: { in: '#3', title: 'Cut the hedge' } })], ['by covers', async () => ({ covers: `#3 ${await newest()}` })]] as const)('that names one of three that wait %s leaves the others waiting, a question each', async (_how, named) => {
+    // Two more, read by a turn that said nothing to them.
+    for (const text of ['And the gutter?', 'And the gate?']) {
+      const m = await store.fileThreadMessage(node, { text, via: 'chat', at: tick(), sid } as never)
+      await store.mergeThread(node, m.thread.id, id, `task:${node}`, { record: false })
+    }
+    await turn('', 'state="wip"')
+    expect(await waits()).toEqual([3, 4, 5])
+    await update({ reply: 'The hedge is cut.', state: 'answered', ...await named() })
+    expect(await waits()).toEqual([4, 5])
+    await turn('All tidy again.', 'state="done"')
+    expect(await waits()).toEqual([4, 5])
+  })
+
   it('that names none goes to the one question that waits', async () => {
     await update({ reply: 'It is cut.', state: 'answered' })
     expect([await said(), await waits()]).toEqual([[['Old timer.'], ['It is dry.'], ['It is cut.']], []])
@@ -127,7 +143,6 @@ describe.each([['files', false], ['the database', true]] as const)('a reply of t
 
   describe('with covers', () => {
     const SUM = 'The pump has a new timer and the roof is dry.'
-    const newest = async (): Promise<string> => (await his()).flatMap((m) => (m.replies ?? []).filter((r: Any) => !r.acted).map((r: Any) => r.at)).sort().at(-1)
 
     it.each([['alone', undefined], ['and a state', 'answered']])('a time %s answers no message, and holds what it held', async (_how, state) => {
       const told = await update({ reply: SUM, covers: await newest(), ...(state ? { state } : {}) })

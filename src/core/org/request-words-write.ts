@@ -31,7 +31,7 @@ import { requestResponseNow } from './request-response-switch.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { askedKey, groupOf, titledNow, titleOwnHead, titleRequest, writeTitles } from './request-titles.js';
 import { isPointerThread, splitRequestKey, type RequestThread } from './thread-requests.js';
-import { leftWaiting, waitsSaid } from './unnamed-answer.js';
+import { leftWaiting, notePassed, waitsSaid } from './unnamed-answer.js';
 import { keyOf, meantWords, notHere, requestAt, requestHomes, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
 import { ThreadError, threadIdNow, type OrgThread, type ThreadMessage } from './threads-model.js';
 
@@ -241,10 +241,10 @@ function meantOf(t: OrgThread, said: RequestWords, whats: readonly Attr[], refus
 const noThread = (err: unknown): void => { if (!(err instanceof ThreadError && err.code === 'no_thread')) throw err; };
 const isWhy = (x: OrgThread | Why): x is Why => 'why' in x && 'code' in x;
 
-/** `t` with his messages `ids`, which this turn read and did not answer, noted so: what he asks after is another question (request-groups.ts askedTogether), though it is in the same Request. Pure but for the time. */
-function withPassed(t: OrgThread, ids: ReadonlySet<string>): OrgThread {
+/** `t` with his messages `ids`, which this turn read and did not answer, noted so: what he asks after is another question (request-groups.ts askedTogether), though it is in the same Request. `apart`: a line of the turn named the message its words answer (notePassed). Pure but for the time. */
+function withPassed(t: OrgThread, ids: ReadonlySet<string>, apart: boolean): OrgThread {
   const e = new Edit(t);
-  e.msgs.forEach((m, i) => { if (ids.has(m.id) && !(m as { passedAt?: string }).passedAt) e.setMessage(i, { ownAnswer: true, passedAt: new Date().toISOString() }); });
+  notePassed(e, ids, new Date().toISOString(), apart);
   return e.changed ? e.t : t;
 }
 
@@ -290,7 +290,7 @@ export async function writeRequestWords(taskId: string, cards: readonly CardTag[
     // The step may run again: what its last run read is told.
     let on = thread, which: ReturnType<typeof namedStillWaits> = [];
     await writeTitles(taskId, thread, (home) => {
-      const now = shut(home, closing.has(thread)) ? home : withPassed(withHisPlaces(home, { opens: of.some((c) => c.request === 'new'), joins: of.some((c) => !!c.follows?.length), along: of.find((c) => c.alongTo !== undefined)?.alongTo }, his(home)), waiting);
+      const now = shut(home, closing.has(thread)) ? home : withPassed(withHisPlaces(home, { opens: of.some((c) => c.request === 'new'), joins: of.some((c) => !!c.follows?.length), along: of.find((c) => c.alongTo !== undefined)?.alongTo }, his(home)), waiting, of.some((c) => !c.kept && !!c.continues?.length));
       [on, which] = [home.id, of.flatMap((c) => namedStillWaits(now, c))];
       return new Map(now === home ? [] : [[home, now]]);
     }).catch(noThread);

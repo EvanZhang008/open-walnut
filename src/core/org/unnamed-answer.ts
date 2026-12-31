@@ -61,13 +61,34 @@ export function asItWaits<T extends Pick<RequestThread, 'messages'>>(t: T): T {
 /** The thread a write is changing, and how a message of it is (thread-requests-edit.ts Edit). */
 interface Changing { t: unknown; msgs: ReadonlyArray<{ id: string }>; setMessage(i: number, set: { ownAnswer?: true; passedAt?: string }): void }
 
+/** The number a message of his is known by, else its id. */
+const numberOf = (m: His): string => (m.req === undefined ? m.id : requestKey(m.req, m.reqNode));
+/**
+ * The time each of `ids` is noted as passed over at (ThreadMessage.passedAt), a time no other message of `msgs` has: two with one time are one
+ * question to the next words that name none (request-groups.ts askedTogether). `of`: what goes together, those of one number where not said. Pure.
+ */
+function apartTimes(msgs: readonly His[], ids: ReadonlySet<string>, at: string, of: (m: His) => string = numberOf): Map<string, string> {
+  const its = msgs.filter((m) => ids.has(m.id)), used = new Set(msgs.flatMap((m) => (m.passedAt && !ids.has(m.id) ? [m.passedAt] : []))), times = new Map<string, string>();
+  let ms = Date.parse(at);
+  const next = (): string => { for (;;) { const t = new Date(ms++).toISOString(); if (!used.has(t)) return t; } };
+  return new Map(its.map((m) => [m.id, times.get(of(m)) ?? times.set(of(m), next()).get(of(m))!]));
+}
+
+/** `e`'s messages `ids`, left waiting by words at `at`, noted so: together, or `apart`, each number a question of its own, where those words named the message they answer. */
+export function notePassed(e: Changing, ids: ReadonlySet<string>, at: string, apart: boolean): void {
+  const msgs = e.msgs as unknown as readonly His[], alone = (m: His): boolean => !!m.passedAt && !msgs.some((x) => x.passedAt === m.passedAt && numberOf(x) !== numberOf(m));
+  const its = new Set(msgs.filter((m) => ids.has(m.id) && (apart ? !alone(m) : !m.passedAt)).map((m) => m.id)), times = apart ? apartTimes(msgs, its, at) : undefined;
+  msgs.forEach((m, i) => { if (its.has(m.id)) e.setMessage(i, { ownAnswer: true, passedAt: times?.get(m.id) ?? at }); });
+}
+
 /**
  * Noted on his questions by the write that filed words of the agent's on a thread, whatever door they came by (`before`: the
  * thread without them; `at`: the write's time). Each that waited needs an answer of its own Request from now on. One those words
  * leave waiting was passed over, when the agent had it before the turn that says them began (`readTo`: what its last ended turn
  * read; not known, none was): what he asks there after is another question (request-groups.ts askedTogether). One out with a task was not.
+ * `apart`: those words named the message they answer (notePassed).
  */
-export function keepAsWaited(e: Changing, before: RequestThread, at: string, readTo: string | undefined): void {
+export function keepAsWaited(e: Changing, before: RequestThread, at: string, readTo: string | undefined, apart = false): void {
   if (!eachMessageRead()) return;
   const was = asItWaits(before) as unknown as Status5Thread, owed = new Set(unansweredOf(was));
   const waited = new Set((was.messages as unknown as readonly His[]).filter((m) => m.ownAnswer && owed.has(m.id) && !unreadByNode(m as never)).map((m) => m.id));
@@ -76,7 +97,7 @@ export function keepAsWaited(e: Changing, before: RequestThread, at: string, rea
   each((m) => !m.ownAnswer, { ownAnswer: true });
   if (!readTo) return;
   const out = new Set(withOthers(was)), still = new Set(unansweredOf(handedBack(e.t as Status5Thread)));
-  each((m) => !m.passedAt && still.has(m.id) && !out.has(m.id) && reachedAt(m) <= readTo, { passedAt: at });
+  notePassed(e, new Set((e.msgs as unknown as readonly His[]).filter((m) => waited.has(m.id) && still.has(m.id) && !out.has(m.id) && reachedAt(m) <= readTo).map((m) => m.id)), at, apart);
 }
 
 /**
@@ -89,13 +110,11 @@ export function namedAlone(e: Changing, before: RequestThread, filed: ReadonlyAr
   const made = e.t as RequestThread, still = new Set(unansweredOf(handedBack(made as unknown as Status5Thread)));
   const lost = waitsOnceBack(asItWaits(before), before.messages.map((m) => m.id)).filter((id) => !still.has(id));
   if (!lost.length) return;
-  const his = before.messages as unknown as readonly His[], number = (m: His): string => (m.req === undefined ? m.id : requestKey(m.req, m.reqNode));
-  const under = (byLine: boolean): string[] => { const keys = new Set(filed.flatMap((f) => (f.byLine === byLine ? f.keys : []))); return his.flatMap((m) => (keys.has(number(m)) ? [m.id] : [])); };
+  const under = (byLine: boolean): string[] => { const keys = new Set(filed.flatMap((f) => (f.byLine === byLine ? f.keys : []))); return (before.messages as unknown as readonly His[]).flatMap((m) => (keys.has(numberOf(m)) ? [m.id] : [])); };
   // One the agent said asks the same is answered with it.
   const of = askedTogether(before), own = askedAsOne(made, under(true)), all = new Set(under(false).map((id) => of.get(id))), alone = new Set(lost.filter((id) => !own.has(id) && !all.has(of.get(id))));
-  // Each number a time of its own: with one time for them all, the next words that name none would answer several questions as one.
-  const nos = [...new Set(his.filter((m) => alone.has(m.id)).map(number))], timeOf = (m: His): string => new Date(Date.parse(at) + nos.indexOf(number(m))).toISOString();
-  e.msgs.forEach((m, i) => { if (alone.has(m.id)) e.setMessage(i, { ownAnswer: true, passedAt: timeOf(m as unknown as His) }); });
+  const times = apartTimes(e.msgs as unknown as readonly His[], alone, at);
+  e.msgs.forEach((m, i) => { if (alone.has(m.id)) e.setMessage(i, { ownAnswer: true, passedAt: times.get(m.id)! }); });
 }
 
 /** `ids` with every message of the same questions: of the same number, or that the agent said asks one of them again (same-question.ts saidAgain), either way. Pure. */
@@ -116,7 +135,9 @@ export function waitsAsBefore(before: RequestThread, made: RequestThread, at: st
   const owed = (t: RequestThread): Set<string> => new Set(unansweredOf(handedBack(t as unknown as Status5Thread)));
   const was = owed(before), is = owed(made), lost = [...was].filter((id) => !is.has(id)), set = (t: RequestThread, ids: ReadonlySet<string>, to: { ownAnswer?: true; passedAt?: string }): RequestThread =>
     (ids.size ? { ...t, messages: t.messages.map((m) => (ids.has(m.id) ? { ...m, ...to } : m)) } : t);
-  const kept = set(set(made, new Set(lost), { ownAnswer: true }), askedAsOne(made, lost), { passedAt: at });
+  // Those that were one question stay one, and two stay two.
+  const of = askedTogether(before), times = apartTimes(made.messages as unknown as readonly His[], askedAsOne(made, lost), at, (m) => of.get(m.id) ?? numberOf(m));
+  const own = set(made, new Set(lost), { ownAnswer: true }), kept = times.size ? { ...own, messages: own.messages.map((m) => (times.has(m.id) ? { ...m, passedAt: times.get(m.id)! } : m)) } : own;
   return set(kept, new Set([...owed(kept)].filter((id) => !was.has(id))), { ownAnswer: undefined });
 }
 
@@ -163,11 +184,12 @@ export function unnamedAnswer(t: RequestThread, onPress = false, none = false): 
 export const toldAt = (t: RequestThread, since?: string): string => [t.opener, ...t.messages].flatMap((h) => validReplies((h as { replies?: unknown } | undefined)?.replies))
   .flatMap((r) => (r.othersWaited && !(since && r.othersWaited >= since) ? [r.othersWaited] : [])).sort().pop() ?? '';
 
-/** The Requests that wait on the agent now. `told` (toldAt): those that waited then are left out, for each is told once. */
-export function stillWaiting(t: RequestThread, told = ''): WaitingRequest[] {
+/** The Requests that wait on the agent now. `told` (toldAt): those that waited then are left out, for each is told once. `apart`: each number by itself, as an answer to one named message leaves them (notePassed). */
+export function stillWaiting(t: RequestThread, told = '', apart = false): WaitingRequest[] {
   const { own, away } = waitingOn(t);
   if (!own.length || away) return [];
-  return own.filter((ms) => reachedAt(ms[ms.length - 1]!) > told).map(asWaiting);
+  const each = apart ? own.flatMap((ms) => [...new Set(ms.map(numberOf))].map((no) => ms.filter((m) => numberOf(m) === no))) : own;
+  return each.filter((ms) => reachedAt(ms[ms.length - 1]!) > told).map(asWaiting);
 }
 
 /** What a write says of the Requests that wait: its words answer none of them (`none`), ask him again over them (`asked`), went under those (`on`), or stood there before and were not filed again (`again`). */

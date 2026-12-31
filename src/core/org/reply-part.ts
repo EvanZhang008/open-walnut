@@ -88,6 +88,22 @@ export function hisInTurn(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: Turn
   return turnMessages(t, turn, saw).length > 0;
 }
 
+/** `his`, messages of `t`, are all choices he pressed. Pure. */
+export function allPresses(t: Pick<OrgThread, 'messages'>, his: ReadonlyArray<Pick<ThreadMessage, 'id'>>): boolean {
+  if (!his.length) return false;
+  const presses = pressesOn(t as never);
+  return his.every((m) => presses.has(m.id));
+}
+
+/** All the turn read of his in this thread is choices he pressed (thread-status5.ts pressesOn): its words are about those, unless its line names a question. Pure. */
+export function pressesInTurn(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: TurnSpan | undefined, saw: (m: ThreadMessage) => boolean): boolean {
+  return allPresses(t, turnMessages(t, turn, saw));
+}
+
+/** What a turn read of his on a card: nothing, only choices he pressed, or a message that asks. With one of the first two, words that name none go by what waits (unnamed-answer.ts). */
+export type ReadOfHis = 'none' | 'press' | 'asks';
+export const readOfHis = (t: Pick<OrgThread, 'messages'>, his: ReadonlyArray<Pick<ThreadMessage, 'id'>>): ReadOfHis => (!his.length ? 'none' : allPresses(t, his) ? 'press' : 'asks');
+
 /** His message is one the turn read: one it names (turn-read-his.ts), else one in its span. Pure. */
 export const readInTurn = (m: Pick<ThreadMessage, 'id' | 'at'>, turn: Pick<TurnSpan, 'after' | 'read'>): boolean => (turn.read ? turn.read.includes(m.id) : !turn.after || m.at > turn.after);
 

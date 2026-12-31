@@ -743,6 +743,8 @@ export interface ThreadDoor {
   saidOut?: SaidRefusal[];
   /** The numbers of his that a call's request names for its reply (request-call.ts replyPlace): it stands there and answers no other; none of them, it answers none. */
   names?: readonly number[];
+  /** What was read of his messages before the turn whose line this is began; none given: before the session's last turn ended (reply-turn-read.ts readBefore). */
+  readTo?: string;
   /** A line's apart= beside its under= (threads_apart_own_card): stored as the card's own reason when the branch places it (reply-card-apart.ts apartStays). */
   apartWhy?: string;
   /** His message holding the close's quoted words, read on the writer's own node (any task writes any thread): filed here first (threads-model.ts withHisWordsFrom). */
@@ -1022,7 +1024,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const branched: string[] = [];
   // What the writing session's last ended turn read (reply-turn-read.ts): a full summary also answers his messages up to it.
   // Only with the reply as the card: off, the answers job files the chat reply as before (review r1, M1).
-  const readTo = by !== 'human' && source?.sid ? readBefore(source.sid) : undefined;
+  const readTo = by !== 'human' && source?.sid ? door.readTo ?? readBefore(source.sid) : undefined;
   const branchOpened: { parent: string | null } = { parent: null };
   const saidMod = door.snoozeSaidAt ? await import('./snooze-said.js') : null;
   const coverMod = rest.covers !== undefined ? await import('./thread-keep-one.js') : null, scopeMod = coverMod && await import('./covers-scope.js');
@@ -1100,7 +1102,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   }, {
     ...(rest.decision === 'same' || rest.decision === 'new' ? { decides: new Map([[id, rest.decision]]) } : {}),
     ...(coverMod ? { covers: (file: ThreadsFile, now: string) => { const next = coveredMod!.withCovered(file, { thread: id, covers: rest.covers!, ...(summary ? { summary } : {}) }, now); covering.to = next.threads.find((t) => t.id === id); return next; } } : {}),
-    ...(summary ? { file: { thread: id, put: (e: Edit) => { const put = coveredMod!.putSummary(e, summary, rest.covers ?? '', door.names); besideFiled = !!put && !rest.covers; summaryWaits = put?.waits; } } } : {}),
+    ...(summary ? { file: { thread: id, put: (e: Edit) => { const put = coveredMod!.putSummary(e, summary, rest.covers ?? '', door.names, readTo); besideFiled = !!put && !rest.covers; summaryWaits = put?.waits; } } } : {}),
     ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.decision ? { decision: { on: id, id: door.decision } } : isDecisionId(rest.decision) ? { decision: { on: id, id: () => rest.decision! } } : {}), ...(door.reader ? { reader: door.reader } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),

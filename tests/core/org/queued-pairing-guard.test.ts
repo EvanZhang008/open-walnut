@@ -84,7 +84,7 @@ function callers(name: string): string[] {
 const PAIRING: Record<string, Record<string, string>> = {
   turnMessages: {
     'src/core/org/reply-card.ts > applyReplyCards': 'his messages of the turn a line with request="#57" is read by, with sawMessage: one still queued is none',
-    'src/core/org/reply-card.ts > writeCards': 'his messages of the turn that go in one Request, read with sawMessage',
+    'src/core/org/reply-card.ts > writeCards x2': 'his messages of the turn that go in one Request, and whether it read a question of his there before its lines are written (readHis), read with sawMessage',
     'src/core/org/reply-card-lines.ts > cardLines': 'the messages a hand-off line answers, read with sawMessage',
     'src/core/org/reply-part-answers.ts > partAnswers': 'the messages a part is filed under, with the saw predicate its caller hands it',
     'src/core/org/reply-part-answers.ts > outsideAnswer': 'the messages the words outside every card are filed under, with the saw predicate its caller hands it (sawMessage)',
@@ -105,7 +105,6 @@ const PAIRING: Record<string, Record<string, string>> = {
   },
   hisInTurn: {
     'src/core/org/reply-card-lines.ts > cardLines': 'whether a line\'s words are a reply to him, read with sawMessage',
-    'src/core/org/reply-card.ts > writeCards': 'whether a card he wrote on after the turn has a message the turn answered, whose words the part answers file, read with sawMessage',
   },
   partAnswers: { 'src/core/org/reply-part-answers.ts > filePartAnswers': 'the parts filed as answers, with the saw predicate reply-card.ts hands it (sawMessage)' },
   noteRead: {

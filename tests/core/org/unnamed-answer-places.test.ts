@@ -92,8 +92,8 @@ let ended = ''
 async function says(door: Door, text: string, reqs: number[], fresh = false): Promise<void> {
   const readTo = new Date(clock).toISOString(), after = ended || at(30), now = tick()
   const base = { state: 'answered', reply: text }
-  // Said while its turn goes on: that turn ends later, and is on what he wrote before these words too.
-  if (door === 'thread_update' && !reqs.length) { await patchThread(N, ID, base as never, BY, SRC, { author: true, readTo } as never); return }
+  // Said while its turn goes on: that turn ends later, and is on what he wrote before these words too. What was read before it is what the last ended turn read.
+  if (door === 'thread_update' && !reqs.length) { await patchThread(N, ID, base as never, BY, SRC, { author: true, ...(ended ? { readTo: ended } : {}) }); return }
   ended = now
   const said = [{ thread: ID, kind: 'answer', readTo, ...(reqs.length ? { reqs } : door === 'line' || !fresh ? { answeredNone: true } : {}) }] as never, saidOut: Raw[] = []
   await patchThread(N, ID, { ...base, reply_is: 'reply' } as never, BY, SRC, { author: true, line: true, said, saidOut: saidOut as never })

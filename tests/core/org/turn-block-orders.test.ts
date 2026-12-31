@@ -116,7 +116,7 @@ describe.each([['the writer\'s own card', true], ['a card another task holds', f
   describe.each([['files', false], ['the database', true]] as const)('on %s', (_store, db) => {
     beforeEach(() => { closeThreadsDb(); _resetThreadsBackendForTesting(db) })
     afterAll(() => { closeThreadsDb(); _resetThreadsBackendForTesting(false) })
-    const start = async (newer: boolean) => { const writer = `writer-${++n}`, holder = own ? writer : `holder-${n}`, id = await card(holder, writer, newer); return { writer, id, now: async () => (await store.readThreads(holder)).threads.find((x) => x.id === id)! as Kept } }
+    const start = async (newer: boolean) => { const writer = `writer-${++n}`, holder = own ? writer : `holder-${n}`, id = await card(holder, writer, newer); return { writer, holder, id, now: async () => (await store.readThreads(holder)).threads.find((x) => x.id === id)! as Kept } }
 
     it.each([['answer #3', 'decision'], ['decision', 'answer #3']])('%s, then %s: the decision is with his newest, not with the one named, and the third waits and is told of', async (...order) => {
       const c = await start(true), told = await turn(c.writer, order.map((x) => textOf(c.id, BLOCKS[x]!)).join('\n\n'), 34, 1), t = await c.now()
@@ -130,7 +130,71 @@ describe.each([['the writer\'s own card', true], ['a card another task holds', f
       expect(waits(await c.now())).toEqual([2, 3])
       const told = await turn(c.writer, textOf(c.id, plain), 19, 1), t = await c.now()
       expect([under(t, plain.words), waits(t)]).toEqual([[4], [2, 3]])
-      if (own) expect(told).toMatch(/#2 \(tm-\S+\), #3 \(tm-\S+\) wait for an answer; these words name none/)
+      expect(told).toMatch(/#2 \(tm-\S+\), #3 \(tm-\S+\) wait for an answer; these words name none/)
+    })
+
+    /** He asks one more, a question of its own number. */
+    const asks = async (c: Awaited<ReturnType<typeof start>>, req: number, at: number) => { await store.writeThreadsFor(c.holder, (cur) => ({ out: undefined, file: { ...cur, threads: cur.threads.map((t) => (t.id !== c.id ? t : { ...t, messages: [...t.messages, { id: `tm-more-${req}`, text: `Question ${req}?`, at: ago(at), via: 'chat', req, round: 'ABCDEFG'[req - 1], ownAnswer: true } as never] })) } })) }
+    const names = (req: number, words: string) => ({ words, attrs: `state="done" continues="#${req}" ${LATEST}` })
+
+    it('so are those the named answer never touched, and each is told of', async () => {
+      const c = await start(false)
+      await asks(c, 4, 28)
+      const told = await turn(c.writer, textOf(c.id, names(2, 'It is clean.')), 34, 20)
+      expect(waits(await c.now())).toEqual([3, 4])
+      expect(told).toMatch(/#3 \(tm-\S+\), #4 \(tm-\S+\) wait for an answer/)
+      const later = await turn(c.writer, textOf(c.id, plain), 19, 10)
+      expect([waits(await c.now()), later]).toEqual([[3, 4], expect.stringMatching(/these words name none/)])
+      await turn(c.writer, textOf(c.id, names(3, 'It takes the round one.')), 9, 5)
+      expect(waits(await c.now())).toEqual([4])
+      // One alone is what words with no name are for.
+      await turn(c.writer, textOf(c.id, { ...plain, words: 'All of it is done.' }), 4, 1)
+      expect(waits(await c.now())).toEqual([])
+    })
+
+    it('one it left waiting is not answered by words with no name for what he asked next', async () => {
+      const c = await start(false)
+      await turn(c.writer, textOf(c.id, names(2, 'It is clean.')), 34, 20)
+      await asks(c, 4, 15)
+      await turn(c.writer, textOf(c.id, plain), 19, 1)
+      const t = await c.now()
+      expect([under(t, plain.words), waits(t)]).toEqual([[4], [3]])
+    })
+
+    it.each([['the named one first', false], ['the named one last', true]] as const)('words that name none, beside a line that names one, in a turn he asked nothing in: %s', async (_order, last) => {
+      const both = (id: string, req: number) => { const its = [textOf(id, names(req, 'It is clean.')), textOf(id, plain)]; return (last ? its.reverse() : its).join('\n\n') }
+      // #4 and #5 wait on, a question each: the words answer neither, and the agent is told of each.
+      const c = await start(false)
+      await asks(c, 4, 28); await asks(c, 5, 27)
+      await turn(c.writer, textOf(c.id, names(2, 'It is new.')), 34, 20)
+      const told = await turn(c.writer, both(c.id, 3), 19, 1), t = await c.now()
+      expect([under(t, 'It is clean.'), waits(t)]).toEqual([[3], [4, 5]])
+      expect(t.messages.flatMap((m) => m.replies ?? []).filter((r) => r.text === plain.words).map((r) => !!(r as { noAnswer?: true }).noAnswer), told).toEqual([true])
+      expect(told).toMatch(/#4 \(tm-\S+\), #5 \(tm-\S+\) wait for an answer; these words name none/)
+      // #3 alone waits on: they answer it.
+      const one = await start(false)
+      await turn(one.writer, both(one.id, 2), 34, 1)
+      expect([under(await one.now(), plain.words), waits(await one.now())]).toEqual([[3], []])
+    })
+
+    it('where the turn began is known from the card alone: what the session read there is noted', async () => {
+      const c = await start(false), sid = `sid-${c.writer}`
+      await store.writeThreadsFor(c.holder, (cur) => ({ out: undefined, file: { ...cur, threads: cur.threads.map((t) => (t.id !== c.id ? t : { ...t, messages: t.messages.map((m) => ({ ...m, sid })) })) } }))
+      const ends = async (b: Block, end: number) => { const reply = textOf(c.id, b); await applyReplyCards({ task: { id: c.writer, title: 'Pond', threads_on: true } as never, sessionId: sid, reply, replies: [reply], endedAt: ago(end) }) }
+      await ends(names(2, 'It is clean.'), 20)
+      await asks(c, 4, 15)
+      await ends(plain, 1)
+      expect(waits(await c.now())).toEqual([3])
+    })
+
+    it('two that waited together are both answered by words with no name, and stay so when he asks again', async () => {
+      const c = await start(false)
+      await turn(c.writer, textOf(c.id, plain), 34, 20)
+      expect(waits(await c.now())).toEqual([])
+      await asks(c, 4, 15)
+      expect(waits(await c.now())).toEqual([4])
+      await turn(c.writer, textOf(c.id, names(4, 'It is the fourth.')), 19, 1)
+      expect(waits(await c.now())).toEqual([])
     })
   })
 })
