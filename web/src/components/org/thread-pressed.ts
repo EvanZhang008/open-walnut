@@ -8,7 +8,7 @@
 import { answerMark } from '../../../../src/core/org/answer-mark';
 import { DECISION_ACK_TEXT } from '../../../../src/core/org/decision-ack';
 import type { OrgThread } from '@/api/org-threads';
-import { exchangesOf, summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
+import { exchangesOf, keptReading, summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import { decisionBoxSeen } from '../../../../src/core/org/choice-reads';
 import { repeatsSeen } from '../../../../src/core/org/choice-reads-seen';
 import { readWithAnswer } from '../../../../src/core/org/request-replied';
@@ -191,8 +191,16 @@ export function leftOnPress(held: OrgThread, pressed: Pressed, now: number = Dat
   return { status: after ? status5Of(s, now).thread : left.includes('decide') ? 'decide' : null, his };
 }
 
+interface Left { t: OrgThread; after: OrgThread | null; s: Status5Thread; ids: ReadonlySet<string>; items: Served5[] }
 /** The messages of `held` once his presses are written, the ones the list can name; those of a pressed box out where it cannot. */
-function itemsLeft(held: OrgThread, pressed: Pressed, now: number): { t: OrgThread; after: OrgThread | null; s: Status5Thread; ids: ReadonlySet<string>; items: Served5[] } {
+const itemsLeft = (held: OrgThread, pressed: Pressed, now: number): Left => (pressed.length ? itemsLeftBy(held, pressed, now) : keptReading(held, AS_IT_STANDS));
+/**
+ * What stands on a card with no press of his on it, kept with its row: the bar over the list asks it of every card that needs him
+ * at each draw of the list (useLightBar.ts), and each card's head and foot ask it again. No time is in it: with nothing pressed
+ * nothing is written at `now`, and what a message's snooze says by now is asked of the items after (messageStatus).
+ */
+const AS_IT_STANDS = { of: (t: OrgThread): Left => itemsLeftBy(t, [], 0), kept: new WeakMap<object, { switches: string; out: Left }>() };
+function itemsLeftBy(held: OrgThread, pressed: Pressed, now: number): Left {
   const t = withGaveOver(held);
   const after = pressedOn(t, pressed, new Date(now).toISOString());
   const s = (after ?? t) as unknown as Status5Thread;

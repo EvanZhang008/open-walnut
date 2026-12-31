@@ -1,9 +1,10 @@
 /**
- * What the sweep reads of a card is kept with its row (web/src/components/org/kept-sweep-read.ts): it gives what a fresh reading
- * gives, whatever changed between two readings of the same rows.
+ * What the list's counts read of a card is kept with its row (the sweep: web/src/components/org/kept-sweep-read.ts; the lighter
+ * bar's keys: thread-pressed.ts asksLeft with nothing pressed): it gives what a fresh reading gives, whatever changed between two
+ * readings of the same rows.
  *
  *   1. Every third of the generated shapes of a thread (thread-shapes.ts), read again after each switch the reading goes by is
- *      turned, with the others off and with them on; after the clock moved past a joined message's check; and after an answer is
+ *      turned, with the others off and with them on; after the clock moved past a joined message's check and an answer's snooze; and after an answer is
  *      shared with another thread, or no longer. Each step reads the rows of the step before, so one kept too long shows.
  *   2. A row that replaced another is read by its own; a thread nobody handed out read only (its writer may still change it) is
  *      read fresh each time.
@@ -17,6 +18,7 @@ import { setStatusReads } from '../../src/core/org/reads-nothing'
 import { markThreadsReadOnly } from '../../src/core/org/thread-kept'
 import { sweepRead } from '../../src/core/org/thread-sweep'
 import { keptSweepRead } from '../../web/src/components/org/kept-sweep-read'
+import { asksLeft } from '../../web/src/components/org/thread-pressed'
 import { MOMENT, NOW, T2, shapes, type T } from './thread-shapes'
 
 /** The switches the reading goes by, handed in as the page hands them (web *-switch.ts). */
@@ -43,8 +45,9 @@ const NONE: ReadonlySet<string> = new Set()
 function same(them: readonly T[], now: number, shared: ReadonlySet<string>, step: string, was: string[]): number {
   let moved = 0
   them.forEach((t, i) => {
-    const out = JSON.stringify(keptSweepRead(t as never, now, shared))
-    if (out !== JSON.stringify(sweepRead({ ...t } as never, now, shared))) expect(JSON.parse(out), `${step}: ${t.id}`).toEqual(sweepRead({ ...t } as never, now, shared))
+    const out = JSON.stringify([keptSweepRead(t as never, now, shared), asksLeft(t as never, [], now)])
+    const fresh = JSON.stringify([sweepRead({ ...t } as never, now, shared), asksLeft({ ...t } as never, [], now)])
+    if (out !== fresh) expect(JSON.parse(out), `${step}: ${t.id}`).toEqual(JSON.parse(fresh))
     if (was[i] !== out) moved++
     was[i] = out
   })
@@ -88,5 +91,23 @@ describe('the kept reading is the fresh one', () => {
     open.messages[0] = { ...open.messages[0]!, readAt: T2 }
     expect(keptSweepRead(open as never, NOW, NONE).unseen, 'written in place').toEqual([])
   })
-})
 
+  it('of what a card asks of him: an answer put aside till its time, and one he pressed', () => {
+    all(true)
+    const until = new Date(NOW + 60_000).toISOString()
+    const reply = (id: string, more = {}) => ({ id, name: id, from: 'summary', kind: 'answer', placed: true, by: 'task-beds', filedAt: T2, text: `Words of ${id}`, at: T2, ...more })
+    const t = { id: 'th-asks', title: 'The herb bed', state: 'answered', createdAt: T2, updatedAt: T2, requestCount: 1,
+      messages: [{ id: 'tm-q1', at: T2, text: 'What grows in the shade?', via: 'chat', req: 1, replies: [reply('r1', { req: 1, n: 1 }), reply('r2', { req: 1, n: 2, snoozed: { at: T2, until, by: 'human' } })] }] }
+    markThreadsReadOnly([t] as never)
+    const asks = (now: number, pressed: Parameters<typeof asksLeft>[1] = []) => {
+      const kept = asksLeft(t as never, pressed, now)
+      expect(kept).toEqual(asksLeft({ ...t } as never, pressed, now))
+      return kept.read
+    }
+    const before = asks(NOW), after = asks(NOW + 120_000)
+    expect(after, 'the snooze is over').toBe(before + 1)
+    expect(asks(NOW), 'and before it again').toBe(before)
+    expect(asks(NOW, [{ id: 'tm-q1' }]), 'his press counts at once').toBe(0)
+    expect(asks(NOW), 'and is not kept').toBe(before)
+  })
+})
