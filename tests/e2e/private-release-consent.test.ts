@@ -105,6 +105,8 @@ describe('a private task keeps its mark', () => {
     await userWrote(other.id, ASKED);
     expect((await release(own.id, ASKED, other.sid)).status, 'another task, though he wrote it').toBe(403);
     expect((await release(own.id, 'ok', own.sid)).status, 'too short to be this ask').toBe(403);
+    await userWrote(own.id, 'ok');
+    expect((await release(own.id, 'one tile, "ok", one more tile', own.sid)).status, 'a short word padded').toBe(403);
     expect((await release(own.id, undefined, own.sid)).status).toBe(403);
     // Kept local again after he wrote: the older yes is spent.
     expect((await api(`/api/v1/tasks/${own.id}/make-local`, {}, own.sid)).status).toBe(200);

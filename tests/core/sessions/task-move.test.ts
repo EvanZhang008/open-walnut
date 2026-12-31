@@ -4745,6 +4745,24 @@ describe('a team move shows where each task stands (Task.team_move)', () => {
     expect((await postMove(task.id, { host: 'cloud' })).body).toMatchObject({ state: 'done' });
   }, 180_000);
 
+  it('an agent moves a private task on one whole message the user wrote about it, and on nothing less', async () => {
+    const t = await team();
+    const agent = { 'x-walnut-caller-sid': 'mac-sid' };
+    const { userWrote } = await import('../../helpers/user-wrote.js');
+    const refused = async (user_request: string) => expect(await postMove(t.priv, { host: 'cloud', user_request }, agent)).toMatchObject({ status: 403, body: { code: 'private_needs_ok' } });
+    // Too short to say what it answers; a question he answered himself; words about another task.
+    await userWrote(t.priv, 'ok');
+    await refused('ok');
+    await refused('one tile, "ok", one more tile');
+    await userWrote(t.priv, 'Should this one go to the cloud host? No, leave it here.');
+    await refused('Should this one go to the cloud host?');
+    await userWrote(t.lead, 'Please move that one to the cloud host today');
+    await refused('Please move that one to the cloud host today');
+    await userWrote(t.priv, 'Fine, please move this one to the cloud host.');
+    expect((await postMove(t.priv, { host: 'cloud', user_request: 'Fine, please move this one to the cloud host.' }, agent)).body).toMatchObject({ state: 'done' });
+    expect((await getTask(t.priv)).sync_hold).toMatchObject({ state: 'private' });
+  }, 180_000);
+
   it('a member that fails stays where it is with its reason, and holds up no other', async () => {
     const t = await team();
     // Only this member's set up fails: its files meet a target that cannot take them.
