@@ -28,6 +28,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { hostSliceNamesSession } from '../../src/providers/daemon-connection.js'
 import { enqueueMessage, getQueue } from '../../src/core/session-message-queue.js'
 import { personStopNow } from '../../src/core/sessions/person-stop.js'
+import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../../src/core/hosts/cloud-box-host.js'
 import { addTask, getTask, updateTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { refreshCloudBoxHost } from '../../src/core/hosts/cloud-box-probe.js'
@@ -166,6 +167,43 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
     expect(await phone('POST', `/api/v1/sessions/${c}/interrupt`, {})).toMatchObject({ status: 200, body: { wasRunning: true } })
     macReturns()
   }, 600_000)
+
+  it('a session stopped and then given new work works on when the Mac is back; one left stopped stays so', async () => {
+    const pidOf = (sid: string): number => { try { return Number(fs.readFileSync(replica.streamFile(sid).replace(/\.jsonl$/, '.pgid'), 'utf8')) } catch { return 0 } }
+    const works = (pid: number): boolean => { try { process.kill(pid, 0); return pid > 1 } catch { return false } }
+    const [again, left] = [await start('snapshot-long-turn:900000'), await start('snapshot-long-turn:900000')]
+    for (const s of [again, left]) {
+      await waitFor(() => stream(s).includes('"state":"running"'), 60_000, 'running')
+      await waitFor(() => boxHolds(s), 120_000, 'the companion\'s own copy of the session')
+    }
+    const before = pidOf(again)
+    expect(works(before)).toBe(true)
+
+    macLeaves()
+    await waitFor(leads, 90_000, 'the companion to lead its machine')
+    for (const s of [again, left]) expect(await phone('POST', `/api/v1/sessions/${s}/terminate`, {})).toMatchObject({ status: 200, body: { status: 'terminated', sessionId: s } })
+    expect([works(before), works(pidOf(left))]).toEqual([false, false])
+    const sent = await phone('POST', `/api/v1/sessions/${again}/messages`, { messageId: 'qm-mobile-own-6', text: 'snapshot-long-turn:900001' })
+    expect(sent.status, JSON.stringify(sent)).toBeLessThan(300)
+    await waitFor(() => stream(again).includes('snapshot-long-turn:900001'), 30_000, 'the new work to start')
+    const now = pidOf(again)
+    expect(works(now) && now !== before).toBe(true)
+
+    macReturns()
+    await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead again')
+    // The Mac took both stops: each is done, and what runs is the process that was given the new work.
+    for (const s of [again, left]) await waitFor(async () => (await getSessionByClaudeId(s))?.stopRequest?.state === 'confirmed', 90_000, 'the Mac to take the stop')
+    await waitFor(async () => (await getSessionByClaudeId(again))?.process_status === 'running', 30_000, 'the Mac to say that it runs')
+    expect({ pid: pidOf(again), works: works(now) }).toEqual({ pid: now, works: true })
+    expect((await getSessionByClaudeId(again))?.pid).toBe(now)
+    expect((await getSessionByClaudeId(left))?.process_status).toBe('stopped')
+    expect(works(pidOf(left))).toBe(false)
+    // It goes on taking words, each once.
+    expect((await phone('POST', `/api/v1/sessions/${again}/messages`, { messageId: 'qm-mobile-own-7', text: 'and the last row' })).status).toBeLessThan(300)
+    await waitFor(() => stream(again).includes('and the last row'), 60_000, 'words from after the return')
+    expect({ pid: pidOf(again), works: works(now) }).toEqual({ pid: now, works: true })
+    for (const id of ['qm-mobile-own-6', 'qm-mobile-own-7']) expect(count(stream(again), `"walnutMessageId":"${id}"`)).toBe(1)
+  }, 420_000)
 
   it('reads at once what a session there wrote on its task, what it wrote before the companion led too, and the Mac gets the last of it', async () => {
     const on = await fetch(`http://127.0.0.1:${primaryPort}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { companion_own_machine: true } }) })
