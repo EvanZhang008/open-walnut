@@ -20,9 +20,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu'
 import { closeModalOverlays } from '@/hooks/useModalOverlay'
+import { afterPhoneOverlayBacks } from '@/hooks/usePhoneOverlayHistory'
 import { isPopoutPath } from '@/popout/openPopout'
 import { copyTextRobust } from '@/utils/clipboard'
 import { log } from '@/utils/log'
+import { PAGE_OPEN_EVENT } from '@/utils/open-session'
 import { createPressSelectionKeeper } from './link-menu-selection'
 import {
   findLinkHandler,
@@ -98,7 +100,11 @@ export function LinkCaptureHost() {
       }
       // A modal the link was in would stay on top of the App it opens. On a phone
       // closing it is a history back, and a push made before it lands is undone.
-      closeModalOverlays(() => routerNavigate(path))
+      // The layers under it (the notification center a letter is read in) go next.
+      closeModalOverlays(() => {
+        window.dispatchEvent(new Event(PAGE_OPEN_EVENT))
+        afterPhoneOverlayBacks(() => routerNavigate(path))
+      })
     })
     return () => setLinkNavigate(null)
   }, [routerNavigate])

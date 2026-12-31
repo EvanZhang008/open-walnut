@@ -157,6 +157,24 @@ describe('copies the source and only adds links', () => {
     ]) expect(linkAgentHtml(html)).toBe(nr(html))
   })
 
+  it('a link a plugin opens goes to the hand-off with its own address in the tooltip; every other link stays', () => {
+    const takesUrl = (url: string): boolean => new URL(url).hostname.endsWith('.chat.example')
+    const taken = 'https://team.chat.example/archives/C1/p2?thread_ts=3&amp;cid=C1'
+    const href = `/open-ref#token=${TOKEN}&amp;kind=url&amp;url=${encodeURIComponent(taken.replace('&amp;', '&'))}`
+    const link = (html: string, opts: RefLinkOptions = { token: TOKEN, takesUrl }) => linkAgentHtml(html, opts).replaceAll(NO_REFERRER_ATTRS, '')
+    expect(link(`<p><a class="x" href="${taken}">the <b>message</b></a></p>`))
+      .toBe(`<p><a target="_blank" data-walnut-ref="url" title="${taken}" class="x" href="${href}">the <b>message</b></a></p>`)
+    // The writer's own tooltip stays, and an address in plain text shows itself.
+    expect(link(`<a title="Mine" href="${taken}">m</a>`)).toContain('title="Mine"')
+    expect(link('<p>https://team.chat.example/archives/C1</p>')).toContain(`kind=url&amp;url=${encodeURIComponent('https://team.chat.example/archives/C1')}" target="_blank"`)
+    const other = '<a href="https://example.com/archives/C1">o</a>'
+    expect(link(other)).toBe(other)
+    // Without a reader that can answer, or with no plugin, it is the link as written.
+    const plain = `<a href="${taken}">m</a>`
+    expect(link(plain, { takesUrl })).toBe(plain)
+    expect(link(plain, { token: TOKEN })).toBe(plain)
+  })
+
   it('survives malformed markup without touching it', () => {
     const bad = '<p>a < b /repo/x.ts<<<div <p class=x>/repo/y.ts</div></span><a href="/x"<p>'
       + '<!-- unterminated /repo/c.ts'

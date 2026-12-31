@@ -15,11 +15,14 @@
  *
  * No plugin is named here: which links exist is entirely what plugins register.
  */
+import { useSyncExternalStore } from 'react'
+import { compileLinkPattern, linkPatternMatches, MAX_LINK_PATTERNS, MAX_TAKE_PATTERNS, type CompiledLinkPattern } from '../../../src/lib/link-pattern'
 import { log } from '@/utils/log'
 import { disposable } from './disposable'
 import type { Disposable, LinkHandlerContribution, LinkOpenContext } from './types'
 
-export type { LinkHandlerContribution, LinkOpenContext }
+export type { CompiledLinkPattern, LinkHandlerContribution, LinkOpenContext }
+export { compileLinkPattern, linkPatternMatches }
 
 export interface RegisteredLinkHandler {
   key: string
@@ -30,54 +33,6 @@ export interface RegisteredLinkHandler {
   matchers: CompiledLinkPattern[]
 }
 
-export interface CompiledLinkPattern {
-  source: string
-  schemes: ReadonlySet<string>
-  /** Null = any host. */
-  host: { exact: string } | { suffix: string } | null
-  path: RegExp
-}
-
-const SCHEMES: Record<string, string[]> = { http: ['http:'], https: ['https:'], '*': ['http:', 'https:'] }
-const MAX_PATTERNS = 32
-const MAX_PATTERN_LENGTH = 512
-const HOST_PATTERN = /^(\*|(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*)$/
-
-/** Pure: a pattern as matcher parts, or an Error naming what is wrong with it. */
-export function compileLinkPattern(source: string): CompiledLinkPattern | Error {
-  if (typeof source !== 'string' || !source || source.length > MAX_PATTERN_LENGTH) {
-    return new Error(`Link pattern must be a string of 1 to ${MAX_PATTERN_LENGTH} characters`)
-  }
-  const m = /^([^:/]+):\/\/([^/]+)(\/.*)$/.exec(source)
-  if (!m) return new Error(`Link pattern must look like https://host/path: ${JSON.stringify(source)}`)
-  const [, scheme, rawHost, path] = m as unknown as [string, string, string, string]
-  const schemes = SCHEMES[scheme]
-  if (!schemes) return new Error(`Link pattern scheme must be http, https or *: ${JSON.stringify(source)}`)
-  const hostName = rawHost.toLowerCase()
-  if (!HOST_PATTERN.test(hostName)) {
-    return new Error(`Link pattern host must be *, *.example.com or example.com: ${JSON.stringify(source)}`)
-  }
-  const host = hostName === '*'
-    ? null
-    : hostName.startsWith('*.') ? { suffix: hostName.slice(2) } : { exact: hostName }
-  const body = path.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')
-  return { source, schemes: new Set(schemes), host, path: new RegExp(`^${body}$`) }
-}
-
-/** Pure: does one compiled pattern take this URL? */
-export function linkPatternMatches(pattern: CompiledLinkPattern, url: URL): boolean {
-  if (!pattern.schemes.has(url.protocol)) return false
-  const hostname = url.hostname.toLowerCase()
-  if (pattern.host) {
-    if ('exact' in pattern.host) {
-      if (hostname !== pattern.host.exact) return false
-    } else if (hostname !== pattern.host.suffix && !hostname.endsWith(`.${pattern.host.suffix}`)) {
-      return false
-    }
-  }
-  return pattern.path.test(`${url.pathname}${url.search}`)
-}
-
 /** Pure: an absolute http(s) URL, or null (relative, another scheme, unparsable). */
 export function parseCapturableUrl(href: string | null | undefined): URL | null {
   if (!href || !/^https?:\/\//i.test(href.trim())) return null
@@ -85,6 +40,26 @@ export function parseCapturableUrl(href: string | null | undefined): URL | null 
 }
 
 const handlers: RegisteredLinkHandler[] = []
+
+/** Every pattern a plugin declared; the same array until the set changes. */
+let patterns: string[] = []
+const watchers = new Set<() => void>()
+function changed(): void {
+  const now = [...new Set(handlers.flatMap((handler) => handler.matchers.map((pattern) => pattern.source)))].slice(0, MAX_TAKE_PATTERNS)
+  if (now.join('\n') === patterns.join('\n')) return
+  patterns = now
+  for (const watcher of [...watchers]) watcher()
+}
+const watch = (watcher: () => void) => { watchers.add(watcher); return () => { watchers.delete(watcher) } }
+const patternsNow = () => patterns
+
+/**
+ * The patterns, for a surface that decides per link while it draws, as a letter's frame does (LetterBody.tsx):
+ * by pattern alone, since what a handler `accepts` may change until the click. Redraws it when they change.
+ */
+export function useLinkPatterns(): string[] {
+  return useSyncExternalStore(watch, patternsNow, patternsNow)
+}
 
 export function registerLinkHandler(
   pluginId: string,
@@ -94,8 +69,8 @@ export function registerLinkHandler(
   if (!Array.isArray(contribution.patterns) || contribution.patterns.length === 0) {
     throw new Error('Plugin link handler needs at least one pattern')
   }
-  if (contribution.patterns.length > MAX_PATTERNS) {
-    throw new Error(`Plugin link handler may declare at most ${MAX_PATTERNS} patterns`)
+  if (contribution.patterns.length > MAX_LINK_PATTERNS) {
+    throw new Error(`Plugin link handler may declare at most ${MAX_LINK_PATTERNS} patterns`)
   }
   const matchers = contribution.patterns.map((source) => {
     const compiled = compileLinkPattern(source)
@@ -114,9 +89,12 @@ export function registerLinkHandler(
   const previous = handlers.findIndex((existing) => existing.key === key)
   if (previous >= 0) handlers.splice(previous, 1, entry)
   else handlers.push(entry)
+  changed()
   return disposable(() => {
     const at = handlers.indexOf(entry)
-    if (at >= 0) handlers.splice(at, 1)
+    if (at < 0) return
+    handlers.splice(at, 1)
+    changed()
   })
 }
 
@@ -155,33 +133,46 @@ export function setLinkNavigate(navigate: ((path: string) => void) | null): void
   navigateImpl = navigate
 }
 
-/** Hand the link to its plugin; the browser takes it when the plugin declines or fails. */
-export function openWithHandler(handler: RegisteredLinkHandler, url: URL, via: LinkOpenContext['via']): void {
-  const fallback = (reason: string, error?: unknown) => {
+/** The console's own way to a path: its router, or a load while nothing hosts one. */
+function hostNavigate(path: string): void {
+  if (navigateImpl) navigateImpl(path)
+  else window.location.assign(path)
+}
+
+/** Hand the link to its plugin; false when the plugin declines or fails, and the caller opens it another way. */
+export function offerToHandler(
+  handler: RegisteredLinkHandler,
+  url: URL,
+  via: LinkOpenContext['via'],
+  navigate: (path: string) => void = hostNavigate,
+): boolean | Promise<boolean> {
+  const refused = (reason: string, error?: unknown): false => {
     log.warn('link-handlers', 'plugin did not open the link; using the default browser', {
       handler: handler.key, reason, error: error === undefined ? undefined : String(error),
     })
-    openInDefaultBrowser(url.href)
-  }
-  const navigate = (path: string) => {
-    if (navigateImpl) navigateImpl(path)
-    else window.location.assign(path)
+    return false
   }
   log.info('link-handlers', 'link opened in plugin', { handler: handler.key, via, href: url.href.slice(0, 300) })
   let result: ReturnType<LinkHandlerContribution['open']>
   try {
     result = handler.value.open(new URL(url.href), { navigate, via })
   } catch (error) {
-    fallback('threw', error)
-    return
+    return refused('threw', error)
   }
-  if (result === false) { fallback('declined'); return }
   if (result && typeof (result as Promise<unknown>).then === 'function') {
-    ;(result as Promise<boolean | void>).then(
-      (value) => { if (value === false) fallback('declined') },
-      (error) => fallback('rejected', error),
+    return (result as Promise<boolean | void>).then(
+      (value) => value !== false || refused('declined'),
+      (error) => refused('rejected', error),
     )
   }
+  return result !== false || refused('declined')
+}
+
+/** Hand the link to its plugin; the browser takes it when the plugin declines or fails. */
+export function openWithHandler(handler: RegisteredLinkHandler, url: URL, via: LinkOpenContext['via']): void {
+  const taken = offerToHandler(handler, url, via)
+  if (taken === false) openInDefaultBrowser(url.href)
+  else if (taken !== true) void taken.then((ok) => { if (!ok) openInDefaultBrowser(url.href) })
 }
 
 /**
@@ -197,9 +188,11 @@ export function openExternalLink(href: string): void {
 
 /** Drop every handler a plugin left behind (generation.ts, when its owner goes). */
 export function removeLinkHandlersOf(pluginId: string): void {
+  const before = handlers.length
   for (let i = handlers.length - 1; i >= 0; i--) {
     if (handlers[i]!.pluginId === pluginId) handlers.splice(i, 1)
   }
+  if (handlers.length !== before) changed()
 }
 
 /** Test seam: every registered handler, in match order. */

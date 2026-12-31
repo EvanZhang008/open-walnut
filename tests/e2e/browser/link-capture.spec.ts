@@ -7,6 +7,7 @@ import { leaveFullscreen } from './draft-helpers'
 import { goToSessionFolder } from './todo-panel-helpers'
 import { reservePort } from './fixture-port'
 import { framesDrawn } from './thread-close-motion-helpers'
+import type { PageModuleWindow } from './page-modules'
 
 /**
  * Plugin link handlers (`walnut.ui.link`, web/src/plugins/link-handlers.ts and
@@ -76,7 +77,7 @@ test.afterAll(async () => {
 const base = () => `http://127.0.0.1:${fixture.port}`
 
 /** Every outside site lands on a stub, and every window it opens is recorded. */
-async function prepare(page: Page): Promise<{ errors: string[]; tabs: () => string[]; windows: () => number }> {
+async function prepare(page: Page, keepTabs = false): Promise<{ errors: string[]; tabs: () => string[]; windows: () => number }> {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const context = page.context()
@@ -88,7 +89,7 @@ async function prepare(page: Page): Promise<{ errors: string[]; tabs: () => stri
     windows += 1
     // A new tab starts on about:blank before it navigates to the link.
     void tab.waitForURL((url) => url.href !== 'about:blank', { timeout: 15_000 }).catch(() => undefined)
-      .then(() => { opened.push(tab.url()); void tab.close() })
+      .then(() => { opened.push(tab.url()); if (!keepTabs) void tab.close() })
   })
   await page.addInitScript(() => {
     try {
@@ -540,3 +541,59 @@ test('a link in an interactive block opens in its plugin, and a script cannot op
   await expectOpenedInPlugin(page, links.permalink, 'menu')
   expect(errors).toEqual([])
 })
+
+for (const deferred of [false, true]) {
+  test(`a link in an HTML letter opens in its plugin, in the window the letter is in, deferred=${deferred}`, async ({ page, request, context }) => {
+    const { permalink, plain, unknownWorkspace, declined } = fixture.links
+    const subject = `HTML letter links ${deferred}`
+    const html = `<p><a href="${permalink.replaceAll('&', '&amp;')}">the message</a></p><p>${permalink.replaceAll('&', '&amp;')}</p><p><a href="${unknownWorkspace}">elsewhere</a> <a href="${declined}">refused</a></p>`
+      + `<p><a href="${plain}">a site</a></p>${deferred ? `<p>${'Long report. '.repeat(100_000)}</p>` : ''}`
+    const sent = await request.post(`${base()}/api/v1/human-inbox`, { data: { subject, type: 'info', user_asked: true, text: 'Links', html } })
+    expect(sent.ok(), await sent.text()).toBeTruthy()
+
+    const { errors, tabs } = await prepare(page, true)
+    const openLetter = async () => {
+      await page.getByRole('button', { name: /^Notifications/ }).click()
+      const center = page.locator('.notification-panel')
+      await center.locator('.nfc-rail-btn').filter({ hasText: 'Inbox' }).click()
+      await center.locator('.hib-row').filter({ hasText: subject }).locator('.hib-subject').click()
+      const frame = page.frameLocator('.hib-reader .hib-html-frame')
+      await expect(frame.getByText('the message', { exact: true })).toBeVisible({ timeout: 60_000 })
+      return frame
+    }
+    // Twice, and the address in plain text once: each opens here, and the tab the press opened closes itself.
+    for (const name of ['the message', 'the message', permalink]) {
+      const frame = await openLetter()
+      const link = frame.getByRole('link', { name, exact: true })
+      if (name !== permalink) await expect(link).toHaveAttribute('title', permalink)
+      if (name === permalink) await page.screenshot({ path: `${SHOTS}/letter-${deferred}.png` })
+      await link.click()
+      await expectOpenedInPlugin(page, permalink, 'click')
+      await expect.poll(() => context.pages().length, { timeout: 15_000 }).toBe(1)
+      await page.locator('a[href="/"]').first().click()
+      await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 60_000 })
+    }
+    // A site nobody handles, a workspace the plugin is not signed in to and a link it refuses: the link itself, in the one tab the press opened.
+    const frame = await openLetter()
+    for (const [name, href] of [['a site', plain], ['elsewhere', unknownWorkspace], ['refused', declined]] as const) {
+      const tab = context.waitForEvent('page')
+      await frame.getByRole('link', { name, exact: true }).click()
+      await (await tab).waitForURL(href, { timeout: 30_000 })
+      expect(context.pages()).toHaveLength(2)
+      await (await tab).close()
+    }
+    // The plugin goes away while the letter is open: the same link is the browser's again.
+    await page.evaluate(async () => {
+      const modules = (window as unknown as PageModuleWindow).__walnutPageModules
+      const { removeLinkHandlersOf } = await modules['/src/plugins/link-handlers.ts']!() as { removeLinkHandlersOf(id: string): void }
+      removeLinkHandlersOf('link-capture-fixture')
+    })
+    const link = page.frameLocator('.hib-reader .hib-html-frame').getByRole('link', { name: 'the message', exact: true })
+    await expect(link).toHaveAttribute('href', permalink, { timeout: 60_000 })
+    const tab = context.waitForEvent('page')
+    await link.click()
+    await (await tab).waitForURL(permalink, { timeout: 30_000 })
+    expect(tabs().filter((one) => one.includes('/apps/'))).toEqual([])
+    expect(errors).toEqual([])
+  })
+}

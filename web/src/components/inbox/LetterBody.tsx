@@ -7,7 +7,9 @@
  * a dead click — and with no scripts allowed there is no way to intercept the
  * click and route it ourselves. `<base target="_blank">` is what turns every
  * link in the document into a new-tab open. The frame document and its CSP live
- * in letter-html-frame.ts.
+ * in letter-html-frame.ts. A link a plugin opens (link-handlers.ts) is written as the
+ * `/open-ref` hand-off a task or file reference uses: the new tab asks this reader,
+ * which opens it in the plugin, and closes.
  *
  * Markdown goes through the SAME renderer the rest of the console uses
  * (renderMarkdownWithRefs), so task/session refs become pills and file paths
@@ -15,9 +17,11 @@
  */
 import { useEffect, useMemo } from 'react';
 import { useStableNavigate } from '@/hooks/useStableNavigate';
-import { AGENT_REF_CHANNEL, claimAgentRef, openAgentRef, parseAgentRef, registerAgentRef, type AgentRef } from '@/utils/agent-ref-open';
+import { useLinkPatterns } from '@/plugins/link-handlers';
+import { AGENT_REF_CHANNEL, claimAgentRef, openAgentRef, parseAgentRef, registerAgentRef, takeLinkRef, type AgentRef } from '@/utils/agent-ref-open';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { linkAgentHtml } from '../../../../src/lib/agent-html-refs';
+import { linkPatternsTake } from '../../../../src/lib/link-pattern';
 import { secureAgentHtml } from '../../../../src/lib/agent-html-security';
 import { useLabelReader } from '@/hooks/useEntityLabels';
 import { randomId } from '@/utils/random-id';
@@ -51,6 +55,7 @@ export function LetterBody({ body, format, subject, onClick, bodyUrl, onRefOpen,
   const navigate = useStableNavigate();
   const file = useAgentFileOpener(source);
   const { cwd, host, images } = file.render;
+  const patterns = useLinkPatterns();
   const token = useMemo(() => randomId().replace(/-/g, ''), [body, bodyUrl, format]);
   useEffect(() => {
     const unregister = registerAgentRef(token, (ref) => {
@@ -62,24 +67,35 @@ export function LetterBody({ body, format, subject, onClick, bodyUrl, onRefOpen,
     const channel = new BroadcastChannel(AGENT_REF_CHANNEL);
     channel.onmessage = (event) => {
       const { ask, href } = event.data ?? {};
-      if (typeof ask !== 'string' || typeof href !== 'string' || parseAgentRef(href)?.token !== token) return;
+      const asked = typeof ask === 'string' && typeof href === 'string' ? parseAgentRef(href) : null;
+      if (!asked || asked.token !== token) return;
+      if (asked.ref.kind === 'url') {
+        void takeLinkRef(asked.ref.url).then((to) => {
+          // A channel of its own: opening the plugin takes this letter, and its channel, off the page.
+          const answers = new BroadcastChannel(AGENT_REF_CHANNEL);
+          answers.postMessage({ answer: ask, ...(to ? { to } : {}) });
+          answers.close();
+        });
+        return;
+      }
       if (claimAgentRef(href)) channel.postMessage({ answer: ask });
     };
     return () => { unregister(); channel.close(); };
   }, [token, navigate, onRefOpen, file.onFileOpen]);
   const deferredSrc = useMemo(() => {
     if (!bodyUrl) return undefined;
-    return bodyUrl + (bodyUrl.includes('?') ? '&' : '?') + `frame=1&ref_token=${token}`;
-  }, [bodyUrl, token]);
+    return bodyUrl + (bodyUrl.includes('?') ? '&' : '?') + `frame=1&ref_token=${token}`
+      + patterns.map((pattern) => `&take=${encodeURIComponent(pattern)}`).join('');
+  }, [bodyUrl, token, patterns]);
   const html = useMemo(
     () => {
       if (deferredSrc) return '';
       if (format !== 'html') return labels.read(() => renderMarkdownWithRefs(body, cwd, host, { inlineImages: images }));
       const plan = planLetterFrame(body);
-      const linked = linkAgentHtml(plan.head + body.slice(plan.consumed) + plan.tail, { token, refBase: `${window.location.origin}/open-ref`, scriptingEnabled: false });
+      const linked = linkAgentHtml(plan.head + body.slice(plan.consumed) + plan.tail, { token, refBase: `${window.location.origin}/open-ref`, scriptingEnabled: false, takesUrl: linkPatternsTake(patterns) });
       return secureAgentHtml(linked, { scriptingEnabled: false, trustedPrefix: plan.head });
     },
-    [body, format, labels, deferredSrc, token, cwd, host, images],
+    [body, format, labels, deferredSrc, token, cwd, host, images, patterns],
   );
   // One object per html string: React 19 re-sets innerHTML whenever this prop's
   // OBJECT changes, so a fresh `{ __html }` on every render rebuilt the body each

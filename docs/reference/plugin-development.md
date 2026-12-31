@@ -1306,7 +1306,7 @@ Patterns use the browser-extension match pattern syntax, `<scheme>://<host><path
 
 `open` gets its own copy of the URL and a `via` of `'click'` or `'menu'`. Return `false` (or throw) when you cannot open the link, and Walnut opens it in the default browser. Decide quickly: a browser may refuse a window opened long after the click, so an asynchronous `false` falls back only on a best-effort basis. Opening closes any modal the link was in, so your App is not left under it. Like every contribution, the handler is gone the moment your plugin is disabled. Optional on older hosts: call it as `walnut.ui.link?.(...)`.
 
-Links inside script-less frames (an HTML mail body, a letter's HTML body) are out of reach of the page and still open in the browser.
+An HTML letter is drawn in a frame that runs no script, so a matching link there is written as a Walnut address: the tab it opens hands the link to the window the letter is in, which calls your `open`, and closes. When your plugin refuses it, that tab goes on to the link. There the page sees no keys and no right-click: a modified click opens your plugin too, and the browser's own Copy link copies the Walnut address. Links in an HTML mail body still open in the browser.
 
 ### One App Registry for everything
 

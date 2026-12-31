@@ -324,6 +324,27 @@ struct PopoutWindowTests {
             try await check("letter \(round)")
             print("Native agent-ref letter click (\(round)) opened \(targetId) in place")
         }
+        // A link a plugin opens (web/src/plugins/link-handlers.ts): in this window, never a window or the browser.
+        let pluginLink = "https://garden-\(tag).example/beds/1?row=2&seat=3"
+        _ = try await js(parent, """
+        (() => { window.__taken = []; window.__walnutPageModules['/src/plugins/link-handlers.ts']().then((m) => {
+          window.__garden = m.registerLinkHandler('garden', 'Garden', { id: 'beds', patterns: ['https://garden-\(tag).example/beds/*'],
+            open: (url) => { window.__taken.push(url.href); return true } }) }); return true })()
+        """)
+        try await wait { (try? await js(parent, "!!window.__garden")) as? Bool == true }
+        defer { parent.evaluateJavaScript("window.__garden?.dispose(); true", completionHandler: nil) }
+        let linkSubject = "Agent ref plugin link \(tag)"
+        let linkId = try await postLetter(port, linkSubject, "<style>a.t{position:absolute;left:0;top:0;width:300px;height:60px;display:block}</style><a class=\"t\" href=\"\(pluginLink.replacingOccurrences(of: "&", with: "&amp;"))\">bed</a><p style=\"margin-top:300px\">end</p>")
+        for count in 1...2 {
+            try await openLetter(parent, linkId, linkSubject)
+            try await clickRef(parent, 0)
+            try await wait { (try? await js(parent, "window.__taken.length")) as? Int == count }
+            let taken = try await js(parent, "window.__taken[window.__taken.length - 1]")
+            try expect(taken as? String == pluginLink, "plugin link arrived as \(String(describing: taken))")
+            try expect(externalOpens.isEmpty, "plugin link went to an external open")
+            try await check("plugin link \(count)")
+            print("Native plugin link in an HTML letter (\(count)) opened in the plugin, in place")
+        }
         try await openLetter(parent, sourceId, sourceSubject)
         try await clickRef(parent, 2)
         try await wait { externalOpens.count == 1 }
@@ -399,11 +420,16 @@ struct PopoutWindowTests {
         const x=r.left+1+150, y=r.top+1+30+80*\(index);
         return [x, y, r.width, r.height, document.elementFromPoint(x,y)===f ? 1 : 0, innerHeight]})()
         """
-        guard let box = try await js(view, probe) as? [Double], box.count == 6 else {
-            throw NSError(domain: "PopoutWindowTests", code: 3, userInfo: [NSLocalizedDescriptionKey: "Letter frame missing"])
-        }
-        guard box[2] >= 310, box[3] >= 225, box[4] == 1, box[1] < box[5] else {
-            throw NSError(domain: "PopoutWindowTests", code: 3, userInfo: [NSLocalizedDescriptionKey: "Letter frame not hittable: \(box)"])
+        // The reader may still be settling on a slow server: wait for the frame to take the press.
+        var box: [Double] = []
+        do {
+            try await wait {
+                box = (try await js(view, probe) as? [Double]) ?? []
+                return box.count == 6 && box[2] >= 310 && box[3] >= 225 && box[4] == 1 && box[1] < box[5]
+            }
+        } catch {
+            let over = box.count == 6 ? try await js(view, "(() => { const e = document.elementFromPoint(\(box[0]), \(box[1])); return e ? e.outerHTML.slice(0, 200) : 'nothing' })()") : nil
+            throw NSError(domain: "PopoutWindowTests", code: 3, userInfo: [NSLocalizedDescriptionKey: "Letter frame not hittable: \(box), over it: \(String(describing: over))"])
         }
         try await nativeClick(view, box[0], box[1])
     }

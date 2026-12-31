@@ -25,6 +25,9 @@ export interface RefLinkOptions {
   refBase?: string;
   /** Which references to link. Default all four. */
   kinds?: readonly RefKind[];
+  /** Whether a plugin of this console opens an http(s) link. Such a link goes to `/open-ref` too, so a
+   *  document that runs no script still opens it in the plugin. Asked only with a reader token. */
+  takesUrl?: (url: string) => boolean;
 }
 
 export interface AgentRef {
@@ -47,7 +50,8 @@ export interface AgentRef {
 export type OpenRefTarget =
   | { kind: 'file'; path: string; line?: number; endLine?: number }
   | { kind: 'task'; id: string }
-  | { kind: 'letter'; id: string };
+  | { kind: 'letter'; id: string }
+  | { kind: 'url'; url: string };
 
 /** A run this long with no break but plain spaces is scanned word by word. */
 export const REF_SEGMENT_MAX = 32 * 1024;
@@ -70,11 +74,19 @@ export function openRefHref(target: OpenRefTarget, opts: RefLinkOptions = {}): s
       params.push(['line', String(target.line)]);
       if (target.endLine && target.endLine > target.line) params.push(['endLine', String(target.endLine)]);
     }
+  } else if (target.kind === 'url') {
+    params.push(['url', target.url]);
   } else {
     params.push(['id', target.id]);
   }
   const q = params.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
   return isRefToken(opts.token) ? `${base}#token=${opts.token}&${q}` : `${base}?${q}`;
+}
+
+/** The hand-off href of a link a plugin opens, or null for every other link. */
+export function takenUrlHref(url: string, opts: RefLinkOptions): string | null {
+  if (!opts.takesUrl || !isRefToken(opts.token) || !/^https?:\/\//i.test(url)) return null;
+  return opts.takesUrl(url) ? openRefHref({ kind: 'url', url }, opts) : null;
 }
 
 export function escapeHtmlText(s: string): string {
@@ -111,7 +123,7 @@ export function refsInUnit(unit: string, opts: RefLinkOptions = {}): AgentRef[] 
     for (const m of matches(URL_G, unit)) {
       const href = trimTrailingPunctuation(trimUrlCjkTail(m[0]));
       if (!href) continue;
-      found.push({ kind: 'url', start: m.index, end: m.index + href.length, text: href, href });
+      found.push({ kind: 'url', start: m.index, end: m.index + href.length, text: href, href: takenUrlHref(href, opts) ?? href });
     }
   }
   if (kinds.includes('letter') && unit.includes('lt-')) {

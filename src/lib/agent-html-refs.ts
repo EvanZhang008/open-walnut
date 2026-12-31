@@ -18,6 +18,7 @@ import {
   refAnchorOpen,
   RefUnitSplitter,
   refsInUnit,
+  takenUrlHref,
   ALL_REF_KINDS,
   type RefLinkOptions,
 } from './agent-text-refs.js';
@@ -109,7 +110,7 @@ class Linker implements AgentHtmlLinker {
     this.onOutput = onOutput;
     const kinds = rest.kinds ?? ALL_REF_KINDS;
     this.linkTasks = kinds.includes('task');
-    this.fixAnchors = kinds.includes('file') || kinds.includes('letter');
+    this.fixAnchors = kinds.includes('file') || kinds.includes('letter') || Boolean(rest.takesUrl);
     this.splitter = new RefUnitSplitter((text, start, scan) => this.unit(text, start, scan));
     this.parser = createAgentHtmlSecurity({
       scriptingEnabled: scriptingEnabled ?? true,
@@ -248,7 +249,8 @@ class Linker implements AgentHtmlLinker {
     this.emitted = end;
   }
 
-  /** A local-file or letter href would navigate to a server path; only href and target change. */
+  /** A local-file or letter href would navigate to a server path, and a link a plugin opens goes to the
+   *  hand-off, its own address in the tooltip; only href, target and a missing title change. */
   private retargetAnchor(ref: PendingTag, end: number): void {
     if (end - ref.start > REF_TAG_MAX || ref.hold < this.emitted) return;
     const href = ref.attrs.get('href');
@@ -269,6 +271,7 @@ class Linker implements AgentHtmlLinker {
     setAttr('target', '_blank');
     // Surfaces that open a reference in place find it by this marker.
     setAttr('data-walnut-ref', next.kind);
+    if (next.kind === 'url' && !ref.attrs.has('title')) setAttr('title', escapeHtmlText(href.value.trim()));
     edits.sort((a, b) => a.at - b.at);
     for (const ed of edits) {
       this.copyTo(ed.at);
@@ -278,8 +281,10 @@ class Linker implements AgentHtmlLinker {
   }
 
   /** The hand-off href an anchor destination maps to, or null to leave it. */
-  private anchorTarget(raw: string): { href: string; kind: 'file' | 'letter'; path?: string } | null {
+  private anchorTarget(raw: string): { href: string; kind: 'file' | 'letter' | 'url'; path?: string } | null {
     let dest = raw.trim();
+    const taken = takenUrlHref(dest, this.opts);
+    if (taken) return { kind: 'url', href: taken };
     const kinds = this.opts.kinds ?? ALL_REF_KINDS;
     const letter = new RegExp(LETTER_HREF_SRC).exec(dest);
     if (letter) return kinds.includes('letter') ? { kind: 'letter', href: openRefHref({ kind: 'letter', id: letter[1]! }, this.opts) } : null;

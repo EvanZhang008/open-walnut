@@ -93,6 +93,9 @@ export interface OpenTaskOptions {
  */
 export const TASK_OPEN_EVENT = 'walnut:task-open';
 
+/** Another page takes the console over (a link opened in a plugin's App): the same layers close on it. */
+export const PAGE_OPEN_EVENT = 'walnut:page-open';
+
 const OPEN_TASK_ON_PAGE = 'walnut:open-task-on-page';
 
 /**

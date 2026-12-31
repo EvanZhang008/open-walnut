@@ -56,6 +56,15 @@ export function OpenAgentRefPage() {
     channel.onmessage = (event) => {
       if (!live || answered || event.data?.answer !== ask) return;
       answered = true;
+      // A plugin link the reader could not open itself: this tab goes there, a page of the console or the link.
+      const to: unknown = event.data.to;
+      if (parsed.ref.kind === 'url' && typeof to === 'string') {
+        if (to.startsWith('/')) { navigate(to, { replace: true }); return; }
+        // As from the letter: the site is not told where the link was.
+        document.head.append(Object.assign(document.createElement('meta'), { name: 'referrer', content: 'no-referrer' }));
+        window.location.replace(parsed.ref.url);
+        return;
+      }
       setOpened(true);
       window.close();
     };
@@ -64,18 +73,19 @@ export function OpenAgentRefPage() {
       params.set('path', parsed.ref.path);
       if (parsed.ref.line) params.set('line', String(parsed.ref.line));
       if (parsed.ref.endLine) params.set('endLine', String(parsed.ref.endLine));
-    } else params.set('id', parsed.ref.id);
+    } else if (parsed.ref.kind === 'url') params.set('url', parsed.ref.url);
+    else params.set('id', parsed.ref.id);
     // StrictMode revokes its first effect before this tick; that request must never reach the reader.
     queueMicrotask(() => { if (live) channel.postMessage({ ask, href: `${window.location.origin}/open-ref#${params}` }); });
     return () => { live = false; channel.close(); };
-  }, [parsed]);
+  }, [parsed, navigate]);
   // One card centred on an empty page, as every hand-off page is: it stood as bare lines in the
   // page's top left corner under a 28 px title of its own.
   return <main className="open-agent-ref pw-ext-page">
     <div className="pw-ext-card">
       <h1 className="open-agent-ref-title">{opened ? 'Opened in Walnut' : 'Open in Walnut'}</h1>
       {!parsed ? <p>This reference is not valid.</p> : <>
-        <p>{parsed.ref.kind === 'file' ? parsed.ref.path : parsed.ref.id}</p>
+        <p>{parsed.ref.kind === 'file' ? parsed.ref.path : parsed.ref.kind === 'url' ? parsed.ref.url : parsed.ref.id}</p>
         {!opened && expiredFile && <p role="status">{waitedLong
           ? 'The source document did not answer. Open looks for this file on every machine.'
           : 'Opening in Walnut…'}</p>}

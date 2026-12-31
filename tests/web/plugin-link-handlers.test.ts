@@ -21,6 +21,8 @@ import {
   setLinkNavigate,
   type LinkHandlerContribution,
 } from '../../web/src/plugins/link-handlers.js'
+import { linkPatternsTake } from '../../src/lib/link-pattern.js'
+import { takeLinkRef } from '../../web/src/utils/agent-ref-open.js'
 
 const PERMALINK = 'https://acme.chat.example.com/archives/C0123ABCDEF/p1700000000123456'
 
@@ -114,6 +116,44 @@ describe('the handler registry', () => {
   it('an accepts that throws leaves the link to the next handler or the browser', () => {
     register('broken', handler({ accepts: () => { throw new Error('boom') } }))
     expect(findLinkHandler(PERMALINK)).toBeNull()
+  })
+
+  it('a pattern with many wildcards is matched in one pass, in the order it is written', () => {
+    const many = compileLinkPattern(`https://x.test/${'*a'.repeat(200)}*b`)
+    const text = `https://x.test/${'a'.repeat(4000)}`
+    const began = performance.now()
+    expect(!(many instanceof Error) && linkPatternMatches(many, new URL(text))).toBe(false)
+    expect(!(many instanceof Error) && linkPatternMatches(many, new URL(`${text}b`))).toBe(true)
+    expect(performance.now() - began).toBeLessThan(200)
+    const ordered = compileLinkPattern('https://x.test/a*bc*c')
+    const takes = (path: string) => !(ordered instanceof Error) && linkPatternMatches(ordered, new URL(`https://x.test/${path}`))
+    expect([takes('abcc'), takes('a-bc-c'), takes('abc'), takes('acbc'), takes('abc-')]).toEqual([true, true, false, false, false])
+  })
+
+  it('a link with a user name in it, and one of no pattern, stay as written in a document the server draws', () => {
+    const take = linkPatternsTake(['nope', 'https://*.chat.example/m/*'])
+    expect(['https://team.chat.example/m/1', 'https://me@team.chat.example/m/1', 'https://chat.example.org/m/1', 'x'].map(take)).toEqual([true, false, false, false])
+  })
+
+  it('a reader asked for a link says where the asking tab must go, and nothing once the plugin opened it here', async () => {
+    const opened: string[] = []
+    register('chat', handler({ open: (url, { navigate }) => {
+      if (url.pathname.includes('REFUSED')) return Promise.resolve(false)
+      opened.push(url.href); navigate('/apps/chat~main'); return true
+    } }))
+    const here: string[] = []
+    setLinkNavigate((path) => { here.push(path) })
+    try {
+      expect(await takeLinkRef(PERMALINK)).toBeUndefined()
+      expect([opened, here]).toEqual([[PERMALINK], ['/apps/chat~main']])
+      const refused = PERMALINK.replace(/archives\/[^/]+/, 'archives/REFUSED')
+      expect(await takeLinkRef(refused)).toBe(refused)
+      expect(await takeLinkRef('https://nobody.example/x')).toBe('https://nobody.example/x')
+      // A pop-out opens a page in a window of its own: that is the tab the press opened.
+      Object.assign(window.location, { pathname: '/popout' })
+      expect(await takeLinkRef(PERMALINK)).toBe('/apps/chat~main')
+      expect(here).toHaveLength(1)
+    } finally { setLinkNavigate(null) }
   })
 
   it('titles the menu row with the given title, else the plugin name', () => {

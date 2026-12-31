@@ -878,6 +878,12 @@ describe('big letter bodies: staged in, streamed out', () => {
       .replace(/<a href="[^"]*" target="_blank" rel="noopener noreferrer" data-walnut-ref="[a-z]+">([^<]*)<\/a>/g, '$1')
       .replace(` target="_blank" data-walnut-ref="file" href="/open-ref#token=${token}&amp;kind=file&amp;path=%2Ftmp%2Freport.html"`, ' href="/tmp/report.html"')
     expect(unlinked).toBe(wrapLetterHtml(html))
+    // The link patterns of the reader's plugins: a link they take goes to the hand-off, one they do not take stays.
+    const chat = await sendLetter({ subject: 'Chat link', type: 'info', html: '<a href="https://team.chat.example/m/1">m</a><a href="https://example.com/m/1">o</a>' }, SENDER_SID)
+    const take = `take=${encodeURIComponent('https://*.chat.example/m/*')}&take=not-a-pattern`
+    const taken = await (await fetch(url(`/api/v1/human-inbox/${chat}/body?frame=1&ref_token=${token}&${take}`))).text()
+    expect(taken).toContain(`href="/open-ref#token=${token}&amp;kind=url&amp;url=${encodeURIComponent('https://team.chat.example/m/1')}"`)
+    expect(taken).toContain('href="https://example.com/m/1"')
     // Without a valid reader token or refs opt-in, older clients keep the original references.
     for (const query of ['frame=1', 'frame=1&ref_token=nope']) {
       const plain = await (await fetch(url(`/api/v1/human-inbox/${id}/body?${query}`))).text()

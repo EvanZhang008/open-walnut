@@ -28,6 +28,13 @@ describe('agent document references', () => {
     unregister();
     expect(claimAgentRef(href)).toBe(false);
   });
+  it('a plugin link keeps its address; another scheme and one with a password do not pass', () => {
+    const url = 'https://team.chat.example/archives/C1/p2?thread_ts=3&cid=C1';
+    expect(parseAgentRef(link({ kind: 'url', url, token: 't' }))).toEqual({ token: 't', ref: { kind: 'url', url } });
+    for (const bad of ['', 'nope', 'javascript:alert(1)', 'file:///tmp/a', 'https://u:p@chat.example/a']) {
+      expect(parseAgentRef(link({ kind: 'url', url: bad })), bad).toBeNull();
+    }
+  });
   it('task and letter references preserve validated ids', () => {
     expect(parseAgentRef(link({ kind: 'task', id: 'mab119cd-a119' }))?.ref).toEqual({ kind: 'task', id: 'mab119cd-a119' });
     expect(parseAgentRef(link({ kind: 'letter', id: 'lt-m9x2k1-a4f7' }))?.ref).toEqual({ kind: 'letter', id: 'lt-m9x2k1-a4f7' });

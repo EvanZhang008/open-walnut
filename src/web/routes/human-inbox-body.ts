@@ -37,6 +37,7 @@ import { LETTER_FRAME_CSP_VALUE, LETTER_IFRAME_SANDBOX } from '../../core/human-
 import { createAgentHtmlLinker } from '../../lib/agent-html-refs.js'
 import { createAgentHtmlSecurity } from '../../lib/agent-html-security.js'
 import { isRefToken, type RefLinkOptions } from '../../lib/agent-text-refs.js'
+import { linkPatternsTake, MAX_TAKE_PATTERNS } from '../../lib/link-pattern.js'
 import { callPrimaryControl, sendV1Error as sendError } from './v1-control-relay.js'
 
 const SERVER_RELAY_SID = '__server__'
@@ -335,6 +336,9 @@ async function serveReplica(req: Request, res: Response, id: string, turn: numbe
 export function refLinkOptionsFor(req: Request): RefLinkOptions {
   const opts: RefLinkOptions = {}
   if (isRefToken(req.query.ref_token)) opts.token = req.query.ref_token
+  // The link patterns of the reader's plugins (LetterBody.tsx): this server does not know what its console handles.
+  const take = [req.query.take].flat().filter((one): one is string => typeof one === 'string').slice(0, MAX_TAKE_PATTERNS)
+  if (take.length > 0) opts.takesUrl = linkPatternsTake(take)
   if (req.query.refs !== '1') return opts.token ? opts : { kinds: [] }
   const base = req.query.ref_base
   if (!opts.token && typeof base === 'string' && base.length <= 8192 && !/[\u0000- \u007f]/.test(base)) {

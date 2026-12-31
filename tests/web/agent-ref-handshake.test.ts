@@ -104,6 +104,20 @@ describe('agent reference hand-off acknowledgement', () => {
     expect(host.textContent).toContain('Opened in Walnut');
   });
 
+  it('a plugin link whose plugin is gone goes on to the link in the tab the press opened', async () => {
+    const url = 'https://team.chat.example/archives/C1';
+    const go = vi.fn();
+    Object.assign(window.location, { href: `http://localhost:3457/open-ref#token=${token}&kind=url&url=${encodeURIComponent(url)}`, replace: go });
+    const reader = new Channel(AGENT_REF_CHANNEL);
+    reader.onmessage = ({ data }) => reader.postMessage({ answer: data.ask, to: url });
+    const host = await mount(true);
+    expect(host.textContent).toContain(url);
+    await deliver();
+    expect(go).toHaveBeenCalledExactlyOnceWith(url);
+    expect(close).not.toHaveBeenCalled();
+    expect(document.head.querySelector('meta[name="referrer"]')?.getAttribute('content')).toBe('no-referrer');
+  });
+
   it('an unclaimed token leaves an explicit Open button and never closes', async () => {
     const host = await mount(true);
     await deliver();

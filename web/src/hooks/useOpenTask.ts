@@ -19,7 +19,7 @@
 import { createContext, useContext, useEffect } from 'react';
 import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { openTaskHere, TASK_OPEN_EVENT, type OpenTaskOptions } from '@/utils/open-session';
+import { openTaskHere, PAGE_OPEN_EVENT, TASK_OPEN_EVENT, type OpenTaskOptions } from '@/utils/open-session';
 
 export type { OpenTaskOptions };
 export type OpenTask = (taskId: string, opts?: OpenTaskOptions) => void;
@@ -30,15 +30,17 @@ export const TaskOpenerContext = createContext<OpenTask | null>(null);
 /**
  * A layer over the page (a dialog, a sheet, a details popup a component keeps itself) closes when a
  * task opens from anywhere, a pill inside it included: the task is what the person asked to see,
- * and the page under the layer is where it opens. `openTaskHere` sends TASK_OPEN_EVENT.
+ * and the page under the layer is where it opens. `openTaskHere` sends TASK_OPEN_EVENT. A link a
+ * plugin opens (plugins/LinkCaptureHost.tsx) is the same case: it sends PAGE_OPEN_EVENT.
  */
 export function useYieldsToTaskOpen(close: () => void, active = true): void {
   useEffect(() => {
     if (!active) return;
     // Called bare: a close that takes an optional argument must not read the event as one.
     const onOpen = () => close();
-    window.addEventListener(TASK_OPEN_EVENT, onOpen);
-    return () => window.removeEventListener(TASK_OPEN_EVENT, onOpen);
+    const events = [TASK_OPEN_EVENT, PAGE_OPEN_EVENT];
+    for (const name of events) window.addEventListener(name, onOpen);
+    return () => { for (const name of events) window.removeEventListener(name, onOpen); };
   }, [close, active]);
 }
 
