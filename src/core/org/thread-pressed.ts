@@ -24,12 +24,13 @@ export const formButtons = (form: Pick<AskForm, 'kind' | 'options'>): readonly A
 
 /** `said` as his agent is told it: pressed, typed (`words`), or chosen where the send does not say which (`by`: pressed-question.ts pickBy). */
 const told = ({ asTyped, ...said }: Chosen, words: string, by: PickBy | undefined): ButtonsSaid & Pick<PressedButton, 'typed' | 'unsaid'> =>
-  (asTyped || (by === 'typed' && !said.more) ? { ...said, typed: words.trim() } : by || said.more ? said : { ...said, unsaid: true });
+  (asTyped || by === 'typed' ? { ...said, typed: words.trim() } : by ? said : { ...said, unsaid: true });
 
 /** `pick`, kept with his message `text`, as his agent is told it: by the reading of his words that is that pick, or opens with it. */
 function toldOf(text: string, pick: string, options: readonly string[], by: PickBy | undefined): ReturnType<typeof told> & Pick<PressedButton, 'ownWords'> {
   const picked = eachOption(pick, options), same = (s: Chosen): boolean => s.picked.join('\n') === picked.join('\n');
   for (const words of waysRead(text)) { const said = choiceIn(words, options, { card: true, pressed: by === 'press' }); if (said && same(said)) return told(said, words, by); }
+  // The page says he pressed it and his words do not open with it; or an older record, which does not say how he gave it.
   return { picked, ...(by === 'press' ? { ownWords: true } : { more: true }) };
 }
 
@@ -58,7 +59,7 @@ export function pressOf(t: OrgThread, m: Pick<ThreadMessage, 'text' | 'took' | '
   // A question the card asks no more, which his page still drew: said with its words, for the card shows another by now.
   const { named, askId, pick, by, several } = m.onQuestion ?? {};
   if (several) return undefined;
-  const on = named && askId && pick !== undefined && !m.repick ? pressedQuestion(t, m.text, { ask: askId, pick }) : undefined;
+  const on = (named || by) && askId && pick !== undefined && !m.repick ? pressedQuestion(t, m.text, { ask: askId, pick }) : undefined;
   // One this very message ended keeps its options whole on the message (`took`), each with its line of detail.
   if (on && !on.waits && !(m.took?.options?.length && m.took.askId === askId)) return { on: 'decision card', options: on.options.map((label) => ({ label })), ...(on.ask ? { ask: on.ask } : {}), ...toldOf(m.text, pick!, on.options, by) };
   // The send named the question and the record of it says he chose nothing there: an option's name with more words is his own sentence.

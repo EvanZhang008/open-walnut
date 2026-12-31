@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { optionOf } from '../../src/core/org/thread-repick.js'
 import { picksChoice } from '../../src/core/org/thread-return.js'
 import { pressOption, withOption, type AnswerFields, type WordsSend } from '../../web/src/components/org/answer-fields'
 import { optionWithWords } from '../../web/src/components/org/option-words'
@@ -43,11 +44,14 @@ describe('an option and his words', () => {
     expect(at.option).toBeNull()
   })
 
-  it('decides, even when the words ask something', () => {
+  it('decides by the option the send names, even when the words ask something; the text alone is a sentence of his', () => {
     const options = [{ label: 'After the rain' }, { label: 'No' }]
     const card = { options: options.map((o, i) => ({ id: `o${i + 1}`, ...o })) }
-    expect(picksChoice(card, optionWithWords('After the rain', 'Why is Sunday not possible?'))).toBe(true)
-    expect(picksChoice(card, optionWithWords('No', 'can you explain it again?'))).toBe(true)
+    for (const [pick, words] of [['After the rain', 'Why is Sunday not possible?'], ['No', 'can you explain it again?']] as const) {
+      const text = optionWithWords(pick, words), labels = options.map((o) => o.label)
+      expect([picksChoice(card, text), optionOf({ text }, labels, undefined), optionOf({ text, onQuestion: { askId: 'ask-rain', named: true, pick, by: 'press' } }, labels, undefined)]).toEqual([false, undefined, pick])
+    }
+    expect(picksChoice(card, 'No')).toBe(true)
     expect(picksChoice(card, 'Why is Sunday not possible?')).toBe(false)
   })
 })

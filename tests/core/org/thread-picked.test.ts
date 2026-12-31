@@ -19,7 +19,7 @@ import { choiceOutcome, choiceThreadId, openChoiceThread } from '../../../src/co
 import { settleHeldInWords } from '../../../src/core/org/held-his-words.js'
 import { writeHeldThread } from '../../../src/core/org/held-threads.js'
 import { letterThreadId, openLetterThread } from '../../../src/core/org/letter-thread-model.js'
-import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
+import { prepareThreadCapture, threadHintText } from '../../../src/core/org/thread-capture.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { repickOn, type RepickThread } from '../../../src/core/org/thread-repick.js'
 import { validReplies, type ThreadReply } from '../../../src/core/org/thread-requests.js'
@@ -41,7 +41,7 @@ const heads = (t: OrgThread) => [t.opener, ...t.messages] as Array<{ replies?: u
 const asksOn = (t: OrgThread): ThreadReply[] => heads(t).flatMap((h) => validReplies(h?.replies)).filter((r) => r.ask || r.kind === 'ask')
 const read = async (id: string, node = NODE): Promise<OrgThread> => (await store.readThreads(node)).threads.find((t) => t.id === id)!
 const mine = async (text = 'What do we do with the beans?') => (await store.fileThreadMessage(NODE, { text, via: 'chat', at: at(1) })).thread.id
-const pick = async (id: string, text: string, box?: { re: string; replies: string[] }) => (await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: text, inChat: true, threadId: id, key: `qm-${n}-${text}`, ...(box ? { box } : {}) }))!.commit({ told: false })
+const pick = async (id: string, text: string, box?: { re: string; replies: string[] }, press?: { ask: string; pick?: string }) => (await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: text, inChat: true, threadId: id, key: `qm-${n}-${text}`, ...(box ? { box } : {}), ...(press ? { press } : {}) }))!.commit({ told: false })
 
 describe.each([['the files', false], ['the database', true]] as const)('kept in %s', (_name, database) => {
   beforeEach(async () => {
@@ -70,10 +70,38 @@ describe.each([['the files', false], ['the database', true]] as const)('kept in 
     expect(await acted(id)).toEqual([{ at: expect.any(String), how: 'choice', pick: { id: 'wait', label: 'Wait' } }])
     // Only the question says it, no other message read with it.
     expect(heads(await read(id)).flatMap((h) => validReplies(h?.replies)).filter((r) => r.kind !== 'ask' && r.acted?.pick)).toEqual([])
-    const to = await again(id)
-    await pick(id, 'Sow now\n\nBut only the first row.', to)
+    const to = await again(id), ask = asksOn(await read(id))[0]!.askId!
+    await pick(id, 'Sow now\n\nBut only the first row.', to, { ask, pick: 'Sow now' })
     expect(await acted(id)).toMatchObject([{ how: 'choice', pick: { id: 'now', label: 'Sow now' } }])
+    expect((await read(id)).messages.at(-1)).toMatchObject({ repick: { was: 'Wait' }, onQuestion: { pick: 'Sow now', by: 'press' } })
     await pick(id, 'Neither, we cover the bed first.', to)
+    expect((await acted(id))[0]).toEqual({ at: expect.any(String), how: 'reply', ended: true })
+  })
+
+  /** The field of a question the card keeps while its agent wrote on: the send names the message that asks, never an answer to the card's own. */
+  it.each([
+    ['pressed', 'Wait', true, 'Wait', /pressed this button/],
+    ['pressed, with words of his', 'Wait\n\nuntil the frost is over', true, 'Wait', /opens with the button "Wait"/],
+    ['typed', 'wait', false, 'Wait', /typed "wait"/],
+    ['typed over words of his', 'Wait\n\nis too late', false, undefined, /no option chosen/],
+  ])('in the field of a question kept beside the card\'s own, %s: kept and told as what it is', async (_how, words, press, label, tells) => {
+    const id = await asked()
+    await store.patchThread(NODE, id, { state: 'answered', done: true, reply: 'The compost came.' } as never, by())
+    const t = await read(id), r = asksOn(t)[0]!, re = t.messages.find((m) => validReplies((m as { replies?: unknown }).replies).includes(r) || JSON.stringify(m).includes(r.askId!))?.id ?? 'opener'
+    expect(r.acted).toBeUndefined()
+    const sent = (await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: words, inChat: true, threadId: id, key: `qm-${n}-kept`, box: { re, replies: [r.name] }, press: { ask: r.askId!, ...(press ? { pick: label! } : {}) } }))!
+    const hint = threadHintText(sent.hint)
+    await sent.commit({ told: true })
+    expect((await acted(id))[0]).toMatchObject(label ? { how: 'choice', pick: { label } } : { how: 'reply' })
+    expect(hint).toMatch(tells)
+    if (label) expect(hint).not.toContain('no option chosen')
+    else expect(hint).not.toMatch(/button|chose this/)
+  })
+
+  it('the same words with no press named are his own sentence, and choose nothing', async () => {
+    const id = await asked()
+    await pick(id, 'Wait')
+    await pick(id, 'Sow now\n\nis too early.', await again(id), { ask: asksOn(await read(id))[0]!.askId! })
     expect((await acted(id))[0]).toEqual({ at: expect.any(String), how: 'reply', ended: true })
   })
 

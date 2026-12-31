@@ -568,8 +568,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   /** The messages and first posts that say `words`, on every card. */
   const saying = async (words: string) => (await stored()).flatMap((t) => { const its = [...replies(t), ...wordings(t).filter((w) => !w.kind)].map((r) => r.text).filter((x) => x.includes(words)); return its.length || !t.opener?.text.includes(words) ? its : [t.opener.text] })
   /** What the page sends for his answer on the card `cid`: a card's answer that quotes the question, into the task's session, on that card (OrgInlineAnswer.tsx). It names no decision id. */
-  const onPage = async (cid: string, words: string) => {
-    await later(); const sent = await prepareThreadCapture({ task: await task(), message: askAnswerText({ summary: ASK, kind: 'single' }, { words }), inChat: true, threadId: cid, key: `qm-${cid}-${words.length}`, sid: SID } as Any)
+  const onPage = async (cid: string, words: string, pick?: string) => {
+    await later(); const sent = await prepareThreadCapture({ task: await task(), message: askAnswerText({ summary: ASK, kind: 'single' }, { words }), inChat: true, threadId: cid, key: `qm-${cid}-${words.length}`, sid: SID, ...(pick ? { press: { ask: (await asking()).find((t) => t.id === cid).askId, pick } } : {}) } as Any)
     await sent!.commit({} as Any); return sent!.hint
   }
   const hisLast = (t: Any) => t.messages.at(-1)
@@ -589,9 +589,13 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(replies(t).filter((r) => r.text === 'Noted.').map((r) => [r.kind, r.acted])).toEqual([['answer', undefined]])
     await quiet()
   })
-  it.each(['Oak\n\nbut only after the frost', 'Oak\nbut only after the frost'])('a choice he picks or types on the page with words of his under it is that choice: %j', async (said) => {
-    await START['his own thread']!(); await onPage(T, said); await derive()
+  it.each(['Oak\n\nbut only after the frost', 'Oak\nbut only after the frost'])('a choice he presses on the page with words of his under it is that choice: %j', async (said) => {
+    await START['his own thread']!(); await onPage(T, said, 'Oak'); await derive()
     expect(decided(await last())).toEqual([[ASK, FIRST, 'choice', 'Oak']])
+  })
+  it('the same words typed there are his own: a reply, and no choice', async () => {
+    await START['his own thread']!(); await onPage(T, 'Oak\nis too dear'); await derive()
+    expect(decided(await last())).toEqual([[ASK, FIRST, 'reply', undefined]])
   })
   it.each([true, false])('words of his own on the page stay words: no pick, a message that waits for a reply, and the question kept with them, its explanation once (his words end a question: %s)', async (ends) => {
     setAnswerBeforeAsk(ends); await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_answer_before_ask: ends } } as Any); await refreshPromptInputs()

@@ -22,7 +22,9 @@ const pressed = (kind: AskKind, words: string, press = false) => pressedOnAsk({ 
 describe('his answer to the report\'s question is a press or words that ended it, never neither', () => {
   it.each<[AskKind, string, 'press' | 'words', true?]>([
     ['single', 'Oak', 'press'],
-    ['single', 'Oak. The front first', 'press'],
+    ['single', 'Oak. The front first', 'press', true],
+    ['single', 'Oak. The front first', 'words'],
+    ['single', 'Oak\n\nis too dark', 'words'],
     ['single', 'Oak, but only the front', 'words'],
     ['single', 'Oak, Pine', 'words'],
     // The label in other letters is his choice too, as the question keeps it.

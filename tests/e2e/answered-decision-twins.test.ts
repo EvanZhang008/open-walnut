@@ -43,7 +43,7 @@ import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { runStandingEnded } from '../../src/core/sessions/standing-asks.js'
 import { syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
-import { boxWire } from '../../src/core/org/box-ref.js'
+import { boxWire, pressWire } from '../../src/core/org/box-ref.js'
 import { markThreadDecision } from '../../src/core/org/thread-report-ask.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
 
@@ -142,11 +142,11 @@ async function send(w: Node, message: string, extra: object = {}): Promise<void>
     expect(answer.ok, answer.error).toBe(true)
   } finally { ws.close() }
 }
-/** His words on the decision of that card: a click on an option, or what he typed there. */
-async function says(w: Node, id: string, words: string): Promise<void> {
+/** His words on the decision of that card: a click on an option (`pick` names it, his own line may stand under it), or what he typed there. */
+async function says(w: Node, id: string, words: string, pick?: string): Promise<void> {
   const shown = asAsked(await cardOf(w, id) as never)
   expect(shown.state, 'the card asks him').toBe('needs')
-  await send(w, words, { threadId: id, ...boxWire(keptQuestionOf(shown)?.box) })
+  await send(w, words, { threadId: id, ...boxWire(keptQuestionOf(shown)?.box), ...(pick ? pressWire({ ask: shown.askId!, pick }) : {}) })
   await vi.waitFor(async () => expect((await stored(w, id)).messages.at(-1)?.text).toBe(words), SOON)
 }
 /** He picks another option of the decision he just answered on that card, in the box the card offers it from. */
@@ -586,7 +586,7 @@ describe('a pick with a condition under it', () => {
     const shed = await node('Shed'), hedge = await node('Hedge', shed.id), post = await node('Post', shed.id)
     const above = await asking(shed, 'The fence', D), below = await asking(hedge, 'The hedge', D)
     await oneDecision([hedge, below], [shed, above])
-    await says(hedge, below, 'Yes\n\nbut only after the hedge is cut')
+    await says(hedge, below, 'Yes\n\nbut only after the hedge is cut', 'Yes')
     await ended(shed, above)
     const r = await question(shed, above, D)
     expect(r.acted?.pick?.label).toBe('Yes')

@@ -174,15 +174,22 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
       expect([told.endedQuestion.includes('Paint the fence?'), told.endedQuestion.includes(ASK.ask), told.pressed]).toEqual([true, true, undefined])
       const t = await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'], text })
       expect([ends(t), t.state, acts(t)[11]]).toEqual([{ 21: 'his words', 31: 'his words' }, 'working', 'reply'])
-      expect(t.messages.at(-1).onQuestion.several).toBe(true)
+      // Only the label alone could be a pick of either; with words under it, it is his sentence from the start.
+      expect(t.messages.at(-1).onQuestion.several).toBe(text === 'Go' ? true : undefined)
       // Read anew from what is stored: still no pick of either.
       expect(answeredAsksOn(t as never).map((x) => x.pick)).toEqual([undefined, undefined])
     })
-    it.each(['Go', 'Go\nafter lunch'])('typed in the field of one, is the pick of that one, and the other waits: "%s"', async (text) => {
+    // Pressed: the page names the option, whatever words go with it. Typed: only the label and nothing more is a pick.
+    it.each([['Go', false], ['Go', true], ['Go\nafter lunch', true]] as const)('given in the field of one, is the pick of that one, and the other waits: "%s" (pressed: %s)', async (text, pressed) => {
+      const press = (ask: string) => (pressed ? { press: { ask, pick: 'Go' } } : {})
       await put(both(), GO)
-      expect(ends(await type({ re: tm(20), reReplies: ['A2'], text }))).toEqual({ 21: 'Go', 31: 'waits' })
+      expect(ends(await type({ re: tm(20), reReplies: ['A2'], text, ...press('ask-trees2') }))).toEqual({ 21: 'Go', 31: 'waits' })
       await put(both(), GO)
-      expect(ends(await type({ text }))).toEqual({ 21: 'waits', 31: 'Go' })
+      expect(ends(await type({ text, ...press((await card()).askId) }))).toEqual({ 21: 'waits', 31: 'Go' })
+    })
+    it('typed in the field of one over words of his, ends that one with no pick, and the other waits', async () => {
+      await put(both(), GO)
+      expect(ends(await type({ re: tm(20), reReplies: ['A2'], text: 'Go\nis too soon' }))).toEqual({ 21: 'his words', 31: 'waits' })
     })
   })
 

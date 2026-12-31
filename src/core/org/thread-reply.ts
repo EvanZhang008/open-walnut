@@ -117,7 +117,8 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   const res = await store.fileThreadMessage(input.node, {
     text: input.text, images: input.images ?? [], via: 'follow-up', threadId: input.threadId, at: input.at,
     key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.drewTo ? { drewTo: input.drewTo } : {}), ...(input.re ? { re: input.re } : {}), ...(input.reReplies ? { reReplies: input.reReplies } : {}), ...(input.reReply ? { reReply: input.reReply } : {}), ...(input.fromCard ? { fromCard: input.fromCard } : {}), ...(input.reAt !== undefined ? { reAt: input.reAt } : {}), ...(input.boxOff ? { boxOff: true as const } : {}),
-    ...(input.askId ? { answers: { ask_id: input.askId, ...(stale ? { stale: true } : {}) }, press: { ask: input.askId, ...(input.pick ? { pick: input.pick } : {}) } } : {}),
+    // A box names its own question: the press beside it says which option he gave, never an answer to the card's.
+    ...(input.askId ? { ...(input.re ? {} : { answers: { ask_id: input.askId, ...(stale ? { stale: true } : {}) } }), press: { ask: input.askId, ...(input.pick ? { pick: input.pick } : {}) } } : {}),
     ...(input.asker !== undefined ? { asker: input.asker } : {}),
   });
   if (!res.duplicate) {

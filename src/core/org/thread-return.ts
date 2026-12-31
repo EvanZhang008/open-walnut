@@ -88,7 +88,7 @@ export function owedSinceAsk(t: OrgThread, picksToo = false): OrgThread['message
   return t.messages.filter((m) => owed.includes(m.id) && reachedAt(m) > since && (!m.delivery?.by || m.delivery.by === 'human'));
 }
 
-/** His words are one of the choices his card shows, for a send that names no question (thread-repick.ts optionWithin; with or without words of his own under it). Pure. */
+/** His words are one of the choices his card shows, for a send that names no question and nothing more (thread-repick.ts optionWithin). Pure. */
 export function picksChoice(t: Pick<OrgThread, 'options' | 'letter' | 'reportAsk'>, text: string): boolean {
   return optionWithin(text, [...[...(t.options ?? []), ...(t.letter?.options ?? [])].map((o) => o.label), ...(t.reportAsk?.options ?? [])]) !== undefined;
 }

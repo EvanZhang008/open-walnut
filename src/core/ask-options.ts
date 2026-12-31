@@ -74,12 +74,13 @@ export function optionNamedBy(text: string, options: ReadonlyArray<{ value: stri
 /** An answer that chose (choiceIn). `asTyped`: the label in other letters than the button's own, which a press never sends. */
 export type Chosen = ButtonsSaid & { asTyped?: true };
 /**
- * The buttons his answer to a question is, or opens with: buttonsIn, or the one label his whole words are in other letters, which
- * the question keeps as his choice (optionNamedBy). THE test of whether an answer chose: what tells the choice and
- * what tells that none was made (sessions/report-asks-now.ts) both ask it, so no answer is told as both. `pressed`: the send names what
- * he pressed. Only then are several labels a choice of each: typed, "No, Oak" is his sentence. Pure.
+ * The buttons his answer to a question is. `pressed`: the send names what he pressed, so his words open with it, or with each of those
+ * ticked together. Any other send chose one option only where its whole words are that label (optionNamedBy): "No, Oak", and "Oak" over a
+ * line of his own, are sentences of his. THE test of whether an answer chose: what tells the choice and what tells that none was made
+ * (sessions/report-asks-now.ts) both ask it, so no answer is told as both. Pure.
  */
 export function choiceIn(text: string, labels: readonly string[], how: { card?: boolean; pressed?: boolean } = {}): Chosen | null {
+  if (how.pressed) return buttonsIn(text, labels, { ...(how.card ? { card: true } : {}), several: true });
   const named = optionNamedBy(text, labels.map((label) => ({ value: label, label })));
-  return buttonsIn(text, labels, { ...(how.card ? { card: true } : {}), ...(how.pressed ? { several: true } : {}) }) ?? (named === undefined ? null : { picked: [named], asTyped: true });
+  return named === undefined ? null : { picked: [named], ...(labels.includes(text.trim()) ? {} : { asTyped: true }) };
 }

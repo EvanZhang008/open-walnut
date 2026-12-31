@@ -60,7 +60,7 @@ import type { AskOption } from '../user-status.js';
 import { AskOptionsError, threadOptionsOf } from './thread-options.js';
 import { tookOf, validOnQuestion, validTook } from './thread-take-back.js';
 import { repickBy, validRepick, type RepickThread } from './thread-repick.js';
-import { offersNoSuchPick, pressedQuestion, repickedBy } from './pressed-question.js';
+import { offersNoSuchPick, chosenInBox, pressedQuestion, repickedBy } from './pressed-question.js';
 import { homeOf } from './thread-home.js';
 import { asStored, changedFields } from './thread-kept-fields.js';
 import { mergeMarks, validTaken, type BranchBefore, type TakenFrom } from './thread-undoable.js';
@@ -1116,8 +1116,11 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const box = inBox && !input.boxOff && named && isOpen(named) && takesBoxInput(named) && !reopened && !late(named) && namesBoxOf(named, input.re) ? input.re : opensOnReply ? input.re : undefined;
   if (box) message.re = box;
   // Another option of a decision he picked on already: his choice now, told as the change it is (thread-repick.ts). His alone to change, never a task's.
-  const repick = box && !reopened && input.reReplies?.length && personsReply(input) && (input.writer ?? 'human') === 'human' ? repickBy(named as RepickThread, box, input.reReplies, text) : undefined;
+  const repick = box && !reopened && input.reReplies?.length && personsReply(input) && (input.writer ?? 'human') === 'human' ? repickBy(named as RepickThread, box, input.reReplies, text, input.press?.pick) : undefined;
   if (repick) { message.repick = repick; message.picked = true; }
+  // An option he pressed or typed whole in the field of a question kept beside the card's own is his choice of it, by the send's own word.
+  const inField = box && input.reReplies?.length && (!repick || input.press) && personsReply(input) && (input.writer ?? 'human') === 'human' ? chosenInBox(named!, box, input.reReplies, text, input.press) : undefined;
+  if (inField) { message.onQuestion = inField; message.picked = true; }
   // A Reply from one card of the retired request view reads those replies' old entries alone; any other box what its Acknowledge drew.
   const live = !input.notLive && !input.filedLate;
   // The one reply he pressed Reply on, or that box drew, named on his message: the requests layer reads that one (thread-requests-write.ts boxReplies), as its old entry is read here.
@@ -1219,7 +1222,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       // His bare thanks stands with the question and answers it not: with threads_answer_before_ask on it ends all the same, as any reply ends it.
       message.onQuestion = questionOn(target, !images.length && readsAsThanks(text) && !(said ? said.pick !== undefined : picksChoice(target, text)));
     }
-    if (several) message.onQuestion = { ...message.onQuestion, several };
+    if (inField) message.onQuestion = { ...message.onQuestion, ...inField };
+    else if (several) message.onQuestion = { ...message.onQuestion, several };
     if (said && !notHis) {
       const thanks = said.pick === undefined && !images.length && readsAsThanks(text);
       message.onQuestion = { ...(said.waits ? message.onQuestion : {}), ...(said.id ? { askId: said.id } : {}), ...(thanks ? { thanks: true as const } : {}), named: true, ...(said.pick !== undefined ? { pick: said.pick } : {}), ...(said.by ? { by: said.by } : {}) };

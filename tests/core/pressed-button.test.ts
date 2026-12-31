@@ -177,7 +177,8 @@ describe('a press on the task\'s own question', () => {
     expect(told(askForm, press)).toBe(`The user chose this option on the question you wrote. ${PUMP_BUTTONS}`)
     expect(told(askForm, press, { ask: 'ask-pump' })).toBe(`The user typed ${JSON.stringify(I_DO)}; Walnut read it as the button ${JSON.stringify(I_DO)}. ${PUMP_BUTTONS}`)
     for (const text of [askAnswerText(askForm, { picked: ['o1'], words: 'Before noon' }), `${press}\n\nBefore noon`]) {
-      expect(told(askForm, text)).toBe(`The user's message opens with the button "${I_DO}" of the question you wrote; the words after it are their own. ${PUMP_BUTTONS}`)
+      expect([told(askForm, text), told(askForm, text, { ask: 'ask-pump' })]).toEqual([undefined, undefined])
+      expect(told(askForm, text, { ask: 'ask-pump', pick: I_DO })).toBe(`The user's message opens with the button "${I_DO}" of the question you wrote; the words after it are their own. ${PUMP_BUTTONS}`)
     }
   })
 

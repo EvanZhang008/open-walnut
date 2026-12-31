@@ -12,7 +12,7 @@ import { isDecisionAck } from './decision-ack.js';
 import { taskAskWaits } from './thread-decision-waits.js';
 import { optionWithin, pickOf, pickWithin, type RepickThread } from './thread-repick.js';
 import { validReplies, type ThreadReply } from './thread-requests.js';
-import type { PickBy } from './thread-message-types.js';
+import type { OnQuestion, PickBy } from './thread-message-types.js';
 import type { OrgThread, ThreadReportAsk } from './thread-types.js';
 
 /** The question being answered: whether it waits on the user now, the option pressed, and, for one the card holds as asked before, that asking. */
@@ -73,4 +73,16 @@ export function pressedQuestion(t: OrgThread, text: string, press?: PressRef): P
 export function repickedBy(t: RepickThread, q: PressedQuestion | undefined): { was: string; options: string[]; askId?: string } | undefined {
   const was = q?.asked && !q.waits && q.pick !== undefined ? pickOf(q.asked, t)?.label : undefined;
   return was !== undefined && was !== q!.pick ? { was, options: [...q!.options], ...(q!.id ? { askId: q!.id } : {}) } : undefined;
+}
+
+/**
+ * What a send from the box of a question kept beside the card's own says he chose there: the option it names as pressed, or, with none
+ * named, the label his whole words are. Undefined: another question than the box's, or his own words. Pure.
+ */
+export function chosenInBox(t: Pick<OrgThread, 'opener' | 'messages'>, re: string, names: readonly string[], text: string, press: PressRef | undefined): OnQuestion | undefined {
+  const head = re === 'opener' ? t.opener : t.messages.find((m) => m.id === re);
+  const r = validReplies((head as { replies?: unknown } | undefined)?.replies).filter((x) => x.kind === 'ask' && names.includes(x.name)).at(-1);
+  if (!r?.askId || (press && !sameId(r.askId, press.ask))) return undefined;
+  const pick = press?.pick === undefined ? optionWithin(text, r.options ?? []) : pickWithin(press.pick, r.options ?? []), by = pickBy(press);
+  return pick === undefined ? undefined : { askId: r.askId, pick, ...(by ? { by } : {}) };
 }

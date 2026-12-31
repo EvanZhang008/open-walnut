@@ -83,11 +83,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   // The next case reads its own card's answer alone.
   afterEach(() => store.writeThreadsFor(roof.id, (cur) => ({ out: undefined, file: { ...cur, threads: [] } })))
   const card = async () => (await store.readThreads(roof.id)).threads.find((t) => t.id === CARD)!
-  /** He presses `text` on the card; later ones change the pick before it. */
+  /** He presses the option on the first line of `text` on the card, his words under it; later ones change the pick before it. */
   async function press(text: string): Promise<void> {
     const to = repickOn(await card() as unknown as RepickThread, ASK_ID)
     clock += 1000
-    await replyOnThread({ viewer: roof.id, node: roof.id, threadId: CARD, text, by: 'human', at: new Date(clock).toISOString(), ...(to ? { re: to.re, reReplies: to.replies } : { askId: ASK_ID }) } as never)
+    await replyOnThread({ viewer: roof.id, node: roof.id, threadId: CARD, text, by: 'human', at: new Date(clock).toISOString(), ...(to ? { re: to.re, reReplies: to.replies } : {}), askId: ASK_ID, pick: text.split('\n')[0]! } as never)
   }
   const told = () => sent.filter((m) => m.sid === other.sid).map((m) => m.text)
   const follow = () => followPlaceOf(other.id, roof.id, CARD)
@@ -145,9 +145,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     // The write that puts a decision up names its id after (thread-popup-rules.ts keepThreadDecisions).
     if (askId) await markThreadDecision(roof.id, CARD, askId, 'certain')
   }
-  const answer = async (text: string, askId?: string) => {
+  const answer = async (text: string, askId?: string, pick?: string) => {
     clock += 1000
-    await replyOnThread({ viewer: roof.id, node: roof.id, threadId: CARD, text, by: 'human', at: new Date(clock).toISOString(), ...(askId ? { askId } : {}) } as never)
+    await replyOnThread({ viewer: roof.id, node: roof.id, threadId: CARD, text, by: 'human', at: new Date(clock).toISOString(), ...(askId ? { askId } : {}), ...(pick ? { pick } : {}) } as never)
   }
 
   it.each([['a mark', true], ['a mark', false], ['its pointer', true]] as const)('told by %s that names no decision id: his pick on another question of the card is no change (that one has an id: %s)', async (by, withId) => {
@@ -187,7 +187,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(told()).toHaveLength(2)
     expect(told()[1]).toContain('it is now "Patch it". He wrote: "Patch it Only the west side, and keep the gutter."')
     await asksNow(ASK, ASK_ID, LABELS)
-    await answer('Patch it\nThe east side as well.', ASK_ID)
+    await answer('Patch it\nThe east side as well.', ASK_ID, 'Patch it')
     await pass(); await pass()
     expect(told()).toHaveLength(3)
     expect(told()[2]).toContain('it is still "Patch it". He wrote: "Patch it The east side as well."')

@@ -140,14 +140,14 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect([act, m.text]).toEqual([{ how: 'reply', ended: true }, expect.stringContaining('The oak, The pine')])
   })
 
-  it.each([...REPORTS, 'own'])('%s: a label typed over words of his is never told as pressed, on a retry of the send neither', async (way) => {
+  it.each([...REPORTS, 'own'])('%s: a label typed over words of his is his sentence, on a retry of the send too: nothing chosen, no button told', async (way) => {
     await WAYS[way]!()
-    const [card] = await asking(), { told, m, t } = await send('The oak\nis too dark')
-    expect(told).not.toMatch(/pressed|did not type/)
-    expect(m.onQuestion).toMatchObject({ askId: card.askId, by: 'typed' })
-    const again = pressedButtonLine(pressOf(t, m)!)
-    expect(again).toContain('opens with the button "The oak"')
-    expect(again).not.toMatch(/pressed|did not type/)
+    const [card] = await asking(), { told, act, m, t } = await send('The oak\nis too dark')
+    expect(told).toContain(NONE)
+    expect(told).not.toMatch(/button|option on/)
+    expect(act).toEqual({ how: 'reply', ended: true })
+    expect(m.onQuestion).toMatchObject({ askId: card.askId, named: true })
+    expect([m.onQuestion.pick, m.onQuestion.by, pressOf(t, m)]).toEqual([undefined, undefined, undefined])
   })
 
   it('a release from before several were kept reads the choice, with both in its one label', async () => {

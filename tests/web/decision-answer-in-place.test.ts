@@ -84,7 +84,7 @@ class Thread {
   ask(min: number, ask = ASK, reply = WORDS): this { this.put({ ...this.t, ...this.question(min, ask, reply) }, min); return this }
   /** He answers the question it asks him, as his press on its card sends it. */
   answers(text: string, min: number): this {
-    const next = fileMessage(this.file, { text, via: 'follow-up', at: at(min), threadId: this.id, answers: { ask_id: this.t.askId }, ...(DAYS.includes(text.split('\n')[0]!) ? { chose: true } : {}) } as never) as Loose
+    const next = fileMessage(this.file, { text, via: 'follow-up', at: at(min), threadId: this.id, answers: { ask_id: this.t.askId }, ...(DAYS.includes(text.split('\n')[0]!) ? { chose: true, press: { ask: this.t.askId, pick: text.split('\n')[0]! } } : {}) } as never) as Loose
     this.put(next.file.threads[0], min)
     return this
   }

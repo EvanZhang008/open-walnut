@@ -130,10 +130,18 @@ describe('a thread card\'s option', () => {
   })
 
   it('a press with words of his under it names them too, and leaves the words to him', async () => {
-    const { sid, threadId } = await card('Pump, pressed with words')
-    await api('POST', `/sessions/${sid}/messages`, { text: `${PUMP_BY_AGENT}\n\nBefore noon please`, threadId })
+    const { sid, threadId, threadAsk } = await card('Pump, pressed with words')
+    await api('POST', `/sessions/${sid}/messages`, { text: `${PUMP_BY_AGENT}\n\nBefore noon please`, threadId, threadAsk, threadPick: PUMP_BY_AGENT })
     const read = await readBy(sid, 'Before noon please')
     expect(read).toContain(opens('decision card'))
+    expect(read).not.toContain(PRESSED)
+  })
+
+  it('the same words typed, with no press named, are his own: a reply, and no button', async () => {
+    const { sid, threadId, threadAsk } = await card('Pump, typed with words')
+    await api('POST', `/sessions/${sid}/messages`, { text: `${PUMP_BY_AGENT}\n\nis too loud`, threadId, threadAsk })
+    const read = await readBy(sid, 'is too loud')
+    expect(read).not.toContain(opens('decision card'))
     expect(read).not.toContain(PRESSED)
   })
 

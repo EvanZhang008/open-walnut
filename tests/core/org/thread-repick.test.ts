@@ -145,8 +145,11 @@ describe('what counts as his pick, and as the node having written', () => {
   it('his newest one that went, with words of his under it too', () => {
     expect(pickOf(ask(), { messages: [his('Patch it', 25), his('Leave it\n\nit is dry anyway', 20)] })?.label).toBe('Leave it')
     expect(pickOf(ask(), { messages: [his('Patch it', 25), his('Leave it', 20, { delivery: { withdrawn: true } })] })?.label).toBe('Patch it')
-    // The option on a line of its own, with a condition typed under it: the next line may be anything, and stands with the pick. Read as plain words, it would leave the decision open and asked again.
+    // A choice an older release stored, which kept no word of which: the option on the first line is all that says it, so the record would lose it.
     expect(pickOf(ask(), { messages: [his('Leave it\nonly this winter', 20)] })?.label).toBe('Leave it')
+    // Stored as his words, or as another option chosen, the same message picks nothing: under the label he may say the opposite of it.
+    expect(pickOf(ask({ acted: { how: 'reply', at: ago(20) } }), { messages: [his('Leave it\nis no good', 20)] })).toBeUndefined()
+    expect(pickOf(ask({ acted: { how: 'choice', at: ago(25), pick: { label: 'Patch it' } } }), { messages: [his('Leave it\nis no good', 20)] })).toBeUndefined()
     expect(pickOf(ask(), { messages: [his('Leave it, only this winter', 20)] })).toBeUndefined()
     expect(pickOf(ask(), { messages: [his('what about the gutter?', 20)] })).toBeUndefined()
   })

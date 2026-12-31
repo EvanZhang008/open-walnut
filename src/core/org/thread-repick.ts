@@ -44,13 +44,8 @@ const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').t
  */
 export const waysRead = (text: string, ask?: string | null): string[] => [text, ...cardAnswerReadings(text).filter((r) => ask === undefined || (!!ask && flat(r.ask) === flat(ask))).map((r) => r.words)];
 
-/**
- * The option of `labels` that `words` are, whole, alone or on a line of its own over words of his: as the page writes an option and his words (web option-words.ts), and as he types it ("The grey gravel", then "only on the front half"). Pure.
- */
-export function optionWithin(words: string, labels: readonly string[]): string | undefined {
-  const options = labels.map((label) => ({ value: label, label })), t = words.trim(), i = t.indexOf('\n');
-  return optionNamedBy(t, options) ?? (i > 0 ? optionNamedBy(t.slice(0, i), options) : undefined);
-}
+/** The option of `labels` that the whole of `words` is. A label with anything after it, beside it or on the line under it, is his own sentence ("Oak", then "is too dark"): kept as a choice of oak, it would say the opposite of what he wrote. Pure. */
+export const optionWithin = (words: string, labels: readonly string[]): string | undefined => optionNamedBy(words, labels.map((label) => ({ value: label, label })));
 /**
  * The options a send or a record NAMES as pressed: one, or those ticked together ("Oak, Pine": pressed-button.ts severalIn), which are one
  * pick with that text for its label (Picked.each). Never asked of his words: "No, Oak" typed is a sentence, no choice of both. Pure.
@@ -63,15 +58,16 @@ export const eachOption = (pick: string, labels: readonly string[]): readonly st
 type Pressed = Pick<Said, 'text' | 'onQuestion' | 'beside' | 'quoted'>;
 /**
  * The option of `labels` his message `m` picked on the question `ask`. THE one reader of a pick, whichever door it came through:
- * what the page said he pressed, or the agent quoted of his chat words (OnQuestion.pick), whatever words went with it; none for
+ * what the page said he pressed, or the agent quoted of his chat words (OnQuestion.pick), whatever words went with it, in the field of a question beside the card's own too (`by`); none for
  * chat words quoted that are no option, or kept beside it (asked-answer.ts); else, pressed or typed in the question's own field,
- * his words when they are the option, alone or on a line of its own over a condition of his (optionWithin): an
- * option typed with a line under it is still a pick; kept as mere words, the same question would ask on elsewhere. Pure.
+ * his words when they are the option and nothing more (optionWithin). `over`: the option on the first line, over words of his, counts
+ * too: only for a choice an older release stored without the option, where the record says he chose and this is all that says which. Pure.
  */
-export function optionOf(m: Pressed | undefined, labels: readonly string[], ask: string | undefined): string | undefined {
+export function optionOf(m: Pressed | undefined, labels: readonly string[], ask: string | undefined, over = false): string | undefined {
   if (!m || m.beside || m.onQuestion?.several || isDecisionAck(m.text)) return undefined;
-  if (m.onQuestion?.named && (m.onQuestion.pick !== undefined || m.quoted)) return m.onQuestion.pick === undefined ? undefined : pickWithin(m.onQuestion.pick, labels);
-  return waysRead(m.text ?? '', ask ?? null).map((w) => optionWithin(w, labels)).find((l) => l !== undefined);
+  if (m.onQuestion?.pick !== undefined && (m.onQuestion.named || m.onQuestion.by)) return pickWithin(m.onQuestion.pick, labels);
+  if (m.onQuestion?.named && m.quoted) return undefined;
+  return waysRead(m.text ?? '', ask ?? null).map((w) => optionWithin(w, labels) ?? (over && w.trim().includes('\n') ? optionWithin(w.trim().split('\n')[0]!, labels) : undefined)).find((l) => l !== undefined);
 }
 /** His message is one of `labels` and nothing more. Pure. */
 export const pickedAlone = (m: Pressed, labels: readonly string[], ask: string | undefined): boolean => {
@@ -110,13 +106,13 @@ const putElsewhere = (t: Asked, m: Said, r: ThreadReply): boolean => {
 export function pickOf(r: ThreadReply, t: Asked): { label: string; by: Said } | undefined {
   if (!r.options?.length || (r.acted?.how !== 'choice' && r.acted?.how !== 'reply')) return undefined;
   const { acted, options } = r, { messages } = t;
-  const by = settledIt(r, messages), said = by && (acted.pick?.label ?? optionOf(by, options, r.ask));
+  const over = acted.how === 'choice' && !acted.pick, by = settledIt(r, messages), said = by && (acted.pick?.label ?? optionOf(by, options, r.ask, over));
   if (by) return said ? { label: said, by } : undefined;
   const names = (m: Said): boolean => !!r.askId && [answeredAsk(m), m.repick?.askId].includes(r.askId);
   // Words that name another decision answer that one, however near they came: an answer to the next question must not read as a pick here that can be pressed.
   const others = (m: Said): boolean => !!r.askId && [answeredAsk(m), m.onQuestion?.askId, m.repick?.askId].some((id) => !!id && id !== r.askId);
   const near = (m: Said): boolean => acted.how === 'choice' && m.at >= r.at && Math.abs(Date.parse(m.at) - Date.parse(acted.at)) < 60_000 && !others(m) && !putElsewhere(t, m, r);
-  const picks = (of: (m: Said) => boolean) => messages.flatMap((m) => { const label = !m.delivery?.withdrawn && personsReply(m) && of(m) ? optionOf(m, options, r.ask) : undefined; return label ? [{ label, by: m }] : []; });
+  const picks = (of: (m: Said) => boolean) => messages.flatMap((m) => { const label = !m.delivery?.withdrawn && personsReply(m) && of(m) ? optionOf(m, options, r.ask, over) : undefined; return label ? [{ label, by: m }] : []; });
   const newest = (list: ReturnType<typeof picks>) => list.reduce<(typeof list)[number] | undefined>((a, b) => (!a || b.by.at >= a.by.at ? b : a), undefined);
   return newest(picks(names)) ?? newest(picks(near));
 }
@@ -185,9 +181,9 @@ export function pickNow(t: RepickThread, askId?: string, until?: string): PickNo
   return undefined;
 }
 
-/** What `text`, sent to the box `re` naming the replies `names`, changes: his pick on the decision among them, when it names another of its options. Pure. */
-export function repickBy(t: RepickThread, re: string, names: readonly string[], text: string): Repick | undefined {
+/** What `text`, sent to the box `re` naming the replies `names`, changes: his pick on the decision among them, when it is another of its options, or the send names one as pressed (`pressed`). Pure. */
+export function repickBy(t: RepickThread, re: string, names: readonly string[], text: string, pressed?: string): Repick | undefined {
   const r = holdersOf(t).find((h) => h.re === re)?.replies.find((x) => x.kind === 'ask' && names.includes(x.name));
-  const pick = r && pickOf(r, t), next = r && optionOf({ text }, r.options ?? [], r.ask);
+  const pick = r && pickOf(r, t), next = r && (pressed !== undefined ? pickWithin(pressed, r.options ?? []) : optionOf({ text }, r.options ?? [], r.ask));
   return pick && next && next !== pick.label ? { was: pick.label, options: r.options!, ...(r.askId ? { askId: r.askId } : {}) } : undefined;
 }

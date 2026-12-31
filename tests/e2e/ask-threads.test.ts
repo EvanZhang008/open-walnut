@@ -216,15 +216,17 @@ describe('threads_answer_before_ask: his words on the card of a task with Thread
   it('a question back tells the session it is answered first; a pick says nothing more', async () => {
     setAnswerBeforeAsk(true)
     try {
-      for (const [i, words, told] of [[1, 'How long do they flower?', true], [2, 'Front bed', false], [3, 'Back bed\n\nplant them this week', false]] as const) {
+      for (const [i, words, told, pick] of [[1, 'How long do they flower?', true], [2, 'Front bed', false], [3, 'Back bed\n\nplant them this week', false, 'Back bed'], [4, 'Back bed\n\nis too wet for them', true]] as const) {
         const sid = `ask-thread-ended-${i}`
-        const ask = ['Which bed gets the tulips?', 'Where does the lavender hedge go?', 'Where do we stack the firewood?'][i - 1]!
+        const ask = ['Which bed gets the tulips?', 'Where does the lavender hedge go?', 'Where do we stack the firewood?', 'Where do the tomatoes go?'][i - 1]!
         const id = await taskWithSession(`Tulip beds ${i}`, sid)
         const set = await post(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask, ask_kind: 'single', ask_options: reportAskOptions('Front bed', 'Back bed'), user_kind: 'user_own', user_kind_why: 'it is his own garden plan' }, sid)
         expect(set.status, JSON.stringify(set.body)).toBe(200)
         await derive(id)
-        await vi.waitFor(async () => expect((await readThreads(id)).threads.find((t) => t.askThread)?.reportAsk).toBeTruthy(), { timeout: 5000 })
-        expect((await post(`/sessions/${sid}/messages`, 'POST', { text: `Answer to "${ask}": ${words}` })).status).toBe(202)
+        const card = await vi.waitFor(async () => { const t = (await readThreads(id)).threads.find((t) => t.askThread); expect(t?.reportAsk).toBeTruthy(); return t! }, { timeout: 5000 })
+        // A press names its option, so the line under it is what he added; the same shape typed is a sentence of his, and chooses nothing.
+        const press = pick ? { threadId: card.id, threadAsk: card.reportAsk!.id, threadPick: pick } : {}
+        expect((await post(`/sessions/${sid}/messages`, 'POST', { text: `Answer to "${ask}": ${words}`, ...press })).status).toBe(202)
         const sent = (await getQueue(sid)).map((m) => m.message).join('\n')
         expect(sent).toContain(words.split('\n')[0])
         expect([RULE(ask).test(sent), sent.includes('His words ended')]).toEqual([told, told])
