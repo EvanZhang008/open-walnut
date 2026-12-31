@@ -1,10 +1,10 @@
 /**
- * The Where picker's data rules (experiment `project_first_start`, design A of 2026-11-24): the
+ * The Where picker's data rules (experiment `project_first_start`, design A): the
  * folders the person used (Recent: the last 10; Most used: the 10 with the most starts, on every
  * machine), a search over them and the folders listed on the browsed machine, and the levels of a
  * path. No React, no network: DraftWhereMenu draws it.
  *
- * Search order (the board's search classes): the query in the folder's own name, then anywhere in
+ * Search order: the query in the folder's own name, then anywhere in
  * its path, then its letters in order inside the name; a query with `/` matches piece by piece
  * (`code/wlnut`: the last piece the name, each earlier piece a level above, in order). A folder the
  * person used ranks above every folder they never used, by its starts, then how recent.
@@ -66,8 +66,8 @@ export function mostUsedFolders(used: readonly UsedFolder[]): UsedFolder[] {
 }
 
 /** The folder names a typed piece keeps (the last column under `~/wo`): those that start with it,
- *  and only when none does, those that hold it (Evan, 2026-12-03: `~/work` still listed every
- *  folder with "work" anywhere in its name). Any case; an empty piece keeps every name. */
+ *  and only when none does, those that hold it, so a typed `~/work` is not buried under every
+ *  folder with "work" somewhere in its name. Any case; an empty piece keeps every name. */
 export function matchingNames(names: readonly string[], typed: string): string[] {
   const f = typed.toLowerCase();
   if (!f) return [...names];

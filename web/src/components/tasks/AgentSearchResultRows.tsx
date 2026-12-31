@@ -8,9 +8,9 @@
  *
  * One line per result, the same shape as a board row (circle, title that
  * ellipsizes, muted project on the right; COMPLETE struck through, a task that
- * needs the user tinted). The model's evidence phrase lives in the hover title — it was a second
- * and third line before, and a five-row list pushed the board below the fold
- * (user, 2026-09-05).
+ * needs the user tinted). The model's evidence phrase lives in the hover title:
+ * as extra lines under each row it makes even a short list push the board below
+ * the fold.
  *
  * All model-derived strings render as React text children (auto-escaped) — no
  * markdown, no dangerouslySetInnerHTML, no injection surface.

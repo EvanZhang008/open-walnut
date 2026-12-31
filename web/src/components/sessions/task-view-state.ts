@@ -5,9 +5,9 @@
  * A panel keeps its view per place (panel-view.ts) and shows it again after a reload. Threads
  * and Board draw from the session's task, which the page learns in two reads: the session's
  * record names it, then the board's list or the task's own record brings it. Until both are in
- * the view had nothing to draw and nothing said so: 2026-12-18, on a copy of the user's data,
- * a panel reopened on its Threads view showed a blank column beside the chat for over 16 s. A
- * failed read of the task was never tried again, so the column could stay blank for good.
+ * the view has nothing to draw, and on a large store the reads can be slow, so the column says
+ * that it waits. A failed read of the task is tried again, and then offers Retry: without that
+ * the column could stay blank for good.
  *
  * Every other view draws from the session alone and brings its own states: null here.
  */

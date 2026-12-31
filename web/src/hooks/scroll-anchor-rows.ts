@@ -1,7 +1,7 @@
 /**
  * The rows a scroll anchor holds by (useScrollAnchor.ts): which row it picks, how it reads one again, and
- * how it follows a row drawn again under the same key. Moved out of the hook to keep it a size a person
- * can read (2026-12-10 review); the hook's own behaviour is unchanged.
+ * how it follows a row drawn again under the same key. Kept apart from the hook so that each file stays a
+ * readable size.
  */
 import { ANCHOR_SLOP_PX, heldPartIndex, holdsRows, type AnchorMark } from './scroll-anchor';
 import { coveredTop } from '@/utils/open-at-newest';
@@ -309,16 +309,16 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
   if (part) {
     // Where the middle is, whatever he pressed.
     const k = look.middle ? heldPartIndex(at.map((p) => ({ top: p.top, bottom: p.bottom })), r.top - edge, r.bottom - edge, view) : -1;
-    // What he pressed comes first; with that line in it, or in a part inside it, the line does: what comes into it over the line
-    // moves the line by nothing (2026-12-29, his page: he replied under an answer, and its words went down 202 px).
+    // The pressed part comes first; with that line in it, or in a part inside it, the line does: what comes into it over the line
+    // moves the line by nothing (a reply opened under an answer must not push the answer's words down).
     const inIt = k >= 0 && part.contains(list[k]!);
     if (inIt) addMiddle(k); else add(i);
-    // What he pressed leaves when something newer folds over it: what stands at the middle holds then, not the card's top, which
-    // took the words he read up by the height of what left (2026-12-29, 125 px).
+    // The pressed part leaves when something newer folds over it: what stands at the middle holds then, not the card's top, which
+    // would take the words being read up by the height of what left.
     if (k >= 0 && !inIt && !fieldOf(part, look.parts)) addMiddle(k);
   }
-  // His field holds for the words he writes in it. Sent, or with none in it, what he reads holds, and his message and
-  // its answer grow below that (2026-12-23, "this page must be static": they pushed the words above it up 118, then 168 px).
+  // A field holds while it has typed words in it. Sent, or with none in it, the part being read holds, and the sent message
+  // and its answer grow below that, so they do not push the words above the field up.
   if (part && fieldOf(part, look.parts)) {
     const typed = holds.splice(0);
     for (let k = list.length - 1; k >= 0; k--) if (fieldOf(list[k]!, look.parts) || !(at[k]!.bottom > 0 && at[k]!.top < view)) drop(k);
@@ -330,7 +330,7 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
     // them (2026-12-30: nine lines in a decision's own answer took every card up 81 px, 69 at 390, as he sent them).
     if (look.middle && over <= edge + view / 2 && fieldOf(part, look.parts)!.value) holds.unshift(...linesOver(row, edge, over, r.top));
     // That part may be drawn anew (the answer being written, once it is stored): the others in view hold then, the ones
-    // above it first, never his empty field, which the whole answer pushed down (2026-12-24: 185 to 365 px at 390).
+    // above it first, never the empty field, which the whole answer pushes down.
     for (let k = words - 1; k >= 0; k--) add(k);
     for (let k = words + 1; k < list.length; k++) add(k);
     // None of them in view, or all drawn anew: the row's own words over his field hold, the nearest first (2026-12-25, a card at
@@ -392,8 +392,8 @@ function footOf(row: Element): Element | null {
 
 /**
  * What stands in `row` now for `gone`, a line or a part of it drawn anew: the one with the very same words. None for a word or two,
- * or when two say it: either could be the wrong place. Without it the card held its top, and what opened over the line he read in
- * the same drawing pushed that line down by all of its height (2026-12-29, his page: 3,913 px).
+ * or when two say it: either could be the wrong place. Without it the card would hold its top, and what opens over the line being
+ * read in the same drawing would push that line down by all of its height.
  */
 export function drawnAgain(gone: Node, row: Element): Node | null {
   const words = gone.textContent ?? '';

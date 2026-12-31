@@ -16,8 +16,8 @@
  *
  * The same character stays the anchor while its line has not moved: a fresh read
  * after a resize would take the first character of the line in the NEW width, which
- * in the old width sits a line higher, so each fullscreen round crept one line up
- * (2026-11-16, WebKit run).
+ * in the old width sits a line higher, so each fullscreen round would creep one line
+ * up (seen in WebKit).
  *
  * WebKit can revert a scrollTop written in the ResizeObserver phase at the frame's
  * commit (SessionChatHistory's shrink pin has the measurement), so the same anchor
@@ -41,13 +41,13 @@
  * read at that width is kept (`origin`) while the box is away, and put back when the width is that
  * one again. Away, the anchor is read again whenever what lies over the box's top changes height
  * (a thread's card wraps again in the narrow column), and that line, read in the other wrap under
- * another edge, is not the line the reader was on (2026-12-13, the user's chat: 169 px off after
- * one round, 53 px on another chat). The reader's own scroll while away, or any other writer's,
+ * another edge, is not the line the reader was on: putting it back would land many pixels off
+ * after a single round. The reader's own scroll while away, or any other writer's,
  * lets go of it: the place they made there is theirs.
  *
  * This hook's own writes are never another writer's: a second change of the box's size while the
  * first one's line is still being put back (the narrow column settles over a few frames) goes on
- * with the same line. It used to read "scrolled since the anchor was read" off its own write and
+ * with the same line. Reading "scrolled since the anchor was read" off its own write would
  * take a fresh line there, mid change. Where the box stood before that write is this hook's too:
  * WebKit's revert takes the box back there, and a resize that finds it there goes on with the line.
  *

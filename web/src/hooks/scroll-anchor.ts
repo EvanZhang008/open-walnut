@@ -79,22 +79,21 @@ export function shrunkCopyTop(top: number, was: number | undefined, now: number,
 }
 
 /**
- * Where the row he reads stands once its height changed by something not his (news drawn into it):
- * `top` as held, `was` its height then, `now` its height, `view` the box's height. Cut by the top edge
- * with its bottom in view, the part he sees is its foot (a Threads card taller than a phone's view, read
- * at its field and Send), so its bottom holds and the change goes upward, out of sight (2026-12-12, 390
- * px: news grew the card 40 px and its field and Send went down 40 px). Its top in view, or the row cut
- * by both edges, keeps its top. A change his own input made since the mark (`his`: what he opened inside
- * the card opens where he pressed) keeps its top too.
- * `seen` (a row whose parts are known: lookedPart, the task owner's rule of 2026-12-13): the part of it he
- * looks at holds instead, to the pixel, whatever grew or shrank above or below it (`moved`: how far that
- * part moved in the row since the mark, or the line of it at the top edge when the part is cut there too,
- * partSeen; undefined once it is no longer drawn), the row cut by both edges too, and its height the same
- * (a line above it shrank, one below grew: review of rsfix2, minor 2). Once it is gone, the edge it was
- * tied to: its bottom when it was in the row's last part (`foot`: a Threads card's field and Send, 390 px,
- * news took the field away), else its top, the row's place in its list (1280 px, thread-reply-stays.spec.ts:
- * the answer to his reply drew the decision box he used anew, and holding the bottom moved the card 18 to
- * 53 px). Pure.
+ * Where the row being read stands once its height changed by something other than the user's input (news
+ * drawn into it): `top` as held, `was` its height then, `now` its height, `view` the box's height. Cut by
+ * the top edge with its bottom in view, the part in sight is its foot (a Threads card taller than a phone's
+ * view, read at its field and Send), so its bottom holds and the change goes upward, out of sight;
+ * otherwise news that grows the card pushes its field and Send down. Its top in view, or the row cut
+ * by both edges, keeps its top. A change the user's own input made since the mark (`his`: what is opened
+ * inside the card opens where it was pressed) keeps its top too.
+ * `seen` (a row whose parts are known: lookedPart): the part of it being looked at holds instead, to the
+ * pixel, so the words being read never move, whatever grew or shrank above or below it (`moved`: how far
+ * that part moved in the row since the mark, or the line of it at the top edge when the part is cut there
+ * too, partSeen; undefined once it is no longer drawn). This holds for a row cut by both edges too, and
+ * when its height is the same (a line above it shrank, one below grew). Once it is gone, the edge it was
+ * tied to: its bottom when it was in the row's last part (`foot`: a Threads card's field and Send, when
+ * news takes the field away), else its top, the row's place in its list (thread-reply-stays.spec.ts: the
+ * answer to a reply draws the used decision box anew, and holding the bottom would move the card). Pure.
  */
 export function cutReadTop(top: number, was: number | undefined, now: number, view: number, his: boolean, seen?: { moved: number | undefined; foot: boolean }): number {
   if (his || was === undefined) return top;
@@ -109,13 +108,13 @@ export function cutReadTop(top: number, was: number | undefined, now: number, vi
 }
 
 /**
- * Which part of a row cut by the top edge he looks at (cutReadTop `seen`; the task owner's rule,
- * 2026-12-13): the part he last pressed in while any of it is in view (his box, his field, the decision
- * he answered); else the part holding the middle of what is in view of the row, and when the middle
+ * Which part of a row cut by the top edge the user looks at (cutReadTop `seen`): the part last pressed
+ * in while any of it is in view (a box, a field, an answered decision), since that is where attention
+ * is; else the part holding the middle of what is in view of the row, and when the middle
  * falls between parts (the gap between two entries, the card's head line) the part nearest it, never the
- * row's own top (review of rsfix2, medium 2: 390 px, the middle in a 6 px gap held the card's top and 40
- * px of news above dropped the field and Send 40 px). `parts` in document order (a part before the parts
- * inside it), each with its top and bottom in the box's view and whether his last press was in it; `top`
+ * row's own top (holding the card's top would let news above push the field and Send down by its full
+ * height). `parts` in document order (a part before the parts
+ * inside it), each with its top and bottom in the box's view and whether the last press was in it; `top`
  * and `bottom` the row's, `view` the box's height. The innermost part of those that qualify; -1 when the
  * row has no part with a height. Pure.
  */
@@ -139,19 +138,19 @@ export function heldPartIndex(parts: readonly { top: number; bottom: number; pre
   return near;
 }
 
-/** Whether input of his that scrolls or opens came since `mark` was read (or a pointer is held down). */
+/** Whether user input that scrolls or opens came since `mark` was read (or a pointer is held down). */
 export const hisSince = (mark: { at?: number }, input: ScrollInput) => input.down || input.at > (mark.at ?? 0);
 
 /**
  * Room at the bottom of a box, for the row being read when what stands below it got shorter at the
- * end of the range (2026-11-25, the Threads list: the card he read went to another group from the
- * end of the list, the list got 186px shorter below the place he read, and every card above it moved
- * down by 380px). `scrollTop` is the scroll that holds the row, `end` the box's true end (its range
- * without the room): the room is what the end lacks. The hook makes it while he reads there, and
+ * end of the range. Without it, a card that leaves the end of a list for another group shortens the
+ * range, the browser clamps the scroll, and every card still on screen moves down.
+ * `scrollTop` is the scroll that holds the row, `end` the box's true end (its range
+ * without the room): the room is what the end lacks. The hook makes it while the reader is there, and
  * otherwise only lets it shrink to this, so giving it back never moves what is on screen: the room
- * goes as he scrolls up out of it or the list grows below. At the very top no room is ever needed: a
- * scroll of 0 stands in any list (2026-12-05: a box at 0 whose rows were shorter than it kept 30 px,
- * the room holding itself up, its end below 0 by just that much). Pure.
+ * goes as the reader scrolls up out of it or the list grows below. At the very top no room is ever
+ * needed: a scroll of 0 stands in any list. Rows shorter than the box put `end` below 0, and counting
+ * that as a lack would make the room hold itself up. Pure.
  */
 export function roomBelow(scrollTop: number, end: number): number {
   return scrollTop <= 0 ? 0 : Math.max(0, scrollTop - end);
@@ -187,8 +186,8 @@ export function moreRoom(room: number, to: number, max: number): number {
 
 /**
  * Room at the top of a box, for the row being read when what stands above it got shorter than the
- * box can scroll up (2026-11-25, the Threads list: a card above left while he read near the top, and
- * no scroll could keep his card where it was). `raw` is the scroll that puts the row back, below 0
+ * box can scroll up: when a card above leaves while the scroll is near the top, no scroll alone can
+ * keep the row where it was. `raw` is the scroll that puts the row back, below 0
  * when no scroll can (anchoredScrollTop with no floor), with the room there is now (`slack`) counted
  * in. The room grows by what the scroll lacks, and shrinks first when something above grows again:
  * the scroll moves only once there is no room left. Pure.
@@ -313,9 +312,9 @@ export function putBackPull(mark: { scrollTop: number; at?: number }, scrollTop:
  * Whether a scroll the hook did not write is the engine's clamp at the end and no scroll of the
  * person's: the mark sat at the end with no input since (enginePull, measured from the mark's own
  * scroll), and the box now sits at its new, lower end. WebKit sends that scroll before the
- * ResizeObserver sees the row that got shorter, so read as his scroll it moved what he read by the
- * lost height (2026-11-25, the Threads list: the line of the card he answered faded at the end of
- * the list, and the card above it moved 38px). A scroll the page makes itself from the end lands at
+ * ResizeObserver sees the row that got shorter, so treating it as the person's scroll would move what is
+ * being read by the lost height (in the Threads list, a line of an answered card that fades at the end of
+ * the list would move the card above it). A scroll the page makes itself from the end lands at
  * its end only when the end itself moved up. Pure.
  */
 export function endClamp(mark: AnchorMark & { atEnd?: boolean; at?: number }, scrollTop: number, max: number, input: ScrollInput): boolean {

@@ -154,8 +154,8 @@ function tierChipValue(draft: DraftColumn, ctx: DraftDecisionCtx): DraftDecision
   // A draft that was open across the deploy that retired Parked (or Backlog before it)
   // still carries the old name; it launches into Satellite (launchMetaFor), so the chip says so.
   const tier = shownTier(draft.meta.pinTier);
-  // Not pinned says nothing (user, 2026-09-25: a "Not pinned" chip is noise;
-  // the lit tier's second click is how it got here). Neither does the default
+  // Not pinned gets no chip: it is the absence of a tier, reached by a second
+  // click on the lit tier, so a chip for it adds only noise. Neither does the default
   // tier nobody decided: a fresh draft lands in Focus, and saying so on every
   // draft is noise too. A user who PICKS Focus still sees it ("Set by you.").
   if (!tier) return null;

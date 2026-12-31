@@ -175,9 +175,9 @@ export function useFocusBar(): UseFocusBarReturn {
   const customIdSet = useMemo(() => new Set(customTiers.map((t) => t.id)), [customTiers]);
 
   // ── Derivation ──
-  // Completed pins are INCLUDED (2026-08-26, user request): completion no
-  // longer unpins anywhere (server or client), so the done card keeps its tier
-  // slot until the user unpins it. Mirrors server splitTiers().
+  // Completed pins are INCLUDED: completion does not unpin anywhere (server or
+  // client), so the done card keeps its tier slot until it is unpinned by hand.
+  // Mirrors server splitTiers().
   const orderedPinned = useMemo(() =>
     tasks
       .filter((t) => t.pinned)
@@ -352,10 +352,10 @@ export function useFocusBar(): UseFocusBarReturn {
     pullThen(endWrite);
   });
 
-  // Auto-unpin-on-completion REMOVED (2026-08-26, user request): a pin is a
-  // manual placement, so completing a task keeps its card in the tier (with
-  // done styling) until the user unpins it. The server-side auto-unpin in
-  // completeTask/toggleComplete/setPhaseBulk was removed in the same change.
+  // No auto-unpin on completion: a pin is a manual placement, so completing a
+  // task keeps its card in the tier (with done styling) until it is unpinned by
+  // hand. The server's completeTask/toggleComplete/setPhaseBulk do not unpin
+  // either.
 
   // ── Mutations: optimistic patch (mirrors server semantics), held until the API
   // call answers, then endWrite above decides which answer the page takes. Every

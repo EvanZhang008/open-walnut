@@ -183,7 +183,7 @@ export const CORE_SETTINGS_CONTRIBUTIONS: readonly CoreSettingsContribution[] = 
     render: ({ config, saveSection }) => <TaskProvidersSection config={config} onSave={saveSection} />,
   },
   // Focus spaces: show only a few projects or one task; everything else waits (experiment
-  // focus_workspace). Its own entry, moved off the side bar on 2026-11-23 (the user's ask).
+  // focus_workspace). It has its own entry here and none in the side bar, which keeps the side bar short.
   {
     owner: 'walnut', id: 'focus-spaces', label: 'Focus', title: 'Focus', group: 'configure',
     requires: 'experiment:focus_workspace',

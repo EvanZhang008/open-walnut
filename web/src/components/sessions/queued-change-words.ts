@@ -2,10 +2,11 @@
  * What a bubble does after the person's Delete or Edit of a queued message, from
  * the server's answer (src/core/sessions/queued-change.ts). Pure.
  *
- * 2026-11-09, the user pressed Delete on a bubble that read Queued while the
- * session had already taken the message, and got a red error toast. A row that
- * is taken or gone is a state: the bubble says it in place, in plain words, and
- * the panel re-reads the queue so the bubble shows where the message really is.
+ * A bubble can still read Queued after the session has taken the message, so a
+ * Delete or Edit can arrive too late. That is a state, not an error, and gets no
+ * error toast: for a row that is taken or gone the bubble says it in place, in
+ * plain words, and the panel re-reads the queue so the bubble shows where the
+ * message really is.
  */
 export type QueuedChangeKind = 'delete' | 'edit';
 

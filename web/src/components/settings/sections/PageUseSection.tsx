@@ -1,6 +1,6 @@
 /**
- * Page use: where the user goes in Walnut and what he never opens (2026-10-31, the user:
- * panes nobody opened in a year should not be kept). Counts come from this machine only
+ * Page use: which pages the user opens in Walnut and which stay unopened, so panes that
+ * go unused for a long time can be found and removed. Counts come from this machine only
  * (api/page-visits.ts, src/core/page-visits.ts); the list of what exists comes from the
  * same sources the nav and the sidebar draw, so a page nobody opened shows as such.
  */

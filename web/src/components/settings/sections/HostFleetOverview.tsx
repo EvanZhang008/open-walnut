@@ -1,7 +1,7 @@
 /**
  * Settings > Remote Hosts > Overview: the fleet as a dashboard, the page's first part and open by
- * default (2026-11-11, the user asked for the dashboard of 2026-11-03 back after the 11-07 list
- * replaced it). From the top: a strip of four numbers (hosts online, sessions open, 30 day spend,
+ * default, so the state of every host shows at a glance before the list that edits them.
+ * From the top: a strip of four numbers (hosts online, sessions open, 30 day spend,
  * hosts that need a look), a diagram of how this Mac reaches each host (HostFleetTopology.tsx),
  * one card per live host (HostFleetCard.tsx), then the hosts Walnut is not connected to, one
  * compact row each with Connect. The Hosts list under it is where a host is added, edited and

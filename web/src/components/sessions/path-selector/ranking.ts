@@ -16,7 +16,7 @@
  * empty (browse / dir-browse) every candidate is leafHit+prefix, so keys 1–2
  * are uniform and this degenerates to the old frecency-first browse ordering.
  *
- * Admission rule (user-verified "Marina" example): a LIVE deep candidate whose
+ * Admission rule: a LIVE deep candidate whose
  * only match is a middle segment (leafHit=false) is shown ONLY if it's in
  * history — otherwise it's noise and is dropped entirely.
  *

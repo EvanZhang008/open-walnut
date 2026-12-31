@@ -1,8 +1,8 @@
 /**
  * Settings > Remote Hosts. From the top: the header's "need a look" count and Add host (the one
  * way to add a host), the Overview (HostFleetOverview: the fleet as a dashboard, open by default:
- * its numbers, the diagram and a card per host; 2026-11-11, the user wanted the dashboard back
- * after the 11-07 list replaced it), Hosts (whatever Add host is making first, then This Mac, the
+ * its numbers, the diagram and a card per host, so the state of the whole fleet shows without
+ * reading the list), Hosts (whatever Add host is making first, then This Mac, the
  * SSH hosts this editor saves to config.yaml, the machines that joined with a link, and the
  * companion's box), the copies waiting for a decision, and More settings, folded
  * (RemoteHostsMore: what belongs to the whole page). Each row is a HostRow: its

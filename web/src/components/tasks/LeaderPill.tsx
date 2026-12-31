@@ -20,9 +20,8 @@ import { leaderWord } from './team-menu-model';
 /**
  * "Leader · N" pill: this task has subtasks still open, and the pill lists them.
  * N counts the OPEN ones only, and the flyout lists only those: a finished
- * subtask is history, not work the leader is waiting on (2026-10-01: a leader
- * read `Leader · 8` and listed all eight while most were done). No open
- * subtask, no pill.
+ * subtask is history, not work the leader is waiting on, and counting it would
+ * overstate what is left. No open subtask, no pill.
  *
  * The twin of the Sub pill (SubtaskPill.tsx). The board nests a subtask under
  * its leader only inside one project, and the pinned tiers show every task as
@@ -31,7 +30,8 @@ import { leaderWord } from './team-menu-model';
  * lives (its project named when it is not the leader's), with its phase; a row is
  * the same locate a Sub pill does, so the user can walk the whole team from
  * the leader's row. The unlink icon at a row's end (TeamUnlinkButton.tsx) releases
- * that worker from the team (2026-10-05 user ask), without leaving the flyout.
+ * that worker from the team without leaving the flyout, so several workers can be
+ * released in a row.
  *
  * Overlay rules (web/src/AGENTS.md): placed by useMenuPlacement, portalled to
  * <body>, root stops pointerdown propagation (the rows are dnd-kit draggables),

@@ -328,9 +328,9 @@ export function useLiveDirs(
 
   // React to the pushed host status. Two transitions matter, and both are things
   // the poll could only discover a gap later:
-  //   connected → list this host NOW (the felt "I watched it finish connecting and
-  //     then sat on a spinner for another 1.5s" — with the lazy WS cadence it would
-  //     be 5s);
+  //   connected → list this host NOW (waiting for the next poll would leave the
+  //     spinner up for another 1.5s after the connect finished, or 5s with the
+  //     lazy WS cadence);
   //   failed → show the failure card immediately and stop polling a dead host.
   useEffect(() => {
     const onStore = () => {

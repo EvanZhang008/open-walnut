@@ -235,8 +235,8 @@ const SectionCard = memo(function SectionCard({ task, sectionKey: drawnIn, handl
     : limitOwn ? `${limitOwn.tag} ${limitOwn.text}`
     : need ? [need.label, need.text].filter(Boolean).join(': ') : '';
   // Flat: the sentence of what it waits on is a third line under the title, so the top line
-  // keeps only the project, its tags and the wake time (2026-11-02, the user: the sentence cut
-  // the top line short). "Snoozed" is a label, not a sentence: it stays up top, no third line.
+  // keeps only the project, its tags and the wake time (a sentence there would cut the top line
+  // short). "Snoozed" is a label, not a sentence: it stays up top, no third line.
   const reasonBelow = twoLine && reasonText !== '' && reasonText !== 'Snoozed';
   const override = handlers.filterOverride?.id === task.id ? handlers.filterOverride : undefined;
   const overrideLine = override ? <FilterOverrideReasons reasons={override.reasons} created={override.created} onShow={override.onShow} /> : null;

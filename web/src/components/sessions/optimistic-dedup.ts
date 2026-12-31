@@ -7,11 +7,10 @@
  * "hi" against an old "hi" (the original Pattern A bug).
  *
  * Shrink (messages.length < prevMsgLen): /compact (or file rotation) rewrote
- * history — 4792 messages became 438. The old window start points past the end
+ * history to a much shorter array. The old window start points past the end
  * of the array, so the window is EMPTY FOREVER and delivered optimistic
  * bubbles can never match their persisted twins: they stay pinned at the
- * bottom, below newer content, in the wrong chronological order
- * (inc-1783472776601 "my message stuck at the bottom even after new input").
+ * bottom, below newer content, in the wrong chronological order.
  * On shrink the whole rewritten array IS the new truth — scan all of it.
  * (An identical-text row from an older turn cannot consume the bubble when both
  * are dated: a row more than BUBBLE_CLOCK_SLACK_MS older than the bubble's

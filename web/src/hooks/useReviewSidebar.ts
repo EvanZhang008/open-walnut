@@ -87,7 +87,7 @@ const REVIEW_EMPTY_HOLD_MS = 1200;
  * Where a passage is beside the text (utils/review-sidebar.ts PassagePlace), its top from the
  * layer's top `origin`. Only on a turn the timeline has loaded and draws: a question whose passage
  * sits before "Load earlier turns" has no row here, so it has no card and no place on the bar
- * (2026-10-31, the user: the folded bar showed "1" for an ask on a turn above the loaded ones).
+ * (the folded bar must not count an ask on a turn above the loaded ones).
  * A row WebKit's layer release has out (release-offscreen-layers.ts) reads no rect: `out`, kept
  * where it was.
  */

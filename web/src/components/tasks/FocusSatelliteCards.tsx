@@ -78,7 +78,7 @@ export function GroupChip({ groupId, tier, label, path, leafId, project, showPro
   /** Draw the owning project as a muted prefix. Set only when the tier is NOT
    *  rendering project label rows (flat/custom modes): without it the chip is
    *  the only container line visible and reads as if it REPLACED the project
-   *  ("Ask Walnut Variants" hijacking "Ask Walnut", user report 2026-08-31). */
+   *  (a folder "Garden Beds" would pass for the project "Garden"). */
   showProjectPrefix?: boolean;
   /** Member count, mirroring the main list's folder header. */
   count?: number;

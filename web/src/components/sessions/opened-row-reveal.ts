@@ -4,8 +4,8 @@
  * Opening a fold at the end grows the transcript BELOW the view: nothing follows
  * that growth (the follower leaves a reader's own click alone, so a row opened
  * mid-read never moves the page), and with the composer lying over the box the
- * opened body stood under it. The reader clicked and saw nothing open
- * (2026-12-07: the last count of the engine's bookkeeping lines in a chat).
+ * opened body would stand under it: a click that seems to open nothing
+ * (for example on the last count of the engine's bookkeeping lines in a chat).
  *
  * So for that one case, a click while following the end, the box scrolls just
  * far enough for the opened row to stand in the room: its bottom edge in view,
@@ -14,9 +14,9 @@
  * opens under the line the reader clicked, as before.
  *
  * That a click opened something is read from the store every row disclosure keeps its state in
- * (row-disclosure.ts `rowsOpened`, given here as `opened`), never from how the control is marked up. It was read from the
- * button's `aria-expanded`, and what opened by any other control stayed under the composer
- * (2026-12-08: "Show diff (N lines)" in an Edit card, a button that is gone once it opened;
+ * (row-disclosure.ts `rowsOpened`, given here as `opened`), never from how the control is marked up. A button's
+ * `aria-expanded` alone is not enough: what any other control opens would stay under the composer
+ * ("Show diff (N lines)" in an Edit card, a button that is gone once it opened;
  * "Walnut added N" under a message, which opens notes beside its own line; a details block,
  * whose summary is no button; "Show" on a folded permission card, whose state is true while
  * it is shut). A new control that opens a row in place needs nothing here.
@@ -144,9 +144,9 @@ export function watchOpenedRows(el: HTMLElement, opts: { following: () => boolea
   // Someone moved the reader on purpose and told the box (the find bar going to its match, a
   // jump): the box is theirs, and what a click started before gives way, as a kept place's hold
   // does (useReadingPlace.ts). The store's mark is the whole chat's, so a row the find opens
-  // within a click's looks read as that click's: its look then scrolled the box by everything
-  // that grew around the line clicked and took the match the find had just shown out of view
-  // (2026-12-18, session-find-whole-cases.ts "every kind of card", 1214 px). Not this watcher's
+  // within a click's looks reads as that click's: its look would scroll the box by everything
+  // that grew around the line clicked and take the match the find has just shown out of view
+  // (session-find-whole-cases.ts "every kind of card"). Not this watcher's
   // own tell above.
   let telling = false;
   const onMoved = () => { if (!telling) end(); };
@@ -157,9 +157,9 @@ export function watchOpenedRows(el: HTMLElement, opts: { following: () => boolea
   for (const name of moves) el.addEventListener(name, end, { passive: true });
   // On the way down: the app's own click handler does not always sit higher up the page. With
   // something of the chat drawn through a portal into the box, React listens on the box too, and
-  // a listener here on the way up ran after it: the line read as open already, a close, and
-  // nothing was brought into view (2026-12-14, the user's chat with a thread's card over it:
-  // the last hidden line opened 424 px under the composer and the chat stayed where it was).
+  // a listener here on the way up runs after it: the line reads as open already, a close, and
+  // nothing is brought into view (a chat with a thread's card over it is such a case: its last
+  // hidden line would open under the composer and the chat would stay where it is).
   el.addEventListener('click', onClick, { passive: true, capture: true });
   return () => {
     serial++;

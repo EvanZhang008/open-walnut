@@ -26,9 +26,8 @@ const ICON_TEAM = (
 );
 
 /**
- * The task kebab's Team row, collapsed by default (2026-10-05 user call: team
- * changes are rare, so they sit behind one row and expand on click, like the
- * date rows). The collapsed row says where the task stands in its team, in the
+ * The task kebab's Team row, collapsed by default: team changes are rare, so
+ * they sit behind one row and expand on click, like the date rows. The collapsed row says where the task stands in its team, in the
  * pills' own words; expanded it offers:
  *
  *   - "Adopt a worker…" on every task (a portalled picker, AdoptWorkerFlyout);

@@ -32,8 +32,8 @@ const BESIDE_HINT: Record<ShownPastFilters, string> = {
 };
 
 export const TodoFilterEmpty = memo(function TodoFilterEmpty({ onClear, beside }: TodoFilterEmptyProps) {
-  // A whole empty list above a row reads as a contradiction (2026-11-29, the user: "No tasks
-  // match" over a "Needs you (1)" row). Beside a row it is one quiet line, the row's own words.
+  // A full-size empty state above a visible row reads as a contradiction, so beside a row it is
+  // one quiet line, in the row's own words.
   return (
     <EmptyState
       testId="todo-filter-empty"

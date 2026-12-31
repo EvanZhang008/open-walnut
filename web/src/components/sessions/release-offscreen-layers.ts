@@ -136,13 +136,13 @@ export function keepsRowAsIs(row: HTMLElement): boolean {
  * Only while the box keeps its size: a box that changed size since is the line anchor's
  * (useLineAnchor), which brings the rows back before it measures and keeps the line read, never
  * a row's top. Put back across the change, that row's top undid it: a row that rewrapped above the
- * line moved the line by the rewrap (2026-12-13, CI WebKit: 264 px, a window made narrower while a
- * batch was out).
+ * line moves the line by the rewrap (in WebKit, when the window is made narrower while a batch is
+ * out).
  *
  * `wrote` hears what a hold scrolled the box by: no move of the reader, so the holds that tell a
- * reader's scroll by the box's place do not take it for one (2026-12-13, WebKit, the user's chat
- * copy: a hold's 24 px in the narrow column of the Files window read as the reader scrolling
- * there, the line kept for the width the chat left was let go, and the chat came back 653 px off).
+ * reader's scroll by the box's place do not take it for one. Without it, a hold's small scroll in a
+ * narrow column (the Files window) reads as the reader scrolling there, the line kept for the
+ * width the chat left is let go, and the chat comes back at the wrong place.
  */
 function holdPlace(box: HTMLElement, follows: boolean, wrote: (by: number) => void): () => void {
   const place = holdPlaceInSize(box, follows, wrote);

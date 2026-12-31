@@ -6,7 +6,7 @@
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { ANCHOR_SLOP_PX } from './scroll-anchor';
 
-/** Drawn for him to see. Not a field that keeps his focus out of sight after a send (styles/thread-stay-field.css): the list went 341 px after one (2026-12-26). */
+/** Drawn for him to see. Not a field that keeps his focus out of sight after a send (styles/thread-stay-field.css): the list would scroll after it. */
 export const hasBox = (el: Element) => el.getClientRects().length > 0 && !el.closest?.('[data-stays]');
 
 /** The field a part is, or null: a part with a textarea and no part inside it (a box around his field is none). */
@@ -22,11 +22,11 @@ export function pinOf(part: Element, row: Element): Element | null {
 }
 
 /**
- * The field his caret is in, as the row he reads was read (2026-12-25, the user, again and again: he types in the
- * field at a card's foot, the agent's answer is drawn above it in that card, and the field went down by its height,
- * 73 px at 1440 and 52 at 390: the card's top was held). Its own place holds, wherever the card's top is: what comes
- * in above it in its card goes upward, out of the view if it must. `top`: its top in the row. A field that grows by
- * his own words keeps its top line, as its top in the row did not move.
+ * The field the caret is in, as the row being read was read. An agent's answer is drawn above the field at a card's
+ * foot, in that same card, so holding the card's top would push the field down by the answer's height while the user
+ * types. Its own place holds instead, wherever the card's top is: what comes in above it in its card goes upward, out
+ * of the view if it must. `top`: its top in the row. A field that grows by the words typed in it keeps its top line,
+ * as its top in the row did not move.
  */
 export interface FieldHold {
   el: Element;
@@ -89,8 +89,8 @@ export interface CaretHold {
  * Which field holds: the one his caret is in, while his words are in it, and empty while he is about to write in it,
  * so he went into it himself: his press in it, or a key of his that opened it (a message's Reply) or took him to it
  * (`ownAct`: an act of his is being laid out, its press not one of a field's own keys, as Send). Not once he sent (the
- * words went with no key of his), nor a field the page gave the caret after that (2026-12-25: 27 px): his message and
- * its answer grow below what he reads (2026-12-23).
+ * words went with no key of his), nor a field the page gave the caret after that: the sent message and
+ * its answer grow below what is being read.
  */
 export function caretHold(ownAct: () => boolean): CaretHold {
   let begun: { el: Element; words: boolean } | null = null;

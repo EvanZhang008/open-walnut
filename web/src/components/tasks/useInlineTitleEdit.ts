@@ -1,9 +1,8 @@
 /**
- * Inline title editing for every task row, those under Watching included (until 2026-11-03 a
- * title there could not be edited in place). The list row, the Recent card, the
- * Focus / Satellite card and the status section card each kept their own copy of this, and the
- * section card never got one. One hook now; tests/web/task-row-title-edit.test.ts fails on a row
- * that draws a task title without it.
+ * Inline title editing for every task row, those under Watching included. The list row, the
+ * Recent card, the Focus / Satellite card and the status section card share this one hook, so
+ * no row keeps its own copy or lacks the edit; tests/web/task-row-title-edit.test.ts fails on
+ * a row that draws a task title without it.
  *
  * The title is a contentEditable span (it keeps the row's wrapping and ellipsis). A double-click
  * (or the caller's own gesture) starts it with the caret where the pointer was; Enter or a click
@@ -65,10 +64,10 @@ export function useInlineTitleEdit(
     // Editing auto-scrolls the overflow:hidden span to keep the caret visible;
     // a leftover scrollLeft on a nowrap+ellipsis span paints as a BLANK title. It is put
     // back as the edit ends, not for every title a push brings: the write lays the whole
-    // page out to clamp it, right after the push's commit (2026-12-14, Home at the user's
-    // page weight: tests/e2e/browser/home-task-push-reads.ts). A scroll left by something
-    // else (the browser's own find, a selection dragged past the end) waits for the next
-    // edit's end; before, the next title a push changed put it back.
+    // page out to clamp it, right after the push's commit, which is slow on a heavy Home
+    // page (tests/e2e/browser/home-task-push-reads.ts). A scroll left by something else
+    // (the browser's own find, a selection dragged past the end) waits for the next
+    // edit's end.
     // tests/web/title-edit-scroll-reset.test.ts.
     if (edited.current) { edited.current = false; titleRef.current.scrollLeft = 0; }
   }, [shown, isEditing]);
@@ -117,8 +116,8 @@ export function useInlineTitleEdit(
     setIsEditing(true);
   }, [onUpdateTitle]);
 
-  // Rename is DOUBLE-click (2026-08-31): a single click opens the task, and click-to-edit popped
-  // the outlined editor over the title on every open, which read as a glitch.
+  // Rename is DOUBLE-click: a single click opens the task, and click-to-edit would pop the
+  // outlined editor over the title on every open, which reads as a glitch.
   const onDoubleClick = useCallback((e: MouseEvent) => {
     // A modifier double-click is a selection gesture, never a rename.
     if (!onUpdateTitle || !doubleClick || e.metaKey || e.ctrlKey || e.shiftKey) return;

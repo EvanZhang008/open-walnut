@@ -4,11 +4,11 @@
  * Notification in a browser. tests/web/notice-single-exit.test.ts fails on a `new
  * Notification(` or a `walnutNotify` post anywhere else.
  *
- * Quiet mode (Walnut's Do Not Disturb: a focus block, macOS Focus mirrored by Rhythm, the
+ * Quiet mode (Walnut's Do Not Disturb: a focus block, a mirrored macOS Focus, the
  * person's own toggle) holds EVERY one of them, asks included: what needs the person stays in
  * the bell, the inbox and the page, and nothing pops up outside the window until quiet ends.
  * Then ONE notice says what waited (the one item itself when it is a single one), never one
- * per item (until 2026-11-17 notices still popped up outside the window during quiet).
+ * per item, so the end of quiet does not bring a burst of notifications.
  * A state not heard from the server yet (the page just loaded) holds too, until it is known.
  * In-window toasts are notify()'s, gated by quietAllowsToast.
  */

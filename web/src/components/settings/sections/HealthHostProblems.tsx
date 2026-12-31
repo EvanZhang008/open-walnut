@@ -3,8 +3,8 @@
  * Walnut's to clear (audience.ts hostProblemNeedsYou): a machine that is off or asleep, a
  * network, a daemon that did not start. Walnut reconnects them by itself and its health
  * monitor investigates the ones that stay; they never toast or light the bell. Each row keeps
- * the full hint (a command to check it by hand included) for whoever investigates
- * (2026-11-17, the user: a machine that is not connected must not ask him to run a command).
+ * the full hint (a command to check it by hand included) for whoever investigates. It stays
+ * here because a machine that is not connected must not ask the user to run a command.
  */
 import { HostFailureText } from '@/components/hosts/HostFailureText';
 import { useNavigate } from 'react-router-dom';

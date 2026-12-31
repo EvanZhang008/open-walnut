@@ -3,8 +3,8 @@
  *
  * A narrow column (three columns side by side, or the Mac app zoomed in) used to
  * wrap the tool row one chip per line, draw the window buttons over the chip
- * text, and run the title row's pills past the panel edge over the phase circle
- * (2026-10-02 report). Both rows now keep ONE line, the composer controls row's
+ * text, and run the title row's pills past the panel edge over the phase circle.
+ * Both rows keep ONE line, the composer controls row's
  * way (composer-controls-fit.ts): the decision is a pure function of the room
  * and of every item's natural width, never of what is currently shown, so a
  * resize cannot make it oscillate.
@@ -15,19 +15,18 @@
  * only once the session record has loaded: a chip that arrives late must not push
  * the others into the menu. They follow a STRICT priority prefix, so a narrower row never shows a
  * chip that a wider one hid. A movable window button (kind 'window'; none of the header's
- * own since Minimize became fixed, 2026-12-16) is small and comes after: it takes whatever
+ * own, since Minimize is fixed) is small and comes after: it takes whatever
  * room the chips leave, if it fits, so a wide chip that just missed the cut never leaves a
- * button-sized hole beside the "..." menu (2026-10-04: a hidden Heavy pill,
- * 90px wide, kept 60px of empty row and three buttons in the menu). The
+ * button-sized hole beside the "..." menu (a hidden wide pill would otherwise
+ * keep an empty stretch of row while small buttons sit in the menu). The
  * activity time just hides (the kebab shows it) and takes what is left last. Before any of that, an
  * item with a short form (its words in `[data-fit-label]`, a pinned fact's names) folds to it, the
  * soonest-leaving first: the header rule's first step (HeaderFit.tsx), so a pill reads its words
  * where they fit and keeps its icons where they do not. Lock, Expand and Close never
- * leave: a cramped column is the moment to go full screen, and the user asked for
- * Expand and Close (2026-10-03) and for Lock (2026-10-04) to stay whatever the
- * width. Once anything is in the menu its "..." button always stays on the row: Fork
+ * leave, whatever the width: a cramped column is the moment to go full screen, so
+ * the controls that change or close the panel must stay in reach. Once anything is in the menu its "..." button always stays on the row: Fork
  * goes into the menu before "...", and in a column too narrow for the fixed buttons and
- * "..." (180 px) Locate, then Watch, then Minimize go in too (2026-11-24; Minimize 2026-12-16). Nothing from this row goes
+ * "..." (180 px) Locate, then Watch, then Minimize go in too. Nothing from this row goes
  * into the title row's kebab, which is the task's menu.
  *
  * The title row has no fit of its own: its labels are one folded control
@@ -128,8 +127,8 @@ export function fitToolRow(fullItems: ToolRowItem[], availableWidth: number, opt
     kept.push(...listed);
   } else {
     // Something goes into the menu, so the row pays for its button, and the button always stays
-    // where it can be pressed: a row whose fixed buttons fill it pushed Fork and "..." off its left
-    // edge, so nothing in the menu could be reached (2026-11-24, a 180 px column). A fixed button
+    // where it can be pressed: a row whose fixed buttons fill it would push Fork and "..." off its left
+    // edge, so nothing in the menu could be reached (a 180 px column). A fixed button
     // that may yield (`lastResort`: Locate, then Watch) goes into the menu before "..." is cut;
     // Lock, Expand and Close never do.
     for (const f of fixed.filter((i) => i.lastResort != null).sort((a, b) => a.lastResort! - b.lastResort!)) {
@@ -141,7 +140,7 @@ export function fitToolRow(fullItems: ToolRowItem[], availableWidth: number, opt
     // contract ("Terminal leaves before Board"), and a strict prefix is the one rule under which a
     // narrower row never shows a chip a wider one hid. The window buttons are small and all the
     // same size: each takes the room the chips left if it fits, so a wide chip that just missed
-    // the cut never leaves a button-sized hole beside the "..." menu (2026-10-04).
+    // the cut never leaves a button-sized hole beside the "..." menu.
     let chipsOpen = true;
     for (const item of listed) {
       if (item.kind === 'chip' && !chipsOpen) continue;

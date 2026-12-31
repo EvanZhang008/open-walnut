@@ -1,7 +1,7 @@
 /**
  * One thread's part of a reply, drawn in the chat as that thread's card (experiment threads_chat_cards;
- * 2026-12-11, the user, paraphrased: the reply reads as the cards it answered, the card shows the basic
- * information, its parent and its status, and he can press Acknowledge right there).
+ * the reply reads as the cards it answered, the card shows the basic
+ * information, its parent and its status, and Acknowledge can be pressed right there).
  *
  * The Threads list's own parts, never a second style: its head is the card's state (ThreadState,
  * threadBadge) and the thread's title, which opens the thread where a thread line under a reply
@@ -14,12 +14,12 @@
  * title and the Parent link only go somewhere, so they stay live on the greyed card ([data-stay-live]),
  * as do the links in its words (the words renderer marks its own root live: utils/stay-live.ts).
  * A press the server did not take comes off, the shared words saying why (thread-write-failure.tsx).
- * Every card of a finished row says where it stands (2026-12-11: two of four cards had no foot): its
+ * Every card of a finished row says where it stands, so no card is left without a foot: its
  * Acknowledge; greyed once read, by his press here, in the Threads list or another way, after a reload
  * too ("Acknowledged" where his Acknowledge read it, else "Read"). A card with nothing to press and
  * nothing read (its box replaced, kept, updated since or gone: PartFoot) draws one quiet line instead
- * (chat-thread-card-model.ts PART_FOOTS, 2026-12-12): its words, and where newer words or the thread are.
- * While it is white that line has an Acknowledge too (2026-12-14, the user: a white card always has
+ * (chat-thread-card-model.ts PART_FOOTS): its words, and where newer words or the thread are.
+ * While it is white that line has an Acknowledge too (a white card always has
  * one): the card's seen mark (src/core/org/card-seen.ts, chat-card-seen.ts), which greys this card
  * alone in place ("Acknowledged", Undo for SEEN_UNDO_MS) and reads no box, closes nothing and changes
  * nothing of the thread; the line's words and link stay, its seat keeping the label's room so a press
@@ -157,11 +157,11 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   const now = useMinuteNow();
   const working = useAtWork();
   const open = useOpenReplyThread();
-  // A line kept apart with no title follows its card's record only to a card of this row (review r27 M3).
+  // A line kept apart with no title follows its card's record only to a card of this row.
   const rowKey = rowThreads?.map((e) => e.id).join(' ') ?? '';
   const where = useMemo(() => threadNow(piece.thread, chatThreads, piece.tag, rowKey ? rowKey.split(' ') : undefined), [piece.thread, piece.tag, chatThreads, rowKey]);
   // Another task's thread is read from that task's list and written to it (`holder`): the card that says "Need you to
-  // read" or "decide" has the key for it, whoever holds the thread (2026-12-23, his page: the words, and no key).
+  // read" or "decide" has the key for it, whoever holds the thread: the words never stand without the key.
   const { at, there, all: thereAll, backing: thereBacking, state: thereState, below } = useThreadElsewhere(host?.chat, where.thread);
   const here: OrgThread | undefined = !at.node && !at.gone && !at.away ? chatThreads?.find((x) => x.id === at.id) : undefined;
   const t = here ?? there;
@@ -374,8 +374,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
     return () => clearTimeout(timer);
   }, [askedAnew]);
   // The thread waits on his decision: its newest card here asks it, with the thread card's own question,
-  // choices and field (org/ThreadDecisionOnly.tsx), and nothing else (2026-12-23, his walk: "for you to
-  // decide" over an Acknowledge, and no choices). Drawn on after his choice, while that says what he chose.
+  // choices and field (org/ThreadDecisionOnly.tsx), and nothing else ("for you to
+  // decide" never stands over an Acknowledge with no choices). Drawn on after his choice, while that says what he chose.
   const Decision = host?.refCard;
   const boxes = useExperimental('threads_card_boxes'), oneCard = useExperimental('threads_one_card');
   const boxed = boxes && oneCard;

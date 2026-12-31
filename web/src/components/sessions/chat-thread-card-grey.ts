@@ -86,10 +86,10 @@ export function cardAckOf(kind: ChatCardKind | null, grey: CardGrey | null): 'bo
  * refused or fails takes `going` away, and the card is live again. His own: the server's one reading
  * (thread-answer-facts.ts hisOwnMessage), so a message another task or an agent filed on the thread
  * (`delivery.by`), which the card still draws, never greys it, nor one whose delivery ended for good
- * (2026-12-14 review). Pure.
+ * (it never reached the thread). Pure.
  *
- * 2026-12-14: the grey waited for the server's id, and on a busy machine the card stayed white with its
- * Acknowledge for 4.8 s after his Enter. Guard: tests/web/chat-card-own-action-final.test.ts.
+ * The grey must not wait for the server's id: on a busy machine the card would stay white with its
+ * Acknowledge for seconds after his Enter. Guard: tests/web/chat-card-own-action-final.test.ts.
  */
 export function repliedOn(replies: readonly Pick<SentReply, 'm'>[], going: object | null | undefined, went = false): boolean {
   return replies.some((r) => hisOwnMessage(r.m)) || !!going || went;
@@ -102,12 +102,12 @@ export function repliedOn(replies: readonly Pick<SentReply, 'm'>[], going: objec
  */
 export interface CardGrey { seat: 'foot' | 'line' | 'row'; word: string | undefined; replied: boolean; labelled: boolean; byMark: boolean }
 
-/** A light card's quiet word: seen, with nothing in it for him to read (design status-two 1214d). */
+/** A light card's quiet word: seen, with nothing in it for him to read. */
 export const NOTHING_WORD = 'No action needed';
 
 /**
  * The label of a card with no box to read drawn before the seen-mark store began (the upgrade that
- * brought it): counted seen, so an upgrade never turns every old card white (owner, 2026-12-15).
+ * brought it): counted seen, since no mark of it could have been kept, so an upgrade never turns every old card white.
  */
 export const EARLIER_WORD = 'Earlier';
 
@@ -123,7 +123,7 @@ export type MarkBy = { by: string; at?: string | undefined; reply?: true | undef
  * store itself (CardSeenRead.since), so no mark of it could have been kept; `boxFiledAt`: when the words of
  * the card's open box were filed (ms; null: no box to read), so a mark he made before it reads that box
  * seen (card-seen.ts replySeen); `noBox`: its reply is still his and no open box of the thread holds it (a newer answer took
- * its place), so his mark of the card stands where it is all a press there wrote, before a press named the reply (2026-12-26);
+ * its place), so his mark of the card stands where it is all a press there wrote, before a press named the reply;
  * one written beside such a press (`mark.reply`) greys nothing: that reply is unread, so he took the press back.
  */
 export interface CardGreyState { replied: boolean; pressed: boolean; read: boolean; acknowledged: boolean; mark: MarkBy | null; earlier: boolean; boxFiledAt: number | null; noBox: boolean }
@@ -132,8 +132,8 @@ export interface CardGreyState { replied: boolean; pressed: boolean; read: boole
  * Each action of his on a chat card, and the input of cardGreyOf it sets the moment he takes it, before
  * any answer of the server (his Reply: chatReplies.sending at his Enter; his Acknowledge: chatPresses at
  * his press; the card's seen mark: chatCardSeen at his press of a line's Acknowledge); a refused one takes it off again. The other inputs (STORED_FACTS) are read from the stored
- * thread. No state he causes by his own action waits for the server to show (2026-12-14: the grey of his
- * Reply waited for the server, up to 4.8 s). Guard: tests/web/chat-card-own-action-final.test.ts, which
+ * thread. No state he causes by his own action waits for the server to show, since a busy
+ * server can take seconds to answer. Guard: tests/web/chat-card-own-action-final.test.ts, which
  * fails on an input that is neither, and on an action whose state right after it is not the final one.
  */
 export const OWN_ACTIONS = { reply: 'replied', acknowledge: 'pressed', seenMark: 'mark' } as const satisfies Record<string, keyof CardGreyState>;
@@ -166,7 +166,7 @@ export const CHOSE_BEFORE_MS = 2 * 60_000;
 
 /**
  * What he chose on the card of a reply that asked him with `options`, as his thread keeps it, so a card
- * drawn after a reload says it too and never only "Read" (2026-12-23): his first choice among them from
+ * drawn after a reload says it too and never only "Read": his first choice among them from
  * the reply's row on (`from`), before the thread's next card (`until`). Undefined: none kept. Pure.
  */
 export function chosenOn(options: readonly string[] | undefined, messages: readonly { text: string; at: string; chose?: true | undefined }[], from: number, until = Number.POSITIVE_INFINITY): string | undefined {
@@ -182,7 +182,7 @@ export const answeredWord = (ended: { pick?: string; acked?: true }): string => 
  * The head of the greyed card of thread `t`, which says the thread's status as the Threads page does: it no longer asks
  * for what he did on this card (`done`: the answers his press or his Reply on it is of), and goes on saying "Needs you"
  * while any other answer of the thread is unread, by the one reading that page's heads ask (thread-pressed.ts
- * leftOnPress). 2026-12-25: his Acknowledge on the newest of three unread answers made the head say Done. A decision
+ * leftOnPress), so an Acknowledge on the newest of several unread answers never makes the head say Done. A decision
  * still on it (its group) stands. Pure but for the clock.
  */
 export function greyedHead<B extends { label: string; dot: string; group: string }>(badge: B, grey: Pick<CardGrey, 'replied' | 'labelled'> | null, t: OrgThread, done: readonly Press[], now: number): B {

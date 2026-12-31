@@ -15,11 +15,9 @@
  * nothing is folded away unread. SessionChatHistory's `msgKindOf` switches over
  * every part kind (a new one does not type-check until it is placed).
  *
- * 2026-10-30, the user, the fourth report of the same split ("listen, all these
- * need to be combined"): three fold rows sat back to back, "Received 1 message",
- * "Ran 4 commands · 1 failed", "Received 1 message · Ran 1 tool · 20 failed",
- * because each earlier fix folded one more row kind while a failed call and the
- * runtime's error lines still ended a stretch in a turn with no answer. The
+ * Fold rows must never sit back to back. A rule that places only some row kinds
+ * splits one stretch into several folds: a failed call or a runtime error line that
+ * it leaves out ends the stretch in a turn with no answer. So the
  * tables below name every row kind; tests/web/fold-rows.test.ts fails when a
  * new one appears that they do not place. iOS: TimelineTurnFold.isQuiet.
  */
@@ -186,9 +184,9 @@ export function liveStepAfterRow(
 /**
  * Words that only narrate the way to an answer ("It is the same deliverable, so I
  * reopen it"): short, no table, heading, code block or list. Before the answer they
- * fold with the steps (2026-11-11, the user: "I only want to know the question I asked
- * and last message AI had"); words with any of those stay on screen, so a real answer
- * with its table never folds under a short last line (2026-11-09).
+ * fold with the steps, so the question and the final answer stand out; words with any
+ * of those stay on screen, so a real answer with its table never folds under a short
+ * last line.
  */
 export function isNarration(text: string): boolean {
   // A long text is never narration: answered here, so the memo holds only the short ones.
@@ -213,15 +211,13 @@ const narrationOf = memoByText((text): boolean => {
  *  everything before an answer (narration included), except that a row the person
  *  reads after the person's own message folds only when it is narration before the
  *  answer (isNarration): the session's words answering them stay on screen wherever
- *  the turn's last line is (2026-11-09, the user, of a whole answer with its table
- *  folded under "Sent 1 · Ran 2 tools" because one short line came after it: "why
- *  this get auto collpes this si nto right"). */
+ *  the turn's last line is, so a whole answer with its table never folds just
+ *  because one short line comes after it. */
 export function joinsQuiet(r: PlaceRead): boolean {
   if (r.personStart || r.opening || r.labelled || r.card || (r.readAloud && r.role === 'reads')) return false;
   // Narration with more of its turn after it folds with the steps around it, in a turn
-  // that has its answer and in one that has none yet (2026-11-11, the user, of a running
-  // turn whose short line between steps split its fold in two: "If they are togter they
-  // need ot be collpesed").
+  // that has its answer and in one that has none yet: a short line
+  // between the steps of a running turn must not split their fold in two.
   const onTheWay = !!r.narration && ((r.turn === 'answered' && r.beforeAnswer) || (r.turn === 'open' && !!r.beforeEnd));
   if (r.afterPerson && r.role === 'reads' && !onTheWay) return false;
   if (r.turn === 'hidden' || (r.turn === 'answered' && r.beforeAnswer)) return true;

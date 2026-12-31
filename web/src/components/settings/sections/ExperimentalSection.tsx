@@ -19,7 +19,7 @@ const HIDDEN_PARTS_UNSEEN_ID = 'hidden-parts-unseen';
 /**
  * One switch: `key` is an experiment's id, or EVERY_EXPERIMENT for the switch over all of them.
  * Its help is one short line; an experiment's full description, when longer, is the row's hover
- * (2026-11-22 audit: forty rows of three-line paragraphs made the page a wall of text).
+ * (a full paragraph under every row would make the page a wall of text).
  */
 function ExperimentalRow({ label, help, more, note, flagKey, value, save }: {
   label: string; help: string; more?: string; note?: ReactNode; flagKey: string; value: boolean;
@@ -42,7 +42,7 @@ function ThreadsPartsNote() {
 
 /**
  * Under "Hidden parts shown in session chats", while it is on: everything, or only what Walnut
- * hides (2026-12-05, the user: a setting that picks, everything by default). Its own write
+ * hides. A setting picks between the two, with everything as the default. Its own write
  * (`ui.hidden_parts_engine`), read by every chat row.
  */
 function HiddenPartsEngineRow() {
@@ -78,8 +78,8 @@ export const SETTINGS_EXPERIMENTS = EXPERIMENTAL_FEATURES.filter((feature) => !n
 
 /**
  * Find a setting's index of this page's rows, from the list it draws: a search for a row's name opens
- * the page at that row and flashes it (2026-12-20 QA: "thread" opened the page at its top, 85
- * switches down to look for one), and while Find a setting names rows here the page draws only
+ * the page at that row and flashes it (opened at its top, the page would leave a long list of
+ * switches to look through), and while Find a setting names rows here the page draws only
  * those (settings-row-filter.tsx). The switches under Hidden parts are drawn only while that one is
  * on, so their hits land on the row above them, and they are drawn or left out together with it.
  * tests/web/experimental-section-rows.test.ts holds every
@@ -98,8 +98,8 @@ export function ExperimentalSection({ config, onSave }: { config: Config; onSave
   const write = (key: string, enabled: boolean) =>
     save((c) => {
       const next = { ...c.experimental, [key]: enabled };
-      // Threads read on only through another switch stay his choice when that switch goes off: written
-      // down, so they never leave without his word. Here that switch is Every experiment on (the parts
+      // Threads read on only through another switch stay on when that switch goes off: written down,
+      // so they never leave without an explicit choice. Here that switch is Every experiment on (the parts
       // of Threads have no row); a part saved on by hand keeps them on until the Threads row is set.
       const pin = key !== THREADS_EXPERIMENT && threadsExperimentOn(c.experimental) && !threadsExperimentOn(next);
       return { experimental: pin ? { ...next, [THREADS_EXPERIMENT]: true } : next };
@@ -134,7 +134,7 @@ export function ExperimentalSection({ config, onSave }: { config: Config; onSave
   }));
   const hidden = switches.filter((id) => !drawn(id)).length;
   return <SettingsSection id="experimental" title="Experimental">
-    {/* A builder's switch in a small group of its own, so the experiments stay the page (2026-11-22 audit). */}
+    {/* A builder's switch in a small group of its own, so the experiments stay the main content of the page. */}
     {drawn(everyId) && <SettingsGroup heading="For people who build or test Walnut" data-testid="experimental-builders">
       <ExperimentalRow label={EVERY_EXPERIMENT_LABEL} flagKey={EVERY_EXPERIMENT}
         help="Turns on every experiment below, new ones too, except ones you switch off and ones that copy your data or move sessions."

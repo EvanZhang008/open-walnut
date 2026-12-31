@@ -1753,7 +1753,7 @@ function readSortBy(): SortBy {
     const v = localStorage.getItem(LS_SORT_KEY);
     if (isSortBy(v)) return v;
   } catch { /* ignore */ }
-  // Newest activity first unless the user picked otherwise (the user's call, 2026-09-23).
+  // Newest activity first unless the user picked another sort, so live work stays on top.
   return 'updated';
 }
 
@@ -3159,12 +3159,12 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     const proj = projectGroupKey(task.project);
     // A row the panel already draws (a click on it, a link to a row on screen) needs no fold
     // opened: the person's folds stay as they left them, and nothing above the row grows under
-    // the pointer (2026-11-10 review: opening a completed task opened the project run the user
-    // had folded in Pinned and pushed the list 260 px down). Only a row nothing draws is revealed,
+    // the pointer (opening a completed task must not unfold its folded project run in Pinned, which
+    // would push the list down). Only a row nothing draws is revealed,
     // and only in the place that draws it (locate-fold-writes.test.ts).
     // A row the search results draw is no proof: the search clears just above, and the list it
-    // goes back to may hold the row under a fold (2026-11-13: a subtask opened from a details popup
-    // over a search landed on a list with nothing selected on screen).
+    // goes back to may hold the row under a fold (without a reveal, a subtask opened from a details
+    // popup over a search would land on a list with nothing selected on screen).
     const reveal = isUserLocate && (searchCleared || !rowShownInPanel(focusedTaskId));
     // A task a status section (or a project fold) draws is on screen there: it opens for a locate.
     const drawnInSection = revealInSectionRef.current(task, reveal);
@@ -5230,10 +5230,10 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     // of reshuffling the head. Reference ownership remains server-authoritative
     // because local session fields can be stale.
     //
-    // No open-before-done partition on top (removed 2026-08-26 by user request):
+    // No open-before-done partition on top:
     // order is pure relevance rank, so a completed task that IS the best match
     // ranks above barely-relevant open ones. Live work stays competitive via
-    // the server's completedLivenessPenalty (core/search.ts, 2026-08-28) —
+    // the server's completedLivenessPenalty (core/search.ts):
     // stale completed matches sink within their coverage tier, strong exact
     // matches are structurally exempt.
     const serverMatches = mapServerTaskSearchResults(
@@ -5248,12 +5248,12 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   }, [tasks, filterResult.list, isSearchMode, deferredSearchQuery, searchResults, filterEvalCtx]);
 
   // Completed results (search only): a finished task must be findable by its own
-  // title (2026-09-23: a done task titled with the exact query was hidden, with
-  // nothing on screen saying so), but a broad query used to bury live work under
+  // title (hiding an exact title match with nothing on screen saying so reads as
+  // a missing task), but a broad query must not bury live work under
   // strikethrough history. So up to three completed title hits show inline after
   // the open ones, other completed hits that show the query wait behind
   // "Completed (N)", and loose ones behind the "✓ Done N" chip, which reveals
-  // everything in PURE relevance order (user ruling 2026-08-31). Both reveals are
+  // everything in PURE relevance order. Both reveals are
   // per-search. See arrangeSearchResults in search-relevance.ts.
   // Tasks completed THIS session keep their grace slot in the open list so
   // checking a box in search results doesn't rip the row out from under the
@@ -5543,7 +5543,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
         topLevel.push(task);
         continue;
       }
-      // parent_task_id may be a short prefix (e.g. "mab157cd") — resolve via prefix match.
+      // parent_task_id may be a short prefix (e.g. "00000001"), so resolve via prefix match.
       // Nesting stays inside one project: a subtask filed into another project
       // is a top-level row there (the list buckets rows by project below, so
       // nesting it would move it under the parent's project header).
@@ -7065,7 +7065,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     setLabelDropProj(null);
     // '' (Inbox) is a legal drag participant: it has no registry row, but its
     // POSITION among the tier's project runs is still user-arrangeable, so it
-    // rides ordering.projects as the empty string (user ask 2026-08-13).
+    // rides ordering.projects as the empty string.
     if (!ordering || active === target) return;
     const current = ordering.projectOrder ?? [];
     // Visible projects (this panel's grouped view order) supply names missing
@@ -7933,7 +7933,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     return overrideSection === 'working' ? { ...next, workingCount: m.workingCount + 1 } : next;
   }, [baseSectionModel, overrideSection, filterOverrideReasons]);
   const overrideId = overrideSection ? filterOverrideReasons?.task.id : undefined;
-  // Workers fold into their leaders (worker-fold.ts; 2026-11-11, the user picked design 2), in
+  // Workers fold into their leaders (worker-fold.ts), in
   // Flat's own sections only: Recent and Projects draw a list beside them the fold cannot place.
   // A task shown past the chips stays a row of its own.
   const [workerFold, setWorkerFold] = useWorkerFold();

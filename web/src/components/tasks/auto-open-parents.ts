@@ -1,8 +1,8 @@
 /**
  * Which parents the task panel's load-time auto-expand opens (TodoPanel): a parent with an open
- * subtask that is not open yet, ONCE. A parent it opened before is in `opened`, so a parent the
- * user folded afterwards stays folded on every later load (2026-11-10 review: a fold the user
- * set is the user's, and no late load writes it again).
+ * subtask that is not open yet, ONCE. A parent it opened before is in `opened`, so a parent
+ * folded by hand afterwards stays folded on every later load: a manual fold takes priority over
+ * auto-expand, and no late load overwrites it.
  */
 import { matchParentRef } from '../../../../src/lib/id-ref';
 
@@ -30,8 +30,7 @@ export const AUTO_OPENED_CAP = 2_000;
  * The record after a load opened `added`: every parent it holds stays (newest last), and only the
  * oldest past `cap` are dropped. It is never pruned against the loaded tasks: those leave out the
  * archived and completed ones the board has not fetched, and a parent dropped for that would be
- * opened again over the user's fold once it shows (2026-11-10 review). Returns `opened` itself
- * when nothing changed.
+ * opened again over a manual fold once it shows. Returns `opened` itself when nothing changed.
  */
 export function recordAutoOpened(opened: ReadonlySet<string>, added: readonly string[], cap = AUTO_OPENED_CAP): ReadonlySet<string> {
   const fresh = added.filter((id) => !opened.has(id));

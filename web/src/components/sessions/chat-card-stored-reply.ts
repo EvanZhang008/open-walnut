@@ -3,8 +3,8 @@
  * chat-thread-card-model.ts partStandingOf). One rule for every card of a thread, the newest and those above it, at his press
  * and after a load: what the server says of that reply, read as the Threads page reads it (org/conversation-status.ts
  * replyStatusOf). The thread's boxes are no judge of it: a message has one old mark for all its answers, and a reply a newer one
- * replaced is in no box (2026-12-26: he acknowledged the second of three cards, and after a reload it was bright again, with
- * its key). Pure.
+ * replaced is in no box, so judging by the boxes would show an acknowledged card as unread again after a reload, with its
+ * key. Pure.
  */
 import { SAME_END_MS, twoTurns } from '../../../../src/core/org/one-reply';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
@@ -70,8 +70,8 @@ function holdsPart(x: KeptReply, whole: string): boolean {
 
 /**
  * The reply of `t` that is the part `words`, or that holds it: by its words AND its time (`off`: how far a reply's time is from
- * the part's, null: another moment), never one alone (2026-12-26 review: the same words said 40 minutes before, or other words
- * of that moment, are another reply). The nearest that is these very words first, then one that says them among others: a turn
+ * the part's, null: another moment), never one alone (the same words said at another time, or other words of the same
+ * moment, are another reply). The nearest that is these very words first, then one that says them among others: a turn
  * that says two things on one thread draws two cards, and the store keeps both as one reply (core/org/turn-words.ts joined). Pure.
  */
 function replyHolding(t: OrgThread, words: string, off: (ms: number) => number | null, asks: boolean): KeptReply | undefined {
@@ -116,7 +116,7 @@ export interface CardReply {
  * The stored reply the part `words` of `row` is, whether or not a box of its card still draws it, and where he stands with it.
  * One reply of several parts is its LAST card's, the one no other card of the thread stands under before the turn's end
  * (`row.below`): he has read down to it. A card above it names none, as there is more of the reply below, but it is read once
- * the reply is (2026-12-26). The order is the rows', never that of the words kept: a part said again longer takes its first
+ * the reply is. The order is the rows', never that of the words kept: a part said again longer takes its first
  * place in them. A question that ended with no act of his is not one he read. Undefined: the thread keeps none. Pure.
  */
 export function cardReplyOf(t: OrgThread, words: string, row: PartRow): CardReply | undefined {

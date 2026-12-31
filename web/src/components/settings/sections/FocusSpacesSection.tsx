@@ -1,8 +1,8 @@
 /**
  * Settings > Focus: enter a saved focus space, make or change one, leave the one you are in
- * (web/src/focus-spaces/FocusPanel.tsx). Here and not on the side bar since 2026-11-23 (the user:
- * the rail entry took too much room). Shown only while experiment `focus_workspace` is on
- * (settings-pane-gates.ts); a focus the person is in also shows on Home's banner.
+ * (web/src/focus-spaces/FocusPanel.tsx). It lives here and not on the side bar, to keep the rail
+ * compact. Shown only while experiment `focus_workspace` is on (settings-pane-gates.ts); an active
+ * focus also shows on Home's banner.
  */
 import { SettingsGroup, SettingsSection } from '../SettingsSection'
 import { UnavailableState } from '@/components/common/EmptyState'

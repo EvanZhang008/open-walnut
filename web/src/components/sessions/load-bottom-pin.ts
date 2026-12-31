@@ -1,20 +1,20 @@
 /**
- * The load-window bottom pin (inc-1786654438334: a chat opened at its end, moved up, then returned
+ * The load-window bottom pin (without it a chat opened at its end moves up, then returns
  * to the end during its load). During a chat's first load its content keeps growing after the forced scroll to
  * its end before the first paint (the history's second phase, images, lazy row heights, panels
  * beside it): scrollTop stays where it was (overflow-anchor: none), so the view rides up mid history
- * for the 170 to 900 ms until the debounced follow catches it. While the load has not settled and
+ * until the debounced follow catches it. While the load has not settled and
  * nobody has touched the box, the pin puts it at its bottom every frame. It stops once the load
  * settles, and for good the moment the reader scrolls (his intent wins).
  *
  * Its frames read the box's height. One read while a page switch is in flight lays the page out
- * before the frame that draws the switch (2026-12-15, Org > Home on a page as heavy as his: the
- * leaving Org chat's pin, 1 or 2 reads in a switch in some rounds, in both engines;
+ * before the frame that draws the switch (on a heavy page, Org > Home: the leaving Org
+ * chat's pin can read during the switch, in both engines;
  * tests/e2e/browser/home-to-org-commit-reads.ts). So a chat on a page the switch changes
  * (SWITCHED_PAGES) skips its frames meanwhile: from the press's move until the switch commits, and
  * from the commit until its page is drawn, each at most PRESS_HOLD_MAX_MS (press-served.ts
  * switchInFlight). The trade: a chat still loading on the page being left is not pinned while that
- * page stays on screen until the commit (up to 2.2 s measured on a loaded dev host, so held at most
+ * page stays on screen until the commit (this can be long on a loaded host, so held at most
  * 2 s), and the frame that draws a chat the switch brings is not pinned either (its mount put it at
  * its end in the commit). A chat beside the pages, as the focus dock, keeps pinning through a
  * switch. And no press alone holds it (press-served.ts pressOrSwitchHeld): a key typed while a chat
@@ -27,7 +27,7 @@ import { READER_SCROLL_EVENT } from './phone-session-layer';
 export const PIN_MAX_MS = 15_000;
 /** Frames of one height in a row that tell the load settled (about 1 s). */
 export const QUIET_FRAMES = 60;
-/** Every how many frames the pin looks for an image not decoded yet (a late one reopened a 224 px gap 4 s after quiet). */
+/** Every how many frames the pin looks for an image not decoded yet (a late one can reopen a gap after quiet). */
 const IMAGE_CHECK_FRAMES = 15;
 /** How long the scroll event of the pin's own write is not taken for the reader's. */
 const ECHO_MS = 120;
@@ -59,8 +59,8 @@ export interface BottomPinArgs {
  * the load that flag is flipped by the echoes of its own writes (a scroll event delivered after
  * content grew reads a gap), and a wheel up flips it off while the same frame's scroll event lands
  * in the near-bottom band and flips it back, so a pin gated on it pinned the next frame again, and
- * on a trackpad the reader could not leave the bottom until the fetch settled, 15 s on a slow remote
- * host ("can't scroll up, it flickers and stays at the bottom until loaded").
+ * on a trackpad the reader could not leave the bottom until the fetch settled, which is long on a
+ * slow remote host. Upward input must release the box at once, with no flicker back to the bottom.
  */
 export function pinBottomWhileLoading(args: BottomPinArgs): () => void {
   let raf: number | null = null;

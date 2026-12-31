@@ -1,7 +1,7 @@
 /**
- * One host on the Remote Hosts Overview (HostFleetOverview.tsx), the dashboard as it was on
- * 2026-11-03 (2026-11-11, the user asked for that dashboard back: it was nicer than the list of
- * rows that replaced it on 11-07). A live host is a card: name and roles, what it is, CPU, memory, GPU (a
+ * One host on the Remote Hosts Overview (HostFleetOverview.tsx), a dashboard of cards rather
+ * than a plain list of rows, so the state of each live host reads at a glance.
+ * A live host is a card: name and roles, what it is, CPU, memory, GPU (a
  * host with one) and disk as rings, the last 12 hours as an online timeline with a small chart
  * each of CPU, memory, GPU and sessions under it, sessions and spend, what it can do, at most
  * one problem line (the whole list in its tooltip) with a button when Walnut can fix it, and the

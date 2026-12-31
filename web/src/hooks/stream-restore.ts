@@ -3,10 +3,9 @@
  * cached blocks (or an adopted snapshot's), or the blocks on screen when they hold the same ones.
  *
  * Every reconnect of the socket runs the subscribe again for each open chat. The cache keeps its own
- * copies of the blocks (session-cache.ts), so restoring it always gave a new array, and the chat's
- * panel and its whole history drew again for a reconnect that brought nothing new (2026-12-11, his
- * data on a dev copy: each open chat's panel drew 6 to 7 times in the 15 s after a dropped socket,
- * 0 before). tests/web/stream-restore-keeps.test.ts.
+ * copies of the blocks (session-cache.ts), so restoring it unconditionally gives a new array, and the
+ * chat's panel and its whole history draw again, several times per dropped socket, for a reconnect
+ * that brings nothing new. tests/web/stream-restore-keeps.test.ts.
  *
  * `sameBoundary`: the turn boundary (completedLen) did not move with them. A kept array draws
  * nothing, and the boundary is read at render time, so a moved one takes a new array.

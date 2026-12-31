@@ -4,7 +4,7 @@
  * has a thread host, reply-thread-line.tsx ReplyThreadContext), and only while that task's choice
  * says cards: the + menu's Threads row "On, as cards" (session-threads-model.ts threadsModeChoice).
  * The task's stored Threads setting stays On; the choice is a view kept per task (view-memory.ts),
- * plain until picked, so Threads On alone reads the chat as before (2026-12-11, the user).
+ * plain until picked, so Threads On alone leaves the look of the chat unchanged.
  */
 import { useContext } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -22,7 +22,7 @@ export const CHAT_CARDS_NAME = 'chat.cardsByTask';
 /**
  * What a pick keeps for the task: cards, or nothing at all. Plain is the default, so it is never
  * written: a list of per-task views holds a bounded number of ids (view-memory.ts VIEW_IDS_MAX),
- * and a "plain" written for every task that picks On would push the real choices out (review 2026-12-11).
+ * and a "plain" written for every task that picks On would push the real choices out.
  */
 export function chatCardsKept(cards: boolean): ChatCardsView | undefined {
   return cards ? 'cards' : undefined;

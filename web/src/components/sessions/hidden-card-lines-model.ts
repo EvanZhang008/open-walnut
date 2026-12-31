@@ -1,7 +1,7 @@
 /**
- * What the "Hidden by Walnut" fold under a reply shows for its card lines (2026-11-29: the user keeps
- * the developer switch on and wants to read the card lines a session ends its reply with, each
- * thread one click away; 2026-11-30: as the session wrote them, with only the thread id a link).
+ * What the "Hidden by Walnut" fold under a reply shows for its card lines. With the developer switch
+ * on, the card lines a session ends its reply with are readable as the session wrote them, and only
+ * the thread id is a link, so each thread is one click away.
  * Pure: the component is hidden-card-lines.tsx.
  *
  * The lines are read by the one card line parser, src/lib/card-tag.ts (cardSpans says which lines

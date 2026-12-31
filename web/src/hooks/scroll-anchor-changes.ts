@@ -16,10 +16,10 @@
  * moving a row).
  *
  * Why: the keeper corrected on every commit of its owner, and the read it made there laid the whole
- * page out inside the commit, before the frame did (2026-12-14, WebKit, Home at the user's page
- * weight: a task:updated push landing as he pressed for Org redrew the home list and read its scroll,
- * twice in one switch). A commit that changed nothing that can move the row held has nothing to put
- * back, so the keeper skips its keep there.
+ * page out inside the commit, before the frame did. On a heavy page in WebKit that cost lands inside a
+ * view switch: a task:updated push that arrives during the switch from Home to Org redraws the home
+ * list and reads its scroll, possibly more than once. A commit that changed nothing that can move the
+ * row held has nothing to put back, so the keeper skips its keep there.
  */
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { isMotionMark } from '@/utils/hidden-motion';

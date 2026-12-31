@@ -1,10 +1,10 @@
 /**
  * A timeline row whose words are cut (one line, or two, each ending in an ellipsis:
  * step-rows.css) shows its open chevron at rest, so the reader sees there is more behind
- * it; a row that shows all its words keeps the chevron for hover only (2026-11-21, the UI
- * audit of the user's chats: "System, about" cards cut their title and body "with no way
- * to expand"). One shared ResizeObserver marks each row `data-cut="true"` while any of its
- * line parts overflows; tests/e2e/browser/step-row-lines.spec.ts checks the row kinds.
+ * it; a row that shows all its words keeps the chevron for hover only. Without the cue, a
+ * card with a cut title or body (a "System, about" card) looks as if it cannot be expanded.
+ * One shared ResizeObserver marks each row `data-cut="true"` while any of its line parts
+ * overflows; tests/e2e/browser/step-row-lines.spec.ts checks the row kinds.
  *
  * Every check reads all the rows due first and then writes their marks, so mounting a page
  * of rows (Load earlier turns) costs one layout, not one per row.

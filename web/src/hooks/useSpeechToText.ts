@@ -368,8 +368,8 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
     if (draftRetiredRef.current) return;
     draftRetiredRef.current = true;
     log.warn('stt', `live draft stopped for this recording — ${reason}. Recording continues; the text you get on stop is unaffected.`);
-    // Never a silent stop (2026-11-20): the words stop moving, so the user is told why
-    // and that the recording goes on.
+    // Never stop silently: frozen live text looks like a failed recording, so the notice
+    // gives the reason and says that recording continues.
     if (isMountedRef.current) setDraftNotice(`Live text paused: ${shown}. Still recording; the full text comes when you stop.`);
   }, []);
 
@@ -726,8 +726,8 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
         }
 
         // The text is the whole recording heard once, exactly as the engine
-        // gives it (2026-11-09, the user: "just send full ... just what ever we
-        // said it should send it, without modify"). The live drafts every 2 s
+        // gives it: what is sent must match what was spoken, so it is sent in
+        // full and without modification. The live drafts every 2 s
         // are only a preview: the newest one goes into the box at once, so the
         // user has something to look at while the clip is heard, and the
         // whole-clip text replaces it wholesale. Nothing here edits the text.

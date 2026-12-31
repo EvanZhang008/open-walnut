@@ -4,9 +4,9 @@
  *
  * The answered-turn fold (turn-shape.ts) closes everything before a turn's
  * answer the moment the transcript holds it. For a reader who scrolled up
- * mid-turn to read the steps, that took thousands of px out from under them in
- * one frame and the browser clamped them toward the top (inc-1786553756848,
- * back with the fold: top 4295 -> 1650, scrollHeight 10109 -> 2106). So a fold
+ * mid-turn to read the steps, that takes thousands of px out from under them in
+ * one frame and the browser clamps them toward the top, because the scroll
+ * height shrinks below where they stood. So a fold
  * that takes in the rows the reader reads (a new fold, or one that grew) opens,
  * for this panel only (rows in view below the row they read fold as usual,
  * foldPlace); and whenever such a fold forms in or above the viewport,
@@ -99,13 +99,12 @@ export function readReaderView(box: HTMLElement): ReaderView {
  * the reader's row is held: folding them moves nothing the reader reads, except
  * that a reader closer to the bottom than the rows' height ends at the bottom (the
  * browser clamps the scroll): their row moves down by at most that distance.
- * 2026-11-06, the user, of a full-screen chat a little above its bottom: "why it
- * keep show the receive for every message"; every reply another task sent made
- * its turn's fold open with the call and the whole card in it, because the new
- * rows were in view.
+ * Being in view is not enough to open it: in a full-screen chat a little above
+ * its bottom, every reply another task sends would open its turn's fold with the
+ * call and the whole card in it, because the new rows are in view.
  *
  * `words`: the keys among them that are the session's own words. Those are read wherever they stand down to the middle of
- * the view, which is the line held for him (reader-anchor.ts), not only at its top edge (2026-12-29).
+ * the view, which is the line held for the reader (reader-anchor.ts), not only at its top edge.
  */
 export function foldPlace(view: ReaderView, rows: { keys: readonly string[]; indices: readonly number[]; words?: readonly string[] }): 'inside' | 'after' | 'above' | null {
   if (view.anchor && rows.keys.includes(view.anchor.key)) return 'inside';
@@ -138,7 +137,7 @@ export function joinedRows<R>(rows: ReadonlySet<R>, before: ReadonlySet<R> | und
 /**
  * Whether a row a fold held last commit is in no fold now: it stands in the open, and pushes down what is under it. The full
  * read of a chat brings the turn's own first row, and the words that answer it come out of the fold in that commit, with no
- * step of the window to keep the row he reads (2026-12-29: 380 px). By id: a read brings its rows as new objects.
+ * step of the window to keep the row the reader reads. By id: a read brings its rows as new objects.
  */
 export function letOut<R>(before: ReadonlyMap<string, ReadonlySet<R>>, now: ReadonlyMap<string, ReadonlySet<R>>, idsOf: (row: R) => readonly string[]): boolean {
   // Every render asks, a letter typed included: the same rows still folded are seen without reading an id.
@@ -186,8 +185,7 @@ export function rowsAsDrawn<R>(rows: readonly R[], then: HeldBefore<R>): { keys:
 
 /**
  * The row to hold in a render that has not committed yet, once the box scrolled: the one read now. A window step is drawn
- * while the page goes on, and a jump that landed meanwhile was taken back to the row read before it, some 19,000 px away
- * (2026-12-27).
+ * while the page goes on, and a jump that lands meanwhile would be taken back to the row read before it, however far away.
  */
 export const holdAfterScroll = (box: HTMLElement, hold: ReaderHold): ReaderHold => readReaderView(box).anchor ?? hold;
 

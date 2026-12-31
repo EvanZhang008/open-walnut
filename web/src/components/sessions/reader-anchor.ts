@@ -6,8 +6,8 @@
  * cause used to get a hold of its own, with an anchor of its own (a window step, a row absorbed, a
  * fold, the hidden lines a slow read brings), and what had none moved the line: a thread card that
  * gains rows when its store answers, an image that loads, a code block laid out late, a tool result
- * filled into a row already drawn. 2026-12-12, the user's chat: 68 px, and up to 704 px; measured
- * with nothing holding: 200 px for a row 200 px taller, 152 px for a picture, 115 px for two cards.
+ * filled into a row already drawn. With nothing holding, the line moves by the full height added
+ * above it: a row that grows 200 px moves it 200 px.
  *
  * Here is the one hold. It keeps ONE place, what the reader is looking at:
  *   - the line of text at the middle of the box, with the next few after it. What lands above it
@@ -193,8 +193,8 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
      * A jump's target read while the chat was not reading (the jump starts at the chat's end, or
      * the window of drawn rows is still stepping to the target) is read again once a frame until
      * it is: nothing tells when the chat reads again, and a jump some engines make in one scroll
-     * sends no later event to read it at (2026-12-13, WebKit, the user's chat copy: the target was
-     * never read, and a row growing above it four seconds later moved it 160 px). Ends with the
+     * sends no later event to read it at (WebKit: the target would never be read, and a row growing
+     * above it later would move it). Ends with the
      * jump (its time, or the reader scrolling on), and JUMP_MS after the jump was made at the
      * latest: each scroll renews the jump's own time, and a reply streaming at the chat's end
      * scrolls on every word, so a look a frame would otherwise last as long as the reply.
@@ -415,13 +415,13 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
     for (const row of box.children) watch(row);
     // The box's own room: what lies over its top (the header, the strip under it: its padding)
     // gets taller when a thread's card loads, and every row moves down with no row changing size
-    // (2026-12-13, the user's chat: 332 px, a second after a reload).
+    // (this can come well after the first draw, as after a reload).
     sizes?.observe(box);
     // And its border box: a change of the size `putBack` compares (clientWidth, clientHeight) that
-    // its padding alone makes, the content box the same (the bottom padding, 2026-12-20, WebKit, the
-    // exit of full screen: 794 to 790 px). Unseen, the size read stayed the old one, and the next row
-    // that grew above the reader was taken for a change of the box's size, left to the line anchor,
-    // which had seen none either: the reader's line went 18 px down. Seen, it is the line anchor's
+    // its padding alone makes, the content box the same (the bottom padding, in WebKit on
+    // the exit of full screen). Unseen, the size read stays the old one, and the next row that grows
+    // above the reader is taken for a change of the box's size and left to the line anchor, which
+    // has seen none either: the reader's line moves down. Seen, it is the line anchor's
     // (useLineAnchor watches the same box) and the size read is the new one.
     const frame = sizes ? new ResizeObserver(() => settle('resize')) : null;
     frame?.observe(box, { box: 'border-box' });

@@ -442,8 +442,8 @@ export function newProjectNameForFolder(
 ): string | null {
   const parts = cwd.replace(/\/+$/, '').split('/').filter(Boolean);
   // The home folder (`~`, or the absolute home the picker stores) reads "Home", as the launch
-  // names it (folder-project.ts folderBaseName); `~` or a home named by an id or the user name
-  // named nobody's work (2026-11-10 review: "New project: ~", then "New project: 3381787b-...").
+  // names it (folder-project.ts folderBaseName): `~`, or a home folder named by an account id or
+  // the user name, does not describe any work, so it makes no useful project name.
   const leaf = (parts[parts.length - 1] ?? '').trim();
   // Trimmed: the registry trims names, so ' kelp ' would land on 'kelp'.
   const base = isHomeFolder(cwd, home) ? HOME_PROJECT_NAME : leaf;

@@ -3,7 +3,7 @@
  * Runs in SessionChatHistory for every box that shows a page: the panel's own
  * timeline and each Tree Mode page beside it.
  *
- * Records only a box the reader moved (his scroll, reader-scroll-judge.ts has the
+ * Records only a box the reader moved (a reader scroll, reader-scroll-judge.ts has the
  * rule; a scroll the layout made never writes):
  * 150ms after that scroll stops, at once on a
  * pointer or key press in the box (the click that opens another page comes
@@ -13,8 +13,8 @@
  * overwrite the reader's place with a landing. Never while a restore waits for
  * its rows or holds them. A send or the arrow (`release`) keeps the end. And
  * when the box itself leaves a page for another (`keep`, the stack's capture,
- * right before the rows swap): his scroll still to be written is written, and a
- * page with no place yet keeps what the box shows of it, as he last saw it.
+ * right before the rows swap): a reader scroll still to be written is written, and a
+ * page with no place yet keeps what the box shows of it, as last seen on screen.
  *
  * Restores: before paint whenever the box shows a page (mount, another page, the
  * other view). A page with a kept place goes back there: the first kept row it
@@ -42,9 +42,9 @@ const HOLD_MAX_MS = 4000;
  *  draws into rows already shown, a thread's card opening over the box's top): the hold goes on
  *  this long after it last put the row back for that, up to HOLD_LATE_MAX_MS, so what lands next
  *  is put back too; and it does not end while rows still wait for such content (`loading`).
- *  2026-12-13, the user's chat on a busy host: the lines came 2.3 to 3.2 s after a reload (6.4 s
- *  on a cold one) and a card a second after them, both after the hold's 1.5 s, and the reader came
- *  back 100 to 332 px off (5 reloads of 13). The reader's own input still ends the hold at once. */
+ *  On a busy host such lines can come several seconds after a reload, and a card later still, both
+ *  after HOLD_MS has passed: without the longer hold the reader would come back to a shifted place.
+ *  The reader's own input still ends the hold at once. */
 const HOLD_LATE_MS = 1500;
 const HOLD_LATE_MAX_MS = 10_000;
 /** The longest a kept place waits for its rows (a slow load, an older page of history);

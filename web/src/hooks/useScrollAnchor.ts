@@ -4,8 +4,8 @@
  *
  * Chromium does this natively (CSS scroll anchoring) and WebKit, which the Mac app runs, does not. A
  * box that relied on the native one held its rows in Chromium and threw them by the height of
- * whatever landed above in WebKit alone (2026-11-01: the mail sidebar's smart group arriving after
- * the second account's folders moved a scrolled pane by 132px). The box using this hook sets
+ * whatever landed above in WebKit alone (for example a sidebar group that loads after the rows below
+ * it moves a scrolled pane by its own height). The box using this hook sets
  * `overflow-anchor: none`, so both engines run this one mechanism and never two corrections at once.
  *
  * Held: the row at the top of the view, picked the way the native anchoring picks it (see
@@ -18,7 +18,7 @@
  * Nothing is held at the very top: a person there is looking at the start of the list, and what
  * lands at the start is what they should see. A box whose owner knows the row being read (`reading`:
  * the row under the pointer, the one holding the focus) holds THAT row instead, at the very top too
- * (2026-11-25, the Threads list: a new card above the one he read at the top pushed it down). A correction is a plain `scrollTop` write, so one
+ * (in the Threads list, a new card landing above the card being read would push it down). A correction is a plain `scrollTop` write, so one
  * that lands during a trackpad fling ends the fling, where the native one would adjust it; it only
  * happens when something above really moved.
  */
@@ -418,17 +418,17 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       }
     }
     if (!(held && place)) trimBelow(box);
-    // The row he reads stays the row he reads until he moves, scrolls or leaves: a commit or a child's
-    // resize never reads a still pointer again, since what is under it now is not what he read
-    // (2026-11-25: at the end of the list a card above left, the pointer then rested on the edge of the
-    // card above his, and the move's line drawn next pushed his card 38px). A neighbour standing in for
-    // the top of the view while he is away keeps it the same way (its line would push it). So does a
-    // repick right after his own row left (2026-11-25: he typed in a card that changed group, the focus
-    // followed it into its new group, and holding it there let its move line scroll the list 38px).
+    // The row being read stays that row until the pointer or focus moves, the box scrolls or the reader
+    // leaves: a commit or a child's resize never reads a still pointer again, since what is under it now
+    // may be another row (at the end of the list, when a card above leaves, the pointer can rest on the
+    // edge of a neighbour, and the move's line drawn next would push the card being read). A neighbour
+    // standing in for the top of the view while nothing is read keeps it the same way (its line would
+    // push it). So does a repick right after the row being read left (the focus follows a card that
+    // changes group while it is typed in, and holding it there would let its move line scroll the list).
     const stand = !!held && !!place && (held.stand || place.el !== held.el);
-    // So does the copy of a row that left (copyHeld), with nothing of his read: it stays held through
-    // the commits and the put back of its own shrink to its line, or the rows below it held the place and
-    // the copy and every card above it moved by what it lost (2026-12-11 r13: the node's move, 446 px).
+    // So does the copy of a row that left (copyHeld), with no row being read: it stays held through
+    // the commits and the put back of its own shrink to its line. Otherwise the rows below it would hold
+    // the place, and the copy and every card above it would move by the height it lost.
     const kept = from === 'commit' || from === 'mark' || from === 'putback';
     const still = !!held && !!place && (kept || (from === 'repick' && place.el !== held.el)) && ((held.read ? readNow(box) !== null : stand) || (kept && copyHeld(held, place)));
     anchor.current = still ? standIn(box, place!.el, !!held!.read, stand) ?? pick(box) : pick(box);

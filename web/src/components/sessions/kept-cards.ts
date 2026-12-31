@@ -1,13 +1,13 @@
 /**
- * Which replies of a turn hold a card he reads (threads_chat_cards), so the turn's "Worked for" fold never takes
- * them: only his Acknowledge folds a card (2026-12-23, the user). A card written before the turn's last words was
- * short words on the way to the fold, and went in with the steps: one that asked him while the turn went on left
- * the chat a second after he chose on it (QA, same day). Bare holding words of a thread (a light card) still fold,
+ * Which replies of a turn hold a card the user reads (threads_chat_cards), so the turn's "Worked for" fold never takes
+ * them: only the user's Acknowledge folds a card. Without this rule a card written before the turn's last words counts
+ * as short words on the way to the fold and goes in with the steps, so one that asks a question while the turn goes on
+ * would leave the chat right after it is answered. Bare holding words of a thread (a light card) still fold,
  * and so does a card the same turn writes again below (a reply sent back and rewritten): its newest one stays.
  *
- * An older card with other words is no such copy: it folds only once the server says he is through with its reply
- * (2026-12-26: three answers of one stretch, all unread, and the two older ones went into "Worked for", the newest still said
- * Needs you and nothing showed why). Whatever is not known to be handled stays (card-rows.ts).
+ * An older card with other words is no such copy: it folds only once the server says the user is through with its reply.
+ * Otherwise unread older answers of one stretch would go into "Worked for" while the newest still says Needs you, with
+ * nothing to show why. Whatever is not known to be handled stays (card-rows.ts).
  */
 import { memoByText } from '../../../../src/lib/bounded-cache';
 import { CARD_STREAM_READ } from '../../../../src/lib/card-stream';
@@ -79,7 +79,7 @@ export function turnCards<K>(replies: Iterable<readonly [K, CardReply]>): { newe
   return { newest, older };
 }
 
-/** The live turn's cards that stay where they are: every one but a copy, for he cannot be through with what is still being written. Pure. */
+/** The live turn's cards that stay where they are: every one but a copy, for the user cannot be through with what is still being written. Pure. */
 export function liveCardKeys<K>(replies: Iterable<readonly [K, CardReply]>): ReadonlySet<K> {
   const { newest, older } = turnCards(replies);
   return new Set([...newest, ...older.filter((c) => !c.again.length).map((c) => c.key)]);

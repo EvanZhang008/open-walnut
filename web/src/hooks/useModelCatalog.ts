@@ -34,8 +34,8 @@ const listeners = new Set<() => void>();
 // Stale-while-revalidate: cached rows render instantly, but every subscriber
 // mount re-pulls the server store when the last pull is older than this. A
 // long-lived SPA tab otherwise never re-hydrates and can miss WS pushes that
-// fired while it was disconnected/asleep — the exact "I updated my settings
-// ages ago, why is this dropdown still old" failure.
+// fired while it was disconnected/asleep, leaving the dropdown with outdated
+// rows after a settings change.
 const HYDRATE_TTL_MS = 30_000;
 let lastHydrateAt = 0;
 let hydrating: Promise<void> | null = null;

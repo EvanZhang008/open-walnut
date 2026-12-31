@@ -3,7 +3,7 @@
  * facts (api/leader-hosts.ts): the one line under the Hosts heading, each row's tag and state, the row menu's item and
  * why it is disabled, and the readiness check's rows. Pure: every name comes in `Names`.
  *
- * "Your main Walnut" is the leader (the Overview's chip already says it; 2026-11-05 "Leads" read as jargon); the
+ * "Your main Walnut" is the leader (the same words as the Overview's chip, and plainer than "Leads"); the
  * help line ties the two words together once.
  */
 import type { LeaderHostsFacts, ReadinessCheck, ReadinessRow } from '@/api/leader-hosts';

@@ -93,7 +93,7 @@ const TasksContext = createContext<TasksContextValue | null>(null);
 
 /** A list read is on its way (useTasks `refreshing`). Apart from the rows: it flips twice on every
  *  read, a reconnect's too, and as a value of the task context it drew every reader of the rows
- *  twice for a read that brought nothing new (2026-12-11, his data).
+ *  twice for a read that brought nothing new.
  *  tests/web/reconnect-keeps-unchanged.test.ts. */
 const TasksRefreshingContext = createContext(false);
 
@@ -305,13 +305,13 @@ const sameList = (a: HeldList, b: HeldList) => a.tasks === b.tasks && a.loading 
  * other route, and RouteShownSignalContext says when it is away. `list` (the page's list props) and
  * the task context below are held as they stood when the page went away; once the page is on show
  * and has painted, the live ones follow as a transition, never inside the commit that shows it (the
- * page switch's budget), and not while he types: they follow when the typing ends, or with the
- * page's next own write, which shows at once here as everywhere (review r1 N6). Until they do, the
+ * page switch's budget), and not during typing: they follow when the typing ends, or with the
+ * page's next own write, which shows at once here as everywhere. Until they do, the
  * list reads as refreshing (useTasksRefreshing). A list still on its first load is never held.
  *
- * 2026-12-11, his data under live traffic: on the Org page every task write drew hidden Home's task
- * list whole (TodoPanel drew 88 times for 3.6 s, its rows 1.5 s more, in 2 minutes) on a page he
- * could not see. tests/web/home-away-holds-tasks.test.ts.
+ * Without the hold, every task write on another route (the Org page, say) draws hidden Home's whole
+ * task list, TodoPanel and its rows, which is main thread time spent on a page that is not on show.
+ * tests/web/home-away-holds-tasks.test.ts.
  *
  * A reader of the whole context below the list still draws for every write, held or not: React 19
  * schedules each reader of a context whose outer provider changed, past an inner provider of the

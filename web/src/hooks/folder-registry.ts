@@ -3,9 +3,9 @@
  * parent and size), and a re-read that brought nothing new kept as it was.
  *
  * The registry is read again on every socket connect. Each piece is a value of the task context,
- * so a new object for an unchanged registry drew every reader of the context once more for every
- * reconnect (2026-12-11, his data: the task list and the main page drew 16 times in the 15 s after
- * a dropped socket against 7 before). tests/web/reconnect-keeps-unchanged.test.ts.
+ * so a new object for an unchanged registry would draw every reader of the context (the task list
+ * and the main page among them) once more for every reconnect.
+ * tests/web/reconnect-keeps-unchanged.test.ts.
  */
 import type { TaskGroup } from '@/api/tasks';
 import type { FolderMeta } from './useTasks';

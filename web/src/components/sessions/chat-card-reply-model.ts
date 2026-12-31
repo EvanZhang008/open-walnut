@@ -7,9 +7,9 @@
  * sends to the thread it was merged into: the card passes the thread threadNow found). It names what
  * the Threads page names for the same press (org/box-reply-ref.ts): the one reply this part is, whether a
  * box of the thread still holds it or a newer one took its place, so the server reads that one alone
- * (2026-12-25: naming the box only, the two cards he had replied on asked him again after a reload, and
- * the newest, which he never touched, said Replied; 2026-12-26: an answer a newer one had replaced named
- * the newest box, and stayed unread). Words the thread does not hold as a
+ * (naming the box only, a card already replied on would ask again after a reload, and the newest card,
+ * with no reply on it, would say Replied; an answer replaced by a newer one would name the newest box,
+ * and stay unread). Words the thread does not hold as a
  * reply of their own name its newest open box, no reply of it, and the time of this card: the server reads nothing. On a closed thread his words on such an answer open it again
  * and stand under it; naming none, they are filed as any Follow up there (threads-model.ts fileMessage).
  *
@@ -19,8 +19,8 @@
  * the chat itself; his pick on a decision is the decision card's own) on the thread, and the first
  * message of a thread that follows it, that he sent after this card's words and before the next
  * words the node wrote on the thread. So each of his replies sits under the card that was the node's
- * newest word when he sent it, and stays there when the answer changes the card's boxes (2026-12-13:
- * matched by the box's id, his words left the card the moment the answer came; and a Reply on a card
+ * newest word when he sent it, and stays there when the answer changes the card's boxes (matched
+ * by the box's id, the words would leave the card the moment the answer came; and a Reply on a card
  * he had acknowledged long before, filed as a thread of its own, never showed at all). A send this
  * page made from another card stays under that one while the page lives. Each waits ("Waiting for an
  * answer") as he is told everywhere else: the server's one fact (still-waits.ts toldWaits).
@@ -187,10 +187,10 @@ function readRow(into: { said: OwnWords[]; last: string | null }, r: PlacedRow):
 }
 
 /**
- * What he said in the chat's saved rows, in the chat's order: a card's Reply is one of them, so his words stand there once, and
- * the card says only how they stand (2026-12-23, his page: a dozen lines in the greyed card, and the same dozen right under it).
- * The order is the rows' own, never their times: a message he sends while the agent works stands where the agent took it, under
- * what was written meanwhile, with the time he sent it (2026-12-26: the card he replied on then said none of his words). Pure.
+ * The user's words in the chat's saved rows, in the chat's order: a card's Reply is one of them, so its words stand there once, and
+ * the card says only how they stand (else a long reply would show in the greyed card and again right under it).
+ * The order is the rows' own, never their times: a message sent while the agent works stands where the agent took it, under
+ * what was written meanwhile, with its send time (ordered by time, the card replied on would show none of the reply's words). Pure.
  */
 export function chatSaidOf(rows: readonly PlacedRow[]): ChatSaid {
   const out: { said: OwnWords[]; last: string | null } = { said: [], last: null };
@@ -255,8 +255,8 @@ function rowSaying(chat: ChatSaid | null, threads: readonly (string | undefined)
 
 /**
  * Whether the chat's own row right under the card in row `card` says `text`: then the card does not say it too. With another card
- * between, of any thread, or no row of it, the card says his words (2026-12-26: he replied on an older card, it said "Replied",
- * and his sentence was at the far end of the chat). THE one rule for words on their way, stored, and after a reload. Pure.
+ * between, of any thread, or no row of it, the card says the words (else a reply on an older card would show only "Replied" there,
+ * with its text at the far end of the chat). THE one rule for words on their way, stored, and after a reload. Pure.
  */
 export function saidUnder(chat: ChatSaid | null, card: string, threads: readonly (string | undefined)[], text: string, at: string): boolean {
   const row = rowSaying(chat, threads, text, at);

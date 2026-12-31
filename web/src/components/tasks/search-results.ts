@@ -24,11 +24,10 @@ export function taskIdsFromSearchResults<T extends { taskId?: string }>(
   return taskIds;
 }
 
-// rankOpenTasksFirst (open-before-done partition on top of relevance) was
-// REMOVED 2026-08-26 by user request: search order is pure relevance rank, so
-// the best match wins even when it's completed. The original worry (broad
-// queries burying the one live task under 20x more finished history) is
-// covered by the engine's recency scoring component instead.
+// Search order is pure relevance rank, with no open-before-done partition on
+// top, so the best match wins even when it's completed. The engine's recency
+// scoring component keeps broad queries from burying a live task under a much
+// larger finished history.
 
 const MIN_PARTIAL_REFERENCE_LENGTH = 8;
 

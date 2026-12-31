@@ -2,7 +2,7 @@
  * A topic member's avatar and a topic's stacked avatars. An Org node (the CEO, a VP, a router, a
  * leader or Director) is drawn by the Org page's own NodeAvatar, its character, from the task the
  * member is now (an Org node's VP may change), so a VP looks the same in its row and in a topic.
- * A plain task wears no character (2026-11-23, the user): it keeps the Org list's letter tile
+ * A plain task wears no character, so only Org nodes read as one: it keeps the Org list's letter tile
  * (`.org-avatar`, its colour from the name); a person outside Walnut is always a round tile, and a
  * bot wears a small mark.
  */
