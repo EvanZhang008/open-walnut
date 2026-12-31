@@ -137,7 +137,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
     // The one that is left holds what the write says, and what it leaves out is the newest one's, never the older one's. Every choice it
     // shows can be pressed, on the wording he has before him, and no other one is there.
-    const OLDER = ['In March', 'In April'], NEWER = ['In March', 'In May'], FRESH = ['In June', 'In July'], WHEN = 'When do I sow the beans?', AGAIN = 'Which month for the beans?'
+    const OLDER = ['In March', 'In April'], NEWER = ['In March', 'In May'], FRESH = ['In March', 'In June'], WHEN = 'When do I sow the beans?', AGAIN = 'Which month for the beans?'
     const says = async (id: string) => questionsOn(await read(id) as never).map((r) => ({ id: r.askId, ask: r.ask, says: r.text, options: r.options, details: (r.choices ?? []).map((c) => c.detail ?? '').filter(Boolean), kind: (r as Raw).userKind }))
     const joins = (id: string, given: { options?: string[]; words?: string; kind?: string }, older: string) => {
       const { options, words = '', kind } = given
@@ -159,6 +159,20 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         expect(await says(id)).toEqual([{ id: older, ask: AGAIN, says: given.words ?? 'The soil is warm in May.', options, details: door === 'a thread_update' && given.options ? [] : details, kind: given.kind ?? 'outward' }])
         await press(id, drawn === 'the older' ? older! : newer, pick, 45)
         expect([await waits(id), await picked(id)], `choice ${k + 1}, pressed on ${drawn} wording`).toEqual([[], [[AGAIN, pick]]])
+      }
+    })
+
+    it('one put in other words, then named by the newer id with its own choices: both wait on, each with its choices, and each pick is its own', async () => {
+      for (const pick of NEWER) {
+        const id = await opened('Garden', 95, WHEN, OLDER), [older] = await ids(id)
+        await op(id, 60, asks(AGAIN, NEWER, 'The soil is warm in May.'))
+        const newer = (await ids(id)).find((x) => x !== older)!
+        await joins(id, { options: NEWER }, newer)
+        expect(await waits(id)).toEqual([`${AGAIN} ${NEWER.join('/')}`, `${WHEN} ${OLDER.join('/')}`].sort())
+        await press(id, newer, pick, 45)
+        expect([await waits(id), await picked(id)]).toEqual([[`${WHEN} ${OLDER.join('/')}`], [[AGAIN, pick]]])
+        await press(id, older!, OLDER[1]!, 44)
+        expect([await waits(id), await picked(id)]).toEqual([[], [[AGAIN, pick], [WHEN, OLDER[1]]].sort()])
       }
     })
 
