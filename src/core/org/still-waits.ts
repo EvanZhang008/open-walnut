@@ -16,7 +16,8 @@ import { hasOwnAnswer, waitsForAnswer, type HoldAnswer, type HoldThread } from '
 import { reachedAt, summaryReplyAt } from './thread-reply-standing.js';
 import { sameEnd } from './one-reply.js';
 import { ownResult } from './thread-words-over.js';
-import { markedAnswer } from './thread-said.js';
+import { splitEarlier } from './thread-reply-view.js';
+import { markedAnswer, answerTo, cardSays } from './thread-said.js';
 
 interface Message { at?: string; arrivedAt?: string; answer?: HoldAnswer }
 type Marked = Omit<HoldThread, 'messages'> & { messages: ReadonlyArray<Message & { id: string; readAt?: string }> };
@@ -68,7 +69,7 @@ export function resultSinceIds(t: Marked): ReadonlySet<string> {
 
 /**
  * The node wrote on the card after his message `m`: an answer of its own under any message, or a summary.
- * Holding words are no word of the node's here, nor is the summary written with them (one turn's end). It says nothing
+ * Holding words are no word of the node's here, nor is the summary that is their copy, filed at the same turn's end. It says nothing
  * about whether `m` is answered (most such words are about something else): `m` keeps its own status, and
  * only the card's top line reads this (thread-view.ts toldOverdue), since "your question still waits" over
  * newer words of the node reads as a contradiction. Server only. Pure.
@@ -79,7 +80,8 @@ export function nodeWroteSince(t: HoldThread, m: Message): boolean {
   const messages = t.messages ?? [];
   if (messages.some((o) => hasOwnAnswer(o) && !!o.answer?.at && o.answer.at > since)) return true;
   const wrote = summaryReplyAt(t);
-  return !!wrote && wrote > since && !messages.some((o) => o.answer?.interim === true && !!o.answer.at && sameEnd(o.answer.at, wrote));
+  const says = splitEarlier(cardSays(t)?.text ?? '').head;
+  return !!wrote && wrote > since && !messages.some((o) => o.answer?.interim === true && !!o.answer.at && sameEnd(o.answer.at, wrote) && answerTo(o)?.text === says);
 }
 
 /**

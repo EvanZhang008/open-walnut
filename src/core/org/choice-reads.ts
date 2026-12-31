@@ -62,8 +62,8 @@ export function decisionApart(t: DecisionShape): boolean {
   return askedAfterSummary(t) || drawnFromReport(t) || holdsItem(t);
 }
 
-/** A decision's message and all its words (`text`), with the messages of his in its Request (`under`: none for one written under the first post), and when each other message of the node there was said (`beside`). */
-export interface DecisionSaid { reply: ThreadReply; text: string; under: readonly string[]; beside: readonly string[] }
+/** A decision's message and all its words (`text`), with the messages of his in its Request (`under`: none for one written under the first post), and the other messages of the node there (`beside`). */
+export interface DecisionSaid { reply: ThreadReply; text: string; under: readonly string[]; beside: ReadonlyArray<Pick<ThreadReply, 'at' | 'text'>> }
 /**
  * Each message of `t` that put a decision to him, one the node took back too. The words it came with and its choices are
  * one; the first post of a thread that holds a letter or a Board choice is that decision's words as well. Pure.
@@ -75,7 +75,7 @@ export function decisionsSaid(t: DecisionShape & { title?: string; messages?: re
     const others = own.flatMap((x) => x.replies ?? []).filter((r) => r !== reply);
     const post = m === t.opener && holdsItem(t) ? others.find(isOpenerCopy) : undefined;
     // The title and the question are stored in the words' place where the letter or the choice came with none: no words of it.
-    return { reply, text: post ? oneText([post.text, reply.text].filter((x) => x !== t.title && x !== reply.ask)) ?? reply.text : reply.text, under: own.flatMap((x) => (x === t.opener ? [] : [x.id])), beside: others.filter((r) => r !== post).map((r) => r.at) };
+    return { reply, text: post ? oneText([post.text, reply.text].filter((x) => x !== t.title && x !== reply.ask)) ?? reply.text : reply.text, under: own.flatMap((x) => (x === t.opener ? [] : [x.id])), beside: others.filter((r) => r !== post) };
   }));
 }
 /** The texts of one message (at most two), each word once: the longer when it says the other. */
@@ -126,10 +126,13 @@ export function askedAtOwn(t: DecisionShape & { messages?: readonly unknown[]; o
   const r = one?.reply;
   return r && t.needsAt && r.at < t.needsAt && decisionsSaid(t).some(({ reply: x }) => x !== r && x.at === t.needsAt && !!x.ask?.trim() && !sameAsked(x, r.ask)) ? r.at : undefined;
 }
-/** Words said at `at` and drawn under these messages of his (none: the card's summary) are a decision's own: they stand in its message, and no other message of its Request is nearer that time. Pure. */
+/** Words said at `at` and drawn under these messages of his (none: the card's summary) are a decision's own: they stand in its message, said at its time or, with no other message of its Request that says them, nearest it. In doubt they are the other's, his to read. Pure. */
 export const inDecision = (text: string | undefined, at: string | undefined, under: ReadonlyArray<{ id: string }>, a: DecisionSaid): boolean =>
   !!text?.trim() && (!under.length || under.some((m) => a.under.includes(m.id))) && standsIn(text, a.text)
-  && (!at || a.beside.every((x) => apart(x, at) >= apart(a.reply.at, at)));
+  && a.beside.every((x) => {
+    if (!standsIn(text, x.text)) return !at || apart(x.at, at) >= apart(a.reply.at, at);
+    return at && at === a.reply.at ? x.at !== at : x.text !== text && (!at || apart(x.at, at) > apart(a.reply.at, at));
+  });
 const apart = (a: string, b: string): number => Math.abs(Date.parse(a) - Date.parse(b));
 
 /** The decision's words when no unread entry holds them, and when written. `said`: they are an answer's on the card, of that time. */

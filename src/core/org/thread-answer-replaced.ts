@@ -105,15 +105,16 @@ function replacedNow(t: { messages?: readonly object[]; opener?: object }, m: ob
   // Its copy, the same text at that turn's end, under another request too; else the one of its request of the very time. Any other is no proof.
   const at = a.at, of = (keep: (h: Holder) => boolean): Holder[] => { const xs = all.filter(keep), one = filedAt(xs.map((h) => h.r), at); return one ? xs.filter((h) => h.r.at === one.at) : []; };
   const copy = of((h) => h.r.text === a.text), holders = copy.length ? copy : all.filter((h) => h.r.at === at && answersRequest(h.r, h.head, own));
-  if (!holders.length) return draftReplaced([t.opener, ...msgs].flatMap(rawReplies), a.at);
+  if (!holders.length) return draftReplaced([t.opener, ...msgs].flatMap(rawReplies), mine, a.text, at);
   return holders.every((h) => h.rs.some((x) => x !== h.r && x.replaces === h.r.name
     && typeof x.at === 'string' && x.at > a.at
     && (answersRequest(x, h.head, own) || correctsEvery(x))));
 }
 
-/** Words said at `at` are what a decision among `replies` said before it was put again (see the file's head). */
-function draftReplaced(replies: readonly RawReply[], at: string): boolean {
-  const asks = replies.filter((r) => r.kind === 'ask' && !!r.askId), was = filedAt(asks, at);
+/** `text`, said at `at`, is what a decision among `replies` said before it was put again (see the file's head): its copy, letter for letter, or the one under its own message (`mine`) that the store joined it to. A question put near it in time is no proof. */
+function draftReplaced(replies: readonly RawReply[], mine: readonly RawReply[], text: string, at: string): boolean {
+  const asks = replies.filter((r) => r.kind === 'ask' && !!r.askId);
+  const was = filedAt(asks.filter((r) => r.text === text || (mine.includes(r) && !!r.text?.startsWith(`${text}\n\n`))), at);
   return was?.acted?.how === 'legacy' && asks.some((x) => x !== was && (x.askId === was.askId || sameQuestionText(was, x)) && typeof x.at === 'string' && x.at > at);
 }
 

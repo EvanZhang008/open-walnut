@@ -26,6 +26,7 @@ vi.hoisted(() => {
   Object.defineProperty(g, 'localStorage', { value: new StorageShim(), configurable: true, writable: true })
 })
 
+import { decisionEntryOf } from '../../src/core/org/choice-reads'
 import { BOX_INPUT, BOX_KINDS, boxRefOf, cardBoxesOf, replyBoxOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { filesUnderOf, lockOf, parsedLock, sendTargetOf, targetLineOf, type OpenDecision } from '../../web/src/components/org/card-field-target'
 import { boxDraftKey, boxReplyDraftKey, cardDraftKey, cardTargetKey, decisionDraftKey, gatherCardDraft, goneWords, keepAsked, chatCardDraftKey, draftIn, endsIn, repliesIn, typedInCard, wordsBackFrom } from '../../web/src/components/org/thread-box-draft'
@@ -59,7 +60,7 @@ const BREAD: OrgThread = {
 
 const boxesOf = (t: OrgThread, decision = false) => {
   const card = cardView(t, new Set(), { reply: true })
-  return cardBoxesOf({ exchanges: exchangesOf(t), entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared: new Set(), decision, closed: !!t.closed })
+  return cardBoxesOf({ exchanges: exchangesOf(t), entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared: new Set(), decision, pick: decisionEntryOf(card.entries ?? []), closed: !!t.closed })
 }
 const box = (kind: CardBox['kind'], extra: Partial<CardBox> = {}): CardBox => ({ key: `k-${kind}`, ackId: `k-${kind}`, kind, messages: [], at: iso(0), ack: null, ...extra })
 

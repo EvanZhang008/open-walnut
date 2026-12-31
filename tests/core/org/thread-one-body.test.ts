@@ -145,6 +145,23 @@ describe('later writes', () => {
     expect([b.decision?.text, b.open.length, b.earlier.map((x) => x.text)]).toEqual([next, 0, []])
     expect(look(u)).toMatchObject({ ...CLEAN, messages: 1, unread: 0, decisions: 1 })
   })
+  it('another question put in its place (a new ask, right after or later): the new one alone waits, the old post is read, never an unread box beside it', async () => {
+    const next = 'The south bed flooded. Shall the tomatoes go in the north bed, or wait a week for the south one?'
+    for (const first of [{ text: PICK }, { text: POST, reply: PICK }]) {
+      const t = await open({ ...kind, options, ...first })
+      await store.patchThread(NODE, t.id, { state: 'needs', ask: 'North bed now, or wait?', options, reply: next, ...kind }, BY)
+      const u = await now(t.id)
+      expect(u.entriesRead?.opener).toBe(u.opener!.at)
+      const b = boxesOfCard(u, cardView(u, new Set(), { reply: true }), new Set(), true, Date.now())
+      expect([b.decision?.text, b.open.map((x) => x.text)]).toEqual([next, []])
+      expect(JSON.stringify(b.earlier.map((x) => x.text)), 'what it asked before is still on the card').toContain('Which bed do the tomatoes go in?')
+    }
+  })
+  it('a result, then a question: the result he has not read stays his to read', async () => {
+    const t = await open({ text: DONE, state: 'answered' })
+    await store.patchThread(NODE, t.id, { state: 'needs', ask: 'Which bed?', options, reply: PICK, ...kind }, BY)
+    expect((await now(t.id)).entriesRead?.opener).toBeUndefined()
+  })
   it('a result followed by other words at once: both are kept, each his to read', async () => {
     const t = await open({ state: 'answered', reply: DONE })
     await store.patchThread(NODE, t.id, { reply: 'The last pot has a sprout now as well.' }, BY, { sid: SID })

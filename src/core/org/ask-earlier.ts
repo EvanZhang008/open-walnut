@@ -25,16 +25,19 @@ type Card = { state?: string; closed?: unknown; askId?: string; opener?: unknown
 /** The words `r` came with answered him, and no act of his read them: they left his to read only as the decision was put again. */
 const neverRead = (r: ThreadReply): boolean => r.from === 'answer' && (!r.acted || r.acted.how === 'legacy');
 
+/** Which question of its thread `r` is: its id, or its name and time on a thread from before messages had ids. */
+export const questionNameOf = (r: Pick<ThreadReply, 'id' | 'name' | 'at'>): string => r.id ?? `${r.name} ${r.at}`;
+
 /**
  * The earlier versions of the decision `t` asks him now, the newest first; none while it asks nothing. `of`: of the question
- * this message of the card asks instead, by its id, one the card keeps open beside what it asks.
+ * this message of the card asks instead (questionNameOf), one the card keeps open beside what it asks.
  */
 export function earlierAsksOf(t: object, of?: string): EarlierAsk[] {
   const { state, closed, askId, opener, messages } = t as Card;
   if ((state !== 'needs' && of === undefined) || closed || !Array.isArray(messages)) return [];
   const asks = [opener, ...messages].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter(wasQuestion)
     .sort((a, b) => a.at.localeCompare(b.at) || a.filedAt.localeCompare(b.filedAt));
-  const now = asks.filter((r) => r.kind === 'ask' && !decisionSettled(r) && (of !== undefined ? r.id === of : !askId || r.askId === askId)).at(-1);
+  const now = asks.filter((r) => r.kind === 'ask' && !decisionSettled(r) && (of !== undefined ? questionNameOf(r) === of : !askId || r.askId === askId)).at(-1);
   if (!now) return [];
   const before = asks.slice(0, asks.indexOf(now)).filter((r) => (!!r.askId && r.askId === now.askId) || sameQuestionText(r, now));
   const his = messages.filter((m) => m && hisOwnMessage(m) && m.text?.trim()).map((m) => String(m.at));

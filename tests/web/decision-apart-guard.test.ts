@@ -15,7 +15,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { cardView, setChoiceReadsRead, setReadsNothingRead, type CardEntry, type ThreadExchange, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
-import { decisionApart, decisionBoxSeen, type DecisionShape } from '../../src/core/org/choice-reads'
+import { decisionApart, decisionBoxSeen, decisionEntryOf, type DecisionShape } from '../../src/core/org/choice-reads'
 import { boxesOfCard, cardBoxesOf } from '../../web/src/components/org/thread-card-boxes-model'
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -111,7 +111,8 @@ describe('the page draws by the rule with the switch on, as before with it off',
   const entry = (x: ThreadExchange<M>): CardEntry<M> => ({ key: x.messages[0]!.id, kind: 'exchange', exchange: x, text: 'Canes or spirals?', at: x.answer!.at, ackId: x.messages[0]!.id })
   const two = (host = true) => {
     const a = ex('tm-dap0011', 40), b = ex('tm-dap0012', 20)
-    return cardBoxesOf<M>({ exchanges: [a, b], entries: [{ ...entry(a), ...(host ? { described: true as const } : {}) }, entry(b)], waiting: [], shared: new Set(), decision: true, decisionText: { text: 'Canes or spirals?' }, closed: false })
+    const entries = [{ ...entry(a), ...(host ? { described: true as const } : {}) }, entry(b)]
+    return cardBoxesOf<M>({ exchanges: [a, b], entries, pick: decisionEntryOf(entries), waiting: [], shared: new Set(), decision: true, decisionText: { text: 'Canes or spirals?' }, closed: false })
   }
   it('off: the same, by the card\'s own record: the second keeps its own Acknowledge', () => {
     const b = two()

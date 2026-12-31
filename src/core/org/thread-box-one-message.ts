@@ -22,7 +22,8 @@ export function asOneMessage<M extends ViewMessage>(boxes: CardBoxes<M>, one: De
   const from = all.find((b) => its(b) && (b.messages.length || !one.under.length));
   const text = splitEarlier(one.text).head || one.text.trim();
   // The card has them nowhere else (its summary was written anew since, or never held them), or only a part: the choice is made by them.
-  if (!from && stands && boxes.decision && eachMessageRead() && (!boxes.decision.text?.trim() || standsIn(boxes.decision.text, text))) {
+  const held = !!boxes.decision?.messages.length && inDecision(boxes.decision.text, boxes.decision.at, boxes.decision.messages, one);
+  if (!from && stands && boxes.decision && (held || eachMessageRead()) && (!boxes.decision.text?.trim() || standsIn(boxes.decision.text, text))) {
     // A box of the node's words alone that says them is the decision said twice: on a card made by merging two, whose
     // clock is the later question's, the older one's words would stand as an update with a key of their own over the same words.
     const once = (bs: CardBox<M>[]): CardBox<M>[] => (bs.some((b) => its(b) && !b.entry?.earlier) ? bs.filter((b) => !its(b) || !!b.entry?.earlier) : bs);

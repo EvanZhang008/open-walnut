@@ -8,6 +8,7 @@
  */
 import type { ActionItem } from '@open-walnut/user-status';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { questionNameOf } from '../../../../src/core/org/ask-earlier';
 import { askedUnder, keptQuestion, standingQuestions } from '../../../../src/core/org/kept-served';
 import { HELD_BY_THREAD, type HoldingThread } from '../../../../src/core/org/thread-holds';
 import { leftBeside } from '../../../../src/core/org/undecided';
@@ -75,9 +76,9 @@ export function heldAsAsked(t: OrgThread): OrgThread {
   return kept ? { ...t, asked: { state, ask, needsAt, options, letter, choice, ...(askId ? { askId } : {}), kept } } as Asks : t;
 }
 
+export { questionNameOf };
+
 const keyOf = (r: Pick<ThreadReply, 'name' | 'at'>): string => `${r.name} ${r.at}`;
-/** Which question of its thread `r` is, on a thread from before messages had ids too. */
-export const questionNameOf = (r: Pick<ThreadReply, 'id' | 'name' | 'at'>): string => r.id ?? keyOf(r);
 /** Each question of a card he answered on another one while he looks at this: as it asked him, and as that answer ended it. */
 export type Gave = Readonly<Record<string, { asked: ThreadReply; ended: ThreadReply }>>;
 export const withQuestion = (gave: Gave | undefined, g: Gave[string]): Gave => ({ ...gave, [keyOf(g.asked)]: g });

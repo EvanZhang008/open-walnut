@@ -56,11 +56,10 @@ export function oneBody(t: OrgThread): OrgThread {
 /** `t` after a write that gave the decision its first post asks other words, with that post read. Pure. */
 function askedAgain(was: OrgThread, t: OrgThread): OrgThread {
   const post = was.opener;
-  // The card's words were the first post's: the write that stored both named it.
-  const its = !!post?.id && was.last === post.id;
-  if (!post || t === was || !t.opener || was.closed || t.closed || was.state !== 'needs' || t.state !== 'needs' || !its || t.entriesRead?.opener === post.at) return t;
+  const words = descriptionOf(was);
+  if (!post || t === was || !t.opener || was.closed || t.closed || was.state !== 'needs' || t.state !== 'needs' || !words || t.entriesRead?.opener === post.at) return t;
   const now = descriptionOf(t);
-  if (!now?.trim() || now === descriptionOf(was)) return t;
+  if (!now?.trim() || now === words || !oneMessage(post, { text: words, at: was.replyAt ?? '' })) return t;
   return { ...t, entriesRead: { ...t.entriesRead, opener: post.at } };
 }
 

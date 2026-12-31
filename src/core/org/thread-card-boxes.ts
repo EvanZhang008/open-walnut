@@ -137,6 +137,8 @@ export interface BoxesInput<M extends ViewMessage> {
   toldWaits?: (x: ThreadExchange<M>) => boolean;
   /** The card waits on his decision: its question is the first box, with its choices. */
   decision: boolean;
+  /** The entry its decision box is drawn from (choice-reads.ts decisionPick): the very one his choice reads. */
+  pick?: CardEntry<M> | null;
   /** The words of that question when no unread entry holds them (the stored description, else the card's), and when written. */
   decisionText?: DecisionWords | null;
   /** A description he read that no exchange answered (an update of the node's), for Earlier. */
@@ -240,8 +242,7 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
   const waits = (ex: ThreadExchange<M>) => x.toldWaits?.(ex) ?? true;
   let decision: CardBox<M> | null = null;
   const skip = x.decision ? x.decisionText?.text.trim() : undefined;
-  // The entry the decision box is drawn from: the one pick the server's read of his choice makes (core/org/choice-reads.ts).
-  const pick = x.decision ? decisionEntryOf(x.entries, x.decisionText) : null;
+  const pick = x.decision ? x.pick : null;
   for (const e of x.entries) {
     if (e.kind === 'exchange' && e.exchange) {
       const ex = e.exchange;
@@ -454,7 +455,7 @@ function boxesBefore<M extends ViewMessage>(t: BoxedThread<M>, card: CardView<M>
   // live letter or Board choice, one asked after its summary); with threads_choice_reads_box off, by
   // the caller's kind and askedAfterSummary, as before.
   // So is one whose own message is what it says, another message being all the card has for it (decisionPick `own`).
-  const own = decision === true ? decisionPick(t, card)?.own : undefined;
+  const chosen = decision === true ? decisionPick(t, card) : null, own = chosen?.own;
   if (own || decision === 'after' || (decision && (choiceReadsRead() ? decisionApart(t) : askedAfterSummary(t)))) {
     const b = boxesBefore(t, card, shared, false, now);
     // When it was asked: the task's ask by its place on the thread, the thread's own by its question.
@@ -473,7 +474,9 @@ function boxesBefore<M extends ViewMessage>(t: BoxedThread<M>, card: CardView<M>
   // A box's time line tells the later result by the server's mark (toldWaits: judged on the whole
   // thread, which this copy may not be); which boxes are drawn stays the server's (card.asks).
   const waits = (ex: ThreadExchange<M>) => ex.messages.some((m) => toldWaits(t, m));
-  const made = cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared, toldWaits: waits, decision, decisionText: desc, readUpdate, history: historyOf(t, card, exchanges), closed: !!t.closed });
+  // With threads_choice_reads_box off a decision the pick draws apart is still drawn from its entry.
+  const pick = chosen ? chosen.entry : decision ? decisionEntryOf(card.entries ?? [], desc) : null;
+  const made = cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared, toldWaits: waits, decision, pick, decisionText: desc, readUpdate, history: historyOf(t, card, exchanges), closed: !!t.closed });
   return decision ? withoutRepeats(made, decisionSaid(t, card)) : made;
 }
 

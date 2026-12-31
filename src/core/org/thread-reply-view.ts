@@ -251,7 +251,7 @@ export function replyDescription<M extends ViewMessage>(t: Pick<ViewThread<M>, '
   const said = exchanges.filter((x) => !!x.answer?.text.trim() && !x.messages.some((m) => shared.has(m.id)));
   const newest = said[said.length - 1];
   const partOfIt = !!newest && !!stored && t.replyIs === 'reply' && answerIsDescription(newest.answer!.text, stored, true);
-  if (newest && !partOfIt && (!stored || (!!storedAt && newest.answer!.at > storedAt))) {
+  if (newest && !partOfIt && (!stored || (!!storedAt && newest.answer!.at > storedAt && newest.answer!.text !== splitEarlier(stored).head))) {
     return { text: newest.answer!.text.trim(), exchange: newest, at: newest.answer!.at };
   }
   if (!stored) return undefined;
