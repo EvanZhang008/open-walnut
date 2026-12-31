@@ -127,4 +127,7 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   // The mark of an answer given mid-turn (lib/answer-tag.ts).
   { on: '2026-12-31', wording: ['ee16f0461790', 'e653d36132ce'] },
   { on: '2026-12-31', meaning: 'c1f95d81b6c0', why: 'plain words before more work fold with its steps, and only you know which of them are the answer' },
+  // Private matters: said again where a synced task turns into one.
+  { on: '2026-12-31', meaning: 'f8ec4b629b37', why: 'the note of a synced task goes out to the service with it' },
+  { on: '2026-12-31', meaning: '63b998b80797', why: 'a task that turned private goes on sending each new line until it is made local' },
 ];
