@@ -6,7 +6,7 @@
  *   - Main, made, starts when the Org page shows it (making it starts nothing: its maker's message does);
  *   - a test window's start starts nothing;
  *   - a start that fails says why on the task, and Retry starts it;
- *   - a start whose host is full fails saying so, and the user's Retry starts it at once there;
+ *   - a full host holds no VP back; a mail router waits in the line there, and the user's Retry starts it at once;
  *   - with the org off: a new VP starts nothing, the start route, an agent's org_send, task_send
  *     and task_start to a VP answer 409 org_off, a Brief refresh and the team note are skipped,
  *     and nothing reaches a VP from a worker's status change;
@@ -33,6 +33,7 @@ import { _orgStartsSettled, orgStartMessage } from '../../src/core/org/org-autos
 import { __setHostLoadProberForTesting } from '../../src/core/hosts/host-loads.js'
 import { __resetHostAdmissionForTesting } from '../../src/core/sessions/host-admission.js'
 import { orgEnabledOf } from '../../src/core/org/org-enabled.js'
+import { updateRouterAreas } from '../../src/core/router/areas.js'
 import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 
 const CAPTURE_CLI = path.resolve(import.meta.dirname, 'fixtures/mock-claude-argv-capture.mjs')
@@ -200,16 +201,39 @@ describe('a VP starts by itself', () => {
     expect((await getTask(id)).org_start).toBeUndefined()
   }, 60_000)
 
-  it('a full host: the VP waits durably, and the person can start it immediately', async () => {
-    // This Mac full: load 100 on 14 CPUs is past twice the cap of 3 per CPU.
+  /** `run` with this Mac full: load 100 on 14 CPUs is past twice the cap of 3 per CPU. */
+  const onFullHost = async (run: () => Promise<void>): Promise<void> => {
     __setHostLoadProberForTesting(async () => ({
       cpus: 14, load: [100, 1, 1], cpuBusy: 0.1, memTotalBytes: 36 * 1024 ** 3, memAvailBytes: 20 * 1024 ** 3,
       diskPath: '/', diskFreeBytes: 500 * 1024 ** 3, diskTotalBytes: 1000 * 1024 ** 3, at: new Date().toISOString(),
     }) as never)
-    try {
+    try { await run() } finally {
+      __setHostLoadProberForTesting(null)
+      __resetHostAdmissionForTesting()
+    }
+  }
+
+  it('a full host: the VP starts there at once, with no click, and is never in the line', async () => {
+    await onFullHost(async () => {
       const made = await req('POST', '/api/v1/org/projects', { name: 'Full Fields' })
       expect(made.status, JSON.stringify(made.json)).toBe(201)
       const id = made.json.task.id as string
+      const started = await until('the VP has a session, or waits', () => getTask(id), (t) => !!t.start_queue || !!t.session_ids?.length)
+      expect(started.start_queue ?? null).toBeNull()
+      await until('the VP has a session', () => hasSession(id), Boolean, 20_000)
+      await _orgStartsSettled()
+      expect((await getTask(id)).org_start).toBeUndefined()
+    })
+  }, 90_000)
+
+  it('a full host: a mail router waits durably, and the person can start it immediately', async () => {
+    await onFullHost(async () => {
+      const id = (await addTask({ title: 'Desk router', project: '', source: 'local', org_role: 'router', router_area_id: 'desk' } as never)).task.id
+      // Its area, as its setup writes it. Invented account; paused, so no mail is asked for.
+      await updateRouterAreas(WALNUT_HOME, (file) => ({ ...file,
+        areas: [...file.areas, { id: 'desk', name: 'Desk', host: '__local__', taskIds: [id], sources: [{ kind: 'mail' as const, account: 'desk@example.invalid' }] }],
+        routers: [...file.routers, { taskId: id, areaId: 'desk', paused: true }] }))
+      expect((await req('POST', `/api/v1/org/nodes/${id}/start`, { auto: true })).status).toBe(202)
       const waiting = await until('the start waits for capacity', () => getTask(id), (t) => !!t.start_queue?.wait_for_slot)
       expect(waiting.start_queue?.source).toBe('org-autostart')
       expect(waiting.start_queue?.reason).toBe('load past 6 per CPU')
@@ -217,13 +241,10 @@ describe('a VP starts by itself', () => {
       expect(await hasSession(id)).toBe(false)
       const retry = await req('POST', `/api/v1/org/nodes/${id}/start`, {})
       expect(retry.status).toBe(202)
-      await until('the VP has a session', () => hasSession(id), Boolean, 20_000)
+      await until('the router has a session', () => hasSession(id), Boolean, 20_000)
       await _orgStartsSettled()
       expect((await getTask(id)).org_start).toBeUndefined()
-    } finally {
-      __setHostLoadProberForTesting(null)
-      __resetHostAdmissionForTesting()
-    }
+    })
   }, 90_000)
 
   it('a VP that already has a session is not started again', async () => {
