@@ -12,9 +12,10 @@ const state = vi.hoisted(() => ({
   place: undefined as string | undefined,
   placeHost: 'devbox',
   asks: [] as unknown[],
+  originAway: false,
 }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => state.config }))
-vi.mock('../../../src/core/hosts/host-script.js', () => ({ runScriptOnHost: async (_h: string, i: { args: string[] }) => ({ code: 0, stdout: i.args[0].includes('/open-walnut/tasks/') ? '' : `${state.origin}\n`, stderr: '', timedOut: false, truncated: false }) }))
+vi.mock('../../../src/core/hosts/host-script.js', () => ({ runScriptOnHost: async (_h: string, i: { args: string[] }) => { if (state.originAway) throw new Error('no link'); return { code: 0, stdout: i.args[0].includes('/open-walnut/tasks/') ? '' : `${state.origin}\n`, stderr: '', timedOut: false, truncated: false } } }))
 vi.mock('../../../src/core/sessions/task-launch-plan.js', () => ({ resolveTaskLaunchReadOnly: async () => ({ cwd: state.place ?? `/src/marina-${Math.random()}`, host: state.placeHost }) }))
 vi.mock('../../../src/core/sessions/task-dir-place.js', () => ({ isFallbackFolder: async (cwd: string) => /^\/home\/w\/\.local\/state\/open-walnut\/tasks\/[^/]+$/.test(cwd) }))
 vi.mock('../../../src/core/task-manager.js', () => ({ getProjectMetadata: async () => ({ default_cwd: '/src/marina', default_host: 'devbox' }) }))
@@ -25,7 +26,7 @@ vi.mock('../../../src/core/pods/manager.js', () => ({
   editTaskPod: async (_id: string, edit: (p: Task['pod']) => Task['pod']) => (state.pod = edit(state.before)),
 }))
 
-const { podStart, PodNotReadyError, podPromptLines, podChoiceFor } = await import('../../../src/core/pods/start.js')
+const { askAgain, SourceAwayError, podStart, PodNotReadyError, podPromptLines, podChoiceFor } = await import('../../../src/core/pods/start.js')
 
 const task = (o: Partial<Task> = {}) => ({ id: 't-1', title: 'Fix the dock list', description: '', phase: 'TODO', project: 'Marina', ...o }) as Task
 const ask = (o: Record<string, unknown> = {}) => ({ taskIdPrefix: 't-1', source: 'task-start', ...o }) as never
@@ -89,6 +90,14 @@ describe('podStart', () => {
       .toEqual({ how: 'place', host: 'pod-t-1', cwd: '/home/w/t/marina' })
     expect(await podStart(task({ pod: pod({ state: 'failed', wants: undefined, message: 'no machine' }) }), ask({ queuedAt: 'Q' }), undefined))
       .toMatchObject({ how: 'none', lead: expect.stringContaining('no machine') })
+  })
+
+  it('after a restart, the machine with its code that does not answer yet is no answer: never that it gets no pod', async () => {
+    state.originAway = true
+    await expect(askAgain(task())).rejects.toBeInstanceOf(SourceAwayError)
+    expect(await podStart(task(), ask(), undefined)).toEqual({ how: 'none' })
+    state.originAway = false
+    expect(await askAgain(task())).toMatchObject({ repo: { name: 'marina' } })
   })
 
   it('a new start keeps the word of a pod an earlier one left in a cluster', async () => {

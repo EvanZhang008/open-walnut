@@ -23,7 +23,7 @@ vi.mock('../../../src/core/task-manager.js', () => ({
   updateTaskRaw: async (id: string, edit: (t: unknown) => object | null) => { const t = w.tasks.get(id)!; const p = edit(t); if (p) w.tasks.set(id, { ...t, ...structuredClone(p) }); return { changed: !!p } },
 }))
 vi.mock('../../../src/core/pods/host.js', () => ({
-  expectPod: () => {}, describePod: async () => {}, learnPod: async () => {}, unlistPodInPlugins: async () => false, markPodRow: async () => {}, bringFiles: async () => [], claudeNotReady: async () => null, whatRunsIn: async () => w.runs,
+  expectPod: () => {}, describePod: async () => {}, learnPod: async () => {}, unlistPodInPlugins: async () => false, markPodRow: async () => {}, bringFiles: async () => ({ brought: [], missing: [] }), claudeNotReady: async () => null, whatRunsIn: async () => w.runs,
   podRowThere: async (n: string) => { if (w.joins && !w.rows.has(n)) w.rows.set(n, { on: true }); return w.rows.has(n) },
   connectPod: async (n: string) => w.rows.get(n)?.on === true,
   freePodName: async (n: string, invites: Array<{ id: string }>, gone: boolean) => { if (w.freeFails) throw new Error('its invite could not be called back'); w.steps.push(`free ${invites.length} ${gone}`); w.rows.delete(n) },

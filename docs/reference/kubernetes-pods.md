@@ -15,7 +15,7 @@ A task pod is such a host too, made and removed by Walnut, and left out of every
 
 | Part | Where | What it does |
 |---|---|---|
-| The leader's side | `src/core/pods/` | Which start gets a pod (`start.ts`), open, wake and sleep (`manager.ts`), an open that failed in one cluster and goes to the next (`another-cluster.ts`), the pod as a host and its copy of the repository (`host.ts`, `scripts.ts`), save and delete (`saved.ts`, `closing.ts`), reading what was kept once a pod is gone (`saved-link.ts`), the clock (`watch.ts`) |
+| The leader's side | `src/core/pods/` | Which start gets a pod (`start.ts`), open, wake and sleep (`manager.ts`), how long a step may take (`patience.ts`), an open that failed in one cluster and goes to the next (`another-cluster.ts`), the pod as a host and its copy of the repository (`host.ts`, `scripts.ts`), save and delete (`saved.ts`, `closing.ts`), reading what was kept once a pod is gone (`saved-link.ts`), the clock (`watch.ts`) |
 | The protocol | `src/pods/protocol.ts` | What the leader and a controller say: `open`, `sleep`, `wake`, `recover`, `close`, and the list |
 | Test pods | `src/core/pods/test-pods.ts` | Pods lent to a queue of test runs, one borrower at a time |
 | The controller | `src/pods/controller.ts`, `http.ts`, `main.ts` | The one program that may touch pods: the caps, the month's estimate, the token. It runs in the cluster and runs no agent |
@@ -44,8 +44,19 @@ and **Start now** (which starts it on its usual machine) work as for any queued 
 not ready 15 minutes after the cluster has it is given up. Many asked for together wait for each other before that, at most 45 minutes: eight are asked of
 the cluster at once, and one the companion gives no invite yet waits for the next.
 
+The leader is often a laptop, so each of these times counts only while it could look after the pod
+(`src/core/pods/patience.ts`): not while it sleeps, no Walnut runs on it, or it has no link to any other
+machine (that for at most 12 hours, or 1 when it was linked to fewer than two), and after the latest of these at least 3 minutes are left for the links
+to come back. A step whose link went under it begins again; a pod its controller put to sleep meanwhile
+(`leaderGoneMinutes`) is woken and the open goes on. One cluster or one machine away while others answer does
+count, and is acted on. Setting the pod up has bounds of its own (`manager.ts`): 10 minutes for the newest
+commits (then its copy starts from the remote's main, and its session is told), 5 for the files the task
+names (those that did not come are named to it), 45 in all. A new wait here uses `patience`, never
+`Date.now()`: `tests/core/pods/patience.test.ts` fails otherwise, and `away.test.ts` puts the leader to sleep
+under every step.
+
 An open that fails, for whatever reason of that cluster's, goes to the next cluster with room, whichever
-came first; a controller that cannot be reached is waited for 3 minutes when there is another. Only when
+came first; a controller that cannot be reached is waited for 3 minutes when there is another, and so is the other one when it is asked. Only when
 none opened it does the task start on its usual machine, and it says why of each. The start stays queued
 all the while, so its message is sent once. What failed is deleted first. When that cannot be done then (its
 controller is away), its invite is called back, so it can no longer join under the name the next pod gets,
@@ -139,7 +150,8 @@ completed, and only when all of these hold:
   (`pods-saved/` in its data folder) and match by SHA-256.
 
 One that does not hold keeps the pod, says why on the task and in Settings, and is looked at again
-every 6 hours. Reopening the task cancels the deletion. Once a pod is gone, its conversation and
+every 6 hours; one whose cluster or link was away is looked at again after 10 minutes, with no word to you until that lasted 6 hours.
+Reopening the task cancels the deletion. Once a pod is gone, its conversation and
 files are read from the leader's copy (never while its row is in `hosts`, awake or asleep: the pod may
 have gone on since), and a new message to the task opens a pod again: the kept
 files are put back and the conversation goes on, in a new checkout of the newest main. Deleting a task never deletes its pod's disk:

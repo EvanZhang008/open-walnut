@@ -32,6 +32,9 @@ export class PodNotReadyError extends Error {
   constructor(readonly podName: string) { super(`Its pod ${podName} is not ready yet`); this.name = 'PodNotReadyError' }
 }
 
+/** The machine with its code did not answer: whether it gets a pod is not known. */
+export class SourceAwayError extends Error {}
+
 /** Where the start would run without a pod, and the repository that folder is a checkout of. */
 async function askFor(task: Task, params: SessionStartParams): Promise<{ ask: OpenAsk; cwd: string; host: string } | null> {
   const { getConfig } = await import('../config-manager.js')
@@ -43,7 +46,7 @@ async function askFor(task: Task, params: SessionStartParams): Promise<{ ask: Op
   // they work on is then the project's repository.
   const { isFallbackFolder } = await import('../sessions/task-dir-place.js')
   const own = place
-  if (place && !params.podFrom && params.cwd === undefined && await isFallbackFolder(place.cwd, place.host) && !podRepo(config, await originOf(place.host || '__local__', place.cwd))) {
+  if (place && !params.podFrom && params.cwd === undefined && await isFallbackFolder(place.cwd, place.host) && !podRepo(config, await originOf(place.host || '__local__', place.cwd) ?? '')) {
     const { getProjectMetadata } = await import('../task-manager.js')
     const meta = await getProjectMetadata(task.project || '').catch(() => null)
     const { defaultCwdOnHost } = await import('../sessions/launch-place.js')
@@ -53,7 +56,9 @@ async function askFor(task: Task, params: SessionStartParams): Promise<{ ask: Op
   if (!place?.cwd) return null
   const { cwd } = place
   const host = place.host || '__local__'
-  const repo = podRepo(config, await originOf(host, cwd))
+  const url = await originOf(host, cwd)
+  if (url === null) throw new SourceAwayError(`${host}, which has its code, did not answer`)
+  const repo = podRepo(config, url)
   if (!repo) return null
   const { namedPaths, isUnder } = await import('../hosts/named-paths.js')
   const text = [task.title, task.description ?? '', params.message ?? ''].join('\n')
@@ -62,7 +67,8 @@ async function askFor(task: Task, params: SessionStartParams): Promise<{ ask: Op
 }
 
 const origins = new Map<string, { at: number; url: string }>()
-async function originOf(host: string, cwd: string): Promise<string> {
+/** '' when it has none; null when its machine did not say. */
+async function originOf(host: string, cwd: string): Promise<string | null> {
   const key = `${host}\0${cwd}`
   const hit = origins.get(key)
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.url
@@ -70,14 +76,14 @@ async function originOf(host: string, cwd: string): Promise<string> {
   const run = runScriptOnHost(host, { script: 'git -C "$1" config --get remote.origin.url || true', args: [cwd], timeoutMs: 8_000, maxOutputBytes: 4_096 })
   const late = new Promise<null>((r) => { const t = setTimeout(() => r(null), 12_000); t.unref?.() })
   const r = await Promise.race([run.catch(() => null), late])
-  if (!r) return ''
+  if (!r) return null
   const url = r.stdout.trim()
   origins.set(key, { at: Date.now(), url })
   if (origins.size > 200) origins.delete(origins.keys().next().value!)
   return url
 }
 
-/** The ask of a pod already on its way, made again after a restart. */
+/** The ask of a pod already on its way, made again after a restart. SourceAwayError: ask again later. */
 export async function askAgain(task: Task): Promise<OpenAsk | null> {
   const p = task.start_queue?.params
   return (await askFor(task, { taskIdPrefix: task.id, source: 'start-queue', ...(p?.message !== undefined ? { message: p.message } : {}), ...(p?.host ? { host: p.host } : {}) } as SessionStartParams))?.ask ?? null
@@ -126,7 +132,7 @@ export async function podStart(task: Task, params: SessionStartParams, engine: S
     const no = await notForAPod(task, params, engine)
     if (no) return { how: 'none' }
   } else if (!on) return { how: 'none', lead: 'Pods are off, so this task runs here.' }
-  const found = await askFor(task, params)
+  const found = await askFor(task, params).catch((err: unknown) => { if (err instanceof SourceAwayError) return null; throw err })
   if (!found) return { how: 'none', ...(asked ? { lead: 'This task\'s folder is not a repository that gets a pod, so it runs here.' } : {}) }
   const room = await backendWithRoom(asked?.[1])
   if (!room.backend) {
@@ -176,7 +182,7 @@ export async function podChoiceFor(input: { project?: string; cwd?: string; host
     // The project's folder only where it is: another machine picked with no folder has none of its own yet.
     cwd = (await import('../sessions/launch-place.js')).defaultCwdOnHost(meta, host)
   }
-  if (!cwd || !podRepo(config, await originOf(host || '__local__', cwd))) return null
+  if (!cwd || !podRepo(config, await originOf(host || '__local__', cwd) ?? '')) return null
   const room = await backendWithRoom()
   const b = room.backend ?? first
   return { backend: b.id, label: backendLabel(podBackend(config, b.id) ?? b), byDefault: true, ...(room.backend ? {} : { full: room.why }) }

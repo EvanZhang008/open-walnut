@@ -162,7 +162,7 @@ export async function awaitLink<C>(host: string, ms: number, resolve: (host: str
 }
 
 /** The link is down, by the error's kind: a tagged link failure, or a bounded host read's "reconnecting" (remote-read-bound.ts). */
-function linkIsDown(err: unknown): boolean {
+export function linkIsDown(err: unknown): boolean {
   return linkFailureKind(err) !== null || (err as { extra?: { code?: unknown } } | null)?.extra?.code === 'host_reconnecting'
 }
 

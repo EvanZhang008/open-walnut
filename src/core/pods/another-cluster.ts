@@ -13,6 +13,7 @@ import type { Config } from '../types.js'
 import { NetError } from '../net/net-error.js'
 import { openingBackends, podBackend } from './config.js'
 import { freePodName } from './host.js'
+import { patience } from './patience.js'
 import type { PodBackendConfig, TaskPod } from './types.js'
 
 /** No cluster would do better. */
@@ -20,6 +21,7 @@ export class NoClusterHelpsError extends Error {}
 /** Said by this machine or the companion for good (none is paired, the network is off): no wait and no other cluster helps. */
 export const isFinalNetError = (err: unknown): boolean => err instanceof NetError && err.status < 500 && err.status !== 429
 
+const POLL_MS = 3_000
 const manager = () => import('./manager.js')
 const configNow = async () => (await import('../config-manager.js')).getConfig()
 const labelOf = (config: Config, id: string) => podBackend(config, id)?.label?.trim() || id
@@ -48,7 +50,7 @@ export async function openInAny(taskId: string, open: () => Promise<void>): Prom
  * more, or a pod is opened again: what was kept of that one may be in its own cluster's bucket.
  */
 async function moveOn(taskId: string, err: unknown): Promise<'moved' | { why?: string }> {
-  const { backendWithRoom, editTaskPod, nobodyWaits, taskOf } = await manager()
+  const { AWAY_MS, backendWithRoom, editTaskPod, nobodyWaits, taskOf } = await manager()
   const task = await taskOf(taskId)
   const pod = task?.pod
   if (!task || !pod || pod.wants !== 'open' || pod.again || pod.ready_at) return {}
@@ -56,7 +58,16 @@ async function moveOn(taskId: string, err: unknown): Promise<'moved' | { why?: s
   const config = await configNow()
   const not = new Set([pod.backend, ...(pod.tried ?? []).filter((t) => t.why).map((t) => t.backend)])
   if (!openingBackends(config).some((b) => !not.has(b.id))) return {}
-  const { backend: next, why: full } = await backendWithRoom(undefined, not)
+  let room = await backendWithRoom(undefined, not)
+  // One that cannot be asked now may be back in a moment, as the first one's own is waited for. Its record goes on asking for a pod.
+  for (const away = patience(AWAY_MS); !room.backend && room.away && !away.over();) {
+    await editTaskPod(taskId, (p) => (p?.wants === 'open' ? { ...p, message: 'It did not open; waiting for the connection to another cluster.' } : undefined))
+    await new Promise((r) => setTimeout(r, POLL_MS))
+    const cur = await taskOf(taskId)
+    if (!cur?.pod || await nobodyWaits(cur)) return {}
+    room = await backendWithRoom(undefined, not)
+  }
+  const { backend: next, why: full } = room
   if (!next) return { why: `no other cluster could take it: ${clause(full ?? 'it did not say why')}` }
   const b = podBackend(config, pod.backend)
   const gone = !!b && await (await import('./closing.js')).dropUnusedPod(b, pod.name).then(() => true, (e: unknown) => {

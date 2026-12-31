@@ -114,9 +114,14 @@ tar -C "$H" --skip-old-files -xzf "$D/part.tgz"
 
 /**
  * On a new pod: $1 the address of `work`, $2 the new checkout, which its repository is put back on.
- * Prints `back=<repositories>`, and `lost=<what did not come back>` when something did not.
+ * Prints `back=<repositories>`, and `lost=<what did not come back>` when something did not. Asked again
+ * (its answer was lost with the link), it waits for the first and gives that one's answer: put back
+ * twice, the changes would not apply and the stashes would double.
  */
 export const RESTORE_WORK = `${GET}
+mkdir -p "$(dirname "$2")"; done="$(dirname "$2")/.work-back"
+exec 9>"$done.lock"; if command -v flock >/dev/null; then flock 9; fi
+if [ -f "$done" ]; then cat "$done"; exit 0; fi
 mkdir "$D/w"; tar -C "$D/w" -xzf "$D/part.tgz" || exit 5
 [ ! -f "$D/w/files.tar" ] || tar -C "$H" --skip-old-files -xf "$D/w/files.tar"
 n=0; lost=''
@@ -150,14 +155,16 @@ for s in "$D/w/repos"/*/; do
     tac "$s/stashes" > "$D/stashes"
     { [ -f "$s/stashes.pack" ] && git -C "$r" index-pack --stdin < "$s/stashes.pack" >/dev/null 2>&1; } || { no 'the stashes'; : > "$D/stashes"; }
     while read -r id m; do
+      # There already when an earlier run of this was cut off.
+      if git -C "$r" log -g --format=%H refs/stash 2>/dev/null | grep -qx "$id"; then continue; fi
       { git -C "$r" rev-list --quiet --objects "$id" --not --all && git -C "$r" stash store -q -m "$m" "$id"; } 2>/dev/null || no "the stash \"$m\""
     done < "$D/stashes"
   fi
-  [ ! -f "$s/changes.patch" ] || git -C "$r" apply --whitespace=nowarn "$s/changes.patch" 2>/dev/null || { cp "$s/changes.patch" "$r.uncommitted.patch"; no 'the uncommitted changes (kept beside it as a .uncommitted.patch)'; }
-  [ ! -f "$s/staged.patch" ] || git -C "$r" apply --cached --whitespace=nowarn "$s/staged.patch" 2>/dev/null || no 'which changes were staged'
+  [ ! -f "$s/changes.patch" ] || git -C "$r" apply -R --check "$s/changes.patch" 2>/dev/null || git -C "$r" apply --whitespace=nowarn "$s/changes.patch" 2>/dev/null || { cp "$s/changes.patch" "$r.uncommitted.patch"; no 'the uncommitted changes (kept beside it as a .uncommitted.patch)'; }
+  [ ! -f "$s/staged.patch" ] || git -C "$r" apply --cached -R --check "$s/staged.patch" 2>/dev/null || git -C "$r" apply --cached --whitespace=nowarn "$s/staged.patch" 2>/dev/null || no 'which changes were staged'
   [ ! -f "$s/new.tar" ] || tar -C "$r" --skip-old-files -xf "$s/new.tar" || no 'the new files'
   n=$((n + 1))
 done
-echo "back=$n"
-[ -z "$lost" ] || echo "lost=$lost"
+{ echo "back=$n"; [ -z "$lost" ] || echo "lost=$lost"; } > "$done.tmp"
+mv "$done.tmp" "$done"; cat "$done"
 `

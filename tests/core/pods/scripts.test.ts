@@ -1,5 +1,5 @@
 /** The scripts a pod's working copy is made with, on real git repositories: the newest commits travel, a branch of its own wins, a copy already there stays. And what a pod's start runs of the user's crontab. */
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -85,6 +85,16 @@ describe('a pod\'s working copy', () => {
     expect(again.sha).toBe(r.sha)
     expect(fs.readFileSync(path.join(r.cwd, 'one'), 'utf8')).toBe('changed')
     expect(fs.readFileSync(path.join(path.dirname(r.cwd), 'ran'), 'utf8')).toBe('run\n')
+  })
+
+  it('asked again while the first is still at work (its answer was lost with the link), it waits for that one', async () => {
+    const task = path.join(home, 'tasks', 't2')
+    const args = ['marina', 'https://git.example/marina', git(src, 'rev-parse', 'main'), '', task, 'walnut/t2', 'sleep 1; echo run >> ../ran']
+    const one = () => new Promise<Record<string, string>>((ok, no) => execFile('/bin/sh', ['-c', MAKE_COPY, 'sh', ...args], { encoding: 'utf8', env: { ...ENV, HOME: home } }, (e, out) => (e ? no(e) : ok(linesOf(out)))))
+    const all = await Promise.all([one(), one(), one()])
+    expect(new Set(all.map((r) => r.sha)).size).toBe(1)
+    expect(git(all[0].cwd, 'status', '--porcelain')).toBe('')
+    expect(fs.readFileSync(path.join(task, 'ran'), 'utf8')).toBe('run\n')
   })
 
   it('a setup that fails says its code and leaves the copy usable', () => {

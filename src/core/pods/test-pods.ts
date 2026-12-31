@@ -21,6 +21,7 @@ import type { PodBackendConfig } from './types.js'
 import { DEFAULT_IDLE_SLEEP_MIN, podBackend, podsOn } from './config.js'
 import { podsClient } from './client.js'
 import { connectPod, podRowThere, removePodHost, setPodRowOn, unlistPodInPlugins, whatRunsIn } from './host.js'
+import { patience } from './patience.js'
 import { backendWithRoom, bringUp, LINE_DEADLINE_MS, OPEN_DEADLINE_MS, wakeUp } from './manager.js'
 import { TEST_POD_PREFIX } from './test-pod-name.js'
 
@@ -155,10 +156,10 @@ export async function drive(name: string): Promise<void> {
     if (!b) throw new Error(`The ${p.backend} pods are no longer set up`)
     const by = { say: (w: { message: string }) => set(name, { message: w.message }), wanted: async () => (await read()).some((x) => x.name === name) }
     if (p.state === 'opening') {
-      if (!await bringUp(b, name, name.slice('pod-'.length), Date.parse(p.at) + LINE_DEADLINE_MS, by)) return
+      if (!await bringUp(b, name, name.slice('pod-'.length), patience(LINE_DEADLINE_MS, Date.parse(p.at)), by)) return
       void unlistPodInPlugins(name).catch(() => false)
     } else {
-      const up = await wakeUp(b, name, Date.now() + OPEN_DEADLINE_MS, by)
+      const up = await wakeUp(b, name, patience(OPEN_DEADLINE_MS), by)
       if (up === 'lost') await dropTestPod(b, name, name.slice('pod-'.length))
       if (up === 'gone' || up === 'lost') { await forget(name); return }
       // No place: whoever asked runs its test elsewhere, and this one stays asleep.

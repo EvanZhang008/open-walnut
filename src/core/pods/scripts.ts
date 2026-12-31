@@ -73,12 +73,15 @@ export const SEED_HEAD = `git -C "$HOME/repos/$1" rev-parse -q --verify HEAD 2>/
 /**
  * On a pod. $1 repository name, $2 its URL, $3 the commit to work from ('' : the remote's default
  * branch), $4 a pack with it ('' : none), $5 the task's folder, $6 its branch, $7 a setup command.
- * Idempotent: a copy already there is kept as it is. Prints `cwd=`, `sha=` and `setup=<exit code>`.
+ * Idempotent: a copy already there is kept as it is, and one still at work (asked twice, its answer lost
+ * with the link) is waited for: `.copying` is held by this shell alone. Prints `cwd=`, `sha=` and `setup=<exit code>`.
  */
 export const MAKE_COPY = `
 set -eu
 seed="$HOME/repos/$1"; dest="$5/$1"
 mkdir -p "$5" "$HOME/repos"
+exec 9>"$5/.copying"; if command -v flock >/dev/null; then flock 9; fi
+copy() {
 if [ ! -d "$dest/.git" ]; then
   if [ ! -d "$seed/.git" ]; then git clone -q "$2" "$seed"; fi
   sha=$3
@@ -99,10 +102,12 @@ if [ ! -d "$dest/.git" ]; then
   git -C "$dest.tmp" config walnut.base "$sha"
   mv "$dest.tmp" "$dest"
 fi
+}
+copy "$@" 9>&-
 echo "cwd=$dest"
 echo "sha=$(git -C "$dest" rev-parse HEAD)"
 if [ -n "$7" ] && [ ! -e "$5/.setup-done" ]; then
-  code=0; (cd "$dest" && bash -lc "$7") > "$5/setup.log" 2>&1 || code=$?
+  code=0; (cd "$dest" && bash -lc "$7") > "$5/setup.log" 2>&1 9>&- || code=$?
   if [ "$code" = 0 ]; then touch "$5/.setup-done"; fi
   echo "setup=$code"
 fi

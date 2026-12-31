@@ -99,6 +99,12 @@ describe('a pod\'s copy', () => {
     expect(git(home2, repo2, 'show', 'stash@{0}^3:put away.txt')).toBe('never added')
     expect(fs.readFileSync(path.join(repo2, 'new file.txt'), 'utf8')).toBe('not added\n')
     expect(fs.readFileSync(path.join(home2, '.local/state/open-walnut/tasks/t1/notes.md'), 'utf8')).toBe('a note\n')
+    // Its pod was put to sleep under it, before it could say it was done: run again, nothing is put back twice or called lost.
+    const stashes = git(home2, repo2, 'stash', 'list'); const status = git(home2, repo2, 'status', '--short')
+    fs.rmSync(path.join(path.dirname(repo2), '.work-back'))
+    expect(linesOf(sh(home2, RESTORE_WORK, [`file://${store}/work.tgz`, repo2]))).toEqual({ back: '3' })
+    expect(git(home2, repo2, 'stash', 'list')).toBe(stashes); expect(git(home2, repo2, 'status', '--short')).toBe(status)
+    expect(fs.readFileSync(path.join(repo2, 'a.txt'), 'utf8')).toBe('one, changed\n')
   })
   it('a stash comes back from a checkout with no commit of its own', () => {
     const remote = path.join(root, 'r.git'); const T = '.local/state/open-walnut/tasks/t/demo'
@@ -112,6 +118,9 @@ describe('a pod\'s copy', () => {
     expect(linesOf(sh(b, RESTORE_WORK, [`file://${out.dir}/work.tgz`, rb]))).toEqual({ back: '1' })
     expect(git(b, rb, 'show', 'stash@{0}:a')).toBe('2')
     expect(git(b, rb, 'status', '--short')).toBe('')
+    // Asked again, its answer lost with the link: the same answer, and nothing put back twice.
+    expect(linesOf(sh(b, RESTORE_WORK, [`file://${out.dir}/work.tgz`, rb]))).toEqual({ back: '1' })
+    expect(git(b, rb, 'stash', 'list').split('\n')).toHaveLength(1)
   })
   it('stashes that cannot be packed are said to be missed, and the rest is copied', () => {
     const [a, b] = ['b1', 'b2'].map((h) => path.join(root, h)); const T = '.local/state/open-walnut/tasks/t/demo'

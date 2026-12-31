@@ -25,7 +25,9 @@ import { clause } from '../../utils/format.js'
 import { isTestPod } from './test-pod-name.js'
 import { isTestRunTask } from '../test-run.js'
 import { DEFAULT_DELETE_AFTER_DAYS, podBackend, podsOn } from './config.js'
-import { podsClient, type PodsClient } from './client.js'
+import { ControllerAwayError, podsClient, type PodsClient } from './client.js'
+import { patience, patienceSignal } from './patience.js'
+import { linkIsDown, withLinkWait } from '../transfer/link-wait.js'
 import { forgetPolled } from './status.js'
 import { COMMITS_MAX, PATCHES_MAX, REMOTE_SCRIPT, REPOS_MAX, SCAN_SCRIPT, SOURCE_SCRIPT, TWIN_DAYS } from './closing-scripts.js'
 import { savePod, type SaveResult, type ScriptRunner } from './saved.js'
@@ -36,6 +38,13 @@ const SWEEP_MS = 15 * 60_000
 const SWEEP_BUDGET_MS = 30 * 60_000
 const FIRST_SWEEP_MS = 4 * 60_000
 const WAKE_MS = 8 * 60_000
+/** The cluster or the pod could not be reached: looked at again after this. */
+const AWAY_AGAIN_MS = 10 * 60_000
+/** Away this long, with this machine awake and online: the user is told it is still there. */
+const AWAY_TOLD_MS = 6 * 60 * 60_000
+/** One file of it onto this machine, over its own link (at most 2 GB); a dropped link is waited for DROP_MS inside it. */
+const RELAY_MS = 60 * 60_000
+const DROP_MS = 2 * 60_000
 const DAY_MS = 24 * 60 * 60_000
 const PATHS_MAX = 400
 const SUBSCRIBER = 'pod-closing'
@@ -191,7 +200,8 @@ const real: ClosingDeps = {
   },
   relay: async (host, from, to) => {
     const { relayFile } = await import('../transfer/daemon-transfer-client.js')
-    return relayFile(host, from, '__local__', to, {})
+    const t = patienceSignal(patience(RELAY_MS), 'it took too long')
+    return withLinkWait(DROP_MS, () => relayFile(host, from, '__local__', to, { signal: t.signal })).finally(() => t.clear())
   },
   notify: async (n) => {
     const { addNotification } = await import('../notifications/store.js')
@@ -228,8 +238,8 @@ export async function onPodTaskCompleted(taskId: string): Promise<void> {
 export async function onPodTaskReopened(taskId: string): Promise<void> {
   if (!mayClose()) return
   await deps.edit(taskId, (pod, task) => {
-    if (task.phase === 'COMPLETE' || !(pod.delete_at || pod.kept_reason || pod.next_check)) return undefined
-    const { delete_at: _d, kept_reason: _k, next_check: _n, ...rest } = pod
+    if (task.phase === 'COMPLETE' || !(pod.delete_at || pod.kept_reason || pod.next_check || pod.away_since)) return undefined
+    const { delete_at: _d, kept_reason: _k, next_check: _n, away_since: _a, ...rest } = pod
     return rest
   })
 }
@@ -329,7 +339,7 @@ async function closeTestRunNow(taskId: string): Promise<boolean> {
   }
   await deps.removeHost(pod.name).catch((err: unknown) => log.session.warn('pods: the host of a closed pod could not be removed', { taskId, pod: pod.name, error: errText(err) }))
   await deps.edit(taskId, (p) => {
-    const { delete_at: _d, kept_reason: _k, next_check: _n, ...rest } = p
+    const { delete_at: _d, kept_reason: _k, next_check: _n, away_since: _a, ...rest } = p
     return { ...rest, state: 'closed', at: iso(deps.now()), message: 'Deleted with its disk: its task was a test run\'s.' }
   })
   log.session.info('pods: a test run\'s pod and its disk are deleted', { taskId, pod: pod.name })
@@ -362,10 +372,19 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
   if (isTestRunTask(task)) return await closeTestRunNow(taskId) ? 'closed' : 'skipped'
   const name = task.pod.name
 
-  const keep = async (why: string): Promise<CloseOutcome> => {
+  const keep = async (why: string, err?: unknown): Promise<CloseOutcome> => {
     const reason = why.slice(0, 600)
+    const away = err instanceof ControllerAwayError || linkIsDown(err)
+    const since = away ? (await deps.task(taskId))?.pod?.away_since ?? iso(deps.now()) : undefined
+    // A connection that went says nothing of the pod: no word to the user, and it is looked at again soon.
+    // One that stays away is told like any other reason: its disk goes on costing money.
+    if (since && !patience(AWAY_TOLD_MS, Date.parse(since)).over()) {
+      await deps.edit(taskId, (pod, t) => (t.phase === 'COMPLETE' && pod.state !== 'closed' ? { ...pod, away_since: since, next_check: iso(deps.now() + AWAY_AGAIN_MS) } : undefined))
+      log.session.info('pods: a done task\'s pod could not be reached; it is looked at again soon', { taskId, pod: name, why: reason })
+      return 'kept'
+    }
     const was = (await deps.task(taskId))?.pod
-    const kept = await deps.edit(taskId, (pod, t) => (t.phase === 'COMPLETE' && pod.state !== 'closed' ? { ...pod, kept_reason: reason, next_check: iso(deps.now() + CHECK_EVERY_MS) } : undefined))
+    const kept = await deps.edit(taskId, (pod, t) => (t.phase === 'COMPLETE' && pod.state !== 'closed' ? { ...pod, kept_reason: reason, away_since: since, next_check: iso(deps.now() + CHECK_EVERY_MS) } : undefined))
     log.session.info('pods: a done task\'s pod is kept', { taskId, pod: name, why: reason })
     if (kept && !was?.kept_reason) {
       await deps.notify({
@@ -380,7 +399,7 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
     if ((await deps.task(taskId))?.pod?.wants === 'open') return 'skipped'
     await deps.removeHost(name).catch((err: unknown) => log.session.warn('pods: the host of a closed pod could not be removed', { taskId, pod: name, error: errText(err) }))
     await deps.edit(taskId, (pod) => {
-      const { delete_at: _d, kept_reason: _k, next_check: _n, wants: _w, ...rest } = pod
+      const { delete_at: _d, kept_reason: _k, next_check: _n, away_since: _a, wants: _w, ...rest } = pod
       return { ...rest, state: 'closed', at: iso(deps.now()), message }
     })
     return 'closed'
@@ -390,7 +409,7 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
   if (!b) return keep(`its cluster (${task.pod.backend}) is no longer set up`)
   const client = deps.client(b)
   let state: string | undefined
-  try { state = (await client.status()).pods.find((p) => p.name === name)?.state } catch (err) { return keep(`the cluster did not answer (${errText(err)})`) }
+  try { state = (await client.status()).pods.find((p) => p.name === name)?.state } catch (err) { return keep(`the cluster did not answer (${errText(err)})`, err) }
   if (!state) return gone(task.pod.state === 'closing' ? DELETED : 'Its pod is gone from the cluster, and its disk with it.')
 
   /** Who still needs it, asked first and once more right before the delete. */
@@ -425,7 +444,7 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
       // Kept here even when its repositories hold it back: the conversations are safe from then on.
       saved = scan.home ? await savePod(name, taskId, scan.home, { sessions: sessions.filter((s) => s.ran).map((s) => s.id), words: tasks.map(words).join('\n') }, { run: deps.run, relay: deps.relay }) : null
       verdict = closeVerdict(scan, elsewhere, saved)
-    } catch (err) { return await keep(`it could not be checked (${errText(err)})`) }
+    } catch (err) { return await keep(`it could not be checked (${errText(err)})`, err) }
     if (!verdict.ok) return await keep(verdict.reasons.slice(0, 4).join('; '))
 
     why = await deps.busy(name) ?? await needed()
@@ -442,7 +461,7 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
     }
     try { await client.close(name); forgetPolled(b.id) } catch (err) {
       await deps.edit(taskId, (pod) => ({ ...pod, state: 'awake', at: iso(deps.now()) }))
-      return await keep(`the cluster did not delete it (${errText(err)})`)
+      return await keep(`the cluster did not delete it (${errText(err)})`, err)
     }
     log.session.info('pods: closed, its disk deleted', { taskId, pod: name, saved })
     return await gone(DELETED)

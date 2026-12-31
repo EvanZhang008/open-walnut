@@ -2,7 +2,10 @@
  * Deleting a done task's pod (src/core/pods/closing.ts): real git repositories under a made-up home
  * go through the real scripts, and the pod is deleted only when nothing on it would be lost.
  */
+import { ControllerAwayError } from '../../../src/core/pods/client.js'
+import { markLinkFailure } from '../../../src/providers/link-failure.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { __resetSleepLedgerForTest } from '../../../src/lib/sleep-ledger.js'
 import { execFileSync, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -138,6 +141,33 @@ const kept = async (why: RegExp) => {
   expect(task.pod.kept_reason).toMatch(why)
   expect(Date.parse(task.pod.next_check!)).toBe(NOW + CHECK_EVERY_MS)
 }
+
+describe('its cluster or its link is away when its time comes', () => {
+  const away = () => { throw new ControllerAwayError(502, 'cluster', 'The pod controller could not be reached') }
+  it.each<[string, () => void]>([
+    ['the list', () => { world.client = () => ({ status: async () => away() }) as never }],
+    ['the look at its disk', () => { world.run = async () => { throw markLinkFailure(new Error('lost'), 'lost') } }],
+    ['the delete', () => { const c = world.client; world.client = (b) => ({ ...c(b), close: async () => away() }) as never }],
+  ])('at %s: it is looked at again within minutes, and the user is told nothing', async (_n, arrange) => {
+    arrange(); setClosingDepsForTest(world)
+    expect(await closePodIfSafe('demo-1')).toBe('kept')
+    expect(closed).toEqual([]); expect(notices).toEqual([]); expect(task.pod.kept_reason).toBeUndefined()
+    expect(task.pod.state).not.toBe('closing')
+    expect(Date.parse(task.pod.next_check!)).toBeLessThanOrEqual(NOW + 15 * 60_000)
+  })
+  it('and one that stays away is told once, since its disk goes on costing money', async () => {
+    world.client = () => ({ status: async () => away() }) as never; setClosingDepsForTest(world)
+    let now = NOW; __resetSleepLedgerForTest({ now: () => now, monoNow: () => now })
+    const hours = (n: number) => { delete task.pod.next_check; now = NOW + n * 60 * 60_000; vi.setSystemTime(now) }
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+    try {
+      await closePodIfSafe('demo-1'); expect(task.pod.away_since).toBeTruthy()
+      hours(5); await closePodIfSafe('demo-1'); expect(notices).toEqual([])
+      hours(6); await closePodIfSafe('demo-1'); await closePodIfSafe('demo-1')
+      expect(notices).toHaveLength(1); expect(task.pod.kept_reason).toMatch(/could not be reached/)
+    } finally { vi.useRealTimers(); __resetSleepLedgerForTest() }
+  })
+})
 
 describe('a done task\'s pod whose work is all elsewhere', () => {
   it('goes, and its conversation, subagents and named files are here', async () => {

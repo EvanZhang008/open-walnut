@@ -105,6 +105,29 @@ export function linkUpThroughout(host: string, from: number, to: number, now: nu
   return linkDownIntervals(host, from, to, now).length === 0
 }
 
+/**
+ * The parts of `[from, to]` (wall clock, ms) this Walnut had no link to any other machine: it was off
+ * the network itself, whatever each host was doing. Task pods do not count (one asleep has no link), nor
+ * this machine. A host seen up and never down reads as up, so not knowing is never read as offline.
+ */
+/** Other machines (no pods) whose link was up at `at`. */
+export function machinesLinkedAt(at: number, now: number = Date.now()): number {
+  return otherMachines().filter((h) => !linkDownIntervals(h, at - 1, at, now).length && (firstUpAt.get(h) ?? Infinity) <= at).length
+}
+const otherMachines = () => [...new Set([...firstUpAt.keys(), ...closed.keys(), ...open.keys()])].filter((h) => h !== '__local__' && !h.startsWith('pod-'))
+
+export function noLinkIntervals(from: number, to: number, now: number = Date.now()): DownInterval[] {
+  const hosts = otherMachines()
+  if (!hosts.length) return []
+  let all: DownInterval[] = [{ start: from, end: to }]
+  for (const h of hosts) {
+    const down = linkDownIntervals(h, from, to, now)
+    all = all.flatMap((a) => down.flatMap((d) => (Math.min(a.end, d.end) > Math.max(a.start, d.start) ? [{ start: Math.max(a.start, d.start), end: Math.min(a.end, d.end) }] : [])))
+    if (!all.length) break
+  }
+  return all
+}
+
 /** When the link to `host` went down, while it still is; undefined while it is up or was never seen down. */
 export function linkDownSince(host: string): number | undefined {
   return host ? open.get(host) : undefined

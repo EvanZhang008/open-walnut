@@ -6,6 +6,8 @@
 import { log } from '../../logging/index.js'
 import type { Config } from '../types.js'
 import type { PodRepoConfig } from './types.js'
+import { linkIsDown } from '../transfer/link-wait.js'
+import { patience } from './patience.js'
 import { DROP_PACK, linesOf, MAKE_COPY, PICK_BASE, SEED_HEAD, WHAT_RUNS } from './scripts.js'
 
 /** Pods on their way in, by the name they join with: the row's mark (net-rows.ts asks). */
@@ -80,14 +82,19 @@ export async function podRowThere(name: string): Promise<boolean> {
   return Object.hasOwn((await getConfig() as Config).hosts ?? {}, name)
 }
 
+async function podLinked(name: string): Promise<boolean> {
+  const { isDaemonConnected } = await import('../../providers/daemon-connection.js')
+  return isDaemonConnected(name)
+}
+
 /** Dial it and wait until it answers; false at the deadline. */
 export async function connectPod(name: string, deadlineMs: number): Promise<boolean> {
   const { isDaemonConnected } = await import('../../providers/daemon-connection.js')
-  const until = Date.now() + deadlineMs
-  while (Date.now() < until) {
+  const until = patience(deadlineMs)
+  while (!until.over()) {
     if (isDaemonConnected(name)) return true
     const { connectHostNow } = await import('../hosts/host-connect-action.js')
-    await connectHostNow(name, { deadlineMs: Math.min(15_000, Math.max(1_000, until - Date.now())) }).catch(() => null)
+    await connectHostNow(name, { deadlineMs: Math.min(15_000, Math.max(1_000, until.leftMs())) }).catch(() => null)
     if (isDaemonConnected(name)) return true
     await new Promise((r) => setTimeout(r, 2_000))
   }
@@ -150,9 +157,11 @@ async function withPick<T>(p: { host: string; path: string; ref: string }, have:
 /**
  * The task's own copy of its repository in the pod, from the newest commit its source has: the
  * folder the start would have used, or the repository's configured source. The commits the image's
- * checkout lacks travel as one pack.
+ * checkout lacks travel as one pack. Safe to run again: a link lost under it is thrown as what it is, for
+ * the caller to do so. `signal`: no more time for that pack. `sourceBack`: this machine was away itself a
+ * moment ago, so a source it cannot reach is about to be back.
  */
-export async function makeCopy(input: { pod: string; taskId: string; repo: PodRepoConfig; from?: CopyPlace }): Promise<{ cwd: string; sha: string; setup?: number; note?: string }> {
+export async function makeCopy(input: { pod: string; taskId: string; repo: PodRepoConfig; from?: CopyPlace; signal?: AbortSignal; sourceBack?: () => boolean }): Promise<{ cwd: string; sha: string; setup?: number; note?: string }> {
   const { pod, repo, taskId } = input
   const { ensureTaskDirOnHost } = await import('../sessions/task-dir-place.js')
   const made = await ensureTaskDirOnHost(taskId, pod)
@@ -167,6 +176,7 @@ export async function makeCopy(input: { pod: string; taskId: string; repo: PodRe
   if (input.from) places.push({ host: input.from.host || '__local__', path: input.from.cwd, ref: src && src.host === (input.from.host || '__local__') ? src.ref : '' })
   if (src && !places.some((p) => p.host === src.host)) places.push(src)
   for (const p of places) {
+    if (input.signal?.aborted) break
     try {
       sha = await withPick(p, have, async ({ code, stderr, out }) => {
         if (out.full) { full.push(`${p.host}: ${out.full}`); log.session.warn('pods: no room on the source of its code for a pack', { pod, host: p.host, why: out.full }); return '' }
@@ -176,7 +186,7 @@ export async function makeCopy(input: { pod: string; taskId: string; repo: PodRe
           const { relayShared } = await import('./shared-file.js')
           if (!await relayShared({ host: p.host, path: out.pack }, pod, to)) {
             const { relayFile } = await import('../transfer/daemon-transfer-client.js')
-            await relayFile(p.host, out.pack, pod, to, {})
+            await relayFile(p.host, out.pack, pod, to, input.signal ? { signal: input.signal } : {})
           }
           pack = to
         }
@@ -184,6 +194,7 @@ export async function makeCopy(input: { pod: string; taskId: string; repo: PodRe
       })
       if (sha) break
     } catch (err) {
+      if (!input.signal?.aborted && linkIsDown(err) && (!await podLinked(pod) || input.sourceBack?.())) throw err
       log.session.warn('pods: the source of its code did not answer', { pod, host: p.host, error: (err as Error).message })
     }
   }
@@ -194,16 +205,17 @@ export async function makeCopy(input: { pod: string; taskId: string; repo: PodRe
   return { cwd: out.cwd, sha: out.sha, ...(out.setup !== undefined ? { setup: Number(out.setup) } : {}), ...(note ? { note } : {}) }
 }
 
-/** Files a task names that are not in its repository: copied in, so a brief written elsewhere can be read. */
-export async function bringFiles(input: { pod: string; taskId: string; from: string; paths: string[] }): Promise<Array<{ from: string; to: string }>> {
+/** Files a task names that are not in its repository: copied in, so a brief written elsewhere can be read. `missing`: there, and not copied. Safe to run again. */
+export async function bringFiles(input: { pod: string; taskId: string; from: string; paths: string[]; signal?: AbortSignal }): Promise<{ brought: Array<{ from: string; to: string }>; missing: string[] }> {
   const MAX_FILES = 20, MAX_BYTES = 50 * 1024 * 1024
   const out: Array<{ from: string; to: string }> = []
-  if (!input.paths.length) return out
+  const missing: string[] = []
+  if (!input.paths.length) return { brought: out, missing }
   const listed = await run(input.from, 'for p in "$@"; do if [ -f "$p" ] && [ -r "$p" ]; then printf "%s\\t%s\\n" "$(wc -c < "$p" | tr -d " ")" "$p"; fi; done', input.paths.slice(0, 60), 20_000).catch(() => null)
   const files = (listed?.stdout ?? '').split('\n').map((l) => l.split('\t')).filter((f) => f.length === 2 && Number(f[0]) <= MAX_BYTES).slice(0, MAX_FILES)
   const { taskDirForHost } = await import('../sessions/task-dir-place.js')
   const dir = await taskDirForHost(input.taskId, input.pod)
-  if (!dir || !files.length) return out
+  if (!dir || !files.length) return { brought: out, missing }
   const { relayFile } = await import('../transfer/daemon-transfer-client.js')
   const taken = new Set<string>()
   for (const [, from] of files) {
@@ -212,13 +224,18 @@ export async function bringFiles(input: { pod: string; taskId: string; from: str
     for (let i = 2; taken.has(name); i++) name = `${i}-${base}`
     taken.add(name)
     const to = `${dir}/brought/${name}`
+    if (input.signal?.aborted) { missing.push(from); continue }
     try {
       await run(input.pod, 'mkdir -p "$1"', [`${dir}/brought`], 10_000)
-      await relayFile(input.from, from, input.pod, to, {})
+      await relayFile(input.from, from, input.pod, to, input.signal ? { signal: input.signal } : {})
       out.push({ from, to })
-    } catch (err) { log.session.warn('pods: a file the task names could not be brought', { pod: input.pod, from, error: (err as Error).message }) }
+    } catch (err) {
+      if (!input.signal?.aborted && linkIsDown(err) && !await podLinked(input.pod)) throw err
+      missing.push(from)
+      log.session.warn('pods: a file the task names could not be brought', { pod: input.pod, from, error: (err as Error).message })
+    }
   }
-  return out
+  return { brought: out, missing }
 }
 
 /**

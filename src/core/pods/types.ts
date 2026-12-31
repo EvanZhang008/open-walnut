@@ -36,6 +36,8 @@ export interface TaskPod {
   /** Why it was not deleted when its time came; asked again at `next_check`. */
   kept_reason?: string
   next_check?: string
+  /** Its cluster could not be reached since then, when its time to go had come. */
+  away_since?: string
   /**
    * Clusters this open failed in before the one in `backend`, and why. `left`: its pod there may still exist;
    * the minute's pass deletes it (with no `why`: left by an earlier start).
