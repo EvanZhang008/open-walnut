@@ -389,7 +389,7 @@ describe('the start times the judge prints are UTC, or say they are the Mac\'s l
     const noTz = prodCheck(judge(gate(PROD), gate(gone))).detail
     expect(noTz).toContain('went: pid 110 started 2026-12-03 08:01:00 (the Mac\'s local time) ')
     expect(noTz).not.toMatch(/started 2026-12-03T08:01:00Z/)
-    expect(describeChanged([{ sign: '-', pid: 1, tick: '1796670359', program: 'x', cls: 'service' }], 6, { local: true })).toBe('went: pid 1 started 2026-12-07 19:05:00 (the Mac\'s local time) x [service]')
+    expect(describeChanged([{ sign: '-', pid: 1, tick: '1893456000', program: 'x', cls: 'service' }], 6, { local: true })).toBe('went: pid 1 started 2030-01-01 00:00:00 (the Mac\'s local time) x [service]')
   })
 })
 
