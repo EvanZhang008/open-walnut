@@ -25,6 +25,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { OPTIONAL_VALUE_FLAGS, VALUE_FLAGS } from './mock-claude-flags.mjs';
 import { noteUserMessage, sideQuestionAnswer } from './mock-claude-side-answer.mjs';
 import { atStep, takeTurnGates, wordPieces } from './mock-claude-turn-gates.mjs';
+import { scriptedReply } from './mock-claude-scripted.mjs';
 
 const args = process.argv.slice(2);
 let transcriptParent = null;
@@ -1861,6 +1862,23 @@ if (outputFormat === 'stream-json') {
         armSnapshotNextTurn();
       };
       setTimeout(body, Number(process.env.MOCK_SNAPSHOT_TURN_DELAY_MS ?? 300));
+      return;
+    }
+
+    // MOCK_CLAUDE_SCRIPT_DIR: the reply a fixture wrote for this turn (mock-claude-scripted.mjs). The
+    // think time is snapshot-clean-turn's, for the reason said there. Stays alive between turns.
+    const scripted = scriptedReply(outputSessionId, message);
+    if (scripted) {
+      const sid = outputSessionId, asked = message, usage = { input_tokens: 20, output_tokens: 8 };
+      const emit = (line) => process.stdout.write(JSON.stringify(line) + '\n');
+      atStep(scripted.gate ? 'gate' : Number(process.env.MOCK_SNAPSHOT_TURN_DELAY_MS ?? 300), scripted.gate, 'done', () => {
+        const said = { type: 'assistant', message: { id: `msg_scripted_${++snapshotTurnSeq}_${process.pid}`, type: 'message', role: 'assistant', model: 'mock-model', content: [{ type: 'text', text: scripted.say }], stop_reason: 'end_turn', usage }, session_id: sid };
+        persistMockTurn(sid, asked, said, process.env.MOCK_CLAUDE_TRANSCRIPT_DIR, turnInputUuid);
+        emit(said);
+        emit({ type: 'result', subtype: 'success', is_error: false, duration_ms: 40, num_turns: 1, result: scripted.say, session_id: sid, total_cost_usd: nextSnapshotCost(0.001), usage });
+        emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'idle' });
+        armSnapshotNextTurn({ stayAlive: true });
+      });
       return;
     }
 

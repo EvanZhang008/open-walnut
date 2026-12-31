@@ -4,7 +4,7 @@
  * Walnut builds without running a whole CLI.
  */
 
-/** The status lines a fixture turn reports: done, with one plain line on where it stands. */
+/** The status lines a fixture turn reports: done, with one plain line on where it stands (MOCK_CLAUDE_STATUS_LINES: others, for the whole run). */
 export const MOCK_STATUS_LINES = 'FOR_USER_STATE: done\nFOR_USER_NOW: The fixture turn finished.';
 
 const SUMMARY_LINES = 'EXEC_SUMMARY: The fixture turn finished.\nUSER_REQUEST: Validate the session flow.\nCONTEXT: An isolated test session.\nPROGRESS: The turn finished.\nREFERENCES: unchanged\nWORK_LOG: append: Finished the fixture turn.\nTITLE: unchanged\nRECAP: The fixture turn finished.\nPHASE_SIGNAL: conversational(user-asked-question)\nSTATUS: succeeded\nWHAT_I_DID: Answered the fixture prompt.\nNEXT_STEPS: Continue the conversation.\nBLOCKERS: none\nUSER_INTENT: question-pending\nVERIFIED: not-applicable';
@@ -51,7 +51,7 @@ export function sideQuestionAnswer(q) {
   // every fixture turn reading "Waiting: its report on the turn that just ended" for the summary's
   // whole quiet window, which fails the browser specs' hand-back checks.
   const threads = rewordedThreadLines(q);
-  const status = q.includes('FOR_USER_STATE:') ? MOCK_STATUS_LINES + (threads ? `\n${threads}` : '') : '';
+  const status = q.includes('FOR_USER_STATE:') ? (process.env.MOCK_CLAUDE_STATUS_LINES || MOCK_STATUS_LINES) + (threads ? `\n${threads}` : '') : '';
   if (q.includes('PHASE_SIGNAL:') && q.includes('EXEC_SUMMARY:')) return (status ? `${status}\n` : '') + SUMMARY_LINES;
   if (status) return status;
   // Auto-title: "Side title: " + the first five words of the user's message line in the question
