@@ -492,13 +492,26 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   }, [root]);
   // Words came on it since he came to it: they are in sight before he answers what stood there, or reads all of it at once.
   // What he has had on his screen by the page's one record of it, or stands there now, he has seen: the press is his answer.
-  const newsFirst = () => {
-    if (elsewhere || !news1.some((x) => way === 'thread' || x.id === at)) return false;
+  const newsHere = !elsewhere && news1.some((x) => way === 'thread' || x.id === at);
+  const hadNews = () => {
     const l = landed.current, body = bodyRef.current;
-    if (l && body && !newsUnseen(body, l.newest)) { l.newest = newestOn(cur!.t); seen(); return false; }
+    if (!l || !body || newsUnseen(body, l.newest)) return false;
+    l.newest = newestOn(cur!.t); seen();
+    return true;
+  };
+  const newsFirst = () => {
+    if (!newsHere || hadNews()) return false;
     showFresh();
     return true;
   };
+  // Nor does the bar go on saying "1 new" of it: that goes as the one in the card's head does, by the same record.
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!newsHere || !body || hadNews()) return undefined;
+    const mo = new MutationObserver(() => { if (hadNews()) mo.disconnect(); });
+    mo.observe(body, { subtree: true, attributes: true, attributeFilter: [UNSEEN] });
+    return () => mo.disconnect();
+  });
   // The second of two quick presses was made for the card before: no key of the one that just came takes it. By the press, not by when the card came.
   const early = (e: { timeStamp: number }) => { const at = inputPressedAt(e); if (at - dealtAt.current < SETTLE_MS) return true; pressedAt.current = at; return false; };
   // One closed or handled elsewhere that he still writes on keeps its field, and nothing else of it takes a press.

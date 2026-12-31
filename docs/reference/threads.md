@@ -914,6 +914,8 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   reads by the day, as it says. `tests/web/not-on-screen.test.ts`, `tests/web/reads-several-guard.test.ts` (each place that reads several),
   `tests/e2e/browser/thread-not-on-screen.spec.ts`, `tests/e2e/browser/thread-pick-greys-seen.spec.ts`. In the Card view a press while
   words came on the card he is on goes by the record too (`newsUnseen`): it shows them, and counts once they have been on his screen.
+  "1 new on this" in its bar is of that same record, so it goes as the "1 new" in the card's head does, and words that come in his
+  sight are called new by neither.
   In the chat each act is of the one card he does it on: a card is known by its row's message id (`chat-thread-card-model.ts` `pressKey`),
   for two rows can carry one time. A click or a key there marks the task read, but not while a reply's card stands under his view that has
   not been on his screen (`unseenBelow`), so the message box goes on saying "New reply above, not read yet"; what stands behind the glass

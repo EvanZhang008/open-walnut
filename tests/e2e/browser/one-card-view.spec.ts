@@ -307,11 +307,13 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
 
     await go('The gate')
     await nodeSays(request, lead, gate, { state: 'answered', reply: 'The smith can come on Friday and look at it.' })
-    await expect(at(page, 'one-card-fresh')).toContainText('1 new on this')
+    // It stands in his sight as it comes: said in place, and as new by neither the head nor the bar.
+    await expect(thing(page).getByText('The smith can come on Friday')).toBeVisible()
     await expect(thing(page)).toContainText('Mend it')
+    await framesDrawn(page, 12)
+    await expect(at(page, 'one-card-fresh')).toHaveCount(0)
+    await expect(at(page, 'thread-light-news')).toHaveCount(0)
     await still(page, 'c-more', w)
-    await at(page, 'one-card-fresh').click()
-    await expect(thing(page)).toContainText('The smith can come on Friday')
 
     // One that goes out, and the page is loaded again before it went.
     const goesOut = async () => {
@@ -397,6 +399,29 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(at(page, 'one-card-did')).toContainText(/The ladder.*(Sent|Replied)/)
     await expect(page.locator(`[data-testid="one-card-list"][data-thing="${ladder}"]`)).toHaveCount(0)
     await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.title === 'The ladder')!.messages.map((m) => m.text)).toContain('Which step is it')
+  })
+
+  test('what came on the card and has been on his screen is new to him no more, in the bar as in the head', async ({ page, request }) => {
+    const lead = leads.get(w)!.id, bar = at(page, 'one-card-fresh'), head = at(page, 'thread-light-news')
+    const pump = await nodeOpens(request, lead, { title: 'The pump', text: `The pump stands still.\n\n${LONG}`, state: 'answered' })
+    await open(page, w, pump)
+    await at(page, 'org-threads-card-thread').click()
+    await expect(async () => { if (!(await thing(page).getByText('The pump', { exact: true }).count())) { await page.keyboard.press('ArrowRight'); await framesDrawn(page, 4) } expect(await thing(page).getByText('The pump', { exact: true }).count()).toBe(1) }).toPass()
+    await expect(thing(page)).toContainText('The pump stands still.')
+    await nodeSays(request, lead, pump, { state: 'answered', reply: 'The pump runs again.' })
+    await expect(bar).toContainText('1 new on this')
+    await expect(head).toContainText('1 new')
+    await still(page, 'w-new', w)
+    // Enter pages down to it, with no press on either key.
+    const it = thing(page).getByText('The pump runs again.')
+    await expect(async () => {
+      if (!(await it.count()) || !(await inPane(page, it))) { await page.keyboard.press('Enter'); await framesDrawn(page, 20) }
+      expect(await inPane(page, it)).toBe(true)
+    }).toPass()
+    await expect(head).toHaveCount(0)
+    await expect(bar).toHaveCount(0)
+    await still(page, 'w-had', w)
+    expect((await threadsOf(request, w)).find((t) => t.id === pump)!.state, 'and nothing was read by it').not.toBe('acknowledged')
   })
 
   test('he never picks what he does not see, a question beside another has its own Undo, and words he began are named when their card is gone', async ({ page, request }) => {
@@ -509,15 +534,16 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(at(page, 'one-card-over')).toHaveCount(0)
     await still(page, 'n-older-apart', w)
 
-    // An agent adds a line to the question he is on: it is still his to answer, and the line is seen first.
+    // An agent adds a line to the question he is on: it is still his to answer, and the line stands in his sight as it comes.
     await go('The hedge is two metres high.')
     const hedge = ((await (await request.get(`/api/v1/tasks/${l.id}/threads`)).json()) as { threads: Array<{ id: string; title: string }> }).threads.find((t) => t.title === HEDGE)!.id
     await nodeSays(request, l.id, hedge, { reply: 'A bird has its nest in it.' })
-    await expect(at(page, 'one-card-fresh')).toContainText('1 new on this')
+    await expect(thing(page).getByText('A bird has its nest in it.')).toBeVisible()
+    await expect.poll(() => inPane(page, thing(page).getByText('A bird has its nest in it.'))).toBe(true)
+    await framesDrawn(page, 12)
+    await expect(at(page, 'one-card-fresh')).toHaveCount(0)
     await expect(at(page, 'one-card-over')).toHaveCount(0)
     await still(page, 'o-line-added', w)
-    await at(page, 'one-card-fresh').click()
-    await expect(thing(page)).toContainText('A bird has its nest in it.')
 
     // Words he left: Discard is taken back by one press, and Open brings them where he can send them.
     await thing(page).locator('textarea:visible').last().click()
