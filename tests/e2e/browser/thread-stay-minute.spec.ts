@@ -34,6 +34,8 @@ const NOW = Date.now(), at = (min: number) => new Date(NOW - min * 60_000).toISO
 const WIDTHS = [1568, 390]
 /** The list of the walk that leaves what it pressed above the line he reads. */
 const ABOVE = WIDTHS.length
+/** The walk of the rings has a lead of its own: the one above acknowledges cards this one presses. */
+const RINGS = ABOVE + 1
 const CARDS = 14
 const hex = STAMP.slice(-4).replace(/[^0-9a-f]/g, '0')
 const id = (kind: string, run: number, n: number) => `${kind}-0a5c${hex}${run}${String(n).padStart(3, '0')}`
@@ -55,7 +57,7 @@ const more = (run: number) => {
 const threadsOf = (run: number) => Array.from({ length: CARDS }, (_, n) => {
   const min = 30 + n * 5, answer = { id: id('rp', run, n), name: 'A1', from: 'answer', kind: 'answer', placed: true, at: at(min), filedAt: at(min), text: `The ${BEDS[n]} was looked at twice this week, on Monday and again on Thursday after the rain. All of it is fine, and nothing else is needed before the weekend.` }
   return { id: id('th', run, n), title: `The ${BEDS[n]}`, titled: true, by: 'agent', tno: n + 1, createdAt: at(min + 60), updatedAt: at(min), latest: `The ${BEDS[n]} is fine`, state: 'answered',
-    messages: [{ id: id('tm', run, n), at: at(min + 30), text: `How is the ${BEDS[n]} doing?`, via: 'chat', readsNothing: true, req: 1, round: 'A', asks: run === ABOVE && n === LONG ? LONG_TITLE : `Look at the ${BEDS[n]}`, replies: [answer] }] }
+    messages: [{ id: id('tm', run, n), at: at(min + 30), text: `How is the ${BEDS[n]} doing?`, via: 'chat', readsNothing: true, req: 1, round: 'A', asks: run === RINGS && n === LONG ? LONG_TITLE : `Look at the ${BEDS[n]}`, replies: [answer] }] }
 })
 
 const made: string[] = [], leads: Array<{ lead: string; sid: string }> = []
@@ -67,7 +69,7 @@ test.beforeAll(async ({ request: api }) => {
   // A worker runs this again for its next test, after afterAll took the leads of the one before.
   made.length = 0; leads.length = 0
   release = await holdServerFlags(api, walnutHome, FLAGS)
-  for (const run of [...WIDTHS.keys(), ABOVE]) {
+  for (const run of [...WIDTHS.keys(), ABOVE, RINGS]) {
     const project = `Stay minute ${run} ${STAMP}`
     made.push((await send<{ task: { id: string } }>(api, 'post', '/api/tasks', { title: `Home ${run} ${STAMP}`, project, source: 'local' })).task.id)
     const lead = (await send<{ task: { id: string } }>(api, 'post', '/api/v1/org/contact', { to: project })).task.id
@@ -330,7 +332,7 @@ test('1568 wide: what he pressed leaves above the line he reads, wherever his po
 })
 
 test('the ring stands right after the word on the card without the lighter look, at every width', async ({ page }) => {
-  const { sid } = leads[ABOVE]!, flags = { ...FLAGS, threads_light_card: false }
+  const { sid } = leads[RINGS]!, flags = { ...FLAGS, threads_light_card: false }
   await page.setViewportSize({ width: 2504, height: 900 })
   await isolateUiPrefs(page)
   await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
@@ -339,9 +341,9 @@ test('the ring stands right after the word on the card without the lighter look,
   await loadHome(page)
   const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
   await expect(pane.getByTestId('org-thread').first()).toBeVisible({ timeout: 60_000 })
-  const id2 = id('th', ABOVE, THREE), many = pane.locator(`[data-testid="org-thread"][data-thread-id="${id2}"]`).first()
+  const id2 = id('th', RINGS, THREE), many = pane.locator(`[data-testid="org-thread"][data-thread-id="${id2}"]`).first()
   // The question has an Acknowledge too (close it with nothing chosen), so the card of one answer is named, not found by its key.
-  const single = pane.locator(`[data-testid="org-thread"][data-thread-id="${id('th', ABOVE, CARDS - 1)}"]`).first()
+  const single = pane.locator(`[data-testid="org-thread"][data-thread-id="${id('th', RINGS, CARDS - 1)}"]`).first()
   for (const card of [single, many]) {
     await looksThrough(card)
     await center(card)
@@ -349,7 +351,7 @@ test('the ring stands right after the word on the card without the lighter look,
     await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
   }
   // At the least width that keeps the long title on one line, his press moves nothing.
-  const long = pane.locator(`[data-testid="org-thread"][data-thread-id="${id('th', ABOVE, LONG)}"]`).first(), title = long.locator('.org-request-head').first()
+  const long = pane.locator(`[data-testid="org-thread"][data-thread-id="${id('th', RINGS, LONG)}"]`).first(), title = long.locator('.org-request-head').first()
   const lines = () => title.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); const at = Array.from(r.getClientRects()).filter((x) => x.width > 1).map((x) => x.bottom); return at.length ? 1 + Math.round((Math.max(...at) - Math.min(...at)) / 22) : 0 })
   let fits = 0
   for (let width = 1568; width >= 1000; width -= 12) {
