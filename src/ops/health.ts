@@ -173,7 +173,7 @@ defineOp({
   name: 'health_samples',
   title: 'Stored Apple Health samples of one type',
   description:
-    'The rows of ONE raw type, newest first: a catalog raw type or a generic type health_status lists. Each row: start, end, '
+    'The rows of ONE raw type, newest first: a catalog raw type or a generic type health_status lists. A row is in the window its END falls in. Each row: start, end, '
     + 'value (in `unit`, the one the phone pinned), code, source (app or device), device, tz and meta. `code` is HealthKit\'s raw '
     + 'value: a category type (c.) its HKCategoryValue (c.MenstrualFlow 1 unspecified, 2 light, 3 medium, 4 heavy, 5 none; '
     + 'symptoms such as c.Headache 0 unspecified, 1 not present, 2 mild, 3 moderate, 4 severe; events such as '

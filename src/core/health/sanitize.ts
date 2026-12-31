@@ -111,7 +111,7 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/
 const MIN_INSTANT = Date.UTC(2010, 0, 1)
 /** How far in the future a sample may end (clock skew between phone and Mac). */
 const FUTURE_SLACK_MS = 36 * 3600_000
-/** Longest single sample (a long workout or an in-bed span). */
+/** Longest single sample of a catalog type (a long workout or an in-bed span). */
 const MAX_SPAN_MS = 2 * 86_400_000
 
 function str(value: unknown, max: number): string | undefined {
@@ -240,6 +240,10 @@ function genericValue(value: unknown): number | undefined {
  * A generic raw sample: `value` and/or `code`, no per-type range. A zero-length
  * span is fine (most quantity samples are one instant). A characteristic's times
  * only say when the phone read it, so any pair inside the plausible window is kept.
+ *
+ * No longest span: some types are one sample a week or longer (Walking Steadiness, AFib burden) or run
+ * for months. A type whose every sample is dropped, for any reason, also comes again whole at each sync:
+ * the phone sends a type from the beginning while status lists nothing stored for it.
  */
 function cleanGenericSample(raw: unknown, type: string, batchTz: string, now: number): CleanSample | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -250,7 +254,7 @@ function cleanGenericSample(raw: unknown, type: string, batchTz: string, now: nu
   if (!uuid || start === undefined || end === undefined) return null
   if (isCharacteristic(type)) {
     if (end < start) [start, end] = [end, start]
-  } else if (end < start || end - start > MAX_SPAN_MS) return null
+  } else if (end < start) return null
   const tz = isValidTz(s.tz) ? s.tz : batchTz
   if (!tz) return null
   const hasValue = s.value !== undefined && s.value !== null

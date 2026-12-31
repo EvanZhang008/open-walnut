@@ -59,6 +59,13 @@ describe('health_status with generic types', () => {
     expect(st.categories).toContain('other')
   })
 
+  it('a type of one sample a week is stored and listed, so the phone does not send it from the beginning again', () => {
+    const week = { ...at('2030-01-08T00:00:00Z', { value: 0.5 }), start: '2030-01-01T00:00:00Z' }
+    const now = Date.parse('2030-01-09T00:00:00Z')
+    expect(ok(rawBatch('q.AppleWalkingSteadiness', [week], { unit: '%' }), now)).toMatchObject({ accepted: 1, inserted: 1 })
+    expect(healthStatus(now).types.find((t) => t.type === 'q.AppleWalkingSteadiness')?.lastSampleAt).toBeTruthy()
+  })
+
   it('a store with no generic data lists none', () => {
     ok(rawBatch('sleep', watchNight('2026-09-20', '2026-09-21')))
     expect(healthStatus(NOW).types.filter((t) => t.category === 'other')).toEqual([])

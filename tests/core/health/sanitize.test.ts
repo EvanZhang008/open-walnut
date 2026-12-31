@@ -152,9 +152,15 @@ describe('sanitizeHealthSync: generic types', () => {
     expect(accepted(sanitizeHealthSync(rawBatch('x.ABC7', [item({ code: 1 })]), NOW))).toBe(1)
   })
 
-  it('keeps the span checks, except for a characteristic, whose times only say when it was read', () => {
+  it('a generic type sets its own span: a weekly quantity and a months-long category are kept, a catalog type keeps its limit', () => {
+    const [start, week, end] = ['2020-01-01T00:00:00Z', '2020-01-08T00:00:00Z', '2020-10-01T00:00:00Z']
+    expect(sanitizeHealthSync(rawBatch('q.AppleWalkingSteadiness', [item({ value: 1, start, end: week })], { unit: '%' }), NOW)).toMatchObject({ ok: true, rejected: 0 })
+    expect(sanitizeHealthSync(rawBatch('c.Generic', [item({ code: 1, start, end })]), NOW)).toMatchObject({ ok: true, rejected: 0 })
+    expect(sanitizeHealthSync(rawBatch('sleep', [item({ code: 3, start, end: week })]), NOW)).toMatchObject({ ok: true, rejected: 1 })
+  })
+
+  it('an end before its start is dropped, except for a characteristic, whose times only say when it was read', () => {
     const long = item({ value: 1, start: '2026-09-17T08:00:00-04:00', end: '2026-09-21T08:00:00-04:00' })
-    expect(accepted(sanitizeHealthSync(rawBatch('q.Generic', [long], { unit: 'kg' }), NOW))).toBe(0)
     expect(accepted(sanitizeHealthSync(rawBatch('q.Generic', [item({ value: 1, end: '2026-09-21T07:00:00-04:00' })], { unit: 'kg' }), NOW))).toBe(0)
     const reversed = item({ code: 2, start: '2026-09-21T08:00:00-04:00', end: '2026-09-01T08:00:00-04:00' })
     const out = sanitizeHealthSync(rawBatch('x.BloodType', [reversed, { ...long, uuid: uuid('G'), value: undefined, code: 1 }]), NOW)
