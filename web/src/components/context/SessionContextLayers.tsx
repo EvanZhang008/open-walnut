@@ -41,7 +41,7 @@ let openSid: string | null = null;
 /**
  * The button of the menu whose row opened it, taken as it opens (the menu is still drawn then): the
  * focus goes back there wherever that menu sits, a host's header too (the Org page draws the
- * session's kebab in its own header, 2026-12-17 walk on the user's data: the focus was lost).
+ * session's kebab in its own header, so a lookup limited to the session's header would lose the focus).
  */
 let openFrom: HTMLElement | null = null;
 const listeners = new Set<() => void>();

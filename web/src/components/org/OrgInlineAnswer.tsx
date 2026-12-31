@@ -1,19 +1,18 @@
 /**
- * Answer one ask of the Org rail right in its row (2026-10-31, the user: "make the answer layout if
- * there are space so user can just click ... yes and noe, or single or multiple choice, or text
- * right, ideally prefer non text"). The form is the ask's own, never a guess (org-ask-form.ts): a
+ * Answer one ask of the Org rail right in its row. Where there is space, the controls are shown in
+ * place, and a click (yes / no, single or multiple choice) is preferred over typing because it is
+ * faster. The form is the ask's own, never a guess (org-ask-form.ts): a
  * live prompt shows its own controls (Allow / Deny, a question's options), a decision letter its
  * actions, a Board choice its options, a task's ask form its Yes / No, its choices (multi: check,
  * then Send) or a line; an ask with no shape a line that goes to that task's session. A choice can
  * also be answered in words, in the same box a thread card answers with, shown at once: no click opens
- * it (2026-11-20, the user: "Why the fuck i need to clcik reply ... Can it jsut show inbox and I can
- * tuype?"). It never takes the focus by itself: a page shows many of them. Every kind takes words (2026-11-19, the user: "这个能不能搞得像 thread
- * 一样……我想 reply 之类的"): a letter's reply answers it, a tool prompt's declines the step with
+ * it, so the user can type right away. It never takes the focus by itself: a page shows many of them.
+ * Every kind takes words, as a thread does: a letter's reply answers it, a tool prompt's declines the step with
  * them, and an approval's goes to its session while the approval still waits for Approve or Deny.
  *
  * The row answers the click, not the server: the row goes the moment the answer is sent, and a
- * failure brings it back with the reason (a busy server on the Mac held a 24 ms op for 5 s,
- * 2026-09-29). Its words and pictures wait in the box's own draft until the server took them: every
+ * failure brings it back with the reason (a busy server can hold even a short op for seconds).
+ * Its words and pictures wait in the box's own draft until the server took them: every
  * send resolves true or false to the composer, which keeps them on false.
  * Each box keeps its own draft (never the session's composer, nor the Board's), so words typed here
  * never show up in another box to be sent twice.

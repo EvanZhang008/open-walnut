@@ -13,9 +13,8 @@ import '@/styles/inline-answer.css';
 import '@/components/common/option-label.css';
 
 /**
- * A choice's buttons, the one rendering wherever a choice is answered (2026-11-20, the user: "it has
- * to be unified ... it can always give an option"): an ask's options, a letter's actions, a Board
- * choice, a thread's options. The recommended one first, marked "Recommended" (a CSS mark on
+ * A choice's buttons, the one rendering wherever a choice is answered, so every place offers the
+ * options the same way: an ask's options, a letter's actions, a Board choice, a thread's options. The recommended one first, marked "Recommended" (a CSS mark on
  * data-recommended, so the label stays the button's text); its line of detail beside the label in the
  * card (data-detail, ask-card.css) and whole on hover. Its click is
  * the answer. With threads_one_card off (core/org/one-card.ts) the buttons read as before it: in
@@ -37,7 +36,7 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   onChange?: (value: string) => void;
   /** The thread that other one is on, where it may leave this machine as the first did: it waits in the Card view too. */
   changeOut?: string;
-  /** The one he pressed that did not go: said on its row's outline, so no option moves, and in sight on a card greyed by his pick (2026-12-27: it stood hidden, in 18 px of its own). */
+  /** The one he pressed that did not go: said on its row's outline, so no option moves, and in sight on a card greyed by the pick (a line of its own could end up hidden there). */
   failed?: string | null;
   /** The question they answer, where it is not the card's own (AnswerCard): one whose answer leaves this machine waits there in the Card view, with an Undo (held-press.ts). */
   of?: { id: string; leavesHere?: true | undefined };

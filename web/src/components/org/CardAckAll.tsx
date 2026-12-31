@@ -1,13 +1,13 @@
 /**
- * The card's own button on a card drawn as boxes, beside each box's own Acknowledge (2026-12-08, his
- * yes to both): "Acknowledge n replies" (thread-card-ack.ts boxesAckAll, ackRepliesLabel), the card's
+ * The card's own button on a card drawn as boxes, beside each box's own Acknowledge:
+ * "Acknowledge n replies" (thread-card-ack.ts boxesAckAll, ackRepliesLabel), the card's
  * primary button in its actions row, where a card without boxes draws its Acknowledge. Its press is the
  * card's own (no box): one write reading every open box drawn with an Acknowledge, so a list greys the
  * card whole in place for the stay (useAckStay.tsx `whole`). Where it counts Requests it needs two still unread. The count follows the boxes he greyed one by
- * one, saying how many are still unread, and the key stays live while one is (2026-12-11 picture review:
- * one box of two greyed, it still read "Acknowledge 2 replies", off). With none left it is off, drawn in
+ * one, saying how many are still unread, and the key stays live while one is (with
+ * one box of two greyed, it must not read "Acknowledge 2 replies", off). With none left it is off, drawn in
  * its place in the family's off look (buttons.css), so the card and the rows below never move and no blank
- * is left where it was (2026-12-11: a 57 px gap above his greyed box, "why such a large gap?"). A reply written into one of its boxes is counted, its room kept
+ * is left where it was (an empty row above a greyed box reads as a layout fault). A reply written into one of its boxes is counted, its room kept
  * (card-live-words.tsx LiveRoom). Drawn by OrgThreads.tsx
  * ThreadCard and PoppedThreadCard.tsx (tests/web/card-ack-all-guard.test.ts).
  */
@@ -35,7 +35,7 @@ import { useUnopened } from './long-answer';
 /**
  * His "Acknowledge n replies" on a card that waits on his decision (threads_keys_below): one write of every message, as a press
  * on boxes and not on the card, so each greys in its place, the decision stays open, and one Undo gives them all back. An
- * answer goes by two names (its own, and its box's mark): a write for each had the server refuse the second as read already (2026-12-27).
+ * answer goes by two names (its own, and its box's mark): a write for each had the server refuse the second as read already.
  */
 export function ackEachBox(leave: Pick<CardLeave, 'patch'>, p: OrgThreadPatch): void {
   void leave.patch(p, p.ack_answers?.at(-1)?.id);
@@ -89,8 +89,8 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
     const read = each.filter((b) => had(b).length && !(left && !(of ?? leftOf)(b).length));
     return { n: new Set(read.map(runOf)).size, requests: read.every((b) => !!headOfBox(heads, b)?.n) };
   };
-  // One left has its own Acknowledge, and a second key for the same press is one too many (2026-12-25, the user: "I don't want
-  // extra things like this"). Where this key stood while he looked its room stays, so nothing beside it moves; drawn anew, not even that.
+  // One left has its own Acknowledge, and a second key for the same press is one too many: it
+  // adds a control and no new action. Where this key stood while he looked its room stays, so nothing beside it moves; drawn anew, not even that.
   const shown = useRef(false), spent = useRef(false);
   const several = !heads || keys({ left: true }).n >= ACK_ALL_MIN;
   if (heads && keys({ left: false }).n < ACK_ALL_MIN) return null;

@@ -22,8 +22,8 @@
  *               (draft-send-news.ts refusedInFront), the caret at the end of the box
  *
  * Only 'replace' throws typed words away. A session's composer never gets it
- * (tests/web/prefill-place.test.ts): 2026-12-25, a rewind's text and a code selection
- * each replaced a sentence he had half typed.
+ * (tests/web/prefill-place.test.ts): a rewind's text or a code selection must not
+ * replace a half-typed sentence.
  */
 import { refusedInFront } from '@/utils/draft-send-news';
 

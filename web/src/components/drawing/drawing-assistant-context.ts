@@ -46,10 +46,9 @@ const MAX_NAMED_IDS = 60;
 
 /**
  * "Make a diagram" and "Text to diagram" in the App page, as a message into this drawing's
- * assistant conversation: the same agent does them, and the person sees what it looked at and
- * changed (2026-11-16, the user: "for each diagram use one task session, and even for make diagram
- * route to there, so it is more visualized"). Elsewhere (the composer's sketch, a note's preview,
- * beside a session) the editor keeps its one-call diagram.
+ * assistant conversation: each drawing has one task session, and diagram requests go there too, so
+ * the same agent does them and the person sees what it looked at and changed. Elsewhere (the
+ * composer's sketch, a note's preview, beside a session) the editor keeps its one-call diagram.
  */
 export type DrawingAssistantAsk =
   | { kind: 'tidy'; selectedIds: string[] | null }

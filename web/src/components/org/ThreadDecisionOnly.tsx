@@ -67,7 +67,7 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
 } & DecisionOnly) {
   const stay = useAckStaysFor(live.id).stays.get(live.id);
   // What he chose on stands as it asked him then: a list draws a greyed card's newest words, and a chat card is one
-  // message, so a later one of its thread put its own words under the old question (2026-12-24).
+  // message, so a later one of its thread would put its own words under the old question.
   // Another option is still his pick by the thread as it is now (pick-change.ts).
   const pressed = stay?.whole && (stay.said || stay.gone) ? stay.row : null, t = useMemo(() => (pressed ? withRepicks(pressed, live) : live), [pressed, live]);
   const leave = useLeaveCard(state, t.id);
@@ -91,8 +91,8 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   // Greyed where it stands after his choice, as a card is (useAckStay.tsx).
   const greyed = !!stay?.whole;
   const chose = stay?.said ? stay.word : undefined, there = !!stay?.there;
-  // The card's words asked this, and the thread says it in words written since (thread_update): once, as it stands now
-  // (2026-12-23, his own data: a card of 1136 px, the one ask in both versions).
+  // The card's words asked this, and the thread says it in words written since (thread_update): said once, as it stands
+  // now, since both versions of the one ask would make the card needlessly tall.
   const drawn = kind === 'held' || kind === 'behind' ? heldWords?.detail : boxes.decision?.text;
   const says = !!asked && !!drawn?.trim() && !repeatsTitle(drawn, { title: t.title, question: t.heldAsk?.ask ?? t.ask })
     && sameAsk(t, asked.row);

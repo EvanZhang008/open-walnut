@@ -1,8 +1,8 @@
 /**
- * One Request of a thread: a box read from top to bottom in one column (experiment threads_request_response; 2026-12-24,
- * the user: "the request is the first line with its title, then its content, then the response"): its number and title, the line
- * that describes it, his words on grey, unchanged, and every message to him, by their time alone, each with its time and its status under it. Its
- * name stays in sight under the thread's while he scrolls it. One row at its end: Reply, one Acknowledge (it reads every
+ * One Request of a thread: a box read from top to bottom in one column (experiment threads_request_response),
+ * title first, then content, then responses: its number and title, the line
+ * that describes it, the user's words on grey, unchanged, and every message to the user, by their time alone, each with its time and its status under it. Its
+ * name stays in sight under the thread's while the box is scrolled. One row at its end: Reply, one Acknowledge (it reads every
  * message of the box he has not read, in one write, so one Undo gives them back) and its menu. What he is done with is one line in its place (request-folds.tsx).
  *
  * Which boxes it holds is request-runs.ts; each is still a box of the card, its words drawn by the boxes' own renderer
@@ -343,7 +343,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
     <LightAnswer key={x.key} t={t} each={x.each} leave={leave} now={now} b={x.b} p={x.p} request={id} to={filed(x.b) ? to : null} read={readAs(x)} lone={inRow(x) && mark ? { acks, id: mark.id, stay } : null} asks={!!askedIn(t, x.b, x.p)} live={x.own && !!x.b.live} follows={follows.has(x.key)}
       onShow={beside && x.b.messages.length > 0 ? () => onShow(hisOver(x.b, x.p.at)!, x.b) : null} snooze={all.length === 1 ? snooze : null}>{children}</LightAnswer>
   ) : undefined;
-  // The other look: what he is done with side by side is one line, whichever boxes it came in (2026-12-28, the user, over three such lines in a row: "this is unnecessary").
+  // The other look: handled items side by side are one line, whichever boxes they came in, so such lines do not pile up in a row.
   const [, turned] = useReducer((n: number) => n + 1, 0), isOpen = useLineOpen();
   const runs = light ? [] : handledRuns(placed.flatMap((g): Entry[] => ('node' in g ? [{ key: g.key, node: g.node }] : g.items.flatMap((x): Entry[] => ('m' in x ? (inTimeHere(g.b, x.m) ? [{ key: x.m.id, g, m: x.m }] : []) : x.pieces.map((y) => ({ key: y.key, g, x: y })))))), t.id, (e, line) => (e.m ? saidAway(e.m.id) : !!e.x && folded(e.x) && (isThrough(e.x) || isOpen(line))));
   const saidHere = (g: Seg, m: OrgThreadMessage): ReactNode => (sentAs(m) ? <SentHere key={m.id} s={sentAs(m)!} m={m} {...said} /> : <RequestAsked key={m.id} bubbles={[alones.get(m.id) ?? m]} heads={heads} shown={alones.has(m.id) ? heads.get(m.id)?.id : h.id} t={t} now={now} onShow={beside ? (y) => onShow(y, g.b) : null} />);
@@ -357,14 +357,14 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
     <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} data-opened={opened ? '' : undefined} {...doneOpen(!!doneHere)} data-done-in={doneIn ? '' : undefined} data-with-choices={inside?.length ? '' : undefined} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey && !light ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || asking || left.length || light ? {} : { ...stay.attrs })}>
       <AtPressRoot scope={ENTRY_ROWS}>
         <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined} data-open={fold ? '' : undefined} style={tall.current ? { minHeight: tall.current } : undefined}>
-          {/* What he chose stands marked in the decision below: said here too it took the name's line, and changed as he picked again (2026-12-27: at 390 one word a row). */}
+          {/* The chosen option stands marked in the decision below. Said here too, it would take the name's line (at a width of 390, one word a row) and change with every new pick. */}
           {light ? <LightTitle h={h} name={<Name h={h} his={hisOwn} />} earlier={earlier.key} fold={fold && <FoldName open opened={opened} turn={fold} h={h} his={hisOwn} says={null} />} />
             : fold
             ? <FoldName open opened={opened} turn={fold} h={h} his={hisOwn} says={withoutPick(says)} />
             : <><h4 className="org-request-head"><Name h={h} his={hisOwn} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : says}</span></>}
         </div>
         {!light && h.about && <div className="org-thread-tldr org-request-about" data-testid="org-request-about">{h.about}</div>}
-        {/* On the lighter card each answer is grey or not by its own status, and its Request's name and his words never are: a box's mark is of one of its answers alone (2026-12-28: one he had not read went grey as he replied to another). */}
+        {/* On the lighter card each answer is grey or not by its own status, and its Request's name and the user's words never are: a box's mark is of one of its answers alone, so a reply to one answer must not grey another that is still unread. */}
         <StandReadyContext.Provider value={reply.standReady}>{light ? placed.map((g) => ('node' in g ? <ol key={g.key} className="org-request-decision" data-follows={follows.has(g.key) ? '' : undefined}>{g.node}</ol> : empty(g) || !g.items.some(inSight) ? null
           : part(g, g.key, g.items.map((x) => ('m' in x ? (shows.has(x.m.id) && inTimeHere(g.b, x.m) ? saidHere(g, x.m) : null) : inSight(x) ? answersHere(g, x.pieces.filter((y) => shows.has(y.key)), x.pieces[0]!.key) : null)))))
           : runs.flatMap(({ line: at, of }) => (at ? [<div key={at} className="org-request-asked"><HandledRun id={at} t={t} of={of} onTurn={turned} holds={(x) => !!under(x)}>{flat}</HandledRun></div>] : flat(of)))}</StandReadyContext.Provider>
@@ -432,10 +432,10 @@ const itemAt = (x: Item): string => { const p = 'm' in x ? null : x.pieces[0]!.p
 interface Seg { key: string; b: Box; earlier: boolean; last: boolean; items: Item[] }
 
 /**
- * A Request is one conversation, his words and the answers by their time alone (2026-12-24, the user: "I ask 1, 2, 3, answer
- * 1, 2, ask 4, answer 3: they are just sorted by time"), never an answer under the words it is for. Nothing
- * stands out of its time (2026-12-29, of a decision asked before his words); what is still being written stands last. In runs of one box, whose part each stays. Under words nothing answered
- * there is no row (whether one waits is said beside its time, RequestAsked), only where the answer is when it is elsewhere on the card (`placed`; 2026-12-26: 12 of his said "No reply of its own"). Pure.
+ * A Request is one conversation, the user's words and the answers by their time alone (an answer to an earlier question
+ * can stand after a later question), never an answer under the words it is for. Nothing
+ * stands out of its time, a decision asked before the user's words included; what is still being written stands last. In runs of one box, whose part each stays. Under words nothing answered
+ * there is no row (whether one waits is said beside its time, RequestAsked), only where the answer is when it is elsewhere on the card (`placed`), so empty notes do not repeat. Pure.
  */
 function inTime(run: ReadonlyArray<{ b: Box; earlier: boolean }>, parts: ReadonlyArray<readonly Piece[]>, placed: (b: Box) => string | undefined, asks: readonly string[] = []): Seg[] {
   const said = (x: Piece): boolean => !!x.p.text?.trim() || !!x.p.live;
@@ -643,7 +643,7 @@ const isThrough = (x: Piece): boolean => x.each.status === 'acknowledged' || !!x
 /**
  * Those he was through with when the card first drew them, in a Request that stands whole for something else (`holds`): a press of his folds
  * none under his eyes. Known by the message itself: the next answer moves its place in the card, and it is no new one for that
- * (2026-12-25: what he had just acknowledged folded, its Undo gone, the moment another answer came). One he did nothing on, or a
+ * (known by place, a message just acknowledged would fold and lose its Undo as soon as another answer came). One with no action on it, or a
  * decision he answered, that comes while he looks stands whole till the card is drawn anew: it is news to him, or his own answer in front of him. In the
  * next drawing (drawn-open.ts: his Clear all, or back from out of his sight) every one he is done with is in a line, his press of this visit on it or not.
  * `owes`: his answer to it waits for a reply. With a place of its own (`place`) that alone stays out of the line, till the next drawing at least; with none, both stand whole.

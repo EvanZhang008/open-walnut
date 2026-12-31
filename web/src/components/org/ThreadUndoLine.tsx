@@ -1,7 +1,7 @@
 /**
- * What an agent or Walnut did to a thread, on its card, with who did it and one Undo (2026-12-24, the
- * user, paraphrased: merging and moving is done by the AI only, and can be undone). One quiet line
- * under the title in the parent line's look: "Fence" merged in by Garden VP · Undo. The newest change
+ * What an agent or Walnut did to a thread, on its card, with who did it and one Undo. Only the AI merges
+ * and moves threads, so each such change must be easy to see and to take back. One quiet line
+ * under the title in the parent line's look: Split out of "Fence" by Garden agent · Undo. The newest change
  * alone is named; taken back, the next one follows on the same line with its own Undo. What there is to take
  * back is the server's word (`undoable`, core/org/thread-undoable.ts), and the press is the one write a
  * person has on where threads and their messages are (useOrgThreads.ts takeBack;
@@ -12,8 +12,8 @@
  * Where a thread hangs is said by the parent line, with this same Undo (ThreadParentLine.tsx), and a
  * merged thread's own row says it on its one line.
  *
- * The page stays still: the line he pressed stays where it is and says what the thread is now, until
- * the card is drawn anew, in the height it had at his press, so nothing under it moves. A split taken back leaves no thread of its own, so its card goes and its
+ * The page stays still: the pressed line stays where it is and says what the thread is now, until
+ * the card is drawn anew, in the height it had at the press, so nothing under it moves. A split taken back leaves no thread of its own, so its card goes and its
  * words are on the card they came from. A refusal is one sentence on the same line.
  */
 import { useRef, useState, useSyncExternalStore } from 'react';
@@ -45,12 +45,12 @@ export function changeWords(c: UndoableChange): { did: string; undone: string } 
     case 'split': return { did: `Split out of ${name}`, undone: `Back in ${name}` };
     case 'take': return { did: `${many ? `${c.count} messages` : '1 message'} moved here from ${name}`, undone: `${many ? 'Those messages are' : 'That message is'} back in ${name}` };
     case 'move': return { did: `Moved here from ${c.title}`, undone: `Back on ${c.title}` };
-    case 'group': return { did: 'grouped', undone: `No longer under ${name}` }; // empty-state-ok: what his Undo did
+    case 'group': return { did: 'grouped', undone: `No longer under ${name}` }; // empty-state-ok: what the Undo did
     case 'out': return { did: `Taken out from under ${name}`, undone: `Back under ${name}` };
   }
 }
 
-/** His press on one change's Undo: the change as pressed, held until the card is drawn anew once it went. */
+/** The press on one change's Undo: the change as pressed, held until the card is drawn anew once it went. */
 export function useTakeBack(t: Pick<OrgThread, 'id' | 'owner'>, state: OrgThreadsState | undefined) {
   const [held, setHeld] = useState<{ c: UndoableChange; done: boolean; height?: number } | null>(null);
   const line = useRef<HTMLParagraphElement>(null);
@@ -88,7 +88,7 @@ export function ChangeBy({ by }: { by: string }) {
 export function ThreadUndoLine({ t, state, parent = false }: { t: OrgThread; state: OrgThreadsState | undefined; /** The card has a parent line (ThreadParentLine.tsx). */ parent?: boolean }) {
   const { held, press, line } = useTakeBack(t, state);
   const undone = held?.done ? held.c : undefined;
-  // The one he took back is on the list still until its read is in: never offered twice.
+  // The one taken back is on the list still until its read is in: never offered twice.
   const left = undone ? { ...t, undoable: t.undoable?.filter((x) => x.kind !== undone.kind || x.at !== undone.at || x.thread !== undone.thread) } : t;
   const c = held && !held.done ? held.c : t.closed ? undefined : changeOnLine(left, parent);
   if (!state || (!c && !undone)) return null;

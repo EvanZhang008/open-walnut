@@ -1,8 +1,8 @@
 /**
  * The result an island offered the AI, shown under it, sent only by the user's press.
  *
- * The user's two rules (2026-10-27): they can see exactly what is sent, and nothing
- * goes out on their behalf. So this card lives OUTSIDE the frame (a page cannot draw
+ * Two rules: the user can see exactly what is sent, and nothing goes out without
+ * their press. So this card lives OUTSIDE the frame (a page cannot draw
  * or press it), shows the whole text that will be sent, character for character, and
  * the one way it reaches the session is the Send button. Sent is remembered with the
  * island (island-store.ts), so a reload does not offer the same result again.

@@ -2,10 +2,9 @@
  * The name of the page on screen, the one the phone's top bar shows (standard "Page heads": on a
  * phone the bar names the page and the page does not name itself again).
  *
- * 2026-11-26, the UI audit at 390 px on the user's data: the bar read the page's name on Home,
- * Notes, Mail, Calendar, Routines and Settings, but "Walnut" on Org, Memory, Agents and Commands
- * (pages the router draws that are not apps), while those pages and Apps wrote their name again
- * under it. tests/web/page-head-guard.test.ts fails on a routed page with no name here.
+ * Pages the router draws that are not apps (Org, Memory, Agents, Commands) have no app title to
+ * read, so they need a name here: without one the bar falls back to "Walnut" and does not say
+ * which page is open. tests/web/page-head-guard.test.ts fails on a routed page with no name here.
  */
 import { matchPath, matchRoutes } from 'react-router-dom';
 import type { RegisteredApp } from '@/apps/registry';

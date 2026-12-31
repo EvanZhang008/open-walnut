@@ -8,8 +8,8 @@
  * The master names the group with aria-controls (`masterProps(id)`), so a check can find each
  * pair on the page: tests/e2e/browser/choice-controls-dependent.spec.ts.
  *
- * 2026-11-21 Settings review on the user's data: the Inbox Triage switch was off while its rule
- * switches were still bright blue; a Sessions switch was off with live-looking boxes under it.
+ * Without the group, a master switch that is off can sit above bright blue rule switches or
+ * live-looking boxes, which reads as if they still had an effect.
  */
 import { createContext, useContext, type ReactNode } from 'react'
 import '@/styles/choice-controls.css'

@@ -3,10 +3,10 @@
  * ThreadOrganizeKey.tsx): one row per action of the server's registry, in its order. A row is TWO
  * controls, each its own stop for Tab and the arrow keys and each with its own name: the action
  * (its name, whom a press would ask now) and "View prompt", a quiet icon key at the row's end. Under
- * the rows "Run all four…", then "Merges" while the node has a merge to undo. A plain menu, one line a row (2026-12-23, his words on the menu with a two-line description
- * and a blue link in every row: "UI so ugly avoid this"): a row's one line of description is its
- * hover title and is still read with its name, and the one thing no action here does is said with
- * the menu's name, neither is drawn.
+ * the rows "Run all four…", then "Merges" while the node has a merge to undo. A plain menu, one line a row, because a
+ * two-line description and a blue link in every row would crowd it: a row's one line of description
+ * is its hover title and is still read with its name, and the one thing no action here does is said
+ * with the menu's name, neither is drawn.
  *
  * It reads the actions and the preview when it opens: "Loading…" until both are in, and a failure
  * in plain words with Retry, never an empty menu. The node's merges are read beside them and never

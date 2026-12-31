@@ -1,10 +1,10 @@
 /**
- * An option he presses takes with it the words he typed for that decision (2026-12-23: he picked an
- * option with a condition typed under it, only the option went, and the work began on the wrong terms).
+ * An option the user presses takes with it the words typed for that decision: sent without them, a
+ * condition typed under the option is lost and the work begins on the wrong terms.
  *
  * One rule for every place an ask is answered (a thread's own options, a held ask, a letter, a Board
  * choice; in a card's one field, a decision's Reply, a popped card's field, an inbox row): the press
- * sends the FIELD, with the option as what it sends. So his words, pictures and dictation leave by the
+ * sends the FIELD, with the option as what it sends. So the words, pictures and dictation leave by the
  * one way they always leave a composer: the draft is settled, an upload is waited for, and a failed
  * send puts them back. With no words for this decision anywhere, the option goes alone.
  *
@@ -20,7 +20,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 
 /**
  * Sends words from a field: true once taken, false keeps them (and their pictures) in it. `draft`: the
- * field's draft, whose record says what he had before him (words-begun.ts).
+ * field's draft, whose record says what was on screen when the words were begun (words-begun.ts).
  */
 export type WordsSend = (text: string, images?: ImageAttachment[], draft?: string) => Promise<boolean>;
 
@@ -28,7 +28,7 @@ interface Field { holds: () => boolean; press: () => boolean; typedAt: () => num
 
 export interface AnswerFields {
   fields: Set<Field>;
-  /** The option he pressed, while the field it goes with sends: taken by that send, or dropped when he sends or types himself. */
+  /** The pressed option, while the field it goes with sends: taken by that send, or dropped when the user sends or types directly. */
   option: WordsSend | null;
 }
 
@@ -43,7 +43,7 @@ export function useAnswerFields(own = false): AnswerFields {
   return own ? mine : around ?? mine;
 }
 
-/** A decision's words send, which carries the option he pressed when one was. */
+/** A decision's words send, which carries the pressed option when there is one. */
 export const withOption = (at: AnswerFields | null, send: WordsSend): WordsSend => (text, images, draft) => {
   const option = at?.option;
   if (!at || !option) return send(text, images, draft);
@@ -51,7 +51,7 @@ export const withOption = (at: AnswerFields | null, send: WordsSend): WordsSend 
   return option(text, images);
 };
 
-/** He pressed an option: it goes with the words he typed for this decision (the field he typed in last), else alone. */
+/** An option was pressed: it goes with the words typed for this decision (the field typed in last), else alone. */
 export function pressOption(at: AnswerFields | null, answer: WordsSend): void {
   const field = at && [...at.fields].filter((f) => f.holds()).sort((a, b) => b.typedAt() - a.typedAt())[0];
   if (!field) { void answer(''); return; }
@@ -59,7 +59,7 @@ export function pressOption(at: AnswerFields | null, answer: WordsSend): void {
   if (!field.press()) at.option = null;
 }
 
-/** A composer's side: registered while its words answer the decision (`answers`, read at the press). Returns what its box does as he types or sends himself. */
+/** A composer's side: registered while its words answer the decision (`answers`, read at the press). Returns what its box does when the user types or sends directly. */
 export function useAnswerField(box: RefObject<HTMLElement | null>, sendTestId: string, answers: (() => boolean) | undefined): { typed: () => void; sends: () => void } {
   const at = useContext(AnswerFieldsContext);
   const asks = useRef(answers);
@@ -73,7 +73,7 @@ export function useAnswerField(box: RefObject<HTMLElement | null>, sendTestId: s
     const field: Field = {
       // Its send key is on whenever there is something to send (words, a picture, a dictation still coming in).
       holds: () => !!asks.current?.() && (!!textarea()?.value.trim() || key()?.disabled === false),
-      // Something in it cannot go (an upload that failed, said on it): nothing goes, and he is taken to it.
+      // Something in it cannot go (an upload that failed, said on it): nothing goes, and the user is taken to it.
       press: () => {
         const k = key(), to = textarea();
         if (k && !k.disabled) { k.click(); return true; }

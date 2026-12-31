@@ -188,16 +188,16 @@ const HIS_CHOICE: readonly string[] = [DECISION_BOX];
 
 /**
  * ConversationWord in its message's last row (threads_keys_below): while a stay is on card `id` its room never gets smaller,
- * whatever it says now or with no word left, so the time beside it stands: the word it said at his press, or a longer one a press
- * since put there (2026-12-26: he put a decision aside, then answered it, and the time went 81 px left as the server took the
- * Snooze's end away).
+ * whatever it says now or with no word left, so the time beside it stands: the word it said at the press, or a longer one a later
+ * press put there. Answering a snoozed decision makes the server drop the Snooze's end, and the shorter word would otherwise
+ * move the time to the left.
  */
-export function ConversationWordKept({ id, s, now, brief, choice, after = STATUS_LOOK.acknowledged.word }: { id: string; s: BoxStatus | null; now: number; /** It is the card's decision: once greyed, the time his choice has left stands after its word (stay-ring.tsx). */ choice?: boolean; /** As boxWord. */ brief?: boolean; /** The longest word his press leaves in its place. */ after?: string }) {
+export function ConversationWordKept({ id, s, now, brief, choice, after = STATUS_LOOK.acknowledged.word }: { id: string; s: BoxStatus | null; now: number; /** It is the card's decision: once greyed, the time the choice has left stands after its word (stay-ring.tsx). */ choice?: boolean; /** As boxWord. */ brief?: boolean; /** The longest word a press leaves in its place. */ after?: string }) {
   const first = useStayHeld(id, s), stays = useAckStaysOf((m) => !!id && m.stays.has(id));
   const said = s && { s, word: wordRoom(s, now, after, brief) }, [most, setMost] = useState(said);
   const room = stays && most && most.word.length >= (said?.word.length ?? 0) ? most : said;
   if (most?.word !== room?.word) setMost(() => room);
-  // While the stay holds that room the option he picked is said beside it, by his answer's own label: the word here never grows.
+  // While the stay holds that room the picked option is said beside it, by the answer's own label: the word here never grows.
   if (s) return <ConversationWord {...s} {...(s.ended && first !== s ? { ended: { how: s.ended.how } } : {})} now={now} {...(brief ? { brief } : {})} room={room!.word} {...(choice ? { ring: <StayRing threadId={id} names={HIS_CHOICE} row /> } : {})} />;
   return room && <WordRoom s={room.s} word={room.word} />;
 }

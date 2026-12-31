@@ -1,6 +1,6 @@
 /**
- * A thread's card shows its reply as it is written (experiment threads_card_stream; 2026-12-04, the
- * user: "the chat streams, but a thread's card has to wait until the whole reply has ended"). A
+ * A thread's card shows its reply as it is written (experiment threads_card_stream), so the card
+ * keeps pace with the chat, which streams, and does not wait for the whole reply to end. A
  * session opens each thread's words with an opening line (src/lib/card-tag.ts CARD_OPEN_FORM); the
  * words from it to the thread's own line are that card (src/lib/card-pairs.ts), across the turn's
  * messages (src/lib/card-turn.ts).
@@ -10,7 +10,7 @@
  *         |  seeded from the server's snapshot (a reload) shows without a new delta
  *         v
  *   getStreamState(sid): the live turn's main-lane text blocks, oldest first, without the ones
- *         |  he never reads (stream/render-filter.ts neverReadBlocks, the chat's own rule)
+ *         |  the chat never shows (stream/render-filter.ts neverReadBlocks, the chat's own rule)
  *         v
  *   cardStreamParts (src/lib/card-stream.ts, the server's own pair rule)
  *         v
@@ -19,7 +19,7 @@
  *   ThreadsOnlyView, TopThread, and OrgTaskRail, the Org page's side bar, while the node's chat
  *   is shown beside its Threads (tests/web/card-stream-surfaces-ratchet.test.ts lists them).
  *   Each reader subscribes to its own slice
- *   (useSyncExternalStore; 2026-12-05 review, S4): a card to whether its thread is live
+ *   (useSyncExternalStore): a card to whether its thread is live
  *   (useLiveFor), the live entry to its words (useLiveWords), the list to which threads are
  *   (useLiftedLive). A delta redraws the live entry only, never a sibling card or the list.
  *

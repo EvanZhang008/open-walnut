@@ -82,7 +82,7 @@ export const ICON_CHEVRON_LEFT = <svg width="12" height="12" viewBox="0 0 16 16"
 export const ICON_CHEVRON_RIGHT = <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 3 10.5 8 6 13"/></svg>;
 /** Small down chevron (filter chips, menus); same box and stroke as ICON_CHEVRON_RIGHT. */
 export const ICON_CHEVRON_DOWN = <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 8 10.5 13 6"/></svg>;
-/** A worker leaves its leader's folded tree for a row of its own (WorkerFoldTree.tsx; the user picked design 7, 2026-11-11). */
+/** A worker leaves its leader's folded tree for a row of its own (WorkerFoldTree.tsx). */
 export const ICON_FOLD_TAKE_OUT = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M8 12.5V3.5"/><polyline points="4.5 7 8 3.5 11.5 7"/><path d="M3 13.5h10"/></svg>;
 /** Its pair: the row goes back into the leader's tree. */
 export const ICON_FOLD_PUT_BACK = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M8 3.5v9"/><polyline points="4.5 9 8 12.5 11.5 9"/><path d="M3 2.5h10"/></svg>;
@@ -127,8 +127,8 @@ export const ICON_NEW_TAB = <svg width="14" height="14" viewBox="0 0 16 16" fill
 export const ICON_HISTORY = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 8a6 6 0 1 0 1.8-4.3"/><polyline points="2 2 2 4.5 4.5 4.5"/><path d="M8 5v3.2l2.2 1.4"/></svg>;
 /** Three boxes joined as a tree: the org chart (the CEO over the VPs). */
 export const ICON_ORG_CHART = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><rect x="5.5" y="1.5" width="5" height="4" rx="1"/><rect x="1.5" y="10.5" width="5" height="4" rx="1"/><rect x="9.5" y="10.5" width="5" height="4" rx="1"/><path d="M8 5.5v2.5M4 10.5V8h8v2.5"/></svg>;
-/** Three dots, lying: the key that opens a menu. The one drawing of a key's dots, and they never stand upright
- *  (the user's pick, 2026-12-09; tests/web/kebab-icon-guard.test.ts). */
+/** Three dots, lying: the key that opens a menu. The one drawing of a key's dots, and they never stand upright,
+ *  so every menu key looks the same (guarded by tests/web/kebab-icon-guard.test.ts). */
 export const ICON_MORE = <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="12.5" cy="8" r="1.25"/></svg>;
 /** Arrow into a tray: download. */
 export const ICON_DOWNLOAD = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M8 2v8.5M4.5 7L8 10.5 11.5 7"/><path d="M2.5 13.5h11"/></svg>;

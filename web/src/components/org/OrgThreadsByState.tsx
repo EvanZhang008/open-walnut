@@ -2,17 +2,17 @@
  * A node's Threads in their groups (core/org/thread-groups.ts), wherever the list is drawn: which
  * places group, and under which switches, is one rule (thread-list-place.ts). Needs you comes first and is always open (what he decides and what he reads, one head: thread-groups.ts headOf); Working,
  * Waiting / Snoozed, Acknowledged, Closed and Archived follow, each folded to one line with its
- * count until he opens it (FOLDED_GROUPS). No row of chips by state (2026-11-21, the user: "the default is
- * the view you need: Needs you first, then Done, and the rest auto collapsed"; a filter row whose
- * default was All showed every group's cards). The chips by where a thread came from, above these
+ * count until the user opens it (FOLDED_GROUPS). No row of chips by state: the default view already
+ * puts Needs you first, then Done, with the rest folded, while a filter row whose default is All
+ * would show every group's cards. The chips by where a thread came from, above these
  * groups once a task below has a thread here, are another filter (ThreadOriginFilter.tsx). What he opens is plain state of the view, never
  * remembered: leaving the view and coming back shows every fold folded again (`opened`, kept by
  * OrgThreads so a thread line or Show can open a fold). A group with no card draws nothing. Each
  * thread is drawn by the same card every Threads surface uses (OrgThreads ThreadItem), passed in.
  *
- * The folded groups come after Done in the list and scroll with it: they show only once he scrolls
- * down to them (2026-11-23, the user: "只有我当 scroll 到下面的时候，它才会显示 ... 它其实没有那么
- * 重要"; they had been pinned along the pane's bottom since 2026-11-22).
+ * The folded groups come after Done in the list and scroll with it, never pinned along the pane's
+ * bottom: they matter less than the groups above, so they show only once the list is scrolled down
+ * to them.
  *
  * A card that leaves a group on screen leaves a line in its place for a few seconds (thread-moves.ts).
  *
@@ -183,13 +183,13 @@ export function OrgThreadsByState({ emptyLine, groups, relatives, needs, shown, 
   watching?: ReactNode;
   /**
    * Pending triage (ThreadTriageGroup), drawn after the groups for him and before the folded ones,
-   * In progress first (2026-12-03, the user: "should be after the need before inprogress"). With no
+   * In progress first: it ranks below what needs the user and above work already under way. With no
    * card in any group it stands alone under Watching, never with the empty line.
    */
   triage?: ReactNode;
   /** A move whose card stays in its place, greyed, saying where it went (leave-motion-stay.ts staysForMove): no line of its own then. */
   movesStay?: ((m: ThreadMove) => boolean) | undefined;
-  /** What a one-card line says happened (thread-went.ts wentOf: "Snoozed until 4 PM"); none: "Moved to". A card his own stay let go has no line (b46159a8a1). */
+  /** What a one-card line says happened (thread-went.ts wentOf: "Snoozed until 4 PM"); none: "Moved to". A card its own stay let go has no line. */
   movesSaid?: ((m: ThreadMove) => MoveSaid | null) | undefined;
   /** The Tree (thread-cards-tree.tsx): a family stands in one group, so a sub-thread that changes its group takes its relatives with it, and none of them leaves a "Moved to" line. */
   noMoveLines?: boolean;

@@ -1,13 +1,13 @@
 /**
- * He picks on one card, and every other card that asks the same decision ends with it (src/core/org/answered-there.ts). His pick is
- * his answer on those too, so a card he sees there keeps what a press on itself would give it (ack-stay.ts stayChose): its decision
- * stands greyed at its height with his pick marked, and nothing under it moves, till his Clear. With no stay it was drawn anew under
- * his eyes (2026-12-27: it grew by the line that says where he answered and lost its field, or left for a folded group, and what
- * was under it moved by 57 to 549 px). Drawn anew, the card says where he answered.
+ * A pick on one card ends every other card that asks the same decision (src/core/org/answered-there.ts). The pick is the answer
+ * on those too, so a visible card there keeps what a press on itself would give it (ack-stay.ts stayChose): its decision stands
+ * greyed at its height with the pick marked, and nothing under it moves, till Clear is pressed. Without a stay the card would be
+ * redrawn while in view: it would gain the line that says where the answer was given and lose its field, or leave for a folded
+ * group, and the content under it would shift. Once redrawn, the card says where the answer was given.
  *
- * With words on it he has not read, its decision box alone greys and those stay his to read. A card that asks him a second question
- * too is held the same way: what he answered is greyed where it stands, the other goes on asking there (2026-12-27: only a card
- * that asked nothing any more was held, so such a one grew by 197 px at his pick, 230 on a phone). Pure but for the clock.
+ * On a card with unread words, the decision box alone greys and the words stay unread. A card that asks a second question too is
+ * held the same way: the answered one is greyed where it stands, the other goes on asking there. Holding only cards with no open
+ * question left would let such a card change height at the pick. Pure but for the clock.
  */
 import type { OrgThread } from '@/api/org-threads';
 import { snoozedNow } from '@open-walnut/thread-view';

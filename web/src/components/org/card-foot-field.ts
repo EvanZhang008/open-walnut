@@ -1,13 +1,13 @@
 /**
- * Whether a card draws its own field at its end (thread-card-field.tsx, PoppedThreadCard.tsx). A card that waits on his
- * decision has none: his own answer is the last of the decision's options, in its box (since 2026-12-26;
- * before that the two fields were two ways to do one thing). None while the decision he
- * answered stands on the card either, so nothing under his press moves: its Reply takes more words.
+ * Whether a card draws its own field at its end (thread-card-field.tsx, PoppedThreadCard.tsx). A card that waits on a
+ * decision has none: a free-text answer is the last of the decision's options, in its box, and a second field
+ * would be another way to do the same thing. None while an answered decision
+ * stands on the card either, so nothing under the pointer moves: its Reply takes more words.
  *
- * It stays drawn beside a question that came while he used it: words in it, his caret, or a send of it still on its way. One
- * the server had taken by then is no use of it (2026-12-26: he sent, the agent answered with a question, and two fields stood there).
+ * It stays drawn beside a question that comes while it is in use: words in it, the caret, or a send of it still on its way. A send
+ * the server has already taken does not count as use: an agent's question in answer to it would otherwise leave two fields on the card.
  *
- * Nor has a card whose last Request has the field that says the same (open-reply.tsx), for the newest message: the two stood one under
+ * Nor has a card whose last Request has the field that says the same (open-reply.tsx), for the newest message: the two would stand one under
  * the other. Words kept in the card's own field are in sight there till they are sent.
  */
 import { useContext, useRef, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
@@ -24,7 +24,7 @@ import { cardDraftKey } from './thread-box-draft';
 import { decidedStands } from './thread-decided';
 import { ThreadCardId } from './useLeaveCard';
 
-/** Whether the decision he answered stands on the card: greyed by his answer, or its picture once the thread is past it. */
+/** Whether an answered decision stands on the card: greyed by the answer, or its picture once the thread is past it. */
 export function useAnsweredStands(threadId: string): boolean {
   const stays = useAckStaysList(), card = useContext(ThreadCardId);
   const stay = useAckStaysOf((m) => { const s = m.stays.get(threadId); return !s ? null : answersDecision(s) && !s.gone ? 'answered' : 'held'; });
@@ -34,11 +34,11 @@ export function useAnsweredStands(threadId: string): boolean {
 /** The Reply at the card's end (`atEnd`: its box) is for the message the card's own field answers: the newest that takes words, or, with none, the card's last. Pure. */
 export const saysSame = (atEnd: string | null, open: CardBoxes<OrgThreadMessage>['open']): boolean => atEnd !== null && (replyBoxOf({ open })?.key ?? atEnd) === atEnd;
 
-/** `asked`: what the card asks him now, null: nothing. `sent`: what he sent that stands on it (card-field-slot.ts). `twice`: saysSame. */
+/** `asked`: what the card asks now, null: nothing. `sent`: the sent messages that stand on it (card-field-slot.ts). `twice`: saysSame. */
 export function useFootField(threadId: string, sent: readonly SentInPlace[], asked: OpenDecision | null, twice = false): boolean {
   const away = useAnsweredStands(threadId) || !!asked;
   const uses = () => cardFieldHolds(threadId, asked) || sent.some((s) => (s.from === 'foot' || s.from === 'line') && s.state === 'waiting') || document.activeElement?.getAttribute('data-draft-key') === cardDraftKey(threadId);
-  // Read once, as the decision comes: nothing he does after that takes the field from under him, or brings it.
+  // Read once, as the decision comes: no later action removes the field while it is in use, or brings it.
   const keeps = useRef<boolean | null>(null);
   if (!away) keeps.current = null;
   else if (keeps.current === null) keeps.current = uses();

@@ -1,9 +1,9 @@
 /**
  * A Threads list draws its first cards in the frame of the click that opened it, and the rest
- * a few at a time in the frames after (2026-12-11, the user: "every click almost need like 1s",
- * "show what every u can show"). Opening a task's Threads view took 500 to 1,600 ms to its first
- * frame in the Mac app (view-open:threads, 27 opens in three days): every card of the list, each
- * with its replies and its reply boxes, was made, styled and laid out before anything showed.
+ * a few at a time in the frames after, so a click shows what is ready without waiting for the
+ * whole list. Drawn all at once, a long list delays the first frame of a task's Threads view
+ * (view-open:threads) noticeably: every card of the list, each with its replies and its reply
+ * boxes, is made, styled and laid out before anything shows.
  *
  * Every card of one list takes a place, by its own key, in the order it is first drawn (the
  * list's order). When cards come with none being drawn (the list opens, a folded group opens),
@@ -16,11 +16,11 @@
  * outside a CardsSoon (a card above the chat) draws everything at once.
  *
  * A list that comes back (thread-cards-tree.tsx: its Tree stood in its place) comes back AT one card
- * (`reopen`): the card a row or a link asked for, or by the switch the card he left at (left at its
+ * (`reopen`): the card a row or a link asked for, or by the switch the card the user left at (left at its
  * very start, it comes back as a new list: its first cards). That card and
  * the cards after it draw at once, as for any link, and every other card a few a frame, the ones on
- * screen first. Not its first cards: he is taken to that card, and each card made in the frame of his
- * press is time he waits. Its cards left the page with the list, and "a drawn card stays drawn" made
+ * screen first. Not its first cards: the user is taken to that card, and each card made in the frame
+ * of the press adds to the wait. Its cards left the page with the list, and "a drawn card stays drawn" made
  * every one of them again in the one commit that brought the list back (2026-12-22, a list of about
  * 90 cards: the card he pressed a row for came a second or more after the press).
  *

@@ -355,7 +355,7 @@ const ownFieldOf = (card: HTMLElement): HTMLElement | null => Array.from(card.qu
  * Which of a card's live box fields takes the focus after his words from the box `typedKey`: the
  * field of a box no key in `before` names (his new question's box, the newest), else the box his
  * words went into (`joined`: they joined a question of his still waiting there, main's rule merges
- * them; the task owner, 2026-12-13: the focus follows his words, as into a new box), else his own
+ * them; the focus follows the words there, the same as into a new box), else his own
  * box's while it still takes words, else none, never a box his words did not reach. Pure.
  */
 export function fieldAfterWords<F>(live: readonly F[], keyOf: (f: F) => string, before: ReadonlySet<string>, typedKey: string, joined: (f: F) => boolean = () => false): F | null {

@@ -1,6 +1,6 @@
 /**
- * Voice history: the recent recordings, in Settings > Voice (it was a sidebar
- * slide-out until 2026-10-26, when the user moved Voice into Settings).
+ * Voice history: the recent recordings, shown in Settings > Voice so they sit
+ * with the other voice controls instead of in a separate sidebar slide-out.
  *
  * The ALWAYS-PRESENT recovery surface for voice input: every transcription is
  * persisted server-side (~/.open-walnut/tmp/stt-recordings via /api/stt/recordings),

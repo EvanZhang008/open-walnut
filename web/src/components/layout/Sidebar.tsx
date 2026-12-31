@@ -229,8 +229,8 @@ export function Sidebar({
   const agendaOpen = sideBarPage === null ? calendarPanelVisible : sideBar.view.agenda;
   const scratchpadOpen = sideBarPage === null ? scratchpadVisible : sideBar.view.scratchpad;
   // A full screen sheet covers the side bars; a click on one's icon then brings it out beside the
-  // sheet (opening it if it was shut), and another puts it back (2026-12-17, the user: "default
-  // don't show anything, but if user click one more time for the side bar icon of that, show it").
+  // sheet (opening it if it was shut), and another puts it back. By default the sheet shows alone,
+  // so a side bar appears beside it only on an explicit click.
   // The icon reads pressed only while its side bar is on screen.
   const beside = useBesidePanes();
   const covered = useSheetCoversSideBars(agendaOpen || scratchpadOpen);
@@ -295,7 +295,7 @@ export function Sidebar({
     </div>
   ) : null;
   // The side bars open beside whatever page is on screen, so they are not Home's: their own
-  // group, apart from Home's panels, holding only them (Evan, 2026-11-10). A phone mounts
+  // group, apart from Home's panels, holding only them. A phone mounts
   // neither, so the group is not drawn there.
   const sideBarGroup = !phone && (railShown['home-agenda'] || railShown['home-scratchpad']) ? (
     <div className="sidebar-side-bar-group" role="group" aria-label="Side panels" data-testid="sidebar-side-bar-group">
@@ -513,11 +513,11 @@ export function Sidebar({
         {/* The update notice docks here, in the flow, so it covers nothing (StaleBuildPill). */}
         {!isMobile && <div className="sidebar-update-dock" ref={setUpdateNoticeDock} />}
         {/* Plugin status items (a live ring each), above the bell; nothing when none is live.
-            Voice lives in Settings > Voice (its recordings included) since 2026-10-26. */}
+            Voice lives in Settings > Voice (its recordings included). */}
         <SidebarStatusItems onOpenChange={setStatusOpen} />
-        {/* No Focus entry here: it lives in Settings > Focus (2026-11-23, the user: "it takes too
-            much room, put it in settings"); Home's banner shows a focus the person is in. */}
-        {/* A tool, not a page: with the bell, right above it (2026-11-20, the user), never at the top. */}
+        {/* No Focus entry here: it lives in Settings > Focus to save room on the rail;
+            Home's banner shows a focus the person is in. */}
+        {/* A tool, not a page: with the bell, right above it, never at the top. */}
         <QuickBarRailButton />
         <button
           className="sidebar-link wn-nav-item sidebar-notification-btn"

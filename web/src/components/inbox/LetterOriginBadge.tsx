@@ -1,6 +1,6 @@
 /**
- * Who a letter is from, first and in Walnut's own colors (2026-11-04: a task's decision whose
- * subject named a company read as that company's new mail). Every inbox surface leads a letter
+ * Who a letter is from, first and in Walnut's own colors, because a letter whose subject names an
+ * outside sender can otherwise read as new mail from that sender. Every inbox surface leads a letter
  * with this: the envelope row, the reader's head, the session's Inbox tab. Nothing in the inbox is
  * outside mail, and this badge is what says so at a glance: the Walnut mark, the kind (Task,
  * Triage, Walnut, Plugin), and the sender's name. A task's name is its live title.

@@ -1,16 +1,15 @@
 /**
- * What he opened by hand in the cards of a Threads list and is NOT done with (its reply field, the answers
- * he has not seen) is there again after a reload of the page. 2026-12-28: the page is to move itself to a
- * newer build while hidden, and what he had in hand on a card was shut.
+ * What the user opened by hand in the cards of a Threads list and is NOT done with (its reply field, the answers
+ * not seen yet) is there again after a reload of the page. The page moves itself to a newer build while hidden,
+ * and that must not shut what is in hand on a card.
  *
- * The rule: a part is kept here only if it can never draw what he is done with (grey). 2026-12-29, the user, of
- * grey messages he had opened himself: "even if I opened it, it must collapse back by itself", and "I switch out
- * and back: what is grey goes back to hidden". So a card's Conversation, its boxes behind Load earlier and a row of
- * Watching opened in place are plain state: once the page is left, reloaded by him or moved to a newer build, they
- * are one line again. Every part kept is named with its reason in tests/web/card-opens.test.ts.
+ * The rule: a part is kept here only if it can never draw what the user is done with (grey). Grey messages fold
+ * again by themselves, also when they were opened by hand, so that a return to the page shows only what is still
+ * open. So a card's Conversation, its boxes behind Load earlier and a row of Watching opened in place are plain
+ * state: once the page is left, reloaded by hand or moved to a newer build, they are one line again. Every part kept is named with its reason in tests/web/card-opens.test.ts.
  *
  * A reload and nothing else: a card drawn again on the same page (another view, another node and back) starts
- * folded. So nothing is written as he opens one. As the page is hidden or left, what is open on it then goes to
+ * folded. So nothing is written as one is opened. As the page is hidden or left, what is open on it then goes to
  * the tab's sessionStorage in one write; the next page takes that once, and each card drawn on it takes its own
  * part. What no card has taken yet (a list still being read) is kept over another reload.
  *
@@ -20,7 +19,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
 export const CARD_OPENS_KEY = 'walnut.threads.cardOpens';
-/** Kept at most, the last ones read: a card he opened is one look, not a record. */
+/** Kept at most, the last ones read: an opened card is one look, not a record. */
 export const CARD_OPENS_MAX = 200;
 
 type OpensStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -84,7 +83,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 /** One of a card's opens, by the card and which of them it is. Pure. */
 export const cardOpenKey = (list: string, card: string, part: string): string => `${list}|${card}|${part}`;
 
-/** useState(false) for one thing he opens in card `card`, kept over a reload: only one that never draws what he is done with (see the header). */
+/** useState(false) for one thing the user opens in card `card`, kept over a reload: only one that never draws what the user is done with (see the header). */
 export function useKeptOpen(card: string, part: string): [open: boolean, set: Dispatch<SetStateAction<boolean>>] {
   const key = cardOpenKey(useContext(CardListName), card, part);
   const [open, setOpen] = useState(() => tab.left(key));

@@ -207,7 +207,7 @@ const NotesTree = memo(function NotesTree({
   /** Why the search has no answer (then its results are empty): said in place of "no notes match". */
   const [searchNoAnswer, setSearchNoAnswer] = useState<NotesNoAnswer | null>(null);
   // Folders whose NAME matched the query — rendered ABOVE the note rows so a
-  // query like "dairy" answers with the Dairy/ folder, not 30 date-named notes.
+  // query like "bakery" answers with the Bakery/ folder, not the many notes in it.
   const [searchFolders, setSearchFolders] = useState<SearchFolderGroup[]>([]);
   // Server-tokenized query words for token-wise title/folder highlighting.
   const [searchTokens, setSearchTokens] = useState<string[]>([]);
@@ -505,7 +505,7 @@ const NotesTree = memo(function NotesTree({
     }, 60);
   }, [handleSearchChange]);
 
-  // ── Search results grouped by FOLDER, rank-preserving (2026-08-27) ──
+  // ── Search results grouped by FOLDER, rank-preserving ──
   // The flat ranked list reduced the vault's structure to a gray per-row path
   // suffix, but the folder is how the user REMEMBERS a note — so search shows
   // it: clickable folder headers with the matching files nested under them.
@@ -514,8 +514,8 @@ const NotesTree = memo(function NotesTree({
   // strict global rank order and a header is inserted wherever the folder
   // changes between neighbors. A folder holding both a strong and a weak hit
   // therefore appears as two runs — its weak hit can never ride up under the
-  // strong one and displace another folder's better match (the user's exact
-  // objection to first-appearance grouping).
+  // strong one and displace another folder's better match, which grouping by
+  // first appearance would allow.
   // Name-matched folders (query token == folder name) get a flagged first
   // run; ones none of whose notes ranked still render header-only at the end.
   const searchGroups = useMemo<SearchGroup[]>(() => {

@@ -59,9 +59,9 @@ function serializeCell(state: any, cell: PMNode): string {
   // `inlines` is swapped too: tiptap-markdown records where each bold/italic
   // mark opened and closed as offsets into `out`, and trims at those offsets on
   // a later render. A cell's offsets point into this scratch buffer, so left on
-  // the shared stack they were applied to the document's own output: a `)` in a
-  // later cell became a run of `*`, and the note's first line lost characters
-  // (2026-11-09, a real 229-line note with bold in its table rows).
+  // the shared stack they would be applied to the document's own output: with
+  // bold in table rows, a `)` in a later cell becomes a run of `*`, and the
+  // note's first line loses characters.
   const saved = { out: state.out, delim: state.delim, closed: state.closed, atBlockStart: state.atBlockStart, inlines: state.inlines };
   // The buffer starts with the space that follows a cell's `|`: a mark opening
   // the cell gets a non-zero offset (tiptap-markdown skips a trim at offset 0)
@@ -75,7 +75,7 @@ function serializeCell(state: any, cell: PMNode): string {
     state.renderInline(inlineHost, true);
     // A mark that closes the cell is trimmed on the next render, and a cell has
     // none: render the space that follows it in the row, once per closed mark.
-    // Without it `a` + bold `（有）` saved as `a**（有）**`, which loads as text.
+    // Without it `a` + bold `（有）` saves as `a**（有）**`, which loads as text.
     for (let left = ownInlines ? state.inlines.length : 0; left > 0; left--) {
       const top = state.inlines[state.inlines.length - 1];
       if (!top?.start || !top?.end) break;

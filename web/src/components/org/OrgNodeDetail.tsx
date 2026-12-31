@@ -1,11 +1,11 @@
 /**
  * The Org page's right side: the selected node (Main, or a project's lead).
  *
- *   header   one row on the avatar's centre line (2026-11-23, the user picked design 4 of the header
- *            round): who it is, its counts as round quiet keys (each opens its tab); on the right the
+ *   header   one row on the avatar's centre line:
+ *            who it is, its counts as round quiet keys (each opens its tab); on the right the
  *            chat's labels (Trigger, VP · 50), its kebab and the side bar's switch (dotted while it is
- *            closed and has news). The kebab holds Watch, Locate, Minimize and the Tags list ("just move
- *            all these to the drop done"), then Changed, Files, Terminal and Board. A narrow column puts
+ *            closed and has news). The kebab holds Watch, Locate, Minimize and the Tags list,
+ *            then Changed, Files, Terminal and Board. A narrow column puts
  *            the counts on a line under the name. The chat draws no header of its own here
  *            (SessionPanel headerSlot).
  *   chat     its own session (SessionPanel), always on screen; or a way to start one
@@ -13,7 +13,7 @@
  *            by team, or as the Board its lead keeps), Brief and Threads; it widens beside the chat
  *            and closes, and never takes the chat's place
  *   A row no one answers for yet (a project with no work and no VP) shows its teams instead; one
- *            with work and no VP offers Make a VP (2026-11-25: never its one task as the VP).
+ *            with work and no VP offers Make a VP (its one task is never taken as the VP).
  *   A router (row kind 'router', OrgRouterSettings) is its own node, not a VP: its header has a folded
  *            settings section of its own under it, and it has no side bar, so no Tasks (it owns no
  *            team and never sees the Inbox's tasks), no Brief and no Threads. A VP gets none of it.
@@ -134,14 +134,14 @@ const COLUMN_DOT: Record<TeamColumn['key'], string> = {
 
 /** The header's counts: the user's status of the node's work in the Board's words, made by
  *  `headerPills` from the same tabs as the side bar's sections; each pill opens its tab, and no
- *  "N open" (2026-11-03, the user: "remove xx open not needed also show thread and number").
+ *  "N open", which would only repeat what the pills add up to.
  *  `keepsThreads` (the CEO, a VP, `nodeKeepsThreads`): its threads first, always, "0 threads" too,
- *  and no Needs you of its own (2026-11-03, the user: "the little red should be thread instead of need
- *  u ... even if no thread, show 0 thread"); its tasks' asks are in its Tasks. The threads pill counts
- *  the threads for him (Needs you, thread-groups.ts threadsForHim), its red dot only while
- *  there is one; the pills after it count its tasks in his words ("51 tasks working", "22 tasks waiting":
+ *  and no Needs you of its own, so the red dot belongs to the threads pill and the pill keeps its
+ *  place at zero; its tasks' asks are in its Tasks. The threads pill counts
+ *  the threads that need the user (Needs you, thread-groups.ts threadsForHim), its red dot only while
+ *  there is one; the pills after it count its tasks in plain words ("5 tasks working", "2 tasks waiting":
  *  headerPillWords), no dot or icon of their own, except the red of a Needs you. Round quiet keys
- *  (.btn-round), the user's pick of the header's layouts (2026-11-23, design 4). */
+ *  (.btn-round), so the counts stay quieter than the node's name. */
 function CountPills({ tabs, onOpen, approvals, keepsThreads, threads, onThreads }: { tabs: OrgTaskTabs; onOpen: (tab: OrgTaskTab) => void; approvals: number; keepsThreads: boolean; threads?: ThreadCounts; onThreads?: () => void }) {
   const shown = threads?.shown ?? 0;
   const pill = (tab: OrgTaskTab, n: number) => (
@@ -262,9 +262,9 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
    *  session it was asked of: a replaced session's new panel does not reopen it. */
   const [chatInbox, setChatInbox] = useState<{ sid: string; n: number } | null>(null);
   /** Above the chat: Task (Latest and the tasks by status), the Brief its lead or Main keeps
-   *  (OrgBrief), or Threads. Task first (2026-10-30, the user, translated: "by default it shows this status");
-   *  after that each node opens on the view it was left on (2026-11-01: "If I was in Threads it puts me back
-   *  in Task"), kept per node (utils/view-memory.ts). */
+   *  (OrgBrief), or Threads. A node with no kept view opens on ORG_TOP_DEFAULT;
+   *  after that each node opens on the view it was left on, so coming back to it does not reset
+   *  the view, kept per node (utils/view-memory.ts). */
   // 'node.view', not the 'node.top' the old order kept: a pick made while Task came first and was the
   // default is not read as one, so every node opens on Threads once after the change, then on its pick.
   const [topPick, setTopPick] = usePageViewOf<OrgTopView>('org', 'node.view', row.key, ORG_TOP_DEFAULT, oneOf(ORG_TOP_VIEWS));
@@ -289,11 +289,11 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
     // Off as a whole, a node nobody picked a view for opens on its tasks (its Threads default has nowhere to go).
     : topPick === 'threads' && !threadsTab ? (briefOff || !threadsOn ? 'task' : 'brief')
     : briefOff && topPick === 'brief' ? (threadsTab ? 'threads' : 'task') : topPick;
-  /** All tasks or the Board (2026-11-12, the user: "under tasks, just show all taks, and then board").
+  /** The Tasks view has two modes: All tasks, then the Board.
    *  A node an older build left on Status or Team reads neither and opens on All tasks. */
   const [taskMode, setTaskMode] = usePageViewOf<OrgTaskMode>('org', 'node.taskMode', row.key, 'all', oneOf(ORG_TASK_MODES));
   /** The All tasks sections folded or opened against their default, per node. Kept under a new name
-   *  since Working folds by default (2026-11-23): a flip kept against the old default would now open
+   *  since Working folds by default: a flip kept against the old default would now open
    *  Working, so every node starts again from the new default (only Needs you and Watching open). */
   const [flipped, setFlipped] = usePageViewOf<string[]>('org', 'node.sectionFlips2', row.key, [], isSectionFlips);
   const flipSection = (t: OrgRailTab) => setFlipped((f) => (f.includes(t) ? f.filter((x) => x !== t) : [...f, t]));
@@ -315,7 +315,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   const brief = showsBrief ? contact?.brief : undefined;
   const pickTop = (v: OrgTopView) => setTopPick(v);
   /** The panel above or beside the chat (Task, Brief, Threads) closed: the chat takes its room;
-   *  kept per node (2026-11-02, the user: "it is a panel too, you can at least let me close it"). */
+   *  kept per node. It closes like any other panel. */
   const [railKeptHidden, setRailHidden] = usePageViewOf<boolean>('org', 'node.railHidden', row.key, false, isBoolean);
   const railHidden = isRouter || railKeptHidden;
   // Read while shown: the dot on the Brief tab is for a rewrite the user has not seen. A read in
@@ -329,8 +329,8 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   const title = row.kind === 'main' ? 'CEO' : isRouter ? row.name : row.contactTitle;
   // Main is always someone to talk to: its task is made by the first chat.
   const canTalk = row.kind === 'main' || !!row.contactId || !!row.node?.needsLead;
-  // The chat is always there (2026-11-02, the user: the side bar "can expand to more but not like a
-  // individual page"); a row no one answers for shows its teams instead.
+  // The chat is always there: the side bar can widen but never becomes a page of its own;
+  // a row no one answers for shows its teams instead.
   const shown: 'chat' | 'team' = canTalk ? 'chat' : 'team';
   // Those teams come back scrolled where they were (org-place.ts).
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -364,9 +364,9 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   }, [initialTab]);
   const { send } = useSessionSend(sessionId, { sendOnly: true });
   // The user's own requests to this node (core/org/threads-model.ts), read while its view is shown.
-  // Read whenever the node keeps them, so the Threads tab can say it has news (2026-11-02, the user:
-  // "if this thread has something new, it should show").
-  // Not while he has them off (threads_modes): the server refuses the read, and a refused read would stay on the tab once they are back on.
+  // Read whenever the node keeps them, so the Threads tab can say it has news
+  // while another view is shown.
+  // Not while they are off (threads_modes): the server refuses the read, and a refused read would stay on the tab once they are back on.
   const threadsRead = keepsBrief && threadsOn && !(threadsModes && !!contact && threadsModeOf(contact, false, true) === 'off');
   const threadsId = threadsRead ? contact?.id ?? row.contactId : undefined;
   const threads = useOrgThreads(threadsId, threadsRead);
@@ -457,8 +457,8 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
     put();
     return () => { if (timer !== undefined) window.clearTimeout(timer); };
   }, [quote, shown, sessionId]);
-  // The rail sits beside the chat when the node has the room for both (design 10 of the ten the user
-  // was shown, 2026-10-31); a phone or a narrow window stacks it above.
+  // The rail sits beside the chat when the node has the room for both;
+  // a phone or a narrow window stacks it above.
   const detailRef = useRef<HTMLDivElement>(null);
   // A file named in the side bar (a thread, the Brief, the Board) opens beside this node's chat, which
   // stands next to it. A phone shows no two of them at once, and a node with no chat has nothing to
@@ -468,8 +468,8 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   useLayoutEffect(() => (detailRef.current ? markFileOpenHost(detailRef.current, openFileByChat) : undefined), [openFileByChat]);
   const [wide, setWide] = useState(true);
   // A narrow node (the header's container query in org-page.css, same width): the chat's state pills
-  // go into its kebab, so the header's right holds only the kebab and the side bar's switch (2026-11-23,
-  // the user's pick of ten layouts: design 2).
+  // go into its kebab, so the header's right holds only the kebab and the side bar's switch
+  // and the name keeps its room.
   const [headNarrow, setHeadNarrow] = useState(false);
   const measureNow = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
@@ -485,12 +485,12 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   }, []);
   // A panel opened or closed beside the node moved its width in this very commit: measured here,
   // before paint. The observer's answer comes after a frame drawn with the rail where the old width
-  // put it, and the Threads list's scroll keeper held his card in that frame and lost his place
-  // (2026-12-13, his data: Back from a task opened beside the page moved the list 303 px).
+  // put it, and the Threads list's scroll keeper would hold its card in that frame and lose the
+  // reader's place (Back from a task opened beside the page would move the list).
   useLayoutEffect(() => { measureNow.current?.(); }, [beside]);
   const railSide = wide && !onBack;
-  // The divider between the chat and the side rail moves the rail (2026-10-31, the user, translated: "this
-  // sidebar can't be adjusted ... can't this bar's width be changed?"): dragged, kept, double-click resets.
+  // The divider between the chat and the side rail moves the rail, so its width
+  // can be adjusted: dragged, kept, double-click resets.
   const splitRef = useRef<HTMLDivElement>(null);
   /** The rail's room now, as % of the window: at least 300px, and the chat keeps 420px. */
   const railBounds = () => {

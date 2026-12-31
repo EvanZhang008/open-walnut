@@ -2,14 +2,14 @@
  * A text box fitted to its text, for one box or for every box of the page at once.
  *
  * A fit writes the box's height to auto and reads its scroll height: a write then a read, so each
- * box fitted in turn laid the whole page out again. On the user's Home (43 to 45 boxes mounted:
- * each chat's composer, each thread card's answer box) that was 138 ms at boot, every box fitted by
- * its own mount, and again for each composer whose width moved (a column opening beside them)
- * (2026-12-10, a profile of his data). Boxes asked for together are fitted in phases: every mode
+ * box fitted in turn lays the whole page out again. On a page with many boxes mounted (each chat's
+ * composer, each thread card's answer box) that cost adds up at boot, when every box is fitted by
+ * its own mount, and again for each composer whose width moves (a column opening beside them).
+ * Boxes asked for together are fitted in phases: every mode
  * decided, every full fit set to auto, every size read, every height written, so the page is laid
  * out once or twice for all of them. A key fits its box the same way, after the commit of its text and
- * still before the frame paints: fitted from the key's own handler, its read came before what the commit
- * writes, and the page was laid out again for that (2026-12-28). What a key asks: chat/key-fit.ts.
+ * still before the frame paints: fitted from the key's own handler, its read would come before what the
+ * commit writes, and the page would be laid out again for that. What a key asks: chat/key-fit.ts.
  */
 
 import { toAuto } from '@/utils/size-try';
@@ -141,8 +141,8 @@ function modeOf(asks: Asks): FitMode {
  *
  * A box that only grows is never set to auto first: that collapse clamps the transcript beside the
  * composer when it sits at its end, and when the height then comes back the same, nothing resized for
- * its pin to answer, so the newest row stayed 73px under the composer (the scrollbar a full box shows
- * narrows it).
+ * its pin to answer, so the newest row would stay partly under the composer (the scrollbar a full box
+ * shows narrows it).
  */
 export function fitDue(due: Queue = afterCommit): void {
   const jobs = [...due].filter(([el]) => el.isConnected);

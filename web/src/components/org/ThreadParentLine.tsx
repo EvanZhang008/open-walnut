@@ -1,8 +1,8 @@
 /**
- * "Parent: <parent title>" on a card (experiment threads_layers; 2026-12-03, the user: show every
- * thread as its own card; it may carry its parent thread's title, a link, and nothing else of the
- * parent; 2026-12-08, the user, paraphrased: a title that cannot be clicked, and "Part of", read wrong:
- * call it the parent). One quiet line under the card's own title: the parent's title is ALWAYS a button
+ * "Parent: <parent title>" on a card (experiment threads_layers). Every thread is its own card; it may
+ * carry its parent thread's title, as a link, and nothing else of the parent. The label is "Parent", not
+ * "Part of", so the line names the relation plainly.
+ * One quiet line under the card's own title: the parent's title is ALWAYS a button
  * and is never cut, so a long one wraps inside the card. A parent that is a thread the node holds
  * (drawn or folded, closed too): a click asks the node's Threads to bring its card into view and mark
  * it, the folded group or the Done part it sits in opening first (askThreadFocus, as a chat message's
@@ -11,7 +11,7 @@
  * gave sibling threads, no thread behind it), or one that is no thread here: the same click goes to
  * the first OTHER card under that parent, the next one on the next click; with none drawn the button
  * is disabled and says so. The same line says who put the thread there, with the one Undo a grouping
- * has (" · grouped by Walnut · Undo"; 2026-12-24: grouping is the AI's, and can be undone): it goes
+ * has (" · grouped by Walnut · Undo": grouping is the AI's, and can be undone): it goes
  * back under the parent it had before, else out. A thread split out of its parent says "split out by",
  * and its Undo puts its messages back. The line stays where it is after the press (ThreadUndoLine.tsx).
  * The rule of which line a card gets is core/org/thread-layers-view.ts `parentLines`; every surface
@@ -59,7 +59,7 @@ export function ThreadParentLine({ t, all, state, node, liveLink = false }: {
   const elsewhere = useContext(SeenElsewhere);
   // How many times the title was clicked: a named parent goes to the next other card on each (parentTarget).
   const clicks = useRef(0);
-  // Taken back, and it hangs under nothing now: the line he pressed says so in its place.
+  // Taken back, and it hangs under nothing now: the pressed line says so in its place.
   if (!line) return on && held?.done ? <p {...still} className="org-thread-parent-line" data-testid="org-thread-parent-line" data-undone="">{changeWords(held.c).undone}</p> : null;
   const c = held?.done ? undefined : held?.c ?? splitOfParent(t) ?? t.undoable?.find((x) => x.kind === 'group');
   const aim = parentTarget(line, clicks.current);

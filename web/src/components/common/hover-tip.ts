@@ -1,6 +1,6 @@
 /**
  * The one tooltip a control shows the moment the pointer or the keyboard focus is on it, never a
- * native title with its delay (2026-11-11, the worker folds: "立马就显示一个 hover over"): a control
+ * native title, whose delay leaves an icon-only control unexplained at first: a control
  * with `data-hover-tip` shows its words in one fixed `wn-tip` box on the body. It is placed above the control by default, or below or at its right (`data-hover-tip-side`), on
  * the other side when there is no room, and kept inside the window, so a narrow column or its
  * scroller never cuts it off. A disabled key that says why it cannot be pressed (aria-disabled, so

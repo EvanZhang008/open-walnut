@@ -1,14 +1,14 @@
 /**
- * The count's line of the bar over a list of lighter cards (threads_light_card; 2026-12-27, the page the user picked): two keys,
+ * The count's line of the bar over a list of lighter cards (threads_light_card): two keys,
  * "2 to decide" and "8 to acknowledge", counted by the message, each going to the next of its kind with an arrow that turns up
- * when that is over what he sees (useLightBar.ts); at the end "Clear all, handled only", which takes what he has dealt with off
+ * when that is above what the user sees (useLightBar.ts); at the end "Clear all, handled only", which takes what is handled off
  * the list (stay-clear-all.ts, the act the greyed cards and the Organize menu have) and is then its Undo, in the same seat.
  *
- * After a press the key says which one he is at, "3 of 8 to acknowledge", for as long as the black mark stands on it.
+ * After a press the key says which one the user is at, "3 of 8 to acknowledge", for as long as the black mark stands on it.
  *
- * A message of his that did not go has a red key of its own, "1 not sent", for as long as it is so (light-bar-lost.ts).
+ * A message from the user that did not go has a red key of its own, "1 not sent", for as long as it is so (light-bar-lost.ts).
  *
- * Nothing here moves while he looks: a key with none left leaves its seat empty until he comes back, a count that gets shorter
+ * Nothing here moves while the page is shown: a key with none left leaves its seat empty until the next visit, a count that gets shorter
  * keeps its room, and the room of Clear all is there from the start.
  */
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -29,7 +29,7 @@ const KEYS: ReadonlyArray<{ kind: AskKind; words: (n: number) => string; testId:
   { kind: 'read', words: sweepReadWords, testId: 'thread-sweep-ack', next: 'go to the next one to acknowledge' },
 ];
 
-/** Rises each time he leaves the page the list is on (Home stays mounted behind the others): what kept its place for his eyes gives it up then. */
+/** Rises each time the user leaves the page the list is on (Home stays mounted behind the others): what kept its place during the visit gives it up then. */
 function useVisit(): number {
   const shown = useContext(RouteShownSignalContext);
   const [n, setN] = useState(0);
@@ -47,7 +47,7 @@ function useMost(n: number, visit: number): number {
 
 export function LightSweepTop({ sweep, note }: { sweep: ThreadSweep; note: ReactNode }) {
   const { count, up, turn, lost, nextLost, next, land, look } = useLightBar(sweep.light), visit = useVisit();
-  // Escape on a card goes back to the key he came by (thread-sweep-frame.tsx sweepRunKeyOf).
+  // Escape on a card goes back to the key that led to it (thread-sweep-frame.tsx sweepRunKeyOf).
   const [by, setBy] = useState<AskKind>('decide');
   const run: AskKind = count[by] ? by : by === 'read' ? 'decide' : 'read';
   const most = { decide: useMost(count.decide, visit), read: useMost(count.read, visit) };

@@ -3,11 +3,11 @@
  * (the button, its "+" menu row, the controls row's overflow row, the side chat's own pill).
  * A plain module with no imports, so a light entry that draws a composer loads nothing more.
  *
- * Side chat: its button and every place that names it read "btw", the user's own name for it
- * (2026-11-22 and 11-23, after dc9949e416 had renamed it "Side chat"); never "side thread"
- * (a thread is the user's Threads; standard.md, "Words").
+ * Side chat: its button and every place that names it read "btw", not "Side chat", so the feature
+ * has one visible name; never "side thread"
+ * (a thread is an item in Threads; standard.md, "Words").
  * Notes: the person's own note on a session; it is never sent to the agent
- * (src/ops/launch-parity.ts: human_note). The user named it "Notes" (2026-11-23), not "Session note":
+ * (src/ops/launch-parity.ts: human_note). The label is "Notes", not "Session note":
  * every place that shows it reads this constant (tests/web/session-note-label-guard.test.ts).
  */
 export const SIDE_CHAT_LABEL = 'btw';

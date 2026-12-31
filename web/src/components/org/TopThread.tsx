@@ -3,21 +3,20 @@
  * the thread: the top shows one at a time and how many are left, the Threads view shows them all.
  * The top can be hidden, and a button then brings it back.
  *
- * Not a card of its own kind: the threads that wait on him (thread-groups.ts threadsForHim, in the
+ * Not a card of its own kind: the threads that wait on the user (thread-groups.ts threadsForHim, in the
  * Threads view's order, newest change first), one thread at a time, through the same card (OrgThreads
  * ThreadItem) with its own reply box. "1 / N" and the arrows step through all of them; N is the
  * count the header and the Threads tab show. A thread that leaves the list gives its place to the
- * next one by itself: his reply makes it the node's or the task's move at once, a card of a task
- * below included while his reply is still on its way there (2026-11-21: a thread stayed on show after
- * its reply was sent, until the next arrow was pressed by hand); the Threads view keeps it in Working
- * with his words. Its × hides it to one line that counts them, with Show; that choice is kept
- * (usePageView), for every chat alike. It counts the threads for him only: the count of those being
- * worked on ("· 2 working") was the experiment threads_each_question, removed with it 2026-12-19.
+ * next one by itself: a reply makes it the node's or the task's move at once, a card of a task
+ * below included while the reply is still on its way there, so an answered thread never stays on show
+ * until an arrow is pressed; the Threads view keeps it in Working with the reply's words. Its × hides
+ * it to one line that counts them, with Show; that choice is kept (usePageView), for every chat
+ * alike. It counts only the threads that wait on the user, not those being worked on.
  *
  * Its height stays bound, so long words scroll inside their own block; a block cut off fades at its
  * end, and the bar offers "Show all", which opens the thread whole in the Threads view (scrolled to
- * it and marked, thread-focus.ts), as a click on its title does (2026-11-21, a review on his data:
- * the words stopped mid-line, and the title only folded the card in a room too small to show it).
+ * it and marked, thread-focus.ts), as a click on its title does: words cut off mid-line need a way to
+ * be read whole, and folding the card does not help in a room too small to show it.
  */
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
@@ -58,9 +57,8 @@ const WORD_BLOCKS = TOP_WORD_BLOCKS_SELECTOR;
  * Is any of the card's words cut off? Each block that has more below its end is marked
  * data-clipped (it fades there, top-thread.css), read again as the room, the words or the scroll
  * change. A block a short room hides whole (lean, SessionActionStrip ROOM_LEVELS) is cut off too:
- * the bar then offers "Show all" for words the card holds and does not show (2026-11-29, his data
- * at 1280 x 800: a decision's summary was hidden with no way named to read it). `key` names the
- * card on show.
+ * the bar then offers "Show all" for words the card holds and does not show, since a summary hidden
+ * in a small window needs a named way to read it. `key` names the card on show.
  */
 function useClippedWords(root: RefObject<HTMLElement | null>, key: string | undefined): boolean {
   const [clipped, setClipped] = useState(false);

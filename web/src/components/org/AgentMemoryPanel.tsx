@@ -1,6 +1,6 @@
 /**
  * "Memory & instructions" for Main, a lead or a VP, opened from the session header's ⋮
- * (2026-10-26: the user sees and edits what each org agent remembers and is told).
+ * It shows what each org agent remembers and is told, and makes the instructions editable.
  *
  *  - Core instructions: the user's own (Task.org_instructions), edited here as on the org chart,
  *    else Walnut's default for the role (org/core-instructions.ts), which the box opens on. They

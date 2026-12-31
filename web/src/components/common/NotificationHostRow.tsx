@@ -53,8 +53,8 @@ function HostStatusLine({ daemon, disabled }: { daemon: DaemonHealth; disabled: 
   const phase = disabled ? DISABLED_TEXT : connected ? hostConnectedWords(status, serverNow()) : connecting ? hostStatusText(status) : failure ?? 'Disconnected';
   const label = hostDisplayLabel(daemon.host, undefined, daemon.label);
   // Only a banner problem wears the warn colour; a version floor for one model, or a problem on
-  // a host nothing uses for sessions, is a quiet note (the user's rule, N14). A failed connect's
-  // words take its red dot's tone (N3-15).
+  // a host nothing uses for sessions, is a quiet note, since it blocks no session there (N14).
+  // A failed connect's words take its red dot's tone (N3-15).
   const bannerKind = problem?.type === 'readiness' && BANNER_READINESS_KINDS.includes(problem.problem.kind)
     && status?.readiness?.usedForSessions !== false;
   const tone = disabled ? 'muted' : blocking ? (bannerKind ? 'warn' : '') : connected ? (hostFlapOf(status, serverNow()) ? 'warn' : 'ok') : connecting ? '' : failure ? 'error' : 'muted';
@@ -68,7 +68,7 @@ function HostStatusLine({ daemon, disabled }: { daemon: DaemonHealth; disabled: 
         className={`notification-detail-value nfc-daemon-status ${tone}`}
         title={blocking ? `${phase}. ${blocking}` : status ? hostStatusText(status) : undefined}
       >
-        {/* 'Idle' used to render for connected:false, hiding real outages. */}
+        {/* Never 'Idle' for connected:false: that would hide an outage. */}
         {phase}{blocking && !disabled ? `. ${blocking}` : ''}
         {/* Cloud-bridge state (phone reachability): only when a bridge is
             configured AND the host itself is connected: bridge liveness rides

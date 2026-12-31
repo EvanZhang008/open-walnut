@@ -1,16 +1,16 @@
 /**
  * The top of a chat in its cards mode (experiment threads_chat_cards with the task's "On, as cards";
  * top-thread-model.ts topForm): one row instead of the card. The chat already draws each thread's
- * card where its reply answers it, so the card above it only repeated them and took most of the
- * window (2026-12-14, the user picked the one row). The row holds the pager, the title of the
- * thread on show (the one that needs him most until he pages) and Show all.
+ * card where its reply answers it, so a card above it would only repeat them and take most of the
+ * window. The row holds the pager, the title of the thread on show (the one that needs the user
+ * most until they page) and Show all.
  *
  * A click on the title floats that thread's card over the chat: the same card the top draws today
  * (TopThread.tsx hands it in), portalled, so nothing below moves and the chat keeps its scroll.
  * Escape, a press outside, or a second click on the title closes it. The pager stays the row's: a
  * page while it is open shows the next thread's card in it. Placed by useMenuPlacement under the
  * row, as wide as the row and inside the session panel (web/src/AGENTS.md, menus and overlays), at most
- * half of what he sees of the chat, as the card without the row (actions/top-half.ts).
+ * half of the visible chat, as the card without the row (actions/top-half.ts).
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { decidesHere } from '@open-walnut/thread-view';
@@ -35,7 +35,7 @@ interface TopThreadRowProps {
   counts: ReactNode;
   /** The keys to a decision the card does not show, on another thread or on this one, when there is one: drawn short when their words leave no room. */
   elsewhere?: (short: boolean) => ReactNode;
-  /** What he just answered on another card, or that it was not sent (top-onward.tsx): in the title's place. */
+  /** What the user just answered on another card, or that it was not sent (top-onward.tsx): in the title's place. */
   note?: { key: ReactNode; word: string; refused: boolean };
   /** What the row holds besides the title (its page, counts and the key's words): a change fits the row again. */
   fit: string;
@@ -58,7 +58,7 @@ export function TopThreadRow({ t, pager, counts, elsewhere, note, fit, onShowAll
   // The parts a level hides are hidden by the CSS (data-fit); the level names the keys that lose their words.
   // An answer that was not sent is said by the key itself where the row has no room for its words.
   const named = note?.refused ? `${note.word}: ${t.title}` : t.title;
-  // Open, the card right under it says the title: the row says it once more nowhere (2026-12-23, a reader who had not seen it).
+  // Open, the card right under it says the title: the row does not repeat it, so the title is read once.
   const wordless = open || !!note || level >= ROW_LEVELS.indexOf('no-words');
   return (
     <>
@@ -158,7 +158,7 @@ function TopRowFloat({ id, rowRef, titleRef, threadId, title, onClose, children 
     const row = rowRef.current;
     if (!row) return;
     panelRef.current = row.closest<HTMLElement>('.session-panel');
-    // At most half of what he sees of the chat, as the card that stands there without the row (top-half.ts): its options scroll
+    // At most half of the visible chat, as the card that stands there without the row (top-half.ts): its options scroll
     // inside it (land-on-decision.ts). It never ends under the panel's own end.
     const top = row.closest<HTMLElement>('.session-top');
     const measure = () => {

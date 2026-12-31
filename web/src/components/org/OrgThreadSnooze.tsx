@@ -1,13 +1,12 @@
 /**
- * Snooze on a Threads card (2026-11-02, the user: "low priority, will follow up later, actually in
- * thread has a snoozed section, also a snoozed button"). The same picker as a Needs you row's
+ * Snooze on a Threads card, for a thread that can wait. The same picker as a Needs you row's
  * Snooze (OrgAlertSnooze: quick times, days, a month), writing the thread's own snooze
- * (core/org/threads-model.ts `snooze`): the card leaves his view for the Snoozed section and
+ * (core/org/threads-model.ts `snooze`): the card leaves the current view for the Snoozed section and
  * comes back on its date, or earlier on news. A date alone is that day's local midnight, the way
  * a task's start date reads.
  *
- * A snoozed card always has its way back (2026-11-21, a review on his data: a snoozed card said
- * neither when it comes back nor how to bring it back): the card says "Snoozed until ..."
+ * A snoozed card always shows when it comes back and how to bring it back sooner, so no thread
+ * is lost in the Snoozed section: the card says "Snoozed until ..."
  * (SnoozedUntil), its button reads Snoozed and its menu opens on that time with Unsnooze, and an
  * Unsnooze button stands beside it. Every Threads card (the node's own, a task's below) draws these
  * from here. After a pick the focus goes back to the button; when the card leaves the group on

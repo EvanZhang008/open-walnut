@@ -2,7 +2,7 @@
  * The one avatar of an Org node, everywhere the page draws one (the list, the node's head, the
  * chart, the routers, a moved project, the leaders and the task rows): its character
  * (useOrgAvatars), the default one or the one picked for it. Only an Org node wears one (the CEO,
- * a VP, a router, a leader or Director; 2026-11-23, the user): for any other task it draws
+ * a VP, a router, a leader or Director): for any other task it draws
  * nothing, so a plain task reads as a task wherever it is listed. The Org list draws it plain
  * (`plain`: no state mark on its corner; the list is avatar, name and a dot, OrgListRow.tsx).
  */

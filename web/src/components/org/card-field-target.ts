@@ -1,17 +1,17 @@
 /**
- * Where a send from a thread card's one reply field goes (thread-card-field.tsx CardField), decided at his
- * first keystroke, never at his send (2026-12-20, review r2 finding 1: a follow-up he began went as the
- * answer to a question that opened while he typed, and an answer he began became a follow-up when the
- * question was answered elsewhere). Pure.
+ * Where a send from a thread card's one reply field goes (thread-card-field.tsx CardField), decided at the
+ * first keystroke, never at the send: otherwise a follow-up would go as the answer to a question that
+ * opened during typing, and an answer would become a follow-up when the question was answered elsewhere.
+ * Pure.
  *
  * - From empty to words, the field locks on what it would file under then: the open decision (its id and
  *   ask), else a reply to the thread's newest message. The lock is kept beside the card's draft
- *   (thread-box-draft.ts cardTargetKey), so a reload keeps it with his words; emptied or sent, it goes.
+ *   (thread-box-draft.ts cardTargetKey), so a reload keeps it with the words; emptied or sent, it goes.
  * - While the field has words a quiet line under it says where they go (targetLineOf); empty, the line's
  *   room stays under the field, hidden (thread-card-field.tsx), so the first word moves nothing below.
  * - A decision lock whose decision is no longer the open one (answered, changed, a different question)
  *   is gone: the line says so, and the send files as a reply to the newest message, never as an answer
- *   to a question he did not see when he began.
+ *   to a question that was not shown when the words were begun.
  * - A reply lock stays a reply when a question opens meanwhile.
  */
 import type { ViewMessage } from '@open-walnut/thread-view';
@@ -20,7 +20,7 @@ import { stripMarkdown } from '../../../../src/core/boards/board-summary-text';
 import { replyBoxOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 /**
- * The decision open in the card now (its slot holds an entry, not held by his choice): decisionOf names it.
+ * The decision open in the card now (its slot holds an entry, not held by the user's choice): decisionOf names it.
  * `id` and `ask` say which decision it is; `question` is only the words its line shows.
  */
 export interface OpenDecision { id: string; ask: string; question: string }
@@ -30,8 +30,8 @@ export interface OpenDecision { id: string; ask: string; question: string }
  * kind: a held ask stays one ask when it goes a step behind and comes back (thread-card-decision.tsx),
  * though its field's key changes then (the ask's own, then the thread's decision's: the slot's id is
  * no name for it); a letter, a Board choice or the thread's own ask is another decision. Named by that
- * record and the ask's own words where there are some, never by the thread's title (review r3 finding 2:
- * the node renaming the thread made the same open letter "no longer open"). The title is only the words
+ * record and the ask's own words where there are some, never by the thread's title: a
+ * rename of the thread would make the same open letter "no longer open". The title is only the words
  * the line shows where the decision has none of its own.
  */
 export function decisionOf(t: { ask?: string; title: string; heldAsk?: { id: string; ask: string }; letter?: { id: string }; choice?: { board: string; id: string } }): OpenDecision {
@@ -40,10 +40,10 @@ export function decisionOf(t: { ask?: string; title: string; heldAsk?: { id: str
   return { id, ask, question: ask || t.title };
 }
 
-/** What his words were begun for. */
+/** What the field's words were begun for. */
 export type FieldLock = { to: 'decision'; id: string; ask: string; question: string } | { to: 'reply' };
 
-/** The lock his first keystroke takes now. */
+/** The lock a first keystroke takes now. */
 export function lockOf(open: OpenDecision | null): FieldLock {
   return open ? { to: 'decision', id: open.id, ask: open.ask, question: open.question } : { to: 'reply' };
 }
@@ -65,14 +65,14 @@ export function sameLock(a: FieldLock | null, b: FieldLock | null): boolean {
 
 export type SendTarget<M extends ViewMessage> =
   | { to: 'decision' }
-  /** `gone`: his words were begun for a decision that is no longer open. */
+  /** `gone`: the words were begun for a decision that is no longer open. */
   | { to: 'box'; box: CardBox<M>; gone: boolean }
   | { to: 'card'; gone: boolean };
 
 /**
  * Where a send goes: the locked decision while it is still the open one, else a reply to the newest
  * message (the newest box that takes words, replyBoxOf over the boxes as drawn; none: the card's own
- * Follow up). No lock (words that came with no keystroke, dictation): as his keystroke would lock now.
+ * Follow up). No lock (words that came with no keystroke, dictation): as a keystroke would lock now.
  */
 export function sendTargetOf<M extends ViewMessage>(lock: FieldLock | null, open: OpenDecision | null, b: Pick<CardBoxes<M>, 'open'>): SendTarget<M> {
   const at = lock ?? lockOf(open);

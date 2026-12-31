@@ -587,8 +587,8 @@ html .notes-slash-group.wn-menu-heading {
   box-sizing: border-box;
   display: flex;
   /* Every key of the bar (the tabs, "+", AI) on its middle line, at any height of the bar (42 px
-     on the Notes page): stretched, the 26 px tab sat at the bar's top edge, 8 px above "+" and AI
-     (2026-11-29, the user's screenshot). */
+     on the Notes page): stretched, a 26 px tab would sit at the bar's top edge, 8 px above "+"
+     and AI. */
   align-items: center;
   min-height: 32px;
   /* 14 + the tab's own 10 puts a tab's name over the header row's breadcrumb (.notes-editor-header,

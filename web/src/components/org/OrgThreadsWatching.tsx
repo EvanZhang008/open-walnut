@@ -1,12 +1,10 @@
 /**
- * Watching: the threads he keeps an eye on, a group of their own at the top of a node's Threads
- * (2026-11-23, the user, translated: "turn the pin into a watch ... its own category ... of course
- * it is still in working or whatever, but at the same time it is in Watching ... the same idea as
- * our tasks: a task can become watching, also its own category"). Each watched thread is drawn here
- * AND in its own group, by the same card (OrgThreads ThreadItem with a `copy`); nothing else about
- * it moves. The list is oldest watch first and he drags a card by its grip to reorder it, written as
- * the thread's `watched.at` (the task Watching's order, tasks/status-sections.ts watchReorder). It
- * opens unfolded and keeps his fold (utils/view-memory.ts). With every group folding (experiment
+ * Watching: the threads the user keeps an eye on, a group of their own at the top of a node's
+ * Threads. Watching does not replace a thread's state, the same as for tasks: each watched thread is
+ * drawn here AND in its own group, by the same card (OrgThreads ThreadItem with a `copy`); nothing
+ * else about it moves. The list is oldest watch first and dragging a card by its grip reorders it,
+ * written as the thread's `watched.at` (the task Watching's order, tasks/status-sections.ts
+ * watchReorder). It opens unfolded and keeps the user's fold (utils/view-memory.ts). With every group folding (experiment
  * threads_fold_by_state) the list gives its fold (`fold`, thread-group-folds.ts): folded at first,
  * kept with the list's other groups, its folded head carrying the unread dot (`news`).
  */
@@ -64,10 +62,10 @@ export function OrgThreadsWatching({ threads, card, onReorder, fold, news = fals
   onReorder: (writes: { id: string; watch_at: string }[]) => void;
   /** Its fold as the list keeps it (threads_fold_by_state); left out, its own. */
   fold?: Fold;
-  /** Something in it is for him (thread-group-folds.ts groupHasNews): the folded head's dot. */
+  /** Something in it is for the user (thread-group-folds.ts groupHasNews): the folded head's dot. */
   news?: boolean;
 }) {
-  // Folded or open stays as he left it, like the task panel's Watching (utils/view-memory.ts).
+  // Folded or open stays as the user left it, like the task panel's Watching (utils/view-memory.ts).
   const [ownOpen, setOwnOpen] = usePageView('org', 'threads.watchingOpen', true, isBoolean);
   const open = fold ? fold.open : ownOpen;
   const setOpen = fold ? fold.set : setOwnOpen;

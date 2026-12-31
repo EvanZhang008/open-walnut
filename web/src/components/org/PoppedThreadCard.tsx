@@ -6,9 +6,9 @@
  * src/core/org/thread-reply.ts), never to this node's chat; the card says when the task cannot
  * take them now, and that a reply sent is not read yet.
  *
- * His reply reads as received the moment the server took it (2026-11-20, the user: once his words
- * are sent the card must never look unsent): his words under "Sent", then whether the task has read
- * them, from the message's own delivery. They are read from the thread's record (ThreadSentWords),
+ * A reply reads as received the moment the server took it, so the card never looks unsent once the
+ * words are sent: the words under "Sent", then whether the task has read them, from the message's
+ * own delivery. They are read from the thread's record (ThreadSentWords),
  * so a reload or a redraw keeps them. A failed send keeps his words in the box, with the reason.
  *
  * It reads as the group it is drawn in (thread-badge.ts): its title line starts with the group's dot
@@ -240,8 +240,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Greyed whole after his reply: its field keeps its height at the send, so nothing below it moves.
   const cardHeld = useCardGreyed(t.id);
   // His words (typed, or a choice's label clicked) go to the task that owns the thread, with the
-  // pictures he put with them in the same request (2026-11-25, the user: "why can't I send
-  // pictures for this thread?"). A retry of the same words and pictures keeps its key; anything
+  // pictures attached to them in the same request, so a thread reply can carry pictures as a chat
+  // message can. A retry of the same words and pictures keeps its key; anything
   // else (a click after a failed typed send, a picture added before the retry) takes a new one, so
   // the server never answers it with the earlier message. A failed upload sends nothing and keeps both.
   // Every control here that takes the card out of his sight goes through this one path (useLeaveCard.ts).

@@ -4,9 +4,9 @@
  * picture, a recording, a video waiting to go in, a refusal), so the chat moves once, when it
  * opens. The box below keeps working: type or speak while the camera is on.
  *
- * What the person takes goes straight into the box's attachments (Evan,
- * 2026-11-22: "拍照了，它自动就可以自动要加到那里面"): a photo the moment the
- * shutter is pressed, while recording too, and a video once its words are in.
+ * What the person takes goes straight into the box's attachments, with no
+ * extra step to add it: a photo the moment the shutter is pressed, while
+ * recording too, and a video once its words are in.
  * They upload to Walnut as any attachment does, and the box's own Send sends
  * them; its × on a chip takes one back. A video the box refused (its file limit)
  * stays here with "Add the video", so a minute's recording is never lost.

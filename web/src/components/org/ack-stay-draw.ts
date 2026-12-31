@@ -323,10 +323,10 @@ export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | 
   if (!rows || !m.stays.size) return rows;
   // Drawn live only when greyed whole: with only the decision box greyed (an answer while another box
   // still waits) the card is drawn as at his answer, so words written on it meanwhile never push that box
-  // down under him (2026-12-12: the session's live answer drawn as the update box above it, 178 px).
+  // down under him (a session's live answer drawn as the update box above it would shift it).
   // A box his Follow up greyed ("Followed up") is drawn live too: his words a new box at the card's end
   // at once, the focus in its field, nothing above the box he pressed moving, the card growing below
-  // (main's rule, review C2; the task owner's decision 2026-12-13 took back the 2026-12-10 hold of them).
+  // (such words are not held until the stay ends: they show as soon as they are sent).
   const drawn = rows.map((t) => { const s = m.stays.get(t.id); return s && rowOf(rows, s.row) === t ? drawnRow(t, s) : t; });
   for (const s of m.stays.values()) { const p = rowOf(rows, s.row) ? null : heldRowOf(s); if (p) drawn.push(p); }
   return drawn;

@@ -1,11 +1,11 @@
 /**
- * Where he is, in the bar over a list of lighter cards (threads_light_card; the page the user picked 2026-12-27: "as I scroll
- * down, it should show both"): the thread's name once its card's head has left the top, and the Request once its title has too
+ * Where the reader is, in the bar over a list of lighter cards (threads_light_card). A long card scrolls its own headings away, so
+ * the bar shows both: the thread's name once its card's head has left the top, and the Request once its title has too
  * (light-where.ts). In a wide row it stands between the counts and Clear all; in a narrow one it is a line of its own right under
  * the bar, whose room every jump keeps (thread-list-bar-model.ts BAR_LINE). It comes and goes over the list, never in it, so
  * nothing he reads moves for it. What came on that card ("1 new", thread-light-news.tsx) stands beside its name here too.
  *
- * A press opens what of that card still waits for him: its top, and each Request with something for him, gone to as the bar's own
+ * A press opens what of that card still waits for the user: its top, and each Request with something waiting, gone to as the bar's own
  * keys go. Drawn anew by itself alone: the bar's one look a frame (useLightBar.ts) tells it, and the list hears nothing.
  */
 import { memo, useEffect, useRef, useState } from 'react';
@@ -33,7 +33,7 @@ export const LightWhere = memo(function LightWhere({ look, land }: Pick<LightBar
     look.current = (root, landed) => {
       let at = root ? whereIn(root) : null;
       if (at === undefined) return;
-      // The answer a press just brought him to, near the list's end, stands on another card than the one at the top: that one is not where he is.
+      // The answer a press just landed on, near the list's end, stands on another card than the one at the top: that one is not where the reader is.
       if (at && landed && landed !== at.card) at = null;
       card.current = at?.card ?? null;
       list.current = root;
@@ -54,7 +54,7 @@ export const LightWhere = memo(function LightWhere({ look, land }: Pick<LightBar
     if (!at?.isConnected || !root) return [];
     const top = () => {
       landOn(root, { id: at.dataset.threadId ?? '', find: () => (at.isConnected ? at : null), landed: () => {}, end: () => {} });
-      // The key he pressed goes with the line: the focus goes on from the name it brought him to.
+      // The pressed key goes with the line: the focus goes on from the name the press landed on.
       at.querySelector<HTMLElement>('.thread-light-name [tabindex], .light-from-name button')?.focus({ preventScroll: true });
     };
     return [
@@ -66,7 +66,7 @@ export const LightWhere = memo(function LightWhere({ look, land }: Pick<LightBar
       }),
     ];
   };
-  // As he scrolls only its words change, never what is in it: a node that came or went in the bar had the page's `:has()` rules read again, 481 elements each time (2026-12-28).
+  // On scroll only its words change, never what is in it: a node that comes or goes in the bar makes the browser evaluate the page's `:has()` rules again, over many elements each time.
   const was = kept.current, shown: Said = said ? { ...said, request: said.request ?? was.request } : was, full = [shown.name, said?.request].filter(Boolean).join(' \u00b7 ');
   kept.current = shown;
   return (

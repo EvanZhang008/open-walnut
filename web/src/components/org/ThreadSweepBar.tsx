@@ -15,12 +15,12 @@
  * decision's answer that was not sent) is said here too, with a key back to that card: the sweep has
  * moved on, so the card's own line is out of sight (useThreadSweep.ts).
  *
- * A line that leaves with the key he pressed in it (the Undo, a line's Dismiss) hands the focus on,
+ * A line that leaves together with its pressed key (the Undo, a line's Dismiss) hands the focus on,
  * never to the page (useThreadSweepLineLeft.ts).
  *
- * A line he has seen never leaves by itself or by his press, nor changes its height: the row stands
- * above every card, so each px of it moves them all (2026-12-23, the user: the page is static, what he
- * pressed only greys). So the older cards' line stays for the visit, greyed at
+ * A line once shown never leaves by itself or by a press, nor changes its height: the row stands
+ * above every card, so each px of it moves them all. The page stays still and a pressed key only
+ * turns grey. So the older cards' line stays for the visit, greyed at
  * none, the line of an acknowledged batch is the older line with other words and its
  * Undo in the key's place, and an Undo whose time is over stays, greyed. (A failure, and what an Undo
  * could not bring back as it was, are news: they lie over the top of the list and move nothing in it.)

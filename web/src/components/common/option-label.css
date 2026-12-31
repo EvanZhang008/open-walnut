@@ -8,7 +8,7 @@
 }
 
 /* The recommended row stands out in the main colour, as the family's primary key and the phone's
-   recommended option do (the user's rule, 2026-11-26); picked, it keeps the fill and takes a ring.
+   recommended option do, so the suggested choice is found at a glance; picked, it keeps the fill and takes a ring.
    Locked, it is a locked choice like the others (below). */
 :is(.qp-option, .nfc-answer-opt)[data-recommended]:not(:disabled) {
   border-color: transparent;
@@ -40,8 +40,8 @@
 /* Locked (a question card while its answer is on the way or before it can take a tap, a Threads card
    once answered): no choice looks pressable. Its words and its "Recommended" are the off key's, at
    full strength, it lights under no pointer, and the one picked keeps which-it-was as a neutral ring
-   on the off grey, never the main colour (2026-11-29 review: a locked recommended pick stayed solid
-   blue, and the other choices still tinted under the pointer). Busy is the Submit key's to say. */
+   on the off grey, never the main colour: a solid fill or a tint under the pointer would make a
+   locked choice look pressable. Busy is the Submit key's to say. */
 :is(.qp-options .qp-option, .nfc-answer-opts .nfc-answer-opt):disabled {
   cursor: default;
   color: var(--btn-off-text);

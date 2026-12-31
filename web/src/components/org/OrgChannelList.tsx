@@ -10,7 +10,7 @@
  * A project another VP took over has no row of its own: it sits in "Archived" at
  * the bottom (folded); its hover says which VP has it now and a click opens that VP. A right-click on any
  * row opens Walnut's own menu of what that row can do (the page builds it: OrgPage rowMenu).
- * A row is only itself (2026-11-22): the tasks the user watches are in the node's own Watching
+ * A row is only itself: the tasks the user watches are in the node's own Watching
  * (OrgTaskRail) and Home's, and a locked panel stands beside the node it was locked at. With the
  * `org_leaders` experiment on, a VP with Directors has one folded "N directors" line under its row
  * (OrgLeaders), as on the Org chart and
@@ -241,7 +241,7 @@ export const OrgChannelList = memo(function OrgChannelList({ main, rows, routers
           </div>
         ))}
         {directors && sections && <OrgDirectorSection vps={shown} groupsOf={directors.groupsOf} projectsOf={directors.projectsOf} query={query} openTaskIds={openTaskIds} />}
-        {/* Routers sit below every VP (2026-11-10, the person), above the folded Archived. */}
+        {/* Routers sit below every VP, above the folded Archived: they are neither VPs nor tasks under one. */}
         <OrgRouterSection rows={routers} selectedKey={selectedKey} onSelect={onSelect} onMenu={onMenu} onNewRouter={onNewRouter} />
         <OrgTopicsSection topics={topics} selectedKey={selectedKey} onSelect={onSelect} />
         <MovedSection moved={moved} query={query} onSelect={onSelect} onMenu={onMenu} />

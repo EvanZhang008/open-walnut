@@ -1,12 +1,12 @@
 /**
  * The plan of one thread card's leave (experiment threads_close_motion): a plain fade where it
  * stands, then the cards below glide up into its place. One rule for every surface and every kind of
- * leave (2026-12-07, the user, after a card left as a solid striped grey box: he wants the card or
- * box he acknowledged to stay greyed in place for a minute, then go; nothing slides off):
+ * leave (an acknowledged card or box stays greyed in place for a minute, then goes, so the user can
+ * see what was acknowledged; nothing slides off):
  *
- *  - the stay comes before (ack-stay.ts: his Acknowledge or Follow up greys the card or box in place
- *    for ACK_STAY_MS; a card the node moved, merged or closed under his eyes stays greyed the same
- *    way, saying where it went: leave-motion.ts); this plan is what plays at his Hide all, and at
+ *  - the stay comes before (ack-stay.ts: Acknowledge or Follow up greys the card or box in place
+ *    for ACK_STAY_MS; a card the node moved, merged or closed while in view stays greyed the same
+ *    way, saying where it went: leave-motion.ts); this plan is what plays at Hide all, and at
  *    once with the stays off. A card whose minute is over goes with no motion (stay-minute.ts). No grey box is ever drawn over a card;
  *  - it fades out steadily over OUT_MS from the moment it goes, never standing still;
  *  - once it is as faint as COVER_OPACITY, the cards below start to glide up, slow start and slow
@@ -17,7 +17,7 @@
  *    followers glide faster while its copy holds its place above);
  *  - work of the page's on threads still out when it goes holds the fade at its start, the card whole,
  *    until that work has landed and was painted, at most SETTLE_MAX_MS (threads-work.ts,
- *    leave-motion-settle.ts): a redraw his action brings never lands mid-fade;
+ *    leave-motion-settle.ts): a redraw the user's action brings never lands mid-fade;
  *  - with Reduce Motion the card fades where it is (MOTION_MS.fast) and the cards below take their
  *    place at once: nothing slides;
  *  - with motion off (a browser under automation) nothing plays: the card is gone in one frame.
@@ -40,9 +40,9 @@ export const GLIDE_MS_PER_PX = 1.35;
 export const GLIDE_MIN_MS = 220;
 /**
  * About one screen of a list (px). A correction of the rows' place further than this (the scroll
- * keeper's room glide, room-glide.ts) takes its place at once: nothing he saw at its start is still in
- * view at its end, so a glide no longer shows where the rows went (2026-12-09: a focus's jump of
- * 36,570 px was glided back over 49 s). The rows below a card that leaves still glide, faster (a jump
+ * keeper's room glide, room-glide.ts) takes its place at once: nothing in view at its start is still in
+ * view at its end, so a glide no longer shows where the rows went, and with no cap a long jump would
+ * glide for many seconds. The rows below a card that leaves still glide, faster (a jump
  * would draw them over the card's copy holding its place: thread-close-keeps-copies.spec.ts).
  */
 export const GLIDE_MAX_PX = 900;
@@ -94,7 +94,7 @@ export interface ClosePlan {
 /**
  * The plan for a card whose leaving moves the cards below by `distance` px, in the app's motion
  * mode: the same for a close, a release of greyed cards and a box. Null: nothing plays (motion off).
- * A card held for his pointer (leave-motion.ts) plays the same plan; it only closes up later. Pure.
+ * A card held for the user's pointer (leave-motion.ts) plays the same plan; it only closes up later. Pure.
  */
 export function closePlan(distance: number, mode: MotionMode): ClosePlan | null {
   if (mode === 'off') return null;

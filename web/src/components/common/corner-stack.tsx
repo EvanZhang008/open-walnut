@@ -1,10 +1,8 @@
 /**
  * The one place where Walnut's own notices appear: one stack at the bottom left of the window,
- * just right of the sidebar's icon rail, one fixed width, floating over the page (2026-11-16, the
- * user: "in notificaiton side pannel and as notificaiton on bot let", "the notificaiton pill will
- * adopt the width based on other pannel on the right, I think not need, just show like noticiaton
- * overlap ... nice unified", and after it was put at the top by mistake: "I said this notification is bottom left,
- * bottom left, and you put it on top again" (translated from Chinese)).
+ * just right of the sidebar's icon rail, one fixed width, floating over the page. The width does
+ * not adapt to the panels on the right, so every notice looks the same and overlaps the page like
+ * a system notification. On the desktop the stack stays at the bottom left, never at the top.
  *
  * Every notice that pops up by itself goes through <CornerSlot order={...}>: it portals into one
  * fixed stack, so notices never cover one another and share one width, gap and order. A higher

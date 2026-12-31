@@ -1,44 +1,39 @@
 /**
  * Threads: the user's own requests to an Org node (Main, a VP, a lead), one thread per subject,
- * beside the Task and Brief views (2026-11-01, the user: "every user request becomes a thread ...
- * I can acknowledge, or do follow up actions"; "if my multiple ask is about the same thread, add
- * it below that thread"). Walnut files every message he sends the node and puts the node's chat
- * reply under it (src/core/org/thread-answers.ts); the node keeps each thread's title and state.
+ * beside the Task and Brief views. Every request becomes a thread the user can acknowledge or follow
+ * up on, and several requests about one subject go under the same thread. Walnut files every message
+ * the user sends the node and puts the node's chat reply under it (src/core/org/thread-answers.ts);
+ * the node keeps each thread's title and state.
  *
- * A card is kept short (2026-11-01, the user: "the purpose is to keep the thread extremely
- * concise ... I replied from the first one to the ninth, so why still show the first to the
- * eighth?"): its title, the node's summary (latest first, a sentence or two of background; Walnut's
- * own line from the latest answer until the node writes one, 2026-11-08: "no summary at all ... I
- * should not need to open it"), and
- * only the node's answers he has not reacted to that the summary did not supersede (2026-11-07: a
- * card showed the new summary and the older answer under it), each folded to a few lines with a Show
- * more / Show less toggle on the answer itself ("I have to click the corner text ... outrageous"). What he
+ * A card is kept short, so messages already replied to are not shown again: its title, the node's
+ * summary (latest first, a sentence or two of background; Walnut's own line from the latest answer
+ * until the node writes one, so the card reads without being opened), and only the node's answers the
+ * user has not reacted to that the summary did not supersede (an older answer never sits under a
+ * newer summary), each folded to a few lines with a Show more / Show less toggle on the answer
+ * itself, so the control is next to the text it opens. What the user
  * already knew (src/core/org/thread-view.ts) is gone from the card; the whole conversation opens
  * from a toggle in the card body, numbered.
  *
- * A thread with nothing for him is out of sight (2026-11-01, the user: "if it is just assigned no
- * need to tell me, or doing, unless there are some update ... thread pending, which is auto hide
- * like closed"; then "if i reply to a thread, it shoud go out of the thread immediately instead of
- * just show working"): only needs and answered show (src/core/org/thread-view.ts shownToHim); his
- * reply makes a thread working, so it leaves at once, and a working thread stays out even with the
- * node's chat answer on it (2026-11-07, the user: the real reply comes about 20 s later, "before it
- * replies, what is the use?"). One the node let sit too long comes back with a line saying so
+ * A thread with nothing for the user is out of sight, as a closed one is: work that is only assigned
+ * or under way is no news. Only needs and answered show (src/core/org/thread-view.ts shownToHim); a
+ * reply from the user makes a thread working, so it leaves at once, and a working thread stays out
+ * even with the node's chat answer on it, since the real reply comes later and until then there is
+ * nothing to act on. One the node let sit too long comes back with a line saying so
  * (thread-view.ts threadOverdue; Walnut wakes the node first, thread-recheck.ts). A summary already naming a task keeps no
  * second chip for it, and one reply that covered several threads stays off every card.
  *
  *   a card     state, where it came from (thread-origin.ts), time, title; the summary; its tasks the summary does not name; the answers
  *              still news folded behind "N new answers"; Conversation (N messages); Acknowledge, Follow up (a message filed
  *              under it). His own messages still waiting for an answer are not echoed back on the
- *              card (2026-11-01, the user, after a Follow up showed "Not answered yet: <his words>":
- *              "you definitely haven't answered ... you don't need to put it in this thread");
+ *              card, since that they are unanswered is already known;
  *              they read in the conversation.
  *   its ask    a thread holding its task's own ask (core/org/thread-report-ask.ts) reads Needs you
  *              and its card is that ask (the one ask card, actions/AskCard.tsx, answered on the
  *              thread), its own summary under it
  *   Watching   the ones he (or the node) watches, a group of their own at the top (OrgThreadsWatching),
- *              each one ALSO in its own group, wearing the eye there (2026-11-23, the user: a watch is
- *              "its own category ... at the same time it is in Watching", like a task's watch); he
- *              drags them into his order, and a watch moves nothing else
+ *              each one ALSO in its own group, wearing the eye there (a watch adds a place and
+ *              takes none away, like a task's watch); the user
+ *              drags them into order, and a watch moves nothing else
  *   Snoozed    the ones he put aside (Snooze on a card, OrgThreadSnooze), each saying when it comes
  *              back; collapsed by default. A thread leaves the list and the tab's dot while snoozed
  *              and comes back on its date, or earlier on news (core/org/thread-view.ts snoozedNow)
@@ -364,8 +359,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Its item a step behind: the question (unless the title says it) and the description, in the agent's own rendering.
   const heldText = held ? [heldWords?.questionInTitle ? '' : held.ask, heldWords?.detail ?? ''].filter((x) => x.trim()).join('\n\n') || held.ask : '';
   // It waits on him: the one ask card's answer row (its choices, the box, Snooze), never Acknowledge,
-  // which is for a card that asks no choice (2026-11-20, the user: "Acknowledge is for when I do not
-  // need to make any choice").
+  // which is only for a card that asks no choice.
   const needs = (oneCard || !!held) && !closed && !asked && asks.state === 'needs';
   // He acknowledged it (core/org/thread-known.ts): once placed,
   // the card says where it went and why, and what it waits on in place of its summary.
@@ -391,7 +385,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const folded = !!copy && !copyOpen;
   const toggleOpen = () => { setOpenAt(null); setOpen(!open); };
   const onHead = () => (copy ? setCopyOpen(!copyOpen) : onReadWhole ? onReadWhole() : toggleOpen());
-  // Its "Needs you" goes to the message that does (2026-12-24, the user: "scrolling to see which one is unread"), a folded card opened first.
+  // Its "Needs you" goes to the message that does, so the unread one is found without scrolling, a folded card opened first.
   const onHeadPress = (e: MouseEvent<HTMLElement>) => {
     const card = e.currentTarget.closest<HTMLElement>('.org-thread');
     if (copy || onReadWhole || !(e.target as Element).closest('[data-testid=org-thread-state]')) onHead();
@@ -683,7 +677,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {!lightHead && <TaskChips t={t} state={state} node={owner?.id} ids={known ? NO_CHIPS : chips} />}
       {/* An approval its work waits on: answered here or in the corner, either takes it off both (ThreadApprovals.tsx). Once, on the card in its own group: never again on its copy in Watching. */}
       {!copy && <ThreadApprovals t={t} all={all} tasks={tasks} state={state} />}
-      {/* The card is its title and summary: the new answers fold behind one line until a click (2026-11-08, the user: "the history should all be collapsed unless I click to expand"). */}
+      {/* The card is its title and summary: the new answers fold behind one line until a click, so the history stays collapsed by default. */}
       {!boxed && !drawn && !open && unread.length > 0 && (
         <DisclosureButton expanded={unfolded} className="org-thread-toggle" data-testid="org-thread-unread-toggle" onClick={() => setUnfolded(!unfolded)}>
           {newLine(unread)}
@@ -714,8 +708,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       )}
       {/* Off (threads_one_card): the letter's buttons and box below the conversation, as before. */}
       {!oneCard && letter && <ThreadLetterAnswer t={asks} leave={leave} />}
-      {/* Its answer comes last, after its tasks and its conversation, as on every card (2026-11-21, the
-          user's pick of ten whole-card designs: "2 is good").
+      {/* Its answer comes last, after its tasks and its conversation, as on every card,
+          so the place to answer is always the same.
           It holds a decision letter: the letter's buttons and box answer it, here and in the inbox at
           once, in the one ask card's row. */}
       {!boxed && oneCard && letter && !heldItem && <AskCardFrame testId="org-thread-letter-card" className="org-thread-ask" answer={<><GoneStayLabel threadId={t.id} /><ThreadLetterAnswer t={asks} leave={leave} /></>} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
@@ -726,8 +720,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {/* A card waiting on him answers in the ask card's row just above (its own box and Snooze, or the
           held ask's): none of them twice, and no Acknowledge. */}
       {/* The ask card's own answer row (actions/ask-card.css), so every card's buttons, box, Snooze
-          and Watch eye look and sit the same (2026-11-21, the user: "I lkike P1 button, not the stupid ugly
-          current snooze or ack, also why they arenot even con sistent"): its buttons first, the box
+          and Watch eye look and sit the same: its buttons first, the box
           under them, Snooze and the Watch eye at the right of the box's line. */}
       {/* Above its actions row, which stays the card's last row (org-threads.css reads it as that). */}
       <ThreadSweepFoot on={sweepOn} />
@@ -864,7 +857,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // A card drawn for him to read (open in the List, its row in the Tree) that another's write takes stays greyed in place
   // (gone-stay.ts); one folded to its line in the List, or in a folded group or a closed list, just moves, with its line.
   // `every`: his Follow up and his Snooze grey the card in place for the stay too, as his Acknowledge
-  // does (the user, 2026-12-10: every card he acted on stays where it is, greyed, the list not jumping).
+  // does: every card acted on stays where it is, greyed, so the list does not jump.
   // His Approve or Deny greys only that approval while anything else on the card is his, else the card whole.
   const { state, provide, greyed } = useAckStay(given, owner?.id ?? name, { every: true, placeTillInput: true, writers: { name, node: owner?.id, backing: backingNode(owner), tasks }, drawnOnly: true });
   // Its own minute while it shows threads, so a minute draws this list, never the node around it.
@@ -1033,8 +1026,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // approval on its card is in sight; folded again by him, it stays folded (ThreadApprovals.tsx).
   useRevealApprovalThreads(foldNode, all, tasks, revealCard);
   // Nothing in either view: one empty line (ThreadsEmpty). A new topic starts from the Org list's
-  // Topics heading or a task's menu, never here: a topic is not a thread (2026-11-23, the user, on
-  // "+ New topic" in the Threads view: "Topic is topic").
+  // Topics heading or a task's menu, never here: a topic is not a thread, so
+  // the Threads view has no "+ New topic".
   // A thread whose words its session writes now, out of sight where the list keeps it (in progress, a
   // fold not opened): drawn at the top while it is written (threads_card_stream, card-stream.ts).
   // Through the list's own hold: while he reads nothing comes to the top or leaves it (card-stream-model.ts nextLift).
@@ -1073,7 +1066,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     <OrgThreadsWatching threads={watching} card={(t, copy) => card(t, copy)} onReorder={writeWatchOrder(state)} {...(folds.watching ? { fold: folds.watching, news: watchBar ? watching.some(hasWatchNews) : newsOf('watching', watching) } : {})} />
   );
   // Pending triage: after the cards for him (Needs you, then the results) and before In progress, in
-  // both layouts (2026-12-03, the user: "should be after the need before inprogress"); with every
+  // both layouts, since what needs an answer comes first and work under way last; with every
   // group folding (threads_fold_by_state), last, his unfiled messages inside its fold.
   const triageGroup = all !== null && (triage.length > 0 || !!pending)
     ? <ThreadTriageGroup count={triage.length} cards={triage} pending={pending} open={folds.triage.open} onOpen={folds.triage.set} {...(folds.foldsOn ? { inside: { pending: Children.count(pending), news: newsOf('triage', triage) } } : {})}>{triage.map((t) => card(t))}</ThreadTriageGroup>

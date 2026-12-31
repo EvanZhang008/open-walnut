@@ -1,7 +1,6 @@
 /**
- * The one card every notice is drawn as (2026-11-20, the user, of the quick bar's "Delivered" card:
- * "能不能把这个 notification 变成一个透明的，然后把所有的 notification 都设计成这种" and "我们能不能有一个
- * generic 的 notification system ... 整个 system 就那么一个 notification system"): a rounded card of
+ * The one card every notice is drawn as, the quick bar's "Delivered" card included, so the whole
+ * product has a single notification system with a single look: a rounded card of
  * frosted glass with the same hairline on all four sides (never a coloured bar down one side), an
  * avatar, a bold title, a status as a dot and a word, and a preview of two lines. A notice's own
  * content (a form, its buttons, the whole reply) goes below as children.
@@ -87,8 +86,8 @@ export interface NoticeCardProps {
   line?: ReactNode;
   /** Controls at the end of the title row ("N more ›", –). */
   end?: ReactNode;
-  /** The card's ×, at the end of the title row: every notice in the stack can be closed (2026-11-22,
-   *  the user, of a "Not sent" receipt that stayed: "why there is no x so that i cna close"). */
+  /** The card's ×, at the end of the title row: every notice in the stack can be closed, including
+   *  one that stays until it is dismissed (a "Not sent" receipt). */
   onClose?: () => void;
   /** What the × says to a screen reader (default "Dismiss"). */
   closeLabel?: string;

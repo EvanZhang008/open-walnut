@@ -59,9 +59,9 @@ export function noteReleased(ids: readonly string[], boxes: ReadonlyArray<readon
 }
 
 /**
- * The threads his own Clear all let go of, by when: a clock's release folds no message he reads in a card that stays (2026-12-26).
- * By thread, never by the name a press was made by: one press has the card's name, a box's or a message's, and a message found
- * by its own alone stayed open (2026-12-26).
+ * The threads a pressed Clear all let go of, by when: a clock's release folds no message being read in a card that stays.
+ * By thread, never by the name a press was made by: one press has the card's name, a box's or a message's, and a message looked
+ * up by its own name alone would stay open.
  */
 const cleared = new Map<string, number>();
 /** noteReleased, at his Clear all. `threads`: every one it let go of, the ones of `ids` and `boxes` and those that only held their place. */
@@ -112,9 +112,9 @@ export function releasedBoxAt(threadId: string, ackId: string): number | null {
 /**
  * An answer of a live card in `root` that leaves it while the card stays (leave-motion.ts plays it as
  * one close): one he acknowledged alone, or a greyed box let go by his Hide all. Its thread and the id its
- * Acknowledge sent, else null. With the Hide all key a box he acknowledged stays greyed till that key or the end of its
- * minute takes it: one that news took, or its minute, is no act of his, so no close holds the scroll and the keeper holds
- * the line he reads (2026-12-29: a greyed update went over the answer he read, and the close brought that answer up 125 px).
+ * Acknowledge sent, else null. With the Hide all key an acknowledged box stays greyed till that key or the end of its
+ * minute takes it: one taken by news or by its minute is no act of the reader, so no close holds the scroll and the keeper
+ * holds the reading line (a close there would move the answer being read up by the height of the box that left above it).
  */
 export function ownEntry(r: Removed, root: HTMLElement): { threadId: string; ackId: string } | null {
   if (!r.node.matches(ENTRY_ROWS) || !(r.parent instanceof HTMLElement)) return null;
@@ -163,7 +163,7 @@ export function isRelease(removed: readonly Removed[]): boolean {
 /**
  * The row React drew right after a greyed card its list let go, when that row is the same thread drawn
  * again as one line (LINE_LOOKS: its x fold on the retired request view's old cards), else null. That copy
- * is no swap drawn over the row (2026-12-12, round 17 finding A: it faded out on top of its fold row and
+ * is no swap drawn over the row (a swap would fade out on top of its fold row and
  * of the next card): it keeps its own box in the flow, the line waiting unseen until the copy leaves the
  * flow, so the line takes its place only as the copy's box closes (leave-motion.ts track).
  */

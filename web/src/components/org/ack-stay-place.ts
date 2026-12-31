@@ -3,8 +3,8 @@
  * (ack-stay.ts): his Snooze and his × greying the card in place, and the stay that holds a card's place
  * alone once its grey ended (news, a new approval on it, his Undo), drawn live till its minute is over.
  * A stay that holds its place alone keeps what his press did that its end still owes (his × folds the
- * card then: `folded`; `snoozed`), so news on the card ends its grey and nothing else (2026-12-10 review
- * M1: news on a card greyed by his × folded it at once, 800 px gone under his hand).
+ * card then: `folded`; `snoozed`), so news on the card ends its grey and nothing else (folding a card
+ * greyed by × as soon as news comes would shift the list under the pointer).
  *
  * Pure: the hook (useAckStay.tsx) holds the model and its clock.
  */
@@ -58,9 +58,9 @@ export function keepHeldFolds(opens: Map<string, () => void>, m: AckStays): void
 /** His Acknowledge greyed the card whole: he read it, and wrote, chose, snoozed or folded nothing. Such a card is one line once its stay is over (thread-fold.tsx). Pure. */
 export const readHeld = (m: AckStays, id: string): boolean => { const s = m.stays.get(id); return !!s?.whole && !s.word && !s.sent && !s.snoozed && !s.folded && !s.gone; };
 /**
- * Whether his presses held in `stay` are done with the message or decision `a` of the card. A card greyed whole by his Snooze, his
- * × or another's write (`gone`) read none of its messages: only those he pressed himself are done with (2026-12-25: an answer he had
- * never read said "Acknowledged" on a card another task moved away). Pure.
+ * Whether the presses held in `stay` are done with the message or decision `a` of the card. A card greyed whole by Snooze, by ×
+ * or by another's write (`gone`) read none of its messages: only those pressed directly are done with, so an unread answer
+ * never says "Acknowledged" on a card that another task moved away. Pure.
  */
 export const pressTook = (stay: Stay) => (a: { id: string; at: string }): boolean => {
   const all = stay.whole && !stay.gone && !stay.snoozed && !stay.folded;
@@ -141,10 +141,10 @@ export function placeOf(row: OrgThread, s: Stay): Stay {
 }
 
 /**
- * The stay of `s` as news comes on its card (`row`): its place alone (placeOf), and each answer his presses named by its own
+ * The stay of `s` as news comes on its card (`row`): its place alone (placeOf), and each answer the presses named by its own
  * name (thread-requests.ts replyBox) still greyed with that press's Undo. What came is another answer, which has a name of its
- * own; a box named by his message or by the thread holds what came, so its grey ends (2026-12-25: the answer he had acknowledged
- * lost its Undo as the next one to the same question came). Pure.
+ * own, so an acknowledged answer keeps its Undo when the next one to the same question comes; a box named by the question's
+ * message or by the thread holds what came, so its grey ends. Pure.
  */
 export function placeWithReads(row: OrgThread, s: Stay): Stay {
   const names = new Set([...s.boxes].filter((b) => !!replyOfBox(b)));
