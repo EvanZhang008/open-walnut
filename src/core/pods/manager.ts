@@ -65,6 +65,9 @@ const UP_MS = 3 * 60_000
 const now = () => new Date().toISOString()
 const configNow = async () => (await import('./kept-backends.js')).podsConfig()
 
+const UP_OR_AT_REST: ReadonlySet<TaskPod['state']> = new Set(['awake', 'asleep', 'sleeping', 'closing'])
+const DOWN_WORDS: Record<NonNullable<TaskPod['down']>, string> = { silent: 'Its machine stopped answering.', lost: 'Its machine was lost.', other: 'Its pod is not up right now.' }
+
 /** Write a task's pod record; null from `edit` changes nothing. */
 export async function editTaskPod(taskId: string, edit: (pod: TaskPod | null) => TaskPod | null | undefined): Promise<TaskPod | null> {
   const { updateTaskRaw } = await import('../task-manager.js')
@@ -75,12 +78,25 @@ export async function editTaskPod(taskId: string, edit: (pod: TaskPod | null) =>
     kept = next === undefined ? was : next
     if (next === undefined || JSON.stringify(next) === JSON.stringify(was)) return null
     if (next && was && next.state !== was.state && next.at === was.at) next.at = now()
+    if (next?.down && UP_OR_AT_REST.has(next.state)) delete next.down
     return { pod: next }
   }, { emitEvent: true, push: false, source: 'pods' })
   return kept
 }
 
 const say = (taskId: string, patch: Partial<TaskPod>) => editTaskPod(taskId, (p) => (p ? { ...p, ...patch, ...(patch.state && patch.state !== p.state ? { at: now() } : {}) } : undefined))
+
+interface Step { state: TaskPod['state']; message: string; machine?: PodView['machine'] }
+/**
+ * Where a pod that is not up stands. One that went down by itself keeps the reason through every step until it
+ * is up again: each step's own words ("It is starting.") would leave the task with no word of what happened.
+ * The cluster's words hold the reason while it says `machine`; after that it is put before them here.
+ */
+const step = (taskId: string, { machine, ...p }: Step, more: Partial<TaskPod> = {}, still: (cur: TaskPod) => boolean = () => true) => editTaskPod(taskId, (cur) => {
+  if (!cur || !still(cur)) return undefined
+  const down = machine ?? more.down ?? cur.down
+  return { ...cur, ...p, ...more, ...(down ? { down, message: machine ? p.message : `${DOWN_WORDS[down]} ${p.message}` } : {}), ...(p.state !== cur.state ? { at: now() } : {}) }
+})
 
 export async function taskOf(taskId: string): Promise<Task | null> {
   const { getTask } = await import('../task-manager.js')
@@ -209,7 +225,7 @@ export interface Asker {
   invited?(i: { id: string; until: number }): Promise<unknown>
   /** How long a controller that is not reached is waited for; absent: to the deadline. */
   awayMs?: number
-  say(p: { state: 'wanted' | 'opening' | 'waking'; message: string }): Promise<unknown>
+  say(p: { state: 'wanted' | 'opening' | 'waking'; message: string; machine?: PodView['machine'] }): Promise<unknown>
   wanted(): Promise<boolean>
   /** Its machine was lost: its last snapshot, or its copy outside the cluster. Absent: the snapshot. */
   goBackTo?(view: PodView): Promise<'snapshot' | 'copy'>
@@ -432,13 +448,13 @@ async function rise(b: PodBackendConfig, name: string, until: Patience, by: Aske
     if (view.lost) return 'lost'
     // The machine its newest snapshot was on is gone: the wake is what finds that out.
     if (view.state === 'crashed') {
-      if (recovered) throw new Error(view.message ?? 'Its pod was lost again as it woke')
+      if (recovered) throw new Error((view.machine ? undefined : view.message) ?? 'Its pod was lost again as it woke')
       next = await begin(view)
       if (typeof next === 'string') return next
       view = next
       continue
     }
-    await by.say({ state: 'waking', message: view.message ?? 'It is starting.' })
+    await by.say({ state: 'waking', message: view.message ?? 'It is starting.', machine: view.machine })
     if (view.state === 'failed') throw new Error(view.message ?? 'Its pod could not start')
     if (until.over()) throw new Error('Its pod did not wake in time')
     await new Promise((r) => setTimeout(r, WAKE_POLL_MS))
@@ -473,7 +489,7 @@ async function openNow(taskId: string): Promise<void> {
   const by: Asker = {
     ...(!pod.again && openingBackends(config).some((x) => !tried.has(x.id)) ? { awayMs: AWAY_MS } : {}),
     invited: (i) => editTaskPod(taskId, (p) => (p ? { ...p, invites: [...(p.invites ?? []).filter((x) => x.until > Date.now()), i] } : undefined)),
-    say: (p) => say(taskId, { ...p, opened_at: pod.opened_at ?? new Date(t0).toISOString() }),
+    say: (p) => step(taskId, p, { opened_at: pod.opened_at ?? new Date(t0).toISOString() }),
     // Cancelled, or its task closed meanwhile; or its start went on elsewhere.
     wanted: async () => {
       const cur = await taskOf(taskId)
@@ -486,7 +502,7 @@ async function openNow(taskId: string): Promise<void> {
   }
   const until = await bringUp(b, pod.name, taskId, patience(LINE_DEADLINE_MS, t0), by)
   if (!until) return
-  await say(taskId, { state: 'opening', message: `Setting up its copy of ${ask.repo.name}.` })
+  await step(taskId, { state: 'opening', message: `Setting up its copy of ${ask.repo.name}.` })
   const setup = patience(SETUP_MS)
   const commits = patience(COMMITS_MS)
   const ready = patience(Math.max(LINK_MS, until.leftMs()))
@@ -495,7 +511,7 @@ async function openNow(taskId: string): Promise<void> {
   // Both have ended before anything else happens: a copy still under way would go on in the pod another cluster opens under this name.
   const [made, claude] = await Promise.allSettled([
     overLinks(b, pod.name, setup, by, () => makeCopy({ pod: pod.name, taskId, repo: ask.repo, ...(ask.from ? { from: ask.from } : {}), signal: relays.signal, sourceBack: () => !patience(0, t0).over(), setupLater: !!pod.again })).then((c) => { copied = true; return c }),
-    waitForClaude(taskId, pod.name, ready, async () => { if (!await linkUp(b, pod.name, ready, by) && !await by.wanted()) throw new Error('Nobody waits for this pod any more') }, async () => { if (copied) await say(taskId, { state: 'opening', message: `Its copy of ${ask.repo.name} is ready; waiting for Claude Code in it.` }) }).catch((err: unknown) => { relays.stop('its pod is not used'); throw err }),
+    waitForClaude(taskId, pod.name, ready, async () => { if (!await linkUp(b, pod.name, ready, by) && !await by.wanted()) throw new Error('Nobody waits for this pod any more') }, async () => { if (copied) await step(taskId, { state: 'opening', message: `Its copy of ${ask.repo.name} is ready; waiting for Claude Code in it.` }) }).catch((err: unknown) => { relays.stop('its pod is not used'); throw err }),
   ]).finally(() => relays.clear())
   if (claude.status === 'rejected') throw claude.reason
   if (made.status === 'rejected') throw made.reason
@@ -517,7 +533,7 @@ async function openNow(taskId: string): Promise<void> {
     await overLinks(b, pod.name, setup, by, () => startSetup(pod.name, copy.cwd, ask.repo))
     log.session.info('pods: what was kept is back', { taskId, pod: pod.name, files, fromBucket: !files && !!pod.bucket })
   }
-  if (ask.from && ask.paths?.length) await say(taskId, { state: 'opening', message: 'Copying the files its task names.' })
+  if (ask.from && ask.paths?.length) await step(taskId, { state: 'opening', message: 'Copying the files its task names.' })
   const bring = patienceSignal(patience(BRING_MS), 'it took too long')
   const { brought, missing: notBrought } = ask.from && ask.paths?.length
     ? await overLinks(b, pod.name, setup, by, () => bringFiles({ pod: pod.name, taskId, from: ask.pathsHost ?? (ask.from!.host || '__local__'), paths: ask.paths!, signal: bring.signal })).finally(() => bring.clear())
@@ -629,7 +645,7 @@ async function wakeOrOpenForHost(host: string, why: string): Promise<boolean> {
     // Deleted with its disk after its task was done, and somebody writes to it again: a new pod, with its conversation put back.
     const kept = row ? null : await taskOfKeptPod(host)
     if (!kept || !await podsOn(config)) return false
-    await editTaskPod(kept.id, (p) => (p ? { backend: p.backend, name: p.name, state: 'wanted', at: now(), wants: 'open', again: true, ...leftOf(p), message: 'Opening a pod again for this task.', ...(p.saved ? { saved: p.saved } : {}), ...(p.bucket ? { bucket: p.bucket } : {}), ...(p.back ? { back: p.back } : {}), ...(p.cwd ? { cwd: p.cwd } : {}) } : undefined))
+    await editTaskPod(kept.id, (p) => (p ? { backend: p.backend, name: p.name, state: 'wanted', at: now(), wants: 'open', again: true, ...leftOf(p), message: `${p.down ? `${DOWN_WORDS[p.down]} ` : ''}Opening a pod again for this task.`, ...(p.down ? { down: p.down } : {}), ...(p.saved ? { saved: p.saved } : {}), ...(p.bucket ? { bucket: p.bucket } : {}), ...(p.back ? { back: p.back } : {}), ...(p.cwd ? { cwd: p.cwd } : {}) } : undefined))
     log.session.info('pods: opening again', { taskId: kept.id, pod: host, why })
     void driveOpen(kept.id)
     return true
@@ -655,7 +671,7 @@ export function driveWake(taskId: string): Promise<void> {
     // A wake is tried again by the sweep until it holds: messages wait for it.
     log.session.warn('pods: a pod did not wake; it is tried again', { taskId, error: message })
     // Nobody asks for it any more (closing.ts let it sleep): its record stays as it is.
-    await editTaskPod(taskId, (p) => (p?.wants === 'wake' ? { ...p, state: 'wanted', message: message.slice(0, 400) } : undefined))
+    await step(taskId, { state: 'wanted', message: message.slice(0, 400) }, {}, (p) => p.wants === 'wake')
   }).finally(() => { driving.delete(taskId) })
     // Lost with a message waiting: made again now, not at the next pass.
     .then(async () => { if ((await taskOf(taskId))?.pod?.wants === 'open') void driveOpen(taskId) })
@@ -728,11 +744,11 @@ async function wakeNow(taskId: string): Promise<void> {
   if (!task || !pod || pod.wants !== 'wake') return
   const b = podBackend(await configNow(), pod.backend)
   if (!b) throw new Error(`The ${pod.backend} pods are no longer set up`)
-  const up = await wakeUp(b, pod.name, patience(OPEN_DEADLINE_MS), { say: (p) => say(taskId, p), wanted: async () => (await taskOf(taskId))?.pod?.wants === 'wake', goBackTo: (view) => goBackTo(b, taskId, view) })
+  const up = await wakeUp(b, pod.name, patience(OPEN_DEADLINE_MS), { say: (p) => step(taskId, p), wanted: async () => (await taskOf(taskId))?.pod?.wants === 'wake', goBackTo: (view) => goBackTo(b, taskId, view) })
   if (up === 'gone') await lostPod(taskId, pod.name)
   if (up === 'lost') await lostForGood(b, taskId, pod)
   if (up === 'copy') {
-    await say(taskId, { state: 'waking', message: 'Its copy outside the cluster is newer than its last snapshot, so it is made again from that. The snapshot is being set aside.' })
+    await step(taskId, { state: 'waking', message: 'Its copy outside the cluster is newer than its last snapshot, so it is made again from that. The snapshot is being set aside.' })
     const gone = await (await import('./closing.js')).setAsideOlderPod(b, pod.name).catch(async (err: unknown) => {
       // Not tried again and again: it goes back to its snapshot, with the copy beside. Not heard from, it may be under way.
       if (!(err instanceof ControllerAwayError)) await editTaskPod(taskId, (p) => (p?.back ? { ...p, back: { ...p.back, to: 'snapshot', beside: true } } : undefined))
@@ -948,7 +964,7 @@ async function lostForGood(b: PodBackendConfig, taskId: string, pod: TaskPod, me
     if (!pod.back) {
       const { endedWithPod, sessionsAtWork } = await import('./sessions-back.js')
       const working = await sessionsAtWork(pod.name)
-      await say(taskId, { state: 'crashed', message: 'Its machine was lost. What is left of its pod is cleared away, then it is made again from its copy.', ...(working.length ? { back: { at: now(), to: 'copy' as const, working } } : {}) })
+      await say(taskId, { state: 'crashed', down: 'lost', message: 'Its machine was lost. What is left of its pod is cleared away, then it is made again from its copy.', ...(working.length ? { back: { at: now(), to: 'copy' as const, working } } : {}) })
       await endedWithPod(taskId, working)
     }
     await (await import('./closing.js')).dropLostPod(b, pod.name)
@@ -956,7 +972,7 @@ async function lostForGood(b: PodBackendConfig, taskId: string, pod: TaskPod, me
   } else if (pod.state !== 'failed') {
     const { endedWithPod, sessionsAtWork } = await import('./sessions-back.js')
     await endedWithPod(taskId, await sessionsAtWork(pod.name), 'Its pod was lost while it worked, and nothing of it was kept.')
-    await say(taskId, { state: 'failed', wants: undefined, message: message ?? 'Its pod was lost, and nothing of it was kept.' })
+    await say(taskId, { state: 'failed', down: 'lost', wants: undefined, message: message ?? 'Its pod was lost, and nothing of it was kept.' })
   }
 }
 
@@ -999,7 +1015,7 @@ async function sweepOne(b: PodBackendConfig, was: Task, status: PodsStatus, live
   if (pod.back && view.state === 'awake') { await say(task.id, { wants: 'wake' }); void driveWake(task.id); return }
   // It failed to open and could not be dropped then: nothing ran in it, and it holds a place.
   if (pod.state === 'failed' && !pod.ready_at) { await (await import('./closing.js')).dropUnusedPod(b, pod.name); return }
-  if (view.state === 'crashed') { notePodWaiting(pod.name); await say(task.id, { wants: 'wake', state: 'crashed', message: 'Its pod was lost; Walnut brings back its last saved state.' }); void driveWake(task.id); return }
+  if (view.state === 'crashed') { notePodWaiting(pod.name); await step(task.id, { state: 'crashed', message: 'Walnut brings back its last saved state.' }, { wants: 'wake', down: view.machine ?? pod.down ?? 'other' }); void driveWake(task.id); return }
   if (view.state === 'asleep' || view.state === 'sleeping') {
     await setPodRowOn(pod.name, false)
     if (pod.state !== view.state) await say(task.id, { state: view.state, message: undefined })
@@ -1013,7 +1029,7 @@ async function sweepOne(b: PodBackendConfig, was: Task, status: PodsStatus, live
     // It was up, and its machine is silent or lost: said, or it would read as at work with nobody there.
     // That time is no idle time: it would be put to sleep the moment it is back.
     if (quiet.has(pod.name)) quiet.set(pod.name, Date.now())
-    if ((pod.state === 'awake' || pod.state === 'waking') && (pod.state !== 'waking' || pod.message !== view.message)) await say(task.id, { state: 'waking', message: view.message ?? 'It is starting.' })
+    if (pod.state === 'awake' || pod.state === 'waking') await step(task.id, { state: 'waking', message: view.message ?? 'It is starting.', machine: view.machine }, { down: view.machine ?? pod.down ?? 'other' })
     return
   }
   if (view.state !== 'awake') return
@@ -1055,7 +1071,9 @@ export async function podsOverview(): Promise<PodsOverview> {
   for (const b of backends) for (const v of ('status' in b ? b.status?.pods : undefined) ?? []) {
     seen.add(`${b.id} ${v.name}`)
     const t = tasks.find((x) => x.pod!.name === v.name && x.pod!.backend === b.id)
-    pods.push({ name: v.name, backend: b.id, state: t?.pod!.wants ? t.pod!.state : v.state, at: v.since, message: t?.pod!.message ?? v.message, kept_gb: v.keptGb, month_usd: v.monthUsd,
+    // The state and the words of one of the two: the task's were written up to a minute ago, of the state it had then.
+    const own = t && (t.pod!.wants || t.pod!.state === v.state) ? t.pod! : undefined
+    pods.push({ name: v.name, backend: b.id, state: own?.state ?? v.state, at: v.since, message: own ? own.message ?? v.message : v.message, kept_gb: v.keptGb, month_usd: v.monthUsd,
       ...(isTestPod(v.name) ? { test: { ...(tests.pods.find((p) => p.name === v.name)?.lent ? { to: tests.pods.find((p) => p.name === v.name)!.lent!.to } : {}) } } : {}),
       ...(t ? { task: { id: t.id, title: t.title, phase: t.phase, ...(t.project ? { project: t.project } : {}) }, delete_at: t.pod!.delete_at, kept_reason: t.pod!.kept_reason } : {}) })
   }

@@ -14,6 +14,12 @@ describe('a task whose host is unreachable now', () => {
     expect(s.waitingOn).toContain('devbox');
   });
 
+  it('a pod that went down by itself says why in place of the link, and only while it is down', () => {
+    const input = { phase: 'IN_PROGRESS', hasSession: true, processStatus: 'running', hostDownWhy: 'Its machine was lost. It is starting.' } as const;
+    expect(deriveUserStatus({ ...input, hostDown: 'pod-a' }).waitingOn).toBe('Its pod to be back: Its machine was lost. It is starting.');
+    expect(deriveUserStatus({ ...input, hostDown: null }).state).toBe('working');
+  });
+
   it('an idle session too', () => {
     const s = deriveUserStatus({ phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', hostDown: 'devbox' });
     expect(s).toMatchObject({ state: 'waiting', kind: 'machine' });

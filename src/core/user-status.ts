@@ -392,6 +392,8 @@ export interface UserStatusInput {
    *  a task whose work is under way, reads Waiting on its machine at once, not after the five
    *  minutes the session record takes. */
   hostDown?: string | null;
+  /** Why, where Walnut knows it: its pod's own words while that went down by itself (core/pods/types.ts `down`). */
+  hostDownWhy?: string | null;
   /** Its project has an open lead (a VP), who restarts what Walnut could not. */
   projectLead?: boolean;
   /** Its leader is still open (false: it completed, and a failure goes past it to the VP or Main). */
@@ -871,7 +873,7 @@ function hostDownOver(status: UserStatus, input: UserStatusInput): UserStatus {
   if (status.state !== 'working' && status.state !== 'waiting') return status;
   if (status.state === 'waiting' && (status.kind === 'you' || (status.stoppedBy === 'machine' && status.kind !== 'machine'))) return status;
   const { kind: _k, waitingOn: _o, until: _u, ...rest } = status;
-  return strip<UserStatus>({ ...rest, state: 'waiting', kind: 'machine', waitingOn: hostDownWords(input.hostDown), stoppedBy: 'machine' });
+  return strip<UserStatus>({ ...rest, state: 'waiting', kind: 'machine', waitingOn: input.hostDownWhy ? `Its pod to be back: ${input.hostDownWhy}` : hostDownWords(input.hostDown), stoppedBy: 'machine' });
 }
 
 /** What a task whose host nothing reaches now waits on, in words. */

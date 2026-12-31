@@ -50,6 +50,11 @@ export interface PodView {
   createdAt?: string
   /** One plain sentence: why it is not ready, or why it failed. */
   message?: string
+  /**
+   * Its machine does not answer (`silent`: it may be back), or is given up (`lost`). `message` then says that
+   * too, in full. Only while the cluster itself says so: what comes after is the leader's to remember.
+   */
+  machine?: 'silent' | 'lost'
   /** Failed for good: nothing of it was kept, so neither wake nor recover can bring it back. */
   lost?: boolean
   /** Crashed: when the snapshot it would go back to was begun, by the controller's clock. Absent: not known. */
@@ -134,6 +139,8 @@ export const POD_NAME_RE = /^pod-[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$/
 export const TEST_POD_PREFIX = 'pod-test-'
 /** What a pod says while its machine does not answer: the cluster waits 5 minutes for it. */
 export const SILENT = 'Its machine stopped answering. If it is not back within 5 minutes, the task goes on on another one, 10 to 20 minutes from now.'
+/** What a pod says once its machine is given up, and Substrate has not said yet that the pod went with it. */
+export const LOST = 'Its machine was lost. The task goes on on another one, from its last snapshot.'
 interface PodConditions { status?: { phase?: string; conditions?: Array<{ type?: string; status?: string }> } }
 /**
  * Its machine is silent, by what Kubernetes says of it: it turns `Ready` off and leaves `ContainersReady` as it last

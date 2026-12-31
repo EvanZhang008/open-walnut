@@ -66,7 +66,7 @@ vi.mock('../../../src/core/sessions/held-notices.js', () => ({ holdNotice: async
 vi.mock('../../../src/core/session-message-queue.js', () => ({ getAllSessionsWithPending: async () => w.pending, placeAsFirstQueued: async () => {}, getQueue: async (sid: string) => (w.pending.includes(sid) ? [{ id: 'm', status: 'pending', enqueuedAt: new Date().toISOString() }] : []), enqueueMessage: async (sid: string, text: string, o: { id: string }) => { if (w.enqueueFails) throw new Error('the disk is full'); w.notices.push(`queued ${sid} ${o.id} ${text}`) } }))
 vi.mock('../../../src/core/sessions/host-work.js', () => ({ hostWorkOf: async () => w.work }))
 
-const { driveOpen, driveWake, wakeForHost, sweepPods, sleepPod, backendWithRoom } = await import('../../../src/core/pods/manager.js')
+const { driveOpen, driveWake, wakeForHost, sweepPods, sleepPod, backendWithRoom, podsOverview } = await import('../../../src/core/pods/manager.js')
 const { setPodsTransportForTest } = await import('../../../src/core/pods/client.js')
 const { __resetHostLinkLedgerForTest, notePodWaiting, podWaitIntervals } = await import('../../../src/providers/host-link-ledger.js')
 const back = await import('../../../src/core/pods/sessions-back.js')
@@ -361,12 +361,46 @@ describe('waking', () => {
   it('one whose machine went silent says so while it is, and reads as awake again once it is back', async () => {
     w.runs = ['bun run test']
     put({ state: 'awake', ready_at: 'T', at: '2020-01-01T00:00:00Z' })
-    Object.assign(cluster.pods.get('pod-t1')!, { state: 'opening', message: 'Its machine stopped answering.' })
+    Object.assign(cluster.pods.get('pod-t1')!, { state: 'opening', machine: 'silent', message: 'Its machine stopped answering.' })
     await sweepPods()
-    expect(podOf()).toMatchObject({ state: 'waking', message: 'Its machine stopped answering.' }); expect(podOf().wants).toBeUndefined()
+    expect(podOf()).toMatchObject({ state: 'waking', down: 'silent', message: 'Its machine stopped answering.' }); expect(podOf().wants).toBeUndefined()
     Object.assign(cluster.pods.get('pod-t1')!, { state: 'awake', message: undefined }); podOf().at = '2020-01-01T00:00:00Z'
     await sweepPods()
-    expect(podOf().state).toBe('awake'); expect(podOf().message).toBeUndefined()
+    expect(podOf().state).toBe('awake'); expect(podOf().message).toBeUndefined(); expect(podOf().down).toBeUndefined()
+  })
+  it('one whose machine was lost keeps that reason through every step until it is up, on a cluster that recovers it and on one that moves it', async () => {
+    const pod = () => cluster.pods.get('pod-t1')!
+    const look = async (as: object) => { Object.assign(pod(), { machine: undefined, message: undefined, ...as }); podOf().at = '2020-01-01T00:00:00Z'; forgetPolled('one'); await sweepPods() }
+    w.runs = ['bun run test']
+    put({ state: 'awake', ready_at: 'T' })
+    // agent-sandbox: the same pod is made again by the cluster, and nobody here asks for anything.
+    await look({ state: 'waking', machine: 'lost', message: 'Its machine was lost. The cluster moves it.' })
+    expect(podOf().message).toBe('Its machine was lost. The cluster moves it.')
+    for (const s of ['The cluster is making its pod.', 'Waiting for a machine.', undefined]) {
+      await look({ state: 'waking', message: s })
+      expect(podOf()).toMatchObject({ down: 'lost', message: `Its machine was lost. ${s ?? 'It is starting.'}` })
+    }
+    await look({ state: 'awake' })
+    expect([podOf().state, podOf().down, podOf().message]).toEqual(['awake', undefined, undefined])
+    // Substrate: it crashes, and this Walnut brings it back.
+    const said = new Set<string>()
+    const was = w.tasks.set.bind(w.tasks)
+    const seen = vi.spyOn(w.tasks, 'set').mockImplementation((id, t) => { const p = (t as unknown as Task).pod; if (p?.wants) said.add(p.message ?? ''); return was(id, t) })
+    cluster.capabilities = ['recover']
+    vi.spyOn(cluster, 'recover').mockImplementation(async () => { Object.assign(pod(), { state: 'waking', machine: undefined, message: undefined }); setTimeout(() => { pod().state = 'awake' }, WAKE_POLL_MS + 100) })
+    await look({ state: 'crashed', machine: 'lost', message: 'Its machine was lost.' }); await driveWake('t1')
+    seen.mockRestore()
+    expect(said).toContain('Its machine was lost. It is starting.')
+    expect([...said].filter((s) => !s.startsWith('Its machine was lost. '))).toEqual([])
+    expect([podOf().state, podOf().down, podOf().wants]).toEqual(['awake', undefined, undefined])
+  })
+  it('Settings never shows a state of the cluster with words the task had in another', async () => {
+    const row = async () => { forgetPolled('one'); return (await podsOverview()).pods.find((p) => p.name === 'pod-t1') }
+    put({ state: 'waking', down: 'silent', message: 'Its machine stopped answering.', ready_at: 'T' })
+    Object.assign(cluster.pods.get('pod-t1')!, { state: 'crashed', message: 'Its machine was lost.' })
+    expect(await row()).toMatchObject({ state: 'crashed', message: 'Its machine was lost.' })
+    put({ state: 'crashed', wants: 'wake', down: 'lost', message: 'Its machine was lost. Walnut brings back its last saved state.', ready_at: 'T' })
+    expect(await row()).toMatchObject({ state: 'crashed', message: 'Its machine was lost. Walnut brings back its last saved state.' })
   })
   it('a crashed pod is brought back by itself', async () => {
     cluster.capabilities = ['recover']; cluster.pods.get('pod-t1')!.state = 'crashed'

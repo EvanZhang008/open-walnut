@@ -27,6 +27,12 @@ export interface TaskPod {
   note?: string
   /** Files the task names that were copied in from another machine. */
   brought?: Array<{ from: string; to: string }>
+  /**
+   * It went down by itself and is not at work again yet: its machine does not answer (`silent`), is given up
+   * (`lost`), or only the pod is not up (`other`). `message` begins with that, whatever step it is at: the
+   * task's chat and its status show it until the pod is up. Set by manager.ts `step`, taken off by `editTaskPod`.
+   */
+  down?: 'silent' | 'lost' | 'other'
   /** What is on its way: a first open, or a wake asked by a message or a person. Absent: nothing. */
   wants?: 'open' | 'wake'
   /** The month's estimate for it, US dollars, as last read. */

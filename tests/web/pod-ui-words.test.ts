@@ -67,9 +67,20 @@ describe('words', () => {
     expect(startQueueWords({ wait_for_pod: true })).toBe('Opening a pod. Walnut starts it there once the pod is ready')
   })
   it('a pod being woken says so, and one that simply sleeps says nothing', () => {
-    expect(podWakingWords({ wants: 'wake', message: 'Waiting for a machine.' })).toBe('Waking its pod: Waiting for a machine. Your message goes in once it is awake.')
-    expect(podWakingWords({ wants: 'open' })).toBeNull()
+    expect(podWakingWords({ state: 'waking', wants: 'wake', message: 'Waiting for a machine.' })).toBe('Waking its pod: Waiting for a machine. Your message goes in once it is awake.')
+    expect(podWakingWords({ state: 'opening', wants: 'open' })).toBeNull()
     expect(podWakingWords(null)).toBeNull()
+  })
+  it('a pod that went down by itself says why with no message waiting, until it is up or Walnut reaches it', () => {
+    const silent = { state: 'waking', down: 'silent', message: 'Its machine stopped answering.' } as const
+    expect(podWakingWords(silent)).toBe('Its machine stopped answering. Messages you send wait, and go in once it is back.')
+    expect(podWakingWords(silent, true)).toBeNull()
+    // Reached again, and its sessions are still to be told what is gone: a message waits until then.
+    expect(podWakingWords({ ...silent, wants: 'wake' }, true)).toMatch(/^Its machine stopped answering\. Messages/)
+    expect(podWakingWords({ state: 'opening', wants: 'open', down: 'lost', message: 'Its machine was lost. Setting up its copy of marina.' })).toMatch(/^Its machine was lost\. Setting up/)
+    // Nothing brings it back by itself: no word of a wait.
+    expect(podWakingWords({ state: 'failed', down: 'lost', message: 'Its pod was lost, and nothing of it was kept.' })).toBe('Its pod was lost, and nothing of it was kept.')
+    expect(podWakingWords({ state: 'asleep' })).toBeNull()
   })
   it('a pod is named after its cluster, never its alias', () => {
     expect(hostDisplayLabel('pod-abcd0000-0001')).toBe('k8s cluster')

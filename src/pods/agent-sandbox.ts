@@ -165,13 +165,13 @@ function idle(pod: Pod): boolean {
 }
 
 /** What a Sandbox and its pod say together. */
-export function stateOf(sb: Sandbox, pod: Pod | undefined): { state: PodState; since?: string; message?: string } {
+export function stateOf(sb: Sandbox, pod: Pod | undefined): Pick<DriverPod, 'state' | 'since' | 'message' | 'machine'> {
   if (sb.metadata.deletionTimestamp) return { state: 'closing', since: sb.metadata.deletionTimestamp }
   if (sb.spec?.operatingMode === 'Suspended') return pod ? { state: 'sleeping' } : { state: 'asleep', since: sb.status?.conditions?.find((c) => c.type === 'Ready')?.lastTransitionTime }
   const woken = sb.metadata.annotations?.[WOKEN]
   const coming: PodState = woken ? 'waking' : 'opening'
   const since = woken ?? sb.metadata.creationTimestamp
-  if (pod && machineIsSilent(pod)) return { state: coming, since, message: pod.metadata.deletionTimestamp ? 'Its machine was lost. The cluster moves it to another one, with its disk.' : SILENT }
+  if (pod && machineIsSilent(pod)) return { state: coming, since, ...(pod.metadata.deletionTimestamp ? { machine: 'lost', message: 'Its machine was lost. The cluster moves it to another one, with its disk.' } : { machine: 'silent', message: SILENT }) }
   if (!pod || pod.metadata.deletionTimestamp) return { state: coming, since, message: 'The cluster is making its pod.' }
   const cond = (t: string) => pod.status?.conditions?.find((c) => c.type === t)
   const ready = cond('Ready')
@@ -233,7 +233,7 @@ export class AgentSandboxDriver implements PodDriver {
       if (st.state === 'awake') void this.dropInvite(name)
       // `Lost`: the cluster's own record of the disk is gone.
       const lost = st.state !== 'awake' && st.state !== 'closing' && (disks.some((c) => c.status?.phase === 'Lost') || (waitsForDisk(pod, now) && diskGone(pod!, events, now)))
-      return { name, taskId: s.metadata.annotations?.[TASK] ?? s.metadata.labels?.[TASK] ?? '', createdAt: s.metadata.creationTimestamp, keptGb: kept, ...(this.onTests(name, s.spec?.podTemplate?.spec) ? { machines: 'tests' as const } : {}), ...st, ...(lost ? { lost, message: STUCK } : waitsForDisk(pod, now) && events.some((e) => e.involvedObject?.uid === pod!.metadata.uid && DISK_HELD.test(e.message ?? '')) ? { message: HELD } : {}) }
+      return { name, taskId: s.metadata.annotations?.[TASK] ?? s.metadata.labels?.[TASK] ?? '', createdAt: s.metadata.creationTimestamp, keptGb: kept, ...(this.onTests(name, s.spec?.podTemplate?.spec) ? { machines: 'tests' as const } : {}), ...st, ...(lost ? { lost, message: STUCK } : waitsForDisk(pod, now) && events.some((e) => e.involvedObject?.uid === pod!.metadata.uid && DISK_HELD.test(e.message ?? '')) ? { machine: 'lost' as const, message: HELD } : {}) }
     })
   }
 

@@ -162,6 +162,8 @@ export interface StatusFacts {
     usageLimit?: UserStatusInput['usageLimit'];
     /** Its process runs (or ran) on this host, and nothing reaches the host now. */
     hostDown?: string;
+    /** The host it runs on, by its alias. */
+    host?: string;
     pendingTool?: string; taskId?: string; archived?: boolean; startedAt?: string;
     /** Its live prompt as an Action needed item (action-needed-facts.ts promptItem). */
     prompt?: ActionItem;
@@ -897,6 +899,7 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
         ...(outliving.length ? { outliving } : {}),
         ...(outlivingUnknown ? { outlivingUnknown: true } : {}),
         ...(hostDown ? { hostDown } : {}),
+        ...(rec.host ? { host: rec.host } : {}),
         // A quiet turn (Walnut's idle compaction, sessions/quiet-turn.ts) is no running work.
         processStatus: rec.process_status === 'running' && isQuietTurn(rec.claudeSessionId) ? 'idle' : rec.process_status,
         errorMessage: rec.errorMessage,
@@ -1078,6 +1081,8 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
       .filter((u): u is { reason: string; at: string } => !!u && Date.parse(u.at) >= movedAt - UNDELIVERED_SLACK_MS)
       .sort((a, b) => b.at.localeCompare(a.at))[0]
     : undefined;
+  // Its session's own pod went down by itself and is on its way back (never one that ended: nothing waits for that).
+  const comingBack = task.pod?.down && main?.host === task.pod.name && !['closed', 'failed'].includes(task.pod.state) ? task.pod : null;
   // What a session's close left for the user, still open (sessions/owed-to-user.ts).
   const owedHold = heldForHim(task, facts);
   const waitingOnTasks = own.flatMap(([sid]) => facts.requestsFrom.get(sid) ?? [])
@@ -1099,7 +1104,9 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     restartLoss: main?.restartLoss ?? null,
     endpointWait: main?.endpointWait ?? null,
     usageLimit: main?.usageLimit ?? null,
-    hostDown: main?.hostDown ?? null,
+    // A pod that went down by itself is down while it is brought back too, when its host's link is off or new.
+    hostDown: main?.hostDown ?? (comingBack?.wants ? comingBack.name : null),
+    hostDownWhy: comingBack?.message ?? null,
     projectLead: !!facts.projectLeads?.has(projectKey(task.project)) && task.org_role !== 'lead',
     hasMain: !!facts.hasMain,
     autoRetryAt: main?.autoRetryAt ?? null,

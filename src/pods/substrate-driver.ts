@@ -12,7 +12,7 @@
  */
 import { execFile } from 'node:child_process'
 import type { DriverPod, PodDriver } from './driver.js'
-import { isTestPod, SILENT, POD_NAME_RE, podNameFor, type OpenRequest, type PodState } from './protocol.js'
+import { isTestPod, LOST, SILENT, POD_NAME_RE, podNameFor, type OpenRequest, type PodState } from './protocol.js'
 import type { WorkerNeed, Workers } from './substrate-workers.js'
 
 export interface SubstrateOptions {
@@ -84,6 +84,7 @@ const SAVE_GAP_MS = 5_000
 const WARM_MISSES = 5
 /** What Substrate says when no worker can take the actor now: they are full, or a bigger one is on its way. */
 const NO_ROOM_RE = /no worker has room|larger than every eligible worker|no longer has room/
+const LOST_MACHINE = 'Its machine was lost.'
 const NEVER_SAVED = 'It was lost before its first save, so nothing of it was kept.'
 const SNAPSHOT_GONE = 'Its snapshot is no longer in object storage, so its cluster cannot bring it back.'
 /** What an actor's crash says when object storage has not got its snapshot, or a file of it. No other failed read says so. */
@@ -108,6 +109,8 @@ export class SubstrateDriver implements PodDriver {
   /** What is asked of a pod's machine now, to end it when that machine is dead; and the workers on such machines. */
   private readonly asking = new Map<string, AbortController>()
   private readonly deadWorkers = new Set<string>()
+  /** Pods whose machine was given up, until each is up again, brought back or deleted: Substrate only says that they crashed. */
+  private readonly lostMachine = new Set<string>()
   private readonly failures = new Map<string, { message: string; opening: boolean }>()
   /** How many changes each actor had: a list read across one is an old one. */
   private readonly changes = new Map<string, number>()
@@ -147,6 +150,7 @@ export class SubstrateDriver implements PodDriver {
       const job = this.jobs.get(name)
       // A wake that failed only in its answer: what happens to the pod later is no part of it.
       if (!job && actor.status?.state === 'ACTOR_STATE_RUNNING' && !this.failures.get(name)?.opening) this.failures.delete(name)
+      if (actor.status?.state === 'ACTOR_STATE_RUNNING' && !this.onDead(actor)) this.lostMachine.delete(name)
       const failure = this.failures.get(name)
       const crash = actor.status?.crash
       let state = job?.state ?? (this.isAside(actor) ? 'closing' : undefined) ?? STATES[actor.status?.state ?? ''] ?? 'failed'
@@ -159,9 +163,13 @@ export class SubstrateDriver implements PodDriver {
       // Not kept before it is in object storage: until then losing its machine loses it.
       const storing = !job && (state === 'crashed' || (state === 'asleep' && this.now() - this.begunAt(newest(actor)) < UPLOAD_WAIT_MS)) && this.uploading(actor)
       if (storing) state = state === 'crashed' ? 'waking' : 'sleeping'
+      // On a machine given up, until Substrate says that it crashed: what was asked of that machine and ended is no failure of the pod.
+      const dead = this.onDead(actor) && (!job || job.state === 'awake') && state !== 'closing' && state !== 'crashed' && !lost && !failure?.opening
       // Awake as far as Substrate knows, which asks nobody on that machine.
-      const silent = state === 'awake' && (this.onDead(actor) || !!this.o.workers?.silent.has(actor.status?.workerAssignment?.workerPod ?? ''))
-      if (silent) state = 'waking'
+      const silent = !dead && state === 'awake' && !!this.o.workers?.silent.has(actor.status?.workerAssignment?.workerPod ?? '')
+      if (dead || silent) state = 'waking'
+      const machine = dead ? { machine: 'lost' as const, message: lastStored(actor)?.owner === 'SNAPSHOT_OWNER_ACTOR' ? LOST : LOST_MACHINE } : silent ? { machine: 'silent' as const, message: SILENT }
+        : state === 'crashed' && this.lostMachine.has(name) ? { machine: 'lost' as const, message: LOST_MACHINE } : undefined
       const savedAt = state === 'crashed' ? this.begunAt(lastStored(actor)) : NaN
       pods.push({
         name,
@@ -169,7 +177,7 @@ export class SubstrateDriver implements PodDriver {
         state,
         ...(job ? { since: new Date(job.since).toISOString() } : crash?.crashTime ? { since: crash.crashTime } : {}),
         ...(actor.metadata?.createTime ? { createdAt: actor.metadata.createTime } : {}),
-        ...(silent ? { message: SILENT } : job?.message ? { message: job.message } : storing ? { message: 'Its last snapshot is being stored.' } : said && (state === 'failed' || state === 'crashed') ? { message: said } : {}),
+        ...(machine ?? (job?.message ? { message: job.message } : storing ? { message: 'Its last snapshot is being stored.' } : said && (state === 'failed' || state === 'crashed') ? { message: said } : {})),
         ...(savedAt ? { savedAt: new Date(savedAt).toISOString() } : {}),
         ...(lost ? { lost: true } : { keptGb: this.o.snapshotGb }),
       })
@@ -216,6 +224,7 @@ export class SubstrateDriver implements PodDriver {
     const actor = (await this.actors()).find((a) => a.metadata?.name === name)
     const lost = actor?.status?.state === 'ACTOR_STATE_CRASHED' && this.nothingKept(actor)
     if (lost) throw new Error(lost)
+    this.lostMachine.delete(name)
     this.start(name, 'waking', () => this.bringBack(name))
   }
 
@@ -563,7 +572,12 @@ export class SubstrateDriver implements PodDriver {
     for (const w of this.deadWorkers) if (!on.has(w)) this.deadWorkers.delete(w)
     // One that began since the last look.
     for (const a of actors) if (this.onDead(a)) this.asking.get(a.metadata?.name ?? '')?.abort()
-    await this.o.workers?.leaveDead((w) => { this.deadWorkers.add(w); this.asking.get(on.get(w) ?? '')?.abort() })
+    await this.o.workers?.leaveDead((w) => {
+      const name = on.get(w) ?? ''
+      this.deadWorkers.add(w)
+      if (name) this.lostMachine.add(name)
+      this.asking.get(name)?.abort()
+    })
   }
   private onDead(a: AteActor): boolean { return this.deadWorkers.has(a.status?.workerAssignment?.workerPod ?? '') }
 
@@ -702,16 +716,17 @@ export class SubstrateDriver implements PodDriver {
     }
   }
 
-  private toLastStored(name: string): Promise<void> { return this.untilHeard(name, 'revert') }
+  private toLastStored(name: string, unheard?: () => void): Promise<void> { return this.untilHeard(name, 'revert', unheard) }
 
   /** Each try goes on where the one before it ended, so a slow one is not cut short for good. */
-  private async untilHeard(name: string, verb: 'revert' | 'delete'): Promise<void> {
+  private async untilHeard(name: string, verb: 'revert' | 'delete', unheard?: () => void): Promise<void> {
     const until = this.now() + JUST_GONE_MS
     for (let tries = 1; ; tries++) {
       try { await this.onMachine(name, [verb, 'actor', name, '-a', this.o.atespace], this.o.answerMs ?? ANSWER_MS); return } catch (err) {
         // The try before was carried out after all.
         if (verb === 'delete' && tries > 1 && /not ?found/i.test(message(err)) && !JUST_GONE_RE.test(message(err))) return
         if (!JUST_GONE_RE.test(message(err)) || this.now() >= until) throw err
+        unheard?.()
         await this.pause(5_000)
       }
     }
@@ -719,12 +734,17 @@ export class SubstrateDriver implements PodDriver {
 
   /** Back at the last snapshot, awake. */
   private async revert(name: string): Promise<void> {
-    await this.toLastStored(name)
+    const job = this.jobs.get(name)
+    const say = (words?: string) => { if (job) job.message = words }
+    say('It goes back to its last snapshot.')
+    await this.toLastStored(name, () => say('It goes back to its last snapshot once its old machine has ended, which can take 10 minutes.'))
+    say()
     await this.resume(name)
   }
 
   private async remove(name: string): Promise<void> {
     await this.untilHeard(name, 'delete')
+    this.lostMachine.delete(name)
     this.saveDue.delete(name)
   }
 

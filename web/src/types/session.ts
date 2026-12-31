@@ -237,6 +237,9 @@ export interface SessionRecord {
   resumedBySwitch?: { fromSessionId: string; fromEngine?: string; at: string; carriedTurns: number };
   /** Error message when process_status is 'error' — for clear error display. */
   errorMessage?: string;
+  /** What the error is and why, by the server's own fields (src/core/session-error-kind.ts), never read from the message. */
+  errorKind?: import('../../../src/core/types').SessionErrorKind;
+  status_reason?: import('../../../src/core/types').StatusReason;
   /** Its working folder was gone at its last start or resume (server sessions/folder-gone.ts).
    *  `history` 'found' = it can continue in `newCwd` with its conversation; 'missing' = only a
    *  new conversation can carry the work on. */

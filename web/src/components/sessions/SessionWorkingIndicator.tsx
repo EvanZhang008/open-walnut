@@ -44,12 +44,14 @@ import '@/styles/session-working.css';
  * Drawn for what it says, never for each draw of the chat around it (`working` keeps its object while
  * it says the same: SessionChatHistory useKeepEqual).
  */
-export const SessionWorkingIndicator = memo(function SessionWorkingIndicator({ sessionId, working, resuming }: {
+export const SessionWorkingIndicator = memo(function SessionWorkingIndicator({ sessionId, working, resuming, machineAway }: {
   sessionId: string;
   /** The live turn's working line; without it, only the after-turn background line. */
   working?: Omit<WorkingIndicatorProps, 'note'>;
   /** A sent message waits for its first words: its line, before the turn's. */
   resuming?: boolean;
+  /** Its machine does not answer or is lost (the line over the composer says so): nothing here is known to work, so no line says that it does. */
+  machineAway?: boolean;
 }) {
   const status = useSessionStatus(sessionId);
   const foregroundActive = useForegroundActive(sessionId);
@@ -61,7 +63,9 @@ export const SessionWorkingIndicator = memo(function SessionWorkingIndicator({ s
   const label = backgroundRunningLabel(running);
 
   let line: ReactNode = null;
-  if (backgroundOnly) {
+  if (machineAway) {
+    line = null;
+  } else if (backgroundOnly) {
     line = (
       <BackgroundLine
         words={agents.length === 1 ? '1 subagent is working…' : `${agents.length} subagents are working…`}

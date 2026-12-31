@@ -83,12 +83,13 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
     return ''
   }
   // The cluster's side: the number asked for, and what each worker pod costs to delete.
-  const pool = { down: false, replicas: 0, scaled: [] as number[], costs: new Map<string, string>() }
+  const pool = { down: false, slow: false, replicas: 0, scaled: [] as number[], costs: new Map<string, string>() }
   const kube = {
     get: async (path: string) => (pool.down ? Promise.reject(new Error('no answer')) : path.endsWith('/scale') ? { spec: { replicas: pool.replicas } } : { items: [...workers.keys()].map((w) => ({ metadata: { name: `pod-of-${w}`, annotations: { 'controller.kubernetes.io/pod-deletion-cost': pool.costs.get(`pod-of-${w}`) }, ...(dead.get(w) || ending.has(w) ? { deletionTimestamp: '2030-01-01T01:00:00Z' } : {}) }, status: { conditions: [{ type: 'Ready', status: dead.has(w) || ending.has(w) ? 'False' : 'True', lastTransitionTime: silentSince }, { type: 'ContainersReady', status: ending.has(w) ? 'False' : 'True' }] }, spec: { nodeName: w.replace('w', 'node-') } })) }),
     patch: async (path: string, body: { spec?: { replicas: number }; metadata?: { annotations: Record<string, string>; labels?: Record<string, null> } }) => {
       if (body.metadata?.labels) {
         expect(body.metadata.labels).toEqual({ 'ate.dev/worker-pool': null })
+        if (pool.slow) return
         const w = path.split('/').pop()!.replace('pod-of-', '')
         workers.delete(w)
         for (const [n, a] of actors) if (a.worker === w) {
@@ -224,8 +225,13 @@ describe('the Substrate backend', () => {
       f.clock.t += 5 * MIN; await f.driver.tick(); await f.settle()
       expect((await f.one())?.state).not.toBe('crashed'); expect(f.workers.has('w1')).toBe(true)
       f.dead.set('w1', true); f.workers.set('w1', 'WORKER_STATE_DRAINING')
+      // Given up here, and Substrate has not said so yet: no failure of its own, whatever was asked of that machine.
+      f.pool.slow = true
       await f.driver.tick(); await f.settle()
-      expect((await f.one())?.state).toBe('crashed'); expect(f.workers.has('w1')).toBe(false)
+      expect(await f.one()).toMatchObject({ state: 'waking', machine: 'lost', message: expect.stringMatching(/^Its machine was lost/) })
+      f.pool.slow = false
+      await f.driver.tick(); await f.settle()
+      expect(await f.one()).toMatchObject({ state: 'crashed', machine: 'lost', message: 'Its machine was lost.' }); expect(f.workers.has('w1')).toBe(false)
       await f.driver.tick(); await f.settle()
       await f.driver.recover(NAME); await f.settle()
       expect((await f.one())?.state).toBe('awake')
@@ -235,8 +241,12 @@ describe('the Substrate backend', () => {
   it('goes on with a pod of a silent machine once the cluster has dropped that, asked in short tries', async () => {
     const f = fake()
     f.actors.set(NAME, { state: 'ACTOR_STATE_CRASHED', stored: true }); f.silentNode.asks = 3
+    const said = new Set<string | undefined>()
+    f.watchPause(async () => { said.add((await f.one())?.message) })
     await f.driver.recover(NAME)
     await expect.poll(async () => (await f.one())?.state).toBe('awake')
+    expect(said).toContain('It goes back to its last snapshot once its old machine has ended, which can take 10 minutes.')
+    expect((await f.one())?.message).toBeUndefined()
     expect(f.calls.filter((c) => c.startsWith('revert'))).toHaveLength(4)
     f.actors.set('pod-lost', { state: 'ACTOR_STATE_CRASHED' }); f.silentNode.asks = 1
     await f.driver.close('pod-lost')
@@ -255,7 +265,7 @@ describe('the Substrate backend', () => {
     await f.driver.tick(); await f.settle()
     expect(f.workers.has('w1')).toBe(true)
     // Nobody is there meanwhile, whatever Substrate says.
-    expect(await f.one()).toMatchObject({ state: 'waking', message: expect.stringContaining('stopped answering') })
+    expect(await f.one()).toMatchObject({ state: 'waking', machine: 'silent', message: expect.stringContaining('stopped answering') })
     f.pool.down = true; await f.driver.tick(); await f.settle()
     expect(await f.one()).toMatchObject({ state: 'awake' })
     f.pool.down = false

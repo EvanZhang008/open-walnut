@@ -106,7 +106,8 @@ describe('the status and the rule agree: a claim of own work reads Working only 
   it('guard: every field the machine-stop reading takes is a listed machine wait, or named as none', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/core/user-status.ts'), 'utf8')
     const body = (fn: string) => { const i = src.indexOf(fn); expect(i, fn).toBeGreaterThan(0); return src.slice(i, src.indexOf('\n}\n', i)) }
-    const NOT_A_WAIT = new Set(['phase', 'processStatus', 'statusSince'])
+    // hostDownWhy: the words of a hostDown, never one without it.
+    const NOT_A_WAIT = new Set(['phase', 'processStatus', 'statusSince', 'hostDownWhy'])
     const read = new Set([...`${body('function machineStop(')}${body('function hostDownOver(')}`.matchAll(/input\.(\w+)/g)].map((m) => m[1]))
     const listed = new Set<string>(MACHINE_WAIT_SOURCES)
     expect([...read].filter((k) => !listed.has(k) && !NOT_A_WAIT.has(k)), 'add it to MACHINE_WAIT_SOURCES (user-status.ts), or to NOT_A_WAIT here with why').toEqual([])

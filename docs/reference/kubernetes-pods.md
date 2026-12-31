@@ -350,6 +350,13 @@ Tried on real machines, in the middle of a turn (2026-12-31). While its machine 
 as `waking` with the reason, never as awake; that time does not count as idle. (An idle pod on agent-sandbox is the
 exception: it is not ready by design, so Kubernetes has nothing more to say of it, and nothing runs in it.)
 
+What the task shows meanwhile: the reason ("Its machine stopped answering", "Its machine was lost") and then the step
+it is at, over the composer of its chat, on its status line and in Settings, until the pod is up again. The task's
+record holds it as `pod.down` (`core/pods/types.ts`), so a step's own words never replace it. While it stands, the
+chat draws neither the notice of a host out of reach nor the line that the agent is working. The controller says
+`machine: silent | lost` only while its cluster does; what comes after that is the leader's to remember. A cluster
+is read once a minute, so the first word comes up to a minute after its controller knows.
+
 | | agent-sandbox | Substrate |
 |---|---|---|
 | Power cut | 17 minutes | 3 minutes |

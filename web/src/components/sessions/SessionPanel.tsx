@@ -210,6 +210,7 @@ import type { SessionEffort } from '@open-walnut/core';
 import { minimizeHandler } from './panel-minimize';
 import { FileOpenHostContext, markFileOpenHost, type FileOpenHost } from '@/utils/file-open-host';
 import type { OpenFileRequest } from '@/utils/open-anywhere';
+import { infraStopCause } from '../../../../src/core/session-error-kind';
 import { taskNeedsAction, taskUserState } from '@/utils/session-status';
 import { nextSessionControlValue, SessionControlPills, sessionModeLabel } from './SessionControlPills';
 import { PermissionModeMenu } from './PermissionModeMenu';
@@ -218,7 +219,7 @@ import { useConfirm } from '@/hooks/useConfirm';
 import { setActiveSession } from '@/stores/active-session';
 import { markDeniedByMessage } from '@/stores/permission-request-store';
 import { useTaskUndo } from '@/undo/TaskUndoContext';
-import { PodWakingLine } from '@/components/pods/PodWakingLine';
+import { PodWakingLine, usePodLineSaysWhy } from '@/components/pods/PodWakingLine';
 import { COMPOSER_FOCUS_EVENT, COMPOSER_INSERT_EVENT, leadStoredDraft, sessionDraftKey, type ComposerFocusDetail, type ComposerInsertDetail } from '@/utils/composer-insert';
 import { ROOT_THREAD_KEY } from '@/utils/thread-tree';
 import { startsWithWaitUntil, waitUntilPrefix, WAIT_UNTIL_LABEL, WAIT_UNTIL_TITLE } from '@/utils/wait-until';
@@ -667,6 +668,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const macSessionAway = useMacSessionAway(session);
   // The host line explains a known host problem; the generic suggestion then stays quiet.
   const hostHasProblem = useSessionHostHasProblem(session?.host);
+  const podLineSaysWhy = usePodLineSaysWhy(session?.taskId, session?.host);
   const liveStatus = useSessionStatus(sessionId);
   // Key the open state by session: a replacement cannot inherit an old budget edit.
   const [usageDialogSession, setUsageDialogSession] = useState<string | null>(null);
@@ -4196,7 +4198,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           <UsageLimitContinuedNote sessionId={sessionId} note={session.usageLimitContinued}
             onDismiss={() => setSession(prev => prev ? { ...prev, usageLimitContinued: undefined } : prev)} />
         )}
-        {ps === 'error' && !session?.cwdGone && !session?.usageLimit && !continuingAfterLimit && !(session && needsContextRecovery({ ...session, process_status: ps })) && (() => {
+        {ps === 'error' && !(podLineSaysWhy && infraStopCause({ processStatus: ps, errorKind: session?.errorKind, errorReason: session?.status_reason }) === 'host') && !session?.cwdGone && !session?.usageLimit && !continuingAfterLimit && !(session && needsContextRecovery({ ...session, process_status: ps })) && (() => {
           // Render even with NO errorMessage. An error the backend couldn't label
           // used to render nothing at all \u2014 the user got a red "Error" pill and
           // zero explanation, with the Retry button (which lives in this banner)
@@ -4268,7 +4270,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             </PanelNotice>
           );
         })()}
-        {ps !== 'error' && session?.host && !session.archived && !session.cwdGone && (
+        {ps !== 'error' && !podLineSaysWhy && session?.host && !session.archived && !session.cwdGone && (
           <SessionHostDownBanner host={session.host} label={session.hostname || session.host} />
         )}
         {ps === 'stopped' && session?.errorMessage && (() => {
@@ -4754,6 +4756,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             initialPrompt={initialPromptText}
             sessionCwd={session?.cwd}
             sessionHost={session?.host}
+            machineAway={podLineSaysWhy}
             chatLane={!!session?.lane?.startsWith('chat:')}
             earlierSessionsTaskId={(session?.engineSwitch || session?.resumedBySwitch) && session.taskId ? session.taskId : undefined}
             onOpenEarlierSession={onSessionClick}
@@ -4813,7 +4816,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             taskId={session?.taskId}
             onUndo={engineSwitch.clear}
           />
-          <PodWakingLine taskId={session?.taskId} />
+          <PodWakingLine taskId={session?.taskId} host={session?.host} />
           <SessionBudgetStatus data={budgetUsage.data} onOpen={openUsageDialog} />
           {/* A host replica's console with the Mac away: a session the Mac runs gets
               the line, and its composer stays mounted with the send controls hidden,
