@@ -164,6 +164,8 @@ export interface StatusFacts {
     hostDown?: string;
     /** The host it runs on, by its alias. */
     host?: string;
+    /** Walnut is not linked to that host now, a dial still under way included. */
+    hostUnlinked?: true;
     pendingTool?: string; taskId?: string; archived?: boolean; startedAt?: string;
     /** Its live prompt as an Action needed item (action-needed-facts.ts promptItem). */
     prompt?: ActionItem;
@@ -877,6 +879,7 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
     const links = await import('../providers/daemon-connection.js').catch(() => null);
     // A link state that cannot be read is not "down".
     const linkDown = (host: string): boolean => { try { return links?.hostLinkDown(host) === true } catch { return false } };
+    const unlinked = (host: string): boolean => { try { return links?.isDaemonConnected(host) === false } catch { return false } };
     // A host's name in a sentence (its label), read once per pass.
     const names = new Map<string, Promise<string>>();
     const downHostName = (host: string): Promise<string> => {
@@ -900,6 +903,7 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
         ...(outlivingUnknown ? { outlivingUnknown: true } : {}),
         ...(hostDown ? { hostDown } : {}),
         ...(rec.host ? { host: rec.host } : {}),
+        ...(rec.host && unlinked(rec.host) ? { hostUnlinked: true as const } : {}),
         // A quiet turn (Walnut's idle compaction, sessions/quiet-turn.ts) is no running work.
         processStatus: rec.process_status === 'running' && isQuietTurn(rec.claudeSessionId) ? 'idle' : rec.process_status,
         errorMessage: rec.errorMessage,
@@ -1081,8 +1085,11 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
       .filter((u): u is { reason: string; at: string } => !!u && Date.parse(u.at) >= movedAt - UNDELIVERED_SLACK_MS)
       .sort((a, b) => b.at.localeCompare(a.at))[0]
     : undefined;
-  // Its session's own pod went down by itself and is on its way back (never one that ended: nothing waits for that).
-  const comingBack = task.pod?.down && main?.host === task.pod.name && !['closed', 'failed'].includes(task.pod.state) ? task.pod : null;
+  // Its session's own pod is on its way (never one that ended: nothing waits for that): back, after it went
+  // down by itself, or up from its sleep.
+  const pod = task.pod && main?.host === task.pod.name && !['closed', 'failed'].includes(task.pod.state) ? task.pod : null;
+  const comingBack = pod?.down ? pod : null;
+  const waking = pod && !pod.down && (pod.wants || pod.state === 'waking') ? pod : null;
   // What a session's close left for the user, still open (sessions/owed-to-user.ts).
   const owedHold = heldForHim(task, facts);
   const waitingOnTasks = own.flatMap(([sid]) => facts.requestsFrom.get(sid) ?? [])
@@ -1104,9 +1111,10 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     restartLoss: main?.restartLoss ?? null,
     endpointWait: main?.endpointWait ?? null,
     usageLimit: main?.usageLimit ?? null,
-    // A pod that went down by itself is down while it is brought back too, when its host's link is off or new.
-    hostDown: main?.hostDown ?? (comingBack?.wants ? comingBack.name : null),
+    // A pod that went down by itself is down until it is linked and nothing is left to do on it, a dial under way included.
+    hostDown: main?.hostDown ?? (comingBack && (comingBack.wants || main?.hostUnlinked) ? comingBack.name : null),
     hostDownWhy: comingBack?.message ?? null,
+    podWaking: waking ? waking.message ?? 'It is starting.' : null,
     projectLead: !!facts.projectLeads?.has(projectKey(task.project)) && task.org_role !== 'lead',
     hasMain: !!facts.hasMain,
     autoRetryAt: main?.autoRetryAt ?? null,

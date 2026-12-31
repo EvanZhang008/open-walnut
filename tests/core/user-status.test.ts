@@ -263,7 +263,7 @@ describe('stopped by the machine, not the work', () => {
     const at = (f: Partial<UserStatusInput>) => deriveUserStatus({ phase: 'NEED_ACTION', hasSession: true, processStatus: 'error', ...f }, NOW)
     expect(at({ errorReason: 'remote_unreachable' }).waitingOn).toMatch(/^Its host to come back/)
     expect(at({ errorReason: 'server_restart' }).waitingOn).toBe('Walnut, resuming it after Walnut restarted')
-    expect(at({ errorReason: 'daemon_reported_exit' }).waitingOn).toMatch(/its process stopped under it/)
+    expect(at({ errorReason: 'daemon_reported_exit' }).waitingOn).toBe('A message, which carries it on: its turn was cut off by the machine, not by its work')
     expect(at({ errorKind: 'infra', errorReason: 'snapshot_projection' })).toMatchObject({ kind: 'machine' })
     // A real failure still needs the user, and prose that sounds like a lost host proves nothing.
     expect(at({ errorReason: 'api_error' })).toMatchObject({ state: 'needs', source: 'error' })

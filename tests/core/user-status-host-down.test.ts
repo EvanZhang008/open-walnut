@@ -84,3 +84,30 @@ describe('every real ask of the user, and an escalation, stays over the host out
     expect(s).toMatchObject({ state: 'waiting', kind: 'machine', waitingOn: hostDownWords('devbox') });
   });
 });
+
+describe("its session's own pod, read from the task's record", () => {
+  const read = async (pod: Record<string, unknown>, session: Record<string, unknown> = {}) => {
+    const { statusInputOf } = await import('../../src/core/user-status-sync.js');
+    const task = { id: 't-pod', title: 'T', phase: 'IN_PROGRESS', status: 'in_progress', session_id: 's-pod', pod: { backend: 'b', name: 'pod-a', at: '2026-01-01T00:00:00Z', ...pod } };
+    const facts = {
+      sessions: new Map([['s-pod', { taskId: 't-pod', host: 'pod-a', processStatus: 'running', ...session }]]),
+      sessionsOf: new Map([['t-pod', ['s-pod']]]), schedules: new Map(),
+      choices: new Map(), letters: new Map(), requestsFrom: new Map(), triggers: new Map(), leads: new Map(), names: new Map(), titles: new Map(),
+    };
+    return deriveUserStatus(statusInputOf(task as never, facts as never));
+  };
+  const lost = { state: 'waking', down: 'lost', message: 'Its machine was lost.' };
+
+  it('down with no wake asked for (its cluster brings it back): away until it is linked, each dial included', async () => {
+    expect(await read(lost, { hostUnlinked: true })).toMatchObject({ state: 'waiting', kind: 'machine', waitingOn: 'Its pod to be back: Its machine was lost.' });
+    expect((await read(lost)).state).toBe('working');
+  });
+
+  it('being woken from its sleep: waits on that, never "nothing will wake it"', async () => {
+    const asleep = { processStatus: 'stopped', hostUnlinked: true };
+    expect(await read({ state: 'waking', wants: 'wake', message: 'It is starting.' }, asleep)).toMatchObject({ state: 'waiting', kind: 'machine', waitingOn: 'Its pod to wake: It is starting.' });
+    expect(await read({ state: 'asleep' }, asleep)).toMatchObject({ kind: 'stuck' });
+    expect(await read({ state: 'failed', message: 'It did not open.' }, asleep)).toMatchObject({ kind: 'stuck' });
+    expect(await read({ state: 'waking', wants: 'wake', message: 'It is starting.' }, { ...asleep, host: 'devbox' })).toMatchObject({ kind: 'stuck' });
+  });
+});

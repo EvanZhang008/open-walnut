@@ -394,6 +394,8 @@ export interface UserStatusInput {
   hostDown?: string | null;
   /** Why, where Walnut knows it: its pod's own words while that went down by itself (core/pods/types.ts `down`). */
   hostDownWhy?: string | null;
+  /** Its session's own pod is being woken from its sleep now: how far that is, in a sentence. */
+  podWaking?: string | null;
   /** Its project has an open lead (a VP), who restarts what Walnut could not. */
   projectLead?: boolean;
   /** Its leader is still open (false: it completed, and a failure goes past it to the VP or Main). */
@@ -796,12 +798,12 @@ function failureOf(input: UserStatusInput, w: ReturnType<typeof words>, ask: str
  * the session record's structured facts only (errorKind, status_reason, restartLoss), never text.
  */
 /**
- * Every input that says the machine stopped the session and Walnut itself brings it back, as
- * machineStop and hostDownOver read them. claimsWorkNothingWakes reads this list, so a session in
+ * Every input that says the machine stopped the session (or it slept) and Walnut itself brings it
+ * back, as machineStop, hostDownOver and derive read them. claimsWorkNothingWakes reads this list, so a session in
  * any of these waits is never told that nothing wakes it (tests/core/sessions/nothing-wakes.test.ts
  * fails when either function reads a field that is not listed here or named as no wait).
  */
-export const MACHINE_WAIT_SOURCES = ['usageLimit', 'endpointWait', 'restartLoss', 'autoRetryAt', 'hostDown'] as const satisfies readonly (keyof UserStatusInput)[];
+export const MACHINE_WAIT_SOURCES = ['usageLimit', 'endpointWait', 'restartLoss', 'autoRetryAt', 'hostDown', 'podWaking'] as const satisfies readonly (keyof UserStatusInput)[];
 export type MachineWaitSource = (typeof MACHINE_WAIT_SOURCES)[number];
 
 function machineStop(input: UserStatusInput, w: ReturnType<typeof words>, nowMs: number): UserStatus | null {
@@ -854,7 +856,8 @@ function machineStop(input: UserStatusInput, w: ReturnType<typeof words>, nowMs:
   const who = owner ? `, and ${ERROR_OWNER_WORDS[owner].replace(/^Its/, 'its')} restarts it if that fails` : '';
   const waitingOn = cause === 'host' ? `Its host to come back: Walnut reconnects and resumes it by itself${who}`
     : cause === 'restart' ? `Walnut, resuming it after Walnut restarted${who}`
-      : `Walnut, resuming it after its process stopped under it${who}`;
+      // No resume of it is on record here (one that is has its own words above), so none is promised.
+      : `A message, which carries it on: its turn was cut off by the machine, not by its work${owner ? `. ${ERROR_OWNER_WORDS[owner]} restarts it if it stays stopped` : ''}`;
   return strip<UserStatus>({ state: 'waiting', kind: 'machine', waitingOn, ...w, stoppedBy: 'machine' });
 }
 
@@ -1828,6 +1831,8 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
     // is still read as stuck, a watch never hides it.
     const wake = input.processStatus === 'error' ? null : wakeSource(input, w, nowMs, true);
     if (wake) return wake;
+    // Asleep with its pod, which is being woken for what waits for it.
+    if (input.podWaking) return strip({ state: 'waiting', kind: 'machine', waitingOn: `Its pod to wake: ${input.podWaking}`, ...w });
     return strip({ state: 'waiting', kind: 'stuck', waitingOn: 'It stopped, and nothing will wake it', ...w });
   }
 

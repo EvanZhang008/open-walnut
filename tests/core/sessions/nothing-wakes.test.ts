@@ -96,6 +96,7 @@ describe('the status and the rule agree: a claim of own work reads Working only 
       restartLoss: { restartLoss: { state: 'queued', cause: 'host_restart' } as UserStatusInput['restartLoss'] },
       autoRetryAt: { autoRetryAt: LATER_ISO },
       hostDown: { hostDown: 'devbox' },
+      podWaking: { podWaking: 'It is starting.' },
     }
     for (const report of Object.values(REPORTS)) {
       expect(claimsWorkNothingWakes({ ...base, report }, report, NOW)).toBe(true)

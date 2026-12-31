@@ -24,6 +24,7 @@ import {
   clearDaemonFailureCache,
   getDaemonConnection,
   getDaemonConnectState,
+  hostLinkDown,
   type DaemonConnectState,
 } from '../../src/providers/daemon-connection.js'
 
@@ -141,6 +142,32 @@ describe('addOnDaemonPhaseChange', () => {
       expect(stale.phase).toBe('failed')
       expect(stale.error).toContain('Operation timed out')
       expect(stale.retryInMs).toBeUndefined()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('a host never linked since this server started stays down through each new dial, and a first dial is not down', async () => {
+    const host = 'phase-dead-host'
+    const during: boolean[] = []
+    let up = false
+    vi.spyOn(DaemonConnection.prototype, 'connect').mockImplementation(async function (this: DaemonConnection) {
+      this.setPhaseForTest('ssh')
+      during.push(hostLinkDown(host))
+      if (up) return
+      this.setPhaseForTest('failed')
+      throw new Error('no route to host')
+    })
+    await expect(getDaemonConnection(host, sshTarget)).rejects.toThrow(/no route/)
+    expect(hostLinkDown(host)).toBe(true)
+
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.now() + 61_000)
+      await expect(getDaemonConnection(host, sshTarget)).rejects.toThrow(/no route/)
+      expect(during).toEqual([false, true])
+      vi.setSystemTime(Date.now() + 61_000)
+      up = true
+      await getDaemonConnection(host, sshTarget)
+      expect(hostLinkDown(host)).toBe(false)
     } finally { vi.useRealTimers() }
   })
 

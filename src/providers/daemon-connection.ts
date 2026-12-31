@@ -13735,7 +13735,8 @@ export function isDaemonConnected(hostKey: string): boolean {
 
 /**
  * Nothing reaches this remote host now: its link is not up and Walnut is reconnecting, or its
- * last connect failed. A first dial still under way is not "down". Read from the pool only.
+ * last connect failed. A first dial still under way is not "down"; one after a failed dial is,
+ * or a task on a dead host flips to working for the length of every try. Read from the pool only.
  */
 export function hostLinkDown(hostKey: string): boolean {
   if (!hostKey || hostKey === '__local__') return false
@@ -13746,6 +13747,8 @@ export function hostLinkDown(hostKey: string): boolean {
   // A link that was up and dropped, through every dial of its reconnect loop (a dial in flight
   // has no cause recorded yet, and its phase reads as connecting).
   if (conn?.disconnectedSince) return true
+  // Never linked since this server started: its last dial failed and none has got through since.
+  if (failureCache.has(hostKey)) return true
   const state = getDaemonConnectState(hostKey)
   if (state.connected || state.handover) return false
   return state.phase === 'reconnecting' || state.phase === 'failed' || typeof state.reconnectSince === 'number'
