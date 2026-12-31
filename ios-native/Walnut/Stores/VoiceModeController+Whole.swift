@@ -43,8 +43,9 @@ extension VoiceModeController {
     func whole(_ row: ChatMessage) async -> String {
         guard needsWhole(row), let ref = row.activityDetailRef else { return known(row) }
         let text = await wholeText(ref)
-        // Never another text's words.
-        let isIts = text.map { $0.utf16.count >= row.text.utf16.count && $0.hasPrefix(row.text.prefix(64)) } ?? false
+        // Never another text's words. The row's own end with the mark of the cut.
+        let own = row.text.hasSuffix("\u{2026}") ? row.text.dropLast() : Substring(row.text)
+        let isIts = text.map { $0.utf16.count >= own.utf16.count && $0.hasPrefix(own.prefix(64)) } ?? false
         AppLog.info("voice-mode", "a clipped answer fetched whole", ["got": String(isIts), "chars": String(text?.count ?? 0)])
         guard isIts, let text else {
             wholeMissing.insert(ref)
