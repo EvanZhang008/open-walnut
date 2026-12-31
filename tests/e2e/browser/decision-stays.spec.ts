@@ -59,14 +59,16 @@ const changeCard = (lead: string, w: number, v: View, k: Change, i: number) => {
   const other = { ...ask, ask: `Where does the ${k === 'older' ? 'hose' : 'rake'} hang${w === 390 ? ' now' : ''}${v === 'list' ? '' : ' then'}?`, options: ['By the door', 'In the shed'] }
   // Of two, the older one is kept open beside the one the thread waits on.
   const [first, last] = k === 'older' ? [ask, other] : [other, ask]
-  // The older one has its choices in its Request while the agent is at work again with both kept open (KeptAnswer.tsx).
-  const waits = k === 'older' ? { state: 'working', reply: 'The mulch is on its way.' } : { state: 'needs', needsAt: ago(30 + i), ask: last.ask, askId: `ak-${key}2`, reply: `About it: ${last.ask}`, options: last.options.map((label, n) => ({ id: `o${n + 1}`, label })) }
-  return { id, title: `Pots ${k}`, titled: true, createdAt: ago(200 + i), updatedAt: ago(30 + i), by: `task:${lead}`, ...waits, replyAt: ago(30 + i), latest: 'Pots', user_kind: KIND.user_kind, user_kind_why: KIND.user_kind_why,
+  // The older one has its choices in its Request while the agent is at work again with both kept open (KeptAnswer.tsx): its line, written
+  // after the questions, is a message of the card as every line is, so it is never taken for the words a question was put with.
+  const MULCH = 'The mulch is on its way.', line = k === 'older' ? 20 + i : 30 + i
+  const waits = k === 'older' ? { state: 'working', reply: MULCH } : { state: 'needs', needsAt: ago(30 + i), ask: last.ask, askId: `ak-${key}2`, reply: `About it: ${last.ask}`, options: last.options.map((label, n) => ({ id: `o${n + 1}`, label })) }
+  return { id, title: `Pots ${k}`, titled: true, createdAt: ago(200 + i), updatedAt: ago(line), by: `task:${lead}`, ...waits, replyAt: ago(line), latest: 'Pots', user_kind: KIND.user_kind, user_kind_why: KIND.user_kind_why,
     messages: [
       ...(k === 'alone' ? [] : [his(1, 190, 'How do the beds look?', [two
-        ? said(1, 'A1', 120 + i, `About it: ${first.ask}`, { ...first, askId: `ak-${key}1`, undecided: true, keptOpen: ago(30 + i) })
+        ? said(1, 'A1', 120 + i, `About it: ${first.ask}`, { ...first, askId: `ak-${key}1`, undecided: true, keptOpen: ago(line) })
         : said(1, 'A1', 120 + i, 'The beds are dug over and the paths are swept.', k === 'update' ? { kind: 'update', from: 'summary' } : {})])]),
-      his(2, 180, 'What do we plant the herbs in?', [said(2, 'A1', 30 + i, `About it: ${last.ask}`, { ...last, askId: `ak-${key}2`, ...(k === 'older' ? { undecided: true, keptOpen: ago(30 + i) } : {}) })]),
+      his(2, 180, 'What do we plant the herbs in?', [said(2, 'A1', 30 + i, `About it: ${last.ask}`, { ...last, askId: `ak-${key}2`, ...(k === 'older' ? { undecided: true, keptOpen: ago(line) } : {}) }), ...(k === 'older' ? [said(2, 'A2', line, MULCH, { kind: 'update', from: 'summary' })] : [])]),
     ] }
 }
 

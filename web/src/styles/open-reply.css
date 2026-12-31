@@ -15,14 +15,15 @@
 .chat-lighter-foot .org-request-foot-end:has(> .reply-open) { flex: 1 1 auto; }
 .chat-thread-card-seat:has(> .chat-thread-card-seat-keys > .reply-open) > .chat-thread-card-seat-keys { width: 100%; }
 /* It begins where the words over it begin: an empty line of words before it keeps no gap, and the menu beside it is as tall as it. */
-.org-thread-entry-meta:has(> .org-thread-box-end > .reply-open) > .org-thread-entry-by:empty { display: none; }
+.org-thread-entry-meta:has(> .org-thread-box-end > :is(.reply-open, .org-thread-box-reply-key.is-room)) > .org-thread-entry-by:empty { display: none; }
 .reply-open ~ .org-thread-box-menu { min-height: 28px; align-items: center; }
 /* It stands in its card's last row, which is in sight already: brought into view it needs the room of the thread's own last row
    only, never that of its own again (thread-keys-below.css), or a press on it moved the list. Grown by his words it comes whole,
    with its row's room under it. */
 .org-thread.is-keys-below .org-thread-box .reply-open :is(textarea, .btn, a[href], [tabindex]) { scroll-margin-block: 96px var(--keys-foot); }
 .org-thread.is-keys-below .org-thread-box .reply-open { scroll-margin-block: 96px calc(var(--keys-foot) + 8px); }
-/* In a Request the row is as high as at rest with one line of words; with more it keeps its room over and under the field. */
-.org-thread.is-keys-below .org-thread-box.is-request > .org-thread-entry-meta > .org-thread-box-end:has(> .reply-open) { margin-block: 8px; }
+/* In a Request the row is as high as at rest with one line of words; with more it keeps its room over and under the field. So is it
+   while a question in it waits and only the field's room is there (RequestCard.tsx REPLY_ROOM): the field comes at his pick. */
+.org-thread.is-keys-below .org-thread-box.is-request > .org-thread-entry-meta > .org-thread-box-end:has(> :is(.reply-open, .org-thread-box-reply-key.is-room)) { margin-block: 8px; }
 /* A greyed card keeps it, quiet, to write in. */
 .org-thread[data-ack-stay] .org-thread-box .reply-open .org-thread-follow { visibility: visible; }
