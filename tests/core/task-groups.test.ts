@@ -233,9 +233,9 @@ describe('addToGroup', () => {
 
 /**
  * A drop onto another project's folder (or onto a loose card there) is a move:
- * the board used to refuse it with "A folder belongs to one project … Move the
- * task first", which the user read as "this can't be moved" (2026-09-28). `move`
- * is opt-in; without it both calls keep refusing (covered above).
+ * refusing it with "A folder belongs to one project … Move the task first" would
+ * make a valid drop look impossible, so the board passes `move`. The option is
+ * opt-in; without it both calls keep refusing (covered above).
  */
 describe('filing into another project’s folder (`move`)', () => {
   function captureTaskEvents(taskId: string): { events: Array<{ project?: string; group_id?: string }>; stop: () => void } {

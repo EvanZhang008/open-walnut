@@ -1,9 +1,9 @@
 /**
- * The user's two language settings reach a host replica's sessions: the leader's config copy carries
+ * The two language settings reach a host replica's sessions: the leader's config copy carries
  * them in the copy-only row `user_languages` (replication/config-allowlist.ts), the replica's config
  * read folds them back into `session` (config-manager.ts replicaConfig), and its prompt inputs read
- * them there. 2026-12-10: the copy's session row leaves them out, so a host built every instruction
- * notice without them and a new Reply language never reached the sessions it judges.
+ * them there. The copy's session row leaves them out, so without the extra row a host would build every
+ * instruction notice without them and a new Reply language would never reach the sessions it judges.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -36,7 +36,7 @@ import { goneKnownHere } from '../../../src/core/sessions/block-sources.js'
 
 const OUTWARD = { language: 'English', tools: ['mcp__chat__post_message'], commands: [] }
 /** A leader that runs sessions on a host: the copy-only rows go out. */
-const speaking = (session: Record<string, unknown>) => ({ version: 1, session, hosts: { 'devbox-a': { hostname: 'devbox-a.example', runs_sessions: true } } })
+const speaking = (session: Record<string, unknown>) => ({ version: 1, session, hosts: { 'box-one': { hostname: 'box-one.example', runs_sessions: true } } })
 
 beforeEach(() => {
   replica = true
@@ -46,9 +46,9 @@ beforeEach(() => {
 describe('the copy-only user_languages row', () => {
   it('carries both settings from the session section, and nothing config.yaml says under its own name', () => {
     replica = false
-    const r = configCopyRows({ ...speaking({ reply_language: 'Talk to the user in Chinese.', outward_language: OUTWARD }), user_languages: { reply_language: 'forged' } } as never)
+    const r = configCopyRows({ ...speaking({ reply_language: 'Talk to the user in Esperanto.', outward_language: OUTWARD }), user_languages: { reply_language: 'forged' } } as never)
     expect(r.refused).toEqual([])
-    expect(r.rows.find((x) => x.key === 'user_languages')?.value).toEqual({ reply_language: 'Talk to the user in Chinese.', outward_language: OUTWARD })
+    expect(r.rows.find((x) => x.key === 'user_languages')?.value).toEqual({ reply_language: 'Talk to the user in Esperanto.', outward_language: OUTWARD })
     // The session row still leaves them out: an older replica takes that row as before.
     const session = r.rows.find((x) => x.key === 'session')?.value as Record<string, unknown> | undefined
     expect(session?.reply_language).toBeUndefined()
@@ -63,13 +63,13 @@ describe('the copy-only user_languages row', () => {
 
 describe('a host replica reads its languages from the row', () => {
   it('every reader of its config sees them in session, and its prompt inputs read them', async () => {
-    copy = { version: 1, session: { cron_policy: 'session-only' }, user_languages: { reply_language: 'Talk to the user in Chinese.', outward_language: OUTWARD } }
+    copy = { version: 1, session: { cron_policy: 'session-only' }, user_languages: { reply_language: 'Talk to the user in Esperanto.', outward_language: OUTWARD } }
     const config = await getConfig()
-    expect(config.session?.reply_language).toBe('Talk to the user in Chinese.')
+    expect(config.session?.reply_language).toBe('Talk to the user in Esperanto.')
     expect(config.session?.outward_language).toEqual(OUTWARD)
     expect(config.session?.cron_policy).toBe('session-only')
     await refreshReplyLanguage()
-    expect(currentReplyLanguage()).toBe('Talk to the user in Chinese.')
+    expect(currentReplyLanguage()).toBe('Talk to the user in Esperanto.')
     expect(currentOutwardLanguage()?.language).toBe('English')
     expect(goneKnownHere('reply-language')).toBe(true)
   })
@@ -87,8 +87,8 @@ describe('a host replica reads its languages from the row', () => {
   })
 })
 
-// 2026-12-23: the guard became a setting, off by default. A host that starts its own sessions read its own
-// copy, which left the setting out, so the sessions of a user who had it on lost the hook.
+// The guard is a setting, off by default. A host that starts its own sessions reads its own copy, so the
+// copy must carry the setting: without it, sessions started there lose the hook while the guard is on.
 describe('the Codex provider guard reaches a host that starts its own sessions', () => {
   const guardRow = (session: Record<string, unknown>) => configCopyRows(speaking(session) as never).rows.find((x) => x.key === 'codex_provider_guard')?.value
   it('is copied as its own row while on, and not at all while off', () => {

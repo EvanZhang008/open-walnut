@@ -86,7 +86,7 @@ describe('the sent-from block', () => {
 })
 
 describe('a relayed line that already carries the block', () => {
-  it('its receiver keeps it and voice mode\'s as Walnut\'s, never as his words', () => {
+  it('its receiver keeps it and voice mode\'s as Walnut\'s, never as the person\'s words', () => {
     const line = composeHinted('what failed?', { before: [], after: [sentFromBlock({ client: 'iphone', input: 'voice' }), voiceReplyBlock()] })
     const split = splitHinted(line, upstreamPersonBlocks())
     expect(split?.text).toBe('what failed?')
@@ -103,7 +103,7 @@ describe('how a phone send\'s words were entered', () => {
   })
 })
 
-describe('task_history names the app on his row', () => {
+describe('task_history names the app on the person\'s row', () => {
   const line = (text: string, n: number) => JSON.stringify({
     type: 'user', uuid: `u-${n}`, timestamp: `2026-12-20T05:13:0${n}Z`, message: { role: 'user', content: [{ type: 'text', text }] },
   })
@@ -112,13 +112,13 @@ describe('task_history names the app on his row', () => {
     const { transcriptRowsFromJsonl } = await import('../../../src/core/sessions/transcript-from-jsonl.js')
     const { shapeHistory } = await import('../../../src/ops/task-history-shape.js')
     const jsonl = [
-      line(composeHinted('why does voice mode stop?', { before: [], after: [sentFromBlock({ client: 'iphone', input: 'voice' }), voiceReplyBlock()] }), 1),
+      line(composeHinted('when does the oven timer ring?', { before: [], after: [sentFromBlock({ client: 'iphone', input: 'voice' }), voiceReplyBlock()] }), 1),
       line(composeHinted('typed on the Mac', { before: [], after: [sentFromBlock({ client: 'mac', input: 'typed' })] }), 2),
       line('<walnut-message kind="peer-note" from="Docs lead [aaaaaaaa]">\nDone.\n</walnut-message>', 3),
     ].join('\n')
     const rows = transcriptRowsFromJsonl(jsonl).filter((r) => r.role === 'user')
     expect(rows.map((r) => [r.text, r.sentBy, r.sentFrom])).toEqual([
-      ['why does voice mode stop?', 'person', { client: 'iphone', input: 'voice' }],
+      ['when does the oven timer ring?', 'person', { client: 'iphone', input: 'voice' }],
       ['typed on the Mac', 'person', { client: 'mac', input: 'typed' }],
       [expect.any(String), 'agent', undefined],
     ])
@@ -126,7 +126,7 @@ describe('task_history names the app on his row', () => {
     expect(compact.map((r) => r.sentFrom)).toEqual([{ client: 'iphone', input: 'voice' }, { client: 'mac', input: 'typed' }, undefined])
   })
 
-  it('a line holding his words and a notice: only his half names the app', async () => {
+  it('a line holding a person\'s words and a notice: only the person\'s half names the app', async () => {
     const { hisRowsOwn } = await import('../../../src/core/sessions/his-rows-own.js')
     const rows = hisRowsOwn([{ role: 'user', sentBy: 'person', sentFrom: { client: 'iphone' }, personText: 'ship it', text: '<walnut-message kind="peer-note" from="Docs lead [aaaaaaaa]">\nThe review is done.\n</walnut-message>\n\nship it' }])
     expect(rows.map((r) => [r.sentBy, r.sentFrom])).toEqual([['agent', undefined], ['person', { client: 'iphone' }]])
@@ -138,13 +138,13 @@ describe('a phone send that does not say how its words were entered', () => {
     const { noteDictation, recentlyDictated, _resetLearningForTest } = await import('../../../src/core/stt/learn-from-sends.js')
     _resetLearningForTest()
     const now = Date.now()
-    noteDictation('please check why voice mode stops after the first answer on the phone', now)
-    expect(recentlyDictated('please check why voice mode stops after the first answer on the phone', now)).toBe(true)
-    expect(recentlyDictated('please check why voice mode stops after the first answer on the iPhone app', now)).toBe(true)
+    noteDictation('please show which garden beds need water after the rain on the phone', now)
+    expect(recentlyDictated('please show which garden beds need water after the rain on the phone', now)).toBe(true)
+    expect(recentlyDictated('please show which garden beds need water after the rain on the iPhone app', now)).toBe(true)
     expect(recentlyDictated('ship the release notes', now)).toBe(false)
     expect(recentlyDictated('', now)).toBe(false)
     // Past the window a take is no longer held.
-    expect(recentlyDictated('please check why voice mode stops after the first answer on the phone', now + 16 * 60_000)).toBe(false)
+    expect(recentlyDictated('please show which garden beds need water after the rain on the phone', now + 16 * 60_000)).toBe(false)
     _resetLearningForTest()
   })
 })

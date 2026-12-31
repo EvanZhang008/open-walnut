@@ -6,7 +6,7 @@
  * every cause (web/src/components/sessions/reader-anchor.ts): it keeps the line in the middle of the box
  * after each commit of the chat and whenever a row changes size by itself. These tests build the ways a
  * chat grows late with no hold of their own and measure how far the line read moves (and, after a jump,
- * the target). 2026-12-12, with the experiment off: 200 px for 200 px of growth, 152 px for a picture.
+ * the target). With the experiment off, the line moves by the full height of the growth.
  *
  *  1. Thread card rows (experiment threads_chat_cards) that come when the threads store answers late:
  *     a card above the view and one in view above the line read gain their parent line and foot.
@@ -18,13 +18,13 @@
  *     counts one more. The target stays where the jump put it.
  *  5. Where a jump puts its target (no experiment): in the room the chat shows rows in, the box less
  *     what lies over its top. A message that fits lands in the room's middle; one taller than the
- *     room lands with its start at the room's top (2026-12-13, the user's chat: a thread's card 445 px
- *     tall, and a reply 1188 px tall jumped to showed its middle, its first 426 px behind the card).
+ *     room lands with its start at the room's top. Centering a tall message in the whole box would
+ *     show its middle and hide its first lines behind a thread's card that lies over the top.
  *  6. The box narrows and comes back (no experiment): the session's Files window opens (the chat
  *     becomes a narrow column, every reply wraps again, and what lies over its top is another
- *     height there), then closes. The line read is back where it was (2026-12-13, the user's chat:
- *     169 px off after one round, 53 px on another chat). A reader who scrolls while it is narrow
- *     stays where they went.
+ *     height there), then closes. The line read is back where it was, because without a hold each
+ *     round of wrapping leaves it at another height. A reader who scrolls while it is narrow stays
+ *     where they went.
  *
  * Each test is written as the product should behave (the line within 1 px) and prints one LATE_GROWTH
  * line with what it measured. The chat's rows and stream are mocked (mock-session-harness.ts); the

@@ -226,10 +226,10 @@ test('change link pills read their status, and the card opens a stage', async ({
   expect(errors).toEqual([])
 })
 
-// 2026-11-17: a CR merged 12 days earlier showed only "Merged" and "Read 3 h ago". Its pipeline
-// read failed, and the plugin dropped why; the watcher had read it minutes before, but the task
-// keeps the snapshot as last written (a read with no news writes nothing). The card now takes the
-// watcher's own last answer when it opens, and says why a merged change shows no deploy.
+// The task keeps a change's snapshot as last written (a read with no news writes nothing), so its
+// read time can be older than the watcher's latest read. The card therefore takes the watcher's own
+// last answer when it opens. When the pipeline read of a merged change fails, the card says why it
+// shows no deploy, since "Merged" alone does not tell the user that the deploy state is unknown.
 test('the card shows the watcher\'s latest read, and why a merged change has no deploy', async ({ page, request }) => {
   test.setTimeout(90_000)
   const errors: string[] = []

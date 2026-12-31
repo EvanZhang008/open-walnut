@@ -442,10 +442,10 @@ struct WebContentPolicyTests {
         precondition(policy.verdict(for: sample(2_300, age: 7_200, idle: 999, visible: false), state: reloads, now: now.addingTimeInterval(policy.minProcessAge))
                      == .recycle(.footprint), "then it swaps, that reload notwithstanding")
 
-        // The 2026-12-09 sequence (page pid 76122): critical at 2379 MB on screen, the user paused
-        // 8 s, and the page was reloaded in place; 30 s later it read 2994 MB. Now that first
-        // crossing is never a reload and never a swap on screen: it waits, with no notice, for the
-        // window to go off screen, then gets a new process.
+        // A page that turns critical while on screen: a reload in place keeps the same process, so
+        // its footprint can keep growing, and a short pause in input does not make a swap safe. The
+        // first crossing is never a reload and never a swap on screen: it waits, with no notice,
+        // for the window to go off screen, then gets a new process.
         do {
             var seq = WebContentWatchdogState()
             let t0 = now

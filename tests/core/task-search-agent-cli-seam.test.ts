@@ -2,7 +2,7 @@
  * Gotcha ratchet on the claude -p engine: the exact arguments the one-shot child
  * runs with. If any of these drift (model, timeout, system prompt, prompt shape,
  * tool budget), the lane silently degrades — pin them. The child is the only
- * engine (user decision 2026-08-28: ride Claude Code) and rides the WARM pool
+ * engine (the lane runs on Claude Code) and rides the WARM pool
  * (micro-claude-warm.ts) — the slim/thinking-off spawn shape is pinned in
  * tests/providers/micro-claude-warm.test.ts.
  */
@@ -60,7 +60,7 @@ describe('claude -p default engine wiring', () => {
     await runTaskSearchAgent('which task adds docx');
     expect(warmMock).toHaveBeenCalledTimes(1);
     const opts = warmMock.mock.calls[0][0];
-    expect(opts.model).toBe('sonnet'); // Sonnet 5.5, the user's pick after the 2026-10-08 eval
+    expect(opts.model).toBe('sonnet'); // the alias the lane is tuned for; a drift changes answer quality
     expect(opts.effort).toBe('medium');
     expect(opts.timeoutMs).toBe(80_000);
     expect(opts.system).toContain('walnut tools call search');
@@ -77,7 +77,7 @@ describe('claude -p default engine wiring', () => {
     });
     expect(typeof opts.toolUseId).toBe('string');
     expect(opts.tools).toEqual(['Bash']);
-    // Tool budget is PROMPT-only (user call 2026-08-30: no watchdog): the
+    // Tool budget is PROMPT-only (no watchdog enforces it), so the
     // hard two-batch wording must stay in the system prompt.
     expect(opts.system).toContain('Two batches is the HARD budget');
     expect(opts.maxToolCalls).toBeUndefined();

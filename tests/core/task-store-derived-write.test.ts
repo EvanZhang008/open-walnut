@@ -1,12 +1,12 @@
 /**
- * The task store's loop costs on a warm cache (2026-12-12, the user's 8.9k tasks):
+ * The task store must not hold the event loop on a warm cache, however many tasks it has:
  *  - a whole-store write works out by itself which tasks its caller changed: the cached rows are
  *    frozen (src/core/task-cache-rows.ts), so a clone whose own fields are all its cached object's
- *    is that row as stored and is not encoded (before: every task encoded, 150 ms of CPU in the
- *    transaction); every other task is encoded and compared, as before;
+ *    is that row as stored and is not encoded (encoding every task would burn CPU inside the
+ *    transaction); every other task is encoded and compared;
  *  - a full load seeds the shadow from the rows it read, so the first write after it does not
  *    encode every task to build one;
- *  - listTasksSlim reads the cached rows (before: a scan of every row with its texts, 77 MB).
+ *  - listTasksSlim reads the cached rows (a table scan would read every row with its long texts).
  * Losing a write is the risk: each way a caller can change a task is shown written here, a nested
  * value changed in place throws, and another connection's commit is never written over.
  */

@@ -1,7 +1,7 @@
 /**
  * A task's Needs you that is its own thread's (source thread) names that thread and says what it
- * asks in the thread's own words, never a pointer to it (2026-11-30: a list of what needed the user
- * read 'Answer the thread "<title>"' and nothing else). threadCounts carries the first waiting
+ * asks in the thread's own words, never a pointer to it: a line like 'Answer the thread "<title>"'
+ * does not say what is being asked. threadCounts carries the first waiting
  * thread's id and words; deriveUserStatus says them; askThreadOf hands every surface the thread to
  * draw. The surfaces are held by tests/web/thread-ask-surfaces-guard.test.ts.
  */

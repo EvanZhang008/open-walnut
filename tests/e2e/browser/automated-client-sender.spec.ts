@@ -8,9 +8,9 @@ import { reservePort } from './fixture-port'
 
 /**
  * A browser under automation types into the composer: the words are an agent's, never the
- * person's (2026-11-16: a proof-video task drove headless Chromium on the user's own Walnut and
- * typed into another task's composer; both rows read `sentBy: "person"`, and the "the user is
- * using this task" guard then held that task's completion).
+ * person's. An agent can drive a headless browser and type into another task's composer; if that
+ * row read `sentBy: "person"`, the "the user is using this task" guard would wrongly hold that
+ * task's completion.
  *
  * Real browser, real composer, real server with the rule on (automated-client-server.ts): the row
  * the server queued for the CLI is read back from its store (its sentBy, and its text, from which

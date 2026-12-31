@@ -913,7 +913,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     expect(await waits(shed, above)).toBe(true)
     expect(await notesOn(shed, card)).toEqual([])
   })
-  // 2026-12-27: his answer was read only while he sees the card it is on, so the task asked him again what he had answered there.
+  // An answer counts even when the card it is on is hidden or closed: reading it only from a visible card would make the task ask the same decision again.
   it.each<[string, (shed: Node, above: string) => Promise<void>]>([
     ['goes out of his sight', (shed) => outOfSight(shed)],
     ['is closed', async (shed, above) => went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${above}`, { close: 'dropped', close_why: 'He chose, and it is done.' }, shed.sid))],

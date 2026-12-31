@@ -99,7 +99,7 @@ describe('a renewed sign-in leaves the open letters', () => {
     const TOGETHER = [{ machines: ['__local__', 'cloudbox'], run: 'acmelogin-all' }]
     const setTogether = async (sign_in_together?: unknown) => saveConfig({ ssh_login_hint: 'run acmelogin on the Mac', ...(sign_in_together ? { sign_in_together } : {}),
       hosts: { cloudbox: { hostname: 'box.example.test', label: 'Cloud workstation', user: 'dev' } } } as never)
-    /** 2026-12-26: Walnut's warning, joined by the box's check that also asks this machine's cookie; then he signs in here. */
+    /** Setup: Walnut's own warning, joined by the remote host's check that also asks for this machine's cookie, then a sign-in on this machine. */
     async function renewedAfter(sign_in_together: unknown, signedAt: () => number) {
       await setTogether(sign_in_together)
       await fsp.rm(path.join(WALNUT_HOME, 'local'), { recursive: true, force: true })
@@ -233,9 +233,9 @@ describe('a renewed sign-in leaves the open letters', () => {
 })
 
 /**
- * 2026-12-30: the dev box's check had asked in the Mac's letter, the user signed in, the check reported
- * its two credentials renewed, each left the letter, and a minute later the watch over early reminders
- * told the task that nothing had gone out and to ask the user again.
+ * A remote host's check can ask inside another machine's letter. Once it reports its credentials renewed,
+ * each one leaves the letter, but the letter must still count as having asked. Otherwise the watch over
+ * early reminders finds nothing sent and tells the task to ask for the same sign-in again.
  */
 describe('what the user was asked stays asked, whatever the letter still asks', () => {
   const COOKIE = OLD + HOUR / 2

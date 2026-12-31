@@ -1,7 +1,7 @@
 /**
  * typedPass (src/core/vault/sessions.ts): the passkey window adds a Touch ID key without the master
  * password only with the one pass of the extension's own unlock the person typed it for, for as long
- * as that unlock lasts (2026-11-29, the person: the same length as the unlock, 48 hours included).
+ * as that unlock lasts, up to its full 48 hours, so the pass never outlives or falls short of it.
  * A keychain unlock, a join of another unlock (the startup keychain one included), another device,
  * an ended or lapsed unlock, and a pass already spent never count. Fake times only.
  */
@@ -15,7 +15,7 @@ const LONG = { idleMs: 48 * HOUR, maxMs: 48 * HOUR }
 
 beforeEach(() => {
   vi.useFakeTimers()
-  vi.setSystemTime(new Date('2026-11-29T19:00:00Z'))
+  vi.setSystemTime(new Date('2026-01-01T12:00:00Z'))
   S.resetSessionsForTest()
 })
 afterEach(() => {

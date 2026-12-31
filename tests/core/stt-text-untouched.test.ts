@@ -1,10 +1,10 @@
 /**
  * The text of a dictation is the engine's own words, byte for byte.
  *
- * A dictation is sent in full and unmodified. Until 2026-11-09 a correction list
- * rewrote known mishearings after the engine ("Cloud Deep" -> "clouddev"), on the
- * final pass, the drafts, the phone's live pieces and the hosted fallback. What
- * stays: the engine's read-back of its own context (words never said) is taken off
+ * A dictation is sent in full and unmodified. No correction list may rewrite
+ * mishearings after the engine ("Box Wan" -> "box-one"), on the final pass, the
+ * drafts, the phone's live pieces or the hosted fallback. The one exception:
+ * the engine's read-back of its own context (words never said) is taken off
  * or heard again without the context (stt-context-echo.test.ts).
  *
  * The ratchet below lists every place in the speech code that assigns a
@@ -14,9 +14,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
-// A doubled space, a curly quote, an ellipsis, CJK, digits, and a form the old
-// correction list would have rewritten ("Cloud Deep").
-const RAW = 'so Cloud Deep\u2019s p95 is 2.5 s\u2026  \u55ef, \u6cf0\u666e OK'
+// A doubled space, a curly quote, an ellipsis, CJK, digits, and forms that the
+// correction list in the config below matches ("Box Wan").
+const RAW = 'so Box Wan\u2019s timer is 2.5 s\u2026  \u55ef, \u82b1\u56ed OK'
 const calls: Array<string | undefined> = []
 vi.mock('../../src/core/stt/engine-mlx.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -35,7 +35,7 @@ import type { Config } from '../../src/core/types.js'
 
 const config = {
   stt: { engine: 'mlx', mlx_python_path: '/nonexistent/python' },
-  stt_corrections: { clouddev: ['Cloud Deep'], typo: ['\u6cf0\u666e'] },
+  stt_corrections: { 'box-one': ['Box Wan'], garden: ['\u82b1\u56ed'] },
 } as unknown as Config
 
 describe('transcribeAudio hands back the engine\'s words untouched', () => {

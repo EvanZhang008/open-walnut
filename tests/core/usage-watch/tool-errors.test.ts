@@ -1,10 +1,10 @@
 /**
  * Failed Walnut tool calls by session, op, code and host (src/core/usage-watch/tool-errors.ts).
  *
- * 2026-11-23, the daily audit asked for tool and op errors readable by session, by op and by error
- * code, Mac and clouddev, without reading raw JSONL. The session hook sees every session's tool
- * results on every host, so it counts what the server never saw too: Walnut unreachable from the
- * client, a tool gone after the MCP link dropped, Claude Code refusing the input. Codes only.
+ * Tool and op errors must be readable by session, by op and by error code, for local and remote
+ * hosts, without reading raw JSONL. The session hook sees every session's tool results on every
+ * host, so it counts what the server never saw too: Walnut unreachable from the client, a tool
+ * gone after the MCP link dropped, Claude Code refusing the input. Codes only.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -36,18 +36,18 @@ afterEach(() => {
 describe('the code of a failed call, from what the agent read', () => {
   it('reads the CLI\'s failure JSON, the MCP server\'s line and Claude Code\'s own refusals', () => {
     expect(toolErrorCode('Exit code 3\n{\n  "ok": false,\n  "error": {\n    "code": "hub_unreachable",\n    "message": "x"\n  }\n}')).toBe('hub_unreachable')
-    expect(toolErrorCode('walnut: internal: Walnut API error (not_request_target): request rq-80da2e51ba47 was not addressed')).toBe('not_request_target')
+    expect(toolErrorCode('walnut: internal: Walnut API error (not_request_target): request rq-000000000001 was not addressed')).toBe('not_request_target')
     expect(toolErrorCode('walnut: hub_timeout: the server did not answer')).toBe('hub_timeout')
     expect(toolErrorCode('walnut: bad_request: Invalid arguments for search: (root): Unrecognized key: "query"')).toBe('bad_args')
     expect(toolErrorCode('<tool_use_error>Error: No such tool available: mcp__walnut__task_get</tool_use_error>')).toBe('no_such_tool')
     expect(toolErrorCode('<tool_use_error>InputValidationError: task_get failed due to the following issue')).toBe('client_bad_args')
     expect(toolErrorCode('MCP error -32001: Request timed out')).toBe('mcp_timeout')
-    // The Walnut server's own self-call timeout inside a hub_timeout answer is no MCP timeout
-    // (2026-11-28: both such rows of a night of sleep were counted twice, once as mcp_timeout).
+    // The Walnut server's own self-call timeout inside a hub_timeout answer is no MCP timeout:
+    // reading it as mcp_timeout too would count the same failure twice.
     expect(toolErrorCode('walnut: hub_timeout: the Walnut server\'s own call to its API got no answer, so task_update may have run: Walnut request timed out after 10000ms: PATCH /tasks/t1')).toBe('hub_timeout')
     expect(toolErrorCode('Request timed out')).toBe('mcp_timeout')
     expect(toolErrorCode('MCP error -32000: Connection closed')).toBe('mcp_disconnected')
-    // No server answered (2026-11-23 audit: these read 'other', which a shell command never counts).
+    // No server answered: these need their own codes, since a shell command read as 'other' is never counted.
     expect(toolErrorCode('Exit code 1\nno answer from the Walnut daemon: connect ENOENT /tmp/open-walnut/agent-gateway.sock')).toBe('no_daemon')
     expect(toolErrorCode("Exit code 1\nwalnut: no answer from this host's Walnut server: connect ECONNREFUSED")).toBe('no_daemon')
     expect(toolErrorCode('Exit code 1\nthe hub gave no answer in 660 s (hub_timeout); the call may still run')).toBe('hub_timeout')

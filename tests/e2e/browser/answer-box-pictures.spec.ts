@@ -25,7 +25,7 @@ interface Letter { thread: Array<{ from: string; text: string; images?: string[]
 let fixtureRoot = ''
 
 test.describe.configure({ mode: 'serial' })
-// PW_RECORD_VIDEO=1 keeps a video of each flow (the demo the user asked to see), in test-results.
+// PW_RECORD_VIDEO=1 keeps a video of each flow, usable as a demo, in test-results.
 if (process.env.PW_RECORD_VIDEO) test.use({ viewport: { width: 1280, height: 800 }, video: 'on' })
 test.setTimeout(180_000)
 

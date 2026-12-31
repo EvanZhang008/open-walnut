@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { appsHome, serverHoldsAppPreferences, useAppsFixture } from './apps-page-fixture'
 
 /**
- * Experiment apps_home (src/core/experimental.ts, off by default; Evan's pick A of 2026-11-23):
+ * Experiment apps_home (src/core/experimental.ts, off by default):
  * the Apps page as a home screen. Through real clicks from the sidebar it pins:
  *
  *   1. Installed opens on Recently used, which is empty until something is opened (installing
@@ -16,7 +16,7 @@ import { appsHome, serverHoldsAppPreferences, useAppsFixture } from './apps-page
  *   5. One menu per item, from its ⋯ (mouse and keyboard), a right-click and a long touch: Show on the
  *      sidebar takes a one-part app off the rail and back; a multi-part app's row opens its page;
  *      Details and settings opens its page and Back returns to the grid.
- *   5b. Home, Org and Settings are built-in features, no items (Evan, 2026-12-18), until a part of
+ *   5b. Home, Org and Settings are built-in features, no items, until a part of
  *      one is off the sidebar: Org taken off on the older page is an item here, and its Show on the
  *      sidebar puts it back, which takes the item away again.
  *   6. Store: Make your own and Add from a git or npm link open their forms in place; Get on a

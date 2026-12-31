@@ -1,8 +1,8 @@
 /**
  * sourceInUse: the facts that keep a task open when another session would close it
- * (sessions/complete-in-use.ts). 2026-10-28: a lead took a task whose session the user
- * had open in a terminal for broken, moved its work and closed it while the user was
- * working in it. The stores it reads are stubbed; each case sets the one fact it is about.
+ * (sessions/complete-in-use.ts). A session open in a terminal can look broken to a lead,
+ * so without these facts its work could be moved and the task closed while still in use.
+ * The stores it reads are stubbed; each case sets the one fact it is about.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { SessionRecord, Task } from '../../../src/core/types.js';

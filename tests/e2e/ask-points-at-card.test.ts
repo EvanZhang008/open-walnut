@@ -2,9 +2,9 @@
  * A task whose decision is already asked on a card of its lead points at that card
  * (src/core/org/card-pointer.ts, src/core/decision-owner.ts, src/core/sessions/card-answered.ts).
  *
- * A replay of 2026-12-23 on invented garden data: the subtask's one thing left was a decision on a
- * card of its lead. The status question told it to report waiting on the lead, so it was woken every
- * four hours with nothing new; `same_as` naming the lead was refused, since the lead held many cards.
+ * On invented garden data: the one thing a subtask has left is a decision on a card of its lead.
+ * Reporting that it waits on the lead would wake it again and again with nothing new, so `same_as`
+ * must accept the card, and also the lead when the lead holds many cards.
  *
  *   Allotment lead -> its cards, each naming the subtask it is about
  *   subtasks -> point at a card (its id) or at the lead (the card that names them)
@@ -806,7 +806,7 @@ describe('the lead answers something else on the card that asks', () => {
     expect(sentTo(s.sid)[0]!.text).not.toContain('By month')
   })
 
-  /** 2026-12-27, a tester: he answered the older of two decisions of a card in that question's own field, which names the box it stands in and no decision id, and the task that waited on it was told nothing and said it waited on the other. */
+  /** An answer to the older of two decisions of a card, given in that question's own field, names the box it stands in and no decision id. It must still reach the task that waits on that decision, or the task hears nothing and reports waiting on the other one. */
   it.each([['the card as it was', '4'], ['merged into a card that asks another', '5'], ['merged, then split out again', '6']] as const)('his answer in the kept question\'s own field reaches the task that waits on it, %s', async (how, k) => {
     const [one, two, mine] = [`th-0a5ced0000${k}1`, `th-0a5ced0000${k}2`, `ask-mine0${k}`], s = await subtask(`Mend the hose ${k}`), other = await subtask(`Sort the seed ${k}`)
     const c = { ...card(lead, one, mine, Q), options: [{ id: '1', label: 'Carry on' }, { id: '2', label: 'Not now' }] } as OrgThread

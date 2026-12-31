@@ -1,13 +1,13 @@
 /**
  * Suggestion accuracy ledger (src/core/suggest-accuracy.ts).
  *
- * The feature exists because "the draft's auto-suggestions feel inaccurate" was
- * unfalsifiable — the parse fills the launch pills while you type and nothing
- * recorded whether the launch kept them. So the claims worth pinning are about
- * whether the ledger can be TRUSTED as evidence:
+ * The parse fills the launch pills while you type. Without a record of whether
+ * the launch kept them, the accuracy of the draft's suggestions cannot be
+ * measured. So the claims worth pinning are about whether the ledger can be
+ * TRUSTED as evidence:
  *   - the three verdicts mean what they say (kept / changed / cleared),
  *   - a stored verdict is never silently re-judged by a later rule,
- *   - the file is bounded, so telemetry can't become a disk incident,
+ *   - the file is bounded, so telemetry can't fill the disk,
  *   - a half-written tail (killed process) costs one line, not the ledger,
  *   - and the composer TEXT never lands in it.
  *

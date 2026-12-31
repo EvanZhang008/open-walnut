@@ -150,8 +150,8 @@ describe.each([['the card', false], ['the lighter card', true]] as const)('%s: a
 })
 
 /**
- * Words he types under one message of a Request reply to all of it (src/core/org/request-replied.ts; 2026-12-28, the user: he had
- * replied, and the message beside it still said Needs you, with its key).
+ * Words typed under one message of a Request reply to all of it (src/core/org/request-replied.ts): once a reply is sent, no
+ * other message of that Request may still say Needs you or keep its key, since nothing in it waits for the user any more.
  */
 describe.each([['the card', false], ['the lighter card', true]] as const)('%s: words typed under one message of a Request', (_card, light) => {
   beforeAll(async () => { page.flags = { ...page.flags, threads_light_card: light }; await switches() })

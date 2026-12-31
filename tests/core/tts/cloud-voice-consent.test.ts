@@ -2,9 +2,9 @@
  * The words voice mode reads aloud go to ElevenLabs only for a user who chose it by name
  * (`tts.engine` or, for Chinese, `tts.zh_engine`), whatever path a piece takes to get there.
  *
- * 2026-12-26: a saved key alone made ElevenLabs the engine of every piece the local voice did not
- * read, so answers were sent out while it loaded, was slow or failed. The user had saved the key for
- * comparing dictation, and had never been asked.
+ * A saved key alone is no consent: the same key also serves other features. If it were enough, every
+ * piece the local voice does not read (while it loads, is slow or fails) would be sent out without
+ * the user having agreed to it.
  *
  * Every request is caught by a stand-in fetch and the global one is refused: nothing leaves here.
  */

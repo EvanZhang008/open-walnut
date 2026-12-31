@@ -97,7 +97,7 @@ describe('with the switch on, a line with news opens again a card Walnut closed 
     expect(t).toMatchObject({ closed: { settled: 'chat' }, reply: RESULT, latest: words })
   })
 
-  // Review r1, item 3: he answered "ok thanks", Walnut settled the card, and a bare working line opened it again.
+  // A line that brings no new words is no news, so it must not open a settled card again.
   it('a line with no words, or the card\'s own words again, leaves it closed: same, nothing written', async () => {
     setLineWordsCurrent(true)
     for (const state of ['working', 'waiting', 'answered'] as const) {
@@ -130,7 +130,7 @@ describe('with the switch off', () => {
   })
 })
 
-// Review r1, item 5: the status answer's lines are told too, through the session that answered.
+// The status answer's lines are told too, through the session that answered.
 describe('the status answer\'s lines that wrote nothing', () => {
   const SID = 'garden-status-session'
   const status = async (l: StatusThreadLine) => {

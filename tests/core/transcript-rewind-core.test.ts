@@ -9,7 +9,7 @@
  * the three answers (chain membership, the commit anchor, the replayed dead set)
  * coming out identical to what the server computes from the same bytes.
  *
- * The cases are chosen for the failures that shipped: a probe that reported a
+ * The cases cover the failures that matter most: a probe that reported a
  * post-compaction uuid off-chain would 409 a legal rewind; an anchor that missed
  * trailing enqueues would leave a rewound-away queued message rendering forever;
  * an unbounded dead set on a rewind-to-line-1 would put a multi-MB frame on the
@@ -321,9 +321,9 @@ describe('the rewound message\'s own enqueue echo (targetQueueKeys)', () => {
   // a queue-operation enqueue for it and the real user line a couple of lines
   // later; the history parser shows ONE row. The enqueue is written when the
   // message ARRIVES, so it sits BEFORE the user line — and before the cut anchor,
-  // outside the (cut, last] region. Measured live on 2026-09-03: kill the user
-  // line without this and the rewound message is STILL on screen, re-rendered
-  // from its orphaned enqueue.
+  // outside the (cut, last] region. The enqueue must be claimed too: dropping only
+  // the user line would leave the rewound message on screen, re-rendered from its
+  // orphaned enqueue.
   it('claims the enqueue that sits just before the target user line', async () => {
     const t = transcript().user('u1', 'first').assistant('a1', 'ok');
     t.meta({ type: 'queue-operation', operation: 'enqueue', sessionId: 's-echo', content: 'second ask' });

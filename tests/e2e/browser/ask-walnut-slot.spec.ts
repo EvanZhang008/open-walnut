@@ -15,8 +15,8 @@
  * no session column is opened for a slot launch. Every conversation is born a
  * task, so the launch is also observable on the board (amber title).
  *
- * Deliberately NOT in the drawer (user, 2026-09-07): no "+ Task" / "+ Session"
- * launchers (the draft column is the one task-creation surface), no separate
+ * Deliberately NOT in the drawer: no "+ Task" / "+ Session" launchers
+ * (the draft column is the one task-creation surface), no separate
  * session finder (the search box IS the search), no "hide" row (the panel's ×).
  *
  * Walnut's DEFAULT pick is Main, the main agent (MAIN_PICK in AskWalnutSlot.tsx):

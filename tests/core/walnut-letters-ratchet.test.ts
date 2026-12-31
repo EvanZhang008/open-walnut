@@ -1,8 +1,8 @@
 /**
  * Every letter Walnut writes itself is a kind in the letter registry
- * (src/core/human-inbox/walnut-letters/registry.ts; 2026-11-02, the user's org review: Walnut's own
- * letters must be written in his language, and the ones about a problem Walnut no longer raises
- * must settle themselves).
+ * (src/core/human-inbox/walnut-letters/registry.ts). Walnut's own letters must be written in the
+ * configured letter language, and the ones about a problem Walnut no longer raises must settle
+ * themselves.
  *
  *   (a) every send site in src/ is a registered kind's caller, or listed exempt with why;
  *   (b) every kind renders in every letter language: the Chinese one in Chinese, the English one
@@ -145,8 +145,8 @@ describe('(c) a letter that says it archives itself has the check that keeps the
 })
 
 describe('Walnut\'s own words on a letter\'s record follow the letter language too', () => {
-  // 2026-11-02 review: the reason a completion settles a decision letter, and the away thread's
-  // "needs your answer" turn, were English for a user whose letters are Chinese.
+  // The reason a completion settles a decision letter, and the away thread's "needs your answer"
+  // turn, are part of the letter's record, so they must be in the same language as the letter.
   it('every user kind has its label in every letter language', async () => {
     const { USER_KINDS } = await import('../../src/core/org/user-kind.js')
     const { USER_KIND_LABELS } = await import('../../src/core/human-inbox/walnut-letters/thread-words.js')

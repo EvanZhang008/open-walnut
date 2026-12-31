@@ -2,7 +2,7 @@
  * The lock-screen work card (src/core/push/work-card.ts): the numbers it shows, when a card
  * begins and ends, which changes are sent, and that a card push can never ring the phone.
  *
- * The user's rule: the phone rings once, only when he must decide. A card update is a Live
+ * The phone rings once, and only when a decision is needed from the user. A card update is a Live
  * Activity content update and must stay silent: no `alert`, `sound` or `badge` in any payload,
  * the `liveactivity` push type on the `.push-type.liveactivity` topic, and no other path to
  * the sender. The source checks at the end fail the day a card push could become a banner.

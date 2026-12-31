@@ -1,10 +1,10 @@
 /**
- * One flow ships a change (2026-12-23): only the tests it touches, one real use, one review, then
- * land; the big tests, the full walk and the video come after and never hold it. The user had asked
- * for this many times and it kept not happening, partly because one rule file was fixed while others
- * still asked for the opposite ("gets the full suite", "while anything still runs, never done", a
- * 4-agent test pipeline). So every rule text an agent reads is scanned for such a demand: the files
- * are found from the repository, a new skill or guide is covered without being listed here.
+ * One flow ships a change: only the tests it touches, one real use, one review, then land; the big
+ * tests, the full walk and the video come after and never hold it. The flow only holds when every
+ * rule file agrees: one file that asks for the opposite ("gets the full suite", "while anything
+ * still runs, never done", a 4-agent test pipeline) is enough to break it. So every rule text an
+ * agent reads is scanned for such a demand: the files are found from the repository, a new skill or
+ * guide is covered without being listed here.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -17,7 +17,7 @@ const ROOT = path.resolve(__dirname, '../..')
 const SHIP = String.raw`(?:you |it |a |an |the |any |every |each )*(?:lands?|landing|ships?|shipping|deploys?|deploying|release)\b`
 const BIG = String.raw`(?:test:land|test:pre-commit|test:quick|test:ci|(?:full|whole) (?:test )?(?:suite|tier|layer)|big tests|long tests|video|full walk|core flows)`
 
-/** What contradicts the flow, and a sentence that once said it (each must be caught). */
+/** What contradicts the flow, and example sentences that say it (each must be caught). */
 const OPPOSITE: Array<{ why: string; re: RegExp; was: string[] }> = [
   { why: 'big tests, a full walk or a video before the ship', re: new RegExp(String.raw`\b${BIG}[^.|]{0,80}\bbefore ${SHIP}`, 'i'),
     was: ['`bun run test:land` before you land (the land runs it too)', 'Walk the core flows again before every release', 'Record the video before you ship.'] },
@@ -58,7 +58,7 @@ const contradictions = (text: string): string[] =>
   blocks(text).flatMap((b) => OPPOSITE.filter(({ re }) => re.test(b)).map(({ why, re }) => `${why}: "${b.match(re)![0]}"`))
 
 describe('the ship flow, one everywhere', () => {
-  it('catches each sentence that once said the opposite', () => {
+  it('catches each example sentence that says the opposite', () => {
     for (const { re, was } of OPPOSITE) for (const s of was) expect(s).toMatch(re)
   })
 

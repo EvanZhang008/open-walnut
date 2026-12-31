@@ -207,7 +207,7 @@ test('a built-in card switch takes it off the sidebar, a reload keeps it off, an
   await expect(tasksCard).toHaveAttribute('data-shown', 'true')
   await expect(page.getByTestId('apps-builtin-tasks-status')).toHaveText('On the sidebar')
   await expect(tasksEntry).toBeVisible()
-  // The switch is on the card itself, and so is Open, on the sidebar or not (Evan 2026-11-21).
+  // The card itself holds the switch and Open, on the sidebar or not, so neither needs the detail page.
   await expect(cardSwitch).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByTestId('apps-builtin-card-open-tasks')).toBeVisible()
 

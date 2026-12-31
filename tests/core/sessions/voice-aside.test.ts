@@ -169,8 +169,8 @@ describe('answerBeside', () => {
     expect(over[1]!.aborted).toBe(true)
   })
 
-  // 2026-12-29, his first real use: the host's server was replaced in the middle of a turn of 25 minutes, and none of the
-  // 26 messages of the rest of it was answered beside it.
+  // A host's server can be replaced in the middle of a long turn. The new server began no message of that turn, yet voice
+  // messages sent during the rest of it must still be answered beside it.
   it('a turn no message of this server began is a running turn: one that ran before it, and one the CLI began itself', () => {
     const runner = (live: { turnStartedAt?: number } | undefined, delivered: boolean, inTurn: boolean | null) =>
       ({ findByClaudeId: () => live, isTurnRunning: () => delivered, isInTurn: () => inTurn })

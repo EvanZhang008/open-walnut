@@ -1,17 +1,17 @@
 /**
- * A decision he answered is asked of him again, word for word, inside one family of tasks (a parent and
- * its subtask, or one task twice). Words alone never turn a question away (2026-12-27: equal words
- * refused questions that were other decisions): it is written at once and waits on him. Only a report that
- * names his decision by its id is told once what he chose (src/core/ask-repeat.ts, experiment asks_once_across_org).
+ * An answered decision is asked again, word for word, inside one family of tasks (a parent and
+ * its subtask, or one task twice). Words alone never turn a question away, because equal words can
+ * belong to different decisions: it is written at once and waits on the user. Only a report that names
+ * the decision by its id is told once what was chosen (src/core/ask-repeat.ts, experiment asks_once_across_org).
  *
  *   Shed (parent, Threads on, a session)  ->  Brush (its subtask, Threads on, a session)
  *
- * What still holds with no word read is walked here too: a card he answered that asks the same again before
- * its task answered him, a second card that asked it when he answered, and a card that names the subtask asking it (ask_owner).
+ * What still holds with no word read is walked here too: an answered card that asks the same again before
+ * its task replied, a second card already asking it at answer time, and a card that names the subtask asking it (ask_owner).
  *
- * His pick is what the page sends for a click on an option (web thread-card-answer.tsx useThreadChoice,
+ * A pick is what the page sends for a click on an option (web thread-card-answer.tsx useThreadChoice,
  * thread-follow-up-send.ts threadFollowUp): the socket's `session:send` into the task's own session, the
- * label as its words, with the card's `threadId` and nothing of the decision. What his answer ends
+ * label as its words, with the card's `threadId` and nothing of the decision. What an answer ends
  * beside that second card is in answered-decision-twins.test.ts.
  *
  * What's real: server, task store, threads store, routes, the socket, the switches. Mocked: constants
@@ -336,8 +336,8 @@ async function answered(title: string, d: Decision, words?: string, unread = fal
 }
 
 describe('words of his that pick nothing', () => {
-  // 2026-12-27: words he writes under a decision put it behind him on that card; the agent answers him first, and asks
-  // again when it still needs his pick. That second ask is a new one, never one he answered.
+  // Words written under a decision settle it on that card, even when they pick no option; the agent replies first, and
+  // asks again when it still needs a pick. That second ask is a new one, so it never counts as already answered.
   it.each([
     ['its own card', false],
     ['another card of the task', true],

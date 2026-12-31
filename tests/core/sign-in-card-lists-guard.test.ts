@@ -1,8 +1,8 @@
 /**
  * An open sign-in letter and the card that shows it (human-inbox/sign-in-card.ts) are one place, and that
- * place still stops a second ask (2026-12-25: the card was left out of every list, nothing took its
- * place, and tasks asked him for the same sign-in again). So in every list of the places that ask him,
- * which a task is shown or compared with: the card is absent only if its letter is there. Walked over a
+ * place still stops a second ask: with the card left out and nothing in its place, a task could ask for
+ * the same sign-in again. So in every list of the places that ask the user, which a task is shown or
+ * compared with: the card is absent only if its letter is there. Walked over a
  * letter that can be pointed at and over the ones that could not be.
  *
  * A new list joins LISTS. The last case finds one that leaves the card out by itself.
@@ -27,7 +27,7 @@ import type { Task } from '../../src/core/types.js'
 import type { StatusReport } from '../../src/core/user-status.js'
 import { loadSources } from '../helpers/source-files.js'
 
-/** Two cards of the main agent that ask him, beside the sign-in card. */
+/** Two cards of the main agent that ask the user, beside the sign-in card. */
 const PLAIN = ['th-5e1f0001', 'th-5e1f0002']
 const ASKS = ['Plant the pears by the north wall?', 'Paint the greenhouse door green or white?']
 interface Store { main: Task; worker: Task; all: readonly Task[]; threads: readonly OrgThread[] }
@@ -39,7 +39,7 @@ const report = (same_as: string, ask = 'The seed order waits for a sign-in.'): S
 const idsIn = (text: string): string[] => [...new Set(text.match(/\b(?:th-[0-9a-f]+|lt-[0-9a-z]+-[0-9a-z]+)/g) ?? [])]
 type Ids = Array<string | undefined>
 
-/** Every list of the places that ask him, as the ids of the cards and letters it holds. */
+/** Every list of the places that ask the user, as the ids of the cards and letters it holds. */
 const LISTS: Record<string, (s: Store) => Promise<Ids> | Ids> = {
   // The cards above the task (tree-cards.ts treeThreadAsksOf) and the sign-in letters are one list there: a card it leaves out is one whose letters it names.
   'the status question (same-ask-tree.ts sameAskQuestionFor)': async (s) => idsIn(await sameAskQuestionFor(s.worker.id)),

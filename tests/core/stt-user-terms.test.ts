@@ -71,14 +71,14 @@ describe('learning from edited dictations', () => {
 
   it('finds the span the user replaced, in any language', () => {
     expect(editPairs('我说泰文，我说泰普。', '我说泰文，我说typo')).toEqual([{ heard: '泰普', term: 'typo' }]);
-    expect(editPairs('现在哪些任务在 Cloud Deep 上面跑', '现在哪些任务在 clouddev 上面跑')).toEqual([{ heard: 'Cloud Deep', term: 'clouddev' }]);
+    expect(editPairs('今天早上我们要在 Garden Bell 里面浇水', '今天早上我们要在 gardenbed 里面浇水')).toEqual([{ heard: 'Garden Bell', term: 'gardenbed' }]);
     expect(editPairs('花园里种了一排风树', '花园里种了一排枫树')).toEqual([{ heard: '风', term: '枫' }]);
   });
 
   it('finds nothing in a rewrite, an addition or the same words', () => {
     expect(editPairs('我们明天再看这个问题吧', '完全不同的一句话 about something else')).toBeNull();
-    expect(editPairs('把它放到上面', '把它放到 clouddev 上面')).toEqual([]);
-    expect(editPairs('我们用 Cloud Dev 跑这个测试', '我们用 clouddev 跑这个测试')).toEqual([]);
+    expect(editPairs('把这些种子放到上面', '把这些种子放到 gardenbed 上面')).toEqual([]);
+    expect(editPairs('我们今天给 Garden Bed 浇了一次水', '我们今天给 gardenbed 浇了一次水')).toEqual([]);
   });
 
   const DAY = 86_400_000;

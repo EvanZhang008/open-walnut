@@ -1,9 +1,9 @@
 /**
- * Guard: the status question lists the threads that need a line, not only the ones changed last
- * (2026-11-24, the threads inspection: on his VP 25 of 91 open threads needed a line, his words
- * after the summary or an overdue reply, and 1 of them was among the 12 the question listed; each
- * line moved the same 12 first again). Every kind of need (needRank) is ranked before the plain
- * rest, newest first within a kind, and the 12 the question names are the neediest.
+ * Guard: the status question lists the threads that need a line, not only the ones changed last.
+ * Each line updates its thread, so an order by last change keeps the same 12 first and leaves out
+ * older threads with words after the summary or an overdue reply. Every kind of need (needRank) is
+ * ranked before the plain rest, newest first within a kind, and the 12 the question names are the
+ * neediest.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -49,9 +49,9 @@ describe('the question lists the threads that need a line', () => {
   })
 
   it('a hand-off still waiting for its result is owed whatever its state and description, due once its task stopped, and never a short item at a reminder', () => {
-    // 2026-12-12 (tests/e2e/reply-handed-on.test.ts): a status answer's progress became the description of an
-    // answered card whose question holds only the hand-off's holding words; it ranked as the plain rest, so the
-    // question after the handed task finished left it out (behind the 12 still waiting, or as a short reminder item).
+    // See tests/e2e/reply-handed-on.test.ts: a status answer's progress can become the description of an
+    // answered card whose question holds only the hand-off's holding words. Ranked as the plain rest, it would be
+    // left out of the question after the handed task finished (behind the 12 still waiting, or as a short reminder item).
     const handOff = { text: 'I passed this to the hen house task.', at: ago(15), interim: true, handedTo: ['task-hens'] }
     // A status answer's words: the line wrote the summary (lineReplyAt equal to replyAt), as threads-model.ts updateThread stamps it.
     const held = { ...quiet(5, 5), lineReplyAt: ago(5), state: 'answered', reply: 'The hen house task is 60% done.', messages: [{ id: 'tm-00000005', at: ago(20), text: 'why is the door loose?', via: 'chat', answer: handOff }] } as OrgThread
@@ -61,7 +61,7 @@ describe('the question lists the threads that need a line', () => {
     // Its task works: still owed, the task has it.
     setHandedWorkRead(() => (id) => (id === 'task-hens' ? { working: true, at: ago(10) } : undefined))
     expect(needName(held, NOW)).toBe('owed')
-    // Its task stopped: the node owes the result now, as his words after a summary.
+    // Its task stopped: the node owes the result now, like user words after a summary.
     setHandedWorkRead(() => (id) => (id === 'task-hens' ? { working: false, at: ago(3) } : undefined))
     expect(needName(held, NOW)).toBe('behind')
     // Its result filled the question: a plain answered card.
@@ -71,9 +71,9 @@ describe('the question lists the threads that need a line', () => {
 
   it('the same hand-off under a status answer with part words (reply_is reply): its result is due once its settle is recorded after the summary', () => {
     // threads_reply_is_card: a status answer line with part words writes reply_is 'reply' (status-thread-line.ts withReplyMarks),
-    // what the incident threads carry. The summary is the node's word on the whole thread, so the row is owed again
+    // so these threads carry that mark. The summary is the node's word on the whole thread, so the row is owed again
     // only once its settle is recorded after it (answered-since.ts finishedAfter); its task's live state alone never
-    // makes it owed (2026-12-13: a long-lived task's status writes brought an answered question back again and again).
+    // makes it owed (a long-lived task's status writes would bring an answered question back again and again).
     const handOff = { text: 'I passed this to the hen house task.', at: ago(15), interim: true, handedTo: ['task-hens'] }
     const held = { ...quiet(6, 5), lineReplyAt: ago(5), replyIs: 'reply', state: 'answered', reply: 'The hen house task is 60% done.', messages: [{ id: 'tm-00000006', at: ago(20), text: 'why is the door loose?', via: 'chat', answer: handOff }] } as OrgThread
     // No handed work known, or its task works: the node's word stands.
@@ -93,7 +93,7 @@ describe('the question lists the threads that need a line', () => {
     expect(needName(filled, NOW)).toBe('rest')
   })
 
-  it('a held title brings the thread it reads like right after it (review: their merge was never asked)', () => {
+  it('a held title brings the thread it reads like right after it, so their merge can be asked', () => {
     const like = quiet(1, 3000)
     const held = { ...quiet(2, 1), held: { like: like.id } } as OrgThread
     const needy = Array.from({ length: 14 }, (_, i) => ({ ...quiet(10 + i, 600), messages: [{ id: `tm-0000${10 + i}`, at: ago(300), text: 'more', via: 'chat' }] }) as OrgThread)
@@ -101,7 +101,7 @@ describe('the question lists the threads that need a line', () => {
     expect(picked.slice(0, 2).map((t) => t.id)).toEqual([held.id, like.id])
   })
 
-  it('below the needs the places go round: listed longest ago first, never listed first of all (review: the same 10 of 89 each turn)', () => {
+  it('below the needs the places go round: listed longest ago first, never listed first of all, so no turn repeats the same threads while others wait', () => {
     const rest = Array.from({ length: 20 }, (_, i) => quiet(30 + i, i + 1))
     const first = byNeed(rest, NOW, lastListed('lead-1')).slice(0, THREAD_LIST_MAX)
     expect(first.map((t) => t.id)).toEqual(rest.slice(0, THREAD_LIST_MAX).map((t) => t.id))

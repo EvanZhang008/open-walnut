@@ -39,7 +39,7 @@ describe('startSlowCallSampler', () => {
 describe('longSampleVerdict', () => {
   const base = { stacks: 40, report: true, intervalMs: 5 };
 
-  it('judges the 2026-12-18 sample, launched at 172 ms of a 163 ms call, as begun after the call ended', () => {
+  it('judges a sample launched at 172 ms of a 163 ms call as begun after the call ended', () => {
     // The watcher saw the call running at the launch (a stale stamp); the ledger's length says it had ended.
     const v = longSampleVerdict({ ...base, callStartAt: 0, launchAt: 172, sampleStartAt: null, lastRunningAt: 172, endedAt: 177, exitAt: 1_250 }, 163);
     expect(v).toMatchObject({ heldMsAtSamplerStart: 172, samplerStartFrom: 'launch', callRunning: 'ended before sampler start', callMsAfterSamplerStart: 0, keepTop: false });
@@ -103,7 +103,7 @@ describe('longSampleVerdict', () => {
   });
 
   it('tells a 120 ms sample whose call ended before its sampler started', () => {
-    // The 2026-12-18 line: heldMsAtSample 172, callMs 163.
+    // Launched after the call's end: heldMsAtSample 172, callMs 163.
     expect(endedBeforeSamplerStart(163, 172, 0, null)).toBe(true);
     // Launched while the call ran, but the sampler stamped its start after the call's end.
     expect(endedBeforeSamplerStart(150, 125, 1_000, 1_170)).toBe(true);
@@ -112,11 +112,11 @@ describe('longSampleVerdict', () => {
   });
 
   it('reads the sampler start and the main thread stack count from a report', () => {
-    const text = 'Process: x\nDate/Time:       2026-12-15 07:02:57.409 -0800\nLaunch Time:     2026-12-15 06:32:00.622 -0800\n\nCall graph:\n    759 Thread_525802365   DispatchQueue_1: com.apple.main-thread  (serial)\n';
-    expect(sampleReportStart(text)).toBe(Date.UTC(2026, 11, 15, 15, 2, 57, 409));
+    const text = 'Process: x\nDate/Time:       2026-01-02 03:04:05.678 -0100\nLaunch Time:     2026-01-02 03:00:00.000 -0100\n\nCall graph:\n    759 Thread_100000001   DispatchQueue_1: com.apple.main-thread  (serial)\n';
+    expect(sampleReportStart(text)).toBe(Date.UTC(2026, 0, 2, 4, 4, 5, 678));
     expect(sampleMainThreadStacks(text)).toBe(759);
     expect(sampleReportStart('Call graph:\n')).toBeNull();
-    expect(sampleMainThreadStacks('Date/Time:       2026-12-15 07:02:57.409 -0800\n\nCall graph:\n')).toBeNull();
+    expect(sampleMainThreadStacks('Date/Time:       2026-01-02 03:04:05.678 -0100\n\nCall graph:\n')).toBeNull();
     expect(sampleMainThreadStacks(fs.readFileSync(FIXTURE, 'utf8'))).toBe(812);
   });
 

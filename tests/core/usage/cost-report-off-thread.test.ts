@@ -1,10 +1,10 @@
 /**
  * The cost report's SQL runs on a worker thread, never on the event loop.
  *
- * 2026-11-29, the user's Mac: 5 of the day's 7 loop stalls over 1 s were the fleet spend report (fleet.ts refreshSpend, every
- * 30 minutes and at each boot) reading the `usage` and `usage_rollup` tables on the loop thread: `trackerRows` 260 to 455 ms
- * and the sums' reads 278 to 481 ms of one native call each, `taskSpend` 436 ms once at boot. The Costs page route reads the
- * same way. A worker reads them now (sqlite-read-worker.ts), so these tests hold:
+ * On a large ledger each read of the `usage` and `usage_rollup` tables (`trackerRows`, the sums, `taskSpend`) is one native
+ * call that can take hundreds of milliseconds, and on the loop thread it stalls everything else. The fleet spend report
+ * (fleet.ts refreshSpend, every 30 minutes and at each boot) and the Costs page route both need these reads, so a worker
+ * does them (sqlite-read-worker.ts). These tests hold:
  *  - the report is the same as the one the loop-thread reads made (tests/fixtures/usage/cost-report-golden.json: six views of
  *    one seeded ledger, built by the code before the move);
  *  - no statement over those tables runs on this thread (the SQLite call observer sees none);

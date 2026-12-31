@@ -1,9 +1,8 @@
 /**
  * The user's own words reach a running session within minutes of its last instruction notice
  * (instruction-held.ts USER_WORDS_GAP_MS), while Walnut's own wording keeps the long gap
- * (NOTICE_GAP_MS). 2026-12-10: a standing rule the user gave was saved to USER.md at 22:21; a lead
- * told last at 21:21 would have heard it at 00:21, and a worker that another notice reached 38 s
- * after the save, at 01:21.
+ * (NOTICE_GAP_MS). On the long gap a new standing rule in USER.md would reach a session hours late,
+ * and later still when another notice went out just before the rule was picked up.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -31,7 +30,7 @@ const NEW_RULE = '- Label each seed packet with the month it was sown.'
 const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!
 const NOTICE = 'Walnut changed your default instructions'
 
-let savedAt = Date.parse('2026-12-10T08:00:00.000Z')
+let savedAt = Date.parse('2030-01-01T00:00:00.000Z')
 async function writeUser(text: string) {
   await fs.mkdir(path.dirname(USER_FILE), { recursive: true })
   await fs.writeFile(USER_FILE, text)
@@ -50,7 +49,7 @@ beforeEach(async () => {
 /** A lead spawned on the current profile but before FORWARD joined its rules: its first line is told FORWARD, which starts the gap. */
 async function seedTold(own?: string) {
   await writeUser(doc(KEPT))
-  const { task } = await addTask({ title: 'Lead', project: 'marina', org_role: 'lead' })
+  const { task } = await addTask({ title: 'Lead', project: 'garden', org_role: 'lead' })
   if (own) await editOrgNode(task.id, { instructions: own })
   const sid = randomUUID()
   await createSessionRecord(sid, task.id, task.project, WALNUT_HOME)
@@ -141,7 +140,7 @@ describe('every kind of versioned block says whether it holds the user\'s own wo
   it('the short gap for a notice that changes one of them, the long one otherwise', () => {
     expect(noticeGapFor(['user-profile'])).toBe(USER_WORDS_GAP_MS)
     expect(noticeGapFor(['task-threads', 'reply-language'])).toBe(USER_WORDS_GAP_MS)
-    // Walnut's default of a role (no words of its own), an agent's, the user's, and his on an agent's hand.
+    // Walnut's default of a role (no words of its own), an agent's, the user's, and the user's written by an agent.
     expect(noticeGapFor(['core-instructions#0'])).toBe(NOTICE_GAP_MS)
     expect(noticeGapFor(['core-instructions'], { by: 'task:abc' })).toBe(NOTICE_GAP_MS)
     expect(noticeGapFor(['core-instructions'], { by: 'human' })).toBe(USER_WORDS_GAP_MS)

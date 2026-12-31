@@ -4,8 +4,8 @@
  * (groups closed) must have the shape: everyday rows first, named sections, at most three bare rules,
  * Delete last alone under its rule, and every row that opens more ends with the one chevron.
  *
- * 2026-11-22, the UI audit on a copy of the user's data: seven rules in the session menu, Delete
- * above the session's group, three kinds of chevron (▶︎, ›, ▾) on rows that open more.
+ * Without one shape a menu grown by hand collects bare rules, puts Delete above other groups and
+ * mixes kinds of chevron (▶︎, ›, ▾) on rows that open more.
  * tests/web/menu-shape.test.ts makes every new menu box choose: measured here, or a short list.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
@@ -112,12 +112,12 @@ test('the session menu: Session and Task sections, Delete task last', async ({ p
   await settle(menu)
   const d = await drawn(menu)
   judge('session-kebab', d)
-  // Every row's chevron on one column, the Pin row's Others included (the UI review, 2026-11-23).
+  // Every row's chevron on one column, the Pin row's Others included.
   const col = await chevronColumn(menu)
   expect(Math.max(...col) - Math.min(...col), `session-kebab chevrons: ${col.join(', ')}`).toBeLessThanOrEqual(1)
   expect(d.rows.filter((r) => r.kind === 'heading').map((r) => r.label)).toEqual(['SESSION', 'TASK'].map((h) => expect.stringMatching(new RegExp(`^${h}$`, 'i'))))
   // The session's own group sits in its section, Session info leading it, closed like every group
-  // (open, it made the menu taller than a 1280 x 800 window: the UI review, 2026-11-22).
+  // (open, it makes the menu taller than a 1280 x 800 window).
   const session = menu.getByTestId('session-kebab-session')
   await session.locator('> .task-kebab-group-toggle').click()
   const details = session.getByTestId('session-kebab-details').locator('> .task-kebab-group-toggle')
@@ -125,8 +125,8 @@ test('the session menu: Session and Task sections, Delete task last', async ({ p
   await details.click()
   await expect(session.getByTestId('session-kebab-meta')).toBeVisible()
   expect(d.rows.at(-1)).toMatchObject({ danger: true, label: 'Delete task' })
-  // The Pin row's Others flyout, in both its lists: every row draws its icon (2026-11-26: Customize
-  // menu… and Done stood bare under tier rows that drew one).
+  // The Pin row's Others flyout, in both its lists: every row draws its icon, Customize menu… and
+  // Done included, so none stands bare under tier rows that draw one.
   const bare = (flyout: Locator) => flyout.locator('.task-pin-opt').evaluateAll((rows) => rows
     .filter((r) => !r.querySelector('svg')).map((r) => (r as HTMLElement).innerText.trim()))
   await menu.getByTestId('kebab-pin-more').click()
@@ -160,13 +160,13 @@ test('the task row menu, by its ⋮ and by right-click: one menu, the same shape
       judge(id, shapes[id])
       expect(shapes[id].rows.at(-1)).toMatchObject({ danger: true, label: 'Delete task' })
       if (id === 'row-kebab') {
-        // Inside every group too: each row is one drawn icon and its words (Move & transfer's
-        // source row once led with a boxed letter, Team's Directors row with a typed star).
+        // Inside every group too: each row is one drawn icon and its words (no boxed letter on
+        // Move & transfer's source row, no typed star on Team's Directors row).
         const closed = menu.locator('.task-kebab-group-toggle[aria-expanded="false"]:visible, [data-testid="kebab-team-toggle"][aria-expanded="false"]:visible')
         for (let i = 0; i < 12 && (await closed.count()) > 0; i++) await closed.first().click()
         await settle(menu)
         expect((await drawn(menu)).glyphs, `${id}, every group open: a typed icon`).toEqual([])
-        // Every open group reads the same: the indent and rail (Team's rows once had only an indent),
+        // Every open group reads the same: the indent and rail (Team's rows included),
         // and its chevrons end on the menu's one column.
         expect(await bodiesWithoutRail(menu), `${id}: open groups without the rail`).toEqual([])
         const col = await chevronColumn(menu)
@@ -197,7 +197,7 @@ test('the composer + menu: Add, Shortcuts, This task, This chat; named sections,
   expect(d.rows.filter((r) => r.kind === 'heading').map((r) => r.label?.toLowerCase())).toContain('shortcuts')
 
   // A row that opens a menu beside it (More, Reply style) keeps its chevron pointing at it when
-  // open; only a row that opens its rows in place turns it down (2026-11-23: More pointed down).
+  // open; only a row that opens its rows in place turns it down.
   const openers = menu.locator('[aria-haspopup][aria-expanded]:has(> .wn-disclosure-chevron)')
   const n = await openers.count()
   expect(n, 'the + menu has a row that opens a menu beside it').toBeGreaterThan(0)

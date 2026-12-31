@@ -1,9 +1,9 @@
 /**
  * The phone's transcript user rows name the queue row they delivered (`walnutMessageId`).
  *
- * 2026-11-06, the user's phone: a message showed twice, as its queue card and as the
- * transcript's row, because the phone could only pair them by text. The id the phone
- * posted (`qm-mobile-…`, the queue row id) now rides the user row on both producers of
+ * A queue card and its transcript row must pair by id: pairing by text alone can fail and
+ * show the same message twice, once as the card and once as the row. So the id the phone
+ * posts (`qm-mobile-…`, the queue row id) rides the user row on both producers of
  * the v1 transcript: the primary's projection (buildSessionTranscript, bound by the
  * echo-claim registry over a real fixture JSONL) and the companion's tail of the
  * stream file (transcriptFromJsonl, from the daemon's walnut-injected marker).

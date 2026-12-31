@@ -1,5 +1,5 @@
 /**
- * Partial replies and overdue requests (2026-10-28, the multi-agent tracking research):
+ * Partial replies and overdue requests, so unfinished work between sessions stays visible:
  *   - a reply or a completion may carry result / evidence / not_done, and a non-empty
  *     not_done reads as Partial (src/core/peers/structured-reply.ts);
  *   - a request past its deadline stays OVERDUE, STILL OPEN until a reply settles it, with
@@ -42,17 +42,17 @@ function row(id: string, status: SessionRequest['status'], askedHoursAgo: number
 
 describe('structured reply fields', () => {
   it('reads lists from a string or an array, drops bullets and empties, and knows Partial', () => {
-    const r = readStructuredReply({ result: '  Shipped the line. ', evidence: '- /tmp/a.png\n\n* /tmp/b.png', not_done: ['iOS not tested', '', 7] });
-    expect(r).toEqual({ result: 'Shipped the line.', evidence: ['/tmp/a.png', '/tmp/b.png'], not_done: ['iOS not tested'] });
+    const r = readStructuredReply({ result: '  Painted the shed. ', evidence: '- /tmp/a.png\n\n* /tmp/b.png', not_done: ['beds not watered', '', 7] });
+    expect(r).toEqual({ result: 'Painted the shed.', evidence: ['/tmp/a.png', '/tmp/b.png'], not_done: ['beds not watered'] });
     expect(isPartial(r)).toBe(true);
     expect(isPartial({ ...r!, settled: { at: 'x', how: 'taken' } } as never)).toBe(false);
-    expect(partialLine(r)).toBe('Partial: iOS not tested');
+    expect(partialLine(r)).toBe('Partial: beds not watered');
     expect(readStructuredReply({ result: '  ', not_done: [] })).toBeNull();
   });
 
   it('the asker reads every field in plain text, so an older reader misses nothing', () => {
-    const text = composeReplyText('Done mostly.', { result: 'Live on prod', evidence: ['/tmp/x.png'], not_done: ['TestFlight'] });
-    expect(text).toBe('Done mostly.\n\nResult: Live on prod\n\nEvidence:\n- /tmp/x.png\n\nNot done (partial reply):\n- TestFlight');
+    const text = composeReplyText('Done mostly.', { result: 'Seeds are sown', evidence: ['/tmp/x.png'], not_done: ['Shelf labels'] });
+    expect(text).toBe('Done mostly.\n\nResult: Seeds are sown\n\nEvidence:\n- /tmp/x.png\n\nNot done (partial reply):\n- Shelf labels');
     expect(composeReplyText(undefined, { result: 'Only this' })).toBe('Result: Only this');
     expect(composeReplyText('plain', null)).toBe('plain');
   });
@@ -119,12 +119,12 @@ describe('the post-compaction list names Partial and overdue work', () => {
     expect(fmt.format(base, NOW)).toBe('');
     const text = fmt.format({
       ...base,
-      subtasks: [{ id: 'w1', title: 'Worker', phase: 'IN_PROGRESS', partial: ['iOS'] }],
+      subtasks: [{ id: 'w1', title: 'Worker', phase: 'IN_PROGRESS', partial: ['labels'] }],
       partialDone: [{ id: 'w2', title: 'Done one', phase: 'COMPLETE', partial: ['docs', 'video'] }],
       overdueOut: [{ id: 'rq-a', to: 'w1', preview: 'status?', createdAt: new Date(NOW - 3 * H).toISOString() }],
       overdueIn: [{ id: 'rq-b', from: 'main', preview: 'report', createdAt: new Date(NOW - 5 * H).toISOString() }],
     }, NOW);
-    expect(text).toContain('- w1 [IN_PROGRESS] Worker (Partial, not done: iOS)');
+    expect(text).toContain('- w1 [IN_PROGRESS] Worker (Partial, not done: labels)');
     expect(text).toContain('Finished subtasks whose result was Partial (1)');
     expect(text).toContain('- w2 Done one: not done: docs; video');
     expect(text).toContain('Overdue and still open: replies you asked for that missed their deadline (1)');
@@ -133,7 +133,7 @@ describe('the post-compaction list names Partial and overdue work', () => {
   });
 });
 
-describe('due dates feed the status (2026-10-28, the Grok Bot study: deadlines in the status)', () => {
+describe('due dates feed the status, so a deadline shows without opening the task', () => {
   it('a bare date is due at the end of that day; overdue past it, soon within a day, silent before', async () => {
     const { dueStatus, dueAtMs, deriveUserStatus } = await import('../../src/core/user-status.js');
     const local = (s: string) => Date.parse(s);

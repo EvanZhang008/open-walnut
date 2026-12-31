@@ -32,14 +32,14 @@ describe('the state is the phase', () => {
       }
     }
   })
-  // A task that needs a person's answer must not read Waiting (2026-11-19): an open ask of the user is
+  // A task that needs a person's answer must not read Waiting: an open ask of the user is
   // Needs you in every phase, whatever watches or workers it holds (user-status-ask-first.test.ts).
   it('needs you in every open phase while it asks the user, whatever watches, letters or workers it holds', () => {
     const noisy: Partial<UserStatusInput> = {
       hasSession: true, processStatus: 'idle', openLetter: 'Pick a design', openChoice: 'Which host?',
       report: report({ state: 'needs', ask: 'Approve?' }), triggers: ['CI watch'], openWorkers: 2,
     }
-    // A TODO with a session was started (2026-11-16, startedPhaseOf): it reads as a turn that ended.
+    // A TODO with a session was started (startedPhaseOf): it reads as a turn that ended.
     const want = { TODO: 'needs', IN_PROGRESS: 'needs', WAITING: 'needs', NEED_ACTION: 'needs', COMPLETE: 'done' }
     for (const phase of PHASES) expect(deriveUserStatus({ phase, ...noisy }, NOW).state, phase).toBe(want[phase])
   })
@@ -89,17 +89,16 @@ describe('the words say why', () => {
       .toMatchObject({ source: 'session', ask: 'Approve a real iPhone test?', now: 'Fix is live.' })
     expect(deriveUserStatus({ ...base, report: report({ state: 'waiting', waiting_kind: 'you', waiting_on: 'A real-device test when you have time' }) }, NOW))
       .toMatchObject({ source: 'session', ask: 'A real-device test when you have time' })
-    // Its turn only ended: nothing is asked, only its turn to read (2026-11-02, only a real ask reaches Needs you).
+    // Its turn only ended: nothing is asked, only its turn to read (only a real ask reaches Needs you).
     expect(deriveUserStatus(base, NOW)).toMatchObject({ state: 'read', toRead: 'turn', waitingOn: TURN_TO_READ })
   })
 
-  // 2026-10-27, the lead on the user's demo: the user answered a question, the turn only confirmed
-  // the plan, and every surface still read Needs you, for the four minutes until the report and for
-  // good once it said done.
+  // A turn that only confirms an answer asks nothing, so no surface may read Needs you for it,
+  // neither while its report is still to come nor once the report says done.
   it('a turn that only ended is not Needs you: its report still to come; a finished task is the user\'s to close', () => {
     const base = { phase: 'NEED_ACTION', hasSession: true, processStatus: 'idle', phaseChangedAt: ago(5 * 60_000) }
     // Done with no lead to check it: its result is there to read, never a Needs you and never a wait
-    // on the user (2026-11-02; tests/core/only-real-asks-need-you.test.ts).
+    // on the user (tests/core/only-real-asks-need-you.test.ts).
     expect(deriveUserStatus({ ...base, report: report({ state: 'done', now: 'Plan: ship in 2.4.' }) }, NOW))
       .toMatchObject({ state: 'read', toRead: 'result', waitingOn: RESULT_TO_READ, now: 'Plan: ship in 2.4.' })
     expect(deriveUserStatus({ ...base, hasLeader: true, report: report({ state: 'done' }) }, NOW)).toMatchObject({ state: 'waiting', kind: 'lead' })

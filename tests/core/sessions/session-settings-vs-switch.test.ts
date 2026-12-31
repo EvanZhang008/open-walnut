@@ -1,8 +1,8 @@
 /**
  * A session's settings (model, effort, permission mode, an ACP engine's controls) and a pending
  * engine switch or move are two separate actions: changing one never cancels, restarts or rewrites
- * the other (2026-11-15: the user changed a task's model to Opus while a move the Walnut VP queued
- * waited, read the move's line as the result of their own click, and the move ended cancelled).
+ * the other. A move queued by another session can wait while a setting changes: its line must not
+ * read as the result of that change, and the move must stay pending.
  *
  * The guard runs every session-setting change Walnut offers over a task with a switch waiting, and
  * fails when one of them touches it. It also fails when a new setting change is added to
@@ -87,12 +87,12 @@ afterEach(async () => {
 
 /** A task whose session (Claude Code, or an ACP engine's) is in a turn, with a lead task that asks for the switch. */
 async function busyTask(engine: 'claude' | 'codex' = 'claude'): Promise<{ taskId: string; sid: string; leadSid: string }> {
-  const { task: lead } = await addTask({ title: 'Walnut VP', project: 'Marina', cwd: '/work/repo' } as never);
+  const { task: lead } = await addTask({ title: 'Garden lead', project: 'Garden', cwd: '/work/repo' } as never);
   const leadSid = 'lead-sid';
-  await createSessionRecord(leadSid, lead.id, 'Marina', '/work/repo');
-  const { task } = await addTask({ title: 'Drawing app plugin', project: 'Marina', cwd: '/work/repo' } as never);
+  await createSessionRecord(leadSid, lead.id, 'Garden', '/work/repo');
+  const { task } = await addTask({ title: 'Seed list labels', project: 'Garden', cwd: '/work/repo' } as never);
   const sid = 'worker-sid';
-  await createSessionRecord(sid, task.id, 'Marina', '/work/repo');
+  await createSessionRecord(sid, task.id, 'Garden', '/work/repo');
   await updateSessionRecord(sid, {
     process_status: 'running', messageCount: 4,
     ...(engine === 'claude' ? { cliModel: 'sonnet' } : { engine, acpModel: 'gpt-5.5' }),
@@ -150,7 +150,7 @@ describe('a session-setting change never touches a pending switch', () => {
     const t = await busyTask();
     await PENDING[0].ask(t);
     expect((await getTask(t.taskId)).engine_switch).toMatchObject({
-      state: 'pending', move: true, by_name: 'Walnut VP', reason: 'to run browser tests',
+      state: 'pending', move: true, by_name: 'Garden lead', reason: 'to run browser tests',
     });
   });
 

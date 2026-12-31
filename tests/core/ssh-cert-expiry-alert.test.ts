@@ -1,8 +1,8 @@
 /**
- * The SSH certificate letter (src/core/hosts/ssh-cert-expiry-alert.ts). 2026-11-04: the Mac's
- * certificate to a dev box expired at 15:52 UTC and nobody was told before a task hit
- * "Permission denied (publickey)"; the sign-in letter stayed quiet because Walnut's own long-lived
- * connection still worked. Pinned here: ONE letter a few hours ahead naming the hosts that share
+ * The SSH certificate letter (src/core/hosts/ssh-cert-expiry-alert.ts). An expiring certificate
+ * must be announced before a task hits "Permission denied (publickey)"; the sign-in letter cannot
+ * cover this, because it stays quiet while Walnut's own long-lived connection still works.
+ * Pinned here: ONE letter a few hours ahead naming the hosts that share
  * the certificate, ONE more turn in it once the expiry passed and a fresh sign-in fails (never
  * while a fresh sign-in still works), archived once a renewed certificate is in place, a restart
  * that neither sends it twice nor forgets it, and the sign-in alert joining it instead of a second
@@ -314,7 +314,7 @@ describe('the SSH certificate letter', () => {
   })
 
   it('a step in another script than the letter stands apart after a colon, and the generic step asks once', () => {
-    // 2026-11-06 on prod: the user's English hint ran straight into the Chinese sentence.
+    // An English hint must not run straight into the Chinese sentence, so a colon separates them.
     const withHint = SSH_CERT_EXPIRY.render('zh', { hosts: ['Dev box'], expiresAt: EXPIRES, now: EXPIRES - 2 * HOUR, hint: 'run your login command on this Mac.' }).markdown
     expect(withHint).toContain('**\uff1arun your login command on this Mac\uff08')
     const generic = SSH_CERT_EXPIRY.render('zh', { hosts: ['Dev box'], expiresAt: EXPIRES, now: EXPIRES - 2 * HOUR }).markdown
@@ -581,7 +581,7 @@ describe('its heartbeat', () => {
   afterEach(() => resetWatchLoopsForTest())
   const down = () => loopFaults(clock, () => 0).map((f) => `${f.id}:${f.kind}`)
 
-  it('2026-12-23: checks the user\'s presence starts each minute keep it beating, though its timer never rings', async () => {
+  it('keeps beating on checks started from outside each minute, even when its own timer never rings', async () => {
     const alert = createCertExpiryAlert(deps())
     alert.start()
     for (let i = 0; i < 45; i++) { clock += 60_000; await alert.check(); expect(down()).toEqual([]) }

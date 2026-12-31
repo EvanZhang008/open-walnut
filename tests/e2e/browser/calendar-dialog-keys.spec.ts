@@ -1,8 +1,8 @@
 /**
  * The Calendar's event dialogs draw their keys with the button family (styles/buttons.css), and a key
- * that cannot be pressed reads at full strength (standard.md, "The off key"; the user's pick of
- * 2026-11-29). Through the real UI and the fixture server's mock calendar (test-server.ts); every
- * event this spec makes is its own and deleted after.
+ * that cannot be pressed reads at full strength, so its words stay legible (standard.md, "The off
+ * key"). Through the real UI and the fixture server's mock calendar (test-server.ts); every event
+ * this spec makes is its own and deleted after.
  *
  *   - An event: Hide event, Save, Delete in that order, each a small family key: Save the blue main
  *     key, Delete red-worded, its second press ("Really delete?") the solid red confirm, and while it

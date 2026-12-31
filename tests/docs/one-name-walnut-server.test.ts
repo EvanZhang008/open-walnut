@@ -1,8 +1,8 @@
 /**
  * Every machine runs one Walnut server and no separate daemon (docs/plan/one-service-every-host.md), so what
- * Walnut says to an agent or shows the user never says "daemon" or "session helper". 2026-12-09: a task on a
- * dev host told the user that "the Walnut daemon" there had probed its test servers, a word it had from
- * Walnut's own skills and tool descriptions; the user asked whether Walnut ran a daemon or a server now.
+ * Walnut says to an agent or shows the user never says "daemon" or "session helper". An agent repeats the words
+ * of Walnut's skills and tool descriptions to the user, so a second name there reads as a second program beside
+ * the server.
  *
  * The sources are listed from the tree, so a new skill file, op module, screen or route is covered the day it
  * is added:

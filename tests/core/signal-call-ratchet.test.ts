@@ -2,11 +2,11 @@
  * Signal-call ratchet: the server never signals a pid it read from the
  * sessions store.
  *
- * 2026-09-26: an ephemeral test server holding a hand-copied production
- * sessions store SIGTERM'd the user's live CLIs from its orphan sweep, and a
- * gate review later found five more paths (idle reap, capacity eviction, task
- * completion, terminate, the runner's sweep) that signalled record pids the same
- * way. Every one now asks the owning daemon (src/core/sessions/owner-stop.ts).
+ * A server can hold a copy of another server's sessions store (an ephemeral test
+ * server, for example), so signalling a record pid can kill live CLIs it does not
+ * own. Every path that ends a CLI (orphan sweep, idle reap, capacity eviction,
+ * task completion, terminate, the runner's sweep) therefore asks the owning
+ * daemon (src/core/sessions/owner-stop.ts).
  * This test keeps it that way, like event-loop-blocking-ratchet.test.ts does for
  * sync child_process calls.
  *
@@ -327,7 +327,7 @@ describe('signal-call ratchet', () => {
         violations.push(
           `${file}: ${sites.raw.length} raw signal site(s), budget ${allowed}:\n    ${sites.raw.join('\n    ')}\n`
           + '  A pid read from the sessions store proves nothing about who owns the process '
-          + '(2026-09-26: a test server killed the user\'s live CLIs this way). End a CLI through its daemon '
+          + '(a server with a copied store would kill live CLIs it does not own). End a CLI through its daemon '
           + '(src/core/sessions/owner-stop.ts). Signalling a child THIS code spawned? Add it to RAW_SIGNAL_BUDGET with a reason.',
         );
       }

@@ -1,14 +1,14 @@
 /**
  * A task's message to a stuck task: its sender sees what it waits on, and can send it now.
  *
- * 2026-10-29: the user's bubble learned to say "Not sent yet: the computer running this
- * session did not start it in time ... next try at T" with a Send now (b0db96f09). A message
- * Main or another task sent the same stuck task only read "queued". Now the sender gets the
- * same facts in the task_send outcome and in request_get, and message_send_now sends it at
- * once, through the bubble's own path (core/sessions/send-now.ts).
+ * The chat bubble says "Not sent yet: the computer running this session did not start it in
+ * time ... next try at T" with a Send now. A message from Main or another task to the same
+ * stuck task must not read only "queued", because its sender needs the same facts: they are in
+ * the task_send outcome and in request_get, and message_send_now sends it at once, through
+ * the bubble's own path (core/sessions/send-now.ts).
  *
- * Also: org_send to a running task whose task row lost its session link answered
- * 409 session_exists instead of delivering (the contact read only the row).
+ * Also: org_send to a running task whose task row lost its session link must deliver, not
+ * answer 409 session_exists (which happens if the contact reads only the row).
  *
  * What's real: server, bus, queue, request store, runner, the slow-host clock.
  * Mocked: constants, the daemon (MockDaemon: a start that reports a command timeout),
@@ -231,7 +231,7 @@ describe('a send from a script outside every session', () => {
   }, 150_000)
 })
 
-describe('a script\'s send in each local proof mode (2026-11-28: observe stored a deep-test notice as the user\'s)', () => {
+describe('a script\'s send in each local proof mode (observe must not store an automation notice as the user\'s)', () => {
   it.each(['observe', 'enforce'] as const)('%s: the row reads as the automation, never as the user', async (mode) => {
     const { setLocalProofModeForTest } = await import('../../src/web/routes/local-person-proof.js')
     setLocalProofModeForTest(mode)

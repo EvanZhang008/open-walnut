@@ -1,8 +1,8 @@
 /**
- * Every message set aside or voided unsent tells its sender, and the ledger says so (2026-11-26, the
- * Reflection VP's audit: a peer's ask a teammate's host refused was parked, retired an hour later,
- * and its sender never heard; a trigger's reminder parked on the same refusal was 5 h 45 min late
- * with no `parked` step in the ledger). src/core/sessions/undelivered-tell.ts, fed by the ledger's
+ * Every message set aside or voided unsent tells its sender, and the ledger says so. Without this, a
+ * peer's ask that a host refuses is parked and later retired while its sender never hears, and a
+ * trigger's reminder parked on the same refusal runs late with no `parked` step in the ledger to
+ * explain it. src/core/sessions/undelivered-tell.ts, fed by the ledger's
  * step observer; the parks come from the queue file's one writer (session-queue-exits.ts).
  * Real queue file, ledger, held-notices file, session and request stores in a test home.
  */
@@ -291,14 +291,14 @@ describe('what the review of this teller found (2026-11-26)', () => {
 })
 
 
-describe('a message is dropped only after its sender was told, with its words (2026-12-27)', () => {
+describe('a message is dropped only after its sender was told, with its words', () => {
   const DAY = 24 * 3600_000
   const GONE = 'Working directory no longer exists: /gone'
   /** A peer's message as task_send frames it, sent `days` ago and parked since; its `sent` step in that day's ledger. */
   async function oldPark(o: { days: number; text?: string; requestId?: string; ledger?: boolean }) {
     const at = new Date(Date.now() - o.days * DAY).toISOString()
-    const body = o.text ?? 'check the roof drawing and send me the table'
-    const text = buildWalnutMessage({ kind: 'peer-note', attrs: { from: 'Marina lead', 'from-session': SENDER, 'from-task': 't-sender', title: 'Roof table', ...(o.requestId ? { request: o.requestId } : {}) }, body })
+    const body = o.text ?? 'check the seed list and send me the table'
+    const text = buildWalnutMessage({ kind: 'peer-note', attrs: { from: 'Alice lead', 'from-session': SENDER, 'from-task': 't-sender', title: 'Seed table', ...(o.requestId ? { request: o.requestId } : {}) }, body })
     const row = await enqueueMessage(TARGET, text, { sentBy: 'agent' })
     await parkMessages([row], GONE)
     await settle()
@@ -309,7 +309,7 @@ describe('a message is dropped only after its sender was told, with its words (2
     const dir = path.join(WALNUT_HOME, 'cache', 'delivery-ledger')
     await fsp.rm(dir, { recursive: true, force: true })
     await fsp.mkdir(dir, { recursive: true })
-    if (o.ledger !== false) await recordDelivery({ at, step: 'sent', id: row.id, sessionId: TARGET, from: SENDER, fromTaskId: 't-sender', source: 'peer', title: 'Roof table', ...(o.requestId ? { requestId: o.requestId } : {}) })
+    if (o.ledger !== false) await recordDelivery({ at, step: 'sent', id: row.id, sessionId: TARGET, from: SENDER, fromTaskId: 't-sender', source: 'peer', title: 'Seed table', ...(o.requestId ? { requestId: o.requestId } : {}) })
     _resetUndeliveredTellForTesting()
     _clearHeldNotices()
     await startHeldNotices()
@@ -325,7 +325,7 @@ describe('a message is dropped only after its sender was told, with its words (2
     expect(await getQueue(TARGET)).toEqual([])
     expect(await stepsOf(row.id)).toEqual(['sent', 'told', 'dropped'])
     expect(tellOf(SENDER)).toContain('nobody retried it in 3 days')
-    expect(tellOf(SENDER)).toContain('check the roof drawing and send me the table')
+    expect(tellOf(SENDER)).toContain('check the seed list and send me the table')
     expect(tellOf(SENDER)).toContain('Choose one now')
   })
 
@@ -333,12 +333,12 @@ describe('a message is dropped only after its sender was told, with its words (2
     await oldPark({ days: 20, ledger: false })
     await sweepDeliveryRetries()
     await settle()
-    expect(tellOf(SENDER)).toContain('"Roof table"')
-    expect(tellOf(SENDER)).toContain('check the roof drawing')
+    expect(tellOf(SENDER)).toContain('"Seed table"')
+    expect(tellOf(SENDER)).toContain('check the seed list')
   })
 
   it('an ask told "not delivered" at its park is told again when it is dropped, with its words', async () => {
-    const request = await createSessionRequest({ fromSessionId: SENDER, toSessionId: TARGET, toTaskId: 't-target', text: 'the roof table' })
+    const request = await createSessionRequest({ fromSessionId: SENDER, toSessionId: TARGET, toTaskId: 't-target', text: 'the seed table' })
     await settleNotified(request.id, 'error')
     const row = await oldPark({ days: 3.1, requestId: request.id })
     await sweepDeliveryRetries()
@@ -347,7 +347,7 @@ describe('a message is dropped only after its sender was told, with its words (2
     const said = (await getQueue(SENDER)).map((m) => m.message).join('\n')
     expect(said).toContain('NOT DELIVERED')
     expect(said).toContain('What you sent:')
-    expect(said).toContain('check the roof drawing')
+    expect(said).toContain('check the seed list')
     expect(said).not.toContain('It is kept in that session')
   })
 
@@ -364,20 +364,20 @@ describe('a message is dropped only after its sender was told, with its words (2
     await sweepDeliveryRetries()
     await settle()
     expect(await getQueue(TARGET)).toEqual([])
-    expect(tellOf(SENDER)).toContain('check the roof drawing')
+    expect(tellOf(SENDER)).toContain('check the seed list')
   })
 
   it('a host\'s drop carries the words, so the sender here reads them', async () => {
     const id = 'qm-host-far-1'
-    await recordDelivery({ step: 'sent', id, sessionId: TARGET, from: SENDER, source: 'peer', title: 'Roof table' })
-    await onDeliveryEvent({ name: EventNames.SESSION_QUEUE_LEFT, source: 'host-channel', data: { sessionId: TARGET, messageIds: [id], exits: { [id]: { step: 'dropped', why: 'not delivered: nobody retried it', lost: [{ from: SENDER, title: 'Roof table', text: 'check the roof drawing' }] } } } } as never)
+    await recordDelivery({ step: 'sent', id, sessionId: TARGET, from: SENDER, source: 'peer', title: 'Seed table' })
+    await onDeliveryEvent({ name: EventNames.SESSION_QUEUE_LEFT, source: 'host-channel', data: { sessionId: TARGET, messageIds: [id], exits: { [id]: { step: 'dropped', why: 'not delivered: nobody retried it', lost: [{ from: SENDER, title: 'Seed table', text: 'check the seed list' }] } } } } as never)
     await settle()
-    expect(tellOf(SENDER)).toContain('check the roof drawing')
+    expect(tellOf(SENDER)).toContain('check the seed list')
   })
 
   it('the end of a folder\'s wait tells the asker, and the ledger says so', async () => {
-    const request = await createSessionRequest({ fromSessionId: SENDER, toSessionId: TARGET, toTaskId: 't-target', text: 'the roof table' })
-    const text = buildWalnutMessage({ kind: 'peer-note', attrs: { from: 'Marina lead', 'from-session': SENDER, request: request.id }, body: 'the roof table' })
+    const request = await createSessionRequest({ fromSessionId: SENDER, toSessionId: TARGET, toTaskId: 't-target', text: 'the seed table' })
+    const text = buildWalnutMessage({ kind: 'peer-note', attrs: { from: 'Alice lead', 'from-session': SENDER, request: request.id }, body: 'the seed table' })
     const row = await enqueueMessage(TARGET, text, { sentBy: 'agent' })
     await mutateStore((s) => { Object.assign(s.queues[TARGET]!.find((m) => m.id === row.id)!, { status: 'parked', parkedAt: new Date().toISOString(), parkedReason: GONE, folderWait: true }) })
     await settle()
@@ -389,7 +389,7 @@ describe('a message is dropped only after its sender was told, with its words (2
 
   // What the review of this change found (2026-12-27).
   it('written once, then taken back by the queue with the line unread: its drop is told', async () => {
-    const row = await peerRow('the roof drawing')
+    const row = await peerRow('the seed list')
     await recordDelivery({ step: 'written', id: row.id, sessionId: TARGET })
     await parkMessages([row], 'Not delivered: Claude Code exited before it read this message. Retry it.')
     await settle()
@@ -399,21 +399,21 @@ describe('a message is dropped only after its sender was told, with its words (2
   })
 
   it('a reply that is dropped goes back to who answered, and says nothing of the request it answered', async () => {
-    const request = await createSessionRequest({ fromSessionId: TARGET, toSessionId: SENDER, text: 'which roof?' })
-    const text = buildWalnutMessage({ kind: 'reply', attrs: { from: 'Marina', 'from-session': SENDER, 'from-task': 't-sender', title: 'The slate one', request: request.id }, body: 'the slate roof, drawing 4' })
+    const request = await createSessionRequest({ fromSessionId: TARGET, toSessionId: SENDER, text: 'which bed?' })
+    const text = buildWalnutMessage({ kind: 'reply', attrs: { from: 'Alice', 'from-session': SENDER, 'from-task': 't-sender', title: 'The round one', request: request.id }, body: 'the round bed, drawing 4' })
     const row = await enqueueMessage(TARGET, text, { sentBy: 'agent' })
     await parkMessages([row], GONE)
     await deleteMessage(TARGET, row.id)
     await settle()
-    expect(tellOf(SENDER)).toContain('the slate roof, drawing 4')
+    expect(tellOf(SENDER)).toContain('the round bed, drawing 4')
     expect((await getSessionRequest(request.id))?.status).toBe('pending')
   })
 
   it('an asker whose task is complete is not woken by the drop', async () => {
-    const { task } = await addTask({ title: 'Roof table', project: 'Acme' })
+    const { task } = await addTask({ title: 'Seed table', project: 'Acme' })
     const asker = 'eeeeeeee-1111-4222-8333-555555555555'
     await createSessionRecord(asker, task.id, 'Acme', '/tmp', { initialProcessStatus: 'stopped' })
-    const request = await createSessionRequest({ fromSessionId: asker, toSessionId: TARGET, text: 'the roof table' })
+    const request = await createSessionRequest({ fromSessionId: asker, toSessionId: TARGET, text: 'the seed table' })
     await settleNotified(request.id, 'error')
     await updateTask(task.id, { phase: 'COMPLETE' } as never)
     const id = 'qm-done-asker'
@@ -426,17 +426,17 @@ describe('a message is dropped only after its sender was told, with its words (2
 
   it('a note that rode the row gets its own words back, never the message\'s', async () => {
     const at = Date.now()
-    const note = renderQuietNotes(`Marina [${RIDER.slice(0, 8)}]`, [{ at, title: 'Ladder moved', text: 'the ladder is at the back door now', whole: true } as never])
-    const own = buildWalnutMessage({ kind: 'peer-note', attrs: { from: 'Marina lead', 'from-session': SENDER, title: 'Roof table' }, body: 'send me the roof table' })
+    const note = renderQuietNotes(`Alice [${RIDER.slice(0, 8)}]`, [{ at, title: 'Hose moved', text: 'the hose is by the shed now', whole: true } as never])
+    const own = buildWalnutMessage({ kind: 'peer-note', attrs: { from: 'Alice lead', 'from-session': SENDER, title: 'Seed table' }, body: 'send me the seed table' })
     const row = await enqueueMessage(TARGET, `${note}\n\n${own}`, { sentBy: 'agent' })
-    await recordDelivery({ step: 'sent', id: row.id, sessionId: TARGET, from: SENDER, source: 'peer', title: 'Roof table' })
-    await recordDelivery({ step: 'held', id: 'qm-note-9', sessionId: TARGET, from: RIDER, title: 'Ladder moved' })
+    await recordDelivery({ step: 'sent', id: row.id, sessionId: TARGET, from: SENDER, source: 'peer', title: 'Seed table' })
+    await recordDelivery({ step: 'held', id: 'qm-note-9', sessionId: TARGET, from: RIDER, title: 'Hose moved' })
     await recordDelivery({ step: 'carried', id: row.id, sessionId: TARGET, ids: ['qm-note-9'] })
     await deleteMessage(TARGET, row.id)
     await settle()
-    expect(tellOf(RIDER)).toContain('the ladder is at the back door now')
-    expect(tellOf(RIDER)).not.toContain('send me the roof table')
-    expect(tellOf(SENDER)).toContain('send me the roof table')
+    expect(tellOf(RIDER)).toContain('the hose is by the shed now')
+    expect(tellOf(RIDER)).not.toContain('send me the seed table')
+    expect(tellOf(SENDER)).toContain('send me the seed table')
     expect(tellOf(SENDER)).not.toContain('ladder is at the back door')
   })
 
@@ -449,16 +449,16 @@ describe('a message is dropped only after its sender was told, with its words (2
   })
 
   it('a reply dropped on a host goes back to who answered', async () => {
-    const text = buildWalnutMessage({ kind: 'reply', attrs: { from: 'Marina', 'from-session': SENDER, 'from-task': 't-sender', title: 'The slate one' }, body: 'the slate roof' })
+    const text = buildWalnutMessage({ kind: 'reply', attrs: { from: 'Alice', 'from-session': SENDER, 'from-task': 't-sender', title: 'The round one' }, body: 'the round bed' })
     recordEnvelopeSent('qm-reply-far', TARGET, text, 'peer')
     await onDeliveryEvent({ name: EventNames.SESSION_QUEUE_LEFT, source: 'host-channel', data: { sessionId: TARGET, messageIds: ['qm-reply-far'], exits: { 'qm-reply-far': { step: 'dropped', lost: lostWordsOf(text) } } } } as never)
     await settle()
-    expect(tellOf(SENDER)).toContain('the slate roof')
+    expect(tellOf(SENDER)).toContain('the round bed')
   })
 
   it('an envelope a person pasted and discarded tells nobody', async () => {
-    const request = await createSessionRequest({ fromSessionId: SENDER, toSessionId: TARGET, text: 'the roof table' })
-    const pasted = buildWalnutMessage({ kind: 'peer-note', attrs: { from: 'Marina lead', 'from-session': SENDER, request: request.id }, body: 'the roof table' })
+    const request = await createSessionRequest({ fromSessionId: SENDER, toSessionId: TARGET, text: 'the seed table' })
+    const pasted = buildWalnutMessage({ kind: 'peer-note', attrs: { from: 'Alice lead', 'from-session': SENDER, request: request.id }, body: 'the seed table' })
     const row = await enqueueMessage(TARGET, pasted, { sentBy: 'person' })
     await deleteMessage(TARGET, row.id)
     await settle()
@@ -474,7 +474,7 @@ describe('a message is dropped only after its sender was told, with its words (2
   })
 
   it('a row its queue kept after its sender was told: put right, and its next drop is told again', async () => {
-    const row = await peerRow('the roof drawing', { title: 'Roof drawing' })
+    const row = await peerRow('the seed list', { title: 'Roof drawing' })
     expect([...await tellBeforeDrop(TARGET, [row], 'nobody retried it', false)]).toEqual([row.id])
     keptAfterTell(TARGET, [row.id])
     await recordDelivery({ step: 'written', id: row.id, sessionId: TARGET })

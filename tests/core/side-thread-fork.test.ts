@@ -250,9 +250,9 @@ describe('forkSideThreadSession', () => {
   })
 
   it('copies the append prompt from argv but the model/effort the parent runs NOW', async () => {
-    // The 2026-09-21 "btw is slow" regression, pinned. argv is frozen at spawn
+    // A fork must reuse the parent's warm prompt cache. argv is frozen at spawn
     // while model/effort are switchable mid-session (apply_flag_settings, no
-    // respawn), and both are prompt-cache keys — so a fork built from argv asks
+    // respawn), and both are prompt-cache keys, so a fork built from argv asks
     // for the launch model at the launch effort, pays a full prefix write, and
     // has the history's signed thinking stripped as another model's.
     // The append prompt is the opposite: immutable, so argv stays its truth.

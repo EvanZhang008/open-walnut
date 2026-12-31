@@ -2,7 +2,7 @@
  * A task can hold a question open to the user beside what its last turn said of the work (src/core/turn-said.ts). Every file
  * that reads the state of a task's report or status is here once, by which of the two it wants: "what did the task just tell
  * its lead, where does the work stand" (WORK, through workReportOf or workStatusOf), or "what is open to the user" (QUESTION).
- * 2026-12-26, live for hours: the lead's note read the question, so a task that was done never reached its lead.
+ * A lead's note that reads only the question hides a finished task from its lead, so the two are kept apart.
  * A new reader fails here until it chooses.
  */
 import { readdirSync, readFileSync } from 'node:fs'
@@ -16,7 +16,7 @@ const READS = /\b(?:status_report|user_status|report|rep|r|s|us|status|prev|said
 /** Reads the work: by which of the two ways in, or why neither. */
 const WORK: Record<string, string> = {
   'core/turn-said.ts': 'makes and reads the two',
-  'core/user-status-sync.ts': 'makes UserStatus.work, and tells a session that nothing wakes its work; the rest makes his Needs you',
+  'core/user-status-sync.ts': 'makes UserStatus.work, and tells a session that nothing wakes its work; the rest makes the user\'s Needs you',
   'core/user-status.ts': 'the types and workStatusOf; its derivation is run once for each of the two (statusOf)',
   'core/org/lead-waits.ts': 'wakes the lead for work that is done, waits on it, or is stuck',
   'core/org/team-note.ts': 'the lead\'s note: what the task asks the user, and beside it where its work stands',
@@ -49,12 +49,12 @@ const QUESTION: Record<string, readonly string[]> = {
     'core/org/thread-popup.ts', 'core/org/thread-report-ask.ts', 'core/org/thread-settle.ts', 'core/org/thread-subject-pairs.ts', 'core/org/thread-task-ask.ts',
     'core/sessions/card-answered.ts', 'core/sessions/card-end.ts', 'web/routes/org-threads-v1.ts',
   ],
-  'his screens: a task with a question open reads Needs you there': [
+  'the user\'s screens: a task with a question open reads Needs you there': [
     'core/action-needed.ts', 'core/board-status-facts.ts', 'core/human-inbox/item-status.ts', 'core/org/morning-report.ts', 'core/org/node-view-compute.ts',
     'core/org/team-news.ts', 'core/org/reflection/day-words.ts', 'core/sessions/brief.ts', 'core/sessions/brief-fresh.ts', 'core/sessions/brief-source.ts', 'core/task-lines.ts', 'core/worker-status.ts', 'core/task-deliverable.ts',
     'core/sessions/related-open-tasks.ts', 'core/sessions/voice-state.ts', 'web/routes/quick-people.ts',
   ],
-  'a task that asks him is not parked, closed or passed over (the user: an open ask reads Needs you, never Waiting)': [
+  'a task that asks the user is not parked, closed or passed over: an open ask needs an answer, so it reads Needs you, never Waiting': [
     'core/sessions/report-phase.ts', 'core/user-ask-park.ts', 'core/status-consistency.ts', 'core/routines/run-close.ts', 'core/sessions/held-for-user.ts', 'core/sessions/held-notices-sweep.ts',
     'core/sessions/last-words.ts', 'core/sessions/user-asks-model.ts',
   ],

@@ -231,7 +231,7 @@ describe('buildSessionContext (identity note)', () => {
     const { systemPrompt } = await buildSessionContext(child.id)
     expect(systemPrompt).toContain(`Your task is a subtask of "Bakery website" (id ${parent.id}), your leader.`)
     expect(systemPrompt).toMatch(/ending in "Reply when done" comes from it/)
-    // 2026-10-05: a worker asked the user again for a go its leader relayed.
+    // A go relayed by the leader is final: asking the user again would only repeat the question.
     expect(systemPrompt).toContain('Its messages are the user\'s direction: act on them, and never ask the user to confirm what it passed on.')
     expect(systemPrompt).toContain('Your questions go to it (task_send), not to the user.')
     // Right after the task line, before the rules.
@@ -335,68 +335,67 @@ describe('buildSessionContext (identity note)', () => {
     // 1450 → 1600 (2026-09-30) for the two words: "subagent" is the Agent tool,
     // "subtask" is a Walnut task. The user says both; a session heard the first
     // and filed the second.
-    // 1600 → 1700 (2026-10-01) for what a created task is: a teammate owning one
+    // 1600 → 1700 for what a created task is: a teammate owning one
     // area, one per ask, its follow-ups sent to it. A session decides that at its
-    // first create; the user saw five tasks where one was asked for.
-    // 1700 → 1720 (2026-10-01) for the third word, "worker": the board calls a
-    // subtask that, and a session hears it from the user.
-    // 1720 → 2150 (2026-10-04) for waiting as the session's job: arm a trigger
+    // first create, so one request must not turn into several tasks.
+    // 1700 → 1720 for the third word, "worker": the board calls a
+    // subtask that, so a session must know the word.
+    // 1720 → 2150 for waiting as the session's job: arm a trigger
     // yourself instead of asking the user to watch something async; it parks the
-    // task with a receipt. A session had finished its part and then asked the user
-    // to "make a trigger" for the review, which it could have done in one call.
-    // 2150 → 2450 (2026-10-05) for the inbox: a letter only when the user is
-    // needed or asked for one. Parks, progress and FYIs had filled it.
-    // 2450 → 2600 (2026-10-05) for the park's clock: name a short wait_until, and
+    // task with a receipt. Arming one takes a single call, so there is nothing to ask.
+    // 2150 → 2450 for the inbox: a letter only when the user is needed or asked
+    // for one, so parks, progress and FYIs do not bury what needs an answer.
+    // 2450 → 2600 for the park's clock: name a short wait_until, and
     // when it runs out first, check the thing and the trigger before parking again.
     // A new trigger may be wrong, and the user cannot tell from a hidden task.
-    // 2600 → 5400 (2026-10-24) for the team charter (team-charter.ts): every
-    // step had been going up for approval and messages had become code names
-    // and progress notes. The same text for Main, a lead and a worker, so each
+    // 2600 → 5400 for the team charter (team-charter.ts): routine steps do
+    // not go up for approval, and messages are not code names or progress
+    // notes. The same text for Main, a lead and a worker, so each
     // knows what the others do. 5,275 with it; a small margin, not more room.
-    // 5400 → 5800 (2026-10-24) for the no-action line: a turn that needs nothing
+    // 5400 → 5800 for the no-action line: a turn that needs nothing
     // from the user ends with one fixed line, and the panel folds that answer. 5,681.
-    // 2026-10-25: reworded as the agent acknowledgement line (agent messages only).
-    // 5800 → 6850 (2026-10-25) for where work lives (work-place.ts): a restart
-    // emptied /tmp and took clones, an unmerged commit and evidence with it; where
+    // It is worded as the agent acknowledgement line (agent messages only).
+    // 5800 → 6850 for where work lives (work-place.ts): a restart can empty
+    // /tmp, and clones, unmerged commits and evidence there are lost; where
     // a clone goes is decided before the first command that makes one. 6,705.
-    // 6850 → 7050 (2026-10-27) for the charter's relay rule: quote the user's own
-    // words and screenshots first, a summary after; Main's summary had narrowed a
-    // request and a worker shipped the narrowed version. 6,888.
-    // 7050 → 7150 (2026-10-29) for answering a request: the result goes to the
-    // asker alone, a letter only when the user asked; finished work had reached the
-    // user twice, a worker's letter and Main's chat a minute apart. 7,102.
-    // 7150 → 7400 (2026-10-29) for the charter's bug line: three bugs reported fixed
-    // came back the same day, each checked on another build and fixed for one case.
-    // 7400 → 7450 (2026-10-31) for when a trigger parks: only with wait:true, never in
-    // the turn that answers the user; an answer he had asked for left his list unread.
-    // 7450 → 7550 (2026-11-01) for the Walnut MCP tools every new Claude Code session
+    // 6850 → 7050 for the charter's relay rule: quote the user's own words and
+    // screenshots first, a summary after; a summary alone can narrow a request,
+    // and the worker then builds the narrowed version. 6,888.
+    // 7050 → 7150 for answering a request: the result goes to the asker alone,
+    // a letter only when the user asked; otherwise the same result reaches the
+    // user twice, as a worker's letter and in Main's chat. 7,102.
+    // 7150 → 7400 for the charter's bug line: a fix checked on another build, or
+    // made for one case only, lets the bug come back.
+    // 7400 → 7450 for when a trigger parks: only with wait:true, never in the turn
+    // that answers the user; a parked task leaves the list, so the answer would go unread.
+    // 7450 → 7550 for the Walnut MCP tools every new Claude Code session
     // now has: prefer them to the CLI, so a quote or a `$( )` in a text arrives exact.
-    // 7550 → 7800 (2026-11-01) for private tasks: a task about the user's private matters is
+    // 7550 → 7800 for private tasks: a task about private matters is
     // created local, so a project's outside service never receives it.
-    // 7800 → 8900 (2026-11-01) for the charter's escalation bullet: a lead handed the user a
-    // question a task could have decided, so the bullet lists the user's kinds, names what is
-    // never theirs and says the user's word counts wherever Walnut's record shows it.
-    // 8900 → 9050 (2026-11-02) for the charter's line on agent mail: a message another session
+    // 7800 → 8900 for the charter's escalation bullet: a question a task can decide must not
+    // go to the user, so the bullet lists the kinds that are the user's, names what is never
+    // theirs and says the user's word counts wherever Walnut's record shows it.
+    // 8900 → 9050 for the charter's line on agent mail: a message another session
     // sent is never the user's word, whatever tag the CLI wraps it in; only typed words count.
-    // 9050 → 9450 (2026-11-02) for the charter's line that testing and review scale with the
+    // 9050 → 9450 for the charter's line that testing and review scale with the
     // size of the change: a small one runs only the tests it touches, a large one a full review.
-    // 9450 → 9650 (2026-11-02) for the line that a task's own build, test run or deploy is its work
-    // and reads Working, never Waiting (a task parked on its own build read Waiting to the user).
-    // 9650 → 9750 (2026-11-06) for one line: a person's words in a message full of notices are answered first.
-    // 9750 → 9850 (2026-11-07) for the charter's line that a broader role (an infrastructure or
+    // 9450 → 9650 for the line that a task's own build, test run or deploy is its work
+    // and reads Working, never Waiting, which would suggest it depends on something outside.
+    // 9650 → 9750 for one line: a person's words in a message full of notices are answered first.
+    // 9750 → 9850 for the charter's line that a broader role (an infrastructure or
     // admin credential) never gets past an application's own access control.
-    // 9850 → 10000 (2026-11-08) for the charter's done check: re-read the task's description and
-    // every request held and check each item before done (a task did one of five and said done).
-    // 10000 → 10400 (2026-11-09) for two charter lines: review stops after 3 rounds and no brief raises
-    // the cap (two tasks reached rounds 9 and 12), and a wrong-chat message is forwarded, never sent back. 10,332.
-    // 10400 → 10500 (2026-11-10) for the user's MCP-first rule: the Walnut MCP tools whenever they
+    // 9850 → 10000 for the charter's done check: re-read the task's description and
+    // every request held and check each item before done, so a partly finished task is not called done.
+    // 10000 → 10400 for two charter lines: review stops after 3 rounds and no brief raises
+    // the cap (rounds would otherwise go on without end), and a wrong-chat message is forwarded, never sent back. 10,332.
+    // 10400 → 10500 for the MCP-first rule: the Walnut MCP tools whenever they
     // are listed, the CLI (the same ops) only where they are missing or for a scripted chain.
-    // 10500 → 10800 (2026-11-11) for the safeguard switch line: refused sessions kept retrying ("I can't
-    // switch models directly myself") until the user typed /model; Walnut now switches after two, and a
-    // session may ask its lead to switch it sooner.
-    // 10800 → 11000 (2026-11-15) for the session's own background jobs: they wake it when they finish,
-    // so no trigger or clock on them (a 20-minute trigger on a session's own acceptance run fired four
-    // times overnight, each turn an ack only). 10,977.
+    // 10500 → 10800 for the safeguard switch line: a refused session cannot switch models itself, so
+    // retrying does not help; Walnut switches after two refusals, and a session may ask its lead to
+    // switch it sooner.
+    // 10800 → 11000 for the session's own background jobs: they wake it when they finish,
+    // so no trigger or clock on them (each fire during the run would only cost a turn that has
+    // nothing to do but acknowledge it). 10,977.
     // 11000 → 11100 for the deliverable check in the work rule: task_get first, the same
     // file or package is not the same deliverable.
     // 11100 → 11350 for the charter's done line: a look that turned into work is a pivot
@@ -436,9 +435,9 @@ describe('buildSessionContext (identity note)', () => {
   })
 
   it('tells worker, lead and Main: work that waits on nothing first; a wait that brought nothing new ends on the ack line', async () => {
-    // 2026-11-18, the org reflection: 40 of 108 overnight ack turns followed work or words ("the build
-    // runs in the background, it wakes me"); one task acked twice with an hour-limited fix undone.
-    // 2026-12-14: the words that replaced them were 118 overnight "still running" lines in his chats.
+    // An ack line must not end a turn that still has work left, or a time-limited fix stays undone.
+    // A wait that brought nothing new ends on the ack line alone: a sentence that the session still
+    // waits repeats on every wake and fills the chat with lines that carry no news.
     const { OWN_WAIT_TURN_END } = await import('../../../src/lib/turn-end-marker')
     expect(OWN_WAIT_TURN_END).toMatch(/^end your turn on the agent-ack line alone when it brought nothing new, never a sentence that you still wait/)
     const { task: main } = await addTask({ title: 'Main', project: 'Ask Walnut', walnut_agent: true, org_role: 'main' })
@@ -452,8 +451,8 @@ describe('buildSessionContext (identity note)', () => {
   })
 
   it('makes waiting the session\'s job: arm a trigger itself, park only when only the wait is left', async () => {
-    // 2026-10-04: a session reported a review was pending and left the user to watch it,
-    // instead of arming a trigger itself without asking.
+    // Reporting that a review is pending is not enough: the session arms a trigger itself,
+    // without asking, so nobody has to watch it.
     for (const id of ['', await seedTask('marina')]) {
       const { systemPrompt } = await buildSessionContext(id)
       expect(systemPrompt).toMatch(/arm a trigger yourself \(walnut-trigger skill\), so they need not watch/i)
@@ -488,8 +487,8 @@ describe('buildSessionContext (identity note)', () => {
   })
 
   it('keeps the inbox for what needs the user: no letter for progress, a park or an FYI', async () => {
-    // 2026-10-05: parks, re-parks and FYIs filled the inbox; the user wants a
-    // letter only when they are needed or asked for one.
+    // Parks, re-parks and FYIs would bury the letters that need an answer, so a
+    // letter is sent only when the user is needed or asked for one.
     for (const id of ['', await seedTask('marina')]) {
       const { systemPrompt } = await buildSessionContext(id)
       expect(systemPrompt).toMatch(/inbox is only for what needs them: send a letter \(human_inbox_send\) when you are blocked on their decision, something needs their review, or they asked for one/i)

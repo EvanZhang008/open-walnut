@@ -4,9 +4,8 @@
  * recommended option is blue beside it), every key and the
  * box one height (34 px), every option a row of its own, and the keys above the box.
  *
- * By 2026-11-21 cards had shipped with different buttons from the design shown beforehand, and
- * the UI looked poor. Design 2 was then chosen from a new set of 10, and the shipped cards must
- * match it. Specs call this on every card kind they draw, so a card that drifts fails.
+ * Every card kind must match the documented design, so that answers look and work the same
+ * everywhere. Specs call this on every card kind they draw, so a card that drifts fails.
  */
 import { expect, type Locator } from '@playwright/test'
 import { NOT_OWN_KEY, OWN_KEY_DEPTH } from './ask-card-break'
@@ -60,8 +59,8 @@ export async function familyLook(card: Locator): Promise<FamilyLook> {
     const options = [...row.querySelectorAll('.org-answer-options .btn, .org-answer-check')].filter(own)
     return {
       keys: keys.length,
-      // A question's recommended option is in the accent beside its Submit (the user's rule,
-      // 2026-11-26: the main action and the recommended option both stand out): not a second main key.
+      // A question's recommended option is in the accent beside its Submit, because the main action
+      // and the recommended option must both stand out: it does not count as a second main key.
       blue: keys.filter((b) => !(b as HTMLElement).matches('.nfc-answer-opt[data-recommended]') && blues.has(getComputedStyle(b).backgroundColor)).length,
       heights: keys.map((b) => Math.round(b.getBoundingClientRect().height)),
       box: boxRect ? Math.round(boxRect.height) : null,

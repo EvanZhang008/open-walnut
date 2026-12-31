@@ -152,8 +152,8 @@ describe('readTriageConfig — sources → wake.events', () => {
     expect(r.disabledReason).toBe('no-sources');
   });
 
-  it("the production config of 2026-11-14 (mail only) reads as off without an error", () => {
-    // The mail router owns mail since that day; the user's file is read as it is, never rewritten.
+  it('an older config that lists only mail reads as off without an error', () => {
+    // The mail router owns mail, so mail is no triage source; a config file is read as it is, never rewritten.
     const r = readTriageConfig({ triage: { enabled: true, every: '1h', sources: ['mail'] as never, auto_mark_read: true } as never });
     expect(r.enabled).toBe(false);
     expect(r.disabledReason).toBe('no-sources');

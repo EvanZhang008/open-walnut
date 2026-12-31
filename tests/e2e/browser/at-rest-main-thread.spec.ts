@@ -1,16 +1,14 @@
 /**
- * Home at the user's weight, his agents working, nothing else happening: the page's main thread
- * stays mostly free, and a small change (a streamed word, a working clock's tick) costs a few ms
- * of it, in both engines. WebKit is the Mac app's engine.
+ * A heavy Home, its agents working, nothing else happening: the page's main thread stays mostly
+ * free, and a small change (a streamed word, a working clock's tick) costs a few ms of it, in
+ * both engines. WebKit is the Mac app's engine.
  *
- * 2026-12-10, the Mac app: its page's main thread was busy 87% of the time while
- * he only watched, 72 to 75% in rendering updates, so every click, key and page switch waited
- * behind it, for more than 1 s. macOS `sample` of the app's WebContent process: each change
- * ran a style invalidation walk of the whole document (two `:has()` rules WebKit files as scope
- * breaking: css-has-invalidation-ratchet.test.ts shape 3), then laid out the whole page from the
- * top (the page had no WebKit layout root: styles/layout-roots.css), then recomputed every
- * compositing layer. Measured here on this page before the fix, in WebKit: a working clock's
- * tick in one column cost 43 ms of main thread, four columns' ticks in one frame 68 ms.
+ * Every click, key and page switch waits behind a busy main thread. In WebKit a small change is
+ * costly when it runs a style invalidation walk of the whole document (`:has()` rules WebKit files
+ * as scope breaking: css-has-invalidation-ratchet.test.ts shape 3), then lays out the whole page
+ * from the top (a page with no WebKit layout root: styles/layout-roots.css), then recomputes every
+ * compositing layer. With all three, a working clock's tick in one column costs about 43 ms of
+ * main thread in WebKit on this page, and four columns' ticks in one frame about 68 ms.
  *
  * The main thread's CPU is read from the kernel (page-main-thread-cpu.ts), the same way in both
  * engines, and budgets grow with how slowly this machine draws a fixed reference (cpu-reference.ts).
@@ -29,12 +27,12 @@ test.use({ viewport: { width: 1920, height: 1080 } })
 test.setTimeout(300_000)
 
 /**
- * The budgets on this dev host's reference speed per engine (cpu-reference.ts's draw on the kernel
- * clock: WebKit 1,080 ms and Chromium 610 ms there, a 48-core host at load 100 on 2026-12-10); a
- * slower machine gets them in proportion. Measured there on 2026-12-11, before and after the fix,
- * every experiment off / on: WebKit at rest 13.6 / 13.6% and 5.7 / 6.3%, one change 41 / 45 ms and
- * 4.8 / 2.9 ms, four in one frame 69 / 61 ms and 34 / 33 ms; Chromium one change 8 / 2.5 ms and
- * 0 / 2.1 ms (Chrome's layout reuses what did not change), at rest 21 to 32% both times.
+ * The budgets at a reference speed per engine (cpu-reference.ts's draw on the kernel clock: WebKit
+ * 1,080 ms and Chromium 610 ms); a slower machine gets them in proportion. At that speed, without
+ * and with the layout roots and cheap style rules, every experiment off / on: WebKit at rest
+ * 13.6 / 13.6% and 5.7 / 6.3%, one change 41 / 45 ms and 4.8 / 2.9 ms, four in one frame
+ * 69 / 61 ms and 34 / 33 ms; Chromium one change 8 / 2.5 ms and 0 / 2.1 ms (Chrome's layout
+ * reuses what did not change), at rest 21 to 32% either way.
  */
 const REFERENCE_MS = { webkit: 1_080, chromium: 610 } as const
 /** How long the columns' clocks are watched. */
@@ -45,7 +43,7 @@ const BUDGET = {
   /**
    * Main-thread ms for one text change in one column, over what the page draws anyway. In Chromium
    * that is over the frames its endless animations make all the time. A change in a frame of its own
-   * costs Chromium 9.5 to 12.5 ms (14 pages with those animations stopped, 2026-12-18): a page that
+   * costs Chromium 9.5 to 12.5 ms (read with those animations stopped): a page that
    * no longer draws at rest will read that, and it is the way of reading that is then to be thought
    * out again, not this limit.
    */
@@ -72,11 +70,10 @@ const BUDGET = {
  * over its limit where V8 ran a full collection in it, by no more than a collection costs its
  * window; any other round over its limit fails (page-own-frames.ts: judgeRounds).
  *
- * WebKit: three windows at rest and each change once, as it always was, each change's cost shared
- * among the changes that were due. That under-reads when fewer ran: on 2026-12-18 two WebKit pages
- * ran 45 and 39 of the 50 four-column changes due and read 33.1 and 29 ms, where the changes that
- * ran cost 37.2 and 37.3 (tests/scripts/at-rest-own-frames.test.ts holds both pages, read both
- * ways). Read by the changes that ran, WebKit's four columns sit at this limit: WebKit is to be
+ * WebKit: three windows at rest and each change once, each change's cost shared among the changes
+ * that were due. That under-reads when fewer ran: a page that runs 45 or 39 of the 50 four-column
+ * changes due reads 33.1 or 29 ms, where the changes that ran cost 37.2 or 37.3
+ * (tests/scripts/at-rest-own-frames.test.ts holds both cases, read both ways). Read by the changes that ran, WebKit's four columns sit at this limit: WebKit is to be
  * read so once that cost has been measured and brought down, not before.
  */
 const PLAN = {
@@ -111,7 +108,7 @@ const changing = (page: Page, n: number) => (ms: number, mark?: string): Promise
   setTimeout(() => { clearInterval(id); texts.forEach((t) => t.remove()); if (mark) performance.mark(`${mark}:1`); resolve(i) }, ms)
 }), { sel: WORKING_META, n, ms, mark })
 
-// The user runs every experiment on (his config's every_experiment): his page is measured too.
+// Experiments add to the page (config: every_experiment), so it is measured with all of them off and on.
 for (const everyExperiment of [false, true]) {
   test(`the working heavy Home leaves its main thread free, and a small change costs a few ms${everyExperiment ? ', every experiment on' : ''}`, async ({ page, browserName }) => {
     test.skip(process.platform !== 'linux' || !(browserName in REFERENCE_MS), 'the main thread is read from /proc, measured for WebKit and Chromium')
@@ -180,7 +177,7 @@ for (const everyExperiment of [false, true]) {
       return { rest: resting.map(coreShare), one: changeCost(one!, resting, plan.among), four: changeCost(four!, resting, plan.among) }
     })
     // The least of the windows at rest: what the page itself spends; work from outside it only ever
-    // adds (the host's other runs: 6.7 to 28% in one window on a host at load 120, 2026-12-11).
+    // adds (other runs on a loaded host can move one window from 6.7 to 28%).
     const rest = Math.min(...rounds.flatMap((r) => r.rest))
     const one = judgeRounds(rounds.map((r) => r.one), BUDGET.oneChangeMs * scale, BUDGET.collectionWindowMs * scale)
     const four = judgeRounds(rounds.map((r) => r.four), BUDGET.fourChangesMs * scale, BUDGET.collectionWindowMs * scale)
@@ -243,7 +240,7 @@ for (const everyExperiment of [false, true]) {
     expect(four.failed, `four columns' changes in one frame, main-thread ms under ${BUDGET.fourChangesMs * scale}: ${JSON.stringify(seen)}`).toEqual([])
     for (const n of clocks.perColumn) expect(n, `every column's clock still ticks every second: ${JSON.stringify(seen)}`).toBeGreaterThanOrEqual(CLOCK_WINDOW_MS / 1000 - 1)
     // Lines due together are told one a frame. Judged only where the page drew 20 frames a second or
-    // more: a WebKit page on this host at load 100 drew 2 to 30 in the 4 s (tests/web/working-clock.test.ts
+    // more: a WebKit page on a loaded host can draw as few as 2 in the 4 s (tests/web/working-clock.test.ts
     // holds the rule at any frame rate).
     if (clocks.frames >= 20 * (CLOCK_WINDOW_MS / 1000)) expect(clocks.mostInOneFrame, `the columns' clocks change in frames of their own: ${JSON.stringify(seen)}`).toBe(1)
     else test.info().annotations.push({ type: 'clocks-not-judged', description: `${clocks.frames} frames in ${CLOCK_WINDOW_MS} ms` })

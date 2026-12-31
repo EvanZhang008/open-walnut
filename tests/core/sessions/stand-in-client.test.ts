@@ -1,11 +1,11 @@
 /**
- * A request that says itself it is not the user's (a browser under automation, a test run) never
- * writes his words (2026-12-25: a check's script on the user's own Walnut, labelled
- * `x-walnut-test-run`, was recorded as the user's own typing; every reader asked only about browsers
- * under automation). src/core/sessions/stand-in-client.ts is the one question every such reader asks.
+ * A request that says itself it is not the user's (a browser under automation, a test run) is never
+ * recorded as the user's own typing. A request labelled `x-walnut-test-run` needs this as much as a
+ * browser under automation, so a reader that asks only about automation is not enough.
+ * src/core/sessions/stand-in-client.ts is the one question every such reader asks.
  *
  * Guards: every person source, read from the code, in a test run's scope; and the one-kind question
- * (`ambientAutomatedClient`) read nowhere but the listed gates, so a new reader of "his words" cannot
+ * (`ambientAutomatedClient`) read nowhere but the listed gates, so a new reader of "the user's words" cannot
  * ask about automation and forget test runs.
  */
 import { describe, expect, it } from 'vitest';
@@ -103,7 +103,7 @@ describe("inside a test run's request nothing it writes is the user's", () => {
       await run(async () => {
         const around = ambientStandIn();
         expect(around, name).toBeDefined();
-        // Inside the request, his letter's answer would be sent on as the stand-in's.
+        // Inside the request, the user's letter answer would be sent on as the stand-in's.
         expect(sendSourceOf('human-inbox'), name).toBe(around!.source);
         // Across an await too: what the work does later is still nobody's stand-in.
         const inside = await outsideStandIn(async () => {
@@ -145,8 +145,8 @@ describe('ratchet: who writes in his name asks about both kinds', () => {
   }
 
   it('ambientAutomatedClient is called only by the shared question and the gates that let a test run through', () => {
-    // A gate decides what a caller may reach, and a test run reaches what he does (each route has its
-    // own test-run handling). It writes nothing in his name.
+    // A gate decides what a caller may reach, and a test run reaches what the user does (each route has
+    // its own test-run handling). It writes nothing in the user's name.
     const allowed: Record<string, string> = {
       'src/core/sessions/automated-client.ts': 'defines it',
       'src/core/sessions/stand-in-client.ts': 'the shared question',

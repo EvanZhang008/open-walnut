@@ -1,7 +1,7 @@
 /**
- * A browser under automation makes no sound on the machine it runs on (2026-11-08: a
- * Playwright WebKit run on someone else's Mac, with a person at it, woke its built-in
- * speaker at every page's first click, through the reminder chime's audio unlock).
+ * A browser under automation makes no sound on the machine it runs on. Without this, an
+ * audio unlock such as the reminder chime's opens the output device at every page's first
+ * click, which wakes the built-in speaker in a Playwright WebKit run on macOS.
  *
  * In the real engine: the app tries no audio, media never plays, an autoplay element is
  * paused, and an AudioContext gets no output device. The silencer's logic and the ratchets

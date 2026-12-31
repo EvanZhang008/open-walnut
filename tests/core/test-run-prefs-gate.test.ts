@@ -1,8 +1,8 @@
 /**
  * Every route that writes one of the user's preferences keeps a test run's write in the run's
- * own copy (src/core/test-run-prefs.ts). 2026-10-31: the user's synced ui-prefs said the task
- * panel was hidden, so every fresh browser opened on an empty Home; a browser under automation
- * on the user's Walnut sends `x-walnut-test-run`, and these routes wrote for real.
+ * own copy (src/core/test-run-prefs.ts). Synced ui-prefs apply to every fresh browser, so a
+ * test that hides a panel would hide it everywhere. A browser under automation sends
+ * `x-walnut-test-run`, and these routes must honor it instead of writing for real.
  *
  * The routes are read from the source: every express `<router>.put/post/patch/delete` and every
  * plugin `walnut.http.route(...)`, with the path its router is mounted at in server.ts (a router
@@ -26,8 +26,8 @@ const WEB = path.join(ROOT, 'web/src')
 /** "METHOD /full/path" -> the call in its handler that keeps a test run's write apart. */
 const GATED: Record<string, { file: string; gate: string }> = {
   'PUT /api/ui-prefs/': { file: 'src/web/routes/ui-prefs.ts', gate: 'testRunPrefsWrite' },
-  // The words typed and not sent are the user's too (2026-11-01: a live check's composer text
-  // reached the user's drafts and would have shown in their own composer).
+  // Text typed and not sent is a preference too: a test run's composer text written to the
+  // real drafts would show in the user's own composer.
   'PUT /api/drafts/': { file: 'src/web/routes/drafts.ts', gate: 'testRunPrefsWrite' },
   'POST /api/favorites/projects/:name': { file: 'src/web/routes/favorites.ts', gate: 'editFavorites' },
   'DELETE /api/favorites/projects/:name': { file: 'src/web/routes/favorites.ts', gate: 'editFavorites' },
@@ -42,7 +42,7 @@ const GATED: Record<string, { file: string; gate: string }> = {
   'PUT /api/v1/ordering/projects': { file: 'src/web/routes/projects-v1.ts', gate: 'writeOrdering' },
   'PUT /api/plugins/mail/groups/pref': { file: 'src/integrations/mail/routes-sort-rules.ts', gate: 'testRunPrefsWrite' },
   'POST /api/push/preferences': { file: 'src/web/routes/push.ts', gate: 'setDevicePushPreferences' },
-  // The user's Quiet silences their notifications, the phone's too (2026-11-02: a spec's Quiet 1h).
+  // Quiet silences the user's notifications on every device, so a test run must not set it for real.
   'PUT /api/quiet/': { file: 'src/web/routes/quiet.ts', gate: 'testRunPrefsWrite' },
 }
 
@@ -175,10 +175,10 @@ describe('test-run prefs gate', () => {
   })
 
   // A plugin whose server takes the person's quiet hold or runs a command that changes their
-  // Mac (Shortcuts, AppleScript, `open`) acts for real whatever request asked: a test browser's
-  // focus block held quiet for its hour, the phone too, and turned Do Not Disturb on
-  // (2026-11-02). Each such plugin reads `walnut.testRun?.()` (the request's test run) in its
-  // code, not a comment, and refuses what it would change.
+  // Mac (Shortcuts, AppleScript, `open`) acts for real whatever request asked: a focus block
+  // started by a test browser would hold quiet on every device and turn Do Not Disturb on.
+  // Each such plugin reads `walnut.testRun?.()` (the request's test run) in its code, not a
+  // comment, and refuses what it would change.
   it('every plugin that quiets the person or changes their Mac reads the test run', () => {
     const code = (f: string) => fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
     const MAC = /\b\w*(?:run|Process|exec|spawn)\w*\(\s*['"`](?:\/usr\/bin\/)?(?:osascript|shortcuts|open)\b|\bquiet\.set\(/
