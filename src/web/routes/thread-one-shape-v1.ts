@@ -75,8 +75,6 @@
  *     { step: "in_request", dry_run: true }      the Requests of each card as its page draws them; then with dry_run_at each is a record on the card
  *                                                (after a way back, of any step, it runs again before anything reads the records)
  *                                                and each message holds the id of the one it is in. By name alone, again when there are more
- *     { step: "answered_copies", dry_run: true } messages that are a second copy of a decision he had answered; then with dry_run_at each is marked read.
- *                                                By name alone
  *     { counts_only: true, tasks: [ids], dry_run: true }   for tasks nobody but the server may open: old_texts, copies_joined,
  *                                                asks_filed, merges_said, message_ids, last_word_id and older_wordings in one run, answered in counts alone, never an id;
  *                                                then with dry_run_at in place of dry_run. When a card's words, what is unread,

@@ -99,7 +99,7 @@ export interface Counts {
 /** One of SAME; `counts`: not what the dry run said; `refused`: a card or task the steps would not take; `run`: it stopped on the way; `cut_short`: the run before this one did; `way_back`. */
 type Failed = (typeof SAME)[number] | 'counts' | 'refused' | 'run' | 'cut_short' | 'way_back';
 export type CountsAnswer = { counts_only: true } & (
-  | { ok: true; dry_run: boolean; at: string; counts: Counts; /** Of a dry run: his messages, as the cards stand now, that only their plain words keep from waiting for an answer (thread-answered-list.ts settledByWords). No step touches them. */ by_words?: ByWordsCount; /** Of a dry run: the Requests on open cards with no title, and the AI's messages of the last 24 hours in none. */ requests_untitled?: UntitledCounts; answered_copies?: CopyCounts; /** Cards somebody wrote on while it ran: they keep that. */ written_on?: number }
+  | { ok: true; dry_run: boolean; at: string; counts: Counts; /** Of a dry run: his messages, as the cards stand now, that only their plain words keep from waiting for an answer (thread-answered-list.ts settledByWords). No step touches them. */ by_words?: ByWordsCount; /** Of a dry run: the Requests on open cards with no title, and the AI's messages of the last 24 hours in none. */ requests_untitled?: UntitledCounts; /** Cards somebody wrote on while it ran: they keep that. */ written_on?: number }
   | { ok: true; restored: true } | { ok: false; failed: Failed; /** None when nothing had been written. */ taken_back?: boolean; written_on?: number });
 const no = (failed: Failed, back?: Back): CountsAnswer => ({ counts_only: true, ok: false, failed, ...(back ? { taken_back: back.whole, written_on: back.written_on } : {}) });
 
@@ -119,12 +119,6 @@ const countsOf = (r: ShapeReport, tasks: number): Counts => ({
   older_wordings: wordingsOf(r.older_wordings!),
   last_word_id: lastOf(r.last_word_id!),
 });
-/** Second, unread copies of decisions he had answered (step `answered_copies`), those of other words, which stay, and the cards anything else would change on. Counted alone too. */
-interface CopyCounts { copies: number; left: number; not_adding_up: number }
-async function copiesOf(its: Its, nodes: readonly string[]): Promise<CopyCounts> {
-  const r = await its.run({ steps: ['answered_copies'], nodes: [...nodes], dryRun: true }), c = r.answered_copies!;
-  return { copies: c.put.length, left: c.left.length, not_adding_up: r.not_adding_up.count };
-}
 interface ByWordsCount { count: number; /** Those of them on open cards. */ open: number }
 /** What no step touches, on the cards of `nodes` as they stand at `now`: how many of his messages only their words settle, and the Requests with no title. */
 async function onlyCounted(nodes: readonly string[], now: number): Promise<{ by_words: ByWordsCount; requests_untitled: UntitledCounts }> {
@@ -237,11 +231,10 @@ export const countsOnly = (o: { tasks?: readonly string[]; dryRunAt?: string; re
       return await write(its, nodes, dry);
     }
     // Counted first: a run keeps its last dry run as the one a write follows, and that must be the run of STEPS.
-    const copies = await copiesOf(its, nodes);
     const r = await its.run({ steps: STEPS, nodes, dryRun: true, holds }), failed = refusedBy(r);
     if (failed) return no(failed);
     dryRun = { at: r.at, nodes, counts: countsOf(r, nodes.length) };
-    return { counts_only: true, ok: true, dry_run: true, at: r.at, counts: dryRun.counts, ...await onlyCounted(nodes, Date.parse(r.at)), answered_copies: copies };
+    return { counts_only: true, ok: true, dry_run: true, at: r.at, counts: dryRun.counts, ...await onlyCounted(nodes, Date.parse(r.at)) };
   } catch (err) {
     // Another's words may hold an id or a piece of a card.
     if (err instanceof ShapeRefused && ['unknown_task', 'dry_run_first', 'stopping'].includes(err.code)) throw err;

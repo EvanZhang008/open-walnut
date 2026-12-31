@@ -363,7 +363,6 @@
     "src/core/org/team-asks.ts#noteTeamAsk same",
     "src/core/org/thread-answer-facts.ts#bareHold floor",
     "src/core/org/thread-answer-replaced.ts#holdsWords floor",
-    "src/core/org/thread-answered-copies.ts#holdsOf same",
     "src/core/org/thread-answers.ts#letterAnswers same",
     "src/core/org/thread-box-one-message.ts#asOneMessage same",
     "src/core/org/thread-box-one-message.ts#withFirstPost same",
