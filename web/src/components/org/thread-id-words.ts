@@ -1,11 +1,11 @@
 /**
- * A thread card's face never shows an internal thread id as text (QA round 2 of 2026-12-20; the user's
- * rule: he never reads an internal id). The words a node or Walnut wrote name other threads by id:
- * Walnut's own line on a card replaced before 2026-12-25 ("Asked now in "X" (th-...)", core/org/thread-ended.ts
- * askedNowOn), a node's "the hedge part waits on th-...". Those words are stored as written (the
+ * A thread card's face never shows an internal thread id as text: an id means nothing to a reader.
+ * The words a node or Walnut wrote name other threads by id: Walnut's own line on a card replaced
+ * under the older wording ("Asked now in "X" (th-...)", core/org/thread-ended.ts askedNowOn), a
+ * node's "the seed list part waits on th-...". Those words are stored as written (the
  * server reads them back: thread-ended.ts REPLACED_LINE_RE, ask-taken.ts); only what the card draws
  * changes, so every comparison of words (the head's line against the body, sameWords) still reads
- * the stored text. Under the one-card switch only (card-id-words.tsx); his own messages never.
+ * the stored text. Under the one-card switch only (card-id-words.tsx); the user's own messages never.
  *
  * One id shape, the one the links use (src/lib/thread-id-shape.ts THREAD_ID_SRC: 12 or 24 hex,
  * bounded): a shorter run is too often a word (`th-facade`). What is code or a link's target is never
@@ -96,7 +96,7 @@ function lineWithout(line: string, own: string | undefined): string | null {
       const starts = (i === 0 && /^\s*(?:[-*+]\s+|\d+\.\s+)?$/.test(before)) || /[.!?]\s+$/.test(before);
       return starts ? name[0]!.toUpperCase() + name.slice(1) : name;
     });
-    // Only the gaps an id left: a line's indentation and a two-space hard break stay (review r2, L6).
+    // Only the gaps an id left: a line's indentation and a two-space hard break stay.
     return said.replace(/(\S) +([.,;:!?])/g, '$1$2').replace(/(\S) {2,}(?=\S)/g, '$1 ');
   }).join('');
 }

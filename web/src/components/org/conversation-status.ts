@@ -1,7 +1,7 @@
 /**
  * Each message shows its own status; the thread's status, in the card's head, comes from them (experiment
- * threads_conversation_status; 2026-12-15, the user: "Thread has a status, the conversation each has
- * its own status", "a thread is a super set, basically each thread is one task").
+ * threads_conversation_status): a thread groups its conversations as a task groups its subtasks, so both
+ * levels carry a status.
  *
  * A conversation is one request of the stored model (src/core/org/thread-requests.ts): his message with
  * its replies, or the first post an agent opened the thread with. Its status is the ONE rule there
@@ -10,8 +10,8 @@
  * of its conversations (Needs you > WIP > Done), never anything else (a
  * linked task still working changes nothing: the conversations say where it stands).
  *
- * The thread's own word is the server's five-status when it serves one (`status5`, stage 2 of his
- * design: src/core/org/thread-status5.ts, decide > read > WIP > wait > done, its words in STATUS5_WORDS);
+ * The thread's own word is the server's five-status when it serves one (`status5`:
+ * src/core/org/thread-status5.ts, decide > read > WIP > wait > done, its words in STATUS5_WORDS);
  * a thread served without it reads today's rule above. Each box keeps its conversation's word.
  *
  * A thread with no request data (written before the numbers, or the store switch off: every request
@@ -56,7 +56,7 @@ export const STATUS_LOOK: Record<HeadStatus | BoxStatus, StatusLook> = {
   done: { word: REQUEST_GROUP_LABEL.done, tone: 'muted', dot: GROUP_DOT.finished },
   decide: { word: STATUS5_WORDS.decide, tone: 'error', dot: GROUP_DOT.needs },
   read: { word: STATUS5_WORDS.read, tone: 'error', dot: GROUP_DOT.read },
-  // Grey, dot and word (the user, 2026-12-14: "working on it ... gray"): a colour says whether he has to look.
+  // Grey, dot and word: a colour says whether he has to look, and work in progress asks nothing of him.
   wip: { word: STATUS5_WORDS.wip, tone: 'muted', dot: GROUP_DOT.waiting },
   wait: { word: STATUS5_WORDS.wait, tone: 'muted', dot: GROUP_DOT.waiting },
   acknowledged: { word: STATUS5_WORDS.acknowledged, tone: 'muted', dot: GROUP_DOT.finished },
@@ -143,8 +143,8 @@ const requestsIn = (c: ThreadConversations, b: BoxRef): ThreadRequestView[] => {
 };
 
 /**
- * What a box of the card says of itself, for EVERY box of every card (the user, 12-16 and 12-22: every
- * message shows its own status): with the five-status served, its message's (servedBoxStatus); else its
+ * What a box of the card says of itself, for EVERY box of every card, since every
+ * message shows its own status: with the five-status served, its message's (servedBoxStatus); else its
  * conversation's by today's rule (requestBoxStatus). `until`: when a snoozed one comes back. Pure.
  */
 export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxStatus; until?: string; ended?: Ended } | null {
@@ -157,8 +157,8 @@ export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxSta
 }
 
 /**
- * What a message, or a Request's card, may say of `s`: never WIP (2026-12-24, the user: "every message is one you read or
- * decide; working progress is the thread's"). A Request is opened for each of his messages today, so to him it is one
+ * What a message, or a Request's card, may say of `s`: never WIP: a message is something to read or
+ * decide, and work in progress belongs to the thread. A Request is opened for each of his messages today, so to him it is one
  * message; one with no answer says "No reply yet". Only the thread's head says WIP, until an agent
  * opens a Request itself and gives it a state of its own. Pure.
  */
@@ -292,8 +292,8 @@ export const needsHimBy = (status: HeadStatus | BoxStatus): boolean => ASKS_HIM.
 
 /**
  * threads_keys_below: he is done with box `b` (acknowledged, put aside), so it is one line till he opens it. A
- * question of his still waiting for its answer (WIP) is not: he looks for the answer there (2026-12-23, the user, of
- * one that was folded: "it just collapsed, that is strange"). Pure.
+ * question of his still waiting for its answer (WIP) is not: he looks for the answer there, so
+ * folding it would hide the place he watches. Pure.
  */
 export function quietBox(c: ThreadConversations | null, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], earlier = false): boolean {
   const s = c && !b.live ? cardBoxStatus(c, boxes, b, { earlier, below: true }) : null;
@@ -302,7 +302,7 @@ export function quietBox(c: ThreadConversations | null, boxes: Pick<CardBoxes, '
 
 /**
  * threads_keys_below: he is through with message `b` (acknowledged, or replied to): behind Load earlier as the card is
- * drawn (2026-12-24, the user: "acknowledge itself means I do not need to look at it again"). One he snoozed comes back
+ * drawn, since an acknowledged message needs no second look. One he snoozed comes back
  * to him, so it stays, as a line. Pure.
  */
 export function doneBox(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], earlier = false): boolean {
@@ -317,8 +317,8 @@ export function restsBox(c: ThreadConversations | null, boxes: Pick<CardBoxes, '
 }
 
 /**
- * threads_keys_below: he has done his part on message `b`, so it is grey wherever it shows (2026-12-24, the user: "grey
- * means I have already clicked it"): by its status alone, and the same ones that are one line, never WIP, whose answer is
+ * threads_keys_below: he has done his part on message `b`, so it is grey wherever it shows (grey
+ * means already handled): by its status alone, and the same ones that are one line, never WIP, whose answer is
  * still to come or still to read. Pure.
  */
 export const greyBox = quietBox;
@@ -433,7 +433,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   const putHere = asksInBox(b) ? [...(b.asks ? [b.text ?? ''] : []), ...(b.more ?? []).flatMap((m) => (m.asks ? [m.text] : []))].map((x) => flat(ownOf(x))) : [];
   const asking = from.filter((x) => x.stands && putHere.includes(flat(ownOf(x.r.text) || (x.r.ask ?? ''))));
   // Where this card draws it in one, the Request it is the reply in waits for him all the same: nothing in it but words he has not read goes before that,
-  // so it is never "Acknowledged", in no fold and not grey while the question waits (2026-12-26, the user). One that answers none of his (ThreadReply.noAnswer) is no reply of it.
+  // so it is never "Acknowledged", in no fold and not grey while the question waits. One that answers none of his (ThreadReply.noAnswer) is no reply of it.
   // Where each message is an item of its own (the Time view by conversation), the question is one too, and this one asks nothing.
   const waiting = b.question && his && !b.live ? standingFor(t, c, mine) : undefined;
   const met = waiting && (b.question === 'made' ? { status: 'acknowledged' as const, ended: { how: 'replied' as const } } : b.question === 'acked' ? { status: 'acknowledged' as const } : said(read(waiting.r, waiting.all)));
@@ -462,7 +462,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   // The server says nobody answered it (Status5.unanswered; a box's own word goes first: a snoozed one has both).
   const nobody = his && !t.closed && !!b.messages?.some((m) => !t.status5.boxes?.[m.id] && t.status5.unanswered?.includes(m.id));
   if (nobody) return { status: 'wip' };
-  // One that says "No answer yet" is WIP too: what he just sent is never Acknowledged (2026-12-23, the user).
+  // One that says "No answer yet" is WIP too: what he just sent is never Acknowledged, as its answer is still to come.
   if (b.live || (his && (works || (b.kind === 'waiting' && b.waits !== false && !t.closed)))) return { status: 'wip' };
   return { status: 'acknowledged', ...(post ? { ended: post } : {}) };
 }

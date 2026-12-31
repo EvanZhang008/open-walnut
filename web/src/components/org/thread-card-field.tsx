@@ -1,16 +1,15 @@
 /**
- * A thread card's own reply field (threads_box_input; 2026-12-20, the task owner's decision after review
- * r1: the one field is the CARD's, never a box's), for a card that asks him nothing. While the card waits on
- * his decision it is not drawn: his own answer is the last option of the decision, in its box (card-foot-field.ts
- * says when). Drawn once, at the card's end, after its last box (thread-card-decision.tsx), with
+ * A thread card's own reply field (threads_box_input: the one field is the CARD's, never a box's), for a
+ * card that asks nothing. While the card waits on a decision it is not drawn: a typed answer is the last
+ * option of the decision, in its box (card-foot-field.ts says when). Drawn once, at the card's end, after its last box (thread-card-decision.tsx), with
  * ONE draft key per card (thread-box-draft.ts cardDraftKey). It does not unmount as newer boxes come, nor
- * greyed (it stays live: FollowUp stayLive), so his focus, caret and words never move or split.
+ * greyed (it stays live: FollowUp stayLive), so the focus, caret and words never move or split.
  *
  * A send is a reply to the newest message: the newest box that takes words as drawn (replyBoxOf, the box's
  * Follow up: its "Followed up" grey), else a plain Follow up of the card. It never answers a decision. While the
- * field has words a quiet line under it says where they go; words he began for a question that is no longer open
- * stand over it in the field of their own key (thread-box-reply.tsx WordsAtEnd). With no box that takes them and a question that came as he
- * typed, they name that question's own box (words-begun.ts lineBoxOf).
+ * field has words a quiet line under it says where they go; words begun for a question that is no longer open
+ * stand over it in the field of their own key (thread-box-reply.tsx WordsAtEnd). With no box that takes them and a question that came during
+ * typing, they name that question's own box (words-begun.ts lineBoxOf).
  */
 import { useEffect, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
@@ -36,13 +35,13 @@ interface CardFieldProps {
   t: OrgThread; owner: Task | undefined; leave: CardLeave; onFollowUp: NonNullable<OnFollowUp>;
   /** The card's boxes (useCardBoxes): the newest one that takes words, as drawn, takes a reply. */
   boxes: CardBoxes<OrgThreadMessage>;
-  /** The card waits on his decision, whose box has its own field. */
+  /** The card waits on a decision, whose box has its own field. */
   asks: boolean;
   /** The card's slot (useCardFieldSlot), provided around its boxes. */
   slot: ReturnType<typeof useCardFieldSlot>;
-  /** How a Reply of the card is sent: his words on a thread merged into it, or for a question it asks no more, over this field (WordsAtEnd). */
+  /** How a Reply of the card is sent: words on a thread merged into it, or for a question it asks no more, over this field (WordsAtEnd). */
   reply: BoxReplyTo | null;
-  /** The card draws his Requests: what he sends here is a message of one at once (foot-sent.ts). */
+  /** The card draws Requests: what is sent here is a message of one at once (foot-sent.ts). */
   asMessages?: boolean;
 }
 
@@ -62,10 +61,10 @@ function Field({ t, owner, leave, onFollowUp, boxes, asks, slot, asMessages = fa
   // Words under the card's key with no lock: an older version's Follow up kept them there, a follow-up.
   const field = useFieldLock(t.id, null, () => ({ box: replyBoxOf(drawnOr()), card: cardNow(), drewTo: hadTo(t) }), lockOf(null));
   const { lock, words } = field;
-  // The line his last send showed, its room kept (hidden) while the card stays where his press left it
-  // (greyed whole, then live and held in its place after news till he lets it go), so nothing below
-  // moves (review r3 finding 5; 2026-12-21, thread-list-every-press-stays.spec.ts: news ended the grey and
-  // the card's end rose 22 px as that room went). The slot keeps its room at every other time too (`room`
+  // The line the last send showed, its room kept (hidden) while the card stays where the press left it
+  // (greyed whole, then live and held in its place after news till it is let go), so nothing below
+  // moves (thread-list-every-press-stays.spec.ts: without the room, the card's end would rise when news
+  // ends the grey). The slot keeps its room at every other time too (`room`
   // below), so no end of a stay takes any away.
   const [kept, setKept] = useState<string | null>(null);
   const greyed = useCardGreyed(t.id);
@@ -73,23 +72,22 @@ function Field({ t, owner, leave, onFollowUp, boxes, asks, slot, asMessages = fa
   greyedNow.current = greyed;
   const staying = useCardStaying(t.id);
   useEffect(() => { if (!staying) setKept(null); }, [staying]);
-  // His reply in that slot from his Send on (the field emptied), marked, as he types on too (2026-12-25: he typed again, and what he had sent was nowhere on the card), till the card's next update or its stay's end (thread-sending.tsx).
+  // The sent reply in that slot from Send on (the field emptied), marked, and kept during further typing so that sent words are always visible on the card, till the card's next update or its stay's end (thread-sending.tsx).
   const reply = useFieldSaid(t, boxes, slot);
   const holds = useHoldsPresses();
   const foot = useFootSends(t, slot, key, asMessages);
   const target = sendTargetOf(lock, null, drawnOr());
   const line = targetLineOf(words, lock, null, target), goneLine = target.to !== 'decision' && target.gone ? line : null;
-  // The note's room is always there under the field, hidden while there is nothing to say: the line his
-  // first word brings fills it in and moves nothing below (2026-12-23, the live page: the card below went
-  // down about 20 px at the first word he dictated). The words it would show, so it is as tall as they are.
+  // The note's room is always there under the field, hidden while there is nothing to say: the line the
+  // first word brings, typed or dictated, fills it in and does not push the card below down. The words it would show, so it is as tall as they are.
   const room = { text: kept && staying ? kept : targetLineOf(true, lock, null, target) ?? '', hidden: true };
   return (
     <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive held={reply.places.length > 0 || foot.tall}
       filesUnder={filesUnderOf(target)}
-      // Words he types for a question that is gone say so first, whatever else he sent.
+      // Words typed for a question that is gone say so first, whatever else was sent.
       note={(goneLine ? { text: goneLine } : null) ?? noteOf([...foot.far, ...reply.lines]) ?? (line ? { text: line } : room)}
       onWords={(value) => {
-        // Any way words come (his keys, dictation, another window, the server's copy): review r3 finding 1.
+        // Any way words come (keys, dictation, another window, the server's copy).
         if (value.trim()) setKept(null);
         field.onWords(value);
       }}

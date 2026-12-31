@@ -1,6 +1,6 @@
 /**
- * Whether a Threads card starts open or folded to its one line (experiment threads_fold_by_state;
- * until 2026-12-04 Waiting cards were drawn whole on a task's page). Any card can fold: one that needs
+ * Whether a Threads card starts open or folded to its one line (experiment threads_fold_by_state).
+ * Any card can fold: one that needs
  * the user or informs him starts open, any other starts folded. One rule, read
  * from the word the card shows (thread-badge.ts threadBadge): his own Show or fold wins over it
  * (actions/AskFold.tsx useAskFold), and a change of the word or of what the card asks brings the
@@ -52,14 +52,14 @@ export const CARD_STARTS: Readonly<Record<CardWord, 'open' | 'folded'>> = {
  * a list that keeps a card his press holds open for its stay (`stay`: his answered approval no longer
  * waits, and the card would fold under his click). Whether his press holds this card the card reads
  * itself, from its list's store (thread-fold.tsx useThreadFold), never from the list: a list's value
- * is new one commit before the card's data-ack-stay (2026-12-17 review: a folded Working card he
- * greyed opened and grew a commit before its grey; tests/web/ack-stay-one-source.test.ts).
+ * is new one commit before the card's data-ack-stay (else a folded Working card he
+ * greys opens and grows a commit before its grey; tests/web/ack-stay-one-source.test.ts).
  */
 export interface FoldPlace { triage?: boolean; approval?: boolean; stay?: boolean }
 
 /**
  * The groups where he must act: a card drawn there starts open whatever its word (threads_holding_ack in
- * force; 2026-12-08: a folded row has no button, so a card that needs an action must not start
+ * force: a folded row has no button, so a card that needs an action must not start
  * folded). So with threads_ack_every_card in force (ack-every-card.ts: every card he has
  * not seen has Acknowledge). Every other group keeps the default of its word.
  */
@@ -68,14 +68,14 @@ export const OPEN_GROUPS: readonly ThreadGroup[] = ['read', 'needs'];
 /**
  * Whether a card with this word starts folded where it is drawn (`held`: his press holds it in its list's
  * stay; `status`: what its head says, given with threads_keys_below on, alone decides: to read or to decide it is
- * open, else it has nothing for him and is one line, whatever group it is in). By its group, a Working card read
- * "Need you to read" and was one line (seen 2026-12-24 on a card in the middle of the list). Since 2026-12-23
- * a card with unread content must stay open until his Acknowledge folds it. Pure but for the switch.
+ * open, else it has nothing for him and is one line, whatever group it is in). By its group alone, a Working card
+ * could say "Need you to read" and still be one line.
+ * A card with unread content must stay open until his Acknowledge folds it. Pure but for the switch.
  */
 export function cardStartsFolded(b: ThreadBadge, place: FoldPlace = {}, held = false, status?: HeadStatus | null): boolean {
   if (place.approval || (place.stay && held)) return false;
   // One rule with what its head says: what needs him is open, whatever group its work puts it in, and whether the server
-  // served the thread's status or the page read it from its Requests (2026-12-26: "Needs you" on sixteen cards of one line).
+  // served the thread's status or the page read it from its Requests (a card of one line must never say "Needs you").
   if (status) return !needsHimBy(status);
   if (place.triage) return false;
   if ((holdingAckRead() || ackEveryCard()) && OPEN_GROUPS.includes(b.group)) return false;
@@ -105,8 +105,8 @@ const hisWaits = (t: object, m: { via?: string }): boolean =>
   m.via !== 'letter' && waitsForAnswer(t as unknown as HeldRead[0], m as unknown as HeldRead[1]);
 
 /**
- * Whether a card's answer is on its way (threads_card_stream; 2026-12-11, the user's rule: a card open
- * in his list when the writing starts stays open in place), on a card not closed: its session writes
+ * Whether a card's answer is on its way (threads_card_stream: a card open
+ * in the list when the writing starts stays open in place, so nothing moves while it is read), on a card not closed: its session writes
  * its words now (`live`: the card's live words, held ones included, card-stream.ts useLiveFor /
  * useLiveForKey, the list's groups), or the session runs a turn (`running`) while a message of his on the card
  * waits for its answer: filed before the first words come, it turns the stored card Working. His
@@ -140,7 +140,7 @@ export interface NodeChangeOf {
  * time), its state, its close, merge or move. His own writes (his Acknowledge's read marks, his close,
  * a snooze or Watching) leave it as it is: what a card keeps past its turn so nothing moves at the
  * swap (thread-fold.tsx useKeptRoom, turn-groups.ts) goes with the node's next change, never with his
- * press on the card (2026-12-12 review, the rule that nothing moves under a press of his). Pure.
+ * press on the card (nothing moves under a press of his). Pure.
  */
 export function nodeChangeOf(t: NodeChangeOf): string {
   const closed = t.closed && t.closed.by !== 'human' ? t.closed.at : '';
@@ -165,8 +165,8 @@ const WAITED = 'w\u0000';
  * nodeChangeOf, flagged while a message of his on it still waits for its answer. The turn's swap can
  * come in two writes, its lines (state, latest) first and the answer under his message on a later
  * Threads read (core/org/thread-answer-write.ts), so a page that reads between them sees the turn end
- * before that answer is stored (2026-12-18: the decision card he typed in left its group before his
- * next input, in one run of two). Pure.
+ * before that answer is stored (without the flag, a decision card he typed in could leave its group before his
+ * next input, depending on when the page reads). Pure.
  */
 export function keptMarkOf(t: NodeChangeOf): string {
   return (t.messages.some((m) => hisWaits(t, m)) ? WAITED : '') + nodeChangeOf(t);

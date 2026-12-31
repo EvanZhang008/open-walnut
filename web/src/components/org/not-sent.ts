@@ -1,8 +1,8 @@
 /**
- * Words of his a thread card could not send (threads_light_card; the page the user picked, 2026-12-27): said on their field, and
- * counted by the bar over the list ("1 not sent"), until he sends them or drops them. The words themselves are the field's draft
- * (a send that did not go puts them back there); that they did not go is kept beside it, so a reload says it too (2026-12-28: it was
- * gone while the words stood there as if never sent). One record per draft: `<draft>:failed`.
+ * Words of the user a thread card could not send (threads_light_card): said on their field, and counted by the bar over the list
+ * ("1 not sent"), until the user sends them or drops them. The words themselves are the field's draft (a send that did not go puts
+ * them back there); that they did not go is kept beside it, so a reload says it too: without it the words would stand there as if
+ * never sent. One record per draft: `<draft>:failed`.
  */
 import { useSyncExternalStore } from 'react';
 import { clearDraft, draftHolds, draftKey, draftKeysWith, onDraftKeys, readDraftJson, writeDraftJson } from '@/utils/drafts';
@@ -15,7 +15,7 @@ const FIELDS = [draftKey('thread-follow', ''), draftKey('ask-reply', '')];
 
 export interface NotSent { draft: string; thread: string; why: string }
 
-/** The record of `draft`, whatever its field holds at this moment: his words come back to it just after. */
+/** The record of `draft`, whatever its field holds at this moment: the user's words come back to it just after. */
 function recordOf(draft: string): NotSent | null {
   const v = readDraftJson<Partial<NotSent> | null>(beside(draft));
   return v && typeof v.thread === 'string' && typeof v.why === 'string' ? { draft, thread: v.thread, why: v.why } : null;
@@ -25,9 +25,9 @@ export function sayNotSent(draft: string, thread: string, why: string): boolean 
   writeDraftJson(beside(draft), { thread, why });
   return !!recordOf(draft);
 }
-/** They are on their way again, or he dropped them. */
+/** They are on their way again, or the user dropped them. */
 export const forgetNotSent = (draft: string): void => { if (recordOf(draft)) clearDraft(beside(draft)); };
-/** His words go to another field: that they did not go, with them. */
+/** The user's words go to another field: that they did not go, with them. */
 export function moveNotSent(from: string, to: string): void {
   const was = recordOf(from);
   forgetNotSent(to);

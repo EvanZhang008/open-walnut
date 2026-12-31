@@ -1,18 +1,16 @@
 /**
- * Every answer the thread keeps under a message of his stands on its card (experiment threads_request_response;
- * 2026-12-23, the user of words he could not find: "why did you cut it"). A message has one place for its first answer,
- * and that is what its box draws; what else the node answered it is stored beside it, under the same message, and
- * stood nowhere (2026-12-24, QA on his threads: 21 messages in shared boxes, 141 alone). Each such answer is put on the
- * message's box with its own time (`more`), in the order they were said; words another box draws and words an answer there
- * already holds are not said again; a later copy that holds an earlier one whole stands for both.
+ * Every answer the thread keeps under a message of the user stands on its card (experiment threads_request_response), so
+ * no words written to the user are lost from view. A message has one place for its first answer, and that is what its box
+ * draws; what else the node answered it is stored beside it, under the same message, and the box alone does not draw it.
+ * Each such answer is put on the message's box with its own time (`more`), in the order they were said; words another box
+ * draws and words an answer there already holds are not said again; a later copy that holds an earlier one whole stands for both.
  *
- * Every word written to him is here, whatever the agent called it: what it is called decides the card's status and whether
- * it asks for an Acknowledge, never whether it is shown. Marked "on it" or "update" it was left out, and a 450-character
- * answer to his question went off the page once the next one came (2026-12-24, the user: "why 2 request and then 1
- * response"; 218 such on his open threads). What tells an answer from news is where its words came from, never its label:
- * a turn's own reply to him (`from: answer`) always stands. News on the way (a line the node wrote on the card while at
- * work, an answer it said was wrong) stands too; once he acknowledged it, it is a note (`note`), and a long run of
- * those takes one row (request-updates.tsx).
+ * Every word written to the user is here, whatever the agent called it: what it is called decides the card's status and
+ * whether it asks for an Acknowledge, never whether it is shown. Leaving out what is marked "on it" or "update" would take
+ * a full answer off the page once the next one comes, and leave a request with no response. What tells an answer from news
+ * is where its words came from, never its label: a turn's own reply to the user (`from: answer`) always stands. News on the
+ * way (a line the node wrote on the card while at work, an answer it said was wrong) stands too; once acknowledged, it is
+ * a note (`note`), and a long run of those takes one row (request-updates.tsx).
  * For the drawing alone: nothing is marked read and no Acknowledge changes. Pure.
  */
 import type { ViewMessage } from '@open-walnut/thread-view';
@@ -50,8 +48,8 @@ const postUnread = (t: OrgThread): boolean => !!(t.opener as { replies?: ThreadR
 const postAsks = (t: OrgThread, said = ''): boolean => { const of = (t as { status5?: { messages?: Record<string, string> } }).status5?.messages?.[(t.opener as { id?: string } | undefined)?.id ?? '']; return of === undefined ? postUnread(t) && !within(said, t.opener!.text) : of === 'read'; };
 /**
  * `boxes` with a box for the thread's first post where none is drawn, its words being the card's title, and what was said under it
- * would go on a box of another message: it is its Request's (2026-12-29: a Board choice's end stood in the Request after it). The decision's box
- * is another message too: drawn with its question alone, what it held of the first post went with it, an update he had not read among it (2026-12-29). Pure.
+ * would go on a box of another message: it is its Request's (a Board choice's end must not stand in the Request after it). The decision's box
+ * is another message too: it is drawn with its question alone, so what it holds of the first post, unread updates among it, needs a box of its own. Pure.
  */
 export function withPost<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
   const kept = keptOnPost(t), on = kept.length ? openerBoxOf(boxes) : undefined;
@@ -66,7 +64,7 @@ export const lessEmptyPost = <B extends CardBoxes<OrgThreadMessage>>(boxes: B): 
 
 /**
  * An answer that was corrected, and then said again in the same words, is of the time it was said again: with its first time the
- * words it took back stood after it, as if they were the newer ones (2026-12-27: "hot", then "cold" and "hot" a turn later). Pure.
+ * words it took back would stand after it, as if they were the newer ones ("hot", then "cold" and "hot" a turn later). Pure.
  */
 function saidAgain(b: Box, byId: ReadonlyMap<string, Msg>): Box {
   if (b.live || !b.text?.trim()) return b;
@@ -89,18 +87,18 @@ export function withMoreAnswers(given: CardBoxes<OrgThreadMessage>, t: OrgThread
   const said: Array<{ b: Box; text: string; words: string; at: string }> = [], byWords = new Map<string, typeof said>();
   const nowSaid = (b: Box, text: string, at: string): void => { const d = { b, text, words: flat(ownPart(text)), at }, had = byWords.get(d.words); said.push(d); if (had) had.push(d); else byWords.set(d.words, [d]); };
   for (const b of all) if (b.text?.trim()) nowSaid(b, b.text, b.at);
-  // A reply stands under the message it is stored under (2026-12-26: 25 he had not read were drawn in another Request, for
-  // that one had the same short words from hours before, or words with these in them). So what another message of his was told
+  // A reply stands under the message it is stored under, even when another Request has the same short words from an earlier
+  // time, or words with these in them: else an unread reply is drawn in the wrong Request. So what another message was told
   // says it only as the same reply filed twice, or from the place an answer had before replies, at that moment.
-  // The first post, the card's update and a question put to him are messages of their own the same way: the same words of another moment
+  // The first post, the card's update and a question put to the user are messages of their own the same way: the same words of another moment
   // are not this reply, nor is an older note at the end of an update of that moment, nor a first post that says more: its key does not read this
-  // (2026-12-26: one he had not read, under his eighth message, was drawn nowhere but in the first post).
+  // (else an unread reply under a later message is drawn nowhere but in the first post).
   const another = (d: (typeof said)[number], b: Box, r: ThreadReply, k: string): boolean => d.b !== b
     && (!d.b.messages.length ? (!!d.at && !sameEnd(d.at, r.at) && !(d.b.kind === 'update' && r === summary && d.words === k)) || (d.b.kind === 'opener' && r.kind !== 'ask' && d.words !== k) || (d.b.kind === 'update' && !within(ownPart(d.text), ownPart(r.text) || r.ask?.trim() || '')) : !sameEnd(d.at, r.at) || d.b.messages.some((m) => byId.get(m.id)?.replies?.some((y) => flat(ownPart(y.text)) === d.words && (d.words !== k || twoTurns(y, r)))));
   const stands = (b: Box, r: ThreadReply, text: string): boolean => {
     const k = flat(text), here = (d: (typeof said)[number]): boolean => !another(d, b, r, k);
     // The very words first: the look inside longer ones is the slow part.
-    // What was said to the same message before it is not it, though it says these words with more (2026-12-26: an unread "Done." after "The path is dug. Done." on the way).
+    // What was said to the same message before it is not it, though it says these words with more (an unread "Done." after "The beds are watered. Done." on the way).
     const before = (d: (typeof said)[number]): boolean => d.b === b && !!d.at && d.at < r.at && !sameEnd(d.at, r.at);
     return !!byWords.get(k)?.some(here) || said.some((d) => d.words !== k && here(d) && !before(d) && within(d.text, text));
   };
@@ -139,7 +137,7 @@ export function withMoreAnswers(given: CardBoxes<OrgThreadMessage>, t: OrgThread
     const { note } = splitEarlier(r.text);
     const left = !note || said(note) ? [] : notesIn(r.text).filter((n) => !said(n));
     const own = left.length > 0 && flat(head) !== flat(ownPart(b.text ?? '')) && drawn.some((d) => within(d, head)) ? '' : head;
-    // The card's own last word is this very message: its older words stand with it there (request-older-words.ts), never as a second one to read (2026-12-29).
+    // The card's own last word is this very message: its older words stand with it there (request-older-words.ts), never as a second one to read.
     if (!own && isLastWord(r, flat(head))) return '';
     return [own, ...left.map((n) => `${earlierHeadFor(head, n)} ${n}`)].filter(Boolean).join('\n\n');
   };

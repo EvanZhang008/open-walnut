@@ -1,7 +1,7 @@
 /**
- * One answer to several of his messages is shown once and read once (experiment threads_request_response;
- * 2026-12-24, the user: "find any duplicate"). An answer belongs to one Request ("which request it answers is what
- * matters"), but the thread of an older server filed it under each message a turn had left open, so the same words stood
+ * One answer to several of the user's messages is shown once and read once (experiment threads_request_response), so no
+ * reply is drawn as a duplicate. An answer belongs to one Request, the one it answers,
+ * but the thread of an older server filed it under each message a turn had left open, so the same words would stand
  * twice, each with its own Acknowledge. The one asked last has it, whatever is read (so no press moves the words to
  * another card), and its Acknowledge reads it in every place it is filed; the others show what else they were answered,
  * and name nothing. Pure.
@@ -28,7 +28,7 @@ type Box = CardBox<OrgThreadMessage>;
 /**
  * The boxes that say one answer, together. The same words at one turn's end (one-reply.ts) with no message of his sent in between are one answer: one reply
  * filed under two of his messages is dated a second or two apart when one is the chat's copy and the other the card's
- * (2026-12-24, QA on his threads: three drew it twice). The same words later, or after he wrote again, are a second answer.
+ * (compared by exact time, it would be drawn twice). The same words later, or after the user wrote again, are a second answer.
  */
 function saidOnce(all: readonly Box[], t?: OrgThread): Box[][] {
   const his = all.flatMap((b) => b.messages.map((m) => m.at));
@@ -49,7 +49,7 @@ function saidOnce(all: readonly Box[], t?: OrgThread): Box[][] {
       if (one) g!.push(b); else groups.push([b]);
     }
     // Words stored under one message as said at work, and at that moment or later under another as its answer, are that answer. One
-    // that came before them is another message's: it stays there (2026-12-26: his next message took it, and its own stood empty).
+    // that came before them is another message's: it stays there (else the next message takes it, and its own stands empty).
     const work = (g: Box[]): boolean => g.every((b) => b.filed === 'work'), answers = groups.filter((g) => !work(g)), apart: Box[][] = [];
     for (const g of groups.filter(work)) (answers.find((a) => a.some((b) => b.at >= g[0]!.at || sameEnd(b.at, g[0]!.at))) ?? (apart.push([]), apart[apart.length - 1]!)).push(...g);
     return [...answers, ...apart];
@@ -94,7 +94,7 @@ export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t
 /**
  * A card's boxes as its Requests draw them: each reply where the thread keeps it (request-stored-words.ts), each of his messages with the answer of its own, each update in the question it answers, each read question with the
  * answer the thread keeps under it, what else it keeps under them, then each answer whole in one place, and what the card asks him to read in view. A read question the node only said "on it" to shows that. His short word on an answer goes last, into the box it is about. In this order: an answer put in after
- * the look for twins stood there a second time, beside the update that said it (2026-12-24, QA on his threads).
+ * the look for twins would stand there a second time, beside the update that said it.
  * Words that name none of his messages are on none of them: each is a box of its own (request-unnamed.ts). Last, the older words a reply carries that none of these drew (request-older-words.ts), and where on the card the answer of each message that has none under it stands (request-answered-at.ts).
  */
 export function requestBoxes(drawn: CardBoxes<OrgThreadMessage>, t: OrgThread, conv: ThreadConversations | null = null): CardBoxes<OrgThreadMessage> {
@@ -117,9 +117,9 @@ function unansweredIn(t: OrgThread): (b: Box) => boolean {
 
 /**
  * His words with nothing under them wait or not by that list, in every view, never by the box
- * the card had them in: one box over two questions of his, cut where the next is another Request, told the first it waits for
- * nothing the moment the second was answered (2026-12-26: its "No reply yet" went, and nobody had answered it). Words that say
- * they answer none of his (ThreadReply.noAnswer), and any said after a question that list says waits ("Still at it" took its "No reply yet" away), stand beside such a question, with their own key, and never for its answer. Pure.
+ * the card had them in: one box over two questions of his, cut where the next is another Request, would tell the first it waits for
+ * nothing the moment the second is answered (its "No reply yet" would go with no answer given). Words that say
+ * they answer none of his (ThreadReply.noAnswer), and any said after a question that list says waits (a progress note must not take its "No reply yet" away), stand beside such a question, with their own key, and never for its answer. Pure.
  */
 export function waitingAsServed(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
   const owed = unansweredIn(t), off = (b: Box): boolean => b.waits === false && owed(b);

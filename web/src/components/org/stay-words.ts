@@ -31,7 +31,7 @@ export const FOLDED_WORD = 'Folded';
 export const UNDO_WORD = 'Undo';
 /** Where the Undo would be, on a greyed card or box whose press no Undo takes back (ack-stay-place.ts pressFinal): his choice, his Follow up, his answer to an approval. */
 export const NO_UNDO_WORDS = "Can't be undone";
-/** It says what it hides (2026-12-28, the user: "can we change it to hide all acknowledged"; before, "Clear all" beside "Chose Saturday" read as taking his choice back). The key after Undo on every greyed card or box (threads_ack_clear): every greyed card and box of the list leaves now. */
+/** The label names what it hides, since a bare "Clear all" beside "Chose <label>" can read as taking the choice back. The key after Undo on every greyed card or box (threads_ack_clear): every greyed card and box of the list leaves now. */
 /** Its two parts: in a narrow card only the first is seen (thread-ack-stay.css .thread-ack-stay-more), its name still says both. */
 export const CLEAR_ALL_PARTS = ['Hide all', ' acknowledged'] as const;
 export const CLEAR_ALL_WORD = CLEAR_ALL_PARTS.join('');

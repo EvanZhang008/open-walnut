@@ -1,8 +1,9 @@
 /**
  * Open one thread where it is kept, scrolled to and marked (thread-focus.ts): in its task's Threads view
  * beside its chat, Main's and a lead's too. Only from the Org page itself does theirs open on their node
- * there (2026-12-23, the user's walk: a card's Show all took his Home and its columns away for the Org
- * page). One way for every link to a thread: a chat message's thread line (sessions/reply-thread-line.tsx).
+ * there: from any other page, a link such as a card's Show all must not replace that page and its columns
+ * with the Org page. One way for every link to a thread: a chat message's thread line
+ * (sessions/reply-thread-line.tsx).
  */
 import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { keepsThreads } from '@open-walnut/keeps-threads';

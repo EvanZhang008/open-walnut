@@ -1,23 +1,22 @@
 /**
  * The second wall of a Threads list that never jumps (experiment threads_feed_stable): which order a
- * list is drawn in. What he sees is his anchor (2026-12-23, the user: "the thread in my page, you
- * may not move its place ... if you want to add a new one, show a dot and let the user click it; if
- * it is not in my view, fine, you can show it"), so within one visit:
+ * list is drawn in. The cards in view are the reader's anchor, so a visible card must not move and a
+ * new one must not push it away. Within one visit:
  *
- *  - a card drawn in this visit keeps the place it was drawn at, new content or not, wherever he
- *    is: at the very top too, after he typed, and when he comes back to the window (2026-12-23: a
- *    card above the view whose reply was rewritten went to the top of its section and what he read
- *    moved 4 px; at the very top a new card pushed away the card he was talking to, and the card he
- *    had just written in went over the card above it when its answer was written, 261 px);
+ *  - a card drawn in this visit keeps the place it was drawn at, new content or not, wherever the
+ *    user is: at the very top too, after typing, and on return to the window. Without this, a
+ *    rewritten reply above the view sends its card to the top of the section and shifts the text
+ *    being read, a new card at the very top pushes away the card in use, and a card just written in
+ *    jumps over the one above it when its answer arrives;
  *  - a card entering a section is placed after the last kept card the order puts before it, first
  *    when none is, and is held there by the feed's rules (useFeedHold.ts R1 to R4): behind a dot
- *    when it would land among the cards he sees, drawn at once when its place is out of his view.
- *  - a card his Undo of a Clear all puts back (`back`) stands where it stood, after the card that was before it
- *    (2026-12-28: it came in by the true order, at place 5, where he had seen it at place 2);
- *  - a card he is in (`inside`) stays in the section it was drawn in as well: a decision a task takes back to work on, or a
- *    Working card it answers, would go to another group from under his eyes. It goes at the next read after he left it.
- *    One closed or put aside goes at once (a task's own such write is held by gone-stay.ts), so does one he sent on himself (sent-on.ts), and
- *    one a stay held there and lets go (his Clear all).
+ *    when it would land among the visible cards, drawn at once when its place is out of view.
+ *  - a card that Undo of a Clear all puts back (`back`) stands where it stood, after the card that was before it:
+ *    the true order could put it at a different place from the one it was cleared from;
+ *  - a card the user is in (`inside`) stays in the section it was drawn in as well: a decision a task takes back to work on, or a
+ *    Working card it answers, would otherwise go to another group while being read. It goes at the next read after the user leaves it.
+ *    One closed or put aside goes at once (a task's own such write is held by gone-stay.ts), so does one the user sent on (sent-on.ts), and
+ *    one a stay held there and lets go (Clear all).
  * The list's true order (newest change first, core/org/thread-view.ts orderedForHim) is what a new
  * visit draws: the list mounted again (the view opened again, another task, a reload).
  */
@@ -45,7 +44,7 @@ export function keptOrder<T extends { id: string }>(list: readonly T[], drawn: r
 }
 
 /**
- * `lists` with each card he is in (`inside`) in the section this visit drew it in, as the last of it (keptOrder
+ * `lists` with each card the user is in (`inside`) in the section this visit drew it in, as the last of it (keptOrder
  * gives it its drawn place); `lists` itself when each is there already. `inside` measures the page, so it is
  * asked only once a drawn card is in another section than before. Pure but for that.
  */
@@ -79,8 +78,8 @@ const NONE_DRAWN: ReadonlyMap<string, readonly string[]> = new Map();
 
 /**
  * Each section of `lists` in the order it is drawn in now (keptOrder), with `on`; `lists` as they
- * are with it off. `view`: which order he looks at; in another one (or the same one made again) nothing is kept from the last. The order drawn is read at each commit, so a card that left a section and comes
- * back enters it again. `inside`: of the cards that changed their section, those he is in now (useThreadsHold.ts).
+ * are with it off. `view`: which order the user looks at; in another one (or the same one made again) nothing is kept from the last. The order drawn is read at each commit, so a card that left a section and comes
+ * back enters it again. `inside`: of the cards that changed their section, those the user is in now (useThreadsHold.ts).
  */
 export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T extends { id: string }>(on: boolean, lists: L, inside: (moved: readonly T[]) => ReadonlySet<string>, view = '', back?: (id: string) => boolean): L {
   const left = useRef<{ view: string; of: ReadonlyMap<string, LeftFrom> }>({ view, of: new Map() });
@@ -98,7 +97,7 @@ export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T
     return same ? lists : (out as L);
   }, [on, lists, inside, view, back]);
   useLayoutEffect(() => {
-    // Where each card that leaves a section stood, for as long as he looks at this order.
+    // Where each card that leaves a section stood, for as long as the user looks at this order.
     if (on && back) {
       const was = last.current.view === view ? last.current.drawn : NONE_DRAWN, of = new Map(left.current.view === view ? left.current.of : []);
       for (const [key, ids] of was) {
@@ -113,8 +112,8 @@ export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T
 }
 
 /**
- * A card as it was when it came into the section it is drawn in: what his own act since then is read against (sent-on.ts).
- * `stayed`: a stay held it there (greyed: ack-stay.ts). When that stay lets it go, by his Clear all or its clock, it goes:
+ * A card as it was when it came into the section it is drawn in: what the user's own act since then is read against (sent-on.ts).
+ * `stayed`: a stay held it there (greyed: ack-stay.ts). When that stay lets it go, by Clear all or its clock, it goes:
  * nothing holds it a second time.
  */
 export interface Entered<T> { key: string; row: T; stayed: boolean }

@@ -1,6 +1,6 @@
 /**
- * What he has in front of him stays as it is drawn (threads_keys_below; 2026-12-23, the user: "this page must be
- * static ... why must it collapse?", "just gray out"). One rule for a card and for each message of it: it starts
+ * What the user has in front of him stays as it is drawn (threads_keys_below): what is handled turns grey in place and does
+ * not collapse, so the page does not move while he reads. One rule for a card and for each message of it: it starts
  * as one line, or behind Load earlier, only when it had nothing for him as the page first drew the card. Whatever
  * is done or read later (his press, his Reply, a read in the chat, the agent), what was drawn whole stays
  * whole, and a message that joins is drawn whole. It folds by his own fold, his Clear all, or the next time the page draws the card anew.
@@ -8,12 +8,12 @@
  * One rule says whether a thing he is done with stands open, and all it asks is kept here, on the drawing (`FirstDrawn`): it is a
  * line, unless he was done with it while this drawing stood in front of him, or opened it in it (`turns`: by itself, or by Expand all).
  * The drawing ends (drawAnew) as the card leaves his sight, as he comes back from elsewhere, and at his Clear all, and all of that
- * ends with it, so nothing is left to stand open (2026-12-28, the user: "grey already, why does it not hide? I press Clear all, it does
- * not clear"; each reason was kept in a place of its own, and each of these ends knew some of them). Words he did not send keep their own box open.
+ * ends with it, so nothing grey is left to stand open after a Clear all (reasons kept in places of their own would each need
+ * every one of these ends to know them). Words he did not send keep their own box open.
  *
  * Kept by thread in its list (`drawingOf`), as long as one card of it is there: a card that moves to another group is drawn anew
- * there in the same commit, and keeps this. The same thread in another list (its card in a chat, a pane he opens) is another drawing: until
- * 2026-12-29 the list he entered went on with what stood open in the chat, grey and whole.
+ * there in the same commit, and keeps this. The same thread in another list (its card in a chat, a pane he opens) is another drawing:
+ * else the list he enters would go on with what stood open in the chat, grey and whole.
  */
 import { useEffect } from 'react';
 import { clearedAt, releasedAt, releasedBoxAt } from './ack-stay-release';
@@ -118,7 +118,7 @@ export function keepAtClear(ids: Iterable<string>, more: boolean): void {
   const these = new Set(ids);
   for (const [id, d] of drawn) if (these.has(threadOf(id)) && !(more && atClear.has(id))) atClear.set(id, { open: d.open, first: d.first, folds: d.folds, foldsOf: d.foldsOf, shown: d.shown });
 }
-/** Its Undo, for the cards it brings back: each is drawn as it was, what was whole whole and what was a line a line (2026-12-26: a Request he had acknowledged came back as its line). */
+/** Its Undo, for the cards it brings back: each is drawn as it was, what was whole whole and what was a line a line (an acknowledged Request that stood whole does not come back as its line). */
 export function drawnAtClear(ids: Iterable<string>): void {
   const these = new Set(ids), back = [...atClear].filter(([id]) => these.has(threadOf(id)));
   for (const [id, was] of back) { if (was.first) was.first.held.again = true; Object.assign(of(id), was); }
@@ -143,8 +143,8 @@ export const HANDLED = 'handled';
 /**
  * Which line each Request of card `id` stands behind, by its key; none: it stands by itself. `runs` in their order, `rests`
  * one he is done with, `isOpen` whether a line is open now, `reads` whether he opened that Request by itself. Two or more side by side are one line.
- * They are put together as the card is drawn anew and stay so while he looks (2026-12-25: worked out on every draw, a Reply
- * he typed in and a Request he read folded away under him): an open line keeps every one of them, whatever comes in it; a
+ * They are put together as the card is drawn anew and stay so while he looks (worked out on every draw, a Reply
+ * being typed in or a Request being read would fold away under him): an open line keeps every one of them, whatever comes in it; a
  * shut one lets go of what is for him again, and what stands on each side of it is a line of its own.
  * `one`: they are all behind the one line at the card's foot (HANDLED, the lighter card), however few and wherever they stood; one he
  * opened there stays there.
@@ -186,8 +186,8 @@ const runBox = (b: Placed): string => (b.kind === 'decision' ? `${b.key}\n${b.at
 /**
  * What each box of card `id` was as first drawn: `isQuiet` one with nothing for him, `past` the keys behind Load earlier
  * by the rule now (read once the boxes have their Requests), `runOf` the Request a box belongs to. A box that joins later
- * goes into its Request at once: one Request is one card, before a reload and after it (2026-12-26: the answer to what he asked
- * in Request 3 stood in a second "Request 3" under Request 5, with one key too many). What he sent from a Request here is in
+ * goes into its Request at once: one Request is one card, before a reload and after it (else a late answer
+ * would stand in a second card of the same Request, below later ones, with one key too many). What he sent from a Request here is in
  * that one (sent-in-place.ts `run`): his own press put it there. One drawn already whose Request the agent says later stays
  * where it stands, and goes into it the next time the card is drawn anew.
  */

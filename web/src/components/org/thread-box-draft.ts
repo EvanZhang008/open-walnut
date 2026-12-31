@@ -1,9 +1,9 @@
 /**
- * Where a thread card's reply words wait until sent: ONE key per card (2026-12-20, the task owner: the
- * one field is the card's, never a box's), whatever boxes it holds, so his words never split over two keys when
+ * Where a thread card's reply words wait until sent: ONE key per card (the one field is the card's,
+ * never a box's), whatever boxes it holds, so the user's words never split over two keys when
  * a newer box comes. A decision has its own field, in its own box, under a key that names its question (decisionDraftKey, or
- * its ask's, letter's or Board choice's): the same one on every surface, and never another question's (2026-12-26: words for
- * one question went out as the answer to the next). Words of a question the thread asks no more stay under their key, and
+ * its ask's, letter's or Board choice's): the same one on every surface, and never another question's (else words for
+ * one question could go out as the answer to the next). Words of a question the thread asks no more stay under their key, and
  * goneWords finds them: they are drawn with that said, and go as a reply (thread-box-reply.tsx WordsAtEnd).
  *
  * Earlier versions kept a box's own field per box (boxDraftKey), and a decision's words under the card's key. Words he left
@@ -34,7 +34,7 @@ export const typedInCard = (t: DraftCard, boxKeys: readonly string[] = []): bool
 
 /**
  * The Reply of one answer in the box `key`: by the message it answers and the answer's own id, which the box's Reply finds as words on
- * that message (draftIn). One with no id goes by its time, as every answer did till 2026-12-28: two of one moment had one Reply between them.
+ * that message (draftIn). One with no id goes by its time, as in earlier versions: two of one moment then have one Reply between them.
  */
 export const answerDraftKey = (threadId: string, { key, at }: AnswerPiece, reply: AnswerId): string => boxReplyDraftKey(threadId, `${messageIn(key)}:${reply?.id ?? at}`);
 type AnswerPiece = { key: string; at: string }; type AnswerId = { id: string } | undefined;
@@ -81,7 +81,7 @@ export const chatCardDraftKey = (threadId: string, rowAt: string): string => dra
  * that one holds none: the first that holds words, written there through the draft door and gone from where it was, so
  * they show once. The others stay where they are (never two drafts joined into one text he did not write). Words of a send
  * still on its way are no draft (shownDraft). Idempotent. A box's words were a follow-up of that box, never a decision's
- * answer, so with them goes that they are a reply (cardTargetKey; review r3 finding 3).
+ * answer, so with them goes that they are a reply (cardTargetKey).
  */
 export function gatherCardDraft(threadId: string, boxKeys: readonly string[]): void {
   const into = cardDraftKey(threadId);
@@ -152,7 +152,7 @@ function wroteAll(): Wrote[] {
 }
 
 /**
- * THE ONE RULE of where words he has not sent are drawn (2026-12-25): they belong to what he was writing on, and
+ * THE ONE RULE of where words the user has not sent are drawn: they belong to what he was writing on, and
  * stay under the key they were begun with; the card that holds it now draws them. So a merge moves no words, his
  * Undo of it gives none back, and a window with his caret in them loses none. This is the message of `t` the
  * draft belongs to, or null when none is: the message he replied to, wherever it is now; for words on a whole

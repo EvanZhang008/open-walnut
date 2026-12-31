@@ -1,15 +1,14 @@
 /**
- * A thread card with the keys of each conversation at its very bottom (experiment threads_keys_below;
- * 2026-12-22, the design he picked on the live page). The look is thread-keys-below.css; here is what the
- * card's components ask:
+ * A thread card with the keys of each conversation at its very bottom (experiment threads_keys_below).
+ * The look is thread-keys-below.css; here is what the card's components ask:
  *
  * - keysBelow: the switch. A box says its status in its foot, beside its keys, and names who speaks; its
  *   card (KEYS_BELOW_CARD) is a column with its name pinned at the top and its reply field, then
  *   "Acknowledge n replies", at the bottom.
  * - useKeysFoot: the card's own last rows as tall as they are now (a line under the field, a second line
  *   typed), which a message's pinned row stands on: --keys-foot; its keys alone, which the field stands on
- *   where they are under it, and as tall as which the row stays while his press greys the card: --keys-row; and their width, which it leaves them beside it: --keys-width; what they
- *   had as his press greyed the card, which the greyed label fits in: --keys-held (thread-keys-below.css);
+ *   where they are under it, and as tall as which the row stays while a press greys the card: --keys-row; and their width, which it leaves them beside it: --keys-width; what they
+ *   had as a press greyed the card, which the greyed label fits in: --keys-held (thread-keys-below.css);
  *   and what of the card is over them before they are pinned: --pin-room.
  */
 import { createContext, useContext, useEffect, type RefObject } from 'react';
@@ -37,13 +36,13 @@ const GROUND = ':scope > .org-thread-boxes-ground, :scope.is-popped > .ask-card 
 const HEAD = ':scope > .org-thread-head, :scope > .ask-card > .ask-card-question';
 /** The card's own words in sight, at least, over its pinned row (px). */
 const WORDS_OVER = 140;
-/** A press of his holds the card where it stands: it is greyed, or live again past a decision he answered on it (thread-decided.ts). */
+/** The user's press holds the card where it stands: it is greyed, or live again past a decision answered on it (thread-decided.ts). */
 const HELD = '[data-ack-stay], :has(.org-thread-box[data-kind="decided"])';
-/** Greyed by his own press: what stands in the place of its keys has their width, whatever it says. What another's write did may take more (its words are a sentence). */
+/** Greyed by the user's own press: what stands in the place of its keys has their width, whatever it says. What another's write did may take more (its words are a sentence). */
 const GREYED = '[data-ack-stay]:not([data-ack-gone])';
 /** The width each card's keys had, by thread: drawn anew greyed (the Undo of Clear all), it has no keys to read it from. */
 const keysHeld = new Map<string, number>();
-/** And how tall their row was: a card drawn anew greyed (Undo of Clear all) has no keys to read it off (2026-12-27: 4 px shorter). */
+/** And how tall their row was: a card drawn anew greyed (Undo of Clear all) has no keys to read it off, and would be drawn shorter. */
 const rowHeld = new Map<string, number>();
 const footOf = (card: HTMLElement): HTMLElement[] => Array.from(card.querySelectorAll<HTMLElement>(FOOT));
 
@@ -55,8 +54,8 @@ export function pinEnd(el: HTMLElement | null | undefined): number {
 
 /**
  * How far down a Request's name pinned under its card's own reaches; one that does not stay: 0. Read off the card's name as it stands
- * now: `--thread-head`, which pins it, is told a frame later (request-folds.tsx). Read off that, a fit that made the card's name shorter
- * gave the next look more room, that look dropped the fit, and the options went 56 px up and down without end (2026-12-30).
+ * now: `--thread-head`, which pins it, is told a frame later (request-folds.tsx). Read off that, a fit that makes the card's name shorter
+ * gives the next look more room, that look drops the fit, and the options go up and down without end.
  */
 export function nameEnd(card: HTMLElement, name: HTMLElement): number {
   if (getComputedStyle(name).position !== 'sticky') return 0;
@@ -95,8 +94,8 @@ const keepRoom = frameLater(() => {
     const over = card.querySelector<HTMLElement>(GROUND)?.offsetHeight ?? 0;
     const head = card.querySelector<HTMLElement>(HEAD)?.offsetHeight ?? 0;
     const said = (name: string) => Number.parseFloat(card.style.getPropertyValue(name)) || 0;
-    // Greyed, the field keeps its width whatever stands in the place of the keys: the label took the rest from it (2026-12-26: 187 px,
-    // and with the hidden words of a closed thread beside it, all). Else a key that goes while his press holds the card gives its room to nothing under his eyes.
+    // Greyed, the field keeps its width whatever stands in the place of the keys: the label would take the rest from it (all of it,
+    // with the hidden words of a closed thread beside it). Else a key that goes while a press holds the card gives its room to nothing in sight.
     const id = card.dataset.threadId ?? '', greyed = card.matches(GREYED);
     const held = greyed ? said('--keys-held') || keysHeld.get(id) || 0 : beside;
     const wide = greyed && held ? held : Math.max(beside, card.matches(HELD) ? said('--keys-width') : 0);
@@ -114,7 +113,7 @@ const keepRoom = frameLater(() => {
 const FIELD = ':scope > .org-thread-follow .org-answer-words, :scope > .org-answer-words';
 /**
  * How wide the card's keys are beside its field; 0 with none beside it. A row with no field yet, or under it on a narrow card, is
- * as wide as the card: read as the keys' width and kept by his press, it left the field nothing. The card of a task below has its
+ * as wide as the card: read as the keys' width and kept by a press, it would leave the field nothing. The card of a task below has its
  * field in that row, so there it is what the field leaves of it.
  */
 function besideField(on: HTMLElement | undefined, parts: readonly HTMLElement[]): number {

@@ -1,9 +1,9 @@
 /**
  * Whether a card that enters a list of threads ABOVE what he sees is simply drawn there, in view.
  *
- * OFF since 2026-12-23 (DRAWN_IN_VIEW below): every view holds what he sees and shows a dot. The
- * text under this line says what the rule was while it was on; the one place stays so that every
- * view keeps asking it here and none writes its own.
+ * OFF (DRAWN_IN_VIEW below): every view holds what the reader sees and shows a dot. The text under
+ * this line says what the rule is when it is on; the one place stays so that every view keeps
+ * asking it here and none writes its own.
  *
  * THE rule, one for every view that lists the same threads newest first (the Threads list: its feed,
  * useFeedHold.ts R3, and its scroll keeper, useThreadsHold.ts; a time-ordered view of them): each
@@ -38,10 +38,10 @@ export const AT_TOP_PX = 1;
 export interface ListTop { atTop: boolean; typing: boolean }
 
 /**
- * Whether any place draws a new card in his view by itself. None does (2026-12-23, the user, after a
- * new card at the very top pushed away the card he was talking to: "the thread in my page, you may
- * not move its place ... show a dot and let the user click it; if it is not in my view, fine"):
- * what he sees is his anchor wherever he is, at the very top too.
+ * Whether any place draws a new card in the reader's view by itself. None does: a card drawn at the
+ * very top would push away the card in use there. What is in view is the anchor at every scroll
+ * position, the very top included; a new card waits behind a dot until it is clicked, and a card
+ * that lands outside the view moves nothing in it.
  */
 const DRAWN_IN_VIEW = false as boolean;
 
@@ -107,10 +107,10 @@ export interface ListTopRule { free: () => boolean; turn: number }
  * press that made none). Leaving a field is the START of a press (the focus goes at pointerdown): a
  * list that took its true order then would move under his pointer before his click landed, and so
  * would a card drawn at the top during any other press. The press itself carries "he was typing"
- * across the one input that left the field, so nothing can outlast it (2026-12-23 review: a memory
- * of the cards he wrote in ended only at an input in another card of the list, so after his Send,
- * a click in the chat, a dictation stopped with no field focused, or a field the page itself took
- * the focus from, the list was never free again and every new card waited behind a dot).
+ * across the one input that left the field, so nothing can outlast it (a memory of the cards
+ * written in would end only at an input in another card of the list, so after a Send, a click in
+ * the chat, a dictation stopped with no field focused, or a field the page itself took the focus
+ * from, the list would never be free again and every new card would wait behind a dot).
  * `turn` asks the views to draw again once what refused them is over: at the end of ANY input of
  * his, wherever on the page (a press's click as it is delivered, the frame after a press that made
  * none, a key's end, a wheel), and at a dictation's end, when he writes in no field then (writingOver).

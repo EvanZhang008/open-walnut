@@ -3,23 +3,23 @@
  * the server's, src/core/org/thread-compact.ts). Pure: the drawing (ThreadCompactBox.tsx,
  * thread-card-boxes.tsx) and the card's menu (thread-compact-menu.tsx) read only this.
  *
- * Several replies he has not read on one thread are drawn as ONE box, in the place of the newest of
+ * Several unread replies on one thread are drawn as ONE box, in the place of the newest of
  * them: the record's words, a fold "3 replies combined" that shows each reply whole, and one key
  * that reads exactly the replies drawn. Where the words are the newest reply's own (no model's words
  * were taken), the box is that reply and its fold "2 earlier replies" opens only the others
  * (foldView). What is decided here:
  *
  *  - which open boxes fold into the combined one (compactFoldOf): the boxes with their own
- *    Acknowledge that the record still names. An older reply he read since is no open box any more,
+ *    Acknowledge that the record still names. An older reply read since is no open box any more,
  *    so it is out of the fold by itself and drawn where a read reply is (Earlier); once the newest
  *    reply is read or written anew, or fewer than two are left, there is no combined box and the
- *    card is as without a record (the server's rule; a press of his that read the newest reply
+ *    card is as without a record (the server's rule; a press that read the newest reply
  *    alone counts the same while the card stays greyed). The decision's box is never one of them,
  *    nor an answer still being written;
  *  - the keys' shape (compactOwnKey): the card's own "Acknowledge n replies" (CardAckAll.tsx) reads
  *    every box with an Acknowledge, the parts among them. While it reads exactly the parts it is the
  *    one key; the combined box draws its own only where the card's key is not that (the card has
- *    none: a card waiting on his decision, the card above a chat; or it reads other boxes too), so
+ *    none: a card waiting on a decision, the card above a chat; or it reads other boxes too), so
  *    two keys with the same words never stand beside each other;
  *  - nothing changes under his eyes (latchNext): a record Walnut wrote by itself for a card he is
  *    looking at is drawn only once that card has left his view, or the list is opened again; one he
@@ -117,10 +117,9 @@ export interface FoldView<M extends ViewMessage = ViewMessage> { above: M[]; wor
  * line ends kept): the run of whole paragraphs that is `shown` taken out once; '' when it says nothing
  * else (it is that run, or a run of `shown`'s paragraphs itself); `text` as it is otherwise (a sentence
  * of it inside another paragraph is that reply's own words), and an empty one stays empty. Why: one
- * reply of the node can be filed whole under one of his messages and in part under another (a reply
- * to two of them), so a reply in the fold can hold the shown one and more, or be a part of it
- * (2026-12-18, the replay on his data: a fold whose first reply held the shown reply, then an older
- * one). Pure.
+ * reply of the node can be filed whole under one of the user's messages and in part under another (a
+ * reply to two of them), so a reply in the fold can hold the shown one and more (the shown reply, then
+ * an older one), or be a part of it. Pure.
  */
 export function withoutShown(text: string, shown: string): string {
   const have = paragraphs(text);

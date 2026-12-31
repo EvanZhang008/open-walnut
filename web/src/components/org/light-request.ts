@@ -1,11 +1,11 @@
 /**
- * A decision inside the Request it was asked in (light-card.ts; 2026-12-27, the page the user picked): under his words and
- * what he was answered, by its time, in the list and By conversation. Only the drawing is joined. The decision stays a box
- * of its own to all that greys, counts, reads or keeps it, and what its Request is to him (done with, grey, a line) asks
- * every box of the run, that one among them: no second rule. One no message of his holds (a letter, a Board, a matter the
+ * A decision inside the Request it was asked in (light-card.ts): under the user's words and
+ * what they were answered, by its time, in the list and By conversation. Only the drawing is joined. The decision stays a box
+ * of its own to all that greys, counts, reads or keeps it, and what its Request is to the user (done with, grey, a line) asks
+ * every box of the run, that one among them: no second rule. One no message of the user's holds (a letter, a Board, a matter the
  * agent raised) is in the Request of the thread's first post; one that nothing says where it was asked (its task's, shown here) in the
- * newest before it. A decision is a message like any other (2026-12-29, the user, of one that stood last on its card in a box with no
- * time: "it should always sort by time"): it always stands in a Request, by its time alone, first where nothing was said before it. Pure.
+ * newest before it. A decision is a message like any other, so it
+ * sorts by time as they do: it always stands in a Request, by its time alone, first where nothing was said before it. Pure.
  */
 import type { ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -27,8 +27,8 @@ const askedUnder = (t: OrgThread, b: Asks): string | undefined => b.under ?? ask
 const HELD = new WeakMap<OrgThread, ReadonlyMap<string, string>>();
 /**
  * Where his message `id` is drawn: his answer to a question stands at that question, in its Request, whatever Request his words
- * opened (decision-answer.ts `card`, the same reading). 2026-12-28, the user's card: a decision asked under such an answer stood
- * beside its Request, which said "Needs you" and had nothing in it to press.
+ * opened (decision-answer.ts `card`, the same reading). Otherwise a decision asked under such an answer would stand
+ * beside its Request, which would say "Needs you" with nothing in it to press.
  */
 function drawnAt(t: OrgThread, id: string): string {
   let held = HELD.get(t);
@@ -82,8 +82,8 @@ export function saidBefore(b: Box): Box | null {
 
 /**
  * A card's `line` with what each decision that stands in a Request there leaves to it: his words with the answers its box holds, and
- * the messages of that Request it was asked under where no box has them. By the message, never by "a box of that Request is drawn": his follow-up
- * and its unread answer stood nowhere beside a decision whose Request had another box (2026-12-28). Each once, before the first of
+ * the messages of that Request it was asked under where no box has them. By the message, never by "a box of that Request is drawn": else a follow-up
+ * and its unread answer would stand nowhere beside a decision whose Request has another box. Each once, before the first of
  * its Request said after it. `asked`: the thread as it asked that decision.
  */
 export function withSaid(line: readonly Line[], heads: Heads, asked: (b: Box) => OrgThread, t: OrgThread): Line[] {
@@ -100,7 +100,7 @@ export function withSaid(line: readonly Line[], heads: Heads, asked: (b: Box) =>
     };
     put(without(saidBefore(b), drawn, home));
     // Of its own Request alone: the box names his newest words where nothing says what it was asked under, and those may be of another, which
-    // draws them (2026-12-29: an item of By conversation had the next Request in it too, his first words and none of the rest).
+    // draws them (else an item of By conversation would hold the next Request's first words too, and none of the rest).
     for (const id of [home, askedUnder(asked(b), b)]) { const his = drawn.has(id!) || heads!.get(id!)?.id !== home ? undefined : t.messages.find((m) => m.id === id); put(his ? messageAlone(his) : null); }
   }
   return out;

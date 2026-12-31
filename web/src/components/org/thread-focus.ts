@@ -137,14 +137,14 @@ const barRoomOf = (root: Element): number => { const bar = listBarOf(root); retu
 export const headRoomOf = (root: Element): number => HEAD_GAP + barRoomOf(root);
 
 /**
- * Bring a card's top into view (2026-11-21, a review on his data: Show all scrolled to the middle
- * of a long card, and once, from a deeply scrolled Archived, the card ended above the view). A long
- * card's start is what he reads first, so it aligns at its start, never its centre, and at once: a
+ * Bring a card's top into view, also from a deeply scrolled list, where the card could otherwise
+ * end above the view. A long card's start is what the user reads first, so it aligns at its start,
+ * never its centre, and at once: a
  * smooth scroll lands wrong when a fold opening or the cards' words move the layout under it.
- * While the pane settles (SETTLE_MS) every change of its size aligns it again, until he scrolls or
- * acts himself: the input that ends the list keeper's hold of the card ends this too, one rule
- * (untilHisInput), so a resize after he moved onto another card never puts the hold back on this
- * one (2026-12-09 review). A list that still draws its cards a few a frame (cards-soon.tsx) keeps
+ * While the pane settles (SETTLE_MS) every change of its size aligns it again, until the user scrolls
+ * or acts: the input that ends the list keeper's hold of the card ends this too, one rule
+ * (untilHisInput), so a resize after the user moved onto another card never puts the hold back on
+ * this one. A list that still draws its cards a few a frame (cards-soon.tsx) keeps
  * it longer, until no card is left a title: the titles below a card deep in the list are short, so
  * the first jump can stop short of the top, and it is the cards drawing that make the room
  * (2026-12-11, WebKit on a slow machine: a fill longer than SETTLE_MS left the card 640 px down).
@@ -255,9 +255,9 @@ export function whileSettling(root: HTMLElement, align: (his: { restart: () => v
 
 /**
  * The first match of `find` in `root` (or what it returns) to the top of the view below the bar, held there while the
- * list settles (whileSettling). A card waiting on his decision with old messages over it starts at the decision, its
- * name pinned above (2026-12-23: opened by Show all he saw the old talk, the question past the view's end). A card of
- * Requests starts at the first message that waits for him, the sweep's too (forHimPastEnd).
+ * list settles (whileSettling). A card waiting on a decision with old messages over it starts at the decision, its
+ * name pinned above: started at its top, it would show the old messages and leave the question past the view's end.
+ * A card of Requests starts at the first message that waits for the user, the sweep's too (forHimPastEnd).
  */
 function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null), ownTop = false, beside = false): () => void {
   const moved = new Set<HTMLElement>();

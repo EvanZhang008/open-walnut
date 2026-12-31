@@ -1,10 +1,10 @@
 /**
- * A message of a card he is done with (acknowledged, put aside) is one grey line: its first words, its
- * status and its time (threads_keys_below; 2026-12-23, the user: "if already acked, why still show? why
- * not collapsed?"). A press opens it whole, with its Reply; "Show less" at its top is the way back. One he
- * has to read or decide is never folded, nor a question of his still waiting for its answer (WIP), nor one
- * with words of his waiting in its Reply. The one he just acknowledged stays whole and greyed where it stands till
- * its stay ends: his press moves nothing (2026-12-23, the user: "this page must be static ... it just grays out").
+ * A message of a card the user is done with (acknowledged, put aside) is one grey line: its first words, its
+ * status and its time (threads_keys_below), since a handled message needs no more room than that.
+ * A press opens it whole, with its Reply; "Show less" at its top is the way back. One the user
+ * has to read or decide is never folded, nor a question of theirs still waiting for its answer (WIP), nor one
+ * with unsent words in its Reply. One just acknowledged stays whole and greyed where it stands till
+ * its stay ends: the press only greys it, so the layout does not shift under the pointer.
  */
 import { type ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';

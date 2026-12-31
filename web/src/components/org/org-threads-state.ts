@@ -22,8 +22,8 @@ export interface OrgThreadsState {
   /**
    * His reply on a thread went (a card's box, a choice, a Follow up): the thread is drawn as the
    * server files it at once (his message makes it working, out of Needs you), `saved` when the
-   * server answered with the record, and a read already out is dropped (2026-11-20, the user: a
-   * card he replied on stayed in Needs you; on his data a read takes seconds).
+   * server answered with the record, and a read already out is dropped: a read can be slow, and one
+   * sent before the reply would put the card back in Needs you.
    */
   heard: (threadId: string, saved?: OrgThread, words?: string, box?: HeardBox, drewTo?: string) => void;
   /**
@@ -95,7 +95,7 @@ export function readNothing(skipped: readonly OrgThreadSkip[] | undefined, named
  * (useAckStay.tsx); `skipped`, told what the server did not read; `saved`, told the thread's record the
  * server answered with (open or closed), before it resolves; `undo`, it takes back a press of his (the
  * Undo of his Snooze): the row is then drawn as the server answered it, never his patch over the row the
- * press left (that row of a task's thread had lost its owner, so its card was drawn anew twice).
+ * press left (that row of a task's thread has no owner, so its card would be drawn anew twice).
  */
 /** `failed`: the server refused the write, with what it threw. `waiting`: the server is away, the press is kept and goes when it is back (api/kept-writes.ts). */
 /** `owner`: the task whose record the card that sent it drew (its row's `owner`: a card of a task below); none for the node's own (api/thread-owner.ts ownerField). */

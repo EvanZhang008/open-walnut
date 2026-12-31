@@ -1,7 +1,6 @@
 /**
- * Which boxes a thread card draws with the experiment threads_card_boxes on (thread-card-boxes.tsx;
- * 2026-12-05, the user's pick of option 1: "every follow-up has a question I asked and its answer,
- * that is all"). Pure: the drawing reads only this.
+ * Which boxes a thread card draws with the experiment threads_card_boxes on (thread-card-boxes.tsx):
+ * each follow-up is one box, a question and its answer. Pure: the drawing reads only this.
  *
  * The data already pairs each message of his with its answer (cardView with the `reply` option:
  * thread-card-entries.ts cardEntriesOf, its `waiting`); this module only sorts those into boxes:
@@ -19,8 +18,8 @@
  *             its question, description, choices and own field (thread-decision-box.tsx)
  *
  * Open boxes are oldest first. "No answer yet" is drawn only for what the server says still asks the
- * node for an answer (cardView `asks`: in its `waiting`, and asking one, asksAnswer; review round 2,
- * R2-1). Behind the one "Earlier · N" row goes what he already read (the server's `known`) and his
+ * node for an answer (cardView `asks`: in its `waiting`, and asking one,
+ * asksAnswer). Behind the one "Earlier · N" row goes what he already read (the server's `known`) and his
  * messages that wait for nothing (a plain "ok, thanks", an old question the summary answered since):
  * nothing there is his to acknowledge. The summary a newer one replaced (`history`, the node's earlier
  * update) is never a part of a box: a box draws only his messages, one answer, its keys and its time
@@ -102,9 +101,9 @@ export function drawsBoxField<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' 
 }
 
 /**
- * The box a send from the card's one field files under when no open decision takes it (2026-12-20, the
- * task owner: the one field is the card's, at its end; his reply to the newest answer goes there, as on
- * 2026-12-07): the newest live box that takes words (drawsBoxField). Read at his send, so a
+ * The box a send from the card's one field files under when no open decision takes it: the newest live
+ * box that takes words (drawsBoxField). The card has one field, at its end, so a reply typed there
+ * belongs to the newest answer. Read at his send, so a
  * newer box that came while he typed takes it (card-field-target.ts sendTargetOf). None: a plain Follow up of the card. Pure.
  */
 export function replyBoxOf<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open'>): CardBox<M> | null {
@@ -112,7 +111,7 @@ export function replyBoxOf<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open'>)
 }
 
 /**
- * The open boxes as drawn, the decision box among them by when the decision was asked (2026-12-08,
+ * The open boxes as drawn, the decision box among them by when the decision was asked (
  * round 2, B3: nothing he looks at moves because something was added, and the newest is at the
  * bottom): after every box asked before it, before the follow-ups he typed after it. With no time
  * it is the newest: last. On a card with no other box it is the first and only one. Pure.
@@ -126,17 +125,16 @@ export function boxesInTimeOrder<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'd
 }
 
 /**
- * A formal thread's conversations as ONE time line, oldest at the top (threads_conversation_status;
- * review r1 of 2026-12-18, P1: the boxes he read were drawn as a group above the open ones, so a reply
- * he acknowledged at 12:00 sat above one from 09:00 he had not read, and the newest could hide behind
- * Load earlier). The boxes he read (`earlier`) take their place among the drawn ones by when they were
+ * A formal thread's conversations as ONE time line, oldest at the top (threads_conversation_status).
+ * Read boxes are not grouped above the open ones: a newer acknowledged reply would then sit above an
+ * older unread one, and the newest could hide behind Load earlier. The boxes he read (`earlier`) take their place among the drawn ones by when they were
  * asked; read-ness never reorders. Only the read ones older than every drawn box hide behind Load
  * earlier (`hidden`, a prefix of the line); with no drawn box every read one does. A read
  * box with no time is the oldest; a drawn one with no time the newest. `drawn` keeps its own order.
  *
  * The thread's first post is one message of the line like any other, his or the node's: placed by its
- * time, hidden once read (2026-12-23, the user: "there is nothing special about the first sentence"; the
- * title, the TLDR and the Description say what the thread is about). Pure.
+ * time, hidden once read. It needs no special place, since the title, the TLDR and the Description
+ * say what the thread is about. Pure.
  */
 export function timeLineOf<B extends { asked?: string; at: string }>(drawn: readonly B[], earlier: readonly B[]): TimeLine<B> {
   const when = (b: B): string => b.asked ?? b.at;
@@ -157,8 +155,8 @@ export function timeLineOf<B extends { asked?: string; at: string }>(drawn: read
 
 /**
  * threads_keys_below: every message of a card in ONE line by time, and one judge of it, `done` (its status word says he
- * is through with it): a done one is behind Load earlier wherever it stands, the rest show (2026-12-24, the user: "if
- * you do not put the acknowledged ones there, what is Load earlier for?"). `keeps`: a done one that stays in front of
+ * is through with it): a done one is behind Load earlier wherever it stands, the rest show,
+ * so Load earlier holds exactly the acknowledged ones. `keeps`: a done one that stays in front of
  * him all the same (drawn-open.ts). An earlier note has no time of its own: it goes before the words it sits under. Pure.
  */
 export function doneLineOf<B extends { key: string; asked?: string; at: string; before?: string }>(drawn: readonly B[], earlier: readonly B[], done: (b: B, earlier: boolean) => boolean, keeps: (b: B) => boolean = () => false): TimeLine<B> & { all: Array<{ b: B; earlier: boolean; done: boolean }> } {

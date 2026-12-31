@@ -1,9 +1,9 @@
 /**
  * Words stored as a reply are drawn where that reply is stored, once, with its status and its key (experiment
- * threads_request_response; 2026-12-26, counted on his open cards: 55 answers stood under a later question, 4 of them not
- * read). Beside its replies a message of his still has the one place an answer had before them (`answer`), and the card's
- * boxes are made by it. With the words of another message's reply in it, a second later, that reply moved to the other
- * Request: the question looked unanswered, and the other said an answer it never got. So, before anything else is drawn:
+ * threads_request_response), so that no answer, read or not, stands under a later question. Beside its replies a user's
+ * message still has the one place an answer had before them (`answer`), and the card's boxes are made by it. If that place
+ * holds the words of another message's reply, the reply would move to the other Request: the question would look
+ * unanswered, and the other would say an answer it never got. So, before anything else is drawn:
  *
  *   one reply filed under two of his messages   stands under the newest of them, where the store keeps one filed today
  *                                               (`for`: thread-requests-replies.ts storedOnce, thread-one-of-two.ts); the
@@ -11,8 +11,8 @@
  *                                               and one press reads both. Two turns' replies are two, however short and close
  *   the old place says another message's reply, the box says its own message's last reply, else nothing
  *   or a part of it, of the same moment
- *   the old place says what no reply says       drawn as before: an answer not filed as a reply yet is an answer to him, and
- *                                               stands nowhere else (2026-12-26, a review: four such went off the page)
+ *   the old place says what no reply says       drawn as before: an answer not filed as a reply yet is still an answer, and
+ *                                               stands nowhere else, so dropping it would take it off the page
  *   the same, with the whole decision in it     one message with that decision, so the decision's box says it whole
  *   one reply filed under the first post too    stands under the message of his it answers, one press reads both. The post draws
  *   (one write, two records)                    what else is stored under it, or nothing
@@ -101,8 +101,8 @@ function repliesOnce(t: OrgThread): Kept {
     }
   }
   const as = (r: ThreadReply): ThreadReply => { const x = answers.get(r); if (!x) return r; const { told: _told, acted: _acted, ...own } = r; return { ...own, kind: x.kind, ...(x.acted ? { acted: x.acted } : {}) }; };
-  // One write filed under a message of his and under the first post: he asked, so it stands under what he asked (2026-12-26: an
-  // answer he had not read was drawn in the first post alone, for that card had more stored under its post).
+  // One write filed under a user's message and under the first post answers that message, so it stands there. Otherwise an unread
+  // answer would be drawn in the first post alone when the card has more stored under its post.
   const post = t.opener as Post | null | undefined, copy = post?.replies?.find(isOpenerCopy);
   const answersHim = (text: string, from: FromWrite): boolean => !!by.get(wordsOf(text))?.some(({ r }) => r.kind !== 'ask' && !isTold(r) && !r.noAnswer && sameEnd(r.at, from.at) && !twoTurns(r, from));
   const left = post?.replies?.filter((r) => isOpenerCopy(r) || r.kind === 'ask' || !answersHim(r.text, r)), postIsReply = !!post && answersHim(post.text, { ...copy, at: post.at });
@@ -192,7 +192,7 @@ export function asStored(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): { bo
     const mine = ({ m }: Said): boolean => b.messages.some((x) => x.id === m.id);
     const from = (xs: readonly Said[] | undefined): boolean => ofOthers(xs, mine, slot, near);
     // Its own reply says these words, unless that one is of another moment and the very same words of this moment are another message's reply
-    // (2026-12-26: "Done." said twice, the one he had not read was drawn under his next message, which had a "Done." of its own later).
+    // (with "Done." said twice, the unread one must not be drawn under the next message, which has a later "Done." of its own).
     const twin = !note && from(by.get(words)) && !by.get(words)!.some((x) => mine(x) && sameEnd(x.r.at, slot.at));
     const at = twin ? -1 : its.findIndex((m) => holds(m, text, words));
     // What it was told on the way, its answer with another Request: waiting for nothing where the server says so.

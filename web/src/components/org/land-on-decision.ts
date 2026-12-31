@@ -1,18 +1,17 @@
 /**
- * A card he opens that waits on his decision shows what he decides, over a chat and in a list alike.
+ * A card the user opens that waits on a decision shows what is to be decided, over a chat and in a list alike.
  *
- * A floating card (ThreadFloat.tsx) that waits on his decision opens at what he decides: his old
- * messages and answers stand over it, and the card opened on them with the question and its choices
- * past its end (2026-12-23, his own data at 1440 x 900: a 630 px card, the question 1043 px down). The
- * old talk gives way first, a scroll up from it; then the decision's own long words, which scroll in the
- * room its question and choices leave (a phone: the choices were a screen further down), and in the card over a chat, half of
- * what he sees at most, its choices scroll too, his own field under them in sight. It lands again while the card still settles (a picture
- * above it loads), until his first input.
+ * A floating card (ThreadFloat.tsx) that waits on a decision opens at that decision: older messages and
+ * answers stand over it, and a card opened at its top could leave the question and its choices past its
+ * end. The old talk gives way first, a scroll up from it; then the decision's own long words, which scroll in the
+ * room its question and choices leave (on a phone the choices could be a screen further down), and in the card over a chat, half of
+ * the view at most, its choices scroll too, the answer field under them in sight. It lands again while the card still settles (a picture
+ * above it loads), until the user's first input.
  *
- * A card opened to be read (`since`: a watched thread's, a clicked link's) shows what he has not read: the first message for him
- * written since then, else a reply he half typed, else his decision, else the first message for him (2026-12-29: a watched thread opened at its old talk, the new
- * answer 1772 px down, and its red dot was out). It goes down only as far as shows all of it, with what stood before it over it, and
- * no room is laid under the card for that (2026-12-29: one new line at the top of 521 px of nothing); more than the card has room
+ * A card opened to be read (`since`: a watched thread's, a clicked link's) shows what is unread: the first message for the user
+ * written since then, else a reply left half typed, else the decision, else the first message for the user. Opened at its old talk, it would clear its red dot
+ * with the new answer still out of sight. It goes down only as far as shows all of it, with what stood before it over it, and
+ * no room is laid under the card for that, or one new line would stand over an empty card; more than the card has room
  * for starts at the first of it.
  */
 import { jumpTo, untilHisInput } from '@/hooks/scroll-jump';
@@ -30,8 +29,8 @@ const FLOAT_HEAD = ':scope > .thread-ref-card > .thread-ref-head';
 const EDGE = 6;
 /** The least of its words a decision keeps, over choices that then run on below (px, about four lines). */
 const WORDS_LEAST = 84;
-/** They give up to two lines more where that brings all he can answer with into sight: his own answer is the last of the choices, and at
- * 1280 x 700 the card's last row lay over half of its field (2026-12-26). */
+/** They give up to two lines more where that brings every way to answer into sight: the free answer field is the last of the choices, and
+ * in a low window the card's last row would cover part of it. */
 const WORDS_FITTED = 42;
 
 /** The decision's words take what its question and choices leave of `room` px, and scroll there; whole where all of it fits. `low`: down to two lines, never less. */
@@ -59,9 +58,9 @@ function fitWords(decision: Element, room: number, low = false): void {
 /**
  * What the words could not give, the choices do: they scroll in their block, one whole and the start of the next at least; then the
  * card's frame goes to its narrowest (top-thread-row.css data-tight), then its title to a line and its words to two, and last the first
- * choice stands alone, the others counted (actions/top-give-way.ts, as the card above a chat). The words are never drawn away (2026-12-28,
- * 1280 x 640: an answer of 16,000 characters showed none, its earlier version gone with it): what does not fit even so is a scroll of the
- * card down. A decision with no choices goes the same way to his field. `room`: what the frame leaves the decision, read anew.
+ * choice stands alone, the others counted (actions/top-give-way.ts, as the card above a chat). The words are never drawn away, so that
+ * even a very long answer in a low window keeps some in sight: what does not fit even so is a scroll of the
+ * card down. A decision with no choices goes the same way to the answer field. `room`: what the frame leaves the decision, read anew.
  */
 function fitOptions(box: HTMLElement, decision: Element, room: () => number): void {
   const block = decision.querySelector<HTMLElement>(OPTIONS_BLOCK);
@@ -170,8 +169,8 @@ export function forHimPastEnd(card: HTMLElement, room: number, el = forHimIn(car
  * brought to what he decides starts right there, never with the cut end of the message before it.
  */
 function fillTo(box: HTMLElement, card: HTMLElement, at: number): void {
-  // The last of it that is drawn: what draws nothing measures 0, and the room it "lacks" then grew by itself on every look (2026-12-29:
-  // a hidden mark after a watched thread's card, 570,000 px of nothing under it).
+  // The last of it that is drawn: what draws nothing (a hidden mark after a watched thread's card) measures 0, and the room it "lacks"
+  // would then grow by itself on every look.
   const ground = groundOf(card), last = [...box.children].reverse().find((el) => el.getClientRects().length > 0);
   if (!ground || !last) return;
   const had = parseFloat(ground.style.getPropertyValue('--land-room')) || 0;
@@ -247,7 +246,7 @@ export function landOnDecision(box: HTMLElement, since?: string, had: ReadonlySe
     if (Math.abs(to - box.scrollTop) <= 1) return;
     box.style.scrollPaddingTop = `${head + gap + start - to}px`;
     jumpTo(decision, { block: 'start' });
-    // For this one scroll alone: kept, a field he opens or a Tab scrolled as if all of that were covered (2026-12-29 review: Reply took the card to its top).
+    // For this one scroll alone: kept, opening a field (Reply) or a Tab would scroll as if all of that were covered, and take the card to its top.
     box.style.scrollPaddingTop = `${head + gap}px`;
   };
   box.style.scrollPaddingTop = `${EDGE}px`;

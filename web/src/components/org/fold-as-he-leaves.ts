@@ -1,6 +1,6 @@
 /**
- * What he is done with folds the moment he leaves the page, never while he looks (2026-12-29, the user: "any time that page is
- * gone, switched out and back, what is grayed out goes back to hidden"). He leaves as another page of Walnut covers Home, or as the
+ * What the user is done with folds the moment he leaves the page, never while he looks: a fold in view would move the rows he reads,
+ * and greyed rows are hidden again on every return. He leaves as another page of Walnut covers Home, or as the
  * window or its tab is hidden: nothing of it is on the screen then, so no row moves under his eyes, and what he read
  * nearest the middle of his view stands where it stood as he comes back. A list taken off the page is drawn anew as it returns.
  * What was done with elsewhere meanwhile (his phone, the agent) folds as he comes back, before the first frame he sees of it;
@@ -14,7 +14,7 @@ import { insideAwayHome } from '@/utils/home-away';
 /** What a thread is drawn as: its card, or an item of By conversation. */
 export const CARDS = '.org-thread, .thread-time-item';
 
-/** Words he did not send are in a field of it: its box stays open, grey or not (2026-12-29: held by another row, what he wrote in went 2,502 px down). */
+/** Words he did not send are in a field of it: its box stays open, grey or not (held by another row, the field he writes in could move far down). */
 export const holdsWords = (x: Element): boolean => [...x.querySelectorAll('textarea')].some((f) => !!f.value.trim());
 /** It asks him or is not done with: no fold takes it. */
 const standsAsHeFolds = (x: Element): boolean => !x.matches('.org-request-fold, .is-line') && (x.matches('[data-kind="decision"]') || !!x.querySelector('[data-needs-him]') || holdsWords(x) || !x.matches('[data-grey], [data-late]'));
@@ -22,7 +22,7 @@ const standsAsHeFolds = (x: Element): boolean => !x.matches('.org-request-fold, 
  * What can stand still in `card` as others of it fold, best first: the rows he sees that ask him or are not done with, then
  * the other whole ones, then the lines. A row that folds is drawn as another element, so the first of these still there
  * after it is the one held. Never the card's name: pinned, it is at the top of his view wherever the rows under it go
- * (2026-12-25: a Request folded over the decision he read threw it 425 px up). `folding`: the rows that fold now.
+ * (a Request that folds over the decision he reads would throw it up). `folding`: the rows that fold now.
  */
 export function heldRows(card: Element, view: DOMRect, folding: readonly Element[] = []): HTMLElement[] {
   const pin = card.querySelector('.org-thread-head')?.getBoundingClientRect();
@@ -97,7 +97,7 @@ function leave(of: (el: HTMLElement) => boolean, stay = NONE, stood?: Held): Hel
   return held;
 }
 
-/** One write of the scroll for all that folded, then the list's keeper goes on from there: each card for itself beside the keeper took him 3,913 px down (2026-12-29). */
+/** One write of the scroll for all that folded, then the list's keeper goes on from there: each card writing for itself beside the keeper would add up and take him far down. */
 function stand(held: Held): void {
   for (const [box, all] of held) {
     for (const h of all) {

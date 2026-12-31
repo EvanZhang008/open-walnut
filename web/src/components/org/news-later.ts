@@ -1,6 +1,6 @@
 /**
- * An answer that comes to a lighter card while he has it in sight waits behind a key in the card's head, "1 new" (threads_light_card;
- * 2026-12-28, the user: "you can show a dot and let the user press it"; "nothing jumps while I look"). Here is the thread as such a
+ * An answer that comes to a lighter card while the reader has it in sight waits behind a key in the card's head, "1 new"
+ * (threads_light_card), so that nothing moves under the reader's eyes; a press on the key shows it. Here is the thread as such a
  * card draws it: without the replies that came since, and with what the thread said of itself before them (its summary, its latest
  * line, what it asked). Everything else is as the server has it now: his own words, his presses, the status of what is drawn.
  *
@@ -19,7 +19,7 @@ type Served = OrgThread & { status5?: Status5 };
 export const POST = 'opener';
 const keyOf = (r: Pick<ThreadReply, 'id' | 'name' | 'at'>): string => r.id ?? `${r.name} ${r.at}`;
 
-/** What the agent says of the whole thread as it answers: with an answer that waits, as it was before it. How far the card goes (`drawn_to`) too, or his press read what still waits behind the key (2026-12-29). */
+/** What the agent says of the whole thread as it answers: with an answer that waits, as it was before it. How far the card goes (`drawn_to`) too, or his press read what still waits behind the key. */
 const SAID = ['reply', 'replyAt', 'doneAt', 'reply_by', 'reply_sid', 'reply_host', 'last', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'reportSaid', 'latest', 'latest_at', 'latestSaid', 'by', 'drawn_to'] as const;
 /** What it asks him: as it was too, but for a change that came with no answer (his pick, his words). */
 const ASKS = ['state', 'ask', 'needsAt', 'options', 'askId', 'letter', 'choice'] as const;

@@ -2,7 +2,7 @@
  * The card's own Acknowledge (OrgThreads.tsx ThreadCard), decided here so the card and the guard of
  * the results group (tests/web/results-ack-guard.test.ts) read one rule: what its press sends, and
  * whether the card draws it. A card in the results group (`read`) always offers
- * an Acknowledge, a box's or this one (2026-12-08, the user, paraphrased): `ackOffer` says which. Pure.
+ * an Acknowledge, a box's or this one: `ackOffer` says which. Pure.
  */
 import { hasThreadNews, isInterim, unreadReplyOf, type CardEntry, type CardView, type ThreadExchange, type ViewMessage } from '@open-walnut/thread-view';
 import { doneKind, type ThreadGroup } from '@open-walnut/thread-groups';
@@ -74,14 +74,14 @@ export const readsSeveral = (n: number): boolean => n >= ACK_ALL_MIN;
 
 /** The same key where each question of his is one card (threads_request_response): it counts the Requests. */
 export const ackRequestsLabel = (n: number): string => `Acknowledge ${n} ${n === 1 ? 'request' : 'requests'}`;
-/** That key where a box it reads has no title, so is no Request to count: it reads every answer in them, and a number of boxes read as a number of answers (2026-12-26, "2 replies" read five). */
+/** That key where a box it reads has no title, so is no Request to count: it reads every answer in them, and a number of boxes would read as a number of answers, which may be higher. */
 export const ACK_ALL_LABEL = 'Acknowledge all';
 /** The words of that button, for `n` replies: the one place they are written (one left, as his presses one by one leave it). */
 export const ackRepliesLabel = (n: number): string => `Acknowledge ${n} ${n === 1 ? 'reply' : 'replies'}`;
 
 /**
- * The card's own button on a card drawn as boxes (2026-12-08, his yes: each box's own Acknowledge AND one
- * for the card): "Acknowledge n replies", n the open boxes drawn with an Acknowledge of their own that
+ * The card's own button on a card drawn as boxes (each box has its own Acknowledge, and the card has one
+ * for them all): "Acknowledge n replies", n the open boxes drawn with an Acknowledge of their own that
  * his press has not greyed (`greyed`, the stay's box set: the count follows his presses one by one), at
  * least ACK_ALL_MIN. Its press reads exactly those, each as drawn, in one write (ackAnswersPatch). A box
  * behind Earlier is neither counted nor read. None on the compact card (it draws only its newest box, so
@@ -118,9 +118,9 @@ export function ackAllNow<B extends Marked>(t: { closed?: unknown }, boxes: { de
 
 /**
  * Finished, with no word on it he has not read (thread-done-kind.ts doneKind): what he picked was carried
- * out as he picked it. It draws no Acknowledge at all, the quiet one included (2026-12-23: the pick is
+ * out as he picked it. It draws no Acknowledge at all, the quiet one included (the pick is
  * carried out, so a further press is not needed): it leaves by itself. News on it brings the key back.
- * The server's own "done" says it first: a card whose question he answered on another one has no done time (2026-12-27).
+ * The server's own "done" says it first: a card whose question he answered on another one has no done time.
  */
 export function doneAndRead(t: object): boolean {
   if ((t as ServedStatus5).status5?.thread === 'done') return true;
@@ -147,15 +147,15 @@ export function holdAckDrawn<M extends ViewMessage>(t: { closed?: unknown }, h: 
 const openOrEvery = (t: { closed?: unknown }): boolean => !t.closed || ackEveryCard();
 
 /**
- * threads_ack_every_card (ack-every-card.ts; 2026-12-15, the user's read rule: every card he has not
- * seen has Acknowledge, whatever its state). The words for him an open box draws that he has not read, as
+ * threads_ack_every_card (ack-every-card.ts): every card with unread words has Acknowledge, whatever
+ * its state, so any of them can be marked read. The words for him an open box draws that he has not read, as
  * its Acknowledge reads them: its own Acknowledge, else an unread earlier update's (an open history box is
  * an older summary he has not read: its own Acknowledge, which a closed card does not draw, reads the
  * description at its time; thread-card-boxes-model.ts historyOf), an unread entry's, or an unread reply's
  * (unreadReplyOf, the one predicate) at the time drawn. None on a decision (only its choices answer it) or
  * a box with no words. An interim reply (`part: true`) counts as unread here: its request status stays In
  * progress (thread-requests.ts requestStatus, the one rule), yet its words are still words he has not seen,
- * so it has Acknowledge; the status word and seen are two separate things (his 2026-12-14 rule). Pure.
+ * so it has Acknowledge; the status word and seen are two separate things. Pure.
  */
 function boxUnread<M extends ViewMessage>(b: CardBox<M>): { id: string; at: string } | null {
   if (b.kind === 'decision' || !b.text?.trim()) return null;

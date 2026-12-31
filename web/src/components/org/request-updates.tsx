@@ -1,8 +1,8 @@
 /**
  * What else the thread keeps beside a box's own words (request-more-answers.ts), in the order it was said (experiment
- * threads_request_response; 2026-12-24, the user: a response "can contain messages"). Each answer stands whole with its
- * time, and so does news on the way to it. Only a long run of news he had acknowledged when the card was first drawn takes
- * one row, "7 earlier updates", which opens in place. His Acknowledge folds nothing under his eyes: a card drawn again later has them behind the row.
+ * threads_request_response): one response can hold several messages. Each answer stands whole with its time, and so does
+ * news on the way to it. Only a long run of news already acknowledged when the card was first drawn takes one row,
+ * "7 earlier updates", which opens in place. Acknowledge folds nothing in view: a card drawn again later has them behind the row.
  */
 import { useId, useRef, type ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -15,7 +15,7 @@ import { clock } from './thread-card-text';
 type Box = CardBox<OrgThreadMessage>;
 interface More { list: readonly Box[]; t: OrgThread; now: number; words: (b: Box) => ReactNode }
 
-/** A run of read news this long takes one row; a shorter one stands (2026-12-24: only a long run is a log). */
+/** A run of read news this long takes one row; a shorter one stands, since only a long run reads as a log. */
 export const LONG_RUN = 4;
 
 /** The answers one by one, a long run of notes between two of them together. Pure. */
@@ -28,7 +28,7 @@ export function inRuns<B extends { note?: true }>(list: readonly B[]): Array<B |
   return out.flatMap((x) => (Array.isArray(x) && x.length < LONG_RUN ? x : [x]));
 }
 
-/** `list` with a note he read only now still whole: how each stood when this card first drew it. */
+/** `list` with a note read only now still whole: how each stood when this card first drew it. */
 function useAsDrawn(list: readonly Box[]): Box[] {
   const was = useRef(new Map<string, boolean>());
   return list.map((b) => {

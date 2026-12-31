@@ -1,11 +1,11 @@
 /**
- * The question of a decision he made, back on the card that asked it (experiment
- * threads_request_response). While it waits on him the decision's own box says what he decides; once he
- * picks, that box goes and the node's words stay under his message without the question, so weeks later
- * his choice stood there with nothing saying what it chose. The thread keeps the question with those words
+ * The question of a settled decision, back on the card that asked it (experiment
+ * threads_request_response). While it waits for an answer the decision's own box says what is to be decided; once an
+ * option is picked, that box goes and the node's words stay under the answer without the question, so the
+ * choice alone would not say what it chose. The thread keeps the question with those words
  * (ThreadReply.ask): the box names it (`decided`), drawn over them, unless they say it themselves. Its choices stay under
- * them, greyed, the one he picked marked (`chose`; 2026-12-24: after a reload his card said "Please decide" with no choice on
- * it and not a word of what he had picked), each with its detail and the recommended one marked, as while it waited (choicesOf).
+ * them, greyed, the picked one marked (`chose`), so a reloaded card still shows the options and the pick,
+ * each with its detail and the recommended one marked, as while it waited (choicesOf).
  *
  * It is a field of its own, never part of the words: a box's status, Snooze and "is this new" find its
  * reply by its words. A decision that still stands (thread-requests.ts askStands: asked here, in another
@@ -83,7 +83,7 @@ export interface Decided { ask: string; ended: Ended; chose?: Chose; said?: OrgT
  * What he decided on the question `ask`, for the one message that put it (a card in the chat, whose reply was the thread's
  * newest until `until`, ms): what the Threads page draws under those words. The last one put so before `until`. A card whose
  * reply asked nothing (no `ask`) has the question put on its thread while it was the newest, from `from` on, unless another
- * card asked it itself (`asked`: 2026-12-26, the card after the one that asked drew his choice a second time). Undefined
+ * card asked it itself (`asked`: else the card after the one that asked would draw the choice a second time). Undefined
  * while it waits on him, when he answered nothing (it was withdrawn or replaced), and with none kept. Pure.
  */
 export function decidedOn(t: OrgThread, ask: string | undefined, { from, until = Number.POSITIVE_INFINITY, asked = [] }: { from: number; until?: number | undefined; asked?: readonly string[] }): Decided | undefined {
@@ -109,9 +109,9 @@ export function decidedOn(t: OrgThread, ask: string | undefined, { from, until =
 const otherwise = (r: ThreadReply, beside: readonly ThreadReply[]): ThreadReply | undefined => beside.find((x) => x.kind === 'ask' && !!x.replaces && x.replaces === r.name);
 
 /**
- * `boxes` with a box for the thread's first question where he answered it and nothing of it is drawn: a Board choice whose
- * words are the thread's title has no words of its own, so its box went as he answered in words of his own, and the choices
- * with it (2026-12-25). It says what its decision's box said: the choices, under the title. Itself when each is drawn.
+ * `boxes` with a box for the thread's first question where it is answered and nothing of it is drawn: a Board choice whose
+ * words are the thread's title has no words of its own, so a typed answer removes its box, and the choices
+ * with it. The added box says what its decision's box said: the choices, under the title. Itself when each is drawn.
  */
 function withFirstQuestion<B extends CardBoxes<OrgThreadMessage>>(boxes: B, first: Asked | undefined): B {
   const all = [...boxes.open, ...boxes.earlier];
@@ -175,7 +175,7 @@ export function withDecidedQuestions<B extends CardBoxes<OrgThreadMessage>>(boxe
   const one = (b: Box): Box => {
     // The decision's own words are the question he is asked now; one he answered on the way to it stands over it.
     const own = b.kind === 'decision' ? b : of(b, b);
-    // The first wording of a question put otherwise since says nothing beside the one that holds it: its time stood there over no words.
+    // The first wording of a question put otherwise since says nothing beside the one that holds it: only its time would be drawn, over no words.
     const more = b.more?.filter((r) => !asked.some((a) => a.within && a.words === flat(ownPart(r.text)))).map((r) => of(r, b));
     return more && (more.length !== b.more!.length || more.some((r, i) => r !== b.more![i])) ? { ...own, more } : own;
   };
@@ -186,9 +186,9 @@ export function withDecidedQuestions<B extends CardBoxes<OrgThreadMessage>>(boxe
 }
 
 /**
- * The boxes without his click on an option: the question it answered keeps every option and marks his ("Replied (Chose On
- * Monday)"), so a "Message On Monday" line beside it said it a second time (2026-12-25). One the node said something
- * under stays, and so do words he typed and a picture he sent with it. Pure.
+ * The boxes without a click on an option: the question it answered keeps every option and marks the pick ("Replied (Chose
+ * Option A)"), so a "Message Option A" line beside it would say it a second time. One the node said something
+ * under stays, and so do typed words and a picture sent with it. Pure.
  */
 export function withoutPicks(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
   const picks = new Set(t.messages.flatMap((m) => ((m as { replies?: ThreadReply[] }).replies ?? []).flatMap((r) => (r.kind === 'ask' && r.acted?.pick ? [flat(r.acted.pick.label)] : []))));
@@ -197,9 +197,9 @@ export function withoutPicks(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): 
 }
 
 /**
- * A question he answered is drawn where the thread keeps it, from his answer on. Till the agent's reply it is the card's summary
- * too, a box of its own: he answered, loaded the page and read it there, and as the reply took the summary's place the question
- * went, with his words, into the card of the first post, a line by then (2026-12-26). `boxes` itself with none, or where no box of the card is of the message that keeps it. Pure.
+ * An answered question is drawn where the thread keeps it, from the answer on. Till the agent's reply it is the card's summary
+ * too, a box of its own: drawn there, the question and its answer would move into the card of the first post, possibly folded
+ * to a line, once the reply takes the summary's place. `boxes` itself with none, or where no box of the card is of the message that keeps it. Pure.
  */
 export function withAnsweredAtHome<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
   const all = [...boxes.open, ...boxes.earlier], of = answersIn(t), waits = waitsOn(t);
@@ -215,11 +215,11 @@ export function withAnsweredAtHome<B extends CardBoxes<OrgThreadMessage>>(boxes:
 
 const ASKS: ReadonlySet<string> = new Set<MessageStatus5>(['decide', 'wait']);
 /**
- * A question he is asked that the card draws no decision box for stands in the Request it was asked in, as a message of it:
- * its words under the question, said to need him. The box goes by where the thread stands (thread-card-decision.tsx
- * decisionKindOf), the question by what is stored: he wrote on while it was open, the agent is at work on that, and the
- * question is kept open (thread-requests.ts askStands), so the head said "Needs you" with nothing on the card that did
- * (2026-12-26). One asked in another task (`askedIn`) is answered there, and the card says where. `boxes` itself with none. Pure.
+ * An open question that the card draws no decision box for stands in the Request it was asked in, as a message of it:
+ * its words under the question, marked as needing an answer. The box goes by where the thread stands (thread-card-decision.tsx
+ * decisionKindOf), the question by what is stored: a message sent while it is open can put the agent to work while the
+ * question is kept open (thread-requests.ts askStands), and the head would then say "Needs you" with nothing on the card
+ * that does. One asked in another task (`askedIn`) is answered there, and the card says where. `boxes` itself with none. Pure.
  */
 export function withQuestionAtHome<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
   // One is the decision's box; any other kept beside it is a message of its Request, one he answered on another card while he looks too (answered-there-stay.ts).

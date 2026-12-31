@@ -1,9 +1,8 @@
 /**
  * When a card of a Threads list may keep what it drew: one thread's update draws that thread's
- * card, never the other cards of the list (2026-12-16, the user: typing in a full-screen panel
- * whose Threads pane held about 60 threads was "very lagg"; measured: every reply an agent filed
- * on ONE thread drew all 49 cards of the pane in one commit, 2,420 components, long tasks of 200
- * to 550 ms, keys typed meanwhile stalled).
+ * card, never the other cards of the list. A reply filed on ONE thread must not draw every card of
+ * a long pane in one commit: that makes thousands of components draw in one long task, and keys
+ * typed meanwhile stall.
  *
  * Every prop of ThreadItem has its rule below (`ITEM_PROPS`, checked by the compiler and by
  * tests/web/thread-pane-one-card-draws.test.ts): most by identity; the few the list makes anew on
@@ -13,17 +12,17 @@
  *           one draws with every change of the list, any other does not
  *   now     the list's clock (Date.now() at each update, and at each minute): by what the card's own rules
  *           make of it (card-clock.tsx clockRules), never by the times its record holds: with dozens of
- *           messages one of those passes some step nearly every minute (2026-12-28: half the list, each minute)
+ *           messages one of those passes some step nearly every minute, which would draw much of the list each minute
  *   shared  the answers shared by several threads: by its members
- *   t       the thread's row by identity, less the list's own mark on it (`left`, thread-left.ts: he acted on it): which list
- *           it stands in reads the mark, no card draws it, and it comes and goes around every press of his
+ *   t       the thread's row by identity, less the list's own mark on it (`left`, thread-left.ts: the user acted on it): which list
+ *           it stands in reads the mark, no card draws it, and it comes and goes around every press of the user's
  *   foldPlace  two booleans made anew per draw: by their values
  *   owner   the node's task, replaced on every status write of it (its thread counts move with every
  *           reply): by its fields, its status by the actions a held ask reads; a card holding its
  *           task's ask, by identity
  *   tasks   the tasks the list's threads name, a new array at every write of one of them: by the ones
- *           this card's own thread names (2026-12-28: agents write their tasks' status lines all the
- *           time, and each drew every card and the reply field in it, half a second of the page); the
+ *           this card's own thread names (agents write their tasks' status lines all the time, and
+ *           by identity each write would draw every card and the reply field in it); the
  *           node's own, which every thread names, by the owner's rule
  *   working the tasks of its own at work now: by their ids
  * `state` is the list's one cards' state (cards-state.ts), the same object across updates.
@@ -54,7 +53,7 @@ interface RulesAt extends RuleReads { now: number; says: string }
 const rulesKept = new WeakMap<OrgThread, RulesAt[]>();
 /**
  * The card's rules at `now`, kept with its row: a card kept over many minutes is asked again at every draw of the list, two
- * or three of them a click (2026-12-29: 9 to 22 ms each for 42 cards, on a busy machine). `lately`: any answer of that minute
+ * or three of them a click, and working the rules out anew for every card each time is slow. `lately`: any answer of that minute
  * will do, for the list draws again at each next one; else at that very time, for a card drawn a moment before a limit has it to come.
  */
 function rulesAt({ t, listed = true, owner, shared: all, working: own }: ItemProps, now: number, lately = false): string {
@@ -133,7 +132,7 @@ function namesTask(t: OrgThread, task: Task | undefined): boolean {
   if (!words) wordSets.set(t, (words = threadTaskWords([t])));
   return taskNamed(task, words);
 }
-/** The tasks whose status a card says: those its thread is with, those it waits on, and those an answer handed his question to. */
+/** The tasks whose status a card says: those its thread is with, those it waits on, and those an answer handed the user's question to. */
 function statusTasks(t: OrgThread): ReadonlySet<string> {
   return new Set([...threadTaskIds(t), ...(t.awaits?.tasks ?? []).map((x) => x.id), ...(t.messages ?? []).flatMap((m) => m.answer?.handedTo ?? [])]);
 }
@@ -149,7 +148,7 @@ function sameTasks(a: readonly Task[], b: readonly Task[], prev: ItemProps, next
 const sameFold = (a: ItemProps['foldPlace'], b: ItemProps['foldPlace']): boolean =>
   a === b || (!!a && !!b && a.triage === b.triage && a.approval === b.approval && a.stay === b.stay);
 
-/** The same row, or the same but for the list's mark that he acted on it (every other part by identity: ack-stay-draw.ts drawnRow keeps them). */
+/** The same row, or the same but for the list's mark that the user acted on it (every other part by identity: ack-stay-draw.ts drawnRow keeps them). */
 function sameRow(a: OrgThread, b: OrgThread): boolean {
   if (a === b) return true;
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof OrgThread>) if (k !== 'left' && !Object.is(a[k], b[k])) return false;

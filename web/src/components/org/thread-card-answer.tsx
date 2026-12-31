@@ -53,8 +53,8 @@ export type { OnFollowUp };
 
 const ALWAYS = () => true;
 
-/** The box to follow a thread up in, always on its card: no click opens it (2026-11-20, the user:
- *  "why thead nede to click follow up, just have. ainbox bar there ok"). The chat's own composer
+/** The box to follow a thread up in, always on its card: no click opens it, so a follow-up takes
+ *  no extra step. The chat's own composer
  *  (chat/ReplyComposer.tsx): @, /, pictures and the mic as in the chat, its words kept per thread
  *  until sent, and kept in the box when a send fails. It never takes the focus by itself: a page
  *  shows many of them. */
@@ -63,7 +63,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   /**
    * The task whose card this is (OrgThread.owner), when it is not the node's own: his words go to that
    * task's session, not the node's (core/org/thread-capture.ts, a reply below). The box says so before he
-   * sends ("Goes to ...") and after ("Sent to ..."), so he never wonders where they went (2026-12-22).
+   * sends ("Goes to ...") and after ("Sent to ..."), so it is always clear where they went.
    */
   cardOwner?: OrgThread['owner'];
   /** Its words while empty, where it is a field of its own kind (the decision's: DECISION_FIELD). */
@@ -103,7 +103,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   inRow?: boolean;
   /**
    * The card's one reply place, drawn and usable on the card greyed in its stay (thread-ack-stay.css), as
-   * a white card's: he can still reply after his Acknowledge (the task owner, 2026-12-18). Marked live
+   * a white card's: an Acknowledge does not close the thread, so a reply stays possible after it. Marked live
    * (utils/stay-live.ts), so the stay leaves its pointer and keyboard.
    */
   stayLive?: boolean;

@@ -1,8 +1,8 @@
 /**
  * His own leaves and his input, as every run of a thread card's close reads them (leave-motion.ts):
  * the threads he just took away himself and the answers he acknowledged alone (useLeaveCard.ts), his
- * last press, where the pointer rests, and the page's visibility. Moved out of leave-motion-parts.ts to
- * keep it a size a person can read (2026-12-12 review r2 m5); the behaviour is unchanged.
+ * last press, where the pointer rests, and the page's visibility. Kept apart from leave-motion-parts.ts
+ * so that each file stays a readable size.
  */
 import { inputPressedAt } from '@/utils/input-time';
 import { CARD_ROWS } from './leave-motion-names';
@@ -18,9 +18,9 @@ const ownLeaves = new Map<string, number>();
 /**
  * He took this thread's card away himself (useLeaveCard): its close is his, never held for the
  * pointer. With the switch off (`on` false) nothing is written: nothing would read it. Returns the
- * undo his write's refusal calls: only an accepted write makes a leave his (2026-12-07: a press the
- * server refused was still his when the node moved the card a few seconds later, so its leave was
- * logged and drawn as his Acknowledge).
+ * undo that a refused write calls: only an accepted write makes a leave the user's own. Otherwise, a
+ * node's move of the card soon after a refused press would be logged and drawn as the user's
+ * Acknowledge.
  */
 export function noteOwnLeave(threadId: string, on: boolean): () => void {
   if (!on) return NO_UNDO;
@@ -39,9 +39,9 @@ const NO_UNDO = (): void => {};
  * His press on this thread's card is held greyed in place by its list for the stay (useAckStay.tsx
  * hold): it takes the card nowhere, so its note as his own leave goes. Only the stay's end lets the card
  * go (a release), and a move the node makes meanwhile is the node's: its greyed copy stays in the old
- * place at the card's height, "Moved to <group>" (leave-motion-stay.ts staysForMove), as for a card he
- * never pressed (the old list, 2026-12-10: news moving a card he had followed up left a one-line note
- * there, the cards below rising). A refused write's undo of that note then does nothing.
+ * place at the card's height, "Moved to <group>" (leave-motion-stay.ts staysForMove), as for a card
+ * never pressed: a one-line note there instead would make the cards below rise. A refused write's undo
+ * of the own-leave note then does nothing.
  */
 export function heldNoLeave(threadId: string): void {
   ownLeaves.delete(threadId);
@@ -75,9 +75,9 @@ export function noteOwnEntryAcks(threadId: string, ackIds: readonly string[], on
 }
 
 /**
- * The read his accepted Acknowledge of answers starts lands this soon after the server took it (ms):
- * a card that leaves later is the node's doing, not his (2026-12-07: the node moved a card to Needs you
- * seconds after his press on one of its boxes, and its leave was his, so it never stayed to say so).
+ * The read that an accepted Acknowledge of answers starts lands this soon after the server took it (ms):
+ * a card that leaves later is the node's doing, not the user's. Counted as the user's own leave, a
+ * node's later move to Needs you would not keep the card in place to say where it went.
  */
 export const ANSWERED_MS = 3_000;
 /** When the server took his Acknowledge of answers of each thread (performance.now()). */
@@ -128,8 +128,8 @@ export function watchInput(): void {
   if (watching) return;
   watching = true;
   // Only a click changes the view: a key typed in the chat's box while a card leaves is no change of it.
-  // On the page's own clock (inputPressedAt): a stamp on another clock (macOS WebKit under automation
-  // gave about 8.2e11 ms) would start every close's fade in the far future, a copy left for good.
+  // On the page's own clock (inputPressedAt): a stamp on another clock (possible in macOS WebKit under
+  // automation) would start every close's fade in the far future, a copy left for good.
   document.addEventListener('click', (e) => { input = { at: inputPressedAt(e), outside: !(e.target instanceof Element) || !e.target.closest(CARD_ROWS) }; }, true);
   document.addEventListener('keydown', (e) => { input = { at: inputPressedAt(e), outside: false }; }, true);
   // Where the pointer rests, for every list: a close held for the card under it (leave-motion.ts).

@@ -1,13 +1,13 @@
 /**
- * A card the NODE takes from where he reads it stays in its place for the stay he knows (experiment
- * threads_ack_stays with threads_close_motion; 2026-12-07, the user: a card went to Needs you under
- * his eyes as a striped grey box, looking acknowledged though nothing of his was): greyed the way his
- * own Acknowledge greys a card (thread-ack-stay.css), saying where it went, then the plain fade and
- * glide (close-motion.ts). Nothing he looks at moves at the change; its live copy enters its new group
- * by the feed rules (useFeedHold.ts).
+ * A card the NODE takes from where the user reads it stays in its place for the usual stay (experiment
+ * threads_ack_stays with threads_close_motion). It must say where it went: a bare grey box would look
+ * acknowledged though the user acknowledged nothing. It is greyed the way the user's own Acknowledge
+ * greys a card (thread-ack-stay.css), names its new place, then plays the plain fade and glide
+ * (close-motion.ts). Nothing in view moves at the change; its live copy enters its new group by the
+ * feed rules (useFeedHold.ts).
  *
  *  - moved to another group (To review to Needs you, to In progress): "Moved to <the group's name>",
- *    the name a link that takes him to the card there;
+ *    the name a link that leads to the card there;
  *  - merged into another thread: "Merged into <its title>", the title that link;
  *  - closed: "Closed".
  *
@@ -24,7 +24,7 @@ import { answersLeftByHimAt, leftByHimAt } from './leave-motion-parts';
 import { releasedAt } from './ack-stay-release';
 
 /** Where the node took a thread: the words, the name after them (a group's, a thread's title), and the way to the card there. */
-/** `until`: the end of the stay his press on the card set (Date.now() ms), kept by its copy (holdInStay). */
+/** `until`: the end of the stay the user's press on the card set (Date.now() ms), kept by its copy (holdInStay). */
 /** `title`: the thread's title as the list holds it now (the copy's one line says it, D2). */
 export interface Went { word: string; name?: string; show?: () => void; until?: number; title?: string }
 
@@ -85,10 +85,10 @@ export function holdInStay(el: HTMLElement, card: HTMLElement, went: Went, end: 
   const deadline = went.until !== undefined && went.until > now ? went.until : stayEndOf(card, now);
   card.setAttribute('data-ack-stay', '');
   card.setAttribute('data-ack-until', String(deadline));
-  // The copy is a placeholder of where the card went, never its old content (the 2026-12-11 03:10Z
-  // amendment, D2): one greyed line, the thread's live title and "Moved to <group>" with its link, at
-  // that line's own height. What his press said on the card ("Followed up") goes with the old content.
-  // The scroll anchor keeps what he looks at still as the card shrinks to it (useScrollAnchor.ts).
+  // The copy is a placeholder of where the card went, never its old content
+  // (D2): one greyed line, the thread's live title and "Moved to <group>" with its link, at
+  // that line's own height. What the user's press said on the card ("Followed up") goes with the old content.
+  // The scroll anchor keeps what is in view still as the card shrinks to it (useScrollAnchor.ts).
   const title = went.title ?? card.querySelector('.org-thread-title, .org-thread-folded-subject')?.textContent?.trim() ?? '';
   const label = labelOf(card.ownerDocument, went);
   const line = card.ownerDocument.createElement('div');
@@ -109,9 +109,9 @@ export function holdInStay(el: HTMLElement, card: HTMLElement, went: Went, end: 
 }
 
 /**
- * When the copy of `card` leaves: the end of the stay his press gave the card (its own `data-ack-until`,
- * or a greyed box's in it), so news moving a card he pressed never starts its clock again (2026-12-10 UI
- * review 1); a card he did not press stays ACK_STAY_MS from `now`. Pure but for the read of the DOM.
+ * When the copy of `card` leaves: the end of the stay the user's press gave the card (its own
+ * `data-ack-until`, or a greyed box's in it), so news moving a pressed card never starts its clock
+ * again; a card that was not pressed stays ACK_STAY_MS from `now`. Pure but for the read of the DOM.
  */
 export function stayEndOf(card: HTMLElement, now: number): number {
   const had = card.getAttribute('data-ack-until') ?? card.querySelector('[data-ack-until]')?.getAttribute('data-ack-until');
@@ -119,16 +119,16 @@ export function stayEndOf(card: HTMLElement, now: number): number {
   return Number.isFinite(at) && at > now ? at : now + ACK_STAY_MS;
 }
 
-/** What a copy the node took says while it stays; null where the stays do not apply (a surface's run, his own leave, a swap, one answer). */
+/** What a copy the node took says while it stays; null where the stays do not apply (a surface's run, the user's own leave, a swap, one answer). */
 export function wentFor(g: Ghost, surface: boolean, went: WentOf | undefined): Went | null {
   return !surface && !g.own && !g.swap && !g.entry && went ? went(g.ids[0]!, groupOfCopy(g.el)) : null;
 }
 
 /**
  * A card the node moved out of group `from` whose copy will stay there saying so (wentFor's rule, read
- * before the motion runs: not his own leave, nor the release of his stay, and somewhere to name). The
- * list drops its older "Moved to" line for that card only (OrgThreadsByState; 2026-12-08 review R5): a
- * move with no stay keeps its line.
+ * before the motion runs: not the user's own leave, nor the release of the user's stay, and somewhere
+ * to name). The list drops its older "Moved to" line for that card only (OrgThreadsByState): a move
+ * with no stay keeps its line.
  */
 export function staysForMove(id: string, from: string, went: WentOf | null): boolean {
   return !!went && leftByHimAt([id]) === null && answersLeftByHimAt([id]) === null && releasedAt([id]) === null && went(id, from) !== null;

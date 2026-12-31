@@ -1,7 +1,7 @@
 /**
- * What he is done with takes one line where it stands, and only while he is not looking (threads_request_response;
- * 2026-12-24, the user: "this is acknowledged already, why does it not collapse?", "three dots, expand all", and "I
- * switch to another app and back, I want this to be the same"). A Request he is done with, or one still at work with
+ * What the user is done with takes one line where it stands, and only while he is not looking (threads_request_response):
+ * handled items give their room to open ones, one key expands them all, and a switch to another app and back changes
+ * nothing, so he finds his place again. A Request he is done with, or one still at work with
  * nothing for him, is its title and its status (RequestCard.tsx); messages he handled inside an open one, or updates
  * between Requests, are "Acknowledged · 2"; a decision he answered is its question and his answer (answered-line.ts). Nothing changes place, and what he has not read is never in a line.
  *
@@ -129,18 +129,18 @@ export function useLines(): { value: Lines; key: ReactNode } {
 export function useStandsDone(on: boolean): void { useEffect(() => (on ? standsOpen() : undefined), [on]); }
 /** On what he is done with while it stands open (ack-stay-release.ts DONE_OPEN). */
 export const doneOpen = (open: boolean): Record<string, string> => (open ? { [DONE_OPEN]: '' } : {});
-/** At the end of an open line: the key that folds it says so in a word (2026-12-28, the user: "there should be a button to collapse it back"). */
+/** At the end of an open line: the key that folds it says so in a word, so an opened line can be closed from where reading ends. */
 export const COLLAPSE = <span className="org-request-collapse">Collapse</span>;
 
 /** What he did with one message, as its own word says it, and whether that word is the choice he made on it. `none`: nothing, it asked nothing of him. */
 export interface Did { word: string; chose?: boolean; none?: true }
 
-/** Each choice he made among `did`, said in full: folded or not, what he chose stays readable (2026-12-26: "Acknowledged \u00b7 2" stood over "Replied (Chose On Monday)"). */
+/** Each choice he made among `did`, said in full: folded or not, what he chose stays readable ("Acknowledged \u00b7 2" alone would hide "Replied (Chose Oak)"). */
 export const choicesIn = (did: readonly Did[]): string[] => did.filter((x) => x.chose).map((x) => x.word);
 
 /**
- * What a line of what he is done with says, whatever it holds: no count, no kind (2026-12-29, the user, over three dots and "Acknowledged \u00b7 4,
- * 6 updates, 1 of yours": "a bit ugly; an arrow and Acknowledged, can it be that? and why is there update?").
+ * What a line of what he is done with says, whatever it holds: no count, no kind. An arrow and the one word are enough
+ * to open it; counts and kinds of handled items add noise and ask for nothing.
  */
 const DONE_WORD = STATUS5_WORDS.acknowledged;
 

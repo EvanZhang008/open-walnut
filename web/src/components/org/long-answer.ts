@@ -1,6 +1,6 @@
 /**
- * A long answer he has not read shows its opening on the lighter card (threads_light_card; 2026-12-27, the user's pick for long
- * answers only): where it is cut, and which answers of a card he has not opened. What is not opened is read by no press that does
+ * A long answer the user has not read shows only its opening on the lighter card (threads_light_card; long answers only, short ones
+ * stand whole): where it is cut, and which answers of a card are not opened. What is not opened is read by no press that does
  * not name it: "Acknowledge N" and the marks of a card ask `useUnopened`, Enter reads the page (UNOPENED), and the server is told
  * what stood whole (`shownWhole`). thread-light-opening.tsx draws it. An answer of any length that has not been on his screen yet is
  * in the same set (had-on-screen.ts).

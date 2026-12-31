@@ -1,6 +1,6 @@
 /**
- * Each Response of a Request is a message with a status and an Acknowledge of its own (2026-12-24, the user, of a card with
- * eleven of them: "I acked some already but they keep showing", "all the status of the message lost"). A piece is what the
+ * Each Response of a Request is a message with a status and an Acknowledge of its own: on a card
+ * with several of them, one already acknowledged must say so and no message may lose its status. A piece is what the
  * card draws: a box's own words, or one of the answers beside them (request-more-answers.ts). Here each is matched with the
  * replies the thread stores for it, whose status the server serves (`status5.messages`), so its word is that reply's and its
  * press names exactly that one (thread-requests.ts replyBox). The same reply filed under another question is read with it.
@@ -59,7 +59,7 @@ export interface Each {
   unkept?: true;
 }
 
-/** A message a newer one took the place of (its words again, in short, or what is so now): he pressed nothing, so never "Acknowledged" (2026-12-27). */
+/** A message a newer one took the place of (its words again, in short, or what is so now): he pressed nothing, so never "Acknowledged". */
 export const SEE_NEWER_WORD = 'See newer message';
 export const eachWord = (s: MessageStatus5, ended?: Ended, replied = false, later = false): string =>
   (s !== 'acknowledged' ? STATUS5_WORDS[s] : ended ? endedWord(ended) : replied ? REPLIED_WORD : later ? SEE_NEWER_WORD : STATUS5_WORDS[s]);
@@ -110,7 +110,7 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const gave = stands && gaveTo(t, stands.r), pick = gave?.acted?.pick?.label;
   if (gave) return { status: 'acknowledged', ...(ackedWithoutPick(gave) ? {} : { ended: { how: 'replied', ...(pick ? { pick } : {}) } }), acks: [] };
   if (stands) return { status: replyStatusOf(t as Parameters<typeof replyStatusOf>[0], stands.r, true), stands: { ...(stands.r.id ? { id: stands.r.id } : {}), at: stands.r.at }, acks: [] };
-  // Every message has a status (2026-12-25, the user: "should every message not have a status?"). Not the question that
+  // Every message has a status, so the reader can tell what still waits on them. Not the question that
   // stands, which its own box asks.
   const of = holders.flatMap((m) => (m.replies ?? []).filter((r) => r.name && !asksNow(r, m.replies!, t)).map((r) => ({ m, r })));
   const says = (r: ThreadReply): boolean => flat(ownPart(r.text)) === flat(words);
@@ -120,10 +120,10 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   // By its words first: two answers written at one moment are two messages, and a press on one never reads the other. By the time only where no reply says these words as they stand (cut or rewritten since).
   const said = under.filter(({ r }) => says(r));
   // The summary no reply records is a message too, and the server's word for it is its box's (thread-status5.ts unreadUnrecorded): never
-  // that of a reply of its moment (2026-12-27: one written with the first post said "Acknowledged" with no key, over a card that said "Needs you").
+  // that of a reply of its moment (one written with the first post would say "Acknowledged" with no key, over a card that says "Needs you").
   const boxes = (t as { status5?: Status5 }).status5?.boxes;
   const summed = !said.length && boxes?.[SUMMARY] === 'read' && saysSummary(t as unknown as Status5Thread, p.text);
-  // Words the thread's own list has with no reply that says them (thread-unrecorded.ts) are a message by themselves, never the one of their moment: it counts both (2026-12-28).
+  // Words the thread's own list has with no reply that says them (thread-unrecorded.ts) are a message by themselves, never the one of their moment: it counts both.
   const bare = said.length || summed ? undefined : unrecordedOf(t as unknown as RequestThread).find((u) => (mine.size ? mine.has(u.under) : u.under === POST) && flat(ownPart(u.text)) === flat(words));
   const timed = said.length || summed || bare ? [] : under.filter(({ r }) => r.at === p.at);
   const cut = timed.filter(({ r }) => within(r.text, words) || within(p.text!, ownPart(r.text)));
@@ -139,7 +139,7 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   // One no reply records (written before replies had ids) goes by what the server says of the message it is under, once that
   // is over. Never the question he is asked now, nor an answer he has not read. Whether he has is the thread's one word for it
   // (thread-view.ts exchangesOf `known`: its own mark, his Acknowledge of the card, what he wrote after it), not the mark on the
-  // message alone (2026-12-26: read by the others, it stood whole with its date, no status and no key, and nothing put it away).
+  // message alone (by the mark alone, one read by the others would stand whole with its date, no status and no key, and nothing would put it away).
   const old = base.length ? [] : (b.messages as ReadonlyArray<OrgThreadMessage & { readAt?: string }>).filter((m) => !!m.answer && flat(ownPart(m.answer.text)) === flat(words));
   const unrecorded = !base.length && !holders.some((m) => m.replies?.some((r) => r.kind === 'ask' && says(r) && asksNow(r, m.replies!, t)))
     && !old.some((m) => !exchangesOf(t).some((x) => x.known && x.messages.some((y) => y.id === m.id)));

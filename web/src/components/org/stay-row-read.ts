@@ -1,18 +1,18 @@
 /**
  * The rows of a list's held cards that the list no longer holds (useAckStay.tsx): a thread of a task
- * below leaves a lead's list once his reply on it reached its task (thread-view.ts listedAbove: it no
- * longer waits on him, his reply is no longer on its way, the answers before it read), and nothing
- * lists it again while the task works on his reply. The stay drew it as at his press all the same, so
- * the answer to his reply never reached the card: settleStays saw no row to read news on
- * (2026-12-11: the answer came two minutes later and the card stayed grey "Replied" without it; his
- * Acknowledge of an answer above it was judged on no row and greyed nothing).
+ * below leaves a lead's list once the reply on it reached its task (thread-view.ts listedAbove: it no
+ * longer waits on the reader, the reply is no longer on its way, the answers before it read), and nothing
+ * lists it again while the task works on the reply. A stay drawn only as at the press would never show
+ * the answer to the reply: settleStays would have no row to read news on, so the card would stay grey
+ * "Replied" without the answer, and an Acknowledge of an answer above it would be judged on no row and
+ * grey nothing.
  *
  * Each such row is read on its own, as the node lists it (GET /api/v1/tasks/:id/threads/:thread), when
  * it goes missing and again at a change of the node's Threads that may be of it (mayTouch; a change of a
  * task below is one: core/org/thread-reply.ts noteOwnerChanged), one read of a card at a time, and joins
  * the list's rows for the stay alone (at a change of its task's own that the row says, taskSays, and after
  * a reconnect too: no change of the node's Threads tells of either): news on it
- * ends the grey, his presses are judged on it, and it leaves with the stay at the timer. A read
+ * ends the grey, presses are judged on it, and it leaves with the stay at the timer. A read
  * answered with another thread (merged) or none drops what was read of it and names it `away`: a card
  * held only for its place then leaves (ack-stay-draw.ts placeLost). A read with no answer says nothing of
  * it: the card stays as last read, and any change reads it again.
@@ -41,7 +41,7 @@ export function missingStays(m: AckStays, live: readonly OrgThread[] | null): st
  * held. `live` itself with none. A read answered with another thread (a merged id is answered with the
  * thread it went into: org-threads-v1.ts threadNowOf) is no row of that card: it is left out, so the
  * card stays drawn as last read and the thread it went into is drawn once, where the list holds it
- * (2026-12-11 review M2: a duplicate row and key). Pure.
+ * (otherwise a duplicate row and key). Pure.
  */
 export function withHeldRows(live: OrgThread[] | null, read: ReadonlyMap<string, OrgThread>, m: AckStays): OrgThread[] | null {
   if (!live || !read.size) return live;
@@ -55,8 +55,8 @@ export interface StayReads { readonly rows: ReadonlyMap<string, OrgThread>; read
 /**
  * `was` with the reads `got` folded in, later reads winning: a read that answers its own thread is its
  * row; one answered with another thread (a merged id: org-threads-v1.ts threadNowOf) or none drops the
- * row read of it before and names it away (2026-12-12 review 2 finding 1: a stale row kept a merged
- * card drawn with live keys beside the thread it went into). A row that did not change keeps its object,
+ * row read of it before and names it away (a stale row would keep a merged card drawn with live keys
+ * beside the thread it went into). A row that did not change keeps its object,
  * and reads that bring nothing new give `was` itself: nothing draws for them. Pure.
  */
 export function foldReads(was: StayReads, got: ReadonlyArray<readonly [string, OrgThread | null]>): StayReads {
@@ -79,7 +79,7 @@ export function foldReads(was: StayReads, got: ReadonlyArray<readonly [string, O
 
 /**
  * `was` as the card `id`, held anew as `held`, may be drawn while no read of it is answered. What is left of a hold
- * before says nothing where he pressed on newer words since (they are the stay's), and a card he pressed is not gone. Pure.
+ * before says nothing where the press was on newer words since (they are the stay's), and a pressed card is not gone. Pure.
  */
 export function leftOfBefore(was: StayReads, id: string, held: OrgThread | undefined): StayReads {
   const row = was.rows.get(id);
@@ -96,7 +96,7 @@ export function leftOfBefore(was: StayReads, id: string, held: OrgThread | undef
  * the task its last read found it on (undefined: not read yet, being read, read away or not answered: any change may be of it).
  * A change below names the one task it is on, a move telling both; a turn's count of written lines
  * (`cards-read`) and a turn's marks change no card; any other may (what the node carries of it, a merge).
- * 2026-12-28, his page: 124 of these reads in 85 minutes, each held card at each change of any task below. Pure.
+ * Without this check each held card would be read again at each change of any task below. Pure.
  */
 export function mayTouch(change: unknown, owner: string | undefined): boolean {
   const d = change as { kind?: string; owner?: string } | null;
@@ -112,7 +112,7 @@ export function mayTouch(change: unknown, owner: string | undefined): boolean {
 export function taskSays(task: Task): string {
   const s = task.user_status;
   // Whether it is done too: a write of the completed task comes before it is opened again (a plugin's sync writes it back), and with
-  // nothing here to tell the two apart the card of the task opened again was not read (review r3).
+  // nothing here to tell the two apart the card of the task opened again would not be read.
   return JSON.stringify([task.id, orgDisplayTitle(task), task.session_id, s?.state === 'waiting' && s.kind === 'machine', task.phase === 'COMPLETE']);
 }
 
@@ -177,7 +177,7 @@ export function useStayRows(node: string, live: OrgThread[] | null, m: AckStays)
     const { rows } = lastReads(), beingRead = (id: string) => out.current.node === node && out.current.asked.has(id);
     readNow(want.split('\n').filter((id) => mayTouch(data, beingRead(id) || unsure.current.has(id) ? undefined : rows.get(id)?.owner?.task_id)));
   });
-  /** The held cards of task `task`, as last read or as at his press. */
+  /** The held cards of task `task`, as last read or as at the press. */
   const cardsOf = (task: string | undefined): string[] => (!want || !task ? [] : want.split('\n')
     .filter((id) => [lastReads().rows.get(id), m.stays.get(id)?.row].some((t) => t?.owner?.task_id === task)));
   useEvent('task:updated', (data) => {

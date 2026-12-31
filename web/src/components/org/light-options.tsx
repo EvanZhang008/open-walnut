@@ -1,8 +1,8 @@
 /**
- * A decision's options as the lighter card draws them (light-card.ts; 2026-12-27, the page the user picked): one outlined
+ * A decision's options as the lighter card draws them (light-card.ts): one outlined
  * group with a line between its rows. Each row is its number, its label in bold with its detail after it, and "Recommended"
- * as a plain word. His pick has a check where that word stands and the others stay, greyed. The last row is his own answer:
- * the decision's own field, numbered by thread-light-decision.css. What a press does, and which one is his pick, is
+ * as a plain word. The chosen row has a check where that word stands and the others stay, greyed. The last row is the user's own answer:
+ * the decision's own field, numbered by thread-light-decision.css. What a press does, and which one is chosen, is
  * AskOptions' (ask-options.tsx), the one rendering of a choice; only a decision's parts on such a card draw their rows so
  * (LightOptionsPlace), never the inbox, a Board or the card above a chat.
  */
@@ -15,15 +15,15 @@ const LightOptionsContext = createContext(false);
 /** The options here are a decision's, on a card drawn lighter. */
 export const useLightOptions = (): boolean => useContext(LightOptionsContext);
 
-/** Around each part of a card that draws a decision's options: the decision's box, a question kept open, one he answered. */
+/** Around each part of a card that draws a decision's options: the decision's box, a question kept open, an answered one. */
 export function LightOptionsPlace({ children }: { children: ReactNode }) {
   return <LightOptionsContext.Provider value={useLightCard()}>{children}</LightOptionsContext.Provider>;
 }
 
-/** The group's class, on the element that holds the options and his own answer. */
+/** The group's class, on the element that holds the options and the user's own answer. */
 export const LIGHT_CHOICES = 'light-choices';
 
-/** What his own answer's field says while it is empty: on a lighter card it is the last of the options. */
+/** What the own answer's field says while it is empty: on a lighter card it is the last of the options. */
 export const useOwnAnswerField = (): string => (useLightCard() ? 'Write my own answer' : DECISION_FIELD);
 
 /** What stands in one option's row. Its number and its marks are no part of the button's name. */

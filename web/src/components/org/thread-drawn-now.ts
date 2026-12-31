@@ -86,9 +86,9 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   if (t.closed) return saved ? withRecord(t, saved) : t;
   const { heldAsk: _h, ...rest } = t;
   // His words from one box read nothing else on the card (reads-nothing.ts typedOnItsCard).
-  // So does his answer to the decision it waits on, as the server files it (threads-model.ts fileMessage `chose`): read as
-  // the whole card, an older answer he had not read was greyed and its thread off the top of the chat until the
-  // server answered, and both came back (2026-12-24, QA: the card he chose on jumped 29 to 79 px).
+  // So does an answer to the decision the thread waits on, as the server files it (threads-model.ts fileMessage `chose`):
+  // reading the whole card here would grey an older unread answer and take its thread off the top of the chat until the
+  // server answers, then bring both back, so the card would jump.
   const pick = !box && t.state === 'needs' && choiceReadsRead();
   // His Acknowledge of it is an act: the question is over and nothing is the node's to answer (threads-model.ts fileMessage).
   const acks = isDecisionAck(words);

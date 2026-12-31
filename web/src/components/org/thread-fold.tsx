@@ -6,7 +6,7 @@
  * (PoppedThreadCard). The top of a chat folds as a whole instead (TopThread's ×).
  *
  * With experiment threads_fold_by_state a card also starts folded by the word it shows
- * (thread-fold-default.ts): his Show or × wins and is kept, and its line says when a reply waits
+ * (thread-fold-default.ts): a manual Show or × wins and is kept, and its line says when a reply waits
  * unread (the unread dot) with the newest words.
  */
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
@@ -80,22 +80,22 @@ export const forgetTurnHolds = (): void => turnHolds.clear();
  * The card's fold, kept per thread until its group, its held ask or the decision it asks changes
  * (useAskFold drops it then, so a thread back in Needs you with a new question opens). A card the
  * user opened from a chat's thread link (`focused`) opens too, so its focus mark shows on the card.
- * With threads_fold_by_state on, a card with no choice of his starts as its word's rule says
+ * With threads_fold_by_state on, a card with no choice of the user's starts as its word's rule says
  * (`place`: where the list draws it); `line`: a card that is one line already (a merged record)
  * never starts folded. `byState` tells the card its folded line says the news. With
- * threads_holding_ack in force his fold holds only for the words it showed when he folded it: newer
- * words he has not read open it again (useAskFold `news`).
+ * threads_holding_ack in force a manual fold holds only for the words the card showed when folded:
+ * newer unread words open it again (useAskFold `news`).
  *
- * The hold (2026-12-11: a card he followed up folded to its one line for 12.5 s while its words were
- * written): a card drawn open when its answer starts on its way stays open, whatever word the turn
- * and its end give it, until that word changes again after the turn (turnHolds; 2026-12-12 review:
- * a turn ending Waiting or Acknowledged folded the card at the swap). Its answer is on its way while
- * its words are written (`live`, the card's own read of the stream) or while his message on it waits
- * on its Working card, whether or not its session `sid` runs yet: his message filed and "running"
- * come by two channels in either order, and a message queued to a stopped session starts later
- * (inTurn with `running` true). His own fold or Show still wins.
+ * The hold (a card must not fold to its one line while the answer to a follow-up is written): a
+ * card drawn open when its answer starts on its way stays open, whatever word the turn and its end
+ * give it, until that word changes again after the turn (turnHolds; without it a turn ending Waiting
+ * or Acknowledged would fold the card at the swap). Its answer is on its way while its words are
+ * written (`live`, the card's own read of the stream) or while a sent message on it waits on its
+ * Working card, whether or not its session `sid` runs yet: the filed message and "running" come by
+ * two channels in either order, and a message queued to a stopped session starts later (inTurn with
+ * `running` true). A manual fold or Show still wins.
  *
- * A card its word folded opens when the reply to a message of his on it starts being written
+ * A card its word folded opens when the reply to a message sent on it starts being written
  * (answersHim; 2026-12-22: the session opens the card for his chat itself, Working from the start, and
  * the answer to the question he had just asked was one line reading "Writing"), and is held from then as
  * a card that was open. A session's own writing on it, nothing of his waiting, leaves it one line: a list
@@ -114,20 +114,20 @@ export const forgetTurnHolds = (): void => turnHolds.clear();
  * The head's latest line is drawn, or not, as it was when the turn began, for as long as the room is
  * kept (`latest`: the stored card's head draws one of its own). A head that drew one gets the room in
  * the turn and the stored line takes it at the swap; a head that drew none gets no room at his press
- * (2026-12-12: a decision's own field grew 21 px above the box he typed in) and `latestHeld`: a line
- * the stored answer brings stays undrawn past the swap, until the room's release (review F2: 21 px at
+ * (else a decision's own field grows above the box being typed in) and `latestHeld`: a line
+ * the stored answer brings stays undrawn past the swap, until the room's release (else the card grows at
  * the swap). A turn that starts while kept reads what the head draws then, a held line counting as
- * none (review F1). A card drawn folded holds nothing: its row's line is its only news. Only a card
+ * none. A card drawn folded holds nothing: its row's line is its only news. Only a card
  * drawn in a Threads list (`inList`, THREADS_LIST: where his input lets it go) holds the line; any
  * other place (the compact card above a chat) draws it at the swap, and a turn starting while kept
- * there reads that drawn line (2026-12-12 review G1: nothing let a held line go above a chat).
+ * there reads that drawn line (nothing lets a held line go above a chat).
  *
- * With threads_keys_below one rule (2026-12-23, the user, of a card he had acknowledged: "if already acked,
- * why still show?"): a card with nothing for him to read or decide is one line once its stay is over. His
- * Acknowledge itself only greys it, whole where it stands: no fold, no scroll (2026-12-23, the user: "this page
- * must be static ... it just grays out"). `status`: what its own head says (useHeadStatus), so the line and the open card never
- * differ. Words of his in a Reply of it (`boxKeys`: its boxes) keep it open. In the stay his Show opens it and
- * its x folds it again; a link that brings him to it opens it too.
+ * With threads_keys_below one rule: a card with nothing for the user to read or decide is one line once its
+ * stay is over, so an acknowledged card takes no more room than it needs. Acknowledge itself only greys it,
+ * whole where it stands: no fold, no scroll, so the page does not move under the pointer.
+ * `status`: what its own head says (useHeadStatus), so the line and the open card never
+ * differ. Words typed in a Reply of it (`boxKeys`: its boxes) keep it open. In the stay Show opens it and
+ * its x folds it again; a link that brings the user to it opens it too.
  */
 export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, place, line = false, live = false, sid, latest = false, inList = false, status, boxKeys }: { status?: HeadStatus | null; boxKeys?: readonly string[]; focused?: boolean; place?: FoldPlace; line?: boolean; live?: boolean; sid?: string; latest?: boolean; inList?: boolean } = {}) {
   const byState = useExperimental('threads_fold_by_state');

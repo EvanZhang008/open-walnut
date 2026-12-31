@@ -1,6 +1,6 @@
 /**
- * Words of the node that name none of his messages (experiment threads_request_response; 2026-12-26, the user: "each
- * message is in one Request and shows once"). The store has to keep them somewhere, so they are under his newest message
+ * Words of the node that name none of the user's messages (experiment threads_request_response). A message belongs to one
+ * Request and is drawn once. The store has to keep these words somewhere, so they are under the user's newest message
  * with a mark (ThreadReply.noAnswer, thread-requests-replies.ts): a place, never an answer. Here, and nowhere
  * else on the page, that place is taken off: a card's boxes are made of the thread without them (withoutUnnamed), and then
  * each is a box of its own, "Update", once (withUnnamed). List, Tree and both ways of Time draw from the same boxes. A reply
@@ -32,7 +32,7 @@ function answersOnly(t: OrgThread): OrgThread {
   return { ...t, messages: (t.messages as readonly Msg[]).map((m) => (m.replies?.some((r) => r.noAnswer) ? { ...m, replies: m.replies.filter((r) => !r.noAnswer) } : m)) };
 }
 
-/** `boxes` without such words in the one place a message of his had for an answer before replies (`answer`): they are drawn by themselves, and stood there a second time, "Needs you" and all (2026-12-28). */
+/** `boxes` without such words in the one place a user message had for an answer before replies (`answer`): they are drawn by themselves, and would otherwise stand there a second time, "Needs you" and all. */
 function notAnswered<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
   const kept = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m.replies ?? []]));
   const off = (b: Box): Box => {
@@ -48,7 +48,7 @@ function notAnswered<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThre
   return [...open, ...earlier].every((b, i) => b === [...boxes.open, ...boxes.earlier][i]) ? boxes : { ...boxes, open, earlier };
 }
 
-/** `boxes`, made of `withoutUnnamed(t)`, with each of those words as a box: the card's own update where it says them, else one more. Those of a question that is over say it (`asks`: request-decided.ts questionNamer): it was asked over words of his that wait, so it answers none, and its box is made here, after the others got theirs (2026-12-30: his card kept the words and not what was asked). What he has not read gets its key, and comes into view, as any other (request-unread-in-view.ts). */
+/** `boxes`, made of `withoutUnnamed(t)`, with each of those words as a box: the card's own update where it says them, else one more. Those of a question that is over say it (`asks`: request-decided.ts questionNamer): it was asked over user messages that wait, so it answers none, and its box is made here, after the others got theirs; without this the card would keep the words and not what was asked. What the user has not read gets its key, and comes into view, as any other (request-unread-in-view.ts). */
 export function withUnnamed<B extends CardBoxes<OrgThreadMessage>>(given: B, t: OrgThread, asks: NamesQuestion): B {
   const unnamed = unnamedIn(t).sort((a, b) => a.at.localeCompare(b.at));
   if (!unnamed.length) return given;
@@ -59,7 +59,7 @@ export function withUnnamed<B extends CardBoxes<OrgThreadMessage>>(given: B, t: 
   const all = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier];
   for (const r of unnamed) {
     const words = flat(ownPart(r.text)), key = `unnamed:${r.name}:${r.at}`;
-    // An answer of the same words, said at another moment, is a message of its own: its box is not this one's (2026-12-28: one he had not read went off the page).
+    // An answer of the same words, said at another moment, is a message of its own: its box is not this one's, or an unread one would go off the page.
     const answers = (b: Box): boolean => b.at !== r.at && (t.messages as readonly Msg[]).some((m) => m.replies?.some((x) => !x.noAnswer && x.at === b.at && flat(ownPart(x.text)) === words));
     const its = all.filter((b) => nodes(b) && !now.has(b) && flat(ownPart(b.text!)) === words && !answers(b));
     const u = its.find((b) => b.at === r.at) ?? its[its.length - 1];

@@ -1,6 +1,6 @@
 /**
- * His Reply on ANY conversation of a boxed card, whatever its status (threads_box_input; 2026-12-22, the
- * user: he must be able to reply to every conversation at any time, an acknowledged one too).
+ * The user's Reply on ANY conversation of a boxed card, whatever its status (threads_box_input): every
+ * conversation takes a reply at any time, an acknowledged one too.
  *
  * Every box's foot has a quiet Reply key (answer, waiting, update, first post, decision, combined; behind
  * Earlier; greyed in its stay), the one drawn by useBoxReply for every card kind. Its press opens a field
@@ -8,12 +8,12 @@
  * (core/org/thread-box-follow-up.ts): they name it, read only it, and never answer or close an open decision. What they name
  * is one rule for this page and the chat's cards (box-reply-ref.ts), on a closed card too.
  *
- * A decision that waits on him has none: his own answer is the last of its options (2026-12-26, thread-card-answer.tsx
+ * A decision that waits on him has none: his own answer is the last of its options (thread-card-answer.tsx
  * DecisionChoices). Once he answered it, its box has one as any other message.
  *
- * The card's own field stands at the end of a card that asks nothing all the while, open Replies or not (2026-12-24, the
- * user: he can always reply to the whole thread). A Reply he had opened, emptied and scrolled past took it away, and the
- * card seemed to have none.
+ * The card's own field stands at the end of a card that asks nothing all the while, open Replies or not, so the
+ * whole thread can always be replied to. A Reply that was opened, emptied and scrolled past must not take it away, or the
+ * card would seem to have none.
  *
  * The words are kept under the box's own key until sent, and a card drawn again with words there shows
  * the field again; the decision gone meanwhile, they come into the card's own field (useDecisionWordsBack).
@@ -21,7 +21,7 @@
  * field of their own key (thread-box-draft.ts messageOf): in this one while it holds nothing, else in one under it.
  * They go to the message he wrote them on, and read only what he had before him there.
  * Escape or a second press closes an empty field. Sent, the words stay greyed in the field's place (threads_keys_below) and the
- * field stays under them, unseen, with the focus in it (2026-12-25: his next words were lost on a key; utils/composer-caret-keep.ts):
+ * field stays under them, unseen, with the focus in it (else the next words typed would be lost; utils/composer-caret-keep.ts):
  * whatever comes into it, by any keyboard, voice or paste, shows it again, the same box. It closes as he leaves it. Under a decision
  * he has just answered in its own field, which greys with it, it stands the same way (`ready`): his next words are a reply there.
  * At the foot of a Request the field stands open in the place of its key (open-reply.tsx), beside its Acknowledge, before a send and after it: his
@@ -196,7 +196,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   // A send on its way owns what his words were begun over until it settles (the composer empties as it sends).
   const onWay = useRef(0);
   // threads_keys_below: what he sent stays greyed where he wrote it, at the field's height, so nothing under it moves
-  // (2026-12-23, the user: "keep whatever it is, just gray out"; the field closing moved the card 77 px).
+  // (the sent words only turn grey; closing the field at once would shift the card).
   const below = useKeysBelow();
   const [sent, sentRef, setSent] = useHeldState<SentInPlace | null>(null);
   const asMessage = request !== undefined;
@@ -209,8 +209,8 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const standReady = useLeanCallback((from: HTMLTextAreaElement | null) => { readyFrom.current = sentFrom(from); setReady(!!from); }, []);
   // What he sent from here before the one in the field's room, in order: it stands here for as long as he is on the card, a message in a Request, else in a line over the field.
   const [before, setBefore] = useState<readonly SentInPlace[]>([]);
-  // The field is his again: what stood in its room stands with those before it (2026-12-26: on a decision he answered it was dropped
-  // for its own message, which a card his press holds does not draw, and only his last words were left). One a box of its own says is left to it.
+  // The field is free for typing again: what stood in its room joins those before it. On an answered decision it must not be dropped in favor of
+  // its own message: a card held by a press does not draw that message, so only the last words sent would show. One a box of its own says is left to it.
   // Each keeps its place in the order: the server may take the first only after the next went, which then holds the room.
   const leaves = (s: SentInPlace | null) => { if (sentRef.current === s) setSent(null); };
   // His sentence comes in over the field he types in: the field stays where it is, the list goes up (foot-sent.ts).

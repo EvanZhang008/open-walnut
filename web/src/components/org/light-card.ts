@@ -1,6 +1,6 @@
 /**
- * The lighter thread card (experiment threads_light_card; 2026-12-27, the page the user picked): the
- * same words and keys as today's card in less room. A card drawn so has LIGHT_CARD on its root: a card
+ * The lighter thread card (experiment threads_light_card): the
+ * same words and keys as the default card in less room. A card drawn so has LIGHT_CARD on its root: a card
  * in the list, an item of By conversation, a card in the chat. Its looks are the thread-light-*.css
  * sheets, each rule under that class, so a card without it is drawn as before.
  *

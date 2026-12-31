@@ -1,7 +1,7 @@
 /**
- * What a greyed card or box says where its controls were ("Acknowledged", what he chose, with its
+ * What a greyed card or box says where its controls were ("Acknowledged", what was chosen, with its
  * Undo), and the quiet it puts on the controls around it while it is drawn: the label UI of a list
- * that greys (useAckStay.tsx holds the list's model and his presses; ack-stay.ts the model itself).
+ * that greys (useAckStay.tsx holds the list's model and the presses; ack-stay.ts the model itself).
  */
 import { Fragment, createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { ICON_CHECK } from '@/components/common/Icons';
@@ -109,15 +109,15 @@ function BoxStayLabel({ last = 1, undo, final = false, ...props }: { threadId: s
 
 /** The word a card greyed whole says of his press: what he chose, snoozed, followed up or folded, else "Acknowledged". Pure. */
 export const stayWordOf = (m: AckStays, threadId: string): string => choseWordOf(m, threadId) ?? ACK_WORD;
-/** His Undo takes the press that greyed the card whole back (his Acknowledge or choice filed, his Snooze, his x). Pure. */
+/** Undo takes the press that greyed the card whole back (an Acknowledge or choice filed, a Snooze, an x). Pure. */
 export const stayUndoable = (m: AckStays, threadId: string): boolean => !!undoOf(m, threadId) || snoozeHeld(m, threadId) || foldHeld(m, threadId);
 
 /**
- * A greyed card drawn as its one line (thread-fold.tsx ThreadFoldedItem: his Acknowledge folded it, or
+ * A greyed card drawn as its one line (thread-fold.tsx ThreadFoldedItem: an Acknowledge folded it, or
  * the Tree draws every card as its line): what its card says of the stay, in that line. The word and
  * the Undo are the card's own (stayWordOf, stayUndoable, as AckStayLabel reads them; a card another's
- * write took says who did what, with its one key: GoneLabel), so a row never says less than the card it stands for
- * (2026-12-23 review: a card he snoozed in the List was a plain "Needs you" row in the Tree).
+ * write took says who did what, with its one key: GoneLabel), so a row never says less than the card it stands for:
+ * a card snoozed in the List must not read as a plain "Needs you" row in the Tree.
  * The line has a Show of its own (to the card, in the List from a row of the Tree): a card that went elsewhere says
  * so in its words alone on its line (GoneLabel `wordsOnly`), in both views.
  */
@@ -151,7 +151,7 @@ const asksStill = (el: Element, card: HTMLElement): boolean => {
 };
 /**
  * A reply place of a card another's write took (gone-stay.ts): off, the card's one key takes it back first. On a
- * card he acknowledged it stays usable (the task owner, 2026-12-18), and so does a field he is writing in.
+ * card the user acknowledged it stays usable, and so does a field the user is writing in.
  */
 const replyOff = (el: Element): boolean => {
   const place = el.closest('[data-ack-gone] :is(.org-thread-follow, .org-answer-words, .org-thread-box-reply-key)');
@@ -248,10 +248,10 @@ export function CardStayLabel({ threadId }: { threadId: string }) {
 /**
  * What a card another's write took out of the list says while it stays greyed (gone-stay.ts): who did what
  * and where it went, with its one key (Reopen, Unsnooze, Show). Drawn where the card's own label stands on
- * every surface (AckStayLabel): a row of its own was hidden in the card above a chat with little room
- * (2026-12-23 review). No Clear all beside a key of its own: there it cut the words to a few at the side rail's
- * narrowest (2026-12-11 picture review); a card he acknowledged in the same list offers it, and it lets this one go too.
- * A card with no key of its own (the node moved it on: nothing to take back) offers Clear all itself: with his Clear
+ * every surface (AckStayLabel): a row of its own would be hidden in the card above a chat with little room.
+ * No Clear all beside a key of its own: there it would cut the words to a few at the side rail's narrowest width;
+ * an acknowledged card in the same list offers it, and it lets this one go too.
+ * A card with no key of its own (the node moved it on: nothing to take back) offers Clear all itself: with the Clear
  * all key no clock lets it go, so a list whose only greyed card it is must hold the key.
  */
 function GoneLabel({ threadId, gone, place, wordsOnly = false }: { threadId: string; gone: OrgThread; place: 'start' | 'end'; wordsOnly?: boolean }) {
@@ -335,14 +335,14 @@ const DECISION_ROOTS = [DECISION_ROWS, CARD_ROWS] as const;
  * back: ack-stay-place.ts pressFinal) says so in words where the Undo would be, and nothing scrolls the
  * list for the stay: a label its place draws out of his view is drawn where his press was, in the slot
  * of the root of the card or box it greys (`scope`, AtPressRoot), a plain child of that root, absolutely,
- * as FoldStayHead is drawn at the card's top (the task owner, 2026-12-14: "no change just grey out
- * overlay"; stay-press-place.ts placeAtPress). Never a portal: React takes a portal's children out of
+ * as FoldStayHead is drawn at the card's top, so the grey is an overlay and the card's layout does not
+ * change (stay-press-place.ts placeAtPress). Never a portal: React takes a portal's children out of
  * the card as the card goes, before the close motion copies it, so the copy would leave without it.
  * `head`: at the card's top right, where his x was (FoldStayHead). `roots`: the roots whose slot it is drawn in,
  * the first drawn around it (default: `scope`'s). A label with none around it there is marked `data-stay-rootless`,
- * a fault the stay look guard notes (tests/e2e/browser/stay-look-guard.ts; review ov6 r2 m4: a decision box had none).
+ * a fault the stay look guard notes (tests/e2e/browser/stay-look-guard.ts), so a decision box needs one too.
  * The label is one element whether its keys are drawn or not, and carries the focus it holds into the slot, so
- * the focus on it (ack-stay-focus.ts focusOwnLabel) is never dropped to the page by a redraw (review ov6 r2 M2).
+ * the focus on it (ack-stay-focus.ts focusOwnLabel) is never dropped to the page by a redraw.
  */
 export function StayLabel({ threadId, on, scope, within, roots, place, word = ACK_WORD, short, undo, act, went = false, clear, final = false }: { /** The card whose stay it says; none: a label of no list, whose grey no minute ends. */ threadId?: string; on: boolean; scope: string; /** The one part of `scope` the label quiets, when it greys that part alone and stands outside it (a decision's box, its word in the card's tools row): the rest of the card stays live. */ within?: string; roots?: readonly string[]; place: 'start' | 'end' | 'tools' | 'head'; word?: string; /** `went`: the one word drawn in its place where a row has no room for the sentence (thread-keys-below.css); the sentence stays the label's name. */ short?: string; undo?: () => void; act?: { word: string; press: (from: HTMLElement) => void }; went?: boolean; clear: StayClear | null | undefined; final?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -513,15 +513,15 @@ function TypedStayLabel({ m, threadId, place }: { m: AckStays; threadId: string;
   const last = useLastHere(threadId), clear = useStayClear(!!last);
   const undo = useContext(AckUndoContext);
   const can = !!undo && !!undoOf(m, threadId);
-  // His typed reply no Undo takes back: "Can't be undone" beside "Replied" here too, where main moved the
-  // word (2026-12-12: the old cards' reply stay lost it in that move).
+  // A typed reply no Undo takes back: "Can't be undone" beside "Replied" here too, so the old cards' reply
+  // stay says it as well.
   return <StayLabel threadId={threadId} on scope={CARD_ROWS} place={place} word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} final={!!last && !can && pressFinal(m, threadId)} {...(last && can ? { undo: () => undo!(threadId) } : {})} />;
 }
 
 /**
  * A card greyed by his x (ack-stay-place.ts stayFolded): "Folded" with its Undo and his Clear all at the
  * card's top right, over the hidden x, so the Undo is where his press was and nothing scrolls the list to
- * it (the task owner, 2026-12-14: on a tall card the row's label sat 446 to 680 px below his view). Drawn
+ * it (on a tall card the row's own label can sit far below the visible part of the list). Drawn
  * beside the card's x (AskCardFrame `closeStay`, OrgThreads.tsx ThreadCard). Null for any other card.
  */
 export function FoldStayHead({ threadId }: { threadId: string }) {

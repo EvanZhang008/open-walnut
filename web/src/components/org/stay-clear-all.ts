@@ -1,14 +1,15 @@
 /**
- * His Clear all of a list (threads_ack_clear): the one act behind the key on every greyed card or box
- * (stay-label.tsx) and the first row of the Organize menu (OrganizeClear.tsx; 2026-12-24, the user: one
- * simple key that clears what he has dealt with, so what he works on is left). A card greyed whole leaves
- * the list; the greyed messages of a card that still needs him fold behind its Load earlier. Nothing he
- * has not dealt with is greyed, so nothing unread and no open decision goes. A card he is writing or dictating
- * in stays, and only the box his words are in stands open on it. Then every card folds what he is done with, his press of this visit or
- * not (foldAll, 2026-12-28: read earlier, on the phone, or opened by himself, it stood grey and the key did nothing). One whose write is still on its way goes the moment it is answered: the key stands there from his
- * press on, so a press on it is never lost (2026-12-25: pressed at once it did nothing).
+ * Clear all of a list (threads_ack_clear): the one act behind the key on every greyed card or box
+ * (stay-label.tsx) and the first row of the Organize menu (OrganizeClear.tsx). It clears what is dealt
+ * with, so only open work is left. A card greyed whole leaves the list; the greyed messages of a card
+ * that still needs the user fold behind its Load earlier. Only what is dealt with is greyed, so nothing
+ * unread and no open decision goes. A card the user is writing or dictating in stays, and only the box
+ * with the unsent words stands open on it. Then every card folds what is done with, pressed in this visit
+ * or not (foldAll): what was read earlier, on another device, or opened by hand is grey too, so the key
+ * must act on it. A card whose write is still on its way goes the moment it is answered: the key shows
+ * from the press on, so a press on it must never be lost.
  *
- * It only lets go of what the page holds; the server had his presses already. So its Undo (`back`) puts
+ * It only lets go of what the page holds; the server has the presses already. So its Undo (`back`) puts
  * the same greyed cards and messages back where they stood and writes nothing.
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';

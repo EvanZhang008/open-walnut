@@ -1,10 +1,10 @@
 /**
- * What he decided stays where he decided it (threads_keys_below; 2026-12-24, the user: "just keep whatever it
- * is, you just gray out"). A decision ends as he answers it: the thread the server hands back holds no
- * decision, so the box he pressed in went from the card, at the answer's arrival or in the middle of the
- * session's turn, and what was under it came up under his eyes, or a box of new words was drawn over it.
+ * An answered decision stays in its place on the card, greyed out (threads_keys_below). A decision ends as
+ * the user answers it: the thread the server hands back holds no decision, so without this the box just
+ * pressed would leave the card, at the answer's arrival or in the middle of the session's turn, and what is
+ * under it would move up, or a box of new words would be drawn over it.
  *
- * So a decision box he answered is a picture: the box and its parts as the card drew them at his press, kept
+ * So a decision box the user answered is a picture: the box and its parts as the card drew them at the press, kept
  * on the card, in that place, for as long as the list holds any stay on it, whatever that stay turns into
  * (greyed, live again with news, acknowledged): what was drawn above it then is above it, and everything
  * else the card draws, however it is timed, is under it. The decision is drawn live again only when the
@@ -64,7 +64,7 @@ const KEPT = new WeakMap<AckStaysStore, Map<string, Decided[]>>();
 /** The question a thread asks, one it keeps open too, told from every other one it asks. */
 const questionOf = (of: OrgThread): string => { const t = asAsked(of); return JSON.stringify([t.askId ?? null, t.ask_id ?? null, t.heldAsk?.id ?? null, t.needsAt ?? null, t.ask ?? null]); };
 
-/** The box key a decision's Reply keeps its words under: the question's own, the same as it waits, once he answered it and beside the next one. The box's place is another question's by then (2026-12-26: half a sentence went on under each of two). Pure. */
+/** The box key a decision's Reply keeps its words under: the question's own, the same as it waits, once he answered it and beside the next one. The box's place is another question's by then, and a key by place would split one draft between the two. Pure. */
 export const replyKeyOf = (of: OrgThread): string => `${DECISION_BOX}:${draftHash(questionOf(of))}`;
 
 /** The thread asks him another question than the one `s` answers. Pure. */
@@ -103,8 +103,8 @@ function answerIn(d: Decided, m: OrgThreadMessage): boolean {
 /**
  * Box `b` of thread `t` beside the picture `d`, without what that says: the ONE rule for whatever box the thread files the question he
  * answered in. While the picture stands it is the one copy of the question, of the agent's words that stood in it, and of his answer
- * (2026-12-26: his pick was filed, and the first post's Request said the question again under the greyed box, 151 px; the agent's
- * reply did the same over it). Words that stood on the card outside it at his press stay where they were, and what was said since is
+ * (once the answer is filed, the first post's Request or the agent's reply would otherwise repeat the question under or over the
+ * greyed box). Words that stood on the card outside it at his press stay where they were, and what was said since is
  * drawn. Nothing is read by it: the next drawing of the card has the whole Request. Null: `b` says nothing else.
  */
 function lessPicture(d: Decided, b: Box, t: OrgThread): Box | null {

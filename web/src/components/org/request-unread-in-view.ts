@@ -1,7 +1,7 @@
 /**
- * A card that asks him to read has the words in view, each with a key of its own (experiment threads_request_response;
- * 2026-12-24, the user, of a card that said "Need you to read" over "Load earlier" alone: "need me to read but no
- * message"; "at everything I see I should know what to do").
+ * A card that asks the user to read has the words in view, each with a key of its own (experiment
+ * threads_request_response). "Need you to read" over "Load earlier" alone would ask for a read with no message to read,
+ * and everything the card shows must make clear what to do next.
  *
  * The head goes by each reply (status5: one he never acted on is unread), and which boxes stand open by the old read
  * marks of his messages (thread-view.ts). The two differ on a reply that came after he read its message, or that no box
@@ -11,7 +11,7 @@
  *
  * His acts are the one truth for a key, as for the word and the head: a box whose words the thread keeps as replies has one
  * exactly while he has not acted on some of them, and only words no reply records go by the old marks. Each has its own: an
- * earlier summary a newer one replaced said nothing and had no key while its words stood there unread (2026-12-24, QA).
+ * earlier summary that a newer one replaced keeps its key too, as its words can still stand there unread.
  * Pure.
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -71,7 +71,7 @@ export function withUnreadInView(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
   // decision stands over it, in its box, each with its key (RequestCard.tsx MessagesOver).
   const saidBy = new Map<Said, Set<string>>();
   for (const b of [...(boxes.decision ? [{ ...boxes.decision, text: undefined }] : []), ...boxes.open, ...boxes.earlier]) for (const x of kept(b)) (saidBy.get(x) ?? saidBy.set(x, new Set()).get(x)!).add(b.key);
-  // Said by the box of the message it is stored under, by itself or in longer words, it is that one's alone: the same short words of another question ask for nothing (2026-12-26: "Done." from hours before had the key of the new one).
+  // Said by the box of the message it is stored under, by itself or in longer words, it is that one's alone: the same short words of another question ask for nothing (an older "Done." must not take the key of a newer one).
   const drawnAll = [...boxes.open, ...boxes.earlier];
   for (const [x, at] of saidBy) if (x.under !== OPENER) { const home = drawnAll.filter((b) => b.messages.length > 0 && holds(b, x) && (at.has(b.key) || wordsIn(b).some((w) => saysNote(w, x.words)))); if (home.length) saidBy.set(x, new Set(home.map((b) => b.key))); }
   const here = (x: Said, b: Box): boolean => { const at = saidBy.get(x); return !at || at.has(b.key); };
@@ -118,7 +118,7 @@ export function withUnreadInView(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
     return { ...bare, ack, ackId: ack.id, unread: true, ...(also.length ? { also } : {}) };
   };
   // The decision's own box says its words: with nothing else to ask or to show, a box of the same words is not drawn again. One
-  // that asks him something open is no repeat, whatever its words: the card's stored `ask` can be a question it keeps beside that box (2026-12-27).
+  // that asks him something open is no repeat, whatever its words: the card's stored `ask` can be a question it keeps beside that box.
   const decided = boxes.decision ? [boxes.decision.text, (t as { ask?: string }).ask].map(own).filter(Boolean) : [];
   const again = (b: Box): boolean => !asksInBox(b) && !b.ack && !b.readBy && !b.live && !b.messages.length && !b.handedTo?.length && decided.includes(own(b.text));
   const earlier = acted.earlier.map((b, i) => one(b, boxes.earlier[i]!)).filter((b) => !again(b));

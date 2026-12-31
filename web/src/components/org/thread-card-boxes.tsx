@@ -1,12 +1,12 @@
 /**
- * A thread card's body as a stack of boxes (experiment threads_card_boxes; 2026-12-05, the user's
- * pick of option 1: "different parts must be different cards, boxed, inside the same thread"; "every
- * follow-up has a question I asked and its answer, that is all"). The one body every surface draws
+ * A thread card's body as a stack of boxes (experiment threads_card_boxes): each part of a thread is
+ * its own boxed card inside that thread, and each follow-up holds only a question and its answer, so
+ * the parts stay easy to tell apart. The one body every surface draws
  * with the switch on: the node's own cards (OrgThreads.tsx ThreadCard: the Threads pane, Threads
  * only, a lead's Threads, a task row's card, the card above a chat) and a thread of a task below
  * (PoppedThreadCard.tsx). Which boxes is thread-card-boxes-model.ts.
  *
- * On a light grey ground, oldest first, one box per follow-up of his: his words as the chat's own
+ * On a light grey ground, oldest first, one box per follow-up of the user: the message as the chat's own
  * grey bubble on the right (a click shows that message in the chat, thread-chat-jump.ts), the answer
  * whole under it in the reply box (rich text as the chat draws it), its time, and at the bottom right
  * its own Acknowledge (a real answer he has not acknowledged) and its "..." menu (Show in chat, Split
@@ -18,7 +18,7 @@
  * a write carried is never a box of its own, read or not: it is one entry behind Earlier, "Earlier
  * update" with the one unread dot while its summary is unread on an open card (the summary's
  * box reads both), its time line "before <time>"; the folded Earlier row then carries that dot after
- * its count, and the compact card's one line that opens the card whole carries it too (2026-12-06:
+ * its count, and the compact card's one line that opens the card whole carries it too (
  * a thread that holds one thing shows one box; a signal is one plain dot, one per thing).
  *
  * Each box carries what the close motion reads (leave-motion-parts.ts ENTRY_ROWS: `data-entry` and
@@ -223,7 +223,7 @@ function DecisionRow({ b, over: his, words: drawWords, t: live, at, parts: parts
   const description = versions.length ? <>{said}<EarlierVersions versions={versions} now={now} /></> : said;
   // On an old card (closed or acknowledged) a message of his that is only the title draws no bubble while the box says more (bubblesOf).
   const leads = bubblesOf(standingIn(b), t, !!parts.question || !!description);
-  // The picture is of the decision: what was said on the way to it has the status it has now, or one he acknowledged since still said "Needs you"; so has his sentence.
+  // The picture is of the decision: what was said on the way to it, the user's sentence included, takes the current status, or one acknowledged since would still say "Needs you".
   const nowT = t === live ? t : { ...t, status5: (live as { status5?: unknown }).status5 } as OrgThread;
   // His short words on what it answered stand after it, not with his question.
   const after = heads && b.more ? leads.filter(isWord) : [];
@@ -231,7 +231,7 @@ function DecisionRow({ b, over: his, words: drawWords, t: live, at, parts: parts
   // What it answered him before it asked (request-more-answers.ts).
   const more = b.more ? besideOwn(b) : null;
   const answers = !more ? null : heads ? <MessagesOver b={b} t={nowT} now={now} tasks={tasks} words={drawWords} leave={leave} heads={heads} onShow={onShow} his={after} bubble={(m) => <RequestAsked bubbles={[m]} heads={heads} t={nowT} now={now} onShow={onShow} />} /> : <MoreResponses list={[...more.before, ...more.after]} t={t} now={now} words={drawWords} />;
-  // In a Request they are its own row over the decision, with his words: his choice greys the decision and none of them (2026-12-25: one he had not read greyed with it, its Acknowledge gone).
+  // In a Request they are its own row over the decision, with the user's words: a choice greys the decision and none of them, since an unread answer greyed with it would lose its Acknowledge.
   const over = heads && answers ? <li className="org-thread-box is-request is-answer" data-testid="org-thread-said-before" {...(grey && !boxHoldsUnread(t, b, () => false) ? { 'data-grey': '' } : {})}><div className="org-request-asked">{lead}{answers}</div></li> : null;
   const says = !!parts.question || !!description || !!lead;
   // His choice on it, held greyed for the stay: the box alone (an answer still unread on the card), or the whole card.
@@ -479,7 +479,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const stacked = useExperimental('threads_request_response');
   const asRequests = stacked && below && !compact;
   const heads = useMemo(() => (asRequests ? requestHeads(t) : null), [asRequests, t]);
-  // A decision is a message of the Request it was asked in (light-request.ts), by the thread as it asked it. 2026-12-28, the user, over a Request that said "Needs you" with the decision in a box under it: "why show but no message", "decision is just a message with choices".
+  // A decision is a message of the Request it was asked in (light-request.ts), by the thread as it asked it. It is a message with choices, so a Request that says "Needs you" must hold it: in a separate box below, the Request would show the status without the message that explains it.
   const lighter = useLightCard(), joins = !decisionAlone;
   const askedAs = (b: Box): OrgThread => placeOf(b)?.decided?.row ?? t;
   const homeOn = (b: Box): string | undefined => (joins ? homeOf(heads, askedAs(b), b) : undefined);
@@ -747,12 +747,12 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const inLine = whole && (earlierOpen || inPlace) ? whole.all : shown;
   // What Earlier holds that he has not read (the carried earlier note while its summary is unread); by status, none is.
   const fresh = whole && conv ? 0 : earlierNew({ earlier: hidden });
-  // The dot stays one plain dot (UI rule 17); pointed at, its row says what it means (2026-12-23, "what is this red dot").
+  // The dot stays one plain dot (UI rule 17); pointed at, its row says what it means, since a plain dot does not explain itself.
   const dotSays = fresh > 0 && !earlierOpen ? `${fresh} here you have not read` : undefined;
   // A formal thread's Load earlier sits above the box he pressed: while his stay holds the card it is
   // drawn only if it was at his press (useStayHeld). What his press read is behind it now (the old words
   // of a box the stay draws greyed as he saw them), and a row coming in would push that box down
-  // (2026-12-18: 32 px on the leave-stay walks 1, 2 and 5). The stay ends: the row as the line says.
+  // by the row's height. The stay ends: the row as the line says.
   const atTop = formal || byStatus;
   const topRowAtPress = useStayHeld(t.id, hidden.length > 0);
   const earlierRow = hidden.length > 0 && !compact && !inPlace && (!atTop || topRowAtPress);

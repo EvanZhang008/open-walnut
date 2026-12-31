@@ -1,19 +1,19 @@
 /**
- * THE ONE RULE of where words he just sent are (2026-12-25): where he sent them, from his press on, until the card is
- * drawn anew, pictures and all. A Request draws them as a message of his in it, at the place a reload gives them: from its
+ * THE ONE RULE of where just-sent words are: where they were sent from, from the press on, until the card is
+ * drawn anew, pictures and all. A Request draws them as a sent message in it, at the place a reload gives them: from its
  * Reply in the room the field had (thread-box-reply.tsx), from the card's own field by their time (foot-sent.ts); and the box
  * they are filed as stands in that Request (`run`, drawn-open.ts firstDrawn), never in one of its own at the card's end. Any other
- * message's Reply, a decision's too, shows them in its field's place, all of them in the order he sent them; his answer to a decision stays in its field, the last of the options (stay-said.tsx HeldField).
- * His words stand once and nothing on the card moves (2026-12-24: once filed they were drawn as a new box at the
- * card's end too; taken from their place then, the message under them went 98 px up). The place stays; who says the
+ * message's Reply, a decision's too, shows them in its field's place, all of them in the order sent; the answer to a decision stays in its field, the last of the options (stay-said.tsx HeldField).
+ * Sent words stand once and nothing on the card moves: a second box at the card's end would repeat them once filed,
+ * and taking them from their place would shift the message under them up. The place stays; who says the
  * words is the card's to decide, from the boxes it draws: the place says them while nothing came on them, and their box
  * is left out; the moment that box has more to say (an answer, one being written, "on it") it is drawn, and
- * the place only says they were sent. In the Time view, and for his answer to a decision, the place goes on saying them, and it is their box that leaves them out
- * (2026-12-26: both said them, so each stood twice once answered).
+ * the place only says they were sent. In the Time view, and for the answer to a decision, the place goes on saying them, and it is their box that leaves them out,
+ * so that answered words do not stand twice.
  *
- * ONE RECORD PER SEND (2026-12-26: the card's slot, the Reply, the foot and the line each found his message again by its words,
- * and the same words sent in two Requests drew the second answer in the first). A send is one SentInPlace for as long as a card
- * of its thread is on the page: where he sent it, what went with it, and which stored message is his. That message is found in
+ * ONE RECORD PER SEND: if the card's slot, the Reply, the foot and the line each matched the message by its words, the same
+ * words sent in two Requests would draw the second answer in the first. A send is one SentInPlace for as long as a card
+ * of its thread is on the page: where it was sent from, what went with it, and which stored message it became. That message is found in
  * one place, `sendOf`, once, and never two sends for one message; every reader asks the record (`filedAs`).
  */
 import { useEffect } from 'react';

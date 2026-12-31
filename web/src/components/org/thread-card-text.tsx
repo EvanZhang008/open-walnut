@@ -1,7 +1,7 @@
 /**
  * The words on a thread card (OrgThreads.tsx): its summary, the node's answer as its chat shows it
- * and the user's own messages, every one whole on an open card, with no fold (seen 2026-12-04: an
- * answer was cut behind "Show all" and a third message could not be scrolled to).
+ * and the user's own messages, every one whole on an open card, with no fold: a fold would cut an
+ * answer behind "Show all" and could leave later messages out of scroll reach.
  * Only the card above a chat folds them (CardTextFolds, given by TopThread.tsx alone): one
  * compact card by design, its long words a few lines with the rest one click away
  * (common/TextFold.tsx). A long path or address in any of them reads as a short name, the whole
@@ -59,9 +59,9 @@ function Fold({ children, className, testId }: { children: ReactNode; className:
 
 /**
  * A card's own words (the node's summary, Walnut's stand-in for it, a held ask's question and
- * reply), shown whole: never a line clamp and never a fold (2026-11-20: cards were cut to two
- * lines; only the card above a chat may shorten its words). A long path or address in them
- * reads short (shortLinks), which is what keeps a long card short (2026-11-22, UI audit). Every
+ * reply), shown whole: never a line clamp and never a fold, since a cut card hides its words
+ * (only the card above a chat may shorten them). A long path or address in them
+ * reads short (shortLinks), which is what keeps a long card short. Every
  * card body goes through here (tests/web/thread-card-words-guard.test.ts).
  */
 export function CardWords({ children, testId, className = '', data }: {
@@ -99,7 +99,7 @@ export function Answer({ text, title, about, at, by, known, now, testId = 'org-t
   }, [onEntityClick]);
   return (
     <div className={`org-thread-answer${known ? '' : ' is-news'}`} data-testid={testId} data-known={known ? 'true' : 'false'} data-text-source={sourceAttr(source)}>
-      {/* New to him: a dot before who wrote it, never a coloured guide line (2026-11-20). */}
+      {/* Not yet seen: a dot before who wrote it, never a coloured guide line. */}
       <div className="org-thread-answer-by" data-tone={known ? undefined : 'live'}>{!known && <span className="wn-dot" aria-hidden="true" />}{by} · {clock(at, now)}</div>
       {re && <div className="org-thread-re" data-testid="org-thread-re">{re}</div>}
       {body.trim() && <Fold className="org-thread-answer-body" testId="org-thread-answer-body">
@@ -122,9 +122,9 @@ export const cardAsksOf = (t: Pick<OrgThread, 'ask' | 'title' | 'heldAsk' | 'rep
 export const hisWords = (m: Pick<OrgThreadMessage, 'text'>, t: Pick<OrgThread, 'ask' | 'title' | 'heldAsk' | 'reportAsk'>): string => cardAnswerWordsOn(m.text, cardAsksOf(t));
 
 /**
- * His message is its card's title and nothing more (bodyWithoutTitle, the rule a reply's body is drawn
- * by): no pictures, every word of it in the title (2026-12-19, QA on his data: closed cards drew their
- * title twice, the head and his message under it; guard tests/web/closed-card-title-once.test.ts). Pure.
+ * The user's message is its card's title and nothing more (bodyWithoutTitle, the rule a reply's body is
+ * drawn by): no pictures, every word of it in the title. Without this check a closed card draws its title
+ * twice, in the head and in the message under it (guard tests/web/closed-card-title-once.test.ts). Pure.
  */
 export function titleOnly(m: Pick<OrgThreadMessage, 'text' | 'images'>, t: Pick<OrgThread, 'ask' | 'title' | 'heldAsk' | 'reportAsk'>): boolean {
   const words = hisWords(m, t);
@@ -132,13 +132,13 @@ export function titleOnly(m: Pick<OrgThreadMessage, 'text' | 'images'>, t: Pick<
 }
 
 /**
- * The messages of his a box of card `t` draws as bubbles: on an old card (closed, or acknowledged:
+ * The user's messages a box of card `t` draws as bubbles: on an old card (closed, or acknowledged:
  * `known`), each one that is only the title (titleOnly) is left out, the head says it; but never so
  * that the box says nothing (`others`: the box draws words besides them). A card still in talk keeps
- * every bubble: his message that opened the thread is the conversation (review r1 of 2026-12-19:
- * "Order compost for the bed" opened a thread titled so, and the box showed only its time). The box's
+ * every bubble: the message that opened the thread is the conversation, and without it a thread titled
+ * with that same message would have a box showing only its time. The box's
  * Split menu lists only these (thread-card-boxes.tsx), never a message not drawn. A row that draws no
- * title (his words sent under a chat card) never asks. Pure.
+ * title (the user's words sent under a chat card) never asks. Pure.
  */
 export function bubblesOf<M extends Pick<OrgThreadMessage, 'text' | 'images'>>(messages: readonly M[], t: Pick<OrgThread, 'ask' | 'title' | 'heldAsk' | 'reportAsk' | 'closed' | 'known'>, others: boolean): readonly M[] {
   if (!t.closed && !t.known) return messages;

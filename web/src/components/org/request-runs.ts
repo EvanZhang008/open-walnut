@@ -1,13 +1,12 @@
 /**
- * A thread's Requests and which boxes of its card make each one (experiment threads_request_response;
- * 2026-12-23, the user, of the design page: "build it like this page"). A Request is one question of his: its
- * title (`asks`), each time he asked it in his own words, and under each the Response of that time. With no title on any
- * message of it, it is none (2026-12-25, the user: "why request has no title etc?"): words of his, drawn in the same
+ * A thread's Requests and which boxes of its card make each one (experiment threads_request_response).
+ * A Request is one question of the user: its title (`asks`), each time it was asked in the user's own words, and under
+ * each the Response of that time. With no title on any message of it, it is no Request: the user's words, drawn in the same
  * format with no number. A title that comes later changes the head line alone: the group, its key and its place are the same.
  *
  * Everything here is read, for the drawing alone: which messages are one Request (core/org/request-groups.ts, which
- * every write of a title asks too, with what each is called), or that one builds on another (`followsTo`). A status, a count of what he has read and his Acknowledge go by the boxes, as before.
- * A message that is no question heads no Request: his answer to a decision is in the one that asked it, his "ok, thanks" keeps its own box.
+ * every write of a title asks too, with what each is called), or that one builds on another (`followsTo`). A status, a count of what the user has read and the Acknowledge go by the boxes.
+ * A message that is no question heads no Request: an answer to a decision is in the one that asked it, a plain "ok, thanks" keeps its own box.
  * Pure.
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -77,12 +76,12 @@ export function headOfBox(heads: ReadonlyMap<string, RequestHead> | null, b: { k
 }
 
 /**
- * The head of a box that is in no Request, drawn as one all the same (2026-12-25, the user: "even if it does not belong to
- * any request, it should be the same format"): what the agent wrote on its own, or words of his that ask nothing. Pure.
+ * The head of a box that is in no Request, drawn in the same format so that every box of a card reads alike:
+ * what the agent wrote on its own, or words of the user that ask nothing. Pure.
  */
 export const looseHead = (b: { key: string }): RequestHead => ({ id: b.key, n: 0, times: 1 });
 
-/** The run a box stands in before the card says otherwise (drawn-open.ts): its Request's, a decision's box always its own, never by the name of the Request it was asked in, which other boxes stand in; the box of his answer to a decision that question's (decision-answer.ts). `home`: the Request a decision is drawn in, on the lighter card (light-request.ts). */
+/** The run a box stands in before the card says otherwise (drawn-open.ts): its Request's, a decision's box always its own, never by the name of the Request it was asked in, which other boxes stand in; the box of the user's answer to a decision that question's (decision-answer.ts). `home`: the Request a decision is drawn in, on the lighter card (light-request.ts). */
 export const runOfBox = (heads: ReadonlyMap<string, RequestHead> | null, b: { key: string; kind: string; card?: string; messages: ReadonlyArray<{ id: string }> }, home?: string): string => (b.kind === 'decision' ? home ?? `decision ${b.key}` : b.card ?? headOfBox(heads, b)?.id ?? b.key);
 
 /**
@@ -131,11 +130,11 @@ export function inAskedOrder<X extends { b: { kind?: string; card?: string; at: 
 
 /**
  * Words of the node without the older ones a write kept at their end ("Earlier: ..."): the card draws the two apart, so
- * the stored whole matched neither and was drawn beside them (2026-12-24, QA on his threads: 24). Pure.
+ * the stored whole would match neither and be drawn a second time beside them. Pure.
  */
 export const ownPart = (text: string): string => splitEarlier(text).head || text.trim();
 
-/** The node's words stored under a message of his, the last said; none for holding words. `apart`: without the older ones it carries (a card drawn as Requests says those of their own). */
+/** The node's words stored under a message of the user, the last said; none for holding words. `apart`: without the older ones it carries (a card drawn as Requests says those of their own). */
 function storedUnder(m: Msg, apart = false): ThreadReply | undefined {
   const r = (m.replies ?? []).filter((r) => !isTold(r) && (r.text.trim() || r.ask?.trim())).sort((a, b) => a.at.localeCompare(b.at)).pop();
   return r && apart ? { ...r, text: ownPart(r.text) } : r;
@@ -162,13 +161,13 @@ function askedFor(u: Box, messages: readonly Msg[], apart: boolean): { id: strin
 }
 
 /**
- * An answered box of several of his messages, cut after each one but the last that has an answer of its own on the
- * thread. The box drew the newest answer alone, and the ones before it stood nowhere (2026-12-24, QA on his threads:
- * 68 of 673). Such a part has no words here, and withUpdatesUnder and withStoredReplies give it its own; one he has not
- * acted on, in a box he has not read, has them at once and stays in view: it asks to be read and that box's Acknowledge
+ * An answered box of several user messages, cut after each one but the last that has an answer of its own on the
+ * thread. An uncut box draws the newest answer alone, and the ones before it would stand nowhere.
+ * Such a part has no words here, and withUpdatesUnder and withStoredReplies give it its own; one not yet
+ * acted on, in an unread box, has them at once and stays in view: it asks to be read and that box's Acknowledge
  * reads it (`readBy`), as it does on the server. Messages with no answer of their own stay with the next one that has:
- * he often writes two in a row, and one turn answers both. Two Requests are never on one card (2026-12-24, the user: "it
- * should also be separated"): words said while at work are an answer of its own here, and a box is cut wherever the next
+ * two messages can be sent in a row, and one turn answers both. Two Requests are never on one card, so each keeps its own
+ * head and Response: words said while at work are an answer of its own here, and a box is cut wherever the next
  * message is another Request, answered or not. Pure.
  */
 export function withOwnAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: Stored = storedOwn(!!boxes.decision), heads: ReadonlyMap<string, RequestHead> = requestHeads(t)): CardBoxes<OrgThreadMessage> {
@@ -247,8 +246,8 @@ function withTimes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<
 
 /**
  * News kept under a question that has its answer, said on that question's card and not beside it as an "Update" of no Request
- * (2026-12-24, QA on his threads: his newest question's newest reply stood alone, for the message's one place for an answer
- * still held the older one). Its words come from the thread's store (request-more-answers.ts); here its box goes, and its
+ * (a message has one place for an answer; while that holds the older one, the newest reply to the question would stand
+ * alone). Its words come from the thread's store (request-more-answers.ts); here its box goes, and its
  * Acknowledge goes to the question's, which comes into view with it. Pure.
  */
 function withNewsOn(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
@@ -328,14 +327,14 @@ function updatesAsAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, { st
   }
   if (!inPlace.size) return boxes;
   const put = (list: readonly Box[]): Box[] => list.flatMap((b) => inPlace.get(b) ?? [joined.get(b) ?? b]);
-  // One he has not read comes into view, though its question was behind Load earlier: the newest one's Acknowledge reads it, so he sees it first.
+  // An unread one comes into view, though its question was behind Load earlier: the newest one's Acknowledge reads it, so it must be seen first.
   const unseen = new Set(boxes.earlier.flatMap((b) => (inPlace.get(b) ?? []).filter((x) => x.unread)));
   return { ...boxes, open: [...put(boxes.open), ...unseen], earlier: [...put(boxes.earlier).filter((b) => !unseen.has(b)), ...read] };
 }
 
 /**
- * The read boxes with the Response each of his messages got (2026-12-23, the user's card: three of his messages opened
- * from Load earlier, none with what was answered). An answer the thread stores only as a reply under his message is that
+ * The read boxes with the Response each user message got, so that a message opened from Load earlier shows what was
+ * answered. An answer the thread stores only as a reply under a user message is that
  * message's Response, and the read update that says the same words is not drawn a second time. `stored`: which of its replies that is (storedAlone, where each is an item of its own). Pure.
  */
 export function withStoredReplies(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: Stored = storedUnder): CardBoxes<OrgThreadMessage> {

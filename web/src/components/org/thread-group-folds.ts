@@ -3,9 +3,9 @@
  * threads_fold_by_state). Needs you comes first and starts open; every other group
  * (Watching, Working, Waiting, Acknowledged, the finished Done, Closed, Archived) follows in today's
  * order and starts as one line; Pending triage comes last, below all of them, folded too. Every
- * group folds and opens by its head, the two open ones included, and his choice is kept per node or
- * task (useFoldMemory); a group he never touched follows its default. A folded head still says
- * what it holds: its count, and the one unread dot when something in it is for him (groupHasNews).
+ * group folds and opens by its head, the two open ones included, and the choice is kept per node or
+ * task (useFoldMemory); a group never touched follows its default. A folded head still says what it
+ * holds: its count, and the one unread dot when something in it is for the user (groupHasNews).
  *
  * With the switch off the list keeps the order and folds it had before (OrgThreadsByState). The
  * phone's port of this order is described for the phone's own task; the server's groups are
@@ -49,9 +49,9 @@ export function foldChoice(memory: Pick<FoldMemory, 'opened' | 'shut'>, name: st
 export const namesUnder = (name: string): readonly string[] => [name, ...THREAD_GROUPS.filter((g) => g !== name && headOf(g) === name)];
 
 /**
- * Whether `name` is open: his choice, else its default. A head that took in another one is folded only
- * when he folded both (2026-12-23: Needs you folded and the group of what he had to read open must not
- * come up as one folded line over all of it). Pure.
+ * Whether `name` is open: the stored choice, else its default. A head that took in another one is folded
+ * only when both names are folded: with Needs you folded and `read` still open, one folded line over all
+ * of it would hide the cards of the open group. Pure.
  */
 export const foldShown = (memory: Pick<FoldMemory, 'opened' | 'shut'>, name: string): boolean => namesUnder(name).some((n) => foldChoice(memory, n) ?? startsOpen(n));
 

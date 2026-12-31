@@ -6,7 +6,7 @@
  *   state   alert   a task in the project needs the user: its session waits on an answer
  *                   or approval or failed, or its status (src/core/user-status.ts) says so,
  *                   or it has a result or an answer to look at (To read, shownState).
- *                   On the CEO's and a VP's own row only its Threads do (since 2026-11-03):
+ *                   On the CEO's and a VP's own row only its Threads do:
  *                   the badge counts them, 0 in grey when there are none, and a task's ask
  *                   there is in its Tasks, never the node's red
  *           working a task in the project is Working
@@ -260,8 +260,8 @@ export function alertText(a: OrgAlertView): string {
 /** The row's one line: what needs the user (with its ask), else the newest news of its tasks in
  *  their own status words (team-news.ts, the rule a lead's note uses too), with its time. */
 function latestOf(nodes: readonly OrgTaskNode[], byId: ReadonlyMap<string, Task>, alerts: readonly OrgAlertView[], threads?: ThreadCounts, node?: Task): { text: string; at: number; task?: string; watched?: boolean } {
-  // His own requests come first (2026-11-03, the user: "thread is better than need u ... thread
-  // should be the first one in the list"); one that only shows an answer never hides a task's ask.
+  // The node's own Threads come first, ahead of a task's ask, because they are requests the user
+  // made to this node; one that only shows an answer never hides a task's ask.
   if (threads?.shown) return { text: threadLine(threads), at: taskTime(node), ...(threads.titleWatched ? { watched: true } : {}) };
   if (alerts.length) {
     // An ask names the row before a card with only something to read.
