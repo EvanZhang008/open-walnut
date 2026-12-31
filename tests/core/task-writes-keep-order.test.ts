@@ -5,6 +5,7 @@
  * tried the primary was overtaken by the next one of its task, which went into the journal ahead of it;
  * each then carried the time of its save, so the older value beat a change the primary had got in between.
  */
+import fs from 'node:fs'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
@@ -17,6 +18,7 @@ vi.mock('../../src/web/routes/v1-control-relay.js', () => ({
     : Promise.resolve({ ok: false, failure: { kind: 'bridge_offline', message: 'away' } })),
 }))
 
+import { TASK_QUEUE_DIR } from '../../src/constants.js'
 import { _resetCompanionJournalForTesting, ackCompanionJournal, companionJournalRecords, drainCompanionJournal, journalTaskFields } from '../../src/core/companion-journal.js'
 import { _resetKnownTaskRowsForTesting, dispatchTaskOp, inTaskLine, listQueuedOps, taskOpInFlight } from '../../src/core/task-queue.js'
 import type { Task } from '../../src/core/types.js'
@@ -32,6 +34,7 @@ const saved = () => companionJournalRecords().map((r) => (r.fields as Record<str
 beforeEach(async () => {
   tries.length = 0
   _resetKnownTaskRowsForTesting()
+  fs.rmSync(TASK_QUEUE_DIR, { recursive: true, force: true })
   await drainCompanionJournal(['task-fields'])
   await ackCompanionJournal(companionJournalRecords().map((r) => r.seq))
   expect(companionJournalRecords()).toEqual([])
@@ -46,11 +49,11 @@ describe('the writes of one task', () => {
     // Another task waits for none of them.
     const other = write('phase', 'WAITING', 'TODO', 'morchard-0002')
     await tried(2)
-    expect(tries.map((t) => t.value)).toEqual(['NEED_ACTION', 'WAITING'])
+    expect(tries.map((t) => t.value).sort()).toEqual(['NEED_ACTION', 'WAITING'])
     expect(companionJournalRecords()).toEqual([])
-    tries[1]!.answer({ ok: true, result: {} })
+    tries.find((t) => t.value === 'WAITING')!.answer({ ok: true, result: {} })
     await other
-    tries[0]!.answer(AWAY)
+    tries.find((t) => t.value === 'NEED_ACTION')!.answer(AWAY)
     await Promise.all([first, second, third])
     expect(tries).toHaveLength(2)
     expect(saved()).toMatchObject([{ phase: { base: 'IN_PROGRESS', value: 'NEED_ACTION' } }, { phase: { base: 'NEED_ACTION', value: 'IN_PROGRESS' } }, { priority: { value: 'immediate' } }])

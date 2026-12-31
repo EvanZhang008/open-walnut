@@ -60,8 +60,8 @@ function daemon(hostKey: string, records: Array<Record<string, unknown>>) {
   }
 }
 
-async function drainHost(records: Array<Record<string, unknown>>): Promise<void> {
-  const d = daemon('marina', records)
+async function drainHost(records: Array<Record<string, unknown>>, host = 'marina'): Promise<void> {
+  const d = daemon(host, records)
   // Drain again until the host's journal is empty (a drain may still hold its lock).
   await vi.waitFor(async () => {
     if (d.pending.length) await runOfflineHandover(d.conn as never).catch(() => undefined)
@@ -136,6 +136,31 @@ async function run(order: Order, s: Scenario): Promise<{ task: Task; reason: str
 }
 
 const pick = (t: Task, fields: string[]) => Object.fromEntries(fields.map((f) => [f, (t as unknown as Record<string, unknown>)[f] ?? null]))
+
+describe('a record of the companion\'s machine that is in both of its journals (leader/own-machine-writes.ts)', () => {
+  const at = (n: number) => Date.now() - 60_000 + n
+  const inJournal = (taskId: string, fields: Record<string, { base: unknown; value: unknown }>, t: number) => ({ ...hostRecord(taskId, fields, t), person: true, actor: undefined })
+
+  it('is merged once, whichever drains first, and a newer write that went back to the old value stands', async () => {
+    for (const order of [['companion', '__cloudbox__'], ['__cloudbox__', 'companion']]) {
+      const t = await newTask('Water the beds', { priority: 'none' } as never)
+      const held = hostRecord(t.id, { priority: { base: 'none', value: 'backlog' } }, at(1_000))
+      const moved = { ...held, seq: ++seqN }
+      const back = inJournal(t.id, { priority: { base: 'backlog', value: 'none' } }, at(2_000))
+      for (const host of order) await drainHost(host === 'companion' ? [moved, back] : [held], host)
+      expect((await getTask(t.id)).priority, order.join()).toBe('none')
+      expect((await getTask(t.id)).field_at?.priority, order.join()).toBe(iso(back.at))
+    }
+  })
+
+  it('another host\'s record of the same id is its own', async () => {
+    const t = await newTask('Water the beds', { priority: 'none' } as never)
+    const held = hostRecord(t.id, { priority: { base: 'none', value: 'backlog' } }, at(1_000))
+    await drainHost([held], 'companion')
+    await drainHost([{ ...held, seq: ++seqN, fields: { title: { base: 'Water the beds', value: 'Water the pots' } } }])
+    expect(await getTask(t.id)).toMatchObject({ priority: 'backlog', title: 'Water the pots' })
+  })
+})
 
 describe('a companion queue record and a host journal record on the same field (R6b)', () => {
   it('the newer write wins in either drain order (the host wrote later)', async () => {

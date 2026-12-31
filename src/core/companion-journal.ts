@@ -161,13 +161,20 @@ export function journalTaskFields(input: {
   person?: boolean
   /** What a close said (offline-merge/carried-report.ts): the Mac writes it on the task with the close. */
   report?: Record<string, unknown>
+  /**
+   * A record this machine's process manager held (leader/own-machine-writes.ts), moved here as it is: its
+   * op, its revision, its time and the session that made it. No other write shares its record, so the Mac
+   * knows it from the same record drained from there.
+   */
+  made?: { op: string; rev: number; at: number; sid: string }
 }): AppendResult | null {
   if (!macDrains('task-fields')) return null
+  const made = input.made
   const r = journalOf().append(COMPANION_JOURNAL_HOME, {
-    kind: 'task-fields', op: 'task_update', taskId: input.taskId, fields: input.fields,
+    kind: 'task-fields', op: made?.op ?? 'task_update', taskId: input.taskId, fields: input.fields,
     ...(input.person ? { person: true } : {}),
     ...(input.report ? { report: input.report } : {}),
-  }, { opId: input.opId, coalesce: true, limit: true })
+  }, { opId: input.opId, coalesce: !made, limit: true, ...(made ? { rev: made.rev, at: made.at, actor: { kind: 'session' as const, sid: made.sid } } : {}) })
   if (r.ok) {
     log.task.info('companion journal: saved a task write for the Mac', { taskId: input.taskId, opId: r.opId, seq: r.seq, ...(r.coalesced ? { coalesced: true } : {}), ...(r.duplicate ? { duplicate: true } : {}) })
     for (const fn of listeners) { try { fn() } catch { /* a listener never loses the record */ } }

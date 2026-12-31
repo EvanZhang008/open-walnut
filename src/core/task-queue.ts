@@ -243,19 +243,6 @@ export function forgetKnownTaskRows(ids: readonly string[]): void {
   forgetCompanionBases(ids.filter((id) => !liveInFlight.has(id)));
 }
 
-/** Fields being written now that were made earlier (withFieldTimes), by task. */
-const madeEarlier = new Map<string, Readonly<Record<string, number>>>();
-
-/**
- * Run a write of `taskId` whose fields were made before now, on this machine's clock: a write its process
- * manager kept while nobody led (leader/own-machine-writes.ts). The Mac takes the newer write by these
- * times, so a change it got in between is not beaten by one made before it.
- */
-export async function withFieldTimes<T>(taskId: string, times: Readonly<Record<string, number>>, run: () => Promise<T>): Promise<T> {
-  madeEarlier.set(taskId, times);
-  try { return await run(); } finally { if (madeEarlier.get(taskId) === times) madeEarlier.delete(taskId); }
-}
-
 /**
  * The per-field writes of one update made here, with their bases, or undefined
  * when it set no field the Mac merges (the op then goes as before).
@@ -273,6 +260,7 @@ export async function withFieldTimes<T>(taskId: string, times: Readonly<Record<s
  */
 export function companionFieldWrites(task: Task, touched: readonly string[] | undefined): TaskFieldWrites | undefined {
   const known = companionBaseOf(task.id);
+  const times: Record<string, number> = {};
   try {
     // An event that names no fields: the ones whose value moved from this box's base (the Mac's row as
     // copied, then every write made here), so it is merged by field too, never sent as a whole row the
@@ -285,15 +273,23 @@ export function companionFieldWrites(task: Task, touched: readonly string[] | un
     const fallback = Date.parse(task.updated_at) || Date.now();
     const out: TaskFieldWrites = {};
     const madeNow = isFollower() ? Date.now() : 0;
-    const earlier = madeEarlier.get(task.id);
     for (const f of fields) {
-      const at = earlier?.[f] || madeNow || Date.parse(task.field_at?.[f] ?? '') || fallback;
+      const at = madeNow || Date.parse(task.field_at?.[f] ?? '') || fallback;
       out[f] = { base: known && f in known ? known[f] : UNKNOWN_BASE, value: row[f] ?? null, at };
+      times[f] = at;
     }
     return out;
   } finally {
-    putCompanionBases([{ id: task.id, row: writtenBaseRow(baseRowOf(task), touched ?? [], known) }]);
+    putCompanionBases([{ id: task.id, row: writtenBaseRow(baseRowOf(task), touched ?? [], known, times) }]);
   }
+}
+
+/**
+ * `task`'s row now shows `fields` of a write that is in the journal already (leader/own-machine-writes.ts):
+ * the next write here is made on them. Not a write of now: their times stay those of the last one here.
+ */
+export function noteShownFields(task: Task, fields: readonly string[]): void {
+  putCompanionBases([{ id: task.id, row: writtenBaseRow(baseRowOf(task), fields, companionBaseOf(task.id)) }]);
 }
 
 /**
@@ -683,7 +679,7 @@ function namedTasks(op: TaskOp): string[] {
 }
 
 /** One of `named` waits in the queue to be made on the Mac: the write that names it waits behind it. */
-async function behindNamedCreate(named: readonly string[]): Promise<boolean> {
+export async function behindNamedCreate(named: readonly string[]): Promise<boolean> {
   if (!named.length || (await queuedTaskOpCount()) === 0) return false;
   return (await listQueuedOps()).some((q) => q.type === 'create' && named.includes(q.task.id));
 }

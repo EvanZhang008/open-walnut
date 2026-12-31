@@ -4392,7 +4392,8 @@ function handTaskWrites(home: string): Promise<void> {
       if (!handingTaskWrites.has(home)) return resolve()
       const taken = new Set(r.ok && Array.isArray(r.result.taken) ? r.result.taken : [])
       const took = writes.filter((w) => taken.has(w.seq))
-      if (took.length) offlineHost.ownServerTook(home, took)
+      const over = r.ok && r.result.leftOut && typeof r.result.leftOut === 'object' ? r.result.leftOut as Record<string, unknown> : undefined
+      if (took.length) offlineHost.ownServerTook(home, took, over)
       // No answer in time is no refusal: the same writes, under the same ids, go again with the next call.
       if (r.ok || r.error.code !== 'hub_timeout') for (const w of writes) if (!taken.has(w.seq)) kept.add(w.seq)
       keptTaskWrites.set(home, kept)

@@ -553,7 +553,8 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     }
     // What this box's own machine kept while nobody led: this box's to hold, as that machine's Walnut server.
     if (frame.capability === OWN_TASK_WRITES_CAPABILITY && deps.keptOffOwnMachine && deps.ownServerOf && await deps.ownServerOf(host)) {
-      return { ok: true, result: { taken: await takeOwnMachineWrites(payload.writes, host, await deps.keptOffOwnMachine(), deps.executeOp) } }
+      const kept = await deps.keptOffOwnMachine()
+      return { ok: true, result: { ...await takeOwnMachineWrites(payload.writes, (op, args, sid) => refusedAsKept({ ...frame, callerSid: sid, payload: { name: op } }, args, kept, false)) } }
     }
     if (frame.capability === OWN_ANSWERS_CAPABILITY && deps.ownServerOf && await deps.ownServerOf(host)) {
       const [{ answersNow }, { listOps }] = await Promise.all([import('./companion-answers.js'), import('../../ops/index.js')])
@@ -672,12 +673,17 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     // Not known is not "nothing kept": nothing is answered then.
     if (!deps.keptOffOwnMachine) return notTaken('own_machine', NEEDS_LEADER_MESSAGE)
     const kept = await deps.keptOffOwnMachine()
+    const refused = refusedAsKept(frame, args, kept, ledAsks)
+    return refused ? notTaken('own_machine', String(refused.error ?? NEEDS_LEADER_MESSAGE)) : kept
+  }
+
+  /** The one check of what a call of that machine names, made now or kept there before this box led. */
+  function refusedAsKept(frame: GatewayRequestFrame, args: Record<string, unknown>, kept: KeptOff, ledAsks: boolean): Record<string, unknown> | null {
     const call: RelayedCall = {
       relayId: Number(frame.relayId), capability: 'tools.call', payload: { ...asRecord(frame.payload), args },
       callerSid: typeof frame.callerSid === 'string' ? frame.callerSid : '',
     }
-    const refused = keptLocalRefusal(call, kept, false, { ledAsks })
-    return refused ? notTaken('own_machine', String(refused.error ?? NEEDS_LEADER_MESSAGE)) : kept
+    return keptLocalRefusal(call, kept, false, { ledAsks })
   }
 
   /** The call changes nothing: a readonly op, or the passthrough's GET. */

@@ -30,6 +30,7 @@ import { closeStands, hisParkMeets } from '../sessions/person-delivery.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import { actorRules, type JournalActorLike } from './journal-actor.js';
 import { COMPANION_HOST_KEY } from './companion-op.js';
+import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
 
 /** The id a host's record names, after a re-mint this Mac made for that host's create. */
 export function resolveTaskId(hostKey: string, id: string, remap?: Map<string, string>): string {
@@ -120,6 +121,21 @@ export function opKeyOf(ctx: Pick<V2Context, 'hostKey'>, record: V2Record): stri
   return record.opId ? `${ctx.hostKey}|${record.opId}|${record.rev ?? 1}` : undefined;
 }
 
+/** The two journals of the cloud companion's machine: its own, and its process manager's. */
+const ONE_MACHINE: Readonly<Record<string, string>> = { [COMPANION_HOST_KEY]: CLOUD_BOX_HOST_ALIAS, [CLOUD_BOX_HOST_ALIAS]: COMPANION_HOST_KEY };
+
+/**
+ * Whether the task took this record: from this journal, or from the other one of the same machine. The
+ * process manager's record moves into the companion's journal as it is once that leads there, and is in
+ * both while the answer that it did is lost (leader/own-machine-writes.ts): merged a second time, after
+ * a newer write that went back to the value it was made on, it would win.
+ */
+export function tookOp(task: Readonly<Pick<Task, 'applied_ops'>>, key: string): boolean {
+  const [host, ...op] = key.split('|');
+  const other = Object.hasOwn(ONE_MACHINE, host!) ? [ONE_MACHINE[host!], ...op].join('|') : undefined;
+  return (task.applied_ops ?? []).some((k) => k === key || k === other);
+}
+
 export function withOp(task: Readonly<Task>, key: string): string[] {
   return [...(task.applied_ops ?? []).filter((k) => k !== key), key].slice(-APPLIED_OPS_KEEP);
 }
@@ -204,7 +220,7 @@ async function applyFieldsOnce(
 ): Promise<FieldsOutcome | 'resettle'> {
   const pre = await exactTask(taskId);
   if (!pre) return 'gone';
-  if (opKey && pre.applied_ops?.includes(opKey)) return 'skipped';
+  if (opKey && tookOp(pre, opKey)) return 'skipped';
   const fieldAt = (w: FieldWrite): number => (typeof w.at === 'number' && Number.isFinite(w.at) ? w.at + ctx.offset : ctx.at);
   let fields = await normalizeQueuedFields(remapIdFields(ctx, rawFields), fieldAt);
   // A host's note write by anyone but a person (a session, a trigger, a plugin job, a record that
@@ -213,9 +229,11 @@ async function applyFieldsOnce(
   // sent. So is every companion op: its own route already kept the entries for an agent's replace
   // (task-manager.ts updateNote), and its note events name no writer, so a person's edit of the Note
   // box there cannot be told from Walnut's own (2026-12-16 review: marked, their deleted entry came
-  // back and nobody was told). Set here for every note write: a mark off the wire is never read.
+  // back and nobody was told), but for one that names the session that made it: its process manager's
+  // record, moved there as it is (leader/own-machine-writes.ts). Set here for every note write: a mark off
+  // the wire is never read.
   if (fields.note) {
-    const asSent = ctx.hostKey === COMPANION_HOST_KEY || record.person === true || actorRules(record.actor).person;
+    const asSent = (ctx.hostKey === COMPANION_HOST_KEY && !record.actor) || record.person === true || actorRules(record.actor).person;
     fields = { ...fields, note: { ...fields.note, keepEntries: !asSent } };
   }
   const pairValid = await pairValidator();
@@ -259,7 +277,7 @@ async function applyFieldsOnce(
   const fieldIso: Record<string, string> = {};
   try {
     await tm.updateTaskRaw(taskId, (cur) => {
-      if (opKey && cur.applied_ops?.includes(opKey)) { st.outcome = 'skipped'; return null; }
+      if (opKey && tookOp(cur, opKey)) { st.outcome = 'skipped'; return null; }
       // A close the person's later message undid, whichever drained first (sessions/person-delivery.ts).
       const closing = close && closeStands(cur, close.at, byPerson) ? close : null;
       // A park that is not his only yields to what the person wrote after it (person-delivery.ts, the other order).

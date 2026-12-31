@@ -107,14 +107,33 @@ const TEXTS = ['description', 'note', 'summary'] as const
 /** In a base row: its texts known in full, from the leader's own row or written here. */
 const WHOLE = '_whole'
 
+/** In a base row: when each field was last written here (this box's clock, ms), until a copy of the leader's row takes its place. */
+const WRITTEN_AT = '_at'
+
+/**
+ * When each field of a task was last written here, for a record of this machine made before now that is
+ * handed over after such a write (leader/own-machine-writes.ts): the newer one stands. Empty: none known.
+ */
+export function writtenHereAt(id: string): Record<string, number> {
+  return timesOf(companionBaseOf(id))
+}
+
+function timesOf(row: Record<string, unknown> | undefined): Record<string, number> {
+  const at = row?.[WRITTEN_AT]
+  return at && typeof at === 'object' && !Array.isArray(at) ? at as Record<string, number> : {}
+}
+
 /** A base row as the leader's copy has it: every text in full. */
 export function wholeBaseRow(row: Record<string, unknown>): Record<string, unknown> {
   return { ...row, [WHOLE]: [...TEXTS] }
 }
 
-/** A base row after a write here to `written`: those texts are in full, and the ones `known` had that did not change. */
-export function writtenBaseRow(row: Record<string, unknown>, written: readonly string[], known: Record<string, unknown> | undefined): Record<string, unknown> {
-  return { ...row, [WHOLE]: TEXTS.filter((f) => written.includes(f) || isWhole(known, f, row[f])) }
+/**
+ * A base row after a write here to `written`, its fields made at `times`: those texts are in full, and the
+ * ones `known` had that did not change.
+ */
+export function writtenBaseRow(row: Record<string, unknown>, written: readonly string[], known: Record<string, unknown> | undefined, times: Readonly<Record<string, number>> = {}): Record<string, unknown> {
+  return { ...row, [WHOLE]: TEXTS.filter((f) => written.includes(f) || isWhole(known, f, row[f])), [WRITTEN_AT]: { ...timesOf(known), ...times } }
 }
 
 function isWhole(base: Record<string, unknown> | undefined, field: string, now: unknown): boolean {

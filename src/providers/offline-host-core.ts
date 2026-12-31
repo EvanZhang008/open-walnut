@@ -1795,12 +1795,12 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   /**
    * The task writes of the sessions here this journal holds, for the companion that has just said it is
    * this machine's own Walnut server: made while nobody led, they belong in its journal, the one the phone
-   * reads and the server drains first. Frozen as a drain freezes them, so a later write never folds into
+   * reads and the server drains first. Each goes as it is, with the time and the base of each field. Frozen as a drain freezes them, so a later write never folds into
    * one on its way; one it takes is dropped here (ownServerTook), one it does not stays for the server.
    * Left here: what a close said beyond its phase (its score), and a close that is or may be the session's
    * own, which only the server makes (holdOwnClose). `kept`: the ones it did not take before.
    */
-  function taskWritesForOwnServer(home: string, kept: ReadonlySet<number>): Array<{ seq: number; opId: string; rev: number; op: string; taskId: string; sid: string; fields: Record<string, { value: unknown; at: number }> }> {
+  function taskWritesForOwnServer(home: string, kept: ReadonlySet<number>): Array<{ seq: number; opId: string; rev: number; at: number; op: string; taskId: string; sid: string; fields: Record<string, { base: unknown; value: unknown; at: number }> }> {
     const mayGo = (r: OfflineJournalRecord): boolean => {
       const x = r as unknown as { kind: string; op?: unknown; score?: unknown; report?: unknown; online?: boolean; actor?: { kind?: unknown; sid?: unknown }; taskId?: unknown; fields?: Record<string, OfflineFieldWrite> }
       if (x.kind !== 'task-fields' || kept.has(r.seq) || x.online || !queuesTaskWrite(x.op) || x.score !== undefined || x.report !== undefined) return false
@@ -1821,17 +1821,24 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }).map((r) => {
       const x = r as unknown as { seq: number; opId: string; rev?: number; op: string; taskId: string; at: number; actor: { sid: string }; fields: Record<string, OfflineFieldWrite & { at?: number }> }
       return {
-        seq: x.seq, opId: x.opId, rev: x.rev ?? 1, op: x.op, taskId: x.taskId, sid: x.actor.sid,
-        fields: Object.fromEntries(Object.entries(x.fields).map(([k, w]) => [k, { value: w.value, at: typeof w.at === 'number' ? w.at : x.at }])),
+        seq: x.seq, opId: x.opId, rev: x.rev ?? 1, at: x.at, op: x.op, taskId: x.taskId, sid: x.actor.sid,
+        fields: Object.fromEntries(Object.entries(x.fields).map(([k, w]) => [k, { base: w.base, value: w.value, at: typeof w.at === 'number' ? w.at : x.at }])),
       }
     })
   }
 
-  /** The companion took these (taskWritesForOwnServer): its journal holds them now, this one does not. */
-  function ownServerTook(home: string, writes: ReadonlyArray<{ seq: number; op: string; taskId: string; fields: Record<string, { value: unknown }> }>): void {
+  /**
+   * The companion took these (taskWritesForOwnServer): its journal holds them now, this one does not.
+   * `leftOut`: the fields of one, by its seq, that a newer write there stands over: this copy does not show them.
+   */
+  function ownServerTook(home: string, writes: ReadonlyArray<{ seq: number; op: string; taskId: string; fields: Record<string, { value: unknown }> }>, leftOut: Record<string, unknown> = {}): void {
     const { acked } = journal.ack(home, { seqs: writes.map((w) => w.seq) })
     const gone = new Set(acked.map((r) => r.seq))
-    for (const w of writes) if (gone.has(w.seq)) noteTakenByOwnServer(home, 'task_update', { id: w.taskId, ...Object.fromEntries(Object.entries(w.fields).map(([k, f]) => [k, f.value])) })
+    for (const w of writes) {
+      const over = leftOut[String(w.seq)]
+      const stand = Object.entries(w.fields).filter(([k]) => !(Array.isArray(over) && over.indexOf(k) !== -1))
+      if (gone.has(w.seq) && stand.length) noteTakenByOwnServer(home, 'task_update', { id: w.taskId, ...Object.fromEntries(stand.map(([k, f]) => [k, f.value])) })
+    }
   }
 
   function tasksWithOverlay(home: string): OfflineSliceTask[] {
