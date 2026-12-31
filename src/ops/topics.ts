@@ -87,6 +87,7 @@ defineOp({
   name: 'topic_list',
   title: 'List topics',
   description: `${TOPICS_SCOPE} Lists the topics, newest change first, ${TOPIC_LIST_PAGE} at a time: its id, title, members (id, @name, kind, status), host and one line of the last message.`,
+  routes: [{ method: 'GET', path: '/api/topics' }],
   input: {
     open: z.boolean().optional().describe('Only the open ones'),
     offset: z.number().int().min(0).optional().describe('Skip this many (the next page)'),
@@ -127,6 +128,7 @@ defineOp({
   name: 'topic_read',
   title: 'Read a topic',
   description: `${TOPICS_SCOPE} Reads one topic: members, round (wakes used), and its newest messages (${TOPIC_READ_MESSAGES} by default, each cut to ${TOPIC_TEXT_SHOWN} characters, with who it woke, who reads it next time and who was mailed); since: only the messages after that message id; limit: the newest this many.`,
+  routes: [{ method: 'GET', path: '/api/topics/:id' }],
   input: {
     id: TOPIC_ID,
     since: z.string().regex(/^tpm-[a-f0-9]{12}$/).optional().describe('Only the messages after this one (tpm-...)'),

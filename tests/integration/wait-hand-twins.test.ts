@@ -582,15 +582,27 @@ describe.skipIf(!BUN)('a wait in flight to a Mac that went away goes to the clou
     n = handed.length
     const back = gatewayCall('task_update', { id: TASK_A, phase: 'IN_PROGRESS' }, 30_000)
     // A later call answered here says the earlier one was read; it still waits.
-    const status = gatewayCall('walnut_status', {}, 30_000)
-    await status.answer
-    status.close()
+    const open = gatewayCall('open_items', {}, 30_000)
+    await open.answer
+    open.close()
     expect(handed).toHaveLength(n)
     await say(over, { result: { taken: [over.payload.writes[0].seq] } })
     await say(await at(n, 'task_update'), { result: { task: { id: TASK_A, phase: 'IN_PROGRESS' }, viaLeader: true } })
     expect(await back.answer).toMatchObject({ ok: true, result: { viaLeader: true } })
     back.close()
     expect(await heldHere()).toBeUndefined()
+
+    // What works here is what that companion says it answers, with what this machine answers itself; an older one says nothing.
+    for (const [said, want] of [
+      [{ result: { answers: ['task_watch'], held: ['usage_watch'], needsPrimary: ['task_start'] } }, { answersHere: expect.arrayContaining(['task_watch', 'task_send']), heldForLeader: ['usage_watch'], needsLeader: ['task_start'] }],
+      [{ error: 'not here', errorCode: 'hub_unreachable' }, { answersHere: expect.arrayContaining(['task_send']), outcome: expect.stringContaining('it takes more') }],
+    ] as const) {
+      n = handed.length
+      const status = gatewayCall('walnut_status', {}, 30_000)
+      await say(await at(n, 'own.answers'), said)
+      expect(await status.answer).toMatchObject({ ok: true, result: { mode: 'COMPANION_LEADS', ...want } })
+      status.close()
+    }
 
     // Its refusal of the change is the answer: nothing is kept here beside it.
     n = handed.length

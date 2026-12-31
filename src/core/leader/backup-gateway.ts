@@ -58,7 +58,8 @@ import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
 import { isOwnServerOp, linkFailed, mayHaveRunWords, needsPrimaryOf, withoutKept, wroteNothing, type KeptOff } from './companion-own-server.js'
 import { keptLocalRefusal } from '../../replica/kept-local-calls.js'
 import { takeOwnMachineWrites } from './own-machine-writes.js'
-import { OWN_TASK_WRITES_CAPABILITY } from '../../providers/wait-hand-core.js'
+import { noteTurnGoesOn } from './stopped-turns.js'
+import { OWN_ANSWERS_CAPABILITY, OWN_TASK_WRITES_CAPABILITY } from '../../providers/wait-hand-core.js'
 import type { RelayedCall } from '../peers/gateway-answer.js'
 import { holdRelayedThreadWrites, releaseRelayedThreadWrites } from '../../replica/threads-overlay.js'
 import { threadsCopyAsOf } from '../replication/kinds/threads-follower.js'
@@ -529,6 +530,8 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     await deps.leader.claimSettled?.(host)
     const lead = leadOf(host, frame)
     const payload = asRecord(frame.payload)
+    // A session that makes a call runs a turn (a trigger's check runs beside it).
+    if (!payload.triggerCaller) noteTurnGoesOn(frame.callerSid)
     const ledAsk = deps.ledAsks && frame.capability === 'tools.call' && typeof payload.argsFile !== 'string' && isLedAskOp(payload.name) ? payload.name : null
     // A wait, consume or cancel of an ask this box made is answered whoever leads the host now: the
     // ask's owner never changes (led-asks-gateway.ts). Every other call needs the lead, as before.
@@ -551,6 +554,12 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     // What this box's own machine kept while nobody led: this box's to hold, as that machine's Walnut server.
     if (frame.capability === OWN_TASK_WRITES_CAPABILITY && deps.keptOffOwnMachine && deps.ownServerOf && await deps.ownServerOf(host)) {
       return { ok: true, result: { taken: await takeOwnMachineWrites(payload.writes, host, await deps.keptOffOwnMachine(), deps.executeOp) } }
+    }
+    if (frame.capability === OWN_ANSWERS_CAPABILITY && deps.ownServerOf && await deps.ownServerOf(host)) {
+      const [{ answersNow }, { listOps }] = await Promise.all([import('./companion-answers.js'), import('../../ops/index.js')])
+      // As a call is judged below: an ask only where this box keeps them, its Threads for this machine alone.
+      const everyHost = (name: string) => (isLedAskOp(name) ? !!deps.ledAsks : gatewayTakes(name))
+      return { ok: true, result: { ...await answersNow({ ops: listOps(), everyHost }) } }
     }
     if (frame.capability !== 'tools.call') return needsPrimary('capability', `"${String(frame.capability)}"`)
     const name = typeof payload.name === 'string' ? payload.name : ''

@@ -260,6 +260,7 @@ defineOp({
     + 'template works without a script and is armed with trigger_create {template, params, prompt?}. '
     + 'Pass `template` + `param` (+ `query`) to list the choices for one param (the channels matching "garden"). '
     + 'When nothing fits, write a check script as the walnut-trigger skill describes.',
+  routes: [{ method: 'GET', path: '/trigger-templates' }, { method: 'GET', path: '/trigger-templates/:id/options' }],
   input: {
     template: z.string().optional().describe('With `param`: the template whose choices to list'),
     param: z.string().optional().describe('The param key to list choices for (e.g. "channel")'),

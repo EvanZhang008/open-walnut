@@ -150,6 +150,10 @@ describe('reads from the copy', () => {
     expect(byPath).toMatchObject({ ok: true, result: { path: 'Projects/Retro', contentHash: sha12(notes['Projects/Retro.md'].body), updatedAt: '2026-10-02T10:00:00.000Z', offline: true, as_of: new Date(clock).toISOString() } })
     expect(byPath?.ok && String(byPath.result.outcome)).toContain('The server is away.')
     expect(r.answer(HOME, 'note_read', { path: '/Projects/Retro.md' }, '')?.ok).toBe(true)
+    // What it says of a change is what a change made next ends as.
+    const nextOf = (kept: boolean) => { const a = r.answer(HOME, 'note_read', { path: 'Projects/Retro' }, '', kept); return a?.ok ? a.result.next : '' }
+    expect(nextOf(true)).toMatch(/saved on this machine and goes to the Walnut server when it is back/)
+    expect(nextOf(false)).toMatch(/needs the Walnut server/)
     expect(r.answer(HOME, 'note_read', { path: 'n_rel01' }, '')).toMatchObject({ ok: true, result: { id: 'n_rel01' } })
     expect(r.answer(HOME, 'note_read', { path: 'release plan' }, '')).toMatchObject({ ok: true, result: { path: 'Projects/Release plan' } })
     expect(r.answer(HOME, 'note_read', { path: '\u65e5\u8bb0' }, '')).toMatchObject({ ok: true, result: { path: 'journal/\u65e5\u8bb0' } })

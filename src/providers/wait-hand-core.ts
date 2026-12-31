@@ -83,5 +83,11 @@ export function claimLiveLimit(cmd: { ownServer?: unknown; liveLimit?: unknown }
  */
 export const OWN_TASK_WRITES_CAPABILITY = 'own.taskWrites'
 
+/**
+ * The gateway capability a process manager asks such a companion what it answers now with, for
+ * `walnut_status` (`{}`, answered `{ answers, held, needsPrimary }`: op names; core/leader/companion-answers.ts).
+ */
+export const OWN_ANSWERS_CAPABILITY = 'own.answers'
+
 /** The process manager's log line for each wait it hands over (a test reads the order of events by it). */
 export const WAIT_HANDED_LINE = 'gateway: the cloud companion leads; a wait in flight to the primary goes to it'

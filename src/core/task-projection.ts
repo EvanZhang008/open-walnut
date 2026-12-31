@@ -362,9 +362,13 @@ export async function buildTaskProjection(): Promise<TaskProjection> {
   // formula as the fill below, so both paths agree on the budget boundary.
   const rows: ProjectedTask[] = []
   let fastBytes = 0
+  // A turn stopped from here while the primary is away (the companion): its copy of the status is older.
+  const { stoppedTurns, statusWithStoppedTurn } = await import('./leader/stopped-turns.js')
+  const stopped = await stoppedTurns()
   for (const t of eligible) {
     const p = projectedRowOf(t)
-    rows.push(p.row)
+    const sid = t.session_id ?? t.exec_session_id
+    rows.push(sid && stopped.has(sid) && p.row.user_status ? { ...p.row, user_status: statusWithStoppedTurn(p.row.user_status, sid, stopped) } : p.row)
     fastBytes += p.bytes
   }
   if (fastBytes <= PROJECTION_BYTE_BUDGET) {

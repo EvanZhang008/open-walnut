@@ -33,6 +33,7 @@ defineOp({
     + '(question number, rich output, voice reply, the org notes, and custom ones), with when each is sent, who gets it '
     + 'and where it goes. With `session`, also what that session was told and which hints its next message would carry. '
     + TRIGGER_HELP,
+  routes: [{ method: 'GET', path: '/hints' }],
   input: {
     session: z.string().optional().describe('A session id: also show its hint state'),
   },

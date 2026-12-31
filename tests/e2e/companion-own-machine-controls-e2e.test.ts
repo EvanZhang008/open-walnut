@@ -8,7 +8,8 @@
  *                                         second goes once, in its new words
  *   before the companion leads            nothing is done, and the phone is told so
  *
- * And what a session there writes on its task, with `companion_own_machine` on: the phone reads it at once.
+ * And with `companion_own_machine` on: what a session there writes on its task the phone reads at once, and
+ * what each of them is told while the Mac is away is so.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import crypto from 'node:crypto'
@@ -27,7 +28,7 @@ import { hostSliceNamesSession } from '../../src/providers/daemon-connection.js'
 import { enqueueMessage, getQueue } from '../../src/core/session-message-queue.js'
 import { personStopNow } from '../../src/core/sessions/person-stop.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../../src/core/hosts/cloud-box-host.js'
-import { addTask, getTask } from '../../src/core/task-manager.js'
+import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { refreshCloudBoxHost } from '../../src/core/hosts/cloud-box-probe.js'
 
 let base = ''; let isolation: SshIsolation | null = null; let replica: CloudBoxReplica; let primaryPort = 0
@@ -131,6 +132,8 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
 
     const gone = await phone('DELETE', `/api/v1/sessions/${c}/queue/qm-mobile-own-1`)
     expect(gone, JSON.stringify(gone)).toMatchObject({ status: 200, body: { ok: true } })
+    // With the switch off this list is answered as before.
+    expect(JSON.stringify((await phone('GET', `/api/v1/sessions/${c}/queue`)).body)).not.toContain('cannot be read now')
     const reworded = await phone('PATCH', `/api/v1/sessions/${c}/queue/qm-mobile-own-2`, { text: 'second words' })
     expect(reworded, JSON.stringify(reworded)).toMatchObject({ status: 200, body: { ok: true } })
 
@@ -161,7 +164,7 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
   it('reads at once what a session there wrote on its task, what it wrote before the companion led too, and the Mac gets the last of it', async () => {
     const on = await fetch(`http://127.0.0.1:${primaryPort}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { companion_own_machine: true } }) })
     expect(on.status).toBe(200)
-    const { task } = await addTask({ title: 'Prune the apple trees', project: 'Orchard' })
+    const { task } = await addTask({ title: 'Prune the apple trees', project: 'Orchard', pinned: false })
     const { task: other } = await addTask({ title: 'Order compost', project: 'Orchard', parent_task_id: task.id })
     const sid = await start('snapshot-long-turn:900000', task.id)
     await waitFor(() => stream(sid).includes('"state":"running"'), 60_000, 'running')
@@ -170,6 +173,10 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
     // The machine's own copy names the session, and its task and that task's child with it.
     await waitFor(() => hostSliceNamesSession(sid), 120_000, 'the machine\'s copy')
     const phase = async (id: string) => (await phone('GET', `/api/v1/tasks/${id}`)).body.task?.phase
+
+    const row = async () => ((await phone('GET', '/api/v1/tasks')).body.tasks as any[]).find((t) => t.id === task.id)
+    const works = async () => (await row())?.user_status?.state === 'working'
+    await waitFor(works, 60_000, 'the running turn in the task\'s status')
 
     macLeaves()
     // Nobody leads: kept on the machine. The companion that comes to lead is given it.
@@ -189,12 +196,38 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
     // Another task closed there is not open in this machine's own list of what is open.
     expect((await call(sid, 'task_complete', { id: other.id })).result?.viaLeader).toBe(true)
     expect(JSON.stringify((await call(sid, 'open_items', {})).result?.subtasks)).not.toContain(other.id)
-    expect((await call(sid, 'task_get', { id: task.id })).result?.task?.queued_offline).toBeUndefined()
+    const read = (await call(sid, 'task_get', { id: task.id })).result?.task
+    expect(read?.queued_offline).toBeUndefined()
+
+    // What it is told of itself is so: who answers, that its own turn runs, and where its subtask stands.
+    expect(read?.execution).toMatchObject({ state: 'running' })
+    const status = (await call(sid, 'walnut_status', {})).result
+    expect(status, JSON.stringify(status)).toMatchObject({ mode: 'COMPANION_LEADS', answersHere: expect.arrayContaining(['task_update', 'search', 'session_list', 'trigger_create', 'note_read']), needsLeader: expect.arrayContaining(['task_start']) })
+    expect(status.outcome).toMatch(/the cloud companion leads/)
+    expect((await call(sid, 'session_list', {})).result).toMatchObject({ viaLeader: true, sessions: expect.arrayContaining([expect.objectContaining({ id: sid, process_status: 'running' })]) })
+    const sub = (await call(sid, 'task_create', { title: 'Weigh the apples', description: 'By the crate', record_only: true })).result
+    expect(sub?.id, JSON.stringify(sub)).toBeTruthy()
+
+    // The phone: the queue that is on the Mac is said to be there, at once; a turn he stopped is not running any more.
+    const queue = await phone('GET', `/api/v1/sessions/${sid}/queue`)
+    expect(queue, JSON.stringify(queue)).toMatchObject({ status: 503, body: { error: { code: 'bridge_offline', message: expect.stringContaining('cannot be read now') } } })
+    expect(await works()).toBe(true)
+    expect((await phone('POST', `/api/v1/sessions/${sid}/interrupt`, {})).body).toMatchObject({ wasRunning: true })
+    expect((await row()).user_status).toMatchObject({ state: 'waiting', kind: 'you', waitingOn: 'Your next message: its turn was stopped' })
+    const listed = async () => ((await phone('GET', '/api/v1/sessions')).body.sessions as any[]).find((s) => s.id === sid)?.process_status
+    expect(await listed()).toBe('idle')
+    expect((await phone('POST', `/api/v1/sessions/${sid}/messages`, { messageId: 'qm-mobile-own-5', text: 'snapshot-long-turn:900000' })).status).toBeLessThan(300)
+    expect(await works()).toBe(true)
+    expect(await listed()).toBe('running')
+    // Its task goes on the board on the Mac meanwhile: the subtask was made off it, and stays off.
+    await updateTaskRaw(task.id, { pinned: true })
 
     macReturns()
     await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead again')
     await waitFor(async () => (await getTask(other.id)).phase === 'COMPLETE', 60_000, 'the Mac to take the close')
     expect(await getTask(other.id)).toMatchObject({ priority: 'immediate' })
     expect(await getTask(task.id)).toMatchObject({ phase: 'IN_PROGRESS' })
+    const landed = await waitFor(() => getTask(sub.id).catch(() => null), 60_000, 'the Mac to take the subtask')
+    expect({ parent: landed.parent_task_id, pinned: !!landed.pinned }).toEqual({ parent: task.id, pinned: false })
   }, 420_000)
 })

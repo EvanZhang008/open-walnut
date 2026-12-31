@@ -83,6 +83,7 @@ export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: stri
   leaderOffsets: { fold: 'the leader\'s clock offset: to\'s own kept, else from\'s' },
   leaderAckAt: { fold: 'the leader\'s clock at its last ack: to\'s own kept, from\'s dropped (without it the offset is used)' },
   noteAwait: { fold: 'notes acked and waiting for a copy round: merged, to\'s kept' },
+  takenByOwnServer: { fold: 'task fields the companion took since the copy: merged by task, to\'s kept' },
   threadsTaken: { fold: 'thread ops the leader took and the companion\'s copy may lack yet: from\'s join to\'s, the newest kept' },
   noteViews: { fold: 'a cache of the note overlay: both dropped, built again from to\'s records' },
   onlineClaims: { fold: 'keyed <Walnut\'s home>\\n<message id> (walnutOf): one made before the alias, under from, is moved under to, where every later lookup by either name finds it' },
@@ -576,6 +577,8 @@ export interface OfflineHostDeps {
    * such a call takes the plain "needs the server" path, as before this rule.
    */
   hostActs?: { of: typeof hostActsOf; words: typeof hostActsWords }
+  /** The cloud companion leads this Walnut here as this machine's own Walnut server (its claim said so, leader-book). Absent: never. */
+  ledByOwnServer?: (home: string) => boolean
   /** A person's words with the note of the card they came from (core/org/card-note.ts), given as hostActs is. Absent: the words alone, as before. */
   cardNote?(text: string, sent: CardSent): string
   /** The label of a test run's call (lib/test-run-label.ts), given as hostActs is. Absent: any value is one. */
@@ -1417,6 +1420,13 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       noteAwait.set(to, m)
       noteAwait.delete(from)
     }
+    const tookFields = takenByOwnServer.get(from)
+    if (tookFields) {
+      const mine = takenByOwnServer.get(to) ?? new Map<string, Record<string, unknown>>()
+      for (const [id, fields] of tookFields) mine.set(id, { ...fields, ...mine.get(id) })
+      takenByOwnServer.set(to, mine)
+      takenByOwnServer.delete(from)
+    }
     // What the leader took under `from` is in no journal any more: dropped here, a read would miss it until the next copy.
     const taken = threadsTaken.get(from)
     if (taken) {
@@ -2209,13 +2219,18 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     })
   }
 
+  /** A change of a note is kept on this host now: it holds the notes, and the leading Walnut takes one later. */
+  function notesChangeHere(home: string): boolean {
+    return !!deps.replica && deps.replica.has(home, 'notes') && drainsKind(home, 'note')
+  }
+
   function opSessionList(home: string): GatewayResult {
     const slice = slices.get(home)
     const sessions = (slice?.sessions ?? []).map((s) => ({
       id: s.sid, shortId: s.sid.slice(0, 8), title: s.title ?? null, taskId: s.taskId ?? null,
       host: slice?.host ?? null, status: deps.isLive(s.sid) ? 'running' : 'stopped',
     }))
-    return ok({ sessions, offline: true, as_of: asOf(home), hint: offlineNote(home) })
+    return ok({ sessions, offline: true, as_of: asOf(home), hint: `${deps.ledByOwnServer?.(home) ? 'Only the sessions of this machine are listed; the ones on other machines are not known here now. ' : ''}${offlineNote(home)}` })
   }
 
   /**
@@ -5172,6 +5187,31 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     })
   }
 
+  /**
+   * `walnut_status` while the companion leads as this machine's own Walnut server: what works here now is
+   * what the companion says it answers (`led`, by the rule that decides its calls) and what this host answers
+   * itself. Null: it did not say (an older one, or no answer in time), so only this host's own list is sure.
+   */
+  function statusWhileLed(home: string, led: { answers: string[]; held: string[]; needsPrimary: string[] } | null): GatewayResult {
+    const own = awayOps(home).concat(deps.replica ? deps.replica.ops(home) : []).map((o) => o.name)
+    const here = [...new Set([...(led?.answers ?? []), ...own])].sort()
+    const not = (names: string[]) => names.filter((n) => here.indexOf(n) === -1)
+    const held = not(led?.held ?? [])
+    const needs = not(led?.needsPrimary ?? [])
+    const kept = recordsOf(home).length
+    return ok({
+      mode: 'COMPANION_LEADS', server: 'the cloud companion answers; your Mac is away', host: slices.get(home)?.host ?? '', copyAsOf: asOf(home),
+      queuedForServer: kept, answersHere: here, ...(led ? { heldForLeader: held, needsLeader: needs } : {}),
+      outcome: 'Your Mac is away and the cloud companion leads: it answers this machine as its Walnut server, with your tasks, sessions and notes. '
+        + (led
+          ? `${here.length} calls work here now (answersHere); what they change is saved and goes to your Mac when it is back. `
+            + `${held.length} are kept and run once it is back (heldForLeader), and ${needs.length} need it and are refused at once (needsLeader).`
+          : 'It did not say in time what it answers, so answersHere names only what this machine answers by itself; it takes more: make the call and read its answer.')
+        + (kept ? ` ${kept} ${kept === 1 ? 'change' : 'changes'} kept on this machine ${kept === 1 ? 'waits' : 'wait'} for your Mac.` : ''),
+      next: 'Work on as usual. Do not wait for your Mac unless you need a call under needsLeader.',
+    })
+  }
+
   /** One gateway request for a Walnut that is away. Never throws. */
   async function handle(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): Promise<GatewayResult> {
     const callerSid = callerSidOf(home, rawCallerSid)
@@ -5238,7 +5278,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
           if (deps.letters && drainsKind(home, 'letter')) return whenUnlocked(home, name, () => opLetter(home, callerSid, args))
           return needsServer('"human_inbox_send"', home)
         default: {
-          const fromCopy = deps.replica ? deps.replica.answer(home, name, args, offlineNote(home)) : null
+          const fromCopy = deps.replica ? deps.replica.answer(home, name, args, offlineNote(home), deps.ledByOwnServer?.(home) === true && notesChangeHere(home)) : null
           if (fromCopy) return fromCopy
           if (deps.boards && deps.boards.BOARD_OPS.indexOf(name) !== -1) return opBoard(home, callerSid, name, args)
           // A session's close of its own task is held whole, never queued as a field write (holdOwnClose).
@@ -6039,7 +6079,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     /** noteRoutineTask, waiting out another process's journal lock: a routine run's task (clock-host-start-v1). */
     noteRoutineTaskWaiting: (home: string, rec: Parameters<typeof noteRoutineTask>[1], opId: string, jobId: string) => whenUnlocked(home, 'task-create', () => noteRoutineTask(home, rec, opId, jobId)),
     noteRoutineTask, checkRoutineRun, knowsSession,
-    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
+    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, statusWhileLed, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
     triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER,
     /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
     followerTriggers,

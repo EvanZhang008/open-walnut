@@ -66,6 +66,8 @@ import {
   type BulkGetResult,
 } from '../../core/task-bulk-get.js'
 import { listSessionsForTasks } from '../../core/session-tracker.js'
+import { isFollower } from '../../core/server-role.js'
+import { statusWithStoppedTurn } from '../../core/leader/stopped-turns.js'
 import { SUMMARY_IS_HISTORY } from '../../core/user-status.js'
 import { bus, EventNames } from '../../core/event-bus.js'
 import {
@@ -165,6 +167,16 @@ export async function enrichTasksWithSessionStatus(tasks: Task[]): Promise<Task[
   let allSessions: Awaited<ReturnType<typeof listSessionsForTasks>>
   try {
     allSessions = await listSessionsForTasks(taskIds, sessionIds)
+    if (isFollower()) {
+      // The companion's own store holds only its own sessions: the primary's are in its copy.
+      const own = new Set(allSessions.map((s) => s.claudeSessionId))
+      const { copiedSessionsOf } = await import('../../core/companion-sessions.js')
+      const copied = await copiedSessionsOf(taskIds, sessionIds).catch((err: unknown) => {
+        log.web.warn('session enrichment: the copy of the sessions could not be read', { error: err instanceof Error ? err.message : String(err) })
+        return []
+      })
+      allSessions = [...copied.filter((s) => !own.has(s.claudeSessionId)), ...allSessions]
+    }
   } catch (err) {
     log.web.warn('session enrichment skipped — failed to read session store', {
       error: err instanceof Error ? err.message : String(err),
@@ -189,6 +201,7 @@ export async function enrichTasksWithSessionStatus(tasks: Task[]): Promise<Task[
   }
 
   if (sessionIds.size === 0) return tasks
+  const stopped = isFollower() ? await (await import('../../core/leader/stopped-turns.js')).stoppedTurns() : null
 
   const sessionMap = new Map<string, SessionInfo>()
   for (const rec of allSessions) {
@@ -333,6 +346,7 @@ export async function enrichTasksWithSessionStatus(tasks: Task[]): Promise<Task[
       }
     }
 
+    if (stopped?.size && enriched.user_status) enriched.user_status = statusWithStoppedTurn(enriched.user_status, enriched.session_id ?? enriched.exec_session_id, stopped)
     return enriched
   })
 }

@@ -1346,6 +1346,7 @@ defineOp({
       ? pageOnce(result, () => agentSkillPage(result, args, { max, surface }))
       : result,
   },
+  routes: [{ method: 'GET', path: '/tasks/:id/agent-skills' }, { method: 'GET', path: '/tasks/:id/agent-skills/:name' }],
   input: {
     name: z.string().min(1).max(48).optional().describe('Skill name; omit to list them'),
     task: z.string().min(1).optional().describe('Task id or unique prefix; default: your own task'),

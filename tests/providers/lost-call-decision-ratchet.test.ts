@@ -249,7 +249,7 @@ type Decision = typeof DECISIONS[number]
 /** Every place that makes a `hub_timeout`, by file: one decision per place, in file order, and why. */
 const PRODUCERS: Record<string, { decisions: Decision[]; why: string }> = {
   'src/core/peers/lost-answer.ts': { decisions: ['stamps'], why: 'the server\'s lost self-call, on the leader\'s relay and the companion\'s (core ops only)' },
-  'src/providers/daemon-standalone.ts': { decisions: ['op_result', 'op_result', 'wait_spent'], why: 'the companion did not answer; the daemon restarted under it; the relay\'s whole wait ran out' },
+  'src/providers/daemon-standalone.ts': { decisions: ['op_result', 'op_result', 'op_result', 'wait_spent'], why: 'the companion did not answer; a task write sent to it before, asked again with nobody leading; the daemon restarted under it; the relay\'s whole wait ran out' },
   'src/providers/follower-gateway-core.ts': { decisions: ['op_result'], why: 'this host\'s own server did not answer: the daemon has no word from a server on what the op is' },
   'src/core/leader/backup-gateway.ts': { decisions: ['op_result'], why: 'the companion\'s delivery to another host got no answer: no server spoke on whether it was written' },
   'src/providers/offline-host-core.ts': { decisions: ['op_result', 'op_result', 'op_result', 'op_result'], why: 'a message whose stopped session this host started may be in it (startMayHaveRun: a retry is answered from its `unsure` record, never sent again); an answer this host relayed to another host through the companion got no answer (its own away answer, its own server\'s answer, and a list of askers none of which it answered for sure): no server spoke on whether it was written' },

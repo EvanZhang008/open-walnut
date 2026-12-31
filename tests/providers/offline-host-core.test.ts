@@ -256,6 +256,30 @@ describe('offline host: the read copy', () => {
     expect(rows.find((s) => s.id === B)?.status).toBe('running')
   })
 
+  it('while the companion leads as this machine\'s own server, says what works, what is kept and what needs the Mac', async () => {
+    let led = false
+    const h = harness(undefined, { ledByOwnServer: () => led })
+    h.host.configure(slice())
+    const listed = async () => { const r = await call(h, A, 'session_list'); return r.ok ? String(r.result.hint) : '' }
+    expect(await listed()).toMatch(/^The Walnut server is not reachable/)
+    led = true
+    expect(await listed()).toMatch(/^Only the sessions of this machine are listed/)
+
+    const said = h.host.statusWhileLed(HOME, { answers: ['task_list', 'note_search', 'task_watch'], held: ['usage_watch', 'task_watch'], needsPrimary: ['task_start', 'request_get'] })
+    const r = (said.ok ? said.result : {}) as Record<string, any>
+    expect(r).toMatchObject({ mode: 'COMPANION_LEADS', heldForLeader: ['usage_watch'], needsLeader: ['task_start'] })
+    // What this machine answers itself works too, whatever the companion says of it; each is named once.
+    expect(r.answersHere).toEqual([...new Set(r.answersHere)].sort())
+    expect(r.answersHere).toEqual(expect.arrayContaining(['note_search', 'request_get', 'task_watch', 'task_update']))
+    expect(r.outcome).toContain('the cloud companion leads')
+    expect(r.outcome).not.toMatch(/not reachable/)
+
+    const older = h.host.statusWhileLed(HOME, null)
+    expect(older.ok && older.result).toMatchObject({ mode: 'COMPANION_LEADS', answersHere: expect.arrayContaining(['task_update']) })
+    expect(older.ok && older.result).not.toHaveProperty('needsLeader')
+    expect(older.ok && older.result.outcome).toContain('it takes more')
+  })
+
   it('answers tools.list with the offline catalog only', async () => {
     const h = harness()
     h.host.configure(slice())

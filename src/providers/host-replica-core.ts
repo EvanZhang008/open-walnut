@@ -626,7 +626,7 @@ export function createHostReplica(deps: HostReplicaDeps) {
     return { error: fail('not_found', `Note not found in this host's copy: ${p}`) }
   }
 
-  function noteRead(home: string, args: Record<string, unknown>, why: string): GatewayResult {
+  function noteRead(home: string, args: Record<string, unknown>, why: string, changedHere: boolean): GatewayResult {
     const v = viewOf(home, 'notes')
     const r = resolveNote(home, v, args)
     if (r.error) return r.error
@@ -644,7 +644,9 @@ export function createHostReplica(deps: HostReplicaDeps) {
       ...(updatedAt ? { updatedAt } : {}), ...(noteId ? { id: noteId } : {}), ...kind,
       offline: true, as_of: ageOf(home, 'notes'),
       outcome: `Read from this host's copy of the notes (as of ${ageOf(home, 'notes')}). ${why}`,
-      next: 'A note_write or note_edit needs the Walnut server; keep contentHash for it.',
+      next: changedHere
+        ? 'note_edit and note_write work now: the change is saved on this machine and goes to the Walnut server when it is back. note_write takes this contentHash as expectedHash.'
+        : 'A note_write or note_edit needs the Walnut server; keep contentHash for it.',
     })
   }
 
@@ -770,14 +772,17 @@ export function createHostReplica(deps: HostReplicaDeps) {
     return ok({ skill, offline: true, as_of: ageOf(home, 'skills'), outcome: `Read from this host's copy of the skills (as of ${ageOf(home, 'skills')}). ${why}` })
   }
 
-  /** A read op this copy answers for `home`, or null (not a replica op, or that kind is not kept here). */
-  function answer(home: string, name: string, args: Record<string, unknown>, why: string): GatewayResult | null {
+  /**
+   * A read op this copy answers for `home`, or null (not a replica op, or that kind is not kept here).
+   * `notesChangeHere`: a change of a note is kept on this host now, so a read says so.
+   */
+  function answer(home: string, name: string, args: Record<string, unknown>, why: string, notesChangeHere = false): GatewayResult | null {
     const kind = READ_OPS[name]
     if (!kind) return null
     // Turned off here by the user: the leader's, never "not found" (not copied yet: null, as before).
     if (!has(home, kind)) return isOff(home, kind) ? notKept(kind === 'memory' ? 'Your memory' : `Your ${kind}`, true, kind === 'memory' ? 'is' : 'are') : null
     try {
-      if (name === 'note_read') return noteRead(home, args, why)
+      if (name === 'note_read') return noteRead(home, args, why, notesChangeHere)
       if (name === 'note_search') return noteSearch(home, args, why)
       if (name === 'memory_read') return memoryRead(home, args, why)
       return skillRead(home, args, why)

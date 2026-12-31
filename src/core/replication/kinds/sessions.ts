@@ -210,7 +210,9 @@ export const companionCopyFile = (): string => copyPath(path.join(WALNUT_HOME, '
 /** The Mac's sessions a list can show, as the companion's copy holds them (stage 2c); [] anywhere else. */
 export async function readCompanionSessions(): Promise<SessionRecord[]> {
   if (!onCompanion()) return []
-  return (await import('../../session-db.js')).readCompanionSessionCopy(companionCopyFile())
+  const rows = await (await import('../../session-db.js')).readCompanionSessionCopy(companionCopyFile())
+  const { stoppedTurns, sessionsWithStoppedTurns } = await import('../../leader/stopped-turns.js')
+  return sessionsWithStoppedTurns(rows, await stoppedTurns())
 }
 
 /**

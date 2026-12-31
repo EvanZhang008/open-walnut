@@ -65,6 +65,8 @@ import { companionHostReplicaCommand } from '../../src/core/companion-host-repli
 import { companionJournalRecords } from '../../src/core/companion-journal.js'
 import { sha12 } from '../../src/core/replication/kind.js'
 import { newCallId } from '../../src/lib/op-call-id.js'
+import { listOps } from '../../src/ops/index.js'
+import { OWN_ANSWERS_CAPABILITY } from '../../src/providers/wait-hand-core.js'
 import { fakeLedHost, macDrains, type FakeLedHost, type LedReply } from '../helpers/led-asks-host.js'
 
 const WALNUT = 'walnut-own-machine'
@@ -120,7 +122,7 @@ async function putCopies(): Promise<void> {
   await fill(REQUESTS_KIND as never, requestsFollower() as never, [{ id: 'rq-000000000001', fromSessionId: BOX_SID, fromTaskId: mine, toTaskId: far, preview: 'Review the docs', status: 'pending', createdAt: T0, deadlineAt: Date.now() + 3_600_000 }])
   await fill(BOARDS_KIND as never, boardsFollower() as never, [{ task_id: mine, html: '<!doctype html><html><body><p>Hi</p><walnut-thread id="t1"></walnut-thread></body></html>', version: 3, updated_at: T0, updated_by: `task:${mine}`, threads: { t1: [{ id: 'bm-aaaaaa', author: 'user', text: 'Which bed?', ts: T0 }] }, marks: {}, projects: {}, checks: {}, choices: {}, reminders: {}, section_seen: {}, lanes: null, cards: {}, kanban_seen: null }])
   const session = (sid: string, taskId: string, host: string) => ({ claudeSessionId: sid, taskId, project: 'Acme', host, process_status: 'running', startedAt: at, lastActiveAt: at, messageCount: 3, cwd: '/home/user/work' })
-  await fill(SESSIONS_KIND as never, sessionsFollower() as never, [session(BOX_SID, mine, '__cloudbox__'), session(FAR_SID, far, 'build-box'), session(QUIET_SID, quiet, 'desk')])
+  await fill(SESSIONS_KIND as never, sessionsFollower() as never, [session(BOX_SID, mine, '__cloudbox__'), session(FAR_SID, far, 'devbox'), session(QUIET_SID, quiet, 'newdev')])
   await putThreads()
   const doc = (p: string, title: string, content: string) => JSON.stringify({ path: p, title, category: 'global', content, createdAt: T0, updatedAt: T0 })
   fillFiles('notes', { 'garden/beds.md': BEDS, [`nodes/${quiet}/plan.md`]: '# Quiet plan\n\nBeds nobody should see.\n' })
@@ -328,14 +330,14 @@ beforeAll(async () => {
     answer: (cmd: Record<string, any>) => (cmd.cmd === 'read-history' ? { main: said, cut: false, size: Buffer.byteLength(said) } : undefined),
   }
   box = await fakeLedHost(world, '__cloudbox__', ['leader-v1', 'read-history'])
-  other = await fakeLedHost(world, 'build-box', ['leader-v1'])
+  other = await fakeLedHost(world, 'devbox', ['leader-v1'])
   const leader = (await getBackupLeader())!
-  for (let i = 0; i < 40 && !(leader.leadFor('__cloudbox__') && leader.leadFor('build-box')); i++) {
+  for (let i = 0; i < 40 && !(leader.leadFor('__cloudbox__') && leader.leadFor('devbox')); i++) {
     await sleep(200)
     await leader.tick()
   }
   expect(leader.leadFor('__cloudbox__')).toBeTruthy()
-  expect(leader.leadFor('build-box')).toBeTruthy()
+  expect(leader.leadFor('devbox')).toBeTruthy()
   await macDrains(['task-fields', 'task-create', 'task-move', 'note', 'memory', 'session-meta', 'start-asked'])
 }, 180_000)
 
@@ -362,6 +364,30 @@ describe('the companion as its own machine\'s Walnut server', () => {
   it('answers each from its copies, takes each write once, and tells nothing of a kept task', async () => {
     await putCopies()
     expect(await walk('copies')).toEqual([])
+    // What `walnut_status` lists there is what each of them ended as (core/leader/companion-answers.ts).
+    const list = await box.call('', {}, { frame: { ...FRAME, capability: OWN_ANSWERS_CAPABILITY, payload: {} } })
+    expect(list.ok, JSON.stringify(list)).toBe(true)
+    const said = list.result as unknown as { answers: string[]; held: string[]; needsPrimary: string[] }
+    // One project's tracking note is made here, another's is not; a resume that changes nothing is no change.
+    const inPart = ['project_tracking_ensure', 'trigger_resume']
+    const current = new Set(listOps().map((o) => o.name))
+    const works = (op: string) => { const w = CASES[op]!.copies; return typeof w === 'object' && ('ok' in w || 'wrote' in w) }
+    const ownWay = (op: string) => typeof CASES[op]!.copies === 'object' && 'said' in (CASES[op]!.copies as object) && op !== 'transfer_get'
+    for (const op of opsAnsweredHere()) {
+      if (inPart.includes(op) || !current.has(op)) continue
+      if (ownWay(op)) expect({ op, listed: [...said.answers, ...said.held, ...said.needsPrimary].includes(op) }).toEqual({ op, listed: false })
+      else expect({ op, works: said.answers.includes(op) }).toEqual({ op, works: works(op) || op === 'transfer_get' })
+    }
+    expect(said.needsPrimary).toContain('task_start')
+    expect(said.held.filter((op) => said.answers.includes(op))).toEqual([])
+    // A session that runs reads as running wherever its task is read, not only in the list of the sessions.
+    for (const [op, args] of [['task_get', { id: mine }], ['task_get_bulk', { ids: [mine], fields: ['execution'] }], ['task_list', { q: 'Garden lead' }]] as const) {
+      expect({ op, r: JSON.stringify((await ask(box, op, args)).result) }).toEqual({ op, r: expect.stringContaining('"execution":{"state":"running"') })
+    }
+    // A search for a word only a kept task holds says what one for a word nobody wrote says.
+    const nothing = async (q: string) => { const { queryTokens: _q, ...r } = (await ask(box, 'search', { q })).result as Record<string, unknown>; return r }
+    expect(await nothing('Quiet')).toEqual(await nothing('zzunknownword'))
+    expect(JSON.stringify(await ask(box, 'search', { q: 'Quiet' }))).not.toMatch(/kept only|left out/)
     // A call about the kept task takes nothing, whatever it asks for.
     for (const [op, args] of Object.entries<Record<string, unknown>>({
       task_get: { id: quiet }, task_update: { id: quiet, title: 'x' }, task_history: { id: quiet }, session_transcript: { id: QUIET_SID },

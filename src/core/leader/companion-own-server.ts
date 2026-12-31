@@ -69,6 +69,11 @@ export async function ownMachineLiveLimit(): Promise<number> {
   return Math.max(0, limit - own.length)
 }
 
+/** The switch as this server reads it: the companion, able to lead, with it on. False on every other server. */
+export async function ownMachineSwitchOn(): Promise<boolean> {
+  return answersAsOwnServer(CLOUD_BOX_HOST_ALIAS)
+}
+
 let ops: ReadonlySet<string> | undefined
 /** Whether a host's own Walnut server answers op `name` while the primary is away. */
 export function isOwnServerOp(name: string): boolean {

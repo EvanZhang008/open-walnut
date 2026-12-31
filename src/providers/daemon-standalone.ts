@@ -87,7 +87,7 @@ import { createOpenedRequests } from './opened-requests-core.js'
 import { parseTestRunLabel } from '../lib/test-run-label.js'
 import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
 import { withCardNote } from '../core/org/card-note.js'
-import { OWN_TASK_WRITES_CAPABILITY, WAIT_HANDED_LINE, claimIsOwnServer, claimLiveLimit, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
+import { OWN_ANSWERS_CAPABILITY, OWN_TASK_WRITES_CAPABILITY, WAIT_HANDED_LINE, claimIsOwnServer, claimLiveLimit, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, execFileAwake, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
@@ -3086,6 +3086,7 @@ const hostJournal = createHostJournal({
     replica: hostReplica,
     // A command or a copy on a host, answered here at once (the factory reads nothing at module scope).
     hostActs: { of: hostActsOf, words: hostActsWords },
+    ledByOwnServer: (home) => leaderBook.backupLead(home)?.ownServer === true,
     cardNote: withCardNote,
     // Which calls are a test run's: the server's own reading of the label.
     testRunLabel: parseTestRunLabel,
@@ -3503,6 +3504,8 @@ function foldAliasedHome(from: string, to: string): void {
   const saidOnline = followerSaidOnline.get(from)
   if (saidOnline !== undefined) { followerSaidOnline.delete(from); if (!followerSaidOnline.has(to)) followerSaidOnline.set(to, saidOnline) }
   followerWaitMissed.delete(from)
+  handingTaskWrites.delete(from)
+  keptTaskWrites.delete(from)
   const laneClosed = laneClosedAt.get(from)
   if (laneClosed !== undefined) { laneClosedAt.delete(from); if ((laneClosedAt.get(to) ?? 0) < laneClosed) laneClosedAt.set(to, laneClosed) }
   foldTriggerScope(from, to)
@@ -4346,10 +4349,10 @@ function cmdJobsHttp(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string
 }
 
 /**
- * Reads of the task store: the companion holds it whole, with what this machine's sessions wrote there (a
- * pin, a note); this host's slice is a part of it, as of the primary's last push.
+ * Reads of the tasks and of the sessions: the companion holds every one, with what this machine's sessions
+ * wrote there (a pin, a note); this host's slice is a part of it, as of the primary's last push.
  */
-const WHOLE_AT_OWN_SERVER: readonly string[] = ['task_list', 'task_get', 'task_get_bulk']
+const WHOLE_AT_OWN_SERVER: readonly string[] = ['task_list', 'task_get', 'task_get_bulk', 'session_list']
 /**
  * The companion is asked for `op` before this host answers it: a search, and, when its claim said it is
  * this machine's own Walnut server, the reads it holds whole and the task writes this process would else
@@ -4367,6 +4370,8 @@ const handingTaskWrites = new Map<string, Promise<void>>()
 /** The held writes that companion did not take, by Walnut: each is offered once, and stays for the server. */
 const keptTaskWrites = new Map<string, Set<number>>()
 const OWN_TASK_WRITES_TIMEOUT_MS = 15_000
+/** How long walnut_status waits for the companion's word on what it answers. */
+const OWN_ANSWERS_TIMEOUT_MS = 5_000
 
 /**
  * Hand the companion the task writes this process kept while nobody led, once it leads as this machine's
@@ -4383,6 +4388,8 @@ function handTaskWrites(home: string): Promise<void> {
   if (!writes.length) return Promise.resolve()
   const round = new Promise<void>((resolve) => {
     const said = (r: GatewayResponse) => {
+      // The Walnut's records moved to its other name meanwhile (foldAliasedHome): these seqs are not its own any more.
+      if (!handingTaskWrites.has(home)) return resolve()
       const taken = new Set(r.ok && Array.isArray(r.result.taken) ? r.result.taken : [])
       const took = writes.filter((w) => taken.has(w.seq))
       if (took.length) offlineHost.ownServerTook(home, took)
@@ -5327,6 +5334,17 @@ function sendGatewayRequest(
     const taskWrite = capability === 'tools.call' && offlineHost.queuesTaskWrite(payload.name)
     if (!target && taskWrite && typeof payload.callId === 'string' && unansweredTaskWrites.has(payload.callId) && !leaderBook.backupLead(home)) {
       return respond(gatewayError('hub_timeout', 'this change went to the cloud companion before and no answer came back: it may have been made. Read the task before trying again'))
+    }
+    if (!target && capability === 'tools.call' && payload.name === 'walnut_status' && leaderBook.backupLead(home)?.ownServer === true) {
+      noteOwn()
+      const said = (r: GatewayResponse | null) => {
+        const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((n): n is string => typeof n === 'string') : [])
+        const led = r?.ok && Array.isArray(r.result.answers) ? { answers: names(r.result.answers), held: names(r.result.held), needsPrimary: names(r.result.needsPrimary) } : null
+        logMsg('info', 'gateway: walnut_status while the companion leads', { callerSid, answers: led?.answers.length ?? null })
+        respond(offlineHost.statusWhileLed(home, led) as GatewayResponse)
+      }
+      if (!forwardToBackup(home, OWN_ANSWERS_CAPABILITY, callerSid, {}, said, OWN_ANSWERS_TIMEOUT_MS)) said(null)
+      return
     }
     if (!target && capability === 'tools.call' && askedElsewhereFirst(home, payload.name)) {
       const here = (said?: GatewayResponse) => {

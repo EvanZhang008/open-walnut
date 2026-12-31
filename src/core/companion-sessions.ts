@@ -20,6 +20,7 @@
  */
 
 import type { SessionProjection } from './session-projection.js'
+import type { SessionRecord } from './types.js'
 
 export interface CompanionSessionList { projection: SessionProjection; asOf: number }
 
@@ -74,6 +75,22 @@ export async function companionSessionList(): Promise<CompanionSessionList | nul
   const projection = await buildSessionProjection({ sessions: await readCompanionSessions(), ...(hostLabels ? { hostLabels } : {}) })
   // The view is as of the copy's round (the Mac's clock), not of this read.
   return { projection: { ...projection, exportedAt: new Date(asOf).toISOString(), ...(catalogs ? { host_model_catalogs: catalogs } : {}) }, asOf }
+}
+
+/**
+ * The primary's sessions of these tasks (linked to one of `taskIds`, or named in `sessionIds`) from the
+ * companion's copy, the rows its session list shows; [] anywhere else. The companion's own session store
+ * holds none of them, so a task read only from there says "unknown" of a session the list says runs. One
+ * task alone is read whole, its archived and long stopped sessions too. Behind companion_own_machine.
+ */
+export async function copiedSessionsOf(taskIds: ReadonlySet<string>, sessionIds: ReadonlySet<string>): Promise<SessionRecord[]> {
+  if (!(await (await import('./leader/companion-own-server.js')).ownMachineSwitchOn())) return []
+  const { readCompanionSessions, readCompanionTaskSessions } = await import('./replication/kinds/sessions.js')
+  const rows = (await readCompanionSessions()).filter((s) => (!!s.taskId && taskIds.has(s.taskId)) || sessionIds.has(s.claudeSessionId))
+  if (taskIds.size !== 1) return rows
+  const shown = new Set(rows.map((s) => s.claudeSessionId))
+  // Before the list's: the newest of a task is its last row.
+  return [...(await readCompanionTaskSessions([...taskIds][0]!)).filter((s) => !shown.has(s.claudeSessionId)), ...rows]
 }
 
 /**

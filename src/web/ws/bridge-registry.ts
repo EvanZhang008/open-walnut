@@ -42,6 +42,7 @@ import {
 } from './bridge-wire.js'
 import { eventLoopP99Ms } from '../../core/event-loop-monitor.js'
 import { onCredentialsRevoked } from '../../core/device-auth.js'
+import { noteTurnGoesOn, noteWordsSent } from '../../core/leader/stopped-turns.js'
 import { assertFrameFits } from '../../providers/daemon-frame-cap.js'
 import { hasCapability } from '../../core/capabilities.js'
 import { WITNESS_RELAY_PURPOSE } from '../../lib/leader-relay-names.js'
@@ -406,6 +407,7 @@ export function forwardJsonlLine(sessionId: string, line: string): void {
       // phone was replayed all of them.
       if (state === 'running' && prev !== 'running' && prev !== 'requires_action') {
         releaseHeld(key, sessionId)
+        noteTurnGoesOn(sessionId)
         emitSse(key, 'turn-start', {}, { reset: true })
       }
       emitSse(key, 'status', { processStatus: 'running' })
@@ -1112,6 +1114,7 @@ export function bridgeRequest(
   params: Record<string, unknown> = {},
   timeoutMs = DEFAULT_TIMEOUT_MS,
 ): Promise<Record<string, unknown>> {
+  noteWordsSent(cmd, params)
   return throughSwap(hostAlias, cmd, timeoutMs, (budget, spent) => bridgeRequestOnce(hostAlias, cmd, paramsAfter(cmd, params, spent), budget))
 }
 

@@ -22,6 +22,7 @@
 
 import { createHash, randomUUID } from 'node:crypto'
 import type { ProjectedSession, SessionProjection } from '../session-projection.js'
+import { noteTurnStopped } from './stopped-turns.js'
 
 export interface HostControlAnswer { status: number; body: Record<string, unknown> }
 
@@ -250,6 +251,9 @@ export function createHostSessionControl(deps: HostControlDeps) {
     if (r.reply.wasRunning !== true && r.reply.leftRunning === true && person) {
       return answer(409, 'conflict', `The turn is over. What it left running on ${name} goes on; stop the session to end that too.`)
     }
+    // The turn is over by his Stop: the copies the phone reads say so from now on. One that makes room for
+    // a message is followed by that message, so nothing is stopped.
+    if (person && r.reply.wasRunning === true && await (await import('./companion-own-server.js')).ownMachineSwitchOn()) noteTurnStopped(t.row.id, t.host, t.lead.epoch)
     const cancelled = Array.isArray(r.reply.cancelled) ? r.reply.cancelled.filter((id): id is string => typeof id === 'string') : []
     if (cancelled.length > 0) {
       const { noteCancelledUnread } = await import('../send-queue-change.js')

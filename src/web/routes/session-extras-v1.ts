@@ -515,6 +515,15 @@ sessionExtrasV1Router.get('/sessions/:id/queue', async (req: Request, res: Respo
         res.json({ messages: held, partial: true })
         return
       }
+      // This companion leads the session's host: the Mac is away, so nobody here can read its queue, and it
+      // is not asked. Said at once and plainly: a change of a message the phone shows is still taken
+      // (queueChangeHere), and "restarting or busy" read as if this would come back in a moment.
+      const lead = operated ? null : await (await import('./session-stop-v1.js')).leadHostOf(sessionId)
+      if (lead?.control.takesActs(lead.target) && await (await import('../../core/leader/companion-own-server.js')).ownMachineSwitchOn()) {
+        if (held.length > 0) res.json({ messages: held, partial: true, note: MAC_AWAY_QUEUE })
+        else sendError(res, 503, 'bridge_offline', MAC_AWAY_QUEUE)
+        return
+      }
       // The Mac's own queue, for every session: only it holds the rows on their way to a host, and
       // a list without them reads on the phone as "delivered" (ios-native SessionQueueModel, which
       // does not read `partial`), so no host answers in its place while it is up. A Mac that is
@@ -565,6 +574,8 @@ sessionExtrasV1Router.get('/sessions/:id/queue', async (req: Request, res: Respo
 const QUEUE_PRIMARY_TIMEOUT_MS = 8_000
 /** The queue of a Mac that is heard but does not answer now: the code the phone retries on (bridge_offline). */
 const MAC_SLOW_QUEUE = 'Your primary box (Mac) is restarting or busy; retrying automatically'
+/** The same code, so the phone keeps the list it has: the Mac is away, and this companion leads the host. */
+const MAC_AWAY_QUEUE = 'The messages waiting for this session are kept on your Mac, which is away, so the list cannot be read now. Removing or rewording one you already see works: your Mac is told when it is back.'
 
 /**
  * The sends the companion holds for a session, as queue rows, oldest first, with what they wait on

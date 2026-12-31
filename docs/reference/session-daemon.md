@@ -495,9 +495,10 @@ its own), through its own routes, over its copies and its journal:
   no word that nothing left, a second write, a call with no id) says "do NOT run it
   again". What that process manager keeps itself (its triggers, its Board writes, its letters, its
   MEMORY.md appends) the companion never journals, so nothing is in two journals;
-- a task kept off hosts is in no answer, and a call about it takes nothing;
+- a task kept off hosts is in no answer, nor said to be missing from one (a search that says "a row was left
+  out" tells that the hidden task holds the word), and a call about it takes nothing;
 - its `leader.claim` says `ownServer`, and the process manager then asks it for tasks (`task_list`,
-  `task_get`, `task_get_bulk`) before its slice, with the fields its journal holds laid over the answer
+  `task_get`, `task_get_bulk`) and sessions (`session_list`) before its slice, with the fields its journal holds laid over the answer
   (`offline-host-core.ts` withHeldHere); another read of the same data says what is held and not in it.
   An older companion says nothing (the slice answers) and an older process manager reads nothing of it.
 - its `leader.claim` gives the machine's live session limit too (`liveLimit`: the user's number for that
@@ -512,6 +513,13 @@ its own), through its own routes, over its copies and its journal:
   (`own.taskWrites`, `src/core/leader/own-machine-writes.ts`), each write with the time it was made; what it
   does not take stays for the Mac, and a later write that would undo one of those is kept with it. A session's
   close of its own task is never handed over;
+- `walnut_status` there says that the companion leads, and lists what works now, what is kept and what needs
+  the Mac: the companion's word (`own.answers`, `src/core/leader/companion-answers.ts`, by the rules above and
+  the copies held now) with what the process manager answers itself. The E2E below holds that list to what each
+  op ends as;
+- a task's `execution` reads the companion's copy of the Mac's sessions, the one the session list reads
+  (`companion-sessions.ts` copiedSessionsOf), and a turn a person stopped from the phone is laid over that copy
+  and the task's stored status until something newer is known (`stopped-turns.ts`).
 Starting a new session there and stopping one still wait for the Mac. Every other host gets what it got.
 E2E: `tests/e2e/companion-own-machine-ops-e2e.test.ts` (a new `host` row with no case there fails).
 
