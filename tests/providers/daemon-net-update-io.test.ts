@@ -26,6 +26,7 @@ import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { spawnSync } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   createNetUpdateIo, launcherScript, NetUpdateHeldError, NetUpdateUnansweredError, runnerScript, RUNNER_PAUSE_SECONDS, RUNNER_TRIES, UPDATE_WAIT_MS,
@@ -35,7 +36,7 @@ import { daemonInstallRoot, renderDaemonLaunchAgent } from '../../src/providers/
 import { createServiceStubs, type ServiceStubs } from '../helpers/service-stubs.js'
 import { fakeUpdateRunner, type FakeRunner, type FakeRunnerState } from '../helpers/fake-update-runner.js'
 import { UPDATE_BUSY_WAIT_MS } from '../../src/providers/daemon-service-cli.js'
-import { updateRemoteDaemonService } from '../../src/providers/daemon-service-update.js'
+import { updateRemoteDaemonService, type RemoteDaemonUpdateIo } from '../../src/providers/daemon-service-update.js'
 import { permissionRisk } from '../../src/providers/host-exec-guards.js'
 import { guardedPath } from '../setup/exec-guard.js'
 import { LAB_STAGING, LAB_VERSION, labDaemon, labHost, type Host } from '../helpers/net-update-lab.js'
@@ -169,6 +170,34 @@ describe('the host network update io', () => {
     expect(chunks.length).toBe(Math.ceil(gz.length / 262_144))
     expect(chunks.length).toBeGreaterThan(1)
     expect(calls()).toHaveLength(1)
+    expect(left()).toEqual([])
+  }, 60_000)
+
+  it('a host with its own way to big files is sent none from here, and its own way failing sends them as before', async () => {
+    const file = fakeDaemon({ pad: 600_000 })
+    const gz = zlib.gzipSync(fs.readFileSync(file)), sha256 = createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+    const uploads = (host: Host) => host.writes.filter((p) => !p.endsWith('/update.sh'))
+    const asked: string[] = []
+    const go = async (cloud: RemoteDaemonUpdateIo['cloud']) => {
+      const host = miniHost()
+      await updateRemoteDaemonService({ binary: null, gz, sha256 }, VERSION, { ...createNetUpdateIo(host, fast()), cloud }, 'user')
+      return uploads(host)
+    }
+    // What a try cut long ago left is swept on this way too.
+    const old = `/tmp/open-walnut-update.r${randomBytes(12).toString('hex')}`
+    fs.mkdirSync(old); made.add(old)
+    fs.utimesSync(old, 1_000_000, 1_000_000)
+    // The build itself, from a machine that runs it.
+    expect(await go({ build: async (to, sum) => { asked.push(sum); fs.copyFileSync(file, to); return true }, bytes: async () => { throw new Error('not asked') } })).toEqual([])
+    expect(asked).toEqual([sha256])
+    expect(fs.existsSync(old)).toBe(false)
+    // None runs it yet: this server's own bytes, by that way.
+    expect(await go({ build: async () => false, bytes: async (to, sum, bytes) => { asked.push(sum); fs.writeFileSync(to, bytes); return true } })).toEqual([])
+    expect(asked[1]).toBe(createHash('sha256').update(gz).digest('hex'))
+    // Another build under that name, and no way for the bytes either: the usual chunks.
+    const wrong = fakeDaemon({ version: 'walnut-daemon-000000000000' })
+    expect((await go({ build: async (to) => { fs.copyFileSync(wrong, to); return true }, bytes: async () => false })).length).toBeGreaterThan(1)
+    expect(calls()).toHaveLength(3)
     expect(left()).toEqual([])
   }, 60_000)
 

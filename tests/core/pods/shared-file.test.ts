@@ -82,6 +82,13 @@ describe('a file many pods need', () => {
     expect(await sendShared('pod-a', at('big'), { ...source, size: SHARED_MAX_BYTES + 1 })).toBe(false)
     expect(seen).toEqual([])
   })
+  it('that this uplink is too slow for goes the usual way for the next pods too, not after another such wait', async () => {
+    let puts = 0
+    setSharedFileForTest({ run, fetch: async (url, o) => { if (o?.method === 'PUT') { puts++; throw new DOMException('timed out', 'TimeoutError') } return fetch(url, o) } })
+    const held = { ...source, held: true }
+    expect([await sendShared('pod-a', at('s1'), held), await sendShared('pod-b', at('s2'), held)]).toEqual([false, false])
+    expect(puts).toBe(1)
+  })
   it('on another machine is uploaded by that machine', async () => {
     fs.writeFileSync(at('base.pack'), bytes)
     expect(await relayShared({ host: 'desk', path: at('base.pack') }, 'pod-a', at('t/base.pack'))).toBe(true)

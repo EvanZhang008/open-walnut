@@ -201,7 +201,14 @@ every pod. With a bucket (`save` above) such a file of 1 MB or more goes up once
 controller signs, and checks it (`src/core/pods/shared-file.ts`). Without one, or when the bucket refuses,
 the leader sends it over its own link, two at a time.
 
-A pod's own Walnut server is kept up to date over that link too, so of the pods that come due together
+A pod's own Walnut server (about 90 MB packed, a new one with each release) comes from the bucket as well,
+at an update and at the first look at a new pod. A connected machine of the cloud that runs that build, another pod first, packs its own copy
+into the bucket once per build and cluster; the pod unpacks it and takes it only when its SHA-256 is that of
+the leader's own copy (`src/core/pods/shared-build.ts`). While none runs it yet, the leader puts what
+changed since the pod's build there, once for all pods on that build; with no bucket each pod is sent it
+over the link. It is not in the image: a release comes several times a day, an image far less often.
+
+Of the pods that come due together
 three are updated at once and the rest wait on the build they run (`src/core/pods/update-turns.ts`).
 A test pod is updated once a day at most (`TEST_POD_UPDATE_EVERY_MS`), counted from when its build was first
 seen on it, and only while no test runs there: an older server runs tests as well, and a release comes

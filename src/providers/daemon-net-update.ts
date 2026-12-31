@@ -46,7 +46,8 @@ import { OVER_BUSY_NEXT_TRY } from './daemon-over-busy.js'
 import { log } from '../logging/index.js'
 import { HoldNews, holdLog } from './daemon-hold-news.js'
 import type { HostFileTarget } from '../core/host-server/host-target.js'
-import { updateRemoteDaemonService } from './daemon-service-update.js'
+import { updateRemoteDaemonService, type RemoteDaemonUpdateIo } from './daemon-service-update.js'
+import { podDelivery } from '../core/pods/pod-delivery.js'
 import { thisWalnutSharedVerdict, type DaemonServes } from './daemon-shared.js'
 import { netDaemonUpdateTurnedOff } from './daemon-update-paths.js'
 import { createNetUpdateIo, netReadText, NetUpdateHeldError, NetUpdateUnansweredError, shq, type NetUpdateConn, type NetUpdateIoOptions } from './daemon-net-update-io.js'
@@ -156,6 +157,8 @@ export interface NetUpdaterDeps {
    */
   fileBuild?: (requested: boolean) => Promise<FileBuildDue>
   update?: typeof updateRemoteDaemonService
+  /** The host's own way to big files; default: a task pod's (core/pods/pod-delivery.ts). */
+  cloud?: (host: string) => RemoteDaemonUpdateIo['cloud']
   /**
    * Service sets (service-set-move-link.ts; the experiment host_service_sets): the Walnut the lines
    * name (null: no words, as before), where the link stands, the set it is on ('' the default), and
@@ -367,7 +370,7 @@ export class NetDaemonUpdater {
       await this.within(this.inFlight, left)
     }
     if (!c.connected) return no('the host is not connected')
-    const io = createNetUpdateIo(c, this.d.io)
+    const io = { ...createNetUpdateIo(c, this.d.io), cloud: (this.d.cloud ?? podDelivery)(c.host) }
     const target = await (this.d.target ?? probeTarget)((command, ms) => io.run(command, ms)).catch(() => null)
     if (!target) return no('the host\'s system could not be read')
     const say = (message: string) => log.session.info('service set: getting the daemon file for a host network machine', { host: c.host, message })
@@ -383,7 +386,7 @@ export class NetDaemonUpdater {
       src = await lookup(false)
     }
     if ('missing' in src) return no(src.missing)
-    return provisionServiceSet('file' in src ? { binary: src.file, base: c.serviceExecutable } : { binary: null, gz: src.gz, base: c.serviceExecutable }, expected, io, ask, { ...opts, serve })
+    return provisionServiceSet('file' in src ? { binary: src.file, base: c.serviceExecutable } : { binary: null, gz: src.gz, sha256: src.sha256, base: c.serviceExecutable }, expected, io, ask, { ...opts, serve })
   }
 
   private async within(p: Promise<unknown>, ms: number): Promise<void> {
@@ -586,7 +589,7 @@ export class NetDaemonUpdater {
     // wait for the swap (daemon-over-busy.ts).
     let release: (() => void) | undefined
     let forced = false
-    const io = createNetUpdateIo(c, {
+    const io = { cloud: (this.d.cloud ?? podDelivery)(c.host), ...createNetUpdateIo(c, {
       ...this.d.io,
       beforeLaunch: async () => {
         const no = !c.connected ? 'the link dropped' : refused() ?? await holds()
@@ -598,7 +601,7 @@ export class NetDaemonUpdater {
       cancelled: () => this.stopped,
       // By the update's key: its read back judges and holds that build (a walnut file due too), never the daemon version alone.
       onLaunched: (directory) => this.launched.started(directory, key, c.daemonVersion),
-    })
+    }) }
     const held = await holds()
     if (held) return this.postpone(held)
     // The status runs the host's own executable, which may predate sets: it names the Walnut only for
@@ -653,7 +656,7 @@ export class NetDaemonUpdater {
         ...(asked ? { mode: asked } : {}), ...(file.due.due ? { fileBuild: { running: file.due.host, to: file.due.leader } } : {}),
       })
       this.set('running', `uploading ${expected} and updating its ${scope.scope} service`)
-      await (this.d.update ?? updateRemoteDaemonService)('file' in src ? { binary: src.file, base: facts.serviceExecutable } : { binary: null, gz: src.gz, base: facts.serviceExecutable }, expected, io, scope.scope, {
+      await (this.d.update ?? updateRemoteDaemonService)('file' in src ? { binary: src.file, base: facts.serviceExecutable } : { binary: null, gz: src.gz, sha256: src.sha256, base: facts.serviceExecutable }, expected, io, scope.scope, {
         overBusy: goesOver,
         // The build's hold before its record (the staging dir) is removed on the host.
         onBuildFailed: (error) => this.buildDidNotStay(key, error.message.slice(0, 300)),

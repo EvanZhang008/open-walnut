@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto'
 import type { RemoteDaemonUpdateIo } from './daemon-service-update.js'
-import { STAGING, STAGING_PREFIX } from './daemon-update-staging.js'
+import { MKTEMP_STAGING, STAGING, STAGING_PREFIX } from './daemon-update-staging.js'
 import { log } from '../logging/index.js'
 
 export const CHUNK_BYTES = 262_144
@@ -25,6 +25,14 @@ const STALE_STAGING_MINUTES = 24 * 60
 const STALE_CHUNKS_MINUTES = 60
 /** The find pattern of a chunk dir's name (a mktemp dir's 10 random characters never match it). */
 const CHUNK_DIR_GLOB = `open-walnut-update.r${'[0-9a-f]'.repeat(24)}`
+
+// `/tmp/`: on a Mac /tmp is a link, which find does not enter without the slash.
+const sweep = (match: string, minutes: number) => `find /tmp/ -maxdepth 1 ${match} -user "$(id -u)" -mmin +${minutes} ! -name "\${d##*/}" -exec rm -rf {} + 2>/dev/null`
+/** What updates before left there, but for the dir `$d` names. */
+const SWEEP_LINES = [sweep(`-name '${CHUNK_DIR_GLOB}'`, STALE_CHUNKS_MINUTES), sweep(`-name 'open-walnut-update.*' ! -name '${CHUNK_DIR_GLOB}'`, STALE_STAGING_MINUTES)]
+
+/** One try's staging dir (MKTEMP_STAGING) for a file that needs no chunk dir, with the same sweep of what tries before left. */
+export const SWEPT_STAGING = ['d=', ...SWEEP_LINES, MKTEMP_STAGING].join('; ')
 
 /** The listing lines a dir's kind of upload reads: `"$d"` is the dir, made and checked as this user's. */
 const CHUNK_LIST_LINES = 'for f in "$d"/chunk_*; do [ -f "$f" ] && echo "HAVE ${f##*/} $(wc -c < "$f") $(h "$f" | cut -c1-64)"; done'
@@ -44,12 +52,9 @@ const CHUNK_LIST_LINES = 'for f in "$d"/chunk_*; do [ -f "$f" ] && echo "HAVE ${
  * name the user in the shell (`$(id -u)`): the answer's DIR line is the dir as made.
  */
 export function chunkDirCommand(dir: string, listLines = CHUNK_LIST_LINES): string {
-  // `/tmp/`: on a Mac /tmp is a link, which find does not enter without the slash.
-  const sweep = (match: string, minutes: number) => `find /tmp/ -maxdepth 1 ${match} -user "$(id -u)" -mmin +${minutes} ! -name "\${d##*/}" -exec rm -rf {} + 2>/dev/null`
   return [
     `d=${dir}; umask 077`,
-    sweep(`-name '${CHUNK_DIR_GLOB}'`, STALE_CHUNKS_MINUTES),
-    sweep(`-name 'open-walnut-update.*' ! -name '${CHUNK_DIR_GLOB}'`, STALE_STAGING_MINUTES),
+    ...SWEEP_LINES,
     `mkdir "$d" 2>/dev/null`,
     // A Mac has no sha256sum: shasum there, as the reassembly check does.
     'h() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi; }',

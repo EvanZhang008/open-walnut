@@ -9,7 +9,8 @@ import { DAEMON_BINARIES_DIR } from '../constants.js'
 import { singleFile } from '../lib/single-file.js'
 import type { HostFileTarget } from '../core/host-server/host-target.js'
 
-export type NetUpdateSource = { file: string } | { gz: Buffer; id: string }
+/** `sha256`: the unpacked file's. */
+export type NetUpdateSource = { file: string } | { gz: Buffer; id: string; sha256?: string }
 
 /** This build's prebuilt daemon binary for the target (scripts/build-daemon.sh; none for musl), checked against the build it must be. */
 export async function localDaemonBinary(t: HostFileTarget, expected: string, dir = DAEMON_BINARIES_DIR): Promise<{ file: string } | { missing: string }> {
@@ -27,7 +28,7 @@ export interface NetSourceDeps {
   /** This server is the compiled walnut file (singleFile()): it ships no daemon binaries. */
   compiled?: () => boolean
   /** This build's walnut file for the target (host-file.ts sharedHostFileSource). */
-  hostFile?: (t: HostFileTarget, say: (message: string) => void) => Promise<{ gz: Buffer; id: string }>
+  hostFile?: (t: HostFileTarget, say: (message: string) => void) => Promise<{ gz: Buffer; id: string; sha256?: string }>
   /**
    * The host is to run as its one Walnut service (one-service-mode.ts `--serve`): only the walnut file
    * holds the server, so it goes even when a prebuilt daemon binary exists, on any server.
@@ -50,13 +51,13 @@ export async function netDaemonSource(t: HostFileTarget, expected: string, say: 
   try {
     const f = await (deps.hostFile ?? defaultHostFile)(t, say)
     if (!f.gz.length) return { missing: `this build's walnut file for ${t} is empty` }
-    return { gz: f.gz, id: f.id }
+    return { gz: f.gz, id: f.id, ...(f.sha256 ? { sha256: f.sha256 } : {}) }
   } catch (err) {
     return { missing: `this build's walnut file for ${t} is not to be had: ${err instanceof Error ? err.message : String(err)}` }
   }
 }
 
-async function defaultHostFile(t: HostFileTarget, say: (message: string) => void): Promise<{ gz: Buffer; id: string }> {
+async function defaultHostFile(t: HostFileTarget, say: (message: string) => void): Promise<{ gz: Buffer; id: string; sha256?: string }> {
   const { sharedHostFileSource } = await import('../core/host-server/index.js')
   return sharedHostFileSource().file(t, say)
 }

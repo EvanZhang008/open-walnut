@@ -20,6 +20,10 @@ export const SHARED_MIN_BYTES = 1024 * 1024
 export const SHARED_MAX_BYTES = 64 * 1024 * 1024
 const PUT_MS = 10 * 60_000
 const LOOK_MS = 15_000
+/** An uplink slower than this gets a held file there no sooner than the usual way, which goes on where a cut one stopped: it is given up, and that file is not tried again for an hour. */
+const HELD_BYTES_PER_S = 200 * 1024
+const HELD_RETRY_MS = 60 * 60_000
+const tooSlow = new Map<string, number>()
 
 type Run = (host: string, script: string, args: string[], timeoutMs: number) => Promise<{ code: number | null; stdout: string; stderr: string }>
 const runOn: Run = async (host, script, args, timeoutMs) => {
@@ -27,9 +31,11 @@ const runOn: Run = async (host, script, args, timeoutMs) => {
   return runScriptOnHost(host, { script, args, timeoutMs, maxOutputBytes: 64 * 1024 })
 }
 let run: Run = runOn
+/** A script on a host, as this module runs its own (shared-build.ts). */
+export const runShared: Run = (...a) => run(...a)
 const fetchNow: typeof fetch = (...a) => fetch(...a)
 let get = fetchNow
-export function setSharedFileForTest(o: { run: Run; fetch: typeof fetch } | null): void { run = o?.run ?? runOn; get = o?.fetch ?? fetchNow; up.clear() }
+export function setSharedFileForTest(o: { run: Run; fetch: typeof fetch } | null): void { run = o?.run ?? runOn; get = o?.fetch ?? fetchNow; up.clear(); tooSlow.clear() }
 
 /** The backend whose pod `host` is, when its controller has a bucket for files; null: send it as to any host. */
 export async function filesBackendOf(host: string): Promise<PodBackendConfig | null> {
@@ -42,7 +48,7 @@ export async function filesBackendOf(host: string): Promise<PodBackendConfig | n
 
 /** What is up there already, or on its way: one upload per backend and content. */
 const up = new Map<string, Promise<void>>()
-function once(b: PodBackendConfig, sha256: string, upload: () => Promise<void>): Promise<void> {
+export function onceUploaded(b: PodBackendConfig, sha256: string, upload: () => Promise<void>): Promise<void> {
   const key = `${b.id} ${sha256}`
   const running = up.get(key)
   if (running) return running
@@ -52,13 +58,17 @@ function once(b: PodBackendConfig, sha256: string, upload: () => Promise<void>):
   return job
 }
 
-/** Its first byte is asked for: a store answers a file it has with its size, and one it lacks with a refusal. */
-async function thereAlready(b: PodBackendConfig, sha256: string, size: number): Promise<boolean> {
+/** A copy up there proved damaged, or gone: the next one to ask uploads it again. */
+export function forgetUpload(b: PodBackendConfig, sha256: string): void { up.delete(`${b.id} ${sha256}`) }
+
+/** Its first byte is asked for: a store answers a file it has with its size, and one it lacks with a refusal. Without `size`: any size. */
+export async function inBucket(b: PodBackendConfig, sha256: string, size?: number): Promise<boolean> {
   try {
     const { url } = await podsClient(b).fileUrl(sha256, { op: 'get' })
     const r = await get(url, { headers: { range: 'bytes=0-0' }, signal: AbortSignal.timeout(LOOK_MS) })
     await r.arrayBuffer()
-    return r.status === 206 && Number(/\/(\d+)$/.exec(r.headers.get('content-range') ?? '')?.[1]) === size
+    const has = Number(/\/(\d+)$/.exec(r.headers.get('content-range') ?? '')?.[1])
+    return r.status === 206 && (size === undefined ? has > 0 : has === size)
   } catch { return false }
 }
 
@@ -76,26 +86,34 @@ async function fetchOn(b: PodBackendConfig, host: string, to: string, sha256: st
   const { url } = await podsClient(b).fileUrl(sha256, { op: 'get' })
   const r = await run(host, FETCH_SCRIPT, [to, url, sha256], 11 * 60_000)
   if (r.code === 0) return
-  // Damaged or gone up there: the next one to ask uploads it again.
-  if (r.code === 4 || r.code === 5) up.delete(`${b.id} ${sha256}`)
+  if (r.code === 4 || r.code === 5) forgetUpload(b, sha256)
   throw new Error(`the pod could not fetch it: ${r.stderr.trim().slice(-200) || `exit ${r.code}`}`)
 }
 
-export interface SharedSource { size: number; sha256: string; read(offset: number, length: number): Promise<Buffer> }
+export interface SharedSource {
+  size: number
+  sha256: string
+  read(offset: number, length: number): Promise<Buffer>
+  /** The caller holds the whole file in memory already: no size is too big then. */
+  held?: boolean
+}
 
 /** A file this leader holds, onto pod `host` at `to`. False: it did not go this way. */
 export async function sendShared(host: string, to: string, source: SharedSource, signal?: AbortSignal): Promise<boolean> {
-  if (source.size < SHARED_MIN_BYTES || source.size > SHARED_MAX_BYTES) return false
+  if (source.size < SHARED_MIN_BYTES || (source.size > SHARED_MAX_BYTES && !source.held)) return false
   const b = await filesBackendOf(host)
   if (!b) return false
+  const key = `${b.id} ${source.sha256}`
+  if (source.held && Date.now() - (tooSlow.get(key) ?? 0) < HELD_RETRY_MS && !up.has(key)) return false
   try {
-    await once(b, source.sha256, async () => {
-      if (await thereAlready(b, source.sha256, source.size)) return
+    await onceUploaded(b, source.sha256, async () => {
+      if (await inBucket(b, source.sha256, source.size)) return
       const t0 = Date.now()
       const bytes = await source.read(0, source.size)
       if (bytes.length !== source.size) throw new Error(`read ${bytes.length} of ${source.size} bytes here`)
       const { url } = await podsClient(b).fileUrl(source.sha256, { op: 'put' })
-      const r = await get(url, { method: 'PUT', body: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length) as BodyInit, signal: AbortSignal.timeout(PUT_MS) })
+      const r = await get(url, { method: 'PUT', body: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length) as BodyInit, signal: AbortSignal.timeout(source.held ? Math.min(PUT_MS, 20_000 + Math.round(source.size / HELD_BYTES_PER_S * 1000)) : PUT_MS) })
+        .catch((err: unknown) => { if (source.held) tooSlow.set(key, Date.now()); throw err })
       if (!r.ok) throw new Error(`the bucket answered ${r.status}: ${(await r.text()).slice(0, 200)}`)
       log.session.info('pods: a file many pods need is in the bucket', { backend: b.id, sha256: source.sha256, bytes: source.size, ms: Date.now() - t0 })
     })
@@ -124,8 +142,8 @@ export async function relayShared(from: { host: string; path: string }, host: st
     const out = linesOf((await run(from.host, SUM_SCRIPT, [from.path], 60_000)).stdout)
     const size = Number(out.size)
     if (!/^[0-9a-f]{64}$/.test(out.sha ?? '') || !(size >= SHARED_MIN_BYTES)) return false
-    await once(b, out.sha, async () => {
-      if (await thereAlready(b, out.sha, size)) return
+    await onceUploaded(b, out.sha, async () => {
+      if (await inBucket(b, out.sha, size)) return
       const { url } = await podsClient(b).fileUrl(out.sha, { op: 'put' })
       const r = await run(from.host, PUT_SCRIPT, [from.path, url], 11 * 60_000)
       if (r.code !== 0) throw new Error(`${from.host} could not upload it: ${r.stderr.trim().slice(-200) || `exit ${r.code}`}`)

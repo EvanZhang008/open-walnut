@@ -18,7 +18,7 @@ import { hostUpdateHandoverWanted, serviceLauncherWanted } from './service-launc
 import { serviceSetWords, type SetAsk } from './service-set-leader.js'
 import { parseServiceSetLine } from './service-set.js'
 import { clearPiecesLine, joinPiecesLine, PIECE_LIST, pieceListBytes, sendPieces } from './daemon-update-pieces.js'
-import { CHUNK_BYTES, chunkDirName, removeStaging, sendChunks, slices, type PayloadKind } from './daemon-update-chunks.js'
+import { CHUNK_BYTES, chunkDirName, removeStaging, sendChunks, slices, SWEPT_STAGING, type PayloadKind } from './daemon-update-chunks.js'
 import type { NamedPiece } from './content-pieces.js'
 import { removeTree } from '../utils/remove-tree.js'
 
@@ -43,6 +43,13 @@ export interface RemoteDaemonUpdateIo {
    * chunk): the 256 KB chunks of one gzip stream, as before.
    */
   piece?(data: Buffer, directory: string, name: string): Promise<boolean>
+  /**
+   * The host's way to big files that does not go over this machine's uplink (a task pod's:
+   * core/pods/pod-delivery.ts). `build`: the unpacked executable of that sha256, from another machine
+   * that runs it. `bytes`: these bytes, uploaded once for every host that asks for the same. Each puts
+   * the file at `to`, checked, or answers false and it goes up the usual way.
+   */
+  cloud?: { build(to: string, sha256: string): Promise<boolean>; bytes(to: string, sha256: string, bytes: Buffer): Promise<boolean> }
   /** How many pieces go up at once (PIECE_WINDOW by default). */
   pieceWindow?: number
   /** The host's piece store (PIECE_STORE by default; a test file keeps one of its own). */
@@ -85,6 +92,8 @@ export interface ServiceDaemonSource {
    * `binary`: its sha256, then its `__daemon --version`.
    */
   gz?: Buffer
+  /** sha256 of the file `gz` unpacks to: a host with a way of its own to that file (RemoteDaemonUpdateIo.cloud) asks for it by this. */
+  sha256?: string
   /**
    * The file the host's service runs now (hello `serviceExecutable`): an upload sends only
    * the blocks of this build that differ from it (planHostDelta).
@@ -139,6 +148,8 @@ interface StagePayload {
   /** Instead of `chunks`: content pieces, kept in the host's piece store by name (daemon-update-pieces.ts). */
   pieces?: readonly NamedPiece[]
   checksum: string
+  /** The payload's bytes in one, where they are in memory already (RemoteDaemonUpdateIo.cloud). */
+  held?: () => Buffer
   /** The sh that turns the checked gz (`gz`) into `executable`; a base that proves to differ prints BASE_WRONG. */
   build(gz: string, executable: string, directory: string): string
   timeoutMs: number
@@ -165,8 +176,10 @@ const unpackWhole = (gz: string, executable: string): string => `gzip -dc ${gz} 
  * does not fit sends the whole file, and one that builds wrong sends it at once after.
  */
 async function stageRemoteDaemonBinary(
-  payload: { binary: string } | { gz: Buffer }, expectedVersion: string, io: RemoteDaemonUpdateIo, base?: string | null,
+  payload: { binary: string } | { gz: Buffer; sha256?: string }, expectedVersion: string, io: RemoteDaemonUpdateIo, base?: string | null,
 ): Promise<{ executable: string; directory: string; chunks: string | null }> {
+  const ready = io.cloud ? await takeFromCloud('binary' in payload ? await sha256Of({ file: payload.binary }) : payload.sha256, expectedVersion, io) : null
+  if (ready) return ready
   const temporary = 'binary' in payload ? await fsp.mkdtemp(path.join(os.tmpdir(), 'walnut-service-update-')) : null
   try {
     let whole: StagePayload
@@ -185,7 +198,7 @@ async function stageRemoteDaemonBinary(
     } else {
       const bytes = payload.gz
       gz = () => bytes
-      whole = { kind: 'gz', checksum: await sha256Of({ gz: bytes }), chunks: slices(bytes), build: unpackWhole, timeoutMs: 30_000 }
+      whole = { kind: 'gz', checksum: await sha256Of({ gz: bytes }), chunks: slices(bytes), held: () => bytes, build: unpackWhole, timeoutMs: 30_000 }
     }
     const tried = `${base}\0${expectedVersion}`
     // The gz's sum keys the plan every host with the same base shares (delta-plan-share.ts).
@@ -229,7 +242,7 @@ async function planHostDelta(io: RemoteDaemonUpdateIo, base: string, gz: () => B
   const baseWrong = failWith(BASE_WRONG)
   return {
     kind: 'delta', checksum: plan.payloadSha256, timeoutMs: 180_000,
-    ...(plan.pieces ? { pieces: plan.pieces, chunks: [] } : { chunks: slices(plan.payload!) }),
+    ...(plan.pieces ? { pieces: plan.pieces, chunks: [], held: () => Buffer.concat(plan.pieces!.map((p) => p.gz)) } : { chunks: slices(plan.payload!), held: () => plan.payload! }),
     build: (deltaGz, executable, directory) => {
       const raw = `${directory}/delta.raw`
       const lines = [
@@ -248,9 +261,40 @@ async function planHostDelta(io: RemoteDaemonUpdateIo, base: string, gz: () => B
   }
 }
 
+/** This build's executable from another machine that runs it, in a staging dir of its own; null: it is sent from here. */
+async function takeFromCloud(sha256: string | undefined, expectedVersion: string, io: RemoteDaemonUpdateIo): Promise<{ executable: string; directory: string; chunks: null } | null> {
+  if (!sha256) return null
+  const directory = (await io.run(SWEPT_STAGING)).trim()
+  if (!STAGING.test(directory)) throw new Error('Invalid Walnut update staging directory')
+  const executable = `${directory}/daemon`
+  try {
+    if (await io.cloud!.build(executable, sha256)) {
+      const said = await io.run(`chmod 700 ${executable} && ${executable} ${DAEMON_VERSION_ARGS}`, 30_000)
+      if (said.trim().split('\n').pop()?.trim() === expectedVersion) return { executable, directory, chunks: null }
+    }
+  } catch (error) {
+    await removeStaging(io, directory)
+    throw error
+  }
+  await removeStaging(io, directory)
+  return null
+}
+
+/** `payload` as `daemon.gz` in a staging dir of its own, by the host's own way to big files; null: it is sent the usual way. */
+async function sendThroughCloud(payload: StagePayload, io: RemoteDaemonUpdateIo): Promise<string | null> {
+  if (!io.cloud || !payload.held) return null
+  const directory = (await io.run(SWEPT_STAGING)).trim()
+  if (!STAGING.test(directory)) throw new Error('Invalid Walnut update staging directory')
+  const there = await io.cloud.bytes(`${directory}/daemon.gz`, payload.checksum, payload.held()).catch(() => false)
+  if (there) return directory
+  await removeStaging(io, directory)
+  return null
+}
+
 /** Send `payload`'s chunks (those the host does not hold yet) and build the executable from them. */
 async function sendAndBuild(payload: StagePayload, expectedVersion: string, io: RemoteDaemonUpdateIo): Promise<{ executable: string; directory: string; chunks: string | null }> {
-  const sent = payload.pieces && io.piece ? await sendPieces(payload.pieces, io) : await sendChunks(payload, expectedVersion, io)
+  const direct = await sendThroughCloud(payload, io)
+  const sent = direct ? { chunkDir: direct, resumable: false, files: [] as string[] } : payload.pieces && io.piece ? await sendPieces(payload.pieces, io) : await sendChunks(payload, expectedVersion, io)
   const { chunkDir, resumable } = sent
   const directory = resumable ? (await io.run(MKTEMP_STAGING)).trim() : chunkDir
   if (!STAGING.test(directory)) throw new Error('Invalid Walnut update staging directory')
@@ -267,7 +311,7 @@ async function sendAndBuild(payload: StagePayload, expectedVersion: string, io: 
     if ('pieces' in sent && !(await io.piece!(pieceListBytes(sent.pieces), directory, PIECE_LIST))) {
       throw new Error('The Walnut update upload failed; the installed service was not changed')
     }
-    const join = 'pieces' in sent ? joinPiecesLine(chunkDir, `${directory}/${PIECE_LIST}`, gz) : `cat ${sent.files.join(' ')} > ${gz}`
+    const join = 'pieces' in sent ? joinPiecesLine(chunkDir, `${directory}/${PIECE_LIST}`, gz) : direct ? 'true' : `cat ${sent.files.join(' ')} > ${gz}`
     const version = await io.run(
       `${join} && ${verify} && ${payload.build(gz, executable, directory)} && chmod 700 ${executable} && ${executable} ${DAEMON_VERSION_ARGS}`,
       payload.timeoutMs,
@@ -303,7 +347,7 @@ async function serviceExecutable(
     if (said.trim().split('\n').pop()?.trim() === expectedVersion) return { executable: source.existing, directory: null }
   }
   if (source.binary) return stageRemoteDaemonBinary({ binary: source.binary }, expectedVersion, io, source.base)
-  if (source.gz?.length) return stageRemoteDaemonBinary({ gz: source.gz }, expectedVersion, io, source.base)
+  if (source.gz?.length) return stageRemoteDaemonBinary({ gz: source.gz, sha256: source.sha256 }, expectedVersion, io, source.base)
   throw new Error(`the walnut file on the host is not this build (${expectedVersion}), and this Walnut has no other copy to send`)
 }
 
