@@ -73,7 +73,7 @@ const HISTORY: Record<string, unknown>[] = [
   { role: 'user', text: askReply, timestamp: at(8) },
   { role: 'system', systemVariant: 'error', text: `LN_SYSERR API error: ${LONG}`, timestamp: at(9) },
   { role: 'user', injected: true, text: skill, timestamp: at(10) },
-  { role: 'assistant', text: 'LN_WORDS Same deliverable, so I reopen it.', msgId: 'ln-a2', timestamp: at(11) },
+  { role: 'assistant', text: 'LN_WORDS Same deliverable, so I reopen it.', msgId: 'ln-a2', timestamp: at(11), tools: [bash('ln-t8', 'true')] },
   { role: 'assistant', text: 'LN_ANSWER1 The round is done.', msgId: 'ln-a3', timestamp: at(30) },
   // Turn 2: the reported shape, the person's words with notices after them.
   { role: 'user', text: `LN_ASK2 same for all the tools box\n\n${status}\n\n${trailStopped}`, timestamp: at(40) },

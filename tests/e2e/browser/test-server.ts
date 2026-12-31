@@ -4177,13 +4177,22 @@ await fs.mkdir(searchAskFixtureRoot, { recursive: true })
         timestamp: new Date(sessionFixtureNow - 40_000).toISOString(),
         message: { role: 'user', content: prompt },
       }),
-      // Narration: the search agent talks between its own searches, and that text
+      // Narration: the search agent talks before its own search (one message), and that text
       // must keep rendering as text — only the answer message becomes a card.
       JSON.stringify({
         type: 'assistant',
         sessionId: 'pw-search-ask-session',
         timestamp: new Date(sessionFixtureNow - 35_000).toISOString(),
-        message: { role: 'assistant', content: [{ type: 'text', text: 'SEARCH_ASK_NARRATION checking the board for that phrase.' }] },
+        message: { id: 'msg_pw_search_ask', role: 'assistant', content: [
+          { type: 'text', text: 'SEARCH_ASK_NARRATION checking the board for that phrase.' },
+          { type: 'tool_use', id: 'toolu_pw_search_ask', name: 'Bash', input: { command: 'walnut search phrase' } },
+        ] },
+      }),
+      JSON.stringify({
+        type: 'user',
+        sessionId: 'pw-search-ask-session',
+        timestamp: new Date(sessionFixtureNow - 34_000).toISOString(),
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_pw_search_ask', content: 'ok' }] },
       }),
       // The shape a LIVE answer has (user report, 2026-09-17): the model's
       // reasoning and a numbered list FIRST, the object last, one message. The

@@ -262,7 +262,7 @@ export function tagLinesSoFar(text: string): string[] {
 }
 
 /** What a folded line is, for the words of its fold line. */
-export type FoldKind = 'thread' | 'tasks' | 'turn' | 'tag';
+export type FoldKind = 'thread' | 'tasks' | 'turn' | 'answer' | 'tag';
 
 /**
  * Each tag the server reads from a reply, by name, as its fold line counts it. A tag of Walnut's not
@@ -273,6 +273,7 @@ export type FoldKind = 'thread' | 'tasks' | 'turn' | 'tag';
 export const FOLD_TAG_KINDS: Readonly<Record<string, FoldKind>> = {
   'walnut-about': 'tasks',
   'walnut-turn': 'turn',
+  'walnut-answer': 'answer',
 };
 
 /** What one folded item counts as: a thread line (or one carried on under it), else its tag's kind. */
@@ -287,9 +288,10 @@ const KIND_WORDS: Readonly<Record<FoldKind, { one: string; many: string; about: 
   thread: { one: 'thread line', many: 'thread lines', about: 'the card lines, which say where each thread stands' },
   tasks: { one: 'task line', many: 'task lines', about: 'the line that names the tasks the reply is about' },
   turn: { one: 'turn-end line', many: 'turn-end lines', about: 'the line that tells Walnut the turn needs no answer from you' },
+  answer: { one: 'answer mark', many: 'answer marks', about: 'the mark that keeps an answer open while more work follows it' },
   tag: { one: 'other Walnut line', many: 'other Walnut lines', about: 'other lines for Walnut alone' },
 };
-const KIND_ORDER: readonly FoldKind[] = ['thread', 'tasks', 'turn', 'tag'];
+const KIND_ORDER: readonly FoldKind[] = ['thread', 'tasks', 'turn', 'answer', 'tag'];
 
 /** The fold line's count of a run of thread lines (HiddenMarks: "Walnut hid 6 thread lines"): never a tag, an id or a `|`. */
 export const threadLinesCount = (n: number): string => `${n} ${n === 1 ? KIND_WORDS.thread.one : KIND_WORDS.thread.many}`;

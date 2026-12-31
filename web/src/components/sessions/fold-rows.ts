@@ -22,7 +22,7 @@
  * new one appears that they do not place. iOS: TimelineTurnFold.isQuiet.
  */
 import { turnReadAt, type TurnKind, type TurnShape } from '../../utils/turn-shape';
-import { hasAnswerMark } from '../../../../src/lib/answer-mark';
+import { hasAnswerMark } from '../../../../src/lib/internal-lines';
 import { memoByText } from '../../../../src/lib/bounded-cache';
 
 export type RowRole = 'step' | 'reads';
@@ -187,31 +187,59 @@ export type WordsAre = 'onTheWay' | 'stands';
 
 /** A row's message id before a part of a reply cut per question names itself (tagged-reply-split.ts). */
 const messageOf = (msgId: string) => msgId.split('~')[0]!;
-/** An ACP engine's row (acp-journal-projector.ts `id`): one item each, so its words never hold the calls beside them. */
-const isItemRow = (msgId: string) => msgId.startsWith('acp:');
+/** An ACP engine's item, one id each: its turn and its place there (acp-journal-projector.ts `segmentId`, a call's `tool` id). */
+const ACP_ITEM = /^(acp:.+?):(?:segment|tool):(\d+)/;
 
-/** The messages that hold a call, of saved rows and live blocks alike: what they said was on the way to it. */
+/**
+ * The messages that go on to a call, of saved rows and live blocks alike: what they said was on the way to it.
+ * Claude Code writes a message's words and its calls under one id. An ACP engine writes each as an item of its own,
+ * numbered through the turn: words go on to a call when a call comes after them in their turn and no other words do
+ * in between. By number, since the same item can be saved and live at once, or only one of them.
+ */
 export function callingMessages(
-  rows: ReadonlyArray<{ msgId?: string; tools?: readonly unknown[] }>,
-  blocks: ReadonlyArray<{ type: string; msgId?: string; parentToolUseId?: string }>,
+  rows: ReadonlyArray<{ role?: string; text?: string; hidden?: string; msgId?: string; tools?: readonly unknown[] }>,
+  blocks: ReadonlyArray<{ type: string; msgId?: string; toolUseId?: string; parentToolUseId?: string }>,
 ): ReadonlySet<string> {
   const out = new Set<string>();
-  for (const m of rows) if (m.msgId && m.tools?.length) out.add(messageOf(m.msgId));
-  for (const b of blocks) if (b.type === 'tool_call' && b.msgId && !b.parentToolUseId) out.add(b.msgId);
+  const turns = new Map<string, Array<{ n: number; says?: string }>>();
+  const add = (id: string | undefined, says: boolean) => {
+    if (!id) return;
+    const item = ACP_ITEM.exec(id);
+    if (item) {
+      const turn = turns.get(item[1]!) ?? [];
+      turn.push({ n: Number(item[2]), ...(says ? { says: messageOf(id) } : {}) });
+      turns.set(item[1]!, turn);
+    } else if (!says) out.add(messageOf(id));
+  };
+  for (const m of rows) {
+    if (m.tools?.length) add(m.msgId, false);
+    else if (m.role === 'assistant' && (m.text || m.hidden)) add(m.msgId, true);
+  }
+  for (const b of blocks) {
+    if (b.parentToolUseId) continue;
+    if (b.type === 'tool_call') add(b.msgId ?? b.toolUseId, false);
+    else if (b.type === 'text') add(b.msgId, true);
+  }
+  for (const turn of turns.values()) {
+    let said: string | undefined;
+    for (const item of turn.sort((a, b) => a.n - b.n)) {
+      if (item.says) said = item.says;
+      else if (said) out.add(said);
+    }
+  }
   return out;
 }
 
 /**
  * What the session's words are, from records and format, never from how long they are or what they say:
- *  · a message that ended with no call is where the model stopped to speak: they stand. Claude Code writes a
- *    message's words and its calls under one id. An ACP engine writes each as an item of its own and ends the turn
- *    where the model stops, so its words before a step were on the way. A row with no such record stands;
+ *  · a message that goes on to no call is where the model stopped to speak: they stand. So does a row with no
+ *    record of it;
  *  · a table, a heading, code, a list, a quote, a picture or a second paragraph stands;
- *  · the agent's own mark (answer-mark.ts) stands: plain words that are the answer, said before more work.
+ *  · the agent's own mark (answer-tag.ts) stands: plain words that are the answer, said before more work.
  * `lines`: the reply as written, or its row's hidden lines (where the mark is).
  */
 export function wordsAre(w: { text: string; lines?: string; msgId?: string; calls?: boolean }, calling: ReadonlySet<string>): WordsAre {
-  const onTheWay = w.calls || (!!w.msgId && (isItemRow(w.msgId) || calling.has(messageOf(w.msgId))));
+  const onTheWay = w.calls || (!!w.msgId && calling.has(messageOf(w.msgId)));
   return onTheWay && !hasAnswerMark(w.lines) && !isLaidOut(w.text) ? 'onTheWay' : 'stands';
 }
 

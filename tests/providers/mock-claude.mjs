@@ -1531,8 +1531,9 @@ if (outputFormat === 'stream-json') {
       const body = () => {
         emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'running' });
         if (spec.words) {
+          // One message with the first command, as the CLI writes the words before a call.
           emit({ type: 'assistant', session_id: sid, parent_tool_use_id: null, message: {
-            id: `msg_sl_${process.pid}_${turn}_words`, type: 'message', role: 'assistant', model: 'mock-model',
+            id: `msg_sl_${process.pid}_${turn}_0`, type: 'message', role: 'assistant', model: 'mock-model',
             content: [{ type: 'text', text: spec.words }], stop_reason: 'tool_use', usage: { input_tokens: 20, output_tokens: 8 },
           } });
         }

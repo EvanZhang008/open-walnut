@@ -17,6 +17,7 @@
  * as written, and a mention of a field name inside a sentence is not a line of the report.
  */
 import { ABOUT_TAG_NAME, aboutStart } from '../core/org/message-about.js';
+import { ANSWER_TAG, cutAnswerTags, cutClosingSoFar, opensAnswer } from './answer-tag.js';
 import { stripCardTags } from './card-tag.js';
 import { hiddenLinesOf } from './reply-parts.js';
 
@@ -133,6 +134,26 @@ export function codeLinesOf(lines: readonly string[]): boolean[] {
   });
 }
 
+/** Whether a reply's lines (as written, or the hidden ones of its row) hold the mark of an answer (answer-tag.ts), outside code. Pure. */
+export function hasAnswerMark(text: string | undefined): boolean {
+  if (!text?.includes(ANSWER_TAG)) return false;
+  const lines = text.split('\n');
+  const code = codeLinesOf(lines);
+  return lines.some((l, i) => !code[i] && opensAnswer(l));
+}
+
+/** The text without the mark of an answer, in every form agents write it; the words it stands with stay. */
+function cutAnswerMarks(text: string, streaming: boolean): string {
+  if (!hasAnswerMark(text)) return text;
+  const lines = text.split('\n');
+  const code = codeLinesOf(lines);
+  return lines.flatMap((l, i) => {
+    if (code[i]) return [l];
+    const cut = cutAnswerTags(streaming && i === lines.length - 1 ? cutClosingSoFar(l) : l);
+    return cut !== l && !cut.trim() ? [] : [cut];
+  }).join('\n').replace(TRAILING_SPACE, '');
+}
+
 const TRAILING_SPACE = /\s+$/u;
 /**
  * The last line of a text that is not blank. The strip asks for it on every delta of a reply that streams in, so it
@@ -148,7 +169,8 @@ function lastLineOf(text: string): string {
  * The text without Walnut's internal lines: the status report at its END (from a field line to the
  * end of the text, holding only field lines, the lines that carry a field's value on, blank lines
  * and Walnut's own tag lines, which stay) is dropped, a version tag at the start of a line is
- * cut off, and an opening or closing tag line of Walnut's goes (isWrapper). The report only at the end: a field
+ * cut off, an opening or closing tag line of Walnut's goes (isWrapper), and so does the mark of an answer in each of
+ * its forms (answer-tag.ts). The report only at the end: a field
  * line with the session's words after it is the session explaining the format, and stays. The Brief's block runs to
  * the end whatever its lines are. A text that opens with the report is left as it is: that is a session answering
  * Walnut's own question, which no chat shows as a reply. `streaming`: a last line that is only the start of a field
@@ -161,7 +183,8 @@ export function stripInternalLines(text: string, streaming = false): string {
 }
 
 /** Everything the comment above describes but the card lines. */
-function stripReportLines(text: string, streaming: boolean): string {
+function stripReportLines(written: string, streaming: boolean): string {
+  const text = cutAnswerMarks(written, streaming);
   const mayHold = () => { const tail = lastLineOf(text); return FIELD_START.test(tail) || TAG_SO_FAR.test(tail); };
   if (!text.includes('FOR_USER_') && !text.includes('[v') && !text.includes('walnut-') && !(streaming && mayHold())) return text;
   const lines = text.split('\n');

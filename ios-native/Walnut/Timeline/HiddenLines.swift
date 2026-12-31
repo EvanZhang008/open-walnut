@@ -51,15 +51,23 @@ enum HiddenLines {
         let midB = Array(b[head..<(b.count - tail)])
         var steps = (0..<head).map(kept)
         // What a raw line loses when a shown line stands for it ("" for nothing), nil when it does not:
-        // the same line, or one the hiding cut only the start of. Each shown line's
+        // the same line, or one the hiding cut only the start of (or an answer's tags around it). Each shown line's
         // blankness is read once: the table below asks every pair.
         let blankB = midB.map { InternalLines.trimmed($0).isEmpty }
+        // The mark of an answer goes from both ends of its words (InternalLines.cutAnswerTags): what that took.
+        let marked = midA.map { InternalLines.has($0, "walnut-answer") }
+        func answerLoses(_ i: Int, _ j: Int) -> String? {
+            guard marked[i], Array(InternalLines.trimmedEnd(InternalLines.cutAnswerTags(midA[i])).utf16) == bu[head + j] else { return nil }
+            let ns = midA[i] as NSString
+            let at = ns.range(of: midB[j], options: .literal)
+            return at.location == NSNotFound ? nil : InternalLines.trimmed(ns.replacingCharacters(in: at, with: ""))
+        }
         func standsFor(_ i: Int, _ j: Int) -> String? {
             let r = au[head + i], sh = bu[head + j]
             if ah[head + i] == bh[head + j], r == sh { return "" }
             if blankB[j] { return nil }
             // The cheap test first: a line ending in another ends in its last unit.
-            guard r.count >= sh.count, r.last == sh.last, r[(r.count - sh.count)...].elementsEqual(sh) else { return nil }
+            guard r.count >= sh.count, r.last == sh.last, r[(r.count - sh.count)...].elementsEqual(sh) else { return answerLoses(i, j) }
             return InternalLines.trimmed(String(decoding: r[..<(r.count - sh.count)], as: UTF16.self))
         }
         if midB.isEmpty {

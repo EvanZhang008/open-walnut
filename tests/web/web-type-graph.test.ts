@@ -14,7 +14,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 const ROOT = resolve(__dirname, '../..')
 const WEB = join(ROOT, 'web')
 /** The most server files the check may reach. Raise it only for files the console really shares, such as thread-said.ts (the shared card view asks it), core/pods/types.ts and pods/protocol.ts (a task's row, the settings and the pods API use their types). */
-const CEILING = 355 // Includes send-retry.ts: what one send tried twice is, in one place for letters, answers and asks. Includes card-react.ts and history-reactions.ts: a live reply puts its emoji on the user's row by the history's own rule. Includes org/decision-ack.ts and card-answer.ts: the page and the server recognize an Acknowledge by the same text.
+const CEILING = 356 // Includes answer-tag.ts: the page, the server and the agent's instructions share one mark of an answer. Includes send-retry.ts: what one send tried twice is, in one place for letters, answers and asks. Includes card-react.ts and history-reactions.ts: a live reply puts its emoji on the user's row by the history's own rule. Includes org/decision-ack.ts and card-answer.ts: the page and the server recognize an Acknowledge by the same text.
 /** Shared files that import a server builtin and cannot be split, with why. Empty: none is needed. */
 const ALLOWED: Record<string, string> = {}
 

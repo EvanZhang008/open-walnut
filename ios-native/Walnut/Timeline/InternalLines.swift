@@ -7,8 +7,8 @@ import Foundation
 /// and their reasons are written out there once.
 ///
 /// The status report a side question asks (FOR_USER_STATE, ...) at the END of a reply, an old
-/// version tag in front of a line ("[v16908844] ") and an opening or closing tag line of
-/// Walnut's go; the server's history parse leaves them out of every saved row, and a reply still
+/// version tag in front of a line ("[v16908844] "), an opening or closing tag line of
+/// Walnut's and the mark of an answer go; the server's history parse leaves them out of every saved row, and a reply still
 /// streaming has not been through it, so the timeline drops them itself
 /// (`TimelineTurnMarker.stripLive`). Every other line is the agent's words and shows, a line naming a
 /// thread and its state too.
@@ -57,7 +57,40 @@ enum InternalLines {
         CardTagLines.strip(stripReport(CardTagLines.strip(text, streaming: streaming), streaming: streaming), streaming: streaming)
     }
 
-    private static func stripReport(_ text: String, streaming: Bool) -> String {
+    // The mark of an answer said before more work (the server's src/lib/answer-tag.ts), in every form agents write it.
+    private static let answerOpens = js(#"^\s{0,3}<walnut-answer(?![A-Za-z0-9_-])[^>\n]*>"#)
+    private static let answerAtStart = js(#"^(\s{0,3})(?:</?walnut-answer(?![A-Za-z0-9_-])[^>\n]*>\s*)+"#)
+    /// A closing tag anywhere on a line, but for one in backticks: that is someone writing about it.
+    private static let answerCloses = js(#"(?<!`)</walnut-answer\s*>"#)
+
+    /// The line without any tag of the mark.
+    static func cutAnswerTags(_ line: String) -> String {
+        let rest = replaceFirst(answerAtStart, in: line, with: "$1")
+        return answerCloses.stringByReplacingMatches(in: rest, range: NSRange(location: 0, length: (rest as NSString).length), withTemplate: "")
+    }
+
+    /// The text without the mark of an answer; the words it stands with stay.
+    private static func cutAnswerMarks(_ text: String, streaming: Bool) -> String {
+        guard has(text, "<walnut-answer") else { return text }
+        let all = lines(text)
+        let code = codeLines(all)
+        guard all.indices.contains(where: { !code[$0] && test(answerOpens, all[$0]) }) else { return text }
+        let kept = all.indices.compactMap { i -> String? in
+            if code[i] { return all[i] }
+            let cut = cutAnswerTags(streaming && i == all.count - 1 ? cutClosingSoFar(all[i]) : all[i])
+            return cut != all[i] && trimmed(cut).isEmpty ? nil : cut
+        }
+        return trimmedEnd(kept.joined(separator: "\n"))
+    }
+
+    /// The line, still coming in, without a closing tag that is not whole yet.
+    private static func cutClosingSoFar(_ line: String) -> String {
+        guard let at = line.lastIndex(of: "<"), "</walnut-answer>".hasPrefix(String(line[at...])) else { return line }
+        return String(line[..<at])
+    }
+
+    private static func stripReport(_ written: String, streaming: Bool) -> String {
+        let text = cutAnswerMarks(written, streaming: streaming)
         guard has(text, "FOR_USER_") || has(text, "[v") || has(text, "walnut-") || (streaming && tailMayHold(text)) else { return text }
         let all = lines(text)
         let code = codeLines(all)

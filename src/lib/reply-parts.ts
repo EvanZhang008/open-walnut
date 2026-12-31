@@ -5,6 +5,8 @@
  * any hiding works. Pure and shared with the web client.
  */
 
+import { cutAnswerTags } from './answer-tag.js';
+
 /** A line as two texts are compared: its trailing white space (and a `\r`) does not count. */
 const lineKey = (l: string) => l.replace(/\s+$/, '');
 /** Past this many cells the middle is compared by set, not by the exact walk (a long rewrite). */
@@ -38,11 +40,15 @@ function replySteps(raw: string, shown: string): ReplyStep[] {
   const steps: ReplyStep[] = [];
   for (let j = 0; j < head; j++) steps.push(kept(j));
   // What a raw line loses when a shown line stands for it ('' for nothing), null when it does not:
-  // the same line, or one the hiding cut only the start of.
+  // the same line, or one the hiding cut only the start of (or an answer's tags around it).
   const standsFor = (r: string, sh: string): string | null => {
     if (r === sh) return '';
     if (!sh.trim()) return null;
-    return r.endsWith(sh) ? r.slice(0, r.length - sh.length).trim() : null;
+    if (r.endsWith(sh)) return r.slice(0, r.length - sh.length).trim();
+    // The mark of an answer goes from both ends of its words (answer-tag.ts).
+    if (!r.includes('walnut-answer') || cutAnswerTags(r).trimEnd() !== sh) return null;
+    const at = r.indexOf(sh);
+    return at < 0 ? null : (r.slice(0, at) + r.slice(at + sh.length)).trim();
   };
   const stands = (r: string, sh: string) => standsFor(r, sh) !== null;
   if (midB.length === 0) for (const l of midA) steps.push(left(l));

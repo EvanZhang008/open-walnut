@@ -15,7 +15,7 @@ import { splitInternalLines } from '../../src/lib/internal-lines.js'
 /** One reply of the model: what it said, and whether it called a tool after saying it. */
 interface Reply { says?: string; calls?: boolean }
 type Engine = 'claude' | 'acp'
-interface Block { type: 'text' | 'tool_call'; msgId: string; content: string; words?: number }
+interface Block { type: 'text' | 'tool_call'; msgId?: string; toolUseId?: string; content: string; words?: number }
 interface Row { role: 'user' | 'assistant'; text: string; hidden?: string; msgId?: string; tools?: { name: string; result: string }[]; words?: number }
 
 const TABLE = 'North takes the beans.\n\n| Bed | Seed |\n|---|---|\n| North | beans |'
@@ -38,7 +38,8 @@ function written(replies: Reply[], engine: Engine): { blocks: Block[]; rows: Row
     else if (r.says) rows.push({ role: 'assistant', ...saved, msgId: said, words: i })
     if (r.calls) {
       const call = engine === 'claude' ? said : itemId()
-      blocks.push({ type: 'tool_call', msgId: call, content: '' })
+      // An ACP call streams with its own id alone (acp-stream-normalizer.ts), numbered as its row is.
+      blocks.push({ type: 'tool_call', content: '', ...(engine === 'claude' ? { msgId: call } : { toolUseId: `${call.replace('segment', 'tool')}:call_0` }) })
       if (engine === 'acp') rows.push({ role: 'assistant', text: '', msgId: call, tools })
     }
   })
@@ -79,6 +80,9 @@ const CASES: Array<{ name: string; turn: Reply[]; folded: number[]; folds: numbe
   { name: 'long plain words before a step fold as a short line does', turn: [work, { says: LONG, calls: true }, work, { says: LAST }], folded: [1], folds: 1 },
   { name: 'plain words the agent marked as the answer', turn: [work, { says: `<walnut-answer>\n${LINE}`, calls: true }, { says: LAST }], folded: [], folds: 2 },
   { name: 'words the turn ended on', turn: [work, { says: LONG }], folded: [], folds: 1 },
+  { name: 'an answer, then other words with no call between them', turn: [work, { says: LONG }, { says: LAST }], folded: [], folds: 1 },
+  { name: 'an answer, then a line with the call it leads to', turn: [work, { says: LONG }, { says: LINE, calls: true }, { says: LAST }], folded: [2], folds: 2 },
+  { name: 'plain words marked self-closing', turn: [work, { says: `<walnut-answer/> ${LINE}`, calls: true }, { says: LAST }], folded: [], folds: 2 },
   // Only Claude Code goes on past a reply with no call (a note sent it on): that is where it stopped to speak.
   { name: 'a reply with no call, sent on to more work', turn: [work, { says: LINE }, work, { says: LAST }], folded: [], folds: 2, engines: ['claude'] },
 ]
@@ -102,10 +106,29 @@ describe('a turn\'s words fold alike live and after a reload', () => {
     const update = (u: Record<string, unknown>) => fold.push({ kind: 'acp', ts: 1, source: 'live', frame: { method: 'session/update', params: { update: u } } } as never)
     fold.push({ kind: 'meta', ts: 1, event: { type: 'prompt-accepted', commandId: 'c1', walnutMessageId: 'w1', text: 'Which seed goes where?' } } as never)
     update({ sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text: LINE } })
+    const read = () => {
+      const said = fold.messages.find((m) => m.role === 'assistant' && m.text)!
+      return wordsAre({ text: said.text, msgId: said.msgId }, callingMessages(fold.messages, []))
+    }
+    const before = read()
     update({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Read', kind: 'read', rawInput: {} })
+    expect([before, read()]).toEqual(['stands', 'onTheWay'])
     const [said, call] = fold.messages.filter((m) => m.role === 'assistant')
     expect([said?.text, said?.tools, call?.tools?.length]).toEqual([LINE, undefined, 1])
     expect(said!.msgId).not.toBe(call!.msgId)
-    expect(wordsAre({ text: said!.text, msgId: said!.msgId }, new Set())).toBe('onTheWay')
+  })
+
+  it('an ACP turn half saved and half live reads its items by their number, whichever side holds them', () => {
+    const id = (n: number, kind = 'segment', turn = 'c1') => `acp:r1:${turn}:${kind}:${n}`
+    const said = { role: 'assistant', text: LINE, msgId: id(1) }
+    const call = (n: number, turn?: string) => ({ type: 'tool_call', toolUseId: `${id(n, 'tool', turn)}:call_0` })
+    const reads = (blocks: Parameters<typeof callingMessages>[1], rows = [said]) => callingMessages(rows, blocks).has(id(1))
+    expect(reads([call(2)])).toBe(true)
+    // A call from before the words, whose own live copy has not come yet; one of the next turn; one after other words.
+    expect(reads([call(0)])).toBe(false)
+    expect(reads([call(2, 'c2')])).toBe(false)
+    expect(reads([{ type: 'text', msgId: id(2) }, call(3)])).toBe(false)
+    // A sub-agent's call is not the session's.
+    expect(reads([{ ...call(2), parentToolUseId: 't0' }])).toBe(false)
   })
 })

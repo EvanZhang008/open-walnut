@@ -108,7 +108,7 @@ import { leadsOthersNow } from '../org/leads-others.js'
 import { log } from '../../logging/index.js'
 import { WORK_PLACE_RULE, taskDirLine } from '../work-place.js'
 import { PRIVATE_TASK_RULE } from '../private-tasks/rule.js'
-import { ANSWER_MARK } from '../../lib/answer-mark.js'
+import { ANSWER_MARK } from '../../lib/answer-tag.js'
 import { OWN_WAIT_TURN_END } from '../../lib/turn-end-marker.js'
 import { taskDirForHost } from './task-dir-place.js'
 import { isAskPlacement, isAskTask, projectPlaceName } from './caller-placement.js'
@@ -906,11 +906,11 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
       // work that waits on nothing is done first. 2026-12-14: a wait that brought nothing new
       // ends on the line, never a "still running" sentence (turn-end-marker.ts OWN_WAIT_TURN_END).
       + 'Nor does it end a turn with work left: do what waits on nothing '
-      + 'now; while your own background command or subagent runs, ' + OWN_WAIT_TURN_END + '. '
-      // Which words before a call are the answer, only the agent can say (lib/answer-mark.ts).
-      + `Only a turn's last words stay open: above an answer given mid-work, write the line ${ANSWER_MARK}.\n\n`)
+      + 'now; while your own background command or subagent runs, ' + OWN_WAIT_TURN_END + '.\n\n')
     // 2026-11-06, the org reflection: a person's words in a turn full of notices waited behind them.
-    + 'When one message holds a person\'s words and routine notices or work, answer the person first.\n\n'
+    + 'When one message holds a person\'s words and routine notices or work, answer the person first. '
+    // Which words before a call are the answer, only the agent can say (lib/answer-tag.ts).
+    + `Only a turn's last words stay open: above an answer given mid-work, write the line ${ANSWER_MARK}.\n\n`
     // 2026-11-11: refused sessions kept retrying ("I can't switch models directly myself") until the user typed /model.
     + SAFEGUARD_SWITCH_RULE + '\n\n'
     // One team, one user (see 7 above).

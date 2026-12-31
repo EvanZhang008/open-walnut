@@ -195,7 +195,8 @@ describe('the rule', () => {
       'The bed is dug.\n\nThe beans go in first.', 'The bed is dug.\n \n\nThe beans go in first.',
     ]
     for (const t of laidOut) expect(read(t), t.slice(0, 40)).toBe('stands')
-    // The agent's mark: on a line of its own, in the reply as written or among its row's hidden lines; never in code.
+    // The agent's mark, in each form agents write a tag, in the reply as written or among its row's hidden lines; never in code.
+    for (const m of ['<walnut-answer/>\nPlant.', '<walnut-answer /> Plant.', '<walnut-answer>Plant.</walnut-answer>']) expect(read('Plant.', m), m).toBe('stands')
     expect(read('Plant the beans first.', '<walnut-answer>\nPlant the beans first.')).toBe('stands')
     expect(read('Plant the beans first.', '<walnut-answer>')).toBe('stands')
     expect(read('Plant the beans first.', 'Write <walnut-answer> above it.')).toBe('onTheWay')

@@ -599,5 +599,47 @@
     "label": "a fence closed with a form feed after its mark",
     "text": "See:\n```\nx\n```\f\nFOR_USER_STATE: working",
     "shown": "See:\n```\nx\n```"
+  },
+  {
+    "label": "the mark of an answer alone on its line goes",
+    "text": "<walnut-answer>\nThe beans go north.\n\nReading the south bed.",
+    "shown": "The beans go north.\n\nReading the south bed."
+  },
+  {
+    "label": "the mark of an answer written self-closing goes",
+    "text": "<walnut-answer/>\nThe beans go north.",
+    "shown": "The beans go north."
+  },
+  {
+    "label": "the mark of an answer with its words on the same line goes, the words stay",
+    "text": "<walnut-answer>The beans go north.</walnut-answer>\nReading the south bed.",
+    "shown": "The beans go north.\nReading the south bed."
+  },
+  {
+    "label": "the mark of an answer self-closing before the words, and one closed lines later",
+    "text": "<walnut-answer /> The beans go north.\nPeas go south.</walnut-answer>\n",
+    "shown": "The beans go north.\nPeas go south."
+  },
+  {
+    "label": "the mark of an answer goes before a code fence on its line too",
+    "text": "<walnut-answer>```\nbeans\n```\nDone.",
+    "shown": "```\nbeans\n```\nDone."
+  },
+  {
+    "label": "kept: the mark of an answer named in a sentence or shown as code",
+    "text": "Write `<walnut-answer>` above it, and `</walnut-answer>` below.\n\n    <walnut-answer>",
+    "shown": "Write `<walnut-answer>` above it, and `</walnut-answer>` below.\n\n    <walnut-answer>"
+  },
+  {
+    "label": "streaming: a mark of an answer still coming in is held back",
+    "text": "Reading.\n<walnut-answer/",
+    "streaming": true,
+    "shown": "Reading."
+  },
+  {
+    "label": "streaming: a closing mark after the words is held back",
+    "text": "<walnut-answer>The beans go north.</walnut-an",
+    "streaming": true,
+    "shown": "The beans go north."
   }
 ]

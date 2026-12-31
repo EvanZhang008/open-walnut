@@ -59,6 +59,7 @@ const SAMPLES: Record<string, { tags: string[]; places: Place[] }> = {
   'walnut-about': { tags: ['<walnut-about tasks="abc-123"/>', '<walnut-about tasks="abc-123,def-456"/>'], places: ['end', 'mid'] },
   // Read as the last line only (turn-end-marker.ts).
   'walnut-turn': { tags: [NO_ACTION_TAG, LEGACY_NO_ACTION_TAG], places: ['end'] },
+  'walnut-answer': { tags: ['<walnut-answer>', '<walnut-answer/>'], places: ['end', 'mid', 'start'] },
 }
 
 const WORDS = 'The beds are dug.'

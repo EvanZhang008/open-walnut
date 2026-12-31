@@ -161,6 +161,7 @@ const NOT_A_READER: Record<string, string> = {
   'card-open-inline.ts openingStartsAt': 'says where an opening still being written starts, for the streaming strip',
   'card-open-inline.ts withoutOpeningTags': 'takes opening tags off text a thread stored (core/org/thread-open-tags.ts), never a reply',
   'internal-lines.ts codeLinesOf': 'says which lines are code, shows none',
+  'internal-lines.ts hasAnswerMark': 'says whether a reply is marked as an answer, shows none',
   'reply-parts.ts hiddenLinesOf': 'gives the lines a strip took out, for the developer\'s fold: the card line belongs there',
   'reply-parts.ts replyPartsOf': 'cuts a reply where a strip took lines out, for a chat that draws them in place (experiment chat_hidden_parts): the card line is one of those runs',
   'turn-end-marker.ts turnStartsOf': 'reads rows through readTurnMarker',

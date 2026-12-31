@@ -10,6 +10,8 @@
     { "name": "a question tag cut off a line's start", "raw": "[Q4]: Yes, the fix is live.\nMore.\nFOR_USER_STATE: working", "shown": "Yes, the fix is live.\nMore.", "hidden": "[Q4]:\nFOR_USER_STATE: working" },
     { "name": "everything, when nothing is shown", "raw": "A\nB", "shown": "", "hidden": "A\nB" },
     { "name": "an Org chat's tasks line", "raw": "Two tasks moved.\n<walnut-about tasks=\"t1-aaa,t2-bbb\"/>", "shown": "Two tasks moved.", "hidden": "<walnut-about tasks=\"t1-aaa,t2-bbb\"/>" },
-    { "name": "Unicode words stay whole", "raw": "完成。\nFOR_USER_STATE: done", "shown": "完成。", "hidden": "FOR_USER_STATE: done" }
+    { "name": "Unicode words stay whole", "raw": "完成。\nFOR_USER_STATE: done", "shown": "完成。", "hidden": "FOR_USER_STATE: done" },
+    { "name": "the mark of an answer cut from both ends of its words", "raw": "<walnut-answer>The beans go north.</walnut-answer>\nPeas go south.", "shown": "The beans go north.\nPeas go south.", "hidden": "<walnut-answer></walnut-answer>" },
+    { "name": "the mark of an answer cut from the end of its last line", "raw": "<walnut-answer>\nThe beans go north.</walnut-answer>", "shown": "The beans go north.", "hidden": "<walnut-answer>\n</walnut-answer>" }
   ]
 }
