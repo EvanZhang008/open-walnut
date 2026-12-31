@@ -106,7 +106,8 @@ function writeOf(asker: Asker): CompanionWrite {
       }
       // The person's device is known to this companion alone: its id would name nobody on the primary.
       const who = actor?.kind === 'session' ? { actor } : { person: true }
-      const r = await askStart({ ...start, ...who }, opts?.timeoutMs ?? 45_000)
+      // Whatever broke before an answer, the call is over: what became of its start is the process manager's to say.
+      const r = await askStart({ ...start, ...who }, opts?.timeoutMs ?? 45_000).catch((err: unknown) => { mark.end(); throw err })
       if (!r.ok && r.nothingStarted) mark.drop()
       else mark.end()
       if (r.ok) return { kind: 'applied', reply: r.reply }
