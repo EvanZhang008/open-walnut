@@ -174,7 +174,8 @@ async function resolveCallerOnReplica(sid: string): Promise<CallerPlacement> {
   if (!row) return { kind: 'unknown' };
   const session: CallerSession = { id: sid, host: normalizeHost(row.host), ...(row.cwd ? { cwd: row.cwd } : {}) };
   if (!row.task_id) return { kind: 'untracked', session };
-  const task: CallerTaskRow | undefined = (await readTaskProjection().catch(() => null))?.tasks.find((t) => t.id === row.task_id)
+  // The pushed copy holds the org role as a plain word.
+  const task: (Omit<CallerTaskRow, 'org_role'> & { org_role?: string }) | undefined = (await readTaskProjection().catch(() => null))?.tasks.find((t) => t.id === row.task_id)
     ?? await (await import('../task-manager.js')).getTask(row.task_id).catch(() => undefined);
   const project = task ? task.project ?? '' : row.project ?? '';
   // The folder rides the session row only; it is the task's while the task is still where the row saw it.
