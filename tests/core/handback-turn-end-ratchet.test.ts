@@ -30,6 +30,7 @@ const NOT_A_TURN_END: Record<string, string> = {
   'src/core/sessions/auto-recover-env.ts:auto-recover': 'restart recovery gave up on a session a restart cut',
   'src/core/session-snapshot-apply.ts:snapshot-apply:${source}#terminal': 'a snapshot that reports the process ended',
   'src/core/sessions/cut-acp-turns.ts:cut-acp-turns': 'an ACP turn a restart cut, whose worker is gone',
+  'src/core/pods/sessions-back.ts:pods:lost': 'a session whose pod was lost with nothing of it kept',
   'src/providers/daemon-connection.ts:daemon-reconnect:acp-worker-gone': 'an ACP worker that is gone after a reconnect',
 }
 
