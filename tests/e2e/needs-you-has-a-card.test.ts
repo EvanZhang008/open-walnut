@@ -370,6 +370,33 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     await vi.waitFor(async () => { await settled(w); expect(['done', 'wip']).toContain(await five(w, T)); if (on !== 'a card of the task') expect((await stored(w, T)).closed).toMatchObject({ how: 'dropped' }) }, SOON)
   })
 
+  /** The card is put aside for an hour, as its Snooze does; '' takes that off. */
+  const snooze = async (w: Node, id: string, until = new Date(Date.now() + 3_600_000).toISOString()): Promise<void> => { went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${id}`, { snooze: until })); await settled(w) }
+  const BEFORE_IT: Record<string, (w: Node, T: string) => Promise<void>> = {
+    'as it was asked': async () => {},
+    'after a close was refused over it': async (w) => { expect((await call('POST', `/api/v1/tasks/${w.id}/complete`, {}, w.sid)).status).toBe(409); await settled(w) },
+    'after a press he took back': async (w, T) => { await says(w, T, 'Apple'); await settled(w); await takesBack(w, T) },
+    'after a refused close and a press he took back': async (w, T) => { expect((await call('POST', `/api/v1/tasks/${w.id}/complete`, {}, w.sid)).status).toBe(409); await says(w, T, 'Apple'); await settled(w); await takesBack(w, T) },
+  }
+  describe.each(Object.keys(ON))('%s', (on) => {
+    it.each(Object.keys(BEFORE_IT))('he snoozes the card, %s: the task sleeps with it, through a turn too, and asks him on that card again once the snooze is off', async (how) => {
+      const [w, T] = await asked(on); await BEFORE_IT[how]!(w, T); await wait(w, ASKED, 'before')
+      const card = (await cardsOf(w)).find((t) => stateOf(t) === 'needs')!.id
+      await snooze(w, card); await wait(w, NONE, 'snoozed')
+      // Words of the task he has not read are his to read meanwhile; with none, the task waits until the snooze ends.
+      const slept = await statusOf(w); if (slept?.state !== 'read') expect(slept).toMatchObject({ state: 'waiting', until: (await stored(w, card)).snoozed!.until })
+      await turnWithNoReport(w); await wait(w, NONE, 'after a turn that reports nothing')
+      await snooze(w, card, ''); await wait(w, ASKED, 'the snooze is off')
+      expect((await cardsOf(w)).find((t) => stateOf(t) === 'needs')!.id).toBe(card)
+      await says(w, card, 'Apple'); await answers(w, card); await wait(w, NONE, 'answered')
+    })
+    it('the snooze of the card runs out: the task asks him on that card again', async () => {
+      const [w, T] = await asked(on); await snooze(w, T); await wait(w, NONE, 'snoozed')
+      await writeThreadsFor(w.id, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === T ? { ...t, snoozed: { ...t.snoozed!, until: new Date(Date.now() - 1000).toISOString() } } : t)) } }) as never)
+      await wait(w, ASKED, 'run out')
+    })
+  })
+
   it('the count of cards closed over an unread answer: those Walnut closed, by day, none of the user\'s or a session\'s, a private one in one number, and it writes nothing', async () => {
     type Counted = { total: Record<string, number>; last_7_days: Record<string, number>; older: Record<string, number>; by_day: Record<string, unknown>; kept_local: { cards: number }; threads: Array<{ task: string; thread: string; replies: number }>; opened_after_the_close: string; older_holds: string; read: { cards: number; closed: number; for_a_question: number; for_a_question_closed: Record<string, number>; answered_after_the_user: number; acts: Record<string, number> } }
     const count = async (): Promise<Counted> => { const r = await call('GET', '/api/v1/thread-closed-unread'); went(r); return JSON.parse(r.text) as Counted }

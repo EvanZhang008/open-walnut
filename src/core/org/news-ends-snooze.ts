@@ -15,6 +15,7 @@
  *
  * A snooze the node set is its own wait and stays: the card shows what he has to read over it (thread-view.ts snoozedNow).
  */
+import { stillAsks } from './ask-alike.js';
 import { snoozedNow } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { saysNote } from './thread-requests-replies.js';
@@ -57,9 +58,10 @@ export function withNewsEndingSnooze(before: ThreadsFile, after: ThreadsFile, at
   });
   if (!his.length) return after;
   const had = repliesById(before.threads);
-  // The task's question standing on another card in his sight moves its place, and is not put aside with this one.
+  // The task's question standing on another card in his sight moves its place, and is not put aside with this one. One a message of this
+  // very card asked already was put aside with it: its place alone, filed later, is nothing new to read.
   const asidePlaces = new Set(before.threads.filter((t) => t.reportAsk && snoozedNow(t, now)).map((t) => t.reportAsk!.id));
-  const news = new Set(his.filter((t) => filedForHim(t, was.get(t.id)!, had, t.snoozed!.at).length > 0 || (!!t.reportAsk && !asidePlaces.has(t.reportAsk.id))));
+  const news = new Set(his.filter((t) => filedForHim(t, was.get(t.id)!, had, t.snoozed!.at).length > 0 || (!!t.reportAsk && !asidePlaces.has(t.reportAsk.id) && !stillAsks(was.get(t.id)!, t.reportAsk.id))));
   if (!news.size) return after;
   return { ...after, threads: after.threads.map((t) => { if (!news.has(t)) return t; const { snoozed: _s, ...rest } = t; return rest as OrgThread; }) };
 }

@@ -64,12 +64,12 @@ import { orgEnabledCached } from './org/org-enabled.js';
 import { decisionAnswered } from './human-inbox/open-decision.js';
 import { allEndedAtMs, ownWorkInFlight, sessionWorkEndedAtMs, triggerWatchesOwnWork } from './task-wait-wake.js';
 import { askThreadsNow, keepsThreads, threadsForEveryTask, threadsOnNow } from './org/keeps-threads.js';
-import { askPlacesOf, holdsAskThreadsOnly, setAskThreadsSwitch, standingAskId } from './org/ask-threads.js';
+import { askAsideOf, askPlacesOf, holdsAskThreadsOnly, setAskThreadsSwitch, standingAskId } from './org/ask-threads.js';
 import { heldLetterIds, holdsLettersNow, isLetterThread, lettersAsThreadsNow } from './human-inbox/letter-threads.js';
 import { briefOffNow, setBriefOff } from './org/brief-off.js';
 import { threadsPopUpNow as popUpNow } from './org/thread-popup-rules.js';
 import { isChoiceThread } from './boards/choice-threads.js';
-import { applyActions, detailOf, ownItemOf, withLeftToo, wordsItemId, type ActionItem } from './action-needed.js';
+import { applyActions, detailOf, ownItemOf, withLeftToo, wordsItemId, type ActionItem, type ActionSnooze } from './action-needed.js';
 import { leftQuestion } from './sessions/hold-box.js';
 import { askedBeside, cut, heldPlain, heldWords, isHeldItem } from './sessions/hold-items.js';
 import { placeOf, quietLetters } from './sessions/hold-places.js';
@@ -253,6 +253,8 @@ export interface StatusFacts {
   toldPlaces?: ReadonlySet<string>;
   /** ask_threads: task id -> the thread holding each of its asks now, by decision id (org/ask-threads.ts askPlacesOf). */
   askPlaces?: Map<string, Map<string, string>>;
+  /** ask_threads: task id -> its asks whose card is put aside until a time (org/ask-threads.ts askAsideOf). */
+  askAside?: Map<string, ActionSnooze[]>;
 }
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -361,17 +363,21 @@ async function nodeThreadRows(t: Task): Promise<NodeThreadRows | null> {
   return read;
 }
 
-async function readNodeThreads(tasks: readonly Task[], everything?: readonly Task[], places?: Map<string, Map<string, string>>): Promise<Map<string, ThreadCounts>> {
+async function readNodeThreads(tasks: readonly Task[], everything?: readonly Task[], places?: Map<string, Map<string, string>>, aside?: Map<string, ActionSnooze[]>): Promise<Map<string, ThreadCounts>> {
   const out = new Map<string, ThreadCounts>();
   const nodes = tasks.filter((t) => keepsThreads(t) && t.phase !== 'COMPLETE');
   // ask_threads (org/ask-threads.ts): a task that keeps no Threads but asks him now has its file read
   // only to keep its ask on its thread (nodeThreadRows) and name that thread on its item; its
   // threads never count here (no Needs you of `source: 'thread'` for it).
   const asks = askThreadsNow();
+  const place = (t: Task, rows: Parameters<typeof askPlacesOf>[1]): void => {
+    const held = askPlacesOf(t, rows), slept = askAsideOf(t, rows);
+    if (held.size) places?.set(t.id, held);
+    if (slept.length) aside?.set(t.id, slept);
+  };
   for (const t of asks ? tasks.filter((x) => x.phase !== 'COMPLETE' && x.status !== 'done' && holdsAskThreadsOnly(x) && asksNow(x)) : []) {
     const rows = await nodeThreadRows(t);
-    const held = rows ? askPlacesOf(t, rows) : null;
-    if (held?.size) places?.set(t.id, held);
+    if (rows) place(t, rows);
   }
   if (!nodes.length) return out;
   const { threadCounts } = await import('./org/thread-groups.js');
@@ -386,8 +392,7 @@ async function readNodeThreads(tasks: readonly Task[], everything?: readonly Tas
   for (const t of nodes) {
     const rows = await nodeThreadRows(t);
     if (!rows) continue;
-    const held = asks && !t.org_role ? askPlacesOf(t, rows) : null;
-    if (held?.size) places?.set(t.id, held);
+    if (asks && !t.org_role) place(t, rows);
     const counts = await safely('threads', async () => {
       // The tasks as they are now: one read a pass, shared by every node.
       all ??= await (await import('./task-manager.js')).taskStoreSnapshot();
@@ -411,7 +416,7 @@ async function readNodeThreads(tasks: readonly Task[], everything?: readonly Tas
 /** It asks him now, by its status or its report (a status a step behind its report too), or a card took its ask
  *  (org/ask-taken.ts: its file is read so the ask is asked again once that card stops asking without his answer). */
 function asksNow(t: Task): boolean {
-  return (t.user_status?.state === 'needs' && t.user_status.source === 'session') || (t.status_report?.state === 'needs' && !!t.status_report.ask?.trim())
+  return (t.user_status?.state === 'needs' && t.user_status.source === 'session') || !!t.user_status?.snoozed?.ask || (t.status_report?.state === 'needs' && !!t.status_report.ask?.trim())
     || !!(t.status_report as { ask_taken?: unknown } | undefined)?.ask_taken;
 }
 
@@ -975,11 +980,12 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
   }
   for (const [sid, s] of sessions) if (s.taskId && taskIds.has(s.taskId)) link(s.taskId, sid);
   const askPlaces: NonNullable<StatusFacts['askPlaces']> = new Map();
-  const threads = await timedRead(took, 'threads', () => readNodeThreads(tasks, everything, askPlaces));
+  const askAside: NonNullable<StatusFacts['askAside']> = new Map();
+  const threads = await timedRead(took, 'threads', () => readNodeThreads(tasks, everything, askPlaces, askAside));
   const spokeToReport = await timedRead(took, 'spoke-to-report', () => safely('spoke-to-report', () => readSpokeToReport(tasks, sessionsOf, sessions), new Map<string, string | undefined>()));
   const { getConfig } = await import('./config-manager.js');
   const followWorkers = followWorkersChoice ?? experimentalEnabled((await getConfig({ view: true })).experimental, 'leader_status_follows_workers');
-  return { readMs: took, followWorkers, sessions, letters, letterItems, quietLetters: quiet, approvals, reviews, choices, requestsFrom, triggers, schedules, checks, titles, sessionsOf, undelivered, threads, askPlaces, spokeToReport };
+  return { readMs: took, followWorkers, sessions, letters, letterItems, quietLetters: quiet, approvals, reviews, choices, requestsFrom, triggers, schedules, checks, titles, sessionsOf, undelivered, threads, askPlaces, askAside, spokeToReport };
 }
 
 /**
@@ -1543,13 +1549,21 @@ function nameReportQuestion(s: UserStatus, task: Task): UserStatus {
   return { ...s, actions: s.actions.map((i) => (i.kind === 'ask' && asksByName(r, i.id) ? { ...i, ...(r?.ask_id && r.ask_id !== i.id ? { decision: r.ask_id } : {}), ...(since ? { since } : {}), ...(left && !i.hold ? { hold: i.id } : {}) } : i)) };
 }
 
+/** The snoozes of its items: those of the items themselves, and of the card a question is asked on. The status's own item may go by its words (standingAskId). */
+function snoozesOf(task: Task, facts: StatusFacts, status: UserStatus): readonly ActionSnooze[] | undefined {
+  const aside = facts.askAside?.get(task.id);
+  if (!aside?.length) return task.action_snoozes;
+  const standing = standingAskId(status, task.status_report), own = standing ? aside.find((x) => x.id === standing) : undefined, item = own && ownItemOf(status);
+  return [...(item ? [{ ...own, id: item.id }] : []), ...aside, ...(task.action_snoozes ?? [])];
+}
+
 function withActions(task: Task, facts: StatusFacts, status: UserStatus, nowMs: number, input: UserStatusInput): UserStatus {
   // A team the user stopped, or a task he snoozed by its start date (a working one carries no
   // `snoozed` mark): its items ride along and raise nothing until it is resumed or wakes.
   const held = facts.teamStopped?.has(task.id) || !!snoozedUntil(task, facts.tasksById, nowMs);
   // ask_threads: the status as it reads off, its ask item naming the thread that holds it (withAskThreads).
   const places = facts.askPlaces?.get(task.id);
-  const out = withAskThreads(nameReportQuestion(markLeft(applyActions(status, [...actionItemsOf(task, facts), ...askedToo(input, status)], task.action_snoozes, { orgNode: !!task.org_role, held, heldId: input.owedHold?.items?.find((l) => l.form && l.words === status.ask)?.id, sessionId: task.session_id, nowMs }), input), task), places, places?.size ? standingAskId(status, task.status_report) : undefined);
+  const out = withAskThreads(nameReportQuestion(markLeft(applyActions(status, [...actionItemsOf(task, facts), ...askedToo(input, status)], snoozesOf(task, facts, status), { orgNode: !!task.org_role, held, heldId: input.owedHold?.items?.find((l) => l.form && l.words === status.ask)?.id, sessionId: task.session_id, nowMs }), input), task), places, places?.size ? standingAskId(status, task.status_report) : undefined);
   // Its lines (task-lines.ts), only with two or more: one line is what its row already says. Under
   // the experiment task_threads every line is a thread of the task's own (org/line-threads.ts), so
   // one is kept too.

@@ -42,6 +42,7 @@ import { openOwed, type TaskResultReport } from '../peers/structured-reply.js';
 import { log } from '../../logging/index.js';
 import { askThreadsNow, holdsAskThreads, keepsThreads, setAskThreads, type ThreadKeeper } from './keeps-threads.js';
 import { stillAsks } from './ask-alike.js';
+import type { ActionSnooze } from '../action-needed.js';
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
 import { deliveryOpen, mayAnswer, waitsForAnswer } from './thread-answer-facts.js';
 import { typedInBox } from './reads-nothing.js';
@@ -177,7 +178,7 @@ export function askPlacesOf(task: PlacedTask | null | undefined, threads: readon
   const out = new Map<string, string>();
   for (const t of askThreadsServed(task, threads)) {
     if (!t.reportAsk || !openNotWaiting(t) || snoozedNow(t, nowMs) || out.has(t.reportAsk.id)) continue;
-    if (repliedSinceAsk(t, task?.status_report?.at ?? statusReportAt(task?.user_status) ?? t.reportAsk.at)) continue;
+    if (repliedSinceAsk(t, askTimeOf(task, t))) continue;
     out.set(t.reportAsk.id, t.id);
   }
   for (const id of Object.values(openOwed(task?.result_report)?.ids ?? {})) {
@@ -186,6 +187,25 @@ export function askPlacesOf(task: PlacedTask | null | undefined, threads: readon
   }
   return out;
 }
+
+/**
+ * Each of the task's asks whose card is put aside until a time, as a snooze of its item (action-needed.ts applyActions). Such a card reads as stored,
+ * with no question on it, so the item sleeps with it: left asking, the task reads Needs you for a question no card shows. An ask another card
+ * shows is none, nor one answered there since. Pure.
+ */
+export function askAsideOf(task: PlacedTask | null | undefined, threads: readonly OrgThread[], nowMs = Date.now()): ActionSnooze[] {
+  const shown = askPlacesOf(task, threads, nowMs), out: ActionSnooze[] = [];
+  const add = (id: string, t: OrgThread): void => { if (!shown.has(id) && !out.some((x) => x.id === id)) out.push({ id, until: t.snoozed!.until, at: t.snoozed!.at }); };
+  for (const t of askThreadsServed(task, threads)) {
+    if (t.reportAsk && openNotWaiting(t) && snoozedNow(t, nowMs) && !repliedSinceAsk(t, askTimeOf(task, t))) add(t.reportAsk.id, t);
+  }
+  for (const id of Object.values(openOwed(task?.result_report)?.ids ?? {})) {
+    const on = threads.find((t) => !t.closed && !t.movedTo && !t.mergedInto && snoozedNow(t, nowMs) && stillAsks(t, id));
+    if (on) add(id, on);
+  }
+  return out;
+}
+const askTimeOf = (task: PlacedTask | null | undefined, t: OrgThread): string | undefined => task?.status_report?.at ?? statusReportAt(task?.user_status) ?? t.reportAsk?.at;
 
 /**
  * The user wrote on the thread after the task asked (a reply on its card, a Follow up, a clicked
