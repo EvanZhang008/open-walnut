@@ -35,7 +35,7 @@ interface Words {
 }
 
 /** Why a listed task stayed local after the press. */
-export type NotSentWhy = 'moved' | 'decided' | 'check' | 'refused';
+export type NotSentWhy = 'moved' | 'decided' | 'check' | 'waits' | 'refused';
 
 const WORDS: ByLang<Words> = {
   en: {
@@ -55,6 +55,7 @@ const WORDS: ByLang<Words> = {
     why: {
       moved: 'it is in another project now', decided: 'its mark was set again since this letter',
       check: 'its text changed since this letter, and the new text did not pass the check', refused: 'the service takes no such text',
+      waits: 'its text changed since this letter and could not be checked yet; it goes once it passes the check',
     },
   },
   zh: {
@@ -72,6 +73,7 @@ const WORDS: ByLang<Words> = {
     why: {
       moved: '它现在在另一个项目里', decided: '发信之后，它的本地标记又被重新设过',
       check: '发信之后内容变了，新内容没有通过检查', refused: '那边不接受这样的文字',
+      waits: '发信之后内容变了，暂时没能检查；通过检查后会自己同步过去',
     },
   },
 };

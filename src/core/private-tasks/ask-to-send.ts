@@ -176,6 +176,8 @@ async function sendOne(task: Task, letterId: string): Promise<{ why: NotSentWhy;
   await runSyncGate(task.id);
   const now = await tm.getTask(task.id).catch(() => null);
   if (!now || now.source !== 'local') return null;
+  const hold = now.sync_hold;
+  if (hold?.state === 'checking' || (hold?.state === 'unjudged' && hold.no_answer)) return { why: 'waits' };
   return { why: 'check', ...(now.sync_hold?.reason ? { detail: now.sync_hold.reason } : {}) };
 }
 
