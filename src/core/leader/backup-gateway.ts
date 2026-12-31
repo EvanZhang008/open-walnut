@@ -57,6 +57,8 @@ import { notTakenForLog, type NotTakenWhy } from './not-taken-why.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
 import { isOwnServerOp, linkFailed, mayHaveRunWords, needsPrimaryOf, withoutKept, wroteNothing, type KeptOff } from './companion-own-server.js'
 import { keptLocalRefusal } from '../../replica/kept-local-calls.js'
+import { takeOwnMachineWrites } from './own-machine-writes.js'
+import { OWN_TASK_WRITES_CAPABILITY } from '../../providers/wait-hand-core.js'
 import type { RelayedCall } from '../peers/gateway-answer.js'
 import { holdRelayedThreadWrites, releaseRelayedThreadWrites } from '../../replica/threads-overlay.js'
 import { threadsCopyAsOf } from '../replication/kinds/threads-follower.js'
@@ -545,6 +547,10 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
         ...(payload.reply === true ? { reply: true } : {}),
         ...(typeof payload.fromSessionId === 'string' ? { fromSessionId: payload.fromSessionId } : {}),
       }, frame)
+    }
+    // What this box's own machine kept while nobody led: this box's to hold, as that machine's Walnut server.
+    if (frame.capability === OWN_TASK_WRITES_CAPABILITY && deps.keptOffOwnMachine && deps.ownServerOf && await deps.ownServerOf(host)) {
+      return { ok: true, result: { taken: await takeOwnMachineWrites(payload.writes, host, await deps.keptOffOwnMachine(), deps.executeOp) } }
     }
     if (frame.capability !== 'tools.call') return needsPrimary('capability', `"${String(frame.capability)}"`)
     const name = typeof payload.name === 'string' ? payload.name : ''

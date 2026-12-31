@@ -7,8 +7,11 @@
  *   a queued message, removed / reworded  the Mac queues both: when it is back the first is never sent, the
  *                                         second goes once, in its new words
  *   before the companion leads            nothing is done, and the phone is told so
+ *
+ * And what a session there writes on its task, with `companion_own_machine` on: the phone reads it at once.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import net from 'node:net'
@@ -20,9 +23,11 @@ import { isolateFromRealSsh, type SshIsolation } from '../helpers/isolate-ssh.js
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-own-machine-controls'))
 import { WALNUT_HOME, TASKS_FILE } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
+import { hostSliceNamesSession } from '../../src/providers/daemon-connection.js'
 import { enqueueMessage, getQueue } from '../../src/core/session-message-queue.js'
 import { personStopNow } from '../../src/core/sessions/person-stop.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../../src/core/hosts/cloud-box-host.js'
+import { addTask, getTask } from '../../src/core/task-manager.js'
 import { refreshCloudBoxHost } from '../../src/core/hosts/cloud-box-probe.js'
 
 let base = ''; let isolation: SshIsolation | null = null; let replica: CloudBoxReplica; let primaryPort = 0
@@ -42,8 +47,8 @@ async function waitFor<T>(fn: () => Promise<T> | T, ms: number, what: string): P
   while (Date.now() < end) { try { const v = await fn(); if (v) return v as NonNullable<T> } catch (e) { last = e } await new Promise((r) => setTimeout(r, 200)) }
   throw new Error(`timed out: ${what} ${String(last ?? '')}\n${replica?.diagnostics() ?? ''}`)
 }
-async function start(message: string): Promise<string> {
-  const b = await waitFor(async () => { const r = await post('/api/sessions/quick-start', { cwd: path.join(replica.box.projects, 'alpha'), host: CLOUD_BOX_HOST_ALIAS, message, overrideReadiness: true }); return r.status === 200 ? await r.json() as { sessionId?: string } : null }, 120_000, 'start')
+async function start(message: string, taskId?: string): Promise<string> {
+  const b = await waitFor(async () => { const r = await post('/api/sessions/quick-start', { ...(taskId ? { taskId } : {}), cwd: path.join(replica.box.projects, 'alpha'), host: CLOUD_BOX_HOST_ALIAS, message, overrideReadiness: true }); return r.status === 200 ? await r.json() as { sessionId?: string } : null }, 120_000, 'start')
   return b.sessionId!
 }
 beforeAll(async () => {
@@ -81,6 +86,15 @@ const boxHolds = (sid: string): boolean => {
   const has = (...p: string[]) => { try { return fs.readFileSync(path.join(replica.box.data, 'cache', ...p), 'latin1').includes(sid) } catch { return false } }
   const copied = has('replica', 'home', 'sessions.sqlite') || has('replica', 'home', 'sessions.sqlite-wal')
   return fs.existsSync(path.join(replica.box.data, 'cache', 'replica', 'config.json')) ? copied : has('projections', 'sessions.json')
+}
+/** One call of session `sid` on the machine's own gateway, as its `walnut` sends it. */
+function call(sid: string, name: string, args: Record<string, unknown>): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const s = net.connect(path.join(replica.daemonDirOf(), 'agent-gateway.sock')); let buf = ''
+    s.on('connect', () => s.write(JSON.stringify({ v: 1, op: 'tools.call', sid, args: { name, args, callId: `oc-${crypto.randomUUID()}` }, waitMs: 90_000 }) + '\n'))
+    s.on('data', (c) => { buf += c.toString('utf8'); if (buf.includes('\n')) { s.destroy(); resolve(JSON.parse(buf.slice(0, buf.indexOf('\n')))) } })
+    s.on('error', reject)
+  })
 }
 const count = (text: string, part: string) => text.split(part).length - 1
 const leads = async () => JSON.stringify((await phone('GET', '/api/leader')).body.leading ?? []).includes(CLOUD_BOX_HOST_ALIAS)
@@ -143,4 +157,44 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
     expect(await phone('POST', `/api/v1/sessions/${c}/interrupt`, {})).toMatchObject({ status: 200, body: { wasRunning: true } })
     macReturns()
   }, 600_000)
+
+  it('reads at once what a session there wrote on its task, what it wrote before the companion led too, and the Mac gets the last of it', async () => {
+    const on = await fetch(`http://127.0.0.1:${primaryPort}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { companion_own_machine: true } }) })
+    expect(on.status).toBe(200)
+    const { task } = await addTask({ title: 'Prune the apple trees', project: 'Orchard' })
+    const { task: other } = await addTask({ title: 'Order compost', project: 'Orchard', parent_task_id: task.id })
+    const sid = await start('snapshot-long-turn:900000', task.id)
+    await waitFor(() => stream(sid).includes('"state":"running"'), 60_000, 'running')
+    await waitFor(() => boxHolds(sid), 120_000, 'the companion\'s own copy of the session')
+    await waitFor(() => { try { return fs.readFileSync(path.join(replica.box.data, 'cache', 'replica', 'config.json'), 'utf8').includes('companion_own_machine') } catch { return false } }, 120_000, 'the switch at the companion')
+    // The machine's own copy names the session, and its task and that task's child with it.
+    await waitFor(() => hostSliceNamesSession(sid), 120_000, 'the machine\'s copy')
+    const phase = async (id: string) => (await phone('GET', `/api/v1/tasks/${id}`)).body.task?.phase
+
+    macLeaves()
+    // Nobody leads: kept on the machine. The companion that comes to lead is given it.
+    const early = await waitFor(async () => { const r = await call(sid, 'task_update', { id: task.id, phase: 'NEED_ACTION' }); return r.ok ? r : null }, 20_000, 'a write with nobody leading')
+    expect(early).toMatchObject({ result: { queued: true, offline: true } })
+    await call(sid, 'task_update', { id: other.id, priority: 'backlog' })
+    await waitFor(leads, 60_000, 'the companion to lead its machine')
+    await waitFor(async () => (await phase(task.id)) === 'NEED_ACTION', 5_000, 'the phone to read what was kept')
+
+    // From now on it writes there first, and the phone reads it with the answer. Back to what it was before: the last one stands.
+    for (const p of ['IN_PROGRESS', 'NEED_ACTION', 'IN_PROGRESS'] as const) {
+      const r = await call(sid, 'task_update', { id: task.id, phase: p })
+      expect(r, JSON.stringify(r)).toMatchObject({ ok: true, result: { viaLeader: true } })
+      expect(await phase(task.id)).toBe(p)
+    }
+    expect((await call(sid, 'task_update', { id: other.id, priority: 'immediate' })).result?.viaLeader).toBe(true)
+    // Another task closed there is not open in this machine's own list of what is open.
+    expect((await call(sid, 'task_complete', { id: other.id })).result?.viaLeader).toBe(true)
+    expect(JSON.stringify((await call(sid, 'open_items', {})).result?.subtasks)).not.toContain(other.id)
+    expect((await call(sid, 'task_get', { id: task.id })).result?.task?.queued_offline).toBeUndefined()
+
+    macReturns()
+    await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead again')
+    await waitFor(async () => (await getTask(other.id)).phase === 'COMPLETE', 60_000, 'the Mac to take the close')
+    expect(await getTask(other.id)).toMatchObject({ priority: 'immediate' })
+    expect(await getTask(task.id)).toMatchObject({ phase: 'IN_PROGRESS' })
+  }, 420_000)
 })

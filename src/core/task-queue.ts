@@ -214,6 +214,19 @@ export function forgetKnownTaskRows(ids: readonly string[]): void {
   forgetCompanionBases(ids.filter((id) => !liveInFlight.has(id)));
 }
 
+/** Fields being written now that were made earlier (withFieldTimes), by task. */
+const madeEarlier = new Map<string, Readonly<Record<string, number>>>();
+
+/**
+ * Run a write of `taskId` whose fields were made before now, on this machine's clock: a write its process
+ * manager kept while nobody led (leader/own-machine-writes.ts). The Mac takes the newer write by these
+ * times, so a change it got in between is not beaten by one made before it.
+ */
+export async function withFieldTimes<T>(taskId: string, times: Readonly<Record<string, number>>, run: () => Promise<T>): Promise<T> {
+  madeEarlier.set(taskId, times);
+  try { return await run(); } finally { if (madeEarlier.get(taskId) === times) madeEarlier.delete(taskId); }
+}
+
 /**
  * The per-field writes of one update made here, with their bases, or undefined
  * when it set no field the Mac merges (the op then goes as before).
@@ -243,8 +256,9 @@ export function companionFieldWrites(task: Task, touched: readonly string[] | un
     const fallback = Date.parse(task.updated_at) || Date.now();
     const out: TaskFieldWrites = {};
     const madeNow = isFollower() ? Date.now() : 0;
+    const earlier = madeEarlier.get(task.id);
     for (const f of fields) {
-      const at = madeNow || Date.parse(task.field_at?.[f] ?? '') || fallback;
+      const at = earlier?.[f] || madeNow || Date.parse(task.field_at?.[f] ?? '') || fallback;
       out[f] = { base: known && f in known ? known[f] : UNKNOWN_BASE, value: row[f] ?? null, at };
     }
     return out;

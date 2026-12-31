@@ -1197,6 +1197,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     else asSent.delete(slice.home)
     const changed = !prev || prev.hash !== slice.hash
     slices.set(slice.home, slice)
+    takenByOwnServer.delete(slice.home)
     // One started here is the copy's from the first copy that lists it: kept beside it, it would still be
     // this Walnut's session once a later copy lets go of it (a task that moved away).
     for (const s of slice.sessions) hostStarted.get(slice.home)?.delete(s.sid)
@@ -1754,11 +1755,82 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return { overlay, created }
   }
 
+  /**
+   * The task fields this machine's own Walnut server took from a session here since the server's last
+   * copy (noteTakenByOwnServer), by task: they are in its journal, not in this one, and the copy here is
+   * older. Read by this process's own answers alone (its open items, the notices it sends), never said to
+   * be held here. In memory: the next copy of the server has them.
+   */
+  const takenByOwnServer = new Map<string, Map<string, Record<string, unknown>>>()
+
+  /** That server took this task write of a session here. */
+  function noteTakenByOwnServer(home: string, name: unknown, rawArgs: unknown): void {
+    if (!queuesTaskWrite(name) || !rawArgs || typeof rawArgs !== 'object') return
+    const args = readAsExecutor(String(name), rawArgs as Record<string, unknown>) ?? rawArgs as Record<string, unknown>
+    const task = resolveTask(home, typeof args.id === 'string' ? args.id : '').task
+    if (!task) return
+    const built = taskFieldsRecord(home, task, String(name), args, null)
+    if ('error' in built) return
+    const fields = (built.record as { fields: Record<string, OfflineFieldWrite> }).fields
+    const mine = takenByOwnServer.get(home) ?? new Map<string, Record<string, unknown>>()
+    mine.set(task.id, { ...mine.get(task.id), ...Object.fromEntries(Object.entries(fields).map(([k, w]) => [k, w.value])) })
+    takenByOwnServer.set(home, mine)
+  }
+
+  /** Whether this process keeps task write `name` in its own journal while nobody leads (opQueued). */
+  function queuesTaskWrite(name: unknown): boolean {
+    return QUEUED_OPS.indexOf(String(name)) !== -1
+  }
+
+  /**
+   * The task writes of the sessions here this journal holds, for the companion that has just said it is
+   * this machine's own Walnut server: made while nobody led, they belong in its journal, the one the phone
+   * reads and the server drains first. Frozen as a drain freezes them, so a later write never folds into
+   * one on its way; one it takes is dropped here (ownServerTook), one it does not stays for the server.
+   * Left here: what a close said beyond its phase (its score), and a close that is or may be the session's
+   * own, which only the server makes (holdOwnClose). `kept`: the ones it did not take before.
+   */
+  function taskWritesForOwnServer(home: string, kept: ReadonlySet<number>): Array<{ seq: number; opId: string; rev: number; op: string; taskId: string; sid: string; fields: Record<string, { value: unknown; at: number }> }> {
+    const mayGo = (r: OfflineJournalRecord): boolean => {
+      const x = r as unknown as { kind: string; op?: unknown; score?: unknown; report?: unknown; online?: boolean; actor?: { kind?: unknown; sid?: unknown }; taskId?: unknown; fields?: Record<string, OfflineFieldWrite> }
+      if (x.kind !== 'task-fields' || kept.has(r.seq) || x.online || !queuesTaskWrite(x.op) || x.score !== undefined || x.report !== undefined) return false
+      if (x.actor?.kind !== 'session' || typeof x.actor.sid !== 'string' || typeof x.taskId !== 'string' || !x.fields) return false
+      const closes = x.fields.phase?.value === 'COMPLETE' || x.fields.status?.value === 'done'
+      const own = sessionOf(home, x.actor.sid)?.taskId
+      return !closes || (!!own && own !== x.taskId)
+    }
+    if (!holdsOwnCloses(home) || !recordsOf(home).some(mayGo)) return []
+    const out = journal.drain(home, { kinds: ['task-fields'], batch: DRAIN_BATCH }).records as unknown as OfflineJournalRecord[]
+    // A task's writes go in their order: none past one that stays here.
+    const stays = new Set<string>()
+    return out.filter((r) => {
+      const taskId = String((r as { taskId?: unknown }).taskId ?? '')
+      if (!stays.has(taskId) && mayGo(r)) return true
+      stays.add(taskId)
+      return false
+    }).map((r) => {
+      const x = r as unknown as { seq: number; opId: string; rev?: number; op: string; taskId: string; at: number; actor: { sid: string }; fields: Record<string, OfflineFieldWrite & { at?: number }> }
+      return {
+        seq: x.seq, opId: x.opId, rev: x.rev ?? 1, op: x.op, taskId: x.taskId, sid: x.actor.sid,
+        fields: Object.fromEntries(Object.entries(x.fields).map(([k, w]) => [k, { value: w.value, at: typeof w.at === 'number' ? w.at : x.at }])),
+      }
+    })
+  }
+
+  /** The companion took these (taskWritesForOwnServer): its journal holds them now, this one does not. */
+  function ownServerTook(home: string, writes: ReadonlyArray<{ seq: number; op: string; taskId: string; fields: Record<string, { value: unknown }> }>): void {
+    const { acked } = journal.ack(home, { seqs: writes.map((w) => w.seq) })
+    const gone = new Set(acked.map((r) => r.seq))
+    for (const w of writes) if (gone.has(w.seq)) noteTakenByOwnServer(home, 'task_update', { id: w.taskId, ...Object.fromEntries(Object.entries(w.fields).map(([k, f]) => [k, f.value])) })
+  }
+
   function tasksWithOverlay(home: string): OfflineSliceTask[] {
     const slice = slices.get(home)
     if (!slice) return []
     const { overlay, created } = heldTaskWrites(home)
-    const base = slice.tasks.concat(created.filter((c) => !slice.tasks.some((t) => t.id === c.id)))
+    const taken = takenByOwnServer.get(home)
+    const copied = taken ? slice.tasks.map((t) => (taken.has(t.id) ? { ...t, ...taken.get(t.id) } as OfflineSliceTask : t)) : slice.tasks
+    const base = copied.concat(created.filter((c) => !slice.tasks.some((t) => t.id === c.id)))
     return base.map((t) => (overlay.has(t.id) ? { ...t, ...overlay.get(t.id), queued_offline: true } as OfflineSliceTask : created.indexOf(t) !== -1 ? { ...t, queued_offline: true } as OfflineSliceTask : t))
   }
 
@@ -2075,10 +2147,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   /**
    * A task change on its way to the companion that sets a field back to what it was before a write this
-   * process still holds: refused, with the op that takes it. The companion would keep it in its own
-   * journal, and of one machine's two journals the server takes the companion's first: it would find the
-   * field unchanged and the older write would then win. task_update of the field alone goes to this
-   * journal, in order. Any other value wins there by its time. Null: nothing of the kind.
+   * process still holds (one the companion did not take over, taskWritesForOwnServer): refused, with the op
+   * that takes it. The companion would keep it in its own journal, and of one machine's two journals the
+   * server takes the companion's first: it would find the field unchanged and the older write would then
+   * win. task_update of the field alone goes to this journal then, in order (daemon-standalone.ts asks
+   * this first). Any other value wins there by its time. Null: nothing of the kind.
    */
   function heldFieldRefusal(home: string, payload: Record<string, unknown>): GatewayResult | null {
     const args = (payload.args && typeof payload.args === 'object' ? payload.args : {}) as Record<string, unknown>
@@ -5966,7 +6039,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     /** noteRoutineTask, waiting out another process's journal lock: a routine run's task (clock-host-start-v1). */
     noteRoutineTaskWaiting: (home: string, rec: Parameters<typeof noteRoutineTask>[1], opId: string, jobId: string) => whenUnlocked(home, 'task-create', () => noteRoutineTask(home, rec, opId, jobId)),
     noteRoutineTask, checkRoutineRun, knowsSession,
-    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
+    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
     triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER,
     /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
     followerTriggers,

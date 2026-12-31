@@ -505,6 +505,13 @@ its own), through its own routes, over its copies and its journal:
   holds it with one count of live processes, starts and resumes under way (`start-places.ts`): what an
   agent or a clock starts past it is `needs_leader {why:'machine_full'}` or held, kept for the Mac; what a
   person sends passes and is counted. No number (the Mac leading, an older companion): as before.
+- with that word the task writes a process manager keeps itself (`task_update`, `task_complete` of another
+  task) go to the companion first too, so the phone reads them at once and one journal has them in one
+  order. Kept on the machine only when the companion took nothing; one with no answer "may have been made"
+  and is written nowhere else. What was kept while nobody led is handed over as the companion comes to lead
+  (`own.taskWrites`, `src/core/leader/own-machine-writes.ts`), each write with the time it was made; what it
+  does not take stays for the Mac, and a later write that would undo one of those is kept with it. A session's
+  close of its own task is never handed over;
 Starting a new session there and stopping one still wait for the Mac. Every other host gets what it got.
 E2E: `tests/e2e/companion-own-machine-ops-e2e.test.ts` (a new `host` row with no case there fails).
 

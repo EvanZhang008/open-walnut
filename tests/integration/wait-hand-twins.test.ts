@@ -90,7 +90,9 @@ async function handover(why) {
       if (!records.length) break
       await call('offline.ack', { home: cfg.home, upTo: Math.max(...records.map((x) => x.seq)) })
     }
-    const c = await call('leader.configure', { home: cfg.home, walnutId: cfg.walnutId, backup: true })
+    // The kinds it drains, as the file names them now (none: an older Mac).
+    const drains = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')).drains
+    const c = await call('leader.configure', Object.assign({ home: cfg.home, walnutId: cfg.walnutId, backup: true }, drains ? { drains } : {}))
     let holder = c.holder, epoch = c.epoch
     if (c.holder === 'backup') { const k = await call('leader.claim', { home: cfg.home }); holder = k.holder; epoch = k.epoch }
     out({ ev: 'leads', epoch, holder, why })
@@ -203,12 +205,12 @@ interface OpenCall { name: string; answer: Promise<GatewayResponse>; answered: (
  * Session A's `walnut` call, one line on the gateway socket. The socket stays open after the first
  * answer until `close`, and `lines` counts every answer line the process manager wrote on it.
  */
-function gatewayCall(name: string, args: Record<string, unknown>, waitMs?: number): OpenCall {
+function gatewayCall(name: string, args: Record<string, unknown>, waitMs?: number, callId?: string): OpenCall {
   const s = net.connect(path.join(dir, 'agent-gateway.sock'))
   let buf = ''
   let done = false
   const answer = new Promise<GatewayResponse>((resolve, reject) => {
-    s.on('connect', () => s.write(JSON.stringify({ v: 1, op: 'tools.call', sid: A, args: { name, args }, ...(waitMs ? { waitMs } : {}) }) + '\n'))
+    s.on('connect', () => s.write(JSON.stringify({ v: 1, op: 'tools.call', sid: A, args: { name, args, ...(callId ? { callId } : {}) }, ...(waitMs ? { waitMs } : {}) }) + '\n'))
     s.on('data', (c) => {
       buf += c.toString('utf8')
       const nl = buf.indexOf('\n')
@@ -543,6 +545,97 @@ describe.skipIf(!BUN)('a wait in flight to a Mac that went away goes to the clou
     expect(handed).toHaveLength(asked)
     await macWakes()
     await macAnswersWhatItHolds()
+  }, 150_000)
+
+  it('a task write of this machine is the companion\'s when it is this machine\'s own Walnut server; what was held before goes there too', async () => {
+    const cfgFile = path.join(base, 'primary.json')
+    const cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8'))
+    fs.writeFileSync(cfgFile, JSON.stringify({ ...cfg, drains: ['task-fields', 'held-op', 'held-close', 'held-own-task'] }))
+    // The Mac says what it drains as it takes the lead back.
+    await macSleepsAndCompanionLeads({})
+    await macWakes()
+
+    const at = (n: number, name: string) => waitFor(() => handed[n]?.payload?.name === name || handed[n]?.capability === name ? handed[n] : null, 20_000, `${name} at the companion`)
+    const say = (f: Record<string, any>, answer: Record<string, unknown>) => request('gateway-result', { relayId: f.relayId, ...answer })
+    /** What this process still holds of the task, as its own answer shows it. */
+    const heldHere = async (): Promise<Record<string, unknown> | undefined> => {
+      const n = handed.length
+      const c = gatewayCall('task_get', { id: TASK_A }, 30_000)
+      await say(await at(n, 'task_get'), { result: { task: { id: TASK_A, title: 'the companion\'s' } } })
+      const r = await c.answer as any
+      c.close()
+      return r.result.task.queued_offline ? r.result.task : undefined
+    }
+
+    // Nobody leads yet: kept here. Once the companion leads, it is handed over with its time, and only then is it gone here.
+    primary!.kill('SIGSTOP')
+    await waitFor(async () => ((await request('leader.witness', {})) as any).walnuts?.[0]?.primaryHeardAgoMs > BEAT * 5, 20_000, 'the Mac to be quiet')
+    const first = gatewayCall('task_update', { id: TASK_A, phase: 'NEED_ACTION' }, 30_000)
+    expect(await first.answer).toMatchObject({ ok: true, result: { queued: true } })
+    first.close()
+    let n = handed.length
+    const claimed = macSleepsAndCompanionLeads({ ownServer: true })
+    const over = await at(n, 'own.taskWrites')
+    await claimed
+    expect(over.payload.writes).toMatchObject([{ op: 'task_update', taskId: TASK_A, sid: A, fields: { phase: { value: 'NEED_ACTION', at: expect.any(Number) } } }])
+    // A later write waits behind it.
+    n = handed.length
+    const back = gatewayCall('task_update', { id: TASK_A, phase: 'IN_PROGRESS' }, 30_000)
+    // A later call answered here says the earlier one was read; it still waits.
+    const status = gatewayCall('walnut_status', {}, 30_000)
+    await status.answer
+    status.close()
+    expect(handed).toHaveLength(n)
+    await say(over, { result: { taken: [over.payload.writes[0].seq] } })
+    await say(await at(n, 'task_update'), { result: { task: { id: TASK_A, phase: 'IN_PROGRESS' }, viaLeader: true } })
+    expect(await back.answer).toMatchObject({ ok: true, result: { viaLeader: true } })
+    back.close()
+    expect(await heldHere()).toBeUndefined()
+
+    // Its refusal of the change is the answer: nothing is kept here beside it.
+    n = handed.length
+    const refused = gatewayCall('task_update', { id: TASK_A, title: '' }, 30_000)
+    await say(await at(n, 'task_update'), { error: 'title is empty', errorCode: 'internal', api: { status: 400, code: 'bad_request' } })
+    expect(await refused.answer).toMatchObject({ ok: false, error: { message: 'title is empty' } })
+    refused.close()
+    expect(await heldHere()).toBeUndefined()
+
+    // No answer: it may have been made, so it is not kept here (nor when the same call comes again, below).
+    n = handed.length
+    const callId = 'oc-lost-write-0001'
+    const lost = gatewayCall('task_update', { id: TASK_A, priority: 'important' }, 30_000, callId)
+    await at(n, 'task_update')
+    expect(await lost.answer).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
+    lost.close()
+    expect(await heldHere()).toBeUndefined()
+
+    // It took nothing: kept here, as while nobody leads.
+    n = handed.length
+    const left = gatewayCall('task_update', { id: TASK_A, summary: 'Two pages left' }, 30_000)
+    await say(await at(n, 'task_update'), { error: 'not here', errorCode: 'hub_unreachable' })
+    expect(await left.answer).toMatchObject({ ok: true, result: { queued: true } })
+    left.close()
+    expect(await heldHere()).toMatchObject({ summary: 'Two pages left' })
+
+    // Its own close goes nowhere but the server.
+    n = handed.length
+    const close = gatewayCall('task_complete', { id: TASK_A }, 30_000)
+    expect(await close.answer).toMatchObject({ ok: true, result: { held: true, completed: false } })
+    close.close()
+    expect(handed.slice(n).filter((f) => f.payload?.name === 'task_complete')).toEqual([])
+    await macWakes()
+
+    // The lost call again while nobody leads: told that it may have been made, and not written here either.
+    primary!.kill('SIGSTOP')
+    await waitFor(async () => ((await request('leader.witness', {})) as any).walnuts?.[0]?.primaryHeardAgoMs > BEAT * 5, 20_000, 'the Mac to be quiet')
+    const again = gatewayCall('task_update', { id: TASK_A, priority: 'important' }, 30_000, callId)
+    expect(await again.answer).toMatchObject({ ok: false, error: { code: 'hub_timeout', message: expect.stringContaining('may have been made') } })
+    again.close()
+    const now = gatewayCall('task_get', { id: TASK_A }, 30_000)
+    expect((await now.answer as any).result.task.priority).toBeUndefined()
+    now.close()
+    // Nobody took the lead meanwhile, so the Mac has none to take back.
+    primary!.kill('SIGCONT')
   }, 150_000)
 
   it('the table names what this test moved, and nothing else', () => {

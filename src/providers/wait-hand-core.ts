@@ -76,6 +76,12 @@ export function claimLiveLimit(cmd: { ownServer?: unknown; liveLimit?: unknown }
   const n = cmd.liveLimit
   return claimIsOwnServer(cmd) && typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : undefined
 }
+/**
+ * The gateway capability a process manager hands such a companion the task writes it kept while nobody led
+ * with (`{ writes }`, answered `{ taken: seqs }`; core/leader/own-machine-writes.ts). A companion that does
+ * not know it takes nothing, and the writes stay for the primary.
+ */
+export const OWN_TASK_WRITES_CAPABILITY = 'own.taskWrites'
 
 /** The process manager's log line for each wait it hands over (a test reads the order of events by it). */
 export const WAIT_HANDED_LINE = 'gateway: the cloud companion leads; a wait in flight to the primary goes to it'

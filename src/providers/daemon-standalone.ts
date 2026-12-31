@@ -87,7 +87,7 @@ import { createOpenedRequests } from './opened-requests-core.js'
 import { parseTestRunLabel } from '../lib/test-run-label.js'
 import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
 import { withCardNote } from '../core/org/card-note.js'
-import { WAIT_HANDED_LINE, claimIsOwnServer, claimLiveLimit, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
+import { OWN_TASK_WRITES_CAPABILITY, WAIT_HANDED_LINE, claimIsOwnServer, claimLiveLimit, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, execFileAwake, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
@@ -4350,9 +4350,66 @@ function cmdJobsHttp(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string
  * pin, a note); this host's slice is a part of it, as of the primary's last push.
  */
 const WHOLE_AT_OWN_SERVER: readonly string[] = ['task_list', 'task_get', 'task_get_bulk']
-/** The companion is asked for read `op` before this host's slice answers it: a search, and what it holds whole when its claim said it is this machine's own Walnut server. */
+/**
+ * The companion is asked for `op` before this host answers it: a search, and, when its claim said it is
+ * this machine's own Walnut server, the reads it holds whole and the task writes this process would else
+ * keep in its own journal (one journal for one machine: the phone reads the companion). A write only where
+ * a session's own close is held before any door (holdsOwnCloses): the companion would make it unchecked.
+ */
 function askedElsewhereFirst(home: string, op: unknown): boolean {
-  return op === 'search' || (leaderBook.backupLead(home)?.ownServer === true && WHOLE_AT_OWN_SERVER.includes(String(op)))
+  if (op === 'search') return true
+  if (leaderBook.backupLead(home)?.ownServer !== true) return false
+  return WHOLE_AT_OWN_SERVER.includes(String(op)) || (offlineHost.queuesTaskWrite(op) && offlineHost.holdsOwnCloses(home))
+}
+
+/** The task writes held here on their way to the companion that is this machine's own Walnut server, one round a Walnut. */
+const handingTaskWrites = new Map<string, Promise<void>>()
+/** The held writes that companion did not take, by Walnut: each is offered once, and stays for the server. */
+const keptTaskWrites = new Map<string, Set<number>>()
+const OWN_TASK_WRITES_TIMEOUT_MS = 15_000
+
+/**
+ * Hand the companion the task writes this process kept while nobody led, once it leads as this machine's
+ * own Walnut server (taskWritesForOwnServer): the phone then reads them, and a later write of the same
+ * field follows them in the same journal. Resolves when it answered, or at once with nothing to hand. A
+ * companion that knows no such call takes nothing, and all stays here as before.
+ */
+function handTaskWrites(home: string): Promise<void> {
+  const open = handingTaskWrites.get(home)
+  if (open) return open
+  if (daemonCommands.closed || leaderBook.backupLead(home)?.ownServer !== true) return Promise.resolve()
+  const kept = keptTaskWrites.get(home) ?? new Set<number>()
+  const writes = offlineHost.taskWritesForOwnServer(home, kept)
+  if (!writes.length) return Promise.resolve()
+  const round = new Promise<void>((resolve) => {
+    const said = (r: GatewayResponse) => {
+      const taken = new Set(r.ok && Array.isArray(r.result.taken) ? r.result.taken : [])
+      const took = writes.filter((w) => taken.has(w.seq))
+      if (took.length) offlineHost.ownServerTook(home, took)
+      // No answer in time is no refusal: the same writes, under the same ids, go again with the next call.
+      if (r.ok || r.error.code !== 'hub_timeout') for (const w of writes) if (!taken.has(w.seq)) kept.add(w.seq)
+      keptTaskWrites.set(home, kept)
+      logMsg('info', 'gateway: the task writes held here went to this machine\'s own Walnut server', { home, asked: writes.length, taken: took.length, ...(r.ok ? {} : { code: r.error.code }) })
+      resolve()
+    }
+    if (!forwardToBackup(home, OWN_TASK_WRITES_CAPABILITY, '', { writes }, said, OWN_TASK_WRITES_TIMEOUT_MS)) resolve()
+  }).finally(() => { handingTaskWrites.delete(home) })
+  handingTaskWrites.set(home, round)
+  return round
+}
+
+/**
+ * The calls whose task write went to the companion and got no answer: it may have it. Asked again once
+ * nobody leads, such a call is told so, never kept here as a second write. The last ones only.
+ */
+const unansweredTaskWrites = new Set<string>()
+function noteTaskWriteAnswer(payload: Record<string, unknown>, r: GatewayResponse): void {
+  const callId = typeof payload.callId === 'string' ? payload.callId : ''
+  if (!callId) return
+  unansweredTaskWrites.delete(callId)
+  if (r.ok || r.error.code !== 'hub_timeout') return
+  unansweredTaskWrites.add(callId)
+  for (const old of unansweredTaskWrites) { if (unansweredTaskWrites.size <= 200) break; unansweredTaskWrites.delete(old) }
 }
 
 function cmdLeaderClaim(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
@@ -4372,6 +4429,8 @@ function cmdLeaderClaim(ws: ServerWebSocket<WsData>, id: number, cmd: Record<str
     // The calls parked here for a leader (nothing of them was sent yet) have one now: each goes by the
     // rules its caller's next call would meet, not at the end of its time. Once a lead, not each claim.
     if (!led) setTimeout(wakeWaitingCalls, 0)
+    // What its sessions wrote while nobody led goes where the phone reads it, before their next call does.
+    if (claimIsOwnServer(cmd)) void handTaskWrites(r.record.home)
     return
   }
   if (typeof cmd.home !== 'string' || !cmd.home) return sendError(ws, id, 'leader.claim: missing home')
@@ -5262,7 +5321,13 @@ function sendGatewayRequest(
     // A search goes to the companion first while it leads: its copy holds every
     // task, this host's only its own. Answered here when the companion cannot. So does a read of
     // tasks, where the companion is this machine's own Walnut server (askedElsewhereFirst); what neither
-    // answers ends as the companion said, or waits for a server when nothing took it.
+    // answers ends as the companion said, or waits for a server when nothing took it. So does a task write
+    // there: kept here only when the companion says it took nothing. One it refused is refused, and one
+    // with no answer may have been taken, so neither is written a second time here.
+    const taskWrite = capability === 'tools.call' && offlineHost.queuesTaskWrite(payload.name)
+    if (!target && taskWrite && typeof payload.callId === 'string' && unansweredTaskWrites.has(payload.callId) && !leaderBook.backupLead(home)) {
+      return respond(gatewayError('hub_timeout', 'this change went to the cloud companion before and no answer came back: it may have been made. Read the task before trying again'))
+    }
     if (!target && capability === 'tools.call' && askedElsewhereFirst(home, payload.name)) {
       const here = (said?: GatewayResponse) => {
         noteOwn()
@@ -5274,9 +5339,26 @@ function sendGatewayRequest(
           respond(said ?? r)
         })
       }
-      if (forwardToBackup(home, capability, callerSid, payload, (resp) => (resp.ok ? respond(resp) : here(resp)))) return
-      logMsg('info', 'gateway: answered offline', { capability, callerSid, op: payload.name, serverConnected: false })
-      here()
+      const alone = () => {
+        logMsg('info', 'gateway: answered offline', { capability, callerSid, op: payload.name, serverConnected: false })
+        here()
+      }
+      if (!taskWrite) {
+        if (!forwardToBackup(home, capability, callerSid, payload, (resp) => (resp.ok ? respond(resp) : here(resp)))) alone()
+        return
+      }
+      const took = (resp: GatewayResponse) => {
+        noteTaskWriteAnswer(payload, resp)
+        if (!resp.ok && tookNothing(resp as FollowerGatewayResponse)) return here(resp)
+        if (resp.ok) offlineHost.noteTakenByOwnServer(home, payload.name, payload.args)
+        respond(resp)
+      }
+      // After the writes held here since before it led; and one that would undo a write still held here
+      // (heldFieldRefusal) stays in this journal with it, in order.
+      void handTaskWrites(home).then(() => {
+        if (offlineHost.heldFieldRefusal(home, payload)
+          || !forwardToBackup(home, capability, callerSid, payload, took, relayAttemptMs(deadline, Date.now(), gatewayHubTimeoutMs()))) alone()
+      })
       return
     }
     logMsg('info', 'gateway: answered offline', { capability, callerSid, op: typeof payload.name === 'string' ? payload.name : undefined, serverConnected: !!target })
