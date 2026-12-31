@@ -30,6 +30,8 @@ export function pinOf(part: Element, row: Element): Element | null {
  */
 export interface FieldHold {
   el: Element;
+  /** The draft it showed (data-draft-key): the page may draw another question in the same field, and his words in a new one (fieldNow). */
+  key?: string | undefined;
   top: number;
   /** His words were in it: gone since with no key of his, he sent them (caretHold). */
   words: boolean;
@@ -39,6 +41,12 @@ export interface FieldHold {
   /** How far the pinned row's own end is over the card's, as read at its own place. */
   under: number;
 }
+
+const keyOf = (el: Element): string | undefined => (el as HTMLElement).dataset?.draftKey;
+/** The field of `row` his words are in now: the one read, or the one that shows its draft since (2026-12-31: another question took the
+ * decision's own field, his words went on in a field over it, and the list held the new question where his had stood). */
+const fieldNow = (row: Element, f: FieldHold): Element => (keyOf(f.el) === f.key && f.el.isConnected ? f.el
+  : [...(f.key ? row.querySelectorAll('textarea[data-draft-key]') : [])].find((x) => keyOf(x) === f.key) ?? f.el);
 
 /** Whether a field has words in it. */
 export const hasWords = (el: Element): boolean => ((el as HTMLTextAreaElement).value ?? el.textContent ?? '') !== '';
@@ -57,7 +65,7 @@ export function readField(box: HTMLElement, row: Element, field: Element): Field
   if (!hasBox(field) || f.bottom <= edge || f.top - edge >= box.clientHeight) return null;
   const r = row.getBoundingClientRect();
   const pin = pinOf(field, row);
-  return { el: field, top: f.top - r.top, words: hasWords(field), pin, pinned: !!pin && atPin(box, pin), under: pin ? r.bottom - pin.getBoundingClientRect().bottom : 0 };
+  return { el: field, key: keyOf(field), top: f.top - r.top, words: hasWords(field), pin, pinned: !!pin && atPin(box, pin), under: pin ? r.bottom - pin.getBoundingClientRect().bottom : 0 };
 }
 
 /**
@@ -69,10 +77,11 @@ export function readField(box: HTMLElement, row: Element, field: Element): Field
  * place now (the card got shorter), it goes back to where it was pinned, unless he scrolled since (`scrolled`).
  */
 export function fieldMoved(held: { el: Element; field?: FieldHold }, box: HTMLElement, scrolled: boolean): number | undefined {
-  const f = held.field;
-  if (!f || !f.el.isConnected || !held.el.contains(f.el) || !hasBox(f.el) || (f.words && !hasWords(f.el))) return undefined;
+  const f = held.field, el = f && fieldNow(held.el, f);
+  if (!f || !el || !el.isConnected || !held.el.contains(el) || !hasBox(el) || (f.words && !hasWords(el))) return undefined;
   const row = held.el.getBoundingClientRect();
-  const top = f.el.getBoundingClientRect().top;
+  const top = el.getBoundingClientRect().top;
+  if (el !== f.el) { const pin = pinOf(el, held.el); return (f.pinned && scrolled) || (pin && atPin(box, pin)) ? undefined : top - row.top - f.top; }
   if (f.pin && atPin(box, f.pin)) return f.pinned ? undefined : row.bottom - f.under - (f.pin.getBoundingClientRect().bottom - top) - row.top - f.top;
   return f.pinned && scrolled ? undefined : top - row.top - f.top;
 }

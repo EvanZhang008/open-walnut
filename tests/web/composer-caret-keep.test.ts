@@ -39,7 +39,7 @@ class FakeDoc {
 // The module checks `instanceof HTMLTextAreaElement` and `instanceof Node`.
 Object.assign(globalThis, { HTMLTextAreaElement: FakeBox, Node: Object })
 
-const { KEEP_MS, initComposerCaretKeep, caretBackOnMount, caretGoesWith } = await import('../../web/src/utils/composer-caret-keep')
+const { KEEP_MS, initComposerCaretKeep, caretBackIn, caretBackOnMount, caretGoesWith } = await import('../../web/src/utils/composer-caret-keep')
 
 let stop: (() => void) | null = null
 afterEach(() => { stop?.(); stop = null })
@@ -153,6 +153,12 @@ describe('a box drawn away under him after a pause', () => {
   })
   it('his caret was elsewhere: it stays there', () => { expect(paused({ caretIn: false }).fresh.focused).toBe(false) })
   it('one that comes much later takes nothing', () => { expect(paused({ after: KEEP_MS + 1 }).fresh.focused).toBe(false) })
+  it('one that could not take the caret as it came has it once it is drawn', () => {
+    const { doc, fresh } = paused({ drawn: false })
+    fresh.focus = FakeBox.prototype.focus
+    caretBackIn({ ownerDocument: doc, querySelectorAll: () => [fresh] } as unknown as Element, 60_100)
+    expect(fresh.focused).toBe(true)
+  })
   it('one that could not take the caret as it came has it at his next key', () => {
     const { doc, fresh } = paused({ drawn: false })
     expect(doc.activeElement).toBe(doc.body)

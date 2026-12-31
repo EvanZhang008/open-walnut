@@ -137,7 +137,7 @@ function aroundOf(box: HTMLTextAreaElement): string[] {
   return panel ? [`${attr(panel, PANEL)}:not([data-copy])`] : [];
 }
 
-const fieldsIn = (doc: Document, q: string) => [...doc.querySelectorAll<HTMLTextAreaElement>(q)].filter((b) => canTakeCaret(b));
+const fieldsIn = (doc: ParentNode, q: string) => [...doc.querySelectorAll<HTMLTextAreaElement>(q)].filter((b) => canTakeCaret(b));
 /** The box with the draft key `key` on the page now. */
 const boxOfKey = (doc: Document, key: string) => (key ? fieldsIn(doc, 'textarea[data-draft-key]').find((b) => b.dataset.draftKey === key) : undefined);
 const ANSWERS = '[data-answers-ask]';
@@ -448,4 +448,10 @@ export function caretGoesWith(box: HTMLTextAreaElement | null, now = clock()): v
 export function caretBackOnMount(box: HTMLTextAreaElement | null, now = performance.now()): void {
   if (!box || box.disabled || !box.dataset.draftKey) return;
   if (lostKey(box.ownerDocument, now) === box.dataset.draftKey) giveBack(box, 'mount');
+}
+
+/** The same for a box in `root` that was not drawn as it mounted, so it could not take the caret: called once it is. */
+export function caretBackIn(root: Element, now = clock()): void {
+  const key = lostKey(root.ownerDocument, now), box = key && fieldsIn(root, 'textarea[data-draft-key]').find((b) => b.dataset.draftKey === key);
+  if (box) giveBack(box, 'mount');
 }

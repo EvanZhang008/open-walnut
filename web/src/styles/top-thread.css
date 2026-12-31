@@ -168,7 +168,10 @@
 .session-top[data-words-held] .top-thread-list .org-thread-words-left { position: sticky; bottom: var(--one-end, 0px); background: var(--one-ground, var(--card-bg)); box-shadow: 0 16px 0 var(--one-ground, var(--card-bg)); }
 .session-top[data-one][data-words-held] .top-thread-list :is(.org-thread-box-choices, .org-thread.is-popped > .ask-card > .ask-card-answer) { position: static; z-index: auto; box-shadow: none; }
 /* Its two rows leave the question a line at least: the title over it goes, and where the words go is said in one line. */
-.session-top[data-words-held][data-asks] .top-thread-list .org-thread-head { display: none; }
+.session-top[data-words-held][data-asks] .top-thread-list .org-thread-head,
+/* Of several such fields the one he writes in: the others would take the question's room, and the bar has the key to them (TopThread.tsx). */
+.session-top[data-words-held] .top-thread-list .org-thread-words-left > .org-thread-box-reply:not(:focus-within),
+.session-top[data-words-held] .top-thread-list .org-thread-words-left > .org-thread-box-reply:not(:focus-within) + .org-thread-field-target { display: none; }
 .session-top[data-words-held] .top-thread-list .org-thread-words-left > .org-thread-field-target { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .session-top[data-one][data-field][data-words-held] .top-thread-list .org-thread-box.is-decision[data-ack-key] > .org-thread-entry-meta { position: relative; bottom: auto; z-index: auto; }
 /* Its one cut line gives that field its room, as in the card that floats: with it the field ran 17 px under the card's end (2026-12-29, 800 x 600). */

@@ -20,6 +20,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { mainComposer } from './threads-helpers'
 import { answerTaskList } from './task-list-stub'
 import { framesDrawn } from './thread-close-motion-helpers'
+import { FULL, stubEngine, useSyntheticMic } from './stt-failure-helpers'
 import { cardOpenLine, stripCardTags } from '../../../src/lib/card-tag'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -195,15 +196,11 @@ const kept = async (request: APIRequestContext, task: string, n: string) => {
   const t = await stored(request, task, idOf(n)) as unknown as { messages: Array<{ replies?: Array<{ ask?: string; acted?: { how: string } }> }> }, all = t.messages.flatMap((m) => m.replies ?? [])
   return [FIRST, SECOND].map((q) => all.filter((r) => r.ask === q.ask).map((r) => r.acted?.how ?? 'waits'))
 }
-const reads = (at: Locator) => at.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width].map(Math.round) })
-
-// The lead's real session, so his answer goes where it goes for him, and what the server keeps of both questions is read.
-for (const [i, [w, h]] of ROOMS.entries()) test(`above the chat, another question comes as he answers: the card stays on his, the bar says another waits, ${w} x ${h}`, async ({ page, request }) => {
-  test.setTimeout(300_000)
-  const n = `6${i}`, task = await leadOf(request, n)
-  writeLeadThreads(home, task, [asking(n, FIRST, 15)])
+/** The chat of the lead's own session with these threads above it: its panel, and the card of the first one. */
+async function aboveChat(page: Page, request: APIRequestContext, task: string, threads: Array<{ id: string }>, [width, height]: readonly [number, number]): Promise<{ panel: Locator; card: Locator }> {
+  writeLeadThreads(home, task, threads)
   const sid = await startNode(request, task)
-  await page.setViewportSize({ width: w, height: h })
+  await page.setViewportSize({ width, height })
   await isolateUiPrefs(page)
   await pinPageFlags(page, CHAT_ON, [])
   await seedColumns(page, [sid])
@@ -211,8 +208,17 @@ for (const [i, [w, h]] of ROOMS.entries()) test(`above the chat, another questio
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
   await pickMode(page, panel, 'on')
   await closeMenus(page)
-  const card = panel.getByTestId('top-thread').locator(`[data-thread-id="${idOf(n)}"]`).first()
-  const field = card.locator('.org-thread-box-choices textarea'), more = panel.getByTestId('top-thread-more-asked')
+  return { panel, card: panel.getByTestId('top-thread').locator(`[data-thread-id="${threads[0]!.id}"]`).first() }
+}
+const fieldOf = (card: Locator) => card.locator('.org-thread-box-choices textarea')
+const reads = (at: Locator) => at.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width].map(Math.round) })
+
+// The lead's real session, so his answer goes where it goes for him, and what the server keeps of both questions is read.
+for (const [i, [w, h]] of ROOMS.entries()) test(`above the chat, another question comes as he answers: the card stays on his, the bar says another waits, ${w} x ${h}`, async ({ page, request }) => {
+  test.setTimeout(300_000)
+  const n = `6${i}`, task = await leadOf(request, n)
+  const { panel, card } = await aboveChat(page, request, task, [asking(n, FIRST, 15)], [w, h])
+  const field = fieldOf(card), more = panel.getByTestId('top-thread-more-asked')
   await expect(card).toContainText(FIRST.ask, { timeout: 60_000 })
   await field.click()
   await page.keyboard.type(WORDS)
@@ -251,6 +257,97 @@ for (const [i, [w, h]] of ROOMS.entries()) test(`above the chat, another questio
   await page.screenshot({ path: `${STILLS}/both-${w}x${h}-sent.png`, animations: 'disabled' })
 })
 
+// His words for a question that is over are out of a small card, a key to them in the bar, and he answers the next one: a third comes beside it, or in its place.
+const THIRD = { ask: 'Shall I mulch it before the frost?', said: 'The nights get cold.', options: ['Mulch it', 'Wait'] }
+for (const over of [false, true]) for (const [i, [w, h]] of ([[390, 560], [1568, 995]] as const).entries()) test(`above the chat, a third question comes ${over ? 'in place of' : 'beside'} the one he answers, words for an older one kept: no letter is lost, ${w} x ${h}`, async ({ page, request }) => {
+  test.setTimeout(120_000)
+  const n = `8${over ? 1 : 0}${i}`, task = await leadOf(request, n), B = 'Yes, dig it out', askOf = (q: typeof FIRST) => `ask-${n}-${q.options[0]}`
+  const { panel, card } = await aboveChat(page, request, task, [asking(n, FIRST, 15)], [w, h]), field = fieldOf(card), says = async (q: typeof FIRST, ends?: string) => nodeSays(request, task, idOf(n), { state: 'needs', ask: q.ask, reply: q.said, options: q.options, ...(ends ? { supersedes: [ends] } : {}) })
+  await expect(card).toContainText(FIRST.ask, { timeout: 60_000 })
+  await field.click()
+  await page.keyboard.type(WORDS)
+  await says(SECOND, askOf(FIRST))
+  await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
+  await field.click()
+  await page.keyboard.type(B)
+  await page.keyboard.press('Shift', { delay: 2_500 })
+  const second = ((await stored(request, task, idOf(n))) as unknown as { askId?: string }).askId
+  await says(THIRD, over ? second : undefined)
+  if (over) await expect(card).toContainText(THIRD.ask, { timeout: 30_000 }); else await expect(panel.getByTestId('top-thread-more-asked')).toContainText('1 more waits on you', { timeout: 30_000 })
+  await page.keyboard.type(MORE, { delay: 20 })
+  await framesDrawn(page, 4)
+  await page.screenshot({ path: `${STILLS}/third-${over ? 'over' : 'beside'}-${w}.png`, animations: 'disabled' })
+  const his = page.locator('textarea:focus')
+  await expect(his, 'all he typed, in the field his caret is in').toHaveValue(B + MORE)
+  await expect(his).toBeInViewport({ ratio: 1 })
+  // The question that came is in sight all the while, and the older words are in sight or one press away.
+  if (over) {
+    await expect(field).toHaveValue('')
+    await expect(card.getByText(THIRD.ask).filter({ visible: true }).first()).toBeInViewport({ ratio: 1 })
+    const top = panel.getByTestId('top-thread'), drawn = () => card.locator('.org-thread-words-left textarea').filter({ visible: true }).evaluateAll((all) => all.map((x) => (x as HTMLTextAreaElement).value))
+    if (h > 900) await expect.poll(drawn).toEqual([WORDS, B + MORE]); else { await expect.poll(drawn).toEqual([B + MORE]); await expect(top.getByTestId('top-thread-unsent')).toBeVisible() }
+  } else { await expect(card).toContainText(SECOND.ask); await expect(field).toHaveValue(B + MORE) }
+})
+
+test('above the chat, a dictation into his answer holds the card, his caret elsewhere and no word written yet', async ({ page, request }) => {
+  test.setTimeout(120_000)
+  const n = '65', task = await leadOf(request, n)
+  await useSyntheticMic(page)
+  const engine = await stubEngine(page, '')
+  const { panel, card } = await aboveChat(page, request, task, [asking(n, FIRST, 15)], [1568, 995])
+  const field = fieldOf(card), mic = card.locator('.org-thread-box-choices .mic-btn')
+  await expect(card).toContainText(FIRST.ask, { timeout: 60_000 })
+  await mic.click()
+  await expect(mic).toHaveClass(/mic-recording/, { timeout: 15_000 })
+  await mainComposer(panel).click()
+  await nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options })
+  await expect(panel.getByTestId('top-thread-more-asked')).toContainText('1 more waits on you', { timeout: 30_000 })
+  // Longer than the card asks itself whether he is through (org/answer-held.ts LOOK_MS).
+  await page.keyboard.press('Shift', { delay: 1_500 })
+  await expect(card).toContainText(FIRST.ask)
+  await expect(card).not.toContainText(SECOND.ask)
+  await expect(field).toHaveValue('')
+  engine.phase = 'recovered'
+  await mic.click()
+  await expect(field, 'his spoken words, in the field he spoke into').toHaveValue(FULL, { timeout: 20_000 })
+  await expect(card).toContainText(FIRST.ask)
+  await page.screenshot({ path: `${STILLS}/dictated.png`, animations: 'disabled' })
+})
+
+for (const by of ['the arrows to another thread and back', 'the key that says one more waits'] as const) test(`above the chat, the question that waits comes as he steps on with the bar's keys: ${by}`, async ({ page, request }) => {
+  test.setTimeout(120_000)
+  const n = by.startsWith('the arrows') ? '66' : '67', task = await leadOf(request, n)
+  const { panel, card } = await aboveChat(page, request, task, [asking(n, FIRST, 15), asking(`${n}9`, FIRST, 20)], [1568, 995])
+  const next = panel.getByTestId('top-thread-next'), prev = panel.getByTestId('top-thread-prev'), more = panel.getByTestId('top-thread-more-asked')
+  await expect(panel.getByTestId('top-thread')).toContainText(FIRST.ask, { timeout: 60_000 })
+  // The one asked last stands first or last: he pages to it.
+  if (!(await card.isVisible())) await next.click()
+  await expect(card).toBeVisible()
+  await fieldOf(card).click()
+  await page.keyboard.type(WORDS)
+  await nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options })
+  await expect(more).toContainText('1 more waits on you', { timeout: 30_000 })
+  await expect(card).toContainText(FIRST.ask)
+  if (n === '66') {
+    const there = await next.isEnabled()
+    await (there ? next : prev).click()
+    await expect(card).toHaveCount(0)
+    await (there ? prev : next).click()
+    await expect(card).toContainText(SECOND.ask)
+    await expect(fieldOf(card)).toHaveValue('')
+    // His words for the older one stand under it, for that one.
+    await expect(card.locator('.org-thread-words-left')).toContainText(`Answers: ${FIRST.ask}`)
+    await expect(card.locator('.org-thread-words-left textarea')).toHaveValue(WORDS)
+  } else {
+    await more.click()
+    const whole = page.locator(`[data-testid="org-thread"][data-thread-id="${idOf(n)}"]`)
+    await expect.poll(() => whole.evaluateAll((all) => all.some((x) => !x.closest('.session-top') && x.getClientRects().length > 0)), { timeout: 30_000 }).toBe(true)
+    await expect(page.getByText(SECOND.ask).filter({ visible: true }).first()).toBeVisible()
+    await expect.poll(() => whole.locator('textarea').filter({ visible: true }).evaluateAll((all) => all.map((x) => (x as HTMLTextAreaElement).value))).toContain(WORDS)
+  }
+  await page.screenshot({ path: `${STILLS}/stepped-${n}.png`, animations: 'disabled' })
+})
+
 // Its cards draw each question that waits, in a field of its own: the one he answers goes on in the same words.
 for (const [v, view] of (['list', 'card'] as const).entries()) for (const [i, [w, h]] of SIZES.entries()) test(`the Threads page, ${view}: another question comes as he answers, and he writes on in his own field, ${w}`, async ({ page, request }) => {
   test.setTimeout(120_000)
@@ -275,6 +372,8 @@ for (const [v, view] of (['list', 'card'] as const).entries()) for (const [i, [w
   await framesDrawn(page, 4)
   await page.screenshot({ path: `${STILLS}/page-${view}-${w}-2.png`, animations: 'disabled' })
   await expect(mine).toHaveValue(WORDS + MORE)
+  const now = await reads(mine)
+  expect([now[0], Math.abs(now[1]! - stood[1]!) <= 2, now[2]], `his field where it stood: ${stood}, now ${now}`).toEqual([stood[0], true, stood[2]])
   await page.keyboard.press('Enter')
   await expect.poll(async () => [(await stored(request, task, idOf(n)))?.messages.filter((m) => m.text === WORDS + MORE).length, ...await kept(request, task, n)], { timeout: 30_000 }).toEqual([1, ['reply'], ['waits']])
 })

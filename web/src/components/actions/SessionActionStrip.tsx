@@ -36,7 +36,7 @@ import { whenRoomGoes } from '@/components/org/leave-handover';
 import { motionMode } from '@/utils/motion';
 import { CHAT_IN_VIEW, ChatBeside } from '@/components/org/thread-chat-beside';
 import { DECISION_WORDS_BLOCK, TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
-import { OPTIONS_BLOCK, fillTo, giveWay, keepSaid, keepScrolls, lacksOf, markAsked, markMore, readsEarlier, readsWhole, saidHeight, seatAck, holdsUnsent, withUnsent } from './top-give-way';
+import { OPTIONS_BLOCK, fillTo, giveWay, keepSaid, keepScrolls, lacksOf, markAsked, markMore, readsEarlier, readsWhole, saidHeight, seatAck, caretIntoUnsent, holdsUnsent, withUnsent } from './top-give-way';
 import { headerOf, topRooms } from './top-half';
 import { writes, writtenOn, type Written } from './top-written';
 import { floorBoxes, markOptional, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
@@ -508,6 +508,8 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     // a frame later, it showed for one frame at the level of what stood there before (a card first
     // mounted at lean drew its full form). Other changes (streamed words) wait for the frame, as before.
     const changed = new MutationObserver((records) => {
+      // Before his next key, never a frame later: a key in that frame would go nowhere.
+      if (fieldTaken()) caretIntoUnsent(el);
       if (records.some((r) => Array.from(r.addedNodes).some(isCard))) { cancelAnimationFrame(frame); fit(); } else if (records.some((r) => r.type !== 'attributes')) anew(); else later();
     });
     changed.observe(el, { childList: true, subtree: true, characterData: true });

@@ -14,6 +14,7 @@
  */
 import { DECISION_WORDS_BLOCK, TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
 import { newestAnswer } from '@/components/org/top-card-rows';
+import { caretBackIn } from '@/utils/composer-caret-keep';
 
 /** The block of a choice's options, one per choice on the card. */
 export const OPTIONS_BLOCK = '.org-answer-options';
@@ -270,6 +271,14 @@ export function withUnsent<T>(top: HTMLElement, fit: () => T, holds: (at: T) => 
   if (!row || holds(at)) return at;
   top.setAttribute(row.contains(document.activeElement) ? 'data-words-held' : 'data-words-out', '');
   return fit();
+}
+
+/** The words he was writing went into that row while it was out, where no box takes a caret: it is drawn again with his caret in it, before the fit reads who writes. */
+export function caretIntoUnsent(top: HTMLElement): void {
+  const row = top.hasAttribute('data-words-out') && top.querySelector(UNSENT);
+  if (!row) return;
+  top.removeAttribute('data-words-out');
+  caretBackIn(row);
 }
 
 /** What the card's scrolling blocks still hold out of sight (px): how much taller it would stand whole. */

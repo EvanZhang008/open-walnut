@@ -66,7 +66,7 @@ function useClippedWords(root: RefObject<HTMLElement | null>, key: string | unde
     const el = root.current;
     if (!el || !key) { setClipped(false); setUnsent(false); return; }
     const blocks = () => [...el.querySelectorAll<HTMLElement>(WORD_BLOCKS)];
-    // The fit says on it when it takes the row of those words out (actions/top-give-way.ts withUnsent).
+    // The fit says on it when it takes the row of those words out, or keeps the one field of it he writes in (actions/top-give-way.ts withUnsent).
     const top = el.closest('.session-top');
     const check = () => {
       let any = wordsUnderHeldRow(el);
@@ -77,7 +77,7 @@ function useClippedWords(root: RefObject<HTMLElement | null>, key: string | unde
         else delete b.dataset.clipped;
       }
       setClipped(any);
-      setUnsent(!!top?.hasAttribute('data-words-out') && [...el.querySelectorAll<HTMLTextAreaElement>('.top-thread-list .org-thread-words-left textarea')].some((f) => !!f.value.trim()));
+      setUnsent(!!top?.matches('[data-words-out], [data-words-held]') && [...el.querySelectorAll<HTMLTextAreaElement>('.top-thread-list .org-thread-words-left textarea')].some((f) => !!f.value.trim() && !f.getClientRects().length));
     };
     check();
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check);
@@ -86,7 +86,7 @@ function useClippedWords(root: RefObject<HTMLElement | null>, key: string | unde
     for (const b of blocks()) { ro?.observe(b); for (const c of b.children) ro?.observe(c); }
     el.addEventListener('scroll', check, true);
     const out = typeof MutationObserver === 'undefined' ? null : new MutationObserver(check);
-    if (top) out?.observe(top, { attributes: true, attributeFilter: ['data-words-out'] });
+    if (top) out?.observe(top, { attributes: true, attributeFilter: ['data-words-out', 'data-words-held'] });
     return () => { ro?.disconnect(); out?.disconnect(); el.removeEventListener('scroll', check, true); };
   }, [root, key]);
   return { clipped, unsent };
