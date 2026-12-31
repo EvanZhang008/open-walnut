@@ -1,9 +1,9 @@
 import XCTest
 @testable import Walnut
 
-/// His own send takes a conversation to its newest message only when he is there already
-/// (`SendKeepsPlace`, the server experiment chat_send_keeps_place). 2026-12-15, the user: he read
-/// a point earlier in a chat, wrote about it, and the send threw him to the newest message.
+/// The user's own send takes a conversation to its newest message only when the view is there
+/// already (`SendKeepsPlace`, the server experiment chat_send_keeps_place). A reader who writes
+/// about an earlier point in a chat must keep that place, so the send does not scroll away from it.
 /// On the demo server, with the two conversation stores a send goes through.
 @MainActor
 final class SendKeepsPlaceTests: XCTestCase {

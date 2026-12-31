@@ -2,7 +2,7 @@ import XCTest
 
 /// UI layer for the AskUserQuestion card — the parts no unit test can prove
 /// because they need real taps: that the question text and every option are
-/// actually ON SCREEN (the reported bug was "I can see nothing"), that Submit
+/// actually ON SCREEN (a card can exist in the tree yet render blank), that Submit
 /// stays inert until every question is answered, and that submitting produces
 /// the `answers` map the agent needs.
 ///

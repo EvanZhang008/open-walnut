@@ -249,10 +249,10 @@ final class TurnShapeTests: XCTestCase {
     /// The first row of a turn the CLI began on a background agent's notification (`opensTurn`).
     private func woke(_ m: ChatMessage) -> ChatMessage { var m = m; m.opensTurn = true; return m }
 
-    /// The reported session's shape (2026-11-19): an ask and its answer, a wake-up that ran
+    /// A session with several wake-ups: an ask and its answer, a wake-up that ran
     /// tools, then one progress line per wake-up, one of them only the no-action line.
     private func wakeups() -> [ChatMessage] {
-        [person("Is the design right?"), said("Yes, the rules stay the same."),
+        [person("Is the seed list ready?"), said("Yes, the beds are all on it."),
          woke(tool("Bash")), tool("Agent"), said("Step one is done."),
          woke(said("PROGRESS 1")), woke(said("PROGRESS 2")), woke(line), woke(said("PROGRESS 3")),
          woke(tool("Read")), said("PROGRESS 4")]

@@ -1,15 +1,15 @@
 import XCTest
 @testable import Walnut
 
-/// The store half of the chat-richness report. Both live streams send the same
-/// `thinking` / `tool` / `tool-result` events, and both stores used to handle
-/// them with near-identical arms that THREW THE REASONING AWAY — `thinking
-/// { delta }` became a constant `activity = "Thinking"`, so a whole turn of
-/// reasoning showed as one blinking word.
+/// The store half of chat richness. Both live streams send the same
+/// `thinking` / `tool` / `tool-result` events, and both stores must keep the
+/// reasoning text. Reducing `thinking { delta }` to a constant
+/// `activity = "Thinking"` would show a whole turn of reasoning as one
+/// blinking word.
 ///
-/// `LiveAgentActivity` + `LiveStreamEvents` are now the single copy. These tests
-/// pin the accumulation (bounded), the tool label, and — the point of extracting
-/// it — that the two stores AGREE when fed byte-identical events.
+/// `LiveAgentActivity` + `LiveStreamEvents` are the single copy. These tests
+/// pin the accumulation (bounded), the tool label, and (the point of sharing
+/// it) that the two stores AGREE when fed byte-identical events.
 ///
 /// Offline by construction: the test process is pointed at the discard port
 /// (`WalnutTestsPrincipal`), so nothing here can reach a real server.
@@ -202,8 +202,8 @@ final class LiveAgentActivityTests: XCTestCase {
     // MARK: - Both stores agree
 
     /// One SSE script, two stores. The point of extracting the arms is that the
-    /// session surface and the chat surface can no longer drift — the user asked
-    /// for the SAME richness in both.
+    /// session surface and the chat surface can no longer drift: both must show
+    /// the SAME richness, because they render the same stream events.
     ///
     /// RED PROOF: restoring either store's own arm (`setActivity("Thinking")`
     /// for thinking, or a local ToolPayload decode) fails the equality below.

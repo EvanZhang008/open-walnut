@@ -71,7 +71,7 @@ final class OwedReplyPlaceTests: XCTestCase {
         ]
     }
 
-    // MARK: - The owner's case
+    // MARK: - A saved reply that keeps Walnut's lines
 
     func testAReplyTheReplicaSavedWithWalnutsLinesIsTheReplyTheStreamDrew() async throws {
         let (store, sends) = store("cards")

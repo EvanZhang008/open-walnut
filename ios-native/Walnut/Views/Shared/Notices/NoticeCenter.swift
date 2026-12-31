@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// The ONE way a passing notice reaches the screen (2026-11-20: the user asked for one generic
-/// notification system for the whole app, so a new notice is never built again). Every popup that says
+/// The ONE way a passing notice reaches the screen: one generic notification system serves the
+/// whole app, so no feature has to build its own. Every popup that says
 /// something for a moment (a task pinned, Apple Health turned on, a photo upload under way, an Org
 /// chat that did not open, a session reconnecting) posts a `NoticeItem` here; the center decides
 /// the order, how many show, and when each goes, and `NoticeWindow` draws them as `NoticeCard`s at

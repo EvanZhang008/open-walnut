@@ -4,16 +4,15 @@ import XCTest
 /// The composer model pill's STATE MACHINE: one `GET /v1/chat/engine` outcome in,
 /// the whole pill state out (`ComposerControlsModel.pillPlan`).
 ///
-/// The bug class this gates is the one the user reported: the pill said "This box
-/// answers chat in-process — the model comes from the server's config" and offered
-/// no choices. Two different situations produced that single dead end, and neither
-/// deserved it. A cloud replica that could not reach the Mac answered "in-process"
-/// from ITS OWN config (so the pill named a model the user was not talking to, and
-/// looked authoritative doing it), and the genuine in-process engine now has a
-/// per-conversation model that `PUT /v1/chat/model` writes. So the rules pinned
-/// here are: in-process is ALWAYS selectable, unknown is its own state that keeps
-/// the last true name and offers a retry, and the only read-only left is a box
-/// explicitly declaring the model fixed.
+/// The bug class this gates is a dead-end pill: one that says the model comes from
+/// the server's config and offers no choices. Two different situations can lead
+/// there, and neither justifies it. A cloud replica that cannot reach the Mac
+/// answers "in-process" from ITS OWN config (so the pill would name a model the
+/// user is not talking to, and look authoritative doing it), and the genuine
+/// in-process engine has a per-conversation model that `PUT /v1/chat/model` writes.
+/// So the rules pinned here are: in-process is ALWAYS selectable, unknown is its
+/// own state that keeps the last true name and offers a retry, and the only
+/// read-only left is a box explicitly declaring the model fixed.
 @MainActor
 final class ComposerModelPillPlanTests: XCTestCase {
 
@@ -227,7 +226,7 @@ final class ComposerModelPillPlanTests: XCTestCase {
 
     /// A box that EXPLICITLY says `switchable: false` is telling us the model is
     /// fixed; honoring that is honest. An ABSENT field is an old server and must
-    /// never be read as a "no" — that inference is what locked the pill.
+    /// never be read as a "no": that inference would wrongly lock the pill.
     func testOnlyAnExplicitSwitchableFalseLocksThePill() {
         let locked = plan(.engine(ChatEngineInfo(
             engine: "in-process", model: "haiku", switchable: false
@@ -235,7 +234,7 @@ final class ComposerModelPillPlanTests: XCTestCase {
         XCTAssertTrue(locked.readOnly)
         XCTAssertEqual(locked.currentModelID, "haiku")
         XCTAssertFalse((locked.readOnlyReason ?? "").contains("config"),
-                       "the server-config story is exactly the message the user rejected")
+                       "the read-only reason must not claim the model comes from the server config")
 
         let silent = plan(.engine(ChatEngineInfo(engine: "in-process", model: "haiku")))
         XCTAssertFalse(silent.readOnly)

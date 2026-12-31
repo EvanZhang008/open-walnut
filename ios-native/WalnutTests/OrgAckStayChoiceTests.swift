@@ -1,17 +1,17 @@
 import XCTest
 @testable import Walnut
 
-/// His choice on a decision holds the card as at his press (2026-12-09: a card he chose on greys in
-/// place like an acknowledged one and leaves with the list's one timer; the web's
-/// `web/src/components/org/ack-stay.ts` stayChose, othersWait, refuseChoice, newerForHim). Greyed
-/// whole, or only its decision box while another box drawn on it still waits for him; drawn as at
-/// his choice whatever the server files of it; ended early only by something newer for him.
+/// A choice on a decision holds the card as at the press: the card greys in place like an
+/// acknowledged one and leaves with the list's one timer, so the list does not move under the reader
+/// (the web's `web/src/components/org/ack-stay.ts` stayChose, othersWait, refuseChoice, newerForHim).
+/// Greyed whole, or only its decision box while another box drawn on it still waits; drawn as at the
+/// choice whatever the server files of it; ended early only by something newer for the reader.
 final class OrgAckStayChoiceTests: XCTestCase {
     private typealias S = OrgAckStay.Stays
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
     private var hold: TimeInterval { OrgAckStay.holdSeconds }
 
-    /// A card waiting on his decision: the node's question, two options.
+    /// A card waiting on a decision: the node's question, two options.
     private func decision(_ id: String = "th-d") throws -> OrgThread {
         try JSONDecoder().decode(OrgThread.self, from: Data("""
         {"id":"\(id)","title":"Fence paint","state":"needs","one_card":true,"shown":true,"counted":true,
@@ -23,8 +23,8 @@ final class OrgAckStayChoiceTests: XCTestCase {
         """.utf8))
     }
 
-    /// The row as the server files his choice: his words a new message waiting for an answer, the
-    /// answers before them read, the card the node's turn and out of his view.
+    /// The row as the server files the choice: its words a new message waiting for an answer, the
+    /// answers before them read, the card the node's turn and out of the reader's view.
     private func filed(_ t: OrgThread, words: String = "Sage green") -> OrgThread {
         var c = t
         c.messages[0].readAt = "2026-12-09T09:02:00.000Z"
@@ -45,12 +45,12 @@ final class OrgAckStayChoiceTests: XCTestCase {
         XCTAssertNil(s.choseWord(row.id, box: true), "greyed whole, the decision box says nothing of its own")
         XCTAssertEqual(OrgAckStay.stateWord(s.choseWord(row.id)!), "Chose", "the head says the stay's one word")
         XCTAssertEqual(s.end, t0.addingTimeInterval(hold))
-        // The server files his words, marks the answer before them read and moves the card: no news.
+        // The server files the words, marks the answer before them read and moves the card: no news.
         let after = filed(row)
         s.settle([after]) { _ in "working" }
         XCTAssertTrue(s.greyed(row.id), "the server filing his choice ended the stay")
         XCTAssertEqual(s.drawn([after]), [row], "the card is not drawn as at his choice")
-        // Its row gone from the list (a lead's list without the thread his words took from him).
+        // Its row gone from the list (a lead's list without the thread once the choice is filed).
         s.settle([]) { _ in nil }
         XCTAssertTrue(s.greyed(row.id), "the row gone from the list ended the stay")
         XCTAssertEqual(s.drawn([]), [row], "the card gone from the list is not drawn where it stood")
@@ -69,12 +69,12 @@ final class OrgAckStayChoiceTests: XCTestCase {
         XCTAssertNil(s.choseWord(row.id))
         XCTAssertEqual(OrgAckStay.stateWord("Replied"), "Replied")
         XCTAssertEqual(s.drawn([filed(row, words: "Use the green")]), [row], "the card is not drawn as at his choice")
-        // He acknowledges the other box: it greys in place too, the choice still held.
+        // The other box is acknowledged: it greys in place too, the choice still held.
         s.pressBoxes(row, ids: ["description"], at: t0.addingTimeInterval(30))
         XCTAssertEqual(s.greyedBoxes(row.id), [OrgAckStay.decisionBox, "description"])
         XCTAssertTrue(s.heldByChoice(row.id))
         XCTAssertEqual(s.end, t0.addingTimeInterval(30 + hold), "the box press did not restart the one timer")
-        // The card's own Acknowledge on a card held by his choice greys it whole, still as at his choice.
+        // The card's own Acknowledge on a card held by a choice greys it whole, still as at the choice.
         s.press(row, at: t0.addingTimeInterval(40))
         XCTAssertTrue(s.greyed(row.id))
         XCTAssertEqual(s.choseWord(row.id), "Replied")
@@ -102,13 +102,13 @@ final class OrgAckStayChoiceTests: XCTestCase {
         var after = filed(row)
         s.settle([after]) { _ in "working" }
         XCTAssertTrue(s.greyed(row.id), "his own words ended the stay")
-        // The node answers his choice: something newer for him, drawn live.
+        // The node answers the choice: something newer for the reader, drawn live.
         after.messages[1].answer = .init(text: "Sage green it is, ordered for Friday.", at: "2026-12-09T09:03:00.000Z")
         s.settle([after]) { _ in "read" }
         XCTAssertFalse(s.greyed(row.id), "the node's answer after his choice did not end the stay")
         XCTAssertTrue(s.isEmpty)
         XCTAssertEqual(s.drawn([after]), [after])
-        // A node update after his choice (a newer summary) ends it too.
+        // A node update after the choice (a newer summary) ends it too.
         var t = S()
         t.choose(row, word: OrgAckStay.choseWord("Sage green"), owed: false, at: t0)
         var updated = filed(row)
@@ -149,7 +149,7 @@ final class OrgAckStayChoiceTests: XCTestCase {
         let row = try decision()
         var s = S()
         s.choose(row, word: OrgAckStay.choseWord("Sage green"), owed: true, at: t0)
-        // A box's own Acknowledge (one ack id, not the card's key): that box alone, the card as at his choice.
+        // A box's own Acknowledge (one ack id, not the card's key): that box alone, the card as at the choice.
         let box = s.acknowledge(row, ids: ["description"], card: false, takesAway: true, at: t0.addingTimeInterval(10))
         XCTAssertFalse(box.whole, "a box press greyed the card held by his choice whole")
         XCTAssertEqual(s.greyedBoxes(row.id), [OrgAckStay.decisionBox, "description"])

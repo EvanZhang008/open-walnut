@@ -4,8 +4,8 @@ import XCTest
 /// complete, and becomes the running island in place (`.islandPreview` in
 /// `TimelineRichHTMLCell`, `RichHTMLDocument.islandPreviewBody`).
 ///
-/// 2026-10-29, the user: an interactive block sat as an empty "Building interactive
-/// block…" label for the whole stream. The harness streams
+/// An interactive block must not sit as an empty "Building interactive block…" label
+/// for the whole stream. The harness streams
 /// `TimelineRichFixtures.islandStreamChunks` (layout first, then the script), holds in
 /// the middle of the script, keeps the finished reply live, and then ends the turn, so
 /// the saved message replaces the live one. Each hold lasts until the test taps
@@ -80,8 +80,8 @@ final class IslandStreamUITests: XCTestCase {
     /// When the turn ends the saved reply's rows replace the live ones (other ids,
     /// the same documents, one row higher) and the timeline reloads its cells.
     /// Each island must keep the page it was running, never load again
-    /// (2026-11-01: the switch from the live reply to the saved one must not be
-    /// visible, and a reload would show). On the simulator UIKit hands each island its own cell back,
+    /// (the switch from the live reply to the saved one must not be visible,
+    /// and a reload would show). On the simulator UIKit hands each island its own cell back,
     /// so this walk passes without the document takeover too; the takeover for
     /// a cell handed another row's document is pinned by RichHTMLHandoverTests.
     @MainActor
@@ -115,7 +115,7 @@ final class IslandStreamUITests: XCTestCase {
     }
 
     /// At the largest text size the saved reply's island still holds all of its
-    /// content (it used to be cut down to its heading at the turn end).
+    /// content (it must not be cut down to its heading at the turn end).
     @MainActor
     func testAtTheLargestTextTheSavedIslandStillShowsAllOfIt() throws {
         let app = UITestLaunch.launch(["--timeline-harness-island-stream",

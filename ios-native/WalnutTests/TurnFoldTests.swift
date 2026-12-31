@@ -345,10 +345,10 @@ final class TurnFoldTests: XCTestCase {
     }
 
     func testTheReportedSplitIsOneRowAFailedCallAndANoticeIncluded() {
-        // 2026-10-30, the user's fourth report: after an answer, a trigger's notice,
-        // four commands with one failed and the no-action line (an open turn: it
-        // had a failure), then a re-check notice, a turn interrupted, one more
-        // command and the answer. Three rows on screen; now one.
+        // Work between two answers folds into one row, even when it spans turns:
+        // a trigger's notice, four commands with one failed and the no-action line
+        // (a failure keeps that turn open), then a re-check notice, an interrupted
+        // turn, one more command and the answer. It must not split into three rows.
         func notice(_ kind: String, _ body: String) -> ChatMessage {
             user("<walnut-message kind=\"\(kind)\" from=\"Trigger: sample-check\" title=\"\(body)\">\n\(body)\n</walnut-message>", "agent")
         }

@@ -1435,8 +1435,8 @@ final class TaskBoardModelTests: XCTestCase {
     // MARK: - The filter bar's own vocabulary and persistence
 
     /// The words on the phone's controls are the desktop's words. Both surfaces
-    /// call the same thing the same thing, or "align the features" is only half
-    /// done.
+    /// use one name for one control, so a user who knows it on one surface
+    /// recognizes it on the other.
     /// `.tier` reads "Custom order" and not "Tier", which is this test's own premise
     /// applied to the control the desktop actually ships: its tier bar toggles
     /// `By project` ⇄ `↕ Custom order`, and "custom" there is the manual pin order —

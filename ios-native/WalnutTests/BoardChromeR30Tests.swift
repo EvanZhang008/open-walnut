@@ -318,7 +318,7 @@ final class BoardChromeR30Tests: XCTestCase {
                 "TaskBoardRow reads `\(phrase)` again — the row is back to narrating the process"
             )
         }
-        // The rule, by the row's status section since 2026-11-02 (`dot(_:in:)`).
+        // The rule, by the row's status section (`dot(_:in:)`).
         XCTAssertTrue(
             source.contains("BoardModel.dot(row.task, in: section)"),
             "the row stopped reading the one rule that decides its mark"
@@ -327,8 +327,8 @@ final class BoardChromeR30Tests: XCTestCase {
 
     // MARK: - Done and waiting rows: status sections, no switch and no heading toggle
 
-    /// The user's calls: "show done" is rare, so it is not on every heading (2026-10-04), and
-    /// hidden work is a collapsed section, not a filter switch (2026-10-29). Source-scanned
+    /// Showing done rows is a rare action, so no heading carries a control for it, and hidden
+    /// work is a collapsed section, not a filter switch. Source-scanned
     /// because what must not come back is a line of code: a per-heading toggle, the view's
     /// per-band expanded set, or the menu's Show done / Show waiting switches.
     func testDoneAndWaitingAreSectionsNotSwitches() throws {

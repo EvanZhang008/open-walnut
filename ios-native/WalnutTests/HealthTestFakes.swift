@@ -274,7 +274,7 @@ extension HealthSyncEnvironment {
     static func test(clock: FakeHealthClock, enabled: Bool = true, demo: Bool = false) -> HealthSyncEnvironment {
         HealthSyncEnvironment(
             isEnabled: { enabled }, isPaired: { true }, isDemo: { demo }, now: { clock.now },
-            timeZone: { TimeZone(identifier: "America/New_York")! }, deviceModel: "iPhone17,1", deviceOS: "iOS 26.0"
+            timeZone: { TimeZone(identifier: "America/New_York")! }, deviceModel: "iPhone0,0", deviceOS: "iOS 26.0"
         )
     }
 }

@@ -2,12 +2,12 @@ import XCTest
 
 /// THE MODEL PILL HEALS ITSELF, driven as a finger drives it.
 ///
-/// The field report (TestFlight build 82, phone on a cloud replica): the chat
-/// composer's model menu showed ONE row, "Opus 5", for 5.5 hours while the Mac
-/// offered ten models. The Mac's bridge to the replica had blipped for about 1.3s,
-/// the phone's only `GET /api/v1/chat/engine` landed in the gap, and the phone never
-/// asked again: the only refresh path was a Retry button that only the unreachable
-/// state showed.
+/// The failure this guards against (phone on a cloud replica): the Mac's bridge to
+/// the replica drops briefly and the phone's `GET /api/v1/chat/engine` lands in the
+/// gap. If the phone never asks again, the chat composer's model menu stays at ONE
+/// row while the Mac offers ten models. A Retry button that only the unreachable
+/// state shows is not enough as the refresh path, so the phone must ask again by
+/// itself.
 ///
 /// Every assertion here is a SCREEN fact (what the pill and its menu say) or a WIRE
 /// fact (what the stub was asked, and when). Nothing reaches into the app, and no
@@ -16,7 +16,7 @@ import XCTest
 /// The box is `tests/ui/mid-turn-stub-server.mjs`, told what to answer through
 /// `POST /__stub/engine?mode=…`: `unreachable` is the 503 `primary_unreachable` a
 /// current replica answers while the Mac is away, `degraded` is the one-model
-/// answer an OLD replica gave (the reported state), and `lane` is the Mac itself,
+/// answer an OLD replica gives (the stuck state), and `lane` is the Mac itself,
 /// whose session serves the full ten-row catalog.
 ///
 /// RUN IT WITH `ios-native/tests/ui/run-ui-tests.sh` and the stub running (see
@@ -363,7 +363,7 @@ final class ModelPillHealUITests: XCTestCase {
         try await stub.screenshot(app, "model-pill-09-after-write")
     }
 
-    // MARK: - Scenario 6b: the chat's mode pill (user, 2026-10-04)
+    // MARK: - Scenario 6b: the chat's mode pill
 
     /// On the lane engine the chat runs in a real session, so its composer has the
     /// web's mode pill, before the model pill on the same row: it reads the lane
@@ -503,12 +503,12 @@ final class ModelPillHealUITests: XCTestCase {
 
     // MARK: - Scenario 5: the sheet and the pills at the default and largest text sizes
 
-    /// The "Select model" sheet (user, 2026-10-04: a drawer, the Claude app's
-    /// picker; 2026-11-21: model on the left, effort on the right): the models are
+    /// The "Select model" sheet is a drawer with the model on the left and the
+    /// effort on the right, so both are chosen in one place: the models are
     /// one vertical column in the Mac's order with the current one checked, and the
     /// levels are a column beside it with the current level checked (under it at
-    /// the accessibility sizes). At the default size every name is on one line (an
-    /// Effort submenu once wrapped "Default (Opus 5.5 1M)", a row the sheet now folds into "Opus 5.5 1M"); at XXXL (the largest
+    /// the accessibility sizes). At the default size every name is on one line (the
+    /// sheet folds a long "Default (Opus 5.5 1M)" row into "Opus 5.5 1M" so it does not wrap); at XXXL (the largest
     /// standard size) and AX5 the sheet scrolls, every row is still there in order,
     /// and the pill still fits beside the mic. A model without an effort axis has
     /// no Effort column.

@@ -4,7 +4,7 @@ import XCTest
 /// Pure rules behind three looks of the phone's UI standard (standard.md, iOS column):
 /// a diff count shows only its sides above zero (`DiffCount`), an option label's own trailing
 /// "(Recommended)" becomes the row's mark (`WalnutOptionLabel.shown`), and a permission list
-/// that names rules stays neutral while a plain one keeps its strong yes
+/// makes its first allow the strong choice, whether or not it names rules
 /// (`PendingPermission.strongChoiceID`).
 final class ChoiceAndDiffCountTests: XCTestCase {
 
@@ -74,7 +74,7 @@ final class ChoiceAndDiffCountTests: XCTestCase {
             PermissionChoice(id: "s", label: "Allow for this session", detail: "Bash(npm test:*)", allow: true, optionId: "s", takesNote: false),
             PermissionChoice.plainDeny(takesNote: false),
         ]
-        // A list that names rules still fills its main action (the team's rule, 11-26).
+        // A list that names rules still fills its main action, so every prompt has one clear default.
         XCTAssertEqual(PendingPermission.strongChoiceID(withDetail), "allow")
         // The plain pair of a Claude prompt, whose Deny takes a note: Allow is filled.
         XCTAssertEqual(PendingPermission.strongChoiceID([.plainAllow, .plainDeny(takesNote: true)]), "allow")

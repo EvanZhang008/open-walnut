@@ -73,7 +73,7 @@ final class OrgKeysBelowTests: XCTestCase {
             }
         }
         XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01", .waiting, ack: false), earlier: false, closed: false), .wip)
-        // Whether he still waits there is the server's word, as on the page (2026-12-24: messages he had handled still said WIP).
+        // Whether the conversation still waits is the server's word, as on the page: a message already handled must not say WIP.
         let sent = box("tm-aaaa01", .waiting, ack: false), held = asked(box("tm-aaaa01", .holding, ack: false))
         for b in [sent, held] {
             XCTAssertEqual(OrgKeysBelow.status(b, earlier: false, closed: false, served: ["tm-aaaa01": "acknowledged"]), .acknowledged, "he is through with it")

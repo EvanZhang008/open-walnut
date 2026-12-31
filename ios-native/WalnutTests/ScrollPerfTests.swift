@@ -2,8 +2,8 @@ import XCTest
 import SwiftUI
 @testable import Walnut
 
-/// Scroll-driven freeze scenarios ("sometimes even scrolling freezes" in
-/// giant sessions). LazyVStack materializes rows as they scroll on-screen:
+/// Scroll-driven freeze scenarios: scrolling must stay responsive in giant
+/// sessions. LazyVStack materializes rows as they scroll on-screen:
 /// each new row runs MessageRow's classification + a first (cold) parse on
 /// the main thread. 60fps frame budget = 16.7ms; >100ms per frame is felt
 /// jank; a sustained >5s stall is the watchdog kill.
@@ -69,8 +69,8 @@ final class ScrollPerfTests: XCTestCase {
     ///     string into the SAME NSCache. countLimit=512 barely covers a
     ///     400-row page, so a few hundred tick entries evict history rows;
     ///     the next scroll re-parses them (and re-inserting evicts more —
-    ///     sustained thrash). This is a prime "scrolling a giant streaming
-    ///     session freezes" mechanism.
+    ///     sustained thrash). This can freeze scrolling in a giant session
+    ///     while it streams.
     ///  b) OVERSIZED legacy rows — 400 x 64KB blows totalCostLimit (4M
     ///     UTF-16 units), so even count-wise-covered pages evict on cost.
     func testScrollRoundTripCacheBehavior() {
@@ -79,10 +79,10 @@ final class ScrollPerfTests: XCTestCase {
         while small.utf8.count < 4_000 { small += TranscriptFixtures.cjk + "\n\n" + TranscriptFixtures.table(1, rows: 3) + "\n\n" }
         let smallRows = (0..<400).map { "\(small)\n\nsmall-\($0)" }
         for r in smallRows { _ = MarkdownParser.parse(r) }
-        // Streaming pollution: 300 live ticks, each a UNIQUE tail string —
+        // Streaming pollution: 300 live ticks, each a UNIQUE tail string,
         // exactly what LiveMarkdownBody parses during a long turn. Production
-        // now routes the tail with cache: .skip (the fix): one-shot strings
-        // must never enter the shared cache and evict the visible page.
+        // routes the tail with cache: .skip: one-shot strings must never
+        // enter the shared cache and evict the visible page.
         let tailUnit = TranscriptFixtures.cjk + "\n\n"
         // Three round trips, judged on the median (a runner stall slows one). Each is
         // preceded by 300 NEW ticks, untimed: a round trip re-parses whatever ticks
@@ -98,9 +98,8 @@ final class ScrollPerfTests: XCTestCase {
             }
         }
         print("[scroll] round trip 400x4KB rows after 300 live ticks: \(PerfGate.summary(smallRoundTrips)) (hits expected; misses = tick entries evicted history)")
-        // HARD GATE (was XCTExpectFailure until the 2026-08-07 fix — 916ms
-        // red): live ticks now route through cache: .skip, so they can no
-        // longer evict the visible page from the shared cache.
+        // HARD GATE: live ticks route through cache: .skip, so they cannot
+        // evict the visible page from the shared cache.
         XCTAssertLessThan(PerfGate.median(smallRoundTrips), 100.0,
             "round-trip scroll re-parses after streaming — live tick entries evict history rows from the parse cache (countLimit too small for page+stream)")
 
@@ -116,10 +115,9 @@ final class ScrollPerfTests: XCTestCase {
             }
         }
         print("[scroll] round trip 400x64KB rows: \(PerfGate.summary(bigRoundTrips)) (cost-cap eviction scenario; ~3-5x on device)")
-        // HARD GATE (was XCTExpectFailure until the 2026-08-07 fix — 25,027ms
-        // red): parse() now clips oversized rows to 16K chars before keying,
-        // so a worst-case 400-row page fits the (raised) cost cap and the
-        // round trip is cache hits.
+        // HARD GATE: parse() clips oversized rows to 16K chars before keying,
+        // so a worst-case 400-row page fits the cost cap and the round trip
+        // is cache hits.
         XCTAssertLessThan(PerfGate.median(bigRoundTrips), 1_000.0,
             "oversized-row round trip thrashes the parse cache into re-parse storms")
     }

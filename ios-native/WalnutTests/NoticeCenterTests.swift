@@ -89,7 +89,7 @@ final class NoticeCenterTests: XCTestCase {
         XCTAssertTrue(center.entries.isEmpty)
     }
 
-    func testAnUpdateChangesTheNoticeInPlaceAndNeverBringsBackOneHeClosed() {
+    func testAnUpdateChangesTheNoticeInPlaceAndNeverBringsBackAClosedOne() {
         let center = NoticeCenter()
         center.post(item("upload", tone: .live, life: .untilDismissed))
         center.post(item("other"))
@@ -116,16 +116,16 @@ final class NoticeCenterTests: XCTestCase {
         XCTAssertEqual(item("a").spokenText, "Title a, Done, Preview a")
         let bare = NoticeItem(id: "b", title: "Session", tone: .live)
         XCTAssertEqual(bare.spokenText, "Session")
-        XCTAssertEqual(NoticeAvatar.initials(of: "Growth VP"), .initials("GV"))
-        XCTAssertEqual(NoticeAvatar.initials(of: "\u{201C}Q3 plan\u{201D}"), .initials("Qp"), "quotes are no letters")
+        XCTAssertEqual(NoticeAvatar.initials(of: "Seed List"), .initials("SL"))
+        XCTAssertEqual(NoticeAvatar.initials(of: "\u{201C}B2 shed\u{201D}"), .initials("Bs"), "quotes are no letters")
         XCTAssertEqual(NoticeAvatar.initials(of: "..."), .symbol("person.fill"))
         XCTAssertGreaterThanOrEqual(NoticeCard.closeSide, 44, "the X takes a full finger")
     }
 }
 
 /// Every passing notice goes through the center: no screen draws a toast of its own again, and no
-/// card or row carries a coloured bar down one side (2026-11-20: the user asked for one notice
-/// system for the whole app, and found the side bar ugly and unneeded).
+/// card or row carries a coloured bar down one side. One notice system keeps placement, timing and
+/// dismissal the same on every screen, and a status dot already carries the colour's meaning.
 final class NoticeCenterGuardTests: XCTestCase {
 
     private static var iosRoot: URL {
@@ -151,8 +151,8 @@ final class NoticeCenterGuardTests: XCTestCase {
         return out
     }
 
-    /// Every notice shows its X, a live one too (on 2026-11-22 a card had no X and could not be
-    /// closed). A notice has no way to leave it out.
+    /// Every notice shows its X, a live one too: without it a card that waits for its poster could
+    /// not be closed. A notice has no way to leave it out.
     func testEveryNoticeCanBeClosed() throws {
         let optOut = try NSRegularExpression(pattern: #"\b(closable|showsClose|hidesClose)\s*[:=]"#)
         for (path, lines) in try sources() {

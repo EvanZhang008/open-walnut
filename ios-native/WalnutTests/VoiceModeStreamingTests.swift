@@ -2,9 +2,9 @@ import UIKit
 import XCTest
 @testable import Walnut
 
-/// Voice mode, matched to how a voice app feels (the user, 2026-12-20): the answer is read
-/// from its first sentence while the session still writes it, the person can cut in and
-/// the session hears where, and a tap never throws their words away.
+/// Voice mode keeps the pace of a live conversation: the answer is read from its first
+/// sentence while the session still writes it, the person can cut in and the session
+/// hears where, and a tap never throws their words away.
 @MainActor
 final class VoiceModeStreamingTests: XCTestCase {
     private var tempDir: URL!

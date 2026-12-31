@@ -1,8 +1,8 @@
 import XCTest
 @testable import Walnut
 
-/// His Undo on a card or box greyed by his Acknowledge (2026-12-08: what he acknowledged can be put
-/// back; the web's slice 1, `web/src/components/org/ack-stay.ts` and `useAckStay.tsx` filedPress):
+/// The Undo on a card or box greyed by an Acknowledge, so that an acknowledged item can be put
+/// back (same rule as the web's `web/src/components/org/ack-stay.ts` and `useAckStay.tsx` filedPress):
 /// the record of each press is the last one its write answered, naming exactly what it sent; the
 /// Undo ends the stay for that press only; a press the server no longer holds keeps its grey with no
 /// Undo key; nothing offers an Undo the web does not.

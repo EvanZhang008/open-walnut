@@ -2,10 +2,11 @@ import AVFoundation
 import XCTest
 @testable import Walnut
 
-/// The path Evan really uses (`voice_talk_over` on), walked with no audio hardware: the real
+/// The talk-over path (`voice_talk_over` on), walked with no audio hardware: the real
 /// engine, speaker, talk-over detector, take and controller, in a room made of numbers
-/// (`SilentRoom`). The answer's first words are heard while the rest is written, his voice stops
-/// them, his words are kept from the first one, and the voice's own echo is never taken for him.
+/// (`SilentRoom`). The answer's first words are heard while the rest is written, the user's voice
+/// stops them, the user's words are kept from the first one, and the voice's own echo is never
+/// taken for the user.
 ///
 /// Not shown here: how well a phone's own echo canceller works, and a real microphone.
 @MainActor

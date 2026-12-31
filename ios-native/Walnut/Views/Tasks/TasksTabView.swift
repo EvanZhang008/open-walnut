@@ -3,8 +3,8 @@ import SwiftUI
 /// The Tasks tab, shaped like the Chat tab: the page IS a session, and the board lives in
 /// the left drawer (the top-left button, or a swipe in from the left edge).
 ///
-/// A task and its session are one thing (the user: a task maps one to one to its
-/// session), so a tap on a task anywhere on this tab lands in its conversation, never on
+/// A task maps one to one to its session, so the two are treated as one thing: a tap on
+/// a task anywhere on this tab lands in its conversation, never on
 /// a task page first. The task's page is one tap away from the session: its title, or
 /// its ⋯ menu.
 ///
@@ -301,8 +301,8 @@ struct TasksTabView: View {
     /// The session to reopen: the one this tab showed last (`kept`), as the session list
     /// carries it now when it does (fresher status and title than the history's snapshot).
     /// Never the newest history entry: the history holds every page's opens, the Chat tab's
-    /// included, and each page comes back to its own (seen 2026-11-09: the Tasks tab came
-    /// back showing the CEO). Nothing kept, or a session no list knows any more: the board.
+    /// included, and each page comes back to its own, so a session opened only on another
+    /// page must not appear here. Nothing kept, or a session no list knows any more: the board.
     ///
     /// None in the demo: it starts again from its sample data at every launch, so its
     /// history is the sample one (`DemoFixtures.recentOpens`), which nobody opened. A

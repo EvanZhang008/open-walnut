@@ -1,8 +1,8 @@
 import XCTest
 @testable import Walnut
 
-/// A take whose backup the server confirmed is asked about once a day, not at every take he speaks
-/// (2026-12-23: 503 recordings, 3,384 requests in six minutes on his phone).
+/// A take whose backup the server confirmed is asked about once a day, not at every new take:
+/// otherwise each new take sends a request for every recording kept on the phone.
 final class VoiceArchiveChecksTests: XCTestCase {
     private var defaults: UserDefaults!
     /// Another for each test: what a launch heard is kept for as long as it runs.

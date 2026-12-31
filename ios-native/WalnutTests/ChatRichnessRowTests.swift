@@ -2,11 +2,11 @@ import XCTest
 import UIKit
 @testable import Walnut
 
-/// The rendering half of the 2026-09-08 chat-richness fix: the chat did not show
-/// which tool ran, and reasoning was hidden behind a blinking "thinking" label.
+/// The rendering half of chat richness: the chat must show which tool ran, and
+/// reasoning must be readable, not hidden behind a blinking "thinking" label.
 /// Rows may start collapsed, but a tap must expand them to the full detail.
 ///
-/// Three shipped gaps are pinned here, one group each:
+/// Three possible gaps are pinned here, one group each:
 ///  1. a `kind:"thinking"` message built the fixed one-line `.chip` capsule,
 ///     which had no `onToggle` and no gesture — the row COULD NOT expand;
 ///  2. the expanded tool card rendered `resultPreview` only: no Input section,
@@ -739,9 +739,9 @@ final class ChatRichnessRowTests: XCTestCase {
     // MARK: - The live reasoning region
 
     /// While a turn runs, its reasoning is ONE closed "Thinking" line, like a
-    /// history row. It used to preview the newest wrapped lines in a card under the
-    /// capsule for the whole turn; the reader asked for it closed by default
-    /// (2026-10-04). The tap still opens everything.
+    /// history row. It is closed by default, with no preview card of the newest
+    /// wrapped lines under the capsule, so live and settled reasoning look the same.
+    /// The tap still opens everything.
     func testLiveReasoningIsOneClosedLineWhileStreaming() async throws {
         let reasoning = (1...24)
             .map { "Step \($0): checking hypothesis number \($0) against the evidence. " }
@@ -838,14 +838,14 @@ final class ChatRichnessRowTests: XCTestCase {
         let actor = TimelineLayoutActor()
         let bare = thinking("m3", line: "Weighing the two candidates", excerpt: nil)
         let full = thinking("m3", line: "Weighing the two candidates",
-                            excerpt: String(repeating: "the kubelet log first. ", count: 12))
+                            excerpt: String(repeating: "the garden beds first. ", count: 12))
         let before = await actor.buildSnapshot(input([bare])).rows
         let after = await actor.buildSnapshot(input([full])).rows
         let beforeRow = try XCTUnwrap(thinkingRow(before))
         let afterRow = try XCTUnwrap(thinkingRow(after))
         XCTAssertEqual(try thinkingPayload(beforeRow).fullText, "Weighing the two candidates",
                        "with no excerpt the collapsed line is all the drawer has")
-        XCTAssertTrue(try thinkingPayload(afterRow).fullText.contains("kubelet log first"),
+        XCTAssertTrue(try thinkingPayload(afterRow).fullText.contains("garden beds first"),
                       "the memo served the row built before the excerpt existed")
         XCTAssertNotEqual(afterRow.contentKey, beforeRow.contentKey)
     }

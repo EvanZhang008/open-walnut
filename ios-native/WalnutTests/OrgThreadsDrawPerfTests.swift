@@ -2,13 +2,12 @@ import XCTest
 @testable import Walnut
 
 /// The model work one draw of the Threads page does (`OrgThreadsView.content(now:)`) at the scale of
-/// a real task: 334 threads, 489 answers, about 850 KB of words, nearly all of them outside ASCII.
+/// a large task: 334 threads, over 400 answers, more than 800 KB of words, mostly outside ASCII.
 ///
-/// 2026-12-17: on such a task the phone lagged while he scrolled and typed. Measured on a Mac in
-/// release over a copy of that task, one draw's model work took 21 ms, 17.6 ms of it in
-/// `OrgThreadModel.sharedAnswers`, run twice a draw, which keyed a dictionary by each answer's
-/// whole words, so every draw hashed every answer. Grouped by the answer's time and run once a
-/// draw it is 3.5 ms (sharedAnswers 0.15 ms).
+/// Scrolling and typing redraw the page, so a slow draw makes both lag. Keying a dictionary by each
+/// answer's whole words in `OrgThreadModel.sharedAnswers` hashes every answer on every draw, and
+/// that dominates the draw's model work at this scale. So `sharedAnswers` groups by the answer's
+/// time and runs once a draw.
 ///
 /// The class this guards: a per-draw step whose cost grows with the length of the answers' words
 /// (hashing or comparing every answer's text on every draw). A draw over long answers must cost
@@ -25,7 +24,7 @@ final class OrgThreadsDrawPerfTests: XCTestCase {
         return f.string(from: d)
     }
 
-    /// Threads in the shape of that task: most closed, a few shown, one or two answered messages
+    /// Threads in the shape of a large task: most closed, a few shown, one or two answered messages
     /// each, some answers at one time (one reply filed under several threads).
     private static func threads(longWords: Bool) throws -> [OrgThread] {
         // About 1.7 KB of mostly non-ASCII words per answer (`\u{...}` test data), or a few bytes.

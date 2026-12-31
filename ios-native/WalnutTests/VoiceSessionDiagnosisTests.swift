@@ -4,11 +4,9 @@ import XCTest
 
 /// Audio-session activation failures → user-facing message + retry policy.
 ///
-/// Field incident 2026-08-18 (build 45): the user pressed the mic twice, one
-/// second apart, and both presses failed with
-/// `NSOSStatusErrorDomain 561017449` at stage `session-activate`. The screen
-/// said "Recording failed: NSOSStatusErrorDomain 561017449 — The operation
-/// couldn't be completed." — unactionable. 561017449 is FourCC `'!pri'` =
+/// A failed activation must show a message that says what to do. A raw
+/// `NSOSStatusErrorDomain 561017449` at stage `session-activate` is not
+/// actionable. 561017449 is FourCC `'!pri'` =
 /// `AVAudioSession.ErrorCode.insufficientPriority`: per the SDK header
 /// (CoreAudioTypes/AudioSessionTypes.h) "the app was not allowed to set the
 /// audio category because another app (Phone, etc.) is controlling it".
@@ -51,9 +49,9 @@ final class VoiceSessionDiagnosisTests: XCTestCase {
         XCTAssertEqual(VoiceRecorder.sentence("  "), "")
     }
 
-    // MARK: - The exact field failure
+    // MARK: - The insufficient-priority code
 
-    /// Regression pin for the incident. The literal 561017449 is spelled out on
+    /// Pins the code to its meaning. The literal 561017449 is spelled out on
     /// purpose: this test must fail if the enum-to-message wiring ever drifts,
     /// even if the symbol name still looks right.
     func testFieldCodeIsInsufficientPriorityNotCannotInterruptOthers() {
@@ -74,7 +72,7 @@ final class VoiceSessionDiagnosisTests: XCTestCase {
         XCTAssertFalse(d.tryBareConfig, "our options were fine; another app simply outranked us")
     }
 
-    /// The user-visible half of the bug: no OSStatus, no domain, no "error".
+    /// User-visible contention messages carry no OSStatus, no domain, no "error".
     func testContentionMessagesLeakNoDiagnosticJargon() {
         let contention = [
             AVAudioSession.ErrorCode.insufficientPriority.rawValue,
@@ -163,9 +161,8 @@ final class VoiceSessionDiagnosisTests: XCTestCase {
 
     // MARK: - Retry cadence
 
-    /// The pre-fix bug in numbers: the old loop slept 150ms after failure #0
-    /// only, so three activations completed inside ~150ms. Every failed attempt
-    /// must now buy real time.
+    /// Every failed attempt that is followed by a retry must wait long enough to
+    /// outlast a transient hold. Back-to-back activations all hit the same hold.
     func testEveryRetryWaitsAndTheBudgetIsBounded() {
         XCTAssertEqual(VoiceSessionDiagnosis.maxAttempts, 3)
         XCTAssertEqual(VoiceSessionDiagnosis.backoff(afterAttempt: 0), 300)
@@ -194,9 +191,8 @@ final class VoiceSessionDiagnosisTests: XCTestCase {
 
     // MARK: - Failure envelope
 
-    /// `start()` logs from this envelope, so the trail it carries is the
-    /// difference between "561017449 again" and "which branch, after how many
-    /// attempts, on which call".
+    /// `start()` logs from this envelope, so it must carry more than the raw
+    /// code: which branch, after how many attempts, on which call.
     func testActivationFailureCarriesTheDiagnosticTrail() {
         let underlying = osStatus(561_017_449)
         let failure = VoiceSessionActivationFailure(

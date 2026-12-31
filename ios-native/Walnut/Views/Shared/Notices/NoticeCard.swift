@@ -2,13 +2,13 @@ import SwiftUI
 
 /// The one card every notice is drawn as: the web's `NoticeCard` (web/src/components/common/
 /// NoticeCard.tsx) and the Mac app's `NoticeCardView`, on the phone. A rounded card of frosted
-/// glass with the same hairline on all four sides (never a coloured bar down one side,
-/// 2026-11-20: the user found it ugly and unneeded), a 22 pt avatar tile, a bold title, a status as a
+/// glass with the same hairline on all four sides (never a coloured bar down one side: the tile and
+/// the status dot already carry the tone), a 22 pt avatar tile, a bold title, a status as a
 /// 6 pt dot and a word, and a preview of two lines. Optional: an X, and a row of buttons.
 ///
-/// The glass is `.thinMaterial`, one step clearer than `.regularMaterial` (2026-11-20: the user
-/// asked for a stronger frosted glass; the web's frost went from 62% to 38% tint the same day).
-/// `.ultraThinMaterial` let a chat's text show through clearly enough to fight the preview's grey
+/// The glass is `.thinMaterial`, one step clearer than `.regularMaterial`, so the frosted effect is
+/// plain to see and matches the web's frost (38% tint).
+/// `.ultraThinMaterial` lets a chat's text show through clearly enough to fight the preview's grey
 /// words in light mode. Light mode lays a grey tint over it, so it reads as glass on a white page.
 /// With Reduce Transparency on, the card is solid.
 struct NoticeCard: View {
@@ -56,8 +56,8 @@ struct NoticeCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             shape.fill(ground)
-            // Light mode takes a grey tint over the glass, as the web's frost does (since
-            // 2026-11-20): over a white page the material alone reads as a solid white card.
+            // Light mode takes a grey tint over the glass, as the web's frost does:
+            // over a white page the material alone reads as a solid white card.
             if !reduceTransparency && scheme == .light {
                 shape.fill(Color(uiColor: .systemGray5).opacity(0.55))
             }

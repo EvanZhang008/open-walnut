@@ -1,7 +1,7 @@
 import XCTest
 
-/// Guard for the whole class of "the Chat tab forgot where the user was" (the user,
-/// 2026-11-02: every return to a chat landed on a new chat). It reads the app's own
+/// Guard for the whole class of "the Chat tab forgot where the user was": a return
+/// to the chat must open the remembered place, not a new chat. It reads the app's own
 /// source and fails when a NEW member appears that does not remember the place:
 ///
 /// 1. a call anywhere in the app that resets the chat to a new chat

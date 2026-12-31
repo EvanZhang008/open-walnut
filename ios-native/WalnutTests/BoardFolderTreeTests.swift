@@ -480,15 +480,13 @@ final class BoardFolderTreeTests: XCTestCase {
         }
     }
 
-    /// Every nested band is REACHABLE from the bar, which is a different sentence than it
-    /// used to be and is the point of this round.
+    /// Every nested band is REACHABLE from the bar, through its tier chip.
     ///
-    /// It used to say "a subfolder gets its own chip". That was the shape the user rejected:
-    /// switching to `By project` turned the rail into a list of projects and folders, so
-    /// reaching one folder meant several taps and the tier you were in was lost. The rail is
-    /// the TIER rail now, and reachability means what it should: every rendered band's rows
+    /// A subfolder does not get its own chip: a rail that lists projects and folders under
+    /// `By project` makes reaching one folder take several taps and loses the current tier.
+    /// The rail is always the TIER rail, so reachability means that every rendered band's rows
     /// belong to a tier the rail HAS a chip for, and selecting that chip leaves the band on
-    /// screen with its rows intact — in ONE scrollable list, no extra taps.
+    /// screen with its rows intact, in ONE scrollable list with no extra taps.
     func testEveryNestedBandIsReachableThroughItsTierChip() {
         let tasks = [task("m1"), task("m2"), task("m3")]
         let folders = BoardFolderIndex.build([

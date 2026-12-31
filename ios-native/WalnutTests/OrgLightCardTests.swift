@@ -2,7 +2,7 @@ import XCTest
 @testable import Walnut
 
 /// A card of the lighter Threads page (`OrgLightCard`): what stands whole on it and what each asks, what a press leaves in its
-/// place, and what is folded at its foot once he comes back.
+/// place, and what is folded at its foot when the user comes back.
 final class OrgLightCardTests: XCTestCase {
     private static let now = WalnutTask.parseISO("2026-12-23T10:00:00.000Z")!
 
@@ -19,7 +19,7 @@ final class OrgLightCardTests: XCTestCase {
         return try JSONDecoder().decode(OrgThread.self, from: Data(json.utf8))
     }
 
-    /// Two replies to read, the first one read before he came when `read`.
+    /// Two replies to read, the first one already read when `read` is set.
     private func two(read: Bool = false) throws -> OrgThread {
         try thread("answered", "read", ["rp-1": read ? "acknowledged" : "read", "rp-2": "read"], [
             his("1", "09:00", "How often in the heat?", req: 1, reply("1", "A1", "09:05", "Twice a day.", more: read ? #","acted":{"at":"2026-12-23T09:20:00.000Z","how":"ack"}"# : "")),
@@ -152,7 +152,7 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(OrgLightCard.of(input(t)).rows.map(\.plain), [false, false, false], "words of the Request the card was opened with")
     }
 
-    /// Three handled replies, the second of another Request: two lines, never one Request twice (the user, 2026-12-28).
+    /// Three handled replies, the second of another Request: two lines, so a Request is never listed twice at the foot.
     func testAHandledRequestIsOneLineHoweverItsRepliesFall() throws {
         let ack = #","acted":{"at":"2026-12-23T09:40:00.000Z","how":"ack"}"#
         var t = try thread("answered", "read", ["rp-1": "acknowledged", "rp-2": "acknowledged", "rp-3": "acknowledged", "rp-4": "read"], [

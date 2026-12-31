@@ -116,11 +116,10 @@ struct BoardRow: Identifiable, Equatable {
 
 /// The single mark a board row carries in its leading gutter: the web's two dots.
 ///
-/// It replaced a coloured state word, an age and a red row wash (2026-10-04). The user
-/// asked for the web's language: no "running" or other status, a small red dot when
-/// unread, a hollow red dot when read but still handed back, no red highlight and no
-/// date. The word said "handed back" while the open conversation said "Running", and
-/// the age was noise.
+/// The row speaks the web's language: no "running" or other status word, a small red
+/// dot when unread, a hollow red dot when read but still handed back, no red highlight
+/// and no date. A state word on the row can say "handed back" while the open
+/// conversation says "Running", and an age adds noise without helping a decision.
 enum BoardRowDot: Equatable {
     /// Filled red: the agent produced output the human has not opened.
     case unread
@@ -750,9 +749,9 @@ enum BoardModel {
     static func needsHuman(_ task: WalnutTask?) -> Bool {
         guard let task else { return false }
         if task.isDone || task.phase == "COMPLETE" { return false }
-        // The one user status when the server derived it (2026-10): a turn that ended with
-        // nothing for the user is not "needs you", while one with something to read (To read)
-        // is, as the user asked (2026-11-03). The phase is the fallback.
+        // The one user status when the server derived it: a turn that ended with nothing for
+        // the user is not "needs you", while one with something to read (To read) is, because
+        // unread output still waits on the user. The phase is the fallback.
         if task.userStatus != nil, let s = TeamStatusModel.userState(task.userStatus) { return s.shown == .needs }
         // No status, or a state this build does not know: the phase, as TeamStatusModel reads it.
         return task.phase == "NEED_ACTION"
@@ -1835,13 +1834,12 @@ enum BoardModel {
     // section exists to state: chip selection must not open a second way to
     // decide what a band contains.
     //
-    // WHICH bands moved (this round) and it is the user's complaint: the RAIL is always
-    // built from the TIER bands over the whole board (`assemble`), never from the bands
-    // being rendered. Feeding it the rendered bands is what made `By project` replace the
-    // tier rail with `proj:` / `folder:` chips — the rail became a list of folders, the
-    // tier selection had nowhere to live, and reaching a folder took several taps. The
-    // rule above is unchanged: a chip still carries a count it read OFF a band, and that
-    // band is still assembled once. It is just always a tier band now.
+    // WHICH bands: the RAIL is always built from the TIER bands over the whole board
+    // (`assemble`), never from the bands being rendered. Feeding it the rendered bands
+    // would make `By project` replace the tier rail with `proj:` / `folder:` chips: the
+    // rail becomes a list of folders, the tier selection has nowhere to live, and reaching
+    // a folder takes several taps. The rule above still holds: a chip carries a count it
+    // read OFF a band, and that band is assembled once. It is always a tier band.
     //
     // The disappearing-task bug (see `boardTier`) came from two code paths
     // disagreeing about membership, and a chip row is exactly the shape that

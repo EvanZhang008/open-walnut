@@ -1,6 +1,6 @@
 import XCTest
 
-/// Directors in the Chat drawer's Org view, the task page's menu and Settings (2026-11-20). A task
+/// Directors in the Chat drawer's Org view, the task page's menu and Settings. A task
 /// can be promoted to Director and is then listed under its VP, a Director can also be created
 /// directly, the existing collapse stays, and Settings offers both layouts, with or without
 /// project names.
@@ -102,7 +102,7 @@ final class DirectorsUITests: XCTestCase {
         fold.tap()
         let top = element(app, "chat.drawer.director.d1")
         XCTAssertTrue(top.waitForExistence(timeout: 5), "the fold did not open")
-        // One level only (2026-11-24, the user): d2 sits in d1's team and is not listed; the Director
+        // One level only, so the list stays flat: d2 sits in d1's team and is not listed; the Director
         // under a non-Director stands at the same inset as the first.
         XCTAssertFalse(element(app, "chat.drawer.director.d2").exists, "a Director inside a Director's team is listed")
         let underPlatform = element(app, "chat.drawer.director.d3")

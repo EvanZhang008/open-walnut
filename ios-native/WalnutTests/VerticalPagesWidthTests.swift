@@ -5,15 +5,15 @@ import UIKit
 
 /// EVERY PAGE THAT SCROLLS UP AND DOWN IS NO WIDER THAN THE SCREEN.
 ///
-/// On 2026-11-15 the Org page's Threads moved left and right, and on 2026-11-20 other vertical
-/// pages were still doing it. Any sideways movement of a page that scrolls vertically is a bug.
+/// Any sideways movement of a page that scrolls vertically is a bug, on the Org page's Threads and
+/// on every other vertical page.
 /// A page drags sideways in two ways: iOS 26's content pop
 /// (`ReadingPageSwipe.swift`, `VerticalPagesSidewaysDragUITests` drags each page with a finger), or
 /// content wider than the screen, which its scroll view then scrolls to. This test is the second.
 ///
 /// Each real page (Org Threads with every fold open, Org Tasks, Org Brief with its freshness head, the Inbox list, a letter,
 /// a session's chat, the Notes list, a note, Settings, a task) is laid out in windows 375, 402 and
-/// 440 pt wide with `WideText`'s shapes of his longest texts, and its page scrollers must hold
+/// 440 pt wide with `WideText`'s long and unbroken texts, and its page scrollers must hold
 /// nothing wider than themselves (`VerticalPageHarness`). The parts a page is made of are measured
 /// too (a thread card, the whole summary its Expand shows, its conversation, a task row, the
 /// Brief's text, a letter's body, a note row), each no wider than the column it is given, so their
@@ -54,7 +54,7 @@ final class VerticalPagesWidthTests: XCTestCase {
     }
 
     /// What a card shows once opened fits too: the summary whole (its Expand) and the whole
-    /// conversation. His 2026-11-15 screenshot was of an opened summary.
+    /// conversation. An opened summary shows text the folded card cuts off, so it is measured too.
     func testOpenedSummaryAndConversationFitTheColumn() throws {
         let threads = try F.threads()
         let stores = H.Stores()

@@ -223,14 +223,13 @@ enum BoardRowSurface {
 /// settings (tier, details). Those cost no row height and no scanning attention,
 /// which is why a Reminders row can afford them and an inline panel cannot.
 ///
-/// # What the row no longer says (2026-10-04)
+/// # What the row does not say
 ///
-/// The second line used to read "running · 2h · Project", the state word coloured, with
-/// a coloured dot on the right edge and the whole row washed red when the task wanted a
-/// human. The user called it confusing (the word said "handed back" while the open
-/// conversation said "Running") and asked for the web's language instead: a filled red
-/// dot for unread, a hollow red dot for read-but-waiting-on-you, no state word, no age,
-/// no red row. `BoardModel.dot` is that rule; this view only draws it.
+/// The second line carries no state word and no age, and the row is never washed red. A
+/// state word on the row can disagree with the open conversation ("handed back" here,
+/// "Running" there), which leaves the reader unsure which one is true. The row speaks the
+/// web's language instead: a filled red dot for unread, a hollow red dot for
+/// read-but-waiting-on-you. `BoardModel.dot` is that rule; this view only draws it.
 struct TaskBoardRow: View {
     let row: BoardRow
     /// False under a heading that already names the project ("By project"), where the

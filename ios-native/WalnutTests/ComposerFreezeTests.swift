@@ -602,8 +602,8 @@ final class ComposerFreezeTests: XCTestCase {
     /// a different surface. Constructing an immutable attributed string over the
     /// full draft and measuring it unbounded is O(n) BY CONSTRUCTION, so doing it
     /// per keystroke is O(n²) by construction: the replica manufactured a cost
-    /// the product does not pay. Round-2's lesson ("复刻件测不出真路径") cuts both
-    /// ways — a replica can invent a cost as easily as it can miss one.
+    /// the product does not pay. Tests must drive the real code path,
+    /// because a replica can invent a cost as easily as it can miss one.
     ///
     /// So this version drives the REAL view: `ComposerBar`'s actual
     /// `TextField(text:axis:.vertical).lineLimit(1...6)`, hosted in a

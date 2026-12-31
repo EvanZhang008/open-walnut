@@ -2,8 +2,8 @@ import XCTest
 @testable import Walnut
 
 /// A message the session took never keeps its Queued badge, whatever the phone missed
-/// (on 2026-11-11 two messages dictated into a remote session's running turn, with the
-/// phone then put away, kept showing Queued on iOS).
+/// (for example, when the app goes to the background after a send into a remote session's
+/// running turn).
 ///
 /// A bubble's Queued used to end in one way only: a read of the session's line
 /// (GET /queue) that started after the send. Every way that read does not come left it
@@ -148,10 +148,9 @@ final class QueuedBadgeGuardTests: XCTestCase {
 
     // MARK: - The line cannot be read: the send is asked about by its own id
 
-    /// The owner's phone, 2026-12-08: the computer the line is read from was asleep (every
-    /// read of the line answered 503), the replica had delivered the message straight to the
-    /// session's host, and the session had answered. The replica's own record of the send
-    /// ends its Queued.
+    /// The line can be unreadable (every read answers 503 while its computer is asleep) even
+    /// though the replica delivered the message straight to the session's host and the
+    /// session answered. The replica's own record of the send must then end its Queued.
     func testASendTheServerSaysItDeliveredEndsItsQueuedWhileTheLineCannotBeRead() async {
         let line = refusedLine()
         line.sendStates = ["qm-mobile-1": "delivered"]
@@ -208,7 +207,7 @@ final class QueuedBadgeGuardTests: XCTestCase {
         XCTAssertEqual(queue.sendStates["qm-mobile-1"], .pending, "its row still waits in the line")
     }
 
-    /// The whole page as the owner had it: sent to an idle session, answered on the stream,
+    /// The whole page with both reads stale: a send to an idle session, answered on the stream,
     /// the turn-end read from a copy saved before the turn, the line unreadable. The answer
     /// stays, and the message does not read Queued.
     func testThePageKeepsTheAnswerAndEndsQueuedWhenBothReadsAreOld() async throws {
@@ -217,7 +216,7 @@ final class QueuedBadgeGuardTests: XCTestCase {
         let line = refusedLine()
         let queue = SessionConversationView.makeQueue(sessionId: "badge-away", store: store, api: line)
         let copy = SessionTranscript(sessionId: "badge-away", exportedAt: "x", truncated: false, messages: [
-            SessionTranscript.Message(role: "assistant", text: "Earlier answer", timestamp: "2026-12-08T16:49:22.562Z", kind: nil),
+            SessionTranscript.Message(role: "assistant", text: "Earlier answer", timestamp: "2026-01-05T16:00:00.000Z", kind: nil),
         ])
         store.reconcile(copy, leaderBuilt: false)
         let sent = await store.send("Hi")

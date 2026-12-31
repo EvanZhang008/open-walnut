@@ -28,8 +28,8 @@ let voiceControlTarget: CGFloat = 44
 /// corner and one-line height from here, and every mic, send and stop key in
 /// one draws `keyShape`, a circle, and a key with a word on it (Queue) the
 /// capsule of the same height. The box's corner is rounded, never a capsule:
-/// 2026-11-21 the user called the oval Threads box ugly and asked for one
-/// unified box; 2026-11-22 he asked why the keys had turned square. Send is the palette's accent with its `onTint`, a grey fill when there
+/// a capsule turns into an oval once the text wraps, and one shape keeps every
+/// box alike. The keys stay round, never square. Send is the palette's accent with its `onTint`, a grey fill when there
 /// is nothing to send; in a chat the palette is the chat's grey (`WalnutPalette`). Form fields (settings, search, task editors) are not
 /// message boxes and keep their own style.
 enum MessageBox {

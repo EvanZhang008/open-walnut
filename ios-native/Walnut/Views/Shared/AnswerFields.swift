@@ -1,16 +1,16 @@
 import SwiftUI
 
-/// An option he presses takes with it the words he typed for that decision (2026-12-23: he picked an
-/// option with a condition typed beside it, only the option went, and the work began on the wrong
-/// terms). The web's `answer-fields.tsx`.
+/// An option the user presses takes with it the words typed for that decision: a condition typed beside
+/// an option changes what it means, so the option sent without it would start the work on the wrong
+/// terms. The web's `answer-fields.tsx`.
 ///
 /// One rule for every card with options and a words box (a thread's card, a task's ask card): the press
-/// sends the BOX (`ReplyBox`, `answers:`), with the option as what it sends. So his words, pictures and
+/// sends the BOX (`ReplyBox`, `answers:`), with the option as what it sends. So the words, pictures and
 /// dictation leave by the one way they always leave a box, and a failed send keeps them in it. With no
 /// words for this decision in any box, the option goes alone.
 @MainActor
 final class AnswerFields {
-    /// Sends his words with the option: true once taken, false keeps them in their box.
+    /// Sends the typed words with the option: true once taken, false keeps them in their box.
     typealias Send = @MainActor (String, [SelectedImage]) async -> Bool
 
     struct Field {
@@ -31,9 +31,9 @@ final class AnswerFields {
     /// A box on screen under one of `keys` has something to send.
     func holds(_ keys: [String]) -> Bool { keys.contains { fields[$0]?.field.holds() == true } }
 
-    /// He pressed an option. `keys`: the drafts whose words answer this decision now; words begun for
+    /// The user pressed an option. `keys`: the drafts whose words answer this decision now; words begun for
     /// something else (a reply to another message) are not among them and stay where they are. `send`
-    /// gets the words, the pictures and the draft they are in (nil: he typed none).
+    /// gets the words, the pictures and the draft they are in (nil: none typed).
     func press(_ keys: [String], send: @escaping @MainActor (String, [SelectedImage], String?) async -> Bool) {
         for key in keys {
             guard let field = fields[key]?.field, field.holds() else { continue }
@@ -42,7 +42,7 @@ final class AnswerFields {
         Task { _ = await send("", [], nil) }
     }
 
-    /// What an answer in words says when it is an option and his own words with it: the server reads the
+    /// What an answer in words says when it is an option and the user's own words with it: the server reads the
     /// option from the first line (thread-return.ts picksChoice, with the web's own answer-fields). Pure.
     nonisolated static func optionWithWords(_ label: String, _ words: String, joined: String = "\n\n") -> String {
         let own = words.trimmingCharacters(in: .whitespacesAndNewlines)

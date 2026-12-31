@@ -6,7 +6,7 @@ import SwiftUI
 /// The board is the PINNED working set and it is the tab's only task list — the
 /// "All Tasks" pill is gone (the pinned set made it redundant), together with
 /// the board's own "Everything else" band. Both were the whole task store rendered as
-/// rows, which is where a 3,175-row `All` chip and a 460ms scroll hitch came from.
+/// rows, which made the `All` chip very long and caused scroll hitches.
 /// Unpinned work is reachable through SEARCH: typing a query still appends the
 /// matching open tasks below the bands (`sections(excluding:)`) and the server hits
 /// below that (`GlobalSearchSection`), neither of which runs on an idle body pass.
@@ -277,7 +277,7 @@ struct TasksView: View {
                         .accessibilityIdentifier("tasks.calendar")
                     }
                 }
-                // The ONE way to make work (the user: one plus is enough): the draft page, where the
+                // The ONE way to make work, so no second add control competes: the draft page, where the
                 // project is picked and the text can be saved as a todo instead of starting
                 // a session. Every per-band, per-heading and top-of-list add row is gone.
                 // Shows on BOTH server modes: the replica relays the launch over the
@@ -479,12 +479,12 @@ struct TasksView: View {
                     .id(Self.topAnchorId)
                 }
                 // Header chrome is a TOOLBAR, not a settings group: the default
-                // insetGrouped gap belongs between bands (measured, dogfood R19).
+                // insetGrouped gap belongs between bands.
                 .listSectionSpacing(2)
 
                 // ROW 2: grouping, date filter and collapse-all as inline toggle chips —
                 // the desktop's own `tier-view-bar`, on the bar rather than one tap inside a
-                // menu (the user: not in a menu, on the bar itself).
+                // menu, so the current view state stays visible and one tap changes it.
                 Section {
                     BoardViewBar(
                         grouping: grouping,

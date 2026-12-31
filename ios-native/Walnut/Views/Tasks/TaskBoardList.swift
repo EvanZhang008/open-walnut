@@ -17,9 +17,9 @@ import SwiftUI
 ///
 /// # R29 "cards": each band is an inset-grouped section again
 ///
-/// This look has been round the loop three times and the third round is the one
-/// to read, because it reverses the second. Round 1 was cards and was rejected:
-/// its square-cornered boxes looked crude.
+/// This look has three rounds and the third is the one to read, because it
+/// reverses the second. Round 1 was cards with square-cornered boxes, which do
+/// not match the platform's rounded grouped lists.
 /// Round 2 (V1) concluded the CONTAINER was the problem and threw every box away
 /// for one edge-to-edge sheet of `systemBackground`. Round 3 takes the look of
 /// this app's OTHER task surface, the inset-grouped page every non-board
@@ -245,8 +245,8 @@ struct TaskBoardList: View {
     ///
     /// # R30 typography: the reference screen's heading, not a bespoke one
     ///
-    /// It used to be 11pt BOLD UPPERCASE with 0.6 kerning behind a 3x13 accent bar. The
-    /// user picked the app's own reference screen instead, and that screen's headings are
+    /// Not 11pt BOLD UPPERCASE with 0.6 kerning behind a 3x13 accent bar: board headings
+    /// match the app's own reference screen so sections look the same everywhere. Those are
     /// plain `Section("Active Sessions")` headers: SENTENCE CASE, grey, and the size the
     /// platform picks (measured off the reference: ink `secondaryLabel` at 123 grey on the
     /// 242 page, ~12pt cap height, label 20pt in from the card edge). So the heading now

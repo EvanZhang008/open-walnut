@@ -289,7 +289,7 @@ final class OrgThreadItemsTests: XCTestCase {
     }
 
     /// His own words in a Request read all of it he had not read by then; a question that waits for his choice too. A later reply
-    /// and another Request stay. A plain thanks, or an option he picked, reads the one reply (the user, 2026-12-28).
+    /// and another Request stay. A plain thanks, or a picked option, reads only the one reply, since neither speaks to the rest.
     func testHisWordsReadTheWholeRequest() throws {
         var t = try thread("answered", "decide", served: ["rp-000000000051": "read", "rp-000000000052": "read", "rp-000000000053": "decide", "rp-000000000054": "read", "rp-000000000055": "read"],
                            his("eeee01", "09:00", "Is the gate dry?", req: 1, reply("51", "A1", "09:10", "It is dry."), reply("52", "A2", "09:11", "The hinge is not."),
@@ -310,7 +310,7 @@ final class OrgThreadItemsTests: XCTestCase {
     }
 
     /// An option he pressed reads the replies of its Request that stood there, and nothing else: another question there waits on, as
-    /// do another Request and what came later. The card held as at his press shows them handled too (the user, 2026-12-29).
+    /// do another Request and what came later. The card held as at the press shows them handled too, so it agrees with the thread.
     func testHisPickReadsTheRepliesOfItsRequest() throws {
         let ask = { (id: String) in #","askId":"ask-\#(id)","ask":"\#(id)?","options":["Yes","No"]"# }
         var t = try thread("needs", "decide", served: ["rp-000000000061": "read", "rp-000000000062": "decide", "rp-000000000063": "decide", "rp-000000000064": "read"],

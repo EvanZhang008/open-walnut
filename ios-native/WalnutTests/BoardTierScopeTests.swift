@@ -290,8 +290,8 @@ final class BoardTierScopeTests: XCTestCase {
     // MARK: - D: the rail is ALWAYS the tier rail
 
     /// Under EVERY grouping, every date filter, every done fold and every scope, no chip
-    /// in the rail carries a `proj:` or `folder:` id. That is the user's complaint stated
-    /// as an invariant: the rail must not become a list of folders.
+    /// in the rail carries a `proj:` or `folder:` id. The invariant: the rail
+    /// must not become a list of folders, because grouping belongs to the list below it.
     func testNoChipInTheRailIsEverAProjectOrAFolder() {
         let folders = BoardFolderIndex.build([
             TaskFolder(groupId: "g_ship", label: "Ship", memberIds: ["f1"], project: "marina"),

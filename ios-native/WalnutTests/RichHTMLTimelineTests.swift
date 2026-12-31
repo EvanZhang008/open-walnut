@@ -189,9 +189,9 @@ final class RichHTMLTimelineTests: XCTestCase {
 
     // MARK: - Island preview while streaming
 
-    /// 2026-10-29, the user: an interactive block sat as an empty "Building
-    /// interactive block…" label for the whole stream. Its markup now draws as it
-    /// arrives, with its code taken out.
+    /// An interactive block's markup draws as it arrives, with its code taken
+    /// out, so the block is not an empty "Building interactive block…" label for
+    /// the whole stream.
     func testIslandPreviewBodyDropsEveryScriptAndHandler() {
         let partial = """
         <style>.q{color:#9a5b00}</style>

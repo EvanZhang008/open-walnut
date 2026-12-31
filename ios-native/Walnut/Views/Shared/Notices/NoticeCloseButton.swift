@@ -90,9 +90,9 @@ struct ClosableNotice<Content: View>: View {
     }
 }
 
-/// A card that waits on the person's answer, folded by its X to one line (2026-11-23, the user, of a
-/// question card over a session chat, asking for a way to collapse it). Folding never answers and
-/// never denies: the line says what still waits and a tap opens the card again where it was. The
+/// A card that waits on the person's answer, folded by its X to one line, so a question card over a
+/// session chat can be collapsed to read the chat under it. Folding never answers and never denies:
+/// the line says what still waits and a tap opens the card again where it was. The
 /// card stays alive while folded (only drawn at no height), so a half-made answer, its picks and a
 /// typed note, is still there when it opens. The web's `AskFoldLine` (components/actions/AskFold.tsx).
 struct AskFold<Card: View>: View {

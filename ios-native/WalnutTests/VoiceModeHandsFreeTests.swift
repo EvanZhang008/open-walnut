@@ -353,7 +353,7 @@ final class VoiceModeHandsFreeTests: XCTestCase {
         await waitUntil("sent") { r.sent == ["Turn on the lights"] }
     }
 
-    /// Only the person pauses it (the user, 2026-12-21): a quiet take gives way to the next one.
+    /// Silence never pauses hands-free mode, only the person does: a quiet take gives way to the next one.
     func testAQuietStretchListensOn() async {
         let r = rig()
         defer { r.voice.shutDown() }

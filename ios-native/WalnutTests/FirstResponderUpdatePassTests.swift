@@ -5,13 +5,11 @@ import UIKit
 
 /// A box that takes the keyboard does it after SwiftUI's update, never inside it.
 ///
-/// TestFlight 176 (2026-11-24): a transcript dictated into a thread's Follow up box on an org
-/// node's Threads page focused the box, its `updateUIView` called `becomeFirstResponder()`
-/// inside the update, and the main thread stayed in AttributeGraph until iOS killed the app
-/// (watchdog 0x8BADF00D, "Failed to terminate gracefully after 5.0s"; the phone's crash upload
-/// and the stall samples before it). `UIView.followFocus` (LetterReplyField.swift) moves the
-/// change to the next main-queue turn; `tests/web/ios-representable-focus-guard.test.ts` keeps
-/// every representable on it.
+/// A transcript dictated into a thread's Follow up box on an org node's Threads page focuses
+/// the box. If its `updateUIView` calls `becomeFirstResponder()` inside the update, the main
+/// thread can stay in AttributeGraph until iOS kills the app (watchdog 0x8BADF00D).
+/// `UIView.followFocus` (LetterReplyField.swift) moves the change to the next main-queue turn;
+/// `tests/web/ios-representable-focus-guard.test.ts` keeps every representable on it.
 @MainActor
 final class FirstResponderUpdatePassTests: XCTestCase {
     private typealias H = VerticalPageHarness
@@ -78,8 +76,8 @@ final class FirstResponderUpdatePassTests: XCTestCase {
 
     // MARK: - Asked before it stands in a window
 
-    /// A field built and asked for the keyboard in one update, put in the window a turn later: his
-    /// new question's box under the one he just sent from (2026-12-28, the box opened with no keyboard).
+    /// A field built and asked for the keyboard in one update, put in the window a turn later, as a
+    /// new question's box is when it opens under the one just sent. It must open with the keyboard.
     private func askedBeforeItsWindow(_ wanted: @escaping () -> Bool) -> (field: PictureTextView, enter: () -> Void) {
         let host = textViewInWindow().superview
         let field = PictureTextView(frame: CGRect(x: 0, y: 200, width: 300, height: 44))
@@ -118,10 +116,10 @@ final class FirstResponderUpdatePassTests: XCTestCase {
         enter()
         turn()
         turn()
-        XCTAssertFalse(field.isFirstResponder, "he put the keyboard away: scrolling back brings none")
+        XCTAssertFalse(field.isFirstResponder, "a dismissed keyboard stays away: scrolling back brings none")
     }
 
-    // MARK: - The report's case
+    // MARK: - A full Threads page
 
     /// `count` open threads, each with its Follow up box, as an org node's Threads page holds them.
     private func openThreads(_ count: Int) throws -> [OrgThread] {
@@ -171,10 +169,10 @@ final class FirstResponderUpdatePassTests: XCTestCase {
         ((v as? UITextView).map { [$0] } ?? []) + v.subviews.flatMap(textViews)
     }
 
-    /// The report's steps on the real Threads page: a 76-character transcript lands in a card's
-    /// Follow up box, and one turn later the box asks for the keyboard (what
-    /// `VoiceDictationBody.insert` does). The keyboard must arrive with no AttributeGraph cycle:
-    /// on build 176 this was where the app hung until the watchdog killed it.
+    /// On the full Threads page, a long mixed-script transcript lands in a card's Follow up box,
+    /// and one turn later the box asks for the keyboard (what `VoiceDictationBody.insert` does).
+    /// The keyboard must arrive with no AttributeGraph cycle, because a cycle here can hang the
+    /// app until the watchdog kills it.
     func testFocusingAFollowUpBoxAfterATranscriptOnAFullThreadsPageLeavesNoGraphCycle() throws {
         let stores = H.Stores()
         let store = OrgThreadsStore(taskId: "task-fixture-vp", threads: try openThreads(40), cache: nil,
@@ -188,7 +186,7 @@ final class FirstResponderUpdatePassTests: XCTestCase {
         let box = try XCTUnwrap(boxes.dropFirst(2).first)
         let field = try XCTUnwrap(box.delegate as? LetterReplyField.Coordinator)
 
-        let transcript = "Walnut crash \u{4E86}\u{FF1F}\u{4F60}\u{53EF}\u{4EE5}\u{770B}\u{4E00}\u{4E0B}\u{6211} send \u{7684}\u{90A3}\u{4E2A} crash report\u{3002}"
+        let transcript = "Garden plans \u{597D}\u{4E86}\u{FF1F}\u{8BF7}\u{770B}\u{4E00}\u{4E0B}\u{8FD9}\u{4EFD} seed \u{548C}\u{90A3}\u{4E2A} paper labels\u{3002}"
             + String(repeating: "\u{5947}", count: 40)
         field.parent.text = transcript
         turn()
@@ -207,9 +205,9 @@ final class FirstResponderUpdatePassTests: XCTestCase {
         // Judged without the clock (a CI simulator's timing proves nothing): the keyboard arrives,
         // and the update that asked for it leaves no AttributeGraph cycle behind.
         XCTAssertTrue(box.isFirstResponder, "the box takes the keyboard")
-        // The bug's own mark on the simulator: with the keyboard taken inside the update,
-        // AttributeGraph reports a cycle on every pass (61 lines on iOS 26.2 before the fix,
-        // none after). On the phone (iOS 27) the same walk hung the main thread for seconds.
+        // The failure's mark on the simulator: with the keyboard taken inside the update,
+        // AttributeGraph reports a cycle on every pass. On a phone the same walk can hang the
+        // main thread for seconds.
         XCTAssertEqual(cycles, 0, "taking the keyboard made AttributeGraph report cycles")
         XCTAssertEqual(box.text, transcript)
         box.resignFirstResponder()

@@ -3,8 +3,8 @@ import XCTest
 @testable import Walnut
 
 /// The main chat keeps every words send on disk until the server has it (`PendingFileSends`,
-/// as a file send's): 2026-11-25, with the Mac away a refused note lived only in memory, and an
-/// app that ended lost it, leaving nothing to retry.
+/// as a file send's): a refused note held only in memory is lost when the app ends, which
+/// leaves nothing to retry.
 @MainActor
 final class ChatWordsKeptTests: XCTestCase {
     private let conv = "words-kept-conv"
@@ -58,15 +58,15 @@ final class ChatWordsKeptTests: XCTestCase {
     func testARefusedWordsSendComesBackAfterTheAppEndsAndARetryClearsIt() async {
         let (chat, _, writes) = await store(conv)
         writes.script(.failure(APIError.server(status: 500, code: "internal", message: "Disk full.", serverHash: nil, serverContent: nil)))
-        _ = await chat.sendReportingOutcome("note for the CEO")
-        let failed = chat.messages.first { $0.failed == true && $0.text == "note for the CEO" }
+        _ = await chat.sendReportingOutcome("note for the bakery")
+        let failed = chat.messages.first { $0.failed == true && $0.text == "note for the bakery" }
         XCTAssertNotNil(failed)
-        XCTAssertEqual(PendingFileSends.entries(session: convKey).map(\.text), ["note for the CEO"])
+        XCTAssertEqual(PendingFileSends.entries(session: convKey).map(\.text), ["note for the bakery"])
         chat.closeStream()
 
         // The next run of the app: the chat shows it again, not sent, and sends nothing by itself.
         let (again, _, writes2) = await store(conv)
-        let back = again.messages.first { $0.text == "note for the CEO" }
+        let back = again.messages.first { $0.text == "note for the bakery" }
         XCTAssertEqual(back?.failed, true)
         XCTAssertEqual(back?.clientMessageId, failed?.clientMessageId)
         XCTAssertTrue(writes2.requests.isEmpty)
@@ -84,7 +84,7 @@ final class ChatWordsKeptTests: XCTestCase {
     }
 
     /// Every new chat of an agent shares one key: words still going from one new chat are drawn
-    /// in no other, so the next new chat's first send never carries them along (review 2026-11-25).
+    /// in no other, so the next new chat's first send never carries them along.
     func testWordsStillGoingFromANewChatShowInNoOtherNewChat() async {
         let (chat, _, writes) = await store(nil)
         let creating = CheckedContinuationGate()

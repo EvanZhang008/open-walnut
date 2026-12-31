@@ -1,7 +1,7 @@
 import XCTest
 @testable import Walnut
 
-/// Hands-free voice mode with no link (the user, 2026-12-28): what was said waits, voice mode listens on,
+/// Hands-free voice mode with no link: what was said waits, voice mode listens on,
 /// and the words go out by themselves, once, in order, when the link is back. Never what the person gave
 /// up. The real controller, take and engine in a room made of numbers; the phone's network is a stand-in.
 @MainActor

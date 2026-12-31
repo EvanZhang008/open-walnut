@@ -43,8 +43,9 @@ final class ReviewSurfaceTests: XCTestCase {
 
     // MARK: - Consent (guideline 5.1.2)
 
-    /// F3 (2026-10-07 gate): the user's own Walnut server, on a Mac or a cloud
-    /// machine they run, then the AI provider it uses; never "only your Mac".
+    /// The consent names every destination: a self-run Walnut server, on a Mac or
+    /// a cloud machine, then the AI provider it uses. "Only your Mac" would be
+    /// incomplete, so the copy never says it.
     static let consent = ConsentCopy.destination
 
     func testTheConsentNamesTheUsersOwnServerNotOnlyAMac() {

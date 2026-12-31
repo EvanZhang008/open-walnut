@@ -35,9 +35,9 @@ final class BoardViewBarTests: XCTestCase {
         }
     }
 
-    /// The two words the user named, verbatim, and they come from the ENUM rather than from
-    /// a second copy inside the bar — which is what keeps the chip, the band bar's filter
-    /// menu and VoiceOver saying one thing about one state.
+    /// The chip labels match the desktop's wording exactly, and they come from the ENUM rather
+    /// than from a second copy inside the bar, which is what keeps the chip, the band bar's
+    /// filter menu and VoiceOver saying one thing about one state.
     func testTheChipsReadTheDesktopsOwnWords() {
         XCTAssertEqual(BoardViewBarModel.grouping(.project).label, "By project")
         XCTAssertEqual(BoardViewBarModel.grouping(.tier).label, "Custom order")

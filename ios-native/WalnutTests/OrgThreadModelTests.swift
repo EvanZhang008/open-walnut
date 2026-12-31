@@ -2,7 +2,7 @@ import XCTest
 @testable import Walnut
 
 /// The phone's Threads rules (OrgThreadModel), the port of `src/core/org/thread-view.ts`
-/// (tests/core/org/thread-view.test.ts): which answers are news, which threads he sees, and the
+/// (tests/core/org/thread-view.test.ts): which answers are news, which threads the user sees, and the
 /// sections the page draws. Plus the wire shape of `GET /api/v1/tasks/:id/threads`.
 final class OrgThreadModelTests: XCTestCase {
     private static let now = WalnutTask.parseISO("2026-11-04T12:00:00Z")!
@@ -64,8 +64,8 @@ final class OrgThreadModelTests: XCTestCase {
         XCTAssertEqual(OrgThreadModel.afterHisFollowUp(closed), closed)
     }
 
-    /// His choice reads the decision alone (server 2026-12-25): an answer beside it he has not read keeps the
-    /// card in his view and in the count, so the number never drops and comes back.
+    /// A choice marks the decision alone as read, as on the server: an unread answer beside it keeps the
+    /// card in view and in the count, so the number never drops and comes back.
     func testHisChoiceLeavesACardWithAnotherAnswerToReadInHisViewAndCounted() throws {
         var th = try t("d", state: "needs", messages: answeredOnce)
         th.shown = true
@@ -452,15 +452,15 @@ final class OrgThreadModelTests: XCTestCase {
         XCTAssertEqual(OrgThreadModel.openCards(.read, in: s, now: Self.now).map(\.id),
                        open.map(\.id).filter { !["th-000042", "th-000044"].contains($0) })
         for g in folded { XCTAssertTrue(OrgThreadModel.openCards(g, in: s, now: Self.now).isEmpty, "\(g): folded, no open card") }
-        // With the finished kind's own group: one group for him, newest first, a decision and a read
-        // side by side (2026-12-23, the user); a card keeps its place when it goes from one to the other.
+        // With the finished kind's own group: one group for the user, newest first, a decision and a read
+        // side by side, so a card keeps its place when it goes from one to the other.
         let one = OrgThreadModel.sections(list, now: Self.now, doneKinds: .init(counts: true, group: true))
         XCTAssertEqual(OrgThreadModel.openCards(.needs, in: one, now: Self.now).map(\.id), ["th-000041", "th-000042", "th-000043", "th-000044"])
         for g in OrgThreadModel.Group.allCases where g != .needs { XCTAssertTrue(OrgThreadModel.openCards(g, in: one, now: Self.now).isEmpty, "\(g)") }
     }
 
     /// Every shape of thread is in exactly one group, and its card reads that group's word where the
-    /// group is its whole state (a result, a close, one held since his Acknowledge).
+    /// group is its whole state (a result, a close, one held since the user's Acknowledge).
     func testEveryThreadShapeIsInOneGroup() throws {
         let closedNow = #","closed":{"how":"acked","at":"2026-11-04T11:00:00Z","by":"human"}"#
         let closedOld = #","closed":{"how":"dropped","at":"2026-11-02T11:00:00Z","by":"human"}"#
@@ -556,7 +556,7 @@ final class OrgThreadModelTests: XCTestCase {
         XCTAssertGreaterThan(reply.threads.count, 0)
     }
 
-    /// 2026-12-25: his phone read one busy list about 530 times in 12 minutes, 250 MB, most of it as it was.
+    /// A busy list is read often and is mostly unchanged, so a read names the digest it holds and skips the full body.
     @MainActor func testAListReadNamesWhatItHoldsAndTakesUnchangedForIt() async throws {
         let whole = #"{"digest":"12.ab","threads":[{"id":"th-1","title":"T","state":"answered","messages":[],"createdAt":"2026-12-25T09:00:00Z","updatedAt":"2026-12-25T09:00:00Z"}],"closed_count":2}"#
         var asked: [String] = []
@@ -604,7 +604,7 @@ final class OrgThreadModelTests: XCTestCase {
         XCTAssertEqual(other.threads.map(\.title), ["A10"])
     }
 
-    /// 2026-12-25: 382 of his phone's 617 thread reads in 12 minutes were one card read whole again after each list read.
+    /// A list read carries clipped words; they must not replace words already read whole, or each list read costs another card read.
     @MainActor func testWordsReadWholeOnceStayWholeOverEveryLaterListRead() async throws {
         let long = String(repeating: "word ", count: 90)
         func t(_ answer: OrgThreadMessage.Answer, state: String = "answered") -> OrgThread {

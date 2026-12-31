@@ -1,15 +1,14 @@
 import XCTest
 @testable import Walnut
 
-/// What the page shows of a turn stays until a transcript read holds it (2026-12-08, the
-/// owner's phone: the AI's reply showed for a second and then went away, and the message
-/// he had sent still read Queued).
+/// What the page shows of a turn stays until a transcript read holds it. Otherwise a
+/// finished reply disappears and a sent message keeps reading Queued.
 ///
-/// The computer that builds the session's page was asleep, so the replica answered the
-/// turn-end read from its synced copy, saved before the turn. The page took any read with
-/// rows in it as the turn's own and retired what the stream had drawn: the reply went
-/// away, and the sent message, which that copy does not name, kept its Queued. Only a
-/// zero-row read was known to carry nothing.
+/// When the computer that builds the session's page is asleep, the replica answers the
+/// turn-end read from its synced copy, which can be saved before the turn. A read with
+/// rows in it is therefore not proof that it holds the turn: retiring what the stream
+/// drew on such a read removes the reply, and the sent message, which that copy does not
+/// name, keeps its Queued. A zero-row read is not the only one that can carry nothing new.
 ///
 /// The class: a read the leader did not build may be older than the page. It retires a
 /// thing the stream drew only when its new rows hold that thing's words

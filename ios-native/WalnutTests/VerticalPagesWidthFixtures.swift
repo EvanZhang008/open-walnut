@@ -2,15 +2,15 @@ import Foundation
 @testable import Walnut
 
 /// The data `VerticalPagesWidthTests` lays each page out with: every row, card and body holds
-/// `WideText`'s shapes of the user's longest real texts.
+/// `WideText`'s long invented texts, so a page that grows wider than the screen fails the test.
 enum VerticalPagesWidthFixtures {
     static let vpTaskId = "task-fixture-vp"
     static let name = "Growth VP"
 
     // MARK: - Org Threads
 
-    /// The 2026-11-15 report's shape, kept from the first Threads width test: a wide table, a
-    /// 160-character run, a long URL and a code line.
+    /// A reply with every kind of content that can push a page wider than the screen: a wide table,
+    /// a 160-character run, a long URL and a code line.
     private static let legacyURL = "https://example.com/a/very/long/address/without/any/spaces/" + String(repeating: "segment-", count: 12) + "end"
     private static var legacyReply: String {
         """
@@ -21,7 +21,7 @@ enum VerticalPagesWidthFixtures {
         - \(String(repeating: "x", count: 160))
 
         ```
-        walnut tools call task_send '{"in_reply_to":"rq-7a39ea3b2791","title":"\(String(repeating: "long ", count: 30))"}'
+        walnut tools call task_send '{"in_reply_to":"rq-000000000001","title":"\(String(repeating: "long ", count: 30))"}'
         ```
 
         | Video | Path | Note |

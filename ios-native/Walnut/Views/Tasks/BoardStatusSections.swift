@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - The board's status sections, as pure values
 //
-// Since 2026-10-29 the hidden work is not behind filter switches ("Show done", "Show waiting")
+// The hidden work is not behind filter switches ("Show done", "Show waiting")
 // but in sections, collapsed by default, that open on a tap. The web's home
 // task panel and this board draw the same headings (`web/src/components/tasks/
 // status-sections.ts` is the web's half of this file):
@@ -10,12 +10,12 @@ import Foundation
 //   Watching           open    tasks the user watches in the current tier, whatever their state
 //                              (open first, then the user's choice; so are Needs you, Working)
 //   Needs you          open    open tasks whose one user status says the user is needed, To read
-//                              ones included (nothing asked, a result or an answer to read:
-//                              2026-11-03, the user wants no separate To read), each row's third
-//                              line saying what it needs (`TeamStatusModel.needLine`)
+//                              ones included (nothing asked, a result or an answer to read: both
+//                              need the user, so To read has no section of its own), each row's
+//                              third line saying what it needs (`TeamStatusModel.needLine`)
 //   Working            open    everything else that is open: the board's own bands
 //   Waiting / snoozed  folded  phase WAITING, or a start date still to come under "Now"
-//   Background         folded  open tasks the user put out of the way (`backgroundAt`, 2026-11-11:
+//   Background         folded  open tasks the user put out of the way (`backgroundAt`:
 //                              long-running work such as a review or a cron job), whatever their
 //                              state; the ones asking the user first, and a red dot on the heading
 //                              while one does (Needs you only, never To read)

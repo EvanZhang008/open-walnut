@@ -45,7 +45,7 @@ final class HealthSyncEngineTests: XCTestCase {
         XCTAssertEqual(uuids(bodies[1]), ["old1", "old2", "recent1", "recent2"], "then the whole history")
         XCTAssertEqual(bodies[0]["tz"] as? String, "America/New_York")
         XCTAssertEqual(bodies[0]["storeId"] as? String, "hs-1")
-        XCTAssertEqual((bodies[0]["device"] as? [String: Any])?["model"] as? String, "iPhone17,1")
+        XCTAssertEqual((bodies[0]["device"] as? [String: Any])?["model"] as? String, "iPhone0,0")
         XCTAssertNotNil(state.read().anchors["sleep"])
         XCTAssertTrue(state.read().completed.contains("sleep"))
 
@@ -85,9 +85,9 @@ final class HealthSyncEngineTests: XCTestCase {
         XCTAssertFalse(transport.bodies(for: "steps").isEmpty, "the bucket type is recomputed too")
     }
 
-    /// 2026-10-04, the real phone: after access was turned on, a step recorded
-    /// that day went out, so the Mac held steps, and every older day stayed on the
-    /// phone. The anchor never moved while access was off, so all of it goes.
+    /// Once access is on, a new sample can reach the Mac before the history does.
+    /// The Mac holding a type must not keep its older days on the phone: the
+    /// anchor never moves while access is off, so the whole history goes out.
     func testHistoryGoesOutEvenOnceTheMacHoldsTheTypesNewestSamples() async {
         source.add("sleep", start: now.addingTimeInterval(-90 * 86_400), uuid: "old1")
         source.add("steps", start: now.addingTimeInterval(-90 * 86_400))

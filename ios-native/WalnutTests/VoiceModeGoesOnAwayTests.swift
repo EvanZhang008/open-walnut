@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 @testable import Walnut
 
-/// Hands-free voice mode with Walnut left or the phone locked (the user, 2026-12-28): while its card shows,
+/// Hands-free voice mode with Walnut in the background or the phone locked: while its card shows,
 /// it listens, sends and reads on, and only the person turns it off. The real engine, speaker, take and
 /// controller, in a room made of numbers (`SilentRoom`): no audio hardware is touched.
 ///

@@ -2,10 +2,10 @@ import SwiftUI
 import XCTest
 @testable import Walnut
 
-/// The developer switch `ui.show_hidden_lines` (2026-11-25, the user: a developer setting that
-/// shows what Walnut hides, on by default for him, folded when shown): a reply's `hidden` lines
-/// draw as one closed "Hidden by Walnut" row under it only while the switch is on, open on a tap,
-/// and Settings › Advanced writes the switch back to the server.
+/// The developer switch `ui.show_hidden_lines` shows what Walnut hides, folded so that it does not
+/// crowd the reply: a reply's `hidden` lines draw as one closed "Hidden by Walnut" row under it
+/// only while the switch is on, open on a tap, and Settings › Advanced writes the switch back to
+/// the server.
 @MainActor
 final class HiddenLinesFoldTests: XCTestCase {
     private let builder = TimelineRowBuilder()

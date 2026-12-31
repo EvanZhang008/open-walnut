@@ -1,30 +1,30 @@
 import Foundation
 
-/// The shapes of long real texts, neutralized, for every page that should only scroll up and
-/// down (on 2026-11-20 such pages could also be dragged sideways).
+/// Long text shapes for every page that should only scroll up and down: text wider than the
+/// screen must not let such a page be dragged sideways.
 /// One place for both test targets: `VerticalPagesWidthTests` lays the real
 /// pages out with them, `VerticalPagesSidewaysDragUITests` serves them from its fixture server
 /// (this file is in both targets' sources, `project.yml`).
 ///
-/// What made his pages wide is text with nowhere to break: an absolute path glued to a full-width
+/// Text with nowhere to break can make a page too wide: an absolute path glued to a full-width
 /// semicolon and Chinese, commit URLs joined by an ideographic comma, a task chip inside a Chinese
 /// sentence, a table cell holding a path, a code line, a long unbroken path. The Chinese is test
-/// data in `\u{...}` escapes; nobody's name is in it.
+/// data in `\u{...}` escapes.
 enum WideText {
     static let taskId = "ab0065cd-1111-5111-a111-000000000065"
     static let path = "/Users/someone/.local/state/open-walnut/tasks/\(taskId)/videos/top-thread.mp4"
 
-    /// "the video is here", "commit log", "already handed to", "handle it, tell me once fixed",
+    /// "the video is here", "commit log", "already handed to", "water, then tidy the seed list",
     /// "the home page's thread video", "all three are live".
     static let cjkVideoHere = "\u{89C6}\u{9891}\u{5728}\u{8FD9}\u{91CC}"
     static let cjkCommits = "\u{63D0}\u{4EA4}\u{8BB0}\u{5F55}"
     static let cjkHandedTo = "\u{5DF2}\u{7ECF}\u{4EA4}\u{7ED9}"
-    static let cjkTellMe = "\u{5904}\u{7406}\u{FF0C}\u{4FEE}\u{597D}\u{4EE5}\u{540E}\u{544A}\u{8BC9}\u{6211}"
+    static let cjkTellMe = "\u{6D47}\u{6C34}\u{FF0C}\u{518D}\u{6574}\u{7406}\u{79CD}\u{5B50}\u{6E05}\u{5355}"
     static let cjkThreadVideo = "\u{9996}\u{9875}\u{7684}\u{7EBF}\u{7A0B}\u{89C6}\u{9891}"
     static let cjkAllLive = "\u{8FD9}\u{4E09}\u{4E2A}\u{90FD}\u{5DF2}\u{4E0A}\u{7EBF}"
-    /// A page that scrolls vertically must not also scroll horizontally.
-    static let cjkComplaint = "\u{6211}\u{5DF2}\u{7ECF}\u{8BF4}\u{4E86}\u{597D}\u{591A}\u{6B21}\u{FF0C}"
-        + "\u{8FD9}\u{79CD}\u{4E0A}\u{4E0B}\u{6ED1}\u{52A8}\u{7684}\u{9875}\u{9762}\u{4E0D}\u{5E94}\u{8BE5}\u{5DE6}\u{53F3}\u{6ED1}\u{52A8}"
+    /// A long Chinese sentence with no spaces, about a seed list and library shelf labels.
+    static let cjkComplaint = "\u{82B1}\u{56ED}\u{91CC}\u{7684}\u{79CD}\u{5B50}\u{6E05}\u{5355}\u{FF0C}"
+        + "\u{56FE}\u{4E66}\u{9986}\u{7684}\u{4E66}\u{67B6}\u{6807}\u{7B7E}\u{548C}\u{8FD8}\u{4E66}\u{7BB1}\u{90FD}\u{5728}\u{95E8}\u{53E3}"
 
     /// A path followed directly by a full-width semicolon (U+FF1B) and Chinese: no break between them.
     static let pathThenCJK = path + "\u{FF1B}" + cjkThreadVideo + cjkAllLive + "\u{3002}"
@@ -42,13 +42,13 @@ enum WideText {
         + String(repeating: "deep-folder-name/", count: 9)).prefix(179)) + ".png"
 
     /// A 300-character code line.
-    static let codeLine: String = String(("walnut tools call task_send '{\"in_reply_to\":\"rq-7a39ea3b2791\",\"task\":\"\(taskId)\",\"title\":\""
+    static let codeLine: String = String(("walnut tools call task_send '{\"in_reply_to\":\"rq-000000000001\",\"task\":\"\(taskId)\",\"title\":\""
         + String(repeating: "long-title-", count: 40)).prefix(298)) + "'}"
 
     static let threadTitle = "Top thread video and the Inbox letter reader: both pages now stay put when dragged sideways, shipped "
         + path + "\u{FF1B}" + cjkAllLive
 
-    static let followUp = "the pages still move left and right bro, " + cjkComplaint + " " + pathThenCJK + " " + commitURLs
+    static let followUp = "the seed list is on the shelf by a door, " + cjkComplaint + " " + pathThenCJK + " " + commitURLs
         + " " + unbrokenPath
 
     /// A markdown body holding every shape: a bold run starting a paragraph, the path and the
