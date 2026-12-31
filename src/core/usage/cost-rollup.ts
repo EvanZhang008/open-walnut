@@ -65,6 +65,8 @@ export interface DayBucket {
 // 250 rows is under 1 ms typical and ~25 ms at p99 on a cold file at load 70
 // (1,000 rows: p99 99 ms; 5,000 held the loop for 0.9 s).
 const BATCH = 250;
+/** Sums written or removed a statement: 2,000 with their three indexes hold the loop 24 ms on average, over the 25 ms a call may take in 1 of 3. */
+const WRITE_BATCH = 150;
 
 /** Set once the copies of one response stored under several names of one machine were removed. */
 const DEDUPED_KEY = 'responses_deduped';
@@ -507,13 +509,13 @@ export class CostRollup {
   }
 
   private async deleteClaudeRows(after: string): Promise<void> {
-    const drop = this.db.prepare("DELETE FROM usage_rollup WHERE rowid IN (SELECT rowid FROM usage_rollup WHERE engine='claude' AND date > ? LIMIT 2000)");
+    const drop = this.db.prepare(`DELETE FROM usage_rollup WHERE rowid IN (SELECT rowid FROM usage_rollup WHERE engine='claude' AND date > ? LIMIT ${WRITE_BATCH})`);
     while (drop.run(after).changes > 0) await setImmediate();
   }
 
   private async writeRows(rows: RollupRow[]): Promise<void> {
-    for (let i = 0; i < rows.length; i += 500) {
-      this.db.transaction(() => this.insertAll(rows.slice(i, i + 500)))();
+    for (let i = 0; i < rows.length; i += WRITE_BATCH) {
+      this.db.transaction(() => this.insertAll(rows.slice(i, i + WRITE_BATCH)))();
       await setImmediate();
     }
   }
