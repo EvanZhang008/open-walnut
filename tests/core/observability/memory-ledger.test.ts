@@ -712,13 +712,15 @@ describe('the caches that grow with the user\'s data are on the ledger', () => {
     // 1927 on 2026-12-24: the parts of a fork's sources read at the fork point (fork-prefix.ts, 16 MB:
     // at most 8 parts of 1M characters) joined it. They replaced asking the source's host for the same
     // part at every turn's end of a fork whose source is too long to read whole.
+    // 2055 on 2026-12-31: the kept JSON files (json-kept.ts, 128 MB) joined it: held all along by a running
+    // server, no cap raised, they load here since config-manager.ts takes its deepFreeze from that file.
     const { OP_CALLS_BUDGET_BYTES } = await import('../../../src/ops/op-calls.js');
     const { BUDGETS: DAEMON_BUDGETS } = await import('../../../src/providers/in-process-daemon-memory.js');
     const late = new Map<string, number>([['op-calls.calls', OP_CALLS_BUDGET_BYTES], ...Object.entries(DAEMON_BUDGETS)]);
     const held = readMemoryHolders().filter((r) => !r.name.startsWith('test.'));
     const total = held.filter((r) => !late.has(r.name)).reduce((n, r) => n + r.budgetBytes, 0)
       + [...late.values()].reduce((n, b) => n + b, 0);
-    expect(total / 1048576).toBeLessThanOrEqual(1927);
+    expect(total / 1048576).toBeLessThanOrEqual(2055);
   });
 });
 
