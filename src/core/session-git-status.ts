@@ -24,9 +24,9 @@
  *     the rows and the open Changed tab in place.
  * The route never waits on git: it answers from the cache (null for a session
  * never read) and every newer reading reaches the page as `session:git-status`.
- * On a loaded host one `git status` of a large checkout takes seconds
- * (2026-11-25: 4 to 9 s in a 28k-file monorepo with 2.6k submodules at load
- * 110), so a request that waited for it only held a browser connection.
+ * On a loaded host one `git status` of a large checkout with many submodules
+ * can take several seconds, so a request that waited for it would only hold a
+ * browser connection.
  *
  * Reads are per folder and bounded: one read per folder at a time (every
  * session in it joins the running one, however long it takes), a finished one

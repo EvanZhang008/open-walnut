@@ -2,25 +2,21 @@
  * A recording that holds every 10 ms of sound twice (or three times), found
  * and undone.
  *
- * 2026-11-20, the user in the Mac app, with a Bluetooth headset: the live text
- * stayed empty for long stretches and the final text took 16.6 s. The Mac app's
- * MediaRecorder had written each 10 ms of the headset's 24 kHz audio twice in a
- * row: a 152 s dictation came back as 304 s of WebM. The engine then heard
- * speech at half its tempo (the drafts it was given came back empty, the whole
- * clip took twice as long and read the context back), and the recording's bytes
- * grew twice as fast. 17 of the 20 headset recordings with speech in the user's
- * voice history have it; none at 48 kHz do. It comes and goes between
- * recordings on the same headset, so it is found from the sound itself, never
- * from the header or the device.
+ * With a Bluetooth headset, the Mac app's MediaRecorder can write each 10 ms of
+ * 24 kHz audio twice in a row, so the WebM lasts twice as long as the speech.
+ * The engine then hears speech at half its tempo: live drafts come back empty,
+ * the final text takes twice as long and can read the context back, and the
+ * recording's bytes grow twice as fast. Audio at 48 kHz is not known to be
+ * affected. The repeat can come and go between recordings on the same device,
+ * so it is found from the sound itself, never from the header or the device.
  *
  * Finding it: in a repeated stream, a 10 ms block and the block after it are
  * nearly the same waveform (correlation about 0.95), while the block after
  * that, the start of the next pair, is not. Ordinary speech gives 0.1 to 0.2 for
  * both, and a steady tone gives a high value for both, so the gap between the
- * two is what tells a repeat from a held note. In the user's recordings a take
- * that repeats does so from its first sound to its last at one phase (checked
- * per 5 s over 20 headset takes, up to 304 s); one that repeats only in part
- * is left as it is.
+ * two is what tells a repeat from a held note. A stream that repeats is expected
+ * to do so from its first sound to its last at one phase; one that repeats only
+ * in part is left as it is.
  */
 
 export interface BlockRepeat {
@@ -118,8 +114,8 @@ function score(s: ArrayLike<number>, starts: number[], phase: number, block: num
 /**
  * Whether every stretch of the clip that holds sound repeats at the same
  * phase. A stream that repeats only in part, or slips its alignment, is left
- * alone: dropping every other block of sound that never repeated would cut the
- * user's words in half.
+ * alone: dropping every other block of sound that never repeated would cut
+ * spoken words in half.
  */
 function holdsThroughout(s: ArrayLike<number>, r: BlockRepeat): boolean {
   const group = r.block * r.factor;

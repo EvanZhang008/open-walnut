@@ -1,8 +1,8 @@
 /**
  * What the safeguard switch says to the USER: its timeline line, the error it hands back. These follow
- * the user's letter language like every sentence Walnut writes for him (walnut-letters/languages.ts;
- * 2026-12-02 org review: the user read an English refusal on his Chinese chat and nothing in Chinese
- * said what Walnut did about it). What it tells the session and the lead stays English (agents read it).
+ * the user's letter language like every sentence Walnut writes for the user (walnut-letters/languages.ts),
+ * because a model's refusal can come in another language and does not say what Walnut did about it.
+ * What it tells the session and the lead stays English (agents read it).
  *
  * A model's name, a flag ([cyber]) and an error a host returned are kept as they came.
  */

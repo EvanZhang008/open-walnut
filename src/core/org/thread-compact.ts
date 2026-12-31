@@ -1,7 +1,7 @@
 /**
- * Compact (experiment `threads_compact`): several replies of the node he has not read, on one thread,
- * drawn as ONE combined reply. The agent said one thing at 03:05, corrected it at 03:20 and fixed it at
- * 07:40: three boxes to read to learn one thing. The combined reply says where it stands now first,
+ * Compact (experiment `threads_compact`): several replies of the node the user has not read, on one thread,
+ * drawn as ONE combined reply. When an agent states a result, corrects it and then
+ * fixes it, that is three boxes to read to learn one thing. The combined reply says where it stands now first,
  * then what changed on the way; under it a fold shows each original reply whole with its time, and
  * one key acknowledges them all.
  *
@@ -10,17 +10,17 @@
  * path, so no node-only import):
  *
  *  1. Combining is not seeing. A compact marks nothing read: the combined reply is unread, and only
- *     his own Acknowledge reads its parts (the page's `ack_answers` of exactly those parts).
- *  2. Only replies he has not read go in (compactParts). One he read stays where it is.
+ *     the user's own Acknowledge reads its parts (the page's `ack_answers` of exactly those parts).
+ *  2. Only replies the user has not read go in (compactParts). One already read stays where it is.
  *  3. The originals are never deleted or rewritten. Undo takes the record off and the card is as before.
  *  4. Only the parts the record names (liveParts): a reply that comes later is a new unread reply of
  *     its own, outside the combined one. And only while the words still say what stands: the record
  *     is drawn while its NEWEST part is still an unread reply with the words it was written from, and
- *     two or more of its parts are (compactDrawnOf). He read the newest elsewhere, or the node wrote
+ *     two or more of its parts are (compactDrawnOf). If the newest was read elsewhere, or the node wrote
  *     it anew: the card is drawn exactly as without a record. Reading an older part only shrinks it.
- *  5. A decision is never folded: the reply that asks his decision (the card's decision box) is never
+ *  5. A decision is never folded: the reply that asks for a decision (the card's decision box) is never
  *     a part, and a card that holds its task's own ask is left as it is.
- *  6. Only when he or the node asks, from COMPACT_ASKED_MIN unread replies on one thread
+ *  6. Only when the user or the node asks, from COMPACT_ASKED_MIN unread replies on one thread
  *     (compactRefusal): Walnut never combines by itself (it did until 2026-12-26; each message is
  *     his to read on its own). A record that holds counts as one reply he sees.
  *  7. The words are the agent's own, taken as written: what its replies come to is its to say, and the

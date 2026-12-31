@@ -11,8 +11,7 @@
  * on the machine, and that is parked or handed back (a running task hears nothing extra), and whose
  * wait is on this cause: for the disk, a session of it had a write refused with the 507 in this
  * episode (disk-refused.ts), never what its report says. "The machine" is any machine: a host down, a reader
- * to reconnect (2026-12-12 and 12-15: a WeChat task waiting on its reader was woken by the disk's
- * recovery twice). One
+ * to reconnect. A task that waits on one of those must not be woken by the disk's recovery. One
  * message each, through the normal queue, a few seconds apart; the source is not an interruption
  * (task-wait-resume.ts), so the wait ends with it as it ends with a trigger's fire.
  */

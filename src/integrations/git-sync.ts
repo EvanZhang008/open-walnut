@@ -4114,14 +4114,14 @@ export async function commitIfDirty(): Promise<boolean> {
 
   const lines = status.split('\n').filter((l) => l.trim());
 
-  // Mass-revert circuit breaker: this exact function committed the 2026-08-03
-  // incident — `add -A` on a worktree frozen 8h behind upstream snapshotted a
-  // 2200-file revert of the user's reorg. Refuse suspicious mass snapshots.
+  // Mass-revert circuit breaker: `add -A` on a worktree that is frozen far
+  // behind upstream snapshots a mass revert of every upstream change it has
+  // not checked out. Refuse suspicious mass snapshots.
   const safety = await assessCommitSafety(lines);
   if (!safety.ok) return false;
 
-  // Conflict-marker guard: this is THE path that committed marker text as the
-  // live content of ui-prefs.json + a conversation file on 2026-08-22. Runs on
+  // Conflict-marker guard: without it, this path can commit marker text as the
+  // live content of a JSON file (ui-prefs.json, a conversation file). Runs on
   // the status snapshot above (no extra git call), before anything is staged.
   await healConflictMarkeredJsonFromStatus(lines, 'commitIfDirty');
 

@@ -7,13 +7,11 @@
  *                  deliverable line came from somewhere else: a goal that drifted shows here
  *   latest         its newest report, with when: what it is doing or what came of it
  *
- * Why (2026-11-16, a VP's own review): a lead handed a new incident's fix to an open task whose
- * deliverable was a different code review, because both edited the same file; the target's
- * deliverable was never in front of it. A check that matched ticket and review numbers in the
- * message was tried and removed (2026-11-17, the user: too specific to one way of numbering work,
- * and it refused normal follow-ups): the judgment stays the sender's, and these lines make it
- * cheap. task_get, search, task_list's by_meaning rows, task_create's related tasks and
- * task_send's answer all show them.
+ * Why: two tasks can edit the same file and still have different deliverables, so a sender that
+ * does not see the target's deliverable can hand it unrelated work. Matching reference numbers in
+ * the message is not used as a check: it depends on one way of numbering work and refuses normal
+ * follow-ups. The judgment stays the sender's, and these lines make it cheap. task_get, search,
+ * task_list's by_meaning rows, task_create's related tasks and task_send's answer all show them.
  */
 import { parseNoteSections } from './note-sections.js';
 import { withoutCredentials } from './credential-text.js';

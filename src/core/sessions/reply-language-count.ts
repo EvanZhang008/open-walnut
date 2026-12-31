@@ -2,20 +2,20 @@
  * The turn-end reply-language rewrite's word count, in TypeScript: the same rules as the Stop hook's
  * awk (providers/stop-unanswered-hook.ts REPLY_LANG_AWK), for a Stop call that brings no counts.
  *
- * Why (2026-12-01): a CLI process keeps the hook it was started with (its hook files are named by
- * their content and never rewritten, cli-argv-files-core.ts), so a session started before the counts
- * existed calls the Stop check without them, and its all-English replies went through: three of one
- * task's replies on 11-30, hours after the rewrite went live. The server then reads the turn's reply
- * from the transcript and counts it here. tests/core/sessions/reply-language-stop.test.ts runs both
- * counters on one table, so they never drift apart.
+ * Why: a CLI process keeps the hook it was started with (its hook files are named by their content
+ * and never rewritten, cli-argv-files-core.ts), so a session started before the counts existed calls
+ * the Stop check without them, and its all-English replies would go through. The server then reads
+ * the turn's reply from the transcript and counts it here.
+ * tests/core/sessions/reply-language-stop.test.ts runs both counters on one table, so they never
+ * drift apart.
  */
 import { GATE_MIN_SHARE, type Script } from '../../lib/reply-language.js'
 import { cardLinesOf } from '../../lib/card-tag.js'
 import { outsideFence } from '../org/message-about.js'
 
 /**
- * Fewer words than this pass: a short line, a command, a name. 15 until 2026-12-02, when an English
- * reply of 8 words ("I've sent the lead the results for both gaps.") reached the user.
+ * Fewer words than this pass: a short line, a command, a name. Kept low, because one short sentence
+ * ("The seed list is ready and the beds are watered.") is already a reply in the wrong language.
  */
 export const STOP_MIN_WORDS = 8
 
@@ -23,9 +23,9 @@ export interface ReplyCounts { han: number; latin: number }
 
 /**
  * Whether a reply with these counts reads in another language than `script`: words enough, and under
- * the send gate's share in his script (lib/reply-language.ts GATE_MIN_SHARE, measured on his own
- * messages). 2026-12-01: an English reply of 276 words passed with 13 Chinese characters, a task's
- * title quoted in a tag, while the check held only a reply with none.
+ * the send gate's share in the user's script (lib/reply-language.ts GATE_MIN_SHARE). A share, not
+ * "none at all": a long English reply that quotes a Chinese title has a few Chinese characters and
+ * still reads as English.
  */
 export function replyMissesScript(c: ReplyCounts, script: Script | null): boolean {
   const words = c.han + c.latin

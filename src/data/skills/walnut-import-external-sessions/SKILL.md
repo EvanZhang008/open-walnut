@@ -139,7 +139,7 @@ section before writing so other hosts' rules survive.
 {
   "external_session_import": {
     "auto_complete_after_days": 7,
-    "excluded_cwds": { "__local__": ["/tmp/walnut-probes"], "buildbox": ["/home/dev/probes"] }
+    "excluded_cwds": { "__local__": ["/tmp/walnut-probes"], "box-one": ["/home/alice/probes"] }
   }
 }
 ```

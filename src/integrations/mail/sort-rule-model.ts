@@ -1,10 +1,10 @@
 /**
- * The one model call of inbox sorting (spec 6.5): turn the person's note ("these go to a group
- * alias, I only care when they are addressed to me") into a rule condition.
+ * The one model call of inbox sorting (spec 6.5): turn a free text note about one mail (which mail
+ * the rule covers, for example by sender, subject or recipient) into a rule condition.
  *
  * `RuleModel` is an injectable seam. The production one wraps `walnut.model.fastText`, the HOST's
  * call: the host always uses the user's configured main provider (it never names another provider,
- * never a third-party endpoint), so work mail only ever goes where the user already sends everything.
+ * never a third-party endpoint), so mail features only go to the provider the user already chose.
  * This plugin imports nothing from the model layer or the config.
  *
  * The model sees the note, the target group, the group names and this ONE mail's features: sender

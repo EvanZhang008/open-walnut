@@ -4,10 +4,9 @@
  * `sessionTarget: 'main'` (the "Home Chat" executor, and a job's `announce`)
  * used to run a turn on the Personal AI's general chat lane: one taskless
  * session bound to that chat's conversation id. The org's Main is a task now
- * (org_role 'main'), and that lane session stayed behind with no task.
- * 2026-10-27: "Main daily reflection", which Main had made for itself, ran in
- * the old lane session ab0049cd (no task, no longer Main) as well as in Main;
- * two earlier one-off routines had run only there.
+ * (org_role 'main'), and that lane session can stay behind with no task. A
+ * routine sent to the lane would run in a session that is no longer Main,
+ * either in addition to Main or instead of it.
  *
  * The target is resolved at every run, never remembered: the Main task the org
  * has now (made on first use, the same as the Org page does), delivered the way

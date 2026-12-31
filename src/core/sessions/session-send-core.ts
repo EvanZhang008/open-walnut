@@ -238,8 +238,8 @@ async function personStoppedAt(sid: string): Promise<{ personStoppedAt?: string 
 /**
  * The ask of the user that the target holds open, when the sender stands above it (a lead, VP or
  * Main) and sent without answers_ask: if the message answers it, only answers_ask takes it off the
- * user's list (2026-11-04: Main decided a launch date in a plain message, nothing recorded it, and
- * the task asked the user again the next day).
+ * user's list. An answer sent as a plain message is not recorded, so the task would ask the user the
+ * same thing again.
  */
 async function openAskBelow(callerSid: string | undefined, targetTaskId: string | undefined): Promise<{ ask: string; userSaid?: UserSaid } | null> {
   if (!targetTaskId) return null;

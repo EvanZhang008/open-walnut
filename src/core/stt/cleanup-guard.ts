@@ -2,11 +2,11 @@
  * Guardrails for the dictation cleanup (polish) pass.
  *
  * The cleanup model's contract is "remove fillers and stutters, change
- * nothing else". A small local model occasionally violates it by dropping a
- * real clause (observed with Qwen3-4B: an entire "pick up computer user"
- * fragment deleted). For a feature whose whole point is fidelity, a wrong
- * cleanup is worse than none — so every model output passes these checks and
- * the ORIGINAL text wins any dispute. Worst case equals not having the
+ * nothing else". A small local model (Qwen3-4B, for example) can violate it by
+ * dropping a whole clause, such as "then water the beds" from a longer
+ * sentence. For a feature whose whole point is fidelity, a wrong cleanup is
+ * worse than none, so every model output passes these checks and the
+ * ORIGINAL text wins any dispute. Worst case equals not having the
  * feature; best case is free readability.
  */
 
@@ -49,7 +49,7 @@ export function validateCleanup(original: string, cleaned: string): CleanupVerdi
     return { ok: false, reason: 'chinese content lost — model translated or rewrote' };
   }
   // Every distinct latin token (code names, product names, English words) must
-  // survive. Dedup first: collapsing a stutter ("computer computer") is fine
+  // survive. Dedup first: collapsing a stutter ("garden garden") is fine
   // as long as the word still appears.
   const outTokens = new Set(latinTokens(out));
   for (const tok of new Set(latinTokens(original))) {

@@ -3,16 +3,16 @@
  *
  * Text: a pull never empties a local description, summary or note. The remote stores them in one
  * body, and a body that does not carry a field (a new task's first round trip, an older composer,
- * a field the remote cannot hold) is no word on it; 2026-10-26, three new tasks lost their whole
- * description, which is the request a task starts its work from. A field cleared in the remote's
- * own app does not come back here; local clears still go out on the next push.
+ * a field the remote cannot hold) is no word on it. The description is the request a task starts
+ * its work from, so losing it loses the task. A field cleared in the remote's own app does not
+ * come back here; local clears still go out on the next push.
  *
  * Links: task links a sync plugin carries as id PREFIXES, resolved back to full ids. The Microsoft To Do
- * body stores `Parent: <first 8 chars>` and `DependsOn: <8-char prefixes>`, and the pull wrote
- * those prefixes over the local full ids (2026-10-26: a dozen tasks, one lead's whole team, whose
- * `parent_task_id` was "mab116cd" instead of "mab116cd-a116"). Every reader compares ids exactly
- * (the Board's team, the open worker counts, the Org tree, subtask notices), so those tasks
- * dropped out of their teams and their statuses lost their lead.
+ * body stores `Parent: <first 8 chars>` and `DependsOn: <8-char prefixes>`, and a pull must not
+ * write those prefixes over the local full ids (a `parent_task_id` of "00000000" instead of
+ * "00000000-0001"). Every reader compares ids exactly (the Board's team, the open worker counts,
+ * the Org tree, subtask notices), so a task holding a prefix drops out of its team and its
+ * status does not reach its lead.
  *
  * Rules, the same for a pull and for the repair of rows already written:
  *   - a value that is a task id stays;

@@ -1303,8 +1303,8 @@ export interface Task {
    *  never pushed to sync backends; an older Walnut keeps it in the payload and ignores it. */
   watched_at?: string;
   /** BACKGROUND: when the task was put in the Background group of the home task list (ISO
-   *  datetime); absent = not in it (2026-11-11, the user: long-running work such as a CR review
-   *  or a cron job "无论 task 是什么 status，它不会出来"). An open task in Background is drawn in
+   *  datetime); absent = not in it. It is for long-running work, such as a recurring job, that should
+   *  not surface on each status change. An open task in Background is drawn in
    *  that group only, whatever its user status: never under Needs you, Working or Waiting; a
    *  completed one goes under Completed like any other. It is not a status and changes nothing
    *  else (phase, tier, pin, user_status). Placed by a person or an agent (`task_update`), never
@@ -2163,7 +2163,7 @@ export interface Config {
   health_monitor?: { fix_tasks?: 'record' | 'start' | 'off'; metrics?: unknown[] };
   /** Per-host maximum concurrent CLI session limits.
    *  'local' key = sessions without a host.
-   *  Other keys = host aliases from config.hosts (e.g. 'devbox', 'nas-server').
+   *  Other keys = host aliases from config.hosts (e.g. 'box-one', 'box-two').
    *  Default: local=7, remote hosts=20. */
   session_limits?: Record<string, number>;
   /** How much placement by load prefers each host when the default one is over a cap
@@ -2229,8 +2229,8 @@ export interface Config {
      *  resolveEffectiveOutputMode() in core/sessions/output-mode.ts. */
     output_mode?: SessionOutputMode;
 
-    /** One sentence saying which language to answer the user in (e.g. "Talk to
-     *  the user in Chinese; code, commits, UI strings and repo docs stay English").
+    /** One sentence saying which language to answer the user in (e.g. "Reply in
+     *  French; keep code and file names in English").
      *  Every session's system prompt carries it (src/core/sessions/reply-language-context.ts);
      *  a change reaches a running session as a changed default instruction. Empty/unset =
      *  nothing said about language. Walnut's own letters follow it too. */
@@ -2245,8 +2245,8 @@ export interface Config {
     outward_language?: OutwardLanguageSetting;
 
     /** `true`: a hook refuses a session's Codex model run (`codex exec`, `codex review`) that names no
-     *  `-c model_provider=<name>` (src/providers/codex-provider-guard-hook.ts), for someone whose
-     *  default Codex account is not the one sessions should spend. Unset = off. */
+     *  `-c model_provider=<name>` (src/providers/codex-provider-guard-hook.ts), for setups where
+     *  a session must name its model provider explicitly. Unset = off. */
     codex_provider_guard?: boolean;
 
     /** The approval preset a Codex start that names no mode takes where the host's own config.toml

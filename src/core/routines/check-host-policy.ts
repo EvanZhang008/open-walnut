@@ -2,9 +2,9 @@
  * Where a trigger check may run, by who is asking (src/lib/caller-origin.ts).
  *
  * A check is a shell command the host's daemon runs as the user. Run on this Mac
- * it is a caller on this Mac like any other: a check that curled this server's
- * /api/health/sleep read Apple Health for a session on another host (2026-09
- * gate). So a check follows the rule session controls follow
+ * it is a caller on this Mac like any other: a check that curls this server's
+ * local-only routes could hand their data to a session on another host. So a
+ * check follows the rule session controls follow
  * (src/core/sessions/control-host-policy.ts):
  *
  *   caller                                      may run a check on
@@ -88,8 +88,9 @@ export function checkCommandChanged(next: CheckCommand, prev: CheckCommand | und
 /**
  * A check runs on a timer with nobody watching, so it never makes sound and never acts on a screen:
  * the judge host_exec runs (providers/sound-guard.ts) reads its command, and here a reason on the
- * line changes nothing (2026-12-02: tasks drove a Mac its person was using; a trigger is one more
- * way to hand a host a command). Asked by the one-off test and by every save of a check's command.
+ * line changes nothing (a trigger is one more way to hand a host a command, and a command that
+ * drives the screen would disturb whoever is using it). Asked by the one-off test and by every save
+ * of a check's command.
  * A script file the command names is not read.
  */
 export function assertCheckLeavesScreenAlone(run: string): void {

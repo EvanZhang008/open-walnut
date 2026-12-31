@@ -282,13 +282,13 @@ export async function parseSshConfigFile(sshConfigPath: string, stamps: ScanCach
     for (const alias of aliases) discovered.set(alias, resolveAlias(alias, blocks));
 
     // ── CX filters ──
-    // 1. Drop git/code servers — no shell to run a session on.
+    // 1. Drop git/code servers: no shell to run a session on.
     for (const [alias, h] of discovered) {
       if (isGitServerHost(h)) discovered.delete(alias);
     }
-    // 2. Dedupe by SSH target (hostname, port, user) — one target, one entry. Prefer a
-    //    human short alias ('olddev') over a self-referential FQDN entry (tool-generated,
-    //    e.g. WSSH setup blocks where Host == HostName).
+    // 2. Dedupe by SSH target (hostname, port, user): one target, one entry. Prefer a
+    //    human short alias ('box-one') over a self-referential FQDN entry (tool-generated,
+    //    e.g. blocks written by a setup script where Host == HostName).
     const byTarget = new Map<string, DiscoveredHost>();
     for (const h of discovered.values()) {
       const key = sshTargetKey(h);

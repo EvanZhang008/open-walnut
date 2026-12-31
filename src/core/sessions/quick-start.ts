@@ -762,9 +762,9 @@ async function startQuickly(params: QuickStartParams): Promise<Task> {
     //
     // Any other name a launcher carries can be one the human has since DELETED:
     // the draft column remembers its last pick for as long as the tab lives,
-    // and that is how a project deleted at 21:15 was re-created by a launch at
-    // 19:35 the same evening. Resolve first (read-only): a removed project
-    // becomes Inbox, a renamed one follows to its survivor. Deliberately NOT a
+    // so a launch from a stale draft could re-create a deleted project.
+    // Resolve first (read-only): a removed project becomes Inbox, a renamed
+    // one follows to its survivor. Deliberately NOT a
     // create: minting the row here with a 'local' claim would take the name
     // away from whichever provider would otherwise claim it.
     if (project && params.projectFromFolder) {

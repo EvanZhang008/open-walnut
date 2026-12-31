@@ -244,12 +244,11 @@ function dropWideFtsUpdateTriggers(handle: DatabaseType): void {
 /**
  * How many full-text segments of one level are merged into one (FTS5 `automerge`; its default is 4).
  *
- * Why (2026-12-22, the page numbers in the live WAL and a made-up index of the same shape): Walnut
- * appends a few lines at a time to files of 50 to 230 KB (a task's note-left-out.md, 1,437 times a day),
+ * Why: Walnut often appends a few lines at a time to large files (a task's notes-example.md),
  * each append is that file's full-text entry written again as a segment, and the merges write every
- * segment again and again. Over 4,200 made-up appends to an index of 173 MB an append cost 1,758 KB of
- * disk at 4 and 1,454 KB at 8, less in every window of 600, and a search took no longer. Judge a change
- * over thousands of writes: one big merge outweighs a hundred appends. Not 16, where FTS5 merges a
+ * segment again and again. On a synthetic index, an append writes less to disk at 8 than at 4, and
+ * a search takes no longer. Judge a change over thousands of writes: one big merge outweighs a
+ * hundred appends. Not 16, where FTS5 merges a
  * whole level in one write (its `crisismerge`). Kept in the index itself (sqlite-fts-merge.ts).
  */
 export const NOTES_FTS_AUTOMERGE = 8
@@ -1365,8 +1364,8 @@ function nameScore(title: string, relPath: string, q: string): number | null {
 
 /** A file name with its camelCase humps and `-`/`_` separators read as spaces
  *  ("LaunchHook" → "Launch Hook"). A hump splits only after a word of 3+
- *  letters, before an Upper+lower pair, so "MacOS", "iPhone" and the surname
- *  "McLean" stay whole. Known edges: a brand like "MacBook" still splits ("book"
+ *  letters, before an Upper+lower pair, so "MacOS", "iPhone" and a two-letter
+ *  prefix ("DeLight") stay whole. Known edges: a brand like "MacBook" still splits ("book"
  *  then names it), and an acronym start ("APIDocs"), a digit hump ("Q3Plan") or a
  *  dot do not split. Exported for tests. */
 export function fileNameWords(base: string): string {
@@ -1798,7 +1797,7 @@ async function finishStringSearch(
     const allTokenCount = q.trim().split(/\s+/).filter(Boolean).length
     const keywordish = qContentTokens.length * 2 >= allTokenCount
     // ≥0.88 = whole-query title/folder bands only. Token-wise folder rows
-    // (0.873-0.8795) are one shared word of scoping evidence — "calory
+    // (0.873-0.8795) are one shared word of scoping evidence — "seed
     // reference" pulling five reference/ rows must not convince us the query
     // needs no spelling help.
     let structuralHits = 0
@@ -2216,9 +2215,9 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
   }
 
   // Per-token AND-LIKE for CJK/mixed multi-word queries. FTS5's unicode61
-  // treats a contiguous CJK run as ONE token (so "同事"* cannot match inside
-  // "给同事发邮件") and the whole-phrase LIKE above requires the query's exact
-  // spacing — "q3 同事 邮件" with all three somewhere in one note matched
+  // treats a contiguous CJK run as ONE token (so "花园"* cannot match inside
+  // "给花园买种子") and the whole-phrase LIKE above requires the query's exact
+  // spacing, so "v3 花园 种子" with all three somewhere in one note matched
   // nothing. Every content token must appear (title or body); CJK body floor.
   if (cjkQuery) {
     const likeToks = contentTokens(q).slice(0, 4)

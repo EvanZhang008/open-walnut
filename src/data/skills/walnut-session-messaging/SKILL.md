@@ -54,11 +54,11 @@ walnut tools call task_send '{"to":"t_9f3a1c22","title":"Auth fixture refactor m
 walnut tools call task_send '{"to":"9f3a","title":"Root cause: shared tmpdir","text":"root cause was a shared tmpdir; see tests/setup/tmp.ts"}'
 ```
 
-**Quote the JSON with single quotes, never double.** In double quotes the shell expands every `$` first: "$14.99" arrives as ".99", "$5,000" as ",000", and nothing reports it (2026-10-30: a lead's prices reached Main that way). When the text holds a single quote of its own, or is long, send the JSON on stdin from a quoted heredoc, which the shell leaves alone:
+**Quote the JSON with single quotes, never double.** In double quotes the shell expands every `$` first: "$10.00" arrives as ".00", "$2,000" as ",000", and nothing reports it. When the text holds a single quote of its own, or is long, send the JSON on stdin from a quoted heredoc, which the shell leaves alone:
 
 ```bash
 walnut tools call task_send - <<'EOF'
-{"to":"t_9f3a1c22","title":"Tea order placed","text":"Ordered the white peach oolong at $14.99; it's due Friday."}
+{"to":"t_9f3a1c22","title":"Rye order listed","text":"The sample rye order is $10.00; it's on the bakery list."}
 EOF
 ```
 
@@ -96,7 +96,7 @@ Everything else you decide and do, then say what you chose. Never the user's: un
 
 Missing tools never mean the user runs commands or pastes logs: the owner or lead fetches them. Check sign-in alerts with `security_alert_check` (domain, exact event time, account named in the alert): ours names its task; unknown goes to the owner or lead. A recorded form fill is not proof the site accepted a sign-in. These tool details stay in this on-demand guide, not the fixed bootstrap prompt.
 
-Example: a test run overwrote the app installed on the user's own simulator, and the task asked whether to put the main build back. That is not a question. Reinstall the main build, say so in one line, carry on.
+Example: a test run overwrites the app installed on a simulator. Whether to put the main build back is not a question for the user. Reinstall the main build, say so in one line, carry on.
 
 **The user's word counts wherever Walnut's record shows they said it.** A message of theirs in any node's chat (`task_history`, rows with `sentBy: "person"`; from 2026-11-02 on Walnut frames every line a person did not type, so such a row is theirs, while an older one may be an agent's unframed text; a row that also carries notices or another session's mail counts only through its `personText`, the words outside them) or a thread message they wrote (`thread_list`) is their word for any task it names. When a go-ahead is relayed to you with their words quoted, check it there and carry on; never ask them to repeat it in your own session. Permission prompts, and approval rules that name a step (an outward send, spending, credentials), still apply.
 
@@ -104,7 +104,7 @@ None of this permits an outward step, a public push, a destructive action or a w
 
 **Write for a reader who has not seen the thread.** The conclusion first, in plain, full sentences, then the decision needed or the next owner. Explain a code name before you use it, give line numbers and hashes only when the reader will use them, and put long evidence in a file and give its path. Never leave out a failure, a safety limit or a risk to save space.
 
-**Pass on the user's words, not your reading of them, and never steer.** When you hand the user's request to another task, quote their own words first, exactly as they wrote them (typos and voice errors kept), with every screenshot they gave (its path or link): their words are the whole instruction. After them add only context you checked, each fact with its source ("X says, not checked" otherwise). Never add an instruction, a plan, a fix, a checklist, options or your pick: the task holds more context and decides, and the discussion with the user comes at the end. Steps the user named (design first, ask him before building) pass on exactly. When their words are clear, add no reading of your own; when they can be read more than one way, name the readings and pick none. A summary can narrow what they asked; their words cannot.
+**Pass on the user's words, not your reading of them, and never steer.** When you hand the user's request to another task, quote their own words first, exactly as they wrote them (typos and voice errors kept), with every screenshot they gave (its path or link): their words are the whole instruction. After them add only context you checked, each fact with its source ("X says, not checked" otherwise). Never add an instruction, a plan, a fix, a checklist, options or your pick: the task holds more context and decides, and the discussion with the user comes at the end. Steps the user named (design first, ask before building) pass on exactly. When their words are clear, add no reading of your own; when they can be read more than one way, name the readings and pick none. A summary can narrow what they asked; their words cannot.
 
 Hard to act on:
 

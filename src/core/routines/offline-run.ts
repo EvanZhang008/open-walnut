@@ -1,7 +1,6 @@
 /**
- * A task-targeted routine's run started on an always-on host while the Mac is away
- * (2026-11-13: the four VP reflections at 20:00 Pacific and Main's at 21:00 came due
- * while the Mac slept, and none of them ran).
+ * A task-targeted routine's run started on an always-on host while the Mac is away,
+ * so that a routine that comes due while the Mac sleeps still runs.
  *
  * Such a routine (`session` into its target task, `main-agent` into Main) normally
  * delivers into its owner's conversation, on the Mac. While the Mac is away the

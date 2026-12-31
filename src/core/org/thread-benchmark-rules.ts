@@ -1,10 +1,8 @@
 /**
  * The Threads benchmark's counts (experiment threads_benchmark, thread-benchmark.ts): what became of
  * the threads one node's Threads held on one UTC day, counted from the node's own threads with no
- * model. 2026-12-16, the user: "We need to have bench mark on this ... check the thread
- * periodically do they actually generate reasonable thread or just too many or too little", after a
- * count by hand on one task of his: in a day 77 of his messages opened 48 threads and 37 of those
- * were merged into another within minutes.
+ * model. It shows whether the node makes a reasonable number of threads, too many or too few: a
+ * thread opened for a message and merged into another within minutes should not have been opened.
  *
  * The hard numbers of a day:
  *   messages   his messages of the day on the node's threads, and `chat` of them: the ones a turn
@@ -17,7 +15,7 @@
  *   closed     the threads closed that day, by who closed them (CLOSE_CLASSES): he in the list, an
  *              agent on his word, Walnut as settled, a node on its own, a reaction of his elsewhere;
  *   hisMerges  the merges made that day by him in the list, and `agentMerges` by an agent or Walnut
- *              (he asked whether he cleans up himself or the agents do), split by the writer the
+ *              (this shows whether the user or the agents do the cleanup), split by the writer the
  *              merge record keeps (ThreadMerged.by): `walnutMerges` by Walnut itself ('agent'),
  *              `sessionMerges` by a task's session ('task:<id>');
  *   chatOpened the threads his messages of the day opened that a session made a thread of with

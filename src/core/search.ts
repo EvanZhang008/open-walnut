@@ -289,7 +289,7 @@ export function titleScorer(query: string): (title: string | undefined) => numbe
     if (matched < TITLE_LANE_MIN_MATCHED) return 0;
     // Bidirectional F1, not one-way query coverage. One-way breaks the
     // cross-language paraphrase: an English query against the Chinese title
-    // "云端Walnut迁移架构调查+设计(plan)" can only ever match the title's TWO Latin
+    // "菜园Walnut种子清单整理+设计(plan)" can only ever match the title's TWO Latin
     // tokens — 2/5 query coverage fails a flat threshold even though the query
     // matched 100% of the title vocabulary it could. The title-side fraction
     // tells those apart from a long title that happens to contain two common
@@ -1735,10 +1735,10 @@ export function expandChildTasks(results: SearchResult[], allTasks: readonly Tas
   if (childrenByParent.size === 0) return results;
 
   // Insert children after their parent. Capped: expansion runs AFTER the
-  // page is sliced, so every inserted child physically pushes real hits down
-  // — a parent with 7 fork-children shoved the star-incident session from #4
-  // to #11 (2026-08-20 eval). Two children signal "this task has sub-work";
-  // the full fork family is one click away on the task itself.
+  // page is sliced, so every inserted child physically pushes real hits down,
+  // and a parent with many fork-children could push a strong hit far down the
+  // page. Two children signal "this task has sub-work"; the full fork family
+  // is one click away on the task itself.
   const MAX_EXPANDED_CHILDREN = 2;
   const expanded: SearchResult[] = [];
   for (const result of results) {

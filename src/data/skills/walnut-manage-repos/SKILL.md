@@ -52,9 +52,9 @@ tech_stack: [TypeScript, React, Node.js]
 hosts:
   local:
     path: /Users/me/code/project
-  cloud-desktop:
+  box-one:
     path: /home/me/project
-    ssh_host: dev-desktop
+    ssh_host: box-one
 overview: |
   What: A web application for managing tasks
   Why: Help users organize work across projects

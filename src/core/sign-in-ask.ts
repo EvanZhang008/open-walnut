@@ -1,14 +1,13 @@
 /**
  * What Walnut knows of the user's sign-in now, and the ways it stops a second letter about it.
- * 2026-11-05: five tasks in three teams each asked the user to run the login command although the
- * sign-in had been done long before.
+ * Several tasks can each ask for the same login, even after it is done, so repeats are held back.
  *
  * A letter whose `credential_ask` field names this Mac's sign-in folds into an open letter that asks
  * it (credential-ask.ts); with none open, it is refused while a checker said sign-in works within
  * SIGN_IN_OK_FRESH_MS (`local/sign-in-state.json`, written by whatever checks it, a plugin;
  * same-ask-tree.ts refuseSignInLetter).
- * No words are read for a sign-in (the owner, 2026-12-23; until then 37 patterns looked for one in
- * every ask, letter and card, folded a match under another task's ask or hid it while sign-in worked).
+ * No words are read for a sign-in: matching text patterns in asks, letters and cards could fold an
+ * unrelated ask under another task's ask, or hide it while sign-in works.
  *
  * The checker's file (SignInStateFile) is also how an outside reminder owns telling the user about
  * sign-in: ownership alone never silences a reminder. A delivered certificateWarning identifies
@@ -85,10 +84,9 @@ export async function readCertificateWarning(
  * The outside reminder that has its OWN open letter asking the user to sign in now (its file fresh,
  * `owns: true`, `ok: false`, a `letterId` still before the user), or null. Once sign-in is broken
  * (a login failure, a certificate past its expiry) only that holds Walnut's sign-in letter back:
- * owning the reminder is not telling the user. 2026-11-10: the sign-in plugin kept `owns: true`
- * fresh, pushed a heads-up two hours before the certificate expired, and wrote `ok: false` with no
- * letter after it; Walnut stepped aside, and the inbox said nothing while every host refused the
- * sign-in for half an hour.
+ * owning the reminder is not telling the user. A checker can keep `owns: true` fresh and write
+ * `ok: false` with no letter; if Walnut stepped aside then, the inbox would say nothing while
+ * sign-in fails.
  */
 export async function readSignInOwnerLetter(
   nowMs = Date.now(), dir = path.join(WALNUT_HOME, 'local'), isOpen: (letterId: string) => Promise<boolean> = letterOpen,

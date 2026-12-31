@@ -1,14 +1,14 @@
 /**
- * Switch a task's engine inside the task (2026-10-29, the user: "我们可以一个task切切过去，
- * 再切回来 ... 用户非常无感"). A task holds one ACTIVE session at a time; a switch
+ * Switch a task's engine inside the task, there and back, with as little visible
+ * disruption as possible. A task holds one ACTIVE session at a time; a switch
  * ends it and starts a NEW session on the other engine, in the same task, the
  * same directory and the same task directory. Switching back to an engine the
  * task used before resumes that earlier session with only the turns it missed,
  * while its history is still a prefix of the task's conversation (keeping its
  * prompt cache, engine-switch-resume.ts); otherwise it also starts a new session.
  *
- *   1. ask:     a person's pick runs at once (2026-11-05, the user: "it shoud directly go,
- *               after user choose model and then exist the model selection"): a running
+ *   1. ask:     a person's pick runs at once, as soon as the model picker closes, because
+ *               the choice is already explicit: a running
  *               turn is stopped first and the switch goes on. An agent's pick, a move, and
  *               the replaced session asking for itself wait for the turn to end
  *               (`engine_switch.state = 'pending'`, engine-switch-watch.ts), then run
@@ -26,7 +26,7 @@
  *   7. follow:  open requests and the held queue rows move to the new session
  * A failed start puts everything back: the old session is the task's session again.
  *
- * A MOVE (task_move, 2026-10-31, the user: "it is overloaded why u keep put it in mac?")
+ * A MOVE (task_move, so work can leave a host that is overloaded or unsuitable)
  * is the same switch with another host: `state.move`, `to.host` the target, the engine
  * kept unless one is named. The old session is retired FIRST, so nothing changes the
  * work while it is copied; then the task's own work (transfer/task-work.ts) is packed

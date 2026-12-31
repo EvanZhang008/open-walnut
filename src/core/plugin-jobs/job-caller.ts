@@ -4,7 +4,7 @@
  * A job runs on a host's daemon and calls Walnut ops (`walnut.ops.call`). The daemon relays those
  * calls under the anonymous caller sid `external`, which no route trusts: the start-mode ceiling
  * (sessions/delegated-mode.ts) caps it at `default`, so a job could not start its tasks in the
- * mode its plugin asks for (a ticket investigator's sessions run in `bypass`, as the user decided).
+ * mode its plugin asks for (for example `bypass`, for sessions that must run unattended).
  *
  * The same job's message into a session (task_send) was named "unidentified process" for the same
  * reason; with the vouched job its envelope names the App's job (sessions/session-send-core.ts).

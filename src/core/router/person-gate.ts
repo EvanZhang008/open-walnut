@@ -1,8 +1,6 @@
 /**
- * The one gate between a router and the person's inbox. Seen on 2026-11-21: a row of
- * "For you: ..." letters for a bill, a form, a beta invitation, a password reset and two
- * login codes. The mail is already in the person's mailbox, so a router letter that repeats it
- * is noise.
+ * The one gate between a router and the person's inbox. The mail is already in the
+ * person's mailbox, so a router letter that only repeats it is noise.
  *
  * So a router's for_user decision sends a letter only as a question card: something only he can do,
  * with a deadline, that he will not see anywhere else, put to him as one question with options (the

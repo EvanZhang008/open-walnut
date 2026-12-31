@@ -2234,13 +2234,13 @@ export async function getSessionsForTask(taskId: string): Promise<SessionRecord[
 /**
  * Sessions whose working folder is `dir` or inside it, whatever task they belong to
  * now (a deleted task's sessions are unlinked from it first). Matched on the folder's
- * last two path parts, so a host's other spelling of the same path (/local/home vs
- * /home) still matches.
+ * last two path parts, so a host's other spelling of the same path (a symlinked or
+ * mounted parent folder) still matches.
  *
  * The ids are found on a worker thread: a LIKE that starts with a wildcard can use no index, so it
- * reads every row of the table, whatever it finds. On the loop it was 11 of the Mac's 38 loop
- * stalls in 2.5 hours (3.7 s, 2026-12-17); on a store of his size, 20 MB read a call, 1.8 s with
- * the file out of the OS cache. The scan reads one snapshot and takes that long, and a record of
+ * reads every row of the table, whatever it finds. On the loop that stalls the server, for seconds
+ * on a large store when the file is out of the OS cache.
+ * The scan reads one snapshot and can take that long, and a record of
  * it may have changed meanwhile (a session resumed in the folder turns running), while the caller
  * decides a teardown on what it answers. So each id it found is read again here, by its key: every
  * record handed back, its prompt texts included, is the row as it is now, and one deleted meanwhile

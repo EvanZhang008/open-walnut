@@ -6,7 +6,7 @@
  * so a status answer, which comes after the turn it is about, finds when that turn began
  * (turnBegan). A restart empties it; the session record's `turnEnds`, which only a turn's end
  * writes (persistTurnEnd), is read with it (turnBegan, latestEnd, recordedEndBefore). Never the stored report: a
- * task_report_set or a watch answer stores one mid-turn (review 2026-12-02).
+ * task_report_set or a watch answer stores one mid-turn.
  */
 import type { SessionRecord } from '../types.js';
 
@@ -24,10 +24,10 @@ export function lastTurnEnd(sessionId: string): number | undefined {
 /**
  * Two ends of one session closer than this are one turn's end heard twice: the turn-end hook can
  * run more than once for one turn (session-hooks/derive/session.ts: its result, and a settle a
- * snapshot or a reconcile saw; every builtin on that point tolerates a repeat). Production
- * 2026-12-02: 14 of 25 turn ends were recorded twice, 13 to 54 ms apart (which event the second
- * hearing was is not established); the second made the turn look 54 ms long, so the op the turn
- * had called read as an older turn's and a status answer's line went on top of its summary. A
+ * snapshot or a reconcile saw; every builtin on that point tolerates a repeat). The two hearings
+ * come milliseconds apart; counted as two ends, the second would make the turn look only that
+ * long, so the op the turn had called would read as an older turn's and a status answer's line
+ * would go on top of its summary. A
  * fact read back late is dated when it happened, so it falls on its first hearing too. Two real
  * turns that close read as one, which only widens the turn (the op stands, the line is told).
  */
@@ -48,8 +48,8 @@ function oneEach(sorted: readonly number[]): number[] {
 export function noteTurnEnd(sessionId: string, at: number, said = true): number | undefined {
   noteMute(sessionId, at, said);
   const all = oneEach([...(ended.get(sessionId) ?? []).filter((e) => e !== at), at].sort((x, y) => x - y));
-  // The newest last, so only the session silent the longest is forgotten (a whole-map clear gave
-  // every session one turn with no bound: review 2026-12-02).
+  // The newest last, so only the session silent the longest is forgotten (a whole-map clear would
+  // give every session one turn with no bound).
   ended.delete(sessionId);
   ended.set(sessionId, all.slice(-KEPT));
   while (ended.size > MAX) ended.delete(ended.keys().next().value!);
@@ -103,7 +103,7 @@ function endsOf(sessionId: string, rec: Pick<SessionRecord, 'turnEnds'> | null |
 }
 
 /**
- * When the turn an answer about `endedMs` is about began (review 2026-12-02, round 3). That turn is
+ * When the turn an answer about `endedMs` is about began. That turn is
  * the one whose end is the latest end known at or before `endedMs` (its own end: the caller may hand
  * the hook's exact end, a status change a moment later, a reconnect time or "now"); it began at the
  * end before that one. No end at or before `endedMs`, or none before it: undefined, and the op stands.
@@ -145,7 +145,7 @@ export async function persistTurnEnd(sessionId: string, at: number, prev: number
 /**
  * An end said while background work is still open (session-hooks/builtins.ts, a withheld end): it is no recorded end of the
  * session, for the turn's own end comes with that work, yet its card lines are read, so what is written after it is of the next
- * turn (2026-12-28: every such end read as one turn, and two drafts of one letter stood in one message). `id`: its last chat
+ * turn (otherwise all such ends read as one turn, and two versions of one text stand in one message). `id`: its last chat
  * message, by which the same end read again is known, after a restart too (SessionRecord.openEnds). `since`: when the end before it was.
  */
 export type OpenEnd = NonNullable<SessionRecord['openEnds']>[number];

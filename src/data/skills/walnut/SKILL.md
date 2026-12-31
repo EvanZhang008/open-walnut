@@ -165,7 +165,7 @@ a session), so the server's log says whose it is.
 | A step needs a site as the user sees it (their accounts, a page behind their sign-in, a web app with no API) | The `walnut-browser` skill: `walnut browser open <url>`, then `snapshot`, `click <ref>`, `type <ref> <text>`, `screenshot`. Tabs of your own in the user's browser, on sites they approve; `walnut browser status` says whether it is on. |
 | A step needs a password, an API key or a 2FA code the user keeps | The `walnut-passwords` skill: `walnut pass run --purpose "<why>" --env NAME=<item> -- <command>` gives the command the secret without it entering your context; `password_use` for a value you must type. The user approves each use unless the item allows agents. Never ask them to paste a password. |
 | Find anything by words | `walnut tools call search '{"q":"..."}'`: searches tasks, memory, and past task conversations together. Add `"types":"session"` (the schema's word for those conversations) only when you specifically want them. |
-| First search empty or wrong | Re-query in the OTHER language before giving up: the data is bilingual (Chinese titles on English work and vice versa) and search bridges zh↔en only weakly. "task 消失" misses the task titled "remove the task one by one"; "tasks disappear one by one" finds it. Translate the key phrase, keep proper nouns as-is. |
+| First search empty or wrong | Re-query in the OTHER language before giving up: the data is bilingual (Chinese titles on English work and vice versa) and search bridges zh↔en only weakly. For example, "花园 浇水" can miss a task titled "Water the garden beds"; "water garden beds" finds it. Translate the key phrase, keep proper nouns as-is. |
 
 ## CLI reference
 

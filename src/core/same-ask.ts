@@ -162,8 +162,8 @@ function directionLinks(text: string | undefined | null, token: (w: string) => s
 /**
  * A name with a direction word inside it ("A to Z", "Door to Door", "Peer to Peer") says where
  * nothing points: its direction word is dropped before the links are read. Only "A to Z" and a
- * capitalized word repeated, so "Staging to Production" and "from X to Y" keep their direction (2026-11-10:
- * a portal named "A to Z" made one ask reworded read as pointing elsewhere, and come back as news).
+ * capitalized word repeated, so "Staging to Production" and "from X to Y" keep their direction.
+ * Otherwise a title such as "A to Z" makes one ask reworded read as pointing elsewhere and come back as news.
  */
 function nameDirections(text: string): string {
   return text.replace(/\b([A-Z][a-z]*) (to|vs|versus|into|from) ([A-Z][a-z]*)\b/g, (whole, a: string, d: string, b: string) =>

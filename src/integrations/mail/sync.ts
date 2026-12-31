@@ -742,9 +742,9 @@ export class MailSync {
 
       const inbox = mailboxes.find((row) => row.role === 'inbox')
 
-      // One event per account per tick, and none at all for the first backfill: "you have 4812
+      // One event per account per tick, and none at all for the first backfill: "you have 5000
       // new messages" is the account being added, not news.
-      // With grouping on, the count and headlines are Important's only (a pager burst is not "new
+      // With grouping on, the count and headlines are Important's only (a newsletter burst is not "new
       // mail that needs you"); `importantAdded` rides the event either way.
       const announcing = state.backfilled
       if (announcing && state.resumeSince !== null) {

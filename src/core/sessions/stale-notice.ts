@@ -1,14 +1,14 @@
 /**
- * A line never reaches a CLI with an instruction notice that CLI does not need (2026-11-21, the org
- * reflection: 78 notices, 23 over 5,000 characters, in 12 hours). A notice is looked up against the
+ * A line never reaches a CLI with an instruction notice that CLI does not need: notices can be long,
+ * and many sessions may resume at once. A notice is looked up against the
  * prompt the session's record holds when its line is frozen; a cold resume may then run on a prompt
  * rebuilt on the current instructions (prompt-refresh.ts), and a line the host queued while the
- * server was away carries the host's notice from its own copy. 43 of those 78 notices reached a CLI
- * resumed seconds before on a rebuilt prompt, which already held every word of them (11 to 14 KB
- * each at 08:00, when the Mac woke and resumed its sessions); and since such a notice was told on
- * another prompt, the record kept nothing of it, so the next change went out at once, inside the gap.
+ * server was away carries the host's notice from its own copy. Unchecked, such a notice reaches a CLI
+ * just resumed on a rebuilt prompt, which already holds every word of it; and since the notice is
+ * told on another prompt, the record keeps nothing of it, so the next change goes out at once,
+ * inside the gap.
  *
- * (Since then Claude Code keeps sending the prompt a conversation recorded until it compacts, so a
+ * (Claude Code keeps sending the prompt a conversation recorded until it compacts, so a
  * resume on a rebuilt prompt sends the old one, and the row keeps that: cli-prompt-record.ts.)
  *
  * So every line is checked against the prompt of the CLI that takes it, just before it is written:

@@ -1,7 +1,7 @@
 /**
  * The id lane: a pasted task/session id is a LOOKUP, not a relevance question.
  *
- * Task ids are `<base36 ms>-<4 hex>` (`mtjpcnzl-d230`); session ids are Claude
+ * Task ids are `<base36 ms>-<4 hex>` (`mt000001-0001`); session ids are Claude
  * Code uuids. Both are terrible embedding inputs and carry no prose for FTS to
  * match, so before this lane existed the only id query that worked was a bare,
  * undecorated, complete one (search.ts's `score === 1` reference short-circuit).

@@ -209,15 +209,15 @@ stdout:  {"fire": true, "items": [{"id": "PR-123#c9", "title": "..."}], "input":
          {"fire": false, "state": {"cursor": "..."}}
          {"fire": false, "idle": true}
          {"fire": false, "unreadable": "sign-in expired: HTTP 401 Unauthenticated"}
-         {"fire": false, "due": [{"id": "lease-0612", "at": "<ISO>", "what": "the lease ends at 19:14"}]}
+         {"fire": false, "due": [{"id": "oven-0001", "at": "<ISO>", "what": "the oven timer ends at 10:00"}]}
 ```
 
 - **Could not read (`unreadable`).** A run that could not read what it watches
   (an expired sign-in or token, a 401 or 403, a refused call, a source that is
   down) prints `{"fire": false, "unreadable": "<why>"}`, **never a bare
-  `fire: false`**: that reads as "nothing changed" while nothing was read
-  (2026-12-20: a sign-in expired overnight and a dozen code review and prod
-  watches each reported "no change" for twelve hours). Walnut shows the run as
+  `fire: false`**: that reads as "nothing changed" while nothing was read, so
+  an expired sign-in would leave every watch that depends on it silently
+  reporting "no change". Walnut shows the run as
   `could not read: <why>` in trigger_list and History, counts it toward no stop
   (the trigger goes on by itself once it reads again), keeps the `state` you
   print (print the one you got, unchanged, so the cursor never moves past what

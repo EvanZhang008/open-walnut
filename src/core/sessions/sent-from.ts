@@ -1,9 +1,9 @@
 /**
- * Which app a person's message came from and how they entered it (2026-12-20, a reflection task for
- * the user: an agent handed the user's three voice-mode questions to the web's voice work, read the
- * server log to learn he had used the iPhone app, and the web shipped first while the phone he used
- * waited). Every message a person sends carries the `sent-from` hint (hints/hint-registry.ts), so the
- * session reading it knows at first hand, and task_history names it on the row (`sentFrom`).
+ * Which app a person's message came from and how they entered it. A question about an app's own
+ * behavior can only be routed to the right app when the session knows which one sent it, without
+ * reading server logs. Every message a person sends carries the `sent-from` hint
+ * (hints/hint-registry.ts), so the session reading it knows at first hand, and task_history names it
+ * on the row (`sentFrom`).
  *
  * The app, decided per request or per socket, by what each app says of itself:
  *   - the web app says `x-walnut-client: web | mac` on its `/api/` calls and `?client=` on its socket

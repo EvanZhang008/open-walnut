@@ -10,9 +10,9 @@
  * Why that matters beyond a stray file: the 30s auto-save runs `git add -A`, so
  * an orphan gets staged, and if the next tick's write deletes it mid-`add` the
  * commit dies with `fatal: unable to stat 'sync/.open-walnut-<hex>.tmp'` — which
- * wedges the whole auto-commit loop until a human intervenes (seen repeatedly on
- * 2026-08-09). One orphan was also a stale copy of sync/ms-todo-tokens.json
- * holding a plaintext MS Graph accessToken, and it got committed.
+ * wedges the whole auto-commit loop until a human intervenes. An orphan is also
+ * a full copy of its target file, so if the target holds secrets, staging the
+ * orphan can commit them in plaintext.
  *
  * Design constraints:
  *  - FIXED directory list, non-recursive. WALNUT_HOME contains notes/ (a whole

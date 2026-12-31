@@ -3,8 +3,8 @@
  * askOnNeedsThread): the field a task's report keeps it in (`ask_taken`), how it is taken off, carried
  * by a newer report, and put back. Pure; no I/O, so every writer of a task's report can import it.
  *
- * Several at once (2026-12-16 review: a newer report asking another decision B dropped A, a take of B
- * overwrote it, and A was asked nowhere once its card left needs). `ask_taken` stays the newest one,
+ * Several at once: with a single slot, a newer report asking another decision B would drop A, or a take
+ * of B overwrite it, and A would be asked nowhere once its card left needs. `ask_taken` stays the newest one,
  * read by an older build exactly as before; the one taken before it rides inside it, as its ask's own
  * `ask_taken`, and so on down (newest first). An older build asks the newest back by spreading its ask
  * fields into the report, so the next one lands as that report's `ask_taken` and it handles that one
@@ -37,11 +37,10 @@ export const REOPEN_ASK_GRACE_MS = 60 * 60_000;
 
 /**
  * The report a task keeps when it leaves COMPLETE, or undefined to keep it as stored. A report from
- * before the close that still asks him, waits on him, or holds an ask a card took off it, on a task
+ * before the close that still asks the user, waits on them, or holds an ask a card took off it, on a task
  * that stayed closed longer than REOPEN_ASK_GRACE_MS, loses all of that: the close settled it, and
- * whatever wakes the task later (a late mail, a peer's note) must not put a question of weeks ago
- * back in Needs you or on a new thread (2026-12-23: a task closed on 11-24 was woken by an old mail
- * and its November question came back as a new thread). Its words (now, next) and its times stay,
+ * whatever wakes the task later (a late message, a peer's note) must not put a question from before
+ * the close back in Needs you or on a new thread. Its words (now, next) and its times stay,
  * and so does the memory of the decision it asked (`last_ask`): the same decision asked again
  * under its id is still the one an answer was recorded for while the task was closed.
  * A close undone within the grace was a slip, and the ask stands. A close time that holds only a

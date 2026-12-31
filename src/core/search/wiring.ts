@@ -91,9 +91,9 @@ export const LIGHT_PHASE_MAX_NOTE_CHARS = PASSAGE_MAX_CHARS * 2;
  * `noteOnlyCoverage` on task: a query term the task holds only in its note, while its summary does
  * not say it, counts half toward coverage, which the merge ranks by first (src/core/search.ts). A
  * task with no summary keeps full credit (its note is all it says). A task's summary says what it
- * delivers; on 2026-10-28 "the Walnut tunnel and server replica redesign tasks" missed the two
- * tasks whose summaries named tunnels and replica servers, under tasks whose 27-33KB notes held
- * every word somewhere. Sessions, notes and memories keep full credit: their body IS their content.
+ * delivers, while a very long note can hold every query word somewhere without being about any of
+ * them. At full credit such a task would rank above the task whose summary names the subject.
+ * Sessions, notes and memories keep full credit: their body IS their content.
  */
 export const SEARCH_V2_KIND_WEIGHTS = {
   task: { weight: 1.0, noteOnlyCoverage: 0.5 },
