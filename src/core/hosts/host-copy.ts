@@ -24,7 +24,8 @@
  *   - the copy runs here as a job, at most 2 at once per task and 4 on this server (a call past
  *     that waits for a place in the time it has, place-line.ts, and is refused only then). A big
  *     one (BIG_COPY_BYTES) leaves those places once its size is read and waits its turn for one of
- *     the 3 big places, as a job that answers `running`, so it never holds up a small one. A copy is
+ *     the 3 big places, as a job that answers `running`, so it never holds up a small one. Any
+ *     other that still runs after SLOW_COPY_MS gives its place back too and goes on. A copy is
  *     stopped at its 1-hour deadline (counted from its turn), or when a grant it uses is revoked or the user closes a
  *     host it uses, read right before every part it sends either way. The call waits
  *     up to a minute, or what the caller's own deadline leaves (src/lib/answer-by.ts: a
@@ -61,6 +62,17 @@ export const MAX_COPIES_RUNNING = 4
 const BIG_COPY_BYTES = 16 * 1024 ** 2
 /** Three, for they share this machine's link: four at once ran at 1.6 MB/s each, two or three at 2.3. */
 export const MAX_BIG_COPIES_RUNNING = 3
+/**
+ * A copy that still runs after this gives its place to the next one and goes on beside them, while
+ * fewer than MAX_SLOW_COPIES do. 2026-12-31: with the uplink's pace at 8 KB/s, copies of a few KB took
+ * 40 to 200 s, held every place, and about 180 calls were refused in ten minutes. A place counts the
+ * copies that move, whatever makes one slow: the pace, a host coming back, a slow disk.
+ */
+const SLOW_COPY_MS = 5_000
+/** What bounds the copies in flight; each holds one part of at most 1 MB in memory, and the uplink keeps its own pace. */
+export const MAX_SLOW_COPIES = 16
+/** Of those, one caller's: a batch to one stalled host leaves room for the others' slow copies. */
+export const MAX_SLOW_PER_CALLER = 4
 const COPY_MAX_MS = 60 * 60_000
 /** A copy's answer stays readable this long after it ended. */
 const KEEP_ENDED_MS = 30 * 60_000
@@ -83,7 +95,7 @@ const FINAL_PART_BYTES_PER_S = 25 * 1024 * 1024
 const COPY_ID_RE = /^hc-[A-Za-z0-9_-]{4,64}$/
 const LOCAL = '__local__'
 
-const DEFAULT_TUNING = { deadlineMs: COPY_MAX_MS, chunkBytes: CHUNK_BYTES, bigBytes: BIG_COPY_BYTES }
+const DEFAULT_TUNING = { deadlineMs: COPY_MAX_MS, chunkBytes: CHUNK_BYTES, bigBytes: BIG_COPY_BYTES, slowMs: SLOW_COPY_MS }
 let tuning = { ...DEFAULT_TUNING }
 
 /** Tests: a short deadline, a frequent grant check, small chunks (null = back to the defaults). */
@@ -108,6 +120,8 @@ interface CopyJob {
   sent: number
   /** Over BIG_COPY_BYTES: it waits for a big copy's place, or copies in one. Unset: it holds a small copy's place. */
   big?: 'waiting' | 'copying'
+  /** Ran past SLOW_COPY_MS: it holds no place. */
+  slow?: boolean
   /** A part was sent toward the receiver (it may hold a partial file even with nothing acknowledged). */
   wroteAny?: boolean
   /** When it began; for a big copy, when its turn came. */
@@ -142,9 +156,20 @@ function running(): CopyJob[] {
   return [...new Set(jobs.values())].filter((j) => !j.endedAt)
 }
 
-/** The copies that hold the places a new call takes: every one not known to be big. */
+/** The copies that hold the places a new call takes: every one not known to be big or slow. */
 function smallRunning(): CopyJob[] {
-  return running().filter((j) => !j.big)
+  return running().filter((j) => !j.big && !j.slow)
+}
+
+/** Every copy past SLOW_COPY_MS gives its place back, the oldest first, while there is room beside the places. */
+function letSlowGo(): void {
+  const late = running().filter((j) => !j.big && !j.slow && Date.now() - j.startedAt >= tuning.slowMs)
+  for (const job of late) {
+    const slow = running().filter((j) => j.slow && !j.big)
+    if (slow.length >= MAX_SLOW_COPIES) break
+    if (slow.filter((j) => j.owner === job.owner).length < MAX_SLOW_PER_CALLER) job.slow = true
+  }
+  places.freed()
 }
 
 /**
@@ -439,6 +464,9 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
     return { size, replaced: plan.replaced }
   }
   startClock()
+  // Once; a copy that found no room beside the places then is looked at again as each copy ends.
+  const slowLook = setTimeout(letSlowGo, tuning.slowMs)
+  slowLook.unref?.()
   try {
     let ends = await readEnds()
     if (ends.size > tuning.bigBytes) {
@@ -456,7 +484,7 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
     // Once more now (the target lock and the imports took time), then before every part.
     gate()
     const r = await relayFile(job.fromHost, job.from, job.toHost, job.to, {
-      size, chunkBytes: tuning.chunkBytes, signal: abort.signal, gate,
+      size, smallFirst: true, chunkBytes: tuning.chunkBytes, signal: abort.signal, gate,
       finalPartTimeoutMs: FINAL_PART_BASE_MS + Math.ceil(size / FINAL_PART_BYTES_PER_S) * 1000,
       onProgress: (p) => { job.sent = p.sent },
     })
@@ -518,9 +546,10 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
     })
   } finally {
     clearTimeout(deadline)
+    clearTimeout(slowLook)
     if (job.lockKey && targets.get(job.lockKey) === job) targets.delete(job.lockKey)
     job.endedAt = Date.now()
-    places.freed()
+    letSlowGo()
   }
 }
 

@@ -9,14 +9,15 @@
  * `take(n)` resolves when n bytes may go: at once while the bucket holds them, else
  * in order behind the bytes already waiting. A take bigger than the bucket waits
  * for a full bucket and then goes (the bucket runs negative, so the long-run rate
- * still holds). `setLimits()` changes the pace of a running pacer, waiting takes
+ * still holds). A take marked `first` (a small file whole, link-upload-pace.ts) goes before the
+ * others that wait, at most FIRST_IN_A_ROW of them while one waits. `setLimits()` changes the pace of a running pacer, waiting takes
  * included. `drop()` fails every waiting take: the connection is gone.
  */
 
 import type { PaceLimits } from './adaptive-pace.js'
 
 export interface UploadPacer {
-  take(bytes: number): Promise<void>
+  take(bytes: number, first?: boolean): Promise<void>
   /** Bytes taken but not yet allowed out. */
   readonly queuedBytes: number
   /** Bytes sent through this pacer so far (taken and allowed). */
@@ -43,7 +44,10 @@ export interface UploadPacerOptions {
   onDemand?: (ms: number) => void
 }
 
-interface Waiter { bytes: number; resolve: () => void; reject: (err: Error) => void }
+interface Waiter { bytes: number; first: boolean; resolve: () => void; reject: (err: Error) => void }
+
+/** How many `first` takes may go in a row while another take waits. */
+export const FIRST_IN_A_ROW = 8
 
 /** The window recentBytesPerSec reads, and its buckets. */
 const RECENT_MS = 5_000
@@ -68,6 +72,15 @@ export function createUploadPacer(opts: UploadPacerOptions): UploadPacer {
   let draining = false
   let relimited = false
   const waiting: Waiter[] = []
+  /** `first` takes that went since another one did. */
+  let firstsGone = 0
+  /** The take that goes next: the earliest `first` one, unless enough of them went in a row. */
+  const nextUp = (): number => {
+    const first = waiting.findIndex((w) => w.first)
+    const other = waiting.findIndex((w) => !w.first)
+    if (first < 0 || other < 0) return 0
+    return firstsGone < FIRST_IN_A_ROW ? first : other
+  }
   const recent: Array<{ t: number; n: number }> = []
 
   const prune = (t: number) => { while (recent.length > 0 && t - recent[0].t >= RECENT_MS) recent.shift() }
@@ -96,8 +109,11 @@ export function createUploadPacer(opts: UploadPacerOptions): UploadPacer {
     if (ms > 0) opts.onDemand?.(ms)
   }
   const passReady = () => {
-    while (waiting.length > 0 && (!limits || tokens >= need(waiting[0].bytes))) {
-      const w = waiting.shift()!
+    while (waiting.length > 0) {
+      const i = nextUp()
+      if (limits && tokens < need(waiting[i].bytes)) return
+      const [w] = waiting.splice(i, 1)
+      firstsGone = w.first ? firstsGone + 1 : 0
       queued -= w.bytes
       pass(w)
     }
@@ -114,16 +130,16 @@ export function createUploadPacer(opts: UploadPacerOptions): UploadPacer {
       if (relimited) { refill(); passReady() }
     } finally { draining = false }
     if (waiting.length > 0) {
-      const ms = Math.max(1, Math.ceil((need(waiting[0].bytes) - tokens) / rate))
+      const ms = Math.max(1, Math.ceil((need(waiting[nextUp()].bytes) - tokens) / rate))
       timer = setTimer(drain, ms)
     }
   }
 
   return {
-    take(bytes: number): Promise<void> {
+    take(bytes: number, first = false): Promise<void> {
       const n = Math.max(0, Math.floor(bytes))
       return new Promise<void>((resolve, reject) => {
-        const w = { bytes: n, resolve, reject }
+        const w = { bytes: n, first, resolve, reject }
         if (waiting.length === 0) {
           refill()
           if (!limits || tokens >= need(n)) { pass(w); return }
@@ -131,6 +147,8 @@ export function createUploadPacer(opts: UploadPacerOptions): UploadPacer {
         }
         waiting.push(w)
         queued += n
+        // A `first` take may be ready before the one the timer waits for.
+        if (timer !== null && first) { clearTimer(timer); timer = null }
         if (timer === null) drain()
       })
     },

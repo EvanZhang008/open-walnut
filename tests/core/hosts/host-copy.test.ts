@@ -16,6 +16,7 @@ import * as path from 'node:path'
 import { z } from 'zod'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 import { fakeCopyHost, type FakeCopyHost } from '../../helpers/fake-copy-host.js'
+import { SMALL_FIRST } from '../../../src/providers/link-upload-pace.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-copy-unit'))
 
@@ -563,6 +564,30 @@ describe('host_copy', () => {
     }
     expect((await standing()).some((r) => r.waiting)).toBe(true) // the small ones went past them
     for (const [task, copy_id] of ids) { as(task); expect(await copyResult({ copy_id, wait_ms: 30_000 }, SID)).toMatchObject({ running: false, bytes: 20 * 1024 }) }
+  }, 30_000)
+
+  // 2026-12-31: with the uplink paced to 8 KB/s, copies of a few KB took minutes and held every place.
+  it('copies that got slow, whatever their size, give their places to the next ones and still land', async () => {
+    setHostCopyTuningForTest({ chunkBytes: 1024, slowMs: 100 })
+    hosts.linuxbox!.knobs.readDelayMs = 150
+    gate.budget = 1_050
+    const ids: Array<[string, unknown]> = []
+    for (const [i, n] of ['a', 'b', 'c', 'd'].entries()) {
+      put('linuxbox', `${n}.bin`, crypto.randomBytes(16 * 1024))
+      as(`task-${i % 2}`)
+      ids.push([`task-${i % 2}`, (await copyBetweenHosts({ from_host: 'linuxbox', from: `~/${n}.bin`, to_host: 'macbox', to: `~/${n}.bin` }, SID)).copyId])
+    }
+    gate.budget = Number.POSITIVE_INFINITY
+    for (const task of ['task-0', 'task-9']) {
+      as(task)
+      put('devbox', `${task}.txt`, 'small')
+      expect(await copyBetweenHosts({ from: `~/${task}.txt`, to_host: 'macbox', to: `~/${task}.txt` }, SID)).toMatchObject({ running: false, bytes: 5 })
+    }
+    const now = await Promise.all(ids.map(([task, copy_id]) => { as(task); return copyResult({ copy_id, wait_ms: 0 }, SID) }))
+    expect(now.some((r) => r.running)).toBe(true)
+    // Each part says someone waits for it: a small file goes before the bulk uploads on the uplink's pace.
+    expect(writes('macbox').every((s) => (s.params as { [SMALL_FIRST]?: unknown })[SMALL_FIRST] === true)).toBe(true)
+    for (const [task, copy_id] of ids) { as(task); expect(await copyResult({ copy_id, wait_ms: 30_000 }, SID)).toMatchObject({ running: false, bytes: 16 * 1024 }) }
   }, 30_000)
 
   it('a big copy reads its source again when its turn comes', async () => {

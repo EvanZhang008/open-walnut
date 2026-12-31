@@ -1,5 +1,6 @@
 /** The line at a full cap of host_copy, host_http and host_mcp (src/core/hosts/place-line.ts). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { placeLine } from '../../../src/core/hosts/place-line.js'
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -70,6 +71,16 @@ describe('placeLine', () => {
     c.held.length = 0
     await vi.advanceTimersByTimeAsync(1_000)
     expect(await second).toMatchObject({ taken: 'c', waitedMs: 1_000 })
+  })
+
+  it('a call that takes a freed place runs in its own async context, not in the one of the call that freed it', async () => {
+    const who = new AsyncLocalStorage<string>()
+    const line = placeLine()
+    let full = true
+    const waiting = who.run('second', () => line.wait({ full: () => full ? 'full' as const : null, take: () => who.getStore(), maxMs: 5_000 }))
+    full = false
+    who.run('first', () => line.freed())
+    expect(await waiting).toMatchObject({ taken: 'second' })
   })
 
   it('a check that throws ends that call alone', async () => {

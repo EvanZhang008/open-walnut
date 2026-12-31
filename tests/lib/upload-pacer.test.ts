@@ -6,7 +6,7 @@
  * let bytes go at once, and it reports demand and the rate it let out (lib/adaptive-pace.ts).
  */
 import { describe, expect, it } from 'vitest'
-import { createUploadPacer } from '../../src/lib/upload-pacer.js'
+import { FIRST_IN_A_ROW, createUploadPacer } from '../../src/lib/upload-pacer.js'
 
 function clock() {
   let t = 0
@@ -50,6 +50,23 @@ describe('createUploadPacer', () => {
     await c.advance(2000)
     expect(done).toEqual([0, 1, 2, 3, 4])
     expect(p.sentBytes).toBe(5000)
+    expect(p.queuedBytes).toBe(0)
+  })
+
+  it('a first take goes before the ones that wait, and never keeps one of them waiting for good', async () => {
+    const c = clock()
+    const p = createUploadPacer({ bytesPerSec: 1000, burstBytes: 1000, ...c })
+    const done: string[] = []
+    for (const n of ['a', 'b', 'c']) void p.take(1000).then(() => done.push(n))
+    void p.take(10, true).then(() => done.push('small'))
+    await c.advance(20)
+    expect(done).toEqual(['a', 'small'])
+    for (let i = 0; i < FIRST_IN_A_ROW + 5; i++) void p.take(10, true).then(() => done.push('s'))
+    await c.advance(1_200)
+    expect(done.indexOf('b')).toBeGreaterThan(1)
+    expect(done.indexOf('b')).toBeLessThanOrEqual(FIRST_IN_A_ROW + 1)
+    await c.advance(3_000)
+    expect(done).toHaveLength(3 + 1 + FIRST_IN_A_ROW + 5)
     expect(p.queuedBytes).toBe(0)
   })
 

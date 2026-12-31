@@ -13,6 +13,8 @@
  * A call refused here has waited already, so a host's gateway does not ask it again (gateway-core.ts
  * BUSY_AGAIN_OPS): it waits behind long work, and its agent is told what holds the places.
  */
+import { AsyncResource } from 'node:async_hooks'
+
 export interface PlaceCall<T, C extends string> {
   /** The full cap this call meets now, or null when it may take its place. */
   full: () => C | null
@@ -73,7 +75,8 @@ export function placeLine(): PlaceLine {
             return null
           }
         }
-        const tryNow = (): void => { if (!over) look() }
+        // In this call's own async context: the call that frees a place never lends the next one its marks (person-call.ts).
+        const tryNow = AsyncResource.bind((): void => { if (!over) look() })
         const onGone = (): void => end({ left: true, waitedMs: waitedMs() })
         if (call.gone?.aborted) return onGone()
         const full = look()

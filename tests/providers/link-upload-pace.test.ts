@@ -18,8 +18,8 @@ import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { DaemonConnection, setPooledConnectionForTest } from '../../src/providers/daemon-connection.js'
 import { createTransferCore, type TransferCoreDeps } from '../../src/providers/transfer-core.js'
-import { LINK_PART_SHAPES, LINK_SLICE_MAX_BYTES, LINK_SLICE_MIN_BYTES, linkSliceBytes, sendWholePaced, sendWritePartPaced, type LinkPace } from '../../src/providers/link-upload-pace.js'
-import type { UploadPacer } from '../../src/lib/upload-pacer.js'
+import { LINK_PART_SHAPES, LINK_SLICE_MAX_BYTES, LINK_SLICE_MIN_BYTES, SMALL_FIRST, linkSliceBytes, sendWholePaced, sendWritePartPaced, type LinkPace } from '../../src/providers/link-upload-pace.js'
+import { createUploadPacer, type UploadPacer } from '../../src/lib/upload-pacer.js'
 import type { UploadYield } from '../../src/providers/upload-yield.js'
 
 let root = ''
@@ -87,6 +87,25 @@ describe('a file part written over a host link goes as paced slices', () => {
     expect(frames.at(-1)!.final).toBe(true)
     expect(frames.map((f) => f.offset)).toEqual(frames.map((_, i) => i * LINK_SLICE_MIN_BYTES))
     expect(g.takes.reduce((a, b) => a + b, 0)).toBe(data.length)
+  })
+
+  it('a small file someone waits for goes before an update\'s small pieces and a bigger file\'s slices, however many wait', async () => {
+    const pacer = createUploadPacer({ bytesPerSec: 64 * 1024, burstBytes: LINK_SLICE_MIN_BYTES })
+    const pace: LinkPace = { pacer, rate: 64 * 1024 }
+    const order: string[] = []
+    const send = async (p: Record<string, unknown>) => { order.push(String(p.path)); return { ok: true, done: p.final === true } }
+    const file = (name: string, size: number, mark = {}) => {
+      const data = crypto.randomBytes(size)
+      return sendWritePartPaced({ path: name, offset: 0, data, final: true, size, sha256: sha(data), ...mark }, send, pace)
+    }
+    // A host update goes up as whole files of about 30 KB; one bigger file is marked too, and still waits its turn.
+    const bulk = Array.from({ length: 30 }, (_, i) => file(`piece-${i}`, 29_000).catch(() => null))
+    bulk.push(file('marked-big', 6 * LINK_SLICE_MIN_BYTES, { [SMALL_FIRST]: true }).catch(() => null))
+    await file('small', 1_000, { [SMALL_FIRST]: true })
+    // One slice had the full bucket; the small file waited for its own bytes, not for the pieces before it.
+    expect(order.indexOf('small')).toBeLessThanOrEqual(2)
+    pacer.drop('the test ended')
+    await Promise.all(bulk)
   })
 
   it('a base64 part of a middle offset is sliced the same way and keeps its own final', async () => {

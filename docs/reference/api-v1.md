@@ -3341,7 +3341,7 @@ revoke stops it.
   2 GiB, before a byte moves), `429 busy` (2 copies at once per task, 4 on the server; a copy past that first waits
   for a place, in the order the calls came, as long as the call may hold; a file over 16 MB takes none of
   these places: it answers `running` with `waiting` until one of the 3 places for big files (one per task while another task's waits) is its own, and
-  is refused only after an hour of that),
+  is refused only after an hour of that; any copy still running after 5 s gives its place back and goes on, up to 16 of them, 4 of one task),
   `502 checksum_mismatch | size_mismatch | read_failed | write_failed | copy_failed`, `503
   host_offline`, `504 prompt_timeout` (with `allow_prompts`, a host that gave no answer about a
   guarded place: most likely waiting at that dialog), `504 copy_deadline` (1 hour), `403 exec_grant_revoked` (the grant was
