@@ -247,7 +247,7 @@ final class TimelineUserBubbleCell: UICollectionViewCell {
         reactionChips.frame = CGRect(
             origin: bubble.isHidden
                 ? CGPoint(x: contentView.bounds.width - TimelineMetrics.hMargin - size.width, y: TimelineMetrics.textVPad)
-                : CGPoint(x: bubble.frame.minX + MessageReactionLook.lead, y: bubble.frame.maxY - MessageReactionLook.overlap),
+                : CGPoint(x: bubble.frame.minX + MessageReactionLook.inside - size.width, y: bubble.frame.maxY + MessageReactionLook.hangs - size.height),
             size: size
         )
     }

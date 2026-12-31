@@ -16,10 +16,13 @@ final class TimelineCardField {
         let empty: () -> Void
         /// A send from it is over, taken or not.
         let sent: () -> Void
+        /// Its mic opened it: it records at once, and the keyboard comes with the words.
+        var speaks = false
     }
     /// The page's box: what it was opened on, and that card's foot as it is drawn now.
     typealias Make = (_ target: TimelineCardFoot, _ drawn: TimelineCardFoot, Hooks) -> AnyView
 
+    let id: UUID
     /// The foot he touched.
     let target: TimelineCardFoot
     /// The one it stands over now.
@@ -31,7 +34,8 @@ final class TimelineCardField {
     private(set) var typing = false
     private var watches: [NSObjectProtocol] = []
 
-    init(target: TimelineCardFoot, rowID: String, height: CGFloat, view: AnyView, typed: @escaping () -> Void) {
+    init(id: UUID = UUID(), target: TimelineCardFoot, rowID: String, height: CGFloat, view: AnyView, typed: @escaping () -> Void) {
+        self.id = id
         self.target = target
         drawn = target
         self.rowID = rowID
@@ -92,18 +96,21 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
         }
     }
 
-    private var hooks: TimelineCardField.Hooks {
-        .init(height: { [weak self] in self?.cardFieldGrew($0) }, empty: { [weak self] in self?.closeCardField() },
-              sent: { [weak self] in self?.carryLeftWords() })
+    /// Only the box `id` closes by them: one he left a moment ago may say so after another opened.
+    private func hooks(_ id: UUID, speaks: Bool) -> TimelineCardField.Hooks {
+        .init(height: { [weak self] in if self?.openField?.id == id { self?.cardFieldGrew($0) } },
+              empty: { [weak self] in if self?.openField?.id == id { self?.closeCardField() } },
+              sent: { [weak self] in self?.carryLeftWords() }, speaks: speaks)
     }
 
     private var feet: [(id: String, foot: TimelineCardFoot)] { rows.compactMap { row in row.cardFoot.map { (row.id, $0) } } }
 
     /// He touched a card's box: the real field takes its place, at its height, with the keyboard.
-    func writeInCard(_ foot: TimelineCardFoot) {
+    func writeInCard(_ foot: TimelineCardFoot, speaks: Bool) {
         guard let cardField, foot.takesWords, let row = rows.last(where: { $0.cardFoot == foot }) else { return }
         closeCardField()
-        let field = TimelineCardField(target: foot, rowID: row.id, height: row.height, view: cardField(foot, foot, hooks)) { [weak self] in
+        let id = UUID()
+        let field = TimelineCardField(id: id, target: foot, rowID: row.id, height: row.height, view: cardField(foot, foot, hooks(id, speaks: speaks))) { [weak self] in
             // He is at this card now, no longer at the end: nothing takes the list there.
             guard let self, self.isPinned() else { return }
             self.setPinned(false)
@@ -131,7 +138,7 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
             return collectionView.bringSubviewToFront(field.host.view)
         }
         let was = field.rowID, foot = feet[i].foot
-        field.stands(over: foot, rowID: feet[i].id) { cardField(field.target, foot, hooks) }
+        field.stands(over: foot, rowID: feet[i].id) { cardField(field.target, foot, hooks(field.id, speaks: false)) }
         if was != field.rowID {
             layOutRows()
             layout.invalidateLayout()

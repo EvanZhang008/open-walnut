@@ -236,6 +236,7 @@ final class VoiceRecorder: NSObject {
     func start() async -> Bool {
         guard canStart else { return false }
         starting = true
+        leftStart = false
         defer { starting = false }
         ensureRegistered()
         ensureObservers()
@@ -252,6 +253,9 @@ final class VoiceRecorder: NSObject {
             errorMessage = Self.microphoneDeniedMessage
             return false
         }
+        guard !leftStart else { return false }
+        // Its words land in its own box, as after a call.
+        if let other = Self.recording, other !== self { other.handleInterruptionBegan(kind: "another-box") }
         // Where a test or an agent runs the app nothing opens the microphone or the audio
         // session: the Simulator runs even a record-only take through the Mac's own audio
         // device, output included. The take is silent and goes the same way.
@@ -273,6 +277,10 @@ final class VoiceRecorder: NSObject {
         } catch {
             errorMessage = Self.diagnosticMessage(prefix: "Recording failed", error)
             AppLog.error("voice", "record start failed", Self.diagnosticMeta(error, stage: "session-activate"))
+            return false
+        }
+        guard !leftStart else {
+            deactivateSessionOffMain()
             return false
         }
         do {
@@ -340,7 +348,15 @@ final class VoiceRecorder: NSObject {
     }
 
     /// A take is recording: the one place a real take and a silent one both enter.
+    /// The one that records from the phone's own mic: another box that starts ends its take first (`start`), or turning
+    /// the microphone on for the second would cut the first off.
+    private static weak var recording: VoiceRecorder?
+    /// The box left while its take was only starting (the microphone's permission, another app's audio).
+    @ObservationIgnored private var leftStart = false
+    func leavesStart() { if starting { leftStart = true } }
+
     private func beganTake(capture: any AudioCapture, url: URL, id: String) {
+        if !(capture is DuplexCapture) { Self.recording = self }
         self.capture = capture
         fileURL = url
         recordingID = id

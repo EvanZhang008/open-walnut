@@ -237,13 +237,13 @@ final class ThreadKeysBelowUITests: XCTestCase {
     }
 
     /// Types `words` in the field `id` and sends them; the send as the server got it.
-    private func send(_ app: XCUIApplication, _ words: String, in id: String, shot name: String) throws -> [String: Any] {
+    private func send(_ app: XCUIApplication, _ words: String, in id: String, holds: String? = nil, shot name: String) throws -> [String: Any] {
         let input = element(app, "\(id).input"), before = state.allSends.count
         XCTAssertTrue(input.waitForExistence(timeout: 8), "no field \(id)")
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "Reply gave the field no keyboard")
         XCTAssertTrue(poll { (input.value(forKey: "hasKeyboardFocus") as? Bool) == true }, "the keyboard is not the field's")
-        input.typeText(words)
-        XCTAssertTrue(waitForValue(input, words), "his words are not in the field")
+        if !words.isEmpty { input.typeText(words) }
+        XCTAssertTrue(waitForValue(input, holds ?? words), "his words are not in the field")
         shot(app, name)
         let key = element(app, "\(id).send")
         XCTAssertTrue(bringIntoSight(app, key, avoiding: input), "Send is not in sight above the keyboard")
@@ -378,7 +378,8 @@ final class ThreadKeysBelowUITests: XCTestCase {
     /// Each question of his has its input box standing at its bottom, Acknowledge at its right: a touch puts the
     /// caret there and nothing on the card moves, and a box left empty is as it was.
     func testAnInputBoxStandsUnderEachQuestionAndATouchMovesNothing() throws {
-        let app = try launch(at: Self.hose)
+        let spoken = "Is ten metres enough?"
+        let app = try launch(at: Self.hose, ["-walnut.debug.dictationText", spoken])
         let box = reply(app, Self.hose, to: "How long a hose"), card = element(app, "org.thread.\(Self.hose)")
         XCTAssertTrue(bringIntoSight(app, box), "no input box under the first question")
         let ack = card.buttons.matching(identifier: "org.thread.box.ack").firstMatch
@@ -401,8 +402,17 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(poll { !input.exists && box.exists }, "the empty field stayed open")
         XCTAssertEqual(card.frame.height, tall, accuracy: 2, "the card did not come back to its height")
         XCTAssertTrue(bringIntoSight(app, box))
-        box.tap()
-        let sent = try send(app, "Is ten metres enough?", in: "org.thread.boxReply.\(Self.hose).tm-f10101", shot: "3-typed")
+        // Its mic shows with nothing pressed, and one press records: no keyboard until the words are in.
+        let mic = card.buttons.matching(identifier: "org.thread.box.reply.mic").firstMatch
+        XCTAssertTrue(mic.isHittable, "the box at rest has no mic")
+        mic.tap()
+        let stop = element(app, "voice.thread-box-follow-up.voiceStop")
+        XCTAssertTrue(stop.waitForExistence(timeout: 8), "one press on the mic did not record")
+        XCTAssertFalse(app.keyboards.element.exists, "the mic brought the keyboard")
+        shot(app, "3-recording")
+        stop.tap()
+        XCTAssertTrue(waitForValue(input, spoken), "the spoken words are not in the field")
+        let sent = try send(app, "", in: "org.thread.boxReply.\(Self.hose).tm-f10101", holds: spoken, shot: "4-spoken")
         XCTAssertEqual(sent["threadRe"] as? String, "tm-f10101")
     }
 

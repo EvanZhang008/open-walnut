@@ -37,20 +37,52 @@ struct OrgBoxFieldRow<Status: View, Stand: View, Field: View, Ack: View, SmallAc
     }
 }
 
-/// The input box as it stands at rest: `ReplyBox`'s own ground, corner, height and placeholder.
+/// What a press on a box at rest asks of the field that takes its place, each by a new value: the keyboard, or its mic.
+struct OrgFieldAsk: Equatable {
+    var focus = 0
+    var mic = 0
+}
+
+/// The input box as it stands at rest: `ReplyBox`'s own ground, corner, height and placeholder, and its mic at the
+/// right end. One press on the mic opens the box and records.
 struct OrgBoxFieldStand: View {
     var words = "Reply\u{2026}"
+    /// What VoiceOver calls the box, and its identifier; the mic's is this with ".mic".
+    let label: String
+    let id: String
+    let write: () -> Void
+    let speak: () -> Void
+    @ScaledMetric(relativeTo: .body) private var glyph: CGFloat = 16
 
     var body: some View {
-        Text(words)
-            .font(.body)
-            .lineLimit(1)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, LetterReplyField.verticalInset)
-            .frame(maxWidth: .infinity, minHeight: MessageBox.lineHeight, alignment: .leading)
-            .background { MessageBox.shape.fill(MessageBox.ground) }
-            .contentShape(MessageBox.shape)
+        Button(action: write) {
+            Text(words)
+                .font(.body)
+                .lineLimit(1)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 12)
+                .padding(.trailing, voiceControlTarget)
+                .padding(.vertical, LetterReplyField.verticalInset)
+                .frame(maxWidth: .infinity, minHeight: MessageBox.lineHeight, alignment: .leading)
+                .background { MessageBox.shape.fill(MessageBox.ground) }
+                .contentShape(MessageBox.shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+        .overlay(alignment: .trailing) {
+            Button(action: speak) {
+                Image(systemName: "mic.fill")
+                    .font(.system(size: min(glyph, 24), weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: voiceControlTarget)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Voice input: \(label)")
+            .accessibilityIdentifier("\(id).mic")
+        }
     }
 }
 

@@ -12,6 +12,7 @@ struct ChatCardField: View {
     @State private var focus = 0
     /// His words went: the box lets go of the keyboard.
     @State private var went = false
+    @State private var mic = 0
 
     init(model: ChatCardsModel, target: TimelineCardFoot, drawn: TimelineCardFoot, hooks: TimelineCardField.Hooks) {
         self.model = model
@@ -35,7 +36,7 @@ struct ChatCardField: View {
                 busy: OrgThreadFollowUpSends.shared.inFlight.contains(target.cardKey),
                 failureNote: "Not sent. Your words and pictures are still here.",
                 // The box is as big as its row: a list floating over it would take no touch there.
-                requiresWords: false, listOpensBelow: true, letsGo: went, slim: true, failureWords: model.refusals[target.draftKey], focusRequest: focus,
+                requiresWords: false, listOpensBelow: true, letsGo: went, slim: true, failureWords: model.refusals[target.draftKey], focusRequest: focus, micRequest: mic,
                 onEmpty: hooks.empty, answers: model.answerFields,
                 drew: { model.threads.threads?.first { $0.id == target.threadId }?.drawn_to }
             ) { text, images in
@@ -58,8 +59,9 @@ struct ChatCardField: View {
         .walnutPalette(.chat)
         .task {
             // A moment later: the tap that opened it also puts any keyboard away.
+            let speaks = hooks.speaks
             try? await Task.sleep(for: .milliseconds(60))
-            focus += 1
+            if speaks { mic += 1 } else { focus += 1 }
         }
         // What his words were begun for, kept beside them as on the Threads page: a question that comes while he types is
         // not answered by them, here or there.

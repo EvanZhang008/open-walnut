@@ -55,6 +55,7 @@ private struct VoiceDictationLifecycle: ViewModifier {
                 // A box the person left must not keep the mic open. The take is
                 // PRESERVED and comes back as the saved-recording notice (and is
                 // recovered into this box when it shows again).
+                voice.leavesStart()
                 if voice.state == .recording { voice.preserveAndStop(reason: "view-dismissed") }
             }
     }
@@ -163,13 +164,17 @@ struct VoiceDictationField<Field: View>: View {
     var micShown = true
     /// `.below` only: the row under the field, given the mic to stand in it. Nil: the mic alone, at its end.
     var keys: ((AnyView) -> AnyView)? = nil
+    /// He threw the take away.
+    var onCancel: (() -> Void)? = nil
+    /// A new value turns its mic on: he pressed the one of the box that stood here before it (`OrgBoxFieldStand`).
+    var starts = 0
     @ViewBuilder var field: () -> Field
 
     var body: some View {
         VoiceDictationBody(
             text: $text, surface: surface, box: box, placement: placement,
             blocked: blocked, recorder: recorder, refocus: refocus,
-            revealID: revealID, away: away, micShown: micShown, keys: keys, field: field
+            revealID: revealID, away: away, micShown: micShown, keys: keys, onCancel: onCancel, starts: starts, field: field
         )
         // Recorder and callback identity follow the object, not the view seat.
         // A late take retains the old binding instead of writing to the next box.
@@ -189,6 +194,8 @@ private struct VoiceDictationBody<Field: View>: View {
     let away: Bool
     let micShown: Bool
     let keys: ((AnyView) -> AnyView)?
+    let onCancel: (() -> Void)?
+    let starts: Int
     @ViewBuilder var field: () -> Field
     @State private var ownRecorder = VoiceRecorder()
     @FocusState private var focused: Bool
@@ -256,6 +263,10 @@ private struct VoiceDictationBody<Field: View>: View {
         // A Send that waits for this box's words puts them in the same way, quietly:
         // the box is about to be sent, so the keyboard stays where it is.
         .joinsSendGate(sendGate, voice: voice, key: surface) { insert($0, focus: false) }
+        .onChange(of: starts) { _, _ in
+            guard !blocked else { return }
+            Task { _ = await voice.start() }
+        }
         .onChange(of: away) { _, now in
             if now, voice.state == .recording { voice.preserveAndStop(reason: "box-put-away") }
         }
@@ -281,7 +292,7 @@ private struct VoiceDictationBody<Field: View>: View {
         VoiceRecordingBar(voice: voice, idPrefix: idPrefix, onCancel: cancel, onStop: stop)
     }
 
-    private func cancel() { voice.cancel() }
+    private func cancel() { voice.cancel(); onCancel?() }
 
     private func stop() {
         Task { if let words = await voice.stopAndTranscribe() { insert(words) } }

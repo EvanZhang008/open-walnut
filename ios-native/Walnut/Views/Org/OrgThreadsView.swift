@@ -2708,7 +2708,7 @@ struct OrgThreadCard: View {
                 fieldFocus += 1
                 return true
             },
-            field: { b, readsNothing, focus, send in replyField(b, readsNothing: readsNothing, focus: focus, send: send) },
+            field: { b, readsNothing, ask, send in replyField(b, readsNothing: readsNothing, ask: ask, send: send) },
             canReply: canFollowUp, cardField: cardFieldBox)
     }
 
@@ -2755,7 +2755,7 @@ struct OrgThreadCard: View {
 
     /// The field a Reply opens under its conversation. On a closed card the words are a plain Follow up,
     /// under the open decision its answer; everywhere else they name the conversation, never the decision.
-    private func replyField(_ b: OrgThreadBoxes.Box, readsNothing: Bool, focus: Int, send: @escaping (OrgThreadBoxSend) -> Void) -> AnyView {
+    private func replyField(_ b: OrgThreadBoxes.Box, readsNothing: Bool, ask: OrgFieldAsk, send: @escaping (OrgThreadBoxSend) -> Void) -> AnyView {
         let card = followUpKey, draft = OrgThreadFollowUpDraft.boxKey(card: card, box: b.key)
         return AnyView(
             ReplyBox(
@@ -2765,7 +2765,7 @@ struct OrgThreadCard: View {
                 draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept),
                 busy: OrgThreadFollowUpSends.shared.inFlight.contains(card),
                 failureNote: "Not sent. Your words and pictures are still here.",
-                requiresWords: false, failureWords: boxRefusals[b.key], focusRequest: focus, onEmpty: { send(.left) }, answers: answerFields, drew: { t.drawn_to }
+                requiresWords: false, failureWords: boxRefusals[b.key], focusRequest: ask.focus, micRequest: ask.mic, onEmpty: { send(.left) }, answers: answerFields, drew: { t.drawn_to }
             ) { text, images in
                 guard OrgThreadFollowUpSends.shared.begin(card, from: draft) else { return false }
                 defer { OrgThreadFollowUpSends.shared.end(card) }

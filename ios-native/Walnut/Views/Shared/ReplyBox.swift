@@ -45,8 +45,8 @@ struct ReplyBox: View {
     /// The box is put away (its thread card greyed, acknowledged): it lets go of the keyboard if
     /// it holds it, and its mic stops a take (kept). Another box he is typing in keeps both.
     var letsGo = false
-    /// One small line at rest (a thread card's box field, threads_box_input): its pictures key,
-    /// mic and Send show only while it has the focus or holds words or pictures.
+    /// One small line at rest (a thread card's box field, threads_box_input): its pictures key
+    /// and Send show only while it has the focus or holds words or pictures; its mic always.
     var slim = false
     /// Drawn but put away (its box greyed): no keys, no touch; the owner hides it from VoiceOver.
     var inert = false
@@ -55,6 +55,8 @@ struct ReplyBox: View {
     var failureWords: String? = nil
     /// A new value asks for the focus (after a send, his new question's box): never by itself.
     var focusRequest = 0
+    /// A new value turns its mic on (`VoiceDictationField.starts`), with no keyboard until the words are in.
+    var micRequest = 0
     /// He left the field (the keyboard went).
     var onLeave: (() -> Void)? = nil
     /// He left it with nothing in it, and nothing of its own (its picker, a take) had him leave: the owner may put it away.
@@ -301,7 +303,8 @@ struct ReplyBox: View {
         if let voiceBox {
             VoiceDictationField(
                 text: draft, surface: draftKey, box: voiceBox, placement: .beside,
-                blocked: blocked, refocus: { if !letsGo { focused = true } }, away: letsGo, micShown: keysShown
+                blocked: blocked, refocus: { if !letsGo { focused = true } }, away: letsGo, micShown: !inert,
+                onCancel: { if !focused { leftEmpty() } }, starts: micRequest
             ) { replyField }
         } else {
             replyField

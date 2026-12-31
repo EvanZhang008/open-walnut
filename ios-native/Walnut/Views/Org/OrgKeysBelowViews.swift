@@ -183,7 +183,7 @@ struct OrgBoxBelow {
     /// The card's own field takes the Reply to this conversation: it has the focus now.
     let cardTakes: (OrgThreadBoxes.Box) -> Bool
     /// The field drawn under it: the conversation, whether its words read it no more, a focus request, how the send goes.
-    let field: (OrgThreadBoxes.Box, _ readsNothing: Bool, _ focus: Int, _ send: @escaping (OrgThreadBoxSend) -> Void) -> AnyView
+    let field: (OrgThreadBoxes.Box, _ readsNothing: Bool, _ ask: OrgFieldAsk, _ send: @escaping (OrgThreadBoxSend) -> Void) -> AnyView
     /// Something takes his words (the node has a chat).
     let canReply: Bool
     /// The conversation the card's own field, drawn under them all, takes the words of; nil: none, or it draws no field.
@@ -255,20 +255,4 @@ extension EnvironmentValues {
     @Entry var orgCardID: String? = nil
     /// Its row there: the card, or its copy in Watching.
     @Entry var orgFeedRow: String? = nil
-}
-
-/// His words head their conversation as its title, never a bubble inside a card.
-struct OrgHisWords: View {
-    let message: OrgThreadMessage
-    /// A title stands over them: they are the words under it.
-    var titled = false
-    var body: some View {
-        Text(message.text.isEmpty ? "A picture" : message.text)
-            .font(titled ? .subheadline : .callout.weight(.semibold))
-            .foregroundStyle(.primary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .textSelection(.enabled)
-            .accessibilityIdentifier("org.thread.box.bubble")
-    }
 }

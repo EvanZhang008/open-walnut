@@ -97,8 +97,8 @@ final class MessageReactionTests: XCTestCase {
         return reactions.map(\.emoji)
     }
 
-    /// The same list, built again after the reaction came: the row is drawn again, taller by the chip's room.
-    func testARowThatGainsAReactionIsDrawnAgainAndTaller() async throws {
+    /// The same list, built again after the reaction came: the row is drawn again at its own height, so nothing under it moves.
+    func testARowThatGainsAReactionIsDrawnAgainAndMovesNothing() async throws {
         let engine = TimelineLayoutActor()
         let answer = ChatMessage(id: "m1", role: "assistant", text: "Fine.", createdAt: at, kind: nil)
         let before = await engine.buildSnapshot(input([his("The tulip bulbs are red"), answer])).rows
@@ -107,9 +107,7 @@ final class MessageReactionTests: XCTestCase {
         XCTAssertEqual(drawn(before[0]), [])
         XCTAssertEqual(drawn(after[0]), [thumb])
         XCTAssertNotEqual(before[0].contentKey, after[0].contentKey)
-        let room = MessageReactionLook.room(TimelineTextStyler.captionFont)
-        XCTAssertGreaterThan(room, 0)
-        XCTAssertEqual(after[0].height, before[0].height + room, accuracy: 0.01)
+        XCTAssertEqual(after[0].height, before[0].height, accuracy: 0.01)
         XCTAssertEqual(before[1].contentKey, after[1].contentKey)
         XCTAssertEqual(before[1].height, after[1].height)
         // Another emoji in its place is another drawing at the same height.
@@ -137,17 +135,19 @@ final class MessageReactionTests: XCTestCase {
         return (cell, try XCTUnwrap(cell.contentView.subviews.compactMap { $0 as? MessageReactionChipsView }.first))
     }
 
-    /// The chip hangs over the bubble's lower edge and ends inside the row; a cell used again without one shows none.
-    func testTheChipHangsAtTheBubblesLowerEdgeInsideItsRow() async throws {
+    /// The chip stands over the bubble's lower left corner, on no word, and ends in the gap before the next row; a
+    /// cell used again without one shows none.
+    func testTheChipHangsAtTheBubblesLowerLeftCornerInTheGapUnderIt() async throws {
         let engine = TimelineLayoutActor()
         let rows = await engine.buildSnapshot(input([his("The tulip bulbs are red", [thumb])])).rows
         let (cell, chips) = try laidOut(rows[0])
         let bubble = try XCTUnwrap(cell.contentView.subviews.first)
         XCTAssertFalse(chips.isHidden)
         XCTAssertEqual(chips.accessibilityLabel, "Reacted with \(thumb)")
-        XCTAssertEqual(chips.frame.minX, bubble.frame.minX + MessageReactionLook.lead, accuracy: 0.01)
-        XCTAssertEqual(chips.frame.minY, bubble.frame.maxY - MessageReactionLook.overlap, accuracy: 0.01)
-        XCTAssertLessThanOrEqual(chips.frame.maxY, rows[0].height)
+        XCTAssertLessThan(chips.frame.minX, bubble.frame.minX)
+        XCTAssertLessThanOrEqual(chips.frame.maxX, bubble.frame.minX + TimelineMetrics.bubbleHPad)
+        XCTAssertGreaterThan(chips.frame.maxY, bubble.frame.maxY)
+        XCTAssertLessThanOrEqual(chips.frame.maxY, rows[0].height + TimelineLayout().rowSpacing + TimelineMetrics.textVPad)
         cell.configure(text: NSAttributedString(string: "Next"), textSize: CGSize(width: 40, height: 20), failed: false,
                        pending: false, messageID: "m2", delegate: nil)
         XCTAssertTrue(chips.isHidden)

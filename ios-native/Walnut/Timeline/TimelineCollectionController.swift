@@ -703,7 +703,8 @@ extension TimelineCollectionController: UICollectionViewDataSource, UICollection
         // honest measurement frame and takes away only the dishonest painting: the
         // worst case becomes a card cut short for the one round trip its row needs
         // to catch up, instead of two rows of ink on top of each other.
-        cell.contentView.clipsToBounds = true
+        // Not his bubble: it never reports a height of its own, and an emoji on it hangs into the gap under the row.
+        cell.contentView.clipsToBounds = !(cell is TimelineUserBubbleCell)
         configure(cell: cell, row: row)
         return cell
     }
@@ -773,8 +774,8 @@ extension TimelineCollectionController: TimelineCellActionDelegate {
             } else {
                 UIApplication.shared.open(url)
             }
-        case .card(.write(let foot)):
-            writeInCard(foot)
+        case .card(.write(let foot, let speaks)):
+            writeInCard(foot, speaks: speaks)
         case .toggleExpanded(let rowID):
             pendingToggle = (rowID, CACurrentMediaTime() + Self.toggleHoldSeconds)
             onAction(action)

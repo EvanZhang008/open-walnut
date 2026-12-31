@@ -117,10 +117,11 @@ struct TimelineCardFootView: View {
                 OrgBoxFieldRow(writing: false) {
                     TimelineCardFootWords(foot: foot)
                 } stand: {
-                    Button { act(.write(foot)) } label: { OrgBoxFieldStand(words: foot.resting) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(foot.fieldLabel)
-                        .accessibilityIdentifier("chat.card.reply.\(foot.threadId)")
+                    OrgBoxFieldStand(words: foot.resting, label: foot.fieldLabel, id: "chat.card.reply.\(foot.threadId)") {
+                        act(.write(foot, speaks: false))
+                    } speak: {
+                        act(.write(foot, speaks: true))
+                    }
                 } field: {
                     EmptyView()
                 } ack: {

@@ -441,7 +441,7 @@ struct OrgThreadBoxRow: View {
     /// Which of its two rows the open field stands in, as it was opened: a newer message under his, or a question that
     /// comes, must not draw the field he types in anew (the keyboard would go).
     @State private var openedInRow = false
-    @State private var replyFocus = 0
+    @State private var replyAsk = OrgFieldAsk()
     @State private var replyTaken = false
     @State private var replyHolds = false
     /// He opened its one line.
@@ -645,14 +645,7 @@ struct OrgThreadBoxRow: View {
             let top = titled
             heading(top.title, about: top.about)
             if !box.messages.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Text("You").font(.caption.weight(.semibold))
-                        if !asked.isEmpty { Text("\u{00B7} \(asked)").font(.caption) }
-                    }
-                    .foregroundStyle(Theme.secondaryOnCard)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("org.thread.box.time")
+                VStack(alignment: .leading, spacing: 6) {
                     ForEach(box.messages, id: \.drawnId) { m in
                         let later = place?.later[m.id]
                         if let later { heading(later.title, about: later.about).padding(.top, 6) }
@@ -660,11 +653,9 @@ struct OrgThreadBoxRow: View {
                             Text(MarkdownParser.inline("Reply to: \(to)")).font(.caption).foregroundStyle(Theme.secondaryOnCard).lineLimit(1)
                                 .handlingFilePathLinks().accessibilityIdentifier("org.thread.box.replyTo")
                         }
-                        if !OrgThreadRequestTitle.isTitle(m, later?.title ?? (m.id == box.messages.first?.id ? place?.first?.title : nil)) {
-                            let named = later?.title != nil || box.messages.prefix { $0.id != m.id }.contains { place?.later[$0.id]?.title != nil }
-                            OrgHisWords(message: m, titled: top.title != nil || named)
-                        }
-                        MessageReactionChips(reactions: m.reactions)
+                        // Words that stand as the title are not said twice: their time and emoji are.
+                        let title = OrgThreadRequestTitle.isTitle(m, later?.title ?? (m.id == box.messages.first?.id ? place?.first?.title : nil))
+                        OrgThreadBubble(message: m, time: orgBoxClock(m.at, now: now), wordless: title)
                     }
                 }
             } else {
@@ -708,11 +699,12 @@ struct OrgThreadBoxRow: View {
                 OrgBoxFieldRow(writing: replyOpen) {
                     belowStatus(k)
                 } stand: {
-                    Button { pressReply(k) } label: { OrgBoxFieldStand() }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(OrgThreadBoxes.replyLabel(box))
-                        .accessibilityIdentifier("org.thread.box.reply")
-                        .orgDrawnHidden(box.sending != nil)
+                    OrgBoxFieldStand(label: OrgThreadBoxes.replyLabel(box), id: "org.thread.box.reply") {
+                        pressReply(k)
+                    } speak: {
+                        pressReply(k, speaks: true)
+                    }
+                    .orgDrawnHidden(box.sending != nil)
                 } field: {
                     replyField(k)
                 } ack: {
@@ -763,7 +755,7 @@ struct OrgThreadBoxRow: View {
     private func standsField(_ k: OrgBoxBelow) -> Bool { fieldHere && k.canReply && !ownAnswer(k) }
 
     private func replyField(_ k: OrgBoxBelow) -> some View {
-        k.field(box, readable == nil, replyFocus) { phase in
+        k.field(box, readable == nil, replyAsk) { phase in
             // Left with nothing in it: the row is as it stood, its Acknowledge beside the box again.
             if case .left = phase, holdsField(k), !replyHolds { replyOpen = false; k.holds(box, false) }
             guard case .taken = phase else { return }
@@ -799,9 +791,6 @@ struct OrgThreadBoxRow: View {
     }
 
     private var question: String? { box.asks(on: thread) }
-
-    /// When he asked, for the line of his words.
-    private var asked: String { orgBoxClock(box.asked ?? box.at, now: now) }
 
     private func status(_ k: OrgBoxBelow) -> OrgKeysBelow.Status {
         carried != nil ? .read : OrgKeysBelow.status(box, earlier: earlier, closed: k.closed, writing: live?.writing == true, served: thread.status5?.boxes,
@@ -854,7 +843,7 @@ struct OrgThreadBoxRow: View {
     private func ownAnswer(_ k: OrgBoxBelow) -> Bool { box.kind == .decision && k.canReply && !earlier && !k.closed }
     private func asksOwnAnswer(_ k: OrgBoxBelow) -> Bool { ownAnswer(k) && choseWord == nil }
 
-    private func pressReply(_ k: OrgBoxBelow) {
+    private func pressReply(_ k: OrgBoxBelow, speaks: Bool = false) {
         list?.hold(card: row)
         if !replyOpen, !holdsField(k), k.cardTakes(box) { return }
         // A second press closes an empty field; one with words gets the focus.
@@ -862,8 +851,8 @@ struct OrgThreadBoxRow: View {
         openedInRow = standsField(k)
         replyOpen = true
         k.holds(box, true)
-        // Asked for once the field is drawn.
-        Task { @MainActor in replyFocus += 1 }
+        // Asked for once the field is drawn. No keyboard while he speaks: it comes with his words.
+        Task { @MainActor in if speaks { replyAsk.mic += 1 } else { replyAsk.focus += 1 } }
     }
 
     // MARK: - As before
@@ -902,25 +891,41 @@ struct OrgThreadBoxRow: View {
     }
 }
 
-/// His words in a box: the chat's own grey bubble, at the right.
+/// His words in a box: the chat's own grey bubble, at the right, as wide as they are, their time under them in it.
 struct OrgThreadBubble: View {
     let message: OrgThreadMessage
+    var time: String? = nil
+    /// Its words stand elsewhere (they are the title over it): only the time and the emoji are drawn.
+    var wordless = false
 
     var body: some View {
-        HStack {
-            Spacer(minLength: 40)
-            Text(message.text.isEmpty ? "A picture" : message.text)
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 12)
+        HStack(spacing: 0) {
+            Spacer(minLength: 48)
+            if wordless {
+                HStack(spacing: 6) { MessageReactionChips(reactions: message.reactions); clock }.frame(minHeight: MessageReactionLook.least)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(message.text.isEmpty ? "A picture" : message.text)
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("org.thread.box.bubble")
+                    clock
+                }
+                .padding(.horizontal, MessageReactionLook.inside)
                 .padding(.vertical, 8)
                 .background(Theme.Chat.userBubble, in: Theme.Radius.shape(Theme.Radius.chatBubble))
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
                 .wearing(message.reactions)
+            }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("org.thread.box.bubble")
+    }
+
+    @ViewBuilder
+    private var clock: some View {
+        if let time, !time.isEmpty {
+            Text(time).font(.caption).foregroundStyle(Theme.secondaryOnCard).accessibilityIdentifier("org.thread.box.said")
+        }
     }
 }
 
