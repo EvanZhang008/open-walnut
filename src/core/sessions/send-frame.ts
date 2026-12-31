@@ -1,8 +1,7 @@
 /**
  * Every line that reaches a session and was not typed by a person is framed, so the transcript
- * itself says who sent it (2026-11-02, the user's own review: `task_history` marked agent and
- * trigger text as `sentBy: "person"`, and every task is told a person row is the user's word, so an
- * agent's text could pass as his go-ahead).
+ * itself says who sent it. Every task is told that a `sentBy: "person"` row in `task_history` is the
+ * user's word, so agent or trigger text marked that way could pass as the user's go-ahead.
  *
  * Why the text, not a side record: the transcript's `sentBy` is read from the row's stored text
  * (transcript-sent-by.ts) by the primary, the companion, a host server and the phone alike, and
@@ -51,7 +50,7 @@ export function readsAsPerson(text: string): boolean {
 export function frameAsWalnut(text: string, source: string | undefined, label?: string): string {
   if (!readsAsPerson(text)) return text;
   // A slash command must reach the CLI byte-exact or it stops being one. Only text the user wrote
-  // into his own hook or routine gets that pass: a command from any other sender is framed, because
+  // into their own hook or routine gets that pass: a command from any other sender is framed, because
   // the CLI records a command's arguments as typed words (an agent could put "approved" in them).
   if (text.trimStart().startsWith('/') && /^(hook:|routine)/.test(source ?? '')) return text;
   // Walnut's own commands (the idle compaction, the recovery of a full context) go out raw too:
@@ -93,9 +92,9 @@ export function frameLooseText(text: string): string {
  * session, host-api.ts QueuedLine: its notes and hints already in the text). Its envelopes are that
  * queue's own framing, and any envelope a sender typed was escaped into words there, so they stay
  * byte for byte; only words outside them are framed, as Walnut's notes are (frameLooseText). A row
- * with no envelope is framed as a send of `source` is. Framing the whole row again put a second
- * envelope around the first and escaped it into words (2026-11-24: rows whose notes or hints sat
- * after their envelopes read as typed words, so the host wrapped each whole as "Walnut (peer)").
+ * with no envelope is framed as a send of `source` is. Framing the whole row again would put a second
+ * envelope around the first and escape it into words: a row whose notes or hints sit after its
+ * envelopes reads as typed words, so the host would wrap it whole as "Walnut (peer)".
  */
 export function frameQueuedRow(text: string, source: string | undefined): string {
   if (!readsAsPerson(text)) return text;

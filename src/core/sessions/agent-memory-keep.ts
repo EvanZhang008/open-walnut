@@ -1,14 +1,12 @@
 /**
- * What a whole rewrite of a task's own MEMORY.md leaves out (agent-memory.ts). 2026-11-29, the org
- * reflection: a VP compacting its file to under the size dropped rules another agent had given it,
- * with no word to anyone (one kept a line's first sentence and lost "So do reports that ask nothing of
- * him", then wrote 14 such reports to the user in a night; another dropped "one audit, one message"
- * and split two audits the same day).
+ * What a whole rewrite of a task's own MEMORY.md leaves out (agent-memory.ts). An agent compacting its
+ * file to under the size can drop rules another agent gave it, with no word to anyone: it may keep a
+ * line's first sentence and lose the next, or drop a short rule whole, and then act against it.
  *
  * Two kinds of what leaves:
  *  - a guarded line: an entry another session or the user appended (it carries "(by <writer>)" after
- *    its date). No line is guarded for its words (the owner, 2026-12-23; until then any line with "he
- *    said" or a quote was); left-out.md keeps what a rewrite leaves out. A rewrite never drops one silently: every
+ *    its date). No line is guarded for its words, such as a quote in it; left-out.md keeps what a
+ *    rewrite leaves out. A rewrite never drops a guarded line silently: every
  *    rewrite (agent_memory_write, the turn-end answer, a replay of one made while away) keeps it under
  *    KEPT_HEADING, and only a replace with confirm_drop lets it go;
  *  - every other sentence that left: said back to the writer once (the write's answer, the next
@@ -37,7 +35,7 @@ export const writerTag = (stamp: { by: string; by_name?: string }): string => `(
 // Only right after an entry's date: "(by the way)" in a line is no writer.
 const TAG_RE = /^(?:[-*]\s+)?\d{4}-\d{2}-\d{2} \(by [^()\n]{1,90}\):/;
 const TAG_PREFIX_RE = /^(?:[-*]\s+)?\d{4}-\d{2}-\d{2} \(by [^()\n]{1,90}\):\s*/;
-// An entry the user appended himself: his words, though its mark is a writer's.
+// An entry the user appended directly: the user's words, though its mark is a writer's.
 const USER_TAG_RE = /^(?:[-*]\s+)?\d{4}-\d{2}-\d{2} \(by the user\):/;
 const QUOTE_OPEN = '"\u201c\u300c'
 const QUOTE_CLOSE = '"\u201d\u300d'
@@ -48,7 +46,7 @@ const QUOTE_CLOSE = '"\u201d\u300d'
  */
 const QUOTE_PAIR_RE = new RegExp(`[${QUOTE_OPEN}]([^${QUOTE_CLOSE}\\n]*)[${QUOTE_CLOSE}]`, 'g')
 const quotesOf = (line: string): string[] => [...line.matchAll(QUOTE_PAIR_RE)].map((m) => m[1]!.trim()).filter((q) => q.length >= 4)
-/** A line of his words as compared word for word: no bullet, date or writer before it, no end mark, one case and spacing. */
+/** A line of the user's words as compared word for word: no bullet, date or writer before it, no end mark, one case and spacing. */
 const hisLineKey = (line: string): string => line.trim().replace(/^[-*]\s+/, '').replace(/^\d{4}-\d{2}-\d{2}(?: \(by [^()\n]*\))?:\s*/, '')
   .replace(/[\s.;,\u3002\uff1b\uff0c]+$/, '').replace(/\s+/g, ' ').toLowerCase()
 
@@ -124,8 +122,8 @@ function leftAll(before: string, after: string): RewriteLeft {
   const now = linesOf(after).map((l) => ({ line: l.line, w: weigh(l.line) }));
   // Another writer's line is kept only by a line that still says whose it is.
   const marked = now.filter((l) => isAnothersLine(l.line)).map((l) => l.w);
-  // His words are kept only word for word, by a line still marked as his (or another writer's), never code or a
-  // heading (linesOf): each quote of his a whole quote there, a line telling them unquoted that line. A quote in a line
+  // The user's words are kept only word for word, by a line still marked as the user's (or another writer's), never code
+  // or a heading (linesOf): each quote a whole quote there, a line without quotes that whole line. A quote in a line
   // without that mark would leave silently on the next rewrite.
   const markedLines = now.filter((l) => isAnothersLine(l.line)).map((l) => l.line);
   const quotesNow = new Set(markedLines.flatMap(quotesOf));
@@ -135,8 +133,8 @@ function leftAll(before: string, after: string): RewriteLeft {
   const dropped: string[] = [];
   for (const { line, sentences } of linesOf(before)) {
     if (isAnothersLine(line)) {
-      // The user's own append stays word for word (2026-12-17 fuzz: a dropped line of his counted as kept by another
-      // of his that shared most of its words, and over many rewrites his words drifted away): one with quotes while
+      // The user's own append stays word for word (by shared words alone, a dropped line would count as kept by another
+      // user line that has most of them, and the text would drift over many rewrites): one with quotes while
       // each of them is there, else while the line is, its bullet, date and end mark aside. Another writer's line may
       // be kept in other words.
       const hisLine = USER_TAG_RE.test(line);

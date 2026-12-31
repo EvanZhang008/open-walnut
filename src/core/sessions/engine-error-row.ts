@@ -1,11 +1,11 @@
 /**
- * A chat row that is an engine's own error line, never the node's words (2026-12-01: a lead's
- * session was refused by the model's safeguards; the row "Claude Code: API Error: ... safeguards
- * flagged this session ..." was filed under the user's question as the node's answer, the question
- * read answered for 7.5 hours and his card showed the error text as his answer).
+ * A chat row that is an engine's own error line, never the node's words. A session refused by the
+ * model's safeguards ends in a row such as "Claude Code: API Error: ... safeguards flagged this
+ * session ..."; filed as the node's answer, it would make an open question read answered and put
+ * the error text on its card.
  *
  * ONE predicate for every reader that turns a session's row or text into something on a thread or
- * a topic (an answer filed under his message, the answered check, a reply's thread line, a topic
+ * a topic (an answer filed under a user message, the answered check, a reply's thread line, a topic
  * post, a letter note's answer) and for every answer already stored (threads-model.ts and
  * threads-db.ts read one that is an error line as no answer). A turn's end is judged by its own
  * error mark instead (session-hooks/derive/session.ts `endedOnError`), never by its result's text.
@@ -16,12 +16,11 @@
  *     isCliErrorText), however long it runs (a safeguards refusal is five paragraphs), or an ACP
  *     adapter's executor-error line that is the whole text (acp-worker/executor-error.ts).
  *     Unlabelled text is never read as one here: "API Error: 529 means the provider was busy, so I
- *     retried" is a reply, and no stored answer of the user's was an unlabelled error (measured
- *     2026-12-02 on a copy of his data).
+ *     retried" is a reply, and the text alone cannot tell it from an unlabelled error.
  * Other engines' failures (an ACP turn's error, an interrupted turn, Walnut's notices) are
  * `system` rows (acp-journal-projector.ts), never words either; the transcript a thread reads
- * drops them (session-projection.ts), a history row keeps them. A user row is never one: what he
- * typed is his, and Walnut's notes to the session (a model switch's resend, a failure notice)
+ * drops them (session-projection.ts), a history row keeps them. A user row is never one: typed
+ * text is the user's input, and Walnut's notes to the session (a model switch's resend, a failure notice)
  * are inputs, never the node's answer.
  */
 import { CLI_ERROR_PREFIX, isCliErrorText } from './cli-error-reply.js'

@@ -1,5 +1,5 @@
 /**
- * The reconcile loop for a task's status words (2026-10-31): as in a Kubernetes controller, each
+ * The reconcile loop for a task's status words: as in a Kubernetes controller, each
  * pass compares the stored status with the one that is due, and asks again for a missed answer.
  * The turn-end status question (status-question.ts) can miss: the answer timed out, the server
  * restarted between the turn end and the ask, the CLI was busy. Every RECONCILE_EVERY_MS the
@@ -18,20 +18,20 @@
  * the watches set on tasks (task-watch.ts), and asks the tasks still at work whose words have grown
  * old (working-status.ts).
  *
- * The ask itself is no turn (2026-11-09, cost review): the side question's stream lines reach the
- * session record a minute or three after the answer, as a status change with nothing run, so its
- * last_status_change moved past the answer and the next pass read a new turn end to ask about. 124
- * sessions were asked every 30 to 90 minutes for days, each ask on a cold prompt cache rewriting
- * the whole conversation (about $2.40 a time, $700 a day). A turn of the task's work makes a
+ * The ask itself is no turn: the side question's stream lines can reach the session record some
+ * minutes after the answer, as a status change with nothing run, which moves last_status_change
+ * past the answer. Read as a new turn end, that would make an idle session be asked again and
+ * again, each ask on a cold prompt cache rewriting the whole conversation, which is expensive.
+ * A turn of the task's work makes a
  * main-loop request; a side question makes none (`promptCache.requestAt` is the last one's start),
  * so a status change within minutes of an answer about the turn that held the last request is that
  * answer's echo, and the per-turn cap counts asks by that request, not by a status change the asks
  * themselves make.
  *
- * The asks are counted on disk (cache/status-reconcile.json, never synced), because production
- * restarts with every deploy, and on 2026-11-10 it restarted every 20 to 30 minutes: a count held
- * in memory started at zero after each one, so the same session was asked about the same turn
- * five minutes after every restart.
+ * The asks are counted on disk (cache/status-reconcile.json, never synced), because the server
+ * restarts with every deploy, which can be often: a count held in memory would start at zero
+ * after each restart, and the same session would be asked about the same turn again soon after
+ * every one.
  */
 import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import fs from 'node:fs/promises';

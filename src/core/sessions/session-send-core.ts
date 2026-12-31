@@ -523,8 +523,8 @@ export async function resolveCaller(callerSid: string | undefined): Promise<Call
  * `fromLeader`: the sender leads the target (its parent task's session). A
  * worker's question is its leader's to answer, so a pending AskUserQuestion
  * does not hold the leader's message: it is dispatched, and the delivery path
- * closes the question (2026-10-05: a worker asked the user a question, and the
- * leader's two messages carrying the user's answer sat behind it for hours).
+ * closes the question. Held behind it, a leader's message that carries the
+ * answer could never reach the worker that waits for it.
  * A tool permission prompt still holds every message but the user's own.
  */
 export async function deliverToSession(
@@ -720,8 +720,8 @@ async function refuseOrgNodeWhileOff(caller: CallerIdentity, source: string | un
 
 /**
  * A session's message to a lead that handed its project over goes to the lead that took it over
- * (org/retired-lead.ts; 2026-10-26, Main's go for six stack deletions reached the old lead 85
- * minutes after its handover, and both leads followed it). Refused with that pointer, unless the
+ * (org/retired-lead.ts): a go that reaches the old lead after its handover can be followed by both
+ * leads, so the same work is done twice. Refused with that pointer, unless the
  * old lead itself must act (`force` with a reason, which then leads the text; a COMPLETE one's
  * reason is admitCompleteTarget's to lead) or the caller is the lead that took over. The human
  * always reaches it. Returns the text to deliver.
@@ -788,10 +788,9 @@ async function workTargetDeliverable(callerTaskId: string | undefined, taskId: s
 /**
  * Why a session's note that asks no reply still goes now to a cold session: it hands work. Only a
  * report up the org (to the sender's own leader, its VP or Main: reply-direction.ts goesUp) may wait
- * for a cold session's next wake (cold-hold.ts). 2026-11-24, measured on the Mac's log: 100 holds in
- * two days, a median of 60.3 minutes each, most of them a VP or lead passing on the user's words
- * down the org, or a forced message that reopened a completed task ("the Org rows are too long"
- * reached its owner 61 minutes after the VP sent it). A note with no task to tell the way goes now.
+ * for a cold session's next wake (cold-hold.ts). A hold can last about an hour, which is too long
+ * for a VP or lead passing the user's words down the org, or for a forced message that reopens a
+ * completed task: the receiver must act on it. A note with no task to tell the way goes now.
  */
 async function handsWorkReason(caller: CallerIdentity, taskId: string | undefined, reopens: boolean): Promise<string | undefined> {
   if (caller.kind !== 'session') return undefined;

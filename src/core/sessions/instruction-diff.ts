@@ -753,7 +753,7 @@ function deltaHead(c: BlockChange): string {
 /**
  * Blocks whose head after its version only describes the block: told as changes, the session holds that
  * description already (the same form), so the head is named by its words up to the version
- * (2026-12-11: the user's profile repeated its 200-character description in every notice). A lead's
+ * (otherwise every notice would repeat the whole description, which adds length and no news). A lead's
  * instructions keep their whole head: it says whose words win.
  */
 const LABEL_ONLY_KINDS = new Set(['user-profile', 'task-threads', 'reply-language', 'outward-language', 'pure-leader']);

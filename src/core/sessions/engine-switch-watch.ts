@@ -1,14 +1,13 @@
 /**
- * A switch picked while a turn ran waits for that turn's end (engine-switch.ts,
- * the user's rule: "你可以让他等完再去切"). The pick is stored on the task
+ * A switch picked while a turn runs waits for that turn's end (engine-switch.ts),
+ * so the running work is not cut off. The pick is stored on the task
  * (`engine_switch.state = 'pending'`), so it survives a restart; this module
  * runs it once the old session is free, after the short settle a background
  * command's follow-up turn needs (team-stop.ts does the same).
  *
- * A pending switch always ends, by a clock as well as by events (2026-11-03: a task's
- * move to the Mac stayed pending 1 h 50 min, because the turn that asked for it had
- * started a test run in the background, the session read `running` all along, and only
- * a status event could start the switch):
+ * A pending switch always ends, by a clock as well as by events. Status events alone are
+ * not enough: a turn that leaves a command running in the background keeps the session
+ * `running`, so no status event comes and the switch would stay pending:
  *  - every status change of the session looks again, and so does a poll every
  *    TURN_END_POLL_MS, so a missed event costs at most one poll;
  *  - work the finished turn left running (a detached command, an armed wakeup) holds it

@@ -4,15 +4,14 @@
  * USER_CHAR_BUDGET, ORG_INSTRUCTIONS_MAX), so text in any script is held the same way.
  *
  * The length of this always-loaded text is limited in code, for Main and every lead alike; what
- * does not fit can go in a memory folder. Measured on 2026-11-11: Main carried 90.7 KB on every
- * request (a 49 KB skills index in XML, the task routing, the charter and where work lives twice,
- * the whole global MEMORY.md), a lead about 31 KB. A rule in a prompt does not keep a prompt
- * short; a cap does.
+ * does not fit can go in a memory folder. Without a limit, a skills
+ * index, a block included twice or a whole global MEMORY.md can make every request several times
+ * larger than it needs to be. A rule in a prompt does not keep a prompt short; a cap does.
  *
  * Three kinds of block, and only one is ever cut:
  * - `rules`: Walnut's own rules. Never cut, because a rule moved out of the prompt is a rule
- *   the session does not follow in the turn it applies (2026-11-12 review: a head cut of the
- *   org manuals moved "one place per update" and the proof-in-place rule into a file). Its cap
+ *   the session does not follow in the turn it applies (a head cut of the org manuals would
+ *   move "one place per update" and the proof-in-place rule into a file). Its cap
  *   is a ceiling the guard holds: text added to a rule block fails the guard until something
  *   else gets shorter. Over its cap at runtime it is kept whole and logged.
  * - `user`: the user's own words (USER.md, a role's core instructions, a console agent's own
@@ -126,10 +125,10 @@ export const PROMPT_BLOCKS: readonly PromptBlockDef[] = [
     why: 'One line per host; a big fleet keeps the first hosts and reads the rest on demand.' },
   { id: 'how-we-work', title: 'How we work', part: 'context', kind: 'rules', cap: 8_400,
     holds: '',
-    why: 'Shortened on 2026-11-30 (the session prompt was 7,000 tokens; wording only, the long form is docs/reference/team-charter-long.md): 8.9 K before, 7.2 K after, cap that plus about 10 percent so it cannot grow back. It measured 8.3 K with the user\'s-own-yes rule (2026-11-17: anything involving other people, his name or no undo waits for his yes), the ask-once rule (2026-11-20: finish what he agreed to, read where the answer would be before an ask) the scope rule (2026-11-21: a cut of what he set is his, silence is not a yes) and the relay rule (2026-11-21: his words, checked context, never steer); measured 8.9 K; every bullet is a rule the same for every role. 2026-12-11: a plain worker reads the charter without its three bullets for a task that leads others (team-charter.ts CHARTER_BULLETS, org/leads-others.ts), 6.8 K of the 7.8 K; the cap is the whole charter\'s. 2026-12-23: what may be told as fact moved here from the work rules (tell-and-ask-rule.ts), and 400 of their cap with it. 2026-12-24: +50 for the clause that a button says "agent" or "human" where who acts differs (99 bytes, tell-and-ask-rule.ts); measured 8,359.' },
+    why: 'Measured 8,359; the cap sits just above it so the block cannot grow unnoticed. The wording is short, the long form is docs/reference/team-charter-long.md. Every bullet is a rule the same for every role, including: the own-yes rule (anything involving other people, the user\'s name or no undo waits for an explicit yes), the ask-once rule (finish what is agreed, read where the answer would be before an ask), the scope rule (only the user cuts a set scope, silence is not a yes) and the relay rule (the user\'s words, checked context, never steer). A plain worker reads the charter without its three bullets for a task that leads others (team-charter.ts CHARTER_BULLETS, org/leads-others.ts); the cap is the whole charter\'s. It also holds what may be told as fact, and the clause that a button says "agent" or "human" where who acts differs (tell-and-ask-rule.ts).' },
   { id: 'pure-leader', title: 'Pure leader', part: 'context', kind: 'rules', cap: 2_300,
     holds: '',
-    why: 'Versioned; only for a Pure leader (org/pure-leader.ts: turned On, or on Auto with 3 or more subtasks, one open): five lines measured 1.6 K with the head; 2026-12-12 six lines, 2.1 K, with no command and no conclusion of its own and each piece verified; 2026-12-22 the reason and the order to get a fact in place of the ban; after the charter, whose ask-before-splitting line it lifts.' },
+    why: 'Versioned; only for a Pure leader (org/pure-leader.ts: turned On, or on Auto with 3 or more subtasks, one open): six lines, 2.1 K with the head: no command and no conclusion of its own, each piece verified, and the reason and the order to get a fact in place of a bare ban; after the charter, whose ask-before-splitting line it lifts.' },
   { id: 'user-profile', title: 'Your user', part: 'context', kind: 'user', cap: 6_000,
     holds: '',
     why: 'Versioned. USER.md capped at USER_CHAR_BUDGET (4,000 characters), its version named once in its head; measured 4.6 K.' },

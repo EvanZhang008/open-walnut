@@ -1,18 +1,18 @@
 /**
- * A task that was told what he picked on another task's card is told again when another pick stands there: he
- * changed it (org/thread-repick.ts), put it back, or took the change back before it went (2026-12-26: a task acting
- * on his old choice does the wrong thing). Whichever way it was told: its own pointer to the card (card-answered.ts), the
- * standing pass (standing-asks.ts), a fold (ask-answer.ts), or the refusal of an ask he answered already (ask-repeat.ts).
+ * A task that was told the user's pick on another task's card is told again when another pick stands there: the pick
+ * was changed (org/thread-repick.ts), put back, or the change was withdrawn before it went (a task acting on an
+ * outdated choice does the wrong thing). Whichever way it was told: its own pointer to the card (card-answered.ts), the
+ * standing pass (standing-asks.ts), a fold (ask-answer.ts), or the refusal of an ask already answered (ask-repeat.ts).
  *
- * One rule, by what stands now and never by what happened: the task keeps the message of his whose pick it was told
+ * One rule, by what stands now and never by what happened: the task keeps the user message whose pick it was told
  * last (Task.pick_follows), and is told when the card's pick is another option than that one's. So several changes at
  * once are one note, and one put back before the task heard of it is none. Marked before the send, taken back when
  * the send fails; looked at when the card changes and on the clock, in card-answered.ts's one line of runs. A task whose
  * own ask went through all the same holds another decision, and follows that pick no more (endPick).
  *
  * An answer that ended a question of the task's own (decision-twins.ts) is kept here too, from before that end, until the task is
- * told of it (PickFollow.owed; 2026-12-27: a task with no session at that moment was never told, and he no longer saw the
- * question): its first note, by the same runs. A team he stopped, a completed task and one with no session hear it once they can.
+ * told of it (PickFollow.owed): a task with no session at that moment would otherwise never be told, and the question is no
+ * longer shown. It is the task's first note, by the same runs. A stopped team, a completed task and one with no session hear it once they can.
  */
 import { log } from '../../logging/index.js';
 import type { AnswerThere, TakenThere } from '../org/answered-there.js';
@@ -36,8 +36,8 @@ const LABEL_MAX = 80;
 const WORDS_MAX = 400;
 
 /**
- * The pick the task was told of there, to that decision: a card can hold several, each followed by itself (one follow a card had the
- * answer to its second decision take the place of the first one's, whose change was then never told). With no id on either side it
+ * The pick the task was told of there, to that decision: a card can hold several, each followed by itself (with one follow per card, the
+ * answer to a second decision would replace the first one's, whose change would then never be told). With no id on either side it
  * is the card's one follow. One it is still owed is its own record.
  */
 const on = (f: PickFollow, node: string, threadId: string, decision?: string): boolean =>

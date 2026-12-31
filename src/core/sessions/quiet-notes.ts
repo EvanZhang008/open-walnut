@@ -1,30 +1,28 @@
 /**
- * A note that asks nothing starts no turn of its own at once (2026-11-12, the org reflection: the Mac load
- * watchdog sent one peer-note per paused process, each ending "Nothing to do ... No reply needed";
- * one task got 24 in a night, three in the same minute, and every one woke its session to re-read
- * its whole context and answer with an agent-ack).
+ * A note that asks nothing starts no turn of its own at once: a script may send one note per event,
+ * many in a burst, and each turn would make the session re-read its whole context only to answer
+ * with an agent-ack.
  *
  * A send that says so in its `wake: false` field (never in its words) is held (held-notices.ts) and
  * rides in front of the target's next message instead. Every such note from the same sender waits
  * under one key, so a burst reads as ONE notice: each note's time, title and words. A task's own
- * note (`whole`, the sender is a session) is quoted as sent, never cut, never pushed out by newer ones
- * (2026-11-23, the user: a task's message is never lost). Kept on disk like every held notice
+ * note (`whole`, the sender is a session) is quoted as sent, never cut, never pushed out by newer ones,
+ * because a message between tasks must not be lost. Kept on disk like every held notice
  * (held-notices-store.ts): a restart keeps what waits, and each note is written there before its
  * send is answered. A note is held once by its message id, so a replay of the same send holds
  * nothing more.
  *
  * It waits at most 15 minutes, or until 10 wait (every sender together), then goes on its own with
  * every note held for its target in ONE message (hold-limits.ts QUIET_NOTE_BATCH, the same numbers
- * and lap as a cold session's held queue rows; 2026-12-11, the user, after eight such notes to an
- * idle task waited up to 21 hours). From 2026-12-08 (the CEO node: seven turns in one night, each
- * such a note sent alone past a one-hour hold) to 12-11 it never went alone. Walnut's own wake=false
- * notes (`by: 'walnut'`, a title change) go by the same rule since 2026-12-13 (the VP, from the daily
- * audit: three waited 173 to 257 minutes). A task that waits on the user or is snoozed takes them by the same
- * rule but only in a quiet turn (a normal one would move it on his board), its stopped session
+ * and lap as a cold session's held queue rows). The limit keeps notes to an idle task from waiting
+ * without end, and the batch keeps them from starting a turn each. Walnut's own wake=false
+ * notes (`by: 'walnut'`, a title change) go by the same rule, so they do not wait without end either.
+ * A task that waits on the user or is snoozed takes them by the same
+ * rule but only in a quiet turn (a normal one would move it on the board), its stopped session
  * resumed for it. One that cannot go when due (a turn it cannot join, such a task no quiet turn can reach) tells its
  * sender it is not delivered yet; when its target's task is complete, it is recorded not delivered
- * and its sender told (2026-11-23, the Reflection audit: a note to a task that completed without
- * ever reading it) (held-notices-sweep.ts deliverDueQuietNotes).
+ * and its sender told, since a completed task may never read it (held-notices-sweep.ts
+ * deliverDueQuietNotes).
  */
 import { QUIET_NOTES_OUTCOME, noteHead, quoteLine } from './quiet-note-words.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
@@ -48,7 +46,7 @@ export interface QuietNotePart {
   /**
    * Who sent it: a session (a task's wake=false note), a script (an automation's no-reply note) or
    * Walnut itself (its own wake=false notice, e.g. org/follow-up-answer.ts). Each goes on its own by
-   * QUIET_NOTE_BATCH (Walnut's own since 2026-12-13); Walnut's own has no sender to tell
+   * QUIET_NOTE_BATCH (Walnut's own too); Walnut's own has no sender to tell
    * (held-notices-store.ts walnutsOwn).
    */
   by?: QuietNoteBy;
@@ -126,9 +124,9 @@ export function holdQuietNote(sessionId: string, sender: { key: string; label: s
       (parts, dropped) => renderQuietNotes(sender.label, parts, dropped), { now: part.at });
     // The cold hold's lap sends it once its rule falls due (15 minutes or 10 notes; on the server, which keeps the file).
     if (storeOpened()) void import('./cold-hold.js').then((m) => m.noteQuietHold()).catch(() => {});
-    // A script's note is about what runs now (the load watchdog's "paused your job"): into the target's
-    // turn at once when one runs, which starts none (2026-12-23: such notes came 15 minutes later, often
-    // after the job ran again). Between turns it waits by the rule: "nothing to do" is not worth a turn.
+    // A script's note is about what runs now (such as a paused job): into the target's
+    // turn at once when one runs, which starts none (held for the full wait, it could arrive after its
+    // news is out of date). Between turns it waits by the rule: a note that asks nothing is not worth a turn.
     if (part.by === 'script' && storeOpened()) {
       void held.then(async () => (await import('./held-notices-sweep.js')).joinRunningTurn(sessionId)).catch(() => {});
     }

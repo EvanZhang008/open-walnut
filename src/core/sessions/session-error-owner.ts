@@ -1,11 +1,9 @@
 /**
- * Whose a failed session is (2026-11-09, the CEO for the user: "retrying what an agent broke was
- * never his decision"; two review sessions on another Mac failed on "API Error: Connection dropped
- * (ECONNRESET)", Walnut's own retries failed the same way, and both read Needs you with "Retry it or
- * open it"). Walnut retries a transient turn error by itself first (session-auto-continue.ts); a
- * failure left after that is the node above the task's to retry: its lead, else its project's VP,
- * else Main. Only a failure the user alone can fix (credentials, a sign-in, a permission, spending)
- * still goes to him, named by its kind.
+ * Whose a failed session is. A failure an agent can retry (such as a dropped connection, ECONNRESET)
+ * must not read Needs you, because it asks nothing only the user can do. Walnut retries a transient
+ * turn error by itself first (session-auto-continue.ts); a failure left after that is the node above
+ * the task's to retry: its lead, else its project's VP, else Main. Only a failure the user alone can
+ * fix (credentials, a sign-in, a permission, spending) still goes to the user, named by its kind.
  *
  * Pure and browser-safe: user-status.ts derives with it. The subtask notice (peers/envelope-kit.ts)
  * carries the retry line itself, since that factory may reference nothing outside it.
@@ -27,7 +25,7 @@ const USER_ERROR_PATTERNS: ReadonlyArray<readonly [UserErrorKind, RegExp]> = [
 /** The kind of a failure only the user can fix, or null when it is the team's to retry. */
 export function usersErrorKind(text: string | null | undefined): UserErrorKind | null {
   if (!text) return null;
-  // A credential or sign-in fetch the network broke is transient, the team's (2026-11-19).
+  // A credential or sign-in fetch the network broke is transient, so it is the team's to retry.
   if (networkCausedAuthError(text)) return null;
   for (const [kind, re] of USER_ERROR_PATTERNS) if (re.test(text)) return kind;
   return null;

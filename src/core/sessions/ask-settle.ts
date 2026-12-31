@@ -1,10 +1,10 @@
 /**
  * An answer in the user's place (task_send answers_ask, ask-answer.ts) settled where the ask lives,
- * for every ask his Needs you shows that is not the session's own report (2026-11-13, Main: "凡是
- * Brief 列在 Needs you 里的问话，上级都能用同一个 answers_ask 答掉或撤掉"):
+ * for every ask Needs you shows that is not the session's own report. Whatever the Brief lists there,
+ * a parent task can answer or withdraw through the same answers_ask:
  *  - a Board choice: answered on its Board, and its Board's task told (boards/board-choice-answer.ts);
  *  - a prompt open in the session: an AskUserQuestion answered with the words (a step only the user
- *    approves, named in the question or the answer, still needs his words); any other tool's prompt
+ *    approves, named in the question or the answer, still needs the user's words); any other tool's prompt
  *    denied, the answer as its message (allowing a tool stays the person's: a permission);
  *  - a decision letter: answered in the inbox by one of its options, named in the answer (a decision
  *    letter always has them; the letter's own checks: the user's words name what they approve);
@@ -41,7 +41,7 @@ export interface SettleInput {
   callerTaskId?: string;
   callerSessionId?: string;
   userWords?: string;
-  /** The Approvals switch; it settles no kind since 2026-11-17, so every kind stays the user's (approval-kinds.ts). */
+  /** The Approvals switch; it settles no kind, so every kind stays the user's (approval-kinds.ts). */
   askMe: boolean;
 }
 
@@ -107,7 +107,7 @@ async function promptSettler(input: SettleInput): Promise<() => Promise<SettledV
   const answerQuestion = tool === 'AskUserQuestion' && !input.withdraw && questions.length > 0;
   if (answerQuestion) {
     // As a letter's answer is checked (answer-approval.ts): a step only the user approves, asked
-    // in the question or approved by the answer, needs his words naming it.
+    // in the question or approved by the answer, needs the user's words naming it.
     const { stepsIn } = await import('../human-inbox/answer-approval.js');
     const { needsUsersWords } = await import('../approval-kinds.js');
     const named = new Set(stepsIn(input.userWords ?? '').map((s) => s.id));

@@ -1,12 +1,11 @@
 /**
  * The agent's own MEMORY.md: the overview of its work Main, every lead (VP) and every leader task
  * keep for themselves. The Brief is for people and holds only what matters to them; what only the
- * agent needs goes here (on 2026-10-27 Main had put a deadline the user did not need into its
- * Brief). Walnut limits the file's length, with some room to spare.
+ * agent needs goes here, so that the Brief does not fill up with details people have no use for.
+ * Walnut limits the file's length, with some room to spare.
  *
- * What it is (since 2026-12-11, after a lead lost the big picture over 74 compactions with a
- * 17,575-character file, so it must stay short and current): the overview of the agent's work now, its
- * parts, who owns each and where it stands, key facts and numbers (AGENT_MEMORY_IS). The steps done
+ * What it is (short and current, because an agent with a long file loses the big picture over many
+ * compactions): the overview of the agent's work now, its parts, who owns each and where it stands, key facts and numbers (AGENT_MEMORY_IS). The steps done
  * go in the task note, a learning with its proof in ORG memory, a rule the user gave in ORG rules
  * (AGENT_MEMORY_ELSEWHERE).
  * Not shown to the user by default (no Brief, Board, status line, chat or task list); a view that

@@ -1,7 +1,7 @@
 /**
- * The task's status words, asked right at its turn end (2026-10-31, the user: the state is the
- * task's own phase, and its words come from "one light status-only side question" when the turn
- * ends, never a four-minute quiet wait). One short side question asks only the FOR_USER_* lines
+ * The task's status words, asked right at its turn end: the state is the task's own phase, and its
+ * words must be current as soon as the turn ends, so they do not wait for the debounced summary's
+ * quiet period. One short side question asks only the FOR_USER_* lines
  * (session-hooks/builtins.ts FOR_USER_PROMPT); its answer is the task's latest status
  * (task.status_report), moves the phase as the task's own report (report-phase.ts), and is the
  * status part of the turn's summary: the debounced summary self-report no longer asks it.
@@ -9,8 +9,8 @@
  * Native Claude Code sessions: a side question there is answered between turns from the
  * session's own context, cheaply and invisibly. An ACP engine answers a hidden request with a turn
  * of its own, so its status rides the debounced summary, except an engine whose registry entry
- * asks for this question (statusQuestion: pi, 2026-11-02: a pi task read "its report on the turn
- * that just ended" for four and a half minutes after every turn).
+ * asks for this question (statusQuestion: pi, whose tasks would otherwise read as waiting on their
+ * report until the debounced summary runs after every turn).
  *
  * A turn the CLI follows with another within STATUS_SETTLE_MS (a background command coming back)
  * is not the end: the ask waits for that turn's end. One ask per session at a time; its answer

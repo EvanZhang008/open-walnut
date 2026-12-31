@@ -46,7 +46,7 @@
  *      "only when the user asked" line and its persona's own rules.
  *   5. Two words, two things: a "subagent" is Claude Code's Agent tool (inside
  *      the session, nothing on the board); a "subtask" or "task" is a Walnut
- *      task. Said here because the user says both, and the choice is made
+ *      task. Said here because the two words are easily mixed up, and the choice is made
  *      before any tool description is read.
  *   6. Waiting is the session's job, not the user's: when the rest of the work
  *      waits on something outside the session (a review, a merge, a deploy, a
@@ -60,13 +60,12 @@
  *      (human-inbox/letter-ops.ts, `user_asked` overrides).
  *   6c. A message from another agent that needs nothing the user should hear
  *      about is answered with one fixed line alone, and the panel hides that turn
- *      (2026-10-24: the user read every report at the weight of one that waited
- *      on them; 2026-10-25: the line was put under answers to the user's own
- *      questions, so it is now for agent messages only and never after words;
- *      2026-11-18: sessions ended turns with work still running or undone on it, so a
- *      wait on the session's own job ended in words; 2026-12-14: those words were 118
- *      overnight "still running" lines, so a wait that brought nothing new ends on the
- *      line again, work that waits on nothing done first, OWN_WAIT_TURN_END).
+ *      (a visible report reads as one that waits on the user). The line is for
+ *      agent messages only, never under an answer to the user's own question and
+ *      never after words. It must not end a turn that leaves work undone: work
+ *      that waits on nothing is done first. A wait on the session's own job that
+ *      brought nothing new also ends on the line, because repeated "still running"
+ *      messages carry no information (OWN_WAIT_TURN_END).
  *      A line, not wording: src/lib/turn-end-marker.ts reads only that
  *      exact line. It is text, so Claude Code's thinking-only nudge ("[Your
  *      previous response had no visible output. Please continue and produce a
@@ -813,8 +812,8 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
       + 'the parts they want as tasks, or needs it run elsewhere or later. Each is '
       + 'one more chat they have to follow, so size alone is no reason; follow-ups you find and your issue\'s next steps are yours to do here, now '
       + '(subagents or your subtasks for parallel parts). '
-      // 2026-10-01: one "use a subtask" ask became four tasks, plus a fifth
-      // for the third one's follow-up. A subtask is a teammate, not a step.
+      // One ask for a subtask must not fan out into several tasks, nor a follow-up
+      // into one more. A subtask is a teammate, not a step.
       + 'A task you create is a teammate owning one area with a clear goal, never a '
       + 'step: one per ask (ask the user before splitting). The same deliverable '
       + 'continues its task (task_send; task_get it first: the same file or package is not the same deliverable); when the user asks for a task for an independent goal, make a new one '
@@ -841,8 +840,8 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
       : pureLeader
       ? 'Your subtasks do the work, never this session: Walnut is how you hand it on and follow it. '
       : 'Walnut is not your toolbox: do the work with your own tools. ')
-    // 2026-11-10, the user: use the MCP whenever it is there, the CLI when it gets a bit
-    // more complex. The MCP tools and the CLI are the same ops; the CLI is the stand-in.
+    // The MCP tools and the CLI are the same ops: MCP comes first whenever it is listed,
+    // the CLI is the stand-in and serves scripted chains of calls.
     + 'Walnut\'s ops reach the layer above: read and update your task, search the '
     + 'user\'s tasks, memory and past conversations, message another task '
     + '(`task_send`). Use the MCP tools `mcp__walnut__<op>` whenever listed (one listed by name only is loaded before its first call: ToolSearch "select:mcp__walnut__<op>"); the `walnut` '

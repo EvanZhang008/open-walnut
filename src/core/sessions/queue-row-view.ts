@@ -2,11 +2,11 @@
  * A queue row as the queue card shows it (the phone's card, the web's waiting
  * bubbles): where the message is on its way, and what the person attached.
  *
- * 2026-11-06, the user's phone: a message sat as "Delivering…" for many seconds
- * after it reached the agent, a picture showed as the header text Walnut writes
- * for the CLI, and the count kept growing. A row stays in the queue after the
+ * "In the queue" does not mean "not delivered": a row stays in the queue after the
  * CLI took its line, until the model answers it (line-answer-v1,
- * providers/line-consumption.ts), so "in the queue" never meant "not delivered".
+ * providers/line-consumption.ts). A client therefore needs the stage, or it shows
+ * "Delivering…" for a message the agent already has, and the attachments, or it
+ * shows a picture as the header text Walnut writes for the CLI.
  *
  * `stage`:
  *   waiting  not written to the CLI yet (pending, held, parked, after the turn);
@@ -16,10 +16,9 @@
  * `written` when the runner holds the row's line as written into the CLI's
  * stdin (line-consumption.ts awaitedRowIds), or as a cold resume's first line
  * that the new process reads once it has booted (resumeLineRowIds): that line is
- * reported delivered at the spawn, and a stage of `waiting` there made the web
- * and the phone flip the bubble back to Queued for those seconds (2026-11-11:
- * a new conversation took about 7 seconds to show its message as
- * delivered). A row the runner cannot vouch for (an idle session, a resume
+ * reported delivered at the spawn, and a stage of `waiting` there would make the
+ * web and the phone flip the bubble back to Queued until the process has booted.
+ * A row the runner cannot vouch for (an idle session, a resume
  * still spawning, an engine whose lines it does not track, a row mid-delivery)
  * reads `waiting`, whatever its queue status.
  */
@@ -126,7 +125,7 @@ export function queueRowFacts(
 /**
  * The row for the v1 queue read (the phone, the companion). `message` keeps its
  * frozen meaning (the text without hint blocks and reference cards, as before
- * 2026-11-06): an older phone resends it as it is (Undo), so it must still carry
+ * `words` existed): an older phone resends it as it is (Undo), so it must still carry
  * the pictures' header. `words` is only what the person typed (no attachment
  * headers, no Walnut notices in front or after); `images`/`files` name what it carries.
  * An edit with `words` alone keeps the row's headers and notices (editMessage).

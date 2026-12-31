@@ -1,13 +1,12 @@
 /**
  * The Brief: the short letter Main and every lead keep for the user at the top of their chat
  * (OrgBrief.tsx on the Org page), so the user reads where things stand instead of scrolling the
- * conversation. 2026-10-26, the user: "a persistent letter ... managed by AI ... I can just reply,
- * direct to the chat, this is constantly managed by agent, must be up to date"; "All the leader or
- * main agent, or VP need to utilize this."
+ * conversation. It is persistent, written by the agent and always up to date, and the user can
+ * answer it by replying in the chat. It applies to every node that leads work: Main and each VP.
  *
- * Only the letter, in three sections (2026-10-30, the user: "brief 就是 AI 写的一个 brief. That's
- * it", with Needs you, Working and Waiting / snoozed: BRIEF_SECTIONS). Kept current by the
- * node itself, a document it edits any time (brief-write.ts, 2026-10-31); Walnut reminds it (the
+ * Only the letter, nothing else around it, in three sections (Needs you, Working and
+ * Waiting / snoozed: BRIEF_SECTIONS). Kept current by the
+ * node itself, a document it edits any time (brief-write.ts); Walnut reminds it (the
  * `brief` message hint), hands it the team's live status as those three lists and these rules
  * (brief_read), and every write is put in that shape (brief-structure.ts). The page shows each
  * task it names with its live status dot.
@@ -30,8 +29,8 @@ const SECTION_LIST_MAX = 15;
 
 /**
  * The team's open work by the section it belongs in now, as lines for the Brief ask: what each
- * asks of the user (with when it was last checked, 2026-10-28: asks he had done were read to him
- * as fact), what it is doing, what it waits on. Main's Needs you covers the whole org, each with
+ * asks of the user (with when it was last checked, so an ask already done is not stated as
+ * fact), what it is doing, what it waits on. Main's Needs you covers the whole org, each with
  * its VP; its Working and Waiting are its VPs and the work below Main.
  */
 /** Every task in the node's Needs you that asks the user now, with its ask (the same scope as the

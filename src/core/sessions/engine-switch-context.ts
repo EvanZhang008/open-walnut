@@ -156,8 +156,8 @@ function lastCompactionIndex(messages: readonly SessionHistoryMessage[]): number
 
 /**
  * The transcript where Claude Code keeps it for the session's folder, read directly; a search of
- * every project folder (fs.find) only when it is not there. The search took 49 s on a Mac with a
- * full ~/.claude/projects at load 136 (2026-11-05), and the user waits on a switch.
+ * every project folder (fs.find) only when it is not there. That search can take tens of seconds
+ * when ~/.claude/projects is large and the machine is busy, and an engine switch blocks on it.
  */
 async function readTranscriptLines(record: SessionRecord, host: string): Promise<{ path: string; size: number; lines: BackLine[]; skippedBytes: number } | null> {
   const { DaemonFileReader } = await import('../daemon-file-reader.js');

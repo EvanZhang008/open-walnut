@@ -1,11 +1,11 @@
 /**
- * One refresh turn for Main or a lead whose Brief is stale, when the user opens it (2026-10-31,
- * the user on a VP whose chat and Brief were 3.5 hours old while its team moved: "我们还是没有一个
- * 方法能够去让这个 VP 能够有 latest status").
+ * One refresh turn for Main or a lead whose Brief is stale, when the user opens it. Without it, the
+ * chat and Brief of a lead stay at its last turn while its team moves on, and the user reads an old
+ * status.
  *
  * A status move is pushed to a node only while its turn runs (status-push.ts), so an idle or parked
  * node keeps the words of its last turn. Waking every node on every move would cost a turn per
- * move; the user reads a node only when he opens it. So the opening is the clock: the web console
+ * move; the user reads a node only after opening it. So the opening is the clock: the web console
  * (the Mac app too) asks when a node's Task or Brief view on the Org page has been shown a few
  * seconds, the phone when it opens the node's session stream or reports attention on it (a web
  * heartbeat is not a look: the console's chat columns send them too, and a refresh would cut into
@@ -18,7 +18,7 @@
  *  - the request is not a test run on the real Walnut (the route answers those itself).
  * Its turn updates the Brief itself (brief_write) and tells the user in the chat only the Needs you
  * items that changed since the last refresh told it (new, asking something else, gone; `told` and
- * `toldDecisions` on the record; the same decision in other words is no change); with none, it ends with the agent-ack line, so his chat does not repeat an unchanged list. The
+ * `toldDecisions` on the record; the same decision in other words is no change); with none, it ends with the agent-ack line, so the chat does not repeat an unchanged list. The
  * page says "Updating" until the new letter lands (briefUpdating), never after a failed send. A
  * parked node comes back to its wait at that turn's end, clock included (task-wait-resume.ts).
  */
@@ -92,7 +92,7 @@ export function refreshBody(owner: Task, fresh: BriefFreshness, tasks: readonly 
     changes.length
       ? 'Bring what the user reads up to date: check what you must (task_get on a task above), then update your Brief with brief_write, tell him in your chat in a few short lines only the Needs you changes above (new, now asking another decision, the same ask with a new fact: only that fact, no longer needed once task_get shows it answered, withdrawn or its task complete, else not asking him right now), never again an ask he was already told and that did not change, and end the turn. This is a refresh: act on something only when it is yours to act on now.'
       : `Nothing that needs the user changed since you last told him: do not repeat his Needs you list. Check what you must (task_get on a task above), update your Brief with brief_write, and ${ACK_LINE_ONLY}. This is a refresh: act on something only when it is yours to act on now.`,
-    // 2026-11-04: three VPs each told the user "nothing changed, only reworded" at a refresh.
+    // A refresh with no real change must stay silent: a message saying so is itself noise in the chat.
     'When your Brief has no real change for the user (an ask in other words is no change), the agent-ack line is your whole answer: never tell him "no change" or "only reworded".',
   ];
   return lines.join('\n');
@@ -113,12 +113,11 @@ function keyParts(key: string): { id: string; rev: string; due: string; links: s
 }
 
 /**
- * What needs the user changed since the last refresh told the node (2026-11-02 org review: a lead
- * repeated the same three asks at three refreshes with nothing changed). With no earlier note,
- * every ask is new. The same decision in other words is no change: two asks with a decision each
- * (ask-decision.ts) are compared by its key alone (2026-11-09: all five "changes" of one refresh of
- * Main's were rewordings); an ask told before decisions existed is judged by its words
- * (sameAskReworded; 2026-11-04: three VPs each told the user "nothing changed, only reworded"). Pure.
+ * What needs the user changed since the last refresh told the node, so a lead does not repeat
+ * unchanged asks at every refresh. With no earlier note, every ask is new. The same decision in
+ * other words is no change: two asks with a decision each (ask-decision.ts) are compared by its key
+ * alone, since a node often rewords an ask between refreshes; an ask told before decisions existed
+ * is judged by its words (sameAskReworded), so a rewording is not reported as a change. Pure.
  */
 export function needsChanges(
   now: Record<string, string>, told: Record<string, string> | undefined,

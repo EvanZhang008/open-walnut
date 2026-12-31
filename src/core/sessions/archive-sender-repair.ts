@@ -3,8 +3,8 @@
  * (cache/transcripts/<sid>.json: a stopped session's tail is frozen, session-projection.ts). A
  * tail saved before the parse learned that a prompt the CLI's scheduler fires again is not the
  * person's (lib/history-session-envelope.ts nonHumanLine) still says `sentBy: "person"` for every
- * fire, and that word is the one agents take for the user's own (2026-12-20: six fires of one
- * /loop still read `person` in a task's saved tail after the fix was live).
+ * fire, and that word is the one agents take for the user's own. A corrected parse alone does not
+ * change a frozen tail, so the fires of a /loop would keep reading `person` there.
  *
  * This reads each such session's tail again, the way the saved one was built, and changes ONE
  * thing in the saved file: a row saved as the person's (or with no sender, which every reader

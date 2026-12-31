@@ -1,7 +1,7 @@
 /**
- * What rides a session's next message about the tasks it follows (2026-10-31, the user: a VP and
- * Main track their tasks the way a leader tracks its workers, and an idle node keeps its updates
- * for its next turn). Two writers fill it: status-push.ts (a task's settled status moved: one line
+ * What rides a session's next message about the tasks it follows. A VP and Main track their tasks
+ * the way a leader tracks its workers, and an idle node keeps its updates for its next turn, so
+ * an update never starts a turn by itself. Two writers fill it: status-push.ts (a task's settled status moved: one line
  * of Walnut's record) and org-follow.ts (a task's turn ended, it completed or it erred: the
  * subtask-notice envelope with its last message). Nothing here wakes a session: the items ride the
  * next message into it (session-message-queue.ts sendMessageToSession), in front of it.
@@ -307,7 +307,7 @@ export function statusText(lines: readonly string[], asks: readonly string[] = [
 /** A notice with the task's newest status line inside its envelope, before its closing "Next:" list. */
 function withLine(text: string, line: string): string {
   const add = `Its status now (Walnut's record): ${line.replace(/^- /, '')}`;
-  // Never beside the envelope: words after its close tag read as the user's own (2026-11-22).
+  // Never beside the envelope: text after its close tag is read as a message typed by the user.
   return addToEnvelopeBody(text, add) ?? `${text}\n\n${statusText([line])}`;
 }
 

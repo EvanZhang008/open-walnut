@@ -2,24 +2,24 @@
  * A person's words come first in the line a session reads; Walnut's notices about other things
  * follow them. Pure.
  *
- * 2026-12-03: the user spoke from his phone into a lead's chat, and twice the line the session got
- * was a status notice ("A task you follow changed its status ... nothing here asks you to act")
- * and, under it, his words. The session read the notice as the line and answered only the agent-ack
- * line, so he got no answer. Two places put Walnut's notes and his words in one line:
+ * When a line opens with a status notice (one that says nothing in it asks for an action) and a
+ * person's words stand under it, a session can read the notice as the whole line and answer only the
+ * agent-ack line, which leaves the person without an answer. Two places put Walnut's notes and a
+ * person's words in one line:
  *   - sendMessageToSession: the notes that ride the next message (a status push, a place note, held
- *     and quiet notices, an org digest ...) used to go in front of every message. On his they now go
- *     after his words (composeLine). The web and the phone already fold notes after the words
+ *     and quiet notices, an org digest ...) go in front of other messages. On a person's message they
+ *     go after the words (composeLine). The web and the phone already fold notes after the words
  *     (lib/history-walnut-riders.ts splitTrailingRiders), so nothing new is drawn.
  *   - markProcessing: rows that go out as one line (a held notice put back in line, a quiet tell, a
- *     peer's note sent before his) are ordered his rows first (personRowsFirst).
- * The App's state notes and the changed default instructions follow his words too (the notice ends
- * his line: markProcessing puts it on the line's last row, instruction-notice-flight.ts noticeSpan
+ *     peer's note sent earlier) are ordered with the person's rows first (personRowsFirst).
+ * The App's state notes and the changed default instructions follow the person's words too (the notice
+ * ends the line: markProcessing puts it on the line's last row, instruction-notice-flight.ts noticeSpan
  * finds it there). Two things still lead them, each for a reason of its own: an App's AI-only brief
  * (the flag counts only at a line's head, lib/ai-only-envelope.ts; anywhere else a typed envelope
  * could hide words from every view) and the conversation an engine switch carried (history before
  * the message, not a notice). And the CLI may join
  * lines written one by one while a turn runs. So the order is not the only guard: the turn that
- * carried his words may not end on the agent-ack line alone (ack-on-person.ts, the server's brake).
+ * carried a person's words may not end on the agent-ack line alone (ack-on-person.ts, the server's brake).
  * Ratchet: tests/core/sessions/person-words-first-ratchet.test.ts.
  */
 

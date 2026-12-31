@@ -8,13 +8,14 @@
  * askStatus), and answers one FOR_USER_THREAD line per thread, plus FOR_USER_THREAD_NEW for a
  * subject it now follows that no thread covers. Walnut then:
  *  - writes each thread by the task itself (applyThreadLines): working, pending (waiting), answered,
- *    or closed when done and the task opened it (his own request is answered; he closes it); one whose
- *    result he acknowledged only closes on done, and no other line writes it (org/thread-known.ts lineMay);
+ *    or closed when done and the task opened it (a user's own request is answered; the user closes it);
+ *    one whose result the user acknowledged only closes on done, and no other line writes it
+ *    (org/thread-known.ts lineMay);
  *  - sets the task's state from them when FOR_USER_STATE said needs with no ask, or done while a
  *    subject still runs (settleStateFromThreads). A real ask always wins.
  * No line ever moves a thread into needs: what needs the user's decision is FOR_USER_ASK. That ask
  * lives on one of the threads (FOR_USER_ASK_THREAD names it, else Walnut's rule picks it), which
- * reads needs while the task asks it (org/thread-report-ask.ts), so he sees one card for it.
+ * reads needs while the task asks it (org/thread-report-ask.ts), so the user sees one card for it.
  * The refs live in memory between the question and its answer only, so a thread opened meanwhile
  * never shifts them.
  */
@@ -240,7 +241,7 @@ export function readThreadLines(answer: string, refs: ThreadRefs, opts: { cuts?:
     const progress = oneLine(parts.slice(2).join('|'), THREAD_REPLY_MAX);
     threads.set(target.id, { id: target.id, title: target.title, state, ...(progress ? { progress } : {}), ...(target.upTo !== undefined ? { upTo: target.upTo } : {}), ...(target.hisAt !== undefined ? { hisAt: target.hisAt } : {}) });
   }
-  // A title for any thread the question named (2026-12-21: a rename is the session's to make), a reaction only where he wrote since an answer.
+  // A title for any thread the question named (a rename is the session's to make), a reaction only where the user wrote since an answer.
   const titles = new Map<string, ThreadMark>();
   for (const m of answer.matchAll(TITLE_RE)) {
     const [ref, ...rest] = m[1].split(/[|\uff5c]/);
@@ -372,9 +373,9 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
       const said = steps.after(lines, marks);
       // Each line and mark as it names a thread now: a merge since the answer's list put its thread under another.
       const now = <T extends { id: string }>(of: readonly T[]) => linesNow(cur, of, (l) => l.id, (l, id) => ({ ...l, id })).lines;
-      // No line or mark of a status answer writes his chat held while a turn runs, which would make it a
-      // thread (thread-chat-only-write.ts; QA 2026-12-18: the status question titled "Sounds good" and made it
-      // one). The reply's own line that names it is the node's word on it, as the turn end reads it
+      // No line or mark of a status answer writes a chat held while a turn runs: titling a short chat
+      // message would make it a thread (thread-chat-only-write.ts), though it opens no subject.
+      // The reply's own line that names it is the node's word on it, as the turn end reads it
       // (thread-chat-first.ts placeTurn: opened), so it is written: its state and title are kept, never dropped.
       const notChat = <T extends { id: string }>(of: readonly T[]) => (from ? [...of] : notOnHeldChat(cur.threads, of));
       const a = { lines: notChat(now(said.lines)), marks: { ...(said.marks.titles ? { titles: notChat(now(said.marks.titles)) } : {}), ...(said.marks.seen ? { seen: notChat(now(said.marks.seen)) } : {}) } };

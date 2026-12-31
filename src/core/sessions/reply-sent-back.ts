@@ -1,10 +1,10 @@
 /**
  * A reply the turn-end reply-language check sent back (reply-language-stop.ts) leaves the live chat
- * at once. Only a reply no chat drew: a live view waits until a reply reads in his language
- * (lib/reply-language-live.ts), so of a reply in another one he saw nothing (2026-12-02, CEO for the user:
- * when the reply is held, he sees nothing of it), and one that was drawn stays (reply-language-stop.ts
- * `kept`, the other half of the rule: 2026-12-23, the user, an answer he was reading went away and came back
- * ten seconds later). No other check may take a reply back: tests/core/shown-reply-stays-guard.test.ts. The saved history leaves it out by itself (history-parse.ts
+ * at once. Only a reply no chat drew: a live view waits until a reply reads in the user's language
+ * (lib/reply-language-live.ts), so a held reply in another language is never visible, and one that was
+ * drawn stays (reply-language-stop.ts `kept`, the other half of the rule: an answer being read must not
+ * disappear and come back). No other check may take a reply back:
+ * tests/core/shown-reply-stays-guard.test.ts. The saved history leaves it out by itself (history-parse.ts
  * `sentBack`); this is the live side:
  *   - the server's stream buffer drops the reply's text (session-stream-buffer.ts dropSentBackReply),
  *     so a browser that subscribes while the rewrite streams never gets it in its snapshot;

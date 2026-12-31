@@ -1,7 +1,7 @@
 /**
  * A VP and Main hear the tasks they follow the way a leader hears its workers: when a task
- * finishes, its last message reaches them too. Until 2026-10-31 a VP had only a one-line status
- * move, so it knew something finished but not what came of it.
+ * finishes, its last message reaches them too. A one-line status move alone would tell a VP that
+ * something finished but not what came of it.
  *
  * A task with no leader (a top-level task) reports to its project's VP, or to Main when no VP
  * leads its project; a VP reports to Main (statusFollowersOf, one level up). At each edge a
@@ -69,8 +69,8 @@ export async function noteOrgEdge(task: Task, edge: OrgEdge, opts: FollowOpts = 
     if (ackOnlyStop(edge.kind, edge.lastWords)) return false;
     const { taskStoreSnapshot } = await import('../task-manager.js');
     const { followContext, followerSession, statusFollowersOf } = await import('./status-push.js');
-    // The store's own frozen rows, read only (task-manager.ts taskStoreSnapshot): listTasks copied
-    // every task (9,106 on the Mac, 2026-12-16) twice per edge, here and in orgFollowerCanHear.
+    // The store's own frozen rows, read only (task-manager.ts taskStoreSnapshot): listTasks would
+    // copy every task twice per edge, here and in orgFollowerCanHear.
     const { byId, vpOf, main } = await followContext(await taskStoreSnapshot());
     let follower: Task | undefined;
     let rec: Awaited<ReturnType<typeof followerSession>> = null;
@@ -95,8 +95,8 @@ export async function noteOrgEdge(task: Task, edge: OrgEdge, opts: FollowOpts = 
     // A stop right after its answer reached the node is no news: the answer was the update.
     if (edge.kind === 'stopped' && answered) return false;
     // A stop of a task still asking the user the decision this node was told it asks is no news,
-    // however it words it now (2026-11-09, the CEO: one ask reworded four times a day reached every
-    // node above it as new; ask-decision.ts). Another decision, or new facts, is a new key.
+    // however it words it now: matched by text, each rewording of one ask would reach every node
+    // above it as new (ask-decision.ts). Another decision, or new facts, is a new key.
     const { taskDecision } = await import('../ask-decision.js');
     const { decisionToldTo, rideNotice } = await import('./status-riding.js');
     const decision = taskDecision(task)?.key;

@@ -2,11 +2,10 @@
  * The answer to a person's Edit or Delete on a queued message (the web's
  * `session:edit-queued` / `session:delete-queued`).
  *
- * 2026-11-09, the user: he pressed Delete on a bubble that still read Queued and
- * got a red toast, `RPC handler error for "session:delete-queued": Message not
- * deletable (already processing or not found)`. The row had already gone to the
- * session (or left the queue): that is a state, not an error, so the answer says
- * which one and the bubble says it in place. Only a queue that could not be read
+ * A bubble can still read Queued after its row has gone to the session (or left
+ * the queue), so a change can arrive too late. That is a state, not an error: a
+ * thrown RPC handler error would show as a red toast, so the answer says which
+ * state it is and the bubble says it in place. Only a queue that could not be read
  * or written at all is `unavailable`, and that is logged as a warning, never as
  * the error that a toast shows.
  *
@@ -18,8 +17,8 @@
  *   gone         the queue no longer has the row (answered and cleared, or removed
  *                elsewhere).
  *   unavailable  the queue did not answer (its file lock timed out, a read failed).
- *   kept         the row is words the person typed and the caller is not that person: it stays as
- *                he wrote it and goes as his message (person-row-guard.ts); `error` says so.
+ *   kept         the row is words a person typed and the caller is not that person: it stays as
+ *                written and goes as that person's message (person-row-guard.ts); `error` says so.
  */
 import type { RowCaller } from './person-row-guard.js';
 

@@ -3,34 +3,33 @@
  *
  * A compaction drops what the instruction notices told a session, so everything its stored prompt
  * lacks is due again (instruction-notice.ts). The compaction's open_items hook may add only
- * HOOK_CONTEXT_MAX (Claude Code shows the model a 2 KB preview of more), so a long restatement used
- * to wait for the session's next message, and the turn the compaction happened in went on without
- * the rules (2026-11-18: a worker on an old prompt ran 74 s with none of them, the user's "only his
- * own yes" rule among them; the Walnut VP: "压缩后的指令重发不能让会话裸跑").
+ * HOOK_CONTEXT_MAX (Claude Code shows the model a 2 KB preview of more). A long restatement left to
+ * the session's next message would let the turn the compaction happened in go on without the rules,
+ * so it must reach the session within that same turn.
  *
- * Claude Code's limit holds per hook (checked 2026-11-18 on CLI 2.1.322: five SessionStart:compact
- * hooks of 9.4K each all reached the model whole, in no fixed order). So a session gets
+ * Claude Code's limit holds per hook (as of CLI 2.1.322, several SessionStart:compact hooks of
+ * under 10K each all reach the model whole, in no fixed order). So a session gets
  * INSTRUCTION_HOOK_PARTS more compaction hooks (compact-open-items-hook.ts); each asks for one part
  * (`open_items {"hook":"compact","part":i,"of":n}`), and the main hook (`"parts":n`) leaves the
  * instructions to them. Each part says which part it is. The restatement counts as told only once
  * every part was served for it; a part that never came (an older `walnut` on the host refuses the
- * argument and prints nothing) leaves it due, so the next message carries it, as before. One longer
- * than all the parts together (never seen yet) is not told by them either: the hooks give what they
+ * argument and prints nothing) leaves it due, so the next message carries it. One longer
+ * than all the parts together is not told by them either: the hooks give what they
  * hold and the next message carries it whole.
  */
 
 import { CHANGE_LABELS, hash, opensAuthor } from './instruction-diff.js';
 import { EDIT_LEAD, inEdit } from './line-edit.js';
 
-/** How many compaction hooks carry the instructions: about 37 KB, past the longest seen (31 KB). */
+/** How many compaction hooks carry the instructions: about 37 KB, enough for a long restatement. */
 export const INSTRUCTION_HOOK_PARTS = 4;
 /** The most a hook may name (the op's and the route's bound). */
 export const INSTRUCTION_HOOK_PARTS_MAX = 8;
 
 /**
  * The lines that scope what follows `before` (the text already given), repeated at the top of the next
- * part so none of its lines reads out of scope (review, 2026-11-18: a "Removed, no longer in force:"
- * list cut in two left its second half reading as rules in force). These are the last top-level
+ * part so none of its lines reads out of scope (without them, the second half of a "Removed, no longer
+ * in force:" list cut in two would read as rules in force). These are the last top-level
  * heading, and, when the cut falls inside an item (renderDue keeps items apart by one blank line and
  * puts none inside one), the item's first line with the last label, author part and sub-heading inside it.
  */
@@ -111,8 +110,8 @@ export function splitAtLines(body: string, room: number): string[] {
  * Parts served per session and restatement in the current round of hooks, until all are: then it
  * counts as told. A round is one compaction's hooks, which Claude Code runs together with a 20 s
  * timeout each: an entry older than ROUND_MS is another compaction's (a fork's, or an earlier one),
- * and never counts toward this one (review, 2026-11-18: three parts of a fork's round and one of the
- * real compaction's made a whole set while the conversation held one part).
+ * and never counts toward this one (otherwise parts of a fork's round and of the real compaction's
+ * could make a whole set while the conversation holds only some of the parts).
  */
 const served = new Map<string, { parts: Set<number>; at: number }>();
 const ROUND_MS = 60_000;

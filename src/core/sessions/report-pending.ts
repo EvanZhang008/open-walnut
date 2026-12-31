@@ -2,9 +2,9 @@
  * Sessions whose turn-end self-report is still to come: its quiet timer is armed or the ask is
  * out (session-hooks/builtins.ts sets it). While it is, the task's status does not say "its turn
  * handed it back to you" (user-status.ts): the report is what says whether the turn left the user
- * anything to do (2026-10-27: a turn that only confirmed the plan after the user's answer read
- * Needs you everywhere for the four minutes until its report, and for good once the report said
- * done). The status sync (user-status-sync.ts) re-derives the task when this moves.
+ * anything to do. Without this, a turn that only confirms a plan would read Needs you until its
+ * report comes, and could stay so after the report says done. The status sync
+ * (user-status-sync.ts) re-derives the task when this moves.
  */
 
 /** Session id -> when its report became pending. */

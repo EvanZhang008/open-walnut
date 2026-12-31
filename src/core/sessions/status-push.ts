@@ -1,7 +1,6 @@
 /**
- * A task's status change, told to everyone it concerns, in Walnut's own words (2026-10-28, the
- * user: "how can we programmatically let everyone know a task's latest status as early as
- * possible"; Main listed to the user, as fact, asks he had already done outside Walnut).
+ * A task's status change, told to everyone it concerns, in Walnut's own words, as early as
+ * possible: a node that works from an old status would report an ask as open after it is done.
  *
  * When a task's settled status moves (the one user status, src/core/user-status.ts: its state, or
  * the kind of thing it waits on), one line of fact goes out: who, from what to what (with its ask
@@ -10,14 +9,14 @@
  *
  *   - a session holding an unanswered request to the task: always;
  *   - the one node right above it (statusFollowerOf: a worker's leader, a top-level task's VP, a
- *     VP's Main), running or idle: an idle one reads it with its next message (2026-10-31, the
- *     user: updates go through the leaders one level at a time, and an idle node keeps them for
- *     its next turn). Never two levels: each node passes on what is news in its own words.
+ *     VP's Main), running or idle: an idle one keeps it and reads
+ *     it with its next message. Never two levels: updates go through the leaders one level at a
+ *     time, and each node passes on what is news in its own words.
  *   The line never goes into a session by itself: it rides the session's next message
  *   (status-riding.ts, kept on disk across a restart), never a queue row of its own (a pending row is re-dispatched on a restart
- *   or a host reconnect, which would wake it). A line written into a running turn landed, often
- *   as that turn ended, as a turn of its own (2026-10-30: three of Main's turns were an agent-ack
- *   to a status line that came 0.1 to 5 s after its last words).
+ *   or a host reconnect, which would wake it). A line written into a running turn can land
+ *   just as that turn ends and become a turn of its own, spent only on an agent-ack to the
+ *   status line.
  *
  * Settled means it held for SETTLE_MS: a turn that only re-checks a "needs you" and ends where it
  * began is no news, nor is a turn that only started. The first status seen after a start, and every
@@ -172,8 +171,8 @@ async function liveSession(taskId: string): Promise<SessionRecord | null> {
 }
 
 /**
- * Who hears a task's status move: the one node right above it (2026-10-31, the user: updates go
- * through the leaders, one level at a time). A worker's leader; a top-level task's VP (its
+ * Who hears a task's status move: the one node right above it, since updates go
+ * through the leaders one level at a time. A worker's leader; a top-level task's VP (its
  * project's lead), or Main when no VP leads its project; a VP's Main; Main, nobody. Each node
  * passes on what it judges news in its own words, so no node hears the same change twice.
  * In order of who should hear it: the push takes the first that is open and has a session, so a

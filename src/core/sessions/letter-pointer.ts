@@ -1,15 +1,15 @@
 /**
  * A task may leave its decision to an open letter that already asks the user (`same_as: lt-...`):
- * which letter it may name, whether that letter still asks him, and how it ended. decision-owner.ts
+ * which letter it may name, whether that letter still asks the user, and how it ended. decision-owner.ts
  * binds and resolves this pointer with every other; letter-answered.ts tells the task its end.
  *
- * 2026-12-24: Walnut's own letter asked the user to sign in again, and hours later a task stopped by
- * the same expired sign-in named "another place" at its turn's end. A letter could not be named, so
- * the same ask went on his Needs you a second time.
+ * A letter must be nameable: when a letter already asks for a new sign-in, a task stopped by the same
+ * expired sign-in points to that letter at its turn's end. Without a pointer, the same ask would be
+ * listed under Needs you twice.
  *
  * A sign-in letter and the card that shows it (human-inbox/sign-in-card.ts) are one place: the letter's
  * id is the one a task is offered and stores, the card's is another name for it, and while the card
- * stands the letter asks him now. The card is named itself only where a letter of it cannot be: one for
+ * stands the letter counts as asking now. The card is named itself only where a letter of it cannot be: one for
  * another machine, or of work this task may not be told of.
  *
  * Read from the letter's fields alone, never from its words or the ask's.

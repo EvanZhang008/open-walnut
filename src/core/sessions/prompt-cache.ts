@@ -9,12 +9,11 @@
  * written tokens into `ephemeral_1h_input_tokens` and `ephemeral_5m_input_tokens`.
  *
  * A session left idle past its cache lifetime writes its whole context to the
- * cache again on the next message. So does a `/compact`, warm or cold (measured
- * on Claude Code 2.1.312, 2026-11-04: it read 13K of a 299K prefix): a
- * compaction saves on every message after it, never on its own. The rule
- * (Evan, 2026-11-04: "compact is user's own decision, only time we can do it
- * auto or warn is the cache almost expired"): Walnut compacts by itself only
- * while the cache is warm and about to expire, for a session near where it
+ * cache again on the next message. So does a `/compact`, warm or cold (as
+ * measured on Claude Code 2.1.312, which read only a small part of the prefix
+ * from the cache): a compaction saves on every message after it, never on its
+ * own. Compacting is otherwise left to the user, so Walnut compacts by itself
+ * only while the cache is warm and about to expire, for a session near where it
  * compacts by itself (idle-compaction.ts); once the cache has expired it neither
  * compacts nor says anything.
  */
@@ -24,17 +23,15 @@ export const FIVE_MINUTES_MS = 5 * 60_000;
 
 /**
  * The idle compaction runs only for a session this full: this share of where it compacts by itself
- * (its auto-compaction window, else the model's). 2026-11-04, the user, after a 300K session was
- * compacted while idle: "it should be 80% of the auto compaction limit defined ... if can't find use
- * max, if don't know don't do". It shipped at 85 then; 80 since 2026-11-16 (the Walnut VP: follow
- * his words literally). Below 90%: the CLI keeps room for its answer and compacts on its own near
- * 93% of a 500K window, and a busy session could get there first.
+ * (its auto-compaction window, else the model's). When neither is known, no idle compaction runs, so
+ * a session with plenty of room left is never compacted on a guess. The share stays below 90%: the
+ * CLI keeps room for its answer and compacts on its own near 93% of a 500K window, and a busy
+ * session could get there first.
  *
- * Cost (measured 2026-11-16 on production, Claude Code's own cost on the results before and after
- * each idle `/compact`, 36 of them from 11-12 to 11-15): a compaction of a warm 425K to 466K session
- * cost mostly $0.32 to $0.90, median about $0.70, since it reads the warm cache (the 2026-11-04
- * measurement on Claude Code 2.1.312 saw it write the whole conversation); a cold wake of the same
- * session writes it all again, about $3.50 at the 1-hour write price.
+ * Cost, by Claude Code's own cost figures: compacting a large warm session costs roughly a fifth of
+ * a cold wake of the same session when the compaction reads the warm cache (Claude Code 2.1.312 was
+ * measured writing the whole conversation instead). A cold wake writes it all again at the 1-hour
+ * write price.
  */
 export const DEFAULT_IDLE_COMPACT_LIMIT_PERCENT = 80;
 /**

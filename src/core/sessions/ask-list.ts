@@ -7,16 +7,16 @@
  *   - so the phone, which renders whatever that endpoint answers.
  *
  * Pure on purpose: no node imports, no I/O, so the browser bundles this exact
- * file and the server serves the same answer for the same rows. Before it, the
- * drawer sorted by BIRTH (`created_at`) while it printed the last-touch stamp
- * (`updated_at`), so an old ask continued yesterday read "1d ago" in the middle
- * of the "1w ago" rows; and the phone listed a different store altogether.
+ * file and the server serves the same answer for the same rows. Sorting by
+ * BIRTH (`created_at`) while printing the last-touch stamp (`updated_at`) would
+ * put an old ask with recent activity out of order among its neighbours, and a
+ * separate list for the phone could disagree with the drawer.
  *
  * The rules, each with the reason it is that and not the obvious alternative:
  *
  *  - MEMBERSHIP: born the agent's ask (`walnut_agent` + its `agent_id` stamp,
  *    no stamp = Walnut, wherever it has since been filed) OR filed under the
- *    agent's `Ask <name>` project now (user, 2026-09-07). Moving an ask to a
+ *    agent's `Ask <name>` project now. Both count: moving an ask to a
  *    project must not make the conversation vanish, and dragging a task into
  *    the project makes it reachable from the chat.
  *  - ORDER: most recent conversation activity first, and the stamp a row

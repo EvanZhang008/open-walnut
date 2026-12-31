@@ -674,8 +674,8 @@ async function startQuickly(params: QuickStartParams): Promise<Task> {
     if (walnutAgent && !updatedTask.walnut_agent && askAgent?.id === GENERAL_AGENT_ID) {
       updatedTask = (await updateTask(updatedTask.id, { walnut_agent: true }, { source })).task;
     }
-    // The New session draft's Pure leader row (2026-12-12, the user: "create session create task的时候都应该能
-    // 选择这个 pure leader"): written before the session starts, so its first prompt reads it.
+    // The New session draft's Pure leader row: creating a session or a task can set pure leader.
+    // Written before the session starts, so its first prompt reads it.
     if (taskMeta?.pure_leader !== undefined && (taskMeta.pure_leader ?? undefined) !== updatedTask.pure_leader) {
       updatedTask = (await updateTask(updatedTask.id, { pure_leader: taskMeta.pure_leader }, { source })).task;
     }

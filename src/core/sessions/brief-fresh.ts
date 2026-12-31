@@ -1,6 +1,6 @@
 /**
- * Is a Brief still current? On 2026-10-31 a VP's Brief written 3.5 hours earlier was out of date
- * because its team had moved on, and nothing gave the VP the latest status. Its node writes the
+ * Is a Brief still current? A Brief goes out of date when the tasks under its node move on after
+ * it was written, and nothing else gives the node the latest status. The node writes the
  * Brief when it has news (brief-write.ts), and an idle or parked node runs no turn, so between
  * writes its letter keeps the words it last wrote.
  *
@@ -90,14 +90,13 @@ const MARK_WORDS_MAX = 40;
 /**
  * The mark Walnut stores for a named line. A line that asks the user keeps what it asks and its
  * content words, hashed (NEEDS_MARK), so a later read tells a new ask from the same ask reworded
- * (2026-11-04: three VPs each told the user "nothing changed, only reworded" after a refresh named
- * a reworded ask as moved). Any other line keeps briefMark's hash.
+ * (naming a reworded ask as moved would cost a refresh turn that has nothing new to report). Any
+ * other line keeps briefMark's hash.
  */
 export function briefLineMark(task: MarkTask): string {
   const mark = briefMark(task);
   if (!mark.startsWith('needs|')) return markHash(mark);
-  // The decision it asks, whatever its words (2026-11-09: every line a refresh named moved was the
-  // same ask reworded).
+  // The decision it asks, whatever its words, so the same ask reworded does not count as moved.
   const decision = statusDecision(task.user_status);
   if (decision) return `${DECISION_MARK}${markHash(decision.key)}`;
   return wordsLineMark(task);

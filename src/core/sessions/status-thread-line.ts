@@ -1,14 +1,12 @@
 /**
  * The line-to-write rule: what one status line writes on its thread, a reply's card line
  * (org/reply-card.ts) and a line of the status answer (status-threads.ts applyThreadLines) alike.
- * Moved here out of status-threads.ts (2026-12-01) with one change: every line comes back with an
- * outcome (LineOutcome), never a bare null.
+ * Every line comes back with an outcome (LineOutcome), never a bare null.
  *
- * 2026-12-01, two days of real use: of 621 card lines, 145 named a thread and were neither written
- * nor refused, so the session heard nothing and the card kept its old summary. 91 were one rule: a
- * working or waiting line with new words on a card that still holds a result he has not read (the
- * words were dropped to keep that result in his sight; one card showed a five-day-old summary for 28
- * hours). So, with threads_line_words_current on (lineWordsCurrentNow):
+ * A line that names a thread and is neither written nor refused leaves the session uninformed and the
+ * card with its old summary. The main case is a working or waiting line with new words on a card that
+ * still holds an unread result: dropping the words keeps that result in sight, but the summary goes
+ * stale. So, with threads_line_words_current on (lineWordsCurrentNow):
  *  - those words are the card's summary, the card staying answered; the result stands on the thread as a
  *    reply of its own, unread (org/thread-requests-replies.ts), and the card is marked that the words went
  *    over it (`wordsOver`, org/thread-words-over.ts);
@@ -144,11 +142,11 @@ export function patchForLine(t: OrgThread, line: StatusThreadLine): ThreadPatch 
 export function lineOutcome(t: OrgThread, line: StatusThreadLine, settled = false): LinePlan {
   // A thread Walnut or an agent closed (org/thread-closed-by.ts opensForNews) opens again only for a line whose words are
   // his to read and the card does not say, and only when they go on it. A done line, no words, or the card's own words
-  // again leave it closed, whatever the state (review r1: he answered "ok thanks", Walnut settled it, and a bare working
-  // line opened it again); a latest line alone still goes on (withReplyMarks), the card closed.
+  // again leave it closed, whatever the state (a bare working line carries nothing to read, so it must not
+  // reopen a settled card); a latest line alone still goes on (withReplyMarks), the card closed.
   if (opensForNews(t)) {
     if (line.state === 'done' || !newWords(t, line.progress)) return { patch: null, why: 'same' };
-    // Words that only tell how the work goes are its latest line, the answer he read kept.
+    // Words that only tell how the work goes are its latest line, the answer already read is kept.
     if (TELLS.has(TARGET[line.state]) && !line.update) return { patch: { latest: line.latest ?? line.progress }, why: 'written' };
     const { closed: _c, ...open } = t;
     // Its result was settled by his own word: the line's news replaces it (lineSummary keeps none).
@@ -157,7 +155,7 @@ export function lineOutcome(t: OrgThread, line: StatusThreadLine, settled = fals
     const onCard = p.patch.reply !== undefined && p.patch.reply !== descriptionOf(t);
     return onCard ? { patch: { ...p.patch, reopen: true }, why: 'written' } : { patch: null, why: 'same' };
   }
-  // His "ok, thanks" on the answered card is his act, not a request (org/thread-settle.ts standsAfterAct).
+  // A plain acknowledgement on an answered card is an act of the user, not a request (org/thread-settle.ts standsAfterAct).
   if ((line.state === 'working' || line.state === 'waiting') && standsAfterAct(t)) return { patch: null, why: 'same' };
   const plan = linePatch(t, line, settled);
   if (!t.doneAt || t.closed || line.state === 'done' || plan.patch?.close) return plan;
@@ -166,7 +164,7 @@ export function lineOutcome(t: OrgThread, line: StatusThreadLine, settled = fals
 
 /**
  * A done line on his request is the finished kind (nothing for him to look at) by the node's own word
- * (2026-12-23: a link in it used to turn it back to answered, so he acknowledged what he had picked
+ * (a link in it must not turn it back to answered, or the user would have to acknowledge what he had picked
  * himself). What is still his holds it open: a decision not made, an earlier answer he has not read (stillHis). Pure.
  */
 const doneNothingToSee = (t: OrgThread): boolean => !asksDecision(t) && (doneKind(t) || !stillHis(t));
@@ -209,15 +207,15 @@ function linePatch(t: OrgThread, line: StatusThreadLine, settled = false): LineP
     return wrote({ state: 'answered', ...own.patch, ...mark });
   }
   let state = TARGET[line.state];
-  // An answer he has not read yet keeps the thread in his sight (2026-10-31, the user: "I have not
-  // even read it and it is put into wait"): it hides only once he has.
-  // Not a card with nothing to read (one an older version left so): an interim line takes it out of his sight (review r1 of 2026-12-11, B M2).
+  // An unread answer keeps the thread in the user's sight: moved to waiting, it would be hidden
+  // before it is read. It hides only once it has been read.
+  // Not a card with nothing to read (one an older version left so): an interim line takes it out of sight.
   // Nor a wait whose card he sees all the same until he has read it (staysToRead): kept answered, the wait had no time and was lost.
   const waits = line.state === 'waiting' && staysToRead({ ...t, state: 'pending' });
   if (state !== 'answered' && !waits && t.state === 'answered' && hasThreadNews(t) && readableOn(t)) state = 'answered';
-  // A thread the task parked itself stays parked (2026-11-22, a task that set pending four times
-  // with thread_update: each status answer said "working" because its land was still queued, and
-  // the 30-minute overdue clock nagged it five times). Both states are out of his sight, and a line
+  // A thread the task parked itself with thread_update stays parked: a status answer can still say
+  // "working" while the task's land is queued, and undoing the pending would make the 30-minute
+  // overdue clock nag it again and again. Both states are out of his sight, and a line
   // cannot tell "on it for him now" from "my own work runs", so it never undoes a pending it did
   // not set itself (lineState): his next message, a result (answered, done) or the task's own
   // thread_update moves it. A pending an earlier answer set moves as the answer says (the task took
@@ -266,19 +264,19 @@ const LATEST_ALONE: ReadonlySet<LineReason> = new Set<LineReason>(['same', 'kept
 /**
  * A line's plan with the switch on: its words marked as the chat reply itself when they are
  * (`reply_is`, so the store keeps them whole), and its latest line on the write, or alone when the
- * line writes nothing else and the latest line is new: another one, or the same said again after a decision of his (lineOver). Pure.
+ * line writes nothing else and the latest line is new: another one, or the same said again after a decision by the user (lineOver). Pure.
  */
 function withReplyMarks(t: OrgThread, line: StatusThreadLine, plan: LinePlan): LinePlan {
   const latest = line.latest?.trim() && (cutToWidth(line.latest) !== (t.latest ?? '') || lineOver(t)) ? { latest: line.latest } : {};
   if (plan.patch) return { ...plan, patch: { ...plan.patch, ...(line.part && plan.patch.reply ? { reply_is: 'reply' as const } : {}), ...latest } };
   if (!latest.latest || !LATEST_ALONE.has(plan.why)) return plan;
-  // The one line went on, its new words did not: their reason stands, so the session is told (2026-12-25: a result he never got read as written).
+  // The latest line is written, the new words are not: their reason is kept, so the session is told and does not take an unwritten result as written.
   return { ...wrote(latest), ...(plan.why !== 'same' && newWords(t, line.progress) ? { wordsHeld: plan.why } : {}) };
 }
 
 /**
  * A status answer's answered or done line would mark this thread over while
- * his newest message there that asks for an answer (org/thread-answer-facts.ts asksAnswer: not a
+ * the user's newest message there that asks for an answer (org/thread-answer-facts.ts asksAnswer: not a
  * letter's, not a plain reaction) still waits for it (waitsForAnswer: none, or only holding words):
  * no part of a reply answered it, so the card would read answered with nothing to read. Its state
  * stays, and the session is told the answer belongs in its chat reply (answer_in_reply). A part that

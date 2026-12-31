@@ -1,9 +1,9 @@
 /**
  * The threads a reply's card lines spoke for (org/reply-card.ts): the
  * status question after that turn does not ask about them again, which is the model pass the line
- * saves (2026-11-25, the user: the reply is "both its reply to me and its reply to the thread").
+ * saves: one reply answers both the user and the thread.
  * Kept per task, in memory, as its last turn's end left it: the next turn's end replaces it, and a
- * thread he wrote in since (a message newer than the one the line saw) is asked again. After a
+ * thread the user wrote in since (a message newer than the one the line saw) is asked again. After a
  * restart nothing is kept and the question asks every thread once more, so nothing is lost.
  */
 import { log } from '../../logging/index.js';
@@ -20,7 +20,7 @@ export function noteCarded(taskId: string, threads: ReadonlyArray<{ id: string; 
   if (carded.size > TASKS_MAX) carded.delete(carded.keys().next().value!);
 }
 
-/** Of these threads, the ones a card line spoke for and that hold nothing of his newer than it. Pure but for the record. */
+/** Of these threads, the ones a card line spoke for and that hold no message newer than it. Pure but for the record. */
 export function cardedNow(taskId: string, threads: ReadonlyArray<{ id: string; messages: ReadonlyArray<{ id: string }> }>): Set<string> {
   const mine = carded.get(taskId);
   const out = new Set<string>();
@@ -37,8 +37,8 @@ export function cardedNow(taskId: string, threads: ReadonlyArray<{ id: string; m
  * that turn's status question (session-hooks/builtins.ts, org/reply-card.ts turnEndedWith), from the
  * turn's own last words, and the question waits for it before it lists the threads
  * (status-thread-question.ts): a line is noted before its thread can be listed, however slow
- * anything else is (2026-11-25: the write once followed a transcript read, which a real server
- * finished after the question, and an isolated one never started).
+ * anything else is. The write must not follow a transcript read, which can finish after the
+ * question or never start.
  */
 const writing = new Map<string, Promise<void>>();
 /**
@@ -50,23 +50,22 @@ export const CARDS_WAIT_MAX_MS = 10_000;
 
 /**
  * The longest one write holds the session's chain: the bound the question waits, so a write the
- * question no longer waits for holds no later write either (review 2026-11-25: one hung write held
- * every later turn's lines of that session). It goes on by itself; its lines land when it ends.
+ * question no longer waits for holds no later write either (else one hung write would hold every
+ * later turn's lines of that session). It goes on by itself; its lines land when it ends.
  */
 export const CARD_WRITE_HOLD_MS = CARDS_WAIT_MAX_MS;
 
 /**
  * Per session, every queued write until its own work ends, past its hold bound too: the question
- * waits for these, never for the chain alone (2026-12-01: a write held its chain its 10 s, the chain
- * went on, and the question then read it as written while its decision line was still being read).
+ * waits for these, never for the chain alone: the chain goes on at a write's hold bound, and the
+ * question would then take it as written while its decision line is still being read.
  */
 const unfinished = new Map<string, Set<Promise<void>>>();
 
 /**
- * A write still running this long after it was queued is hung: no later question waits for it (review
- * 2026-11-25: one hung write held every later turn's lines of its session; waited for here, it would
- * hold every later question its full bound and count no line as spoken for). Well past the slowest
- * real write (a decision's reads, each capped under ten seconds).
+ * A write still running this long after it was queued is hung: no later question waits for it (else
+ * it would hold every later question its full bound and count no line as spoken for). Well past the
+ * slowest expected write (a decision's reads, each capped under ten seconds).
  */
 export const UNFINISHED_MAX_MS = 60_000;
 
@@ -148,8 +147,8 @@ export const SPOKEN_SHOWN_MAX = 6;
 
 /**
  * The threads the reply's card lines already keep, named in the status question so its "none of
- * these threads covers" counts them (2026-11-26, a live trial: a job's thread had its working line
- * in the reply, the question left it out, and the session opened a second thread for the same job).
+ * these threads covers" counts them: if the question left out a thread whose working line is in
+ * the reply, the session could open a second thread for the same work.
  * `shown`: a title as the question shows it. '' for none. Pure.
  */
 export function spokenPart(spoken: readonly SpokenThread[], shown: (title: string) => string): string {

@@ -1,6 +1,6 @@
 /**
- * Setting a task's own line from outside its turn (2026-10-31, the user: "each task shoud be giving
- * the what is waiting next other like vp can chaneg it but each task mange it self").
+ * Setting a task's own line from outside its turn. Each task manages its own line and says what it
+ * waits on next; others, such as its VP, can change it.
  *
  * A task writes where it stands at every turn end (its self-report, `task.status_report`, read by
  * user-status.ts as the status's `line`). Its lead, VP or Main, or a person, may change it: the change
@@ -91,9 +91,9 @@ export function reportOfChange(raw: unknown, by: StatusLineBy, byName: string | 
   // The one field for "over, and why" (org/thread-node-close.ts), on a report that asks nothing: a question asked now ends the one before it.
   if (c.close_why !== undefined && c.state === 'needs') throw new ReportChangeError('report.close_why ends the question the report before asked: it goes with working or waiting. A new question replaces the old one by itself, but for one a refused close left the user.');
   const closeWhy = c.close_why === undefined ? undefined : closeWhyOf(c.close_why);
-  // It ends a question he has not answered: with no reason he would only see it gone.
+  // It ends a question the user has not answered: with no reason the user would only see it gone.
   if (closeWhy === '') throw new ReportChangeError('report.close_why is empty: say in one line why the question is over.');
-  // Needs you always carries a concrete ask (2026-10-31, the user: "u need to show what are actually waiting").
+  // Needs you always carries a concrete ask, so the line shows what is actually being waited on.
   if (c.state === 'needs' && (!ask || ask.length < 3)) throw new ReportChangeError('report.state needs takes the concrete ask: what the user must decide or do');
   if (c.state === 'waiting' && !waitingOn) throw new ReportChangeError('report.state waiting takes waiting_on: on whom or what it waits');
   const shape = c.state === 'needs' ? askShapeOf(c) : {};

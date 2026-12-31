@@ -1,9 +1,8 @@
 /**
  * Every message set aside or voided unsent tells its sender, and the delivery ledger says it did
- * (`told`). 2026-11-26, the Reflection VP's audit: a peer's ask to a task whose host refused it
- * (host_runs_sessions_off) was parked, then retired an hour later, and its sender (the Walnut VP)
- * was never told and told the user something that had not happened; a held note dropped for a
- * completed task told nobody either.
+ * (`told`). Without this, a peer's ask to a task whose host refuses it (host_runs_sessions_off) is
+ * parked and later retired while its sender still believes it was delivered and may report something
+ * that did not happen; a held note dropped for a completed task would tell nobody either.
  *
  * One place, so no way of parking or dropping can skip it: the ledger's own step observer
  * (delivery-ledger.ts recordDelivery), which every park, drop, removal and cancel reaches, from this
@@ -14,13 +13,14 @@
  *              again by itself, it waits for its folder or host, or a person must retry it. A hold on
  *              its own clock (`via: wait`: a turn's end, a cold wake, a prompt, a slow host) and a
  *              park on a gone folder that comes back by itself are told only if still set aside
- *              WAIT_TELL_MS later (2026-11-24: a 21-second folder wait told "not delivered" made its
- *              sender resend).
+ *              WAIT_TELL_MS later (telling "not delivered" for a short folder wait makes the sender
+ *              resend a message that still arrives).
  *   voided     `dropped`, `removed`, `cancelled`: told at once, "not delivered, and it will not be",
  *              with the message's own words (a cancel gave them back to the person who stopped it), so
  *              its sender decides: send it again or let it go. Told
  *              even when its park was told before. A message Walnut itself retires is told BEFORE it
- *              leaves the queue (tellBeforeDrop): not told, it stays (2026-12-27, the user's rule).
+ *              leaves the queue (tellBeforeDrop): not told, it stays, so no
+ *              message is lost without its sender knowing.
  *              A note the hold dropped itself (`via: hold`) is told by the hold (held-notices.ts
  *              dropParts), never twice.
  * A message's sender is its `sent` or `held` step's session, looked for in all the days the ledger

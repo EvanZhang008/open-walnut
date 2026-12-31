@@ -1,13 +1,13 @@
 /**
- * One subject is one thread, when the node names his new thread (2026-11-23, the thread monitor's
- * [dup]: his second word on acknowledged cards, 40 minutes after his first, opened a thread the node
- * then titled like the open one, so he had two cards for one subject). Words alone never merge: in
- * review, a merge on the title match put "build fails on Sonoma" under "build fails in CI".
+ * One subject is one thread, when the node names the user's new thread: a later message on a subject
+ * can open a second thread that the node then titles like the open one, which would leave two cards
+ * for one subject. Words alone never merge: a merge on the title match would put "oven timer fails at
+ * night" under "oven timer fails in the test", which are different subjects.
  *
  *   in the answer  an untitled thread that is the subject of another listed thread is merged into it
  *                  (one holding his words is proposed to the chat instead, below):
  *                  FOR_USER_THREAD_MERGE: <ref> | <other ref>, before the answer's lines
- *   held           (older data only: since 2026-12-21 every title the answer gives is written) a
+ *   held           (older data only: every title the answer gives is now written) a
  *                  thread whose title an older build held keeps `titleHeld` until it is settled:
  *   asked          the next question names it with that thread when that thread is listed too (and
  *                  asks it no title): FOR_USER_THREAD_MERGE: <ref> merges it; an answer with thread
@@ -15,7 +15,7 @@
  * A merged thread's line and marks speak for the thread it went into when that one has none. A word
  * of his in it since the question keeps it as it is, and the next question asks again.
  * A thread holding his words is never merged by the answer, whatever it says (hasHisMessage): the side
- * question is no word of the chat's, so its merge is a proposal the chat answers (2026-12-16).
+ * question is no word of the chat's, so its merge is a proposal the chat answers.
  */
 import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile, type ThreadWriter } from '../org/threads-model.js';
 import { markerRe } from './status-marker.js';
@@ -50,9 +50,9 @@ const NEAR_WINDOW_MS = 24 * 3600_000;
 
 /**
  * The open threads an untitled thread of his may be the subject of, listed beside it so the answer
- * can merge it there (2026-11-24, the threads inspection, item 5: a message of his more than three
- * minutes after his last opens a thread, and only a listed thread could take it, so on his VP about
- * nine subjects had two or three threads each): the NEAR_RECENT he wrote in last within
+ * can merge it there (a message of his more than three minutes after his last opens a thread, and only
+ * a listed thread can take it, so without this list one subject ends up with several threads): the
+ * NEAR_RECENT he wrote in last within
  * NEAR_WINDOW_MS, by time alone. Which one it belongs to, if any, is the agent's to say.
  * Only a thread his message opened, not one the node opened. Pure.
  */
@@ -127,10 +127,9 @@ export interface ProposedMerge { from: string; into: string }
 
 /**
  * A thread holding a message of his, or one his message opened: the status answer never merges it
- * (2026-12-16, a walk with a real session: the side question's FOR_USER_THREAD_MERGE put three new
- * questions of his into one open thread with no word from the chat, one of them after Walnut's own
- * check had read the pair as different subjects; his "ok, thanks" there then closed them all). The
- * chat agent files his messages; the answer's read is a proposal (org/thread-for-now.ts proposeRead).
+ * (the side question's FOR_USER_THREAD_MERGE could otherwise put separate new questions into one open
+ * thread with no word from the chat, even a pair Walnut's own check reads as different subjects, and
+ * one closing reply there would then close them all). The chat agent files his messages; the answer's read is a proposal (org/thread-for-now.ts proposeRead).
  * Any message counts: a thread's messages are only ever his words as filed (thread-capture.ts; an
  * agent's reply on his card is his action too), and the per-message rule (is it his)
  * needs the write's own `posted` ids, which an answer does not have: without them a post

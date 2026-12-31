@@ -1,7 +1,7 @@
 /**
  * Puts right who sent a message the delivery ledger recorded as the user's (sessions/delivery-ledger.ts
- * owns the format). 2026-12-25: 27 questions a check's script asked were kept as the user's own, and an
- * audit of what he said reads the ledger.
+ * owns the format). A message sent by a test script can be recorded as the user's own, and an audit of
+ * what the user said reads the ledger, so such a message has to be told apart.
  *
  * A mark is one more line, `marked` with the message's id and the test run's label, written by the
  * running server through the ledger's own chain: never an edit of a line already written (every

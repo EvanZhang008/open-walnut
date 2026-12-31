@@ -56,7 +56,7 @@ export function phaseForReport(
 ): TaskPhase | null {
   const onUser = report.state === 'needs' || (report.state === 'waiting' && (report.waiting_kind === 'you'
     || waitWordsNameUser(report.waiting_on)));
-  // Needs you is only ever an individual task (2026-10-31, the user): Main or a lead whose turn asks
+  // Needs you is only ever an individual task: Main or a lead whose turn asks
   // the user something keeps its question in its chat and waits on its teams; it never moves to
   // NEED_ACTION. Main's turn ends on the user's next message as a rule: nothing else moves it.
   if (task.org_role === 'main') return null;

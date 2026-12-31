@@ -2,9 +2,9 @@
  * A trigger that watches a task's ask of the user, or one of its letters, stands in for the
  * 4-hour re-check of it (needs-recheck.ts).
  *
- * 2026-10-29: a lead armed a 15-minute trigger on its letter and told the user he would not be
- * asked every 4 hours again; the re-check still woke it three more times, and each time it wrote
- * the same status in the chat the user reads. A session arming such a trigger says what it watches
+ * Without this, the re-check would keep waking a session whose trigger already polls the same
+ * thing, and each wake would repeat the same status in the chat the user reads.
+ * A session arming such a trigger says what it watches
  * (trigger_create `watches`: "ask", or a letter id), recorded on the task; while that trigger is
  * live (it exists, is enabled, and Walnut did not stop it for failing checks) the re-check of that
  * ask or letter is skipped. A watch whose trigger is gone, paused or stopped counts for nothing,

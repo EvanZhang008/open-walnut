@@ -9,7 +9,7 @@
  *     still meets the word it names. Only a root written somewhere on the board plus
  *     a suffix from a short list joins: a longer word that merely begins with another
  *     ("check", "checkout"; "state", "statement"; "direct", "director") stays apart,
- *     and a joined name ("LedgerService", "SkyWatch") never joins a family;
+ *     and a joined name ("SeedCatalog", "OvenTimer") never joins a family;
  *   - boilerplate: a sentence that recurs in the descriptions of 3+ tasks (a lead's
  *     standard paragraph about where to run tests) is dropped before reading terms,
  *     because it says how the work is done, not which work it is;

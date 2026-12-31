@@ -1,13 +1,12 @@
 /**
  * A session the model's safeguards refuse turn after turn moves to another model by itself
- * (2026-11-11: "API Error: Opus 5.5's safeguards flagged this message ... [reasoning_extraction]"
- * came back 19 times in 34 minutes on one task's ordinary code edits; the session kept trying,
- * "I can't switch models directly myself", until the user typed /model sonnet; another needed
- * /model claude-fable-5-2).
+ * ("API Error: Opus 5.5's safeguards flagged this message ... [reasoning_extraction]" can come back
+ * on every turn of ordinary code edits; a session cannot switch models itself, so without this it
+ * keeps failing until someone types /model with another model).
  *
  *   refused turn ──► streak +1 (record.safeguardSwitch.streak)            a clean turn ──► streak 0,
  *        │            its model's family joins `tried`                      tried and owed forgotten
- *        └► streak reaches REFUSALS_BEFORE_SWITCH (1: the first refusal, 2026-12-05), or the new model
+ *        └► streak reaches REFUSALS_BEFORE_SWITCH (1: the first refusal), or the new model
  *           refuses the resend itself (the same words refused again):
  *             pick the next family on the session's own menu (safeguard-stop.ts pickFallbackModel:
  *             Opus, Fable, Sonnet, then another maker's (GPT Sol, Astra); never the current one, never one tried since it last worked)
@@ -312,8 +311,7 @@ export class SafeguardSwitch {
     const hadState = this.streak.has(sessionId) || this.owed.has(sessionId) || this.gaveUpOn.has(sessionId)
     const answered = this.resendRow.get(sessionId)?.taken === true
     // Walnut gave up on words no model would answer; the session works again now: they go out once more
-    // (2026-12-01: the user's two messages to a VP were dropped at the give-up, and answered 6 hours later
-    // only because he asked again).
+    // (messages dropped at the give-up would otherwise stay unanswered until someone sent them again).
     const owedNow = this.owed.get(sessionId) ?? []
     if (this.gaveUpOn.has(sessionId) && owedNow.length && this.carried.get(sessionId) !== batchKey(owedNow) && !answered) {
       this.gaveUpOn.delete(sessionId)

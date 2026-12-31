@@ -90,7 +90,7 @@ const HUMAN_ONLY_CAPABILITY = 'external-human-v1';
 const RETITLE_LIMIT_PER_RUN = 100;
 /** The scan walks directories on the host; give it room but never hang a tick. */
 const SCAN_RPC_TIMEOUT_MS = 60_000;
-/** Default lookback. Older transcripts are archaeology, not "sessions I'm using". */
+/** Default lookback. Older transcripts are unlikely to be resumed, so they are not imported. */
 export const DEFAULT_EXTERNAL_SCAN_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 /** Per-host cap on candidates returned by one scan. */
 const PER_HOST_CANDIDATE_LIMIT = 200;

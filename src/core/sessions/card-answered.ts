@@ -6,7 +6,7 @@
  * and whether or not it still holds the pointer, until the card ends for it (card-end.ts): it asks
  * another decision (the same one asked again goes on), is closed, moves, is merged or is gone, or the
  * task completes. A task that still waits on that card by its pointer is told that end once, with where
- * the card went and what he wrote there before (2026-12-24: such a task waited for ever); so is one whose
+ * the card went and what he wrote there before (without this it would wait for ever); so is one whose
  * card stays open with nobody asking him there, and it goes on following his words. Each mark is written
  * before its send and taken back when the send fails, and every note goes to the task's session
  * stopped or not. The first note is tried when the task's status changes, his later words when the
@@ -121,7 +121,7 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { ref, read
       head,
       wrote,
       ...(pick ? [`His pick there is "${quoted(pick, 80)}" now.`] : []),
-      // Why a new ask: any reply of his ends the decision a card asked (his words, 2026-12-23).
+      // Why a new ask: any reply from the user ends the decision a card asked, so the old one can take no further answer.
       end
         ? `If ${again ? 'they decide yours, act on them' : 'it decides yours, act on it'} and do not ask him again. That card ${endWords(end, wrote)}: if you still need him, ask it as a new decision.`
         : again

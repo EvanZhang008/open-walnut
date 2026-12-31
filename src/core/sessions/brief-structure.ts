@@ -1,8 +1,8 @@
 /**
- * The Brief's fixed shape (2026-10-30, the user, on a VP's Brief that was one flat list: "what is
- * being done, what does not need me, what needs me ... we must put this whole structure in"):
- * three sections, Needs you, Working, Waiting / snoozed (BRIEF_SECTIONS), always all three, in
- * that order, each task's line under the section of its own live status.
+ * The Brief's fixed shape. One flat list does not show which tasks need the user, which are being
+ * worked on and which can wait, so a Brief has three sections, Needs you, Working, Waiting /
+ * snoozed (BRIEF_SECTIONS), always all three, in that order, each task's line under the section of
+ * its own live status.
  *
  * The session writes the words; this file keeps the shape, so a Brief that forgot a heading or
  * put a task in the wrong section is fixed when it is stored rather than asked again, and the page
@@ -306,10 +306,9 @@ export function structureBrief(
   text: string, ownerId: string, tasks: readonly BriefSectionTask[],
   opts: {
     language?: string;
-    /** The Brief's owner (Main or a lead): with it the letter is held to the live state too
-     *  (2026-10-31, the user: a task asking him to pick a design was in no Needs you): a task that
-     *  asks the user and that the letter does not name gets its own line in Needs you, and a line
-     *  whose task finished leaves. */
+    /** The Brief's owner (Main or a lead): with it the letter is held to the live state too,
+     *  so that no open ask is missing from Needs you: a task that asks the user and that the letter
+     *  does not name gets its own line in Needs you, and a line whose task finished leaves. */
     live?: BriefSectionTask;
     /** Who wrote each part of `text`: with it the result carries `text_sources` for its own text. */
     sources?: readonly BriefTextSource[];

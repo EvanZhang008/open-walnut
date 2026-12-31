@@ -1,17 +1,16 @@
 /**
  * What Main or a VP keeps across conversations, read back at the start of every new conversation
  * and after every compaction: its own MEMORY.md, the index of its skills, and its recent work in
- * its Threads. Decided 2026-11-08, after the OpenMausBot report: the first step is to adopt its
- * memory and skill system for each VP. A bot there sees its memory, its skills' index
- * and one line per other recent conversation at the start of every session and again after a
- * compaction; a Walnut node saw its MEMORY.md only after a compaction, last in a hook text of
- * 9,500 characters, where the cut took it first, and nothing of it in a new conversation.
+ * its Threads. Each node needs its memory, its skills' index and one line per other recent
+ * conversation at the start of every session and again after a compaction. The open_items hook
+ * alone does not give that: it runs only after a compaction, and MEMORY.md comes last in its text
+ * of up to 9,500 characters, where a cut takes it first.
  *
  * Delivery: Claude Code's own SessionStart hook (src/providers/own-readback-hook.ts), sources
  * `startup` (a new conversation, never a resume of one) and `compact`, so no message carries it and
  * it costs nothing per turn. It is a hook of its own beside open_items, because the CLI's limit
- * (HOOK_CONTEXT_MAX) holds per hook: checked 2026-11-08 on CLI 2.1.312, two SessionStart hooks of
- * 8,500 characters each both reached the model whole.
+ * (HOOK_CONTEXT_MAX) holds per hook: on CLI 2.1.312, two SessionStart hooks of
+ * 8,500 characters each both reach the model whole.
  *
  * The spawn adds that hook only to a prompt carrying OWN_READBACK_MARK (the role line saying so),
  * and for such a session the compaction's open_items leaves MEMORY.md out, so the file comes once.
@@ -82,9 +81,9 @@ async function movedWordsPointer(task: Task): Promise<string> {
 /**
  * The user's words Walnut moved out of MEMORY.md for room (FROM_THE_USER_FILE, agent-memory.ts moveOverflow),
  * read back in a hook of its own (own-readback-hook.ts), so a new or compacted conversation holds them as it
- * holds the file: they are his rules, and the start read only MEMORY.md (2026-12-17 audit: the Walnut VP had
- * 6 KB of them there, read by nothing). Past what a hook may add, the newest stay (the file's end) and the
- * line says where the earlier ones are. '' when there are none.
+ * holds the file: they are the user's rules, and the readback of MEMORY.md alone does not include them.
+ * Past what a hook may add, the newest stay (the file's end) and the line says where the earlier ones are.
+ * '' when there are none.
  */
 export async function ownWordsReadbackText(task: Task, hook: OwnReadbackHook): Promise<string> {
   if (task.phase === 'COMPLETE' || !ownReadbackEnabled()) return '';

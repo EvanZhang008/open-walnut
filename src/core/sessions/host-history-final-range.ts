@@ -6,12 +6,12 @@
  * `fileSize` is the range's end plus one, and `final` says the line across its end, the line after
  * and a reply's lookahead were all whole).
  *
- * Why (2026-12-11, a 1 GB session on a host reached through the user's relay): each older page
- * (session-history-pages.ts) asked its host 3 to 4 times, a probe of the file's size and a window or
- * three, and each ask costs a stream open and a request on the link, 250 to 450 ms however small the
- * answer: 1.2 to 1.8 s a page with every answer already kept here (`same`). After a leader restart the
- * window index is gone, and finding the page's window took 5 to 14 asks: 3 to 4.3 s, and the page's
- * time budget ran out with 13 rows where the next try showed 237.
+ * Why: without this, each older page (session-history-pages.ts) of a large session asks its host
+ * several times, a probe of the file's size and a window or three, and on a host reached through a
+ * relay each ask costs a stream open and a request on the link however small the answer, even with
+ * every answer already kept here (`same`). After a leader restart the window index is gone, and
+ * finding the page's window takes several more asks, which can use up the page's time budget before
+ * it has all its rows.
  *
  * Served only while the file is the one that answer came from and nothing rewound it in place: the
  * session's own size probe (the zero-length range, which a session with in-place rewinds answers
@@ -160,8 +160,8 @@ export async function heldRowWindow(o: {
  * copy on disk whose side record vouches for it (host-history-kept.ts vouchedCopy). The file only grows
  * in one incarnation, so every row it held is still the file's up to where it ended; the page takes
  * only the rows before the row it holds, so a copy that holds that row answers the page exactly
- * (2026-12-12 on the Mac, after restarts: a first older page asked the window still being written,
- * 687 and 1399 ms, though its copy on disk held every row the page showed). Not one last used more
+ * (after a restart, a first older page needs no ask for the window still being written when its copy
+ * on disk holds every row the page shows). Not one last used more
  * than KEPT_ANSWER_IDLE_MS ago, nor one of another
  * incarnation, nor one longer than the file is now (cut since and written again), nor of a session
  * rewound in place. The caller checks that it holds the row, and that the rows up to it are frozen
@@ -179,7 +179,7 @@ export async function heldRangeCopy(host: string, sid: string, start: number, en
   // The page that takes it keeps the window fresh (host-history-probe-keep.ts keepWindowFresh), so
   // the host's answer replaces it within a round.
   const usedAt = held.diskUsedAt ?? confirmedAt.get(key)
-  // As lately as any copy in memory, not a one-off read's: a restart comes every 30 to 60 minutes.
+  // As lately as any copy in memory, not a one-off read's: the copy has to outlast the time between restarts.
   if (usedAt === undefined || !usedLately(usedAt)) return undefined
   const copy = rangeCopyOf(held.value, probe.epoch)
   if (!copy || copy.fileSize > probe.fileSize) return undefined

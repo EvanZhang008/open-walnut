@@ -1,7 +1,6 @@
 /**
  * How long, and how many, messages that can wait are held before they go on their own: one place for
- * both holds, so they read the same: at most 15 minutes, or until 10 wait, whichever comes first
- * (until 2026-12-11 notes were held up to 21 hours).
+ * both holds, so they read the same: at most 15 minutes, or until 10 wait, whichever comes first.
  *  - the cold hold (cold-hold.ts): rows held for a cold session's next wake;
  *  - quiet notes (quiet-notes.ts: a session's task_send wake=false note, a script's no-reply note):
  *    held for the target's next message, they go on their own by QUIET_NOTE_BATCH
@@ -10,21 +9,19 @@
  */
 
 /**
- * The longest a message waits for a cold session's next wake, and the quiet lap's max hold. Picked at
- * first from the 11-08..15 week (report/sim_buffer.py over both hosts' wakes): held messages reach
- * their max hold far more often than something else wakes the session first, so the saving grows
- * with the hold: about $165 a week at 30 min, $290 at 60, $430 at 2 h; it was 60 minutes. A task's
- * own trigger fire or wait clock is never held (2026-11-18: a 20:00 timer reached its session an hour
- * late). The user's words of 2026-12-11 set it to 15 minutes: more wakes, accepted, for news that
- * never waits an hour.
+ * The longest a message waits for a cold session's next wake, and the quiet lap's max hold. Held
+ * messages reach their max hold far more often than something else wakes the session first, so a
+ * longer hold saves more wakes but delivers news later. 15 minutes accepts more wakes so that news
+ * arrives soon. A task's own trigger fire or wait clock is never held: a timer must reach its
+ * session on time.
  */
 export const COLD_HOLD_MAX_MS = 15 * 60_000;
 
 /**
  * The holds' lap (cold-hold.ts), and how far ahead of a hold's end it sends. 15 minutes is the most a
  * message waits, so a lap sends what would reach it before the lap after next: a lap that only took
- * what was already due delivered every note at 15 to 16 minutes, and one lost to a server restart (the
- * Mac's restarts every 12 to 30 minutes) at 17 (2026-12-23, the audit: 83 of 222 past 15.5 minutes).
+ * what was already due would deliver notes up to a lap late, and later still when a server restart
+ * loses a lap.
  */
 export const HOLD_LAP_MS = 60_000;
 export const HOLD_EARLY_MS = 2 * HOLD_LAP_MS;
@@ -33,7 +30,7 @@ export const HOLD_FIRST_LAP_MS = 30_000;
 /** A lap that left something due behind (its cap of session starts) is followed by the next this soon. */
 export const HOLD_CAPPED_LAP_MS = 15_000;
 
-/** A cold session's held rows all go once this many are held (since 2026-12-11). */
+/** A cold session's held rows all go once this many are held. */
 export const COLD_HOLD_MAX_COUNT = 10;
 
 /**
@@ -48,8 +45,8 @@ export const QUIET_NOTE_BATCH: Readonly<{ afterMs: number; count: number }> = Ob
 });
 
 /**
- * COLD_HOLD_MAX_MS decides only when a held thing goes. What a wait sets off besides (2026-12-11
- * review: the 60 to 15 change must not shorten them) keeps the old 60-minute base:
+ * COLD_HOLD_MAX_MS decides only when a held thing goes. What a wait sets off besides has its own
+ * 60-minute base, so a shorter hold does not shorten it:
  *  - TELL_AFTER_BASE_MS: a note's sender is told it is not delivered yet once it waited its reason's
  *    `tellAfter` times this (held-notices-sweep.ts QUIET_WAITS, waitOn, park, the failing look), a
  *    tell no live session took is tried again this long after, and the tell names it;

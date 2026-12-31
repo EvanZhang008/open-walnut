@@ -1,11 +1,11 @@
 /**
- * Messages that wait for a cold session's next wake (since 2026-11-16). A message that can wait must
+ * Messages that wait for a cold session's next wake. A message that can wait must
  * not wake a cold session by itself, because of what the wake costs: delivery is cache-aware, with one
  * shared classifier and a visible hold, and nothing is ever dropped.
  *
  * A wake of a session idle past its prompt cache's lifetime writes its whole context to the cache
- * again: about $3.50 for a 400K session, ten times a warm turn. In the week of 11-08 to 11-15 such
- * cold wakes were 2,182 turns and $6,174, 46% of the wake cost. A message that can wait
+ * again, which for a large context costs about ten times a warm turn, so cold wakes can make up a
+ * large share of the total wake cost. A message that can wait
  * (wake-policy.ts waitsWhenCold: only an FYI, a task's note that asks nothing and reports up the org
  * (session-send-core.ts handsWorkReason) or a Walnut notice with no clock in it; never a message a
  * time brought, a trigger's fire, a wait clock, a re-check) to a session that is cold
@@ -20,7 +20,7 @@
  *  - any send while the session is warm or running, and the sweep finding it so (a turn it started by
  *    itself, a background job's notice): the cache is warm, so the rows cost a warm read;
  *  - the oldest held row reaching COLD_HOLD_MAX_MS, or COLD_HOLD_MAX_COUNT rows held (15 minutes or 10
- *    messages, whichever first: the user's words of 2026-12-11, hold-limits.ts): the sweep, and a send
+ *    messages, whichever first, so no message waits unbounded; hold-limits.ts): the sweep, and a send
  *    that would be the 10th held goes at once with the others (holdIsFull); the same lap delivers the
  *    quiet notes held for a session's next message by the same rule (held-notices-sweep.ts);
  *  - a person's Send now on one of them, or an agent's (send-now.ts): every held row goes with it.
@@ -46,8 +46,8 @@ export { COLD_HOLD_REASON };
 
 /**
  * The longest a message waits for a cold session's next wake (15 minutes), and how many held rows
- * send them all at once (10): hold-limits.ts, the same numbers as the quiet notes' (the user's words
- * of 2026-12-11; the cost numbers it was first picked by are kept there).
+ * send them all at once (10): hold-limits.ts, the same numbers as the quiet notes', so that no message
+ * waits unbounded (the cost numbers behind the limits are kept there).
  */
 export { COLD_HOLD_MAX_COUNT, COLD_HOLD_MAX_MS };
 /** The sweep's lap while any session holds a row. */

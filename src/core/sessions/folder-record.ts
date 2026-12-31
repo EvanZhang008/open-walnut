@@ -6,9 +6,9 @@
  * neither. Every reader of the host goes through recordedFolderHost (the server's wrapper with the
  * configured hosts: folder-host.ts folderHostNow; the web: workspace-text.ts taskStartPlace).
  *
- * 2026-12-19: a move of a task to another host ran its new session there, but task.cwd named no
- * host, so the task's next fresh start went back to the old host's folder. The user's lead decided:
- * the host is recorded with the folder. It is bound to the folder it was recorded with: a host is
+ * The host is recorded with the folder: `cwd` alone names no host, so after a move of a task to
+ * another host its next fresh start would go back to the old host's folder.
+ * The host is bound to the folder it was recorded with: a host is
  * trusted only while `cwd_place.cwd` is still `task.cwd`, so a folder an older Walnut (or any writer
  * that names no host) puts in `cwd` never pairs with another folder's host.
  *

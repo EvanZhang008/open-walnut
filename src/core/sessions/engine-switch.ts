@@ -282,9 +282,9 @@ export async function switchHold(rec: Pick<SessionRecord, 'claudeSessionId' | 'p
 const holdsNothing = (hold: SwitchHold): boolean => hold === 'free' || hold === 'wakeup';
 
 /**
- * Where the new session runs: always the old session's host (2026-10-30, the user:
- * "default it only switch to the same machine"). An engine that host cannot run is
- * refused; moving the work to another host is a separate step (task_move).
+ * Where the new session runs: always the old session's host, because a switch changes
+ * the engine and never moves the work. An engine that host cannot run is refused;
+ * moving the work to another host is a separate step (task_move).
  */
 export async function switchHostBlocker(host: string, engine: SessionEngine): Promise<string | null> {
   // Off by its own switch: no host runs it (engine-switch-gate.ts); a start's placement reads this too.

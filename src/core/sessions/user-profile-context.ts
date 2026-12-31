@@ -2,10 +2,10 @@
  * The user's profile and standing rules (memory/USER.md) in the Walnut context of
  * every task session: Main, every lead, every worker and every ask.
  *
- * 2026-10-28 (org reflection): Main is told to keep the user's lasting rules in
- * USER.md (session-context.ts MAIN_TRACKING_LINE), and only the Personal AI's
- * persona read it, frozen at spawn. Leads and workers never saw it, a running
- * session never heard a change, and the user had to repeat a rule.
+ * Main is told to keep the user's lasting rules in USER.md (session-context.ts
+ * MAIN_TRACKING_LINE). The Personal AI's persona alone is not enough to carry them:
+ * it is frozen at spawn, and leads and workers do not read it. Every session needs
+ * the rules and their changes, so that a rule has to be given only once.
  *
  * The block rides the default instructions (session-context.ts), so a running
  * session hears a change through the instruction notice like any rule. Every line
@@ -13,9 +13,9 @@
  * instructions do (orgInstructionsLine), which marks the lines as one versioned
  * block: the notice compares a new version with the one the session holds by its
  * words (instruction-diff.ts) and tells only the new or reworded lines and the
- * removed ones, so a rule the user removed never reads as still in force and a
- * one-line save costs one line (2026-10-30: it had re-sent the whole 4.9 KB block to
- * about 25 sessions). A file emptied of its rules says so in one line.
+ * removed ones, so a removed rule never reads as still in force and a one-line save
+ * costs one line, not the whole block again in every running session. A file emptied
+ * of its rules says so in one line.
  *
  * The prompt builders are sync (defaultInstructions, the host slice), so the text
  * is read here and kept: every async path calls refreshUserProfile first (a stat,
@@ -36,9 +36,8 @@ import { screenEntriesForPrompt } from '../memory-safety.js'
 /**
  * What a session reads of USER.md: its words, when they were saved, and whether the file exists
  * at all. `cut`: the lines past the character budget, still in the file but not in the prompt;
- * a line the budget cuts is never told as removed (2026-10-30: a save over the budget told every
- * session two rules that were still in the file were no longer in force). `wording`: the marks of saves
- * that only reworded it (saved-wording.ts).
+ * a line the budget cuts is never told as removed, because a rule that is still in the file is
+ * still in force. `wording`: the marks of saves that only reworded it (saved-wording.ts).
  */
 export interface UserProfile { text: string; savedAt: string; exists: boolean; cut?: string[]; wording?: WordingMark[] }
 
@@ -169,8 +168,8 @@ function noteUnread(): void {
 /** Read USER.md again when it changed since the last read; what a session reads now. Never throws. */
 export function refreshUserProfile(): Promise<UserProfile> {
   // A read already running may have looked at the file before this caller's save (a background
-  // refresh a sync builder started): joining it returned the old words, and a session was not
-  // told of the edit. The caller waits for one more read after it instead.
+  // refresh a sync builder started): joining it could return the old words and leave a session
+  // untold of the edit. The caller waits for one more read after it instead.
   if (inflight) return (again ??= inflight.then(() => { again = null; return refreshUserProfile() }))
   const read = (async () => {
     try {

@@ -275,9 +275,9 @@ export async function changeSessionMode(
  * Order matters and is deliberately persist-FIRST, notify-CLI-in-background:
  *
  * The CLI only drains its stdin control queue between streaming chunks, so a
- * mid-turn `set_permission_mode` round-trip takes 6–15s measured — and can
- * blow the client's 15s budget outright. Awaiting it here held the user's
- * click hostage to inference speed (the "mode pill takes 30s" report).
+ * mid-turn `set_permission_mode` round-trip can take many seconds and can
+ * exceed the client's 15s budget outright. It is not awaited here, so that the
+ * mode control responds at once, independent of inference speed.
  *
  * Persisting first is safe for a session with no CLI to tell: spawn args map
  * record.mode through the registry and processNext falls back to it on a cold

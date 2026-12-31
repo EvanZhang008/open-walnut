@@ -1,24 +1,24 @@
 /**
- * His answer ends every place that asks him the same decision (2026-12-27, three walks with made-up cards: he answered a
- * decision in a task, and the card of the task above went on asking it, and the other way round; a task's report opened a
- * second card for what a card above asked already). The places: the cards of the task he answered in, and of the tasks above
- * and below it in the task tree (never beside it), and the question a report of theirs asks. The same only by a decision id both
- * hold for certain, or by the card a session named itself (alsoNamed), never by equal words (org/answered-twins.ts
- * asksWhatHeSaid): a miss asks him twice, a guess ends what he never answered. Who does what:
- *  - the cards of the very task: in the write of his answer (org/undecided-write.ts endDecided);
- *  - the others: here, after that write, each by a write of its own that hands endDecided his answer (`there`);
+ * An answer ends every place that asks the user the same decision. Otherwise a decision answered in a task stays open on the
+ * card of the task above, or the other way round, and a task's report can open a second card for what a card above asks
+ * already. The places: the cards of the answered task, and of the tasks above and below it in the task tree (never beside
+ * it), and the question a report of theirs asks. The same only by a decision id both hold for certain, or by the card a
+ * session named itself (alsoNamed), never by equal words (org/answered-twins.ts asksWhatHeSaid): a miss asks twice, a guess
+ * ends what was never answered. Who does what:
+ *  - the cards of the very task: in the write of the answer (org/undecided-write.ts endDecided);
+ *  - the others: here, after that write, each by a write of its own that hands endDecided the answer (`there`);
  *  - a report's own question: off its report, with why (`last_ask.over`), once its card holds it as answered;
- *  - the task of each is told once what he answered (org rule: card-end.ts mayBeTold), and hears another pick of his there
+ *  - the task of each is told once what was answered (org rule: card-end.ts mayBeTold), and hears a later pick there
  *    (pick-follow.ts, which keeps what is owed to a task that cannot be told yet, from before the question ends). A task that
- *    left its own decision to a card that ended so is moved to the card he answered on, whose
+ *    left its own decision to a card that ended so is moved to the answered card, whose
  *    note it gets (card-answered.ts);
- *  - another pick of his stands in each place in place of the one before it (answered-twins.ts), and an answer he takes back
- *    puts each back before him.
- * A report that names by its id a decision a card above or below it waits on him for is left to that card from the start
+ *  - a later pick replaces the one before it in each place (answered-twins.ts), and an answer taken back
+ *    opens each again.
+ * A report that names by its id a decision a card above or below it waits on the user for is left to that card from the start
  * (pointedAtTwin), by the pointer a session names itself with same_as.
  *
- * Only while the experiment asks_once_across_org is on. One change at a time, in the order his words were written. A miss (a
- * restart in between, a write that failed) leaves him asked twice, never less. Threads are read only of tasks that hold some, and
+ * Only while the experiment asks_once_across_org is on. One change at a time, in the order the answers were written. A miss (a
+ * restart in between, a write that failed) leaves the decision asked twice, never less. Threads are read only of tasks that hold some, and
  * pointers are looked for once.
  */
 import { log } from '../../logging/index.js';
