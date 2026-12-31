@@ -131,7 +131,7 @@ export const pairSends = (thread: string, messages: readonly Said[]): void => { 
 export const filedAs = (s: SentInPlace, m: Said): boolean => s.ids.has(m.id) || sendOf(s.thread, m) === s;
 
 /** What he sent, as the message it is filed as (`m`), or will be. */
-export const asSaid = (s: SentInPlace, m?: OrgThreadMessage): OrgThreadMessage => ({ id: m?.id ?? s.filed ?? s.key, at: m?.at ?? s.at, via: 'follow-up', text: s.words });
+export const asSaid = (s: SentInPlace, m?: OrgThreadMessage): OrgThreadMessage => ({ id: m?.id ?? s.filed ?? s.key, at: m?.at ?? s.at, via: 'follow-up', text: s.words, ...(m?.reactions ? { reactions: m.reactions } : {}) });
 
 /** What stands sent on a card that its place goes on saying: all of it where his words stay (`stays`: the Time view, a card drawn as Requests), elsewhere his answers to its decisions. One to the whole thread is its box's to say once that has more (`said`). Pure. */
 export const standingOf = (sent: readonly SentInPlace[], stays: boolean, said: ReadonlySet<SentInPlace> = NONE_SAID): readonly SentInPlace[] =>

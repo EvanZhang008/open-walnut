@@ -12,6 +12,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { holdInBox, scrollerOf } from '@/hooks/scroll-jump';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { fullTime } from '@/utils/time';
+import { MessageReactions } from '@/components/sessions/message-reactions';
 import { Bubble } from './thread-bubble';
 import { asSaid, filedAs, type SentInPlace } from './sent-in-place';
 import { clock } from './thread-card-text';
@@ -33,7 +34,8 @@ const watchCuts = (): ResizeObserver => (cuts ??= new ResizeObserver((all) => {
 
 /** LightTime in front of words he sent from a field of thread `t`, where they stand in its place: whether they wait is asked of the message they are filed as, once there is one (waits-on.ts). */
 export function SentTime({ s, t, now }: { s: SentInPlace; t: OrgThread; now: number }) {
-  return <LightTime at={s.at} now={now} you waits={waitsOn(t)(t.messages.find((m) => filedAs(s, m)) ?? asSaid(s))} />;
+  const m = t.messages.find((x) => filedAs(s, x));
+  return <><LightTime at={s.at} now={now} you waits={waitsOn(t)(m ?? asSaid(s))} /><MessageReactions list={m?.reactions} /></>;
 }
 
 export function LightSaid({ m, t, onShow, waits, sent, lead, children }: { /** Nothing answered it yet. */ waits?: boolean; /** He just sent it: its place has a key of its own for the rest (sent-whole.tsx). */ sent?: boolean; m: OrgThreadMessage; t: OrgThread; onShow: ((m: OrgThreadMessage) => void) | null; lead: ReactNode; children?: ReactNode }) {

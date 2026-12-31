@@ -39,13 +39,13 @@ test.beforeAll(async ({ request }) => {
   if (PORT === 3456) throw new Error('never production')
   const { walnutHome } = await discoverBrowserFixture(PORT)
   release = await holdServerFlags(request, walnutHome, SERVER_ON)
-  for (const s of SIZES) for (const where of ['page', 'chat']) {
+  for (const s of SIZES) for (const where of ['page', 'light', 'chat']) {
     const project = `Seeds ${where} ${s.w} ${STAMP}`
     made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Order ${where}`, project, source: 'local' })).task.id)
     const task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
     made.push(task)
     leads.set(`${where}${s.w}`, { task, sid: await startNode(request, task) })
-    if (where === 'page') {
+    if (where !== 'chat') {
       writeLeadThreads(walnutHome, task, [seeds(s)])
       await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
     }
@@ -53,11 +53,11 @@ test.beforeAll(async ({ request }) => {
 })
 test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
 
-async function openPanel(page: Page, s: Size, sid: string): Promise<Locator> {
+async function openPanel(page: Page, s: Size, sid: string, light = false): Promise<Locator> {
   page.setDefaultTimeout(30_000)
   await page.setViewportSize({ width: s.w, height: s.h })
   await isolateUiPrefs(page)
-  await pinPageFlags(page, PAGE_ON, [])
+  await pinPageFlags(page, light ? [...PAGE_ON, 'threads_light_card'] : PAGE_ON, light ? [] : ['threads_light_card'])
   await seedColumns(page, [sid])
   await loadHome(page)
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
@@ -71,12 +71,12 @@ const stored = async (request: APIRequestContext, task: string, id: string) => (
 const agentSays = (request: APIRequestContext, sid: string, text: string) =>
   request.post(`/api/v1/sessions/${sid}/messages`, { data: { text: `stream-partial-say:${Buffer.from(text).toString('base64url')}` }, headers: { 'x-walnut-caller-sid': sid } }).then(async (r) => expect(r.ok(), await r.text()).toBe(true))
 
-for (const s of SIZES) test(`Threads page: an emoji on what he said leaves nothing to answer or press, a question still waits, ${s.w}`, async ({ page, request }) => {
-  const lead = leads.get(`page${s.w}`)!, id = threadOf(s)
+for (const s of SIZES) for (const light of [false, true]) test(`Threads page: an emoji on what he said leaves nothing to answer or press, a question still waits, ${s.w}${light ? ', lighter card' : ''}`, async ({ page, request }) => {
+  const lead = leads.get(`${light ? 'light' : 'page'}${s.w}`)!, id = threadOf(s), NO_REPLY = /no reply yet/i, when = light ? '.org-request-lead' : '.org-request-when'
   const card = (p: Locator) => p.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first()
   const box = (p: Locator) => card(p).locator('[data-request][data-n="1"]')
   const open = async () => {
-    const p = (await openPanel(page, s, lead.sid)).getByTestId('threads-only-view')
+    const p = (await openPanel(page, s, lead.sid, light)).getByTestId('threads-only-view')
     // A card the agent is at work on is behind the line of its group as the page is loaded.
     const group = p.getByRole('button', { name: /^WIP/ }).first()
     await expect(card(p).or(group).filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 })
@@ -85,8 +85,9 @@ for (const s of SIZES) test(`Threads page: an emoji on what he said leaves nothi
     return p
   }
   let pane = await open()
+  const replyKey = () => (light ? box(pane).getByRole('button', { name: 'Reply', exact: true }) : box(pane).locator('.reply-open-plain')).filter({ visible: true }).last()
   const reply = async (words: string): Promise<number> => {
-    await box(pane).locator('.reply-open-plain').filter({ visible: true }).last().click()
+    await replyKey().click()
     await expect(page.locator('textarea:focus')).toBeVisible()
     await page.keyboard.type(words)
     await page.keyboard.press('Enter')
@@ -95,39 +96,53 @@ for (const s of SIZES) test(`Threads page: an emoji on what he said leaves nothi
     return no!
   }
   const mine = async (words: string) => (await stored(request, lead.task, id)).messages.find((m) => m.text === words)!
-  const said = (words: string) => card(pane).locator('.org-request-said').filter({ hasText: words })
+  const said = (words: string) => card(pane).locator('.org-request-said, .org-thread-box-sent').filter({ hasText: words })
   const TOLD = 'the beans are ordered already', ASKED = 'and how many peas'
 
   const told = await reply(TOLD)
   const acks = await card(pane).getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).count()
-  await expect(said(TOLD).locator('.org-request-when')).toContainText('No reply yet')
+  await expect(said(TOLD).locator(when)).toContainText(NO_REPLY)
+  // He may be looking at it as the emoji comes: his words and the line under them keep their height, so nothing below moves.
+  const tall = async () => ({
+    words: (await said(TOLD).boundingBox())?.height, line: (await said(TOLD).locator(when).boundingBox())?.height,
+    request: (await box(pane).boundingBox())?.height,
+  })
+  // Measured once it is drawn: the card draws his words anew as they are filed.
+  await expect.poll(async () => Object.values(await tall()).every((x) => x !== undefined)).toBe(true)
+  const before = await tall()
   await agentSays(request, lead.sid, `<walnut-card thread="${id}" react="${UP}" continues="#${told}"/>`)
   await expect.poll(async () => (await mine(TOLD)).reactions?.[0]?.emoji, { timeout: 60_000 }).toBe(UP)
-  const settled = async (when: string) => {
-    await expect(card(pane).getByText('No reply yet'), when).toHaveCount(0)
-    await expect(card(pane).getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), `${when}: nothing new to press`).toHaveCount(acks)
+  const settled = async (at: string) => {
+    // The emoji stands on his own words, and on none of the others.
+    await expect(said(TOLD).getByTestId('message-reactions'), at).toHaveText(UP, { timeout: 30_000 })
+    await expect(card(pane).getByTestId('message-reactions'), at).toHaveCount(1)
+    await expect(card(pane).getByText(NO_REPLY), at).toHaveCount(0)
+    await expect(card(pane).getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), `${at}: nothing new to press`).toHaveCount(acks)
     // Nothing is drawn for a reply that says nothing.
-    for (const r of await card(pane).locator('[data-testid="org-request-response"]').filter({ visible: true }).all()) expect((await r.innerText()).trim(), when).not.toBe('')
-    expect((await stored(request, lead.task, id)).status5.unanswered ?? [], when).toEqual([])
+    for (const r of await card(pane).locator('[data-testid="org-request-response"]').filter({ visible: true }).all()) expect((await r.innerText()).trim(), at).not.toBe('')
+    expect((await stored(request, lead.task, id)).status5.unanswered ?? [], at).toEqual([])
   }
   await settled('live')
-  await shot(page, card(pane), `reaction-page-${s.w}`)
+  await expect.poll(tall, 'the emoji moves nothing').toEqual(before)
+  await shot(page, card(pane), `reaction-${light ? 'light' : 'page'}-${s.w}`)
   pane = await open()
-  await settled('loaded again')
-  await shot(page, card(pane), `reaction-page-loaded-${s.w}`)
-
   // Nothing in it waits for him: the card and its Request are one line each, and each opens again by its own key.
   await expect(async () => {
     for (const word of ['Show', 'Expand all']) {
       const key = card(pane).getByText(word, { exact: true }).filter({ visible: true }).first()
       if (await key.isVisible()) await key.click({ timeout: 2_000 })
     }
-    await expect(box(pane).locator('.reply-open-plain').filter({ visible: true }).last()).toBeVisible({ timeout: 2_000 })
+    // On the lighter card a Request that is done with is a line that opens by a press on it.
+    if (light && !(await replyKey().isVisible())) await card(pane).getByText('Which seeds do we need?').filter({ visible: true }).last().click({ timeout: 2_000 })
+    await expect(replyKey()).toBeVisible({ timeout: 2_000 })
   }).toPass({ timeout: 30_000 })
+  await settled('loaded again')
+  await shot(page, card(pane), `reaction-${light ? 'light' : 'page'}-loaded-${s.w}`)
+
   const asked = await reply(ASKED)
   await agentSays(request, lead.sid, `<walnut-card thread="${id}" state="wip" react="${UP}" owed="yes" continues="#${asked}" latest="Counting the rows"/>`)
   await expect.poll(async () => (await mine(ASKED)).reactions?.[0]?.emoji, { timeout: 60_000 }).toBe(UP)
-  await expect(card(pane).getByText('No reply yet').first()).toBeVisible()
+  await expect(card(pane).getByText(NO_REPLY).first()).toBeVisible()
   expect((await stored(request, lead.task, id)).status5.unanswered).toEqual([(await mine(ASKED)).id])
 })
 
@@ -151,6 +166,8 @@ for (const s of SIZES) test(`chat: the emoji stands under his bubble with no ans
     expect(its.y, when).toBeGreaterThan(his.y)
     // Nothing new for him: the box says no "not read yet".
     await expect(mainComposer(panel), when).not.toHaveAttribute('placeholder', /not read yet/)
+    // An emoji is an answer: no notice that the session said nothing.
+    await expect(panel.getByText(/Session returned empty/), when).toHaveCount(0)
   }
   await shows('live')
   await shot(page, panel, `reaction-chat-${s.w}`)

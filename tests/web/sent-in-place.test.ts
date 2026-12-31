@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type { OrgThread, OrgThreadMessage } from '../../web/src/api/org-threads'
 import { withFootSent } from '../../web/src/components/org/foot-sent'
-import { boxesBesideSent, filedAs, pairSends, sendOf, sentNow, settle } from '../../web/src/components/org/sent-in-place'
+import { asSaid, boxesBesideSent, filedAs, pairSends, sendOf, sentNow, settle } from '../../web/src/components/org/sent-in-place'
 import type { CardBox, CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 
 type Box = CardBox<OrgThreadMessage>
@@ -16,6 +16,10 @@ const thread = { id: 'th-00000000000a', messages: [message('a', 'Water it.')] } 
 const old = box('a', 'Water it.')
 
 describe('the words he sent from a Reply', () => {
+  it('an emoji put on the message they are filed as stands on them where he wrote them', () => {
+    const reactions = [{ emoji: '\u{1F44D}', at: '2026-12-01T10:01:00.000Z' }]
+    expect(asSaid(sentNow(thread, 'Watered.', { from: 'reply', height: 80 }), { ...message('b', 'Watered.'), reactions }).reactions).toEqual(reactions)
+  })
   const s = sentNow(thread, ' Water it. ', { from: 'reply', height: 80 })
   const cases: [string, Box[], string[], boolean][] = [
     ['not filed yet: the same words from before are another message', [old], ['a'], false],

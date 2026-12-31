@@ -69,6 +69,7 @@ import { messageOf, useUnopened } from './long-answer';
 import { LeftReplies } from './thread-light-left';
 import { besideOpen, LightTitle, useBegunHere, useEarlier, useSaidAway, type SaidAt } from './thread-light-request';
 import { LightSaid, LightTime } from './thread-light-words';
+import { MessageReactions } from '@/components/sessions/message-reactions';
 import { placeInside, type Inside } from './light-request';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -96,9 +97,9 @@ export function RequestAsked({ bubbles, heads, shown, t, now, onShow, pictures, 
     return (
       <div key={m.id} className="org-request-top">
         {starts && <h4 className="org-request-head"><Name h={h} his /></h4>}
-        {light ? <div className="org-request-said" data-message={m.id}><LightSaid m={m} t={t} onShow={onShow} waits={waits(m)} sent={rest !== undefined} lead={<LightTime at={m.at} now={now} you waits={waits(m)} rest={rest} />}>{pictures && <Pictures images={pictures} />}</LightSaid></div> : <div className="org-request-said" data-message={m.id}>
+        {light ? <div className="org-request-said" data-message={m.id}><LightSaid m={m} t={t} onShow={onShow} waits={waits(m)} sent={rest !== undefined} lead={<><LightTime at={m.at} now={now} you waits={waits(m)} rest={rest} /><MessageReactions list={m.reactions} /></>}>{pictures && <Pictures images={pictures} />}</LightSaid></div> : <div className="org-request-said" data-message={m.id}>
           <Bubble m={m} t={t} onShow={onShow}>{pictures && <Pictures images={pictures} />}</Bubble>
-          <span className="org-request-when" title={fullTime(m.at)}>{clock(m.at, now)}{waits(m) && <> {'\u00b7'} <span className="org-request-says">{NO_REPLY}</span></>}{rest}</span>
+          <span className="org-request-when" title={fullTime(m.at)}>{clock(m.at, now)}{waits(m) && <> {'\u00b7'} <span className="org-request-says">{NO_REPLY}</span></>}{rest}<MessageReactions list={m.reactions} /></span>
         </div>}
       </div>
     );
@@ -389,7 +390,8 @@ export const hisOver = (b: Box, at: string): OrgThreadMessage | undefined => [..
 
 /** What he sent from this Request (sent-in-place.ts), from his press on, with its pictures as they were in the field; `m`: the message it is filed as. */
 function SentHere({ s, m, ...at }: { s: SentInPlace; m?: OrgThreadMessage; heads: Heads; t: OrgThread; now: number }) {
-  const his = asSaid(s, m);
+  // Filed and in none of its boxes yet, it is still the message the thread holds, with what stands on that.
+  const his = asSaid(s, m ?? at.t.messages.find((x) => filedAs(s, x)));
   return <div className="org-request-sent-words" data-testid="org-thread-box-reply-sent">
     <RequestAsked {...at} rest={null} bubbles={[his]} shown={at.heads.get(his.id)?.id} pictures={s.images} onShow={null} />
   </div>;

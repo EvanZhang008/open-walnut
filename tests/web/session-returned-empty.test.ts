@@ -15,6 +15,9 @@ describe('the "returned empty" notice', () => {
   it('stands only while the chat shows no answer', () => {
     const rule = panel.slice(panel.indexOf('const returnedEmpty ='), panel.indexOf('const closes ='));
     expect(rule).toContain('!answered');
+    // An emoji on his message is all some turns say: it is an answer here too, in both readers.
+    expect(rule).toContain('m.reactions?.length');
+    expect(read('SessionChatHistory.tsx')).toMatch(/const answerShown = .*m\.reactions\?\.length/);
     expect(panel).toContain('onAnswerShown={setAnswered}');
     expect(read('SessionChatHistory.tsx')).toMatch(/const answerShown = historyRows\.some\(.*\) \|\| blocks\.some\(/);
   });

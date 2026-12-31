@@ -3027,7 +3027,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // came (2026-12-27: finished Codex sessions read as "returned empty").
   const returnedEmpty = (ps === 'stopped' || ps === 'error') && !answered
     && historyMessages.some(m => m.role === 'user')
-    && !historyMessages.some(m => m.role === 'assistant')
+    && !historyMessages.some(m => m.role === 'assistant' || m.reactions?.length)
     // A turn whose only output is an error row (a failed native command) is not
     // empty: its error is already on screen, and a restart would not fix it.
     && !historyMessages.some(m => m.role === 'system' && m.systemVariant === 'error');

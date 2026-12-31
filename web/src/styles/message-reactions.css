@@ -10,6 +10,8 @@
   background: var(--bg);
   color: var(--fg);
 }
-/* On a thread's card, beside the time of his words: after it, or between it and the words where the time leads them. */
+/* On a thread's card, beside the time of his words: after it, or between it and the words where the time leads them. Shorter than
+   the line of small words it stands in, with room to draw past it, so the line keeps its height as the emoji comes. */
+.org-request-when > .message-reactions, .org-request-lead + .message-reactions { height: 12px; align-items: center; }
 .org-request-when > .message-reactions { margin-inline-start: 6px; }
 .org-request-lead + .message-reactions { margin-inline-end: 6px; }

@@ -5096,7 +5096,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (shownContent !== null) onHistoryShownRef.current?.(shownContent);
   }, [shownContent]);
 
-  const answerShown = historyRows.some((m) => m.role === 'assistant') || blocks.some((b) => b.type === 'text' || b.type === 'tool_call' || b.type === 'thinking');
+  const answerShown = historyRows.some((m) => m.role === 'assistant' || m.reactions?.length) || blocks.some((b) => b.type === 'text' || b.type === 'tool_call' || b.type === 'thinking');
   const onAnswerShownRef = useRef(onAnswerShown);
   onAnswerShownRef.current = onAnswerShown;
   useEffect(() => { onAnswerShownRef.current?.(answerShown); }, [answerShown]);
