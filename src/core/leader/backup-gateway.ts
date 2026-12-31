@@ -40,6 +40,7 @@
  */
 
 import { log } from '../../logging/index.js'
+import { clause } from '../../utils/format.js'
 import { matchIdRef } from '../../lib/id-ref.js'
 import type { BackupLeader } from './backup-leader.js'
 import { DaemonFrameTooLargeError, tooLargeGatewayReply } from '../../providers/daemon-frame-cap.js'
@@ -282,7 +283,7 @@ export const START_WAITS_CODE = 'start_waits_for_mac'
  */
 export function startWaitsWords(task: { id: string; title?: string }, why = START_KEPT_WHY): string {
   const named = task.title ? `"${task.title}" (${task.id})` : task.id
-  return `Task ${named} exists but did not start: ${why}. `
+  return `Task ${named} exists but did not start: ${clause(why)}. `
     + `Your Mac takes the task in when it is back; start it then with task_start '{"id":"${task.id}"}'. Do not create another task, and do not do its work yourself.`
 }
 export const LIVE_STATUSES = new Set(['running', 'idle', 'processing', 'waiting', 'starting'])

@@ -248,7 +248,7 @@ function itemLine(w: Words, e: ConflictEntry, drainId: string): string {
     case 'task-field': return i.taskField(fieldName(w, e.field), e.kept === 'replica', p(e.mac), p(e.replica));
     case 'task-deleted': return i.taskDeleted(fieldName(w, e.field), p(e.replica));
     case 'waiting': return i.waiting(reasonOf(w, e));
-    case 'started-unread': return i.startedUnread(String(e.field ?? '').replace(CLOUD_BOX_HOST_ALIAS, w.companionMachine));
+    case 'started-unread': return i.startedUnread(String(e.field ?? '').replace(CLOUD_BOX_HOST_ALIAS, () => w.companionMachine));
     case 'refused': return `${i.refused(reasonOf(w, e))}${e.bodiesLost ? w.lost : ''}`;
     case 'given-up': return `${i.givenUp(reasonOf(w, e))}${e.bodiesLost ? w.lost : w.attached}`;
     case 'actor-dropped': return i.actorDropped(e.reason ? p(e.reason) : undefined);

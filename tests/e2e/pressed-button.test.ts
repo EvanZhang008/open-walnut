@@ -233,17 +233,24 @@ describe('an option of the task\'s own question', () => {
     expect(await readBy(sid, TYPED)).not.toContain(PRESSED)
   })
 
-  it('words he typed that open with a label are his own, not a press', async () => {
-    const ASK = 'Water the south bed on Sunday?'
-    const t = await taskWithSession('South bed', false)
-    await api('PUT', `/tasks/${t.id}/report`, { state: 'needs', ask: ASK, ask_more: 'It is dry. I recommend it.', ask_kind: 'yes_no', ...OWN }, t.sid)
+  // A card joins a pressed label and the words under it with ". ". A label with a comma and more words is a sentence that was typed.
+  it.each([
+    ['a sentence that opens with a label names no button', 'South bed', 'No, I do it myself on Monday', false],
+    ['a button with words of his own after it says which is which', 'North bed', 'No. I do it myself on Monday', true],
+  ] as const)('%s, and neither is a press', async (_what, title, his, button) => {
+    const ask = `Water the ${title.toLowerCase()} on Sunday?`
+    const t = await taskWithSession(title, false)
+    await api('PUT', `/tasks/${t.id}/report`, { state: 'needs', ask, ask_more: 'It is dry. I recommend it.', ask_kind: 'yes_no', ...OWN }, t.sid)
     await derive(t.id)
-    const HIS = 'No, I do it myself on Monday'
-    await api('POST', `/sessions/${t.sid}/messages`, { text: `Answer to "${ASK}": ${HIS}` })
-    const read = await readBy(t.sid, HIS)
+    const text = `Answer to "${ask}": ${his}`
+    await api('POST', `/sessions/${t.sid}/messages`, { text })
+    const read = await readBy(t.sid, his)
+    expect(read.startsWith(text)).toBe(true)
     expect(read).not.toContain(PRESSED)
     expect(read).not.toContain('did not type')
-    expect(read).toContain('The user\'s message opens with the button "No" of the question you wrote; the words after it are their own. Its buttons: "Yes"; "No".')
+    const opens = 'The user\'s message opens with the button "No" of the question you wrote; the words after it are their own. Its buttons: "Yes"; "No".'
+    if (button) expect(read).toContain(opens)
+    else expect(read).not.toContain('opens with the button')
   })
 })
 

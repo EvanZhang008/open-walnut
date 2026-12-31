@@ -62,7 +62,7 @@ const NO_CONVERSATIONS: Record<string, string> = {
   'cache.thread-answer-reach': 'read offsets', 'cache.control-queue': 'metadata patches', 'cache.send-queue': 'messages waiting for a host, gone once sent',
   'cache.cloud-chat-outbox': 'chat turns waiting for the leader, gone once sent', 'cache.journal': 'task ops waiting to drain',
   'cache.replica-overlay': 'task changes', 'cache.plugin-send-journal': 'plugin sends', 'cache.companion-conversation-edits': 'edit marks',
-  'cache.idle-stop-declined': 'idle stops', 'cache.delivery-ledger': 'delivery steps, no text', 'cache.loaded-tools': 'tool names',
+  'cache.idle-stop-declined': 'idle stops', 'cache.sync-exit-clean': 'hashes of texts, none of the texts', 'cache.delivery-ledger': 'delivery steps, no text', 'cache.loaded-tools': 'tool names',
   'cache.cloud-chat-lanes': 'catch-up marks', 'cache.search-replica': 'copy state', 'cache.task-replica': 'copy state',
   'cache.task-replica-leader': 'a leader id', 'cache.host-replica': 'copy manifests', 'cache.history-archive-due': 'a date',
   'cache.slash-palette': 'command lists', 'cache.session-costs': 'costs', 'cache.history-dead-sets': 'line numbers', 'cache.sync-exit-clean': 'lengths and hashes of task notes, no text',

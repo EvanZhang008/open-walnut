@@ -39,6 +39,7 @@ import {
 import { ownStarted, startMarked, startsSessionsHere, taskStarted } from './own-started.js'
 import { noteStartsMade } from './starts-mark.js'
 import { log } from '../../logging/index.js'
+import { timeHex } from '../../lib/time-ordered-id.js'
 
 /** The link to this machine's process manager, and the lead of it, come up seconds after the companion does: a start asked meanwhile waits for them. */
 const LINK_WAIT_MS = 8_000
@@ -261,7 +262,8 @@ export async function startOnOwnMachine({ ref, body, req }: OwnStartRequest): Pr
   const caller: StartCaller = person ? { kind: 'person' } : unproven ? { kind: 'external' }
     : { kind: 'session', mode: (await ownStarted().now())?.modes[trust.callerSid!] as SessionMode | undefined }
   const given = req.headers['x-walnut-op-id']
-  const opId = typeof given === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(given) ? given : `start-${crypto.randomUUID()}`
+  const asked = typeof given === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(given) ? given : undefined
+  const opId = asked ?? `op-${timeHex()}${crypto.randomBytes(8).toString('hex')}`
   const answer = await core.start(writeOf({ opId, person, unproven, ...(own ? { callerHost: CLOUD_BOX_HOST_ALIAS } : {}) }), { taskId, body, actor, caller, unproven })
   if (answer.answered) return null
   return toCaller(answer, task, person)

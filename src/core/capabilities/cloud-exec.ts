@@ -15,6 +15,7 @@ export const cloudExec = defineCapability({
   routes: [],
   reads: [
     'src/core/cloud-owned-session.ts',
+    'src/core/leader/own-started.ts',
     'src/core/send-path-canary.ts',
     'src/web/routes/api-v1.ts',
     'src/web/routes/session-launch-v1.ts',

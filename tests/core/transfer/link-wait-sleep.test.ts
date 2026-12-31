@@ -14,12 +14,13 @@ import { markLinkFailure } from '../../../src/providers/link-failure.js'
 import { __setTransferConnectionResolverForTesting, probeHostFacts, type TransferConn } from '../../../src/core/transfer/daemon-transfer-client.js'
 
 const HOUR = 3_600_000
-/** Real time, plus an offset a test moves: the wall clock jumps; `mono` jumps too only when asked. */
+/** Real time, plus an offset a test moves: the wall clock jumps; `mono` jumps too only when asked. Both read the clock the
+ *  tests measure with: Date.now's whole milliseconds let a 300 ms bound pass after 299.6 ms of it. */
 function clocks() {
   let wallOffset = 0
   let monoOffset = 0
   const c = {
-    now: () => Date.now() + wallOffset,
+    now: () => performance.now() + wallOffset,
     monoNow: () => performance.now() + monoOffset,
     /** A sleep: the wall clock jumps; a clock that stops in sleep (hrtime under Bun) does not. */
     sleep(ms: number, monoCountsSleep = false) { wallOffset += ms; if (monoCountsSleep) monoOffset += ms },

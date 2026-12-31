@@ -224,7 +224,7 @@ export const gated = (name: string): { gate: string; message: string } => {
 }
 
 /** The fields of the turn-end status commit's write (emitStatusChanged, un-stamped). */
-export const STATUS_COMMIT_FIELDS = 'activity,errorMessage,mode,planCompleted,process_status'
+export const STATUS_COMMIT_FIELDS = 'activity,errorMessage,mode,modeFromLaunch,planCompleted,process_status'
 /** The send's own status commit: running, un-stamped, with the send's output file. */
 export const isSendCommit = (w: { patch: Record<string, unknown> }): boolean => 'mode' in w.patch && 'outputFile' in w.patch && w.patch.process_status === 'running' && !('status_reason' in w.patch)
 /** The turn's init status commit: each turn opens with its own init (Claude Code prints one per

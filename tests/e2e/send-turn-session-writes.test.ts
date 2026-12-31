@@ -254,7 +254,7 @@ describe('one send and its turn', () => {
 const EXPECTED_WRITES_SHADOW: string[] = [
   'createSessionRecord()',
   'createSessionRecord()',
-  'updateSessionRecord(activity,errorMessage,mode,outputFile,pid,planCompleted,process_status)',
+  'updateSessionRecord(activity,errorMessage,mode,modeFromLaunch,outputFile,pid,planCompleted,process_status)',
   'updateSessionRecord(consumedOffset,costWatermark,costWatermarkPid,lastTurnSpeed)',
   'updateSessionRecord(lineQueuedPid)',
   'updateSessionRecord(mcpMountStatus)',
@@ -265,7 +265,7 @@ const EXPECTED_WRITES_SHADOW: string[] = [
   'updateSessionRecordConditionally(activity,errorMessage,last_status_change,process_status,status_changed_by,status_reason)',
   // The init's IN_PROGRESS status commit: judged on the row, it leaves a row another writer ended
   // since the init line (core/sessions/ended-since.ts).
-  'updateSessionRecordConditionally(activity,errorMessage,mode,planCompleted,process_status)',
+  'updateSessionRecordConditionally(activity,errorMessage,mode,modeFromLaunch,planCompleted,process_status)',
   // When he wrote, with the row his message went as, merged into the list the row holds (core/sessions/person-input-stamp.ts).
   'updateSessionRecordConditionally(chatInputAt,humanInputAt,personInputs)',
   'updateSessionRecordConditionally(hintState)',
@@ -302,6 +302,7 @@ const TRUNK_WRITTEN: Record<string, unknown> = {
   statusRevision: 5,
   last_status_change: '<time>',
   mode: 'default',
+  modeFromLaunch: true,
   planCompleted: false,
   pid: '<n>',
   host: '<absent>',
@@ -318,11 +319,11 @@ const TRUNK_WRITTEN: Record<string, unknown> = {
   errorMessage: '<absent>',
 }
 
-/** The keys of the row trunk stored after the same send and turn, with `personInputs` since. */
+/** The keys of the row trunk stored after the same send and turn, with `personInputs` and `modeFromLaunch` (a start that named no mode) since. */
 const TRUNK_KEYS: string[] = [
   'appliedAppendSystemPrompt', 'appliedHooksVersion', 'chatInputAt', 'claudeSessionId', 'consumedOffset', 'costWatermark',
   'costWatermarkPid', 'cwd', 'description', 'firstTurnAt', 'hintState', 'humanInputAt', 'lastActiveAt', 'lastTurnSpeed',
-  'last_status_change', 'lineLifecyclePid', 'lineQueuedPid', 'mcpMountStatus', 'messageCount', 'mode', 'model', 'outputFile',
+  'last_status_change', 'lineLifecyclePid', 'lineQueuedPid', 'mcpMountStatus', 'messageCount', 'mode', 'modeFromLaunch', 'model', 'outputFile',
   'output_mode_injected', 'personInputs', 'pid', 'planCompleted', 'process_status', 'project', 'promptCache', 'startedAt', 'statusRevision',
   'statusUpdatedAt', 'status_changed_by', 'status_history', 'status_reason', 'taskId', 'title', 'turnEnds', 'type',
 ]

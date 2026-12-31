@@ -32,6 +32,7 @@ import { deleteMessage, getQueue, sendMessageToSession } from '../../src/core/se
 import { sendLetter } from '../../src/core/human-inbox/store.js'
 import { _setLeadWaitClocksForTesting, tellLead } from '../../src/core/org/lead-waits.js'
 import { noteTeamAsk, pendingTeamAsks } from '../../src/core/org/team-asks.js'
+import { statusReportAt } from '../../src/core/report-written.js'
 import { withTestRun } from '../../src/core/test-run.js'
 import { collectOpenItems } from '../../src/core/sessions/open-items.js'
 import { pendingRiding, ridingKeys } from '../../src/core/sessions/status-riding.js'
@@ -286,7 +287,7 @@ describe('what reaches the lead without a message from anyone', () => {
     const asks = async (waiting_on: string) => {
       const at = new Date(Date.now() + ++n * 1_000).toISOString()
       await updateTaskRaw(bed, { status_report: { state: 'waiting', waiting_kind: 'lead', waiting_on, now: 'The frame stands.', at } }, { emitEvent: true, source: 'status-report' })
-      await until('the status is read from that report', async () => { const s = (await getTask(bed)).user_status; return s?.kind === 'lead' && s.at === at })
+      await until('the status is read from that report', async () => { const s = (await getTask(bed)).user_status; return s?.kind === 'lead' && statusReportAt(s) === at })
       expect((await getTask(bed)).phase_changed_at, 'the same wait').toBe(began)
       _resetTeamNoteClaimsForTesting()
       return await tellLead(leadId) ? (await log.rowsTo(LEAD_SID)).filter((m) => m.message.includes(`"Fill the bed" (just now): ${waiting_on}`)).map((m) => m.id) : null
