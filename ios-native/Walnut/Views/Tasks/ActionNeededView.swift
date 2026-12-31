@@ -209,6 +209,8 @@ enum ActionNeededModel {
         /// The server keeps the answer for a Mac that is away (the companion's bank): its session
         /// gets it when the Mac is back.
         var held = false
+        /// The status has dropped it since, so the same id coming back is a new ask.
+        var gone = false
     }
 
     /// What an answer the server keeps for an away Mac says under it. Said of the moment it was
@@ -232,14 +234,30 @@ enum ActionNeededModel {
         return pages
     }
 
-    /// The marks that still hold (the web's liveMarks): a mark whose id is asked again with other
-    /// words is dropped, so a reworded ask reads open.
+    /// The marks that still hold (the web's liveMarks). A mark whose id is asked again is dropped, so that ask reads open: back
+    /// after the status dropped it, asked anew by the records (its report began to ask it later, or another refused close left
+    /// it), or reworded. An older server sends no `since`: there the other three tell.
     static func liveMarks(_ items: [WalnutActionItem], answered: [String: Answered]) -> [String: Answered] {
         let byId = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return answered.filter { entry in
             guard let now = byId[entry.key] else { return true }
-            return now.summary == entry.value.item.summary
+            let was = entry.value.item
+            if entry.value.gone || now.summary != was.summary || (now.detail ?? "") != (was.detail ?? "") { return false }
+            if let a = was.since, let b = now.since, b > a { return false }
+            if let a = was.hold, let b = now.hold, b != a { return false }
+            return true
         }
+    }
+
+    /// The marks after the status said `items` (the web's noteAsksNow): one whose ask it dropped learns it is gone, and one that
+    /// no longer holds is dropped for good.
+    static func noted(_ items: [WalnutActionItem], answered: [String: Answered]) -> [String: Answered] {
+        let open = Set(items.map(\.id))
+        return Dictionary(uniqueKeysWithValues: liveMarks(items, answered: answered).map { id, mark in
+            var mark = mark
+            if !open.contains(id) { mark.gone = true }
+            return (id, mark)
+        })
     }
 
     /// The page to show (pageIndex): the kept one, else the one now at its place, never past the end.
@@ -300,7 +318,7 @@ struct ActionNeededView: View {
     /// showed after the center lets it go.
     @State private var seenApprovals: [String: Approval] = [:]
 
-    /// The marks that still hold: the same id asked again with new words is a new, open ask.
+    /// The marks that still hold: the same id asked again is a new, open ask.
     private var marks: [String: ActionNeededModel.Answered] { ActionNeededModel.liveMarks(items, answered: answered) }
     private var pages: [WalnutActionItem] { ActionNeededModel.pages(items, answered: marks) }
 
@@ -342,6 +360,10 @@ struct ActionNeededView: View {
                     if Task.isCancelled { return }
                     await ApprovalCenter.shared.refresh()
                 }
+            }
+            .onChange(of: items, initial: true) { _, now in
+                let marks = ActionNeededModel.noted(now, answered: answered)
+                if marks != answered { answered = marks }
             }
             .onChange(of: ApprovalCenter.shared.pending, initial: true) { _, now in
                 for a in now where items.contains(where: { $0.id == a.id }) { seenApprovals[a.id] = a }

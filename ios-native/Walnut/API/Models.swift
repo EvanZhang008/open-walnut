@@ -834,6 +834,9 @@ struct WalnutActionItem: Codable, Equatable, Identifiable {
     /// A thing a close left for the user (server sessions/hold-box.ts): the id the words of its own box name (`threadAsk`),
     /// so they end this one and no other. nil on every other item and from an older server (additive, 2026-12-29).
     var hold: String? = nil
+    /// The question of the task's report: when it began to be asked without a break. Later than it was: asked anew, in the same
+    /// words too. nil on every other item and from an older server (additive).
+    var since: String? = nil
 
     init(kind: String, id: String, summary: String, at: String? = nil, sessionId: String? = nil, blocking: Bool? = nil,
          options: [WalnutAskOption]? = nil, multi: Bool? = nil, board: String? = nil, snoozedUntil: String? = nil,
@@ -844,7 +847,7 @@ struct WalnutActionItem: Codable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, id, summary, detail, at, sessionId, blocking, options, multi, question, board, snoozedUntil, form, hold
+        case kind, id, summary, detail, at, sessionId, blocking, options, multi, question, board, snoozedUntil, form, hold, since
     }
     private enum FormKeys: String, CodingKey { case kind }
 
@@ -856,6 +859,7 @@ struct WalnutActionItem: Codable, Equatable, Identifiable {
         try c.encodeIfPresent(options, forKey: .options); try c.encodeIfPresent(multi, forKey: .multi)
         try c.encodeIfPresent(question, forKey: .question); try c.encodeIfPresent(board, forKey: .board)
         try c.encodeIfPresent(snoozedUntil, forKey: .snoozedUntil); try c.encodeIfPresent(hold, forKey: .hold)
+        try c.encodeIfPresent(since, forKey: .since)
         if let formKind {
             var f = c.nestedContainer(keyedBy: FormKeys.self, forKey: .form)
             try f.encode(formKind, forKey: .kind)
@@ -877,6 +881,7 @@ struct WalnutActionItem: Codable, Equatable, Identifiable {
         board = (try? c?.decodeIfPresent(String.self, forKey: .board)) ?? nil
         snoozedUntil = (try? c?.decodeIfPresent(String.self, forKey: .snoozedUntil)) ?? nil
         hold = (try? c?.decodeIfPresent(String.self, forKey: .hold)) ?? nil
+        since = (try? c?.decodeIfPresent(String.self, forKey: .since)) ?? nil
         let form = try? c?.nestedContainer(keyedBy: FormKeys.self, forKey: .form)
         formKind = (try? form?.decodeIfPresent(String.self, forKey: .kind)) ?? nil
     }

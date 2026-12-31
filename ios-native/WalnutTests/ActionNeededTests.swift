@@ -125,6 +125,31 @@ final class ActionNeededTests: XCTestCase {
         XCTAssertEqual(ActionNeededModel.liveMarks([a, b], answered: marked).keys.sorted(), ["a"])
     }
 
+    /// The same question, word for word, asked again is a new one (the web's tests/web/ask-pages.test.ts).
+    func testTheSameWordsAskedAgainReadOpen() throws {
+        func ask(_ more: String) throws -> WalnutActionItem {
+            try JSONDecoder().decode(WalnutActionItem.self, from: Data(#"{"kind":"ask","id":"a","summary":"Water the beds by the gate?"\#(more)}"#.utf8))
+        }
+        let other = WalnutActionItem(kind: "ask", id: "b", summary: "Which seeds?")
+        func holds(_ was: WalnutActionItem, _ now: WalnutActionItem) -> Bool {
+            ActionNeededModel.liveMarks([now, other], answered: ["a": .init(item: was, said: "Yes", index: 0, peers: ["b"])])["a"] != nil
+        }
+        let early = try ask(#","since":"2026-12-05T09:00:00.000Z""#), late = try ask(#","since":"2026-12-05T10:00:00.000Z""#)
+        XCTAssertTrue(holds(early, early), "still the one he answered")
+        XCTAssertFalse(holds(early, late), "its report asks it anew")
+        XCTAssertTrue(holds(early, try ask("")), "an older server says no time")
+        XCTAssertFalse(holds(try ask(#","hold":"h-1""#), try ask(#","hold":"h-2""#)), "another refused close left it")
+        XCTAssertTrue(holds(try ask(#","hold":"h-1""#), try ask(#","hold":"h-1""#)))
+        XCTAssertFalse(holds(early, try ask(#","since":"2026-12-05T09:00:00.000Z","detail":"The rain missed them.""#)))
+        // It left the list and came back: its page stays while it is away, then it is open.
+        let marked = ["a": ActionNeededModel.Answered(item: early, said: "Yes", index: 0, peers: ["b"])]
+        let away = ActionNeededModel.noted([other], answered: marked)
+        XCTAssertEqual(ActionNeededModel.pages([other], answered: away).map(\.id), ["a", "b"])
+        XCTAssertTrue(ActionNeededModel.noted([early, other], answered: away).isEmpty)
+        XCTAssertEqual(ActionNeededModel.noted([early, other], answered: marked), marked)
+        XCTAssertEqual(try JSONDecoder().decode(WalnutActionItem.self, from: JSONEncoder().encode(late)).since, late.since, "the kept list has it")
+    }
+
     func testThePageShownFollowsItsAsk() {
         XCTAssertEqual(ActionNeededModel.pageIndex(["a", "b", "c"], at: nil), 0)
         XCTAssertEqual(ActionNeededModel.pageIndex(["c", "a", "b"], at: (id: "b", index: 1)), 2)
