@@ -64,7 +64,7 @@ describe.each([['the files', false], ['the database', true]] as const)('kept in 
   const asked = async () => { const id = await mine(); await store.patchThread(NODE, id, NEEDS, by()); return id }
   const again = async (id: string) => { const t = await read(id); return repickOn(t as unknown as RepickThread, asksOn(t)[0]!.askId!)! }
 
-  it('an option he presses, with its id; another one after it takes its place; words of his own leave none', async () => {
+  it('an option he presses, with its id; another one after it takes its place; words of his own after it change nothing', async () => {
     const id = await asked()
     await pick(id, 'Wait')
     expect(await acted(id)).toEqual([{ at: expect.any(String), how: 'choice', pick: { id: 'wait', label: 'Wait' } }])
@@ -74,8 +74,34 @@ describe.each([['the files', false], ['the database', true]] as const)('kept in 
     await pick(id, 'Sow now\n\nBut only the first row.', to, { ask, pick: 'Sow now' })
     expect(await acted(id)).toMatchObject([{ how: 'choice', pick: { id: 'now', label: 'Sow now' } }])
     expect((await read(id)).messages.at(-1)).toMatchObject({ repick: { was: 'Wait' }, onQuestion: { pick: 'Sow now', by: 'press' } })
-    await pick(id, 'Neither, we cover the bed first.', to)
-    expect((await acted(id))[0]).toEqual({ at: expect.any(String), how: 'reply', ended: true })
+    // A sentence of his after it, in the same field: the pick stands, and the sentence is a further reply of his there.
+    const stood = (await acted(id))[0]
+    await pick(id, 'Thanks, tell me once the bed is ready.', to)
+    expect((await acted(id))[0]).toEqual(stood)
+    await pick(id, 'wait', to)
+    expect(await acted(id)).toMatchObject([{ how: 'choice', pick: { id: 'wait', label: 'Wait' } }])
+  })
+
+  it('a sentence typed later in the field he picked in, the question kept beside the card\'s own: the pick stands, before and after more words, and the agent is told of no question ended', async () => {
+    const id = await asked()
+    await store.patchThread(NODE, id, { state: 'answered', done: true, reply: 'The compost came.' } as never, by())
+    const t = await read(id), r = asksOn(t)[0]!, box = { re: t.messages.find((m) => JSON.stringify(m).includes(r.askId!))?.id ?? 'opener', replies: [r.name] }
+    const send = async (words: string, key: string, press?: string) => {
+      const sent = (await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: words, inChat: true, threadId: id, key: `qm-${n}-${key}`, box, press: { ask: r.askId!, ...(press ? { pick: press } : {}) } }))!
+      const told = threadHintText(sent.hint)
+      await sent.commit({ told: true })
+      return told
+    }
+    expect(await send('Wait', 'pick', 'Wait')).toMatch(/pressed this button/)
+    const stood = (await acted(id))[0]!
+    expect(stood).toMatchObject({ how: 'choice', pick: { label: 'Wait' } })
+    for (const [i, words] of ['Thanks, tell me once the bed is ready.', 'And bring the net.'].entries()) {
+      expect(await send(words, `later-${i}`)).not.toMatch(/no option chosen|ended the question|button/)
+      expect((await acted(id))[0]).toEqual(stood)
+      expect((await read(id)).messages.at(-1)!.text).toBe(words)
+    }
+    await send('Sow now', 'other', 'Sow now')
+    expect((await acted(id))[0]).toMatchObject({ how: 'choice', pick: { label: 'Sow now' } })
   })
 
   /** The field of a question the card keeps while its agent wrote on: the send names the message that asks, never an answer to the card's own. */
@@ -98,11 +124,12 @@ describe.each([['the files', false], ['the database', true]] as const)('kept in 
     else expect(hint).not.toMatch(/button|chose this/)
   })
 
-  it('the same words with no press named are his own sentence, and choose nothing', async () => {
+  it('the same words with no press named are his own sentence, and change no pick', async () => {
     const id = await asked()
     await pick(id, 'Wait')
+    const stood = (await acted(id))[0]
     await pick(id, 'Sow now\n\nis too early.', await again(id), { ask: asksOn(await read(id))[0]!.askId! })
-    expect((await acted(id))[0]).toEqual({ at: expect.any(String), how: 'reply', ended: true })
+    expect((await acted(id))[0]).toEqual(stood)
   })
 
   it('a changed pick he takes back before it went: the one before it, at its own time; the first one taken back: none', async () => {

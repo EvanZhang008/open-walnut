@@ -25,6 +25,7 @@ import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-
 import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { requestGroups } from '../../../src/core/org/request-groups.js'
 import { hisOwnAct, requestsOf } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
@@ -238,10 +239,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(unreadOf(after, q1.message.id, ['A1']), 'read by his answer').toEqual([])
   })
 
+  // Only another pick takes the place of his pick: a sentence he adds in the same field ("thanks, with a lid") would leave the decision answered with nothing chosen.
   it.each([
-    ['an option', 'Barrel'],
-    ['his own words', 'The barrel after all, with a lid'],
-  ])('Change answer (%s) records his new answer on the decision and keeps the earlier one (round 3, N3)', async (_way, words) => {
+    ['another option is his new answer, and the earlier one stays in the thread', 'Barrel'],
+    ['a sentence of his leaves the pick as it is, and is a further message of his in the same Request', 'The chain it is, with a lid on the barrel'],
+  ])('after his pick, in the field of the decision: %s', async (_way, words) => {
     const { t } = await twoRequests()
     const q2 = (await read(t.id)).messages.find((m) => m.req === 2)!.id
     const first = ago(6)
@@ -250,10 +252,12 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.fileThreadMessage(NODE, { text: words, via: 'follow-up', at: second, threadId: t.id, re: q2, reReplies: ['B1'] })
     const after = await read(t.id)
     const ask = requestsOf(after).find((r) => r.no === 2)!.replies.find((x) => x.kind === 'ask')!
-    expect(ask.acted).toEqual({ at: second, ...(words === 'Barrel' ? { how: 'choice', pick: { id: 'o2', label: 'Barrel' } } : { how: 'reply', ended: true }) })
-    const his = after.messages.filter((m) => m.reactsTo?.req === 2).map((m) => m.text)
-    expect(his, 'the earlier answer stays, the new one after it').toEqual(['Rain chain', words])
-    expect(requestsOf(after).map((r) => r.no)).toEqual([1, 2])
+    const other = words === 'Barrel'
+    expect(ask.acted).toEqual(other ? { at: second, how: 'choice', pick: { id: 'o2', label: 'Barrel' } } : { at: first, how: 'choice', pick: { id: 'o1', label: 'Rain chain' } })
+    expect(after.messages.filter((m) => m.reactsTo?.req === 2).map((m) => m.text)).toEqual(other ? ['Rain chain', words] : ['Rain chain'])
+    // Words of his own wait for a reply as any message does, drawn in the Request he wrote them in.
+    const said = after.messages.find((m) => m.text === words)!
+    if (!other) expect(requestGroups(after as never).filter((g) => g.ids.includes(q2)).map((g) => g.ids.includes(said.id)), 'one Request').toEqual([true])
   })
 
   const askOn = (t: OrgThread) => requestsOf(t).flatMap((r) => r.replies).find((x) => x.kind === 'ask')!

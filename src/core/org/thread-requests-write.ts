@@ -45,7 +45,7 @@ import { sameQuestion } from './thread-said-twice.js';
 import { repeatsDecision } from './thread-card-boxes.js';
 import { reworded, isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
-import { pickedAlone } from './thread-repick.js';
+import { pickedAlone, pickOf, type RepickThread } from './thread-repick.js';
 import { waitingDecisions } from './thread-decision-waits.js';
 import { FIRST_ROUND, answeredByHim, isTold, answerMark, answerReply, actSettlesDecision, decisionSettled, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, postReplies, requestKey, requestOn, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
@@ -581,10 +581,14 @@ function askNamedBy(m: Msg, asks: readonly OpenAsk[]): OpenAsk | null {
   return hit;
 }
 
+/** He picked an option of `r` already, and `m` names none: only another pick takes its place. Ended by a sentence he adds later ("thanks, tell me when it is done"), the decision would read as answered with nothing chosen. Pure. */
+const pickStands = (r: ThreadReply, m: Msg, before: OrgThread): boolean => r.acted?.how === 'choice' && !pickedIn(r, m) && !!pickOf(r, before as unknown as RepickThread);
+
 /**
  * His words sent to a decision's own box (`re` with `reReplies` naming that request's decision reply:
- * the decision card's field, its Change answer): his answer to it, an option's label or his own
- * words, the first or a change of an earlier one (round 3, N2, N3). So do words typed in any box of the Request it waits in (request-replied.ts). Pure.
+ * the decision card's field): his answer to it, an option's label or his own
+ * words, the first or a change of an earlier one (round 3, N2, N3). So do words typed in any box of the Request it waits in (request-replied.ts).
+ * Once he picked there, his words are a further message of his and the pick stands (pickStands). Pure.
  */
 function boxAsk(e: Edit, m: Msg, before: OrgThread | undefined): { key: string; name: string } | null {
   if (!m.re || m.answer || (!m.text?.trim() && !m.images?.length)) return null;
@@ -593,7 +597,7 @@ function boxAsk(e: Edit, m: Msg, before: OrgThread | undefined): { key: string; 
   // A card drawn before the decision was asked again names the old asking: the one that stands is answered.
   const named = replies.find((x) => x.kind === 'ask' && m.reReplies?.includes(x.name));
   const r = named && newestOfChain(replies, named);
-  if (key && r) return { key, name: r.name };
+  if (key && r && !(before && pickStands(r, m, before))) return { key, name: r.name };
   // The one whose option he names, else the card's own; any other there ends beside it (boxReplies).
   const asks = before ? handledBy(before, m).ends : [], waits = asks.find((w) => pickedIn(w.r, m)) ?? asks[0];
   return waits ? { key: requestKey(waits.q.no!, waits.q.node), name: waits.r.name } : null;
@@ -946,7 +950,7 @@ function readsReplies(e: Edit, key: string, names: ReadonlySet<string>, at: stri
 
 /**
  * His choice in words picked this stored decision reply: it is answered. `again`: his words sent to
- * the decision's own box answer it even when answered before (Change answer): his newest answer is
+ * the decision's own box answer it even when answered before (boxAsk): his newest answer is
  * the one it holds (`acted.at`, the time of his message); the earlier one stays in the thread. His Acknowledge never: it closes
  * what waits, and changes nothing he answered (decision-ack.ts).
  */
