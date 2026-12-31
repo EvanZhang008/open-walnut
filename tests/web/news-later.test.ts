@@ -79,6 +79,15 @@ describe('an answer that comes', () => {
 })
 
 describe('his own part is never held', () => {
+  it('a question the thread first keeps with his answer to it, read with the reply to that answer: only the reply waits', () => {
+    const ask = 'Which paint does the bench get?', why = 'Two tins stand open in the shed.', askId = 'ask-000000d1'
+    const had = knownOf(thread([his(1, [reply(1, 'The hinge is on.')])], { state: 'needs', ask, askId, needsAt: at(2), reply: `${ask}\n\n${why}`, replyAt: at(2) }))
+    readOn(had, thread([his(1, [reply(1, 'The hinge is on.'), reply(2, why, { kind: 'ask', from: 'ask', ask, askId, acted: { how: 'choice', at: at(3) } }), reply(4, 'The bench is green.')])], { state: 'working', ask, askId, needsAt: at(2) }), IN_SIGHT, NOW)
+    expect([...had.waits.values()].map((w) => w.reply.text)).toEqual(['The bench is green.'])
+    const t = drawn(had)
+    expect(texts(t)).toEqual(['The hinge is on.', why])
+    expect([t.reply, t.replyAt, t.state], 'nor does the card say the question again as words of its own').toEqual([undefined, undefined, 'working'])
+  })
   it('his words, and what became of a message drawn', () => {
     const had = knownOf(FIRST)
     readOn(had, SECOND, IN_SIGHT, NOW)

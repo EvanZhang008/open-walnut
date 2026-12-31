@@ -10,7 +10,7 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import { hisOwnAct, type ThreadReply } from '../../../../src/core/org/thread-requests';
-import { markedAnswer, withAnswer } from '../../../../src/core/org/thread-said';
+import { markedAnswer, withAnswer, withSays } from '../../../../src/core/org/thread-said';
 import { messageStatus, needsHim5, status5Of, statusItemsOf, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
 
 type Answer = OrgThread['messages'][number]['answer'];
@@ -72,13 +72,15 @@ export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: str
   if (t === had.row) return;
   const here = new Map(holdersOf(t).flatMap(([on, h]) => (h.replies ?? []).map((r) => [keyOf(r), { on, r }] as const)));
   for (const k of [...had.waits.keys()]) if (!here.has(k)) had.waits.delete(k);
-  let came = false;
+  let came = false, answered = false;
   const before = had.waits.size ? had.asked : standingIn(had.row, now);
   const asking = [...here.keys()].some((k) => !had.seen.has(k)) ? askingOf(t, now) : null;
   for (const [k, { on, r }] of here) {
     const was = had.waits.get(k);
     if (was) { had.waits.set(k, { ...was, on, reply: r }); continue; }
     if (had.seen.has(k)) continue;
+    // A question the thread first keeps with his own answer to it (a task's own, its status report's) is none that comes: he had it, and the thread's words as it asked were that question's.
+    if (r.kind === 'ask' && hisOwnAct(r.acted?.how)) { had.seen.add(k); if (r.askId && r.askId === had.as.askId) answered = true; continue; }
     // A closed card is over: it goes from where it stood, and has all of its words there.
     if (!t.closed && sees(on, r.filedAt ?? r.at)) { had.waits.set(k, { on, reply: r, his: true, decides: !!asking && (asking.has(k) || (r.kind === 'ask' && asking.has(`ask ${r.askId ?? r.ask ?? ''}`))) }); came = true; } else had.seen.add(k);
   }
@@ -90,6 +92,7 @@ export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: str
     // He answered the one it draws, whatever the thread asks now: it asks him nothing more.
     const own = had.as.state === 'needs' && [...here.values()].find(({ r }) => (had.as.askId ? r.askId === had.as.askId : had.asked.has(keyOf(r))));
     if (own && hisOwnAct(own.r.acted?.how)) had.as = { ...had.as, ...Object.fromEntries(ASKS.map((k) => [k, undefined])), state: 'working' };
+    if (answered) had.as = withSays(had.as, undefined);
     const later = [...had.waits.values()].map((x) => x.reply);
     for (const [on, a] of holdersOf(t).map(([k, h]) => [k, markedAnswer(h)] as const)) if (!had.answers.has(on) || !a || !later.some((r) => r.at === a.at || r.text === a.text)) had.answers.set(on, a);
   }
