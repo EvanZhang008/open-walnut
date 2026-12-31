@@ -283,7 +283,7 @@ test('Follow up files under the thread; once answered Acknowledge closes it, Reo
   await expect(detail.getByTestId('org-top')).toHaveAttribute('data-view', 'threads', { timeout: 30_000 })
   // All three are there: the two its result answers on the card, the first behind Earlier.
   await expect(card(page, t1.id)).toContainText(follow)
-  await expect(card(page, t1.id)).toContainText(`and group my asks about one subject ${STAMP}`)
+  await expect(card(page, t1.id)).toContainText(`and sort the seed list by garden bed ${STAMP}`)
   await expect(card(page, t1.id).getByTestId('org-thread-count')).toHaveText('1 message')
 })
 
