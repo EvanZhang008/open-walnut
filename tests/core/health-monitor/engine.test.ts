@@ -219,14 +219,14 @@ describe('health monitor engine', () => {
       let slept = 0
       __resetSleepLedgerForTest({ now: () => h.clock.now, monoNow: () => h.clock.now - slept })
       try {
-        const sleep = async (min: number) => { slept += min * 60_000; h.clock.now += min * 60_000; await minutes(h, 1) }
+        const machineSleeps = async (min: number) => { slept += min * 60_000; h.clock.now += min * 60_000; await minutes(h, 1) }
         let end!: (r: { ok: boolean; detail: string }) => void
         h.slowFix = new Promise((resolve) => { end = resolve })
         h.disk.free = 20
         h.disk.usedPct = 96
         await minutes(h, 20)
         expect(h.autoFixes).toEqual(['disk-sweep'])
-        await sleep(45)
+        await machineSleeps(45)
         await minutes(h, 5)
         expect(h.m.alarms['disk.free'].actions).toEqual([])
         end({ ok: true, detail: 'freed 3 GB' })

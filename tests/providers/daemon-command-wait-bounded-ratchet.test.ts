@@ -20,6 +20,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { waitsOutSleep } from '../../src/providers/daemon-repeatable-commands.js'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const FILE = path.join(repoRoot, 'src/providers/daemon-connection.ts')
@@ -102,7 +103,10 @@ describe('a command to a host waits only as long as something bounds', () => {
       if (m[1] === 'awakeMore') {
         // The awake re-arm only gives back time a sleep took (lib/awake-deadline.ts, its wall ceiling).
         expect(branch).toContain('awakeMore > 0')
-        expect(before).toContain('const awakeMore = awakeLeftMs(windowAt, timeoutMs)')
+        // Without the wall ceiling only for this machine's own cleanup commands: awake time alone still ends
+        // them (at most the timeout plus AFTER_WAKE_EXTRA_MAX_MS), and no read is one (waitsOutSleep).
+        expect(before).toContain("const awakeMore = awakeLeftMs(windowAt, timeoutMs, AFTER_WAKE_GRACE_MS, !(this.hostKey === '__local__' && waitsOutSleep(cmd)))")
+        for (const read of ['exec.read', 'mcp.result', 'exec.list', 'fs.readRange', 'host.preflight', 'start']) expect(waitsOutSleep(read), read).toBe(false)
         continue
       }
       expect(branch, `a re-arm of the command's timer with no ceiling: ${branch.slice(0, 200)}`).toMatch(/underCeiling|UPLOAD_PROGRESS_CEILING_MS/)
